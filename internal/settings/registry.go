@@ -449,7 +449,7 @@ var yamlMeta = map[string]Row{
 
 	// The security list is rigor.areas' twin in the two fields a Scopes row
 	// cannot answer. Its merge is Union and not the default Replace (D1506):
-	// the repository's rows are added to the project's and the engine's, never
+	// the repository's rows are added to the project's and Fugaro's, never
 	// put in their place, so a layer that writes the key can only ever say
 	// more. And its owner is not `settings set`, though that is the row a key
 	// with no entry here takes: D1515 decides the editor is fugaro.yaml and the
@@ -460,7 +460,7 @@ var yamlMeta = map[string]Row{
 	// what the row names: an entry is addressed by its name and written whole,
 	// which no scalar path can do, and the token is a command a person can run
 	// — the read prints it and the write refuses in its name.
-	"security.patterns": {Owner: "rigor security", Merge: Union, Default: unset("the engine's floor alone")},
+	"security.patterns": {Owner: "rigor security", Merge: Union, Default: unset("Fugaro's floor alone")},
 
 	// The planning pass's switch (docs/contract-first-decoupling, D1813). It
 	// is a preference rather than a bound, so the ordinary rule decides it:

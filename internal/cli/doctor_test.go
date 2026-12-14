@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -2164,140 +2165,6 @@ func TestDoctorSaysNothingWhenTheCoderIsUnpriced(t *testing.T) {
 	}
 }
 
-// TestDoctorFlagsStaleScope: the deployed job still mounts the repository's
-// own copy, and the copy Readiness resolves now is the project's (the
-// repository's lost its last version since the last apply). A warning: the
-// next apply fixes it, and doctor without --strict must not fail on it.
-func TestDoctorFlagsStaleScope(t *testing.T) {
-	// The fix is printed to be pasted, so it names the binary as the user
-	// ran it: the literal text below is what a person sees.
-	old := selfCommand
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { selfCommand = old })
-	r := projectSecretsRig(t)
-	slug := mustSlug("github", "acme/app")
-	repoID := gcp.SecretID(slug, "github-app-key")
-	r.sm.Seed(repoID, map[string]string{
-		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: repoLabel(t, slug), gcp.LabelSecret: "github-app-key"}, nil)
-	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-
-	// The deployed job's own mounted reference, as the module writes it.
-	job := gcp.JobName(slug, "app")
-	r.run.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`",
-	  "template":{"template":{"containers":[{"image":"fake/app","env":[
-	    {"name":"FUGARO_GITHUB_APP_PRIVATE_KEY","valueSource":{"secretKeyRef":{"secret":"`+repoID+`","version":"latest"}}}]}]}}}`)
-
-	out, _, err := execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("a warning must not fail doctor without --strict: %v\n%s", err, out)
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	c, ok := doctorCheckByID(o.Checks, "project-secret-scope-stale")
-	if !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("project-secret-scope-stale = %+v", c)
-	}
-	if !strings.Contains(c.Problem, "github-app-key") || !strings.Contains(c.Problem, projID) || !strings.Contains(c.Problem, repoID) {
-		t.Fatalf("problem doesn't name the secret and both copies: %q", c.Problem)
-	}
-	if !strings.Contains(c.Fix, "fugaro update") {
-		t.Fatalf("fix doesn't name the command that re-applies it: %q", c.Fix)
-	}
-}
-
-// TestDoctorNoStaleScopeWhenTheJobAlreadyMountsTheProjectCopy: the same
-// repository, already re-applied. Nothing to say.
-func TestDoctorNoStaleScopeWhenTheJobAlreadyMountsTheProjectCopy(t *testing.T) {
-	r := projectSecretsRig(t)
-	slug := mustSlug("github", "acme/app")
-	repoID := gcp.SecretID(slug, "github-app-key")
-	r.sm.Seed(repoID, map[string]string{
-		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: repoLabel(t, slug), gcp.LabelSecret: "github-app-key"}, nil)
-	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-
-	job := gcp.JobName(slug, "app")
-	r.run.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`",
-	  "template":{"template":{"containers":[{"image":"fake/app","env":[
-	    {"name":"FUGARO_GITHUB_APP_PRIVATE_KEY","valueSource":{"secretKeyRef":{"secret":"`+projID+`","version":"latest"}}}]}]}}}`)
-
-	out, _, err := execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	if c, ok := doctorCheckByID(o.Checks, "project-secret-scope-stale"); ok && !c.OK {
-		t.Fatalf("project-secret-scope-stale = %+v, want nothing: the job already mounts the resolved copy", c)
-	}
-}
-
-// TestDoctorFlagsStaleScopeWhenTheProjectCopyArrives: the same repository
-// moving the other way. Both copies have an enabled version, so the project's
-// is the one Readiness resolves for this name (infra.SecretCandidates,
-// D2313); a deployed job that still mounts the repository's own ID is the
-// stale one and the warning has to fire, or a job keeps reading a value the
-// operator has moved off. The same fixture with the job mounting the
-// project's copy is correct, and says nothing.
-//
-// D2313's door is turned on for this one: TestMain opens it for the package
-// (the repository-scope machinery's own tests need it open), and the state
-// this test is about -- both copies stored, the project's resolving -- only
-// exists with the ruling as the CLI ships it.
-func TestDoctorFlagsStaleScopeWhenTheProjectCopyArrives(t *testing.T) {
-	repoSecretsOn(t)
-	r := projectSecretsRig(t)
-	slug := mustSlug("github", "acme/app")
-	repoID := gcp.SecretID(slug, "github-app-key")
-	r.sm.Seed(repoID, map[string]string{
-		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: repoLabel(t, slug), gcp.LabelSecret: "github-app-key"}, []byte("repo-value"))
-	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-
-	// The deployed job's own mounted reference: the repository's own copy, as
-	// the apply that ran before the project held one wrote it.
-	job := gcp.JobName(slug, "app")
-	jobJSON := func(id string) string {
-		return `{"name":"projects/proj-1234/locations/us-east5/jobs/` + job + `",
-	  "template":{"template":{"containers":[{"image":"fake/app","env":[
-	    {"name":"FUGARO_GITHUB_APP_PRIVATE_KEY","valueSource":{"secretKeyRef":{"secret":"` + id + `","version":"latest"}}}]}]}}}`
-	}
-	r.run.SetJobJSON(job, jobJSON(repoID))
-
-	out, _, err := execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("a warning must not fail doctor without --strict: %v\n%s", err, out)
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	c, ok := doctorCheckByID(o.Checks, "project-secret-scope-stale")
-	if !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("project-secret-scope-stale = %+v, want a warning: the job mounts the repository copy and the project's is the one resolved now", c)
-	}
-	if !strings.Contains(c.Problem, "github-app-key") || !strings.Contains(c.Problem, projID) || !strings.Contains(c.Problem, repoID) {
-		t.Fatalf("problem doesn't name the secret and both copies: %q", c.Problem)
-	}
-
-	// Re-applied: the job mounts the copy resolved now, so there is nothing
-	// to say about it.
-	r.run.SetJobJSON(job, jobJSON(projID))
-	out, _, err = execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	var again doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &again); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	if c, ok := doctorCheckByID(again.Checks, "project-secret-scope-stale"); ok && !c.OK {
-		t.Fatalf("project-secret-scope-stale = %+v, want nothing: the job already mounts the resolved copy", c)
-	}
-}
-
 // TestDoctorSecretScopeIsSilentOnABackendWithNoDeployedJob is step 5's second
 // path (plan 2026-10-19-compute-backend.md): `internal/cli/doctor.go`
 // constructs `gcp.New` by hand for the deployed-job read behind
@@ -2655,21 +2522,17 @@ func extraAccessorRig(t *testing.T) *doctorRig {
 }
 
 // TestDoctorFlagsExtraProjectSecretAccessor (S3, SF9): a project-wide
-// container's live IAM policy still grants a repository the allow-list no
-// longer names. That is revocation lag, expected until that repository's own
-// apply runs again, so it is a warning -- and its fix is spelled out, so the
-// operator needs no cross-referencing to act on it.
+// container's live IAM policy grants the one shared profile job account a role
+// that reads it, which Terraform never does — the account is given no secret
+// grant, so the grant reaches every repository the installation serves, acme/old
+// included, whatever the name's allow-list says. It is a warning, and its fix
+// is the gcloud command that removes the grant by hand: no plan manages one, so
+// `fugaro update` never would.
 func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
-	// The fix is printed to be pasted, so it names the binary as the user
-	// ran it: the literal text below is what a person sees.
-	old := selfCommand
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { selfCommand = old })
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	oldSA := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
-	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + oldSA + "@proj-1234.iam.gserviceaccount.com"}}})
+	shared := "serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"
+	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor", Members: []string{shared}}})
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2686,8 +2549,8 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 	if !strings.Contains(c.Problem, "acme/old") || !strings.Contains(c.Problem, "github-app-key") {
 		t.Fatalf("problem doesn't name the repository and the secret: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "fugaro update") {
-		t.Fatalf("fix doesn't name the follow-up command: %q", c.Fix)
+	if !strings.Contains(c.Fix, "remove-iam-policy-binding") || !strings.Contains(c.Fix, shared) {
+		t.Fatalf("fix doesn't give the gcloud command that removes the grant by name: %q", c.Fix)
 	}
 	if strings.Contains(c.Fix, "--allow-delete") {
 		t.Fatalf("fix names --allow-delete, and the flag is gone (D3431): %q", c.Fix)
@@ -2697,21 +2560,19 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 	}
 }
 
-// TestDoctorNoExtraAccessorWhenTheRepoIsAllowed: the repository the policy
-// grants is the one the allow-list names. Nothing to say -- and an old
-// repository build account's grant, which no repository has any more (D3815),
-// is of something that is not ours and attributes to no repository.
+// TestDoctorNoExtraAccessorWhenTheRepoIsAllowed: the repository the shared
+// account's grant reaches and the allow-list admits is not named, whatever
+// else the policy binds. A retired account's grant (fugaro-b-legacy, an old
+// repository's build account, D3815) is of something that is not ours and
+// attributes to no repository, and the shared account's grant names only the
+// repositories the name no longer lists (J5d).
 func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	slug := mustSlug("github", "acme/app")
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
 	r.sm.SetPolicy(projID, []gcpfake.Binding{
 		{Role: "roles/secretmanager.secretAccessor", Members: []string{
-			"serviceAccount:" + gcp.ServiceAccountID(slug, "app") + "@proj-1234.iam.gserviceaccount.com",
-			"serviceAccount:fugaro-b-legacy@proj-1234.iam.gserviceaccount.com"}},
-		{Role: "roles/secretmanager.secretAccessor", Members: []string{
-			"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
+			"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com",
+			"serviceAccount:fugaro-b-legacy@proj-1234.iam.gserviceaccount.com"}}})
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2727,6 +2588,9 @@ func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	}
 	if strings.Contains(c.Problem, "acme/app") {
 		t.Fatalf("an allow-listed repository was flagged as extra: %q", c.Problem)
+	}
+	if !strings.Contains(c.Problem, "acme/old") {
+		t.Fatalf("the repository the name no longer lists is not named: %q", c.Problem)
 	}
 }
 
@@ -2804,9 +2668,8 @@ func TestDoctorNamesAGrantLeftOnARetiredVariantAccount(t *testing.T) {
 func TestDoctorProjectSecretChecksReadNoValue(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
 	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
+		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"}}})
 	// A deployed job still mounting the repository's own copy, so the
 	// scope check has something to read too.
 	slug := mustSlug("github", "acme/app")
@@ -2827,9 +2690,8 @@ func TestDoctorProjectSecretChecksReadNoValue(t *testing.T) {
 func TestDoctorProjectSecretExtraAccessorsReadsNoValue(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
 	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
+		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"}}})
 
 	// The seeding above writes (Set creates the container and adds its
 	// version); only what doctor itself sends is doctor's.

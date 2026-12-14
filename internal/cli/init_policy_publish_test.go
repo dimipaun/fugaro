@@ -2015,7 +2015,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		},
 		{
 			name: "the node's profile list differs from the config's",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = []string{"team-b"} })),
+			node: node(map[string]projectpolicy.Account{"team-a": {AllowDataTo: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = []string{"team-b"} })),
 			want: []string{"profiles.standard.claude_accounts"},
 		},
 		{
@@ -2027,7 +2027,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 			// account itself still reaches the node: it is the derived block above
 			// that carries it, which is what the A2 red step is about.
 			name: "the node's profile is correctly missing the retired key",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = nil })),
+			node: node(map[string]projectpolicy.Account{"team-a": {AllowDataTo: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = nil })),
 			want: nil,
 		},
 		{

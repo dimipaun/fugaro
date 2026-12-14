@@ -104,7 +104,7 @@ func TestReport(t *testing.T) {
 		HeadSHA: "abcdef1234567", CostUSD: 4.126,
 		Stages:  []runstore.StageTiming{{Name: "implement", DurationS: 61}},
 		Reviews: []runstore.ReviewSummary{{Round: 1, Verdict: "changes", Findings: 1}, {Round: 2, Verdict: "ship"}},
-		Verify:  []verify.Record{{Kind: verify.KindTest, HeadSHA: "abcdef1234567", CleanTree: true, Tests: 3, Failures: 1, Flaky: []string{"pkg.A.b"}}},
+		Verify:  []verify.Record{{Kind: verify.KindTest, HeadSHA: "abcdef1234567", CleanTree: true, Tests: 3, Failures: 1, Flaky: []string{"pkg.A.b"}, Runner: true}},
 	}
 	got := Report(rec, "runs/acme-app/20260926-221530-abcd/", nil)
 	for _, want := range []string{"draft — tests failing on the final commit", "| implement | 1m1s |", "round 1: changes (1 finding)", "round 2: ship", "failed on abcdef1 (3 tests, 1 failure, flaky: pkg.A.b)", "$4.13", "runs/acme-app/20260926-221530-abcd/"} {
@@ -117,8 +117,10 @@ func TestReport(t *testing.T) {
 func TestReportConsistentWithDecide(t *testing.T) {
 	// Test that report and outcome agree: clean-failed followed by dirty-passed
 	// on the same SHA. Report should say "failed", Decide should say "tests failing".
-	cleanFailed := verify.Record{Kind: verify.KindTest, HeadSHA: "abc", CleanTree: true, Passed: false, Tests: 2, Failures: 1}
-	dirtyPassed := verify.Record{Kind: verify.KindTest, HeadSHA: "abc", CleanTree: false, Passed: true, Tests: 2}
+	// Both are the runner's own verifies (Runner, F26): the report counts only
+	// marked records.
+	cleanFailed := verify.Record{Kind: verify.KindTest, HeadSHA: "abc", CleanTree: true, Passed: false, Tests: 2, Failures: 1, Runner: true}
+	dirtyPassed := verify.Record{Kind: verify.KindTest, HeadSHA: "abc", CleanTree: false, Passed: true, Tests: 2, Runner: true}
 	ship := &runstore.ReviewSummary{Round: 1, Verdict: "ship"}
 
 	rec := &runstore.Record{

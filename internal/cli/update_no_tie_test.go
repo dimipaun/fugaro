@@ -21,7 +21,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,27 +136,7 @@ func TestNoTieUpdateConvergesTheTiedInstallation(t *testing.T) {
 		t.Errorf("the update asked the person something, and an upgrade asks nothing (D1540):\n%s", out)
 	}
 
-	// The child of the previous release is still on the database and still
-	// admits the account: a workspace service a release behind reads it to
-	// decide which accounts a repository's run may be handed, so a child that
-	// vanished or emptied would fail that member's pool closed while the run in
-	// flight holds it (D3801). The run stays silent about it (D3803).
-	slug, err := task.Slug("github", "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	child := r.db.Value(projectpolicy.PathRepo(slug))
-	if child == nil {
-		t.Fatalf("the update took %s away, and the children stay through this release: a workspace service a release behind reads them (D3801)", projectpolicy.PathRepo(slug))
-	}
-	raw, err := json.Marshal(child)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"ops"`) {
-		t.Errorf("the child at %s no longer admits ops, the account the run in flight is launched against: %s", projectpolicy.PathRepo(slug), raw)
-	}
-	// The run says nothing about the child (D3803): no line of it prints the
+	// The run says nothing about a child (D3803): no line of it prints the
 	// account beside the repository the child admits it to. The per-repository
 	// line D3803 forbids is the publish's `admits <slug>: <accounts>`; the update
 	// does print `admits <repo>` for a PROFILE it writes, which is that profile's

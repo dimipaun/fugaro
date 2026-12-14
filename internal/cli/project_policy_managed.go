@@ -212,7 +212,7 @@ func policyProfileRefusal(old, pol *projectpolicy.Policy) string {
 // in an account's list is one more repository that token may be used by.
 func policyAccountsRefusal(old, pol *projectpolicy.Policy) string {
 	for _, name := range slices.Sorted(maps.Keys(pol.Accounts)) {
-		if e := widenedAllowList(accountAllowRepos(old, name), pol.Accounts[name].AllowRepos); e != "" {
+		if e := widenedAllowList(accountAllowRepos(old, name), pol.Accounts[name].Reach()); e != "" {
 			return ruleSaid(policyAccountsRule, fmt.Sprintf("accounts.%s admits %s, which the published block did not", name, e))
 		}
 	}
@@ -520,7 +520,7 @@ func accountAllowRepos(p *projectpolicy.Policy, name string) []string {
 	if p == nil {
 		return nil
 	}
-	return p.Accounts[name].AllowRepos
+	return p.Accounts[name].Reach()
 }
 
 func bitbucketAllowRepos(p *projectpolicy.Policy) []string {

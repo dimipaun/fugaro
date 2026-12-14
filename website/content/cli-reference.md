@@ -7385,14 +7385,6 @@ config/policy/repos children are removed too, shared node or not: a delete
 that failed on the shared node leaves them behind, and this is what clears
 them.
 
-Each repository an account admits also gets a child under
-config/policy/repos/$slug, holding the NAMES of its admitted accounts and
-nothing else: the children are the accounts block inverted, and an account
-is admitted by its own claude_accounts.<name>.allow_data_to and nothing a
-profile or a repository names — an account whose own list reaches no
-enrolled repository gets no child and admits nothing a run reads.
-The children are narrowed before the shared node and widened
-after it, so a publish that stops between the two writes leaves the installation tighter than the config asked, never looser.
 When the node this publish writes carries a member an older Fugaro refuses
 whole — a credentials
 block, or routing.claude.via: cascade — the diff warns: older launchers (and,
@@ -7770,8 +7762,7 @@ Un-enroll a repository: remove its enrolment and its jobs
 
 Remove a repository's enrolment in one step, the way `fugaro project repos add`
 writes it: the published allow-list entry, this machine's repos: entry, this
-machine's image mapping, the published per-repository admission
-(config/policy/repos/<slug>), the repository's Cloud Run jobs (its workflow job
+machine's image mapping, the repository's Cloud Run jobs (its workflow job
 and its check job) and its Cloud Scheduler job. Every step is the writer the
 enrolment used, one confirmation covers them all, and a store that holds
 nothing says so rather than failing. The allow-list entry is written last,
@@ -11958,6 +11949,7 @@ Flags:
 | `--final` | bool | `false` | no | the run's last test verify: measure the whole change against the base branch even after an earlier failure, not just the change since the last passing verify |
 | `-h`, `--help` | bool | `false` | no | help for verify |
 | `--rerun-failed` | bool | `false` | no | rerun only the tests that failed in the previous test run, to detect flaky tests |
+| `--shard` | string | "" | no | narrow an intermediate test verify to these shards (comma-separated names) of a sharded workflow |
 
 Subcommands:
 

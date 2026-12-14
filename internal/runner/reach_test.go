@@ -13,15 +13,13 @@ import (
 
 // The four guards in this package that hold a run's account to the published
 // policy — the three admission checks and the account walk's own list — read
-// the account's own reach (projectpolicy.Account.Reach), never one spelling of
-// it: a node written by the release that carries the mirror and a node written
-// by the one that drops it are the same answer. The mirror's own case is pinned
-// too, because Reach is what keeps a run bootstrapped on the earlier release
-// running against a node that has moved on.
+// the account's own reach (projectpolicy.Account.Reach), never a spelling of
+// it: the record has one member (R1), and the retired allow_repos a node of the
+// release behind carries is folded in at decode. So a guard reading Reach keeps
+// a run bootstrapped on that release running against a node that has moved on.
 //
-// The two tests are the same assertions over the two node shapes: the first
-// fails while a guard reads accounts.<name>.allow_repos alone, the second fails
-// if the fallback to it is lost.
+// The test fails while a guard reads accounts.<name>.allow_repos alone, which
+// no node this release writes carries.
 
 // reachNamed is the named account the walk must list. The default account rides
 // the walk's list whatever the node says, so only a named one shows whether the
@@ -69,22 +67,9 @@ func admitsByReach(t *testing.T, p *projectpolicy.Policy) {
 	}
 }
 
-// TestRunnerAdmitsByReach: the node the release after the mirror writes carries
-// the account's own allow_data_to alone. Every guard admits on it, so a run
-// that reads the node it was launched against keeps its account after the node
-// moves on.
+// TestRunnerAdmitsByReach: the node carries the account's own allow_data_to
+// alone (R1), and every guard admits on it, so a run that reads the node it was
+// launched against keeps its account after the node moves on.
 func TestRunnerAdmitsByReach(t *testing.T) {
-	p := reachPolicy()
-	for name, acct := range p.Accounts {
-		acct.AllowDataTo, acct.AllowRepos = acct.AllowRepos, nil
-		p.Accounts[name] = acct
-	}
-	admitsByReach(t, p)
-}
-
-// TestRunnerKeepsAccountOnMirrorOnlyNode: the node the earlier release writes
-// carries the mirror alone. Reach answers it, so a run bootstrapped on that
-// release keeps its account.
-func TestRunnerKeepsAccountOnMirrorOnlyNode(t *testing.T) {
 	admitsByReach(t, reachPolicy())
 }
