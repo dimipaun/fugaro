@@ -109,16 +109,17 @@ func TestBitbucketProbeAsksTheService(t *testing.T) {
 	if vs := checksByID(o, "bitbucket-token-valid"); len(vs) != 1 || !vs[0].OK {
 		t.Errorf("bitbucket-token-valid = %+v, want one ok check", vs)
 	}
-	// doctor's own stored check reads the bundle once, in memory; the probe adds
-	// no second open.
+	// Two opens, both doctor's own: the routing check's stored read and the
+	// account-in-bundle check's names read (doctorAccountBundleChecks). The probe
+	// adds none: it asks the service.
 	opened := 0
 	for _, id := range r.sm.Accessed() {
 		if strings.Contains(id, "bundle") {
 			opened++
 		}
 	}
-	if opened > 1 {
-		t.Errorf("the bundle was opened %d times: the probe asks the service, which holds the tokens", opened)
+	if opened != 2 {
+		t.Errorf("the bundle was opened %d times, want 2 (the two doctor checks): the probe asks the service, which holds the tokens", opened)
 	}
 }
 
