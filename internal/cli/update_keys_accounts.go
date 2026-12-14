@@ -205,7 +205,11 @@ func (p *copyPlan) warnAbsent(r *initRun) {
 		}
 		r.warn(fmt.Sprintf("%s: its token is not in the credentials bundle; %s doctor prints the fix",
 			safetext.Field(row.source.account), selfCommand()))
+		// The read names the container the token lives in — gcloud reads Secret
+		// Manager, which knows the derived ID and not the logical entry — and
+		// the write names the entry, which is the name `creds set` writes into
+		// the bundle (R1, R4).
 		r.detailOnly(fmt.Sprintf("gcloud secrets versions access latest --secret %s | %s creds set %s",
-			safetext.Field(row.source.entry), selfCommand(), safetext.Field(row.source.entry)))
+			safetext.Field(row.source.container), selfCommand(), safetext.Field(row.source.entry)))
 	}
 }

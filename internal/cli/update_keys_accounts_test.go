@@ -296,7 +296,11 @@ func TestCopyAccountTokenDisabledLatestIsAbsent(t *testing.T) {
 			t.Errorf("the warning does not say %q: %s", want, warned)
 		}
 	}
-	wantFix := "gcloud secrets versions access latest --secret " + ac.entry + " | fugaro creds set " + ac.entry
+	// The read names the container the token lives in and the write names the
+	// entry: gcloud reads Secret Manager, which knows the derived ID and not
+	// the logical entry, so a line naming the entry fails with "secret not
+	// found" (R4).
+	wantFix := "gcloud secrets versions access latest --secret " + ac.container + " | fugaro creds set " + ac.entry
 	if !strings.Contains(warned, wantFix) {
 		t.Errorf("the run's log carries no %q line, which is the whole of what a person does about the account:\n%s", wantFix, warned)
 	}
