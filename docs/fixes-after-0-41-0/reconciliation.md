@@ -92,8 +92,9 @@ Every answer is the recommendation. D4180–D4183 were given before the plan, an
 
 ## Open tensions and open items
 
-- O1. Confirm D4185 as amended after review round 3: T4 is stacked on TV6's branch, and the two merge back to back into one release.
-- O2. T3 merges only after T9 (a merge hold, not a graph edge). Otherwise served records would feed TV6's unhardened chain.
+None. Both items were confirmed by the owner on 2026-12-14:
+- O1. D4185 as amended after review round 3: T4 is stacked on TV6's branch, and the two merge back to back into one release. **Confirmed.**
+- O2. T3 merges only after T9 (a merge hold, not a graph edge). **Confirmed.**
 
 ## UNVERIFIED
 
