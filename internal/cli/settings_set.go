@@ -297,6 +297,12 @@ var settingsGenericKeys = map[string]bool{
 	"layer.ab":                               true,
 	"layer.profiles.*.commands.rerun_failed": true,
 	"layer.profiles.*.cache":                 true,
+	// A profile's workflow secrets (R10 of docs/project-wide-repo-keys) are the
+	// block the owner declares a shared secret through, one word deeper than a
+	// repository's own: the entry pair is the spelling that grows it, and the
+	// registry spells its members by their leaves (`layer.profiles.*.secrets.*.
+	// name`), so the block is what this list names.
+	"layer.profiles.*.secrets": true,
 	// The four members of a repository's entry a person writes (G10, D1173):
 	// a map of scalars and one list, which is the shape §2 reaches, so they are
 	// this path's rather than `fugaro project repos set`'s. The two members of
@@ -1510,6 +1516,16 @@ var settingsEntryBlocks = map[string]settingsEntryBlock{
 	// writes through could never find one. It is in the table so the refusal a
 	// person gets is that sentence rather than "takes no entry".
 	"layer.profiles.*.cache": {kind: settingsEntryList},
+	// A profile's workflow secrets (R10 of docs/project-wide-repo-keys): the
+	// same block a repository's file carries, one word deeper, addressed by the
+	// same `name` field (B0 gives a profile's `secrets` the repository file's
+	// shape and checks). An entry added here hands every run that takes the
+	// profile a credential it did not reach before, so the block widens exactly
+	// as a repository's own `workflows.*.secrets` does.
+	"layer.profiles.*.secrets": {
+		kind: settingsEntryList, keyField: "name", widens: true,
+		widensWhy: "this hands every run that takes the profile a credential it did not reach before: a profile's secret is mounted into the job's environment",
+	},
 	// The orchestrator's decision-model map (R1 of docs/config-ownership): a
 	// class's model is one member of a map, which is the shape --add-entry
 	// writes (D1162) and the reason the row is the generic path's rather than a
@@ -1559,6 +1575,7 @@ var settingsEntryBlockOrder = []string{
 	"layer.ab",
 	"layer.profiles.*.commands.rerun_failed",
 	"layer.profiles.*.cache",
+	"layer.profiles.*.secrets",
 	"orchestrator.decision_model_per_class",
 	"mobile_allow",
 }

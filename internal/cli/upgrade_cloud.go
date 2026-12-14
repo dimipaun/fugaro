@@ -310,6 +310,13 @@ func jobConfigCopyNoteFor(ctx context.Context, lc *localcfg.Config, repo string,
 				projectScopes[logical] = true
 			}
 		}
+		if spec.Job == "" {
+			// A repository spec builds no per-workflow job any more (J5d-b9),
+			// so this workflow has no deployed copy of the local config to
+			// compare against — and the job the note used to read is the one
+			// this same update retires.
+			continue
+		}
 		jobEnv, exists, err := be.JobFullEnv(cctx, spec.Job)
 		if err != nil {
 			return couldNotCheckJobConfigCopy("reading the deployed job failed")

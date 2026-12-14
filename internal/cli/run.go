@@ -504,6 +504,18 @@ type runOptions struct {
 	// field. They are validated together (verifyScopeFlag) before the cloud is
 	// opened, stored in the task and handed to every test verify of the run.
 	verifyRun, verifyPackages string
+	// envFlags is --env, repeatable, each NAME=VALUE; shardEnv is the map it
+	// parses to. They are the launch's variables for a sharded workflow's test
+	// (docs/test-shards/spec.md §2, reconciliation R6): each name is matched
+	// against a shard's when.env and each value is handed to the shards'
+	// commands and nothing else — never the agent's environment, build or lint.
+	// A launch that names no variable writes no field, so its task is
+	// byte-identical to what the previous release wrote. Validated here with
+	// the flags above and for the same reason (shardEnvFlag): a malformed pair
+	// and a name the task would refuse are the caller's own mistake, refused
+	// before the cloud is opened.
+	envFlags []string
+	shardEnv map[string]string
 }
 
 func newRunCmd() *cobra.Command {
@@ -611,6 +623,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.tier, "tier", "", "the expectation tier to dispatch this run at: "+tier.List()+". It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all")
 	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
 	f.StringVar(&o.verifyPackages, "verify-packages", "", "the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe")
+	f.StringArrayVar(&o.envFlags, "env", nil, "set a variable for a sharded workflow's test, as NAME=VALUE: repeatable. Each name is matched against a shard's when.env, and each value is handed to the shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own")
 	f.StringVar(&o.reviewLevelsPath, "review-levels", "", "read the run's own review levels from this YAML file, or - for stdin: the block the task stores as review_levels (l1, l2, l3, each of model, effort, none and focus), decoded strictly, with no key on no level meaning the configuration decides it. Asking for levels needs a job image whose runner acts on them, so a launch on an older one is refused and names fugaro image refresh; without the flag the run resolves its levels from its configuration and its mode alone")
 	// Hidden: see the field's own note on the generated reference.
 	f.StringVar(&o.reviewRun, "review-run", "", "carry the findings of review RUN (<repo-slug>/<run-id> or a run ID) into this fix round's brief; needs --pr, and refused with a mode: review recipe")
@@ -629,10 +642,72 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "security", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"repo", "change-set", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "security", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
+
+// shardEnvFlag parses and validates --env before the cloud is opened: each
+// entry is a NAME=VALUE pair, and the name is held to the one rule the stored
+// task is held to (task.ShardEnvNameProblem, task.Validate): an upper-case
+// variable name outside the reserved set. A pair that is not one, and a name
+// the launcher could never accept, are refused here with the flag named rather
+// than at bootstrap, after the container was paid for. A value may be empty:
+// a variable set to nothing is a shard's when.env not matching, which is how a
+// launch turns a variable's shard off without dropping the variable.
+func shardEnvFlag(o *runOptions) error {
+	if len(o.envFlags) == 0 {
+		return nil
+	}
+	env := make(map[string]string, len(o.envFlags))
+	for _, pair := range o.envFlags {
+		name, value, ok := strings.Cut(pair, "=")
+		if !ok || name == "" {
+			return userErr("--env %q is not NAME=VALUE: name the variable and its value, as --env RUN_E2E=1", oneLineCLI(pair))
+		}
+		if p := task.ShardEnvNameProblem(name); p != "" {
+			return userErr("--env %s: %s", name, p)
+		}
+		env[name] = value
+	}
+	o.shardEnv = env
+	return nil
+}
+
+// refuseShardEnvOnReview refuses --env on a mode: review recipe: a review run
+// reviews a pull request and runs no verify of its own, so reviewSpec builds
+// no field for the variables and they would reach no shard.
+func refuseShardEnvOnReview(o *runOptions, recipeName string) error {
+	if len(o.shardEnv) > 0 {
+		return userErr("--env sets a sharded test's variables, and --recipe %s reviews a pull request and runs no verify", recipeName)
+	}
+	return nil
+}
+
+// refuseShardEnvSecret refuses --env NAME=VALUE where the workflow's own
+// `secrets:` sets the same variable in the job: the secret's value would be what
+// a shard's command reads under that name, not the launch's, and the two would
+// silently disagree. task.Validate cannot see the workflow's secrets, so this
+// refusal holds here, at launch, where the document is read; bootstrap refuses
+// the same clash for a task written another way (F28). A workflow the launcher
+// could not read is no refusal: the run's own bootstrap is the backstop.
+func refuseShardEnvSecret(spec *task.Spec, co *config.Config) error {
+	if len(spec.ShardEnv) == 0 || co == nil {
+		return nil
+	}
+	w, ok := co.Workflows[spec.Workflow]
+	if !ok {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(spec.ShardEnv)) {
+		for _, s := range w.Secrets {
+			if s.Env == name {
+				return userErr("--env %s is set by the workflow's secret %s in the job, so a shard's command would read the secret; rename the variable", name, oneLineCLI(s.Name))
+			}
+		}
+	}
+	return nil
+}
 
 func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	ctx := cmd.Context()
@@ -739,6 +814,15 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 		// text, and both a missing half and one that does not compile are
 		// refused before the cloud is opened (verifyScopeFlag).
 		if err = verifyScopeFlag(o); err != nil {
+			return err
+		}
+		// --env, validated here with the two above and for the same reason: a
+		// pair that is not NAME=VALUE, and a name the task itself would refuse,
+		// are the caller's own text, refused before the cloud is opened
+		// (shardEnvFlag). Whether a name a workflow secret uses is refused
+		// needs the repository's document, so that refusal is the launch's
+		// (refuseShardEnvSecret).
+		if err = shardEnvFlag(o); err != nil {
 			return err
 		}
 		// --context, validated here with the two above and for the same
@@ -953,6 +1037,11 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 				// verify of its own, so reviewSpec builds no field for the
 				// scope and the filter would reach nothing.
 				if err := refuseVerifyScopeOnReview(o, rr.Name); err != nil {
+					return err
+				}
+				// --env is refused here for the same reason: a review run runs
+				// no verify of its own, so the variables would reach no shard.
+				if err := refuseShardEnvOnReview(o, rr.Name); err != nil {
 					return err
 				}
 				if lo, hi, ok := recipe.ReviewPRRange(rr.Name); ok {
@@ -2153,8 +2242,17 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	if err := batchLaunchRefusal(ctx, env, spec); err != nil {
 		return config.Inputs{}, err
 	}
-	_, kind, clone, shared, mode, err := launchWorkflowShape(ctx, env, spec)
+	co, kind, clone, shared, mode, err := launchWorkflowShape(ctx, env, spec)
 	if err != nil {
+		return config.Inputs{}, err
+	}
+	// The workflow's own secrets are read here, so --env may not shadow one:
+	// a launch that named a variable a secret sets in the job would have its
+	// shards read the secret rather than the value it asked for, silently
+	// (refuseShardEnvSecret). It is judged before the gates below for the
+	// reason the block's own comment gives: a refused launch leaves nothing
+	// behind.
+	if err := refuseShardEnvSecret(spec, co); err != nil {
 		return config.Inputs{}, err
 	}
 	// --commit-reports, ahead of --attach: its pair refusal is the one that
@@ -2853,7 +2951,7 @@ func buildAttemptSpec(plan *attemptPlan, o *runOptions, text string) (string, *t
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: plan.repo, Ref: plan.ref, BaseBranch: plan.base, Workflow: plan.workflow, Task: text, Title: o.title,
 		PlanTask: o.planTask, RequestedBy: plan.me, Batch: o.batch, Recipe: plan.recipe, Mode: plan.mode,
 		Rigor: rigor.Rigor(o.rigor), Paths: promotePaths(plan.promote, o.paths), Promote: plan.promote, Tier: tier.Tier(o.tier), DigestRuns: plan.digestRuns,
-		VerifyRun: o.verifyRun, VerifyPackages: o.verifyPackages}
+		VerifyRun: o.verifyRun, VerifyPackages: o.verifyPackages, ShardEnv: o.shardEnv}
 	if plan.totalOverride != "" {
 		spec.Overrides.TotalTimeout = plan.totalOverride
 	}
