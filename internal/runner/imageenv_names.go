@@ -126,15 +126,27 @@ func imageEnvDropped(name string, jobSecrets, declared []string) bool {
 }
 
 // imageNameStamp returns the catalog-entry stamp a job's environment holds
-// through lookup: the value under ImageNameEnv, or the value under
-// LegacyImageEntryEnv when the new name is absent — a job the deploy wrote
-// before this release (D4067) — and "" when neither is set, the fail-closed
-// "the catalog chose no image". Both names are reserved at launch on either
-// backend (backend.ReservedEnvNames), so a launcher can set neither and the
-// fallback can never read a name a launcher wrote.
-func imageNameStamp(lookup func(string) string) string {
-	if v := strings.TrimSpace(lookup(ImageNameEnv)); v != "" {
-		return v
+// through lookup, and "" — the fail-closed "the catalog chose no image" — when
+// neither name is set.
+//
+// LegacyImageEntryEnv is read first and its *presence* decides, not its value:
+// the deploy has written the name on every job since D1371, the empty value
+// included, so a job that carries it carries the deploy's stamp and the
+// deploy's value is the one to read. Reading ImageNameEnv first would let a
+// repository image's own ENV of that name stand in for the deploy's stamp on a
+// job deployed before this release — whose job template carries only the old
+// name — widening the image-forgery residual past SECURITY.md's "a job not
+// applied since D1371" to a job the deploy did stamp. ImageNameEnv is read only
+// where no old-name stamp is present: a job redeployed past the rename, where
+// the deploy wrote the new name instead (D4067).
+//
+// Both names are reserved at launch on either backend
+// (backend.ReservedEnvNames), so a launcher can set neither and this can never
+// read a name a launcher wrote.
+func imageNameStamp(lookup func(string) (string, bool)) string {
+	if v, ok := lookup(LegacyImageEntryEnv); ok {
+		return strings.TrimSpace(v)
 	}
-	return strings.TrimSpace(lookup(LegacyImageEntryEnv))
+	v, _ := lookup(ImageNameEnv)
+	return strings.TrimSpace(v)
 }

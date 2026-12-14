@@ -50,9 +50,11 @@ import (
 const ImageNameEnv = backend.ImageNameEnv
 
 // LegacyImageEntryEnv is the pre-D4067 spelling of ImageNameEnv, kept for one
-// release: internal/infra writes it beside ImageNameEnv, and imageNameStamp
-// falls back to it when the new name is absent, so a job deployed before this
-// release keeps working. See backend.LegacyImageEntryEnv for when it goes.
+// release: internal/infra writes it beside ImageNameEnv on every workflow job,
+// and imageNameStamp reads it first — its presence is the deploy's own stamp,
+// so an image's ENV of the new name can never stand in for it — falling back to
+// the new name only where no old-name stamp is present, a job redeployed past
+// the rename. See backend.LegacyImageEntryEnv for when it goes.
 const LegacyImageEntryEnv = backend.LegacyImageEntryEnv
 
 // ServicesEnv is the environment variable the launcher sets to the services
@@ -150,6 +152,16 @@ func (r *run) jobEnv(key string) string {
 		return envLookup(r.d.Env, key)
 	}
 	return os.Getenv(key)
+}
+
+// jobEnvOK is jobEnv with presence: ok is false only when the environment holds
+// no such name at all, which is what tells the deploy's empty stamp from an
+// absent one (imageNameStamp).
+func (r *run) jobEnvOK(key string) (string, bool) {
+	if r.d.Env != nil {
+		return envLookupOK(r.d.Env, key)
+	}
+	return os.LookupEnv(key)
 }
 
 // provision installs the checkout's mise tools, for a run whose job has no

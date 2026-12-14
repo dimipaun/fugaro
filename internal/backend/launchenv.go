@@ -61,16 +61,19 @@ const BackendEnv = "FUGARO_BACKEND"
 // It is FUGARO_IMAGE_NAME since D4067: the old FUGARO_IMAGE_ENTRY read like
 // Docker's ENTRYPOINT, and the new name matches fugaro.yaml's image_name, which
 // already names a catalog entry. For one release the deploy writes both names
-// and every reader falls back to the old one (LegacyImageEntryEnv), so a run in
+// and every reader takes the old one first (LegacyImageEntryEnv), so a run in
 // flight and an image the nightly rebuild has not reached keep working.
 const ImageNameEnv = "FUGARO_IMAGE_NAME"
 
 // LegacyImageEntryEnv is the old spelling of ImageNameEnv, kept for one release
-// (D4067). internal/infra writes it beside ImageNameEnv with the same value,
-// and every reader falls back to it when the new name is absent: a job deployed
-// before this release carries only this one, and an image the nightly rebuild
-// has not reached still runs the old runner, which reads only this name. Remove
-// it in the release after this one, when every job carries ImageNameEnv.
+// (D4067). internal/infra writes it beside ImageNameEnv with the same value on
+// every workflow job, and every reader takes it first, falling back to
+// ImageNameEnv only where it is absent: a job deployed before this release
+// carries only this one, and an image the nightly rebuild has not reached still
+// runs the old runner, which reads only this name. Reading it first is also
+// what keeps a repository image's own ENV of the new name from standing in for
+// the deploy's stamp on a job the deploy did stamp (runner.imageNameStamp).
+// Remove it in the release after this one, when every job carries ImageNameEnv.
 const LegacyImageEntryEnv = "FUGARO_IMAGE_ENTRY"
 
 // ServicesEnv is the job environment variable the launcher writes the services

@@ -80,7 +80,7 @@ func TestEgressEntryFromTheWorkflowStamp(t *testing.T) {
 
 // TestEgressEntryFromTheLegacyStamp: a job image the nightly rebuild has not
 // reached yet runs the old runner and carries only the legacy
-// FUGARO_IMAGE_ENTRY, which this read falls back to (D4067), so its egress
+// FUGARO_IMAGE_ENTRY, which this read takes first (D4067), so its egress
 // list is not lost in the release that renamed the name.
 func TestEgressEntryFromTheLegacyStamp(t *testing.T) {
 	r := egressTestRun(t, "api", []string{"nexus.test"},
@@ -89,6 +89,21 @@ func TestEgressEntryFromTheLegacyStamp(t *testing.T) {
 	got := r.egressAllow(context.Background())
 	if !slices.Equal(got, []string{"nexus.test"}) {
 		t.Fatalf("egressAllow = %v, want the legacy stamp's list", got)
+	}
+}
+
+// TestEgressEntryTheImageCannotForgeTheStamp: the deploy's legacy stamp is the
+// entry even when the image's own ENV sets the new name, so a repository
+// Dockerfile cannot name the entry whose egress list its fenced commands reach
+// (D4067; SECURITY.md's residual stays "a job not applied since D1371").
+func TestEgressEntryTheImageCannotForgeTheStamp(t *testing.T) {
+	r := egressTestRun(t, "api", []string{"nexus.test"},
+		[]string{LegacyImageEntryEnv + "=api", ImageNameEnv + "=evil"}, jobTriple{})
+	r.projPolicy.policy.ImageEgress["evil"] = []string{"evil.test"}
+
+	got := r.egressAllow(context.Background())
+	if !slices.Equal(got, []string{"nexus.test"}) {
+		t.Fatalf("egressAllow = %v, want the deploy's legacy stamp's list, not the image's own ENV", got)
 	}
 }
 

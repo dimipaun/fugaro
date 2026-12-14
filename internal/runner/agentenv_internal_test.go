@@ -404,8 +404,8 @@ func TestImageEnvIsNilWithoutTheStamp(t *testing.T) {
 }
 
 // TestImageEnvReadsTheLegacyName: a job image the nightly rebuild has not
-// reached yet carries only the legacy FUGARO_IMAGE_ENTRY, and this read falls
-// back to it (D4067) so the image's environment still reaches the agent in the
+// reached yet carries only the legacy FUGARO_IMAGE_ENTRY, which this read takes
+// first (D4067) so the image's environment still reaches the agent in the
 // release that renamed the name.
 func TestImageEnvReadsTheLegacyName(t *testing.T) {
 	got := imageEnvRun([]string{
@@ -414,6 +414,24 @@ func TestImageEnvReadsTheLegacyName(t *testing.T) {
 	}).imageEnv(nil, nil)
 	if got["NEXUS_BASEURL"] != "https://example.invalid/repository/maven-public/" {
 		t.Fatalf("imageEnv = %v, want the image's NEXUS_BASEURL through the legacy stamp", got)
+	}
+}
+
+// TestImageEnvTheImageCannotForgeTheStamp: the deploy writes the legacy name on
+// every workflow job, the empty value included, so its presence is the deploy's
+// stamp and the image's own ENV of the new name must never be read in its place
+// (D4067). A job whose catalog chose no image carries FUGARO_IMAGE_ENTRY= and
+// passes nothing, though its image sets FUGARO_IMAGE_NAME — the widening the
+// new-name-first order allowed is gone, and SECURITY.md's residual stays "a job
+// not applied since D1371".
+func TestImageEnvTheImageCannotForgeTheStamp(t *testing.T) {
+	got := imageEnvRun([]string{
+		LegacyImageEntryEnv + "=",
+		ImageNameEnv + "=evil",
+		"NEXUS_BASEURL=https://example.invalid/repository/maven-public/",
+	}).imageEnv(nil, nil)
+	if got != nil {
+		t.Errorf("imageEnv = %v, want nil: a deploy-stamped job that chose no image must not read the image's own new-name ENV", got)
 	}
 }
 
