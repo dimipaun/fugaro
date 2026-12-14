@@ -1257,6 +1257,7 @@ probe account carries predefined grants only).
 | 1101 | **The starter pull request through the act route** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1101**, release 1): `fugaro project repos add` on a Bitbucket checkout with no `fugaro.yaml` opens the starter pull request through the service, and no token appears in any output | See "Check 1101" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One pull request and one branch (closed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1102 | **`fugaro update` with a run in flight retires the git copies** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1102**, release 2): the run finishes, no job mounts `github-app-key`, and a second `fugaro update` removes the git copies from Secret Manager | See "Check 1102" below; **you** run it, at your own terminal, on a sandbox project, **never `belong`**; **no agent runs any step of it** | One small run, held open across two updates. **OWNER-RUN, NOT RUN.** |
 | 1120 | **A workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads** ([`docs/command-lists/`](command-lists/implementation-plan.md), its **Check 1120** and task **T9**; **T1**, **T2**, **T7**): after the command-lists release and `fugaro update`, `update`, `doctor` and `validate` each name a repository still on version 1 with T7's line; a version-1 command still runs unchanged; a three-item `test` list runs every item; a list whose first item sets `set -e` and fails stops there; a version-2 project layer of lists is accepted where one writing a string is refused; and a CLI from before the release refuses a version-2 repository with the `brew upgrade` line | See "Check 1120" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]` (refused in a coding agent's session; **never `belong`**); **no agent runs any step of it** | It reads `fugaro doctor`, `version` and `config show` and runs its own scratch documents through `sh`; **step 5 is the one row that attempts a launch** — with `--old-cli`, which a pre-release binary refuses before anything is charged, and the check refuses a `--old-cli` reporting the installed CLI's own version. Its one write is the `fugaro update` of step 1, in the checkout you name, the update you run anyway and idempotent. **OWNER-RUN, NOT RUN.** |
+| 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 
@@ -29566,3 +29567,39 @@ edited.
 `scripts/live-checks/check-1120-command-lists_test.sh`, which drives it against a fake `fugaro` — and, for
 step 5, a fake pre-release binary — on PATH with real local git checkouts (no cloud, no project, no run)
 and is run by `go test ./scripts`.
+
+## Check 1200: the 0.41.x update reads every repository of a Bitbucket-served project (a checkout whose base branch is `master`, never `belong`; run by you; NOT RUN)
+
+**Check 1200** is [`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md) (tasks **T1** to **T5**; #5495, #5496, #5497, #5499). It is **owner-run**, after 0.41.2, `brew upgrade` and one `fugaro update`, and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1200: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1200 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1200 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro version | grep -q '0\.41\.[2-9]\|0\.4[2-9]\|0\.[5-9]' || { echo "Check 1200 stopped: fugaro is older than 0.41.2 (brew upgrade)" >&2; exit 1; }
+[ "$(git rev-parse --abbrev-ref origin/HEAD 2>/dev/null)" = "origin/master" ] || { echo "Check 1200 stopped: run this from a checkout whose base branch is master" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1200 stopped: never belong" >&2; exit 1; }
+echo "Check 1200 ready"
+```
+
+**Setup.** A checkout of one repository of a Bitbucket-served project: base branch `master` (set project-wide with `fugaro settings set base_branch master --layer local`, not in `fugaro.yaml`), at least one enrolled repository whose `fugaro.yaml` names a profile from the published project layer, and at least one with no `.fugaro/recipes/` directory. Run every step from that checkout.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The layer is resolved.** `fugaro update 2>&1 | tee /tmp/check1200.txt`. **FACT:** the `checkout` line names every enrolled repository and carries no `unread`, and no line says `names profile`. **The failure is `unread: its fugaro.yaml is not valid: workflows.default.profile: names profile`.**
+2. **The recipes folder is confirmed absent.** **FACT:** the `secrets` line carries no `unread`, and no line says `its .fugaro/recipes/ could not be read`. **The failure is any repository without `.fugaro/recipes/` still listed as unread.**
+3. **The origin check reads the base branch.** **FACT:** `grep -c "couldn't check origin/main" /tmp/check1200.txt` prints `0`. **The failure is `couldn't check origin/main's fugaro.yaml` on a `master` checkout.**
+4. **An unread repository, if one remains, says why in one line.** `grep unread /tmp/check1200.txt`. **FACT:** each line ends with `HTTP <status>: <message>` and no request URL. **The failure is a cut line holding a method and a URL.** This step is vacuous when steps 1 and 2 pass.
+5. **A listing past one page is not refused.** `fugaro image build <entry>` for a Bitbucket catalog entry whose context is the root of a repository with more than 100 files (Check 1141's entry). **FACT:** the build is submitted and the output holds neither `request_refused` nor `path_malformed`. **The failure is a refusal on the second page (`page=` followed by a cursor).**
+6. **`--check` agrees.** `fugaro update --check`. **FACT:** no repository line reads `unread`. **The failure is any `unread`.**
+
+**Passes when:** steps 1, 2, 3, 5 and 6 pass; step 4 passes or is vacuous.
+
+**Fails when:** any step fails.
+
+**Restore.** `rm -f /tmp/check1200.txt`. Nothing else was written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
