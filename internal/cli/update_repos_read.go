@@ -440,7 +440,23 @@ func enrolledReadThrough(p gitprov.Provider) gitprov.Provider {
 	if !ok {
 		return p
 	}
-	return enrolledReads{Provider: p, contents: contents, tree: tree, commits: commits}
+	reads := enrolledReads{Provider: p, contents: contents, tree: tree, commits: commits}
+	if dirs, ok := p.(gitprov.DirLister); ok {
+		return enrolledDirReads{enrolledReads: reads, dirs: dirs}
+	}
+	return reads
+}
+
+// enrolledDirReads is enrolledReads for a provider that can also list one
+// directory level, which the reader uses to confirm a folder is absent.
+type enrolledDirReads struct {
+	enrolledReads
+	dirs gitprov.DirLister
+}
+
+func (r enrolledDirReads) Entries(ctx context.Context, dir, ref string) ([]gitprov.DirEntry, error) {
+	entries, err := r.dirs.Entries(ctx, dir, ref)
+	return entries, enrolledReadRefusal(err)
 }
 
 // enrolledReads is one repository read through the read mint.

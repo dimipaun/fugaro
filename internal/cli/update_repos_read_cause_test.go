@@ -95,3 +95,41 @@ func TestJobImagesUnreadNamesCause(t *testing.T) {
 		t.Errorf("mixed causes keep the general line: %q", many)
 	}
 }
+
+type entriesProvider struct {
+	gitprov.Provider
+	err error
+}
+
+func (entriesProvider) Contents(context.Context, string, string) ([]byte, error) { return nil, nil }
+func (entriesProvider) Tree(context.Context, string, string, gitprov.TreeLimit) ([]gitprov.TreeFile, error) {
+	return nil, nil
+}
+func (entriesProvider) Commit(context.Context, string) (string, error) { return "", nil }
+func (p entriesProvider) Entries(context.Context, string, string) ([]gitprov.DirEntry, error) {
+	return []gitprov.DirEntry{{Name: "a", Dir: true}}, p.err
+}
+
+type noEntriesProvider struct{ entriesProvider }
+
+func (noEntriesProvider) Entries() {}
+
+func TestEnrolledReadsForwardsEntries(t *testing.T) {
+	l, ok := enrolledReadThrough(entriesProvider{}).(gitprov.DirLister)
+	if !ok {
+		t.Fatal("the wrapped provider lost its directory listing")
+	}
+	got, err := l.Entries(context.Background(), "", "abc")
+	if err != nil || len(got) != 1 || got[0].Name != "a" {
+		t.Fatalf("Entries = %v, %v", got, err)
+	}
+	// A failure the service would not mint gets the same short reason as the other reads.
+	refusal := fmt.Errorf("%w: the service answered 403, refused: unverified_run_identity", github.ErrServiceRead)
+	l, _ = enrolledReadThrough(entriesProvider{err: refusal}).(gitprov.DirLister)
+	if _, err := l.Entries(context.Background(), "", "abc"); err == nil || err.Error() != enrolledReadRefusal(refusal).Error() {
+		t.Errorf("the refusal is not translated: %v", err)
+	}
+	if _, ok := enrolledReadThrough(noEntriesProvider{}).(gitprov.DirLister); ok {
+		t.Error("a provider with no listing was given one")
+	}
+}

@@ -31,9 +31,11 @@ package repofiles
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -307,7 +309,7 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 			r.Recipes = append(r.Recipes, File{Path: f.Path, Data: f.Data})
 		}
 		slices.SortFunc(r.Recipes, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-	case absent(err):
+	case absent(err), confirmedAbsent(ctx, p, recipe.RepoDir, commit):
 		// The folder is not there, which is the ordinary repository: most
 		// keep no recipes of their own.
 	default:
@@ -317,7 +319,7 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 	// asks for none pays no exchange beyond L8's read: the list is the one
 	// caller's own constants, and nothing a repository holds decides it.
 	for _, path := range extras {
-		e, err := readExtra(ctx, path, commit, contents, tree)
+		e, err := readExtra(ctx, path, commit, p, contents, tree)
 		if err != nil {
 			return failed(ctx, r, "its "+path+" could not be read", err)
 		}
@@ -333,7 +335,7 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 // update` asks for — a repository that pins no plugin and one that keeps no
 // backlog. The one error is a read that failed, which is the repository's own
 // and leaves it unread (D3306: half a repository is not a repository).
-func readExtra(ctx context.Context, path, commit string, contents gitprov.ContentsReader, tree gitprov.TreeReader) (Extra, error) {
+func readExtra(ctx context.Context, path, commit string, p gitprov.Provider, contents gitprov.ContentsReader, tree gitprov.TreeReader) (Extra, error) {
 	e := Extra{Path: path}
 	if strings.HasSuffix(path, "/") {
 		files, err := tree.Tree(ctx, path, commit, gitprov.TreeLimit{MaxFiles: MaxExtraFiles, MaxBytes: MaxExtraBytes})
@@ -343,7 +345,7 @@ func readExtra(ctx context.Context, path, commit string, contents gitprov.Conten
 				e.Files = append(e.Files, File{Path: under(path, f.Path), Data: f.Data})
 			}
 			slices.SortFunc(e.Files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
-		case absent(err):
+		case absent(err), confirmedAbsent(ctx, p, path, commit):
 		default:
 			return Extra{}, err
 		}
@@ -392,8 +394,68 @@ func failed(ctx context.Context, r Repo, what string, err error) (Repo, error) {
 	}
 	r.Branch, r.Head = "", ""
 	r.YAML, r.Recipes, r.Extra = nil, nil, nil
-	r.Unread = what + ": " + safetext.OneLine(err.Error())
+	r.Unread = what + ": " + safetext.OneLine(reason(err))
 	return r, nil
+}
+
+// reason is err as a reader of one line needs it. An HTTP failure is its status
+// and the host's message, without the method, the URL or the wrapping that the
+// line's own 200 characters would otherwise go on; any other error is its text.
+// An error that merely wraps a status with a sentence of its own keeps it.
+func reason(err error) string {
+	var se *httpjson.StatusError
+	if !errors.As(err, &se) || !strings.HasSuffix(err.Error(), se.Error()) {
+		return err.Error()
+	}
+	return "HTTP " + strconv.Itoa(se.Status) + ": " + statusMessage(se.Body)
+}
+
+// statusMessage is Bitbucket's error.message for its JSON error, and the class
+// for the credentials service's refusal, whose message is written for an
+// operator's log and never printed (internal/credsvc/wire.go). Anything else is
+// the body as it came.
+func statusMessage(body string) string {
+	var b struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal([]byte(body), &b) != nil || len(b.Error) == 0 {
+		return body
+	}
+	var bb struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(b.Error, &bb) == nil && bb.Message != "" {
+		return bb.Message
+	}
+	var class string
+	if json.Unmarshal(b.Error, &class) == nil && class != "" {
+		return class
+	}
+	return body
+}
+
+// confirmedAbsent reports that a listing of dir that failed with an error
+// absent does not match is a directory the repository does not hold, by listing
+// each parent one level at the same commit. Any failed or unavailable
+// confirmation is false, so the original failure stands and is never turned
+// into "no files" (D4170).
+func confirmedAbsent(ctx context.Context, p gitprov.Provider, dir, commit string) bool {
+	l, ok := p.(gitprov.DirLister)
+	if !ok {
+		return false
+	}
+	at := ""
+	for _, seg := range strings.Split(strings.Trim(dir, "/"), "/") {
+		entries, err := l.Entries(ctx, at, commit)
+		if err != nil {
+			return false
+		}
+		if !slices.ContainsFunc(entries, func(e gitprov.DirEntry) bool { return e.Name == seg && e.Dir }) {
+			return true
+		}
+		at = strings.TrimPrefix(at+"/"+seg, "/")
+	}
+	return false
 }
 
 // cannotRead is the one line a host that has no read of this kind gets. The
