@@ -3,20 +3,21 @@ package fence
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
 // rewritePasswdHome returns a copy of a passwd file's contents with the home
-// field of its uid-0 line set to home. Inside the fence the child runs as uid
-// 0 of its own user namespace, and a passwd that still names /root sends every
+// field of the line of uid set to home. Inside the fence the child runs as the
+// run's own uid, and a passwd that names another home for it sends every
 // reader that trusts it — Java's user.home above all — away from the home the
-// run actually uses (#5289).
+// run actually uses (#5289, F16).
 //
 // A home that would corrupt the line (unset, not absolute, or holding a field
-// separator or a newline) and a file with no uid-0 line are refused by name
+// separator or a newline) and a file with no line for uid are refused by name
 // rather than guessed at: the entry warns with it and runs the child with the
 // passwd it already has (F17).
-func rewritePasswdHome(data []byte, home string) ([]byte, error) {
+func rewritePasswdHome(data []byte, uid int, home string) ([]byte, error) {
 	if err := checkPasswdHome(home); err != nil {
 		return nil, err
 	}
@@ -26,14 +27,14 @@ func rewritePasswdHome(data []byte, home string) ([]byte, error) {
 		// and SplitN keeps a gecos that itself holds a colon in the shell
 		// field rather than shifting the line.
 		fields := strings.SplitN(line, ":", 7)
-		if len(fields) < 7 || fields[2] != "0" {
+		if len(fields) < 7 || fields[2] != strconv.Itoa(uid) {
 			continue
 		}
 		fields[5] = home
 		lines[i] = strings.Join(fields, ":")
 		return []byte(strings.Join(lines, "")), nil
 	}
-	return nil, errors.New("fence: the passwd file has no uid-0 line, so its home is left as it is")
+	return nil, fmt.Errorf("fence: the passwd file has no line for uid %d, so its home is left as it is", uid)
 }
 
 // checkPasswdHome refuses a home a passwd line cannot carry. An empty home is

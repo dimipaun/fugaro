@@ -454,3 +454,72 @@ func skipWithoutFence(t *testing.T) {
 		t.Skipf("this kernel cannot give the fence: %v", err)
 	}
 }
+
+// uidProbeEnv names the file the child of the run-user tests writes its uid to.
+const uidProbeEnv = "FUGARO_TEST_FENCE_UID_LOG"
+
+// TestUIDProbe is that child.
+func TestUIDProbe(t *testing.T) {
+	path := os.Getenv(uidProbeEnv)
+	if path == "" {
+		t.Skip("started only as a child of the fence's run-user tests")
+	}
+	if err := os.WriteFile(path, []byte(fmt.Sprint(os.Getuid())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func skipAsRoot(t *testing.T) {
+	t.Helper()
+	if os.Getuid() == 0 {
+		t.Skip("the run user is root here, so uid 0 is the right answer")
+	}
+}
+
+func uidChild(t *testing.T, o Options) string {
+	t.Helper()
+	log := filepath.Join(t.TempDir(), "uid")
+	child := entryArgvFor(t, o, []string{"--", os.Args[0], "-test.run=^TestUIDProbe$"})
+	code, stderr := runEntryNS(t, fenceNamespaces(t, o), child, os.Getenv("PATH"), filepath.Join(t.TempDir(), "none"), []string{uidProbeEnv + "=" + log})
+	if code != 0 {
+		t.Fatalf("the entry exited %d, want 0: %s", code, stderr)
+	}
+	return strings.TrimSpace(readLog(t, log))
+}
+
+// TestTheFencedChildRunsAsTheRunUser: the runner's uid, not the namespace's 0.
+func TestTheFencedChildRunsAsTheRunUser(t *testing.T) {
+	skipWithoutFence(t)
+	skipAsRoot(t)
+	if got, want := uidChild(t, Options{}), fmt.Sprint(os.Getuid()); got != want {
+		t.Errorf("the fenced child ran as uid %s, want the run user's %s", got, want)
+	}
+}
+
+// TestAKeepNetworkChildRunsAsTheRunUser is the same for the fence that keeps
+// the caller's network.
+func TestAKeepNetworkChildRunsAsTheRunUser(t *testing.T) {
+	skipWithoutFence(t)
+	skipAsRoot(t)
+	if got, want := uidChild(t, Options{KeepNetwork: true}), fmt.Sprint(os.Getuid()); got != want {
+		t.Errorf("the keep-network child ran as uid %s, want the run user's %s", got, want)
+	}
+}
+
+// TestTheFencesServicesRunAsTheRunUser: the services script runs as the run
+// user, and the child still reaches its own loopback.
+func TestTheFencesServicesRunAsTheRunUser(t *testing.T) {
+	skipWithoutFence(t)
+	skipAsRoot(t)
+	log := filepath.Join(t.TempDir(), "services.log")
+	bin := t.TempDir()
+	writeScript(t, filepath.Join(bin, "fugaro-services"), `id -u >> "$`+servicesLogEnv+`"`)
+	argv := []string{"--services", "postgres", "--", os.Args[0], "-test.run=^TestLoopbackProbe$"}
+	code, stderr := runEntryNS(t, Namespaces(), argv, bin+":"+os.Getenv("PATH"), log, []string{loopbackProbeEnv + "=1"})
+	if code != 0 {
+		t.Fatalf("the entry exited %d, want 0: %s", code, stderr)
+	}
+	if got, want := strings.TrimSpace(readLog(t, log)), fmt.Sprint(os.Getuid()); got != want {
+		t.Errorf("the services ran as uid %s, want the run user's %s", got, want)
+	}
+}

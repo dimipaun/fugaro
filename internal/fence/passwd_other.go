@@ -3,4 +3,4 @@
 package fence
 
 // bindPasswdHome has nothing to bind: the fence only runs where unshare does.
-func bindPasswdHome(string) error { return nil }
+func bindPasswdHome(string, int) error { return nil }
