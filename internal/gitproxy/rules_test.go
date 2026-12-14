@@ -703,7 +703,12 @@ func TestRulesRESTAllowList(t *testing.T) {
 		},
 		{
 			name: "a page that is not a number", method: "GET",
-			path:   "/repositories/acme/sandbox/pullrequests/16/comments?page=next",
+			path:   "/repositories/acme/sandbox/pullrequests/16/comments?page=a.b",
+			reason: ReasonCallNotAllowed,
+		},
+		{
+			name: "a page cursor over 64 characters", method: "GET",
+			path:   "/repositories/acme/sandbox/pullrequests/16/comments?page=" + strings.Repeat("a", 65),
 			reason: ReasonCallNotAllowed,
 		},
 	}
@@ -1245,4 +1250,71 @@ func TestClassifyRefusesTrailingSlashElsewhere(t *testing.T) {
 	}
 	refusedClass(t, http.MethodPost, "https://x/ws/repo/git-upload-pack/")
 	refusedClass(t, http.MethodPost, r+"/src/abc123/")
+}
+
+const srcPage = "https://x/2.0/repositories/ws/repo/src/abc123/?max_depth=100&pagelen=100&page="
+
+func TestClassifySrcListingCursorPage(t *testing.T) {
+	for _, page := range []string{"67sER", "2", "a-b_C9", strings.Repeat("a", 64)} {
+		req := classify(t, http.MethodGet, srcPage+page)
+		if req.Call != CallSrcRead || !req.Listing || req.Rev != "abc123" {
+			t.Errorf("page=%s = %+v, want a src listing", page, req)
+		}
+	}
+}
+
+func TestValidParamPageCursor(t *testing.T) {
+	for _, v := range []string{"67sER", "a-b_C9", "1", strings.Repeat("Z", 64)} {
+		if err := validParam("page", v); err != nil {
+			t.Errorf("page %q refused: %v", v, err)
+		}
+	}
+	for _, v := range []string{"", strings.Repeat("a", 65), "a.b", "a/b", "a\\b", "a%2Fb", "a%2fb", "a b", "a+b", "a&x=1", "a?b", "a#b", "a=b", "..", "a:b", "a;b", "a\x00b", "a\nb", "\u00e9"} {
+		if err := validParam("page", v); err == nil {
+			t.Errorf("page %q accepted", v)
+		}
+	}
+	for _, name := range []string{"pagelen", "max_depth"} {
+		for _, v := range []string{"67sER", "a-b", "1234567890"} {
+			if err := validParam(name, v); err == nil {
+				t.Errorf("%s %q accepted, want digits only", name, v)
+			}
+		}
+		if err := validParam(name, "100"); err != nil {
+			t.Errorf("%s=100 refused: %v", name, err)
+		}
+	}
+}
+
+func TestClassifyRefusesBadListingCursor(t *testing.T) {
+	for _, page := range []string{"a.b", "a%2Fb", "a%252Fb", "..", "a%00b", "a%0d%0a", "a&page=b", "a%26x%3D1", "a%3Fb", "a%23b", "a+b", "a%20b", strings.Repeat("a", 65), ""} {
+		if got := refusedClass(t, http.MethodGet, srcPage+page); got != ReasonCallNotAllowed {
+			t.Errorf("page=%q refused as %q, want %q", page, got, ReasonCallNotAllowed)
+		}
+	}
+	// the cursor is for the listing parameters of a src read only
+	for _, u := range []string{
+		"https://x/2.0/repositories/ws/repo/src/abc123/?page=67sER&q=x",
+		"https://x/2.0/repositories/ws/repo/refs/branches?page=a.b",
+	} {
+		refusedClass(t, http.MethodGet, u)
+	}
+}
+
+func TestClassifyListingKeepsTheRealRefusal(t *testing.T) {
+	if got := refusedClass(t, http.MethodGet, "https://x/2.0/repositories/ws/repo/src/abc123/?pagelen=x"); got != ReasonCallNotAllowed {
+		t.Errorf("a bad listing query refused as %q, want %q", got, ReasonCallNotAllowed)
+	}
+	if got := refusedClass(t, http.MethodGet, "https://x/2.0/repositories/ws/repo/src/abc123/?page=67sER&bogus=1"); got != ReasonCallNotAllowed {
+		t.Errorf("an unknown listing parameter refused as %q, want %q", got, ReasonCallNotAllowed)
+	}
+	for _, u := range []string{
+		"https://x/2.0/repositories/ws/repo/src//",
+		"https://x/2.0/repositories/ws/repo/src/abc123//?page=67sER",
+		"https://x/2.0/repositories/ws/repo/pullrequests/1/",
+	} {
+		if got := refusedClass(t, http.MethodGet, u); got != ReasonPathMalformed {
+			t.Errorf("%s refused as %q, want %q", u, got, ReasonPathMalformed)
+		}
+	}
 }
