@@ -987,6 +987,18 @@ type Server struct {
 	// set and no other. It is read once per call by ServeHTTP and is never
 	// consulted by a private route.
 	mobile *mobileMount
+	// poolWarnMu guards the two fields below: the memo behind the warning the
+	// chain path writes about a pool member the bundle does not hold (R3,
+	// D4152). The walk is concurrent, so the memo is guarded.
+	poolWarnMu sync.Mutex
+	// poolWarnBundle is the bundle PARSE poolWarned belongs to, compared by
+	// pointer identity: BundleLoader.Load answers a fresh *Bundle after each
+	// re-parse (every BundleCacheTTL), and a member is warned about at most once
+	// per parse.
+	poolWarnBundle *Bundle
+	// poolWarned is the absent pool members already warned about for that parse,
+	// by name, so one member writes one line per parse.
+	poolWarned map[string]bool
 }
 
 // NewServer validates cfg and returns the service.
