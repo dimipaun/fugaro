@@ -854,11 +854,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	for _, want := range []string{
-		"`config/policy/repos/$slug` holding the **names** of its admitted accounts",
-		"each repository an account admits gets a child",
-		"an account whose own list reaches no enrolled repository gets no child and admits nothing a run reads",
-		"is written **before** the shared node while the widening half follows it",
-		"leaves the installation tighter than the config asked and never looser",
+		"A publish writes no per-repository record; an account's reach is its own `claude_accounts.<n>.allow_data_to` and nothing a profile or a repository names",
 		"The diff also **warns** when the node it wrote carries a member an older",
 		"`routing.claude.via: cascade`, which stops those **and**",
 		"refuses to **turn the credentials cascade off**",

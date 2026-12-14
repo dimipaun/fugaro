@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/craft"
+	"github.com/dimipaun/fugaro/internal/engine"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -528,8 +529,8 @@ func levelsBlockAsk(name string, l *config.ReviewLevels) string {
 // Cloud.ReviewLevels): a reviewer arm outside the core decides which model to
 // run by what the run will run, and an answer resolved a second way there
 // would be that planner's reading of these rules rather than the run's own.
-func launchReviewLevelsAsk(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, recipeUnknown bool, warn io.Writer) (string, error) {
-	res := launchResolve(ctx, env, spec, cfg, rcp, warn)
+func launchReviewLevelsAsk(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, recipeUnknown bool, warn io.Writer, engineAsked bool) (string, error) {
+	res := launchResolve(ctx, env, spec, cfg, rcp, warn, engineAsked)
 	levels, floor, raised, err := res.levels, res.floor, res.raised, res.err
 	if err != nil {
 		// Nothing is asked of the image and no task is written: the launch is
@@ -563,10 +564,12 @@ type launchResolution struct {
 	raised   bool
 	err      error
 	craftErr error
+	// lineup is the engine's models, which the run's grant must cover (D4136).
+	lineup config.Crafts
 }
 
-func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer) (config.Levels, []policy.Level, bool, error) {
-	r := launchResolve(ctx, env, spec, cfg, rcp, warn)
+func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer, engineAsked bool) (config.Levels, []policy.Level, bool, error) {
+	r := launchResolve(ctx, env, spec, cfg, rcp, warn, engineAsked)
 	return r.levels, r.floor, r.raised, r.err
 }
 
@@ -581,7 +584,7 @@ func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg
 // A cloud with no project config (CloudOverBucket) has no database to read a
 // policy node from and no provider table: it resolves with no floor and no
 // providers rather than reaching for the config it does not have.
-func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer) launchResolution {
+func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer, engineAsked bool) launchResolution {
 	rigorCfg := cfg.RigorConfig()
 	req := spec.RigorRequest(spec.Paths)
 	mode := rigor.Resolve(rigorCfg, req).Level
@@ -616,6 +619,17 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	// defaults both arrive, and the published node — so a craft model the run
 	// would be refused for is refused here, before a task is written.
 	cr := craftsOf(launchCraftLayers(cfg, node, foundNode))
+	// The engine (docs/engines/spec.md, D4124): the name this task carries —
+	// --engine, or the one a --pr follow-up kept — resolved against the
+	// published node's catalog with the same engine.Resolve the run reaches
+	// (T3, T5), and its lineup written over the crafts before the checks below
+	// read them, so a launch judges the models the run will use (D4136). A name
+	// the catalog does not hold is refused here, before anything is written.
+	name, lineup, engineErr := launchEngine(node, foundNode, spec, engineAsked)
+	if engineErr != nil {
+		return launchResolution{craftErr: engineErr, raised: fromTask || fromSwitch, floor: floor}
+	}
+	launchEngineCrafts(&cr, name, lineup, engineNodeCatalog(node, foundNode))
 	claimed := providers
 	if _, c, _ := layerRoutes(env.lc, cfg.Layer, spec.Repo); c != nil {
 		claimed = c
@@ -630,7 +644,7 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	// gives: the resolution reads the crafts' models (CraftModels) so that its
 	// refusals name the craft key that wrote a model, and what the run reads is
 	// the set of slots its own write fills.
-	read := launchCraftsRead(cr, launchCraftWrites(cfg, cr, in, launchCatalogDefault(spec)))
+	read := launchCraftsRead(cr, launchCraftWrites(cfg, cr, in, launchCatalogDefault(spec), lineup))
 	if fromTask || fromSwitch {
 		// Cloned: ReviewFloor hands out the policy's own slice, and appending
 		// to it would write the forced level into the merged policy.
@@ -658,7 +672,16 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 		// D1628) and the node is that config published, so a name the node carries
 		// is a name this config holds — and this is the read slipCredentialNames
 		// makes for the same half, for the same reason.
-		if ps := craftModelProblems(cfg, env.lc, spec.Repo, claimed, launchFileSubject, read); len(ps) > 0 {
+		ps := craftModelProblems(cfg, env.lc, spec.Repo, claimed, launchFileSubject, read)
+		// F23's rule at the launch (D1637): a craft the run reads whose access
+		// names a pool is admitted only if every member serves the model the
+		// craft runs, the check the run's own bootstrap makes
+		// (internal/runner's checkPoolModels). It is judged here, and not only
+		// at the run, because an engine's model — or a craft's — that no member
+		// of the pool can serve is a run that would spend its first stages and
+		// then stop, after the job was paid for.
+		ps = append(ps, launchPoolModelProblems(cfg, env.lc, claimed, read)...)
+		if len(ps) > 0 {
 			lines := make([]string, 0, len(ps))
 			for _, p := range ps {
 				lines = append(lines, p.String())
@@ -667,7 +690,7 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 				strings.Join(lines, "; "))
 		}
 	}
-	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr}
+	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr, lineup: lineup}
 }
 
 // launchCraftsRead is the crafts whose model the run this launch resolved
@@ -723,15 +746,227 @@ func launchCraftsRead(cr craftResolution, written map[string]bool) []config.Craf
 // one the run takes before it resolves the levels — the resolution below is the
 // launch's, with the task's forced levels in it, and the run's write precedes
 // every forcing (internal/runner's resolveLevels).
-func launchCraftWrites(cfg *config.Config, cr craftResolution, in config.LevelInputs, derived bool) map[string]bool {
+func launchCraftWrites(cfg *config.Config, cr craftResolution, in config.LevelInputs, derived bool, lineup config.Crafts) map[string]bool {
 	run := *cfg
 	run.Agent.Levels = launchLevelsCopy(cfg.Agent.Levels)
 	written := runner.WriteCraftRoles(&run, cr.eff, in.Recipe)
 	in.Config, in.CatalogDefault = &run, derived
-	for name := range runner.WriteCraftLevels(&run, cr.eff, runner.CraftLevelsRunning(in)) {
+	running := runner.CraftLevelsRunning(in)
+	for name := range runner.WriteCraftLevels(&run, cr.eff, running) {
 		written[name] = true
 	}
+	// The engine's own level write (D4136): a lineup's level crafts go into the
+	// running levels only, and they overwrite a level's own model rather than
+	// giving way to it. WriteCraftLevels cannot be that write — it skips a
+	// level a layer already gave a model — so the engine's crafts are placed
+	// here, and the set the run reads carries them: the check below judges the
+	// engine's models exactly where the run will use them.
+	for cn, level := range launchEngineLevels {
+		if lineup.Of(cn).Model == "" || !running[level] {
+			continue
+		}
+		if m := cr.eff[cn].Model; m != "" {
+			launchSetLevelModel(&run, level, m)
+			written[cn] = true
+		}
+	}
 	return written
+}
+
+// launchEngineLevels maps an engine's level crafts to the review level whose
+// slot the engine's own write reaches (D4136). It mirrors the runner's own
+// mapping (internal/runner's WriteCraftLevels over stageLevel), kept in step by
+// hand as launchCraftLayers is: the first-line review is level 1's, the senior
+// review level 2's and the security review level 3's. The coder and the merge
+// judge are the role slots' and are written by WriteCraftRoles above.
+var launchEngineLevels = map[string]policy.Level{
+	config.CraftReview:         policy.LevelL1,
+	config.CraftSeniorReview:   policy.LevelL2,
+	config.CraftSecurityReview: policy.LevelL3,
+}
+
+// launchSetLevelModel writes a model into one level's block of a configuration
+// a launch holds, allocating the block: the write the engine's own step makes
+// (D4136), overwriting a level's model where WriteCraftLevels would skip it.
+func launchSetLevelModel(cfg *config.Config, level policy.Level, model string) {
+	b := &cfg.Agent.Levels.L1
+	switch level {
+	case policy.LevelL2:
+		b = &cfg.Agent.Levels.L2
+	case policy.LevelL3:
+		b = &cfg.Agent.Levels.L3
+	}
+	if *b == nil {
+		*b = &config.LevelSetting{}
+	}
+	(*b).Model = model
+}
+
+// launchEngine resolves the engine this launch's task settles on and its
+// lineup (docs/engines/spec.md, D4124): the name the task carries — --engine,
+// or the one a --pr follow-up kept — resolved against the published node's
+// catalog with the same engine.Resolve the run reaches, so the launch's checks
+// judge the models the run will use.
+//
+// A task that carries a name the catalog does not hold is refused here, before
+// anything is written: a request's name is the caller's, so the resolver
+// reports it whether or not the catalog holds it (D4130), and a carried name
+// the catalog has since dropped is refused the same way (D4137). engineAsked
+// tells the two apart, so the refusal names the cause it has: a name this
+// launcher was told on the command line, or one the run this launch continues
+// recorded and the project has published no longer. "" resolves the project's
+// own engine — the answer the run will reach — and is no engine at all for a
+// project whose catalog or picks name none.
+func launchEngine(node *projectpolicy.Policy, found bool, spec *task.Spec, engineAsked bool) (string, config.Crafts, error) {
+	cfg := engine.Config{Catalog: engineNodeCatalog(node, found)}
+	if found && node != nil && node.Engine != nil {
+		cfg.Project, cfg.ProjectRepos, cfg.ProjectAreas = node.Engine.Default, node.Engine.Repos, node.Engine.Areas
+	}
+	res, lineup := engine.Resolve(cfg, engine.Request{Engine: spec.Engine, Repo: spec.Repo, Paths: spec.Paths})
+	if spec.Engine != "" {
+		if _, ok := cfg.Catalog[spec.Engine]; !ok {
+			return "", config.Crafts{}, unknownEngineErr(spec.Engine, cfg.Catalog, engineAsked)
+		}
+	}
+	if res.Name == "" {
+		return "", config.Crafts{}, nil
+	}
+	return res.Name, lineup, nil
+}
+
+// engineNodeCatalog is the project's engines as the published node carries
+// them, nil for a node the launch could not read — which is no catalog, the
+// fail-closed reading every other node-backed answer takes.
+func engineNodeCatalog(node *projectpolicy.Policy, found bool) config.Engines {
+	if !found || node == nil {
+		return nil
+	}
+	return node.Engines
+}
+
+// unknownEngineErr is the refusal a task's engine name gets when the published
+// catalog does not hold it: one line naming the catalog's engines, which is what
+// a caller fixes the name from. It says which name it is judging — the one
+// --engine was given, or one a --pr follow-up carried from the run before it —
+// because the fix differs: a flag a launcher typed can be dropped, a name the
+// pull request's runs recorded cannot be dropped by anyone, and a refusal that
+// told its reader to drop nothing would be naming a cause that is not there.
+func unknownEngineErr(name string, cat config.Engines, asked bool) error {
+	names := make([]string, 0, len(cat))
+	for n := range cat {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	held := strings.Join(names, ", ")
+	switch {
+	case asked && held == "":
+		return userErr("--engine %s: the project's published catalog holds no engines — define one in the project layer, or drop --engine", name)
+	case asked:
+		return userErr("--engine %s: the project's published catalog holds %s — pass --engine with one of them, or drop --engine", name, held)
+	case held == "":
+		return userErr("the pull request's runs recorded engine %q, and the project's published catalog holds no engines — define one in the project layer", name)
+	default:
+		return userErr("the pull request's runs recorded engine %q, which the project's published catalog no longer holds — pass --engine with one of %s", name, held)
+	}
+}
+
+// launchEngineCrafts writes the engine's lineup over the crafts a launch
+// resolved, keeping each craft's access — an engine names models and never a
+// credential (D4131), so the credential or pool a craft's calls go out on stays
+// the project's and the engine's model is judged against it. A craft the
+// lineup gives no model is left as the layers resolved it.
+//
+// A model is reported at the engine key that wrote it: the craft's own entry,
+// or, where the engine leaves it out and it comes from the craft this one
+// follows (D4120), that craft's entry — the same rule craftModelWrittenAt
+// applies to the layers, and for the same reason: a reader sent to a key the
+// engine does not write is being sent to the wrong line.
+func launchEngineCrafts(cr *craftResolution, name string, lineup config.Crafts, cat config.Engines) {
+	if name == "" {
+		return
+	}
+	raw := engineRawCrafts(cat, name)
+	for _, cn := range config.CraftNames {
+		m := lineup.Of(cn).Model
+		if m == "" {
+			continue
+		}
+		cr.models[cn] = m
+		e := cr.eff[cn]
+		e.Model, e.ModelFrom = m, craft.SourceProject
+		cr.eff[cn] = e
+		path := "defaults.engines." + name + ".crafts." + engineModelOwner(raw, cn) + ".model"
+		for i := range cr.crafts {
+			if cr.crafts[i].Craft == cn {
+				cr.crafts[i].Model, cr.crafts[i].Path = m, path
+			}
+		}
+	}
+}
+
+// engineRawCrafts is an engine's crafts with `extends` applied once, craft by
+// craft, and nothing inherited between crafts: what launchEngineCrafts reads to
+// name the key that wrote a craft's model. A name the catalog does not hold
+// yields nothing.
+func engineRawCrafts(cat config.Engines, name string) map[string]string {
+	e, ok := cat[name]
+	if !ok {
+		return nil
+	}
+	out := map[string]string{}
+	if parent, ok := cat[e.Extends]; ok && e.Extends != "" {
+		for c, cc := range parent.Crafts {
+			out[c] = cc.Model
+		}
+	}
+	for c, cc := range e.Crafts {
+		out[c] = cc.Model
+	}
+	return out
+}
+
+// engineModelOwner is the craft whose own entry in raw holds cn's model: cn
+// itself, or the craft it follows (config.CraftParent) where the engine left it
+// out — the chain lineupOf's inheritance fills. It returns cn when the chain
+// holds nothing, which a non-empty lineup model rules out.
+func engineModelOwner(raw map[string]string, cn string) string {
+	for owner := cn; owner != ""; owner = config.CraftParent(owner) {
+		if raw[owner] != "" {
+			return owner
+		}
+	}
+	return cn
+}
+
+// launchPoolModelProblems is F23's rule at the launch (D1637): a craft the run
+// reads whose access names a pool is admitted only if every member serves the
+// model the craft runs, and each member that does not is refused by name, at the
+// craft's own access key — the same check and the same key the run's own
+// bootstrap reaches (internal/runner's checkPoolModels). providers are the
+// run's own route set (the claimed half), because a member that would serve the
+// model through a provider the repository is not admitted to is a member this
+// repository has no route for.
+//
+// A configuration that is not this installation's own project judges nothing,
+// the guard craftModelProblems carries for the same reason: another project's
+// credentials and pools are not this file's to be refused by.
+func launchPoolModelProblems(cfg *config.Config, lc *localcfg.Config, providers map[string]config.ModelProvider, crafts []config.CraftModel) []config.Problem {
+	if cfg == nil || lc == nil || lc.Name != cfg.Project {
+		return nil
+	}
+	var ps []config.Problem
+	for _, c := range crafts {
+		if c.Access == "" || c.Model == "" {
+			continue
+		}
+		for _, p := range lc.Pools {
+			if p.Name == c.Access {
+				ps = append(ps, config.PoolModelProblems(p, lc.Credentials, c.Model, providers, policy.CraftAccessKey(c.Craft))...)
+				break
+			}
+		}
+	}
+	return ps
 }
 
 // launchLevelsCopy clones the three level blocks, nil for a level no layer
