@@ -74,14 +74,19 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 	defer env.Close()
 
 	// Step 5: the secret, project-wide, as a new version of the secret this
-	// run's type owns — resolved from the flag AND from the type the config
-	// declares the name with, so a re-run without --type still writes the
-	// credential's own container (accountsAddSecretType). It runs after the local
-	// config and not before it because projectWideAccepted refuses a name whose
-	// allow_data_to lists no repository: the field has to exist first (spec §2.2
-	// step 5).
-	secret := accountsAddSecretName(name, accountsAddSecretType(after, name, typ))
-	version, value, err := accountsAddStoreSecret(run, cmd, env, after, name, accountsAddSecretType(after, name, typ), secret)
+	// run's type owns. It runs after the local config and not before it because
+	// projectWideAccepted refuses a name whose allow_data_to lists no repository:
+	// the field has to exist first (spec §2.2 step 5).
+	//
+	// The type is resolved ONCE, from the flag AND from the type the config
+	// declares the name with, and every half below judges the RESOLVED type: a
+	// re-run of an anthropic key credential carries no --type, and a guard on the
+	// raw flag would call it a Claude account and write its API key into the
+	// claude-oauth-token-<name> entry a profile job is served as the Claude OAuth
+	// token (accountsAddSecretType).
+	typ = accountsAddSecretType(after, name, typ)
+	secret := accountsAddSecretName(name, typ)
+	version, value, err := accountsAddStoreSecret(run, cmd, env, after, name, typ, secret)
 	if err != nil {
 		return err
 	}
