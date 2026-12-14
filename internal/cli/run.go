@@ -6749,10 +6749,15 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 // and this read asks about no model the refusal did not already cover.
 func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config) []string {
 	recipe, _ := launchRecipeForLevels(ctx, spec)
-	if r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false); r.err == nil {
-		return []string{r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model}
-	}
+	r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false)
+	// The engine's write overwrites a running level's model and its coder fills a role, so its models are called whatever the resolution returns.
 	var models []string
+	for _, cn := range config.CraftNames {
+		models = append(models, r.lineup.Of(cn).Model)
+	}
+	if r.err == nil {
+		return append(models, r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model)
+	}
 	for _, level := range []*config.LevelSetting{cfg.Agent.Levels.L1, cfg.Agent.Levels.L2, cfg.Agent.Levels.L3} {
 		if level != nil {
 			models = append(models, level.Model)

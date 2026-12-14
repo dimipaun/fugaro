@@ -3,13 +3,17 @@ package cli
 //fugaro:labels run
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // The tests here pin T4 of docs/engines/implementation-plan.md: `fugaro run
@@ -302,5 +306,28 @@ func TestFollowUpRemovedEngineIsRefused(t *testing.T) {
 	}
 	if storedTask(t, f) {
 		t.Error("the refused follow-up stored its task")
+	}
+}
+
+// TestLaunchRunModelsCarryTheEnginesModels: the grant, the routing gate and the
+// pool gate read launchRunModels, so an engine's coder model and a level craft
+// model it writes over a level's own must be in it: a grant without the source
+// of one is refused by the credentials service mid-run, after the job is paid.
+func TestLaunchRunModelsCarryTheEnginesModels(t *testing.T) {
+	noAgentSession(t)
+	f := newCloudFixture(t)
+	env := fileEnv(t, f)
+	env.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{
+		Engines: config.Engines{"fast": {Crafts: map[string]config.Craft{
+			config.CraftCoder:        {Model: "claude-fable-5-1"},
+			config.CraftSeniorReview: {Model: "claude-opus-5"},
+		}}},
+	}}
+	spec := &task.Spec{Version: 1, Repo: "acme/app", Engine: "fast"}
+	models := launchRunModels(context.Background(), env, spec)
+	for _, want := range []string{"claude-fable-5-1", "claude-opus-5"} {
+		if !slices.Contains(models, want) {
+			t.Errorf("launchRunModels = %v, want the engine's %s in it", models, want)
+		}
 	}
 }

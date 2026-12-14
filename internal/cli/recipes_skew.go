@@ -564,6 +564,8 @@ type launchResolution struct {
 	raised   bool
 	err      error
 	craftErr error
+	// lineup is the engine's models, which the run's grant must cover (D4136).
+	lineup config.Crafts
 }
 
 func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer, engineAsked bool) (config.Levels, []policy.Level, bool, error) {
@@ -688,7 +690,7 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 				strings.Join(lines, "; "))
 		}
 	}
-	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr}
+	return launchResolution{levels: levels, floor: floor, raised: fromTask || fromSwitch, err: err, craftErr: craftErr, lineup: lineup}
 }
 
 // launchCraftsRead is the crafts whose model the run this launch resolved
