@@ -794,8 +794,7 @@ func reuseStored(ctx context.Context, env *cloudEnv, slug string, o *runOptions,
 // (safetext.Field, task.MaxTitleRunes, task.TitleProblem); "" only when the run
 // really carries nothing to name it by.
 func chainTitle(prev *task.Spec) string {
-	line := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(prev.TitleLine()), "# Task:"))
-	title := safetext.Field(line)
+	title := safetext.Field(strings.TrimSpace(prev.TitleLine()))
 	if r := []rune(title); len(r) > task.MaxTitleRunes {
 		title = strings.TrimSpace(string(r[:task.MaxTitleRunes]))
 	}
