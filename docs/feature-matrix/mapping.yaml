@@ -344,6 +344,8 @@ excluded:
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: engines
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
+  - spec: account-token-bundle
+    reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: project-wide-repo-keys
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: catalog-downloads-mirror
