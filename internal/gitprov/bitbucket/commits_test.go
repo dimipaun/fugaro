@@ -495,3 +495,52 @@ func TestCommitUppercaseHexThroughRefs(t *testing.T) {
 		t.Error("the commit endpoint was asked for an uppercase ref")
 	}
 }
+
+// TestEntriesListsOneLevel: the names directly under a directory and whether
+// each is a directory, asked for with no max_depth.
+func TestEntriesListsOneLevel(t *testing.T) {
+	f := newCommitsServer(t)
+	f.routes[srcBase+".fugaro/?pagelen=100"] = commitsReply{status: 200, ctype: "application/json",
+		body: `{"values": [{"path": ".fugaro/recipes", "type": "commit_directory"}, {"path": ".fugaro/notes.md", "type": "commit_file", "size": 3}]}`}
+	var _ gitprov.DirLister = f.provider(t)
+	got, err := f.provider(t).Entries(ctx, ".fugaro", commitSHA)
+	if err != nil {
+		t.Fatalf("Entries: %v", err)
+	}
+	want := []gitprov.DirEntry{{Name: "recipes", Dir: true}, {Name: "notes.md"}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("Entries = %v, want %v", got, want)
+	}
+}
+
+// TestEntriesFollowsACursorPage: the root is listed with its trailing slash,
+// and the body's next page is read through PagePath.
+func TestEntriesFollowsACursorPage(t *testing.T) {
+	f := newCommitsServer(t)
+	f.routes[srcBase+"?pagelen=100"] = commitsReply{status: 200, ctype: "application/json",
+		body: `{"values": [{"path": "a", "type": "commit_file"}]` +
+			f.srcNext("/repositories/acme/web/src/"+commitSHA+"/?pagelen=100&page=2") + `}`}
+	f.routes[srcBase+"?pagelen=100&page=2"] = commitsReply{status: 200, ctype: "application/json",
+		body: `{"values": [{"path": ".fugaro", "type": "commit_directory"}]}`}
+	got, err := f.provider(t).Entries(ctx, "", commitSHA)
+	if err != nil {
+		t.Fatalf("Entries: %v", err)
+	}
+	if len(got) != 2 || got[0].Name != "a" || got[0].Dir || got[1].Name != ".fugaro" || !got[1].Dir {
+		t.Fatalf("Entries = %v, want a then .fugaro/", got)
+	}
+}
+
+// TestEntriesReadsNoFile: only listing requests are made, whatever the
+// listing holds.
+func TestEntriesReadsNoFile(t *testing.T) {
+	f := newCommitsServer(t)
+	f.routes[srcBase+"ci/?pagelen=100"] = commitsReply{status: 200, ctype: "application/json",
+		body: `{"values": [{"path": "ci/a", "type": "commit_file", "size": 1}]}`}
+	if _, err := f.provider(t).Entries(ctx, "ci", commitSHA); err != nil {
+		t.Fatalf("Entries: %v", err)
+	}
+	if len(f.seen) != 1 || f.asked(srcBase+"ci/a") {
+		t.Fatalf("requests = %v, want the one listing", f.seen)
+	}
+}

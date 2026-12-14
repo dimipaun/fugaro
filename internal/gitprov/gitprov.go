@@ -354,6 +354,20 @@ type TreeReader interface {
 	Tree(ctx context.Context, path, ref string, limit TreeLimit) ([]TreeFile, error)
 }
 
+// DirLister is implemented by a provider that can name what is directly under
+// one directory at one commit without reading a file: dir is repository-
+// relative ("" is the root) and ref the commit the caller resolved. It is not
+// part of Provider, for TreeReader's own reason.
+type DirLister interface {
+	Entries(ctx context.Context, dir, ref string) ([]DirEntry, error)
+}
+
+// DirEntry is one name directly under a listed directory.
+type DirEntry struct {
+	Name string
+	Dir  bool
+}
+
 // TreeFile is one file of a tree read: its path relative to the directory that
 // was read, and its bytes. A file of no bytes is a file (a repository holds
 // them), which is why a tree read keeps one where a definition read refuses
