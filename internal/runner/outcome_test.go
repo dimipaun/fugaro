@@ -1236,3 +1236,123 @@ func TestVerifyFailedRecordIsNotVerified(t *testing.T) {
 		t.Fatalf("latestVerifiedTest = %+v, want the whole-run record beside the failed one", got)
 	}
 }
+
+// The two commits the chain cases read: the commit the whole change was
+// verified on, and the one the run ships, measured since it.
+const (
+	chainA = "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"
+	chainB = "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222"
+)
+
+// chainBase is a record's base_sha: the commit it measured from. nil is a
+// record written before the field existed.
+func chainBase(base string) *string { return &base }
+
+// chainRecord is one record of the chain cases: a test on head, measured from
+// base, in the shape a chain reads (clean tree, not picked, no longer the whole
+// change than its scope says).
+func chainRecord(n int, scope verify.Scope, head string, base *string, passed bool) verify.Record {
+	return verify.Record{
+		Kind: verify.KindTest, N: n, Scope: scope, HeadSHA: head, BaseSHA: base,
+		CleanTree: true, Passed: passed, Tests: 3,
+	}
+}
+
+// TestAChainOfPassingRecordsVerifiesTheCommit is TV6 of
+// docs/in-run-targeted-verify (D3503) with run 20261213-110422-f51b as the
+// fixture: the whole change was verified on chainA (#1, and #2 the re-run that
+// cleared its failures), everything since chainA was verified on chainB (#3) —
+// and chainB is verified by that chain, so the run's last verify has nothing
+// left to run and the pull request is ready without one. #1 was handed no base
+// because nothing had passed before it, which is the whole change; #2 kept that
+// base and its scope, so the pair is the chain's end.
+func TestAChainOfPassingRecordsVerifiesTheCommit(t *testing.T) {
+	rerun := chainRecord(2, verify.ScopeSince, chainA, chainBase(""), true)
+	rerun.Rerun, rerun.Retried, rerun.Selection = true, []string{"pkg.Suite.beta"}, "the tests that failed"
+	records := []verify.Record{
+		chainRecord(1, verify.ScopeSince, chainA, chainBase(""), false),
+		rerun,
+		chainRecord(3, verify.ScopeSince, chainB, chainBase(chainA), true),
+	}
+
+	if got := latestVerifiedTest(records, chainB); got == nil || got.N != 3 {
+		t.Fatalf("latestVerifiedTest = %+v, want #3, the chain's head on %s", got, chainB)
+	}
+	chain := verifiedChainOn(records, chainB)
+	if chain == nil {
+		t.Fatalf("the run's last verify would run: want the chain #3 (%s) → #2 (%s) to stand for it", chainB, chainA)
+	}
+	if len(chain) != 2 || chain[0].N != 3 || chain[1].N != 2 {
+		t.Fatalf("the chain it trusted = %s, want #3 on %s and #2 on %s", chainText(chain), chainB, chainA)
+	}
+	ship := &runstore.ReviewSummary{Round: 1, Verdict: "ship"}
+	dec := Decide(records, chainB, ship, FindingsPolicy{}, nil, HandBack{}, false, false)
+	if !dec.Ready || dec.Reason != "" {
+		t.Fatalf("Decide = ready %v, reason %q; want the ready a verified commit leaves", dec.Ready, dec.Reason)
+	}
+}
+
+// TestAChainWithAFailedLinkRunsTheFinalVerify: the record the chain would run
+// through on chainA failed, so no passing chain reaches chainB and the run's
+// last verify still has to run — only records that passed vouch for a commit.
+// The failure is the link's, not the head's: the head passed, and on another
+// commit alone that would have been enough.
+func TestAChainWithAFailedLinkRunsTheFinalVerify(t *testing.T) {
+	records := []verify.Record{
+		chainRecord(1, verify.ScopeSince, chainA, chainBase(""), false),
+		chainRecord(3, verify.ScopeSince, chainB, chainBase(chainA), true),
+	}
+	if got := latestVerifiedTest(records, chainB); got != nil {
+		t.Fatalf("latestVerifiedTest = %+v, want none: the record at %s did not pass", got, chainA)
+	}
+	if got := verifiedChainOn(records, chainB); got != nil {
+		t.Fatalf("the chain = %s, want none: a failed link verifies nothing", chainText(got))
+	}
+}
+
+// TestAChainAcrossScopeFiltersRunsTheFinalVerify: two verifies with different
+// launch scopes did not run the same tests, so the older one cannot vouch for
+// the newer one's remainder and the chain stops there — the run's last verify
+// runs. The two records chain as soon as they carry the same scope filter,
+// which is what makes the filter the thing that stopped them.
+func TestAChainAcrossScopeFiltersRunsTheFinalVerify(t *testing.T) {
+	head := chainRecord(3, verify.ScopeSince, chainB, chainBase(chainA), true)
+	head.ScopeFilter = "-run 'TestCli' in ./internal/cli"
+	base := chainRecord(2, verify.ScopeSince, chainA, chainBase(""), true)
+	records := []verify.Record{base, head}
+
+	if got := verifiedChainOn(records, chainB); got != nil {
+		t.Fatalf("the chain = %s, want none: the two verifies were scoped differently", chainText(got))
+	}
+	records[1].ScopeFilter = records[0].ScopeFilter
+	if got := verifiedChainOn(records, chainB); got == nil {
+		t.Fatal("the chain = none with one scope filter throughout, want the two records to chain")
+	}
+}
+
+// TestARecordWithoutBaseSHABreaksTheChain: a `since` record written before
+// base_sha existed says nothing about what it measured, so no chain runs
+// through it and the run's last verify runs. A present, empty base is the
+// opposite answer: that record measured the whole change, so the chain ends
+// there. Both cases are the same records with that one field changed, so what
+// decides is the field and not the shape of the fixture.
+func TestARecordWithoutBaseSHABreaksTheChain(t *testing.T) {
+	head := chainRecord(3, verify.ScopeSince, chainB, chainBase(chainA), true)
+
+	legacyHead := head
+	legacyHead.BaseSHA = nil
+	if got := verifiedChainOn([]verify.Record{legacyHead}, chainB); got != nil {
+		t.Fatalf("the head alone chained with no base_sha: %s, want the run's last verify to run", chainText(got))
+	}
+
+	legacyBase := chainRecord(2, verify.ScopeSince, chainA, nil, true)
+	records := []verify.Record{legacyBase, head}
+	if got := verifiedChainOn(records, chainB); got != nil {
+		t.Fatalf("the chain = %s, want none: the record on %s was written before base_sha, so it is no link", chainText(got), chainA)
+	}
+
+	records[0].BaseSHA = chainBase("")
+	if got := verifiedChainOn(records, chainB); got == nil {
+		t.Fatal("the chain = none with the record measuring the whole change, want the two records to chain")
+	}
+}

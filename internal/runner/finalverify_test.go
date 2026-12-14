@@ -1,8 +1,12 @@
 package runner_test
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -44,5 +48,52 @@ func TestARunEndsWithAFinalVerifyOfTheWholeRun(t *testing.T) {
 		if r.Scope != verify.ScopeSince {
 			t.Fatalf("a stage's verify has scope %q, want %q", r.Scope, verify.ScopeSince)
 		}
+	}
+}
+
+// TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify is TV6 of
+// docs/in-run-targeted-verify at the run level (D3503): the check gate's
+// autofix commits and verifies that commit, so the commit the run ships already
+// has a passing record that measured the whole change against the base branch —
+// nothing had passed before it, so it was handed no base. The run's last verify
+// has nothing left to run and is skipped, and the log names the record it
+// trusted. The run still ends ready: readiness reads the record the chain ends
+// at, not a final verify (latestVerifiedTest).
+//
+// The record read here is the run's own (R8, D3980): a record the agent's own
+// `fugaro verify` wrote is never what such a chain runs through.
+func TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify(t *testing.T) {
+	cfg := gateCfg(t, "lint-fix", 1, "true", "test -f fixed", "touch fixed")
+	h := newHarnessFiles(t, cfg, nil, gateFiles("lint-fix", lintFixRecipe))
+	var logs bytes.Buffer
+	h.deps.Log = runner.NewLogger(&logs)
+	rec, err := h.run(t, review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Outcome != runstore.OutcomeReady || rec.Reason != "" {
+		t.Fatalf("record = outcome %s (reason %q), want the ready a verified commit leaves", rec.Outcome, rec.Reason)
+	}
+	records, err := verify.Records(h.deps.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified := false
+	for _, r := range records {
+		if r.Kind != verify.KindTest {
+			continue
+		}
+		if r.Scope == verify.ScopeRun {
+			t.Fatalf("record #%d is a whole-run verify, want none: this run's own records already verify the commit", r.N)
+		}
+		if r.CleanTree && r.Passed && r.HeadSHA == rec.HeadSHA && r.BaseSHA != nil && *r.BaseSHA == "" {
+			verified = true
+		}
+	}
+	if !verified {
+		t.Fatalf("no passing record of the whole change on %s among the records, want the autofix's own verify", rec.HeadSHA)
+	}
+	if out := logs.String(); !strings.Contains(out, "skipping the run's last verify") {
+		t.Fatalf("the log does not name the skip:\n%s", out)
 	}
 }
