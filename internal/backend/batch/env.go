@@ -37,7 +37,8 @@ const credentialsServiceEnv = "FUGARO_CREDENTIALS_SERVICE_URL"
 // from the operator's catalog when it did not -- and the runner reads exactly
 // that name to decide whether the image's own variables reach the agent
 // (docs/image-env, D1371). Reserving it is what keeps this backend's set the
-// one Cloud Run asks for (backend.ImageEntryEnv).
+// one Cloud Run asks for (backend.ImageNameEnv, and the legacy name every
+// reader falls back to).
 //
 // The deployed job's own values arrive as Options.JobEnv (F8, BR8): on Cloud
 // Run the run is handed them by the platform, which merges the execution's
@@ -111,7 +112,7 @@ func (b *Backend) jobVariables(spec backend.LaunchSpec, full, socket string) (ma
 		}
 		reserved = append(reserved, name)
 	}
-	reserved = append(reserved, backend.ImageEntryEnv)
+	reserved = append(reserved, backend.ImageNameEnv, backend.LegacyImageEntryEnv)
 	reserved = backend.ReservedEnvNames(reserved...)
 	extra, err := backend.LaunchEnv(spec, reserved...)
 	if err != nil {

@@ -208,10 +208,10 @@ run)
       # The real shape of `gcloud run jobs list` (v1): an env entry's value is
       # the string itself, not a nested object. A fake that wrapped it would
       # hide a reader that reaches through `value.value` and raises on a real
-      # job, which empties the whole reading. FUGARO_IMAGE_ENTRY is the deploy's
+      # job, which empties the whole reading. FUGARO_IMAGE_NAME is the deploy's
       # own stamp of the entry the job's image came from, empty on a job the
       # catalog chose no image for.
-      printf '{"metadata":{"name":"%s","labels":{"fugaro_repo":"%s"}},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"%s","env":[{"name":"FUGARO_REMOTE","value":"%s"},{"name":"FUGARO_IMAGE_ENTRY","value":"%s"}]}]}}}}}}' \
+      printf '{"metadata":{"name":"%s","labels":{"fugaro_repo":"%s"}},"spec":{"template":{"spec":{"template":{"spec":{"containers":[{"image":"%s","env":[{"name":"FUGARO_REMOTE","value":"%s"},{"name":"FUGARO_IMAGE_NAME","value":"%s"}]}]}}}}}}' \
         "$name" "$label" "$image" "$remote" "$entry"
     done <"$dir/jobs"
     printf ']\n'
@@ -254,7 +254,7 @@ setup_case() { # name
   printf 'base|%s\n' "$DIGEST" >"$dir/state/catalog"
   # The jobs of the repository the checkout belongs to: one, carrying the
   # deploy's own stamp of the catalog entry its image was deployed from
-  # (FUGARO_IMAGE_ENTRY), which is what the job row holds to the catalog.
+  # (FUGARO_IMAGE_NAME), which is what the job row holds to the catalog.
   printf 'fugaro-acme-app-run|%s|acme-app-0123456789abcdef|https://github.com/acme/app.git|base\n' \
     "${REGION}-docker.pkg.dev/${GCP}/fugaro-shared/catalog-base:latest" >"$dir/state/jobs"
   git -C "$dir/repo" init -q

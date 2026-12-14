@@ -120,15 +120,18 @@ func (r *run) imageServices() string {
 // egressEntry is the catalog entry whose egress list applies to this run (R7).
 // A project job's entry is its own identity's — empty on a per-account or
 // implicit review job, which then reaches nothing — and a per-repository
-// workflow job's is the FUGARO_IMAGE_ENTRY the deploy wrote. It is never the
-// image's own ENV, which a repository's Dockerfile could forge, and never a
-// launch stamp: on a project job the environment carries no stamp and the
-// job's name is the entry (infra/projectjobs.go, projectJobEnv).
+// workflow job's is the stamp the deploy wrote (imageNameStamp): the old name
+// the deploy has written since D1371 read first, so the image's own ENV of the
+// new name can never stand in for it, falling back to the new name only on a
+// job redeployed past the rename. It is never the image's own ENV, which a
+// repository's Dockerfile could forge, and never a launch stamp: on a project
+// job the environment carries no stamp and the job's name is the entry
+// (infra/projectjobs.go, projectJobEnv).
 func (r *run) egressEntry() string {
 	if _, project := r.projectJob(); project {
 		return r.job.Entry
 	}
-	return strings.TrimSpace(r.jobEnv(ImageEntryEnv))
+	return imageNameStamp(r.jobEnvOK)
 }
 
 // egressAllow returns the hosts a fenced command of this run may reach: the

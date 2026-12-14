@@ -50,7 +50,7 @@ func (r *doctorRig) labelledEnvJob(t *testing.T, name string, labels, env map[st
 func TestDoctorAllNamesAJobsDroppedImageVariables(t *testing.T) {
 	r := newDoctorRig(t)
 	r.envJob(t, "fugaro-acme-app-web", map[string]string{
-		"FUGARO_IMAGE_ENTRY": "acme-base",
+		"FUGARO_IMAGE_NAME":  "acme-base",
 		"FUGARO_SECRET_ENVS": "NPM_TOKEN",
 		"JAVA_TOOL_OPTIONS":  "-Dorg.gradle.daemon=false",
 		"NPM_TOKEN":          "placeholder",
@@ -71,7 +71,7 @@ func TestDoctorAllNamesAJobsDroppedImageVariables(t *testing.T) {
 	if !strings.Contains(c.Problem, "JAVA_TOOL_OPTIONS") {
 		t.Errorf("the job's line does not name the dropped JAVA_TOOL_OPTIONS: %s", c.Problem)
 	}
-	for _, name := range []string{"FUGARO_IMAGE_ENTRY", "NEXUS_BASEURL", "NPM_TOKEN"} {
+	for _, name := range []string{"FUGARO_IMAGE_NAME", "NEXUS_BASEURL", "NPM_TOKEN"} {
 		if strings.Contains(c.Problem, name) {
 			t.Errorf("the job's line calls %s dropped: it is Fugaro's own, reaches a run as an image's own name, or arrives through the declared secret path: %s", name, c.Problem)
 		}
@@ -91,7 +91,7 @@ func TestDoctorAllNamesAJobsDroppedImageVariables(t *testing.T) {
 // job's line.
 func TestDoctorImageEnvReportsOnlyTheJobsARunLandsOn(t *testing.T) {
 	r := newDoctorRig(t)
-	r.envJob(t, "fugaro-acme-app-web", map[string]string{"FUGARO_IMAGE_ENTRY": "acme-base"})
+	r.envJob(t, "fugaro-acme-app-web", map[string]string{"FUGARO_IMAGE_NAME": "acme-base"})
 	// The reaper as the compute module deploys it, and a job of another team's
 	// in the same project and region.
 	r.labelledEnvJob(t, "fugaro-reaper", map[string]string{
@@ -181,7 +181,7 @@ func TestDoctorAllLeavesTheDeploymentsOwnNamesOut(t *testing.T) {
 		"FUGARO_GCP_PROJECT":          "proj-1234",
 		"FUGARO_PROJECT":              "aurora",
 		"FUGARO_REGION":               "us-east5",
-		"FUGARO_IMAGE_ENTRY":          "acme-base",
+		"FUGARO_IMAGE_NAME":           "acme-base",
 		"FUGARO_SECRET_ENVS":          "",
 		"CLOUD_ML_REGION":             "us-east5",
 		"ANTHROPIC_VERTEX_PROJECT_ID": "proj-1234",
@@ -217,7 +217,7 @@ func TestDoctorFugaroWrittenIsTheDeploymentsOwnNames(t *testing.T) {
 	own := []string{
 		infra.BucketEnv, infra.BackendEnv, infra.GCPProjectEnv, infra.ProjectEnv, infra.RegionEnv,
 		infra.VertexRegionEnv, infra.VertexProjectEnv,
-		runner.ImageEntryEnv, runner.SecretEnvsVar, runner.CheckoutEnv, runner.RemoteEnv,
+		runner.ImageNameEnv, runner.SecretEnvsVar, runner.CheckoutEnv, runner.RemoteEnv,
 		runner.ModelProvidersEnv, runner.ModelPricesEnv, runner.MaxRunTokensEnv, runner.AllowedModelsEnv,
 		runner.MaxRunUSDEnv, runner.RTDBURLEnv, runner.FirebaseAPIKeyEnv, runner.BudgetModeEnv,
 		providers.EnvGitHubAppID,
@@ -254,9 +254,9 @@ func TestDoctorAllPrintsNoImageValues(t *testing.T) {
 	const marker = "https://example.invalid/nexus-marker-9f1c/"
 	r := newDoctorRig(t)
 	r.envJob(t, "fugaro-acme-app-web", map[string]string{
-		"FUGARO_IMAGE_ENTRY": "acme-base",
-		"NEXUS_BASEURL":      marker,
-		"JAVA_TOOL_OPTIONS":  "-Dmarker=" + marker,
+		"FUGARO_IMAGE_NAME": "acme-base",
+		"NEXUS_BASEURL":     marker,
+		"JAVA_TOOL_OPTIONS": "-Dmarker=" + marker,
 	})
 
 	out, _, err := execute(t, "doctor", "--all", "--dir", t.TempDir())
@@ -298,8 +298,8 @@ func TestDoctorAllPrintsNoImageValues(t *testing.T) {
 func TestDoctorAllMarksAnUnstampedJob(t *testing.T) {
 	r := newDoctorRig(t)
 	r.envJob(t, "fugaro-acme-app-web", map[string]string{
-		"FUGARO_IMAGE_ENTRY": "",
-		"NEXUS_BASEURL":      "https://example.invalid/repository/maven-public/",
+		"FUGARO_IMAGE_NAME": "",
+		"NEXUS_BASEURL":     "https://example.invalid/repository/maven-public/",
 	})
 	r.envJob(t, "fugaro-acme-app-old", map[string]string{
 		"NEXUS_BASEURL": "https://example.invalid/repository/maven-public/",
@@ -333,8 +333,8 @@ func TestDoctorAllMarksAnUnstampedJob(t *testing.T) {
 func TestDoctorDefaultIsStillOneScreen(t *testing.T) {
 	r := newDoctorRig(t)
 	r.envJob(t, "fugaro-acme-app-web", map[string]string{
-		"FUGARO_IMAGE_ENTRY": "acme-base",
-		"JAVA_TOOL_OPTIONS":  "-Dorg.gradle.daemon=false",
+		"FUGARO_IMAGE_NAME": "acme-base",
+		"JAVA_TOOL_OPTIONS": "-Dorg.gradle.daemon=false",
 	})
 
 	out, _, _ := execute(t, "doctor", "--dir", t.TempDir())
@@ -353,8 +353,8 @@ func TestDoctorDefaultIsStillOneScreen(t *testing.T) {
 func TestDoctorJSONCarriesTheDroppedNames(t *testing.T) {
 	r := newDoctorRig(t)
 	r.envJob(t, "fugaro-acme-app-web", map[string]string{
-		"FUGARO_IMAGE_ENTRY": "acme-base",
-		"JAVA_TOOL_OPTIONS":  "-Dorg.gradle.daemon=false",
+		"FUGARO_IMAGE_NAME": "acme-base",
+		"JAVA_TOOL_OPTIONS": "-Dorg.gradle.daemon=false",
 	})
 	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "image-env-fugaro-acme-app-web")
 	if !found {
@@ -376,7 +376,7 @@ func TestDoctorJSONCarriesTheDroppedNames(t *testing.T) {
 func TestDoctorImageEnvUnreadWarns(t *testing.T) {
 	r := newDoctorRig(t)
 	r.envJob(t, "fugaro-acme-app-web", map[string]string{
-		"FUGARO_IMAGE_ENTRY": "acme-base",
+		"FUGARO_IMAGE_NAME": "acme-base",
 	})
 	r.run.FailListWith = 500
 
@@ -402,8 +402,8 @@ func TestDoctorImageEnvUnreadWarns(t *testing.T) {
 func TestDoctorImageEnvUnreadNamesTheJobItCouldNotRead(t *testing.T) {
 	r := newDoctorRig(t)
 	r.envJob(t, "fugaro-acme-app-web", map[string]string{
-		"FUGARO_IMAGE_ENTRY": "acme-base",
-		"JAVA_TOOL_OPTIONS":  "-Dorg.gradle.daemon=false",
+		"FUGARO_IMAGE_NAME": "acme-base",
+		"JAVA_TOOL_OPTIONS": "-Dorg.gradle.daemon=false",
 	})
 	r.run.SetJobFaults(gcpfake.JobFaults{GetStatus: 500})
 
@@ -435,7 +435,7 @@ func TestDoctorImageEnvUnreadNamesTheJobItCouldNotRead(t *testing.T) {
 // check the unguarded read leaves.
 func TestDoctorImageEnvSkippedWithoutARunEndpoint(t *testing.T) {
 	r := newDoctorRig(t)
-	r.envJob(t, "fugaro-acme-app-web", map[string]string{"FUGARO_IMAGE_ENTRY": "acme-base"})
+	r.envJob(t, "fugaro-acme-app-web", map[string]string{"FUGARO_IMAGE_NAME": "acme-base"})
 	cfg := strings.Replace(r.cfg, ", run: "+r.run.URL+"/", "", 1)
 	if cfg == r.cfg {
 		t.Fatal("the rig's config does not name the run endpoint")
@@ -447,5 +447,22 @@ func TestDoctorImageEnvSkippedWithoutARunEndpoint(t *testing.T) {
 		if strings.HasPrefix(c.ID, "image-env") {
 			t.Fatalf("read a Cloud Run job's environment under a test configuration: %+v", c)
 		}
+	}
+}
+
+// A job deployed before the rename carries only FUGARO_IMAGE_ENTRY and is still
+// reported as catalog-stamped (D4067).
+func TestDoctorImageEnvReadsTheLegacyName(t *testing.T) {
+	r := newDoctorRig(t)
+	r.envJob(t, "fugaro-acme-app-web", map[string]string{
+		"FUGARO_IMAGE_ENTRY": "acme-base",
+		"JAVA_TOOL_OPTIONS":  "-Dorg.gradle.daemon=false",
+	})
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "image-env-fugaro-acme-app-web")
+	if !found {
+		t.Fatal("--json carries no report for the job")
+	}
+	if strings.Contains(c.Problem, "not catalog-stamped") || !strings.Contains(c.Problem, "acme-base") {
+		t.Errorf("a legacy-stamped job is not read as stamped: %s", c.Problem)
 	}
 }

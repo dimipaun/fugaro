@@ -19,7 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
-// ImageEntryEnv is the job environment variable internal/infra sets to the
+// ImageNameEnv is the job environment variable internal/infra sets to the
 // name of the project image_catalog entry the job's image was deployed from,
 // on a job whose image the catalog chose and on no other (docs/image-env,
 // reconciliation F5/F6, D1371). It is the one fact that says where a run's
@@ -42,12 +42,20 @@ import (
 // prints. Being FUGARO_-prefixed, config.ReservedEnv refuses it, so it stays
 // out of the agent's own environment.
 //
-// The name itself is spelled in internal/backend (backend.ImageEntryEnv),
+// The name itself is spelled in internal/backend (backend.ImageNameEnv),
 // beside the platform names both compute backends reserve: a launch entry
 // naming the stamp is refused on either backend, and neither backend may import
 // this package. This alias is what internal/infra (spec.go) sets the variable
 // from, the way it takes RemoteEnv.
-const ImageEntryEnv = backend.ImageEntryEnv
+const ImageNameEnv = backend.ImageNameEnv
+
+// LegacyImageEntryEnv is the pre-D4067 spelling of ImageNameEnv, kept for one
+// release: internal/infra writes it beside ImageNameEnv on every workflow job,
+// and imageNameStamp reads it first — its presence is the deploy's own stamp,
+// so an image's ENV of the new name can never stand in for it — falling back to
+// the new name only where no old-name stamp is present, a job redeployed past
+// the rename. See backend.LegacyImageEntryEnv for when it goes.
+const LegacyImageEntryEnv = backend.LegacyImageEntryEnv
 
 // ServicesEnv is the environment variable the launcher sets to the services
 // the catalog entry of this job's image provides (D1904): the entry's own
@@ -55,7 +63,7 @@ const ImageEntryEnv = backend.ImageEntryEnv
 // with before the run's tests. It is written on every launch, the empty value
 // included, so an image's own ENV under the same name can never forge it
 // (backend.ServicesEnv states the rule; this alias is the reader's side of it,
-// the way ImageEntryEnv's is).
+// the way ImageNameEnv's is).
 //
 // It is not FUGARO_-prefixed-only by accident: config.ReservedEnv drops every
 // FUGARO_ name from the agent's own environment, so the list never reaches the
@@ -144,6 +152,16 @@ func (r *run) jobEnv(key string) string {
 		return envLookup(r.d.Env, key)
 	}
 	return os.Getenv(key)
+}
+
+// jobEnvOK is jobEnv with presence: ok is false only when the environment holds
+// no such name at all, which is what tells the deploy's empty stamp from an
+// absent one (imageNameStamp).
+func (r *run) jobEnvOK(key string) (string, bool) {
+	if r.d.Env != nil {
+		return envLookupOK(r.d.Env, key)
+	}
+	return os.LookupEnv(key)
 }
 
 // provision installs the checkout's mise tools, for a run whose job has no

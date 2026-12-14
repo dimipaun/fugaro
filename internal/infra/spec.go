@@ -75,7 +75,7 @@ const (
 	// "this job has no repository to clone", a prebuilt entry's with "no git
 	// checkout and no remote to clone" (#1752, review C1).
 	RemoteEnv = runner.RemoteEnv
-	// ImageEntryEnv, set to the name of the project image_catalog entry a
+	// ImageNameEnv, set to the name of the project image_catalog entry a
 	// job's image was deployed from, on a job whose image the catalog chose
 	// — prebuilt and built alike — and on no other (docs/image-env,
 	// reconciliation F5/F6, D1371). It is the fact that says where the run's
@@ -84,8 +84,14 @@ const (
 	// deploy's knowledge of the entry (WorkflowSpec.CatalogEntry, which is
 	// json:"-" and stays in this process) has to travel into the container
 	// for the runner to have it. The runner reads it, so the constant lives
-	// there (runner.ImageEntryEnv), the way RemoteEnv does.
-	ImageEntryEnv = runner.ImageEntryEnv
+	// there (runner.ImageNameEnv), the way RemoteEnv does.
+	ImageNameEnv = runner.ImageNameEnv
+	// LegacyImageEntryEnv is the pre-D4067 spelling of ImageNameEnv. The deploy
+	// writes it beside ImageNameEnv for one release, with the same value, so a
+	// job image the nightly rebuild has not reached — one whose runner reads
+	// only the old name — still receives the stamp. See
+	// backend.LegacyImageEntryEnv for when it goes.
+	LegacyImageEntryEnv = runner.LegacyImageEntryEnv
 )
 
 // The installation-identity env vars platformEnv and the vertex branch of
@@ -133,7 +139,7 @@ var PlatformEnv = []string{BucketEnv, BackendEnv, GCPProjectEnv, ProjectEnv, Reg
 var JobEnvNames = []string{
 	BucketEnv, BackendEnv, GCPProjectEnv, ProjectEnv, RegionEnv,
 	VertexRegionEnv, VertexProjectEnv,
-	ImageEntryEnv, RemoteEnv,
+	ImageNameEnv, LegacyImageEntryEnv, RemoteEnv,
 	providers.EnvGitHubAppID, providers.EnvCredentialsServiceURL,
 	ComputePricesEnv,
 	BudgetModeEnv, MaxRunTokensEnv, AllowedModelsEnv, MaxRunUSDEnv,
@@ -1541,14 +1547,21 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 	// with the base and shared layers and no entry). The
 	// key is written even when empty because the runner reads os.Environ,
 	// which includes a derived image's own ENV: a repository Dockerfile that
-	// sets FUGARO_IMAGE_ENTRY would otherwise run with a stamp the deploy
+	// sets FUGARO_IMAGE_NAME would otherwise run with a stamp the deploy
 	// never wrote, whereas a key the job sets overrides whatever the image
 	// holds. A run reads an empty stamp as "no entry" and passes none of its
 	// image's own variables, which is the fail-closed direction; a job
 	// deployed before this variable existed behaves as it did, and stays open
 	// to that forgery, until its next apply writes the key
 	// (docs/image-env, reconciliation D1371).
-	ws.Env[ImageEntryEnv] = entry.Name
+	//
+	// Both names carry the same value for one release (D4067): a job image the
+	// nightly rebuild has not reached still runs the old runner, which reads
+	// only the legacy name, so without it imageEnv returns nothing and the
+	// image's environment is lost. The legacy name is removed in the release
+	// after this one (backend.LegacyImageEntryEnv).
+	ws.Env[ImageNameEnv] = entry.Name
+	ws.Env[LegacyImageEntryEnv] = entry.Name
 	// The job's clone shape: a job whose image holds no checkout of this
 	// repository carries FUGARO_REMOTE, the URL the run fetches the source
 	// itself from. It goes on a job whose image is a prebuilt catalog entry:

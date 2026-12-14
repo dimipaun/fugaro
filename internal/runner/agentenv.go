@@ -106,7 +106,7 @@ func (r *run) parentEnv() map[string]string {
 // environment through /proc.
 func (r *run) imageEnv(declared, held []string) map[string]string {
 	parent := r.parentEnv()
-	if parent[ImageEntryEnv] == "" {
+	if imageNameStamp(func(k string) (string, bool) { v, ok := parent[k]; return v, ok }) == "" {
 		return nil
 	}
 	dropped := imageEnvDroppedNamesForRun(parent, declared, held)

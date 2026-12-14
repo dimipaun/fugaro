@@ -558,14 +558,15 @@ func TestUpgradeSaysTheBaseMustMoveForACopiedEntryAtTheSameVersion(t *testing.T)
 	}
 }
 
-// TestScalarConfigEnvIgnoresTheImageEntryStamp: the deploy writes the catalog
-// entry's name into the job from the published catalog, which the note's own
-// spec is built without, so the key must not read as drift (it would print a
-// STALE note on every plain update that running `update --repo .` never clears).
-func TestScalarConfigEnvIgnoresTheImageEntryStamp(t *testing.T) {
-	job := map[string]string{infra.ImageEntryEnv: "standard", "FUGARO_BUDGET_MODE": "enforce"}
-	now := map[string]string{infra.ImageEntryEnv: "", "FUGARO_BUDGET_MODE": "enforce"}
+// TestUpdateIgnoresBothImageNames: the deploy writes the catalog entry's name
+// into the job under both spellings of the stamp for one release (D4067), from
+// the published catalog, which the note's own spec is built without, so neither
+// key may read as drift (it would print a STALE note on every plain update that
+// running `update --repo .` never clears).
+func TestUpdateIgnoresBothImageNames(t *testing.T) {
+	job := map[string]string{infra.ImageNameEnv: "standard", infra.LegacyImageEntryEnv: "standard", "FUGARO_BUDGET_MODE": "enforce"}
+	now := map[string]string{infra.ImageNameEnv: "", infra.LegacyImageEntryEnv: "", "FUGARO_BUDGET_MODE": "enforce"}
 	if got := scalarConfigDiff(job, now); got != "" {
-		t.Fatalf("the image entry stamp read as drift: %q", got)
+		t.Fatalf("an image-name stamp read as drift: %q", got)
 	}
 }

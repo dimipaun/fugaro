@@ -46,7 +46,7 @@ var PlatformEnvNames = []string{"FUGARO_BUCKET", BackendEnv, "FUGARO_GCP_PROJECT
 // than an error.
 const BackendEnv = "FUGARO_BACKEND"
 
-// ImageEntryEnv is the job environment variable internal/infra sets to the name
+// ImageNameEnv is the job environment variable internal/infra sets to the name
 // of the project image_catalog entry a job's image was deployed from, on a job
 // whose image the catalog chose and on no other (docs/image-env, D1371): the
 // runner passes an image's own variables to the agent only when it reads a
@@ -56,8 +56,25 @@ const BackendEnv = "FUGARO_BACKEND"
 //
 // The spelling is here, beside PlatformEnvNames, because both backends reserve
 // it and neither may import internal/runner, which owns the reader
-// (runner.ImageEntryEnv aliases this) and imports internal/backend/gcp.
-const ImageEntryEnv = "FUGARO_IMAGE_ENTRY"
+// (runner.ImageNameEnv aliases this) and imports internal/backend/gcp.
+//
+// It is FUGARO_IMAGE_NAME since D4067: the old FUGARO_IMAGE_ENTRY read like
+// Docker's ENTRYPOINT, and the new name matches fugaro.yaml's image_name, which
+// already names a catalog entry. For one release the deploy writes both names
+// and every reader takes the old one first (LegacyImageEntryEnv), so a run in
+// flight and an image the nightly rebuild has not reached keep working.
+const ImageNameEnv = "FUGARO_IMAGE_NAME"
+
+// LegacyImageEntryEnv is the old spelling of ImageNameEnv, kept for one release
+// (D4067). internal/infra writes it beside ImageNameEnv with the same value on
+// every workflow job, and every reader takes it first, falling back to
+// ImageNameEnv only where it is absent: a job deployed before this release
+// carries only this one, and an image the nightly rebuild has not reached still
+// runs the old runner, which reads only this name. Reading it first is also
+// what keeps a repository image's own ENV of the new name from standing in for
+// the deploy's stamp on a job the deploy did stamp (runner.imageNameStamp).
+// Remove it in the release after this one, when every job carries ImageNameEnv.
+const LegacyImageEntryEnv = "FUGARO_IMAGE_ENTRY"
 
 // ServicesEnv is the job environment variable the launcher writes the services
 // a run's image provides under (D1904): the catalog entry's own list, space
@@ -65,7 +82,7 @@ const ImageEntryEnv = "FUGARO_IMAGE_ENTRY"
 // the run's tests.
 //
 // It is written on EVERY launch, the empty value included, and that is the
-// ImageEntryEnv precedent exactly: the runner reads its own environment, which
+// ImageNameEnv precedent exactly: the runner reads its own environment, which
 // on a job whose image is a catalog entry's includes the image's own ENV, so
 // an image that set FUGARO_SERVICES would otherwise have the run start
 // services no entry declared — the very thing the entry's list is the only
@@ -74,13 +91,13 @@ const ImageEntryEnv = "FUGARO_IMAGE_ENTRY"
 // rather than the services script's own default of all three.
 //
 // It is not in ReservedEnvNames, which is the difference between it and
-// ImageEntryEnv: that one is written by the deploy (internal/infra sets it on
+// ImageNameEnv: that one is written by the deploy (internal/infra sets it on
 // the job) and must therefore be refused from a launch entry, while this one
 // has no deploy-time writer — the job's image and its entry are read back at
 // launch, because a job's image is fixed when it is deployed and the entry the
 // run starts on is the deployed one (D1149) — so the launcher is the writer and
 // a launch entry naming it is that writer's own. The spelling lives here,
-// beside ImageEntryEnv, because the runner reads it (runner.ServicesEnv
+// beside ImageNameEnv, because the runner reads it (runner.ServicesEnv
 // aliases this) and internal/runner cannot be imported here.
 const ServicesEnv = "FUGARO_SERVICES"
 
