@@ -13286,6 +13286,7 @@
         "fugaro.yaml",
         "images/**",
         "images/build-base.sh",
+        "internal/**",
         "internal/access/**",
         "internal/agent/**",
         "internal/agent/fakeclaude/**",

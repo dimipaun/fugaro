@@ -69,7 +69,7 @@ func useEnrolledJobRepos(t *testing.T, repos []string, yaml string) {
 	t.Helper()
 	views := make([]repoView, 0, len(repos))
 	for _, r := range repos {
-		views = append(views, enrolledView(repofiles.Repo{Repo: r, Provider: "bitbucket", YAML: []byte(yaml)}, nil))
+		views = append(views, enrolledView(repofiles.Repo{Repo: r, Provider: "bitbucket", YAML: []byte(yaml)}, nil, nil))
 	}
 	stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) { return views, nil })
 }

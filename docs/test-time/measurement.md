@@ -170,6 +170,15 @@ cached and nothing else going:
 - The retry the run shipped rebuilds on the cache the first attempt left; it does not wipe it. Emptying it compiles the whole dependency graph afresh, and the container's page cache with it, which is the killed row above — so 98 s is the figure that describes the step, and the 327 s row is a re-measure to take only if the retry ever stops keeping the cache.
 - `internal/cli` whole at `-p 1` does not finish inside 30m: measured at 1800 s, where the test timeout fired. That is why a package the first attempt named `[build failed]` is rebuilt with no test selected (`-run '^$'`) rather than re-run, and why `commands.test` shards the package three ways.
 
+### 2026-12-14: a build-failure re-run frees this job's own cache first
+
+The retry's rebuild is killed by the job's own disk as much as by its wall. In run f51b (#5416) the build cache the first verify wrote had grown to 3.7 GiB of the job's 8 GiB memory-backed disk, both re-runs of an `internal/cli` `[build failed]` id were killed again, and only deleting the entries that job itself had written -- the cache the image baked kept -- let the compile through. `scripts/verify-rerun.sh` therefore frees them before it rebuilds a `[build failed]` package (D3505), and `go clean -cache` stays out of it: that takes the baked graph too, which is the killed 327 s row above.
+
+- What is freed is decided by when an entry was **stored**, not by its mtime. Go rewrites a cache file's mtime to the time the entry was last *read*, at most hourly (`cmd/go/internal/cache`, `markUsed`), so the baked objects the first verify reused look as fresh as the ones it wrote, and a deletion by mtime would take the baked graph with it. An entry's own index file carries the time it was stored, in the last field of its `v1 <action> <output> <size> <nanos>` line.
+- The job's own start is the verify settings the runner writes once at bootstrap, `$FUGARO_STATE_DIR/workflow.json` -- minutes after the image baked its cache, hours before the first verify writes anything.
+- An entry's output data file goes with it, unless a kept entry names that same output: the empty output alone is named by about a thousand actions that produce nothing.
+- A re-run with no `[build failed]` id compiles nothing new and frees nothing, and a re-run that cannot read the cache or find the job's start frees nothing: a heavier rebuild, never a broken one.
+
 ## The two packages that are the step
 
 | package | tests | test seconds | share of the step's test time |

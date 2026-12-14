@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +28,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpfixture"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/recipe"
 )
 
@@ -917,4 +919,114 @@ func (f *bitServer) provider(t *testing.T) *bitbucket.Provider {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// scripted is a provider whose directory reads answer what a case wrote:
+// treeErr for every tree read, and the entries (or error) per listed directory.
+type scripted struct {
+	gitprov.Provider
+	treeErr error
+	dirs    map[string][]gitprov.DirEntry
+	dirErr  map[string]error
+	listed  []string
+}
+
+func (s *scripted) Repository(context.Context) (gitprov.RepoInfo, error) {
+	return gitprov.RepoInfo{DefaultBranch: "main"}, nil
+}
+func (s *scripted) Contents(context.Context, string, string) ([]byte, error) {
+	return nil, &httpjson.StatusError{Method: "GET", URL: "/x", Status: 404}
+}
+func (s *scripted) Commit(context.Context, string) (string, error) { return fakeSHA, nil }
+func (s *scripted) Tree(context.Context, string, string, gitprov.TreeLimit) ([]gitprov.TreeFile, error) {
+	return nil, s.treeErr
+}
+func (s *scripted) Entries(_ context.Context, dir, _ string) ([]gitprov.DirEntry, error) {
+	s.listed = append(s.listed, dir)
+	if err := s.dirErr[dir]; err != nil {
+		return nil, err
+	}
+	return s.dirs[dir], nil
+}
+
+func badRequest() error {
+	return &httpjson.StatusError{Method: "GET", URL: "/src/x", Status: 400, Body: `{"type":"error","error":{"message":"bad path"}}`}
+}
+
+func TestReadConfirmsNoRecipesFolder(t *testing.T) {
+	for name, dirs := range map[string]map[string][]gitprov.DirEntry{
+		"no .fugaro":      {"": {{Name: "src", Dir: true}}},
+		"no recipes":      {"": {{Name: ".fugaro", Dir: true}}, ".fugaro": {{Name: "x", Dir: true}}},
+		"recipes is file": {"": {{Name: ".fugaro", Dir: true}}, ".fugaro": {{Name: "recipes"}}},
+	} {
+		got := readRepo(t, context.Background(), "acme/app", "bitbucket", &scripted{treeErr: badRequest(), dirs: dirs})
+		if got.Unread != "" || len(got.Recipes) != 0 {
+			t.Errorf("%s: unread %q, recipes %v", name, got.Unread, got.Recipes)
+		}
+	}
+}
+
+func TestReadConfirmsNoBacklogFolder(t *testing.T) {
+	s := &scripted{treeErr: badRequest(), dirs: map[string][]gitprov.DirEntry{
+		"": {{Name: ".fugaro", Dir: true}, {Name: "docs", Dir: true}}, ".fugaro": {{Name: "recipes", Dir: true}}, "docs": {{Name: "other", Dir: true}}}}
+	// The recipes folder exists, so only the backlog is confirmed absent.
+	s.treeErr = nil
+	got := readRepo(t, context.Background(), "acme/app", "bitbucket", &treeBy{scripted: s, failOn: "docs/backlog/"}, "docs/backlog/")
+	if got.Unread != "" || len(files(got, "docs/backlog/")) != 0 {
+		t.Fatalf("unread %q, files %v", got.Unread, got.Extra)
+	}
+}
+
+// treeBy fails the tree read of one path only.
+type treeBy struct {
+	*scripted
+	failOn string
+}
+
+func (b *treeBy) Tree(_ context.Context, path, _ string, _ gitprov.TreeLimit) ([]gitprov.TreeFile, error) {
+	if path == b.failOn {
+		return nil, badRequest()
+	}
+	return nil, nil
+}
+
+func TestReadKeepsTheFailureWhenTheRecipesFolderExists(t *testing.T) {
+	s := &scripted{treeErr: badRequest(), dirs: map[string][]gitprov.DirEntry{
+		"": {{Name: ".fugaro", Dir: true}}, ".fugaro": {{Name: "recipes", Dir: true}}}}
+	got := readRepo(t, context.Background(), "acme/app", "bitbucket", s)
+	if want := "its .fugaro/recipes/ could not be read: HTTP 400: bad path"; got.Unread != want {
+		t.Fatalf("unread %q, want %q", got.Unread, want)
+	}
+}
+
+func TestReadKeepsTheFailureWhenTheConfirmationFails(t *testing.T) {
+	for name, s := range map[string]*scripted{
+		"root fails":    {treeErr: badRequest(), dirErr: map[string]error{"": errors.New("boom")}},
+		".fugaro fails": {treeErr: badRequest(), dirs: map[string][]gitprov.DirEntry{"": {{Name: ".fugaro", Dir: true}}}, dirErr: map[string]error{".fugaro": errors.New("boom")}},
+	} {
+		got := readRepo(t, context.Background(), "acme/app", "bitbucket", s)
+		if want := "its .fugaro/recipes/ could not be read: HTTP 400: bad path"; got.Unread != want {
+			t.Errorf("%s: unread %q, want %q", name, got.Unread, want)
+		}
+	}
+}
+
+func TestFailedWritesTheStatusNotTheRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"bitbucket json": {fmt.Errorf("listing a: %w", &httpjson.StatusError{Method: "GET", URL: "/2.0/x/src/abc", Status: 403, Body: `{"type":"error","error":{"message":"no access"}}`}), "HTTP 403: no access"},
+		"wire error":     {&httpjson.StatusError{Method: "GET", URL: "/p", Status: 400, Body: `{"error":"request_refused","message":"operator text"}`}, "HTTP 400: request_refused"},
+		"other body":     {&httpjson.StatusError{Method: "GET", URL: "/p", Status: 502, Body: "bad gateway"}, "HTTP 502: bad gateway"},
+		"not http":       {errors.New("dial: refused"), "dial: refused"},
+	} {
+		r, err := failed(context.Background(), Repo{}, "what", tc.err)
+		if err != nil || r.Unread != "what: "+tc.want {
+			t.Errorf("%s: %q, %v", name, r.Unread, err)
+		}
+		if strings.Contains(r.Unread, "GET") || strings.Contains(r.Unread, "/2.0") || strings.Contains(r.Unread, "operator text") {
+			t.Errorf("%s: echoes the request or the message: %q", name, r.Unread)
+		}
+	}
 }

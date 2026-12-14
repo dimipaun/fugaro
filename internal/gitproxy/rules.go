@@ -371,9 +371,13 @@ func Classify(method, path string, query url.Values) (Request, error) {
 	}
 	// A source listing is the one route the adapter spells with a trailing "/"
 	// (bitbucket srcListingURL). One is stripped and anything but a GET src read
-	// is refused, so "//" and every other route keep their refusal.
+	// is refused, so "//" and every other route keep their refusal. The
+	// path's own refusal is kept so a bad query says so.
 	req, err := classifyPath(method, strings.TrimSuffix(path, "/"), query)
-	if err != nil || req.Call != CallSrcRead {
+	if err != nil {
+		return Request{}, err
+	}
+	if req.Call != CallSrcRead {
 		return Request{}, &Refusal{Reason: ReasonPathMalformed}
 	}
 	req.Listing = true
@@ -773,11 +777,17 @@ func only(query url.Values, allowed ...string) (url.Values, error) {
 	return out, nil
 }
 
-// validParam holds one carried value to the shape its call sends: a page
-// number is digits, a BBQL filter is bounded text with no control character.
+// validParam holds one carried value to the shape its call sends: a count is
+// digits, a page is a count or Bitbucket's opaque cursor (at most 64 of
+// [A-Za-z0-9_-], nothing a path, query or escape could use), a BBQL filter is
+// bounded text with no control character.
 func validParam(name, value string) error {
 	switch name {
-	case "page", "pagelen", "max_depth":
+	case "page":
+		if value == "" || len(value) > 64 || strings.ContainsFunc(value, notCursorByte) {
+			return &Refusal{Reason: ReasonCallNotAllowed}
+		}
+	case "pagelen", "max_depth":
 		if value == "" || len(value) > 9 || strings.Trim(value, "0123456789") != "" {
 			return &Refusal{Reason: ReasonCallNotAllowed}
 		}
@@ -787,6 +797,10 @@ func validParam(name, value string) error {
 		}
 	}
 	return nil
+}
+
+func notCursorByte(r rune) bool {
+	return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-'
 }
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }

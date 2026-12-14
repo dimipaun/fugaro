@@ -1250,13 +1250,14 @@ probe account carries predefined grants only).
 | 1020 | **No tie between a repository and an account, after release N** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md), its **Check 1020**; **D3800**, **D3801**, **D3803**, **D3806**, **D3807**): an account's reach is its own `allow_data_to`, decided by the credentials service at call time, and `fugaro update` converges an installation at the previous release in place; `fugaro project policy publish` prints no `admits` line and no repository beside an account; a pool run for each repository is served; and a run whose repository no account admits halts `no_candidate_credentials`, naming the repository and the fix | See "Check 1020" below; **you** run it, at your own terminal, on installation `fugaro` (never `belong`), after the release carrying the plan's release N; **no agent runs any step of it** | It launches one run per repository and one refused run: a handful of small runs. **OWNER-RUN, NOT RUN.** |
 | 1021 | **An account's reach is its own `allow_data_to` alone, after release N+1** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md), its **Check 1021**; **D3801**, **D3802**): `fugaro update` from release N converges with no per-repository record left and one spelling on each account, and a run launched before the update finishes on its account | See "Check 1021" below; **you** run it, at your own terminal, on installation `fugaro` (never `belong`), after release N+1; **no agent runs any step of it** | One run in flight and one `fugaro update`: no new spend. **OWNER-RUN, NOT RUN.** |
 | 1022 | **Stage 1's narrowing and misses over ten scoped runs** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1022** and task **O1c**; **U2**): over the newest ten runs of the repository you name, each scoped launch's `--verify-run`/`--verify-packages` claim as its record's `scope_filter`, the tests it ran against the whole selection's count, whether S2's fallback fired and why, and — where CI's own run of the base branch failed after the launch — whether the scoped verify missed it | See "Check 1022" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1022.sh --repo <owner/name> --repo-dir <a checkout of it>` (refused in a coding agent's session; **never `belong`**), after the release carrying **S1**–**S3** and once ten scoped launches have run | It **only reads** — `runs ls`, `diagnose`, `logs`, one `go test -list` and one `gh run list`; no run and no model call. **OWNER-RUN, NOT RUN.** |
-| 1023 | **Whether narrowing by name flakes `internal/cli`'s update tests** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1023** and task **O2c**; **U1**, **D3833**): twenty rounds each of `go test -run '^TestU' ./internal/cli` (the control) and a by-name selection that names those `^TestU` tests beside others, and whether the by-name one fails where the control does — the measurement stage 2's **T4** waits for | See "Check 1023" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>` (refused in a coding agent's session), before **T4** relies on narrowing by name | It **runs this repository's own tests** — 2 x 20 build-and-test invocations, hours of wall clock at the default; no run and no model call. **OWNER-RUN, NOT RUN.** |
+| 1023 | **Whether narrowing by name flakes `internal/cli`'s update tests** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1023** and task **O2c**; **U1**, **D3833**): twenty rounds each of `go test -run '^TestU' ./internal/cli` (the control) and a by-name selection that names those `^TestU` tests beside others, and whether the by-name one fails where the control does — the measurement stage 2's **T4** waits for | See "Check 1023" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>` (refused in a coding agent's session), before **T4** relies on narrowing by name | It **runs this repository's own tests** — 2 x 20 build-and-test invocations, hours of wall clock at the default; no run and no model call. **PASSED 2026-12-14** (owner, 5 rounds, no flake). |
 | 1024 | **Do the seeded labels skip a test a change reaches** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1024** and task **O4c**; **U3**): the labelled selection replayed over the last thirty commits of `main` against the failures their full runs recorded — every test that failed in a full run and was outside the selection for its commit, a wrong map entry — the measurement stage 2's **T4** waits for | See "Check 1024" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1024.sh --repo-dir <a checkout of this repository> --failed-dir <a gh run download root>` (refused in a coding agent's session; the failures are the shards' `test-failed-*` artifacts, staged in `docs/pending-workflows/ci-test-miss-report.yml.snippet`), before **T4** relies on the labels | It **reads and replays** — one selector answer per commit and one run of `scripts/test-miss-report`; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1040 | **What Anthropic answers for a subscription account past its included usage with extra usage on** ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**): one `POST /v1/messages` on the account's own subscription token, made **past its included usage with extra usage on**, and the check prints the **HTTP status**, every **`anthropic-ratelimit-unified-*` header** the answer carries and the **billed class** — whether the account is **served** rather than refused with a 429, and what the answer reads as. It reads the fact `continue:<token>` (that plan's task **T6**) rests on | See "Check 1040" below; **you** run it, at your own terminal, with `CLAUDE_CODE_OAUTH_TOKEN` exported (refused in a coding agent's session): `bash scripts/live-checks/check1040.sh [--model <id>]`; **no agent runs any step of it**, and the token is never printed | **ONE** model call, made past the included usage, so it spends the account's **extra usage** (the cheapest model is the default for that reason); the output is figures and instants, never the token. **OWNER-RUN, NOT RUN.** |
 | 1100 | **Git through the service on a Bitbucket repository that had `proxy: false`** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1100**, release 1): after `fugaro update`, a run on it is admitted and pushes through the proxy, and `fugaro image build` and `fugaro doctor --check-github-app` succeed with your own access to the git secrets denied | See "Check 1100" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One small run, one image build, one IAM deny policy (removed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1101 | **The starter pull request through the act route** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1101**, release 1): `fugaro project repos add` on a Bitbucket checkout with no `fugaro.yaml` opens the starter pull request through the service, and no token appears in any output | See "Check 1101" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One pull request and one branch (closed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1102 | **`fugaro update` with a run in flight retires the git copies** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1102**, release 2): the run finishes, no job mounts `github-app-key`, and a second `fugaro update` removes the git copies from Secret Manager | See "Check 1102" below; **you** run it, at your own terminal, on a sandbox project, **never `belong`**; **no agent runs any step of it** | One small run, held open across two updates. **OWNER-RUN, NOT RUN.** |
 | 1120 | **A workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads** ([`docs/command-lists/`](command-lists/implementation-plan.md), its **Check 1120** and task **T9**; **T1**, **T2**, **T7**): after the command-lists release and `fugaro update`, `update`, `doctor` and `validate` each name a repository still on version 1 with T7's line; a version-1 command still runs unchanged; a three-item `test` list runs every item; a list whose first item sets `set -e` and fails stops there; a version-2 project layer of lists is accepted where one writing a string is refused; and a CLI from before the release refuses a version-2 repository with the `brew upgrade` line | See "Check 1120" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]` (refused in a coding agent's session; **never `belong`**); **no agent runs any step of it** | It reads `fugaro doctor`, `version` and `config show` and runs its own scratch documents through `sh`; **step 5 is the one row that attempts a launch** — with `--old-cli`, which a pre-release binary refuses before anything is charged, and the check refuses a `--old-cli` reporting the installed CLI's own version. Its one write is the `fugaro update` of step 1, in the checkout you name, the update you run anyway and idempotent. **OWNER-RUN, NOT RUN.** |
+| 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 
@@ -29157,20 +29158,20 @@ costs wall clock and not money. Its Restore removes the scratch directory, which
 `scripts/live-checks/check1022_test.sh`, which drives it against a fake `fugaro`, `go` and `gh` (no cloud,
 no repository) and is run by `go test ./scripts`.
 
-## Check 1023: whether narrowing by name flakes `internal/cli`'s update tests (a checkout of this repository, never `belong`; run by you; NOT RUN)
+## Check 1023: whether narrowing by name flakes `internal/cli`'s update tests (a checkout of this repository, never `belong`; run by you; PASSED 2026-12-14)
 
-**NOT RUN.** Written by task **I1** of
+**PASSED 2026-12-14, owner, 5 rounds: no flake** (A and B passed every round; [measurement.md](test-level-selection/measurement.md)). Written by task **I1** of
 [docs/test-level-selection/implementation-plan.md](test-level-selection/implementation-plan.md), whose
 **Check 1023** is stage 1's **O2c**. It answers **U1** — whether `internal/cli`'s update tests flake when
 they are selected by name beside others rather than as the whole `^TestU` — which is the fear behind
 **D3833** (S2 refuses to narrow a launch whose `-run` expression would reach any `^TestU` test). Stage 2's
-**T4** waits for this measurement. It is **owner-run** and **NOT RUN**; the answer is written by hand into
+**T4** waits for this measurement. It is **owner-run**; the answer is written by hand into
 `docs/test-level-selection/measurement.md`.
 
 **What it measures.** Two alternating invocations of `--package` (`./internal/cli` by default), **`--rounds`**
 times each (default 20), in `--repo-dir`:
 
-- **A (the control):** `go test -count=1 -timeout 20m -run '^TestU' ./internal/cli` — the existing update
+- **A (the control):** `go test -count=1 -timeout 90m -run '^TestU' ./internal/cli` — the existing update
   selection, exactly as a launch runs it today.
 - **B (the question):** the same, with `-run` set to an expression built from the package's **own** tests —
   every `^TestU` test, then **every other top-level test of the package** (`--others N` narrows that body to
@@ -29195,7 +29196,7 @@ bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>
 `--dry-run` calls no tool at all. The check needs `bash`, `mktemp`, `go` (the module's own toolchain),
 `grep`, `sed` and `date`, and refuses a shell that arrived tracing (`bash -x`). Its knobs, each read with a
 default: `CHECK1023_REPO_DIR`, `CHECK1023_PACKAGE`, `CHECK1023_ROUNDS`, `CHECK1023_OTHERS`,
-`CHECK1023_DRY_RUN` and `CHECK1023_KEEP_SCRATCH` (which keeps the scratch directory).
+`CHECK1023_DRY_RUN`, `CHECK1023_KEEP_SCRATCH` (which keeps the scratch directory) and `CHECK1023_GO_TIMEOUT` (90m).
 
 **Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 1023 RESULT` and ending
 `CHECK 1023 RESULT END (exit N)`, is what you copy back. Its fixed keys are `agent`, `xtrace`, `tools`,
@@ -29210,7 +29211,7 @@ wall clock at the default 20 rounds (lower `--rounds` to sample fewer) — and w
 its own scratch directory: no run is launched and no model is called. Its Restore removes the scratch
 directory, which its exit trap does too, so a Ctrl-C leaves nothing of the check's behind.
 
-**OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
+**OWNER-RUN: no agent runs any step of it.** Its own automated proof is
 `scripts/live-checks/check1023_test.sh`, which drives it against a fake `go` (no compile, no network) and is
 run by `go test ./scripts`.
 
@@ -29566,3 +29567,39 @@ edited.
 `scripts/live-checks/check-1120-command-lists_test.sh`, which drives it against a fake `fugaro` — and, for
 step 5, a fake pre-release binary — on PATH with real local git checkouts (no cloud, no project, no run)
 and is run by `go test ./scripts`.
+
+## Check 1200: the 0.41.x update reads every repository of a Bitbucket-served project (a checkout whose base branch is `master`, never `belong`; run by you; NOT RUN)
+
+**Check 1200** is [`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md) (tasks **T1** to **T5**; #5495, #5496, #5497, #5499). It is **owner-run**, after 0.41.2, `brew upgrade` and one `fugaro update`, and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1200: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1200 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1200 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro version | grep -q '0\.41\.[2-9]\|0\.4[2-9]\|0\.[5-9]' || { echo "Check 1200 stopped: fugaro is older than 0.41.2 (brew upgrade)" >&2; exit 1; }
+[ "$(git rev-parse --abbrev-ref origin/HEAD 2>/dev/null)" = "origin/master" ] || { echo "Check 1200 stopped: run this from a checkout whose base branch is master" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1200 stopped: never belong" >&2; exit 1; }
+echo "Check 1200 ready"
+```
+
+**Setup.** A checkout of one repository of a Bitbucket-served project: base branch `master` (set project-wide with `fugaro settings set base_branch master --layer local`, not in `fugaro.yaml`), at least one enrolled repository whose `fugaro.yaml` names a profile from the published project layer, and at least one with no `.fugaro/recipes/` directory. Run every step from that checkout.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The layer is resolved.** `fugaro update 2>&1 | tee /tmp/check1200.txt`. **FACT:** the `checkout` line names every enrolled repository and carries no `unread`, and no line says `names profile`. **The failure is `unread: its fugaro.yaml is not valid: workflows.default.profile: names profile`.**
+2. **The recipes folder is confirmed absent.** **FACT:** the `secrets` line carries no `unread`, and no line says `its .fugaro/recipes/ could not be read`. **The failure is any repository without `.fugaro/recipes/` still listed as unread.**
+3. **The origin check reads the base branch.** **FACT:** `grep -c "couldn't check origin/main" /tmp/check1200.txt` prints `0`. **The failure is `couldn't check origin/main's fugaro.yaml` on a `master` checkout.**
+4. **An unread repository, if one remains, says why in one line.** `grep unread /tmp/check1200.txt`. **FACT:** each line ends with `HTTP <status>: <message>` and no request URL. **The failure is a cut line holding a method and a URL.** This step is vacuous when steps 1 and 2 pass.
+5. **A listing past one page is not refused.** `fugaro image build <entry>` for a Bitbucket catalog entry whose context is the root of a repository with more than 100 files (Check 1141's entry). **FACT:** the build is submitted and the output holds neither `request_refused` nor `path_malformed`. **The failure is a refusal on the second page (`page=` followed by a cursor).**
+6. **`--check` agrees.** `fugaro update --check`. **FACT:** no repository line reads `unread`. **The failure is any `unread`.**
+
+**Passes when:** steps 1, 2, 3, 5 and 6 pass; step 4 passes or is vacuous.
+
+**Fails when:** any step fails.
+
+**Restore.** `rm -f /tmp/check1200.txt`. Nothing else was written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**

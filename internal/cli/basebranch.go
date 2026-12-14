@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // launchBaseBranch is the base branch a new run is cut from, and the source
@@ -23,6 +24,18 @@ func launchBaseBranch(ctx context.Context, env *cloudEnv, repo string) (branch, 
 	}
 	needed := !(fileSets && file != "") && repoBranch == ""
 	return config.EffectiveBaseBranch(file, fileSets, repoBranch, env.projectBaseBranch(ctx, needed))
+}
+
+// originCheckBase is the branch update's origin fugaro.yaml check fetches: the
+// one runs read the file from, so the layers below the file count.
+func originCheckBase(ctx context.Context, lc *localcfg.Config, repo string, rf resolvedFile) string {
+	localBase := ""
+	if lr, ok := lc.RepoFor(repo); ok {
+		localBase = lr.BaseBranch
+	}
+	b, _ := config.EffectiveBaseBranch(rf.Cfg.Git.BaseBranch, *fileSetsBaseBranch(rf), localBase,
+		(&cloudEnv{lc: lc}).projectBaseBranch(ctx, localBase == ""))
+	return b
 }
 
 // checkoutBaseBranch is layer 1: the base branch the working directory's
