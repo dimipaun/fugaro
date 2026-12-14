@@ -93,6 +93,11 @@ func (r *run) rebaseStep(ctx context.Context) {
 		r.endRebase(ctx, runstore.StatusInfraError, failure.InfraError, fmt.Errorf("running the workflow's tests after the rebase: %w", err).Error(), nil)
 		return
 	}
+	// The step runs the workflow's test itself, so its record is one of the
+	// run's own (R8, D3980): runnerVerifyRecords carries every verify the
+	// runner made, whatever the run goes on to decide with them — a rebase
+	// run ends itself and decides nothing, so nothing here reads this one.
+	r.noteRunnerVerify(rec, false)
 	if !rec.Passed {
 		// The tests are re-run for this: a branch whose tests fail on the
 		// base it was just put on is exactly what rung 0 was launched to
