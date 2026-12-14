@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/shellword"
@@ -26,11 +28,20 @@ func doctorAccountBundleChecks(ctx context.Context, lc *localcfg.Config, projSec
 	if !read {
 		return []doctorCheck{{ID: doctorAccountInBundleID, Severity: "info", unread: true,
 			Problem: "the credentials bundle was not read here, so whether it holds the Claude account tokens could not be checked",
-			Fix:     "run " + selfCommand() + " doctor in your own terminal"}}
+			Fix:     unreadBundleFix()}}
 	}
 	have := map[string]bool{}
 	for _, s := range projSecrets {
 		have[s.ID] = true
+	}
+	// Red only where a repository is on the service: its pool then lacks the
+	// account (D4152). Repositories on their own mounted token are not broken.
+	severity := "warning"
+	for repo := range lc.Repos {
+		if infra.CredentialsServiceServesChains(true, infra.ChainPlanFor(lc, repo)) {
+			severity = ""
+			break
+		}
 	}
 	var out []doctorCheck
 	for _, a := range accounts {
@@ -41,7 +52,7 @@ func doctorAccountBundleChecks(ctx context.Context, lc *localcfg.Config, projSec
 		if !projOK || have[a.container] {
 			fix = accountCopyLine(a.container, lc.GCPProject, a.entry)
 		}
-		out = append(out, doctorCheck{ID: doctorAccountInBundleID,
+		out = append(out, doctorCheck{ID: doctorAccountInBundleID, Severity: severity,
 			Problem: fmt.Sprintf("%s: its token is not in the credentials bundle", safetext.Field(a.account)),
 			Fix:     fix})
 	}
@@ -51,6 +62,16 @@ func doctorAccountBundleChecks(ctx context.Context, lc *localcfg.Config, projSec
 	return []doctorCheck{{ID: doctorAccountInBundleID, OK: true, Severity: "info",
 		Problem: "the credentials bundle holds every Claude account's token",
 		Fix:     "nothing to run"}}
+}
+
+// unreadBundleFix names the cause the read was refused for: only a session that
+// may not read the bundle is sent to the person's own terminal.
+func unreadBundleFix() string {
+	if agentMarker(os.Getenv, (&initRun{}).stdinTerminal()) != "" || managedFlagRunMarker(os.Getenv) != "" ||
+		refuseHTTP2Debug(os.Getenv) != nil {
+		return "run " + selfCommand() + " doctor in your own terminal"
+	}
+	return "the bundle could not be read: check your access and network"
 }
 
 // accountCopyLine is the one line that puts a container's token in the bundle,

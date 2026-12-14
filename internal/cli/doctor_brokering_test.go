@@ -224,11 +224,7 @@ func (r *brokeringRig) doctor(t *testing.T, args ...string) (doctorOutput, error
 	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
 		t.Fatalf("json: %v\n%s", jerr, out)
 	}
-	// These rigs seed no account token in the bundle; account-in-bundle has its own tests.
-	if err != nil && onlyRed(o, doctorAccountInBundleID) {
-		err = nil
-	}
-	if err != nil && r.tokenUnbundled && onlyRed(o, doctorAccountInBundleID, "project-secret-stored") {
+	if err != nil && r.tokenUnbundled && onlyRed(o, "project-secret-stored") {
 		err = nil
 	}
 	return o, err
@@ -1862,7 +1858,7 @@ func TestDoctorBrokeringSecretRotationAge(t *testing.T) {
 		// recorded, and the same installation makes the same calls twice: the
 		// second run's Nth call is the one to fail, with the ones before it
 		// answering the container listings the check also makes. The stored
-		// check's bundle read comes after the age's, so the last two fail.
+		// check's bundle read comes after the age's, so the last three fail.
 		first := r.sm.VersionsListCalls()
 		if first == 0 {
 			t.Fatal("the rig made no version list at all")

@@ -3,6 +3,7 @@ package cli
 //fugaro:labels doctor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ const doctorAccountsLines = "credentials_service: { url: https://fugaro-credenti
 	"claude_accounts:\n  alice: { allow_data_to: [acme/app] }\n  bob: { allow_data_to: [acme/app] }\n"
 
 func TestDoctorAccountInBundleAbsentFails(t *testing.T) {
-	r := doctorRoutingRig(t, doctorAccountsLines)
+	r := doctorRoutingRig(t, doctorAccountsLines+doctorRoutingRepo+doctorRoutingServes)
 	bundleFixtureFor(t, r.sm, "aurora", []byte(config.ClaudeOAuthTokenPrefix+"alice: "+credsValue(t, "a")+"\n"+
 		config.ClaudeOAuthToken+": "+credsValue(t, "d")+"\n"))
 	// bob's token sits in its own container, so the fix copies from it.
@@ -39,6 +40,26 @@ func TestDoctorAccountInBundleAbsentFails(t *testing.T) {
 	}
 }
 
+func TestDoctorAccountInBundleAbsentWarnsWhenNoRepoIsServed(t *testing.T) {
+	r := doctorRoutingRig(t, doctorAccountsLines)
+	bundleFixtureFor(t, r.sm, "aurora", []byte(config.ClaudeOAuthToken+": "+credsValue(t, "d")+"\n"))
+
+	o, out := doctorRoutingOutput(t)
+	cs := checksByID(o, doctorAccountInBundleID)
+	if len(cs) != 2 || cs[0].OK || cs[0].Severity != "warning" || cs[1].Severity != "warning" {
+		t.Fatalf("account-in-bundle = %+v, want two warnings:\n%s", cs, out)
+	}
+	if !strings.Contains(cs[0].Problem, "its token is not in the credentials bundle") || cs[0].Fix == "" {
+		t.Errorf("warning lost the problem or the fix: %+v", cs[0])
+	}
+	if checksFail(cs, false) {
+		t.Error("a warning fails plain doctor")
+	}
+	if !checksFail(cs, true) {
+		t.Error("a warning does not fail --strict")
+	}
+}
+
 func TestDoctorAccountInBundlePresentPasses(t *testing.T) {
 	r := doctorRoutingRig(t, doctorAccountsLines)
 	bundleFixtureFor(t, r.sm, "aurora", []byte(config.ClaudeOAuthTokenPrefix+"alice: "+credsValue(t, "a")+"\n"+
@@ -53,7 +74,7 @@ func TestDoctorAccountInBundlePresentPasses(t *testing.T) {
 
 func TestDoctorAccountInBundleUnread(t *testing.T) {
 	r := doctorRoutingRig(t, doctorAccountsLines)
-	bundleFixtureFor(t, r.sm, "aurora", nil)
+	id := bundleFixtureFor(t, r.sm, "aurora", nil)
 	t.Setenv("CLAUDECODE", "1")
 
 	o, out := doctorRoutingOutput(t)
@@ -66,5 +87,9 @@ func TestDoctorAccountInBundleUnread(t *testing.T) {
 	}
 	if checksFail(cs, true) {
 		t.Error("an unread bundle fails doctor; unknown is not absent")
+	}
+	// Other checks list the bundle's versions; only a value read is the leak.
+	if slices.Contains(r.sm.Accessed(), id) {
+		t.Error("the bundle's value was read in a coding agent's session")
 	}
 }
