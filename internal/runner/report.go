@@ -236,6 +236,10 @@ func stageTable(rec *runstore.Record) string {
 // the cell empty — "0 tests" over a suite nobody counted is the false reading
 // stageTable's "—" exists to refuse.
 //
+// A `--rerun-failed` row does not read its count: the record copies the earlier
+// record's tests, which stands for the selection it completes, so its cell says
+// what it re-ran instead (rerunMark, D3504).
+//
 // The footer gives the time all the records add up to beside the run's own wall
 // clock, so a reader can see whether making the suite faster is worth anything
 // (verifyTimeLine). "" for a record carrying no verify records, which is every
@@ -253,7 +257,13 @@ func verifyTable(rec *runstore.Record) string {
 			state = "failed"
 		}
 		count := ""
-		if v.Tests > 0 {
+		switch {
+		case v.Rerun && v.Tests > 0:
+			// A `--rerun-failed` record copies the earlier record's tests,
+			// which stands for the selection it completes, so the cell says
+			// what it re-ran instead of the suite it never ran (D3504, F8).
+			count = fmt.Sprintf("re-ran %d of %d", len(v.Retried), v.Tests)
+		case v.Tests > 0:
 			count = Plural(v.Tests, "test")
 		}
 		// The kind and the head are text a record states, and a record is a
