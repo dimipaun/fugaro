@@ -137,7 +137,7 @@ Each constraint names the test that pins it.
   - **When.** At the end of bootstrap, after the agent's environment and budget exist and before the first stage. Each entry with a `warm`, a start key and an exact-key miss runs it once. A fallback hit and a failed fallback count as misses. Never in a review run.
   - **Which runs.** Coding runs only (implement, hotfix, follow-up). Never review, diagnose, evaluate, commit-reports or rebase (D3978).
   - **Not a miss.** A hit, an exact restore that failed on anything but not-found, and an entry the restore bound skipped all run nothing and write nothing.
-  - **How.** In the checkout, through `procgroup.Run` with `childFence`, `r.env`, the redactor and a log tail. It writes no `r.rec.Stage` and no `StageTiming` (R4).
+  - **How.** In the checkout, through `procgroup.Run` with `miseFence` (the job's network, `fence.Options.KeepNetwork`) and `provisionEnv(r.env, "")` (no `GITHUB_TOKEN`; the workflow's secrets kept), the redactor and a log tail. Amended by docs/fence-egress D4054, D4057: under `childFence` it could not download, so it could never seed a first run (#5288). It writes no `r.rec.Stage` and no `StageTiming` (R4).
   - **The tree.** Afterwards, tracked files it changed go back to `HEAD` (D3976), and untracked, un-ignored paths it created are removed (D3980), with one warning giving the counts. Ignored files stay.
   - **Bounds.** Each command gets `timeouts.verify`, and all the commands together get `restoreBound`. Each eager save is bounded only by the run's budget (D3979).
   - **On a 0 exit.** The archive is saved at once under the start key, unless the run was cancelled first, and the runner logs `cache written after warm`.
@@ -145,7 +145,7 @@ Each constraint names the test that pins it.
   - **End of the run.** `writeback` skips every entry that has a `warm`. Entries without `warm` are written as today.
 - Files: `internal/runner/cachewarm.go` (new), `internal/runner/cachewarm_test.go` (new), `internal/runner/runner.go` (the call), `internal/runner/lockcache.go` (the end-of-run skip), `internal/runner/export_test.go` (the bound seam).
 - Interfaces: consumes T1's `CacheEntry.Warm` and T4's `cacheSlot`.
-- Tests: `TestWarmSeedsAMiss`, `TestWarmSkippedOnAHit`, `TestWarmSkippedOnARestoreError`, `TestWarmRunsAfterAFallback`, `TestWarmFailureWritesNothing`, `TestWarmRevertsTrackedChanges`, `TestWarmRemovesNewUnignoredFiles`, `TestWarmSaveSkippedOnCancel`, `TestWarmSaveOutsideTheBound`, `TestWarmEntryNotWrittenAtEnd`, `TestWarmsShareOneBound`, `TestWarmOutputIsRedacted`, `TestWarmOnlyInCodingRuns`, `TestReviewRunNeverWarms`, and the existing write-back tests its skip reaches.
+- Tests: `TestWarmSeedsAMiss`, `TestWarmRunsWithTheJobNetwork` (with `IsolationOff` false and a recording seam like `miseRun`: the mise fence's argv, and no `FUGARO_` name or `GITHUB_TOKEN` in its environment), `TestWarmSkippedOnAHit`, `TestWarmSkippedOnARestoreError`, `TestWarmRunsAfterAFallback`, `TestWarmFailureWritesNothing`, `TestWarmRevertsTrackedChanges`, `TestWarmRemovesNewUnignoredFiles`, `TestWarmSaveSkippedOnCancel`, `TestWarmSaveOutsideTheBound`, `TestWarmEntryNotWrittenAtEnd`, `TestWarmsShareOneBound`, `TestWarmOutputIsRedacted`, `TestWarmOnlyInCodingRuns`, `TestReviewRunNeverWarms`, and the existing write-back tests its skip reaches.
 - Command: `go test ./internal/runner/ -run 'TestWarm|TestReviewRunNeverWarms|TestCachesRestoredAndWrittenBack|TestWriteback' -count=1`
 - Red step: `TestWarmSeedsAMiss` fails because no archive exists before the first stage.
 - Depends on: T4 (one file, `lockcache.go`, and it extends T4's `cacheSlot`); T1 (it reads `CacheEntry.Warm`); T8 and T9 (order: no `warm` runs on `main` before every gate sees it, F21).
@@ -157,9 +157,10 @@ Each constraint names the test that pins it.
 - Acceptance:
   - `docs/design/v1.md`: line 1034 names the new object layout, and the caches paragraph describes the fallback, the period and `warm`.
   - `docs/project-layer.md`: the prose names the two keys for a profile's cache entries.
+  - `docs/checkout.md`: "The dependency warm-up is the agent's job (or your `commands.build`)" becomes one line saying a cache entry's `warm` runs with the job's network and is how a fenced build gets its dependencies (docs/fence-egress F14).
   - Each key's docs say, in one line, to run `fugaro update` before using it (R7). `rollover: none` says, in one line, that the entry then grows until it is too large to write and keeps a bad archive until the 180-day rule (R2).
   - The Docs tests pass.
-- Files: `docs/design/v1.md`, `docs/project-layer.md`.
+- Files: `docs/design/v1.md`, `docs/project-layer.md`, `docs/checkout.md`.
 - Command: `go test ./internal/cli/ -run Docs -count=1 && go test ./internal/config/ -run TestExecutableKeysMatchDocs -count=1`
 - Red step: none (docs).
 - Depends on: T5 (behaviour: it documents what T4 and T5 ship); T8 (one file, `docs/project-layer.md`).
@@ -213,7 +214,7 @@ Each constraint names the test that pins it.
 
 - Acceptance:
   - `SECURITY.md:67` names the cache root as it now is.
-  - Beside `:513`, `SECURITY.md` states F6: a fallback lets one run's archive seed every miss of its workflow's entry for the period, other branches included, and `warm` runs with the workflow's secrets.
+  - Beside `:513`, `SECURITY.md` states F6: a fallback lets one run's archive seed every miss of its workflow's entry for the period, other branches included, and `warm` runs with the workflow's secrets and the job's network: the metadata server is reachable from it, so a hostile branch's build files can send those secrets out of the job (docs/fence-egress D4054, D4061). It also states that a fenced agent can plant code in a cache entry without `warm` that a later networked `warm` runs (D4062). The `mise install` item names `warm` beside it.
   - `website/content/security.md` is regenerated with `go run ./internal/clidoc`.
 - Files: `SECURITY.md`, `website/content/security.md`.
 - Command: `go test ./internal/cli/ -run Docs -count=1`, then `npm run check` in `website/`.
@@ -272,6 +273,8 @@ Edges broken: none. The decoupling pass is on (`planning.decoupling` is `true`, 
 | `internal/cli/workflow.go` | T9; command-lists T5 | whichever merges second rebases |
 | `internal/cli/settings_set.go` | T1; command-lists T5 | whichever merges second rebases |
 | `docs/gcp-live-checklist.md` | T7; command-lists T9 | whichever merges second rebases |
+| `docs/checkout.md` | T6; fence-egress P1, E7 | whichever merges second rebases |
+| `SECURITY.md`, `website/content/security.md` | T11; fence-egress E7 | whichever merges second rebases |
 | `schemas/*.schema.json` | T2, T10; command-lists T3 | as above |
 
 No level holds two writers of one file.
