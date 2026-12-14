@@ -32,6 +32,9 @@ type Cmd struct {
 	// Grace is how long to wait, once ctx ends and the group has been sent
 	// SIGTERM, before escalating to SIGKILL; zero means 10s.
 	Grace time.Duration
+	// OnStart, when set, is called with the PID of the process Run started,
+	// right after it started and before Run waits.
+	OnStart func(pid int)
 }
 
 // cmdWaitDelay bounds how long cmd.Wait spends draining exec's own internal
@@ -89,6 +92,9 @@ func Run(ctx context.Context, c Cmd) (int, error) {
 	startErr := cmd.Start()
 	outW.Close()
 	errW.Close()
+	if startErr == nil && c.OnStart != nil {
+		c.OnStart(cmd.Process.Pid)
+	}
 	if startErr != nil {
 		outR.Close()
 		errR.Close()
