@@ -301,7 +301,14 @@ func (r *run) resolvePolicy(ctx context.Context, cfg *config.Config) error {
 	// read off the pins the switch left, so a resolution taken before the
 	// rewrite would answer about the IDs it replaced.
 	//
-	// The crafts' models are written first: a craft's model is the model its
+	// The engine is resolved first: it is the narrowest craft layer (D4125),
+	// so the crafts' own write below is the engine's where it names a model,
+	// and a name the published node lacks is refused here with one line naming
+	// it (D4130) before any slot is written.
+	if err := r.applyEngine(ctx); err != nil {
+		return err
+	}
+	// The crafts' models are written next: a craft's model is the model its
 	// stages run (applyCrafts), and every rewrite below either beats it (the
 	// grade) or has to judge it (the switch, which is applied to the models
 	// the run was configured with). The one run the write refuses rather than
