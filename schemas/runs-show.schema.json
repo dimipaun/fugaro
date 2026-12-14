@@ -97,7 +97,7 @@
             "time",
             "review_rounds"
           ],
-          "description": "The dimension the row is about (runstore.Dimension), and the unit its three amounts are in: usd is micro-dollars (the unit the budget database's ledger, a limit and every other document count money in — runs summary's spent_micros), tokens is whole tokens, time is seconds, and review_rounds is a count. The amounts are the engine's own figures, unconverted, because the launch reply carries this same block and a conversion in one document and not the other is the drift the shared shape prevents."
+          "description": "The dimension the row is about (runstore.Dimension), and the unit its three amounts are in: usd is micro-dollars (the unit the budget database's ledger, a limit and every other document count money in — runs summary's spent_micros), tokens is whole tokens, time is seconds, and review_rounds is a count. The amounts are Fugaro's own figures, unconverted, because the launch reply carries this same block and a conversion in one document and not the other is the drift the shared shape prevents."
         },
         "limit": {
           "type": "number",

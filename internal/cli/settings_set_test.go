@@ -3097,7 +3097,10 @@ func TestSettingsLayerProfileSecretsRow(t *testing.T) {
 		t.Error("the block is not in the lookup's own order, so the walk never reaches it")
 	}
 
-	settingsWriteHome(t)
+	// A profile secret is published only once the installation config has its
+	// workflow_secrets entry (the config publish refuses one without), so the
+	// write's own publish step needs it to be live.
+	settingsWriteHomeWith(t, "workflow_secrets:\n  ci-token: { allow_data_to: [acme/app] }\n")
 	path := settingsWriteLayerFile(t, settingsLayerProfiles)
 	before := readFileString(t, path)
 	noTerminal(t)

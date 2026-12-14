@@ -1811,7 +1811,7 @@
           "default": "unset = 0: no rotation period is recorded"
         },
         "security.patterns": {
-          "default": "unset = the engine's floor alone"
+          "default": "unset = Fugaro's floor alone"
         },
         "setup_pending": {
           "default": "unset = none: setup ran to the end"

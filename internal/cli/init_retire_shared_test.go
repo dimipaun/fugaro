@@ -608,31 +608,55 @@ func TestUpdateRetiringARootDestroysTheRegistryWithItGuardless(t *testing.T) {
 	}
 }
 
-// TestUpdateLiftsTheRegistryGuardTheReleaseBehindLeft: ground-rules UO6, the
-// retirement runs terraform against the tree the release behind wrote into the
-// repository's own workdir and never one this binary rebuilds. That tree can be
-// older than DG3, and Terraform reads lifecycle.prevent_destroy from the
-// CONFIGURATION: the destroy plan of a copy that still carries the block aborts,
-// so the retirement lifts it out of that copy before it plans
-// (infra.LiftRegistryPreventDestroy). It is the end-to-end proof that the tree
-// the retirement opens is the workdir's own.
-func TestUpdateLiftsTheRegistryGuardTheReleaseBehindLeft(t *testing.T) {
+// TestUpdateRetiresARootThroughTheDestroyOnlyRoot: the release behind's tree
+// is never what the retirement plans with. Its module validates var.repo
+// (registry id, build account), which a retired repository's tfvars no longer
+// carry, so a plan there failed after the state removal and no rerun could
+// finish (0.41.0). The destroy-only root declares no variable but the provider's.
+func TestUpdateRetiresARootThroughTheDestroyOnlyRoot(t *testing.T) {
 	r := newSharedRetireRig(t, sharedRetireOpts{proxy: true})
-	path := r.registryTF(t)
-	guarded := strings.Replace(guardlessRegistryTF,
-		"  count = var.registry ? 1 : 0\n",
-		"  count = var.registry ? 1 : 0\n  lifecycle {\n    prevent_destroy = true\n  }\n", 1)
-	if err := os.WriteFile(path, []byte(guarded), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	out, err := r.update(t)
 	if err != nil {
 		t.Fatalf("the update did not retire the root: %v\n%s", err, out)
 	}
-	if b, err := os.ReadFile(path); err != nil {
-		t.Fatal(err)
-	} else if strings.Contains(string(b), "prevent_destroy") {
-		t.Errorf("the workdir's copy still carries the guard, so the destroy plan of the retirement aborts on it:\n%s\nout:\n%s", b, out)
+	if _, err := os.Stat(r.workdirFile(t, filepath.Join("roots", "repo", infra.VarsFile))); err == nil {
+		t.Error("the retirement wrote tfvars into the release behind's tree, whose module refuses a repository with no registry id")
+	}
+	wd, _ := infra.RepoWorkdir(os.Getenv, initProject, r.slug)
+	if _, err := os.Stat(filepath.Join(wd, infra.RepoDestroyDir, "roots", "repo", "main.tf")); err != nil {
+		t.Errorf("the retirement did not plan in the destroy-only root: %v", err)
+	}
+}
+
+// TestUpdateFinishesARetirementThatStoppedAfterTheStateRemoval: the state the
+// owner's 0.41.0 run left, its protected addresses already out of the state and
+// the plan never applied. A rerun plans and applies what is left and removes
+// nothing twice.
+func TestUpdateFinishesARetirementThatStoppedAfterTheStateRemoval(t *testing.T) {
+	r := newSharedRetireRig(t, sharedRetireOpts{proxy: true, forget: true})
+	half := stateDoc(t, []any{
+		map[string]any{"address": sharedBuildSaStateAddr, "mode": "managed", "type": "google_service_account",
+			"name": "build", "values": map[string]any{"account_id": "fugaro-build"}},
+		map[string]any{"address": sharedRegistryStateAddr, "mode": "managed", "type": "google_artifact_registry_repository",
+			"name": "images", "values": map[string]any{"repository_id": "acme-sandbox"}},
+	}, []any{
+		map[string]any{"address": sharedJobSaAddr, "mode": "managed", "type": "google_service_account",
+			"name": "job", "values": map[string]any{"account_id": sharedWorkflowJobName}},
+	})
+	r.script["show -json@repo"] = []map[string]any{{"stdout": half}, {"stdout": emptyStateDoc}}
+	r.save(t)
+	out, err := r.update(t)
+	if err != nil {
+		t.Fatalf("the rerun did not finish the retirement: %v\n%s", err, out)
+	}
+	if n := len(r.ran(t, "apply")); n != 1 {
+		t.Errorf("apply ran %d time(s), want one: %q", n, r.retireCalls(t))
+	}
+	if n := len(r.ran(t, "state rm")); n != 0 {
+		t.Errorf("state rm ran %d time(s) over addresses already out of the state: %q", n, r.retireCalls(t))
+	}
+	if names := r.stateObjects(t); len(names) != 0 {
+		t.Errorf("the repository still holds %v in gs://%s", names, initStateBucket)
 	}
 }
 

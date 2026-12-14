@@ -1791,6 +1791,14 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 		if t.ScopeFilter != "" {
 			fmt.Fprintf(&b, "  scoped: %s\n", oneLine(t.ScopeFilter))
 		}
+		// The shards this verify ran, each with why, the skipped ones and the
+		// launch's variables (R10), under the record they belong to.
+		if s := runner.ShardSummary(t, oneLine); s != "" {
+			fmt.Fprintf(&b, "  shards: %s\n", s)
+		}
+		if e := runner.ShardEnvText(t, oneLine); e != "" {
+			fmt.Fprintf(&b, "  shard env: %s\n", e)
+		}
 		for _, n := range d.Failed {
 			fmt.Fprintf(&b, "  failed: %s\n", oneLine(n))
 		}

@@ -38,7 +38,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // TestInstallationScopeIsTodaysBehaviour holds the installation's scope to the
@@ -467,7 +466,6 @@ func TestTheModelPathReadsTheScopesReadersAndNotTheDeployments(t *testing.T) {
 	deployKills := &fakeKills{err: errors.New("the deployment's stop switches were read")}
 	deployPolicy := &fakePolicy{
 		sharedErr: errors.New("the deployment's policy was read"),
-		admErr:    errors.New("the deployment's policy was read"),
 	}
 	deployState := newFakeStore()
 	s := newSvcWith(t, func(_ *svc, cfg *Config) {
@@ -481,7 +479,6 @@ func TestTheModelPathReadsTheScopesReadersAndNotTheDeployments(t *testing.T) {
 	scopedPolicy := &fakePolicy{
 		shared:      decodeTestPolicy(t, testPolicyDoc()),
 		sharedFound: true,
-		admissions:  map[string]*projectpolicy.RepoPolicy{s.slug: decodeTestChild(t, testChildDoc("default", testAccount))},
 	}
 	scopedState := newFakeStore()
 	// Installed after NewServer, because the resolver it wraps is the server's.
@@ -509,9 +506,6 @@ func TestTheModelPathReadsTheScopesReadersAndNotTheDeployments(t *testing.T) {
 	if got := policySharedReads(scopedPolicy); got < 2 {
 		t.Errorf("the scope's policy answered %d reads of the shared node, want the front door's own and the admission's", got)
 	}
-	if got := scopedPolicy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the scope's policy answered the admissions read %v, want none: the admission is the shared node's (T2, R1)", got)
-	}
 	if placed, ok := scopedState.placed(s.credsRun()); !ok {
 		t.Error("the call wrote no placement in the scope's state, and the selector has to be built over it")
 	} else if placed == "" {
@@ -524,9 +518,6 @@ func TestTheModelPathReadsTheScopesReadersAndNotTheDeployments(t *testing.T) {
 	}
 	if got := policySharedReads(deployPolicy); got != 0 {
 		t.Errorf("the deployment's policy answered %d reads of the shared node, want none: the policy is the scope's", got)
-	}
-	if got := deployPolicy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the deployment's policy answered the admissions read %v, want none: the admission is the scope's", got)
 	}
 	if placed, ok := deployState.placed(s.credsRun()); ok {
 		t.Errorf("the call wrote its placement on %q in the deployment's state, want the scope's", placed)

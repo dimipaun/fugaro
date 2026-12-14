@@ -136,6 +136,11 @@ func oldFlow(cfg string) string {
 // the run resolves no longer carries it, and config_sha256 — the hash of that
 // resolved config — moves with it, as it does whenever the resolution changes
 // (F23). Nothing else in the record moved.
+//
+// And once more when the runner's own verifies became the only records
+// readiness reads (D3980, test-shards T4): the mark the upload writes is on the
+// record the run's own final verify left, so the record's verify table gains
+// "runner": true on that entry and nothing else moves.
 func TestNoPolicyIsM9aBehaviour(t *testing.T) {
 	h := newHarness(t, oldFlowCfg(t), nil)
 	checkGolden(t, h, "nopolicy", false)

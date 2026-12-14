@@ -111,6 +111,12 @@ type prChain struct {
 	// every follow-up (docs/test-shards/spec.md §2, R6). Nil — no previous
 	// task, or one that named no variable — imposes nothing.
 	ShardEnv map[string]string
+	// Engine is the engine the previous run recorded (Record.Engine, B3): a
+	// follow-up keeps the engine its PR's runs ran under, as it keeps the
+	// recipe and the tier (docs/engines/reconciliation.md D4129), unless
+	// --engine names another. Empty — no previous task, or a run that resolved
+	// no engine — imposes nothing.
+	Engine string
 }
 
 // readRunRecord reads a run's result.json; tests replace it.
@@ -321,6 +327,14 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 		// no runner resolved is the same answer as no block at all.
 		if bounded := rec.Tier.Bounded(); bounded != nil {
 			c.Tier = bounded.Tier
+		}
+		// The engine this run ran under (B3, D4129): a follow-up keeps it as it
+		// keeps the recipe and the tier, so a chain that started under an
+		// engine stays on it. A name the catalog no longer holds is refused at
+		// the launch, naming --engine (D4137), which is why nothing is judged
+		// here: the node is not this read's.
+		if rec.Engine != nil {
+			c.Engine = rec.Engine.Name
 		}
 	}
 	recorded := c.Ref != ""
@@ -718,6 +732,7 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 		(o.rigor != "" && string(have.Rigor) != o.rigor) ||
 		(o.ownerRuled != "" && have.OwnerRuled != o.ownerRuled) ||
 		(o.tier != "" && string(have.Tier) != o.tier) ||
+		(o.engine != "" && have.Engine != o.engine) ||
 		(o.verifyRun != "" && have.VerifyRun != o.verifyRun) ||
 		(o.verifyPackages != "" && have.VerifyPackages != o.verifyPackages) ||
 		(len(o.shardEnv) > 0 && !maps.Equal(have.ShardEnv, o.shardEnv)) ||
@@ -1024,6 +1039,7 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 		Branch:         c.Branch, PR: o.pr[0], PreviousRun: c.Previous.RunID, RequestedBy: me, Batch: o.batch, Recipe: rcp,
 		OwnerRuled: o.ownerRuled, ChangeSet: c.ChangeSet,
 		Rigor: mode, Paths: promotePaths(promote, o.paths), Promote: promote, Tier: cmp.Or(tier.Tier(o.tier), c.Tier),
+		Engine:    cmp.Or(o.engine, c.Engine),
 		VerifyRun: cmp.Or(o.verifyRun, c.VerifyRun), VerifyPackages: cmp.Or(o.verifyPackages, c.VerifyPackages),
 		ShardEnv: shardEnvOf(o, c)}
 	if total > 0 {

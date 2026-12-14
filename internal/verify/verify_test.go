@@ -458,12 +458,22 @@ func TestVerifyBaseSkipsARecordOffTheBranch(t *testing.T) {
 }
 
 // TestVerifyFinalSetsScopeRun: the run's final verify measures the whole
-// change against the base branch, so it is told so and carries no in-between
-// base even where one exists.
+// change against the base branch, so it is told so and is handed the base SHA
+// bootstrap froze (D3981) rather than the empty base of an in-between verify.
 func TestVerifyFinalSetsScopeRun(t *testing.T) {
 	f := setup(t)
 	run(t, f, KindTest, false)
 	commit(t, f, "change.txt")
+	baseSHA := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.BaseSHA = baseSHA
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
 
 	out := selection(t, f)
 	rec, err := Run(context.Background(), Options{
@@ -473,8 +483,8 @@ func TestVerifyFinalSetsScopeRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	base, scope := readSelection(t, out)
-	if base != "" || scope != string(ScopeRun) {
-		t.Fatalf("the command saw base=%q scope=%q, want no base and %q", base, scope, ScopeRun)
+	if base != baseSHA || scope != string(ScopeRun) {
+		t.Fatalf("the command saw base=%q scope=%q, want the settings' base %q and %q", base, scope, baseSHA, ScopeRun)
 	}
 	if rec.Scope != ScopeRun || !rec.Passed {
 		t.Fatalf("record = %+v, want a passing record of scope %q", rec, ScopeRun)

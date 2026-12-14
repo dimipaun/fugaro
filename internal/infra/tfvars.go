@@ -1044,9 +1044,10 @@ func CredentialsGitHubAppIDs(lc *localcfg.Config) []CredentialsGitHubApp {
 // A repository whose provider the local config does not name is refused
 // rather than skipped: without it the row is not derivable, and a table that
 // quietly left that repository's jobs out would deploy a service that refuses
-// every one of their calls. doctor.go's projectSecretAccountOwners skips such
-// a repository, which is right for a check that lists who owns a secret and
-// wrong for the table a running service authenticates against.
+// every one of their calls. doctor.go's project-secret accessor check asks
+// each repository's eligibility by its name alone and so has no such
+// repository to skip, which is right for a check that lists who owns a secret
+// and wrong for the table a running service authenticates against.
 //
 // A config that names no repository at all gets an EMPTY table and no error
 // (T9 of docs/credentials-identity-repo): the service takes the repository

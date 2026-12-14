@@ -34,7 +34,6 @@ func noTieSvc(t *testing.T, accounts string) *svc {
 	return newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{reachBundle(t)}
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", accounts))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default", testAccount))
 	})
 }
 
@@ -61,9 +60,6 @@ func TestNoTieServesTheRunItsAccountKeeps(t *testing.T) {
 	}
 	if strings.Contains(auth, fakeCred(t, testAccount)) {
 		t.Fatal("the call carried the account whose own record does not cover this repository")
-	}
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the service read the repository's own node %v: the admission is the account's own record, and the child of the previous release changes no answer", got)
 	}
 }
 
@@ -110,8 +106,5 @@ func TestNoTieHaltsOutsideEveryAccountsReach(t *testing.T) {
 		if strings.Contains(string(body), v) || strings.Contains(s.audit.String(), v) {
 			t.Fatal("a credential's value reached the refusal body or the audit line")
 		}
-	}
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the halt read the repository's own node %v: the child of the previous release decides nothing, and the halt is the account's own record's answer", got)
 	}
 }

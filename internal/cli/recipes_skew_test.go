@@ -116,7 +116,7 @@ func TestLaunchReviewLevelsAskHoldsTheFloorOfTheModeTheRunIsAt(t *testing.T) {
 	cfg := &config.Config{RepoRigor: &config.Rigor{Default: rigor.Pro}}
 	spec := &task.Spec{Version: 1, Rigor: rigor.Hotfix}
 
-	ask, err := launchReviewLevelsAsk(context.Background(), env, spec, cfg, nil, false, &bytes.Buffer{})
+	ask, err := launchReviewLevelsAsk(context.Background(), env, spec, cfg, nil, false, &bytes.Buffer{}, false)
 	if err != nil {
 		t.Fatalf("resolving the levels of a --mode hotfix launch under a floor on pro: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestLaunchReviewLevelsAskHoldsTheFloorOfTheModeTheRunIsAt(t *testing.T) {
 	// The same launch without the request keeps its own mode, which is the row
 	// the floor was written for.
 	spec.Rigor = ""
-	if ask, err := launchReviewLevelsAsk(context.Background(), env, spec, cfg, nil, false, &bytes.Buffer{}); err != nil || ask != "the owner's review-level floor and review level 3 (its adversarial step)" {
+	if ask, err := launchReviewLevelsAsk(context.Background(), env, spec, cfg, nil, false, &bytes.Buffer{}, false); err != nil || ask != "the owner's review-level floor and review level 3 (its adversarial step)" {
 		t.Errorf("a pro launch under a floor on pro: ask = %q, err = %v", ask, err)
 	}
 }

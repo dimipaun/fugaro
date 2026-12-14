@@ -765,7 +765,6 @@ func TestThePersonalTokenWinsARoundRobinRotation(t *testing.T) {
 		sv.policy.shared = decodeTestPolicy(t, poolNode(rrBlock(
 			`"fallback": "auto", "stop_after_exhaustion_per_window": false, "concurrency_per_token": 0`,
 			testAccount, testPoolAccount)))
-		sv.policy.admissions[sv.slug] = decodeTestChild(t, testChildDoc(testAccount, testPoolAccount))
 	})
 	// The bundle holds the pool's two subscriptions beside the default entry
 	// the fixture's own document ends at, so the rotation really has two shared

@@ -239,7 +239,7 @@ func workflowJobJSON(t *testing.T, ws WorkflowSpec, repoLabel, image string, edi
 			"template": map[string]any{
 				"maxRetries":           json.Number("0"),
 				"timeout":              "900s",
-				"serviceAccount":       ws.ServiceAccountEmail,
+				"serviceAccount":       serviceAccountEmail(gcp.ServiceAccountID(ws.Slug, ws.Name), "proj-1234"),
 				"executionEnvironment": "EXECUTION_ENVIRONMENT_GEN2",
 				"futureTaskField":      map[string]any{"off": false},
 				"containers": []any{map[string]any{

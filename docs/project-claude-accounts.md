@@ -1,6 +1,6 @@
 # Project Claude accounts: one OAuth token per (profile, account)
 
-Status: **0.9.0, released.** The released Fugaro is 0.40.0, and 0.9.0 is the first release any of this page works on:
+Status: **0.9.0, released.** The released Fugaro is 0.41.1, and 0.9.0 is the first release any of this page works on:
 the `claude_accounts` field inside a profile, the `accounts` block in the published policy and the
 jobs they name all ship in 0.9.0 (policy version 3,
 [`internal/projectpolicy/version.go`](../internal/projectpolicy/version.go)), and a 0.8.x binary
@@ -190,7 +190,8 @@ project_secrets:
 ```
 
 `allow_data_to` is the same owner/name list a model provider carries: the repositories whose runs
-may use that token. It is also what decides whether the token's project-wide copy may exist at all
+may use that token. It takes a workspace pattern too (`ws/*`, never `*`), which reaches every
+repository of the workspace the project's `allow_repos` admits, with no entry of its own. It is also what decides whether the token's project-wide copy may exist at all
 (§2), and the whole of what `accounts.<name>.allow_repos` is derived from (§3, §4). `default` is reserved and may
 not appear as a key of `claude_accounts`; its list is the `project_secrets` entry above — here the
 same two repositories as `acme-team`, which is what lets the profile below list both accounts (the

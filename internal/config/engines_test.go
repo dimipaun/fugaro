@@ -1,7 +1,9 @@
 package config
 
 import (
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -108,5 +110,57 @@ func TestEnginesAbsentDecodesAsBefore(t *testing.T) {
 		if _, ps := ParseProjectLayer([]byte(enginesHead+body), testAnchor); len(ps) > 0 {
 			t.Errorf("%s: %v, want a layer this reader admits", body, ps)
 		}
+	}
+}
+
+// TestEngineReposEscapeTheirKeysOnTheNode: defaults.engine.repos reaches the
+// published node with every repository name escaped for an RTDB key, and reads
+// back as the name a person wrote. A repository name carries a "/", which RTDB
+// refuses in a key — it rejects the write of the whole node with a 400 and
+// stores nothing — so a project that picks an engine for one repository could
+// otherwise not publish its catalog at all.
+func TestEngineReposEscapeTheirKeysOnTheNode(t *testing.T) {
+	pick := LayerEngine{Repos: EngineRepos{"acme/app": "large", "a.b#c": "small"}}
+	raw, err := json.Marshal(pick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The escaped keys are the literal budget.Key (internal/budget/model.go)
+	// produces, and projectpolicy's escKey with it: internal/cli's
+	// TestPublishEnginesCarriesThem pins the three copies equal, which is what
+	// keeps a repository one spelling across the node, the paths and the rules.
+	var wire map[string]map[string]string
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"acme%2Fapp": "large", "a%2Eb%23c": "small"}
+	if !reflect.DeepEqual(wire["repos"], want) {
+		t.Errorf("the node's repos member = %v, want %v: a key RTDB accepts", wire["repos"], want)
+	}
+	var back LayerEngine
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(back.Repos, pick.Repos) {
+		t.Errorf("the node read back as %v, want %v", back.Repos, pick.Repos)
+	}
+	// A node written by hand with the name as a person spells it is read as
+	// that, and a project that picks no repository writes no member.
+	var hand LayerEngine
+	if err := json.Unmarshal([]byte(`{"repos":{"acme/app":"large"}}`), &hand); err != nil {
+		t.Fatal(err)
+	}
+	if got := hand.Repos["acme/app"]; got != "large" {
+		t.Errorf("a hand-written node read %q for acme/app, want large", got)
+	}
+	if b, err := json.Marshal(LayerEngine{}); err != nil || strings.Contains(string(b), "repos") {
+		t.Errorf("an empty pick marshalled to %s (%v), want no repos member", b, err)
+	}
+	// A key that is not one this package wrote is reported rather than read as
+	// the bytes it holds: the reader would otherwise silently miss the
+	// repository the operator picked an engine for.
+	var bad LayerEngine
+	if err := json.Unmarshal([]byte(`{"repos":{"acme%2":"large"}}`), &bad); err == nil {
+		t.Error("a key ending in a truncated escape was read, want the error")
 	}
 }
