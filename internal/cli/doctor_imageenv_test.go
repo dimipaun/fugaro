@@ -449,3 +449,20 @@ func TestDoctorImageEnvSkippedWithoutARunEndpoint(t *testing.T) {
 		}
 	}
 }
+
+// A job deployed before the rename carries only FUGARO_IMAGE_ENTRY and is still
+// reported as catalog-stamped (D4067).
+func TestDoctorImageEnvReadsTheLegacyName(t *testing.T) {
+	r := newDoctorRig(t)
+	r.envJob(t, "fugaro-acme-app-web", map[string]string{
+		"FUGARO_IMAGE_ENTRY": "acme-base",
+		"JAVA_TOOL_OPTIONS":  "-Dorg.gradle.daemon=false",
+	})
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "image-env-fugaro-acme-app-web")
+	if !found {
+		t.Fatal("--json carries no report for the job")
+	}
+	if strings.Contains(c.Problem, "not catalog-stamped") || !strings.Contains(c.Problem, "acme-base") {
+		t.Errorf("a legacy-stamped job is not read as stamped: %s", c.Problem)
+	}
+}
