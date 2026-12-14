@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -223,16 +224,20 @@ func (r *brokeringRig) doctor(t *testing.T, args ...string) (doctorOutput, error
 	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
 		t.Fatalf("json: %v\n%s", jerr, out)
 	}
-	if err != nil && r.tokenUnbundled && onlyRed(o, "project-secret-stored") {
+	// These rigs seed no account token in the bundle; account-in-bundle has its own tests.
+	if err != nil && onlyRed(o, doctorAccountInBundleID) {
+		err = nil
+	}
+	if err != nil && r.tokenUnbundled && onlyRed(o, doctorAccountInBundleID, "project-secret-stored") {
 		err = nil
 	}
 	return o, err
 }
 
-// onlyRed is whether every check that fails doctor is id.
-func onlyRed(o doctorOutput, id string) bool {
+// onlyRed is whether every check that fails doctor is one of ids.
+func onlyRed(o doctorOutput, ids ...string) bool {
 	for _, c := range doctorRefusals(o.Checks, false) {
-		if c.ID != id {
+		if !slices.Contains(ids, c.ID) {
 			return false
 		}
 	}
@@ -1862,7 +1867,7 @@ func TestDoctorBrokeringSecretRotationAge(t *testing.T) {
 		if first == 0 {
 			t.Fatal("the rig made no version list at all")
 		}
-		r.sm.FailVersionsAfter = 2*first - 2
+		r.sm.FailVersionsAfter = 2*first - 3
 
 		o, err := r.doctor(t)
 		if err != nil {
