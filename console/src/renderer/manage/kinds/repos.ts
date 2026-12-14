@@ -76,11 +76,11 @@ import type { ManageAction, ManageColumn, ManageKind, ManageRow } from '../types
  * reworded.
  */
 
-/** reposRemovalTakes is the three stores a removal takes away beside the
+/** reposRemovalTakes is the two stores a removal takes away beside the
  * allow-list entry, as `project_repos_rm.go` names them when a removal stops
  * half way. */
 export const reposRemovalTakes =
-  "this machine's config entry, the published admission and the Cloud Run jobs"
+  "the config entry and the jobs"
 
 /**
  * reposLeaves is what `rm` deliberately leaves (D2406), in the order
