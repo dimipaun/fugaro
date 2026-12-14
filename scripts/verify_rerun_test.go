@@ -9,14 +9,20 @@
 // (three packages that failed to build, one test to re-run) are what the
 // fixture below stands in for: a real Go toolchain and a real `go test`, over a
 // module whose gotestjunit is a stub of the same contract, with no network.
+//
+// The build cache a rebuild frees first (D3505) is seeded the same way: entries
+// written as go writes them, on both sides of the job's own start, so what the
+// script deletes and what it keeps can be read without a 3.7 GiB compile.
 package scripts_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // stubWrapper is the fixture's internal/verify/gotestjunit: only --junitfile
@@ -75,10 +81,13 @@ func main() {
 
 // rerunFixture is a module holding the stub wrapper and one passing package, so
 // the script has something real to hand `go test` and the retry needs no
-// network and no home directory.
-func rerunFixture(t *testing.T) string {
+// network and no home directory. It answers the checkout and the state
+// directory, which holds the verify settings the runner writes once at
+// bootstrap: their mtime is the job's own start, the line the build cache is
+// freed against (D3505).
+func rerunFixture(t *testing.T) (dir, state string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir = t.TempDir()
 	files := map[string]string{
 		"go.mod":                              "module example.com/m\n\ngo 1.21\n",
 		"pkg/ok/ok_test.go":                   "package ok\n\nimport \"testing\"\n\nfunc TestOK(t *testing.T) {}\n",
@@ -93,15 +102,102 @@ func rerunFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	return dir
+	state = filepath.Join(dir, "state")
+	if err := os.MkdirAll(state, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(state, "workflow.json")
+	if err := os.WriteFile(settings, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir, state
 }
 
-// runRerun runs the repository's script from a fixture checkout with the two
-// kinds of ID a retry is handed: a package whose whole result failed, and one
-// test to re-run. It answers the checkout, the script's output and its error.
-func runRerun(t *testing.T) (string, string, error) {
+// rerun is what a fixture run leaves behind: the checkout, the script's output
+// and error, and the cache files the fixture wrote, split by who wrote them.
+type rerun struct {
+	dir string
+	out string
+	err error
+	// job is what the job's own verify wrote, baked what the image's bake did.
+	job   []string
+	baked []string
+}
+
+// all is every cache file the fixture wrote, both sides of the job's start.
+func (r rerun) all() []string { return append(append([]string{}, r.job...), r.baked...) }
+
+// seedEntry writes one build-cache entry the way go writes it: an index file
+// named after the action, holding `v1 <action> <output> <size> <stored>` -- the
+// stored time last, in nanoseconds -- and the output's data file beside it.
+// mtime is set apart from stored on purpose: go rewrites an mtime to the time
+// the entry was last read, so the two disagree for anything the first verify
+// touched, and only stored can say who wrote an entry.
+func seedEntry(t *testing.T, cache, action, output string, size int, stored, mtime time.Time) (index, data string) {
 	t.Helper()
-	dir := rerunFixture(t)
+	index = filepath.Join(cache, action[:2], action+"-a")
+	data = filepath.Join(cache, output[:2], output+"-d")
+	for _, path := range []string{index, data} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := fmt.Sprintf("v1 %s %s %20d %20d\n", action, output, size, stored.UnixNano())
+	if err := os.WriteFile(index, []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(data, []byte(strings.Repeat("x", size)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{index, data} {
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return index, data
+}
+
+// seedJobCache fills the fixture's build cache with the entries these cases are
+// about, anchor being the job's own start. A baked entry the first verify read
+// carries a fresh mtime and an old stored time, which is the pair a deletion by
+// mtime gets wrong; the empty output is named by an entry on each side, which
+// is the pair a deletion by entry alone gets wrong.
+func seedJobCache(t *testing.T, home string, anchor time.Time) (cache string, job, baked []string) {
+	t.Helper()
+	cache = filepath.Join(home, "go-build")
+	now := time.Now()
+	id := func(c byte) string { return strings.Repeat(string(c), 64) }
+	old, own := anchor.Add(-time.Hour), anchor.Add(30*time.Minute)
+	entry := func(action, output byte, size int, stored, mtime time.Time) (string, string) {
+		return seedEntry(t, cache, id(action), id(output), size, stored, mtime)
+	}
+	aIndex, aData := entry('a', 'b', 4096, old, old)
+	rIndex, rData := entry('c', 'd', 4096, old, now)
+	jIndex, jData := entry('e', 'f', 8192, own, own)
+	sIndex, sData := entry('1', '0', 0, old, old)
+	entry('2', '0', 0, own, own)
+	// go stores a cached executable's output as a directory, not a file: rm -rf
+	// is what frees it, and a plain rm leaves it and its bytes behind.
+	if err := os.Remove(jData); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(jData, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(jData, "exe"), []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	job = []string{jIndex, jData, filepath.Join(cache, id('2')[:2], id('2')+"-a")}
+	baked = []string{aIndex, aData, rIndex, rData, sIndex, sData}
+	return cache, job, baked
+}
+
+// runRerun runs the repository's script from a fixture checkout with the IDs
+// given -- a package whose whole result failed, one test to re-run, or either
+// alone -- and answers what the run left behind.
+func runRerun(t *testing.T, ids ...string) rerun {
+	t.Helper()
+	dir, state := rerunFixture(t)
 	script, err := filepath.Abs("verify-rerun.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -110,27 +206,82 @@ func runRerun(t *testing.T) (string, string, error) {
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	anchor := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(filepath.Join(state, "workflow.json"), anchor, anchor); err != nil {
+		t.Fatal(err)
+	}
+	cache, job, baked := seedJobCache(t, home, anchor)
 	var env []string
 	for _, e := range os.Environ() {
 		switch name, _, _ := strings.Cut(e, "="); name {
-		case "HOME", "GOCACHE", "GOPATH", "GOFLAGS", "GOPROXY", "GOTOOLCHAIN":
+		case "HOME", "GOCACHE", "GOPATH", "GOFLAGS", "GOPROXY", "GOTOOLCHAIN", "FUGARO_STATE_DIR":
 		default:
 			env = append(env, e)
 		}
 	}
 	env = append(env,
 		"HOME="+home,
-		"GOCACHE="+filepath.Join(home, "go-build"),
+		"GOCACHE="+cache,
 		"GOPATH="+filepath.Join(home, "go"),
 		"GOFLAGS=-mod=mod",
 		"GOPROXY=off",
 		"GOTOOLCHAIN=local",
+		"FUGARO_STATE_DIR="+state,
 	)
-	cmd := exec.Command("sh", script, "example.com/m/pkg/ok.[build failed]", "example.com/m/pkg/ok.TestOK")
+	cmd := exec.Command("sh", append([]string{script}, ids...)...)
 	cmd.Dir = dir
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
-	return dir, string(out), err
+	return rerun{dir: dir, out: string(out), err: err, job: job, baked: baked}
+}
+
+// gone and kept read the fixture's cache after a run.
+func gone(t *testing.T, paths []string) {
+	t.Helper()
+	for _, path := range paths {
+		if _, err := os.Stat(path); err == nil {
+			t.Errorf("the re-run kept %s, which this job's own verify wrote: the rebuild runs in the disk that killed it (F9)", path)
+		}
+	}
+}
+
+func kept(t *testing.T, paths []string) {
+	t.Helper()
+	for _, path := range paths {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("the re-run freed %s, which the image baked: the rebuild is the cold compile that gets killed (F9): %v", path, err)
+		}
+	}
+}
+
+// TestVerifyRerunFreesTheJobsOwnCacheOnABuildFailure: the rebuild of a package
+// whose whole result failed has to fit the memory the first verify's own cache
+// has already taken -- 3.7 GiB of the job's 8 GiB disk in run f51b, where both
+// re-runs were killed again -- so the re-run frees the entries this job wrote
+// and keeps the image's bake (D3505). What
+// tells them apart is when an entry was stored, never its mtime: go rewrites an
+// mtime to the time the entry was last read, so the baked objects the first
+// verify reused look as fresh as the ones it wrote, and a deletion by mtime
+// would take the baked graph with it -- the cold compile this is here to avoid.
+func TestVerifyRerunFreesTheJobsOwnCacheOnABuildFailure(t *testing.T) {
+	r := runRerun(t, "example.com/m/pkg/ok.[build failed]", "example.com/m/pkg/ok.TestOK")
+	if r.err != nil {
+		t.Fatalf("the retry failed with %v, and a retry that exits non-zero stops the whole test command after it:\n%s", r.err, r.out)
+	}
+	gone(t, r.job)
+	kept(t, r.baked)
+}
+
+// TestVerifyRerunKeepsTheCacheForATestFailure: only a `[build failed]` id
+// rebuilds a package, and only that rebuild needs the room. A re-run of a
+// failed test compiles nothing new, so it frees nothing -- not even the entries
+// this job wrote, which the package it re-runs is already built from.
+func TestVerifyRerunKeepsTheCacheForATestFailure(t *testing.T) {
+	r := runRerun(t, "example.com/m/pkg/ok.TestOK")
+	if r.err != nil {
+		t.Fatalf("the retry failed with %v:\n%s", r.err, r.out)
+	}
+	kept(t, r.all())
 }
 
 // TestVerifyRerunWritesBothKindsOfReport: a retry that writes no report is what
@@ -139,14 +290,14 @@ func runRerun(t *testing.T) (string, string, error) {
 // cleared by a case of that package appearing (verify.packageRan), so the
 // package path's report is what has to carry one.
 func TestVerifyRerunWritesBothKindsOfReport(t *testing.T) {
-	dir, out, err := runRerun(t)
-	if err != nil {
-		t.Fatalf("the retry failed with %v, and a retry that exits non-zero stops the whole test command after it:\n%s", err, out)
+	r := runRerun(t, "example.com/m/pkg/ok.[build failed]", "example.com/m/pkg/ok.TestOK")
+	if r.err != nil {
+		t.Fatalf("the retry failed with %v, and a retry that exits non-zero stops the whole test command after it:\n%s", r.err, r.out)
 	}
 	for _, report := range []string{"rerun-tree.xml", "rerun.xml"} {
-		body, err := os.ReadFile(filepath.Join(dir, "reports", report))
+		body, err := os.ReadFile(filepath.Join(r.dir, "reports", report))
 		if err != nil {
-			t.Fatalf("the retry wrote no %s, so `fugaro verify` counts the old failures as still failing: %v\n%s", report, err, out)
+			t.Fatalf("the retry wrote no %s, so `fugaro verify` counts the old failures as still failing: %v\n%s", report, err, r.out)
 		}
 		if !strings.Contains(string(body), `classname="example.com/m/pkg/ok"`) {
 			t.Errorf("%s holds no case of the package, so a package-level id could not clear:\n%s", report, body)
@@ -162,18 +313,18 @@ func TestVerifyRerunWritesBothKindsOfReport(t *testing.T) {
 // for the largest packages -- and neither path caps `go test`'s own clock, so
 // the step's `timeouts.verify` is the one that can stop a retry.
 func TestVerifyRerunAsksForLessParallelism(t *testing.T) {
-	_, out, err := runRerun(t)
-	if err != nil {
-		t.Fatalf("the retry failed with %v:\n%s", err, out)
+	r := runRerun(t, "example.com/m/pkg/ok.[build failed]", "example.com/m/pkg/ok.TestOK")
+	if r.err != nil {
+		t.Fatalf("the retry failed with %v:\n%s", r.err, r.out)
 	}
 	var runs []string
-	for _, line := range strings.Split(out, "\n") {
+	for _, line := range strings.Split(r.out, "\n") {
 		if args, ok := strings.CutPrefix(line, "gotestjunit-args: "); ok {
 			runs = append(runs, args)
 		}
 	}
 	if len(runs) != 2 {
-		t.Fatalf("the retry ran go test %d times, want the package and the test:\n%s", len(runs), out)
+		t.Fatalf("the retry ran go test %d times, want the package and the test:\n%s", len(runs), r.out)
 	}
 	for _, args := range runs {
 		if !strings.Contains(" "+args+" ", " -p 1 ") {
