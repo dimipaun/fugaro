@@ -546,9 +546,9 @@ func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) 
 //
 // Every attempt is given the settings bootstrap resolved, from memory (R8,
 // D3977): a workflow.json the agent rewrote reaches neither this verify nor its
-// rerun. The rerun is also given the record the attempt just returned as its
-// previous record, so a record file the agent wrote cannot decide what is
-// re-run.
+// rerun. Both reruns are also given the record the attempt just returned as
+// their previous record, so a record file the agent wrote cannot decide what is
+// re-run or which tests are called flaky.
 func (r *run) finalVerify(ctx context.Context) {
 	const what = "the run's last verify"
 	settings := r.verifySettings
@@ -562,7 +562,7 @@ func (r *run) finalVerify(ctx context.Context) {
 			return
 		}
 		r.d.Log.Info("the final verify timed out; running it once more")
-		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings}, what+" (rerun after the timeout)")
+		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings, Prev: &rec}, what+" (rerun after the timeout)")
 	case len(rec.Failed) > 0:
 		if !r.canRerunFailed() || ctx.Err() != nil {
 			return

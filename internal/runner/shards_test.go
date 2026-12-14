@@ -219,6 +219,128 @@ func TestForgedRunnerMarkIgnored(t *testing.T) {
 	}
 }
 
+// writeForgedFailingRecord plants a newer record file than the runner's own,
+// saying the final commit's test failed a set the runner never ran.
+func writeForgedFailingRecord(t *testing.T, req agent.Request, sha, id string) {
+	t.Helper()
+	dir := filepath.Join(envValue(req.Env, "FUGARO_STATE_DIR"), "verify")
+	rec := verify.Record{N: 9999, Kind: verify.KindTest, Scope: verify.ScopeRun, HeadSHA: sha,
+		CleanTree: true, Failed: []string{id}, Selection: "the tests that failed", Runner: true}
+	data, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "9999.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestFinalRerunIgnoresForgedRecord: the rerun follows the record the attempt
+// just returned, from memory, so a newer failing record file the agent plants
+// cannot decide which tests are re-run (R8, D3977, F15).
+func TestFinalRerunIgnoresForgedRecord(t *testing.T) {
+	h := newHarness(t, "", nil)
+	h.fails(t, "beta")
+	plant := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		res, err := implement("feature")(t, ctx, req)
+		if err != nil {
+			return res, err
+		}
+		writeForgedFailingRecord(t, req, testutil.Git(t, req.Dir, "rev-parse", "HEAD"), "pkg.Suite.planted")
+		return res, err
+	}
+	rec, err := h.run(t, plant, review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rerun *verify.Record
+	for i := range rec.Verify {
+		if rec.Verify[i].Rerun {
+			rerun = &rec.Verify[i]
+		}
+	}
+	if rerun == nil {
+		t.Fatalf("the rerun of the failed final verify did not run: %+v", rec.Verify)
+	}
+	if !slices.Contains(rerun.Retried, "pkg.Suite.beta") {
+		t.Fatalf("the rerun re-ran %v, want the failure its own verify returned", rerun.Retried)
+	}
+	if slices.Contains(rerun.Retried, "pkg.Suite.planted") {
+		t.Fatalf("a planted record decided what the rerun re-ran: %v", rerun.Retried)
+	}
+}
+
+// failScript is a repository test command that fails one case on its own: an
+// arm's environment carries no fixture-fails variable for its verify to read,
+// so the arm's failing final verify comes from the repository's own script.
+const failScript = `#!/bin/sh
+mkdir -p build/test-results
+cat > build/test-results/TEST-suite.xml <<'XML'
+<testsuite name="suite">
+<testcase classname="pkg.Suite" name="beta"><failure message="boom"/></testcase>
+</testsuite>
+XML
+exit 1
+`
+
+// failingArmCfg is armCfg with that script as the test command and the rerun.
+func failingArmCfg(t *testing.T) string {
+	t.Helper()
+	cfg := strings.Replace(armCfg(t), "      test: sh test.sh\n", "      test: sh fail.sh\n", 1)
+	cfg = strings.Replace(cfg, "        command: sh test.sh\n", "        command: sh fail.sh\n", 1)
+	if !strings.Contains(cfg, "test: sh fail.sh") || !strings.Contains(cfg, "command: sh fail.sh") {
+		t.Fatalf("the arm cfg's test lines did not take the failing script:\n%s", cfg)
+	}
+	return cfg
+}
+
+// TestForgedRecordNotReadyOnAChallengerArm: a challenger arm's ending is
+// chosen the way its champion's is (shadowFinalize, runner.go), so a record
+// file the arm's agent plants does not make the arm ready either (R8, D3980,
+// F14).
+func TestForgedRecordNotReadyOnAChallengerArm(t *testing.T) {
+	g, _ := armGWFiles(t, failingArmCfg(t), "50", armTask(challengerModel), armLayer,
+		map[string]string{"fail.sh": failScript})
+	forge := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		res, err := implement("feature")(t, ctx, req)
+		if err != nil {
+			return res, err
+		}
+		writeForgedRecord(t, req, testutil.Git(t, req.Dir, "rev-parse", "HEAD"), false)
+		return res, err
+	}
+	rec, err := g.run(t, forge, review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusFailed || rec.Reason != "tests failing on the final commit" {
+		t.Fatalf("a forged record decided the arm's ending: %+v", rec)
+	}
+}
+
+// TestBudgetExhaustedNoRunnerVerifyOnAChallengerArm: a challenger arm that
+// reaches its finalize with no verify of its own is not ready either, and its
+// reason names the verify that never ran (R8, F27).
+func TestBudgetExhaustedNoRunnerVerifyOnAChallengerArm(t *testing.T) {
+	g, _ := armGW(t, armCfg(t), "50", challengerModel, armLayer)
+	c := newClock()
+	g.deps.Now = c.Now
+	spend := func(s step) step {
+		return func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+			res, err := s(t, ctx, req)
+			c.advance(time.Hour)
+			return res, err
+		}
+	}
+	rec, err := g.run(t, implement("feature"), spend(review("ship", 0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Status != runstore.StatusFailed || rec.Reason != runner.ReasonNoFinalVerify {
+		t.Fatalf("record = %+v", rec)
+	}
+}
+
 // TestBudgetExhaustedNoRunnerVerifyNotReady: a run that reaches finalize with
 // nothing of its budget left makes no final verify, and no verify of its own
 // means no ready answer — the reason names the verify that never ran rather
