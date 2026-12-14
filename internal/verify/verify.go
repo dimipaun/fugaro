@@ -197,10 +197,21 @@ const (
 
 // Record is the result of one `fugaro verify` invocation.
 type Record struct {
-	N         int       `json:"n"`
-	Kind      Kind      `json:"kind"`
-	Rerun     bool      `json:"rerun,omitempty"`
-	Scope     Scope     `json:"scope,omitempty"`
+	N     int   `json:"n"`
+	Kind  Kind  `json:"kind"`
+	Rerun bool  `json:"rerun,omitempty"`
+	Scope Scope `json:"scope,omitempty"`
+	// BaseSHA is the commit this verify measured its change against: the base
+	// branch commit for the run's last verify, the last passing head for a
+	// `since` one, and whatever the record it clears the failures of was handed
+	// for a rerun. Empty is an answer — a `since` verify with no passing head to
+	// measure from was handed none, which the command reads as the whole change
+	// — so the field is a pointer: absent means the record was written before it
+	// existed and says nothing about what it measured, which breaks the chain of
+	// passing records a commit's verification is read from (D3503,
+	// latestVerifiedTest, internal/runner). Nil on a build and a lint, which
+	// select nothing.
+	BaseSHA   *string   `json:"base_sha,omitempty"`
 	HeadSHA   string    `json:"head_sha"`
 	CleanTree bool      `json:"clean_tree"`
 	ExitCode  int       `json:"exit_code"`
@@ -420,9 +431,14 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			// failures it clears does: re-running a `failed` or `since`
 			// record's failures leaves the rest of the change unaccounted
 			// for, so the rerun keeps that scope and never certifies the
-			// commit (latestVerifiedTest, internal/runner).
+			// commit (latestVerifiedTest, internal/runner). It measures what
+			// that record measured, so it is handed the base that record was
+			// handed rather than the commit it ran on: clear the failures of a
+			// `since` verify and the change since the record's own base is
+			// accounted for by the pair, which is the link the chain of
+			// passing records a commit's verification reads (D3503).
 			if prev.Scope == ScopeFailed || prev.Scope == ScopeSince {
-				scope = prev.Scope
+				scope, base = prev.Scope, baseOf(prev)
 			}
 		default:
 			if prev, retried, err = retryAfterFailure(ctx, repo, o, s, sha); err != nil {
@@ -500,6 +516,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 	if o.Kind == KindTest {
 		rec.ScopeFilter = scopeFilterText(s.VerifyRun, s.VerifyPackages)
+		rec.BaseSHA = &base
 		cases, err := ReadCases(s.RepoDir, s.Reports, start.Add(-mtimeSlack))
 		if err != nil {
 			return Record{}, err
@@ -597,6 +614,16 @@ func rerunCommand(o Options, s Settings, sha string, clean bool) (*Record, strin
 		return nil, "", errors.New("--rerun-failed needs the previous test run to be on the current commit with a clean working tree; run `fugaro verify test` first")
 	}
 	return prev, RerunCommand(*s.RerunFailed, prev.Failed), nil
+}
+
+// baseOf is what a record measured against: the base it recorded, or, for one
+// written before the field existed, the commit it ran on, which is all such a
+// record left to go by.
+func baseOf(r *Record) string {
+	if r.BaseSHA != nil {
+		return *r.BaseSHA
+	}
+	return r.HeadSHA
 }
 
 // retryAfterFailure is the failed record a between-rounds test verify follows:

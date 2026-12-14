@@ -134,8 +134,11 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		}
 		prev, retried = p, p.Failed
 		scope, base = ScopeRetry, p.HeadSHA
+		// As in Run: a rerun keeps the scope and the base of the record whose
+		// failures it clears rather than claiming the commit it ran on as what
+		// it measured (D3503).
 		if p.Scope == ScopeFailed || p.Scope == ScopeSince {
-			scope = p.Scope
+			scope, base = p.Scope, baseOf(p)
 		}
 		selection = selectionFailed
 		plans = failedPlans(s, p)
@@ -348,7 +351,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 
 	rec := Record{
 		Kind: KindTest, Rerun: o.Rerun, Scope: scope, HeadSHA: sha, CleanTree: clean,
-		Retried: retried, Selection: selection, StartedAt: start.UTC(),
+		BaseSHA: &base, Retried: retried, Selection: selection, StartedAt: start.UTC(),
 		Picked: len(o.Pick) > 0, ShardEnv: shardEnvPairs(s.ShardEnv),
 		ScopeFilter: scopeFilterText(s.VerifyRun, s.VerifyPackages),
 		Runner:      o.Runner,
