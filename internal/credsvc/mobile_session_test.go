@@ -365,10 +365,6 @@ func (f fakeMobilePolicy) Shared(context.Context) (*projectpolicy.Policy, bool, 
 	return f.policy, f.found, f.err
 }
 
-func (f fakeMobilePolicy) Admissions(context.Context, string) (*projectpolicy.RepoPolicy, bool, error) {
-	return nil, false, nil
-}
-
 type fakeMobileMinter struct {
 	calls  int
 	last   mobilesession.MintRequest

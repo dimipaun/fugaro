@@ -809,10 +809,9 @@ type Verifier interface {
 }
 
 // PolicyReader is the published policy as the service reads it: the project's
-// shared node, and one repository's own node by slug.
+// shared node.
 type PolicyReader interface {
 	Shared(ctx context.Context) (*projectpolicy.Policy, bool, error)
-	Admissions(ctx context.Context, slug string) (*projectpolicy.RepoPolicy, bool, error)
 }
 
 // KillReader is the operator's stop switches as the service reads them.
@@ -838,7 +837,7 @@ type Patcher interface {
 }
 
 // RTDBPolicy is the published policy read from the database as the service's
-// own account: the shared node, and one repository's node by slug. Decode is
+// own account: the shared node. Decode is
 // C1.2's reader, so a node this service reads is a node the publish path
 // wrote.
 type RTDBPolicy struct {
@@ -872,16 +871,6 @@ func (p RTDBPolicy) Shared(ctx context.Context) (*projectpolicy.Policy, bool, er
 	// CLI's own reader of the node, which is the process that migrates it for
 	// real, still carries one forward.
 	return projectpolicy.DecodeCarriedForwardShapeFree(raw)
-}
-
-func (p RTDBPolicy) Admissions(ctx context.Context, slug string) (*projectpolicy.RepoPolicy, bool, error) {
-	var raw json.RawMessage
-	found, err := p.DB.Get(ctx, projectpolicy.PathRepo(slug), &raw)
-	if err != nil || !found {
-		return nil, false, err
-	}
-	rp, _, err := projectpolicy.DecodeRepo(raw)
-	return rp, true, err
 }
 
 // RTDBKills is the operator's stop flag read from the database: budget.ReadKills
