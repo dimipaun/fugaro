@@ -22,6 +22,7 @@ package credsvc
 // (Convention 2) — every value is built at run time by fakeCred.
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -32,6 +33,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 const (
@@ -916,3 +918,154 @@ func TestRunnerPathMemberIsNotOfferedToTheService(t *testing.T) {
 // ("this service holds it as a credential …"). One rule, so one sentence, and a
 // test that reads the answer off the two shapes needs the part they agree on.
 const providerNotSelected = "does not select for a craft's calls"
+
+// poolAbsentWarn is the text of the chain path's warning about a pool member the
+// bundle does not hold (R3, D4152), the one part of the line the tests below
+// count to tell one warning from none. It is spelled once because all of them
+// read it.
+const poolAbsentWarn = "does not hold a pool member"
+
+// TestPoolOfferingWarnsAbsentMemberOnce is S1's red step: a chain whose first
+// source is a pool of one member the bundle does not hold serves the call from
+// its next source, and the member it dropped is now named in the service's own
+// log — where before this task the drop was silent (F5), which is why the
+// issue's halt carried an empty `tried`.
+//
+// The warning is read twice: two calls against ONE bundle parse write one line
+// (R3's memo on the Server), and a re-parse — the loader reads the container
+// again every BundleCacheTTL — warns again, because the member may have been
+// added since.
+func TestPoolOfferingWarnsAbsentMemberOnce(t *testing.T) {
+	pool := config.Pool{Name: slipTestPoolName, Owner: testLauncherAccount, Members: []string{chainUnheld}}
+	table := routing.Table{{Match: testModel, Chain: []routing.Source{
+		{Kind: routing.KindPool, Pool: pool.Name}, chainKey(),
+	}}}
+	s := chainFixture(t, table, pool)
+	binding := chainBinding(coverage(table[0].Chain...), "")
+
+	for i := 0; i < 2; i++ {
+		got := s.walk(t, callBody("warn-once"), binding).picked(t)
+		if got.Name == chainUnheld {
+			t.Fatalf("the call was served by %q, a member the bundle does not hold: it must be dropped", got.Name)
+		}
+	}
+	if n := strings.Count(s.logs.String(), poolAbsentWarn); n != 1 {
+		t.Errorf("two calls against one bundle parse logged the absent member %d times, want once (R3): %s",
+			n, s.logs.String())
+	}
+
+	// The loader's cache has expired, so the next call re-parses the bundle and
+	// the memo starts again: the member is warned about once for the NEW parse.
+	s.now = s.now.Add(BundleCacheTTL + time.Second)
+	s.walk(t, callBody("warn-once"), binding)
+	if n := strings.Count(s.logs.String(), poolAbsentWarn); n != 2 {
+		t.Errorf("a re-parsed bundle logged the absent member %d times in total, want a second warning (R3): %s",
+			n, s.logs.String())
+	}
+}
+
+// TestPoolOfferingWarnLineByType pins the warning's own shape (R3): the line
+// names the member and its type, and only a claude-oauth member's line adds
+// `fugaro creds set claude-oauth-token-<account>` — the command that sets one.
+// An anthropic or openrouter member takes the same serving path under another
+// entry name, and `creds set` is not its fix.
+func TestPoolOfferingWarnLineByType(t *testing.T) {
+	s := newSvc(t)
+	p := decodeTestPolicy(t, poolNode(`"credentials": {"fallback": "auto"},
+		"craft_credentials": [
+			{"name": "`+testPoolAccount+`", "type": "`+config.CredentialTypeClaudeOAuth+`"},
+			{"name": "`+testRouterCredential+`", "type": "`+config.CredentialTypeAnthropic+`"}
+		],
+		"subscription_spread": true`))
+	b, err := s.server.cfg.Bundles.Load(context.Background())
+	if err != nil {
+		t.Fatalf("loading the fixture's bundle: %v", err)
+	}
+	pool := config.Pool{Name: testPoolName, Owner: testPoolOwner, Members: []string{testPoolAccount, testRouterCredential}}
+
+	if got := s.server.chainPoolOffering(pool, p, bundleTiers(b), b); len(got) != 0 {
+		t.Fatalf("the pool served %v, want nothing: neither member is in the bundle", got)
+	}
+	logs := s.logs.String()
+	if n := strings.Count(logs, poolAbsentWarn); n != 2 {
+		t.Fatalf("the pool's two absent members wrote %d warnings, want one each: %s", n, logs)
+	}
+	for _, want := range []string{
+		"member=" + testPoolAccount,
+		"type=" + config.CredentialTypeClaudeOAuth,
+		"fugaro creds set " + config.ClaudeAccountSecret(testPoolAccount),
+		"member=" + testRouterCredential,
+		"type=" + config.CredentialTypeAnthropic,
+	} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("the warning %q does not name %q: the line names the member and its type, and an OAuth member's fix (R3)", logs, want)
+		}
+	}
+	if n := strings.Count(logs, "fix="); n != 1 {
+		t.Errorf("the warnings carry %d fix commands, want one: only a claude-oauth member's line adds `fugaro creds set` (R3): %s", n, logs)
+	}
+}
+
+// TestPoolOfferingOtherDropsSilent pins R3's other half: only the member the
+// bundle does not hold is warned about. A member the service holds as a tier it
+// does not select (the provider key), a claude-oauth member while the pool does
+// not spread, and a member whose serving path is not the service's are each
+// dropped in silence.
+func TestPoolOfferingOtherDropsSilent(t *testing.T) {
+	s := newSvcWith(t, func(s *svc, _ *Config) {
+		// The bundle holds the provider key, so its member is dropped as tier C
+		// rather than as one the bundle does not hold (bundleTiers).
+		s.src.docs = [][]byte{append(testBundleDoc(t), providerKeyDoc(t, testProviderBase, providerAuthBearer)...)}
+	})
+	// subscription_spread is left OFF: the claude-oauth member is dropped by the
+	// spread arm before the bundle is even consulted, which is R3's own example.
+	p := decodeTestPolicy(t, poolNode(`"credentials": {"fallback": "auto"},
+		"craft_credentials": [
+			{"name": "`+testPoolAccount+`", "type": "`+config.CredentialTypeClaudeOAuth+`"},
+			{"name": "`+testRouterCredential+`", "type": "`+config.CredentialTypeOpenRouter+`"},
+			{"name": "`+config.ProviderKeySecret+`", "type": "`+config.CredentialTypeAnthropic+`"}
+		]`))
+	b, err := s.server.cfg.Bundles.Load(context.Background())
+	if err != nil {
+		t.Fatalf("loading the fixture's bundle: %v", err)
+	}
+	pool := config.Pool{Name: testPoolName, Owner: testPoolOwner,
+		Members: []string{testPoolAccount, testRouterCredential, config.ProviderKeySecret}}
+
+	if got := s.server.chainPoolOffering(pool, p, bundleTiers(b), b); len(got) != 0 {
+		t.Fatalf("the pool served %v, want nothing: every member was dropped", got)
+	}
+	if logs := s.logs.String(); strings.Contains(logs, poolAbsentWarn) {
+		t.Errorf("a pool whose members were all dropped for another reason warned: %s", logs)
+	}
+}
+
+// TestPoolOfferingEmptyPoolRefusalUnchanged is D4152's pin: the warning changes
+// nothing a run reads. A chain whose only source is a pool of members the
+// bundle does not hold is skipped, and the call is refused with today's answer —
+// state_unavailable, the same body and an empty tried — while the operator's log
+// now names the member that emptied it.
+func TestPoolOfferingEmptyPoolRefusalUnchanged(t *testing.T) {
+	pool := config.Pool{Name: slipTestPoolName, Owner: testLauncherAccount, Members: []string{chainUnheld}}
+	table := routing.Table{{Match: testModel, Chain: []routing.Source{{Kind: routing.KindPool, Pool: pool.Name}}}}
+	s := chainFixture(t, table, pool)
+
+	resp, body := s.call(t, callBody("empty-pool"))
+	if resp.StatusCode != StatusUnavailable {
+		t.Fatalf("the call is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+	}
+	e := refusal(t, resp.StatusCode, body)
+	if e.Error != ErrorStateUnavailable {
+		t.Errorf("the refusal is %q, want %q: an emptied pool is not a new class (D4152)", e.Error, ErrorStateUnavailable)
+	}
+	if len(e.Tried) != 0 {
+		t.Errorf("the refusal's tried list is %+v, want empty: the drop is named in the log and not on the wire (D4152)", e.Tried)
+	}
+	want := `{"error":"` + ErrorStateUnavailable + `","message":"` + creds.ErrNoCredential.Error() + `"}`
+	if string(body) != want {
+		t.Errorf("the refusal body is %s, want today's %s (D4152)", body, want)
+	}
+	if !strings.Contains(s.logs.String(), poolAbsentWarn) {
+		t.Errorf("the emptied pool's absent member was not named in the log: %s", s.logs.String())
+	}
+}

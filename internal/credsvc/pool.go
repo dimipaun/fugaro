@@ -228,7 +228,7 @@ func craftOffering(name string, e craft.Effective, p *projectpolicy.Policy, held
 			name, e.Access, oauthMemberText(pool, p.CraftCredentials))
 	}
 	if pool, ok := namedPool(e.Access, p); ok {
-		out := poolOfferingOf(pool, p, held)
+		out, _ := poolOfferingOf(pool, p, held)
 		if len(out) == 0 {
 			return nil, fmt.Sprintf("the %s craft's access names the pool %q, and this service can serve none of its members: %s",
 				name, pool.Name, memberClauses(pool, p, held))
@@ -282,9 +282,14 @@ func craftOffering(name string, e craft.Effective, p *projectpolicy.Policy, held
 // skip the runner's poolMember makes from its side (poolSkipSubscription) — the
 // two paths answer one pool, so a mixed pool must not be spread by this one
 // alone.
-func poolOfferingOf(pool config.Pool, p *projectpolicy.Policy, held map[string]creds.Tier) []creds.Credential {
+//
+// absent is the members the bundle does not hold, in the pool's listed order:
+// the one drop the chain path warns about (R3, D4152). It is a second return
+// rather than a recomputation so that the arm the warning is for and the arm
+// that drops the member cannot drift — a tier-C member and a skipped
+// subscription are dropped by their own arms above and are NOT absent.
+func poolOfferingOf(pool config.Pool, p *projectpolicy.Policy, held map[string]creds.Tier) (served []creds.Credential, absent []config.PoolMember) {
 	spread := subscriptionSpread(p)
-	var out []creds.Credential
 	for _, m := range config.PoolMembers(pool, p.CraftCredentials) {
 		if m.Path != config.CredentialPathCredsvc {
 			continue
@@ -293,12 +298,69 @@ func poolOfferingOf(pool config.Pool, p *projectpolicy.Policy, held map[string]c
 			continue
 		}
 		tier, ok := held[m.Name]
-		if !ok || (tier != creds.TierA && tier != creds.TierB) {
+		if !ok {
+			absent = append(absent, m)
 			continue
 		}
-		out = append(out, creds.Credential{Name: m.Name, Tier: tier})
+		if tier != creds.TierA && tier != creds.TierB {
+			continue
+		}
+		served = append(served, creds.Credential{Name: m.Name, Tier: tier})
 	}
-	return out
+	return served, absent
+}
+
+// chainPoolOffering is the chain path's read of one pool: the members this
+// service can serve, and — once per member per bundle parse — a warning about
+// each member the bundle does not hold (R3, D4152).
+//
+// The chain path is where such a drop is otherwise silent (F5): the crafts path
+// names the member in its refusal (craftOffering → memberClauses), while a run
+// served by the published table sees only the halt the wire contract already
+// carries. The warning changes nothing about what is served — the member is
+// still dropped, an emptied pool is still skipped and the refusal is still
+// state_unavailable (D4152) — and it names the member and its type, never a
+// value.
+//
+// b is the parse the pool was read against: the loader re-parses every
+// BundleCacheTTL, and a new *Bundle is a new parse, which is where the memo
+// resets (warnPoolMemberAbsent).
+func (s *Server) chainPoolOffering(pool config.Pool, p *projectpolicy.Policy, held map[string]creds.Tier, b *Bundle) []creds.Credential {
+	served, absent := poolOfferingOf(pool, p, held)
+	for _, m := range absent {
+		s.warnPoolMemberAbsent(b, m)
+	}
+	return served
+}
+
+// warnPoolMemberAbsent logs that the chain path dropped a pool member the
+// bundle does not hold, at most once per member per bundle parse (R3, D4152).
+//
+// The memo is on the Server because the walk is concurrent and poolOfferingOf
+// is a pure function: two calls that meet the same absent member write one
+// line, not one each, and a re-parse starts a fresh memo because the member may
+// have been added since.
+//
+// The line carries the member's name and its type and never a value. Only a
+// claude-oauth member adds the command that sets one: an anthropic or
+// openrouter member takes the same path (CredentialServingPath) under another
+// entry name, and `fugaro creds set` is not its fix.
+func (s *Server) warnPoolMemberAbsent(b *Bundle, m config.PoolMember) {
+	s.poolWarnMu.Lock()
+	if s.poolWarnBundle != b {
+		s.poolWarnBundle, s.poolWarned = b, make(map[string]bool, 1)
+	}
+	warned := s.poolWarned[m.Name]
+	s.poolWarned[m.Name] = true
+	s.poolWarnMu.Unlock()
+	if warned {
+		return
+	}
+	attrs := []any{"member", m.Name, "type", m.Type}
+	if m.Type == config.CredentialTypeClaudeOAuth {
+		attrs = append(attrs, "fix", "fugaro creds set "+config.ClaudeAccountSecret(m.Name))
+	}
+	s.log.Warn("credsvc: the credentials bundle does not hold a pool member", attrs...)
 }
 
 // memberClauses is what became of each of a pool's members, one clause each, in
