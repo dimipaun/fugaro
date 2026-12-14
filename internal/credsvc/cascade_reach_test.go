@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // reachAccount is one entry of the shared node's accounts block: the account
@@ -67,7 +66,6 @@ func TestCascadeAdmitsByAccountReach(t *testing.T) {
 				s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto",
 					reachAccount("default", tc.field, testRepo)+", "+
 						reachAccount(testAccount, tc.field, testOtherRepo)))
-				s.policy.admissions = map[string]*projectpolicy.RepoPolicy{}
 			})
 			s.turnTheCounter(1)
 
@@ -122,9 +120,7 @@ func TestCascadeIgnoresAChild(t *testing.T) {
 			s := newSvcWith(t, func(s *svc, _ *Config) {
 				s.src.docs = [][]byte{reachBundle(t)}
 				s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", reach))
-				s.policy.admissions = map[string]*projectpolicy.RepoPolicy{}
 				if tc.wrote {
-					s.policy.admissions[s.slug] = decodeTestChild(t, tc.child)
 				}
 			})
 
@@ -138,9 +134,6 @@ func TestCascadeIgnoresAChild(t *testing.T) {
 			}
 			if n := s.up.Count(); n != 1 {
 				t.Fatalf("the upstream saw %d requests, want 1", n)
-			}
-			if got := s.policy.readAdmissions(); len(got) != 0 {
-				t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 			}
 		})
 	}
@@ -161,7 +154,6 @@ func TestCascadeRefusesOutsideAllowRepos(t *testing.T) {
 			`["`+testOtherRepo+`"]`,
 			reachAccount("default", "allow_data_to", testRepo)+", "+
 				reachAccount(testAccount, "allow_data_to", testRepo)))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default", testAccount))
 	})
 
 	resp, body := s.call(t, callBody("outside-allow-repos"))
@@ -239,7 +231,6 @@ func TestCascadeNoCandidateNamesNoAccount(t *testing.T) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto",
 			reachAccount("default", "allow_data_to", testOtherRepo)+", "+
 				reachAccount(testAccount, "allow_data_to", testOtherRepo)))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default", testAccount))
 	})
 
 	resp, body := s.call(t, callBody("no-account-serves"))

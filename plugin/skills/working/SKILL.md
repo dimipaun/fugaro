@@ -62,7 +62,7 @@ On a retargeted pull request, check the base its runs recorded before a fix roun
 
 `--max-usd`, `--max-tokens`, `--max-time` and `--max-review-rounds` cap the whole **chain** and only tighten (above the ceiling is refused); name one only when asked. `fugaro runs show RUN` prints the chain's limits and what is left. A continuation inherits what is left; nothing left is refused at launch. `--continues RUN-ID` continues a chain with no PR. `fugaro budget chain raise RUN --max-usd N --reason TEXT` raises a spent chain, refused in a session: name it for the user.
 
-`--pool <name>` on `fugaro run` draws the run's calls on a pool the launcher may use; a follow-up names its own, and a resume keeps the pause's.
+`--pool <name>` on `fugaro run` draws the run's calls on a pool the launcher may use; a follow-up names its own, and a resume keeps the pause's. `--engine NAME` runs the engine the project published under that name (reference/launch.md).
 
 ## Monitor
 
@@ -76,7 +76,7 @@ On a retargeted pull request, check the base its runs recorded before a fix roun
 - `fugaro budget show` shows the caps, today's counters and any kill switch.
 - `fugaro issue mine` shows what happened to the issues this user reported to the project — the ones they created and the ones their report was merged into — with the status, the release that fixed each one, and, for a resolved issue this machine is covered for, the command that failed; `--all` adds rows past 30 days.
 - The rest of the family is that same record from other angles: `fugaro issue list` shows the project's issues one row each (`--mine` for the ones this user reported, with `--all` for rows finished more than 30 days ago, and `--json` for the document), `fugaro issue show REF` prints one whole, `fugaro issue sync` uploads this machine's pending ones, `fugaro issue dismiss REF` sets one aside as not worth filing, and `fugaro issue submit REF` prints the post that would go on GitHub with the sha256 of its bytes. An issue is named by its number (`#0007`) or, until uploaded, by its local ID `local-<run stem>`, and `show`, `dismiss` and `submit` take either. Your session reads the project's issues like a person's run: `list`, `show` and `mine` answer from the project's store and this machine's files together. It may also run `sync` and `dismiss` — both write the store. What it never runs is `submit --ask`: the user's own command at their own terminal, so never run it. The preview is read out for the user to file. An issue is marked resolved by the user's own `fugaro update`, which prints the issues its release fixes, in the project's store, never here.
-- `fugaro review --pr N` starts an independent review of a pull request that already exists, in a job of its own, not the run's. By default it judges the pull request against the task of the run that opened it; `--code-only` asks for the code alone and `--spec FILE` for the task in that file, and the two are refused together. The account is the repository's own, `--mutate <file>:<test>` asks for a mutation check, and `fugaro review show RUN` prints the verdict that job wrote. `reference/review.md` has the flags, the refusals and the credentials service a review needs.
+- `fugaro review --pr N` starts an independent review of an existing pull request, in a job of its own, not the run's: by default it judges the pull request against the task of the run that opened it; `--code-only` asks for the code alone, `--spec FILE` for the task in that file, and the two are refused together. The account is the repository's own, `--mutate <file>:<test>` asks for a mutation check, and `fugaro review show RUN` prints the verdict that job wrote. `reference/review.md` has the flags, the refusals and the credentials service.
 
 ## Cancel and retry
 
@@ -116,7 +116,7 @@ The **daily report is the outlier sweep**; each lesson goes where the next run r
 
 ## A usage limit on the Claude account
 
-A `failed` run can mean its Claude account ran out of its subscription's usage limit, never any other kind of failure. `reference/diagnose.md`'s usage-limit section says what counts as that evidence and what does not; read it before concluding a run hit a limit. When it applies, `fugaro accounts ls --repo <owner/name> --json` lists the other accounts the repository may use, and `reference/followup.md` (with a pull request) or `reference/launch.md` (none yet) relaunches the work on another, named with `--pool`, never in a loop.
+A `failed` run can mean its Claude account ran out of its subscription's usage limit, never any other kind of failure: `reference/diagnose.md`'s usage-limit section says what counts as that evidence, so read it before concluding one; when it applies, `fugaro accounts ls --repo <owner/name> --json` lists the repository's other accounts, and `reference/followup.md` (with a pull request) or `reference/launch.md` (none yet) relaunches on another, named with `--pool`, never in a loop.
 
 ## Workspaces of projects
 

@@ -8,12 +8,13 @@ import "github.com/dimipaun/fugaro/internal/config"
 // model is written so that every consumer of it agrees, and the verdict a
 // craft's model carries when it cannot be served.
 //
-// **The rungs, most specific first (D1660):** the task's model grade
-// (task.grade), a review level's own model (agent.levels.l1/l2/l3.model), the
-// craft's model, the role slot the stage pins (agent.models.<role>) and
-// agent.model. Each is a narrower statement by the same person about fewer
-// stages, so a craft — a standing choice about a set of stages — may not
-// overrule the grade a task carries or the model a review level names.
+// **The rungs, most specific first (D1660, D4125):** the task's model grade
+// (task.grade), the engine the run resolved (engine.<craft>), a review level's
+// own model (agent.levels.l1/l2/l3.model), the craft's model, the role slot the
+// stage pins (agent.models.<role>) and agent.model. Each is a narrower
+// statement by the same person about fewer stages, so a craft — a standing
+// choice about a set of stages — may not overrule the grade a task carries, the
+// engine the run resolved, or the model a review level names.
 //
 // **The craft each stage's model belongs to (F13, D1663):** the coder plans,
 // implements and fixes; the first-line review is the review craft; the senior
@@ -52,19 +53,26 @@ import "github.com/dimipaun/fugaro/internal/config"
 // the document that wrote it (Layer.CraftKey), never by the gateway after the
 // run has started.
 //
-// This file states that contract and answers the craft rung alone. The two
-// rungs above it (a task's grade, a level's own model) and the two below it
-// (agent.models.<role>, agent.model) are the run's, and half a ladder
-// implemented in a package would be the drift the contract exists to prevent.
+// This file states that contract and answers the craft rung alone. The three
+// rungs above it (a task's grade, a resolved engine, a level's own model) and
+// the two below it (agent.models.<role>, agent.model) are the run's, and half a
+// ladder implemented in a package would be the drift the contract exists to
+// prevent.
 
 // ModelRungs are the rungs a stage's model is chosen by, most specific first
-// (D1660). They are the contract's list and not this package's plan: only the
-// craft rung is answered here (ModelFor), and a reader that has to name the key
-// an owner should change — a refusal, a `craft ls` row — reads the rung from
-// here rather than spelling it a second time.
+// (D1660, D4125). They are the contract's list and not this package's plan:
+// only the craft rung is answered here (ModelFor), and a reader that has to name
+// the key an owner should change — a refusal, a `craft ls` row — reads the rung
+// from here rather than spelling it a second time.
+//
+// engine.<craft> is the engine the run resolved (D4125): the project layer's
+// named block of craft models, published on the policy node and resolved once
+// at the run's bootstrap, which beats every project model key and loses only to
+// the grade one task carries.
 func ModelRungs() []string {
 	return []string{
 		"task.grade",
+		"engine.<craft>",
 		"agent.levels.<level>.model",
 		"agent.crafts.<craft>.model",
 		"agent.models.<role>",

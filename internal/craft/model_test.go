@@ -50,14 +50,16 @@ func TestModelForAnswersTheCraftRung(t *testing.T) {
 	}
 }
 
-// TestTheRungOrderIsTheContracts: D1660's five rungs, most specific first, as
-// the contract states them. The order is the contract's and not a preference: a
-// task's grade and a review level's own model are narrower statements about
-// fewer stages than a craft is, so both overrule the craft's model, and the
-// craft's overrules the role slot's and agent.model.
+// TestTheRungOrderIsTheContracts: D1660's rungs, most specific first, as the
+// contract states them, with the engine D4125 puts just below the grade. The
+// order is the contract's and not a preference: a task's grade, the engine the
+// run resolved and a review level's own model are narrower statements about
+// fewer stages than a craft is, so all three overrule the craft's model, and
+// the craft's overrules the role slot's and agent.model.
 func TestTheRungOrderIsTheContracts(t *testing.T) {
 	want := []string{
 		"task.grade",
+		"engine.<craft>",
 		"agent.levels.<level>.model",
 		"agent.crafts.<craft>.model",
 		"agent.models.<role>",
