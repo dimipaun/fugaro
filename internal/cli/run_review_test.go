@@ -212,7 +212,7 @@ func TestRunResolvesCriticalLevelThree(t *testing.T) {
 	f := newCloudFixture(t)
 	env := fileEnv(t, f)
 	ask, err := launchReviewLevelsAsk(context.Background(), env,
-		&task.Spec{Version: 1, Repo: "acme/app", Rigor: rigor.Critical}, &config.Config{}, nil, false, &bytes.Buffer{})
+		&task.Spec{Version: 1, Repo: "acme/app", Rigor: rigor.Critical}, &config.Config{}, nil, false, &bytes.Buffer{}, false)
 	if err != nil {
 		t.Fatalf("resolving a critical run's levels: %v", err)
 	}
