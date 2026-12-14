@@ -188,9 +188,6 @@ func TestReviewAccountIsAdmittedOnTheModelPathForItsOwnAccount(t *testing.T) {
 	if strings.Contains(auth, fakeCred(t, "default")) {
 		t.Error("the call carried an account the pairing did not resolve")
 	}
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
-	}
 }
 
 // TestReviewPairingMayNameTheProjectsAnthropicKey is AK4's red step: a review
@@ -232,9 +229,6 @@ func TestReviewPairingMayNameTheProjectsAnthropicKey(t *testing.T) {
 	}
 	if got := req.Header.Get("Authorization"); got != "" {
 		t.Error("the call carried an Authorization header a tier-B call must not have")
-	}
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 
 	// The key reaches Anthropic and nowhere else: the destination is read off
@@ -578,7 +572,6 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 		return newReviewSvcSpelled(t, row.Email, row.Email, func(s *svc, cfg *Config) {
 			cfg.ReviewAccounts = []ReviewJobAccount{row}
 			s.policy.shared = decodeTestPolicy(t, doc)
-			s.policy.admissions[s.slug] = decodeTestChild(t, child)
 		})
 	}
 	call := func(t *testing.T, s *svc) (*http.Response, []byte) {
@@ -618,9 +611,6 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 		// repository, exactly as it is for a review caller of a named account —
 		// and it is the shared node it is read from, never a per-repository
 		// record (T2, R1).
-		if got := s.policy.readAdmissions(); len(got) != 0 {
-			t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
-		}
 	})
 	t.Run("a child naming another account changes nothing", func(t *testing.T) {
 		// The child names bob and the accounts block offers the account the row
@@ -743,7 +733,6 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 func TestReviewCallerIsJudgedByThePublishedAdmission(t *testing.T) {
 	t.Run("a repository with no node of its own is served", func(t *testing.T) {
 		s := newReviewSvc(t)
-		delete(s.policy.admissions, s.slug)
 		resp, body := s.callTokens(t, callBody("review-unpublished"), s.reviewRunToken(), s.reviewJobToken(), s.job)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the answer is %d, want the upstream's 200: the accounts block admits this account, and the repository's own node is not read at all: %s", resp.StatusCode, body)
@@ -1015,7 +1004,6 @@ func TestReviewMintIsScopedToTheRunIdentitysRepository(t *testing.T) {
 			// The fixture's admissions hold a node for the repository its own run
 			// is of; the other one gets a node naming the same account, so the two
 			// calls differ in nothing but the repository the run identity claims.
-			s.policy.admissions[slug] = decodeTestChild(t, testChildDoc("default", testAccount))
 			run := s.reviewRunToken(func(c map[string]any) {
 				c["fs"] = slug
 				c["frp"] = tc.canonical
@@ -1623,9 +1611,6 @@ func TestSharedCodingCallerServedForAProfileRepository(t *testing.T) {
 	}
 	// The admission is read for the RUN IDENTITY's repository (the class's
 	// pairing), exactly as it is for a review caller's.
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
-	}
 	// The line names the shared job's own account, which is what an operator
 	// searches the class by: the account is the caller's, and the job name the
 	// run reports is not.
@@ -2050,9 +2035,6 @@ func TestReviewCallerUnchanged(t *testing.T) {
 	}
 	if auth := s.up.Seen()[0].Header.Get("Authorization"); !strings.Contains(auth, fakeCred(t, testReviewAccount)) {
 		t.Error("the call did not carry the account the pairing resolved")
-	}
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 }
 

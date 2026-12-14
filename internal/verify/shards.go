@@ -351,6 +351,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		Retried: retried, Selection: selection, StartedAt: start.UTC(),
 		Picked: len(o.Pick) > 0, ShardEnv: shardEnvPairs(s.ShardEnv),
 		ScopeFilter: scopeFilterText(s.VerifyRun, s.VerifyPackages),
+		Runner:      o.Runner,
 	}
 	results := make([]ShardResult, 0, len(plans))
 	anyRan, timedOut, casesTotal := false, false, 0

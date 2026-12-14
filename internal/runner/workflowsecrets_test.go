@@ -318,9 +318,6 @@ type secretsRoutePolicy struct{}
 func (secretsRoutePolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) {
 	return nil, false, nil
 }
-func (secretsRoutePolicy) Admissions(context.Context, string) (*projectpolicy.RepoPolicy, bool, error) {
-	return nil, false, nil
-}
 
 // secretsRouteKills is the operator's stop switches, both off: a stopped
 // service serves nothing, which is not what these runs are about.
