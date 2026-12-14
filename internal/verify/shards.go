@@ -120,6 +120,14 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 	var retried []string
 	scope := Scope("")
 	base := ""
+	// selectBase is what the shards select against, and what their commands are
+	// handed: a `since` verify the run's own records left no passing head for
+	// gets the commit bootstrap froze, because a shard must still diff
+	// something to pick itself and a ref the agent writes is not a base (R3,
+	// D3981). base stays empty there — the verify was handed no base, so it
+	// measured the whole change, which is the record that ends a chain (D3503,
+	// TV6) — while selectBase keeps today's fallback.
+	selectBase := ""
 	selection := ""
 	var plans []shardPlan
 
@@ -147,9 +155,6 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		b, err := lastPassingHead(ctx, repo, o.StateDir, sha)
 		if err != nil {
 			return Record{}, err
-		}
-		if b == "" {
-			b = s.BaseSHA
 		}
 		base = b
 		selection = sinceSelection(base)
@@ -179,16 +184,20 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 			if err != nil {
 				return Record{}, err
 			}
-			if b == "" {
-				b = s.BaseSHA
-			}
 			base = b
+			selectBase = b
+			if selectBase == "" {
+				selectBase = s.BaseSHA
+			}
 			selection = sinceSelection(base)
-			plans, selection = selectPlans(ctx, repo, s, base, selection)
+			plans, selection = selectPlans(ctx, repo, s, selectBase, selection)
 		}
 	}
+	if selectBase == "" {
+		selectBase = base
+	}
 
-	return executeShards(ctx, o, s, now, env, sha, clean, scope, base, selection, prev, retried, plans)
+	return executeShards(ctx, o, s, now, env, sha, clean, scope, base, selectBase, selection, prev, retried, plans)
 }
 
 // retryAfterFailureSharded is retryAfterFailure for a sharded workflow: the
@@ -340,7 +349,7 @@ func prevShardResult(prev *Record, name string) *ShardResult {
 // each shard's reports fresh since its own start, and builds the record (R4).
 // A failing shard does not stop the next. A shard that cannot run because the
 // timeout has passed is recorded as skipped.
-func executeShards(ctx context.Context, o Options, s Settings, now func() time.Time, env []string, sha string, clean bool, scope Scope, base, selection string, prev *Record, retried []string, plans []shardPlan) (Record, error) {
+func executeShards(ctx context.Context, o Options, s Settings, now func() time.Time, env []string, sha string, clean bool, scope Scope, base, selectBase, selection string, prev *Record, retried []string, plans []shardPlan) (Record, error) {
 	start := now()
 	runCtx, cancel := ctx, context.CancelFunc(func() {})
 	if s.TimeoutS > 0 {
@@ -375,7 +384,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		shStart := now()
 		code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
 			Name: "sh", Args: []string{"-c", p.command}, Fence: o.Fence, Dir: s.RepoDir,
-			Env:    shardCommandEnv(env, base, scope, s, p.shard),
+			Env:    shardCommandEnv(env, selectBase, scope, s, p.shard),
 			Stdout: tee(o.Stdout, tail), Stderr: tee(o.Stderr, tail), Grace: commandGrace,
 		})
 		shTimedOut := errors.Is(runErr, context.DeadlineExceeded)
