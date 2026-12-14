@@ -74,7 +74,7 @@
    "title": "the proxy carries Bitbucket's page cursor and says why it refused",
    "run": null,
    "version": null,
-   "tier": "small",
+   "tier": "medium",
    "size": 1,
    "footprint": {
     "prediction": true,

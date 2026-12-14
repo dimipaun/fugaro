@@ -29,7 +29,8 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 #### T1: the enrolled read resolves every file over the published project layer
 - Acceptance:
   - In a run of `fugaro update`, a repository whose `fugaro.yaml` names a profile the published layer defines is read, with its resolved config. The layer is read once per list read, through `projectLayerOf` (F1).
-  - The layer is applied only to a file whose anchor (`anchorOf`) is the installation's `project` and `gcp_project`. Any other file resolves with no layer, as today, and stays read (F14).
+  - The layer read comes after the `refuseKeyReadInAgent` guard in `readEnrolledRepos`, so an agent's session reads nothing, as today.
+  - The layer is applied only to a file whose anchor (`anchorOf`) is the installation's `project` and `gcp_project`. Any other file resolves with no layer, as today, and stays read (F14). The `--check` layer file follows the same rule.
   - `enrolledIn` gains `PublishedLayer bool`. The run's three callers (`update_repos.go`, and both calls in `update_job_model_migrate.go`) and `doctor.go` set it. The reader reads the bucket only when it is set and `Layer` is nil.
   - `update --check` does not set it, so it makes no bucket read for the layer, even when its layer file is missing. It still uses its `--project-layer` file, or no layer (F3).
   - When the layer read fails, a repository the layer would have resolved is unread with one short line naming the failed layer read. A repository whose file resolves without a layer is still read (F4).
@@ -47,7 +48,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 #### T2: a one-level directory listing for Bitbucket
 - Acceptance:
   - `gitprov.DirLister` is an optional interface: `Entries(ctx, dir, ref) ([]gitprov.DirEntry, error)`, the names directly under `dir` with whether each is a directory. It reads no file's bytes.
-  - The Bitbucket provider implements it on the src endpoint with no `max_depth`, following the body's `next` through `PagePath` and bounded by `maxSrcPages`.
+  - The Bitbucket provider implements it on the src endpoint with `pagelen=100` (`srcPageLen`) and no `max_depth`, following the body's `next` through `PagePath` and bounded by `maxSrcPages`. A root past one page needs T5's proxy to page by cursor. Both ship in one release, and `fugaro update` redeploys the service, so there is no edge.
   - The root is listed with its trailing slash, as `srcListingURL` does.
 - Files: `internal/gitprov/gitprov.go`, `internal/gitprov/bitbucket/commits.go`, `internal/gitprov/bitbucket/commits_test.go`.
 - Interfaces: produces `gitprov.DirLister` and `gitprov.DirEntry`.
@@ -62,7 +63,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 - Acceptance:
   - When the recipes listing fails with an error `absent` does not match, and the provider is a `gitprov.DirLister`, the reader lists the root at the same commit. If there is no `.fugaro` directory, or `.fugaro` holds no `recipes` directory, the repository is read with no recipes (D4170).
   - If either confirming listing fails, the repository is unread with the original failure.
-  - `failed` writes an `httpjson.StatusError` as `<what>: HTTP <status>: <the host's message>`, with no method, URL or wrapping chain. Any other error is written as before (D4173).
+  - `failed` writes an `httpjson.StatusError` as `<what>: HTTP <status>: <message>`, with no method, URL or wrapping chain. `<message>` is the body's `error.message` when the body is Bitbucket's or the proxy's JSON error, and the body as is otherwise. Any other error is written as before (D4173).
   - `enrolledReads` forwards `Entries` when the wrapped provider has it, with the same refusal translation as its other reads (F7).
 - Files: `internal/repofiles/reader.go`, `internal/repofiles/reader_test.go`, `internal/cli/update_repos_read.go`, `internal/cli/update_repos_read_cause_test.go`.
 - Interfaces: consumes `gitprov.DirLister` (T2).
@@ -78,7 +79,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 #### T4: the origin check uses the effective base branch
 - Acceptance:
   - In `fugaro update` from a checkout whose base branch is set by the project (`base_branch: master`) or by `repos.<r>.base_branch`, the origin `fugaro.yaml` check fetches that branch and prints no warning when its `project:` matches (F8).
-  - It resolves through `config.EffectiveBaseBranch`, with the file's own `git.base_branch` first only when the file writes it (`config.SetsGitBaseBranch`).
+  - It resolves through `config.EffectiveBaseBranch`: the file's own `git.base_branch` only when `fileSetsBaseBranch(rf)` says the file writes it, then `lc.Repos[<repo>].BaseBranch`, then the project's base branch as `cloudEnv.projectBaseBranch` reads it (the config's own, else the published policy's), then `main`.
 - Files: `internal/cli/init.go`, `internal/cli/update_base_branch_test.go` (new).
 - Interfaces: `config.EffectiveBaseBranch`, with `fileSetsBaseBranch(rf)` (already in scope in `repoEngine`).
 - Tests: `TestUpdateOriginCheckUsesTheProjectBaseBranch`, `TestUpdateOriginCheckUsesTheRepoBaseBranch`.
@@ -94,12 +95,12 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 - Acceptance:
   - `validParam` accepts `page` as 1 to 64 characters of `[A-Za-z0-9_-]`. `pagelen` and `max_depth` stay digits only (D4171).
   - A second-page src listing (`…/src/<sha>/?max_depth=100&pagelen=100&page=67sER`) is classified as a src read with `Listing` set.
-  - `Classify`'s trailing-slash branch returns `classifyPath`'s own refusal unchanged. A trailing slash on any route but a src read, and `//`, are still `path_malformed` (F11).
+  - `Classify`'s trailing-slash branch returns `classifyPath`'s own refusal unchanged. A path that classifies as a call other than a src read, and `//`, are still `path_malformed`. Every path refused before is still refused (F11).
   - A `page` with any other character, or longer than 64, is refused `call_not_allowed`. The existing case "a page that is not a number" (`page=next`) is now accepted, so it is rewritten to `page=a.b` and a 65-character page. The guard is not weakened.
 - Files: `internal/gitproxy/rules.go`, `internal/gitproxy/rules_test.go`.
 - Interfaces: none changed.
-- Tests: `TestClassifySrcListingCursorPage`, `TestValidParamPageCursor`, `TestClassifyListingKeepsTheRealRefusal`, `TestClassifyTrailingSlashOnOtherRoutesStillMalformed`.
-- Command: `go test ./internal/gitproxy/ -run 'TestClassifySrcListingCursorPage|TestValidParamPageCursor|TestClassifyListingKeepsTheRealRefusal|TestClassifyTrailingSlashOnOtherRoutesStillMalformed' -count=1`
+- Tests: `TestClassifySrcListingCursorPage`, `TestValidParamPageCursor`, `TestClassifyListingKeepsTheRealRefusal`, `TestClassifyRefusesTrailingSlashElsewhere` (extended to assert each reason), and `TestRulesRESTAllowList` (its `page=next` case rewritten).
+- Command: `go test ./internal/gitproxy/ -run 'TestClassifySrcListingCursorPage|TestValidParamPageCursor|TestClassifyListingKeepsTheRealRefusal|TestClassifyRefusesTrailingSlashElsewhere|TestRulesRESTAllowList' -count=1`
 - Red step: `TestClassifySrcListingCursorPage` fails on main with `path_malformed`.
 - Depends on: none.
 - Commit: `fix(gitproxy): carry Bitbucket's page cursor and keep a listing's real refusal`
