@@ -513,8 +513,13 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	// bundle write was refused or failed, the project container stands and the
 	// one thing left is `fugaro creds set` — named here and never "Nothing else
 	// to run", because the run a profile job admits is not ready until the bundle
-	// holds the account.
+	// holds the account. The cause goes out as its own warning: most of the ways
+	// this write fails — a container that is gone, a version that is disabled, a
+	// document the loader refuses, a permission or a remote error, the http2debug
+	// fence — fail before the write's step opens, so nothing else on screen would
+	// say why (a skip says its real cause).
 	if bundleErr != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", oneLine(bundleErr.Error()))
 		fmt.Fprintf(w, "%s\n", accountsAddBundleServingLine(name))
 		return
 	}
@@ -527,10 +532,10 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 // owner's own step (credsOwnerOnly). It replaces "Nothing else to run", because
 // the run that line names is served the account's token from the bundle and the
 // bundle does not hold it — on a profile job that run authenticates as nothing.
-// This line names what is left; the write's own reason, where it failed inside
-// its step, is that step's cross on stderr.
+// This line names what is left; the write's own reason is the warning above it,
+// and never a value.
 func accountsAddBundleServingLine(name string) string {
-	return fmt.Sprintf("One thing left to run: `fugaro creds set %s` at your own terminal, so a profile job is served this account's token (the project-wide copy is stored).\n",
+	return fmt.Sprintf("Left to run: `fugaro creds set %s` (the project-wide copy is stored).\n",
 		pluginwire.Printable(config.ClaudeAccountSecret(name)))
 }
 

@@ -348,7 +348,7 @@ func TestAccountsAddClaudeOAuthRunProcessNamesCredsSet(t *testing.T) {
 	ownerAtTheTerminal(t)
 	t.Setenv("FUGARO_RUN", "aurora/run-1")
 
-	out, _, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
 	if err != nil {
 		t.Fatalf("accounts add in a run's own process: %v\n%s", err, out)
 	}
@@ -376,7 +376,12 @@ func TestAccountsAddClaudeOAuthRunProcessNamesCredsSet(t *testing.T) {
 	if strings.Contains(out, "Nothing else to run") {
 		t.Errorf("the command closes on its ready line although the bundle write was refused:\n%s", out)
 	}
-	assertNoValue(t, out, addToken())
+	// The refusal's own reason is on screen: the person is at their own terminal
+	// and the cause is the marker, and the last line alone would not say so.
+	if !strings.Contains(errOut, "warning: ") || !strings.Contains(errOut, "FUGARO_RUN is set") {
+		t.Errorf("stderr does not carry the refusal's own cause:\n%s", errOut)
+	}
+	assertNoValue(t, out+errOut, addToken())
 }
 
 // TestAccountsAddClaudeOAuthBundleWriteFails is A2's last pin (spec §2.2 step 5,
@@ -392,7 +397,7 @@ func TestAccountsAddClaudeOAuthBundleWriteFails(t *testing.T) {
 	// container is another one, and the write to it is unaffected.
 	r.sm.Remove(credsvc.BundleSecretID(initProjectName))
 
-	out, _ := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
 
 	// The container write stands: it happened first, and the failure below is
 	// after it.
@@ -409,7 +414,16 @@ func TestAccountsAddClaudeOAuthBundleWriteFails(t *testing.T) {
 	if strings.Contains(out, "Nothing else to run") {
 		t.Errorf("the command closes on its ready line although the bundle write failed:\n%s", out)
 	}
-	assertNoValue(t, out, addToken())
+	// The cause is on screen: this write fails before its step opens, so the
+	// last line alone would name the repair and not why it is needed (a skip
+	// says its real cause). It is a warning on stderr and never a value.
+	if want := "warning: "; !strings.Contains(errOut, want) || !strings.Contains(errOut, credsvc.BundleSecretID(initProjectName)) {
+		t.Errorf("stderr does not carry the failed write's own cause (%q, naming %s):\n%s", want, credsvc.BundleSecretID(initProjectName), errOut)
+	}
+	if strings.Contains(out, "warning: ") {
+		t.Errorf("the warning is on stdout, where the block is:\n%s", out)
+	}
+	assertNoValue(t, out+errOut, addToken())
 }
 
 // TestAccountsAddClearsTheBrokenMark is spec §2.2 step 6: a 401 or a usage
