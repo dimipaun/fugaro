@@ -250,18 +250,6 @@ func admitOnly(t *testing.T, s *svc, canonical string, names ...string) {
 	s.policy.shared.Accounts = accts
 }
 
-func decodeTestChild(t *testing.T, doc string) *projectpolicy.RepoPolicy {
-	t.Helper()
-	rp, found, err := projectpolicy.DecodeRepo([]byte(doc))
-	if err != nil {
-		t.Fatalf("the test's own repository node is not one DecodeRepo accepts: %v", err)
-	}
-	if !found {
-		t.Fatal("the test's own repository node decoded as absent")
-	}
-	return rp
-}
-
 // testBundleDoc is the installation's bundle: the default account's token,
 // alice's, and the project's paid key.
 func testBundleDoc(t *testing.T) []byte {
@@ -275,20 +263,14 @@ func testBundleDoc(t *testing.T) []byte {
 // ---------------------------------------------------------------------------
 
 // fakePolicy is the published policy as the service reads it: the project's
-// shared node, and one repository's own node by slug. It records what was
-// read, because "the admission is not consulted at all when no tier-A
-// credential is in play" is a claim a test has to be able to check.
+// shared node. It counts the reads.
 type fakePolicy struct {
 	shared      *projectpolicy.Policy
 	sharedFound bool
 	sharedErr   error
 
-	admissions map[string]*projectpolicy.RepoPolicy
-	admErr     error
-
-	mu             sync.Mutex
-	sharedReads    int
-	admissionReads []string
+	mu          sync.Mutex
+	sharedReads int
 }
 
 func (p *fakePolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) {
@@ -296,24 +278,6 @@ func (p *fakePolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error
 	p.sharedReads++
 	p.mu.Unlock()
 	return p.shared, p.sharedFound, p.sharedErr
-}
-
-func (p *fakePolicy) Admissions(_ context.Context, slug string) (*projectpolicy.RepoPolicy, bool, error) {
-	p.mu.Lock()
-	p.admissionReads = append(p.admissionReads, slug)
-	p.mu.Unlock()
-	if p.admErr != nil {
-		return nil, false, p.admErr
-	}
-	adm, ok := p.admissions[slug]
-	return adm, ok, nil
-}
-
-// readAdmissions is the slugs whose own node was read, in order.
-func (p *fakePolicy) readAdmissions() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return append([]string(nil), p.admissionReads...)
 }
 
 // fakeKills is the operator's two stop switches as the service reads them, and
@@ -724,9 +688,6 @@ func newSvcWith(t *testing.T, mutate func(*svc, *Config)) *svc {
 		policy: &fakePolicy{
 			shared:      decodeTestPolicy(t, testPolicyDoc()),
 			sharedFound: true,
-			admissions: map[string]*projectpolicy.RepoPolicy{
-				f.slug: decodeTestChild(t, testChildDoc("default", testAccount)),
-			},
 		},
 		kills:  &fakeKills{repos: map[string]bool{}},
 		state:  newFakeStore(),
