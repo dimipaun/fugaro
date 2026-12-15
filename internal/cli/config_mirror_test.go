@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -218,5 +220,73 @@ func TestProjectPublishCallsTheMirror(t *testing.T) {
 	}
 	if len(svc.reqs) != 1 || svc.reqs[0].Document != creds.ConfigMirrorProject || svc.reqs[0].Generation != res.Generation {
 		t.Errorf("calls = %+v, want the project document at generation %d", svc.reqs, res.Generation)
+	}
+}
+
+func TestUnreadablePolicyMirrorsNothingAndOwesNothing(t *testing.T) {
+	svc := newMirrorService(t, nil)
+	r, w := mirrorRig(t, svc, true)
+	configMirrorPublished = func(context.Context, *localcfg.Config) (*projectpolicy.Policy, error) {
+		return nil, errors.New("no budget.rtdb_url")
+	}
+	r.publishRounds(t, w, "4")
+	if strings.Contains(w.String(), "mirror") || len(svc.reqs) != 0 || len(owedSteps(t, r.lc)) != 0 {
+		t.Errorf("output %q, calls %v, owed %v: a policy that cannot be read must stay quiet", w.String(), svc.reqs, owedSteps(t, r.lc))
+	}
+}
+
+func TestMirrorIsOwedWhenTheRecordsBesideTheWriteFail(t *testing.T) {
+	svc := newMirrorService(t, nil)
+	svc.status = http.StatusServiceUnavailable
+	r, w := mirrorRig(t, svc, true)
+	l, _ := config.ParseProjectLayer([]byte(layerWithRounds("4")), config.LayerAnchor{})
+	rec := layerRecord{lc: r.lc, file: r.file, path: t.TempDir() + "/missing.yaml"}
+	_, err := publishLayer(context.Background(), w, r.b, l, false, nil, rec, nil)
+	if !errors.Is(err, errLayerWritten) {
+		t.Fatalf("the record write did not fail after the object landed: %v", err)
+	}
+	if got := owedSteps(t, r.lc); len(got) != 1 || got[0] != apply.ConfigMirror {
+		t.Errorf("owed %v, want the mirror step", got)
+	}
+}
+
+func TestApplyConfigMirrorIsNotAnAgentsToRun(t *testing.T) {
+	svc := newMirrorService(t, nil)
+	r, _ := mirrorRig(t, svc, true)
+	old := sharedBucketOpener
+	sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) { return r.b, nil }
+	t.Cleanup(func() { sharedBucketOpener = old })
+	t.Setenv("CLAUDECODE", "1")
+	var out strings.Builder
+	if applyConfigMirror(context.Background(), &out, r.lc) || len(svc.reqs) != 0 {
+		t.Errorf("an agent's session ran the mirror: calls %v", svc.reqs)
+	}
+}
+
+func TestApplyRunsTheOwedMirror(t *testing.T) {
+	svc := newMirrorService(t, nil)
+	rig, _ := applyWorld(t)
+	rig.appendConfig(t, "credentials_service: { url: "+svc.srv.URL+" }\n")
+	b := gcpfake.NewGCS(t).Bucket(t, "fugaro-runs-"+initProject)
+	if _, err := b.Create(context.Background(), config.LayerKey, []byte(testProjectLayer), "application/yaml"); err != nil {
+		t.Fatal(err)
+	}
+	old, oldPub := sharedBucketOpener, configMirrorPublished
+	sharedBucketOpener = func(context.Context, string) (*blobx.Bucket, error) { return b, nil }
+	configMirrorPublished = func(context.Context, *localcfg.Config) (*projectpolicy.Policy, error) {
+		return &projectpolicy.Policy{ConfigMirror: &projectpolicy.ConfigMirror{Repo: "acme/config"}}, nil
+	}
+	t.Cleanup(func() { sharedBucketOpener, configMirrorPublished = old, oldPub })
+	owed(t, apply.ConfigMirror, apply.Change{Kind: apply.Resource, Key: apply.ResourceConfigMirror})
+
+	out, errOut, err := executeStdin(t, "", "apply", "--json")
+	if err != nil {
+		t.Fatalf("apply: %v\n%s", err, out+errOut)
+	}
+	if len(svc.reqs) != 1 || svc.reqs[0].Document != creds.ConfigMirrorLayer {
+		t.Errorf("calls = %+v, want one for the layer", svc.reqs)
+	}
+	if doc := applyDocOf(t, out); !slices.Contains(doc.Applied, apply.ConfigMirror) || len(doc.Pending) != 0 {
+		t.Errorf("applied %v, pending %v: the mirror step is not retried and cleared", doc.Applied, applySteps(doc.Pending))
 	}
 }

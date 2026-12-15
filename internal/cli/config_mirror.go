@@ -44,14 +44,13 @@ func mirrorPublished(ctx context.Context, w io.Writer, lc *localcfg.Config, docu
 	if lc == nil || gen <= 0 || configuredCredentialsServiceURL(lc) == "" || agentMarker(os.Getenv, stdinIsTerminal(os.Stdin)) != "" {
 		return
 	}
+	// A policy that cannot be read says nothing about a mirror: quiet and owing
+	// nothing, so an installation that sets none never hears of it.
 	pol, err := configMirrorPublished(ctx, lc)
-	if err == nil && (pol == nil || pol.ConfigMirrorRepo() == "") {
+	if err != nil || pol == nil || pol.ConfigMirrorRepo() == "" {
 		return
 	}
-	if err == nil {
-		err = mirrorGeneration(ctx, lc, document, gen, publishMessageOf(ctx))
-	}
-	if err != nil {
+	if err := mirrorGeneration(ctx, lc, document, gen, publishMessageOf(ctx)); err != nil {
 		fmt.Fprintf(w, "warning: the %s was published but not mirrored: %s; `%s apply` retries it\n", document, oneLineCLI(err.Error()), selfCommand())
 		owe(lc, w)
 		return
