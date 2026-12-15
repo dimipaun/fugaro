@@ -24,6 +24,7 @@ func TestLicenceObjectsAreTheWritersNames(t *testing.T) {
 	}{
 		{"the project marker", gcp.LicenceMarkerObject, ProjectMarkerObject},
 		{"the published config", gcp.LicenceConfigObject, SharedConfigObject},
+		{"the project document", gcp.LicenceProjectConfigObject, ProjectConfigObject},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: the licence read condition names %q and the writer uses %q: the job has no checkout and no config file, so those two objects are the whole of how it finds the installation it renews for", c.what, c.got, c.want)
@@ -34,8 +35,8 @@ func TestLicenceObjectsAreTheWritersNames(t *testing.T) {
 	}
 }
 
-// TestLicenceReadConditionNamesThreeObjectsAndNoListing is the condition's own
-// shape, read off the builder rather than off a plan: three object clauses
+// TestLicenceReadConditionNamesFourObjectsAndNoListing is the condition's own
+// shape, read off the builder rather than off a plan: four object clauses
 // joined by " || " and nothing else.
 //
 // The count is the point. One clause would be the job that fails before it
@@ -47,16 +48,16 @@ func TestLicenceObjectsAreTheWritersNames(t *testing.T) {
 func TestLicenceReadConditionNamesThreeObjectsAndNoListing(t *testing.T) {
 	const bucket = "fugaro-runs-proj-1234"
 	read := gcp.LicenceReadCondition(bucket)
-	for _, want := range []string{gcp.LicenceMarkerObject, gcp.LicenceConfigObject, gcp.LicenceKeyObject} {
+	for _, want := range []string{gcp.LicenceMarkerObject, gcp.LicenceConfigObject, gcp.LicenceKeyObject, gcp.LicenceProjectConfigObject} {
 		if !strings.Contains(read, bucket+"/objects/"+want) {
 			t.Errorf("the licence read condition does not name %s of %s:\n%s", want, bucket, read)
 		}
 	}
-	if n := strings.Count(read, " || "); n != 2 {
-		t.Errorf("the licence read condition joins %d clauses, want 2 (three objects):\n%s", n+1, read)
+	if n := strings.Count(read, " || "); n != 3 {
+		t.Errorf("the licence read condition joins %d clauses, want 3 (four objects):\n%s", n+1, read)
 	}
 	if strings.Contains(read, "buckets/"+bucket+"\"") || strings.Contains(read, "prefix") || strings.Contains(read, "startsWith") {
-		t.Errorf("the licence read condition reaches beyond the three objects it names:\n%s", read)
+		t.Errorf("the licence read condition reaches beyond the four objects it names:\n%s", read)
 	}
 
 	write := gcp.LicenceWriteCondition(bucket)

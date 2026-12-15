@@ -2598,7 +2598,7 @@ func TestLicenceGrantsAreTheConditions(t *testing.T) {
 		// condition carrying the write's bytes: the title says which of the
 		// two grants the plan meant to write, so neither is read as the other.
 		{"the job reads under the write condition's title", "roles/storage.objectViewer",
-			cond(gcp.LicenceWriteConditionTitle(LicenceAccountID), gcp.LicenceReadCondition(cbBucket)), false, false, "not its three-object read of this run's bucket"},
+			cond(gcp.LicenceWriteConditionTitle(LicenceAccountID), gcp.LicenceReadCondition(cbBucket)), false, false, "not its four-object read of this run's bucket"},
 		{"the job reads under the read title with the write's bytes", "roles/storage.objectViewer",
 			cond(gcp.LicenceReadConditionTitle(LicenceAccountID), gcp.LicenceWriteCondition(cbBucket)), false, false, "not the licence condition of this run's bucket"},
 		// The two roles swapped: each is bound to its own condition and to no
@@ -2631,7 +2631,7 @@ func TestLicenceGrantsAreTheConditions(t *testing.T) {
 	lookalike := licenceGrantPlan(false, "roles/storage.objectViewer", read)
 	lookalike.ResourceChanges[1].Change.After["member"] = "serviceAccount:" + LicenceAccountID + "@fp-2.iam.gserviceaccount.com"
 	if got := c.NotCovered(lookalike, nil); len(got) == 0 {
-		t.Errorf("the three-object read of %s@fp-2 is covered: the account is the installation's own", LicenceAccountID)
+		t.Errorf("the four-object read of %s@fp-2 is covered: the account is the installation's own", LicenceAccountID)
 	}
 
 	// A computed member under a licence title is the account's grant only when

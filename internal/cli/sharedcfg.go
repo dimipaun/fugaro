@@ -113,7 +113,7 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 	// below say why it is not written.
 	var doc *localcfg.Config
 	if !pub.Skipped && pub.Merged != nil {
-		if doc, err = parseSharedDoc(withoutUnknownKeys(pub.Merged), anchor, true); err != nil {
+		if doc, err = parseProjectDoc(pub.Merged, anchor); err != nil {
 			return false, "", err
 		}
 	}
@@ -1051,6 +1051,9 @@ func readBootstrap(ctx context.Context, a SharedAnchor, project bool) (c *localc
 		case errors.Is(err, blobx.ErrNotExist):
 		case errors.Is(err, blobx.ErrTooLarge):
 			return nil, 0, nil, false, gone(userErr("%s in %s is over %d KiB; ask an operator to run fugaro config rollback", infra.ProjectConfigObject, url, projectConfigMaxBytes>>10))
+		case errors.Is(err, blobx.ErrForbidden) && jobBootstrap(ctx):
+			// A job's read grant names its objects, so one it was given before
+			// its installation's update answers 403 for this name, present or not.
 		case err != nil:
 			return nil, 0, nil, false, bucketErr(url, "reading "+infra.ProjectConfigObject, err)
 		default:
@@ -1077,6 +1080,19 @@ func readBootstrap(ctx context.Context, a SharedAnchor, project bool) (c *localc
 	return c, gen, data, false, nil
 }
 
+type jobBootstrapKey struct{}
+
+// withJobBootstrap marks a bootstrap read made by a job: a container with no
+// checkout and no flag, whose project is $FUGARO_GCP_PROJECT alone.
+func withJobBootstrap(ctx context.Context) context.Context {
+	return context.WithValue(ctx, jobBootstrapKey{}, true)
+}
+
+// jobBootstrap is whether the read is a job's. Only a job reads the legacy copy
+// past a 403 on the project document, until `fugaro update` widens its grant; every
+// other reader refuses, because a 403 there is a real refusal of access.
+func jobBootstrap(ctx context.Context) bool { v, _ := ctx.Value(jobBootstrapKey{}).(bool); return v }
+
 // parseProjectDoc is the read of a project document a teammate bootstraps from.
 func parseProjectDoc(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	if err := checkProjectDocument(data, a); err != nil {
@@ -1086,8 +1102,9 @@ func parseProjectDoc(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The document is writable by any launcher: a personal key in it (endpoints,
-	// user, bucket_url) must never reach a teammate's or a job's config.
+	// Defense in depth: fugaro/ is operator-only (docs/bucket-iam/spec.md §3), but
+	// a personal key (endpoints, user, bucket_url) must never reach a teammate's
+	// or a job's config from a document.
 	return c.ProjectPart(), nil
 }
 

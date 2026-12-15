@@ -2420,7 +2420,7 @@ var runAccountGrants = setOf(
 	// bucket's root the marker lives at (internal/backend/gcp builds the bytes
 	// and internal/infra/tf compares them byte for byte for a plan, and the
 	// installation root's own tftest reads what the module does with them); the
-	// read is objectViewer under gcp.LicenceReadCondition, three named objects
+	// read is objectViewer under gcp.LicenceReadCondition, four named objects
 	// with no listing, which is a List request naming no object and therefore
 	// reaching none. The secret row is the module's custom role and its four
 	// permissions are the key's own list — get the container's metadata, list

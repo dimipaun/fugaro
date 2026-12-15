@@ -44,7 +44,11 @@ func (r *pubRig) fetch() (*localcfg.Config, error) { return r.fetchCached(r.t.Te
 // fetchCached reads with the given cache directory, so a second call can be
 // served from what the first saved.
 func (r *pubRig) fetchCached(dir string) (*localcfg.Config, error) {
-	c, _, err := fetchSharedConfig(context.Background(), func(k string) string {
+	return r.fetchCtx(context.Background(), dir)
+}
+
+func (r *pubRig) fetchCtx(ctx context.Context, dir string) (*localcfg.Config, error) {
+	c, _, err := fetchSharedConfig(ctx, func(k string) string {
 		if k == "XDG_CACHE_HOME" {
 			return dir
 		}
@@ -159,5 +163,23 @@ func TestBootstrapNon404ReadOfTheDocumentDoesNotFallBack(t *testing.T) {
 	r.g.FailObjectGetsAfter(projRunsBucket, infra.ProjectConfigObject, 0)
 	if c, err := r.fetch(); err == nil {
 		t.Errorf("a 403 on the project document fell back to the legacy copy (max_parallel %d)", c.MaxParallel)
+	}
+}
+
+// A job's grant names its objects, so the read of a project document that is
+// not there answers 403: only a job may go on to the legacy copy.
+func TestBootstrapForbiddenAbsentDocumentFallsBackOnlyForAJob(t *testing.T) {
+	r := legacyRig(t, projProjectKeys+projPersonalKeys)
+	legacyShared(t, r, func(c *localcfg.Config) { c.MaxParallel = 44 })
+	r.g.AnswerMissingAs403(projRunsBucket, infra.ProjectConfigObject)
+	if c, err := r.fetch(); err == nil {
+		t.Errorf("a 403 on the project document fell back to the legacy copy (max_parallel %d)", c.MaxParallel)
+	}
+	c, err := r.fetchCtx(withJobBootstrap(context.Background()), t.TempDir())
+	if err != nil {
+		t.Fatalf("a job could not read the legacy copy: %v", err)
+	}
+	if c.MaxParallel != 44 {
+		t.Errorf("max_parallel = %d, want the legacy copy's 44", c.MaxParallel)
 	}
 }
