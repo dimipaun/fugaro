@@ -556,12 +556,13 @@ read_log() { # read_log <json-file> <window-start>: Google's own entries, or a r
   g_out "$1" "$SCRATCH/log.err" logging read "$filter" --project="$MEMBER_PROJECT" --format=json --limit=200 --order=desc
 }
 
+# A here-string, not a pipe: under pipefail grep -q quitting early SIGPIPEs printf and a match reads as none.
 verdict() { # verdict <facts>
-  if printf '%s\n' "$1" | grep -q '^aborted|'; then
+  if grep -q '^aborted|' <<<"$1"; then
     printf 'INCOMPLETE'
-  elif printf '%s\n' "$1" | grep -q '|FAIL|'; then
+  elif grep -q '|FAIL|' <<<"$1"; then
     printf 'FAIL'
-  elif printf '%s\n' "$1" | grep -q '|UNVERIFIED|'; then
+  elif grep -q '|UNVERIFIED|' <<<"$1"; then
     printf 'INCOMPLETE'
   else
     printf 'PASS'
