@@ -7,16 +7,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"golang.org/x/oauth2"
 )
 
 type residentPauses struct{ paused []orchestrator.PausedRun }
@@ -126,5 +130,72 @@ func TestResidentResumeRefusalIsOneWarning(t *testing.T) {
 	}
 	if pass.Resumed != 0 || !strings.Contains(logged, orchestratorPassLine) {
 		t.Errorf("resumed %d; the pass must still end with its line: %s", pass.Resumed, logged)
+	}
+}
+
+// residentResumeWired resumes one due pause through the production builder, as
+// the service does: no configured user, no git, the identity from the metadata
+// server.
+func residentResumeWired(t *testing.T) orchestrator.ResumeOutcome {
+	t.Helper()
+	ctx := context.Background()
+	f := newDaemonFixture(t)
+	d, _ := f.daemon(t, "")
+	f.seedPausedRun(t, "20261109-101500-abcd", 9, time.Now().Add(-time.Hour))
+	meta := ticketMetadataServer(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	prevAsk := launchAskTicket
+	t.Cleanup(func() { launchAskTicket = prevAsk })
+	launchAskTicket = func(ctx context.Context, i *launchIssuer, req identitywire.TicketRequest) (identitywire.TicketResponse, error) {
+		if _, err := i.identity(ctx, i.service); err != nil {
+			return identitywire.TicketResponse{}, err
+		}
+		return prevAsk(ctx, i, req)
+	}
+	open := func(ctx context.Context) (*cloudEnv, error) {
+		lc, _, err := openBudget(ctx, cloudOptions{})
+		if err != nil {
+			return nil, err
+		}
+		lc.User = ""
+		return openCloudFor(ctx, lc)
+	}
+	pauses, launcher, done, err := residentResumeSeams(d.db, open, io.Discard)(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	out, err := orchestrator.ResumePauses(ctx, pauses, launcher, orchestrator.Caps{}, false, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.mu.Lock()
+	reads := meta.reads
+	meta.mu.Unlock()
+	if reads == 0 {
+		t.Error("the resume never read its identity from the metadata server")
+	}
+	return out
+}
+
+func TestResidentResumeWorksWithNoUserAndNoGit(t *testing.T) {
+	if out := residentResumeWired(t); out.Resumed != 1 {
+		t.Fatalf("resumed %d (refused: %v), want the due pause resumed with no configured user and no git", out.Resumed, out.Refused)
+	}
+}
+
+func TestResidentConfigWiresTheResumeSeam(t *testing.T) {
+	orchestratorTest = &orchestratorWiring{tokens: func(context.Context) (oauth2.TokenSource, error) {
+		return oauth2.StaticTokenSource(&oauth2.Token{}), nil
+	}}
+	t.Cleanup(func() { orchestratorTest = nil })
+	cfg, err := orchestratorServiceConfig(context.Background(), envFrom(orchestratorServeEnv), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.resume == nil {
+		t.Fatal("the production configuration has no resume seam, so no pause is ever resumed")
 	}
 }
