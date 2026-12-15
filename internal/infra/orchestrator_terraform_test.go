@@ -184,8 +184,8 @@ func TestOrchestratorTurnedOffPlansAsTheGoldenDoes(t *testing.T) {
 // anything beside the table.
 func TestOrchestratorGrantsAreTheDesignsTableRows(t *testing.T) {
 	spec := goldenInstallationSpec(t)
-	if spec.History == nil || spec.History.FirebaseProject == "" || len(spec.ProjectJobs) == 0 {
-		t.Fatalf("the golden fixture has changed shape: %d project jobs, history %+v — this test reads the Firebase project and the job set out of it", len(spec.ProjectJobs), spec.History)
+	if spec.History == nil || spec.History.FirebaseProject == "" {
+		t.Fatalf("the golden fixture has changed shape: history %+v — this test reads the Firebase project out of it", spec.History)
 	}
 	fp := spec.History.FirebaseProject
 	signer := SignerAccountID + "@" + fp + ".iam.gserviceaccount.com"

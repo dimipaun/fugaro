@@ -213,18 +213,22 @@ func TestRegistryCoversEveryConfigField(t *testing.T) {
 type retiredKeyPin struct {
 	key   string
 	words []string
+	doc   string
 }
 
 // installationRetired is MG5's other half: the keys of the installation's own
-// files — the local config's `routing.claude.via` and `subscription_spread`.
+// files — the local config's `routing.claude.via`, `subscription_spread` and the
+// two credential lists D4200 retired.
 // Each sentence says what replaced the key and names the document that states
 // it, and the coverage test above holds this list to the registry's marks so
 // that no third key is retired by accident. The policy's `credentials.fallback`
 // and `credentials.wait_threshold` left it with their rows (T3c of
 // docs/credsrv-on-exhausted/): the surface no longer carries either.
 var installationRetired = []retiredKeyPin{
-	{"routing.claude.via", []string{"routing table"}},
-	{"subscription_spread", []string{"pool"}},
+	{"routing.claude.via", []string{"routing table"}, "docs/model-credentials-routing"},
+	{"subscription_spread", []string{"pool"}, "docs/model-credentials-routing"},
+	{"claude_accounts.*.allow_data_to", []string{"every admitted repository"}, "docs/retire-allow-data-to"},
+	{"providers.*.allow_data_to", []string{"every admitted repository"}, "docs/retire-allow-data-to"},
 }
 
 // TestRegistryRetiresTheInstallationKeys is what pins that list: a row of the
@@ -246,7 +250,7 @@ func TestRegistryRetiresTheInstallationKeys(t *testing.T) {
 				t.Errorf("%s: the sentence does not say what replaced it (no %q): %q", tc.key, want, r.RetiredWhy)
 			}
 		}
-		if !strings.Contains(r.RetiredWhy, "docs/model-credentials-routing") {
+		if !strings.Contains(r.RetiredWhy, tc.doc) {
 			t.Errorf("%s: the sentence names no document: %q", tc.key, r.RetiredWhy)
 		}
 	}
