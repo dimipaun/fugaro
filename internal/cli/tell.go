@@ -14,7 +14,9 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runmsg"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -289,6 +291,9 @@ func tellTokenGrant(ctx context.Context, env *cloudEnv, s *runstore.Store, slug,
 			task.ShortRun(runRef), oneLineCLI(err.Error()), runmsg.Prefix("<repo-slug>", "<run-id>"), bucket)
 	}
 	want, err := tellTokenReadFor(ctx, env, s, slug, bucket)
+	if errors.Is(err, errTellRetiredJob) {
+		return userErr("nothing was sent: %s", err)
+	}
 	if err != nil {
 		unchecked(err)
 		return nil
@@ -337,6 +342,8 @@ type tellTokenRead struct {
 // A review-only variant's account is not derived here (credsvc owns that name),
 // and does not need to be: a run whose recipe has no coder stage carries no
 // accepting block, and tell refuses it before this (F24).
+var errTellRetiredJob = errors.New("this run was on a retired job")
+
 func tellTokenReadFor(ctx context.Context, env *cloudEnv, s *runstore.Store, slug, bucket string) (tellTokenRead, error) {
 	l, _, err := recordedLaunch(ctx, s)
 	if err != nil {
@@ -346,20 +353,24 @@ func tellTokenReadFor(ctx context.Context, env *cloudEnv, s *runstore.Store, slu
 	if l != nil {
 		job = l.Job
 	}
-	pj, shared, err := env.projectJobOfRecord(ctx, job)
+	pol, found, err := env.policy.read(ctx, env.lc)
 	if err != nil {
-		return tellTokenRead{}, fmt.Errorf("the job this run launched on could not be placed: %w", err)
+		return tellTokenRead{}, fmt.Errorf("the job this run launched on could not be placed: %w", policyReadErr(err))
 	}
-	if shared {
-		saID := gcp.ProjectServiceAccountID(pj.Profile, pj.Provider, pj.Account)
-		member := "serviceAccount:" + saID + "@" + env.lc.GCPProject + ".iam.gserviceaccount.com"
-		return tellTokenRead{
-			expression: gcp.ProjectTokenBucketCondition(bucket),
-			title:      gcp.ProjectTokenBucketConditionTitle(saID),
-			member:     member,
-			missing:    "no read of tokens/ for " + member + ", the account of the shared project job " + pj.Name + " this run launched on",
-			fix:        "The installation's project jobs have not been re-applied since the budget token moved under tokens/: an operator runs fugaro update",
-		}, nil
+	if found && pol != nil {
+		if _, _, ok := runner.ProfileJobOfPolicy(pol, job); ok {
+			member := "serviceAccount:" + identitywire.ProfileJobAccount(env.lc.GCPProject)
+			return tellTokenRead{
+				expression: gcp.ProjectTokenBucketCondition(bucket),
+				title:      gcp.ProjectTokenBucketConditionTitle(identitywire.ProfileJobAccountID),
+				member:     member,
+				missing:    "no read of tokens/ for " + member + ", the account of the profile job " + job + " this run launched on",
+				fix:        "The installation's project jobs have not been re-applied since the budget token moved under tokens/: an operator runs fugaro update",
+			}, nil
+		}
+		if _, _, _, ok := runner.ProjectJobOfPolicy(pol, job); ok {
+			return tellTokenRead{}, errTellRetiredJob
+		}
 	}
 	return tellTokenRead{
 		expression: gcp.TokenBucketCondition(bucket, slug),

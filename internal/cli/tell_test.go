@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -457,15 +458,17 @@ func tellStorageRig(t *testing.T, policy ...gcpfake.Binding) *cloudFixture {
 // run is really on one.
 func tellProjectJobRig(t *testing.T, policy ...gcpfake.Binding) *cloudFixture {
 	t.Helper()
+	return tellJobRig(t, gcp.ProfileJobName("standard", projectJobMappedEntry), policy...)
+}
+
+func tellJobRig(t *testing.T, job string, policy ...gcpfake.Binding) *cloudFixture {
+	t.Helper()
 	g := gcpfake.NewGCS(t)
 	g.AddBucket(tellRunsBucket, 123456789012, map[string]string{"fugaro": "managed"})
 	g.SetBucketPolicy(tellRunsBucket, policy)
 	f := newLaunchBudget(t, "off")
 	rewriteConfig(t, "endpoints: { ", "endpoints: { storage: "+g.URL+"/storage/v1/, ")
 	publishPolicy(t, f, projectJobPolicy)
-	// The profile's no-account job: the name the published policy computes for
-	// standard/github, which is the one projectJobOfRecord places.
-	job := gcp.ProjectJobName("standard", "github", "")
 	f.run.AddProjectJob(job, "standard", "github", "", "2", "4Gi")
 	id := tellRunID
 	seedRun(t, f.cloudFixture, id, "", "someone@example.com", false)
@@ -614,7 +617,7 @@ func TestTellRefusesAnotherJobsTokenRead(t *testing.T) {
 // account's whole-tokens/ read, and the message is sent even though its
 // repository's own job account holds no tokens/ read at all.
 func TestTellSendsForASharedProjectJob(t *testing.T) {
-	saID := gcp.ProjectServiceAccountID("standard", "github", "")
+	saID := identitywire.ProfileJobAccountID
 	f := tellProjectJobRig(t, tellInstallationPolicy(tellProjectJobRead(saID))...)
 	out, errOut, err := execute(t, "tell", tellRef(tellRunID), "carry on")
 	if err != nil {
@@ -639,7 +642,7 @@ func TestTellRefusesAnotherAccountsProjectRead(t *testing.T) {
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v (exit %d), want a refusal", err, ExitCode(err))
 	}
-	want := []string{"no read of tokens/ for " + tellProjectJobMember(gcp.ProjectServiceAccountID("standard", "github", "")), "F21", "project jobs", "fugaro update"}
+	want := []string{"no read of tokens/ for " + tellProjectJobMember(identitywire.ProfileJobAccountID), "F21", "project jobs", "fugaro update"}
 	for _, w := range want {
 		if !strings.Contains(err.Error(), w) {
 			t.Errorf("the refusal does not say %q: %v", w, err)
@@ -647,6 +650,18 @@ func TestTellRefusesAnotherAccountsProjectRead(t *testing.T) {
 	}
 	if keys := tellPrefixKeys(t, f, tellRunID); len(keys) != 0 {
 		t.Errorf("a message nobody could read was written: %v", keys)
+	}
+}
+
+// A run recorded on a retired per-account job is refused and nothing is written.
+func TestTellRefusesARunOnARetiredJob(t *testing.T) {
+	f := tellJobRig(t, gcp.ProjectJobName("standard", "github", ""), tellInstallationPolicy()...)
+	_, _, err := execute(t, "tell", tellRef(tellRunID), "carry on")
+	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "this run was on a retired job") {
+		t.Fatalf("err = %v (exit %d), want the retired-job refusal", err, ExitCode(err))
+	}
+	if keys := tellPrefixKeys(t, f, tellRunID); len(keys) != 0 {
+		t.Errorf("a message was written: %v", keys)
 	}
 }
 
