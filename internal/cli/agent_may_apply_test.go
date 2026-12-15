@@ -88,6 +88,7 @@ func TestAgentMayApply(t *testing.T) {
 		stubCatalogProvider(t, nil)
 		owed(t, apply.CatalogBuild, apply.Change{Kind: apply.Resource, Key: apply.ResourceImage})
 		agentSession(t)
+		noAgentView(t)
 
 		out, errOut, err := executeStdin(t, "", "apply", "--json")
 		if err != nil {
