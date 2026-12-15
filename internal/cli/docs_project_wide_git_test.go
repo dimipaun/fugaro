@@ -99,7 +99,7 @@ func TestSecurityMdStatesTheProjectScopeDefault(t *testing.T) {
 		"every repository the local config knows",
 		"every repository that policy admits",
 		"Inside a shared job there is no IAM boundary between repositories — the profile is the boundary.",
-		"**The data-policy gate is unchanged.**",
+		"**The data-policy gate is the project's `allow_repos`.**",
 		"`workflows.<n>.secrets` **can** be shared this way, through the operator's own `workflow_secrets.<name>` entry",
 		"A **shared project job** never mounts one at all",
 		// IS11, D2313: a workflow's own `secrets:` entry is a project secret
