@@ -395,11 +395,11 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 | `credsvc/review.go` (the review names) | 2 | credentials service: the review class | b14a3 |
 | `cli/credentials_serve.go`, `cli/run.go` | 3 | credentials service reader: builds the tables; claim check | b14b |
 | `infra/tfvars.go`, root `main.tf` | 3 | update/Terraform: the project jobs a root declares | b15 |
-| `infra/projectjobs.go`, `infra/tf/cover.go`, `modules/project` | 4 | update/Terraform: the deployer | b20 |
+| `infra/projectjobs.go`, `infra/tf/cover.go`, `modules/project` | 4 | update/Terraform: the deployer | b20b |
 | `backend/gcp/names.go` | 4 | the definitions | b21 |
 | about 100 test files | 0 | tests and fixtures | b17, b18, b19 and each task's own |
 
-**Tasks J5d-b2 to J5d-b21** (b14 is split in five, b14a1 to b14a3 and b14b, owner 2026-12-14: its first text did not fit its file list). Each is tier trivial or small and about five files or fewer (the three test sweeps are the stated exception, D2, answered 2026-12-10, owner: allowed). Rigor and review as the plan's conventions: opus with independent review where the task touches `internal/credsvc/**`, IAM or Terraform, standard otherwise. Commit subjects are `job-model J5d-bN: <title>`. None is approved.
+**Tasks J5d-b2 to J5d-b21** (b14 is split in five, b14a1 to b14a3 and b14b, owner 2026-12-14: its first text did not fit its file list; b20 is split in two, b20a and b20b, owner 2026-12-15: the deployer cannot go while a job with a run on it is still kept by it). Each is tier trivial or small and about five files or fewer (the three test sweeps are the stated exception, D2, answered 2026-12-10, owner: allowed). Rigor and review as the plan's conventions: opus with independent review where the task touches `internal/credsvc/**`, IAM or Terraform, standard otherwise. Commit subjects are `job-model J5d-bN: <title>`. None is approved.
 
 ##### J5d-b1: the ratchet becomes one data file per task (contract)
 - Acceptance: the ratchet's list lives in `testdata/oldnames/<task>.txt` files, the scanner globs them and fails on an entry missing from the code or a hit in no file; the 48 entries are partitioned as the table above says; `testutil.JobNamed(slug, workflow)` returns an opaque fixture job name and imports nothing from `internal/backend/gcp` (that package's tests import `testutil`, so it would be a cycle).
@@ -526,17 +526,26 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 - Verification: `go vet ./internal/cli/ ./internal/runner/ ./internal/infra/ ./internal/credsvc/ ./internal/budget/ ./internal/backend/... ./ee/... ./internal/e2e/` (compiles every test) and `go test ./internal/cli/ -run 'TestCancel|TestFollowup|TestRuns' -count=1` for b17 and b18; the matching named tests for b19. No ratchet change.
 - Depends on: J5d-b2 to J5d-b15 (each moves its own tests first); each skips the test files J5d-b16 names. Reviewer tier: standard (trivial).
 
-##### J5d-b20: the project job deployer and `modules/project` are deleted
+##### J5d-b20a: the carry goes; a job with a run on it is retired by a later update (F1, F11, F30)
+Split from J5d-b20 by the owner's ruling of 2026-12-15 (an earlier agent stopped: the module blocks are the only thing keeping a deferred job alive, so deleting them as written refuses the update of an installation with a run in flight, against the update-in-flight rule).
+- Design: a project job is kept alive by nothing but the module blocks and the carry. So the carry goes, and a job with a run on it stays running and unmanaged: the update removes EVERY row of its instance (job, service account, grants) from Terraform's state with `terraform state rm`, which destroys nothing and is the one operation the update already does for a retired job's own row (`infra.RemoveFromState`). Terraform then holds no address of it, so no plan can destroy it, and `RefuseProjectJobDeletes` never sees it. The next update finds the job by its own labels (`LiveProjectJobs`, which never needed the state) and deletes it through the API once no run is on it; that sweep now runs on every update, not only when the state holds a row. No fingerprint is written over an update that kept a job, so the next one reaches the sweep. The credentials service keeps the kept job's table rows (`ForgetUndeclaredJobRows` takes the kept jobs), so the run in flight is still admitted. A state removal of a kept instance that fails stops the update. A managed agent session retires nothing, and nothing declares the instances any more, so its update stops with the owner's command named, before anything changes. A busy profile job is carried as before (its module stays). The module blocks and variables stay until J5d-b20b, fed by nothing.
+- Acceptance: the update carries no project job back (`carryEveryProjectJob`, the project half of `carryKeptProjectJobs`); an installation at the previous release with a busy project job converges, the job stays running with its service account and grants, and the next update deletes it; `TestUpdateLeavesARunInFlightRunning` still passes.
+- Files: `internal/cli/update_retire_jobs.go`, `internal/cli/update_retire_jobs_test.go`, `internal/infra/retirejobs.go`, `internal/infra/tfvars.go` (`ForgetUndeclaredJobRows`), `internal/infra/retirejobs_test.go`, this plan and its graph.
+- Verification: `go build ./... && go test ./internal/cli/ -run 'TestUpdateLeavesARunInFlightRunning|TestConvergesFromReleaseN|TestRetire|TestUpdateKeeps|TestManagedAgentSession' -count=1 && go test ./internal/infra/ -run 'TestProjectJob|TestForgetUndeclared' -count=1`.
+- Depends on: J5d-b15, J5d-b16, J5d-b14b (one file: `tfvars.go`). Reviewer tier: opus, independent review (update safety: a busy job is never destroyed). J5d-b17 to b19 skip its test files.
+
+##### J5d-b20b: the project job deployer and `modules/project` are deleted (the rest of J5d-b20)
 - Acceptance: `roots/installation/main.tf` stops calling `modules/project` (`project`, `project_review`, the orchestrator grant over them) and drops `project_jobs` and `project_review_jobs` from `variables.tf`, once no update can leave an instance in state (the module blocks stay until here, J5d-b15); `internal/infra/projectjobs.go` and its tests, `deploy/terraform/gcp/modules/project/` and the module's golden and cover code in `internal/infra/tf/` are deleted; the survivors are in `jobsurvivors.go` (J5d-b8).
 - Files: `internal/infra/projectjobs.go` (deleted), `internal/infra/tf/cover.go`, `internal/infra/tf/project_golden_test.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted), `deploy/terraform/gcp/roots/installation/main.tf`, `deploy/terraform/gcp/roots/installation/variables.tf`, `deploy/terraform/terraform_test.go`. Entries removed: 4 (projectjobs P1 A1, cover S1 A1).
 - Verification: `go build ./... && terraform fmt -check -recursive deploy/terraform && go test ./internal/infra/tf/ ./deploy/terraform/ -run 'Cover|Golden|Secret' -count=1`. Ratchet if merged alone in the order above: 4.
-- Depends on: J5d-b15, J5d-b16, J5d-b17, J5d-b18, J5d-b19. Reviewer tier: opus, independent review.
+- Also deleted here, off the plan's first list (the earlier agent's inventory): the carry functions of `tfvars.go` (`CarriedProjectJobs`, `CarriedProjectJobAccounts`, `CarriedProjectReviewJobs`, the project half of `CarriedProjectJobNames`), the `InstallationSpec` fields `ProjectJobs`, `ProjectReviewJobs`, `CarriedProjectJobs`, `CarriedProjectJobAccounts`, their callers in `internal/cli/init.go`, `init_stages.go`, `init_policy_migrate.go` (`installSpec`, `heldDefaultProfiles`, `installOptionsCarrying`), and about 20 test files; `ProjectJob`, `ProjectJobAccount`, `githubProvider`, `ImplicitReviewProviders`, `ImplicitReviewJobName`, `recordedGitHubAppID` and `projectJobEnv` move to `jobsurvivors.go` first. The goldens of `modules/project` are deleted; any other golden or `tftest` change is an owner step (`scripts/gen-golden-plans.sh`). The task is too large for one run: it is split again at the first run (callers first, then the module).
+- Depends on: J5d-b20a, J5d-b17, J5d-b18, J5d-b19. Reviewer tier: opus, independent review.
 
 ##### J5d-b21: the four names go; the ratchet is 0
 - Acceptance: `JobName`, `ServiceAccountID`, `ProjectJobName` and `ProjectServiceAccountID` are deleted with their tests; `TestNoOldJobNames` replaces the ratchet, fails on any of the four names in a shipping file, and is red on the tree before the deletion (no early return that passes on an empty list).
 - Files: `internal/backend/gcp/names.go`, `internal/backend/gcp/names_test.go`, `internal/backend/gcp/names_old_test.go`; `jobname_test.go` (C-JOBNAME's file) goes through R-JOBNAME-old-names, not this task, `internal/backend/gcp/testdata/oldnames/` (deleted). Entries removed: 4.
 - Verification: `go build ./... && go test ./internal/backend/gcp/ -run TestNoOldJobNames -count=1`. Ratchet leaves 0.
-- Depends on: J5d-b20. Reviewer tier: opus, independent review.
+- Depends on: J5d-b20b. Reviewer tier: opus, independent review.
 
 #### JX6: no caller derives a job per account (model-credentials-routing X6, handed over)
 - Acceptance: as X6: no command or doctor report derives a job, an account or a secret per named account; `doctor` reports a still-deployed per-account job as one `update` retires.
@@ -594,7 +603,7 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 | 5 | J2c, I-JOBNAME |
 | 6 | J4 |
 | 7 | J6a |
-| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d-a; then J5d-b1 to J5d-b21 in ten levels below (J5d-b1; b2 to b10; b11; b12, b13, b14a1, b15; b14a2, b16; b14a3; b14b; b17 to b19; b20; b21), IM4, IM5 running beside them; then IM6, P3; then J6b |
+| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d-a; then J5d-b1 to J5d-b21 in ten levels below (J5d-b1; b2 to b10; b11; b12, b13, b14a1, b15; b14a2, b16; b14a3; b14b; b17 to b19 and b20a; b20b; b21), IM4, IM5 running beside them; then IM6, P3; then J6b |
 | N+2 | P4 |
 
 ### Edges broken and kept
@@ -614,11 +623,11 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 | 4 | J5d-b14a2, b16 |
 | 5 | J5d-b14a3 |
 | 6 | J5d-b14b |
-| 7 | J5d-b17, b18, b19 |
-| 8 | J5d-b20 |
+| 7 | J5d-b17, b18, b19, b20a |
+| 8 | J5d-b20b |
 | 9 | J5d-b21 |
 
-Critical path of J5d-b (`fugaro plan graph`): J5d-b1, b8, b11, b14a1, b14a2, b14a3, b14b, b17, b20, b21, ten small tasks in ten levels (b12, b13, b15, b16, b18 and b19 sit beside it). Edges: every b2 to b10 needs b1 (the data files and `JobNamed`); b11 needs b8 and b9; b12, b13 need b11; b14a1 needs b10 and b11 (b10 is the contract between the service, b14a2, and the writer, b15: an edge that carried only an interface); b14a2 needs b14a1; b14a3 needs b14a2 and b15; b14b needs b14a3; b15 needs b8, b10 and b11; b16 needs b15 and b11; b17 to b19 need b2 to b15 (b14b for b14); b20 needs b15 to b19; b21 needs b20. No level holds two writers of one file (the new rows in the table below).
+Critical path of J5d-b (`fugaro plan graph`): J5d-b1, b8, b11, b14a1, b14a2, b14a3, b14b, b17, b20b, b21, ten small tasks in ten levels (b12, b13, b15, b16, b18, b19 and b20a sit beside it). Edges: every b2 to b10 needs b1 (the data files and `JobNamed`); b11 needs b8 and b9; b12, b13 need b11; b14a1 needs b10 and b11 (b10 is the contract between the service, b14a2, and the writer, b15: an edge that carried only an interface); b14a2 needs b14a1; b14a3 needs b14a2 and b15; b14b needs b14a3; b15 needs b8, b10 and b11; b16 needs b15 and b11; b17 to b19 need b2 to b15 (b14b for b14); b20a needs b15, b16 and b14b; b20b needs b20a, b17, b18 and b19; b21 needs b20b. No level holds two writers of one file (the new rows in the table below).
 
 ### Gain
 
@@ -636,14 +645,14 @@ J5d-b's own contract, J5d-b10, breaks one edge: J5d-b15 (the writer of the crede
 | `internal/cli/credentials_serve.go` | J5b (N+1 step 2), JX9 (N+1 step 4), J5d-b14b (level 6) |
 | `internal/infra/spec.go` | J2a (3), JX7 (N+1 step 3), IM3 (N+1 step 4) |
 | `internal/infra/tfvars.go` | J2b (4), JX7 (N+1 step 3), J5d-a (N+1 step 5), J5d-b15 (level 3), J5d-b14a3 (level 5) |
-| `deploy/terraform/gcp/roots/installation/main.tf` | J2a (3), J2b (4), J5a (N+1 step 1), J5d-b20 (level 5) |
+| `deploy/terraform/gcp/roots/installation/main.tf` | J2a (3), J2b (4), J5a (N+1 step 1), J5d-b20b (level 8) |
 | `internal/runner/projectjob.go` | J1 (3), I-JOBNAME (5), JX9 (N+1 step 4), J5d-a (N+1 step 5), J5d-b13 (level 3), P3 (N+1 step 7) |
 | `internal/runner/runner.go` | RS4 (1), J1 (3) |
 | `internal/cli/project_job.go` | J3 (2), I-JOBNAME (5), JX6 (N+1 step 2), J5d-a (N+1 step 5), J5d-b11 (level 2) |
 | `internal/backend/gcp/names.go` | J2b (4), JX9 (N+1 step 4), J5d-b21 (N+1 step 6, level 9) |
 | `internal/infra/repo.go` | JX7 (N+1 step 3), J5c (N+1 step 4), J5d-a (N+1 step 5), J5d-b9 (level 1) |
 | `internal/infra/spec.go` (J5d-b) | J5d-b9 (level 1) |
-| `internal/infra/projectjobs.go` | J5d-b8 (level 1), J5d-b14a1 (level 3), J5d-b14a3 (level 5), J5d-b20 (level 8) |
+| `internal/infra/projectjobs.go` | J5d-b8 (level 1), J5d-b14a1 (level 3), J5d-b14a3 (level 5), J5d-b20b (level 8) |
 | `internal/cli/run.go` | J5d-b14b (level 6) |
 | `internal/backend/gcp/testdata/oldnames/*.txt` | one file per task, J5d-b1 (level 0) creates them; each of b2 to b15 and b20 deletes its own |
 | `internal/backend/gcp/names_old_test.go` | J5d-b1 (level 0), J5d-b21 (level 9) |

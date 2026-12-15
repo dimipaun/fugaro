@@ -363,6 +363,23 @@ func ProjectJobRetiredRows(rets []Retirement, kept []string) []Retirement {
 	return out
 }
 
+// ProjectJobKeptRows is every row of the named instances, marked for removal
+// from Terraform's state and for nothing else: a job a run is on is left
+// running, unmanaged, and a later update deletes it through the API. Every row
+// leaves, never only the job's own, because a row left behind with no
+// declaration is a plan that destroys the service account and the grants the
+// run in flight reaches the runs bucket through.
+func ProjectJobKeptRows(rets []Retirement, kept []string) []Retirement {
+	var out []Retirement
+	for _, r := range rets {
+		if _, key, ok := projectJobKey(addressSegments(r.Address)); ok && slices.Contains(kept, key) {
+			r.Protected = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // ProjectJobStateLabels is the label set the state's own row for the shared job
 // named name carries, and nil when the state holds no such row or its row
 // carries none.

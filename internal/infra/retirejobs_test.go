@@ -470,3 +470,28 @@ func TestJobInFlightCountsEveryExecutionThatHasNotFinished(t *testing.T) {
 		t.Errorf("the warning is %q; want the command that answers it by hand", warning)
 	}
 }
+
+// TestProjectJobKeptRowsNamesEveryRowOfTheKeptInstance: a kept instance leaves
+// Terraform's state whole (Removals takes only protected rows, so each is marked
+// protected), and no row of another instance goes with it.
+func TestProjectJobKeptRowsNamesEveryRowOfTheKeptInstance(t *testing.T) {
+	rets, err := ProjectJobRetirements([]byte(projectJobsVars), projectJobsStateOf(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var addrs []string
+	for _, r := range ProjectJobKeptRows(rets, []string{goneJobKey}) {
+		if !r.Protected {
+			t.Errorf("%s is not marked for removal", r.Address)
+		}
+		addrs = append(addrs, r.Address)
+	}
+	for _, want := range []string{goneJobAddr, goneSAAddr, goneIAMAddr} {
+		if !slices.Contains(addrs, want) {
+			t.Errorf("rows = %v; want %s", addrs, want)
+		}
+	}
+	if slices.Contains(addrs, goneReviewJobAddr) {
+		t.Errorf("rows = %v; want nothing of the other instance", addrs)
+	}
+}

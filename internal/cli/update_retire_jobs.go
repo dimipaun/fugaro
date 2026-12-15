@@ -45,29 +45,29 @@ import (
 // its own — it runs on the one account the root creates (J2a) — so its state
 // removal is the job's own row and nothing else.
 //
-// # An instance a run is on is left exactly as it is
+// # An instance a run is on is left running, and unmanaged
 //
 // Deleting a job cancels the execution on it, and the run that dies with it
 // is a person's work going away with no report anywhere (infra.InFlightJobs'
 // own rule). So the question is asked before anything is deleted, and an
 // instance the answer keeps — an execution that has not finished, an
 // execution list that could not be read, a delete this operator may not make,
-// a listing that could not be read at all — is not taken apart in any part:
-// its job, its service account, its grants and its state rows all stay, and
-// the job goes back into the document this run plans, whole, out of the
-// record the machine holds of the installation (carryKeptProjectJobs). The
-// plan then produces no address of it, and the next update retires it once
-// the execution has finished. That is the same shape the project copies use
-// (update_retire_copies.go's G4): the state and the record are not what makes
-// a job findable — its own labels are — and what the retirement deletes is
-// only ever what it has left whole behind it.
+// a listing that could not be read at all — keeps its job, its service account
+// and its grants in the cloud, exactly as they are. Nothing declares it any
+// more (the root's module blocks read no document key for it), so EVERY row of
+// the instance leaves Terraform's state, which destroys nothing: the plan then
+// produces no address of it. The next update finds the job by its own labels,
+// not by the state, and deletes it once the execution has finished.
 //
-// Nothing this step does fails an update by itself. A listing that could not
-// be read deletes nothing this run and the next one asks again; a delete this
-// operator may not make is a warning naming the gcloud command that finishes
-// it; the state removal is the one half a failure is not forgiven on, and that
-// is Terraform's own refusal to follow (RefuseProjectJobDeletes names the
-// address it refuses).
+// (A profile job a run is on is the exception: its module stays declared, so it
+// is carried back into the document whole, as before, rather than left to be
+// created over a second time if the config names it again.)
+//
+// A job a run is on is therefore never destroyed by Terraform, whatever the
+// plan says: the one thing that would is a row left in state with no
+// declaration, so a state removal that fails with such a row stops the update.
+// Its service account and grants stay in the project; a later update deletes
+// the job, and `gcloud` finishes the rest (named in the warning).
 //
 // # Both project axes are retired whole (J5a, J5d-a, D3602)
 //
@@ -139,9 +139,9 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	}
 	// A coding agent's session the gate admitted is admitted to the plan's
 	// document, and the job's delete and the state removal are no part of it:
-	// the next update in the owner's own terminal retires them.
+	// the update in the owner's own terminal retires them.
 	if r.gateLeavesTheIAMCall() {
-		return nil, r.carryEveryProjectJob(ctx, t, wd)
+		return nil, r.refuseSessionRetirement(ctx, t, wd)
 	}
 	if err := r.dropLegacyJobAxes(wd); err != nil {
 		return nil, err
@@ -162,9 +162,6 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
-	var kept []string
-	var byFamily []jobFamilyRetire
-	var rows []infra.Retirement
 	if len(rets) > 0 {
 		// A row no update retires by itself stops the whole set: a table entry
 		// this program has not decided on, or a resource the project module grew
@@ -181,27 +178,29 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 			b.WriteString("The project module is not one this release retires: report it, and keep the job declared until then.")
 			return nil, userErr("%s", b.String())
 		}
-		kept, byFamily = r.deleteRetiredJobs(ctx, c, spec, declared, rets)
-		// An instance this run could not take down is a change left for a later
-		// update, and this run writes no fingerprint over one: the next run would
-		// skip the installation root before reaching this step (D3450).
-		r.rootDeferred = r.rootDeferred || len(kept) > 0
-		// An instance this run keeps stays WHOLE: its rows stay in Terraform's
-		// state, no delete at its addresses is admitted to the plan, and its job
-		// goes back into the document the plan is made from, out of the record this
-		// machine holds (carryKeptProjectJobs). Nothing about it is this run's to
-		// take apart, so the plan produces no address of it, and the next update
-		// retires it once the execution has finished. Removing its job's row
-		// instead — what this step used to do — left the apply below free to
-		// destroy the service account and the grants the run in flight reaches the
-		// runs bucket and Vertex through; and leaving the row in place without the
-		// job in the document is a plan that deletes a protected job, which refuses
-		// the whole update.
-		rows = infra.ProjectJobRetiredRows(rets, kept)
-		if len(kept) > 0 {
-			if err := r.carryKeptProjectJobs(wd, kept); err != nil {
-				return nil, err
-			}
+	}
+	kept, byFamily := r.deleteRetiredJobs(ctx, c, spec, declared, rets)
+	// An instance this run could not take down is a change left for a later
+	// update, and this run writes no fingerprint over one: the next run would
+	// skip the installation root before reaching this step (D3450).
+	r.rootDeferred = r.rootDeferred || len(kept) > 0
+	var keptNames, keptProject, keptProfile []string
+	for _, k := range kept {
+		keptNames = append(keptNames, k.name)
+		if k.profile {
+			keptProfile = append(keptProfile, k.name)
+		} else {
+			keptProject = append(keptProject, k.name)
+		}
+	}
+	rows := infra.ProjectJobRetiredRows(rets, keptNames)
+	// Only a row the state holds is carried: a document that names a job the
+	// state has no row for is the plan that creates it over the live one.
+	inState := infra.ProjectJobInstanceNames(rets, infra.ProfileJobAxis)
+	keptProfile = slices.DeleteFunc(keptProfile, func(n string) bool { return !slices.Contains(inState, n) })
+	if len(keptProfile) > 0 {
+		if err := r.carryKeptProfileJobs(wd, keptProfile); err != nil {
+			return nil, err
 		}
 	}
 	// The service forgets the accounts of the jobs this run retires (J5b), and
@@ -213,11 +212,19 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	// of jobs the installation does not hold. Asked here, over the document the
 	// strip and the carry have just left, the same refresh forgets them: the jobs
 	// a run in flight kept are the ones it still names, and their rows stay.
-	if err := r.forgetRetiredJobAccounts(wd); err != nil {
+	if err := r.forgetRetiredJobAccounts(wd, kept); err != nil {
 		r.warn(fmt.Sprintf("the credentials service's job table was not refreshed: %v", err))
 	}
 	if len(rets) == 0 {
+		r.sayRetired(byFamily)
 		return nil, nil
+	}
+	// A kept project instance leaves the state whole, so the plan has no row of
+	// it to destroy; a removal that fails here is not forgiven (see the header).
+	if len(keptProject) > 0 {
+		if _, _, err := infra.RemoveFromState(ctx, t.StateRm, infra.Removals(st.Addresses(), infra.ProjectJobKeptRows(rets, keptProject))); err != nil {
+			return nil, userErr("a project job a run is on could not leave Terraform's state, so nothing was applied: %s", safetext.FieldErr(err))
+		}
 	}
 	// The addresses of the instances this run retires leave Terraform's state
 	// before the plan, which destroys nothing: the job is already gone (it was
@@ -242,20 +249,25 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	for _, a := range gone {
 		r.warn(a + " was already out of Terraform's state")
 	}
+	r.sayRetired(byFamily)
+	return rows, nil
+}
+
+// sayRetired is the one line per family a retirement that touched a job is
+// reported with.
+func (r *initRun) sayRetired(byFamily []jobFamilyRetire) {
 	for _, f := range byFamily {
 		if f.deleted > 0 || f.kept > 0 {
 			fmt.Fprintf(r.w, "retired %s: %d deleted, %d left for a later update\n", f.many, f.deleted, f.kept)
 		}
 	}
-	return rows, nil
 }
 
-// carryEveryProjectJob is what a managed project's agent session does with the
-// instances the state holds: nothing is retired there, and the root still
-// declares the project modules, so each instance goes back into the document
-// out of the record and the plan neither destroys nor refuses it, until the
-// owner's own update retires it.
-func (r *initRun) carryEveryProjectJob(ctx context.Context, t *tf.TF, wd *infra.Workdir) error {
+// refuseSessionRetirement is what a managed project's agent session does with
+// instances the state still holds from the release behind: nothing retires in a
+// session, and without a declaration the plan would destroy them, so the update
+// stops here with the one command that finishes it, before anything changes.
+func (r *initRun) refuseSessionRetirement(ctx context.Context, t *tf.TF, wd *infra.Workdir) error {
 	vars, err := wd.Vars()
 	if err != nil {
 		return userErr("reading the installation's tfvars: %v", err)
@@ -272,11 +284,12 @@ func (r *initRun) carryEveryProjectJob(ctx context.Context, t *tf.TF, wd *infra.
 	if len(names) == 0 {
 		return nil
 	}
-	return r.carryKeptProjectJobs(wd, names)
+	return userErr("this project still holds %d retired project %s that only the owner's own terminal retires; run `%s update` there", len(names), plural(len(names), "job", "jobs"), selfCommand())
 }
 
-// carryKeptProjectJobs puts the jobs of the kept instances back into the
-// workdir's document, whole, out of the record this machine holds (the tfvars
+// carryKeptProfileJobs puts the profile jobs of the kept instances back into
+// the workdir's document, whole (the profile module stays declared, and a job
+// the config declares again must not be created over the live one), out of the record this machine holds (the tfvars
 // the workdir held before this run, infra.Workdir.PrevVars): the plan this run
 // makes then produces no address of them, which is what "left exactly as it is"
 // means for an instance this run must not take apart.
@@ -285,7 +298,7 @@ func (r *initRun) carryEveryProjectJob(ctx context.Context, t *tf.TF, wd *infra.
 // said in one line rather than passed in silence: this run cannot keep that
 // instance whole, so the plan below refuses it, and the update that meets the
 // job with no execution on it retires it.
-func (r *initRun) carryKeptProjectJobs(wd *infra.Workdir, names []string) error {
+func (r *initRun) carryKeptProfileJobs(wd *infra.Workdir, names []string) error {
 	vars, err := wd.Vars()
 	if err != nil {
 		return userErr("reading the installation's tfvars: %v", err)
@@ -315,8 +328,7 @@ func (r *initRun) carryKeptProjectJobs(wd *infra.Workdir, names []string) error 
 // up to date with the document this run has just left: the refresh prepare runs
 // is asked again, at the one moment it can see the retirement's own answer, and
 // every row of the two tables whose job the refreshed document does not declare
-// is dropped while the rows of the jobs a run in flight kept — the ones the
-// carry put back — stay (infra.ForgetUndeclaredJobRows, J5b).
+// is dropped while the rows of the jobs a run in flight kept stay (infra.ForgetUndeclaredJobRows, J5b).
 //
 // The refresh itself removes nothing (D3472): it composes the job table out of
 // the config and unions the two legacy ones with what the document carries, and
@@ -329,7 +341,7 @@ func (r *initRun) carryKeptProjectJobs(wd *infra.Workdir, names []string) error 
 //
 // The drop is said in one line, how many rows left and the profiles they
 // belonged to; nothing is printed when none drop.
-func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir) error {
+func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir, kept []keptJob) error {
 	vars, err := wd.Vars()
 	if err != nil {
 		return userErr("reading the installation's tfvars: %v", err)
@@ -346,7 +358,14 @@ func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir) error {
 	// The refresh composes and unions and drops nothing, so the rows the two
 	// legacy tables owe the deployment are the filter's answer, applied to the
 	// document the refresh just composed.
-	next, droppedShared, droppedReview, err := infra.ForgetUndeclaredJobRows(next)
+	var keep []infra.LiveProjectJob
+	for _, k := range kept {
+		if k.profile {
+			continue
+		}
+		keep = append(keep, infra.LiveProjectJob{Name: k.name, Profile: k.labels[gcp.LabelProfile], Provider: k.labels["fugaro_provider"], Account: k.labels["fugaro_account"]})
+	}
+	next, droppedShared, droppedReview, err := infra.ForgetUndeclaredJobRows(next, keep...)
 	if err != nil {
 		return err
 	}
@@ -410,6 +429,15 @@ var jobFamilies = []jobFamily{
 	},
 }
 
+// keptJob is a job this run leaves running: its name and the labels that say
+// which triple it serves (nil when only the state named it and the state held
+// none).
+type keptJob struct {
+	name    string
+	labels  map[string]string
+	profile bool
+}
+
 // jobFamilyRetire is what one family's half of the deletion did, in the words
 // the run reports it with. The kept names themselves are the caller's own list;
 // this is only how many of them were this family's.
@@ -428,7 +456,11 @@ type jobFamilyRetire struct {
 // flight then, a call that operator could not make — is one this run, or the
 // next, finishes. A job a later config declares again is skipped here and kept
 // by the plan, exactly as its state row is.
-func (r *initRun) deleteRetiredJobs(ctx context.Context, c *infra.Clients, spec infra.InstallationSpec, declared map[string]map[string]bool, rets []infra.Retirement) (kept []string, byFamily []jobFamilyRetire) {
+func (r *initRun) deleteRetiredJobs(ctx context.Context, c *infra.Clients, spec infra.InstallationSpec, declared map[string]map[string]bool, rets []infra.Retirement) (kept []keptJob, byFamily []jobFamilyRetire) {
+	// Nothing in the state and no cloud client: there is nothing to look for.
+	if len(rets) == 0 && (c == nil || c.Run == nil) {
+		return nil, nil
+	}
 	for _, f := range jobFamilies {
 		counts := jobFamilyRetire{one: f.one, many: f.many}
 		live, answered, warning := f.list(ctx, c, spec.Project, spec.Region)
@@ -441,7 +473,9 @@ func (r *initRun) deleteRetiredJobs(ctx context.Context, c *infra.Clients, spec 
 			// document the plan is made from.
 			r.warn(warning)
 			names := infra.ProjectJobInstanceNames(rets, f.axes...)
-			kept = append(kept, names...)
+			for _, n := range names {
+				kept = append(kept, keptJob{n, infra.ProjectJobStateLabels(rets, n), f.axes[0] == infra.ProfileJobAxis})
+			}
 			counts.kept = len(names)
 			byFamily = append(byFamily, counts)
 			continue
@@ -453,13 +487,13 @@ func (r *initRun) deleteRetiredJobs(ctx context.Context, c *infra.Clients, spec 
 			busy, read, why := infra.JobInFlight(ctx, c, spec.Project, j.Region, j.Name)
 			if !read {
 				r.warn(fmt.Sprintf("%s %s: %s, so it stays and a later update asks again", f.one, j.Name, why))
-				kept = append(kept, j.Name)
+				kept = append(kept, keptJob{j.Name, j.Labels, f.axes[0] == infra.ProfileJobAxis})
 				counts.kept++
 				continue
 			}
 			if busy {
 				r.warn(fmt.Sprintf("%s %s: a run in flight is on it, so it is not destroyed; a later update retires it", f.one, j.Name))
-				kept = append(kept, j.Name)
+				kept = append(kept, keptJob{j.Name, j.Labels, f.axes[0] == infra.ProfileJobAxis})
 				counts.kept++
 				continue
 			}
@@ -483,7 +517,7 @@ func (r *initRun) deleteRetiredJobs(ctx context.Context, c *infra.Clients, spec 
 			}
 			if err := deleteOrphanedJob(ctx, c, spec.Project, j.Region, j.Name, want); err != nil {
 				r.warn(fmt.Sprintf("%s %s: it could not be deleted (%s), so it stays and a later update retries", f.one, j.Name, safetext.FieldErr(err)))
-				kept = append(kept, j.Name)
+				kept = append(kept, keptJob{j.Name, j.Labels, f.axes[0] == infra.ProfileJobAxis})
 				counts.kept++
 				continue
 			}

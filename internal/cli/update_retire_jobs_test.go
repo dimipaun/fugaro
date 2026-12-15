@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -296,41 +297,76 @@ func TestRetireSkipsJobInFlight(t *testing.T) {
 	if !strings.Contains(out, "retired project jobs: 3 deleted, 1 left for a later update") {
 		t.Errorf("the run did not name the count it left:\n%s", out)
 	}
-	// Nothing of the instance a run is on leaves Terraform's state, and its job
-	// goes back into the document, whole: the plan produces no address of it.
+	// Every row of the instance a run is on leaves Terraform's state (nothing
+	// declares it any more), and nothing of it is destroyed: the plan produces no
+	// address of it, and its service account and grants stay in the cloud.
 	removed := stateRemovals(t, r)
-	if slices.Contains(removed, `module.project["`+j.gone+`"].google_cloud_run_v2_job.this`) {
-		t.Errorf("terraform state rm was handed %v; want nothing of the instance a run is on", removed)
+	for _, typ := range []string{"google_cloud_run_v2_job.this", "google_service_account.job", "google_project_iam_member.vertex"} {
+		if addr := `module.project["` + j.gone + `"].` + typ; !slices.Contains(removed, addr) {
+			t.Errorf("terraform state rm was handed %v; want %s: nothing may destroy what a run is on", removed, addr)
+		}
 	}
-	if _, ok := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)[j.gone]; !ok {
-		t.Errorf("the document this run planned does not name %s again: %v", j.gone, r.tfvars(t)[infra.ProjectJobsKey])
+	for _, key := range []string{infra.ProjectJobsKey, infra.ProjectReviewJobsKey} {
+		if _, ok := r.tfvars(t)[key]; ok {
+			t.Errorf("the document this run planned declares %s: %v; nothing carries a job back any more", key, r.tfvars(t)[key])
+		}
+	}
+	for _, d := range r.run.JobDeletes() {
+		if d == j.gone {
+			t.Errorf("job %s was deleted under a run", d)
+		}
 	}
 }
 
-// TestManagedAgentSessionCarriesEveryProjectJob: a coding agent's session on a
-// managed project retires nothing, and the root still declares the project
-// modules, so each instance the state holds must go back into the document or
-// the plan destroys it and the gate refuses the agent's update. Red before
-// carryEveryProjectJob: project_jobs is absent from the planned document.
-func TestManagedAgentSessionCarriesEveryProjectJob(t *testing.T) {
+// TestRetireFindsTheJobARunWasOnOnTheNextUpdate: the busy instance left the
+// state whole, so the next update finds its job by its labels alone and deletes
+// it once the execution has finished; the update after that is quiet.
+func TestRetireFindsTheJobARunWasOnOnTheNextUpdate(t *testing.T) {
+	j := switchedJobsRig(t)
+	r := j.rig
+	exec := r.run.Start(j.gone)
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	if !r.run.HasJob(j.gone) {
+		t.Fatalf("job %s is gone after the first update", j.gone)
+	}
+
+	// The second update reads a state with no row of the job, and the run has ended.
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t)}
+	r.run.SetState(exec, backend.StateSucceeded)
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	if err != nil {
+		t.Fatalf("the second update stopped: %v\n%s\n%s", err, out, errOut)
+	}
+
+	if r.run.HasJob(j.gone) {
+		t.Errorf("job %s survives the second update:\n%s", j.gone, out)
+	}
+	if !strings.Contains(out, "retired project jobs: 1 deleted, 0 left for a later update") {
+		t.Errorf("the second update did not report the retirement:\n%s", out)
+	}
+}
+
+// TestManagedAgentSessionRefusesToRetireProjectJobs: a coding agent's session
+// on a managed project retires nothing, and nothing declares the instances the
+// state still holds, so the plan would destroy them. The session's update stops
+// before anything changes, naming the owner's own command.
+func TestManagedAgentSessionRefusesToRetireProjectJobs(t *testing.T) {
 	j := switchedJobsRig(t)
 	r := j.rig
 	r.managedRuns(t, initProjectName, initProject)
 	t.Setenv("CLAUDECODE", "1")
 	isolateGateCredentials(t)
 
-	if _, err := updateRun(t, r.initRig, "update"); err != nil {
-		t.Logf("the update stopped: %v", err)
-	}
+	_, err := updateRun(t, r.initRig, "update")
 
-	jobs, _ := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)
-	for _, name := range []string{j.gone, j.kept} {
-		if _, ok := jobs[name]; !ok {
-			t.Errorf("the document the session planned does not carry %s: %v", name, jobs)
-		}
+	if err == nil || !strings.Contains(err.Error(), "only the owner's own terminal retires") {
+		t.Errorf("the session's update ended with %v; want the refusal naming the owner's terminal", err)
 	}
 	if d := r.run.JobDeletes(); len(d) != 0 {
 		t.Errorf("deleted jobs = %v; a session retires nothing", d)
+	}
+	if rm := stateRemovals(t, r); len(rm) != 0 {
+		t.Errorf("terraform state rm was handed %v; a session removes nothing", rm)
 	}
 }
 
@@ -505,10 +541,10 @@ func TestUpdateKeepsAProjectJobWhoseLabelsMovedOffTheStates(t *testing.T) {
 	if !strings.Contains(out, "retired project jobs: 1 deleted, 1 left for a later update") {
 		t.Errorf("the run did not report the job it left:\n%s", out)
 	}
-	for _, addr := range stateRemovals(t, r) {
-		if strings.Contains(addr, gone) {
-			t.Errorf("terraform state rm was handed %v; want nothing of %s: the instance whose delete was refused stays whole", addr, gone)
-		}
+	// The instance stays whole in the cloud, and every row of it leaves the
+	// state, so no plan can destroy what a delete was refused for.
+	if addr := `module.project["` + gone + `"].google_service_account.job`; !slices.Contains(stateRemovals(t, r), addr) {
+		t.Errorf("terraform state rm was handed %v; want %s: nothing may destroy what stayed", stateRemovals(t, r), addr)
 	}
 }
 
@@ -530,7 +566,7 @@ func declaring(t *testing.T, r *convergeRig, names ...string) {
 // TestUpdateKeepsEveryProjectJobWhenTheirListingFails: "could not look" and
 // "nothing is there" must never be the same answer for a call that deletes a
 // job. A listing this run could not make deletes nothing and leaves the whole
-// instance — its state rows with its job — one update older than the run that
+// instance — its job, account and grants stay in the cloud — one update older than the run that
 // may be on one, and the names stay where they are for the next update to find
 // again.
 func TestUpdateKeepsEveryProjectJobWhenTheirListingFails(t *testing.T) {
@@ -553,12 +589,13 @@ func TestUpdateKeepsEveryProjectJobWhenTheirListingFails(t *testing.T) {
 	if !strings.Contains(out, "gcloud run jobs list") {
 		t.Errorf("the run did not name the call that answers the read by hand:\n%s", out)
 	}
-	// The instance is one this run keeps, so it is left whole: the removal that
-	// makes the plan stop producing it belongs to the run that can see the cloud
-	// — a plan built while the job is out of sight is a plan that destroys what
-	// the job still sits in — and the run says it kept it.
-	if removed := stateRemovals(t, r); len(removed) != 0 {
-		t.Errorf("terraform state rm was handed %v; want nothing from a run that could not read the installation's jobs", removed)
+	// The instances are kept running: every row of them leaves the state, or
+	// the plan built while the jobs are out of sight would destroy what they
+	// sit in, and the run says it kept them.
+	for _, name := range []string{gone, kept} {
+		if addr := `module.project["` + name + `"].google_service_account.job`; !slices.Contains(stateRemovals(t, r), addr) {
+			t.Errorf("terraform state rm was handed %v; want %s", stateRemovals(t, r), addr)
+		}
 	}
 	if !strings.Contains(out, "retired project jobs: 0 deleted, 2 left for a later update") {
 		t.Errorf("the run did not report the jobs it left:\n%s", out)
