@@ -460,6 +460,10 @@ type Config struct {
 	// the class-specific names' own reason (internal/cli/credentials_serve.go):
 	// an installation whose module has not moved yet must still start.
 	RunsBucket string
+	// ConfigObjects reads the published project-config objects at a generation
+	// for the config-mirror act. Nil is a deployment that has none wired, and the
+	// act then refuses: *blobx.Bucket on the runs bucket is the implementation.
+	ConfigObjects ConfigObjectReader
 	// StorageRoot answers the token source the storage route mints its boundary
 	// token FROM: the credentials account's own token, which stays in this
 	// service. Nil is the deployment's own answer (Server.storageRoot):
@@ -711,6 +715,9 @@ type Server struct {
 	// personActs is the person act route's per-repository write limit, in this
 	// process's memory as mergeMints is (G2, R8).
 	personActs *mergeMintRate
+	// configMirrors is the config-mirror act's own limit, so a burst of
+	// publishes cannot starve the state saves, and the reverse.
+	configMirrors *mergeMintRate
 	// personChecks is the token check's limit, in this process's memory (G3, D3902).
 	personChecks *personCheckRate
 	// settleMints is the settle mint's per-repository limit, in memory as mergeMints is (G10b).
@@ -877,7 +884,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
+	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), configMirrors: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
 	// The scope resolver (C1): the deployment's own, unless the configuration
 	// named one. An installation's is built from this same Config — the one
 	// database, the one table, the bundle — so that the front door and the

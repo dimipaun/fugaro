@@ -148,6 +148,13 @@ func (s *Server) personAct(ctx context.Context, w http.ResponseWriter, r *http.R
 		refuse("", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
+	var peek struct {
+		Act string `json:"act"`
+	}
+	if json.Unmarshal(cl.body, &peek) == nil && peek.Act == creds.PersonActConfigMirror {
+		s.configMirror(ctx, w, caller, cl.body)
+		return
+	}
 	req, err := readPersonActRequest(cl.body)
 	if err != nil {
 		refuse("", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
@@ -328,14 +335,30 @@ func (h personActHost) repoPath() string {
 	return "/repositories/" + url.PathEscape(h.ws) + "/" + url.PathEscape(h.slug)
 }
 
+// errHostNotFound is the host answering 404, which a file read treats as absent.
+var errHostNotFound = errors.New("bitbucket.org answered 404")
+
 func (h personActHost) do(ctx context.Context, method, p string, form url.Values, out any) error {
+	data, err := h.raw(ctx, method, p, form)
+	if err != nil {
+		return err
+	}
+	if out != nil {
+		if err := json.Unmarshal(data, out); err != nil {
+			return errors.New("bitbucket.org's answer is not JSON")
+		}
+	}
+	return nil
+}
+
+func (h personActHost) raw(ctx context.Context, method, p string, form url.Values) ([]byte, error) {
 	var body io.Reader
 	if form != nil {
 		body = strings.NewReader(form.Encode())
 	}
 	req, err := http.NewRequestWithContext(ctx, method, bitbucket.DefaultBaseURL+p, body)
 	if err != nil {
-		return errors.New("the request could not be built")
+		return nil, errors.New("the request could not be built")
 	}
 	req.Header.Set("Authorization", "Bearer "+h.token)
 	req.Header.Set("Accept", "application/json")
@@ -348,22 +371,20 @@ func (h personActHost) do(ctx context.Context, method, p string, form url.Values
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return errors.New("bitbucket.org could not be reached")
+		return nil, errors.New("bitbucket.org could not be reached")
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, personActMaxAnswer))
 	if err != nil {
-		return errors.New("bitbucket.org's answer could not be read")
+		return nil, errors.New("bitbucket.org's answer could not be read")
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errHostNotFound
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("bitbucket.org answered %d", resp.StatusCode)
+		return nil, fmt.Errorf("bitbucket.org answered %d", resp.StatusCode)
 	}
-	if out != nil {
-		if err := json.Unmarshal(data, out); err != nil {
-			return errors.New("bitbucket.org's answer is not JSON")
-		}
-	}
-	return nil
+	return data, nil
 }
 
 // branchHead answers whether a branch exists and its head commit, from the
