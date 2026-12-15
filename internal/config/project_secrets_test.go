@@ -294,12 +294,8 @@ func TestProjectSecretReaches(t *testing.T) {
 			t.Errorf("ProjectSecretReaches(%v, %q, %q) = %v, want %v", tc.secrets, AnthropicSecret, tc.repo, got, tc.want)
 		}
 	}
-	// A name with no entry that is NOT swept into project scope reaches
-	// nothing: the sweep is what makes "no entry" mean every repository, and
-	// without it the two answers part company (the deployer's rule reads the
-	// same two legs in the same order).
-	if ProjectSecretReaches(nil, ClaudeAccountSecret(DefaultClaudeAccount), "acme/app") {
-		t.Error("the bare claude-oauth-token, which D2 does not sweep in, is reachable with no entry")
+	if ProjectSecretReaches(nil, BitbucketSecret, "acme/app") {
+		t.Error("a per-repository secret with no entry is reachable")
 	}
 	// The provider key is the one reserved name whose answer does not depend on
 	// the sweep at all (AK6a): it is a credential of the credentials service's

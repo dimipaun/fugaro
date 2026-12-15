@@ -59,6 +59,9 @@ import (
 //   - DenyWrites answers 403 for a write under a prefix, as a conditional
 //     grant would; reads and listings are never denied by it (FailListings
 //     and FailObjectGetsAfter are what fail those).
+//   - A noncurrent version is kept whatever the bucket's versioning reports,
+//     and a delete leaves one too: the runs bucket is versioned, and a publish
+//     reads the generation it recorded as its base (R1, R17).
 type GCS struct {
 	*Server
 	mu      sync.Mutex
@@ -107,6 +110,13 @@ type GCS struct {
 	failedPolicy map[string]bool
 	// held is what testIamPermissions reports the caller holds, by bucket.
 	held map[string][]string
+	// versions holds an object's noncurrent versions, oldest first, keyed
+	// "<bucket>/<name>": the runs bucket is versioned, so a publish reads the
+	// generation it recorded as its base even after the object moved on.
+	versions map[string][]*object
+	// clock is the time every answer's Date header and every written object's
+	// updated are stamped with (SetClock).
+	clock func() time.Time
 }
 
 // bucketMeta is what a bucket's get and getIamPolicy report.
@@ -136,6 +146,7 @@ type object struct {
 	ct         string
 	customTime time.Time
 	updated    time.Time
+	metadata   map[string]string
 }
 
 // upload is a resumable upload in progress.
@@ -143,6 +154,7 @@ type upload struct {
 	bucket, name, ct string
 	cond             *int64
 	data             []byte
+	metadata         map[string]string
 }
 
 // NewGCS starts a GCS fake that lives until the test ends.
@@ -151,10 +163,23 @@ func NewGCS(t *testing.T) *GCS {
 	g := &GCS{gen: 1_700_000_000_000_000, buckets: map[string]map[string]*object{}, meta: map[string]*bucketMeta{},
 		uploads: map[string]*upload{}, projects: map[string]uint64{}, denied: map[string][]string{},
 		refusedPolicy: map[string]bool{}, failedPolicy: map[string]bool{}, held: map[string][]string{},
-		failWrites: map[string]int{}, failObject: map[string]int{}, reads: map[string]int{}, failList: map[string]bool{}, noList: map[string][]string{}}
+		failWrites: map[string]int{}, failObject: map[string]int{}, reads: map[string]int{}, failList: map[string]bool{}, noList: map[string][]string{},
+		versions: map[string][]*object{}, clock: time.Now}
 	g.Server = newServer(t, g.handle)
 	return g
 }
+
+// SetClock sets the time the fake answers in its Date header and stamps on the
+// objects it writes, so a test can put the storage server's clock where it
+// wants it: a lease's age is judged against it (R4).
+func (g *GCS) SetClock(now func() time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.clock = now
+}
+
+// now is the fake's clock. Callers hold g.mu.
+func (g *GCS) now() time.Time { return g.clock().UTC() }
 
 // AddBucket makes bucket name exist, in the project numbered
 // projectNumber, carrying labels. Its get reports no location until
@@ -419,7 +444,8 @@ func (g *GCS) Put(bucket, name string, data []byte) {
 		g.buckets[bucket] = objs
 	}
 	g.gen++
-	objs[name] = &object{data: append([]byte(nil), data...), gen: g.gen, metagen: 1, updated: time.Now().UTC()}
+	g.archive(bucket, name, objs[name])
+	objs[name] = &object{data: append([]byte(nil), data...), gen: g.gen, metagen: 1, updated: g.now()}
 }
 
 // Remove deletes bucket/name directly, without a request: the pair of Put,
@@ -429,6 +455,7 @@ func (g *GCS) Remove(bucket, name string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	delete(g.buckets[bucket], name)
+	delete(g.versions, bucket+"/"+name)
 }
 
 // DenyWrites makes every create, overwrite, delete and metadata patch of an
@@ -476,6 +503,10 @@ const (
 func (g *GCS) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	// Every answer carries the fake's clock: a caller reads the server's time
+	// from the Date header (R4), and an answer left to net/http would stamp it
+	// with the machine's real clock where SetClock set the server's.
+	w.Header().Set("Date", g.now().Format(http.TimeFormat))
 	q := r.URL.Query()
 	for k := range q {
 		if strings.HasPrefix(k, "if") && k != "ifGenerationMatch" {
@@ -529,7 +560,7 @@ func (g *GCS) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		}
 		switch r.Method {
 		case http.MethodGet:
-			g.get(w, bucket, name, q.Get("alt") == "media")
+			g.get(w, bucket, name, q.Get("alt") == "media", q.Get("generation"))
 			return
 		case http.MethodDelete:
 			g.delete(w, r, bucket, name)
@@ -698,7 +729,11 @@ func (g *GCS) multipart(w http.ResponseWriter, r *http.Request, bucket string, b
 		return
 	}
 	mr := multipart.NewReader(bytes.NewReader(body), params["boundary"])
-	var meta struct{ Name, ContentType string }
+	var meta struct {
+		Name        string            `json:"name"`
+		ContentType string            `json:"contentType"`
+		Metadata    map[string]string `json:"metadata"`
+	}
 	var media []byte
 	for i := 0; ; i++ {
 		p, err := mr.NextPart()
@@ -723,7 +758,7 @@ func (g *GCS) multipart(w http.ResponseWriter, r *http.Request, bucket string, b
 	if meta.Name == "" {
 		meta.Name = r.URL.Query().Get("name")
 	}
-	g.store(w, bucket, meta.Name, meta.ContentType, cond, media)
+	g.store(w, bucket, meta.Name, meta.ContentType, cond, media, meta.Metadata)
 }
 
 func (g *GCS) startResumable(w http.ResponseWriter, r *http.Request, bucket string, body []byte) {
@@ -732,7 +767,11 @@ func (g *GCS) startResumable(w http.ResponseWriter, r *http.Request, bucket stri
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 		return
 	}
-	var meta struct{ Name, ContentType string }
+	var meta struct {
+		Name        string            `json:"name"`
+		ContentType string            `json:"contentType"`
+		Metadata    map[string]string `json:"metadata"`
+	}
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &meta); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
@@ -744,7 +783,7 @@ func (g *GCS) startResumable(w http.ResponseWriter, r *http.Request, bucket stri
 	}
 	g.nextID++
 	id := strconv.Itoa(g.nextID)
-	g.uploads[id] = &upload{bucket: bucket, name: meta.Name, ct: meta.ContentType, cond: cond}
+	g.uploads[id] = &upload{bucket: bucket, name: meta.Name, ct: meta.ContentType, cond: cond, metadata: meta.Metadata}
 	w.Header().Set("Location", fmt.Sprintf("%s%s%s/o?uploadType=resumable&upload_id=%s", g.URL, uploadPrefix, bucket, id))
 	w.WriteHeader(http.StatusOK)
 }
@@ -775,10 +814,10 @@ func (g *GCS) putResumable(w http.ResponseWriter, r *http.Request, body []byte) 
 		return
 	}
 	delete(g.uploads, id)
-	g.store(w, u.bucket, u.name, u.ct, u.cond, u.data)
+	g.store(w, u.bucket, u.name, u.ct, u.cond, u.data, u.metadata)
 }
 
-func (g *GCS) store(w http.ResponseWriter, bucket, name, ct string, cond *int64, data []byte) {
+func (g *GCS) store(w http.ResponseWriter, bucket, name, ct string, cond *int64, data []byte, metadata map[string]string) {
 	if name == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "upload without an object name")
 		return
@@ -801,7 +840,8 @@ func (g *GCS) store(w http.ResponseWriter, bucket, name, ct string, cond *int64,
 		return
 	}
 	g.gen++
-	o := &object{data: append([]byte(nil), data...), gen: g.gen, metagen: 1, ct: ct, updated: time.Now().UTC()}
+	o := &object{data: append([]byte(nil), data...), gen: g.gen, metagen: 1, ct: ct, updated: g.now(), metadata: metadata}
+	g.archive(bucket, name, objs[name])
 	objs[name] = o
 	if g.failStores > 0 {
 		g.failStores--
@@ -826,15 +866,68 @@ func meta(bucket, name string, o *object) map[string]any {
 	if !o.customTime.IsZero() {
 		m["customTime"] = o.customTime.Format(time.RFC3339Nano)
 	}
+	if len(o.metadata) > 0 {
+		m["metadata"] = maps.Clone(o.metadata)
+	}
 	return m
+}
+
+// archive keeps an object's current version as a noncurrent one, so a read by
+// its generation still finds it after the object moves on.
+func (g *GCS) archive(bucket, name string, o *object) {
+	if o == nil {
+		return
+	}
+	k := bucket + "/" + name
+	g.versions[k] = append(g.versions[k], o)
+}
+
+// objectAt returns the object at name: the current one when gen is negative,
+// else the version whose generation is gen, current or noncurrent.
+func (g *GCS) objectAt(bucket, name string, gen int64) *object {
+	if gen < 0 {
+		return g.buckets[bucket][name]
+	}
+	if o := g.buckets[bucket][name]; o != nil && o.gen == gen {
+		return o
+	}
+	for _, o := range g.versions[bucket+"/"+name] {
+		if o.gen == gen {
+			return o
+		}
+	}
+	return nil
+}
+
+// allVersions returns every version of name in bucket, newest first: the
+// current object and then the noncurrent ones the bucket keeps.
+func (g *GCS) allVersions(bucket, name string) []*object {
+	k := bucket + "/" + name
+	out := make([]*object, 0, len(g.versions[k])+1)
+	if cur := g.buckets[bucket][name]; cur != nil {
+		out = append(out, cur)
+	}
+	for i := len(g.versions[k]) - 1; i >= 0; i-- {
+		out = append(out, g.versions[k][i])
+	}
+	return out
 }
 
 func (g *GCS) notFound(w http.ResponseWriter, bucket, name string) {
 	writeError(w, http.StatusNotFound, "NOT_FOUND", fmt.Sprintf("No such object: %s/%s", bucket, name))
 }
 
-func (g *GCS) get(w http.ResponseWriter, bucket, name string, media bool) {
-	o := g.buckets[bucket][name]
+func (g *GCS) get(w http.ResponseWriter, bucket, name string, media bool, genStr string) {
+	gen := int64(-1)
+	if genStr != "" {
+		n, err := strconv.ParseInt(genStr, 10, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		gen = n
+	}
+	o := g.objectAt(bucket, name, gen)
 	if o == nil {
 		for _, p := range g.noList[bucket] {
 			if strings.HasPrefix(name, p) {
@@ -904,6 +997,7 @@ func (g *GCS) delete(w http.ResponseWriter, r *http.Request, bucket, name string
 		writeError(w, http.StatusPreconditionFailed, "FAILED_PRECONDITION", "At least one of the pre-conditions you specified did not hold.")
 		return
 	}
+	g.archive(bucket, name, o)
 	delete(g.buckets[bucket], name)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -927,7 +1021,8 @@ func (g *GCS) patch(w http.ResponseWriter, r *http.Request, bucket, name string,
 		return
 	}
 	var req struct {
-		CustomTime *time.Time `json:"customTime"`
+		CustomTime *time.Time        `json:"customTime"`
+		Metadata   map[string]string `json:"metadata"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
@@ -936,6 +1031,10 @@ func (g *GCS) patch(w http.ResponseWriter, r *http.Request, bucket, name string,
 	if req.CustomTime != nil {
 		o.customTime = req.CustomTime.UTC()
 	}
+	// A patch's metadata replaces the object's own map, as GCS's does.
+	if req.Metadata != nil {
+		o.metadata = maps.Clone(req.Metadata)
+	}
 	// A metadata patch leaves the object's generation alone and moves its
 	// metageneration, which is what GCS does: the generation is the content's
 	// version and changes only when the object is written again. A reader
@@ -943,7 +1042,7 @@ func (g *GCS) patch(w http.ResponseWriter, r *http.Request, bucket, name string,
 	// run owns this now", the metageneration for "the holder is renewing"
 	// (internal/infra/updatelease.go).
 	o.metagen++
-	o.updated = time.Now().UTC()
+	o.updated = g.now()
 	writeJSON(w, http.StatusOK, meta(bucket, name, o))
 }
 
@@ -967,10 +1066,25 @@ func (g *GCS) list(w http.ResponseWriter, bucket string, q url.Values) {
 		limit = m
 	}
 	objs := g.buckets[bucket]
+	versions := q.Get("versions") == "true"
 	names := make([]string, 0, len(objs))
+	seen := make(map[string]bool, len(objs))
+	add := func(n string) {
+		if seen[n] || !strings.HasPrefix(n, prefix) || n < from || (end != "" && n >= end) {
+			return
+		}
+		seen[n] = true
+		names = append(names, n)
+	}
 	for n := range objs {
-		if strings.HasPrefix(n, prefix) && n >= from && (end == "" || n < end) {
-			names = append(names, n)
+		add(n)
+	}
+	if versions {
+		// A key whose current version is gone still has noncurrent ones.
+		for k := range g.versions {
+			if b, n, ok := strings.Cut(k, "/"); ok && b == bucket {
+				add(n)
+			}
 		}
 	}
 	sort.Strings(names)
@@ -993,7 +1107,15 @@ func (g *GCS) list(w http.ResponseWriter, bucket string, q url.Values) {
 				continue
 			}
 		}
-		items = append(items, meta(bucket, n, objs[n]))
+		if !versions {
+			items = append(items, meta(bucket, n, objs[n]))
+			continue
+		}
+		// A key's versions are emitted together: the page token is a key
+		// (startOffset), so a page cannot resume in the middle of one.
+		for _, o := range g.allVersions(bucket, n) {
+			items = append(items, meta(bucket, n, o))
+		}
 	}
 	resp := map[string]any{"kind": "storage#objects", "items": items, "prefixes": prefixes}
 	if next != "" {

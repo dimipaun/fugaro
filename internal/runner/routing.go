@@ -349,42 +349,6 @@ func (r *run) checkReviewClassModelPath() error {
 	return nil
 }
 
-// pairingNamesTheProjectsKey reports whether the pairing is the review variant
-// of config.AnthropicKeyAccount: the class's credential is the project's own
-// Anthropic API key, which the service holds at tier B and sends to Anthropic
-// itself (D1417).
-//
-// A profile job is never one of these pairings: its name carries no account
-// segment at all (spec item 2), so there is nothing for a variant to be spelled
-// on, and a review on one is served by the service's review class, walked from
-// the run's own identity (reviewClassRun).
-func (r *run) pairingNamesTheProjectsKey() bool {
-	if r.job.profileJob() {
-		return false
-	}
-	return r.job.Account == reviewVariantAccount(config.AnthropicKeyAccount)
-}
-
-// pairingNamesTheProjectsProviderKey reports whether the pairing is the review
-// variant of config.ProviderKeyAccount: the class's credential is the project's
-// provider key, which the service holds at tier C and sends to the provider's
-// own endpoint with the provider's auth shape — both of them out of the same
-// document (D1418, AK6b).
-//
-// A profile job is never one of these pairings, for the reason above.
-//
-// It is what agentenv.go reads to launch the class's stages as a provider's
-// (providerServedReview): the run's own routes cannot say it, because a review
-// class run is in a shared project job, whose environment carries no
-// FUGARO_MODEL_PROVIDERS, and the class's credential is the pairing's and not
-// the job's.
-func (r *run) pairingNamesTheProjectsProviderKey() bool {
-	if r.job.profileJob() {
-		return false
-	}
-	return r.job.Account == reviewVariantAccount(config.ProviderKeyAccount)
-}
-
 // RoutingInert is why the project's routing switch reaches no run of a
 // configuration; the zero value, RoutingActs, means it does. applyRouting
 // branches on this answer — it is the one place a run applies the switch — and

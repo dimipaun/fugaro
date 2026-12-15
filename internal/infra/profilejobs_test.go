@@ -241,18 +241,14 @@ func TestOldProjectJobsUnchanged(t *testing.T) {
 		t.Fatalf("the fixture deploys no per-account job (%d coding, %d review): this test would assert nothing", len(coding), len(review))
 	}
 
-	// And the spec the installation root is planned from carries the three
-	// sets: the two the release behind deploys, exactly as the old functions
-	// compose them, and the profile jobs beside them.
+	// And the spec the installation root is planned from composes none of
+	// them (J5d-b15), only the profile jobs.
 	s, err := Installation(withMapping, InstallOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(s.ProjectJobs, coding) {
-		t.Errorf("the installation's shared jobs are not the ones ProjectJobs composes:\n%+v\nwant\n%+v", s.ProjectJobs, coding)
-	}
-	if !reflect.DeepEqual(s.ProjectReviewJobs, review) {
-		t.Errorf("the installation's review variants are not the ones ProjectReviewJobs composes:\n%+v\nwant\n%+v", s.ProjectReviewJobs, review)
+	if len(s.ProjectJobs) != 0 || len(s.ProjectReviewJobs) != 0 {
+		t.Errorf("the installation composes per-account jobs: %+v, %+v", s.ProjectJobs, s.ProjectReviewJobs)
 	}
 	if len(s.ProfileJobs) == 0 {
 		t.Fatal("the installation carries no profile job: the profiles and the mapping are what J2b deploys")

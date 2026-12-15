@@ -643,8 +643,7 @@ func noPublishedPolicyForName() error {
 // repository's launch runs as (R4, F12): the repository's own job account, one
 // of a shared project job's — whose account spans the profile's repositories, so
 // a ticket for it is bound to the profile and not to the repository, which is
-// what F12 states — one of the installation's review jobs, whose accounts name
-// no repository at all (review.go), or the profile-job class's one account, for
+// what F12 states — or the profile-job class's one account, for
 // a repository the published policy gives a profile job (F4, spec items 2, 5).
 //
 // The account is the JOB and not the execution (F11): a ticket bound to another
@@ -680,19 +679,6 @@ func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, slug, cano
 		// installation can hold it, so it admits nothing rather than matching a
 		// row by accident.
 		return false, nil
-	}
-	if ja, ok := s.jobs[folded]; ok && ja.Slug == slug {
-		return true, nil
-	}
-	for _, row := range s.cfg.SharedAccounts {
-		if foldedAddress(row.Email) == folded && projectpolicy.AdmitRepo(row.Repos, canonical) {
-			return true, nil
-		}
-	}
-	for _, row := range s.cfg.ReviewAccounts {
-		if foldedAddress(row.Email) == folded {
-			return true, nil
-		}
 	}
 	return s.profileJobAccountAdmitted(ctx, sc, canonical, folded)
 }
@@ -738,7 +724,7 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 		return false, nil
 	}
 	if local != ProfileJobAccountID {
-		// Another account of this project — a shared or a review job's, or one
+		// Another account of this project — a shared job's, or one
 		// of no class of this installation's at all: no profile job is called
 		// by it, and it is answered without reading the node, exactly as the
 		// three older arms are.
@@ -769,113 +755,22 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 }
 
 // installationAccountDomain is the domain every service account address of this
-// installation is spelled in — its GCP project, which is the only place the
-// installation's name enters an account's address (SharedJobAccountsFor) — and
-// "" when the rows the service was configured with do not agree on one.
-//
-// It is read from the project the deployment spells (Config.GCPProject) where
-// it names one, and from the addresses this service serves its calls with
-// otherwise: the per-repository jobs, the shared jobs and the review jobs. It
-// is deliberately NOT read from AuthConfig.Project, which is the FUGARO project
-// (fp) and not the GCP project an address lives in — a deployment whose fp is
-// "aurora" holds its accounts at "aurora-dev" (the fixture's own two, and the
-// Firebase project a real installation may name separately from the one its
-// jobs live in).
-//
-// Rows that disagree, and a configuration that names no project and holds no
-// row, answer "": an installation with no one project has no project to hold an
-// ask's account to, and a row that is not an address is skipped because it
-// names nobody (the fold refuses it below, exactly as the caller comparison
-// above does).
+// installation is spelled in — its GCP project (Config.GCPProject), which is the
+// only place the installation's name enters an account's address — and "" where
+// the deployment names none. It is deliberately NOT read from
+// AuthConfig.Project, which is the FUGARO project (fp) and not the GCP project
+// an address lives in.
 func (s *Server) installationAccountDomain() string {
 	if s.cfg.GCPProject != "" {
 		return s.cfg.GCPProject + serviceAccountDomainSuffix
 	}
-	return accountDomain(s.installationAccountEmails())
-}
-
-// accountDomain is the rule itself, read from any list of account addresses:
-// the ONE <project>.iam.gserviceaccount.com domain every address agrees on, and
-// "" when they do not agree or the list names none. It is a function because
-// two configurations answer it — the deployment's rows (a Server's, above) and
-// the verifier's own tables, which are the same addresses read off the
-// AuthConfig and derive the profile-job account from them (NewAuthenticator).
-func accountDomain(emails []string) string {
-	domain := ""
-	for _, email := range emails {
-		_, d, ok := strings.Cut(foldedAddress(email), "@")
-		if !ok || d == "" {
-			continue
-		}
-		if domain != "" && domain != d {
-			return ""
-		}
-		domain = d
-	}
-	return domain
+	return ""
 }
 
 // serviceAccountDomainSuffix is what every service account address of an
 // installation ends in: the address serviceAccountEmail and
-// identitywire.ProfileJobAccount both build, and the part accountDomain answers
-// past the GCP project's own name.
+// identitywire.ProfileJobAccount both build.
 const serviceAccountDomainSuffix = ".iam.gserviceaccount.com"
-
-// accountProject is the GCP project every address of a list lives in — the
-// project ProfileJobAccount takes — and "" when the list names none or its rows
-// disagree: accountDomain's answer with the service account suffix taken off.
-//
-// The suffix is taken off here rather than accountDomain answering the project,
-// because the two callers ask different questions: the ticket route holds an
-// ask's account to the DOMAIN its own rows are spelled in (a whole address's
-// domain, which is what it compares), while the profile-job account is built
-// from the bare project and appends the suffix itself. Folding one into the
-// other would spell the suffix twice.
-func accountProject(emails []string) string {
-	project, ok := strings.CutSuffix(accountDomain(emails), serviceAccountDomainSuffix)
-	if !ok {
-		return ""
-	}
-	return project
-}
-
-// configuredJobAccountEmails is every account address an AuthConfig spells for
-// the installation's jobs: the three classes the verifier holds rows for, which
-// are the same rows a Server pairs a call by. It is read for the one thing a
-// list of addresses answers — the project they live in (accountDomain) — and
-// never as a roster, and only where the deployment spells no project of its own
-// (AuthConfig.GCPProject, which a converged installation names instead: J5c).
-func configuredJobAccountEmails(cfg AuthConfig) []string {
-	out := make([]string, 0, len(cfg.JobAccounts)+len(cfg.SharedJobAccounts)+len(cfg.ReviewJobAccounts))
-	out = append(out, cfg.JobAccounts...)
-	for _, row := range cfg.SharedJobAccounts {
-		out = append(out, row.Email)
-	}
-	for _, row := range cfg.ReviewJobAccounts {
-		out = append(out, row.Email)
-	}
-	return out
-}
-
-// installationAccountEmails is every account address this deployment configured
-// for the installation's jobs: the three job classes the service holds rows for
-// (Config's own, which are the rows a call is served and a repository is paired
-// by). It is read for the project those rows live in, and only where the
-// deployment spells none (Config.GCPProject), which a converged installation
-// names instead (J5c).
-func (s *Server) installationAccountEmails() []string {
-	out := make([]string, 0, len(s.cfg.JobAccounts)+len(s.cfg.SharedAccounts)+len(s.cfg.ReviewAccounts))
-	for _, ja := range s.cfg.JobAccounts {
-		out = append(out, ja.Email)
-	}
-	for _, row := range s.cfg.SharedAccounts {
-		out = append(out, row.Email)
-	}
-	for _, row := range s.cfg.ReviewAccounts {
-		out = append(out, row.Email)
-	}
-	return out
-}
 
 // signableClaims holds a claim set to the rules the signer will apply to it. The
 // record keeps exactly what the service signs (R3), so a set that would be

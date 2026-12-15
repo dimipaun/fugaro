@@ -182,7 +182,7 @@ func vertexBodyDoc(marker string) string {
 func vertexIdentity(s *svc, project string) Identity {
 	return Identity{
 		Slug: s.slug, Repo: testRepo, Run: s.run, Job: s.job,
-		JobAccount: testJobSA, JobClass: ClassRepository, Project: project,
+		JobAccount: testJobSA, JobClass: ClassProfileJob, Project: project,
 	}
 }
 
@@ -489,17 +489,12 @@ func TestVertexIsSettledAsMoney(t *testing.T) {
 // Mutation (run, restore): return done=true, or write the refusal here, and the
 // counts below are red.
 func TestAnUnadmittedRepositoryGetsNoVertex(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		admit []string
-	}{
-		{"another repository", []string{testOtherRepo}},
-		{"an empty list, which admits nobody", nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, name := range []string{"a repository allow_repos does not admit"} {
+		t.Run(name, func(t *testing.T) {
 			s, _, _ := vertexFixture(t, anthropicfake.MessageOK(testModel, testUsage))
+			s.policy.shared.AllowRepos = []string{testOtherRepo}
 			cl := vertexCall(t, MessagesPath, vertexBodyDoc("unadmitted"))
-			src := routing.Source{Kind: routing.KindVertex, Admit: tc.admit}
+			src := routing.Source{Kind: routing.KindVertex}
 			done, tried, rec, _ := serveVertexCall(t, s, vertexIdentity(s, testProject), cl, src)
 			if done {
 				t.Fatalf("the source answered a call for a repository it does not admit: %d %s", rec.Code, rec.Body)

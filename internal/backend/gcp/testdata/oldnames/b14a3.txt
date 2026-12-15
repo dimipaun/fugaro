@@ -1,2 +1,0 @@
-ProjectJobName internal/credsvc/review.go
-ProjectServiceAccountID internal/credsvc/review.go

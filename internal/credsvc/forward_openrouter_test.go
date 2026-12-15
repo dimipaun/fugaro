@@ -90,7 +90,7 @@ func openRouterCall(t *testing.T, own string) *call {
 // (AK6b), which is the one a call to OpenRouter is settled against — and the
 // fixture's own verified run.
 func openRouterServed(s *svc) (Identity, creds.Credential) {
-	return Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassRepository},
+	return Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassProfileJob},
 		creds.Credential{Name: config.ProviderKeySecret, Tier: creds.TierC}
 }
 

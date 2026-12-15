@@ -351,19 +351,6 @@ func TestRosterServiceAccountOverlapIsRefused(t *testing.T) {
 			},
 		},
 		{
-			name: "a shared project job's account",
-			overlap: func(cfg *AuthConfig) {
-				cfg.LauncherServiceAccounts = []string{testSharedSA}
-			},
-		},
-		{
-			name: "a review job's account",
-			overlap: func(cfg *AuthConfig) {
-				cfg.ReviewJobAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
-				cfg.LauncherServiceAccounts = []string{testReviewSA}
-			},
-		},
-		{
 			name: "the resident orchestrator",
 			overlap: func(cfg *AuthConfig) {
 				cfg.LauncherServiceAccounts = []string{testOrchestratorSA}

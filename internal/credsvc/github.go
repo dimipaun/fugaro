@@ -563,13 +563,9 @@ func (s *Server) refuseClaims(ctx context.Context, w http.ResponseWriter, id Ide
 // mintRepository where its canonical name is read, exactly as it is today.
 func (s *Server) identityScope(id Identity) identitywire.RunScope {
 	purpose := identitywire.PurposeCode
-	if id.JobClass == ClassReview {
-		purpose = identitywire.PurposeReview
-	}
 	return identitywire.RunScope{
 		Repo:         id.Slug,
 		Forge:        identitywire.ForgeGitHub,
-		Workflow:     s.jobs[id.JobAccount].Workflow,
 		ContextRepos: id.ContextRepos,
 		Purpose:      purpose,
 		Job:          id.Job,

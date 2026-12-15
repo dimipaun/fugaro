@@ -258,6 +258,8 @@ var settingsGenericKeys = map[string]bool{
 	"layer.profiles.*.commands.reports":              true,
 	"layer.profiles.*.cache.*.key":                   true,
 	"layer.profiles.*.cache.*.paths":                 true,
+	"layer.profiles.*.cache.*.rollover":              true,
+	"layer.profiles.*.cache.*.warm":                  true,
 	"layer.profiles.*.resources.cpu":                 true,
 	"layer.profiles.*.resources.memory":              true,
 	"layer.profiles.*.timeouts.total":                true,
@@ -553,10 +555,8 @@ adversarial, triage, fix) — and it is how a stage is repointed from one accoun
 another without editing the local config by hand. Its value is a name the local
 config's claude_accounts declares, or ` + "`default`" + ` for the unsuffixed account: an
 undeclared name is refused naming the declared ones, and an account whose
-allow_data_to does not cover every repository this project onboards is refused
-naming the repositories it misses — a stage's account is chosen for the
-repository a run is for, so an account that covers less has every run on the
-rest refused at the launch. ` + "`unset stages.<stage>.claude_account`" + ` puts the key
+reach does not cover every repository this project onboards is refused
+naming the repositories it misses. ` + "`unset stages.<stage>.claude_account`" + ` puts the key
 back to the project's default account.
 
 Three classes a coding agent's session may not write, and they are the whole of
@@ -953,12 +953,12 @@ func settingsStageAccountRule(key, value string, lc *localcfg.Config) error {
 		// them: a refusal that names only the offending value sends the owner
 		// to the file to find out what they could have written instead.
 		names := slices.Sorted(maps.Keys(lc.ClaudeAccounts))
-		instead := "this project declares no account yet"
+		instead := "none"
 		if len(names) > 0 {
-			instead = "this project declares " + strings.Join(names, ", ")
+			instead = strings.Join(names, ", ")
 		}
-		return userErr("stages.%s.claude_account: the account %q is not defined here — %s. A stage's account is a name of this file's claude_accounts block, where the account's own allow_data_to decides which repositories may use its token, or %q for the unsuffixed default account: declare it with `fugaro accounts add %s --repos owner/name`, or name one of the declared accounts; nothing was written",
-			stage, value, instead, config.DefaultClaudeAccount, value)
+		return userErr("stages.%s.claude_account: %q is not defined here (declared: %s); nothing was written",
+			stage, value, instead)
 	}
 	missing := []string{}
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
@@ -969,8 +969,8 @@ func settingsStageAccountRule(key, value string, lc *localcfg.Config) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	return userErr("stages.%s.claude_account: the account %s does not cover every repository this project onboards: claude_accounts.%s.allow_data_to misses %s. The account a stage runs on is chosen for the repository a run is for, so a run on %s would be refused at the launch — widen the account with `fugaro accounts add %s --repos %s`, or name an account that covers every repository above; nothing was written",
-		stage, value, value, strings.Join(missing, ", "), strings.Join(missing, ", "), value, strings.Join(missing, ","))
+	return userErr("stages.%s.claude_account: account %s does not reach %s; name another account; nothing was written",
+		stage, value, strings.Join(missing, ", "))
 }
 
 // settingsHintRow reports whether a write's hint may name row: the rows
@@ -2697,7 +2697,7 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 // typed sentence says too.
 //
 // The allow_data_to half is structural rather than compared — no registry row
-// names the field, because accounts allow and accounts add write it, and those
+// names the field, because accounts add writes it, and those
 // commands make no write an agent's session may make — but the name is checked
 // all the same: the rule is what the sentence claims, not what today's registry
 // happens to hold.

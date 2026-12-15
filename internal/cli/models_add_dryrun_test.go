@@ -143,8 +143,6 @@ func TestModelsAddUnchanged(t *testing.T) {
   +     chain:
   +       - kind: provider
   +         provider: openrouter
-  +         admit:
-  +           - owner/repo-a
 this widens where code may go and raises a limit: the route then serves the model, so a repository of this project may pin it and have its code sent there, and a run of this project may use it
 add vendor/model-z to the project config, on route openrouter; claim it on route openrouter; priced at $1/M in and $2/M out; budget.allowed_models gains it; the routing entry
 wrote <config> (backup at <config>.bak-<stamp>)

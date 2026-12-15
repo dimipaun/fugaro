@@ -141,7 +141,7 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	// document, and the job's delete and the state removal are no part of it:
 	// the next update in the owner's own terminal retires them.
 	if r.gateLeavesTheIAMCall() {
-		return nil, nil
+		return nil, r.carryEveryProjectJob(ctx, t, wd)
 	}
 	if err := r.dropLegacyJobAxes(wd); err != nil {
 		return nil, err
@@ -248,6 +248,31 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 		}
 	}
 	return rows, nil
+}
+
+// carryEveryProjectJob is what a managed project's agent session does with the
+// instances the state holds: nothing is retired there, and the root still
+// declares the project modules, so each instance goes back into the document
+// out of the record and the plan neither destroys nor refuses it, until the
+// owner's own update retires it.
+func (r *initRun) carryEveryProjectJob(ctx context.Context, t *tf.TF, wd *infra.Workdir) error {
+	vars, err := wd.Vars()
+	if err != nil {
+		return userErr("reading the installation's tfvars: %v", err)
+	}
+	st, err := t.ShowState(ctx)
+	if err != nil {
+		return remote(err)
+	}
+	rets, err := infra.ProjectJobRetirements(vars, st)
+	if err != nil {
+		return userErr("%v", err)
+	}
+	names := infra.ProjectJobInstanceNames(rets, infra.ProjectJobAxis, infra.ProjectReviewJobAxis)
+	if len(names) == 0 {
+		return nil
+	}
+	return r.carryKeptProjectJobs(wd, names)
 }
 
 // carryKeptProjectJobs puts the jobs of the kept instances back into the

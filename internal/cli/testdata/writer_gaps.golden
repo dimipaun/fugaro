@@ -154,6 +154,9 @@ governance.stage_tokens	open:no-writer
 governance.tiers	open:no-writer
 image_catalog.entries.tools.default	open:no-writer
 image_catalog.entries.tools.description	open:no-writer
+image_catalog.entries.tools.downloads.conformance.sha256	open:no-writer
+image_catalog.entries.tools.downloads.conformance.sha512	open:no-writer
+image_catalog.entries.tools.downloads.conformance.url	open:no-writer
 image_catalog.entries.tools.egress	open:no-writer
 image_catalog.entries.tools.name	open:no-writer
 image_catalog.entries.tools.services	open:no-writer
@@ -238,6 +241,8 @@ layer.gcp_project	label:file
 layer.profiles.web.base	open:writer-unproven
 layer.profiles.web.cache.conformance.key	open:writer-unproven
 layer.profiles.web.cache.conformance.paths	open:writer-unproven
+layer.profiles.web.cache.conformance.rollover	open:writer-unproven
+layer.profiles.web.cache.conformance.warm	open:writer-unproven
 layer.profiles.web.commands.reports	open:writer-unproven
 layer.profiles.web.commands.rerun_failed.command	open:writer-unproven
 layer.profiles.web.commands.rerun_failed.each	open:writer-unproven

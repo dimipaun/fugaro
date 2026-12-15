@@ -1012,7 +1012,7 @@ export const CONSOLE_OPERATIONS = [
     method: 'runReport',
     command: 'report',
     flags: ['--json'],
-    summary: 'spend over time, by day, week, month, year, repo, model, person or mode',
+    summary: 'spend over time, by day, week, month, year, repo, model, person, mode or engine',
     args: [
       {
         key: 'by',
@@ -3763,6 +3763,7 @@ const REPORT_DIMENSIONS: readonly string[] = Object.freeze([
   'model',
   'person',
   'mode',
+  'engine',
 ])
 const SECRET_SCOPES: readonly string[] = Object.freeze(['project-wide', 'repo'])
 

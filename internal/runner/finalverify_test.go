@@ -51,22 +51,10 @@ func TestARunEndsWithAFinalVerifyOfTheWholeRun(t *testing.T) {
 	}
 }
 
-// TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify is TV6 of
-// docs/in-run-targeted-verify at the run level (D3503): the check gate's
-// autofix commits and verifies that commit, so the commit the run ships already
-// has a passing record that measured the whole change against the base branch —
-// nothing had passed before it, so the record's base is empty and its command
-// was handed the commit bootstrap froze, which no ref the agent moves carries
-// (test-shards F14). The run's last verify has nothing left to run and is
-// skipped, and the log names the record it trusted. The run still ends ready:
-// readiness reads the record the chain ends at, not a final verify
-// (latestVerifiedTest).
-//
-// The record read here is the run's own (R8, D3980): a record the agent's own
-// `fugaro verify` wrote is never what such a chain runs through. The commands
-// below refuse an empty base, because a command handed none answers with a ref
-// the agent writes.
-func TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify(t *testing.T) {
+// TestTheReportedRunReusesItsSinceVerify is the #5505 run: one since record
+// from the frozen base on the commit the run ships, and no final verify. The
+// run records which verify it reused (F8).
+func TestTheReportedRunReusesItsSinceVerify(t *testing.T) {
 	cfg := gateCfg(t, "lint-fix", 1, `test -n "$FUGARO_VERIFY_BASE"`, "test -f fixed", "touch fixed")
 	h := newHarnessFiles(t, cfg, nil, gateFiles("lint-fix", lintFixRecipe))
 	var logs bytes.Buffer
@@ -82,22 +70,22 @@ func TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verified := false
+	reused := 0
 	for _, r := range records {
 		if r.Kind != verify.KindTest {
 			continue
 		}
 		if r.Scope == verify.ScopeRun {
-			t.Fatalf("record #%d is a whole-run verify, want none: this run's own records already verify the commit", r.N)
+			t.Fatalf("a final verify ran: %+v", r)
 		}
-		if r.CleanTree && r.Passed && r.HeadSHA == rec.HeadSHA && r.BaseSHA != nil && *r.BaseSHA == "" {
-			verified = true
+		if r.Scope == verify.ScopeSince && r.HeadSHA == rec.HeadSHA {
+			reused = r.N
 		}
 	}
-	if !verified {
-		t.Fatalf("no passing record of the whole change on %s among the records, want the autofix's own verify", rec.HeadSHA)
+	if reused == 0 || rec.FinalVerifyReused != reused {
+		t.Fatalf("final_verify_reused = %d, want %d, the since record on the final head", rec.FinalVerifyReused, reused)
 	}
 	if out := logs.String(); !strings.Contains(out, "skipping the run's last verify") {
-		t.Fatalf("the log does not name the skip:\n%s", out)
+		t.Fatalf("the log names no skip:\n%s", out)
 	}
 }

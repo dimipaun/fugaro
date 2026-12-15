@@ -574,7 +574,7 @@ func craftAccessRefusal(name string, a CraftAccess) string {
 }
 
 // craftMemberAdmits is F10's rule for one member, over the documents the
-// caller holds: an account admits what its own allow_data_to lists, a provider
+// caller holds: an account admits every repository (its list is ignored, D4200), a provider
 // admits what its allow_data_to lists, and the built-in vertex is the project's
 // own GCP service, which has no list to be admitted to (D1624). A provider
 // entry this document does not carry is not admitted, which is the run's own

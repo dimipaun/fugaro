@@ -27,15 +27,16 @@ const (
 	ByModel  Dim = "model"
 	ByPerson Dim = "person"
 	ByMode   Dim = "mode"
+	ByEngine Dim = "engine"
 )
 
 // ParseDim parses --by.
 func ParseDim(s string) (Dim, error) {
 	switch d := Dim(s); d {
-	case ByDay, ByWeek, ByMonth, ByYear, ByRepo, ByModel, ByPerson, ByMode:
+	case ByDay, ByWeek, ByMonth, ByYear, ByRepo, ByModel, ByPerson, ByMode, ByEngine:
 		return d, nil
 	}
-	return "", fmt.Errorf("--by %q: use day, week, month, year, repo, model, person or mode", s)
+	return "", fmt.Errorf("--by %q: use day, week, month, year, repo, model, person, mode or engine", s)
 }
 
 // IsPeriod says whether d groups by time.

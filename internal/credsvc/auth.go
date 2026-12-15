@@ -208,16 +208,6 @@ type Identity struct {
 	Job        string
 	JobAccount string
 	JobClass   JobClass
-	// Profile is the published job profile the calling job belongs to, and it
-	// is a fact about the shared class alone (C3.9's coding half, G21): a
-	// shared project job is deployed per (profile, provider, account), so the
-	// call it makes is bound to the repositories that profile serves and may
-	// be served by the accounts the profile names — the profile is the join
-	// between the two, and it is what verifyJob answers beside the class. It
-	// is empty for every other class: a per-repository job's account names a
-	// repository and no profile, and a review job's row carries the value of
-	// the account axis its call is served by instead.
-	Profile string
 	// Workflow, Purpose and ProfileJob are the run-scope claim set the
 	// launcher's ticket minted into this identity (C-RS, RS7: the fw, fpu and
 	// fpj claims). They are the ONLY place the service can read what a run is
@@ -362,9 +352,8 @@ const ADCAudience = "764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleus
 // AuthConfig is the service's identity configuration. Everything a check
 // depends on is required: a service that cannot check one of these does not
 // start, because the alternative is a service that admits what it cannot
-// check. SharedJobAccounts and ReviewJobAccounts are the two sets that may be
-// empty, and an empty one is a statement — this installation has no shared
-// project job, or no review job.
+// check. ReviewJobAccounts may be empty, and an empty one is a statement:
+// this installation has no review job.
 type AuthConfig struct {
 	// Project is the Fugaro project (fp), e.g. "fugaro".
 	Project string
@@ -381,10 +370,7 @@ type AuthConfig struct {
 	// project, and a service that read the rows alone would refuse to start the
 	// one class that serves its runs.
 	//
-	// Empty leaves the derivation to the rows below, which is what a deployment
-	// that names no project gets: the profile-job account is then built at the
-	// project those rows agree on, and where they agree on none the class has
-	// no account.
+	// Empty leaves the class with no account: nothing is derived from any row.
 	GCPProject string
 	// Audience is the audience every caller's Google ID token must carry —
 	// the service's own URL, which is what Cloud Run IAM checked it against.
@@ -394,19 +380,12 @@ type AuthConfig struct {
 	// readCallerClass's and checkCallerAudience's, and those constants' doc
 	// comments state why those classes can afford it.
 	Audience string
-	// JobAccounts are the installation's per-repository job service accounts,
-	// by email: the identities that may call the service at all (the owner's
-	// answer of 2026-10-19). One service account is dedicated to one Cloud Run
-	// job (internal/backend/gcp's ServiceAccountID), so a verified email here
-	// is also what says which job a call comes from.
-	//
+	// MemberAccounts are a workspace member's job service accounts, by email,
+	// set by a workspace deployment alone: the identities of one member that may call it.
 	// Each must be a printable ASCII email address, and a claim is matched
-	// against them by ASCII lower case (foldEmail): an address that is not
-	// ASCII, or two entries that are the same address in different cases, is a
-	// configuration error rather than a gate. The spelling configured here is
-	// what Identity.JobAccount carries and what the audit line writes, so the
-	// "who" an operator reads is the "who" they configured.
-	JobAccounts []string
+	// against them by ASCII lower case (foldEmail); the configured spelling is
+	// what Identity.JobAccount carries and what the audit line writes.
+	MemberAccounts []string
 	// Keys is Google's published key set for Firebase ID tokens: the run
 	// identities this service admits.
 	Keys KeySource
@@ -419,40 +398,6 @@ type AuthConfig struct {
 	JobKeys KeySource
 	// Outcomes reads the write-once outcomes.
 	Outcomes OutcomeReader
-	// SharedJobAccounts are the installation's shared project jobs
-	// (internal/backend/gcp's ProjectServiceAccountID over the published
-	// policy's profiles), each bound to the profile it serves (C3.9's coding
-	// half, D2078, G21). A caller whose verified email is one of them is of
-	// the shared class: admitted on the model path for the identity's
-	// repository when it is one of the row's, served on the Bitbucket proxy
-	// route for that repository when the published block lists it and proxies
-	// it (B5.3), admitted to the GitHub mint under the run's own permission
-	// set, and refused everywhere else.
-	//
-	// It is asked about the *verified* email claim, never about the
-	// X-Fugaro-Run-Job header: the header is the caller's own text, and a gate
-	// a caller can satisfy — or escape — by writing a header is not a gate.
-	// One account is dedicated to one Cloud Run job, so the email is the
-	// signal a caller cannot forge. An installation with no shared project
-	// jobs has an empty set, which is the fail-closed state every installation
-	// is in until its deployment renders the rows; a caller whose account is
-	// in both this set and JobAccounts is refused, because the two classes do
-	// not have the same routes.
-	SharedJobAccounts []SharedJobAccount
-	// ReviewJobAccounts are the installation's review-only jobs
-	// (ReviewJobAccountsFor over the published policy's profiles). A caller
-	// whose verified email is one of them is of the review class (review.go):
-	// admitted on the model path for its own account only, where the pairing
-	// resolves which account that is (server.go), and refused everywhere the
-	// class has no route.
-	//
-	// Like SharedJobAccounts it may be empty, and an empty one is a statement
-	// rather than a missing gate: an installation that publishes no profile
-	// for a review job has none. It is decided from the verified email for the
-	// same reason, and a caller whose account is in both this set and
-	// JobAccounts is refused rather than admitted, because the two classes do
-	// not have the same routes.
-	ReviewJobAccounts []ReviewJobAccount
 	// VerifierAccounts are the identities that may ask the verify route
 	// whether a verdict's signature is this service's (C3.9f, D1068): the
 	// coordinator's own account, and the owner's for a manual check. A verifier
@@ -489,7 +434,7 @@ type AuthConfig struct {
 	//
 	// A person is a class of its own and this list may not overlap another
 	// one: NewAuthenticator refuses a person that is also a job, a shared job,
-	// a review job, a verifier or the coordinator, and a person whose address
+	// a verifier or the coordinator, and a person whose address
 	// is a *.gserviceaccount.com one. A service account is not a human
 	// operator, and an address two lists admit would be a caller whose class
 	// depends on which route it reached.
@@ -659,18 +604,10 @@ type AuthConfig struct {
 // Authenticator verifies the identities a call to the service presents.
 type Authenticator struct {
 	cfg AuthConfig
-	// jobAccounts maps a presented email, folded to ASCII lower case, to the
-	// configured spelling of that account: the fold is how a claim is matched
-	// and the spelling is what the identity carries.
-	jobAccounts map[string]string
-	// sharedAccounts maps a presented email, folded the same way, to the
-	// shared job's row: the class is read from this map, and so is the profile
-	// the identity then carries.
-	sharedAccounts map[string]SharedJobAccount
-	// reviewAccounts maps a presented email, folded the same way, to the
-	// review job's row: the class is read from this map and the account name
-	// the pairing uses comes from the same row.
-	reviewAccounts map[string]ReviewJobAccount
+	// memberAccounts maps a presented email, folded to ASCII lower case, to the
+	// configured spelling of a workspace member's account: the fold is how a
+	// claim is matched and the spelling is what the identity carries.
+	memberAccounts map[string]string
 	// profileJobAccount is the one address every profile job of this
 	// installation runs as, in the spelling this configuration's own rows are
 	// spelled in, or "" where those rows agree on no project (C-RS's
@@ -680,9 +617,8 @@ type Authenticator struct {
 	// identity's claim set.
 	profileJobAccount string
 	// jobProject is the GCP project every job account of this installation
-	// lives in: the deployment's own spelling (AuthConfig.GCPProject) where it
-	// names one, and the project the account rows agree on otherwise, or ""
-	// where they agree on none. It is the project profileJobAccount is built at
+	// lives in: the deployment's own spelling (AuthConfig.GCPProject), or ""
+	// where it names none. It is the project profileJobAccount is built at
 	// and the one the ticket route holds an ask's account to, so a converged
 	// installation whose job tables are gone still answers it.
 	jobProject string
@@ -739,14 +675,8 @@ type Authenticator struct {
 func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// The profile-job class's one account is derived before the guard, because
 	// the guard counts it. The project is the deployment's own spelling
-	// (GCPProject) where it names one, and the project the account rows below
-	// agree on otherwise: an installation whose job tables the job model's
-	// switch has retired (J5c) spells it here and holds no row that could, and
-	// a converged one would then be refused the class that serves its runs.
+	// (GCPProject).
 	profileJobProject := cfg.GCPProject
-	if profileJobProject == "" {
-		profileJobProject = accountProject(configuredJobAccountEmails(cfg))
-	}
 	switch {
 	case cfg.Project == "":
 		return nil, errors.New("credsvc: no Fugaro project: the fp claim could not be checked")
@@ -768,8 +698,8 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// by. An account that is not ASCII could never be matched — verifyJob
 	// refuses a non-ASCII claim rather than folding it — so it is a
 	// configuration error here rather than a gate that silently admits nobody.
-	accounts := make(map[string]string, len(cfg.JobAccounts))
-	for _, email := range cfg.JobAccounts {
+	accounts := make(map[string]string, len(cfg.MemberAccounts))
+	for _, email := range cfg.MemberAccounts {
 		folded, ok := foldEmail(email)
 		if !ok {
 			return nil, errors.New("credsvc: a job service account is not a printable ASCII email address")
@@ -782,54 +712,15 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		}
 		accounts[folded] = email
 	}
-	// An empty SharedJobAccounts is not a missing gate: an installation with
-	// no shared project job has none, and the class is then one no caller
-	// belongs to — the state of every installation whose deployment does not
-	// name these rows yet. A row is held to the two things its own class needs
-	// and to nothing else: the address is the one a presented claim is matched
-	// by (the same rule every list here is held to), and the profile is the
-	// join the pairing and the cascade both read, so a row that named none
-	// would be a shared caller bound to no profile at all. Its Repos are NOT
-	// required to be non-empty: a profile that admits no repository is a
-	// profile whose callers are refused, which is the fail-closed answer and
-	// not a deployment that cannot start.
-	shared := make(map[string]SharedJobAccount, len(cfg.SharedJobAccounts))
-	for _, sa := range cfg.SharedJobAccounts {
-		folded, ok := foldEmail(sa.Email)
-		if !ok {
-			return nil, errors.New("credsvc: a shared job service account is not a printable ASCII email address")
-		}
-		if sa.Profile == "" {
-			return nil, errors.New("credsvc: a shared job account names no profile, so the repositories it serves and the accounts its calls may be served by could not be read")
-		}
-		if prev, dup := shared[folded]; dup {
-			if prev.Profile != sa.Profile {
-				return nil, errors.New("credsvc: the same shared job account is bound to two profiles")
-			}
-			continue
-		}
-		shared[folded] = sa
+	// The run's own job accounts: a workspace member's, and the profile-job
+	// class's one. No other class may share an address with either.
+	profileFolded := ""
+	if profileJobProject != "" {
+		profileFolded, _ = foldEmail(ProfileJobAccount(profileJobProject))
 	}
-	// The review set is read the same way, and it is held to one rule more:
-	// the value of the account axis a review call is served by is never empty,
-	// because an empty one is a credential no bundle holds and a pairing that
-	// could only refuse.
-	review := make(map[string]ReviewJobAccount, len(cfg.ReviewJobAccounts))
-	for _, ra := range cfg.ReviewJobAccounts {
-		folded, ok := foldEmail(ra.Email)
-		if !ok {
-			return nil, errors.New("credsvc: a review job service account is not a printable ASCII email address")
-		}
-		if ra.Account == "" {
-			return nil, errors.New("credsvc: a review job account names no value on the account axis, so no call of it could be served")
-		}
-		if prev, dup := review[folded]; dup {
-			if prev.Account != ra.Account {
-				return nil, errors.New("credsvc: the same review job service account is bound to two values of the account axis")
-			}
-			continue
-		}
-		review[folded] = ra
+	isRunJob := func(folded string) bool {
+		_, member := accounts[folded]
+		return member || (profileFolded != "" && folded == profileFolded)
 	}
 	// The verifier list is the fourth set and the only one that is not a job
 	// set: its entries are bare addresses, matched by the same fold, and a
@@ -889,14 +780,8 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		if !ok {
 			return nil, errors.New("credsvc: a person account is not a printable ASCII email address")
 		}
-		if _, isJob := accounts[folded]; isJob {
+		if isRunJob(folded) {
 			return nil, errors.New("credsvc: a person account is also one of the job service accounts, so one caller would be two classes")
-		}
-		if _, isShared := shared[folded]; isShared {
-			return nil, errors.New("credsvc: a person account is also a shared job service account, so one caller would be two classes")
-		}
-		if _, isReview := review[folded]; isReview {
-			return nil, errors.New("credsvc: a person account is also a review job service account, so one caller would be two classes")
 		}
 		if _, isVerifier := verifiers[folded]; isVerifier {
 			return nil, errors.New("credsvc: a person account is also one of the verifiers, so one caller would be two classes")
@@ -957,14 +842,8 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		return nil, err
 	}
 	for folded := range serviceAccounts {
-		if _, isJob := accounts[folded]; isJob {
+		if isRunJob(folded) {
 			return nil, errors.New("credsvc: a roster service account is also one of the installation's job service accounts, so one caller would be two classes")
-		}
-		if _, isShared := shared[folded]; isShared {
-			return nil, errors.New("credsvc: a roster service account is also a shared project job's service account, so one caller would be two classes")
-		}
-		if _, isReview := review[folded]; isReview {
-			return nil, errors.New("credsvc: a roster service account is also one of the review job accounts, so one caller would be two classes")
 		}
 	}
 	// The orchestrator list is read last and by the verifier list's rules: its
@@ -1005,14 +884,8 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		if _, isRosterServiceAccount := serviceAccounts[folded]; isRosterServiceAccount {
 			return nil, errors.New("credsvc: an orchestrator account is also one of the roster's service accounts, so one caller would be two classes")
 		}
-		if _, isJob := accounts[folded]; isJob {
+		if isRunJob(folded) {
 			return nil, errors.New("credsvc: an orchestrator account is also one of the installation's job service accounts, and the daemon class is not a run")
-		}
-		if _, isShared := shared[folded]; isShared {
-			return nil, errors.New("credsvc: an orchestrator account is also a shared project job's service account, so one caller would be two classes")
-		}
-		if _, isReview := review[folded]; isReview {
-			return nil, errors.New("credsvc: an orchestrator account is also one of the review job accounts, and the daemon class is not a review")
 		}
 		orchestrators[folded] = email
 	}
@@ -1038,14 +911,8 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		if !ok {
 			return nil, errors.New("credsvc: a build service account is not a printable ASCII email address")
 		}
-		if _, isJob := accounts[folded]; isJob {
+		if isRunJob(folded) {
 			return nil, errors.New("credsvc: a build service account is also one of the installation's job service accounts, so one caller would be two classes")
-		}
-		if _, isShared := shared[folded]; isShared {
-			return nil, errors.New("credsvc: a build service account is also a shared project job's service account, so one caller would be two classes")
-		}
-		if _, isReview := review[folded]; isReview {
-			return nil, errors.New("credsvc: a build service account is also one of the review job accounts, so one caller would be two classes")
 		}
 		if _, isVerifier := verifiers[folded]; isVerifier {
 			return nil, errors.New("credsvc: a build service account is also one of the installation's verifiers, so one caller would be two classes")
@@ -1072,10 +939,8 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// the ticket route derives the account it admits an ask by (R4, F12), so a
 	// deployment cannot admit an account nobody deployed or refuse the one that
 	// exists. The project is the one read above the guard: the deployment's own
-	// spelling (GCPProject) where it names one, and the project every row class
-	// this configuration holds agrees on otherwise — which a converged
-	// installation (J5c), holding no such row, spells on its own. A project
-	// neither source names leaves it "", and no caller is then of the class.
+	// spelling (GCPProject). A deployment that names none leaves it "", and no
+	// caller is then of the class.
 	profileJobAccount := ""
 	if profileJobProject != "" {
 		profileJobAccount = ProfileJobAccount(profileJobProject)
@@ -1083,7 +948,7 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	if profileJobAccount != "" {
 		// One caller, one class: the classes do not have the same routes — the
 		// profile-job class is served by the run's claim set alone, and a
-		// per-repository or review account of the same address would be a
+		// per-repository account of the same address would be a
 		// deployment that cannot say which it meant (verifyJob's own rule for
 		// the three tables).
 		folded, ok := foldEmail(profileJobAccount)
@@ -1093,12 +958,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		if _, dup := accounts[folded]; dup {
 			return nil, errors.New("credsvc: the profile-job account is also one of the installation's job service accounts, so one caller would be two classes")
 		}
-		if _, dup := shared[folded]; dup {
-			return nil, errors.New("credsvc: the profile-job account is also a shared project job's service account, so one caller would be two classes")
-		}
-		if _, dup := review[folded]; dup {
-			return nil, errors.New("credsvc: the profile-job account is also one of the review job accounts, so one caller would be two classes")
-		}
 	}
 	now := cfg.Now
 	if now == nil {
@@ -1106,9 +965,7 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	}
 	return &Authenticator{
 		cfg:                     cfg,
-		jobAccounts:             accounts,
-		sharedAccounts:          shared,
-		reviewAccounts:          review,
+		memberAccounts:          accounts,
 		profileJobAccount:       profileJobAccount,
 		jobProject:              profileJobProject,
 		verifierAccounts:        verifiers,
@@ -1130,7 +987,7 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 // partially verified identity.
 func (a *Authenticator) Verify(ctx context.Context, req Request) (Identity, error) {
 	now := a.now()
-	account, profile, class, err := a.verifyJob(ctx, req.JobIDToken, now)
+	account, class, err := a.verifyJob(ctx, req.JobIDToken, now)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -1158,13 +1015,10 @@ func (a *Authenticator) Verify(ctx context.Context, req Request) (Identity, erro
 	if err != nil {
 		return Identity{}, err
 	}
-	id.Job, id.JobAccount, id.JobClass, id.Profile = req.Job, account, class, profile
-	// The review claim rule (spec §3.3) is NOT asked here. It is the pairing's
-	// first step (pairReview), and that is where it is answered — because a
-	// refusal from this function returns Identity{} and is answered by
-	// refuseIdentity, which writes no audit line, while the area rule holds a
-	// refusal to exactly one line once both identities are verified. Both are
-	// by the time the pairing runs.
+	id.Job, id.JobAccount, id.JobClass = req.Job, account, class
+	// The review claim rule (spec §3.3) is NOT asked here: a refusal from this
+	// function returns Identity{} and writes no audit line, while the area rule
+	// holds a refusal to exactly one line once both identities are verified.
 	return id, nil
 }
 
@@ -1196,89 +1050,45 @@ func (a *Authenticator) Verify(ctx context.Context, req Request) (Identity, erro
 // its job serves beside the account, because that profile is what its pairing
 // and its admission are read through and neither can be derived from the
 // account's name.
-func (a *Authenticator) verifyJob(ctx context.Context, tok string, now time.Time) (string, string, JobClass, error) {
+func (a *Authenticator) verifyJob(ctx context.Context, tok string, now time.Time) (string, JobClass, error) {
 	claims, folded, err := a.callerClaims(ctx, tok)
 	if err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
 	// A job's ID token is minted for this service's own URL and for nothing
-	// else — both classes that reach here, the per-repository job's and the
-	// review job's, mint with --audiences and hold the audience the owner's
-	// answer of 2026-10-19 names. The people classes' second audience
-	// (GcloudAudience) is NOT admitted here, and that is the whole of the
-	// class restriction: a job presenting a token gcloud minted for a user
-	// would be a caller of another class's shape reaching the model path.
+	// else — every class that reaches here mints with --audiences and holds the
+	// audience the owner's answer of 2026-10-19 names. The people classes'
+	// second audience (GcloudAudience) is NOT admitted here, and that is the
+	// whole of the class restriction: a job presenting a token gcloud minted for
+	// a user would be a caller of another class's shape reaching the model path.
 	if err := checkCallerAudience(claims, a.cfg.Audience); err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
-	// The shared class (C3.9's coding half) is read first, and it is decided
-	// from this verified email and never from the caller's own
-	// X-Fugaro-Run-Job header. One service account is dedicated to one Cloud
-	// Run job (internal/backend/gcp's ServiceAccountID and
-	// ProjectServiceAccountID), so the account is the job; the header is text
-	// the caller writes, and a launcher may override any environment variable,
-	// so a gate read off it would be one a caller could satisfy by writing a
-	// header.
-	//
-	// It is read before the per-repository table for the reason the review
-	// class is, and an account a deployment's input puts in two of the three is
-	// refused rather than admitted: the classes do not have the same routes —
-	// the shared one mints under the run's own write set, the review one under
-	// the read-only set and for one account alone, and the per-repository one
-	// is bound to the one repository its account names — so a deployment that
-	// named one address twice is one this service cannot answer, and the
-	// refusal is the safe answer.
-	if sa, shared := a.sharedAccounts[folded]; shared {
-		if _, alsoJob := a.jobAccounts[folded]; alsoJob {
-			return "", "", "", fmt.Errorf("%w: the caller's account is both a shared project job's and a per-repository job's, and the two classes do not have the same routes", ErrUnverifiedJob)
-		}
-		if _, alsoReview := a.reviewAccounts[folded]; alsoReview {
-			return "", "", "", fmt.Errorf("%w: the caller's account is both a shared project job's and a review job's, and the two classes do not have the same routes", ErrUnverifiedJob)
-		}
-		if err := checkCallerToken(claims, now); err != nil {
-			return "", "", "", err
-		}
-		return sa.Email, sa.Profile, ClassShared, nil
-	}
-	// The review class is read before the per-repository table, and an account
-	// a deployment's input puts in both is refused rather than admitted: the
-	// two classes do not have the same routes — a review caller is offered one
-	// account's model credential and nothing else — and the wider class is the
-	// one the lookup below would answer with, so the narrower one has to be
-	// asked first.
-	if ra, review := a.reviewAccounts[folded]; review {
-		if _, alsoJob := a.jobAccounts[folded]; alsoJob {
-			return "", "", "", fmt.Errorf("%w: the caller's account is both a review job's and a per-repository job's, and the two classes do not have the same routes", ErrUnverifiedJob)
-		}
-		if err := checkCallerToken(claims, now); err != nil {
-			return "", "", "", err
-		}
-		return ra.Email, "", ClassReview, nil
-	}
-	// The profile-job class is read last of the three, and the order is the
-	// narrowness of the routes the two others do not share: its ONE account is
-	// served by the run's claim set and nothing the account holds (F25), so a
-	// call of the class is admitted here and then bound by that claim set — the
-	// arms above are read first because an account a deployment put in two of
-	// the classes is refused rather than admitted as one of them.
+	// The class is decided from this verified email and never from the caller's
+	// own X-Fugaro-Run-Job header. One service account is dedicated to one Cloud
+	// Run job, so the account is the job; the header is text the caller writes,
+	// and a launcher may override any environment variable, so a gate read off
+	// it would be one a caller could satisfy by writing a header.
+	// The profile-job class is read next: its ONE account is served by the
+	// run's claim set and nothing the account holds (F25), so a call of the
+	// class is admitted here and then bound by that claim set.
 	if a.profileJobAccount != "" && folded == foldedAddress(a.profileJobAccount) {
 		if err := checkCallerToken(claims, now); err != nil {
-			return "", "", "", err
+			return "", "", err
 		}
-		return a.profileJobAccount, "", ClassProfileJob, nil
+		return a.profileJobAccount, ClassProfileJob, nil
 	}
-	account, ok := a.jobAccounts[folded]
+	account, ok := a.memberAccounts[folded]
 	if !ok {
-		return "", "", "", fmt.Errorf("%w: the caller is not one of the installation's job service accounts", ErrUnverifiedJob)
+		return "", "", fmt.Errorf("%w: the caller is not one of the installation's job service accounts", ErrUnverifiedJob)
 	}
 	if err := checkCallerToken(claims, now); err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
-	// The account this returns is the configured spelling, not the claim's:
-	// the two are the same address in whatever case the token carries, and the
-	// one this service writes to its audit line (C1.13) is the one an operator
-	// configured and can search for (review nit).
-	return account, "", ClassRepository, nil
+	// The configured spelling, not the claim's: the one this service writes to
+	// its audit line (C1.13) is the one an operator configured and can search
+	// for.
+	return account, ClassMemberJob, nil
 }
 
 // callerClaims verifies the caller's Google ID token as far as its identity and
@@ -1286,8 +1096,7 @@ func (a *Authenticator) verifyJob(ctx context.Context, tok string, now time.Time
 // WHOLE of what every class of caller shares: the signature against Google's own
 // certificates, Google as the issuer, and an email claim that is one an account
 // of this installation could be spelled with. Which set that folded address is
-// then looked up in — the job accounts, the review jobs, the shared jobs, the
-// verifier list or the people — is the caller's class's own answer, and it is
+// then looked up in — the job accounts, the verifier list or the people — is the caller's class's own answer, and it is
 // the only place the classes differ.
 //
 // The audience is the one check that is NOT here, and it is out for the reason

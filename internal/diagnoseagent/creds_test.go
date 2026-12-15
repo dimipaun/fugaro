@@ -512,47 +512,6 @@ func TestTheDiagnoseAgentGoesByTheTable(t *testing.T) {
 		}
 	})
 
-	t.Run("a key that does not admit the repository is skipped, not read", func(t *testing.T) {
-		// D3182: the admission is per source and per repository, and a source
-		// this repository is not admitted to is skipped exactly as the
-		// service's walk skips it — so the pool below the key still serves
-		// this repository, and the project's key is never read for one its
-		// admit list does not name.
-		value := credsValue(t, "account")
-		var asked []string
-		a := credsAccounts("team-b")
-		a.Model = "claude-sonnet-5-5"
-		a.Table = credsTable(
-			routing.Source{Kind: routing.KindAnthropic, Admit: []string{"acme/other"}},
-			routing.Source{Kind: routing.KindPool, Pool: "acme-team"},
-		)
-		h, err := Resolve(nil, a, credsReader(value, &asked))
-		if err != nil {
-			t.Fatalf("a chain whose key admits another repository was refused: %v — the pool below the key serves this one", err)
-		}
-		if want := []string{config.ClaudeAccountSecret("team-b")}; !slices.Equal(asked, want) {
-			t.Errorf("the secrets read were %v, want %v: the key was read for a repository its admit list does not name", asked, want)
-		}
-		if src, ok := h.Source(); !ok || src != (routing.SourceName{Kind: routing.KindPool, Name: "acme-team"}) {
-			t.Errorf("Source() = %+v, %v, want the pool the chain reached after the key was skipped", src, ok)
-		}
-	})
-
-	t.Run("a key that admits no repository is refused with the fix, and never read", func(t *testing.T) {
-		a := credsAccounts("team-b")
-		a.Model = "claude-sonnet-5-5"
-		a.Table = credsTable(routing.Source{Kind: routing.KindAnthropic, Admit: []string{"acme/other"}})
-		_, err := Resolve(nil, a, credsUnread(t))
-		if err == nil {
-			t.Fatal("the project's key was read for a repository its admit list does not name: the admission is what keeps one repository's key out of another repository's diagnosis")
-		}
-		for _, want := range []string{"acme/app", config.AnthropicSecret, "admit", "fugaro routing set"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not name %q: %v", want, err)
-			}
-		}
-	})
-
 	t.Run("a key is refused where there is no repository to check it against", func(t *testing.T) {
 		// The fail-closed answer the account path's own guard gives for the
 		// same reason (F22): an admission that is per repository cannot be

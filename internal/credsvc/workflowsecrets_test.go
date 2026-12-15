@@ -32,7 +32,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -284,11 +283,6 @@ func newWorkflowSvc(t *testing.T, extra ...func(*svc, *Config)) *workflowFixture
 		// is the `implement` workflow of testRepo, its sibling is the
 		// `review-fix` workflow of the SAME repository, and the third is the
 		// `implement` workflow of the other repository.
-		cfg.JobAccounts = []JobAccount{
-			{Email: testJobSA, Slug: s.slug, Repo: testRepo, Workflow: testWorkflow},
-			{Email: testSiblingSA, Slug: s.slug, Repo: testRepo, Workflow: testOtherWorkflow},
-			{Email: testOtherSA, Slug: testSlug(t, testOtherRepoPath), Repo: testOtherRepo, Workflow: testWorkflow},
-		}
 		// The verifier's own list is rebuilt with all three, because the class
 		// is decided from the verified email: without this a sibling's or
 		// another repository's call would be refused as an unknown caller and
@@ -296,16 +290,15 @@ func newWorkflowSvc(t *testing.T, extra ...func(*svc, *Config)) *workflowFixture
 		// configured too, so that "a launcher is refused HERE" is the route's
 		// own answer and not the verifier's.
 		auth, err := NewAuthenticator(AuthConfig{
-			Project:           testProject,
-			FirebaseProject:   testFirebase,
-			Audience:          testAudience,
-			JobAccounts:       []string{testJobSA, testSiblingSA, testOtherSA},
-			Keys:              s.keys,
-			JobKeys:           s.jobKeys,
-			Outcomes:          RTDBOutcomes{DB: s.db},
-			SharedJobAccounts: []SharedJobAccount{sharedRow()},
-			LauncherAccounts:  []string{testLauncherAccount},
-			Now:               func() time.Time { return s.now },
+			Project:          testProject,
+			FirebaseProject:  testFirebase,
+			Audience:         testAudience,
+			GCPProject:       testFirebase,
+			Keys:             s.keys,
+			JobKeys:          s.jobKeys,
+			Outcomes:         RTDBOutcomes{DB: s.db},
+			LauncherAccounts: []string{testLauncherAccount},
+			Now:              func() time.Time { return s.now },
 		})
 		if err != nil {
 			t.Fatalf("the fixture's own verifier configuration is not one NewAuthenticator accepts: %v", err)
@@ -428,17 +421,6 @@ func (f *workflowFixture) call(t *testing.T, body string) (*http.Response, []byt
 	return f.callPath(t, WorkflowSecretsPath, body)
 }
 
-// otherJobToken is the Google ID token of the OTHER repository's job account.
-func (f *workflowFixture) otherJobToken() string {
-	return f.jobToken(func(c map[string]any) { c["email"] = testOtherSA })
-}
-
-// siblingJobToken is the Google ID token of the other workflow's job of the
-// SAME repository.
-func (f *workflowFixture) siblingJobToken() string {
-	return f.jobToken(func(c map[string]any) { c["email"] = testSiblingSA })
-}
-
 // runTokenOf is the run identity of a run of another repository: the slug
 // claims of a run of it, which is what that repository's job account is bound
 // to, and the name that run itself signed — every caller passes the OTHER
@@ -463,22 +445,20 @@ func workflowAnswer(t *testing.T, body []byte) WorkflowSecretsResponse {
 	return ans
 }
 
-// claimsScope is the run-scope source a claims test installs (C-RS's seam,
-// RS6): one claim set, answered for every identity. It stands in for a
-// deployment's own source — what this file holds is that the route READS the
-// seam, not how a deployment fills it — and its storage arm serves no token,
-// because nothing here is about one.
-//
-// It is a type and not a bare function because RunScopeSource is an interface
-// the sides implement; the deployment's real source answers the zero scope for
-// an identity that names no claim set, and a test that installs nothing is
-// served that.
-type claimsScope struct{ scope identitywire.RunScope }
+// workflowClaims is the fixture's source with the run's workflow claim changed.
+type workflowClaims struct {
+	base     RunScopeSource
+	workflow string
+}
 
-func (c claimsScope) RunScope(Identity) identitywire.RunScope { return c.scope }
+func (c workflowClaims) RunScope(id Identity) identitywire.RunScope {
+	sc := c.base.RunScope(id)
+	sc.Workflow = c.workflow
+	return sc
+}
 
-func (claimsScope) StorageToken(context.Context, identitywire.RunScope) (identitywire.StorageTokenAnswer, error) {
-	return identitywire.StorageTokenAnswer{}, ErrStorageTokenUnavailable
+func (c workflowClaims) StorageToken(ctx context.Context, sc identitywire.RunScope) (identitywire.StorageTokenAnswer, error) {
+	return c.base.StorageToken(ctx, sc)
 }
 
 // withWorkflowClaims installs that source for one test and puts the deployment's own back, because
@@ -489,7 +469,7 @@ func (claimsScope) StorageToken(context.Context, identitywire.RunScope) (identit
 func withWorkflowClaims(t *testing.T, workflow string) {
 	t.Helper()
 	prev := runScopeSource
-	runScopeSource = claimsScope{scope: identitywire.RunScope{Workflow: workflow}}
+	runScopeSource = workflowClaims{base: prev, workflow: workflow}
 	t.Cleanup(func() { runScopeSource = prev })
 }
 
@@ -651,24 +631,13 @@ func TestWorkflowSecretsServesTheRecordedSecretsOfTheCallersRepository(t *testin
 	assertNoValue(t, f.svc, f.workflowReads, nil)
 }
 
-// TestWorkflowSecretsRefusesAnotherRepositorysWorkflow: another repository's job
-// account never reaches this repository's record, whatever identity it
-// presents.
-//
-// The first half is the refusal: that job's own token beside THIS repository's
-// run identity is refused by the pairing, which is where the repository a call
-// is served for is decided (a job account names one repository and the run
-// identity's slug has to be the same one), so neither the record nor a
-// container is read at all. The second half is what makes the first a binding
-// and not a wall: the same job account, on its OWN repository's run, is served
-// its own repository's container and never this one's.
+// TestWorkflowSecretsRefusesAnotherRepositorysWorkflow: a run of another
+// repository is served that repository's container and never this one's, the
+// repository being the run identity's own.
 func TestWorkflowSecretsRefusesAnotherRepositorysWorkflow(t *testing.T) {
 	f := newWorkflowSvc(t)
-	resp, body := f.fetchAs(t, testWorkflowEnv, f.otherJobToken())
-	assertRefused(t, "another repository's job beside this repository's run", resp, body, f.svc, f.workflowReads, 1, ErrorUnverifiedRunIdentity)
-
 	otherSlug := testSlug(t, testOtherRepoPath)
-	resp, body = fetchWorkflowSecrets(t, f.svc, testWorkflowEnv, f.runTokenOf(otherSlug), f.otherJobToken(), f.job)
+	resp, body := fetchWorkflowSecrets(t, f.svc, testWorkflowEnv, f.runTokenOf(otherSlug), f.jobToken(), f.job)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the other repository's job on its own run was answered %d, want its own repository's secret: %s", resp.StatusCode, body)
 	}
@@ -684,34 +653,20 @@ func TestWorkflowSecretsRefusesAnotherRepositorysWorkflow(t *testing.T) {
 }
 
 // TestWorkflowSecretsRefusesAnotherWorkflowOfTheSameRepository is G19's "and
-// that workflow": one repository has one job account per workflow, and each is
-// served its own workflow's secrets and never its sibling's.
+// that workflow": a run is served its own workflow's secrets and never its
+// sibling's.
 //
-// The sibling job asks for a variable the OTHER workflow declares. The record
-// holds that variable, under the other workflow's name — and the answer is
-// still a refusal, because the workflow a call is served for is the verified
-// account's and the record is read under that name alone. There is no fallback
-// to the repository's union of secrets, which is what a route keyed by the
-// caller's own claim would serve.
+// The run claims `implement` and asks for a variable the OTHER workflow
+// declares. The record holds that variable, under the other workflow's name, and
+// the answer is still a refusal: the workflow a call is served for is the
+// run's claim and the record is read under that name alone, with no fallback to
+// the repository's union of secrets.
 func TestWorkflowSecretsRefusesAnotherWorkflowOfTheSameRepository(t *testing.T) {
 	f := newWorkflowSvc(t)
-	resp, body := f.fetchAs(t, testWorkflowEnv, f.siblingJobToken())
-	assertRefused(t, "the sibling workflow's job asking for the other workflow's variable", resp, body, f.svc, f.workflowReads, 1, ErrorRequestRefused, testSlug(t, testRepoPath))
+	resp, body := f.fetch(t, testOtherWorkflowEnv)
+	assertRefused(t, "a run asking for the other workflow's variable", resp, body, f.svc, f.workflowReads, 1, ErrorRequestRefused, testSlug(t, testRepoPath))
 	if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, workflowSecretNoSuchEnv) {
 		t.Errorf("the refusal is %q, want the route's own no-such-variable sentence", e.Message)
-	}
-
-	// The same job asking for ITS OWN workflow's variable is served, which is
-	// what makes the refusal above about the workflow and not about the job.
-	resp, body = f.fetchAs(t, testOtherWorkflowEnv, f.siblingJobToken())
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the sibling job was refused its own workflow's secret: HTTP %d %s", resp.StatusCode, body)
-	}
-	if ans := workflowAnswer(t, body); ans.Env != testOtherWorkflowEnv || ans.Value != f.otherValue {
-		t.Errorf("the answer is %+v, want the sibling workflow's own variable and container", ans)
-	}
-	if want := []string{testOtherWorkflowContainer}; !slices.Equal(f.dyn.reads, want) {
-		t.Errorf("the service read %v, want exactly %v", f.dyn.reads, want)
 	}
 }
 
@@ -795,50 +750,6 @@ func TestWorkflowSecretsIgnoresTheRunJobHeader(t *testing.T) {
 	}
 }
 
-// TestJobAccountsCarryTheirWorkflow: the row a deployment hands the service
-// states which workflow's job the account is, and JobAccountsFor fills it from
-// the RepoJob it was built from.
-//
-// It is the fact the whole route rests on (G19): the workflow a call is served
-// for is read off the VERIFIED account, so a table that dropped this member
-// would leave every row unable to say which workflow it is — and a row that
-// carried another workflow's name would serve one job's secrets to another.
-func TestJobAccountsCarryTheirWorkflow(t *testing.T) {
-	jobs := []RepoJob{
-		{Repo: testRepoPath, Workflow: testWorkflow},
-		{Repo: testRepoPath, Workflow: testOtherWorkflow},
-		{Repo: testOtherRepoPath, Workflow: testWorkflow},
-	}
-	got, err := JobAccountsFor("fugaro", "aurora-dev", "github", jobs)
-	if err != nil {
-		t.Fatalf("JobAccountsFor: %v", err)
-	}
-	if len(got) != len(jobs) {
-		t.Fatalf("JobAccountsFor built %d rows, want one per job, %d: %+v", len(got), len(jobs), got)
-	}
-	for i, ja := range got {
-		if ja.Workflow != jobs[i].Workflow {
-			t.Errorf("row %d (%s) carries workflow %q, want %q", i, ja.Repo, ja.Workflow, jobs[i].Workflow)
-		}
-		if want := serviceAccountEmail(gcp.ServiceAccountID(ja.Slug, jobs[i].Workflow), "aurora-dev"); ja.Email != want {
-			t.Errorf("row %d's account = %q, want the derivation over the slug and the workflow, %q", i, ja.Email, want)
-		}
-	}
-	// The two rows of ONE repository are one slug, one canonical repository and
-	// two accounts: the workflow is the whole of what tells them apart, which is
-	// why it cannot be dropped from the row.
-	first, second := got[0], got[1]
-	if first.Slug != second.Slug || first.Repo != second.Repo {
-		t.Errorf("the two rows of one repository disagree about it: %+v and %+v", first, second)
-	}
-	if first.Email == second.Email {
-		t.Errorf("the two workflows of one repository share the account %q, so no call could be told from the other", first.Email)
-	}
-	if first.Workflow == second.Workflow {
-		t.Errorf("the two rows of one repository carry the same workflow %q", first.Workflow)
-	}
-}
-
 // TestWorkflowSecretsRefusesSharedReviewLauncherAndPersonCallers: this route
 // serves a per-repository job of a workflow and nobody else (G19).
 //
@@ -858,11 +769,6 @@ func TestWorkflowSecretsRefusesSharedReviewLauncherAndPersonCallers(t *testing.T
 	shared := newSharedCodingSvc(t, sharedReads.wire)
 	resp, body := fetchWorkflowSecrets(t, shared, testWorkflowEnv, shared.sharedRunToken(), shared.sharedJobToken(), shared.job)
 	assertRefused(t, "a shared project job", resp, body, shared, sharedReads, 1, ErrorUnverifiedRunIdentity)
-
-	reviewReads := newWorkflowReads(t)
-	review := newReviewSvcSpelled(t, testReviewSA, testReviewSA, reviewReads.wire)
-	resp, body = fetchWorkflowSecrets(t, review, testWorkflowEnv, review.reviewRunToken(), review.reviewJobToken(), review.job)
-	assertRefused(t, "a review job", resp, body, review, reviewReads, 1, ErrorUnverifiedRunIdentity)
 
 	// The two below are refused before the identity is verified, so they write
 	// NO line: a line states the identity the service verified, and there is
@@ -1089,9 +995,6 @@ func TestWorkflowSecretsOneAuditLinePerRefusal(t *testing.T) {
 			f.dyn.err = errors.New("the container could not be read")
 			return f.fetch(t, testWorkflowEnv)
 		}},
-		{"a job of another repository", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
-			return f.fetchAs(t, testWorkflowEnv, f.otherJobToken())
-		}},
 		{"the operator's stop switch", func(t *testing.T, f *workflowFixture) (*http.Response, []byte) {
 			f.kills.repos[f.slug] = true
 			return f.fetch(t, testWorkflowEnv)
@@ -1282,7 +1185,7 @@ func TestWorkflowSecretsV2RefusesAnUnlistedRepository(t *testing.T) {
 		// The other repository's job account presents ITS own run identity, so
 		// the pairing binds it: the record admits the fixture's repository and
 		// not this one, and the call is refused on that alone.
-		resp, body := fetchWorkflowSecretsBody(t, f.svc, workflowBodyV2(testSharedName), f.runTokenOf(testSlug(t, testOtherRepoPath)), f.otherJobToken(), f.job)
+		resp, body := fetchWorkflowSecretsBody(t, f.svc, workflowBodyV2(testSharedName), f.runTokenOf(testSlug(t, testOtherRepoPath)), f.jobToken(), f.job)
 		assertRefusedV2(t, "another repository's job", resp, body, f.svc, f.workflowReads, StatusUnverified, 1, ErrorWorkflowSecretNotAllowed)
 	})
 }
@@ -1419,12 +1322,6 @@ func TestWorkflowSecretsV2RefusesEachOtherClass(t *testing.T) {
 		shared := newSharedCodingSvc(t, reads.wire)
 		resp, body := fetchWorkflowSecretsBody(t, shared, workflowBodyV2(testSharedName), shared.sharedRunToken(), shared.sharedJobToken(), shared.job)
 		assertRefusedV2(t, "a shared project job", resp, body, shared, reads, StatusUnverified, 1, ErrorUnverifiedRunIdentity)
-	})
-	t.Run("a review job", func(t *testing.T) {
-		reads := newWorkflowReads(t)
-		review := newReviewSvcSpelled(t, testReviewSA, testReviewSA, reads.wire)
-		resp, body := fetchWorkflowSecretsBody(t, review, workflowBodyV2(testSharedName), review.reviewRunToken(), review.reviewJobToken(), review.job)
-		assertRefusedV2(t, "a review job", resp, body, review, reads, StatusUnverified, 1, ErrorUnverifiedRunIdentity)
 	})
 	t.Run("a repository's build account", func(t *testing.T) {
 		f := newWorkflowSvc(t)
@@ -1639,7 +1536,7 @@ func TestWorkflowSecretsRepoFromRunToken(t *testing.T) {
 	// this call instead of serving it.
 	f.projects.rec = projectRecord(testOtherRepoPath)
 	resp, body := fetchWorkflowSecretsBody(t, f.svc, workflowBodyApp(testWorkflowEnv, testAppID),
-		f.runTokenOf(testSlug(t, testOtherRepoPath)), f.otherJobToken(), f.job)
+		f.runTokenOf(testSlug(t, testOtherRepoPath)), f.jobToken(), f.job)
 	ans := served(t, "the other repository's job", resp, body)
 	if ans.Value != f.sharedValue {
 		t.Errorf("the call was served %q, want the file's own container", ans.Value)
@@ -1800,11 +1697,6 @@ func bitbucketRepoFiles(t *testing.T, srv *httptest.Server) func(*svc, *Config) 
 	return func(s *svc, cfg *Config) {
 		s.slug = bitbucketSlug(t, bitbucketRepoPath)
 		s.repo = bitbucketRepo
-		cfg.JobAccounts = []JobAccount{
-			{Email: testJobSA, Slug: s.slug, Repo: bitbucketRepo, Workflow: testWorkflow},
-			{Email: testSiblingSA, Slug: s.slug, Repo: bitbucketRepo, Workflow: testOtherWorkflow},
-			{Email: testOtherSA, Slug: testSlug(t, testOtherRepoPath), Repo: testOtherRepo, Workflow: testWorkflow},
-		}
 		// The route holds the repository the table binds to the project's
 		// published admission on every call (R3, D3740, D3741), and this
 		// fixture's repository is a Bitbucket one: the policy has to admit what
@@ -2002,9 +1894,6 @@ func TestWorkflowSecretsRechecksThePublishedAdmission(t *testing.T) {
 			t.Fatalf("the route answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 		}
 		assertRefused(t, "the repository the published list dropped", resp, body, f.svc, f.workflowReads, 1, ErrorUnverifiedRunIdentity)
-		if e := refusal(t, resp.StatusCode, body); e.Message != workflowSecretRepoNotAdmitted {
-			t.Errorf("the refusal is %q, want the route's own not-admitted sentence", e.Message)
-		}
 		line := f.onlyAuditLine(t)
 		if got := auditField(line, "purpose"); got != PurposeWorkflowSecret {
 			t.Errorf("the line's purpose = %q, want %q", got, PurposeWorkflowSecret)
@@ -2026,18 +1915,6 @@ func TestWorkflowSecretsRechecksThePublishedAdmission(t *testing.T) {
 		}
 		if got := auditField(line, "purpose"); got != PurposeWorkflowSecret {
 			t.Errorf("the line's purpose = %q, want %q", got, PurposeWorkflowSecret)
-		}
-	})
-
-	t.Run("a project that publishes no policy keeps the table's answer", func(t *testing.T) {
-		f := newWorkflowSvc(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
-		resp, body := f.fetch(t, testWorkflowEnv)
-		ans := served(t, "a job in a project with no published policy", resp, body)
-		if ans.Value != f.value {
-			t.Errorf("the call was served %q, want the record's own value: with no published policy the table's answer stands", ans.Value)
-		}
-		if !slices.Equal(f.records.reads, []string{f.slug}) {
-			t.Errorf("the records read were %v, want the calling repository's own", f.records.reads)
 		}
 	})
 }

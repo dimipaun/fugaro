@@ -28,7 +28,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -44,11 +43,11 @@ const (
 	testProject  = "aurora"     // fp: the Fugaro project
 	testFirebase = "aurora-dev" // aud/iss of the run's ID token
 	testAudience = "https://creds-aurora-dev-uc.a.run.app"
-	testJobSA    = "fugaro-job@aurora-dev.iam.gserviceaccount.com"
+	testJobSA    = "fugaro-profile-job@aurora-dev.iam.gserviceaccount.com"
 	testOtherSA  = "another-job@aurora-dev.iam.gserviceaccount.com"
 	// The account of a *shared* project job (gcp.ProjectServiceAccountID): the
 	// class B5.1 serves a coding run of a profile's repositories in.
-	testSharedSA = "fugaro-p-profile-one-anthropic-acct-one@aurora-dev.iam.gserviceaccount.com"
+	testSharedSA = "fugaro-profile-job@aurora-dev.iam.gserviceaccount.com"
 	// testSharedProfile is the profile that account's row names, and
 	// testSharedRepo the one repository the profile is bound to in these
 	// fixtures: the class's binding is "the identity's repository, and it is
@@ -228,15 +227,14 @@ func newFixtureWith(t *testing.T, mutate func(*AuthConfig)) *fixture {
 		jobKeys: staticKeys{testJobKid: &testKey().PublicKey},
 	}
 	cfg := AuthConfig{
-		Project:           testProject,
-		FirebaseProject:   testFirebase,
-		Audience:          testAudience,
-		JobAccounts:       []string{testJobSA},
-		Keys:              f.keys,
-		JobKeys:           f.jobKeys,
-		Outcomes:          RTDBOutcomes{DB: f.db},
-		SharedJobAccounts: []SharedJobAccount{sharedRow()},
-		Now:               func() time.Time { return f.now },
+		Project:         testProject,
+		FirebaseProject: testFirebase,
+		Audience:        testAudience,
+		GCPProject:      testFirebase,
+		Keys:            f.keys,
+		JobKeys:         f.jobKeys,
+		Outcomes:        RTDBOutcomes{DB: f.db},
+		Now:             func() time.Time { return f.now },
 	}
 	if mutate != nil {
 		mutate(&cfg)
@@ -261,15 +259,6 @@ func newFixtureWith(t *testing.T, mutate func(*AuthConfig)) *fixture {
 // token.sameIdentity checks an exchanged token for. The verifier reads them
 // there; a test that put them under "claims" would be testing a token
 // Firebase never issues.
-// sharedRow is the fixture's row for the shared class (B5.1): the account a
-// caller of that class is verified as, the profile it belongs to and the one
-// repository that profile is bound to. The email is a derivation of a (profile,
-// provider, account) triple and the row carries the two facts the class's
-// pairing needs beside it.
-func sharedRow() SharedJobAccount {
-	return SharedJobAccount{Email: testSharedSA, Profile: testSharedProfile, Repos: []string{testSharedRepo}}
-}
-
 func (f *fixture) runClaims(mutate ...func(map[string]any)) map[string]any {
 	c := map[string]any{
 		"iss":       "https://securetoken.google.com/" + testFirebase,
@@ -883,112 +872,6 @@ func TestVerifyRefusesAForgedSignature(t *testing.T) {
 	}
 }
 
-// The shared class (C3.9's coding half, B5.1, G21): a run in a shared project
-// job is served, and the class — with the profile its job serves — is read from
-// the caller's *verified* account and never from X-Fugaro-Run-Job.
-//
-// The class is the account's for the reason the gate before it was: one service
-// account is dedicated to one Cloud Run job, so the account is the job; the
-// header is text the caller writes (a launcher may override any environment
-// variable, internal/runner's jobName), so a class read off it would be one a
-// caller could choose. Both directions are pinned below: the shared account is
-// answered as the shared class however the header reads, and a per-repository
-// account is answered as a repository caller however the header reads.
-//
-// What the class is SERVED for is not decided here and is not a fact of the
-// account: the pairing binds the run's own repository and asks whether the
-// profile is one of the row's (pairShared, server_test's coding tests).
-func TestVerifyAnswersTheSharedJobClass(t *testing.T) {
-	shared := func(c map[string]any) { c["email"] = testSharedSA }
-
-	// The shared job's account, presenting a *per-repository* job name in the
-	// header: the class is the account's, and the header decides nothing.
-	f := newFixture(t)
-	id, err := f.verify(f.runToken(), f.jobToken(shared), f.job)
-	if err != nil {
-		t.Fatalf("Verify refused a shared project job's account: %v", err)
-	}
-	if id.JobClass != ClassShared {
-		t.Errorf("JobClass = %q, want %q", id.JobClass, ClassShared)
-	}
-	if id.Profile != testSharedProfile {
-		t.Errorf("Profile = %q, want the profile the row names, %q", id.Profile, testSharedProfile)
-	}
-	if id.JobAccount != testSharedSA {
-		t.Errorf("JobAccount = %q, want the configured spelling of the account, %q", id.JobAccount, testSharedSA)
-	}
-	// The run's own identity IS read, and after the account: the class is a
-	// fact about the caller, and the run is checked under it like any other
-	// admitted caller's.
-	if paths := f.db.paths; len(paths) == 0 {
-		t.Error("the run identity was never looked at, so the caller was not admitted at all")
-	}
-
-	// The same account with no header, and with a header that is not one clean
-	// value: the refusal is the run's own placement rule and not the class's,
-	// which is the order the two checks are in — this caller's class is the
-	// account's, so a header no job of this installation could carry is what
-	// refuses it.
-	for name, job := range map[string]string{
-		"a shared caller names no job":              "",
-		"a shared caller's job has a newline in it": "fugaro-aurora\nX-Evil: 1",
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			_, err := f.verify(f.runToken(), f.jobToken(shared), job)
-			if !errors.Is(err, ErrUnverified) || errors.Is(err, ErrUnverifiedJob) {
-				t.Fatalf("err = %v, want ErrUnverified and not the class's refusal: the class is read from the account and this caller is refused by its header", err)
-			}
-			if !strings.Contains(err.Error(), "Cloud Run job name") {
-				t.Errorf("err = %q, want the placement rule's own sentence", err)
-			}
-		})
-	}
-
-	// The other direction: an installation per-repository job account is
-	// admitted even when the header names a shared project job. The header is
-	// the caller's claim — recorded, never the gate — and the account is what
-	// says which job the run is in.
-	f2 := newFixture(t)
-	if _, err := f2.verify(f2.runToken(), f2.jobToken(), "fugaro-p-profile-one-anthropic-acct-one-0123456"); err != nil {
-		t.Fatalf("Verify refused a run whose caller is an admitted job account: %v", err)
-	}
-
-	// A run that names no job, or one that is not a Cloud Run job name of this
-	// installation, still cannot be placed: the name goes into the run's own
-	// record (C1.13) and its audit line, so it is held to the job-name rule —
-	// every job this installation can have is internal/backend/gcp's sanitized
-	// [a-z0-9-] at most 49 bytes (review finding m3).
-	unplaceable := map[string]string{
-		"no job at all":                        "",
-		"a newline in the job name":            "fugaro-aurora\nX-Evil: 1",
-		"a job name past the job-name bound":   strings.Repeat("j", maxJobNameBytes+1),
-		"a job name past the header bound":     strings.Repeat("j", maxHeaderTokenBytes+1),
-		"a job name with an upper-case letter": "Fugaro-Aurora-Review",
-		"a job name with a quote in it":        `fugaro-aurora-review"`,
-		"a job name with a semicolon in it":    "fugaro-aurora-review;rm -rf /",
-		"a job name starting with a digit":     "1fugaro-aurora-review",
-		"a job name ending in a hyphen":        "fugaro-aurora-review-",
-		"a job name with an underscore":        "fugaro_aurora_review",
-	}
-	for name, job := range unplaceable {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			_, err := f.verify(f.runToken(), f.jobToken(), job)
-			if !errors.Is(err, ErrUnverified) {
-				t.Fatalf("err = %v, want ErrUnverified for a run that cannot be placed", err)
-			}
-			// The refusal names the rule and never the value the caller chose.
-			if job != "" && strings.Contains(err.Error(), job) {
-				t.Errorf("err = %q repeats the job name the caller presented", err)
-			}
-			if paths := f.db.paths; len(paths) != 0 {
-				t.Errorf("paths read = %v, want none: an unplaceable run is refused before its identity is checked", paths)
-			}
-		})
-	}
-}
-
 // TestClassIsDecidedFromTheVerifiedEmailNotTheHeader: the class of a caller is
 // the *verified* email's, never X-Fugaro-Run-Job (spec §2.1). One service
 // account is dedicated to one Cloud Run job, so the account is the job; the
@@ -997,115 +880,28 @@ func TestVerifyAnswersTheSharedJobClass(t *testing.T) {
 // directions are pinned: the header is recorded on the identity and decides
 // nothing, whichever class presents whichever job name.
 func TestClassIsDecidedFromTheVerifiedEmailNotTheHeader(t *testing.T) {
-	review := func(c *AuthConfig) {
-		c.ReviewJobAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testAccount}}
-	}
-	reviewer := func(c map[string]any) { c["email"] = testReviewSA }
-	reviewRun := func(c map[string]any) { c["fpr"] = []any{7} }
-	repoJobName := "fugaro-aurora-app-web"
-	reviewJobName := ReviewJobName("standard", "github", testAccount)
-
-	// The review job's account, reporting a per-repository job's name: the
-	// class is still the review one.
-	f := newFixtureWith(t, review)
-	id, err := f.verify(f.runToken(reviewRun), f.jobToken(reviewer), repoJobName)
+	// The profile job's account, reporting another job's name: the class is
+	// still the profile-job one, and the name is recorded and decides nothing.
+	f := newFixture(t)
+	const reported = "fugaro-aurora-app-web"
+	id, err := f.verify(f.runToken(), f.jobToken(), reported)
 	if err != nil {
-		t.Fatalf("Verify refused a review caller reporting another job's name: %v", err)
+		t.Fatalf("Verify refused a profile-job caller reporting another job's name: %v", err)
 	}
-	if id.JobClass != ClassReview {
-		t.Errorf("class = %q, want %q: the header is not the class", id.JobClass, ClassReview)
+	if id.JobClass != ClassProfileJob {
+		t.Errorf("class = %q, want %q: the header is not the class", id.JobClass, ClassProfileJob)
 	}
-	if id.Job != repoJobName {
+	if id.Job != reported {
 		t.Errorf("job = %q, want the name the caller reported: it is recorded and not decided from", id.Job)
 	}
-	if id.JobAccount != testReviewSA {
-		t.Errorf("job account = %q, want the verified account %q", id.JobAccount, testReviewSA)
-	}
 
-	// And the other way: a per-repository job's account reporting the review
-	// job's own name is still the repository class, and is not held to the
-	// review claim rule.
-	g := newFixtureWith(t, review)
-	id, err = g.verify(g.runToken(), g.jobToken(), reviewJobName)
-	if err != nil {
-		t.Fatalf("Verify refused a repository caller reporting the review job's name: %v", err)
+	// A review-only variant's account is no class any more: whatever job name
+	// it reports, it is not one of the installation's job accounts.
+	reviewer := func(c map[string]any) {
+		c["email"] = "fugaro-r-standard-github@" + testFirebase + serviceAccountDomainSuffix
 	}
-	if id.JobClass != ClassRepository {
-		t.Errorf("class = %q, want %q: the header is not the class", id.JobClass, ClassRepository)
-	}
-
-	// A deployment whose input puts one account in both sets is refused rather
-	// than admitted: the two classes do not have the same routes, and the
-	// refusal is the safe answer.
-	t.Run("an account in both sets", func(t *testing.T) {
-		h := newFixtureWith(t, func(c *AuthConfig) {
-			review(c)
-			c.ReviewJobAccounts = []ReviewJobAccount{{Email: testJobSA, Account: testAccount}}
-		})
-		_, err := h.verify(h.runToken(reviewRun), h.jobToken(), h.job)
-		if !errors.Is(err, ErrUnverifiedJob) {
-			t.Fatalf("err = %v, want ErrUnverifiedJob", err)
-		}
-		if !strings.Contains(err.Error(), "both") {
-			t.Errorf("err = %q, want it to say the account is in both sets", err)
-		}
-	})
-}
-
-// TestASharedAccountInTwoSetsIsRefusedWhole: a deployment that names one address
-// in the shared list and in either of the other two is refused rather than
-// admitted, and the lookups must not answer it with the wider class (B5.1).
-//
-// The shared class is read FIRST (verifyJob), so an address a deployment put in
-// two lists is answered by this branch wherever it appears — and what that
-// branch hands a caller is the calling profile's whole repository set
-// (pairShared) and, on the mint, the run's own write set. An account that is
-// also a per-repository job's would be served every repository its profile
-// serves rather than the one repository its own row names, and an account that
-// is also a review job's would be served the write set where the class it was
-// deployed for mints read-only. The crossing is the deployment's mistake and
-// this service cannot answer it, so the guard is a refusal and not a precedence.
-//
-// The constructor catches neither crossing: it holds each of the three job
-// lists to its own rules, and the overlap checks it does make belong to the
-// person list and the orchestrator list, which are the classes that reach other
-// routes. So this refusal is the only thing standing between such a deployment
-// and the wider class, which is why it is pinned here beside the review∧job one.
-func TestASharedAccountInTwoSetsIsRefusedWhole(t *testing.T) {
-	cases := map[string]struct {
-		names  string
-		config func(*AuthConfig)
-	}{
-		"a per-repository job's account": {
-			names: "a shared project job's and a per-repository job's",
-			config: func(c *AuthConfig) {
-				c.JobAccounts = []string{testJobSA, testSharedSA}
-			},
-		},
-		"a review job's account": {
-			names: "a shared project job's and a review job's",
-			config: func(c *AuthConfig) {
-				c.ReviewJobAccounts = []ReviewJobAccount{{Email: testSharedSA, Account: testAccount}}
-			},
-		},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			// The fixture's own shared row is the address the deployment named
-			// twice, so the caller below is verified as a shared account and it
-			// is the crossing alone that can refuse it.
-			f := newFixtureWith(t, tc.config)
-			_, err := f.verify(f.runToken(), f.jobToken(func(c map[string]any) { c["email"] = testSharedSA }), f.job)
-			if !errors.Is(err, ErrUnverifiedJob) {
-				t.Fatalf("err = %v, want ErrUnverifiedJob: the account is %s", err, tc.names)
-			}
-			if !strings.Contains(err.Error(), "both") {
-				t.Errorf("err = %q, want it to say the account is in both sets", err)
-			}
-			if !strings.Contains(err.Error(), tc.names) {
-				t.Errorf("err = %q, want it to name the crossing %q", err, tc.names)
-			}
-		})
+	if _, err := f.verify(f.runToken(), f.jobToken(reviewer), f.job); !errors.Is(err, ErrUnverifiedJob) {
+		t.Fatalf("err = %v, want a retired review account refused as ErrUnverifiedJob", err)
 	}
 }
 
@@ -1152,13 +948,7 @@ func TestVerifyRefusesForeignIDTokenEmail(t *testing.T) {
 		config func(*AuthConfig)
 	}{
 		"a per-repository job's account": {email: testJobSA},
-		"a shared project job's account": {email: testSharedSA},
-		"a review job's account": {
-			email: testReviewSA,
-			config: func(c *AuthConfig) {
-				c.ReviewJobAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testAccount}}
-			},
-		},
+		"the profile job's account":      {email: testReviewSA},
 	}
 	for class, cc := range classes {
 		t.Run(class, func(t *testing.T) {
@@ -1471,9 +1261,11 @@ func TestVerifyRefusesAnIDTokenThatIsNotValidYet(t *testing.T) {
 // differs from the configuration only in case must not put the caller's own
 // text there (review nit).
 func TestVerifyCarriesTheConfiguredAccountSpelling(t *testing.T) {
-	const configured = "Fugaro-Job@Aurora-Dev.iam.gserviceaccount.com"
-	f := newFixtureWith(t, func(c *AuthConfig) { c.JobAccounts = []string{configured} })
-	id, err := f.verify(f.runToken(), f.jobToken(), f.job)
+	const configured = "Fugaro-Review@Aurora-Dev.iam.gserviceaccount.com"
+	f := newFixtureWith(t, func(c *AuthConfig) {
+		c.MemberAccounts = []string{configured}
+	})
+	id, err := f.verify(f.runToken(), f.jobToken(func(c map[string]any) { c["email"] = strings.ToLower(configured) }), f.job)
 	if err != nil {
 		t.Fatalf("Verify refused the account's own address in another case: %v", err)
 	}
@@ -1489,7 +1281,9 @@ func TestVerifyCarriesTheConfiguredAccountSpelling(t *testing.T) {
 // Kelvin sign.
 func TestVerifyRefusesANonASCIIEmail(t *testing.T) {
 	const ascii = "kjob@aurora-dev.iam.gserviceaccount.com"
-	f := newFixtureWith(t, func(c *AuthConfig) { c.JobAccounts = []string{ascii} })
+	f := newFixtureWith(t, func(c *AuthConfig) {
+		c.MemberAccounts = []string{ascii}
+	})
 	_, err := f.verify(f.runToken(), f.jobToken(func(c map[string]any) {
 		c["email"] = "Kjob@aurora-dev.iam.gserviceaccount.com"
 	}), f.job)
@@ -1665,124 +1459,15 @@ func TestVerifyBoundsTheLaunchDayScan(t *testing.T) {
 	})
 }
 
-// The construction refuses a service that cannot check what it must check.
-// TestReviewAccountRefusalsNameTheAxisAndNotAnAccount is AK9's (SEC): four
-// sentences refuse a review job account this service cannot serve a call by,
-// and each of them says ACCOUNT AXIS and never "a Claude account". The
-// distinction is not a preference: since AK4 the axis's values include
-// config.AnthropicKeyAccount — the project's own Anthropic API key, which is
-// not an account — so a refusal telling an operator that what serves a review
-// call is a Claude account sends them to the accounts list for a fault that is
-// in the axis, and the refusal is what they have to act on.
-//
-// The four are the two AuthConfig refusals and the two the service makes with
-// the same table (NewServer): the same rows are configured twice in a deployment
-// — the verifier's own set and the service's — so the two files must refuse in
-// the same words and cannot be fixed one at a time.
-func TestReviewAccountRefusalsNameTheAxisAndNotAnAccount(t *testing.T) {
+func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	base := AuthConfig{
 		Project:         testProject,
 		FirebaseProject: testFirebase,
 		Audience:        testAudience,
-		JobAccounts:     []string{testJobSA},
+		GCPProject:      testFirebase,
 		Keys:            staticKeys{testKid: &testKey().PublicKey},
 		JobKeys:         staticKeys{testJobKid: &testKey().PublicKey},
 		Outcomes:        RTDBOutcomes{DB: &fakeDB{}},
-	}
-	for _, tc := range []struct {
-		name  string
-		rows  []ReviewJobAccount
-		wants string
-	}{
-		{
-			name:  "a review job account that names nothing",
-			rows:  []ReviewJobAccount{{Email: testReviewSA, Account: ""}},
-			wants: "no value on the account axis",
-		},
-		{
-			name: "one review job account bound to two values",
-			rows: []ReviewJobAccount{
-				{Email: testReviewSA, Account: testReviewAccount},
-				{Email: testReviewSA, Account: config.AnthropicKeyAccount},
-			},
-			wants: "bound to two values of the account axis",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			auth := base
-			auth.ReviewJobAccounts = tc.rows
-			_, err := NewAuthenticator(auth)
-			if err == nil {
-				t.Fatal("NewAuthenticator accepted a review job account it cannot serve a call by")
-			}
-			assertAxisSentence(t, "internal/credsvc/auth.go", err.Error(), tc.wants)
-		})
-	}
-
-	// The service's configuration is read back so the review rows can be
-	// varied against a configuration NewServer already accepted.
-	var captured *Config
-	newSvcWith(t, func(_ *svc, cfg *Config) {
-		captured = cfg
-	})
-	if captured == nil {
-		t.Fatal("the fixture handed the test no configuration")
-	}
-	for _, tc := range []struct {
-		name  string
-		rows  []ReviewJobAccount
-		wants string
-	}{
-		{
-			name:  "a review job account that names nothing",
-			rows:  []ReviewJobAccount{{Email: testReviewSA, Account: ""}},
-			wants: "no value on the account axis",
-		},
-		{
-			name: "one review job account bound to two values",
-			rows: []ReviewJobAccount{
-				{Email: testReviewSA, Account: testReviewAccount},
-				{Email: testReviewSA, Account: config.AnthropicKeyAccount},
-			},
-			wants: "bound to two values of the account axis",
-		},
-	} {
-		t.Run("NewServer: "+tc.name, func(t *testing.T) {
-			c := *captured
-			c.ReviewAccounts = tc.rows
-			_, err := NewServer(c)
-			if err == nil {
-				t.Fatal("NewServer accepted a review job account it cannot serve a call by")
-			}
-			assertAxisSentence(t, "internal/credsvc/server.go", err.Error(), tc.wants)
-		})
-	}
-}
-
-// assertAxisSentence holds one refusal sentence to AK9's rule: it names the
-// axis, and it does not say that what serves a review call is a Claude account.
-// The second half is the one that catches a copy left behind, which is the
-// mutation this task's own plan names.
-func assertAxisSentence(t *testing.T, file, sentence, wants string) {
-	t.Helper()
-	if !strings.Contains(sentence, wants) {
-		t.Errorf("%s's refusal does not name the axis: %q", file, sentence)
-	}
-	if strings.Contains(sentence, "Claude account") {
-		t.Errorf("%s's refusal says a review call is served by a Claude account: %q", file, sentence)
-	}
-}
-
-func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
-	base := AuthConfig{
-		Project:           testProject,
-		FirebaseProject:   testFirebase,
-		Audience:          testAudience,
-		JobAccounts:       []string{testJobSA},
-		Keys:              staticKeys{testKid: &testKey().PublicKey},
-		JobKeys:           staticKeys{testJobKid: &testKey().PublicKey},
-		Outcomes:          RTDBOutcomes{DB: &fakeDB{}},
-		SharedJobAccounts: []SharedJobAccount{sharedRow()},
 	}
 	cases := map[string]func(*AuthConfig){
 		"no project":          func(c *AuthConfig) { c.Project = "" },
@@ -1791,52 +1476,19 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 		"no keys":             func(c *AuthConfig) { c.Keys = nil },
 		"no job keys":         func(c *AuthConfig) { c.JobKeys = nil },
 		"no outcomes":         func(c *AuthConfig) { c.Outcomes = nil },
-		"an empty shared job account": func(c *AuthConfig) {
-			c.SharedJobAccounts = []SharedJobAccount{sharedRow(), {Email: ""}}
-		},
 		// The accounts are matched by an ASCII fold, so an address that is not
 		// ASCII could never be matched — verifyJob refuses a non-ASCII claim
 		// rather than folding it — and two entries that are one address in two
 		// cases make the spelling the audit line carries arbitrary. Both are
 		// configuration errors rather than gates that silently admit nobody.
 		"a job account that is not ASCII": func(c *AuthConfig) {
-			c.JobAccounts = []string{"Kob@aurora-dev.iam.gserviceaccount.com"}
+			c.MemberAccounts = []string{"Kob@aurora-dev.iam.gserviceaccount.com"}
 		},
 		"two job accounts that differ only in case": func(c *AuthConfig) {
-			c.JobAccounts = []string{testJobSA, strings.ToUpper(testJobSA)}
-		},
-		"a shared account that is not ASCII": func(c *AuthConfig) {
-			c.SharedJobAccounts = []SharedJobAccount{{Email: "Kob@aurora-dev.iam.gserviceaccount.com", Profile: testSharedProfile, Repos: []string{testSharedRepo}}}
+			c.MemberAccounts = []string{testJobSA, strings.ToUpper(testJobSA)}
 		},
 		"a job account with a space in it": func(c *AuthConfig) {
-			c.JobAccounts = []string{"fugaro job@aurora-dev.iam.gserviceaccount.com"}
-		},
-		// A shared job's row names the profile the class's binding is made
-		// against (B5.1, G21), and a row without one would answer a class
-		// whose pairing could name no profile at all — a configuration that
-		// binds nothing rather than one that refuses.
-		"a shared account that names no profile": func(c *AuthConfig) {
-			c.SharedJobAccounts = []SharedJobAccount{{Email: testSharedSA}}
-		},
-		"one shared account bound to two profiles": func(c *AuthConfig) {
-			c.SharedJobAccounts = []SharedJobAccount{
-				sharedRow(),
-				{Email: testSharedSA, Profile: "another-profile", Repos: []string{testSharedRepo}},
-			}
-		},
-		// A review job account names a value on the account axis, and the
-		// branch that refuses an empty one had no case until the axis grew its
-		// second value (AK4's config.AnthropicKeyAccount, which is not an
-		// account): the empty string is a credential no bundle holds, so a
-		// pairing that carried it could only refuse.
-		"a review job account that names nothing on the axis": func(c *AuthConfig) {
-			c.ReviewJobAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: ""}}
-		},
-		"one review job account bound to two values of the axis": func(c *AuthConfig) {
-			c.ReviewJobAccounts = []ReviewJobAccount{
-				{Email: testReviewSA, Account: testReviewAccount},
-				{Email: testReviewSA, Account: config.AnthropicKeyAccount},
-			}
+			c.MemberAccounts = []string{"fugaro job@aurora-dev.iam.gserviceaccount.com"}
 		},
 	}
 	for name, mutate := range cases {
@@ -1851,25 +1503,6 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	if _, err := NewAuthenticator(base); err != nil {
 		t.Fatalf("NewAuthenticator refused a complete configuration: %v", err)
 	}
-	// An empty shared set is not an incomplete configuration: an installation
-	// with no shared project job has none, and the set is the deployment's own
-	// document (FUGARO_SHARED_JOB_ACCOUNTS) — empty being the fail-closed
-	// state in which the class is refused whole, which is what every
-	// installation whose module renders it nowhere starts in.
-	noShared := base
-	noShared.SharedJobAccounts = nil
-	if _, err := NewAuthenticator(noShared); err != nil {
-		t.Fatalf("NewAuthenticator refused a configuration with no shared project jobs: %v", err)
-	}
-	// An empty PER-REPOSITORY set is the same statement one class over: the
-	// job model's switch retires every per-repository job (J5c), so an
-	// installation that serves its runs as shared ones has none of them, and
-	// the class is refused whole rather than the service refusing to start.
-	noPerRepo := base
-	noPerRepo.JobAccounts = nil
-	if _, err := NewAuthenticator(noPerRepo); err != nil {
-		t.Fatalf("NewAuthenticator refused a configuration whose per-repository jobs the job model's switch retired: %v", err)
-	}
 	// The CONVERGED state the switch leaves (J5c): every job table is empty, and
 	// the project the installation's accounts live in is spelled explicitly
 	// (GCPProject) — there is no row left that could spell it. The profile-job
@@ -1877,7 +1510,6 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	// serves a switched installation's runs: a service that could not derive it
 	// would refuse to start the installation the switch exists for.
 	converged := base
-	converged.JobAccounts, converged.SharedJobAccounts, converged.ReviewJobAccounts = nil, nil, nil
 	converged.GCPProject = testFirebase
 	auth, err := NewAuthenticator(converged)
 	if err != nil {
@@ -2319,7 +1951,6 @@ func TestVerifierIsNotGatedByTheJobTables(t *testing.T) {
 		name  string
 		email string
 	}{
-		{"a shared project job's account", testSharedSA},
 		{"a per-repository job's account", testJobSA},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2343,10 +1974,7 @@ func TestVerifierIsNotGatedByTheJobTables(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the run path refused a caller the verifier list admits: %v", err)
 			}
-			want := ClassRepository
-			if tc.email == testSharedSA {
-				want = ClassShared
-			}
+			want := ClassProfileJob
 			if id.JobClass != want {
 				t.Errorf("the run path answered the class %q, want %q", id.JobClass, want)
 			}
@@ -2386,7 +2014,7 @@ func TestVerifierIsNotGatedByTheJobTables(t *testing.T) {
 			Project:         testProject,
 			FirebaseProject: testFirebase,
 			Audience:        testAudience,
-			JobAccounts:     []string{testJobSA},
+			GCPProject:      testFirebase,
 			Keys:            f.keys,
 			JobKeys:         f.jobKeys,
 			Outcomes:        RTDBOutcomes{DB: f.db},
@@ -2762,7 +2390,6 @@ func TestServiceAccountRefusedAtIntakeAuth(t *testing.T) {
 		sa   string
 	}{
 		{"a job of this installation", testJobSA},
-		{"a shared project job's account", testSharedSA},
 		{"the credentials service's own shape, in another project", "some-machine@another-project.iam.gserviceaccount.com"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2771,7 +2398,7 @@ func TestServiceAccountRefusedAtIntakeAuth(t *testing.T) {
 				Project:          testProject,
 				FirebaseProject:  testFirebase,
 				Audience:         testAudience,
-				JobAccounts:      []string{testJobSA},
+				GCPProject:       testFirebase,
 				Keys:             f.keys,
 				JobKeys:          f.jobKeys,
 				Outcomes:         RTDBOutcomes{DB: f.db},

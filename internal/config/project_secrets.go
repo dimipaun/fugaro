@@ -112,7 +112,12 @@ func AllowedForProjectSecret(secrets map[string]ProjectSecret, name, repo string
 // reserved secret at all: name's own entry decides where the file carries one
 // ("absent or empty means nobody" stays true of a list someone wrote), and
 // where it carries none, D2's sweep applies to a name that is in project scope
-// by default, which is every repository.
+// by default, which is every repository. The claude-oauth names are the
+// exception: they reach every repository whatever an entry lists (D4203),
+// since an account's reach is the project's allow_repos. The prefix match also
+// answers true for a name no account declares: that is harmless, because the
+// token's own admission is checked where it is read, and a name with no secret
+// behind it grants nothing.
 //
 // It is the eligibility half of infra.ProjectSecretCandidate's answer — the
 // two legs that do not need an InstallationSpec — spelled once here so a
@@ -134,7 +139,7 @@ func AllowedForProjectSecret(secrets map[string]ProjectSecret, name, repo string
 // and their own allow_repos, which is the whole of its bound
 // (projectpolicy.DeriveAccounts).
 func ProjectSecretReaches(secrets map[string]ProjectSecret, name, repo string) bool {
-	if name == ProviderKeySecret {
+	if name == ProviderKeySecret || name == ClaudeOAuthToken || strings.HasPrefix(name, ClaudeOAuthTokenPrefix) {
 		return true
 	}
 	if _, listed := secrets[name]; listed {
@@ -149,13 +154,10 @@ func ProjectSecretReaches(secrets map[string]ProjectSecret, name, repo string) b
 // so its own rules already decide who may read them. Two of the four are not
 // swept in.
 //
-// The bare claude-oauth-token is the default Claude account's own token,
-// refused by name (claudeOAuthAccountRefusal in the CLI) until phase 5
-// replaces it, and only a project_secrets entry reaches it today; the whole
-// Claude OAuth namespace stays person-owned (design project-centric §7). A
-// *named* account's derived secret is not in ReservedSecrets at all; its
-// account's own allow_data_to stays its rule, as it already is on main (plan
-// Task 2.1 step 2, finding 12).
+// The bare claude-oauth-token and every claude-oauth-token-* name are not
+// swept in here: they stay out of ReservedSecrets' project scope, but
+// ProjectSecretReaches answers every repository for them (D4203), because a
+// Claude account has no list of repositories any more.
 //
 // bitbucket-token is the one name of that kind, and it is never swept in
 // (PerRepositorySecret, the owner's ruling of 2026-10-15); an operator who

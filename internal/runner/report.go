@@ -286,6 +286,9 @@ func verifyTable(rec *runstore.Record) string {
 			state, v.ExitCode, count, secsText(v.DurationS))
 		total += v.DurationS
 	}
+	if rec.FinalVerifyReused > 0 {
+		fmt.Fprintf(&b, "| final | %s | reused verify %d | | |\n", tableCode(inlineText(shortSHA(rec.HeadSHA))), rec.FinalVerifyReused)
+	}
 	b.WriteString("\n")
 	b.WriteString(verifyTimeLine(rec, total))
 	return b.String()
@@ -409,14 +412,14 @@ func ShardEnvText(r verify.Record, esc func(string) string) string {
 // no verify (budget exhausted, D3980) has no marked record, and an unmarked
 // file there is the agent's — trusting it would let a forged record make the
 // run read verified and flip a member pull request ready (R8, D3980).
-func runnerVerifiedTest(records []verify.Record, sha string) *verify.Record {
+func runnerVerifiedTest(records []verify.Record, sha, base string) *verify.Record {
 	only := make([]verify.Record, 0, len(records))
 	for _, r := range records {
 		if r.Runner {
 			only = append(only, r)
 		}
 	}
-	return latestVerifiedTest(only, sha)
+	return latestVerifiedTest(only, sha, base)
 }
 
 // wallClockSeconds is the run's elapsed time as its record states it: what
@@ -871,7 +874,16 @@ func cellText(s string) string {
 // test run on the final commit" is about, and a record the agent wrote to the
 // state directory never stands in for the runner's own (F26, R8).
 func testsLine(rec *runstore.Record) string {
-	last := runnerVerifiedTest(rec.Verify, rec.HeadSHA)
+	last := runnerVerifiedTest(rec.Verify, rec.HeadSHA, "")
+	if rec.FinalVerifyReused > 0 {
+		// The record holds no frozen base to rebuild the chain from, so the
+		// reuse the run recorded names the verify it trusted.
+		for i := range rec.Verify {
+			if v := &rec.Verify[i]; v.Runner && v.N == rec.FinalVerifyReused && v.HeadSHA == rec.HeadSHA {
+				last = v
+			}
+		}
+	}
 	if last == nil {
 		return "**Tests:** no recorded test run on the final commit\n\n"
 	}

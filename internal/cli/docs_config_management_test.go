@@ -472,9 +472,20 @@ const (
 // keys, whose owner is the `project` family, the command that carries the block
 // onto the policy node a run reads it from (D4130), so the named half of the
 // allowlist does not move and the rows without a writer move by the thirteen.
+// T1 of docs/cache-fallback-warm/ is the last mover, by two rows and by two: a
+// cache entry gains `rollover` and `warm` (F22), whose layer leaves
+// (`layer.profiles.*.cache.*.rollover` and `.*.warm`) the generic writer names,
+// so the registry and the named half of the allowlist move by the same two.
+//
+// T1 of docs/catalog-downloads-mirror/ then moved the registry by three rows and the
+// allowlist by none: an entry's downloads are the external files its Dockerfile reads, each
+// pinned by a checksum (R8), one row per member of a download —
+// `image_catalog.entries.*.downloads.*.url`, `.sha256` and `.sha512` — and their owner is
+// the `project` family, the catalog's own, so no name in the allowlist and no prefix of it
+// reaches the three.
 const (
-	cfmRegistryRows   = 576
-	cfmAllowlistNamed = 126
+	cfmRegistryRows   = 581
+	cfmAllowlistNamed = 128
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

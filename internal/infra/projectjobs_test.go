@@ -22,7 +22,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -1637,39 +1636,12 @@ profiles:
 				t.Errorf("the sentinel's review variant carries %s with no mount to name", runner.SecretEnvsVar)
 			}
 			if got, want := variant.ServiceAccount.AccountID, reviewServiceAccountID("standard", "github", config.AnthropicKeyAccount); got != want {
-				t.Errorf("the sentinel's review variant runs as %s, want %s — the name credsvc.ReviewJobAccountsFor derives the admitted account from", got, want)
+				t.Errorf("the sentinel's review variant runs as %s, want %s", got, want)
 			}
-			// The service's half, over the same installation: the policy node
-			// publish derives from this local config, judged by the one function
-			// that turns the axis into admitted accounts.
+			// The policy node publish derives from this local config.
 			accounts, err := projectpolicy.DeriveAccounts(profilesAsPolicy(lc.Profiles), lc.ClaudeAccounts, lc.ProjectSecrets, nil)
 			if err != nil {
 				t.Fatalf("DeriveAccounts over the test's own config: %v", err)
-			}
-			p := &projectpolicy.Policy{Version: projectpolicy.Version, Profiles: profilesAsPolicy(lc.Profiles), Accounts: accounts}
-			admitted := credsvc.ReviewJobAccountsFor(p, "proj-1234")
-			var want []credsvc.ReviewJobAccount
-			for _, a := range config.ProjectJobAccounts(lc.Profiles["standard"]) {
-				account := infraReviewAccount(a)
-				want = append(want, credsvc.ReviewJobAccount{
-					Email:   reviewServiceAccountID("standard", "github", account) + "@proj-1234.iam.gserviceaccount.com",
-					Account: account,
-				})
-			}
-			if !reflect.DeepEqual(admitted, want) {
-				t.Fatalf("ReviewJobAccountsFor = %v, want the variants the deployer built, %v", admitted, want)
-			}
-			// The sentinel's own entry, said by name: the key is served only where
-			// the service admits the caller, and this is the row that admits the
-			// sentinel's variant.
-			var found bool
-			for _, a := range admitted {
-				if a.Account == config.AnthropicKeyAccount {
-					found = true
-				}
-			}
-			if !found {
-				t.Errorf("the service admits no account for the project's own key: %v", admitted)
 			}
 			if _, ok := accounts[config.AnthropicKeyAccount]; !ok {
 				t.Errorf("the derived accounts block has no %s entry: the sentinel's list is what bounds which repositories the key may serve", config.AnthropicKeyAccount)
@@ -2414,14 +2386,14 @@ func TestProjectJobAccountsKnowsTheVariant(t *testing.T) {
 		wantSA := reviewServiceAccountID(j.Profile, j.Provider, reviewAccount(j.Account))
 		v, ok := review[wantName]
 		if !ok {
-			t.Errorf("the coding job %s has no review variant: the review set is %v, want %s among them (credsvc.ReviewJobName over the same triple)", name, sortedJobNames(review), wantName)
+			t.Errorf("the coding job %s has no review variant: the review set is %v, want %s among them", name, sortedJobNames(review), wantName)
 			continue
 		}
 		if v.Job != wantName || v.Profile != j.Profile || v.Provider != j.Provider || reviewAccount(v.Account) != reviewAccount(j.Account) {
 			t.Errorf("the review variant %s = %+v, want the coding job %s's own triple under the review suffix", wantName, v, name)
 		}
 		if v.ServiceAccount.AccountID != wantSA {
-			t.Errorf("the review variant %s runs as %s, want %s (credsvc.ReviewServiceAccountID)", wantName, v.ServiceAccount.AccountID, wantSA)
+			t.Errorf("the review variant %s runs as %s, want %s", wantName, v.ServiceAccount.AccountID, wantSA)
 		}
 		if prev, dup := seen[wantName]; dup {
 			t.Errorf("the review variants of %s and %s are one job: %s", prev, name, wantName)
@@ -2847,50 +2819,6 @@ func TestAddingAProfileKeepsTheImplicitReviewJob(t *testing.T) {
 	}
 }
 
-// TestTheDeployedImplicitReviewJobIsTheJobTheRunnerPlaces binds the two
-// spellings of the implicit review job to each other: the name this package
-// deploys (ImplicitReviewJobName, the key of project_review_jobs) and the job
-// the runner places a run in it by (runner.ProjectJobOfPolicy over the
-// published policy of a project that declares no profile).
-//
-// Nothing else holds them together, and drift is silent. The runner cannot
-// import this package (this package imports the runner for SecretEnvsVar) and
-// this package cannot call the runner's candidate, which is unexported, so the
-// triple is spelled twice: here as ImplicitReviewProfile, githubProvider and
-// config.ReviewVariantAccount(""), there as projectpolicy.DefaultProfileName,
-// gitprov.KindGitHub and config.ReviewVariantAccount(""). A profile renamed, a
-// provider swapped or an account spelled differently in one place and not the
-// other leaves the two computing different names, and the consequence is every
-// run of the deployed job halting in the runner's cannotPlaceJob — the
-// container is then a job the published policy does not compute. The runner's
-// own tests cannot see it: each compares its candidate against a third copy of
-// the same name.
-//
-// The policy is the one an installation that declares no profile publishes
-// (implicitReviewLC: no `profiles` block at all), which is the only shape this
-// job is deployed for and the one shape that makes it a project's only job.
-//
-// Mutations (each run and restored): spell the account differently in the
-// runner's implicitReviewCandidates, or stand the deployed job under another
-// profile (ImplicitReviewProfile), and this fails with the runner placing no
-// project job of the name the installation deploys.
-func TestTheDeployedImplicitReviewJobIsTheJobTheRunnerPlaces(t *testing.T) {
-	name := ImplicitReviewJobName(githubProvider)
-	deployed := projectReviewJobsFor(t, implicitReviewLC())
-	if _, ok := deployed[name]; !ok {
-		t.Fatalf("the profile-less installation deploys %v, want the implicit review job %s: this test is about the name it is deployed under", sortedJobNames(deployed), name)
-	}
-	profile, provider, account, ok := runner.ProjectJobOfPolicy(&projectpolicy.Policy{Version: projectpolicy.Version}, name)
-	if !ok {
-		t.Fatalf("the runner places a run in no project job named %s, and this installation deploys it: every run of that job stops in cannotPlaceJob, because its container is a job the published policy does not compute", name)
-	}
-	wantAccount := config.DefaultClaudeAccount + config.ReviewVariantSuffix
-	if profile != ImplicitReviewProfile || provider != githubProvider || account != wantAccount {
-		t.Errorf("the runner places %s as the job of (%s, %s, %s), want (%s, %s, %s): the profile-less policy's only project job is the one this installation deploys, under the provider and the account this job's own name is computed from",
-			name, profile, provider, account, ImplicitReviewProfile, githubProvider, wantAccount)
-	}
-}
-
 // TestImplicitReviewJobNeedsARecordedAppID: an installation with the credentials
 // service on that records no single github App ID gets no implicit GITHUB job,
 // and gets no error either.
@@ -2970,8 +2898,8 @@ func TestInstallationReviewTfvarsGolden(t *testing.T) {
 	if len(spec.ProjectJobs) != 0 {
 		t.Fatalf("the fixture's installation deploys the coding jobs %v, want none: the whole point of the implicit review job is a project that publishes no profile", sortedJobNames(spec.ProjectJobs))
 	}
-	if len(spec.ProjectReviewJobs) != len(ImplicitReviewProviders) {
-		t.Fatalf("the fixture's installation deploys the review jobs %v, want the implicit default job of each of %v", sortedJobNames(spec.ProjectReviewJobs), ImplicitReviewProviders)
+	if len(spec.ProjectReviewJobs) != 0 {
+		t.Fatalf("the fixture's installation deploys the review jobs %v, want none: no per-account job is planned (J5d-b15)", sortedJobNames(spec.ProjectReviewJobs))
 	}
 	svc, err := Credentials(lc, credentialsFixtureImage, nil)
 	if err != nil {

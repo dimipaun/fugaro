@@ -795,6 +795,41 @@ const CatalogReadConditionTitlePrefix = "fugaro-catalog-read-"
 // the build account saID, as the repository module sets it.
 func CatalogReadConditionTitle(saID string) string { return CatalogReadConditionTitlePrefix + saID }
 
+// MirrorBucketPrefix is the runs bucket area a catalog Dockerfile's downloads
+// are copied into (D4072): one object per pinned download at
+// mirror/<alg>/<hex>, beside the definition that names it. It is a prefix of
+// its own rather than part of CatalogBucketPrefix because the two are written
+// by different principals under different conditions: the definitions are the
+// operator's copy and a build only reads them, while a build creates a mirror
+// object the next build reads.
+const MirrorBucketPrefix = "mirror"
+
+// MirrorCondition is the condition of the build identity's two grants on the
+// downloads mirror: every copy under mirror/ of the runs bucket and nothing
+// else. One prefix clause, no slug and no file name — a copy is keyed by the
+// digest of its own bytes, so nothing about it follows the entry that names it
+// — and no clause reaches the bucket's root, where the managed marker lives.
+//
+// The build identity holds roles/storage.objectViewer under it (a build mounts
+// the copy a definition pins) and roles/storage.objectCreator (it writes the
+// one copy it did not find, at a name that is the digest of the bytes it
+// checked), and never a role that deletes: a copy pruned under a running build
+// is accepted (D4076), and a build that could delete could overwrite the copy
+// another build is reading (R3, D4077).
+func MirrorCondition(bucket string) string {
+	return projectBucketPrefixClause(bucket, MirrorBucketPrefix)
+}
+
+// MirrorConditionTitlePrefix is the fixed part of MirrorConditionTitle: a
+// caller that must recognise the title rather than build it
+// (internal/infra/tf reads a plan's condition titles) takes it from here, so
+// the two spellings cannot drift apart.
+const MirrorConditionTitlePrefix = "fugaro-mirror-"
+
+// MirrorConditionTitle is the title of the mirror condition of the build
+// identity saID, as the installation module sets it.
+func MirrorConditionTitle(saID string) string { return MirrorConditionTitlePrefix + saID }
+
 // ReportsReadPrefix is the runs bucket area the reports job reads: every
 // repository's run records, which is what its reports are built from. It is
 // the first of JobBucketPrefixes because that is where the records are, and a

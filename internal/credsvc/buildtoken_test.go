@@ -186,12 +186,10 @@ func buildSvc(t *testing.T, mutate func(*svc, *Config)) (*svc, *ghFake) {
 			Project:            testProject,
 			FirebaseProject:    testFirebase,
 			Audience:           testAudience,
-			JobAccounts:        []string{testJobSA},
+			GCPProject:         testFirebase,
 			Keys:               s.keys,
 			JobKeys:            s.jobKeys,
 			Outcomes:           RTDBOutcomes{DB: s.db},
-			SharedJobAccounts:  []SharedJobAccount{sharedRow()},
-			ReviewJobAccounts:  []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			VerifierAccounts:   []string{testVerifierSA},
 			PersonAccounts:     []string{testPersonAccount},
 			CoordinatorAccount: testCoordinatorAccount,
@@ -1000,9 +998,6 @@ func TestBuildProxyPairingResolvesTheRepositoryTheGrantRecorded(t *testing.T) {
 	s, up, token := buildProxySvc(t, func(_ *svc, cfg *Config) {
 		// The rows a deployment configures: the pairing resolves the slug from
 		// the repository the grant recorded and reads none of them.
-		cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{
-			Email: testBuildSA, Slug: bitbucketSlug(t, testBitbucketRepo), Repo: testCanonical(t, testBitbucketRepo),
-		})
 	})
 	if err := s.pairs.PutBuildPair(context.Background(), creds.BuildPair{
 		Identity:     testBuildSA,

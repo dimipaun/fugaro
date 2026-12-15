@@ -6008,14 +6008,10 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	//
 	// The account the slip names is the account THIS EXECUTION will call as,
 	// which is the job's own and not the repository's: a profile job's runs all
-	// claim the one shared account (identitywire.ProfileJobAccount, spec item 5);
-	// a shared project job the mapping does not name carries one account per
-	// (profile, provider, account) (gcp.ProjectServiceAccountID); and a
-	// per-repository job one per (slug, workflow) (gcp.ServiceAccountID). The claim is checked
-	// against the account the grant named (slipIsThisRuns, D1937), so naming
-	// the per-repository account for a shared execution writes a slip that run
-	// can never claim: it spends its model call on the refusal, the service
-	// keeps the slip as a grant nobody claimed, and FUGARO_SLIP sits on an
+	// claim the one shared account (identitywire.ProfileJobAccount, spec item 5).
+	// The claim is checked against the account the grant named (slipIsThisRuns,
+	// D1937), so a slip naming another account is one that run can never claim:
+	// it spends its model call on the refusal and FUGARO_SLIP sits on an
 	// execution it cannot open.
 	//
 	// A review on a profile job gets its slip like any run on one: it calls as
@@ -6025,7 +6021,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// judged by the gate below. It has no address to ask with — its variant carries one from its own
 	// deployment, and credentialsServiceLaunchEnv writes none here — and no
 	// account either arm below could name: a review-only variant's own account
-	// is credsvc.ReviewServiceAccountID's, deployed by internal/infra beside
+	// is the one internal/infra deploys beside
 	// the coding job, so a slip granted for either derivation would be one
 	// that job can never claim.
 	if !deployedReview {
