@@ -465,9 +465,7 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 // It is a set of its own rather than entries in ProjectJobs', and that is load
 // bearing: the coding set is `config.ProjectJobAccounts`' axis read once (the
 // one function the deployer, the launcher and the runner compute it with), and
-// every consumer of that set — the credentials service's admitted accounts
-// (credsvc.ReviewJobAccountsFor derives the variants FROM the axis, not from a
-// second job set), doctor's census, the golden plan's count of `module.project`
+// every consumer of that set — doctor's census, the golden plan's count of `module.project`
 // instances — would see a doubled axis if the variants were in it. The root
 // deploys this map as a module instance of its own, with the installation's
 // secrets deliberately NOT handed in (roots/installation/main.tf): a variant
@@ -495,9 +493,8 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 // (credentialsServiceLaunchEnv's rule, read here off the same local config).
 //
 // A variant's name, service account and account segment are
-// credsvc.ReviewJobName's and credsvc.ReviewServiceAccountID's, over the axis
-// spelled the way the policy speaks it: the one spelling the service admits a
-// caller by. Its mounts, resources and timeout are its coding twin's — it
+// reviewJobName's and reviewServiceAccountID's, over the axis spelled the way
+// the policy speaks it. Its mounts, resources and timeout are its coding twin's — it
 // serves the same profile, over the same repositories, and it reaches the same
 // buckets (F15 records that reach: a review job writes one run's record and
 // artifact, and the whole of runs/ is more than that; the owner accepted it on
@@ -520,10 +517,9 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 // github and of 2026-11-14 for bitbucket): a project that publishes no profiles
 // deploys no shared coding job, so no variant above covers it, and
 // `fugaro review --pr N` would have nothing to run a review on for any of its
-// repositories. Each is a job of the project rather than of a profile — the
-// credentials service pairs a review by the repository and the policy's
-// admissions (credsvc.ReviewJobAccountsFor), not by the job it ran on — so one
-// job per provider serves every repository of that provider the service admits.
+// repositories. Each is a job of the project rather than of a profile — a
+// review is placed by its run identity's claims, not by the job it ran on — so
+// one job per provider serves every repository of that provider.
 func ProjectReviewJobs(lc *localcfg.Config, bucket string, vertex bool) (map[string]ProjectJob, error) {
 	return projectReviewJobs(lc, bucket, vertex, nil)
 }
@@ -626,8 +622,7 @@ func reviewVariant(lc *localcfg.Config, j ProjectJob) ProjectJob {
 	// writes the default account as the empty string (config.ProjectJobAccounts)
 	// and the review job holds no token of its own to join, so the mapping
 	// config.ProjectJobTokenAccount makes for the token-carrying entries is made
-	// here for the variant's name — the same mapping, and the same account name,
-	// credsvc.ReviewJobAccountsFor computes the admitted set with.
+	// here for the variant's name — the same mapping and account name.
 	account := ReviewVariantAccount(j.Account)
 	saID := reviewServiceAccountID(j.Profile, j.Provider, account)
 	env := maps.Clone(j.Env)

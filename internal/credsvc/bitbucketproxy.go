@@ -342,7 +342,7 @@ func proxyIdentity(id Identity, claims identitywire.RunScope) gitproxy.Identity 
 		// that says why without reading a pack. A review run's is the claims'
 		// own answer, for the reason the repository is theirs: it runs on an
 		// ordinary profile job, which the class cannot speak for.
-		ReadOnly: id.JobClass == ClassReview || buildCall(id) || claims.Purpose.ReadOnly(),
+		ReadOnly: buildCall(id) || claims.Purpose.ReadOnly(),
 	}
 }
 

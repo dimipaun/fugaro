@@ -38,6 +38,10 @@
 #     var.catalog_check's repositories and the conditions that input carries:
 #     the repositories whose catalog entries this project builds, which is
 #     nobody else's.
+#   - objectViewer and objectCreator under one mirror/ condition of the runs
+#     bucket, which is the downloads mirror a build copies a pinned download
+#     into (R3, D4072): a copy the build finds is read, a copy it does not find
+#     is written once, and nothing here deletes or overwrites one.
 #   - roles/logging.logWriter at the project, without which a build that names
 #     a user-specified service account is refused or loses its step logs
 #     (modules/repo/build.tf's `build` row held it too). It is the ONE
@@ -177,9 +181,10 @@ resource "google_artifact_registry_repository_iam_member" "build_identity_ghcr_r
 
 # The rest of a catalog build's own steps, which stopped being a repository
 # build account's when B6 moved the build onto this identity: the copied
-# definitions a build reads and the record it writes. Without them every catalog
-# build — the operator's and the nightly check's alike — fails on the first step
-# that reaches one of them, because those steps run as the identity and it holds
+# definitions a build reads, the record it writes, and the downloads mirror it
+# reads and copies into (R3, D4072). Without them every catalog build — the
+# operator's and the nightly check's alike — fails on the first step that
+# reaches one of them, because those steps run as the identity and it holds
 # nothing of the runs bucket. The third thing that account held, the provider
 # credential the build cloned with, is not this account's any more and not any
 # account's: the build fetches it from the credentials service (IS8, D3330).
@@ -236,6 +241,53 @@ resource "google_storage_bucket_iam_member" "build_identity_records" {
   condition {
     title      = var.catalog_check.records_condition.title
     expression = var.catalog_check.records_condition.expression
+  }
+}
+
+# The downloads mirror (R3, D4072): the copies a catalog build's Dockerfile
+# downloaded, kept at mirror/<alg>/<hex> of the runs bucket so that a build
+# behind the same pin does not fetch the same bytes again. A build reads a copy
+# it or another build already wrote and writes the one it did not find, which
+# is objectViewer and objectCreator — never objectUser or objectAdmin, and
+# never a role that deletes: a copy is immutable, so a build that could remove
+# or overwrite one could make every build behind that pin run different bytes
+# than the definition names, which is the whole of what the pin is for
+# (D4077).
+#
+# The condition is the input's own (var.catalog_check.mirror_condition), like
+# the definitions read above and for the same reason: its bytes are
+# internal/infra's to build (gcp.MirrorCondition) and the plan review's to read,
+# byte for byte. It names mirror/ of the runs bucket and nothing else, so
+# neither grant reaches a definition, a record, a run's own objects or the
+# managed marker at the bucket's root.
+#
+# The count is the input's third condition, which an installation applied at
+# the release behind does not carry: without it a plan of that installation
+# would bind the two roles unconditioned, which is a reach over the whole runs
+# bucket, so nothing is planned until `fugaro update` writes the key.
+resource "google_storage_bucket_iam_member" "build_identity_mirror_read" {
+  count = local.credentials_service_on && var.catalog_check != null && var.catalog_check.mirror_condition != null ? 1 : 0
+
+  bucket = google_storage_bucket.runs.name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.build_identity[0].member
+
+  condition {
+    title      = var.catalog_check.mirror_condition.title
+    expression = var.catalog_check.mirror_condition.expression
+  }
+}
+
+resource "google_storage_bucket_iam_member" "build_identity_mirror_create" {
+  count = local.credentials_service_on && var.catalog_check != null && var.catalog_check.mirror_condition != null ? 1 : 0
+
+  bucket = google_storage_bucket.runs.name
+  role   = "roles/storage.objectCreator"
+  member = google_service_account.build_identity[0].member
+
+  condition {
+    title      = var.catalog_check.mirror_condition.title
+    expression = var.catalog_check.mirror_condition.expression
   }
 }
 

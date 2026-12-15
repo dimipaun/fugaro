@@ -951,9 +951,8 @@ ceiling is decided.
    `JobAccounts` alone, `internal/credsvc/workspace.go`:514 — so the two account classes the
    member's own installation decides from its own published policy are not asked: the shared-job
    gate that refuses a shared project job whole under Global Constraint 6
-   (`verifyJob`, `internal/credsvc/auth.go`:682) and the review class, which the installation admits
-   for its own account's pairing alone (`pairReview`, `internal/credsvc/review.go`:330;
-   `offeredToReview`, `internal/credsvc/cascade.go`:139). An account the owner's table names is
+   (`verifyJob`, `internal/credsvc/auth.go`:682) and the review class, which the installation admitted
+   for its own account's pairing alone and the service no longer has (J5d-b14a3). An account the owner's table names is
    therefore a per-repository job here whatever the member's own service would call it, and it is
    served the pool on every repository the member's own lists name. This is not a missing read: the
    owner's table is the deployment's whole caller rule by design (§4 — a member's own file cannot

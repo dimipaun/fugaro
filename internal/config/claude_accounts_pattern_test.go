@@ -41,30 +41,3 @@ func TestAccountAllowDataToRefusesWildcardOwner(t *testing.T) {
 		t.Errorf("a three-segment allow_data_to entry = %+v, want one refusal", ps)
 	}
 }
-
-// TestAccountAllowsDataMatchesPattern: AllowsData is the secret lists' matcher
-// (matchRepoPattern), so an account's reach answers a pattern the way
-// project_secrets' does: case-folded, "*" inside a segment and never across
-// "/", and a literal owner segment. A repository the pattern does not cover is
-// not admitted, which is the fail-closed direction the published reach keeps.
-func TestAccountAllowsDataMatchesPattern(t *testing.T) {
-	for _, tc := range []struct {
-		why     string
-		pattern string
-		repo    string
-		want    bool
-	}{
-		{"a workspace pattern admits a repository of the workspace", "ws/*", "ws/app", true},
-		{"and is case-folded", "WS/*", "ws/app", true},
-		{"a segment pattern admits the family it names", "ws/api-*", "ws/api-v1", true},
-		{"a repository outside the workspace is not admitted", "ws/*", "other/app", false},
-		{`a pattern never crosses "/"`, "ws/*", "ws/team/app", false},
-		{"a literal entry is still exact", "ws/app", "ws/app", true},
-		{"and admits nothing else", "ws/app", "ws/other", false},
-	} {
-		a := ClaudeAccount{AllowDataTo: []string{tc.pattern}}
-		if got := a.AllowsData(tc.repo); got != tc.want {
-			t.Errorf("%s: AllowsData(%q) with allow_data_to [%s] = %v, want %v", tc.why, tc.repo, tc.pattern, got, tc.want)
-		}
-	}
-}

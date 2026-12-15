@@ -207,17 +207,6 @@ model_routing:
       - {kind: anthropic, admit: [other/repo]}
 `
 
-// craftFixtureElsewhere is the fixture world whose routing table serves another
-// repository: the checkout names aurora/api as its origin and the table admits
-// only other/repo, so the project publishes a table that is not in force for
-// these runs.
-func craftFixtureElsewhere(t *testing.T) string {
-	t.Helper()
-	orig := craftFixtureBody(t, craftLocalExtra+craftRoutingTableElsewhere)
-	testutil.Git(t, ".", "remote", "add", "origin", "https://github.com/aurora/api.git")
-	return orig
-}
-
 // craftFixtureBody is the world every craft fixture builds, from the text
 // appended to the installation's own config.
 func craftFixtureBody(t *testing.T, body string) string {
@@ -354,25 +343,6 @@ func TestCraftLsTheThreeLayers(t *testing.T) {
 // model by it (chainRoutingGate, infra.ChainPlanFor).
 func TestCraftLsOnTheBridgeShowsNoChainProblem(t *testing.T) {
 	craftFixtureBridge(t)
-	out, errOut, err := execute(t, "craft", "ls")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	jsOut, _, err := execute(t, "craft", "ls", "--json")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, jsOut)
-	}
-	craftLsOnTheReleaseOneBridge(t, out, errOut, jsOut)
-}
-
-// TestCraftLsWhereTheTableServesAnotherRepo is the same read on the second state
-// that means the same thing: the project publishes a table, and every source of
-// it is admitted to another repository (D3182, D3196), so no entry of it governs
-// these runs. The read's answer is the one above's, row for row, because the
-// question it asks first is the gate's own — whether the table serves this
-// repository — and not whether a table exists at all.
-func TestCraftLsWhereTheTableServesAnotherRepo(t *testing.T) {
-	craftFixtureElsewhere(t)
 	out, errOut, err := execute(t, "craft", "ls")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)

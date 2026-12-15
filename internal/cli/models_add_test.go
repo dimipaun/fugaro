@@ -577,8 +577,8 @@ func TestModelsAddCreatesTheOpenRouterRouteForACatalogModel(t *testing.T) {
 	if r.Kind != "anthropic-compat" || r.BaseURL != "https://openrouter.ai/api" || r.Auth != "bearer" || r.Secret != "openrouter-api-key" {
 		t.Errorf("the route is %+v, want OpenRouter's kind, endpoint, auth and key name", r)
 	}
-	if !slices.Equal(r.AllowDataTo, []string{"*"}) || !slices.Equal(r.Models, []string{id}) {
-		t.Errorf("the route allows %v and claims %v, want [*] and [%s]", r.AllowDataTo, r.Models, id)
+	if len(r.AllowDataTo) != 0 || !slices.Equal(r.Models, []string{id}) {
+		t.Errorf("the route allows %v and claims %v, want no list and [%s]", r.AllowDataTo, r.Models, id)
 	}
 	if !strings.Contains(out, "fugaro secrets set openrouter-api-key") {
 		t.Errorf("the add does not name the key to store:\n%s", out)
@@ -595,12 +595,25 @@ func TestModelsAddCreatesTheOpenRouterRouteForACatalogModel(t *testing.T) {
 	if len(entry.Chain) != 1 || entry.Chain[0].Kind != routing.KindProvider || entry.Chain[0].Provider != "openrouter" {
 		t.Errorf("the entry's chain is %+v, want the route the model was claimed on", entry.Chain)
 	}
-	if !slices.Equal(entry.Chain[0].Admit, []string{"*"}) {
-		t.Errorf("the entry admits %v, want the route's own allow_data_to, which here is every repository", entry.Chain[0].Admit)
+	if len(entry.Chain[0].Admit) != 0 {
+		t.Errorf("the entry admits %v, want no list", entry.Chain[0].Admit)
 	}
 	// The key's value is the owner's own to store, and the claim reaches a run
 	// through the checkout's deploy: the two things this write cannot do.
 	if !strings.Contains(modelsAddLastLine(out), "fugaro update in a checkout") {
 		t.Errorf("the add does not end with what is still the owner's:\n%s", out)
+	}
+}
+
+func TestModelsAddWritesNoList(t *testing.T) {
+	_, path := modelsWriteHomeWith(t, "")
+	if out, _, err := execute(t, "models", "add", "deepseek/deepseek-v4.1-flash"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got := readFileString(t, path)
+	for _, list := range []string{"allow_data_to", "admit"} {
+		if strings.Contains(got, list) {
+			t.Errorf("the add wrote a %s list:\n%s", list, got)
+		}
 	}
 }

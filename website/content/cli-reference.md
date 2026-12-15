@@ -7955,7 +7955,7 @@ machine's project config:
 
     fugaro project repos set acme/app --workflows web,docs
     fugaro project repos set --job-profile gpu --provider github --cpu 4 \
-        --memory 8Gi --timeout-class 12h --secrets acme-db --allow-repos acme/app
+        --memory 8Gi --timeout-class 12h --secrets acme-db
 
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
@@ -7965,8 +7965,8 @@ list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
 A job profile is what a Cloud Run job is deployed as, addressed by name
-(D1163): the seven keys are provider, cpu, memory, timeout_class, secrets,
-allow_repos and claude_accounts, and the flags below write them. The block is
+(D1163): the keys are provider, cpu, memory, timeout_class, secrets and
+claude_accounts, and the flags below write them. The block is
 created when the config does not hold one under that name, and a NEW profile
 must name its own --provider: a profile with no provider is one no job of it can
 be deployed, and fugaro project policy publish refuses such a policy.
@@ -7986,7 +7986,7 @@ The write and the publish are one act, through the same chain fugaro settings
 set runs for a key it writes: the keys land in this machine's project config and
 the policy node they are served from is published by this same command, so no
 second command is needed. A repository's workflows selection is a key the
-generic writer spells too; a profile's seven keys are not, and the generic path
+generic writer spells too; a profile's keys are not, and the generic path
 refuses them and names this command's family instead (D853). --no-apply saves
 the write and leaves the publish to fugaro apply.
 
@@ -7999,7 +7999,6 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--allow-repos` | stringSlice | `[]` | no | profiles.NAME.allow_repos: the repositories the profile serves, comma-separated; the list is written whole |
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this write would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--claude-accounts` | stringSlice | `[]` | no | profiles.NAME.claude_accounts: the Claude accounts the profile serves, comma-separated; the list is written whole |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |

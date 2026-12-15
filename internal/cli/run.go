@@ -5987,7 +5987,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// judged by the gate below. It has no address to ask with — its variant carries one from its own
 	// deployment, and credentialsServiceLaunchEnv writes none here — and no
 	// account either arm below could name: a review-only variant's own account
-	// is credsvc.ReviewServiceAccountID's, deployed by internal/infra beside
+	// is the one internal/infra deploys beside
 	// the coding job, so a slip granted for either derivation would be one
 	// that job can never claim.
 	if !deployedReview {

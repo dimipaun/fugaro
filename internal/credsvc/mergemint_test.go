@@ -453,7 +453,6 @@ func TestMergeMintRefusesARunAccountAsItsDaemon(t *testing.T) {
 			FirebaseProject:      testFirebase,
 			Audience:             testAudience,
 			GCPProject:           testFirebase,
-			ReviewJobAccounts:    []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			VerifierAccounts:     []string{testVerifierSA},
 			PersonAccounts:       []string{testPersonAccount},
 			LauncherAccounts:     []string{testLauncherAccount},

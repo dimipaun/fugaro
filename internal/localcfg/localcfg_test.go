@@ -1478,7 +1478,7 @@ func TestClaudeAccountsDecodeStrict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := c.ClaudeAccounts["acme-personal"]; !a.AllowsData("dimipaun/fugaro") || a.AllowsData("someone/else") {
+	if a := c.ClaudeAccounts["acme-personal"]; !a.AllowsData("dimipaun/fugaro") {
 		t.Errorf("decoded claude account = %+v", a)
 	}
 	if _, err := Parse([]byte(strings.Replace(good, "allow_data_to:", "secret: claude-oauth-token-acme-personal\n    allow_data_to:", 1))); err == nil {

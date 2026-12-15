@@ -325,7 +325,7 @@ func routingMigration(lc *localcfg.Config, cfgs, written map[string]*config.Conf
 		in.ViaModels = lc.Routing.Claude.Models
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.ClaudeAccounts)) {
-		in.Accounts = append(in.Accounts, routing.Account{Name: name, AllowDataTo: lc.ClaudeAccounts[name].AllowDataTo})
+		in.Accounts = append(in.Accounts, routing.Account{Name: name})
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		if cfg := cfgs[name]; cfg != nil {
@@ -374,23 +374,12 @@ func routingPools(lc *localcfg.Config) []routing.Pool {
 	return out
 }
 
-// routingProviders is the installation's provider keys, by name: the admission
-// MG1 writes into a chain's provider sources is the provider's own
-// `allow_data_to`, and a key written with none admits every repository
-// (config.ModelProvider.AllowsData).
+// routingProviders is the installation's provider keys, by name. Every key
+// serves every admitted repository, so no list is passed (D4200).
 func routingProviders(lc *localcfg.Config) []routing.Provider {
 	out := make([]routing.Provider, 0, len(lc.Providers))
 	for _, name := range slices.Sorted(maps.Keys(lc.Providers)) {
-		p := lc.Providers[name]
-		out = append(out, routing.Provider{
-			Name: name,
-			// The key written with nothing under it and the key never written
-			// decode to the same nil slice, and ModelProvider's own reader is
-			// what tells them apart: only a written-but-empty list answers
-			// false to both questions.
-			AllowDataTo:        slices.Clone(p.AllowDataTo),
-			AllowDataToWritten: p.AllowDataTo == nil && !p.OpenToEveryRepo(),
-		})
+		out = append(out, routing.Provider{Name: name})
 	}
 	return out
 }
