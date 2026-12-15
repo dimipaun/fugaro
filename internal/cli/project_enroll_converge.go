@@ -1163,6 +1163,9 @@ func reposEnrolmentDeployed(plan reposEnrolment, stages map[string]initflow.Stag
 		pluginwire.Printable(plan.canonical), state, detail, plan.ownerName)
 }
 
+// reposAddDoorName is the enrolment's door, which runs update's preamble.
+const reposAddDoorName = "project repos add"
+
 // reposEnrolmentRunStages invokes the Policy, Installation and Repository
 // stages in-process, the way `fugaro accounts add` invokes its own
 // (accountsAddRunStages, spec §2.5). The order is the registered order and not
@@ -1178,7 +1181,7 @@ func reposEnrolmentDeployed(plan reposEnrolment, stages map[string]initflow.Stag
 // cmd.OutOrStdout() directly — the policy stage's diff — cannot land on the
 // answer.
 func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old []byte) (map[string]initflow.StageResult, error) {
-	o := &initOptions{door: "project repos add", yes: true, nonInteractive: true, asJSON: true, noBuild: true}
+	o := &initOptions{door: reposAddDoorName, yes: true, nonInteractive: true, asJSON: true, noBuild: true}
 	r := newInitRun(cmd, o)
 	// The caller's account, not a second one (CL7a): the stages print one line
 	// each through the reporter this command opened, and the run's own output —
@@ -1204,6 +1207,7 @@ func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepR
 		return nil, err
 	}
 	e := &initEngine{r: r, lc: lc, spec: spec, path: path, old: old}
+	e.createDefaultProfiles(ctx)
 	answer := cmd.OutOrStdout()
 	cmd.SetOut(cmd.ErrOrStderr())
 	opts := e.options()

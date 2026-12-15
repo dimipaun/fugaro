@@ -105,7 +105,7 @@ type jobModelSkip struct {
 // a catalog build, and it runs before the installation stage that fills them in.
 func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	r, o := e.r, e.r.o
-	if e.lc == nil || o.doorName() != updateDoor.name || o.planOnly || o.forget || o.printVars {
+	if e.lc == nil || !o.runsUpdatePreamble() || o.planOnly || o.forget || o.printVars {
 		return
 	}
 	views := e.jobModelViews(ctx)
