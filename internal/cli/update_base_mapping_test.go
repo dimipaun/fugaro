@@ -28,18 +28,21 @@ func baseMappingEngine(t *testing.T, yaml string, wf map[string]string, cat *con
 	return e
 }
 
-func TestUpdateMapsNoBaseEntry(t *testing.T) {
+// TestUpdateRecordsNoPlainWorkflowKey: a workflow whose own file picks no entry
+// is not recorded at all, and the key an earlier update wrote for it is dropped
+// (D3931 as D4193 amends it). The launch resolves such a workflow's entry from
+// the project's own repository map or the catalog's marked default, so a key
+// naming the same entry would be a second answer to one question — and a key
+// naming another entry is one no launch reads any more.
+//
+// The name of this test was TestUpdateMapsNoBaseEntry while the rule was "drop
+// the key only where the launch would place the workflow on the base entry":
+// that verdict is gone with workflowRunsTheBaseJobImage (T6).
+func TestUpdateRecordsNoPlainWorkflowKey(t *testing.T) {
 	views := []repoView{jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil)}
-	_, mappings, dropped, _, _ := jobModelPlans(views, jobModelInput{
-		OnBase: func(repoView, config.Workflow) bool { return true },
-	})
+	_, mappings, dropped, _, _ := jobModelPlans(views, jobModelInput{})
 	if len(mappings) != 0 || len(dropped) != 1 || dropped[0].Entry != config.DefaultCatalogEntry {
-		t.Errorf("mappings %v, dropped %v: want the base workflow dropped and none recorded", mappings, dropped)
-	}
-	// Where a launch would not place it on base, the mapping is kept.
-	_, mappings, dropped, _, _ = jobModelPlans(views, jobModelInput{})
-	if len(mappings) != 1 || len(dropped) != 0 {
-		t.Errorf("mappings %v, dropped %v: want the mapping kept without a base verdict", mappings, dropped)
+		t.Errorf("mappings %v, dropped %v: want no mapping recorded and the plain workflow's key dropped", mappings, dropped)
 	}
 }
 
@@ -66,21 +69,31 @@ func TestUpdateDeletesBaseMappingsFromThePublishedMap(t *testing.T) {
 	node := &projectpolicy.Policy{WorkflowImages: projectpolicy.WorkflowImages{
 		baseKeyPlain: config.DefaultCatalogEntry, "bitbucket/acme/o/web": "docker-x",
 	}}
-	e.dropBaseMappings([]jobModelMapping{{Provider: "bitbucket", Repo: "acme/plain", Workflow: "web", Entry: config.DefaultCatalogEntry}}, node)
+	e.dropRedundantMappings([]jobModelMapping{{Provider: "bitbucket", Repo: "acme/plain", Workflow: "web", Entry: config.DefaultCatalogEntry}}, node)
 	got := workflowImagesForPublish(e.lc, node.WorkflowImages)
 	if len(got) != 1 || got["bitbucket/acme/o/web"] != "docker-x" {
 		t.Errorf("the publisher would write %v, want only the other entry's key", got)
 	}
 }
 
-func TestUpdateKeepsMarkedDefaultMapping(t *testing.T) {
+// TestUpdateDropsAKeyTheResolverAnswers: a key naming the entry the resolver
+// answers anyway is dropped, whatever entry it names (D3931 as D4193 amends
+// it). The catalog marks `tools` default here, so a launch resolves `tools` for
+// this workflow without a key — the key is the same answer written twice, and
+// the migration's own record is the config the launch reads, never a map a
+// person has to keep in step with the catalog.
+//
+// The name of this test was TestUpdateKeepsMarkedDefaultMapping while the rule
+// was "keep the key where the launch's answer and the key agree": agreement is
+// what makes the key redundant now (T6).
+func TestUpdateDropsAKeyTheResolverAnswers(t *testing.T) {
 	e := baseMappingEngine(t, jobModelPlainYAML, map[string]string{baseKeyPlain: "tools"},
 		&config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}})
 
 	e.migrateJobModelImages(t.Context())
 
-	if got := e.lc.WorkflowImages[baseKeyPlain]; got != "tools" {
-		t.Errorf("the marked default's key is %q, want tools kept", got)
+	if got, ok := e.lc.WorkflowImages[baseKeyPlain]; ok {
+		t.Errorf("the key is %q, want it dropped: the launch resolves tools from the catalog's marked default without one", got)
 	}
 }
 

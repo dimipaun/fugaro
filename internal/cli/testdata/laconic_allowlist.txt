@@ -239,7 +239,6 @@
 "note: this machine's project config names no image catalog, so the entry %s is not checked against one here: a job of %s runs that entry's image once fugaro update has published it, and fugaro image ls lists the entries this project has\n"
 "this project's image catalog has no entry named %s, so the mapping would put %s on an image nothing describes: fugaro image add %s writes the entry, and fugaro image ls lists the entries the project has"
 "note: this machine's project config names no repo-to-image map of its own, so this file states the project's map from here on: the map the project serves today is carried into it, and this mapping is added to that"
-"the repository %s runs the catalog entry %s from now on: the mapping is in this machine's project config, and fugaro update publishes it (repo_images)\n"
 "the repository %s is not enrolled at a provider this installation serves: name it as provider/owner/name (github/acme/app), or enroll it with 'fugaro project repos add'"
 "    nothing is built and no job moves until one of the three choices is named: %s=fork builds a new image for this key and moves only this repository's job; %s=adopt=<repository> moves this repository onto an image listed above; %s=pin keeps the image it is on and changes nothing\n"
 "%s changed since the gate read it (another build recorded meanwhile); not overwriting it: the next image check compares that record with latest"

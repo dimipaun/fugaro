@@ -62,6 +62,11 @@ type jobModelMapping struct {
 	Canonical string
 	Workflow  string
 	Entry     string
+	// Named is the entry the workflow's own image_name: already names, "" when
+	// it names none: the file of a workflow that pins its entry needs no line
+	// from jobModelLines, because the mapping is only the record the deployer
+	// reads (D4195) and there is nothing to add.
+	Named string
 	// Cleanup is what the workflow's own fugaro.yaml drops or changes once the
 	// mapping is what decides its image, with the values it carries. A workflow
 	// that newly maps (AS6) is owed none: it states no image definition of its
@@ -79,9 +84,6 @@ type jobModelInput struct {
 	RepoImages     map[string]string
 	FromRepoImages bool
 	Backend        catalog.Backend
-	// OnBase answers whether a launch would place a workflow on the base job
-	// with no key (D3930, R1); nil answers no, and the mapping is kept.
-	OnBase func(v repoView, w config.Workflow) bool
 }
 
 // jobModelSkip is one workflow the migration could not map, with the reason it
@@ -132,12 +134,8 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 		RepoImages:     images,
 		FromRepoImages: fromRepoImages,
 		Backend:        catalog.Backend(e.lc.Backend()),
-		OnBase: func(v repoView, w config.Workflow) bool {
-			ok, err := workflowRunsTheBaseJobImage(e.lc, p, w, v.Provider, v.Repo)
-			return err == nil && ok
-		},
 	})
-	e.dropBaseMappings(baseKeys, p)
+	e.dropRedundantMappings(baseKeys, p)
 	for _, s := range skips {
 		r.warn(fmt.Sprintf("%s: workflows.%s keeps the image it runs today (%s)", pluginwire.Printable(s.Repo), pluginwire.Printable(s.Workflow), s.Reason))
 	}
@@ -198,6 +196,13 @@ func (e *initEngine) jobModelLines(mappings []jobModelMapping, entries, added in
 	var order []string
 	byRepo := map[string][]string{}
 	for _, m := range mappings {
+		// A workflow whose own file already names this entry is owed no line:
+		// the mapping is only the record the deployer reads (D4195), and there
+		// is nothing to add to the file. One that builds its own image or picks
+		// its entry through needs: is owed the line below.
+		if m.Named == m.Entry && len(m.Cleanup) == 0 {
+			continue
+		}
 		if _, ok := byRepo[m.Repo]; !ok {
 			order = append(order, m.Repo)
 		}
@@ -378,11 +383,16 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 				warnings = append(warnings, warns...)
 				m := jobModelMapping{
 					Repo: v.Repo, Provider: v.Provider, Canonical: canonical,
-					Workflow: name, Entry: entry,
+					Workflow: name, Entry: entry, Named: w.ImageName,
 				}
-				// An absent key is the base entry (D3931): recording it would only
-				// pin a workflow a launch already places there.
-				if entry == config.DefaultCatalogEntry && in.OnBase != nil && in.OnBase(v, w) {
+				// A workflow whose own file picks its entry — a pin, its needs: —
+				// is recorded, because that entry is in no map and no default, and
+				// the key is what `update` deploys its job from (F20). Every other
+				// one the resolver places from the project's own configuration, so
+				// the key says what the launch resolves anyway (D4193) and is
+				// dropped: a key an earlier update wrote for one is deleted
+				// whatever entry it names (D3931).
+				if !jobModelPinsEntry(w) {
 					baseKeys = append(baseKeys, m)
 					continue
 				}
@@ -419,26 +429,17 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 	return entries, mappings, baseKeys, skips, warnings
 }
 
-// dropBaseMappings deletes the keys naming base for workflows a launch places
-// there anyway (D3931). It starts from the published map when the local config
+// dropRedundantMappings deletes the keys of workflows whose entry a launch
+// resolves without one (D3931 as D4193 amends it): a key the project's
+// repository map or the catalog's marked default already answers is a second
+// answer to a question the launcher asks the resolver, and the resolver's is
+// the one that holds. It starts from the published map when the local config
 // holds none, so the node the policy stage publishes next cannot keep a key
-// this run deleted; a key naming any other entry stays.
-func (e *initEngine) dropBaseMappings(baseKeys []jobModelMapping, published *projectpolicy.Policy) {
-	var drop []string
-	for _, m := range baseKeys {
-		key, err := projectpolicy.WorkflowImageKey(m.Provider, m.Repo, m.Workflow)
-		if err != nil {
-			continue
-		}
-		cur := e.lc.WorkflowImages
-		if cur == nil && published != nil {
-			cur = published.WorkflowImages
-		}
-		if cur[key] == config.DefaultCatalogEntry {
-			drop = append(drop, key)
-		}
-	}
-	if len(drop) == 0 {
+// this run deleted; the key of a workflow whose own file picks its entry stays,
+// because that entry is in no map and no default and the key is what deploys
+// its job (F20).
+func (e *initEngine) dropRedundantMappings(baseKeys []jobModelMapping, published *projectpolicy.Policy) {
+	if len(baseKeys) == 0 {
 		return
 	}
 	next := map[string]string{}
@@ -447,8 +448,22 @@ func (e *initEngine) dropBaseMappings(baseKeys []jobModelMapping, published *pro
 	} else if published != nil {
 		maps.Copy(next, published.WorkflowImages)
 	}
-	for _, key := range drop {
+	dropped := false
+	for _, m := range baseKeys {
+		key, err := projectpolicy.WorkflowImageKey(m.Provider, m.Repo, m.Workflow)
+		if err != nil {
+			continue
+		}
+		if _, ok := next[key]; !ok {
+			continue
+		}
 		delete(next, key)
+		dropped = true
+	}
+	// Nothing was there to delete: the local config keeps saying nothing about
+	// the map, and the node's own stands (localcfg's keep rule).
+	if !dropped {
+		return
 	}
 	e.lc.WorkflowImages = next
 }
@@ -465,26 +480,8 @@ func (e *initEngine) dropBaseMappings(baseKeys []jobModelMapping, published *pro
 // definition of the workflow's own (definesOwnImage) and this path is for a
 // workflow that states none.
 func jobModelResolvedEntry(v repoView, w config.Workflow, in jobModelInput, defaultEntry string) (string, []string, error) {
-	req := catalog.ImageRequest{
-		Catalog:   in.Catalog,
-		Provider:  v.Provider,
-		Canonical: v.Repo,
-		Workflow:  w,
-		Backend:   in.Backend,
-	}
-	if in.FromRepoImages {
-		req.RepoImages = in.RepoImages
-	} else {
-		req.LegacyMap = in.RepoImages
-	}
-	sel, err := catalog.JobImage(req)
-	if err != nil {
-		return "", nil, err
-	}
-	if sel.Source == catalog.SourceCatalog {
-		return sel.Entry.Name, sel.Warnings, nil
-	}
-	return defaultEntry, sel.Warnings, nil
+	return jobImageEntry(jobImageRequestOf(in.Catalog, in.RepoImages, in.FromRepoImages,
+		in.Backend, v.Provider, v.Repo, w), defaultEntry)
 }
 
 // jobModelDefaultEntry is the name of the entry a workflow runs when the
@@ -495,11 +492,18 @@ func jobModelResolvedEntry(v repoView, w config.Workflow, in jobModelInput, defa
 // default — the name every profile job carries whatever the mapping says
 // (projectpolicy.ProfileJobEntries).
 func jobModelDefaultEntry(in jobModelInput) string {
-	sel, err := catalog.JobImage(catalog.ImageRequest{Catalog: in.Catalog, Backend: in.Backend})
-	if err == nil && sel.Source == catalog.SourceCatalog {
-		return sel.Entry.Name
-	}
-	return config.DefaultCatalogEntry
+	return jobImageDefaultEntry(in.Catalog, in.Backend)
+}
+
+// jobModelPinsEntry reports whether the workflow's own file is what picks the
+// entry it runs: image_name: or needs:. Those are the entries neither the
+// project's repository map nor the catalog's marked default names, so the key
+// is the only record that the entry's job has to be deployed (F20) — and the
+// reason `update` records one. Every other workflow is placed by the project's
+// own configuration, which the launch resolves itself (D4193), so no key is
+// recorded for it and one an earlier update wrote is dropped (D3931).
+func jobModelPinsEntry(w config.Workflow) bool {
+	return w.ImageName != "" || len(w.Needs) > 0
 }
 
 // jobModelCleanup is what one workflow's own fugaro.yaml drops once the mapping

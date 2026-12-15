@@ -363,13 +363,20 @@ func jobModelInlineEntry(name string, tags []string, def bool) config.Entry {
 		Source: config.Source{Kind: config.SourceInline, Inline: "FROM scratch\n"}}
 }
 
-// TestUpdateMapsEveryWorkflow is AS6's red step and its whole point: a plain
-// baked workflow — one that names no dockerfile:, image: or shared checkout and
-// so was left out of the map before — is mapped all the same, to the entry the
-// one resolver gives it (D3680). It creates no catalog entry and starts no
-// build: there is no image of its own to migrate, and the mapping, not its
-// fugaro.yaml, is what decides the job it runs.
-func TestUpdateMapsEveryWorkflow(t *testing.T) {
+// TestUpdateLeavesAPlainWorkflowToTheLaunch: a plain baked workflow — one that
+// names no dockerfile:, image:, image_name: or needs: — is recorded nowhere,
+// because the launch resolves the entry it runs itself, from the project's
+// repository map or the catalog's marked default (D4193, T6). AS6 recorded a
+// key for it (D3680); T6 drops that key, since the key and the launch's own
+// answer would be one answer written twice. It creates no catalog entry and
+// starts no build: there is no image of its own to migrate.
+//
+// The name of this test was TestUpdateMapsEveryWorkflow, which was AS6's red
+// step and its whole point: every workflow carried a key. T6 narrowed the
+// recording to the workflows whose entry no map and no default names — a pin,
+// a needs:, or an image the migration folded — because those are the entries
+// whose job only the key deploys (D4195, F20).
+func TestUpdateLeavesAPlainWorkflowToTheLaunch(t *testing.T) {
 	r := newInitRig(t)
 	e := repoJobImagesEngine(t, r)
 	e.lc.ImageCatalog = &config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}}
@@ -378,10 +385,8 @@ func TestUpdateMapsEveryWorkflow(t *testing.T) {
 
 	e.migrateJobModelImages(t.Context())
 
-	// The resolver's answer for a workflow that names no entry and needs no
-	// tag is the catalog's default entry.
-	if got := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; got != "tools" {
-		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want the catalog's default entry tools\n%s", got, e.r.w.(*syncBuf).String())
+	if got := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; got != "" {
+		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want no key: the launch resolves the catalog's marked default tools without one\n%s", got, e.r.w.(*syncBuf).String())
 	}
 	if names := entryNames(e.lc.ImageCatalog); len(names) != 1 || names[0] != "tools" {
 		t.Errorf("the catalog holds %v, want the one entry it had: a workflow with no image of its own creates none", names)
@@ -389,21 +394,18 @@ func TestUpdateMapsEveryWorkflow(t *testing.T) {
 	if got := built(); len(got) != 0 {
 		t.Errorf("the builds started are %v, want none: no entry was added", got)
 	}
+	// Nothing was recorded, so nothing is offered: a line adding image_name: to
+	// a workflow the launch already resolves would put a key back in the file
+	// the resolver answers without one.
 	out := e.r.w.(*syncBuf).String()
-	if line := "workflows.web: add image_name: tools"; !strings.Contains(out, line) {
-		t.Errorf("the run does not map the workflow:\n%s", out)
+	if strings.Contains(out, "workflows.web:") {
+		t.Errorf("the run offers a change for a workflow the launch resolves on its own:\n%s", out)
 	}
-	// A newly mapped workflow is owed no cleanup: it states no image definition
-	// the mapping replaces.
-	if line := "workflows.web: add image_name: tools;"; strings.Contains(out, line) {
-		t.Errorf("the run offers a cleanup for a workflow that states no image definition:\n%s", out)
-	}
-	// A second update changes nothing: the migration is idempotent, so a plain
-	// workflow already mapped stays on the same entry and adds no catalog entry.
+	// A second update changes nothing: the migration is idempotent.
 	before := entryNames(e.lc.ImageCatalog)
 	e.migrateJobModelImages(t.Context())
-	if got := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; got != "tools" {
-		t.Errorf("a second update moved the workflow to %q, want the same entry tools", got)
+	if got := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; got != "" {
+		t.Errorf("a second update mapped the workflow to %q, want no key", got)
 	}
 	if after := entryNames(e.lc.ImageCatalog); !slices.Equal(before, after) {
 		t.Errorf("a second update changed the catalog from %v to %v", before, after)
@@ -426,7 +428,7 @@ func TestUpdateWritesNoEmptyCatalog(t *testing.T) {
 	e.migrateJobModelImages(t.Context())
 
 	if got, ok := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; ok {
-		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want no key: an absent key is the base entry (D3931)", got)
+		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want no key: the launch resolves the entry itself (D4193)", got)
 	}
 	if e.lc.ImageCatalog != nil {
 		t.Errorf("the migration wrote a catalog %v, want nil: a mapping alone creates no entry, and an empty write takes a published catalog away", e.lc.ImageCatalog)
@@ -456,10 +458,16 @@ func TestUnpinnedWorkflowMapsToTheResolversEntry(t *testing.T) {
 	}
 }
 
-// TestCloneWorkflowMapsToTheDefaultEntry: a checkout: clone workflow runs the
-// project's default image on a shared job (R7), so it maps to the default
-// entry's name and not to the base image's own.
-func TestCloneWorkflowMapsToTheDefaultEntry(t *testing.T) {
+// TestCloneWorkflowRunsTheDefaultEntry: a checkout: clone workflow runs the
+// project's default image on a shared job (R7), which is the entry the catalog
+// marks default — and the launch resolves it from the catalog without a key
+// (D4193, T6), so the migration records none. Its own file keeps the checkout
+// key, which the resolver ignores and warns about.
+//
+// The name of this test was TestCloneWorkflowMapsToTheDefaultEntry: AS6 mapped
+// the clone workflow to the default entry's name, and T6 stopped recording a
+// key for an entry the catalog's own default answers.
+func TestCloneWorkflowRunsTheDefaultEntry(t *testing.T) {
 	r := newInitRig(t)
 	e := repoJobImagesEngine(t, r)
 	e.lc.ImageCatalog = &config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}}
@@ -468,8 +476,8 @@ func TestCloneWorkflowMapsToTheDefaultEntry(t *testing.T) {
 
 	e.migrateJobModelImages(t.Context())
 
-	if got := e.lc.WorkflowImages["bitbucket/acme/app/web"]; got != "tools" {
-		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want the project's default entry tools, not the base image\n%s", got, e.r.w.(*syncBuf).String())
+	if got := e.lc.WorkflowImages["bitbucket/acme/app/web"]; got != "" {
+		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want no key: the launch resolves the marked default tools without one\n%s", got, e.r.w.(*syncBuf).String())
 	}
 	// The one warning names the checkout key the file wrote, although the
 	// resolution drops it off the workflow (IM1, F9): `fugaro update` warns
@@ -482,8 +490,10 @@ func TestCloneWorkflowMapsToTheDefaultEntry(t *testing.T) {
 
 // TestRepoSourceWorkflowMapsToTheDefaultImage: a workflow the resolver answers
 // SourceRepo for — the project's catalog marks no default, so there is no entry
-// to give it — maps to the project's default image, which is the base image
-// with no catalog default (R7), named by config.DefaultCatalogEntry.
+// to give it — runs the project's default image, which is the base image with
+// no catalog default (R7), named by config.DefaultCatalogEntry. The launch
+// resolves that name itself, so no key is recorded for the workflow (D4193,
+// T6), where AS6 wrote one.
 func TestRepoSourceWorkflowMapsToTheDefaultImage(t *testing.T) {
 	r := newInitRig(t)
 	e := repoJobImagesEngine(t, r)
@@ -494,7 +504,7 @@ func TestRepoSourceWorkflowMapsToTheDefaultImage(t *testing.T) {
 	e.migrateJobModelImages(t.Context())
 
 	if got, ok := e.lc.WorkflowImages["bitbucket/acme/app/web"]; ok {
-		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want no key: the project's default image is the base job's (D3931)", got)
+		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want no key: the launch resolves the project's default entry itself (D4193)", got)
 	}
 	if names := entryNames(e.lc.ImageCatalog); len(names) != 1 || names[0] != "tools" {
 		t.Errorf("the catalog holds %v, want the one entry it had: a SourceRepo workflow creates none", names)
