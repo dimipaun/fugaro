@@ -5,7 +5,9 @@ package cli
 import (
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -28,17 +30,15 @@ func baseMappingEngine(t *testing.T, yaml string, wf map[string]string, cat *con
 	return e
 }
 
-// TestUpdateRecordsNoPlainWorkflowKey: a workflow whose own file picks no entry
-// is not recorded at all, and the key an earlier update wrote for it is dropped
-// (D3931 as D4193 amends it). The launch resolves such a workflow's entry from
-// the project's own repository map or the catalog's marked default, so a key
-// naming the same entry would be a second answer to one question — and a key
-// naming another entry is one no launch reads any more.
-//
-// The name of this test was TestUpdateMapsNoBaseEntry while the rule was "drop
-// the key only where the launch would place the workflow on the base entry":
-// that verdict is gone with workflowRunsTheBaseJobImage (T6).
-func TestUpdateRecordsNoPlainWorkflowKey(t *testing.T) {
+// TestUpdateDropsAPlainWorkflowKeyOnTheBaseEntry: a workflow whose own file
+// picks no entry and whose catalog marks none either runs the base entry, whose
+// job projectpolicy.ProfileJobEntries declares whatever the map says — so the
+// key is dropped and none is recorded (D3931 as D4193 amends it). A key naming
+// any other entry stays, because that entry's job is declared from the key
+// alone until ProfileJobEntries carries the marked default (T5, D4195);
+// TestUpdateKeepsMarkedDefaultMapping and
+// TestUpdateKeepsTheResolvedEntrysJobDeclared pin the two halves of that.
+func TestUpdateDropsAPlainWorkflowKeyOnTheBaseEntry(t *testing.T) {
 	views := []repoView{jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil)}
 	_, mappings, dropped, _, _ := jobModelPlans(views, jobModelInput{})
 	if len(mappings) != 0 || len(dropped) != 1 || dropped[0].Entry != config.DefaultCatalogEntry {
@@ -76,24 +76,62 @@ func TestUpdateDeletesBaseMappingsFromThePublishedMap(t *testing.T) {
 	}
 }
 
-// TestUpdateDropsAKeyTheResolverAnswers: a key naming the entry the resolver
-// answers anyway is dropped, whatever entry it names (D3931 as D4193 amends
+// TestUpdateKeepsMarkedDefaultMapping: a key naming the entry the resolver
+// answers stays when that entry is not the base entry (D3931 as D4193 amends
 // it). The catalog marks `tools` default here, so a launch resolves `tools` for
-// this workflow without a key — the key is the same answer written twice, and
-// the migration's own record is the config the launch reads, never a map a
-// person has to keep in step with the catalog.
-//
-// The name of this test was TestUpdateKeepsMarkedDefaultMapping while the rule
-// was "keep the key where the launch's answer and the key agree": agreement is
-// what makes the key redundant now (T6).
-func TestUpdateDropsAKeyTheResolverAnswers(t *testing.T) {
+// this workflow — and until projectpolicy.ProfileJobEntries carries the marked
+// default (T5, D4195) the key is the only thing that declares `tools`'s job, so
+// dropping it would refuse every launch of the workflow (F20).
+func TestUpdateKeepsMarkedDefaultMapping(t *testing.T) {
 	e := baseMappingEngine(t, jobModelPlainYAML, map[string]string{baseKeyPlain: "tools"},
 		&config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}})
 
 	e.migrateJobModelImages(t.Context())
 
-	if got, ok := e.lc.WorkflowImages[baseKeyPlain]; ok {
-		t.Errorf("the key is %q, want it dropped: the launch resolves tools from the catalog's marked default without one", got)
+	if got := e.lc.WorkflowImages[baseKeyPlain]; got != "tools" {
+		t.Errorf("the marked default's key is %q, want tools kept", got)
+	}
+}
+
+// TestUpdateKeepsTheResolvedEntrysJobDeclared is why the key survives: the map
+// is what the deployer turns into jobs (projectpolicy.ProfileJobEntries, read
+// by infra.ProfileJobs and by the runner's placement), and on this branch it
+// carries the catalog's marked default only through a key. A migration that
+// dropped such a key would leave the entry the launch resolves with no job at
+// all: every launch of the workflow refused "needs the team job: run fugaro
+// update" (D4194), and that command would drop the key again and never deploy
+// it — #5530's case, with `team` the marked default and a plain workflow
+// running it.
+func TestUpdateKeepsTheResolvedEntrysJobDeclared(t *testing.T) {
+	r := newInitRig(t)
+	e := repoJobImagesEngine(t, r)
+	e.lc.ImageCatalog = &config.Catalog{Entries: []config.Entry{
+		jobModelInlineEntry(config.DefaultCatalogEntry, nil, false),
+		jobModelInlineEntry("team", nil, true),
+	}}
+	e.lc.Profiles = map[string]config.JobProfile{"standard": {}}
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil))
+	recordJobModelBuilds(t)
+
+	e.migrateJobModelImages(t.Context())
+
+	// The launch's own resolution for this workflow, over the config the
+	// migration just wrote.
+	req := jobImageRequest(e.lc, nil, config.Workflow{}, "bitbucket", "acme/plain")
+	entry, _, err := jobImageEntry(req, jobImageDefaultEntry(req.Catalog, req.Backend))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry != "team" {
+		t.Fatalf("the launcher resolves %q for the plain workflow, want the catalog's marked default team", entry)
+	}
+	jobs, err := infra.ProfileJobs(e.lc, initRunsBucket, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := gcp.ProfileJobName("standard", entry)
+	if _, ok := jobs[want]; !ok {
+		t.Fatalf("the deployer declares no job for %s, the entry the launch resolves: every launch of the workflow would be refused for it and no update would deploy it (F20): %+v", want, jobs)
 	}
 }
 

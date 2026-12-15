@@ -385,14 +385,17 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 					Repo: v.Repo, Provider: v.Provider, Canonical: canonical,
 					Workflow: name, Entry: entry, Named: w.ImageName,
 				}
-				// A workflow whose own file picks its entry — a pin, its needs: —
-				// is recorded, because that entry is in no map and no default, and
-				// the key is what `update` deploys its job from (F20). Every other
-				// one the resolver places from the project's own configuration, so
-				// the key says what the launch resolves anyway (D4193) and is
-				// dropped: a key an earlier update wrote for one is deleted
-				// whatever entry it names (D3931).
-				if !jobModelPinsEntry(w) {
+				// A workflow is left to the launch — its key is dropped — only
+				// when the resolver places it on the base entry, the one entry
+				// projectpolicy.ProfileJobEntries declares whatever the map says,
+				// so the key says what the launch resolves anyway (D3931 as D4193
+				// amends it). Every other entry is deployed from the key and only
+				// from the key until ProfileJobEntries carries the catalog's
+				// marked default and repo_images (T5, D4195): a workflow the
+				// resolver places on one, whether its own file picked it or not,
+				// keeps its key, or the deployer would stop declaring the job the
+				// launch resolves (F20).
+				if !jobModelPinsEntry(w) && entry == config.DefaultCatalogEntry {
 					baseKeys = append(baseKeys, m)
 					continue
 				}
@@ -429,15 +432,15 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 	return entries, mappings, baseKeys, skips, warnings
 }
 
-// dropRedundantMappings deletes the keys of workflows whose entry a launch
-// resolves without one (D3931 as D4193 amends it): a key the project's
-// repository map or the catalog's marked default already answers is a second
-// answer to a question the launcher asks the resolver, and the resolver's is
-// the one that holds. It starts from the published map when the local config
-// holds none, so the node the policy stage publishes next cannot keep a key
-// this run deleted; the key of a workflow whose own file picks its entry stays,
-// because that entry is in no map and no default and the key is what deploys
-// its job (F20).
+// dropRedundantMappings deletes the keys of workflows the launch places on the
+// base entry (D3931 as D4193 amends it): that entry's job is declared whatever
+// the map says (projectpolicy.ProfileJobEntries), so a key naming it is the
+// same answer written twice and the launch resolves it without one. It starts
+// from the published map when the local config holds none, so the node the
+// policy stage publishes next cannot keep a key this run deleted; every other
+// key stays, because until ProfileJobEntries carries the catalog's marked
+// default and repo_images (T5, D4195) the key is what declares that entry's job
+// (F20).
 func (e *initEngine) dropRedundantMappings(baseKeys []jobModelMapping, published *projectpolicy.Policy) {
 	if len(baseKeys) == 0 {
 		return
@@ -496,12 +499,9 @@ func jobModelDefaultEntry(in jobModelInput) string {
 }
 
 // jobModelPinsEntry reports whether the workflow's own file is what picks the
-// entry it runs: image_name: or needs:. Those are the entries neither the
-// project's repository map nor the catalog's marked default names, so the key
-// is the only record that the entry's job has to be deployed (F20) — and the
-// reason `update` records one. Every other workflow is placed by the project's
-// own configuration, which the launch resolves itself (D4193), so no key is
-// recorded for it and one an earlier update wrote is dropped (D3931).
+// entry it runs: image_name: or needs:. Such an entry no project configuration
+// but that line names, so no launch could resolve it without the key — one of
+// the two ways a key survives the drop (D3931, F20).
 func jobModelPinsEntry(w config.Workflow) bool {
 	return w.ImageName != "" || len(w.Needs) > 0
 }

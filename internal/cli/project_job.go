@@ -620,8 +620,9 @@ func jobImageEntry(req catalog.ImageRequest, defaultEntry string) (string, []str
 // resolver answers SourceRepo or SourceBase for it: the entry the project's
 // catalog marks as its default, which is what catalog.JobImage gives a job that
 // names no entry — and config.DefaultCatalogEntry when the project's catalog
-// marks none, or has no catalog to mark one in. It is the name every profile
-// job carries whatever the mapping says (projectpolicy.ProfileJobEntries).
+// marks none, or has no catalog to mark one in. It is the entry an unmapped
+// workflow's job is named for (D4193), and the entry the status row reports for
+// that workflow (F11).
 func jobImageDefaultEntry(cat *config.Catalog, be catalog.Backend) string {
 	sel, err := catalog.JobImage(catalog.ImageRequest{Catalog: cat, Backend: be})
 	if err == nil && sel.Source == catalog.SourceCatalog {

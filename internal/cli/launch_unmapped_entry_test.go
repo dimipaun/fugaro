@@ -178,12 +178,65 @@ func TestReposStatusImageMapIsTheLaunchAnswer(t *testing.T) {
 	}
 }
 
+// TestReposStatusImageMapRowNamesTheLaunchsJob is the other half of F11: where
+// the resolver names no catalog entry — a catalog that marks no default, which
+// is the SourceRepo answer — the launch still lands on a job, the base entry's,
+// and the row must name the same entry. A row saying "the image this project
+// builds for it" while the launch names the base entry's job sends a person to
+// an image no job of this repository runs (D4193, F10).
+//
+// Mutation (run, restore): report the row's entry from row.ImageEntry alone —
+// the pre-fix rule — and this fails, the row naming no entry at all.
+func TestReposStatusImageMapRowNamesTheLaunchsJob(t *testing.T) {
+	f := newProjectFixture(t, "")
+	statusImageMapNodeUnmarked(t, f.db)
+
+	out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
+	row := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowImage)
+
+	lc, err := localcfg.Load(os.Getenv("FUGARO_CONFIG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := jobImageRequest(lc, publishedPolicy(t, f), config.Workflow{}, "github", "acme/app")
+	entry, _, err := jobImageEntry(req, jobImageDefaultEntry(req.Catalog, req.Backend))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry != config.DefaultCatalogEntry {
+		t.Fatalf("the launch resolves %q, want the base entry with no catalog default marked", entry)
+	}
+	if !strings.Contains(row.Problem, "the project image catalog's entry "+entry) {
+		t.Fatalf("the image-map row says %q, want the entry the launch's job is named for (%s)", row.Problem, entry)
+	}
+}
+
 // statusImageMapNode publishes the node `project repos status` resolves the
 // fixture's image from: `team` is the marked default and no map names the
 // repository, which is the state a launch of a workflow the project's mapping
 // does not name resolves D4193's last answer in.
 func statusImageMapNode(t *testing.T, db *gcpfake.RTDB) {
 	t.Helper()
+	statusImageMapNodeWith(t, db, true)
+}
+
+// statusImageMapNodeUnmarked is the same node with no entry marked default: the
+// resolver answers SourceRepo for the repository, and the launch falls back to
+// the base entry's job (jobImageDefaultEntry).
+func statusImageMapNodeUnmarked(t *testing.T, db *gcpfake.RTDB) {
+	t.Helper()
+	statusImageMapNodeWith(t, db, false)
+}
+
+func statusImageMapNodeWith(t *testing.T, db *gcpfake.RTDB, markedDefault bool) {
+	t.Helper()
+	team := map[string]any{
+		"name": "team", "tags": []string{"node"},
+		"source": map[string]any{"kind": "inline", "inline": "FROM scratch\n"},
+	}
+	if markedDefault {
+		team["default"] = true
+	}
 	db.Set(projectpolicy.PathShared(), map[string]any{
 		"version":     projectpolicy.Version,
 		"budget":      map[string]any{"mode": "enforce", "per_run_usd": 5},
@@ -193,10 +246,7 @@ func statusImageMapNode(t *testing.T, db *gcpfake.RTDB) {
 				"name": "base", "tags": []string{"node"},
 				"source": map[string]any{"kind": "inline", "inline": "FROM scratch\n"},
 			},
-			map[string]any{
-				"name": "team", "tags": []string{"node"}, "default": true,
-				"source": map[string]any{"kind": "inline", "inline": "FROM scratch\n"},
-			},
+			team,
 		}},
 	})
 }
