@@ -34,10 +34,10 @@
 
 locals {
   # The whole file is gated on the one variable: null creates nothing, and a
-  # single boolean keeps the twelve resources of this file in step (the account,
+  # single boolean keeps the 13 resources of this file in step (the account,
   # the bundle container, the accessor grant on it, the dynamic class's
   # conditioned accessor and its lister binding — D1931 — the runs bucket's
-  # object access for the storage token route (D3613), the database role and
+  # object access for the storage token route (D3613) and its read-only config read, the database role and
   # its two bindings, this service's account's and the mobile service's own, the
   # Vertex role and its binding under local.credentials_vertex_on, and the
   # service — TestCredentialsServiceResourcesAreCounted is what holds this
@@ -80,6 +80,11 @@ locals {
   # (scripts/spike-run-scope.sh), and the trailing slash is what keeps a
   # listing of `runs/` off `runs-acme/`.
   credentials_runs_condition = "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/runs/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('runs/') || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/locks/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('locks/') || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/tokens/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('tokens/') || resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/cache2/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('cache2/')"
+
+  # The config-mirror act reads the two published config documents, by exact
+  # object name and nothing else. Read-only: objectViewer's list permission is
+  # inert here, since a LIST names no object and the condition has no list half.
+  credentials_config_condition = "resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/project-layer.yaml\" || resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/project-config.yaml\""
 
   # The release the image pin names, or "" when the reference carries no
   # released version. The digest says nothing about which process is inside it,
@@ -451,6 +456,22 @@ resource "google_storage_bucket_iam_member" "credentials_runs" {
   condition {
     title      = "fugaro-credentials-run-roots"
     expression = local.credentials_runs_condition
+  }
+}
+
+# Read of the two published config documents, which the config-mirror act
+# carries to the code host. Read-only (objectViewer, two exact object names, no
+# list half, no write or delete), and a second binding so the objectAdmin grant
+# above never reaches fugaro/, where managed.json and the delete list live.
+resource "google_storage_bucket_iam_member" "credentials_config" {
+  count = local.credentials_service_on ? 1 : 0
+
+  bucket = google_storage_bucket.runs.name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.credentials[0].member
+  condition {
+    title      = "fugaro-credentials-config-read"
+    expression = local.credentials_config_condition
   }
 }
 

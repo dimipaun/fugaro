@@ -2756,6 +2756,18 @@ run "credentials_service_on" {
     "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/runs/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('runs/') || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/locks/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('locks/') || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/tokens/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('tokens/') || resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/cache2/\") || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('cache2/')")
     error_message = "the service's account holds one objectAdmin grant on the installation's runs bucket, conditioned to exactly the four run roots (runs/, locks/, tokens/, cache2/) and no repository, each named as an object name AND as the list prefix a LIST carries: the per-run narrowing is the boundary token's, the condition is what keeps the account off the bucket's root, and an object-name half without the list half is a run that reads its objects and lists nothing"
   }
+  # The config-mirror act's read of the two published config documents:
+  # objectViewer, exact object names, no list half and no write.
+  assert {
+    condition = (length(google_storage_bucket_iam_member.credentials_config) == 1 &&
+      google_storage_bucket_iam_member.credentials_config[0].bucket == "fugaro-runs-proj-1234" &&
+      google_storage_bucket_iam_member.credentials_config[0].role == "roles/storage.objectViewer" &&
+      google_storage_bucket_iam_member.credentials_config[0].member == google_service_account.credentials[0].member &&
+      length(google_storage_bucket_iam_member.credentials_config[0].condition) == 1 &&
+      google_storage_bucket_iam_member.credentials_config[0].condition[0].expression ==
+    "resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/project-layer.yaml\" || resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/project-config.yaml\"")
+    error_message = "the service's account holds a read-only objectViewer grant on exactly the two published config documents of the runs bucket, by object name"
+  }
   # The database role (ledger #903). The service reads the run's outcome, the
   # stop switches, the policy and its own creds/ state out of the installation's
   # RTDB, and writes its own creds/ nodes by compare-and-set; without this role

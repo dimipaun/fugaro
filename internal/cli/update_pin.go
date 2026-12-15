@@ -60,6 +60,14 @@ func (p *configPin) moveForward(ctx context.Context, res projectPublishResult, w
 	}
 }
 
+// layerForward moves the layer pin onto what this update just published, so a
+// later stage applies it and not the bytes the plan read.
+func (p *configPin) layerForward(gen int64, data []byte) {
+	if p != nil && p.layerGen != 0 && gen != 0 {
+		p.layerGen, p.layer = gen, data
+	}
+}
+
 // pinConfig reads both published documents once, at the update's plan, and
 // refuses a document this machine changed against the bucket's (R6). A read
 // that fails or a document that fails its checks is named and not pinned: the
@@ -78,7 +86,11 @@ func (r *initRun) pinConfig(ctx context.Context) error {
 	defer s.b.Close()
 	pin := &configPin{lease: r.lease}
 	pins := map[string]int64{}
+	agent := agentMarker(os.Getenv, r.stdinTerminal()) != ""
 	for _, d := range s.docs("") {
+		if agent && d.name == docLayer {
+			continue // the agent's bucket_url is its own: its stages read the layer as before
+		}
 		if d.name == docProject && r.agentPub != nil {
 			d.theirs, d.exists, d.gen = r.agentData, true, r.agentGen
 		} else if err := s.read(ctx, d); err != nil {
@@ -109,7 +121,7 @@ func (r *initRun) pinConfig(ctx context.Context) error {
 	}
 	if r.agentPub != nil {
 		if keys := unpublishedProjectKeys(r.agentFile, r.agentPub); len(keys) > 0 {
-			fmt.Fprintf(r.w, "unpublished project keys (%s) wait for the owner's own fugaro update\n", conflictKeys(keys))
+			fmt.Fprintln(r.w, cappedLine(fmt.Sprintf("unpublished project keys (%s) wait for the owner's own fugaro update", conflictKeys(keys))))
 		}
 	}
 	return nil
@@ -161,7 +173,7 @@ func (r *initRun) pinDoc(ctx context.Context, s *cfgSession, d *cfgDoc, pin *con
 		if _, err := s.planRead(ctx, d, configmerge.Resolution{}, io.Discard); err != nil {
 			var ce *pullConflictError
 			if errors.As(err, &ce) {
-				return userErr("%s changed here and in the bucket (%s); run fugaro config pull", d.name, conflictKeys(ce.keys))
+				return userErr("%s", cappedLine(fmt.Sprintf("%s changed here and in the bucket (%s); run fugaro config pull", d.name, conflictKeys(ce.keys))))
 			}
 			// Anything else the merge refuses is this machine's own document, which
 			// the stage that publishes it names; what was read is still the pin.
@@ -260,7 +272,7 @@ func (r *initRun) pullAgentView(lc *localcfg.Config) {
 	pub, gen, data, found, err := agentViewRead(ctx, lc)
 	switch {
 	case err != nil:
-		r.agentViewErr = userErr("the published project config could not be read (%s); run fugaro update in your own terminal", cappedLine(oneLineCLI(err.Error())))
+		r.agentViewErr = viewReadErr(err, "run fugaro update in your own terminal")
 	case !found:
 		r.agentNoDoc = true
 	default:
@@ -268,6 +280,38 @@ func (r *initRun) pullAgentView(lc *localcfg.Config) {
 		r.agentFile, r.agentPub, r.agentData, r.agentGen = &file, pub, data, gen
 		*lc = *lc.WithProjectKeysOf(pub)
 	}
+}
+
+// viewReadErr refuses an unreadable view in one line of at most 140 characters:
+// the cause is cut, never the fix.
+func viewReadErr(err error, fix string) error {
+	head, tail := "the published project config could not be read (", "); "+fix
+	room := 140 - len(head) - len(tail)
+	cause := []rune(oneLineCLI(err.Error()))
+	if len(cause) > room {
+		cause = append(cause[:room-3], '.', '.', '.')
+	}
+	return userErr("%s%s%s", head, string(cause), tail)
+}
+
+// agentPolicyView builds an agent session's node from the project keys the owner
+// published, in place, and names its own unpublished ones (D4104, D4105).
+func agentPolicyView(ctx context.Context, lc *localcfg.Config, w io.Writer) error {
+	if lc.GCPProject == "" {
+		return nil
+	}
+	pub, _, _, found, err := agentViewRead(ctx, lc)
+	if err != nil {
+		return viewReadErr(err, "run it in your own terminal")
+	}
+	if !found {
+		return nil
+	}
+	if keys := unpublishedProjectKeys(lc, pub); len(keys) > 0 {
+		fmt.Fprintln(w, cappedLine(fmt.Sprintf("unpublished project keys (%s) wait for the owner's fugaro apply", conflictKeys(keys))))
+	}
+	*lc = *lc.WithProjectKeysOf(pub)
+	return nil
 }
 
 // unpublishedProjectKeys names the project keys the file holds that differ from

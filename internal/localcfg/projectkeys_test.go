@@ -506,3 +506,12 @@ func TestWithProjectKeysOfKeepsPersonalKeys(t *testing.T) {
 		t.Errorf("overlay = %+v (source %+v)", got, mine)
 	}
 }
+
+func TestWithProjectKeysOfSharesNoPointerWithThePublishedView(t *testing.T) {
+	pub := &Config{Name: "a", Budget: &Budget{Mode: "enforce"}}
+	got := (&Config{Name: "a"}).WithProjectKeysOf(pub)
+	got.Budget.Mode = "off"
+	if pub.Budget.Mode != "enforce" {
+		t.Errorf("the overlay shares its budget block with the published view: %q", pub.Budget.Mode)
+	}
+}
