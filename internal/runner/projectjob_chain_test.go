@@ -7,7 +7,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -204,7 +203,7 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 	// review arm's; the coding half sets the triple by hand, because a coding
 	// run in a review job is refused at placement (jobIdentity's own check) and
 	// the ordering this case is about is the door's.
-	reviewJob := credsvc.ReviewJobName("standard", "github", config.ReviewVariantAccount(personal))
+	reviewJob := reviewVariantJob("standard", "github", config.ReviewVariantAccount(personal))
 
 	t.Run("a coding run of a served profile's review job is still refused", func(t *testing.T) {
 		r := chainRun(t, job, slug, spec(), serving, reached)

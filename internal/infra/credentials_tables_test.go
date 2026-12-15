@@ -9,7 +9,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 )
 
 // The credentials service's three job tables are members this side composes out
@@ -202,7 +201,7 @@ func TestForgetUndeclaredJobRowsDropsSharedAndReviewRows(t *testing.T) {
 		[]CredentialsSharedJob{keptShared, goneShared},
 		[]CredentialsReviewJob{keptReview, goneReview},
 		[]string{gcp.ProjectJobName(keptShared.Profile, keptShared.Provider, keptShared.Account)},
-		[]string{credsvc.ReviewJobName(keptReview.Profile, keptReview.Provider, keptReview.Account)})
+		[]string{reviewJobName(keptReview.Profile, keptReview.Provider, keptReview.Account)})
 	out, droppedShared, droppedReview, err := ForgetUndeclaredJobRows(vars)
 	if err != nil {
 		t.Fatal(err)
@@ -247,7 +246,7 @@ func TestForgetUndeclaredJobRowsKeepsDeclaredOnes(t *testing.T) {
 		declaredJobs = append(declaredJobs, gcp.ProjectJobName(r.Profile, r.Provider, r.Account))
 	}
 	for _, r := range review {
-		declaredReview = append(declaredReview, credsvc.ReviewJobName(r.Profile, r.Provider, r.Account))
+		declaredReview = append(declaredReview, reviewJobName(r.Profile, r.Provider, r.Account))
 	}
 	vars := undeclaredRowsDoc(t, shared, review, declaredJobs, declaredReview)
 	out, droppedShared, droppedReview, err := ForgetUndeclaredJobRows(vars)

@@ -13,7 +13,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
@@ -866,7 +865,7 @@ func TestReviewJobVariantIsPlaced(t *testing.T) {
 			// variant's account first (config.ReviewVariantAccount) and names
 			// the job with credsvc.ReviewJobName, which is what the launcher
 			// launches and what the run has to match.
-			job := credsvc.ReviewJobName("standard", "github", config.ReviewVariantAccount(tc.account))
+			job := reviewVariantJob("standard", "github", config.ReviewVariantAccount(tc.account))
 			r := identityRun(t, job, slug, nil, p, true)
 			r.review = true
 			r.spec.Mode = recipe.ModeReview
@@ -942,7 +941,7 @@ func reviewVariantRun(t *testing.T, profile string, p *projectpolicy.Policy, acc
 	t.Helper()
 	slug := identitySlug(t, "github", "acme/app")
 	spec.Mode = recipe.ModeReview
-	r := identityRun(t, credsvc.ReviewJobName(profile, "github", account), slug, spec, p, true)
+	r := identityRun(t, reviewVariantJob(profile, "github", account), slug, spec, p, true)
 	r.review = true
 	if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
 		t.Fatalf("jobIdentity of the review variant of %q = %v: the fixture's job name must be one the policy defines", account, err)
@@ -973,7 +972,7 @@ func TestCodingRunIsNotHandedTheReviewCandidate(t *testing.T) {
 		t.Fatalf("jobIdentity(%s) = %q/%q/%q, %v; want the coding candidate of the account", coding, profile, provider, account, err)
 	}
 
-	variant := credsvc.ReviewJobName("standard", "github", "acme-personal")
+	variant := reviewVariantJob("standard", "github", "acme-personal")
 	r = identityRun(t, variant, slug, nil, p, true)
 	if _, _, _, err := r.jobIdentity(context.Background()); err == nil {
 		t.Fatalf("a coding run was admitted to the review variant (%s)", variant)
@@ -1062,7 +1061,7 @@ func TestReviewClassFieldAdmitsADiagnosisToTheVariant(t *testing.T) {
 		"acme-personal": {"github/acme/app"},
 	})
 	slug := identitySlug(t, "github", "acme/app")
-	variant := credsvc.ReviewJobName("standard", "github", "acme-personal")
+	variant := reviewVariantJob("standard", "github", "acme-personal")
 	spec := &task.Spec{Version: 1, RunID: "20261117-070000-abcd", Repo: "acme/app", Ref: "main",
 		Workflow: identityWorkflow, Task: "diagnose the failed command",
 		Mode: recipe.ModeArtifact, ReviewClass: true}
@@ -1134,7 +1133,7 @@ func TestJobClassHaltNamesADiagnosis(t *testing.T) {
 	})
 	slug := identitySlug(t, "github", "acme/app")
 	coding := gcp.ProjectJobName("standard", "github", "acme-personal")
-	variant := credsvc.ReviewJobName("standard", "github", "acme-personal")
+	variant := reviewVariantJob("standard", "github", "acme-personal")
 	spec := func() *task.Spec {
 		return &task.Spec{Version: 1, RunID: "20261117-070000-abcd", Repo: "acme/app", Ref: "main",
 			Workflow: identityWorkflow, Task: "diagnose the failed command", Mode: recipe.ModeArtifact, ReviewClass: true}
@@ -1239,7 +1238,7 @@ func TestReviewRecipeRunOnTheSharedJobIsAdmitted(t *testing.T) {
 		t.Fatalf("jobIdentity(%s) = %q/%q/%q, want the coding candidate of the account", coding, profile, provider, account)
 	}
 
-	variant := credsvc.ReviewJobName("standard", "github", "acme-personal")
+	variant := reviewVariantJob("standard", "github", "acme-personal")
 	r = identityRun(t, variant, slug, spec, p, true)
 	r.review = true
 	if _, _, _, err := r.jobIdentity(context.Background()); err == nil {
@@ -1273,8 +1272,8 @@ func TestProjectJobOfPolicySeesTheVariant(t *testing.T) {
 		job     string
 		account string
 	}{
-		{"a named account's variant", credsvc.ReviewJobName("standard", "github", "team-a"), "team-a" + config.ReviewVariantSuffix},
-		{"the default account's variant", credsvc.ReviewJobName("standard", "github", config.DefaultClaudeAccount), config.DefaultClaudeAccount + config.ReviewVariantSuffix},
+		{"a named account's variant", reviewVariantJob("standard", "github", "team-a"), "team-a" + config.ReviewVariantSuffix},
+		{"the default account's variant", reviewVariantJob("standard", "github", config.DefaultClaudeAccount), config.DefaultClaudeAccount + config.ReviewVariantSuffix},
 		{"a named account's coding job", gcp.ProjectJobName("standard", "github", "team-a"), "team-a"},
 		{"the no-account coding job", gcp.ProjectJobName("standard", "github", ""), ""},
 	} {
@@ -1296,7 +1295,7 @@ func TestProjectJobOfPolicySeesTheVariant(t *testing.T) {
 // asks is that the runner answers for the name the deployer writes, and one
 // statement of it is enough for that.
 func implicitReviewJobName(provider string) string {
-	return credsvc.ReviewJobName(projectpolicy.DefaultProfileName, provider, config.ReviewVariantAccount(""))
+	return reviewVariantJob(projectpolicy.DefaultProfileName, provider, config.ReviewVariantAccount(""))
 }
 
 // reviewVariantOfTheDefaultProfile is the account segment of that job as a
@@ -1832,4 +1831,8 @@ func TestImplicitReviewJobIsNotClampedToAProfilesClass(t *testing.T) {
 		t.Errorf("the run's stage timeout is %s, want %s: nothing is cut on a job the run is not bounded by a class of",
 			got, fresh.Timeouts.Stage.Duration)
 	}
+}
+
+func reviewVariantJob(profile, provider, account string) string {
+	return gcp.ProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
 }

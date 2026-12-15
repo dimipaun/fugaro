@@ -1626,7 +1626,7 @@ profiles:
 			if got, want := sentinelJob.ServiceAccount.AccountID, gcp.ProjectServiceAccountID("standard", "github", config.AnthropicKeyAccount); got != want {
 				t.Errorf("the job of the project's own key runs as %s, want %s", got, want)
 			}
-			variant := review[credsvc.ReviewJobName("standard", "github", config.AnthropicKeyAccount)]
+			variant := review[reviewJobName("standard", "github", config.AnthropicKeyAccount)]
 			if variant.Account != config.AnthropicKeyAccount {
 				t.Errorf("the sentinel's review variant carries the account segment %q, want %q", variant.Account, config.AnthropicKeyAccount)
 			}
@@ -1636,7 +1636,7 @@ profiles:
 			if _, ok := variant.Env[runner.SecretEnvsVar]; ok {
 				t.Errorf("the sentinel's review variant carries %s with no mount to name", runner.SecretEnvsVar)
 			}
-			if got, want := variant.ServiceAccount.AccountID, credsvc.ReviewServiceAccountID("standard", "github", config.AnthropicKeyAccount); got != want {
+			if got, want := variant.ServiceAccount.AccountID, reviewServiceAccountID("standard", "github", config.AnthropicKeyAccount); got != want {
 				t.Errorf("the sentinel's review variant runs as %s, want %s — the name credsvc.ReviewJobAccountsFor derives the admitted account from", got, want)
 			}
 			// The service's half, over the same installation: the policy node
@@ -1652,7 +1652,7 @@ profiles:
 			for _, a := range config.ProjectJobAccounts(lc.Profiles["standard"]) {
 				account := infraReviewAccount(a)
 				want = append(want, credsvc.ReviewJobAccount{
-					Email:   credsvc.ReviewServiceAccountID("standard", "github", account) + "@proj-1234.iam.gserviceaccount.com",
+					Email:   reviewServiceAccountID("standard", "github", account) + "@proj-1234.iam.gserviceaccount.com",
 					Account: account,
 				})
 			}
@@ -1749,7 +1749,7 @@ func TestProviderKeyJobMountsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ProjectReviewJobs: %v", err)
 	}
-	variant := review[credsvc.ReviewJobName("standard", "github", config.ReviewVariantAccount(config.ProviderKeyAccount))]
+	variant := review[reviewJobName("standard", "github", config.ReviewVariantAccount(config.ProviderKeyAccount))]
 	if variant.Account != config.ProviderKeyAccount {
 		t.Errorf("the provider key's review variant carries the account segment %q, want %q", variant.Account, config.ProviderKeyAccount)
 	}
@@ -1784,7 +1784,7 @@ func infraReviewAccount(account string) string {
 func reviewWantNames() []string {
 	var out []string
 	for _, account := range []string{"", config.AnthropicKeyAccount} {
-		out = append(out, credsvc.ReviewJobName("standard", "github", infraReviewAccount(account)))
+		out = append(out, reviewJobName("standard", "github", infraReviewAccount(account)))
 	}
 	return out
 }
@@ -2410,8 +2410,8 @@ func TestProjectJobAccountsKnowsTheVariant(t *testing.T) {
 	}
 	seen := map[string]string{}
 	for name, j := range coding {
-		wantName := credsvc.ReviewJobName(j.Profile, j.Provider, reviewAccount(j.Account))
-		wantSA := credsvc.ReviewServiceAccountID(j.Profile, j.Provider, reviewAccount(j.Account))
+		wantName := reviewJobName(j.Profile, j.Provider, reviewAccount(j.Account))
+		wantSA := reviewServiceAccountID(j.Profile, j.Provider, reviewAccount(j.Account))
 		v, ok := review[wantName]
 		if !ok {
 			t.Errorf("the coding job %s has no review variant: the review set is %v, want %s among them (credsvc.ReviewJobName over the same triple)", name, sortedJobNames(review), wantName)
@@ -2509,7 +2509,7 @@ func TestReviewJobVariantFollowsTheProfiles(t *testing.T) {
   standard: { provider: bitbucket, cpu: 2, memory: 8Gi, timeout_class: 6h }
 `
 	served := m4LocalConfig + projectJobRepoLC + m5Additions + credentialsServiceLCBlock + bitbucket
-	want := credsvc.ReviewJobName("standard", "bitbucket", infraReviewAccount(""))
+	want := reviewJobName("standard", "bitbucket", infraReviewAccount(""))
 	if got := sortedJobNames(projectReviewJobsFor(t, served)); !slices.Contains(got, want) {
 		t.Errorf("a Bitbucket installation with the credentials service on built the review variants %v, want the profile's own %s beside the installation's implicit job: the list serves bitbucket since I1, and the variants follow the coding set",
 			got, want)
@@ -2618,7 +2618,7 @@ func TestImplicitReviewJobIsDeployedWithoutProfiles(t *testing.T) {
 	}
 	w := defaultWorkflow(t)
 	for _, row := range implicitReviewRows() {
-		want := credsvc.ReviewJobName(row.Profile, row.Provider, row.Account)
+		want := reviewJobName(row.Profile, row.Provider, row.Account)
 		j, ok := jobs[want]
 		if !ok {
 			t.Errorf("the review set %v has no job named %s", sortedJobNames(jobs), want)
@@ -2627,7 +2627,7 @@ func TestImplicitReviewJobIsDeployedWithoutProfiles(t *testing.T) {
 		if j.Profile != row.Profile || j.Provider != row.Provider || j.Account != row.Account {
 			t.Errorf("the implicit review job is (%s, %s, account %q), want %v: the credentials service admits a review caller by that triple", j.Profile, j.Provider, j.Account, row)
 		}
-		if got, want := j.ServiceAccount.AccountID, credsvc.ReviewServiceAccountID(row.Profile, row.Provider, row.Account); got != want {
+		if got, want := j.ServiceAccount.AccountID, reviewServiceAccountID(row.Profile, row.Provider, row.Account); got != want {
 			t.Errorf("the %s implicit review job runs as %s, want %s: the variant's own service account is what makes it a job that mounts nothing", row.Provider, got, want)
 		}
 		// It mounts nothing at all, and it names no redaction list either: the
@@ -2751,7 +2751,7 @@ func TestProfilesKeepTheirOwnReviewVariants(t *testing.T) {
 			added[name] = true
 		}
 	}
-	if want := credsvc.ReviewJobName(ImplicitReviewProfile, bitbucketProvider, config.DefaultClaudeAccount); len(added) != 1 || !added[want] {
+	if want := reviewJobName(ImplicitReviewProfile, bitbucketProvider, config.DefaultClaudeAccount); len(added) != 1 || !added[want] {
 		t.Fatalf("the credentials service added %v to %v, want the Bitbucket implicit job %s alone: the standard profile's no-account job derives the github implicit job's own name and service account, so that one is already deployed", added, sortedJobNames(before), want)
 	}
 	if len(after) != 3 {
@@ -2812,7 +2812,7 @@ const implicitReviewProfileLCBlock = `profiles:
 // plan updates that module instance in place, which is what an installation
 // that already deploys the job needs.
 func TestAddingAProfileKeepsTheImplicitReviewJob(t *testing.T) {
-	name := credsvc.ReviewJobName(ImplicitReviewProfile, githubProvider, config.DefaultClaudeAccount)
+	name := reviewJobName(ImplicitReviewProfile, githubProvider, config.DefaultClaudeAccount)
 	before := projectReviewJobsFor(t, implicitReviewLC())
 	j, ok := before[name]
 	if !ok {
@@ -2829,7 +2829,7 @@ func TestAddingAProfileKeepsTheImplicitReviewJob(t *testing.T) {
 	}
 	// The added profile's own variant is beside it, which is the whole of what
 	// adding the profile does to this set.
-	if want := credsvc.ReviewJobName("fast", githubProvider, config.DefaultClaudeAccount); after[want].Job != want {
+	if want := reviewJobName("fast", githubProvider, config.DefaultClaudeAccount); after[want].Job != want {
 		t.Errorf("the added profile's own review variant %s is not in %v", want, sortedJobNames(after))
 	}
 	// And the profile the implicit job is deployed under derives the same key
@@ -2918,7 +2918,7 @@ func TestImplicitReviewJobNeedsARecordedAppID(t *testing.T) {
 	if noApp == one || twoApps == one {
 		t.Fatal("the two fixtures below did not change: this test would read the installation that records one App ID and deploys the job")
 	}
-	bitbucket := credsvc.ReviewJobName(ImplicitReviewProfile, bitbucketProvider, config.DefaultClaudeAccount)
+	bitbucket := reviewJobName(ImplicitReviewProfile, bitbucketProvider, config.DefaultClaudeAccount)
 	for _, c := range []struct{ what, lc string }{
 		{"an installation that records no App ID", noApp},
 		{"an installation that records two App IDs", twoApps},
