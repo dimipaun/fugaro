@@ -913,8 +913,22 @@
    }
   },
   {
-   "id": "J5d-b14a",
-   "title": "the credentials service admits by run identity alone",
+   "id": "J5d-b14a1",
+   "title": "the review variant's names have a second spelling in internal/infra",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/projectjobs.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b14a2",
+   "title": "the credentials service has no per-repository or shared admission rows",
    "run": null,
    "version": null,
    "tier": "small",
@@ -924,12 +938,31 @@
     "paths": [
      "internal/credsvc/auth.go",
      "internal/credsvc/server.go",
-     "internal/credsvc/review.go",
      "internal/credsvc/identity_ticket.go",
-     "internal/credsvc/mobile_server.go",
      "internal/credsvc/slip.go",
      "internal/credsvc/workflowsecrets.go",
      "internal/credsvc/workspace.go",
+     "internal/credsvc/mobile_server.go",
+     "internal/credsvc/review.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b14a3",
+   "title": "the credentials service has no review class",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/review.go",
+     "internal/credsvc/auth.go",
+     "internal/credsvc/server.go",
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/mobile_server.go",
+     "internal/infra/tfvars.go",
      "internal/infra/projectjobs.go"
     ]
    }
@@ -1513,18 +1546,33 @@
    "reason": "behaviour: the cli callers of ProjectJobOfPolicy are final"
   },
   {
-   "task": "J5d-b14a",
+   "task": "J5d-b14a1",
    "needs": "J5d-b10",
    "reason": "the tables' optional shape (contract)"
   },
   {
-   "task": "J5d-b14a",
+   "task": "J5d-b14a1",
    "needs": "J5d-b11",
    "reason": "behaviour: nothing derives the review names"
   },
   {
+   "task": "J5d-b14a2",
+   "needs": "J5d-b14a1",
+   "reason": "behaviour: the review names have their infra spelling"
+  },
+  {
+   "task": "J5d-b14a3",
+   "needs": "J5d-b14a2",
+   "reason": "behaviour: the per-repository and shared classes are gone"
+  },
+  {
+   "task": "J5d-b14a3",
+   "needs": "J5d-b15",
+   "reason": "behaviour: the last tfvars.go caller of the review names is gone"
+  },
+  {
    "task": "J5d-b14b",
-   "needs": "J5d-b14a",
+   "needs": "J5d-b14a3",
    "reason": "the service no longer reads the tables the reader stops building"
   },
   {
@@ -1908,10 +1956,10 @@
   {
    "change": "R-RS-review-names",
    "contract": "C-RS",
-   "raised_by": "J5d-b14a",
-   "reason": "if J5d-b14a deletes ReviewJobName and ReviewServiceAccountID, which runscope.go's comment names",
+   "raised_by": "J5d-b14a3",
+   "reason": "if J5d-b14a3 deletes ReviewJobName and ReviewServiceAccountID, which runscope.go's comment names",
    "affects": [
-    "J5d-b14a"
+    "J5d-b14a3"
    ]
   },
   {
