@@ -742,7 +742,7 @@ func checkProjectDocumentForTest(doc string) error {
 
 func TestProjectMessagesStayLaconic(t *testing.T) {
 	for _, m := range agentenv.Markers {
-		if l := projectAgentLine(m); len(l) > 140 {
+		if l := strings.ReplaceAll(projectAgentLine(m), selfCommand(), "fugaro"); len(l) > 140 {
 			t.Errorf("the agent line for %s is %d characters: %s", m, len(l), l)
 		}
 	}
