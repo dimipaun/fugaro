@@ -50,28 +50,28 @@ func TestCLIMessagesNameNoRemovedCommand(t *testing.T) {
 func TestStageAccountNeedsNoList(t *testing.T) {
 	_, localPath := settingsStageHome(t)
 	before := readFileString(t, localPath)
-	for _, tc := range []struct{ value, want string }{
-		{"acme-narrow", "name another account"},
-		{"acme-nope", "not defined here"},
-	} {
-		_, _, err := execute(t, "settings", "set", "stages.review.claude_account", tc.value, "--layer", "local")
-		if err == nil {
-			t.Fatalf("%s: the write was admitted", tc.value)
+	_, _, err := execute(t, "settings", "set", "stages.review.claude_account", "acme-nope", "--layer", "local")
+	if err == nil {
+		t.Fatal("an undeclared account was admitted")
+	}
+	for _, bad := range removedAccountPhrases {
+		if strings.Contains(err.Error(), bad) {
+			t.Errorf("the refusal names %q: %v", bad, err)
 		}
-		for _, bad := range removedAccountPhrases {
-			if strings.Contains(err.Error(), bad) {
-				t.Errorf("%s: the refusal names %q: %v", tc.value, bad, err)
-			}
-		}
-		if !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "nothing was written") {
-			t.Errorf("%s: the refusal lacks %q or the no-write line: %v", tc.value, tc.want, err)
-		}
-		if n := len(err.Error()); n > 140 {
-			t.Errorf("%s: the refusal is %d characters", tc.value, n)
-		}
+	}
+	if !strings.Contains(err.Error(), "not defined here") || !strings.Contains(err.Error(), "nothing was written") {
+		t.Errorf("the refusal lacks its cause or the no-write line: %v", err)
+	}
+	if n := len(err.Error()); n > 140 {
+		t.Errorf("the refusal is %d characters", n)
 	}
 	if readFileString(t, localPath) != before {
 		t.Error("a refused write changed the local config")
+	}
+	// A declared account serves every admitted repository, so its own list
+	// (acme-narrow still carries one) is no reason to refuse it.
+	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "acme-narrow", "--layer", "local"); err != nil {
+		t.Errorf("a declared account was refused for its list: %v", err)
 	}
 	out, _, err := execute(t, "settings", "set", "--help")
 	if err != nil {

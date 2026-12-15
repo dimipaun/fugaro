@@ -142,11 +142,11 @@ func TestAKeyCredentialTakesNoProfile(t *testing.T) {
 		bound       string
 		other       string
 	}{
-		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter", "--profile", "standard"},
+		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--type", "openrouter", "--profile", "standard"},
 			"providers.team-a.allow_data_to", "claude_accounts.team-a.allow_data_to"},
-		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--profile", "standard"},
+		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--profile", "standard"},
 			"providers.team-a.allow_data_to", "claude_accounts.team-a.allow_data_to"},
-		{"an Anthropic key is bounded by the credential's list", addRigLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "anthropic", "--profile", "standard"},
+		{"an Anthropic key is bounded by the credential's list", addRigLocal, []string{"accounts", "add", "team-a", "--type", "anthropic", "--profile", "standard"},
 			"claude_accounts.team-a.allow_data_to", "providers.team-a.allow_data_to"},
 	} {
 		t.Run(c.what, func(t *testing.T) {
@@ -196,8 +196,8 @@ func TestAKeyCredentialTakesNoServingProfile(t *testing.T) {
 		what, local string
 		args        []string
 	}{
-		{"the flag declares the type", accountsAddKeyCredentialServedLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter"}},
-		{"the config already declares it", accountsAddKeyCredentialServedLocal + "credentials:\n  - { name: team-a, type: openrouter }\n", []string{"accounts", "add", "team-a", "--repos", "owner/repo-a"}},
+		{"the flag declares the type", accountsAddKeyCredentialServedLocal, []string{"accounts", "add", "team-a", "--type", "openrouter"}},
+		{"the config already declares it", accountsAddKeyCredentialServedLocal + "credentials:\n  - { name: team-a, type: openrouter }\n", []string{"accounts", "add", "team-a"}},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			r := newAddRigWith(t, c.local)
@@ -260,7 +260,7 @@ func TestTheAccountsDoorKeepsTheJobOfANameTheConfigNowDeclaresAKey(t *testing.T)
 	// The file's own installation, converged once: team-a is served by
 	// profiles.standard and its project-wide container is there, so the record
 	// holds the job.
-	r.add(t, "team-b", "--repos", "owner/repo-a")
+	r.add(t, "team-b")
 	if deployed := r.projectJobs(t); len(deployed) != 0 {
 		t.Fatalf("the first converge composed jobs %v: the installation declares no project job", slices.Sorted(maps.Keys(deployed)))
 	}
@@ -292,7 +292,7 @@ func TestTheAccountsDoorKeepsTheJobOfANameTheConfigNowDeclaresAKey(t *testing.T)
 	// A second converge, by a run that does not touch team-a at all.
 	// The retype loosens the shared node (craft_credentials team-a), which is a
 	// grant-only publish: the gate judges it and no name is typed for it (N4).
-	r.add(t, "team-c", "--repos", "owner/repo-a")
+	r.add(t, "team-c")
 
 	if kept := r.projectJobs(t); len(kept) != 0 {
 		t.Errorf("the second converge composed jobs %v: the installation declares no project job (J5d-b15)", slices.Sorted(maps.Keys(kept)))
@@ -324,8 +324,8 @@ func TestAKeyCredentialTakesNoClaudeLogin(t *testing.T) {
 		what, local string
 		args        []string
 	}{
-		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter", "--claude"}},
-		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--claude"}},
+		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--type", "openrouter", "--claude"}},
+		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--claude"}},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			path := accountsAddFixture(t, c.local)
@@ -360,7 +360,7 @@ func TestAccountsAddAnthropicKey(t *testing.T) {
 	r := newAddRig(t)
 	writes := r.secretWrites(t)
 
-	r.add(t, "team-key", "--repos", "owner/repo-a", "--type", "anthropic")
+	r.add(t, "team-key", "--type", "anthropic")
 
 	id := credentialSecretID("team-key")
 	if got := string(r.sm.Latest(id)); got != addToken() {
@@ -394,7 +394,7 @@ func TestKeyValueNeverFromArgvOrEnv(t *testing.T) {
 	// A positional argument is not a source: the command takes one NAME, and
 	// the second argument is refused before anything is read or written.
 	out, errOut, err := executeOwnerStdin(t, addToken()+"\n",
-		"accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter", addToken())
+		"accounts", "add", "team-a", "--type", "openrouter", addToken())
 	if err == nil {
 		t.Fatalf("a value passed as an argument was accepted:\n%s\n%s", out, errOut)
 	}
@@ -409,7 +409,7 @@ func TestKeyValueNeverFromArgvOrEnv(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", addToken())
 	t.Setenv("FUGARO_OPENROUTER_KEY", addToken())
 	t.Setenv("FUGARO_ANTHROPIC_API_KEY", addToken())
-	out, errOut, err = executeOwnerStdin(t, "", "accounts", "add", "team-b", "--repos", "owner/repo-a", "--type", "openrouter")
+	out, errOut, err = executeOwnerStdin(t, "", "accounts", "add", "team-b", "--type", "openrouter")
 	if err == nil {
 		t.Fatalf("an empty stdin was accepted as the value:\n%s\n%s", out, errOut)
 	}
@@ -433,7 +433,7 @@ func TestKeyValueAtTheHiddenPromptIsNotEchoed(t *testing.T) {
 	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
 	tty := newTTY(t)
 
-	done := runOnTerminal(t, tty, "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter")
+	done := runOnTerminal(t, tty, "accounts", "add", "team-a", "--type", "openrouter")
 	pasteAtThePrompt(t, tty, config.CredentialSecret("team-a"), addToken())
 	// The publish after the store loosens the shared node with the credential
 	// this command declares — the grant members and nothing else — and a
@@ -527,7 +527,7 @@ func TestARerunWithoutTypeWritesOnlyTheCredentialsOwnSecret(t *testing.T) {
 	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
 	writes := r.secretWrites(t)
 
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, errOut := r.add(t, "team-a")
 
 	entry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, r.sm, bundleID), mustSlug("github", "owner/repo-a"), "team-a")
 	if !ok || key != projectProviderEntry(t, "team-a") {
@@ -566,12 +566,12 @@ func TestARerunWithoutTypeWritesOnlyTheCredentialsOwnSecret(t *testing.T) {
 func TestARerunOfAnAnthropicKeyWithoutTypeWritesNoAccountEntry(t *testing.T) {
 	r := newAddRig(t)
 	bundleID := credsvc.BundleSecretID(initProjectName)
-	r.add(t, "team-a", "--repos", "owner/repo-a", "--type", "anthropic")
+	r.add(t, "team-a", "--type", "anthropic")
 	if got := string(r.sm.Latest(credentialSecretID("team-a"))); got != addToken() {
 		t.Fatalf("%s holds %q after the declaring run, so the re-run below would not meet a declared credential", credentialSecretID("team-a"), got)
 	}
 
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 
 	if got := string(r.sm.Latest(credentialSecretID("team-a"))); got != addToken() {
 		t.Errorf("%s holds %q after the re-run, want the value the credential's own store takes", credentialSecretID("team-a"), got)
@@ -603,7 +603,7 @@ func TestARerunOfAnAnthropicKeyWithoutTypeWritesNoAccountEntry(t *testing.T) {
 func TestAccountsRmTakesAKeyCredentialsOwnContainer(t *testing.T) {
 	r := providerKeyRig(t, providerKeyLocal)
 	bundleFixtureFor(t, r.sm, "aurora", nil)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	id := credentialSecretID("team-a")
 	r.sm.Seed(id, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: "aurora", gcp.LabelSecret: config.CredentialSecret("team-a")}, []byte(addToken()))
 	if r.sm.Latest(id) == nil {
@@ -653,7 +653,7 @@ func TestNotYetTypesRefuse(t *testing.T) {
 			path := accountsPoolHome(t, "")
 			before := readFileString(t, path)
 
-			out, _, err := execute(t, "accounts", "add", "team-a", "--repos", "acme/app", "--type", tc.typ)
+			out, _, err := execute(t, "accounts", "add", "team-a", "--type", tc.typ)
 			if err == nil {
 				t.Fatalf("--type %q was accepted:\n%s", tc.typ, out)
 			}
@@ -675,7 +675,7 @@ func TestVertexStillRefusedAsBuiltIn(t *testing.T) {
 	path := accountsPoolHome(t, "")
 	before := readFileString(t, path)
 
-	out, _, err := execute(t, "accounts", "add", "team-a", "--repos", "acme/app", "--type", "vertex")
+	out, _, err := execute(t, "accounts", "add", "team-a", "--type", "vertex")
 	if err == nil {
 		t.Fatalf("--type vertex was accepted:\n%s", out)
 	}
@@ -698,7 +698,7 @@ func TestACredentialTheConfigAlreadyDeclaresIsRefusedNotDuplicated(t *testing.T)
 	path := accountsAddFixture(t, accountsPoolTypedLocalSameType)
 	before := readFileString(t, path)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "key-one", "--repos", "owner/repo-a", "--type", "openrouter")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "key-one", "--type", "openrouter")
 	if err == nil {
 		t.Fatalf("the credential key-one, defined as claude-oauth, was redeclared as openrouter:\n%s", out)
 	}
@@ -970,7 +970,7 @@ func TestTheValueIsInNoDocumentTheRunRecordCarries(t *testing.T) {
 	// add and no typed confirmation: a key credential's declaration is a
 	// grant-only publish, which the gate judges and no name is typed for
 	// (N4), and this is the helper every other key-credential test here uses.
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a", "--type", "anthropic")
+	out, errOut := r.add(t, "team-a", "--type", "anthropic")
 	value := addToken()
 	// The documents below are worth scanning only because they are the ones a
 	// run about this credential decodes: the config declares it, so the node and
@@ -1216,7 +1216,7 @@ func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 		// A value piped at the hidden prompt is passed on purpose: "whatever is
 		// passed" is the claim, and the value is the one thing a session might
 		// hope the command reads anyway.
-		out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter")
+		out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--type", "openrouter")
 		if err == nil {
 			t.Fatalf("a session declared credentials.team-a:\n%s", out)
 		}
@@ -1236,7 +1236,7 @@ func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 		before := readFileString(t, path)
 		t.Setenv(accountsAddAgent, "1")
 
-		out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "acme/app", "--type", "openrouter")
+		out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--type", "openrouter")
 		if err == nil {
 			t.Fatalf("a session declared credentials.team-a in a project that is not managed:\n%s\n%s", out, errOut)
 		}
@@ -1253,7 +1253,7 @@ func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 		writes := r.secretWrites(t)
 		t.Setenv(accountsAddAgent, "1")
 
-		_, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+		_, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 		if err == nil || err.Error() != accountsAddRefusalAgent {
 			t.Fatalf("a session's re-run of a declared key credential ended %v, want %q", err, accountsAddRefusalAgent)
 		}
@@ -1476,7 +1476,7 @@ func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 	writes := r.secretWrites(t)
 	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
 
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a,owner/repo-b", "--type", "openrouter")
+	out, errOut := r.add(t, "team-a", "--type", "openrouter")
 	value := addToken()
 
 	for _, repo := range []string{"owner/repo-a", "owner/repo-b"} {
@@ -1537,16 +1537,12 @@ func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 	// The confirmation and the block speak the key credential's words and not
 	// the account's (accountsAddWhat): the name is served by no profile, so
 	// "no profile serves it yet" would describe a state the command just left
-	// behind on purpose, and what a run beyond this checkout may reach is the
-	// key — a run cannot print a token nothing holds.
+	// behind on purpose.
 	shown := out + errOut
 	for _, wrong := range []string{"no profile serves it yet", "print team-a's token", "fugaro run --token"} {
 		if strings.Contains(shown, wrong) {
 			t.Errorf("the command's answer uses the account's word %q for a key credential:\n%s", wrong, shown)
 		}
-	}
-	if !strings.Contains(shown, "can have that run use team-a's key") {
-		t.Errorf("the command does not say what the reach beyond this checkout means for a key:\n%s", shown)
 	}
 	// The value reaches no stream, no log and no document a run is built from:
 	// the entry is the one place it IS.
@@ -1643,7 +1639,7 @@ func TestNoWriterCreatesAContainer(t *testing.T) {
 		r := providerKeyRig(t, providerKeyLocal)
 		bundleFixtureFor(t, r.sm, "aurora", nil)
 		writes := r.secretWrites(t)
-		r.add(t, "team-a", "--repos", "owner/repo-a", "--type", "openrouter")
+		r.add(t, "team-a", "--type", "openrouter")
 		if got := slices.Sorted(slices.Values(writes.created)); !slices.Equal(got, []string{}) {
 			t.Errorf("accounts add created %v, want no container at all", got)
 		}
@@ -1717,7 +1713,7 @@ func TestOnlyAProjectOwnerWritesAProviderKey(t *testing.T) {
 				ownerAtTheTerminal(t)
 				return r.sm, bundleFixtureFor(t, r.sm, "aurora", nil)
 			},
-			args: []string{"accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter"},
+			args: []string{"accounts", "add", "team-a", "--type", "openrouter"},
 		},
 		{
 			what: "secrets set",

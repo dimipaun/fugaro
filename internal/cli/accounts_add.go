@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -13,14 +12,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
-	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // This file is the local-config half of `fugaro accounts add`: the name, the
-// repositories, the profile and the one sentence it prints. It writes the two
-// keys that decide where a named account's token may be sent
-// and which profile serves it, and nothing else — the secret and the converge
+// profile and the one sentence it prints. It writes the account's own entry
+// and the profile that serves it, and nothing else — the secret and the converge
 // are the second half. The edit is internal/yamledit's and the write is the
 // settings commands' shared helper, so this command asks for the same kind of
 // change in the same words (D847), and a file this Fugaro cannot read back is
@@ -30,7 +27,6 @@ import (
 // and no flag that carries a value: the whole output is a diff a person reads
 // (spec §2.1).
 type accountsAddOptions struct {
-	repos   string
 	profile string
 	// typ is --type: the credential type this command declares the name AS.
 	// Left out, the name is declared in claude_accounts alone, which is what
@@ -65,19 +61,17 @@ func newAccountsAddCmd() *cobra.Command {
 	var o accountsAddOptions
 	cmd := &cobra.Command{
 		Use:   "add NAME",
-		Short: "Declare a named Claude account and the repositories its token may be used by",
+		Short: "Declare a named Claude account",
 		Long: `Declare a named Claude OAuth account in this project, and converge the
 installation on it.
 
-It writes claude_accounts.<name>.allow_data_to — the repositories the account's
-token may be used by, and the field every other rule is built on — and adds the
-name to one profile's claude_accounts, so the profile's jobs may serve it. A key
+It declares claude_accounts.<name> and adds the name to one profile's
+claude_accounts, so the profile's jobs may serve it. The account serves every
+repository the project admits (allow_repos). A key
 credential (--type openrouter or anthropic) is added to no profile's list and
 gets no job of its own: that list is what serves an account's Claude OAuth
 token, and the credentials service serves a key credential's value, so no job
 of the account's own carries it.
-
---repos defaults to this checkout's origin repository.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
@@ -130,30 +124,23 @@ only source of the value, so a login you cancelled or that failed costs one
 paste rather than the command. A login that failed stores nothing and still
 leaves you the prompt.
 
-Run it at your own terminal. This file decides where a credential may be sent
-and this command then stores the token itself, so in a project whose marks say
-it is managed the token is written for YOU and nobody else: before the token
-prompt it prints the repositories the token may be used by and says that a job
-on those repositories can read it. Nothing is asked — the terminal is what makes
-a run yours, and no flag stands in for one — so a pipe and a run with no
-terminal are refused before a byte is written.
-
-A coding agent's session may still declare a bounded account: the repositories
-it names are the only ones the token may be used by, and none of them is beyond
-this checkout. The token is not written for it, because a secret is the one
-step no plan admits.`,
+Run it at your own terminal. This command stores the token itself, so in a
+project whose marks say it is managed the token is written for YOU and nobody
+else: before the token prompt it says that a job on any admitted repository can
+read it. Nothing is asked — the terminal is what makes a run yours, and no flag
+stands in for one — so a pipe and a run with no terminal are refused before a
+byte is written. A coding agent's session is refused on a managed project.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAccountsAdd(cmd, args[0], o)
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.repos, "repos", "", "the repositories the token may be used by, as owner/name,owner/name (default: this checkout's origin)")
 	f.StringVar(&o.profile, "profile", "", "the profile whose claude_accounts gains the name (default: the only profile, when there is exactly one); refused for a key credential, which is added to no profile's list")
 	f.BoolVar(&o.claude, "claude", false, "run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt")
 	f.StringVar(&o.typ, "type", "", "declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, the name is declared in claude_accounts alone, as it always was)")
 	f.StringVar(&o.pool, "pool", "", "put the token in the named pool: declare the pool with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
-	f.BoolVar(&o.personal, "personal", false, "with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --repos, --profile, --type, --ask and --yes")
+	f.BoolVar(&o.personal, "personal", false, "with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --profile, --type, --ask and --yes")
 	f.BoolVar(&o.ask, "ask", false, "in a project whose marks say it is managed, ask the confirmation this declaration would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed")
 	return cmd
 }
@@ -216,10 +203,6 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 				pluginwire.Printable(name), pluginwire.Printable(cur))
 		}
 	}
-	repos, err := accountsAddRepos(cmd.Context(), o.repos, name)
-	if err != nil {
-		return err
-	}
 	// A key credential's name is NOT a Claude account token, and the profile's
 	// list is the list that serves one: profiles.<p>.claude_accounts is what
 	// deploys the per-account job whose environment carries
@@ -230,13 +213,8 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// job that reads an empty token, advertise the name in `fugaro accounts ls`
 	// and in the node as a run's account, and leave doctor's own
 	// claude-accounts-stored check with a fix line no run of it could ever clear.
-	// claude_accounts.<name>.allow_data_to, which the edit below writes, is the
-	// whole of the bound for an Anthropic key. A provider's key is served once
-	// for the project instead, bounded by providers.<name>.allow_data_to and the
-	// published allow-list (D3670), so a project-wide write is refused while that
-	// list is wider than the credential's. What carries a key's value to a call
-	// is the serving half of its type (D1670, MC23) — never a job of the
-	// account's own.
+	// What carries a key's value to a call is the serving half of its type
+	// (D1670, MC23) — never a job of the account's own.
 	typ := accountsAddSecretType(lc, name, o.typ)
 	// --pool, decided here with the type because the two go together: a pool
 	// walks a subscription token, so a name that is not a claude-oauth
@@ -295,21 +273,13 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	profile := ""
 	if config.KeyCredentialType(typ) {
 		if o.profile != "" {
-			// The bound is not the same for the two key types: a provider's key is
-			// entered once for the project and bounded by the provider's own list
-			// (D3670), while an Anthropic key is bounded by the credential's list,
-			// which the edit below writes.
-			bound := "claude_accounts." + pluginwire.Printable(name) + ".allow_data_to"
-			if config.ProviderKeyCredentialType(typ) {
-				bound = "providers." + pluginwire.Printable(name) + ".allow_data_to"
-			}
-			return userErr("--profile %s: a key credential is served by the credentials service, bound by %s, not by a profile; drop --profile",
-				pluginwire.Printable(o.profile), bound)
+			return userErr("--profile %s: a key credential is served by the credentials service, not by a profile; drop --profile",
+				pluginwire.Printable(o.profile))
 		}
 		// The other half of that state, and the one no flag of this run shows: a
 		// name a profile ALREADY lists is the file's, not this run's, so refusing
 		// --profile alone would leave the very job the paragraph above is about
-		// deployable. The edit below writes claude_accounts.<name>.allow_data_to
+		// deployable. The edit below writes claude_accounts.<name>
 		// and nothing else, so the entry lands beside a list that still serves the
 		// name: the node keeps accounts.<name>, the job set keeps the variant, and
 		// where the name was an OAuth account before — the ordinary conversion
@@ -333,12 +303,13 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		return err
 	}
 
-	// The order is spec §2.3's: the account's own field, then the profile's
+	// The order is spec §2.3's: the account's own entry, then the profile's
 	// list, both on the same bytes so the second edit lands beside the first.
+	// A name the file already declares is left as it is.
 	next := old
-	for _, repo := range repos {
-		if next, err = yamledit.AddListItem(next, []string{"claude_accounts", name, "allow_data_to"}, repo); err != nil {
-			return userErr("claude_accounts.%s.allow_data_to: %v", name, err)
+	if _, declared := lc.ClaudeAccounts[name]; !declared {
+		if next, err = yamledit.SetEmptyMapping(next, []string{"claude_accounts", name}); err != nil {
+			return userErr("claude_accounts.%s: %v", name, err)
 		}
 	}
 	if profile != "" {
@@ -400,17 +371,8 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// A name this file already defines is a rotation (spec §2.2 step 1): the
 	// token written for it replaces the one in use, and the sentence says so. It is read from the config as it was, before the edit above.
 	_, rotation := lc.ClaudeAccounts[name]
-	beyond := accountsAddBeyond(cmd.Context(), repos)
-	// The project's published allow_repos is read here, before the sentence, so
-	// the published list it names is the one the publish that follows will write:
-	// a workspace pattern account (D3937) is qualified by it (D3934, R3). The
-	// derivation's warnings are printed with the sentence — an owner nothing
-	// qualifies is left out of the block, and the operator reads why.
-	what, warns := accountsAddWhat(after, name, profile, beyond, rotation, o.typ, poolName, projectAllowRepos(cmd.Context(), lc))
-	for _, line := range warns {
-		fmt.Fprintln(cmd.OutOrStdout(), line)
-	}
-	command := accountsAddCommand(name, repos, profile, o.claude, o.typ, poolName)
+	what := accountsAddWhat(after, name, profile, rotation, o.typ, poolName)
+	command := accountsAddCommand(name, profile, o.claude, o.typ, poolName)
 	changed := yamledit.Changed(old, next)
 
 	// D2217's fence, and it is asked here rather than left to the two gates
@@ -434,11 +396,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// here — before the login is screened and before the diff is shown — so a
 	// refusal leaves the file exactly as it was. Everywhere else it answers the
 	// zero Managed, which is every fence below unchanged.
-	// allow is the document's OWN list, read back from the parse above rather
-	// than the --repos that was passed: re-declaring an account adds to the list
-	// it already carries, so the repositories the owner is asked about are the
-	// ones the file will hold (accounts_managed.go).
-	m, gate, err := accountsAddGate(cmd.Context(), cmd, lc, o, name, beyond, after.ClaudeAccounts[name].AllowDataTo, next)
+	m, gate, err := accountsAddGate(cmd.Context(), cmd, lc, o, name, next)
 	if err != nil {
 		return err
 	}
@@ -536,9 +494,8 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 				// A provider's key is named by the provider's own reach rather
 				// than by a mount or by the credential: no job carries it any
 				// more (KS11, D1634 reversed by D2975), and one project-wide
-				// entry serves every repository the provider's allow_data_to
-				// names (D3670, D3671). A line that named a container would send
-				// the owner to one no run reads.
+				// entry serves every admitted repository (D3670, D3671). A line
+				// that named a container would send the owner to one no run reads.
 				serves = "the credentials service, which serves the provider's address and auth out of the project's one bundle entry (provider-key--<provider>)"
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "no job is deployed for %s: a key credential is not a run's Claude account token, so no profile lists it — what carries its key to a call is %s\n", pluginwire.Printable(name), serves)
@@ -549,7 +506,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// The converge (spec §2.2 steps 5–8). It runs on the file the edit above
 	// wrote — the stages read it, and the account is in it — and on its bytes,
 	// which the engines take for the same reason `fugaro update` does.
-	return accountsAddConverge(cmd.Context(), cmd, after, sel.Path, next, name, o.typ, profile, repos)
+	return accountsAddConverge(cmd.Context(), cmd, after, sel.Path, next, name, o.typ, profile)
 }
 
 // accountsAddPoolNameHeld is the credential of the config this run would write
@@ -589,37 +546,6 @@ func accountsAddPoolNameHeld(lc *localcfg.Config, name, typ, pool string) string
 		return ""
 	}
 	return held
-}
-
-// accountsAddRepos is the repository list: the flag, or the checkout the
-// command runs in. With neither there is no default, and the command refuses
-// rather than declaring an account no policy can bound (spec §2.1).
-func accountsAddRepos(ctx context.Context, flag, name string) ([]string, error) {
-	if flag == "" {
-		repo, err := originRepo(ctx)
-		if err != nil {
-			return nil, userErr("--repos: this checkout has no origin remote to take the repositories from, and claude_accounts.%s.allow_data_to decides where its token may be sent, so an account with none is one no policy can bound: pass --repos owner/name[,owner/name...]", name)
-		}
-		return []string{repo}, nil
-	}
-	var out []string
-	for _, r := range strings.Split(flag, ",") {
-		r = strings.TrimSpace(r)
-		if r == "" {
-			continue
-		}
-		c, err := task.CanonicalRepo(r)
-		if err != nil {
-			return nil, userErr("--repos: %v", err)
-		}
-		if !slices.Contains(out, c) {
-			out = append(out, c)
-		}
-	}
-	if len(out) == 0 {
-		return nil, userErr("--repos: name at least one repository, as owner/name")
-	}
-	return out, nil
 }
 
 // accountsAddCredentialType is the type this config's credentials block defines
@@ -706,45 +632,16 @@ func accountsAddProfiles(names []string) string {
 	return strings.Join(out, ", ")
 }
 
-// accountsAddBeyond is the repositories --repos names beyond the checkout the
-// command runs in: the widening the sentence says out loud. With no
-// checkout there is no default to be measured against, so every named
-// repository is one the token may reach from here.
-func accountsAddBeyond(ctx context.Context, repos []string) []string {
-	here, err := originRepo(ctx)
-	if err != nil {
-		return slices.Clone(repos)
-	}
-	out := []string{}
-	for _, r := range repos {
-		if r != here {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 // accountsAddWhat is the one sentence's text (D868, spec §2.6): every
-// change the command makes — the two keys it writes, the secret it stores
-// project-wide, the policy node it publishes, the job it deploys — and, only
-// when the token may reach a repository beyond this checkout, the sentence
-// saying what that widening means. The rest of the block is printed either way,
-// so what a person reads is never one bare line.
+// change the command makes — the entry it writes, the secret it stores
+// project-wide, the policy node it publishes, the job it deploys. The block is
+// printed either way, so what a person reads is never one bare line.
 //
 // It is one sentence for the whole command and not two: the converge is what
 // --yes covers here, and a person who read this block has read what the stages
 // below are for too (spec §2.5).
-//
-// The list is the one the account ends up with, read back from the config this
-// would write, and not the --repos it was given: re-declaring an account adds
-// to the list it already has, and a sentence built from the flag would print a
-// shorter list than the file it describes. The published list is the
-// derivation's — the account's own repositories, each qualified with the
-// provider of its own repos entry — so what the node will carry is stated, not
-// guessed.
-func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string, rotation bool, typ, pool string, allowRepos []string) (string, []string) {
-	allow := lc.ClaudeAccounts[name].AllowDataTo
-	what := fmt.Sprintf("declare claude_accounts.%s.allow_data_to = [%s]", pluginwire.Printable(name), strings.Join(allow, ", "))
+func accountsAddWhat(lc *localcfg.Config, name, profile string, rotation bool, typ, pool string) string {
+	what := fmt.Sprintf("declare claude_accounts.%s", pluginwire.Printable(name))
 	if typ != "" {
 		// The typed entry is named first because it is what the name becomes:
 		// the credential a pool may list (D1621, D1631).
@@ -780,20 +677,9 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 	} else {
 		what += fmt.Sprintf("; secret a new version of %s (project-wide)", accountsAddSecretName(name, accountsAddSecretType(lc, name, typ)))
 	}
-	// A key credential (MC22) is in none of the three clauses below the way an
-	// account's token is: no profile lists it, so the node carries no
-	// accounts.<name> entry for it, no job of its own exists, and what a run
-	// beyond this checkout may reach is the credential's reach — its key sent to
-	// a call, not a token printed by a run. The sentence says each of those in
-	// the word that belongs to it rather than the account's word (D1670).
-	repos, published, warns := accountsAddPublishedRepos(lc, name, allowRepos)
-	if published && !keyType {
-		what += fmt.Sprintf("; publish accounts.%s.allow_data_to = [%s] into the policy node", pluginwire.Printable(name), strings.Join(repos, ", "))
-	} else if keyType {
-		what += "; publish the policy node from the config this writes, which carries no accounts entry for it"
-	} else {
-		what += "; publish the policy node from the config this writes"
-	}
+	// A key credential (MC22) is in neither clause below the way an account's
+	// token is: no profile lists it, so no job of its own exists.
+	what += "; publish the policy node from the config this writes"
 	switch {
 	case profile != "":
 		what += fmt.Sprintf("; deploy no job: profile %s's shared jobs serve it", pluginwire.Printable(profile))
@@ -802,31 +688,7 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 	default:
 		what += "; deploy no job: no profile serves it yet"
 	}
-	if len(beyond) > 0 {
-		if keyType {
-			what += fmt.Sprintf("; a launcher that may start a run on %s can have that run use %s's key", strings.Join(beyond, ", "), pluginwire.Printable(name))
-		} else {
-			what += fmt.Sprintf("; a launcher that may start a run on %s can have that run print %s's token", strings.Join(beyond, ", "), pluginwire.Printable(name))
-		}
-	}
-	return what, warns
-}
-
-// accountsAddPublishedRepos is the list accounts.<name>.allow_data_to will carry,
-// through projectPublishMembers' derivation: the account's own repositories,
-// each qualified with the provider of its own repos entry, and a workspace
-// pattern (D3937) as the pattern the project's allow_repos qualifies its owner
-// with (D3934, R3). ok is false for an account the block does not carry, which
-// is one whose allow_data_to names no repository the config enrolls — or a
-// pattern no allow_repos entry qualifies. warns are the derivation's one-line
-// warnings, for the caller to print.
-func accountsAddPublishedRepos(lc *localcfg.Config, name string, allowRepos []string) ([]string, bool, []string) {
-	members, warns, err := projectPublishMembers(lc, allowRepos)
-	if err != nil {
-		return nil, false, warns
-	}
-	acc, ok := members[name]
-	return acc.Reach(), ok, warns
+	return what
 }
 
 // accountsAddCommand is the command a refusal in a coding agent's session
@@ -835,8 +697,8 @@ func accountsAddPublishedRepos(lc *localcfg.Config, name string, allowRepos []st
 // the run that was refused asked for it: the login is half of what that run
 // would have done, and a command without the flag would send the person to a
 // different one.
-func accountsAddCommand(name string, repos []string, profile string, claude bool, typ, pool string) string {
-	parts := []string{"fugaro", "accounts", "add", quoteWord(name), "--repos", quoteWord(strings.Join(repos, ","))}
+func accountsAddCommand(name, profile string, claude bool, typ, pool string) string {
+	parts := []string{"fugaro", "accounts", "add", quoteWord(name)}
 	if typ != "" {
 		parts = append(parts, "--type", quoteWord(typ))
 	}

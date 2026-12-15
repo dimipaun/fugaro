@@ -309,7 +309,7 @@ func modelsAddOpenRouterRoute(path string, lc *localcfg.Config, id, flag string,
 		{"secret", modelsOpenRouterSecret},
 		{"route_fee_pct", modelsOpenRouterFeePct},
 	} {
-		if out, err = modelsProviderSplice(path, modelsOpenRouterRoute, leaf.key, leaf.value, out, lc); err != nil {
+		if out, err = modelsProviderSplice(path, modelsOpenRouterRoute, leaf.key, leaf.value, out); err != nil {
 			return "", err
 		}
 	}
