@@ -239,6 +239,9 @@ func applyConfigStamp(path string) string {
 // whatever was queued meanwhile, of which only the entries still identical to
 // the ones read are cleared (apply.ClearUnchanged).
 func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o applyOptions) error {
+	if err := refuseHostileEnv(lc); err != nil {
+		return err
+	}
 	// D1541's fence, called here because this door reaches no cloud client of
 	// its own: it starts the init engine straight away, so the run that would
 	// write into the project is the one that has to refuse it. It stands before

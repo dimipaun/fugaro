@@ -231,7 +231,7 @@ func TestHostileEnvIsRefusedBeforeTheLease(t *testing.T) {
 				t.Fatalf("the run was not refused for the environment: %v", err)
 			}
 			for _, rq := range r.gcs.Requests()[before:] {
-				if strings.Contains(rq.Path, infra.UpdateLeaseObject) || strings.HasPrefix(rq.Path, "/upload/") {
+				if args[0] == "apply" || strings.Contains(rq.Path, infra.UpdateLeaseObject) || strings.HasPrefix(rq.Path, "/upload/") {
 					t.Errorf("the lease was reached before the gate: %s %s", rq.Method, rq.Path)
 				}
 			}

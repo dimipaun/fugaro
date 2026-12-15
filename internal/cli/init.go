@@ -1345,6 +1345,12 @@ func (r *initRun) asking(f func() error) error {
 // preflight first, and the cause (a second converge) is then reported as that
 // stage's problem. Here it is one line and one exit code.
 func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	if err := refuseHostileEnv(lc); err != nil {
+		return nil, err
+	}
+	if err := r.gateTerraform(); err != nil {
+		return nil, err
+	}
 	return r.lockDoor(ctx, lc, true)
 }
 
@@ -1519,7 +1525,7 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
 		return nil
 	}
-	if err := r.gateBeforeCloud(lc); err != nil {
+	if err := refuseHostileEnv(lc); err != nil {
 		return err
 	}
 	c, err := newInitClients(ctx, lc)
@@ -2272,21 +2278,21 @@ func refuseHostileEnv(lc *localcfg.Config) error {
 	return nil
 }
 
-// gateBeforeCloud is the local half of the gates (environment, terraform on
-// PATH and its version), asked before the update lease: taking it is a cloud
-// write, and a hostile environment must be refused before any cloud access.
-func (r *initRun) gateBeforeCloud(lc *localcfg.Config) error {
-	if err := refuseHostileEnv(lc); err != nil {
-		return err
+// gateTerraform refuses a missing or unsupported terraform. The doors that
+// always run terraform ask it before the update lease, which is a cloud write.
+func (r *initRun) gateTerraform() error {
+	if r.o.printVars {
+		return nil
 	}
-	bin, err := exec.LookPath("terraform")
-	if err != nil {
-		return userErr("%s needs terraform (>= 1.9, < 2) on PATH: %v", r.o.doorProgram(), err)
+	if r.tfBin == "" {
+		bin, err := exec.LookPath("terraform")
+		if err != nil {
+			return userErr("%s needs terraform (>= 1.9, < 2) on PATH: %v", r.o.doorProgram(), err)
+		}
+		r.tfBin = bin
 	}
-	if _, err := tf.ProbeVersion(bin); err != nil {
-		return userErr("%v", err)
-	}
-	return nil
+	_, err := r.terraformVersion()
+	return err
 }
 
 // terraform prepares the workdir dir for root and a terraform that runs
