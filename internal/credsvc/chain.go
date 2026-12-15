@@ -766,7 +766,7 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 		if !ok {
 			return out, nil, nil
 		}
-		if !sourceAdmits(src, canonical) {
+		if !sourceAdmits(shared, canonical) {
 			return out, []Tried{{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonNotAdmitted}}, nil
 		}
 		if project {
@@ -800,7 +800,7 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 			return out, nil, nil
 		}
 		c.Provider = src.Provider
-		if !sourceAdmits(src, canonical) {
+		if !sourceAdmits(shared, canonical) {
 			return out, []Tried{{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonNotAdmitted}}, nil
 		}
 		out.members = []creds.Credential{c}
@@ -821,7 +821,7 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 		// A model the map does not spell for Vertex never reaches here (the top
 		// of this function, D3175), which is the same rule serveVertex applies
 		// again to the call it is handed.
-		if !sourceAdmits(src, canonical) {
+		if !sourceAdmits(shared, canonical) {
 			return out, []Tried{{Name: config.CredentialVertex, Tier: wireTier(creds.TierB), Reason: ReasonNotAdmitted}}, nil
 		}
 		out.vertex = &src
@@ -1001,48 +1001,13 @@ func sourceNameOf(src routing.Source) string {
 	return ""
 }
 
-// sourceAdmits reports whether a source of one of the three single-credential
-// kinds may serve this repository (D3182, R20).
-//
-// An EMPTY list admits nobody, which is the fail-closed direction and the same
-// rule a Claude account's own allow_data_to already has: a source with no
-// repository admitted is inert rather than an error, so a project can publish
-// the shape of a table before it decides its admissions. A pool carries no list:
-// its admission is its members' own.
-//
-// An entry of the list is matched against TWO spellings of the repository, and
-// both are the installation's own, so neither is a guess:
-//
-//   - the repository's NAME (`owner/name`), which is how the installation writes
-//     a repository where a person writes one — a `fugaro.yaml`'s `repos:` key,
-//     config.ClaudeAccount.AllowDataTo, and the `admit` list MG1's migration
-//     writes each source's repositories in (routing.Repo.Name). This is the
-//     spelling almost every admit list carries, because the migration is almost
-//     every writer of one;
-//   - the CANONICAL name (`provider/owner/name`, projectpolicy.Canonical), which
-//     is what the published policy's own `allow_repos` carry and what the rest of
-//     this service resolves a call's repository by. An operator who writes a
-//     table by hand writes this one (it is the spelling `fugaro project repos
-//     add` prints), and a project holding one owner/name under two providers can
-//     only be told apart in it.
-//
-// The repository is compared in neither spelling's own right but as the two
-// readings of one name (projectpolicy.Canonical and its inverse, RepoName), and
-// the matcher is projectpolicy's own so a wildcard behaves in a name exactly as
-// it behaves in an allow_repos entry. A table's admission is therefore per
-// repository still (D3182), and it is not per storage slug: the slug is derived
-// from the identity a run token carries and is not a name a person writes.
-func sourceAdmits(src routing.Source, canonical string) bool {
-	if canonical == "" {
-		return false
-	}
-	name := projectpolicy.RepoName(canonical)
-	for _, repo := range src.Admit {
-		if projectpolicy.MatchRepo(repo, canonical) || projectpolicy.MatchRepo(repo, name) {
-			return true
-		}
-	}
-	return false
+// sourceAdmits reports whether the project's allow_repos admits this
+// repository for a single-credential source (D4209): the source's own admit
+// list is no longer read, so a migrated table that writes none serves every
+// admitted repository and a stale list never widens or narrows it.
+// A nil policy or an empty repository admits nobody.
+func sourceAdmits(shared *projectpolicy.Policy, canonical string) bool {
+	return shared != nil && canonical != "" && projectpolicy.AdmitRepo(shared.AllowRepos, canonical)
 }
 
 // ---------------------------------------------------------------------------
