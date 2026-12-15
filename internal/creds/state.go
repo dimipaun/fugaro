@@ -847,3 +847,9 @@ func cas[T any](ctx context.Context, db DB, path string, attempts int, f func(cu
 	}
 	return zero, ErrContention
 }
+
+// ReleaseLease drops a run's lease and nothing else. The caller has read that
+// the run's outcome is written; a selection never calls it.
+func (s *RTDBStore) ReleaseLease(ctx context.Context, run Run) error {
+	return s.db().Patch(ctx, "", map[string]any{PathLease(run): nil})
+}

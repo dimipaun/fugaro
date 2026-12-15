@@ -57,3 +57,13 @@ func TestHoldersNamedForTheEarliestCredential(t *testing.T) {
 		t.Fatalf("Holders = %+v; want only run soon's lease on %s", eu.Holders, a1.Name)
 	}
 }
+
+func TestPoolRuleAnswerCarriesTheLeaseFields(t *testing.T) {
+	st := newFakeStore()
+	st.setLease(Run{Slug: run.Slug, ID: "soon"}, Lease{Credential: a1.Name, Until: now.Add(5 * time.Minute)})
+	_, _, err := picker(st, noWindow()).PickInPool(ctx, ref("ordered"), run, []Credential{a1})
+	var eu *ExhaustedUntil
+	if !errors.As(err, &eu) || !eu.LeaseOnly || len(eu.Holders) != 1 || eu.Holders[0].Run != "soon" {
+		t.Fatalf("pool answer = %v; want a lease-only wait naming run soon", err)
+	}
+}
