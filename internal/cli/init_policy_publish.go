@@ -329,6 +329,9 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	if lc.ReportsCommit != nil {
 		add("reports_commit", lc.ReportsCommitEffective(p.ReportsCommit), p.ReportsCommit, false)
 	}
+	if lc.ConfigMirror != nil {
+		add("config_mirror", lc.ConfigMirrorEffective(p.ConfigMirror), p.ConfigMirror, false)
+	}
 	// The crafts, their credentials and their pools reach a run off this node
 	// and nowhere else (docs/model-crafts §1–3), and the local config is their
 	// carrier from this release on (MC18, D1667), so a config that states one

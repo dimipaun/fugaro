@@ -516,18 +516,13 @@ func assertPoolMemberAdmitted(t *testing.T, lc *localcfg.Config, name string, wa
 // TestAccountsRmDeletesTheSecretAndConverges is spec §4 steps 2 and 3 for the
 // account that is fully removed: the secret's container takes the delete and
 // its value is gone, the published node no longer names the account, and the
-// job the account owned — and its service account — are gone from the
-// installation.
+// installation composes no job for it.
 func TestAccountsRmDeletesTheSecretAndConverges(t *testing.T) {
 	r := newAddRig(t)
 	r.add(t, "team-a", "--repos", "owner/repo-a")
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 	if r.sm.Latest(id) == nil {
 		t.Fatalf("the fixture's secret %s holds no value, so the delete has nothing to take away", id)
-	}
-	job := gcp.ProjectJobName("standard", "github", "team-a")
-	if _, ok := r.projectJobs(t)[job]; !ok {
-		t.Fatalf("the fixture deployed no %s, so the removal has no job to take away", job)
 	}
 
 	out := r.rm(t, "team-a", "--profile", "standard")
@@ -556,8 +551,8 @@ func TestAccountsRmDeletesTheSecretAndConverges(t *testing.T) {
 	if _, ok := p.Accounts["team-a"]; ok {
 		t.Errorf("the published node still names team-a among its accounts = %v, want the account gone", slices.Sorted(maps.Keys(p.Accounts)))
 	}
-	if got := r.projectJobs(t); func() bool { _, ok := got[job]; return ok }() {
-		t.Errorf("the job set still has %s: jobs = %v", job, slices.Sorted(maps.Keys(got)))
+	if got := r.projectJobs(t); len(got) != 0 {
+		t.Errorf("the job set holds %v: the installation declares no project job", slices.Sorted(maps.Keys(got)))
 	}
 	// The node's own line, read back rather than claimed: the account is gone
 	// from what every run of the project is admitted by.
@@ -601,12 +596,8 @@ func TestAccountsRmLeavesAnotherAccountsSecretAlone(t *testing.T) {
 	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-b") {
 		t.Errorf("profiles.standard.claude_accounts = %v, and team-b still has to be on it", lc.Profiles["standard"].ClaudeAccounts)
 	}
-	jobs := r.projectJobs(t)
-	if _, ok := jobs[gcp.ProjectJobName("standard", "github", "team-b")]; !ok {
-		t.Errorf("team-b's job went with team-a's: jobs = %v", slices.Sorted(maps.Keys(jobs)))
-	}
-	if _, ok := jobs[gcp.ProjectJobName("standard", "github", "team-a")]; ok {
-		t.Errorf("team-a's job is still deployed: jobs = %v", slices.Sorted(maps.Keys(jobs)))
+	if jobs := r.projectJobs(t); len(jobs) != 0 {
+		t.Errorf("the job set holds %v: the installation declares no project job", slices.Sorted(maps.Keys(jobs)))
 	}
 	p := r.policy(t)
 	if _, ok := p.Accounts["team-b"]; !ok {
@@ -978,13 +969,10 @@ func TestAccountsRmPutsTheConfigBackWhenTheDeleteFails(t *testing.T) {
 	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-a") {
 		t.Errorf("profiles.standard.claude_accounts = %v, and the entry was not restored", lc.Profiles["standard"].ClaudeAccounts)
 	}
-	// Nothing converged: the node still carries the account and the job is
-	// still deployed, which is the state the restore is meant to leave.
+	// Nothing converged: the node still carries the account, which is the
+	// state the restore is meant to leave.
 	if p := r.policy(t); len(p.Accounts) == 0 {
 		t.Errorf("the publish ran after the failed delete: the node no longer carries the account")
-	}
-	if _, ok := r.projectJobs(t)[gcp.ProjectJobName("standard", "github", "team-a")]; !ok {
-		t.Errorf("the deployment ran after the failed delete: the account's job is gone")
 	}
 }
 
@@ -1058,12 +1046,8 @@ func TestAccountsRmTakesTheNameOutOfOneProfileAtATime(t *testing.T) {
 	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-a") {
 		t.Errorf("profiles.standard.claude_accounts = %v, want the name kept", lc.Profiles["standard"].ClaudeAccounts)
 	}
-	jobs := r.projectJobs(t)
-	if _, ok := jobs[gcp.ProjectJobName("ops", "github", "team-a")]; ok {
-		t.Errorf("the job ops served is still deployed: jobs = %v", slices.Sorted(maps.Keys(jobs)))
-	}
-	if _, ok := jobs[gcp.ProjectJobName("standard", "github", "team-a")]; !ok {
-		t.Errorf("standard's job went with ops's: jobs = %v", slices.Sorted(maps.Keys(jobs)))
+	if jobs := r.projectJobs(t); len(jobs) != 0 {
+		t.Errorf("the job set holds %v: the installation declares no project job", slices.Sorted(maps.Keys(jobs)))
 	}
 	if p := r.policy(t); len(p.Accounts) == 0 {
 		t.Errorf("the published node dropped an account profiles.standard still serves")
@@ -2227,22 +2211,15 @@ func accountsRmRefuseSecrets(t *testing.T, cfg string) {
 func TestAccountsRmDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	r := newAddRig(t)
 	r.add(t, "team-a", "--repos", "owner/repo-a")
-	deployed := r.projectJobs(t)
-	job := gcp.ProjectJobName("standard", "github", "team-a")
-	if _, ok := deployed[job]; !ok {
-		t.Fatalf("the fixture deployed no %s, so this test has no record to hold: %v", job, slices.Sorted(maps.Keys(deployed)))
+	if deployed := r.projectJobs(t); len(deployed) != 0 {
+		t.Fatalf("the first run composed jobs %v: the installation declares no project job", slices.Sorted(maps.Keys(deployed)))
 	}
 
 	secondAppRepoInConfig(t, r.cfg)
 	out := r.rm(t, "team-a", "--profile", "standard")
 
-	kept := r.projectJobs(t)
-	if !reflect.DeepEqual(kept, deployed) {
-		t.Errorf("the door wrote a job set of its own for a profile it cannot compose:\n--- written %v\n--- held %v\n%s",
-			slices.Sorted(maps.Keys(kept)), slices.Sorted(maps.Keys(deployed)), out)
-	}
-	if _, ok := kept[job]; !ok {
-		t.Errorf("the hold dropped %s: the profile's jobs are the installation's while the config composes none", job)
+	if kept := r.projectJobs(t); len(kept) != 0 {
+		t.Errorf("the door composed jobs %v for a config with two App IDs:\n%s", slices.Sorted(maps.Keys(kept)), out)
 	}
 	// The command's own work, which the hold does not touch.
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))

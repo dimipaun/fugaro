@@ -598,7 +598,8 @@
           "default": "unset = false: nothing chooses an account for the owner"
         },
         "claude_accounts.*.allow_data_to": {
-          "default": "unset = nobody"
+          "default": "unset = nobody",
+          "retired": "every account and provider serves every admitted repository; `fugaro update` removes the list, see docs/retire-allow-data-to/spec.md"
         },
         "clone_urls": {
           "default": "unset = none: a run clones from its provider's own URL for its repository (https://github.com/owner/name.git)"
@@ -1721,7 +1722,8 @@
           "default": "unset = none: an entry that says nothing about the switch is the state `fugaro update` turns on, and a written false is a hold it never lifts"
         },
         "providers.*.allow_data_to": {
-          "default": "unset = nobody"
+          "default": "unset = nobody",
+          "retired": "every account and provider serves every admitted repository; `fugaro update` removes the list, see docs/retire-allow-data-to/spec.md"
         },
         "providers.*.auth": {
           "default": "unset = none"
@@ -1761,6 +1763,12 @@
         },
         "workflow_images": {
           "default": "unset = none: no workflow is mapped, and each workflow's image is the one its repository's key or the catalog's default entry picks"
+        },
+        "config_mirror.dir": {
+          "default": "unset = none: the repository root"
+        },
+        "config_mirror.repo": {
+          "default": "unset = none: the project mirrors its config nowhere, and a written empty block is how the owner takes the destination away"
         },
         "reports_commit.dir": {
           "default": "unset = docs/fugaro-reviews-mirror: a folder the report layout never writes, so a designated repository's own reports and the mirror cannot meet"

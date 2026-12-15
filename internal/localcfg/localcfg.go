@@ -1013,7 +1013,11 @@ type Config struct {
 	// member for this one, so what it leaves is the node a project that never
 	// designated a repository has.
 	ReportsCommit *projectpolicy.ReportsCommit `yaml:"reports_commit,omitempty"`
-	Repos         map[string]Repo              `yaml:"repos"`
+	// ConfigMirror is where the project's config is mirrored (D4098): published
+	// into the node like ReportsCommit, kept when this file says nothing and
+	// removed by a written empty block.
+	ConfigMirror *projectpolicy.ConfigMirror `yaml:"config_mirror,omitempty"`
+	Repos        map[string]Repo             `yaml:"repos"`
 	// Workspace is the membership: the name of the workspace this project
 	// belongs to, and nothing else (D1291, docs/workspaces/spec.md §2). It is
 	// a scalar and not a list, because a project is in at most one workspace —
@@ -3414,6 +3418,17 @@ func (c *Config) ReportsCommitEffective(published *projectpolicy.ReportsCommit) 
 	return c.ReportsCommit
 }
 
+// ConfigMirrorEffective is ReportsCommitEffective's rule for the mirror.
+func (c *Config) ConfigMirrorEffective(published *projectpolicy.ConfigMirror) *projectpolicy.ConfigMirror {
+	if c.ConfigMirror == nil {
+		return published
+	}
+	if c.ConfigMirror.SetsNothing() {
+		return nil
+	}
+	return c.ConfigMirror
+}
+
 // BakeReposEffective is the keep rule for the bake switch (D1901): this file's
 // answer when it writes one, and the published node's otherwise — so a machine
 // whose config predates the key does not publish a node that turns baking off
@@ -4249,6 +4264,11 @@ func (c *Config) validate() error {
 	// that refused it would leave that act with no spelling at all.
 	if c.ReportsCommit != nil && !c.ReportsCommit.SetsNothing() {
 		if err := projectpolicy.ValidReportsCommit(*c.ReportsCommit); err != nil {
+			bad("%v", err)
+		}
+	}
+	if c.ConfigMirror != nil && !c.ConfigMirror.SetsNothing() {
+		if err := projectpolicy.ValidConfigMirror(*c.ConfigMirror); err != nil {
 			bad("%v", err)
 		}
 	}
