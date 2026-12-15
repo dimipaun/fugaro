@@ -8141,7 +8141,7 @@ func (r *run) finalize(ctx context.Context) error {
 	early := r.follow == nil && r.rec.PR != nil // opened at a stage boundary: settled by its number
 	var spec gitprov.PRSpec
 	switch {
-	case r.follow != nil:
+	case r.follow != nil && !r.noPRResume():
 		// The pull request exists: only its draft state changes, and its
 		// title and description stay as people may have edited them.
 		spec = gitprov.PRSpec{Number: r.spec.PR, Branch: r.rec.Branch, Base: base, Draft: !ready}
@@ -8151,7 +8151,7 @@ func (r *run) finalize(ctx context.Context) error {
 		spec = gitprov.PRSpec{Number: r.rec.PR.Number, Branch: r.rec.Branch, Base: base, Draft: !ready}
 	default:
 		title, body := r.prText()
-		if r.cfg.Git.PR.EarlyDraftOn() {
+		if r.cfg.Git.PR.EarlyDraftOn() || r.noPRResume() {
 			// A section will be added, so the text is scrubbed of forged
 			// markers and leaves it room.
 			title, body = r.earlyPRText()
@@ -8165,6 +8165,9 @@ func (r *run) finalize(ctx context.Context) error {
 		}
 	}
 	pr, err := r.ensurePR(ctx, spec)
+	if r.noPRResume() && pr.Number != 0 {
+		r.adoptOpenedPR(ctx, pr)
+	}
 	r.notePR(ctx, pr) // the number is in the record before anything else is done
 	if err != nil && early && pr.Number == 0 {
 		// The PR is the early draft, whatever the failed call returned.
