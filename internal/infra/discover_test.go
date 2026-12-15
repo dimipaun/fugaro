@@ -1514,7 +1514,7 @@ func TestProjectSecretCandidateGate(t *testing.T) {
 		want    bool
 	}{
 		{"provider lists this repository", providerLC, "openrouter-api-key", "acme/sandbox", true},
-		{"provider lists another repository", providerLC, "openrouter-api-key", "acme/other", false},
+		{"provider lists another repository (allow_repos gates, not the list)", providerLC, "openrouter-api-key", "acme/other", true},
 		{"provider lists another repository, asked by it", providerLC, "other-key", "acme/other", true},
 		{"provider with no list", noListProviderLC, "no-list-key", "acme/other", true},
 		{"provider with the wildcard", wildcard, "any-key", "acme/other", true},
