@@ -4,7 +4,6 @@ package cli
 
 import (
 	"encoding/json"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -493,110 +492,54 @@ claude_accounts:
       - acme/app
 `
 
-// TestAProjectWideWriteIsRefusedWhenTheCredentialIsNarrowerThanTheProvider is
-// the follow-up's red step: PK2 made the three project-wide writers set the ONE
-// project entry (provider-key--<provider>, D3671), the entry carries no list of
-// its own, and its reach — providers.<p>.allow_data_to and the published
-// allow-list (D3670) — is no longer the credential's. A credential bound to
-// fewer repositories would have its key served to one its own list excludes, so
-// the write is refused, with the fix in the sentence, and nothing is written.
-//
-// All three project-wide writers are here because the guard is in the ONE write
-// they share (providerKeyBundleWrite, F27).
-func TestAProjectWideWriteIsRefusedWhenTheCredentialIsNarrowerThanTheProvider(t *testing.T) {
-	t.Run("creds set", func(t *testing.T) {
+// A provider's reach is its allow_repos alone (retire-allow-data-to F4): the
+// project-wide key write no longer judges the credential's list, so a
+// credential narrower than its provider, or a provider open to every
+// repository, is accepted at all three doors and the one project entry
+// is written.
+func TestAProjectWideWriteIsAcceptedWhateverTheCredentialAndProviderLists(t *testing.T) {
+	t.Run("creds set narrow", func(t *testing.T) {
 		r := providerKeyRig(t, providerKeyNarrowCredentialLocal)
 		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
-		value := addToken()
-		out, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.CredentialSecret("team-a"))
-		if err == nil || ExitCode(err) != ExitUserError {
-			t.Fatalf("creds set with a credential narrower than its provider: err = %v\n%s", err, errOut)
+		if _, errOut, err := executeStdin(t, addToken()+"\n", "creds", "set", config.CredentialSecret("team-a")); err != nil {
+			t.Fatalf("creds set: %v\n%s", err, errOut)
 		}
-		assertProjectBoundRefusal(t, err, out+errOut, value, "owner/repo-b", r.sm, bundleID)
+		if r.sm.Latest(bundleID) == nil {
+			t.Errorf("no version written in %s", bundleID)
+		}
+	})
+	t.Run("creds set open provider", func(t *testing.T) {
+		r := providerKeyRig(t, providerKeyOpenProviderLocal)
+		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
+		if _, errOut, err := executeStdin(t, addToken()+"\n", "creds", "set", config.CredentialSecret("team-a")); err != nil {
+			t.Fatalf("creds set: %v\n%s", err, errOut)
+		}
+		if r.sm.Latest(bundleID) == nil {
+			t.Errorf("no version written in %s", bundleID)
+		}
 	})
 	t.Run("accounts add", func(t *testing.T) {
 		r := providerKeyRig(t, providerKeyNarrowCredentialLocal)
 		ownerAtTheTerminal(t)
 		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
-		value := addToken()
-		out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--type", "openrouter")
-		if err == nil || ExitCode(err) != ExitUserError {
-			t.Fatalf("accounts add with a credential narrower than its provider: err = %v\n%s", err, errOut)
+		if _, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--type", "openrouter"); err != nil {
+			t.Fatalf("accounts add: %v\n%s", err, errOut)
 		}
-		assertProjectBoundRefusal(t, err, out+errOut, value, "owner/repo-b", r.sm, bundleID)
+		if r.sm.Latest(bundleID) == nil {
+			t.Errorf("no version written in %s", bundleID)
+		}
 	})
 	t.Run("secrets set", func(t *testing.T) {
 		sm := secretsFixture(t)
 		appendConfig(t, providerKeyNarrowCredentialCloud)
 		bundleID := bundleFixtureFor(t, sm, "aurora", nil)
-		value := "or-not-a-real-key-1234"
-		out, errOut, err := executeStdin(t, value, "secrets", "set", "team-a-api-key", "--project-wide")
-		if err == nil || ExitCode(err) != ExitUserError {
-			t.Fatalf("secrets set --project-wide with a credential narrower than its provider: err = %v\n%s", err, errOut)
+		if _, errOut, err := executeStdin(t, "or-not-a-real-key-1234", "secrets", "set", "team-a-api-key", "--project-wide"); err != nil {
+			t.Fatalf("secrets set --project-wide: %v\n%s", err, errOut)
 		}
-		assertProjectBoundRefusal(t, err, out+errOut, value, "acme/other", sm, bundleID)
+		if sm.Latest(bundleID) == nil {
+			t.Errorf("no version written in %s", bundleID)
+		}
 	})
-}
-
-// assertProjectBoundRefusal is the sentence all three doors share: the two
-// fields the write cannot reconcile, the repository the provider reaches and
-// the credential does not, the fix, and no value on either stream and no
-// version written.
-func assertProjectBoundRefusal(t *testing.T, err error, shown, value, outside string, sm *gcpfake.Secrets, bundleID string) {
-	t.Helper()
-	for _, want := range []string{
-		"providers.team-a.allow_data_to",
-		"claude_accounts.team-a.allow_data_to",
-		"narrow the provider's list, or widen it",
-		outside,
-		"nothing was written",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if strings.Contains(shown+err.Error(), value) {
-		t.Errorf("the refusal echoed the value: %q", shown+err.Error())
-	}
-	if sm.Latest(bundleID) != nil {
-		t.Errorf("the refused write left a version in %s: a refusal writes nothing", bundleID)
-	}
-}
-
-// TestAProjectWideWriteIsRefusedForAnOpenProvider is the other half of the
-// bound: an open provider (allow_data_to ["*"], D3670) reaches every
-// policy-admitted repository, and no named credential's exact list can cover
-// it, so the project-wide write is refused — and the one remedy the sentence
-// offers is narrowing the provider's list, because widening the credential's
-// cannot clear an open provider.
-func TestAProjectWideWriteIsRefusedForAnOpenProvider(t *testing.T) {
-	r := providerKeyRig(t, providerKeyOpenProviderLocal)
-	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
-	value := addToken()
-	out, errOut, err := executeStdin(t, value+"\n", "creds", "set", config.CredentialSecret("team-a"))
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("creds set for a credential over an open provider: err = %v\n%s", err, errOut)
-	}
-	for _, want := range []string{
-		"providers.team-a.allow_data_to",
-		"is open",
-		"claude_accounts.team-a.allow_data_to",
-		"narrow the provider's list",
-		"nothing was written",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if strings.Contains(err.Error(), "widen") {
-		t.Errorf("the refusal offers widening the credential's list, which cannot clear an open provider: %v", err)
-	}
-	if strings.Contains(out+errOut, value) {
-		t.Errorf("the refusal echoed the value: %q", out+errOut)
-	}
-	if r.sm.Latest(bundleID) != nil {
-		t.Errorf("the refused write left a version in %s: a refusal writes nothing", bundleID)
-	}
 }
 
 // TestAccountsAddNamesTheProjectEntryNotTheCredentialList pins the corrected
@@ -615,54 +558,5 @@ func TestAccountsAddNamesTheProjectEntryNotTheCredentialList(t *testing.T) {
 		if strings.Contains(shown, wrong) {
 			t.Errorf("the serving line still says %q, the per-repository shape PK2 replaced:\n%s", wrong, shown)
 		}
-	}
-}
-
-// providerKeyNoAccountLocal is the narrow-credential world with no
-// claude_accounts entry yet: the credential is declared, the provider reaches
-// owner/repo-a and owner/repo-b, and the first `accounts add --repos
-// owner/repo-a` is what would write the credential's list.
-const providerKeyNoAccountLocal = addRigLocal + `  owner/repo-b: { provider: github, github_app_id: "12345", workflows: [web] }
-providers:
-  team-a:
-    kind: anthropic-compat
-    base_url: ` + providerKeyBaseURL + `
-    auth: bearer
-    secret: team-a-api-key
-    models: ["deepseek/*"]
-    allow_data_to: [owner/repo-a, owner/repo-b]
-credentials:
-  - { name: team-a, type: openrouter }
-`
-
-// TestAFirstTimeProjectWideAddWritesNothingBeforeItRefuses is the order the
-// refusal has to land in: the edit that would declare
-// claude_accounts.team-a.allow_data_to is judged on the config it would write
-// and refused there — before that config reaches disk, before the token is
-// asked for — so the file the command leaves is byte-identical to the file it
-// read, which is what its own "nothing was written" says.
-func TestAFirstTimeProjectWideAddWritesNothingBeforeItRefuses(t *testing.T) {
-	r := providerKeyRig(t, providerKeyNoAccountLocal)
-	if _, declared := r.addLocal(t).ClaudeAccounts["team-a"]; declared {
-		t.Fatal("the fixture already declares claude_accounts.team-a: this test is about the first write")
-	}
-	before, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
-	ownerAtTheTerminal(t)
-	value := addToken()
-	out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--type", "openrouter")
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("a first accounts add of a credential narrower than its provider: err = %v\n%s", err, errOut)
-	}
-	assertProjectBoundRefusal(t, err, out+errOut, value, "owner/repo-b", r.sm, bundleID)
-	after, rerr := os.ReadFile(r.cfg)
-	if rerr != nil {
-		t.Fatal(rerr)
-	}
-	if string(after) != string(before) {
-		t.Errorf("the refused accounts add changed the config file:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }
