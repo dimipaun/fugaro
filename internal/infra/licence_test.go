@@ -7,7 +7,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
-// TestLicenceObjectsAreTheWritersNames pins the three object names the renewal
+// TestLicenceObjectsAreTheWritersNames pins the four object names the renewal
 // job's read condition is built from (plan K4.2) to the packages that already
 // own them.
 //
@@ -45,7 +45,7 @@ func TestLicenceObjectsAreTheWritersNames(t *testing.T) {
 // transcript the bucket holds — a List request names no object, so a condition
 // of object names does not grant one, and a condition that named no object
 // would. What this pins is that neither of the two mistakes is in the bytes.
-func TestLicenceReadConditionNamesThreeObjectsAndNoListing(t *testing.T) {
+func TestLicenceReadConditionNamesFourObjectsAndNoListing(t *testing.T) {
 	const bucket = "fugaro-runs-proj-1234"
 	read := gcp.LicenceReadCondition(bucket)
 	for _, want := range []string{gcp.LicenceMarkerObject, gcp.LicenceConfigObject, gcp.LicenceKeyObject, gcp.LicenceProjectConfigObject} {

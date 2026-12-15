@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +182,38 @@ func TestBootstrapForbiddenAbsentDocumentFallsBackOnlyForAJob(t *testing.T) {
 	}
 	if c.MaxParallel != 44 {
 		t.Errorf("max_parallel = %d, want the legacy copy's 44", c.MaxParallel)
+	}
+}
+
+// Only a job, which has no flag and no checkout, may read past a 403 on the
+// project document: the mark must not follow --gcp-project or a checkout's.
+func TestSelectWithMarksOnlyAJobBootstrap(t *testing.T) {
+	sharedEnd2End(t)
+	var marks []bool
+	inner := sharedFetch
+	sharedFetch = func(ctx context.Context, g func(string) string, n time.Time, name, gcp string) (*localcfg.Config, string, error) {
+		marks = append(marks, jobBootstrap(ctx))
+		return inner(ctx, g, n, name, gcp)
+	}
+	t.Cleanup(func() { sharedFetch = inner })
+	t.Setenv("FUGARO_PROJECT", "aurora")
+	t.Setenv("FUGARO_GCP_PROJECT", "proj-1234")
+	t.Chdir(t.TempDir())
+	ctx := context.Background()
+	if _, _, err := selectWith(ctx, cloudOptions{sharedOK: true}, nil, false, ""); err != nil {
+		t.Fatalf("env: %v", err)
+	}
+	if _, _, err := selectWith(ctx, cloudOptions{sharedOK: true, gcpProject: "proj-1234"}, nil, false, ""); err != nil {
+		t.Fatalf("flag: %v", err)
+	}
+	co := &localcfg.Checkout{Root: t.TempDir(), Project: "aurora", GCPProject: "proj-1234"}
+	if _, _, err := selectWith(ctx, cloudOptions{sharedOK: true}, co, false, ""); err != nil {
+		t.Fatalf("checkout: %v", err)
+	}
+	if want := []bool{true, false, false}; !slices.Equal(marks, want) {
+		t.Errorf("marks for env, flag, checkout = %v, want %v", marks, want)
+	}
+	if jobBootstrap(ctx) {
+		t.Error("the mark leaked to the caller's context")
 	}
 }

@@ -4360,7 +4360,7 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 		}
 		// ... and the renewal job's account for the same reason and with the
 		// same two conditioned rows (plan K4.2): objectViewer under its
-		// three-object read and objectUser under the licence object's own
+		// four-object read and objectUser under the licence object's own
 		// condition are the module's whole reach on the bucket, so an
 		// unconditioned grant of either role is the bucket-wide one — every
 		// run record, prompt, transcript, token, cache, lock and issue, none
