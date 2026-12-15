@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -512,4 +513,59 @@ func TestRepoSourceWorkflowMapsToTheDefaultImage(t *testing.T) {
 	if names := entryNames(e.lc.ImageCatalog); len(names) != 1 || names[0] != "tools" {
 		t.Errorf("the catalog holds %v, want the one entry it had: a SourceRepo workflow creates none", names)
 	}
+}
+
+// TestUpdateKeepsAPublishedWorkflowImageForAnUnreadRepository: the node holds a
+// key for a repository this run cannot read (it is not in the enrolled list the
+// step reads), and the config states no map. The map the policy stage publishes
+// next is the node's keys plus this run's, so a teammate's key is not lost with
+// the entry's profile job.
+//
+// Mutation (run, restore): seed the map empty again in migrateJobModelImages.
+func TestUpdateKeepsAPublishedWorkflowImageForAnUnreadRepository(t *testing.T) {
+	e := unreadKeyEngine(t, nil)
+	e.migrateJobModelImages(t.Context())
+	got := workflowImagesForPublish(e.lc, e.r.policy.p.WorkflowImages)
+	if got[unreadWorkflowKey] != "team" {
+		t.Errorf("the publisher would write %v: the unread repository's key is gone", got)
+	}
+	if got["bitbucket/acme/app/web"] == "" {
+		t.Errorf("the publisher would write %v: this run's own mapping is missing", got)
+	}
+}
+
+// A key the run drops as redundant still goes when the node's other keys are
+// kept.
+//
+// Mutation (run, restore): skip the seed's clone of the published map in
+// dropRedundantMappings, or seed after it.
+func TestUpdateStillDropsABaseKeyBesideAnUnreadRepositorysKey(t *testing.T) {
+	e := unreadKeyEngine(t, map[string]string{baseKeyPlain: config.DefaultCatalogEntry})
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil),
+		jobModelView("bitbucket", "acme/app", jobModelDockerfileYAML, map[string]string{"docker/web.Dockerfile": jobModelDockerfile}))
+	e.migrateJobModelImages(t.Context())
+	got := workflowImagesForPublish(e.lc, e.r.policy.p.WorkflowImages)
+	if got[unreadWorkflowKey] != "team" || got["bitbucket/acme/app/web"] == "" {
+		t.Errorf("the publisher would write %v: want the unread key kept and this run's mapping added", got)
+	}
+	if _, ok := got[baseKeyPlain]; ok {
+		t.Errorf("the publisher would write %v: the redundant base key stays", got)
+	}
+}
+
+const unreadWorkflowKey = "github/owner/repo-z/web"
+
+// unreadKeyEngine is an engine whose config states no map, over a node that
+// holds the key of a repository the step cannot read (plus extra), and one
+// readable repository with a Dockerfile workflow.
+func unreadKeyEngine(t *testing.T, extra map[string]string) *initEngine {
+	t.Helper()
+	e := repoJobImagesEngine(t, newInitRig(t))
+	e.lc.WorkflowImages = nil
+	node := projectpolicy.WorkflowImages{unreadWorkflowKey: "team"}
+	maps.Copy(node, extra)
+	e.r.policy = policyReadOnce{done: true, found: true, p: &projectpolicy.Policy{WorkflowImages: node}}
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/app", jobModelDockerfileYAML, map[string]string{"docker/web.Dockerfile": jobModelDockerfile}))
+	recordJobModelBuilds(t)
+	return e
 }
