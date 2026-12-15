@@ -65,7 +65,7 @@ func TestPRRepoReadsWhatMergeNowWouldAsk(t *testing.T) {
 		t.Errorf("PRRepo = %q, %v, want acme/app", repo, ok)
 	}
 	for _, url := range []string{
-		"", "https://bitbucket.org/acme/app/pull/1", "https://github.com/acme/../app/pull/1",
+		"", "https://bitbucket.org/acme/app/pull-requests/1", "https://bitbucket.org/acme/app/pull/1", "https://github.com/acme/../app/pull/1",
 		"https://evil.example/github.com/acme/app/pull/1",
 	} {
 		if repo, ok := PRRepo(url); ok {

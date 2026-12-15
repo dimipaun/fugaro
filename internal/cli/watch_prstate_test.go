@@ -6,7 +6,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -488,4 +491,59 @@ func containsStr(hay []string, needle string) bool {
 		}
 	}
 	return false
+}
+
+// A Bitbucket pull request the credentials service's person proxy reports
+// declined leaves the ready list; one it reports open stays.
+func TestWatchDropsADeclinedBitbucketPR(t *testing.T) {
+	longPRStateBudget(t)
+	f := newBudgetFixture(t, "")
+	seedWatch(f, "mine")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, state := 7, "DECLINED"
+		if strings.HasSuffix(r.URL.Path, "/8") {
+			id, state = 8, "OPEN"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"id":%d,"state":%q,"title":"t"}`, id, state)
+	}))
+	t.Cleanup(srv.Close)
+	f.appendConfig(t, "credentials_service: { url: "+srv.URL+" }\n")
+	oldID, oldHTTP := personIDToken, personProxyHTTP
+	personIDToken = func(context.Context, string) (personMint, error) { return personMint{Token: identityTokenFixture}, nil }
+	personProxyHTTP = srv.Client()
+	t.Cleanup(func() { personIDToken, personProxyHTTP = oldID, oldHTTP })
+	for i, n := range []int{7, 8} {
+		run := runID(time.Duration(10+i)*time.Minute, "bd0"+itoa(i))
+		f.writeTask(t, appSlug, run, "")
+		f.writeFinishedResult(t, appSlug, run, "succeeded", "ready", n,
+			"https://bitbucket.org/acme/app/pull-requests/"+itoa(n), 10*time.Minute)
+	}
+	testutil.FakeCommand(t, "gh", "echo MERGED\n")
+
+	plain, _, err := execute(t, "watch", "--once", "--plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	section := readySection(plain)
+	if !strings.Contains(plain, "Ready for your review (1)") || !strings.Contains(section, "pull-requests/8") || strings.Contains(section, "pull-requests/7") {
+		t.Fatalf("want only the open Bitbucket PR listed:\n%s", plain)
+	}
+}
+
+// With no credentials service the Bitbucket rows stay listed, as before.
+func TestWatchWithoutAServiceKeepsBitbucketRows(t *testing.T) {
+	f := newBudgetFixture(t, "")
+	seedWatch(f, "mine")
+	run := runID(10*time.Minute, "be01")
+	f.writeTask(t, appSlug, run, "")
+	f.writeFinishedResult(t, appSlug, run, "succeeded", "ready", 7, "https://bitbucket.org/acme/app/pull-requests/7", 10*time.Minute)
+
+	plain, _, err := execute(t, "watch", "--once", "--plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plain, "Ready for your review (1)") {
+		t.Fatalf("the Bitbucket row must stay listed:\n%s", plain)
+	}
 }
