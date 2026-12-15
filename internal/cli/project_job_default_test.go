@@ -309,23 +309,32 @@ func TestUnmappedWorkflowIsJudgedByTheProjectsOwnMap(t *testing.T) {
 // unexported, and it asks the entry set of an installation's profiles, which a
 // launcher's own config need not hold. So the spelling lives in
 // project_job.go's catalogEntryRef and is pinned here.
+//
+// The comparison holds only where the deployer builds a base job: the catalog
+// that marks no default. A catalog that marks another entry default has no
+// `base` job — the marked default's own is the fallback (D4195) — so the case
+// asserts the entry set instead, and the launcher's spelling of the fallback
+// is pinned by TestLaunchUnmappedWorkflowLandsOnTheDefaultEntry.
 func TestBaseJobImageIsTheDeployedOne(t *testing.T) {
 	const baseImage = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"
 	for _, tc := range []struct {
 		name string
 		cat  *config.Catalog
+		// entry is the catalog entry the deployer builds a job for: the marked
+		// default (D4195), and `base` when the catalog marks none.
+		entry string
 	}{
 		{"base is a prebuilt image", &config.Catalog{Entries: []config.Entry{
 			{Name: "base", Tags: []string{"node"}, Source: config.Source{Kind: config.SourceImage, Image: "ghcr.io/acme/prebuilt-base:1"}},
 			{Name: "node", Tags: []string{"node"}, Source: config.Source{Kind: config.SourceInline, Inline: "FROM scratch\n"}, Default: true},
-		}}},
+		}}, "node"},
 		{"base is built and another entry is the marked default", &config.Catalog{Entries: []config.Entry{
 			{Name: "base", Tags: []string{"node"}, Source: config.Source{Kind: config.SourceInline, Inline: "FROM scratch\n"}},
 			{Name: "node", Tags: []string{"node"}, Source: config.Source{Kind: config.SourceInline, Inline: "FROM scratch\n"}, Default: true},
-		}}},
+		}}, "node"},
 		{"the catalog marks no default", &config.Catalog{Entries: []config.Entry{
 			{Name: "node", Tags: []string{"node"}, Source: config.Source{Kind: config.SourceInline, Inline: "FROM scratch\n"}},
-		}}},
+		}}, config.DefaultCatalogEntry},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lc := &localcfg.Config{
@@ -338,9 +347,15 @@ func TestBaseJobImageIsTheDeployedOne(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			deployed, ok := jobs[gcp.ProfileJobName("standard", config.DefaultCatalogEntry)]
+			deployed, ok := jobs[gcp.ProfileJobName("standard", tc.entry)]
 			if !ok {
-				t.Fatalf("the deployer built no job for the base entry: %+v", jobs)
+				t.Fatalf("the deployer built no job for %s: %+v", tc.entry, jobs)
+			}
+			if tc.entry != config.DefaultCatalogEntry {
+				if _, ok := jobs[gcp.ProfileJobName("standard", config.DefaultCatalogEntry)]; ok {
+					t.Fatalf("the deployer built a %s job beside the marked default: the two would run one image under two names (F12)", config.DefaultCatalogEntry)
+				}
+				return
 			}
 			got, err := baseJobImage(lc, tc.cat)
 			if err != nil {
