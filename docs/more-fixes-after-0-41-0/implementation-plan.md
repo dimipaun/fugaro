@@ -8,7 +8,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4242: a lease-only wait no longer than the lease TTL is waited out in the job (B2).
 - D4243: a pause with no pull request resumes from its branch and stored task (C1, C2, C3).
 - D4247: a lease-only wait is waited out in the job once per stage, then the run pauses (B2).
-- D4244–D4246 are resolutions: A1, C4, C5. D4244 was amended after review: the stamp is the entry whose image the job runs, and empty on a fallback.
+- D4244–D4246 are resolutions: A1, C4, C5. D4244 was amended after review: the stamp is the entry whose image the job runs, and empty only on the base image.
 
 ## Conventions
 
@@ -24,7 +24,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - The cause names a run id and a time, never a credential value (B2's `TestHeldCauseNamesNoValue`).
 - The resident tick resumes nothing while the budget switch is on or unreadable, or the database clock is unreadable (C4's `TestResidentResumeStopsOnTheSwitch`).
 - A resume of a pause that has a pull request behaves exactly as today (C2, C3: `TestResumeWithPRUnchanged`).
-- The stamp reaches a profile job only from the deploy, and only where the catalog chose the image: a job on the default-image fallback carries both names empty (A1's `TestProfileJobFallbackCarriesNoStamp`).
+- The stamp reaches a profile job only from the deploy, and only for the entry whose image it runs: a job on the base image carries both names empty (A1's `TestProfileJobOnTheBaseImageCarriesNoStamp`).
 - A live holder's lease cannot hold a run in the job for ever: one lease-only wait per stage, then a pause (B2's `TestLeaseWaitOncePerStage`, `TestLeaseWaitWithARenewingHolder`).
 
 ## Slices and tasks
