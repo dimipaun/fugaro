@@ -516,6 +516,23 @@ func TestSweepKeepsTheAccountOfABusyJob(t *testing.T) {
 	}
 }
 
+// TestSweepKeepsAnAccountAnotherJobRunsAs: the swept job's account is shared
+// with a job a run keeps alive, so it stays.
+func TestSweepKeepsAnAccountAnotherJobRunsAs(t *testing.T) {
+	j, r := orphanAccountRig(t, orphanProjectAccount, "Fugaro project job standard github team-a")
+	r.run.SetJobAccount(j.kept, orphanProjectAccount)
+	r.run.Start(j.kept)
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if r.run.HasJob(j.gone) {
+		t.Fatalf("job %s survives; this fixture wants it swept", j.gone)
+	}
+	if d := r.iam.DeletedAccounts(); len(d) != 0 {
+		t.Errorf("deleted accounts = %v; job %s still runs as it", d, j.kept)
+	}
+}
+
 // TestSweepKeepsTheAccountWhenTheJobDeleteFails: the account goes only after its
 // job is gone.
 func TestSweepKeepsTheAccountWhenTheJobDeleteFails(t *testing.T) {
