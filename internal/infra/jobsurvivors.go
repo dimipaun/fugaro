@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -227,3 +228,216 @@ func RefuseProjectJobDeletes(p *tf.Plan) error {
 	return userErr("the plan would delete or replace %d job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job the configuration no longer declares — a profile, provider and account for a shared job, a profile and catalog entry for a profile job:\n  %s",
 		len(refused), strings.Join(refused, "\n  "))
 }
+
+// ProjectJob is one shared project job: one entry of the installation root's
+// project_jobs, keyed by its Cloud Run job name (design
+// docs/project-centric/spec.md §4.1, plan task 3.2 step 1). The tagged
+// fields are the Terraform module's object type, exactly.
+//
+// It carries nothing per-repository: a project job serves every repository
+// admitted to its profile, so the repository, the ref and the task arrive at
+// launch and in task.json (phase 1), and the provider is in the job's own
+// name, which no launcher can write.
+type ProjectJob struct {
+	Profile         string            `json:"profile"`
+	Provider        string            `json:"provider"`
+	Account         string            `json:"account"`
+	Job             string            `json:"job"`
+	ServiceAccount  ServiceAccount    `json:"service_account"`
+	Image           string            `json:"image"`
+	CPU             string            `json:"cpu"`
+	Memory          string            `json:"memory"`
+	TaskTimeoutS    int               `json:"task_timeout_s"`
+	Env             map[string]string `json:"env"`
+	SecretEnv       map[string]string `json:"secret_env"` // env var → logical secret name
+	BucketCondition Condition         `json:"bucket_condition"`
+	// TokenCondition is the project job account's read-only grant on the
+	// runs bucket's budget token objects, the whole of tokens/ with no slug
+	// (gcp.ProjectTokenBucketCondition): the same widening as
+	// BucketCondition, and the same reason — one job serves every repository
+	// admitted to its profile, so its token read cannot name one repository's
+	// prefix. objectViewer, never objectUser: it must never be able to delete
+	// or replace a queued run's token (budget-token-channel.md §7.2, D16).
+	TokenCondition Condition `json:"token_condition"`
+	Vertex         bool      `json:"vertex"`
+	// CredentialsService is the installation's credentials service, as the
+	// module reads it (name and region, no URL: repoCredentialsService), and
+	// null for a job whose profile the service does not serve. It is the whole
+	// of the switch on this side — the module turns it into the job account's
+	// one roles/run.invoker grant on that service (modules/project/sa.tf) and
+	// reads it again for the model mounts the same profile gives up
+	// (local.is_shared_job_served_model, B5.7) — and, null, it moves nothing at
+	// all about the job, which keeps every mount it has and every accessor on
+	// them (G9, D147). Absent when null, so the document of a job the service
+	// does not serve is byte for byte what it was. See
+	// projectJobServesTheCredentialsService for what "served" means here.
+	CredentialsService *CredentialsService `json:"credentials_service,omitempty"`
+	// CredentialsServiceGrant is the same service for a job that reaches it
+	// for every shared job, switched or not: a Bitbucket job clones through it, and
+	// a GitHub job's grant must not vanish when a readiness record flips off.
+	// Its account keeps every model mount. The module grants on
+	// either field and drops mounts on CredentialsService only.
+	CredentialsServiceGrant *CredentialsService `json:"credentials_service_grant,omitempty"`
+}
+
+// ProjectJobAccount is one point of the shared jobs' account axis: the
+// (profile, provider, account) triple a job of ProjectJobs or ProjectReviewJobs
+// is deployed for, which that job states in its own entry (ProjectJob's first
+// three fields).
+//
+// It is a value of its own because one rule is about a triple rather than about
+// a job: the accounts this installation declares a KEY credential are composed
+// into no job at all (ProjectKeyAccountJobs), and the run that composes the
+// installation's spec names them so that the carry can keep the job an earlier
+// release deployed for one (CarriedProjectJobAccounts).
+type ProjectJobAccount struct {
+	Profile  string
+	Provider string
+	Account  string
+}
+
+// ImplicitReviewProviders are the provider kinds an installation deploys an
+// implicit default review-only job for, in the order ProjectReviewJobs builds
+// them: the two kinds config.Providers carries.
+//
+// It is exported because the runner's own placement set has to be the same
+// kinds and cannot be computed from this package (internal/infra imports
+// internal/runner for runner.SecretEnvsVar, so the arrow cannot be turned
+// round): internal/runner's projectjob.go adds one implicit review candidate per
+// jobProviderKinds entry, and a test beside it holds the two lists equal — a
+// kind on one list and not the other is a job deployed that no run may be placed
+// in, or a name the runner places that no installation deployed.
+//
+// The github job is the owner's requirement of 2026-11-13; the Bitbucket one is
+// the owner's word of 2026-11-14 (D2383, D2385). D2383 answered that Bitbucket
+// review needs no workspace token in particular — the proxy serves each request
+// with the narrowest token covering the repository — so a review job that holds
+// no token at all serves a Bitbucket project exactly as it serves a github one.
+var ImplicitReviewProviders = []string{githubProvider, bitbucketProvider}
+
+// ImplicitReviewJobName is the name of the implicit default review-only job of
+// provider: the variant of the no-account job of ImplicitReviewProfile on it,
+// which is the name implicitReviewVariant deploys the job under — reviewVariant
+// over the twin it builds there, whose account is the axis's empty one, which
+// config.ReviewVariantAccount spells "default".
+//
+// It is named for the readers that have the installation's own record or config
+// in hand and not the job itself: CarriedProjectReviewJobs finds the job by this
+// name in the tfvars a run deployed it into, and internal/cli's
+// implicitReviewJobFor resolves a review onto it, and it is the same name the
+// deployment derives rather than a second spelling of it.
+func ImplicitReviewJobName(provider string) string {
+	return reviewJobName(ImplicitReviewProfile, provider, config.ReviewVariantAccount(""))
+}
+
+// githubProvider is the provider kind whose jobs carry the project's GitHub
+// App ID (config.Providers' spelling, and the value config.JobProfile.Provider
+// holds). It is one provider a shared job serves and not the only one: a
+// Bitbucket job is built by the same loop and is told apart from this one here,
+// because what a job carries differs by the provider it serves — the App's ID
+// for github, the credential proxy for one whose git credential the
+// installation does not hold.
+const githubProvider = "github"
+
+// recordedGitHubAppID is the one GitHub App ID the local config records, and
+// the refusal of a config that records two. It is projectJobGitHubAppID's
+// resolution without that function's refusal of "none": the coordinator's
+// aggregation job carries the ID too (Coordinator), but a project whose
+// repositories are all on bitbucket simply has no job to deploy rather than a
+// config to fix, and it is the caller that decides which of the two answers it
+// is looking at. Two IDs stay refused for both callers: either job holds one
+// App's ID and one App key, so a project that uses two Apps cannot run one.
+func recordedGitHubAppID(lc *localcfg.Config) (string, error) {
+	id, holder := "", ""
+	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
+		r := lc.Repos[name]
+		if r.Provider != githubProvider || r.GitHubAppID == "" {
+			continue
+		}
+		if id == "" {
+			id, holder = r.GitHubAppID, name
+			continue
+		}
+		if id != r.GitHubAppID {
+			return "", userErr("the local config records two GitHub Apps: %s has %s and %s has %s. A shared project job runs every repository admitted to its profile on one job, and that job holds one App's ID and one github-app-key secret, so a project that uses several Apps cannot share jobs (design docs/project-centric/spec.md §4.5): put the repositories a profile admits on one App, or keep the others on per-repository jobs (a profile is what a repository with checkout: clone selects, so a profile left out of the repository's fugaro.yaml keeps its own job)",
+				holder, id, name, r.GitHubAppID)
+		}
+	}
+	return id, nil
+}
+
+// projectJobEnv is the installation's half of a project job's plain
+// environment: its identity, the budget backend's address and web key, and the
+// mode the installation's own config names, and nothing else. ProjectJobs adds
+// the two values that follow from the profile and the job — the GitHub App's
+// ID (non-secret, owner ruling of 2026-10-17) and runner.SecretEnvsVar, the
+// list of variables that job's secrets are mounted as.
+//
+// It is deliberately *not* budgetEnv, which sets per-repository values too
+// (the model routes, the price overrides and the model allow-list, each cut to
+// one repository): a project job is shared, so those are the published
+// policy's, and a run reads them from the node (internal/runner's
+// resolvePolicy) rather than from its own environment, which a launcher would
+// otherwise be able to write — a route there names the host a repository's
+// code and the profile's provider key go to, and a price is the cap's own
+// arithmetic. The token ceiling and the cap are the node's the same way. What
+// stays is what belongs to the installation (D11, plan
+// task 1.4 step 1): a job deployed without the two backend variables cannot
+// read the project's policy at all, and the mode it names is the
+// installation's own — the fallback for a run whose policy node is absent
+// (AB5, F20, P3), while the mode a run really runs under is the published
+// policy's, which is stricter.
+//
+// vertex is the installation's own Vertex setting — the same one that becomes
+// the job's Vertex grant, and the same one a per-repository workflow reads at
+// spec.go's own `if ws.Vertex` — so a job granted roles/aiplatform.user also
+// carries the project and region under Vertex's names. A profile's Vertex
+// flag is an installation-wide fact, not a per-repository one, so it belongs
+// here rather than on the execution: the Google auth libraries read
+// ANTHROPIC_VERTEX_PROJECT_ID and CLOUD_ML_REGION (they do not read
+// GOOGLE_CLOUD_PROJECT for this), so without them every Vertex-auth run in a
+// shared job — the default installation's runs — would be refused for want of
+// a project, with the grant it was given unused.
+func projectJobEnv(lc *localcfg.Config, bucket string, vertex bool) map[string]string {
+	env := map[string]string{
+		ProjectEnv:    lc.Name,
+		GCPProjectEnv: lc.GCPProject,
+		RegionEnv:     lc.Region,
+		BucketEnv:     "gs://" + bucket,
+	}
+	if vertex {
+		env[VertexRegionEnv] = lc.Region
+		env[VertexProjectEnv] = lc.GCPProject
+	}
+	if b := lc.Budget; b != nil {
+		if b.RTDBURL != "" {
+			env[RTDBURLEnv] = b.RTDBURL
+		}
+		if b.FirebaseAPIKey != "" {
+			env[FirebaseAPIKeyEnv] = b.FirebaseAPIKey
+		}
+	}
+	// A shared job names its mode too (AB5, F20): no launcher puts one on the
+	// execution, so a job without the entry takes its mode from the published
+	// policy alone, and an older image reads a missing entry as off — the mode
+	// this release removed. The mode named here is the installation's, the same
+	// one its own config gives its jobs: a repository admitted to the profile
+	// cannot put its own on a job every repository of the profile shares.
+	env[BudgetModeEnv] = policy.Mode(lc.BudgetMode()).Effective()
+	return env
+}
+
+// reviewJobName and reviewServiceAccountID spell the review variant's names over
+// config.ReviewVariantSuffix, the one suffix the credentials service derives its
+// own review rows from, so the two cannot differ.
+func reviewJobName(profile, provider, account string) string {
+	return gcp.ProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
+}
+
+// bitbucketProvider is the other kind config.Providers carries, and the second
+// kind ImplicitReviewProviders names. Whether a shared coding job serves it is
+// SharedJobProvider's answer and not this constant's: the implicit review-only
+// job is deployed for a provider either way, because it mounts no credential at
+// all — its git token and its model credential both come from the credentials
+// service (D2383) — so a provider no shared coding job serves gets one too.
+const bitbucketProvider = "bitbucket"
