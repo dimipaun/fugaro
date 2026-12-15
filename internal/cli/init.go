@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -3212,10 +3213,18 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 	// catalog check, and the wizard's answer is a mode this run is about to
 	// write into the local file, which no published object carries (task W).
 	p, err := layerPlanFor(ctx, lc, "")
-	if err != nil || p.skip != "" || (p.stale == nil && !p.seed) {
+	if err != nil || p.skip != "" {
 		return spec
 	}
-	l, ps := projectLayerProblems(p.published, lc)
+	doc := p.published
+	switch {
+	case p.stale != nil || p.seed:
+	case p.publish && p.pubExists && mergedLayerPending(p):
+		doc = mergedLayerForJobs(ctx, lc, p)
+	default:
+		return spec
+	}
+	l, ps := projectLayerProblems(doc, lc)
 	if len(ps) > 0 || l == nil {
 		return spec
 	}
@@ -3226,6 +3235,38 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 		spec.Reports.Paused = l.ReportsPaused()
 	}
 	return spec
+}
+
+// mergedLayerPending: the layer stage will merge this file with the object
+// (D4091), because the generation the file was written from is behind.
+func mergedLayerPending(p *layerPlan) bool {
+	rec, err := strconv.ParseInt(p.recorded, 10, 64)
+	return err == nil && p.gen != 0 && rec != p.gen && !bytes.Equal(p.local, p.published)
+}
+
+// mergedLayerForJobs is the layer the stage's three-way merge will publish, so
+// a key this file did not change takes the published value. Where the base or
+// the merge cannot be had, or the keys conflict, the published layer answers:
+// a stopped schedule must not run, and the stage itself refuses or asks.
+func mergedLayerForJobs(ctx context.Context, lc *localcfg.Config, p *layerPlan) []byte {
+	base, err := strconv.ParseInt(p.recorded, 10, 64)
+	if err != nil {
+		return p.published
+	}
+	b, err := openRecordBucket(ctx, p.url)
+	if err != nil {
+		return p.published
+	}
+	defer b.Close()
+	old, err := b.ReadGeneration(ctx, config.LayerKey, base)
+	if err != nil {
+		return p.published
+	}
+	res, err := configmerge.Merge3(old, p.local, p.published)
+	if err != nil || len(res.Conflicts) > 0 {
+		return p.published
+	}
+	return res.Merged
 }
 
 // checkManagedStateBucket refuses a managed creation whose installation state
