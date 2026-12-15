@@ -1333,9 +1333,11 @@ func TestRecordsBaseBranch(t *testing.T) {
 
 // A resumed implement whose stage times out as Claude reports no session
 // is a failed stage: no fresh implement runs after it.
+// The 1s stage limit also governs the first run, so its step does no verify
+// (a loaded machine takes longer than 1s to run the build and tests).
 func TestFollowUpNoFreshRetryAfterStageTimeout(t *testing.T) {
 	cfg := strings.Replace(followUpYAML(t, ""), "stage: 2m", "stage: 1s", 1)
-	h := followUpHarness(t, cfg, nil, sessionFirst(firstSession)...)
+	h := followUpHarness(t, cfg, nil, withSession(commitOnly("feature"), firstSession, `{"turn":"first"}`+"\n"), review("ship", 0))
 	h.followUp(t, followID, runID, "Tidy up.")
 	timedOut := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 		<-ctx.Done()
