@@ -1,0 +1,362 @@
+package cli
+
+//fugaro:labels sharedcfg,layer,config
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+)
+
+// cfgMachine is one operator's config file and config home, beside the rig's
+// shared fake bucket.
+type cfgMachine struct {
+	r    *pubRig
+	cfg  string
+	xdg  string
+	name string
+}
+
+// use makes this machine the one the next command runs as.
+func (m *cfgMachine) use() {
+	m.r.t.Setenv("FUGARO_CONFIG", m.cfg)
+	m.r.t.Setenv("XDG_CONFIG_HOME", m.xdg)
+	m.r.t.Setenv("XDG_STATE_HOME", filepath.Join(m.xdg, "state"))
+	m.r.t.Setenv("XDG_CACHE_HOME", filepath.Join(m.xdg, "cache"))
+	m.r.path = m.cfg
+}
+
+func (m *cfgMachine) layerFile() string {
+	m.use()
+	p, err := localcfg.LayerFile(os.Getenv, "belong")
+	if err != nil {
+		m.r.t.Fatal(err)
+	}
+	return p
+}
+
+func (m *cfgMachine) writeLayer(text string) {
+	p := m.layerFile()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		m.r.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		m.r.t.Fatal(err)
+	}
+}
+
+func (m *cfgMachine) layerText() string {
+	data, err := os.ReadFile(m.layerFile())
+	if err != nil {
+		m.r.t.Fatal(err)
+	}
+	return string(data)
+}
+
+func (m *cfgMachine) run(args ...string) (string, error) {
+	m.use()
+	out, errOut, err := executeStdin(m.r.t, "", args...)
+	return out + errOut, err
+}
+
+func (m *cfgMachine) fileText() string { m.use(); return m.r.file() }
+
+// publishLayerFile publishes this machine's layer file the way the door does.
+func (m *cfgMachine) publishLayerFile() error {
+	m.use()
+	lc := m.r.lc()
+	data, err := os.ReadFile(m.layerFile())
+	if err != nil {
+		return err
+	}
+	l, ps := config.ParseProjectLayer(data, config.LayerAnchor{})
+	if len(ps) > 0 {
+		m.r.t.Fatalf("layer fixture invalid: %v", ps)
+	}
+	var w bytes.Buffer
+	_, err = publishLayer(context.Background(), &w, m.r.bucket(), l, true, nil,
+		layerRecord{path: policyConfigPath(lc), lc: lc, file: m.layerFile()}, nil)
+	return err
+}
+
+func belongLayer() string {
+	return strings.NewReplacer("aurora", "belong", "proj-1234", "fugaro-belong").Replace(testProjectLayer)
+}
+
+// newCfgMachines is two operators of one project, both at the same published
+// state of both documents.
+func newCfgMachines(t *testing.T) (a, b *cfgMachine) {
+	t.Helper()
+	isolateProjects(t, t.TempDir())
+	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	a = &cfgMachine{r: r, cfg: r.path, xdg: t.TempDir(), name: "a"}
+	bcfg := filepath.Join(t.TempDir(), "belong.yaml")
+	if err := os.WriteFile(bcfg, []byte(projProjectKeys+"user: you@example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b = &cfgMachine{r: r, cfg: bcfg, xdg: t.TempDir(), name: "b"}
+	a.writeLayer(belongLayer())
+	if err := a.publishLayerFile(); err != nil {
+		t.Fatal(err)
+	}
+	a.use()
+	r.mustPublish()
+	// B reads both documents once, as a first pull does.
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("the first pull: %v\n%s", err, out)
+	}
+	return a, b
+}
+
+func (m *cfgMachine) statusDoc() configStatusDoc {
+	m.r.t.Helper()
+	out, err := m.run("config", "status", "--json")
+	if err != nil {
+		m.r.t.Fatalf("status: %v\n%s", err, out)
+	}
+	var doc configStatusDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		m.r.t.Fatalf("status document: %v\n%s", err, out)
+	}
+	return doc
+}
+
+func (d configStatusDoc) of(name string) configDocStatus {
+	for _, x := range d.Documents {
+		if x.Document == name {
+			return x
+		}
+	}
+	return configDocStatus{}
+}
+
+func TestStatusShowsUnpublishedAndMoved(t *testing.T) {
+	a, b := newCfgMachines(t)
+	for _, name := range []string{docLayer, docProject} {
+		if st := b.statusDoc().of(name); st.Unpublished || st.Moved || !st.Published {
+			t.Fatalf("%s after a pull = %+v, want up to date", name, st)
+		}
+	}
+	b.edit("max_parallel: 20", "max_parallel: 25")
+	b.writeLayer(belongOf(layerWithRounds("2")))
+	if doc := b.statusDoc(); !doc.of(docProject).Unpublished || doc.of(docProject).Moved {
+		t.Errorf("a local edit = %+v, want unpublished and not moved", doc.of(docProject))
+	}
+	a.edit("scheduler_region: us-east5", "scheduler_region: europe-west1")
+	a.mustPublish()
+	doc := b.statusDoc()
+	if st := doc.of(docProject); !st.Moved || !st.Unpublished {
+		t.Errorf("another publish = %+v, want moved and unpublished", st)
+	}
+	if doc.of(docLayer).Moved {
+		t.Errorf("the layer moved though nobody published it: %+v", doc.of(docLayer))
+	}
+	out, err := b.run("config", "status")
+	if err != nil || !strings.Contains(out, "project: the bucket moved") || !strings.Contains(out, "unpublished changes") {
+		t.Errorf("the text answer = %q, %v", out, err)
+	}
+}
+
+func TestStatusWritesNothingForConfig(t *testing.T) {
+	_, b := newCfgMachines(t)
+	b.edit("max_parallel: 20", "max_parallel: 25")
+	before, layerBefore := b.fileText(), b.layerText()
+	versions := b.r.versions()
+	for _, args := range [][]string{{"config", "status"}, {"config", "status", "--json"}, {"config", "diff"}} {
+		if out, err := b.run(args...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	if b.fileText() != before || b.layerText() != layerBefore {
+		t.Error("a read wrote a working copy")
+	}
+	if b.r.versions() != versions {
+		t.Error("a read wrote the bucket")
+	}
+}
+
+func TestDiffIsKeyLevel(t *testing.T) {
+	_, b := newCfgMachines(t)
+	b.edit("max_parallel: 20", "max_parallel: 25")
+	out, err := b.run("config", "diff", "--document", "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out) != "project: changed max_parallel: 20 -> 25" {
+		t.Errorf("diff = %q, want the one changed key", out)
+	}
+	if out, _ := b.run("config", "diff", "--document", "layer"); out != "" {
+		t.Errorf("an unchanged layer printed %q", out)
+	}
+	if _, err := b.run("config", "diff", "--document", "other"); err == nil {
+		t.Error("an unknown document was accepted")
+	}
+}
+
+func TestPullMergesIntoTheWorkingCopy(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("scheduler_region: us-east5", "scheduler_region: europe-west1")
+	a.mustPublish()
+	b.edit("max_parallel: 20", "max_parallel: 25")
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	f := b.fileText()
+	if !strings.Contains(f, "scheduler_region: europe-west1") || !strings.Contains(f, "max_parallel: 25") {
+		t.Errorf("the working copy lacks one side of the merge:\n%s", f)
+	}
+	if got, want := b.r.lc().ProjectConfigGeneration, strconv.FormatInt(func() int64 { _, g := b.r.object(); return g }(), 10); got != want {
+		t.Errorf("the recorded generation = %s, want %s", got, want)
+	}
+	if st := b.statusDoc().of(docProject); st.Moved || !st.Unpublished {
+		t.Errorf("after the pull = %+v, want not moved, and the local edit still unpublished", st)
+	}
+}
+
+func TestPullConflictLeavesTheWorkingCopy(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20", "max_parallel: 40")
+	a.mustPublish()
+	b.edit("max_parallel: 20", "max_parallel: 25")
+	before := b.fileText()
+	out, err := b.run("config", "pull")
+	if err == nil || !strings.Contains(err.Error(), "--ours or --theirs") || !strings.Contains(out, "max_parallel: base 20, yours 25, published 40") {
+		t.Fatalf("a conflict = %v\n%s", err, out)
+	}
+	if b.fileText() != before {
+		t.Error("a conflict wrote the working copy")
+	}
+	if _, err := b.run("config", "pull", "--theirs"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.fileText(), "max_parallel: 40") {
+		t.Errorf("--theirs kept the local value:\n%s", b.fileText())
+	}
+}
+
+func TestPullLeavesPersonalKeys(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20", "max_parallel: 40")
+	a.mustPublish()
+	// A published document that carries a personal key does not move this one's.
+	data, _ := a.r.object()
+	a.use()
+	a.r.put(string(data) + "user: other@example.com\ncommit_name: Other\n")
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	f := b.fileText()
+	if !strings.Contains(f, "user: you@example.com") || strings.Contains(f, "other@example.com") || strings.Contains(f, "commit_name") {
+		t.Errorf("a pull touched a personal key:\n%s", f)
+	}
+	if !strings.Contains(f, "max_parallel: 40") {
+		t.Errorf("the project key did not land:\n%s", f)
+	}
+}
+
+func TestPullRefusesAnInvalidDocumentWithoutEchoingIt(t *testing.T) {
+	_, b := newCfgMachines(t)
+	b.use()
+	b.r.put("version: 3\nname: belong\ngcp_project: elsewhere\nmax_parallel: [shh-not-a-value]\n")
+	before := b.fileText()
+	out, err := b.run("config", "pull")
+	if err == nil || strings.Contains(err.Error()+out, "shh-not-a-value") {
+		t.Fatalf("an invalid document = %v\n%s", err, out)
+	}
+	if b.fileText() != before {
+		t.Error("an invalid document was pulled")
+	}
+}
+
+func TestTwoMachinesDifferentKeysBothLand(t *testing.T) {
+	for _, order := range []string{"ab", "ba"} {
+		t.Run(order, func(t *testing.T) {
+			a, b := newCfgMachines(t)
+			a.edit("max_parallel: 20", "max_parallel: 25")
+			a.writeLayer(belongOf(layerWithRounds("2")))
+			b.edit("scheduler_region: us-east5", "scheduler_region: europe-west1")
+			b.writeLayer(belongOf(layerWithRigor("critical")))
+			m := map[byte]*cfgMachine{'a': a, 'b': b}
+			for i := range order {
+				mc := m[order[i]]
+				mc.use()
+				if _, err := mc.r.publish(projectPublishOptions{}); err != nil {
+					t.Fatalf("machine %c: %v", order[i], err)
+				}
+				if err := mc.publishLayerFile(); err != nil {
+					t.Fatalf("machine %c layer: %v", order[i], err)
+				}
+			}
+			a.use()
+			got, _ := a.r.object()
+			doc := docKeys(t, got)
+			if doc["max_parallel"] != 25 || doc["scheduler_region"] != "europe-west1" {
+				t.Errorf("the document = %v, want both machines' keys", doc)
+			}
+			layer, _, _ := a.r.bucket().Read(context.Background(), config.LayerKey)
+			if !strings.Contains(string(layer), "review_rounds: 2") || !strings.Contains(string(layer), "default: critical") {
+				t.Errorf("the layer lacks one machine's key:\n%s", layer)
+			}
+		})
+	}
+}
+
+func TestTwoMachinesSameKeySecondRefused(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20", "max_parallel: 25")
+	b.edit("max_parallel: 20", "max_parallel: 30")
+	a.use()
+	a.mustPublish()
+	_, gen := a.r.object()
+	before := b.fileText()
+	b.use()
+	if _, err := b.r.publish(projectPublishOptions{}); err == nil || !strings.Contains(err.Error(), "max_parallel") {
+		t.Fatalf("the second publisher = %v, want a refusal naming the key", err)
+	}
+	if _, g := b.r.object(); g != gen {
+		t.Errorf("the refused publish moved the object to %d", g)
+	}
+	if b.fileText() != before {
+		t.Error("the refused publish wrote the working copy")
+	}
+}
+
+func TestThreeSetsOneGeneration(t *testing.T) {
+	a, _ := newCfgMachines(t)
+	a.use()
+	layerVersions := func() int {
+		v, err := a.r.bucket().ListVersions(context.Background(), config.LayerKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(v)
+	}
+	pv, lv := a.r.versions(), layerVersions()
+	// Three edits that each owe a publish, then the one publish of each document.
+	a.edit("max_parallel: 20", "max_parallel: 21")
+	a.edit("max_parallel: 21", "max_parallel: 22")
+	a.edit("max_parallel: 22", "max_parallel: 23")
+	a.writeLayer(belongOf(layerWithRounds("3")))
+	a.mustPublish()
+	if err := a.publishLayerFile(); err != nil {
+		t.Fatal(err)
+	}
+	if a.r.versions() != pv+1 || layerVersions() != lv+1 {
+		t.Errorf("one publish of each wrote %d project and %d layer generations, want one each", a.r.versions()-pv, layerVersions()-lv)
+	}
+}
+
+func (m *cfgMachine) edit(old, new string) { m.use(); m.r.edit(old, new) }
+func (m *cfgMachine) mustPublish()         { m.use(); m.r.mustPublish() }
+
+func belongOf(s string) string {
+	return strings.NewReplacer("aurora", "belong", "proj-1234", "fugaro-belong").Replace(s)
+}

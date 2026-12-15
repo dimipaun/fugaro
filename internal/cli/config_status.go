@@ -1,0 +1,461 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
+)
+
+const (
+	docLayer   = "layer"
+	docProject = "project"
+
+	configStatusVersion = 1
+)
+
+// cfgDoc is one published config document beside this machine's working copy
+// of it: what status, diff and pull compare.
+type cfgDoc struct {
+	name    string
+	key     string
+	limit   int
+	baseGen string
+	// ours is the working copy; hasOurs is false when this machine has none.
+	ours    []byte
+	hasOurs bool
+	// theirs is the bucket's current object, read only by the commands that
+	// need its bytes.
+	theirs []byte
+	exists bool
+	gen    int64
+}
+
+// cfgSession is the bucket and the documents a status, diff or pull judges.
+type cfgSession struct {
+	lc      *localcfg.Config
+	b       *blobx.Bucket
+	anchor  SharedAnchor
+	layer   *cfgDoc
+	project *cfgDoc // nil when the installation publishes no project document
+}
+
+func (s *cfgSession) docs(only string) []*cfgDoc {
+	var out []*cfgDoc
+	if s.layer != nil && (only == "" || only == docLayer) {
+		out = append(out, s.layer)
+	}
+	if s.project != nil && (only == "" || only == docProject) {
+		out = append(out, s.project)
+	}
+	return out
+}
+
+// openCfgSession selects the project without remembering the checkout (the
+// commands only read the bucket) and reads this machine's side of each document.
+func openCfgSession(ctx context.Context, only string) (*cfgSession, error) {
+	if only != "" && only != docLayer && only != docProject {
+		return nil, userErr("--document is layer or project")
+	}
+	lc := selectedProjectConfigReadOnly(ctx)
+	if lc == nil {
+		return nil, userErr("no project selected: run this in a checkout of a project, or pass --project")
+	}
+	bucket := "fugaro-runs-" + lc.GCPProject
+	if fakeEndpointsOnGS(lc, lc.BucketURL()) {
+		return nil, userErr("the project's storage endpoint is a fake: nothing is published there")
+	}
+	b, err := sharedBucketOpener(ctx, lc.BucketURL())
+	if err != nil {
+		return nil, remote(err)
+	}
+	s := &cfgSession{lc: lc, b: b, anchor: SharedAnchor{Name: lc.Name, GCPProject: lc.GCPProject, Bucket: bucket, ImageSource: lc.ImageSource}}
+	s.layer = &cfgDoc{name: docLayer, key: config.LayerKey, limit: config.LayerMaxBytes, baseGen: lc.LayerGeneration}
+	if file, ferr := localcfg.LayerFile(os.Getenv, lc.Name); ferr == nil {
+		if data, rerr := readLayerFile(file); rerr == nil {
+			s.layer.ours, s.layer.hasOurs = data, true
+		} else if !errors.Is(rerr, os.ErrNotExist) {
+			_ = b.Close()
+			return nil, userErr("%v", rerr)
+		}
+	}
+	if lc.RunsBucketName() == bucket {
+		s.project = &cfgDoc{name: docProject, key: infra.ProjectConfigObject, limit: projectConfigMaxBytes, baseGen: lc.ProjectConfigGeneration}
+	}
+	return s, nil
+}
+
+// read loads the object's current bytes and generation.
+func (s *cfgSession) read(ctx context.Context, d *cfgDoc) error {
+	data, gen, err := s.b.ReadMaxStrict(ctx, d.key, d.limit)
+	switch {
+	case errors.Is(err, blobx.ErrNotExist):
+		d.theirs, d.exists, d.gen = nil, false, 0
+		return nil
+	case errors.Is(err, blobx.ErrTooLarge):
+		return userErr("the published %s is over %d KiB: fugaro config rollback restores one that is not", d.name, d.limit>>10)
+	case err != nil:
+		return bucketErr("gs://"+s.anchor.Bucket, "reading "+d.key, err)
+	}
+	d.theirs, d.exists, d.gen = data, true, gen
+	return nil
+}
+
+// base is the object at the generation this machine recorded. known is false
+// when none is recorded or the bucket cannot give it.
+func (s *cfgSession) base(ctx context.Context, d *cfgDoc) (data []byte, known bool) {
+	gen, err := strconv.ParseInt(d.baseGen, 10, 64)
+	if err != nil {
+		return nil, false
+	}
+	data, err = s.b.ReadGeneration(ctx, d.key, gen)
+	return data, err == nil
+}
+
+// workingCopy is this machine's side of the merge: the layer file, or the
+// project keys of the config (never a personal one).
+func (s *cfgSession) workingCopy(d *cfgDoc, base []byte) ([]byte, error) {
+	if d.name == docLayer {
+		return d.ours, nil
+	}
+	return projectOurs(s.lc, "", base)
+}
+
+// check refuses a published document this release would not accept, without
+// quoting it: what the bucket holds is unvalidated text.
+func (s *cfgSession) check(d *cfgDoc, data []byte) error {
+	if d.name == docProject {
+		if err := checkProjectDocument(data, s.anchor); err != nil {
+			why := "is invalid"
+			if errors.Is(err, errProjectNewer) {
+				why = err.Error()
+			}
+			return userErr("the published project config %s; fugaro config rollback restores a valid one", why)
+		}
+		return nil
+	}
+	if _, ps := projectLayerProblems(data, s.lc); len(ps) > 0 {
+		return userErr("the published project layer is invalid; fugaro config rollback restores a valid one")
+	}
+	return nil
+}
+
+func newConfigStatusCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Say whether each published config document has unpublished changes here, or moved in the bucket",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			s, err := openCfgSession(ctx, "")
+			if err != nil {
+				return err
+			}
+			defer s.b.Close()
+			doc := configStatusDoc{Version: configStatusVersion, Project: s.lc.Name}
+			for _, d := range s.docs("") {
+				st, err := s.status(ctx, d)
+				if err != nil {
+					return err
+				}
+				doc.Documents = append(doc.Documents, st)
+			}
+			if pending, _, perr := applyRecordRead(s.lc); perr == nil {
+				doc.Owed = pending.Names()
+			}
+			if doc.Owed == nil {
+				doc.Owed = []string{}
+			}
+			w := cmd.OutOrStdout()
+			if asJSON {
+				enc := json.NewEncoder(w)
+				enc.SetIndent("", "  ")
+				return enc.Encode(doc)
+			}
+			for _, st := range doc.Documents {
+				fmt.Fprintf(w, "%s: %s\n", st.Document, st.words())
+			}
+			if len(doc.Owed) > 0 {
+				fmt.Fprintf(w, "owed: %s (fugaro apply runs them)\n", strings.Join(doc.Owed, ", "))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the answer as a JSON document")
+	return cmd
+}
+
+// configStatusDoc is `config status --json`.
+type configStatusDoc struct {
+	Version   int               `json:"version"`
+	Project   string            `json:"project"`
+	Documents []configDocStatus `json:"documents"`
+	Owed      []string          `json:"owed"`
+}
+
+type configDocStatus struct {
+	Document string `json:"document"`
+	// Published is whether the bucket holds the document.
+	Published bool `json:"published"`
+	// Unpublished is whether the working copy differs from its base.
+	Unpublished bool `json:"unpublished"`
+	// Moved is whether the bucket is past the generation this machine recorded.
+	Moved bool `json:"moved"`
+	// Generation is the bucket's current generation, Base the recorded one.
+	Generation string `json:"generation"`
+	Base       string `json:"base"`
+}
+
+func (st configDocStatus) words() string {
+	var parts []string
+	switch {
+	case !st.Published:
+		parts = append(parts, "not published yet")
+	case st.Moved:
+		parts = append(parts, "the bucket moved (fugaro config pull)")
+	}
+	if st.Unpublished {
+		parts = append(parts, "unpublished changes (fugaro apply)")
+	}
+	if len(parts) == 0 {
+		return "up to date"
+	}
+	return strings.Join(parts, "; ")
+}
+
+// status reads one metadata listing for the bucket's generation, and the base
+// at the recorded generation for the working copy's changes. It writes nothing.
+func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, error) {
+	st := configDocStatus{Document: d.name, Base: d.baseGen}
+	var cur int64
+	vs, err := s.b.ListVersions(ctx, d.key)
+	switch {
+	case errors.Is(err, blobx.ErrNoGenerations):
+		// A backend with no generations: the object itself says whether it is there.
+		if err := s.read(ctx, d); err != nil {
+			return st, err
+		}
+		st.Published = d.exists
+	case err != nil:
+		return st, bucketErr("gs://"+s.anchor.Bucket, "listing "+d.key, err)
+	default:
+		if len(vs) > 0 {
+			st.Published, cur = true, vs[0].Generation
+			st.Generation = strconv.FormatInt(cur, 10)
+		}
+	}
+	st.Moved = st.Published && st.Generation != "" && d.baseGen != "" && st.Generation != d.baseGen
+	base, known := s.base(ctx, d)
+	if !known {
+		if err := s.read(ctx, d); err != nil {
+			return st, err
+		}
+		base = d.theirs
+	}
+	if !d.hasOurs && d.name == docLayer {
+		return st, nil
+	}
+	if base == nil {
+		st.Unpublished = true
+		return st, nil
+	}
+	ours, err := s.workingCopy(d, base)
+	if err != nil {
+		return st, err
+	}
+	changes, err := configmerge.Diff(base, ours)
+	if err != nil {
+		return st, userErr("the working copy is not a document this release reads: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+	}
+	st.Unpublished = len(changes) > 0
+	return st, nil
+}
+
+func newConfigDiffCmd() *cobra.Command {
+	var only string
+	cmd := &cobra.Command{
+		Use:   "diff",
+		Short: "Print the key-level changes of the working copy against the generation it was published from",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx := cmd.Context()
+			s, err := openCfgSession(ctx, only)
+			if err != nil {
+				return err
+			}
+			defer s.b.Close()
+			w := cmd.OutOrStdout()
+			for _, d := range s.docs(only) {
+				if err := s.read(ctx, d); err != nil {
+					return err
+				}
+				base, known := s.base(ctx, d)
+				if !known {
+					base = d.theirs
+				}
+				if base == nil {
+					base = []byte("{}\n")
+				}
+				if !d.hasOurs && d.name == docLayer {
+					continue
+				}
+				ours, err := s.workingCopy(d, base)
+				if err != nil {
+					return err
+				}
+				changes, err := configmerge.Diff(base, ours)
+				if err != nil {
+					return userErr("the %s is not a document this release reads: %s", d.name, pluginwire.Printable(oneLineCLI(err.Error())))
+				}
+				for _, c := range changes {
+					fmt.Fprintf(w, "%s: %s %s\n", d.name, c.Kind, cappedLine(pluginwire.Printable(c.Key()+": "+diffValues(c))))
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&only, "document", "", "only this document: layer or project")
+	return cmd
+}
+
+// diffValues is a change's values as one line. The base is the published
+// object's, so it prints only after the document passed the read's checks: the
+// caller reads a base this machine recorded, which a valid publish wrote.
+func diffValues(c configmerge.Change) string {
+	switch c.Kind {
+	case configmerge.ChangeAdded:
+		return c.Ours
+	case configmerge.ChangeRemoved:
+		return "was " + c.Base
+	}
+	return c.Base + " -> " + c.Ours
+}
+
+func newConfigPullCmd() *cobra.Command {
+	var merge mergeFlags
+	cmd := &cobra.Command{
+		Use:   "pull",
+		Short: "Merge the published project layer and project config into this machine's files",
+		Long: "Merge the published documents into this machine's working copies and record the generations " +
+			"they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. " +
+			"A personal key of the local config is never touched.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			resolve, err := merge.resolution()
+			if err != nil {
+				return userErr("nothing was pulled: %v", err)
+			}
+			ctx := cmd.Context()
+			s, err := openCfgSession(ctx, "")
+			if err != nil {
+				return err
+			}
+			defer s.b.Close()
+			plan := make([]*pullPlan, 0, 2)
+			for _, d := range s.docs("") {
+				p, err := s.planPull(ctx, d, resolve, cmd.OutOrStdout())
+				if err != nil {
+					return err
+				}
+				if p != nil {
+					plan = append(plan, p)
+				}
+			}
+			// Every document is judged before the first is written, so a conflict
+			// in one leaves both working copies as they were.
+			for _, p := range plan {
+				if err := s.applyPull(p, cmd.OutOrStdout()); err != nil {
+					return err
+				}
+			}
+			if len(plan) == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "nothing is published yet")
+			}
+			return nil
+		},
+	}
+	addMergeFlags(cmd, &merge)
+	return cmd
+}
+
+type pullPlan struct {
+	d      *cfgDoc
+	ours   []byte
+	merged []byte
+}
+
+// planPull merges one document and writes nothing. A document nobody
+// published is no plan.
+func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerge.Resolution, out io.Writer) (*pullPlan, error) {
+	if err := s.read(ctx, d); err != nil {
+		return nil, err
+	}
+	if !d.exists {
+		return nil, nil
+	}
+	if d.gen == 0 {
+		return nil, userErr("the runs bucket keeps no object generations: there is no %s to pull", d.name)
+	}
+	if err := s.check(d, d.theirs); err != nil {
+		return nil, err
+	}
+	base, known := s.base(ctx, d)
+	if !known {
+		// No recorded base (R7): the published keys win.
+		base, resolve = []byte("{}\n"), configmerge.Resolution{All: configmerge.SideTheirs}
+	}
+	ours, err := s.workingCopy(d, base)
+	if err != nil {
+		return nil, err
+	}
+	if d.name == docLayer && !d.hasOurs {
+		return &pullPlan{d: d, merged: d.theirs}, nil
+	}
+	merged, err := mergeProject(base, ours, d.theirs, resolve, out, false)
+	var ce *projectConflictError
+	if errors.As(err, &ce) {
+		return nil, userErr("nothing was pulled: %s changed here and in the bucket (%s); settle with --ours or --theirs", d.name, strings.Join(ce.keys, ", "))
+	}
+	if err != nil {
+		return nil, userErr("nothing was pulled: %s", strings.TrimPrefix(err.Error(), "nothing was published: "))
+	}
+	if err := s.check(d, merged); err != nil {
+		return nil, userErr("nothing was pulled: the merged %s is invalid", d.name)
+	}
+	return &pullPlan{d: d, ours: ours, merged: merged}, nil
+}
+
+func (s *cfgSession) applyPull(p *pullPlan, w io.Writer) error {
+	if p.d.name == docProject {
+		return recordProjectConfig(s.lc, p.ours, p.merged, p.d.gen, w)
+	}
+	file, err := localcfg.LayerFile(os.Getenv, s.lc.Name)
+	if err != nil {
+		return userErr("nothing was pulled: %v", err)
+	}
+	if p.d.hasOurs {
+		if err := writeMergedLayer(w, file, p.ours, p.merged); err != nil {
+			return err
+		}
+	} else if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return userErr("writing the published layer to %s: %v", file, err)
+	} else if err := writeFileAtomic(file, p.merged); err != nil {
+		return userErr("writing the published layer to %s: %v", file, err)
+	}
+	return layerGenerationRecord(w, policyConfigPath(s.lc), s.lc, p.d.gen)
+}
