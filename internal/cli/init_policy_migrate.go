@@ -1595,7 +1595,7 @@ func refuseMigrationUnknownKeys(moved []byte) error {
 // apply (R8, R20): the node is never written, and nothing else stops.
 const (
 	policyMovedLine = "the policy node changed during this update; run fugaro apply to publish yours"
-	policyRaiseLine = "a pulled ceiling raise needs your confirmation; run fugaro apply to publish the policy"
+	policyRaiseLine = "a policy widening needs your typed confirmation; run fugaro apply to publish the policy"
 )
 
 // policyOwedError marks a refusal of the policy write that an update with a
@@ -2132,7 +2132,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		var owed *policyOwedError
 		if errors.As(err, &owed) && s.e.r.pin != nil && s.e.r.pin.projectGen != 0 {
 			s.e.r.warn(owed.kind)
-			return initflow.Outcome{Detail: "left for fugaro apply"}, nil
+			return initflow.Outcome{Detail: "left for fugaro apply", Warned: true}, nil
 		}
 		return initflow.Outcome{}, err
 	}

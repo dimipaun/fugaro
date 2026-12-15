@@ -205,6 +205,22 @@ func cloneRef(v reflect.Value) reflect.Value {
 			m.SetMapIndex(it.Key(), it.Value())
 		}
 		return m
+	case reflect.Ptr:
+		if v.IsNil() {
+			return v
+		}
+		n := reflect.New(v.Type().Elem())
+		n.Elem().Set(cloneRef(v.Elem()))
+		return n
+	case reflect.Struct:
+		out := reflect.New(v.Type()).Elem()
+		out.Set(v)
+		for i := 0; i < v.NumField(); i++ {
+			if f := out.Field(i); f.CanSet() {
+				f.Set(cloneRef(v.Field(i)))
+			}
+		}
+		return out
 	case reflect.Slice:
 		if v.IsNil() {
 			return v

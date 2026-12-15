@@ -121,7 +121,7 @@ func (r *initRun) pinConfig(ctx context.Context) error {
 	}
 	if r.agentPub != nil {
 		if keys := unpublishedProjectKeys(r.agentFile, r.agentPub); len(keys) > 0 {
-			fmt.Fprintf(r.w, "unpublished project keys (%s) wait for the owner's own fugaro update\n", conflictKeys(keys))
+			fmt.Fprintln(r.w, cappedLine(fmt.Sprintf("unpublished project keys (%s) wait for the owner's own fugaro update", conflictKeys(keys))))
 		}
 	}
 	return nil
@@ -308,7 +308,7 @@ func agentPolicyView(ctx context.Context, lc *localcfg.Config, w io.Writer) erro
 		return nil
 	}
 	if keys := unpublishedProjectKeys(lc, pub); len(keys) > 0 {
-		fmt.Fprintf(w, "unpublished project keys (%s) wait for the owner's fugaro apply\n", conflictKeys(keys))
+		fmt.Fprintln(w, cappedLine(fmt.Sprintf("unpublished project keys (%s) wait for the owner's fugaro apply", conflictKeys(keys))))
 	}
 	*lc = *lc.WithProjectKeysOf(pub)
 	return nil

@@ -12,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -158,6 +159,10 @@ func TestRefusedPulledRaiseLeavesOnlyPolicyOwed(t *testing.T) {
 	}
 	if got := nodeCeiling(t, f); got != 3 {
 		t.Errorf("the refused raise was written: ceiling %v", got)
+	}
+	h2 := newMigrationRig(t, f, &initOptions{})
+	if st, err := h2.s.Check(context.Background()); err != nil || st.State != initflow.Todo {
+		t.Errorf("a later check does not show the policy step owed: %v %v", st, err)
 	}
 }
 

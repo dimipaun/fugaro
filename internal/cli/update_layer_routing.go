@@ -298,6 +298,7 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 		// still writing the key is the difference the next update publishes
 		// straight back, and a copy still writing it is what doctor reports.
 		if errors.Is(err, errLayerWritten) {
+			r.pin.layerForward(gen, l.Raw)
 			e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
 			e.stripTheLocalLayerFile(names)
 		}
