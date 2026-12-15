@@ -490,7 +490,7 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 		row("profile", profile, "profiles."+pluginwire.Printable(profile)+".claude_accounts += "+pluginwire.Printable(name))
 	}
 	row("mark", name, mark)
-	row("publish", "policy node", accountsAddPublishLine(name, typ, stages[initflow.Policy], allow, unpublished))
+	row("publish", "policy node", accountsAddPublishLine(name, stages[initflow.Policy], allow, unpublished))
 	if check.Repo != "" {
 		row("check", "accounts ls", pluginwire.Printable(check.Repo)+" may use: "+strings.Join(check.Accounts, ", "))
 	}
@@ -592,19 +592,17 @@ func accountsAddKeyServingLine(name, typ string) string {
 // skipped prints its own reason, and every other state speaks in the node's
 // terms — the account's list, or the fact that the node does not carry it.
 //
-// A key credential is the one state whose absence from the node is by design
-// rather than a failure: the accounts block is derived from the profiles'
-// claude_accounts lists (projectpolicy.DeriveAccounts) and no profile lists a
-// key credential, because what that list serves is a run's Claude account
-// token and never a key (accounts_add.go). Saying "not published: the node
-// names no account team-a" there would read as the stage having failed to
-// write what the command asked for.
-func accountsAddPublishLine(name, typ string, st initflow.StageResult, allow []string, unpublished string) string {
+// A key credential is read back like any other account, because the block is
+// derived from each credential's own record (projectpolicy.DeriveOwnAccounts):
+// the claude_accounts.<name>.allow_data_to entry this command wrote for it is
+// its own reach, so the node carries accounts.<name> whether or not a profile
+// lists the name. It is no job's account — a profile's list is what serves a
+// run a Claude account token, and a key credential is on none — and that is a
+// fact about the jobs, not about the node's block.
+func accountsAddPublishLine(name string, st initflow.StageResult, allow []string, unpublished string) string {
 	switch {
 	case st.State == initflow.Skipped:
 		return "skipped: " + oneLine(st.Detail)
-	case config.KeyCredentialType(typ):
-		return "no account entry: a key credential is not served to a run as a Claude account, so the node carries none — its reach is claude_accounts." + pluginwire.Printable(name) + ".allow_data_to"
 	case allow != nil:
 		return "accounts." + pluginwire.Printable(name) + ".allow_data_to = [" + strings.Join(allow, ", ") + "]"
 	}

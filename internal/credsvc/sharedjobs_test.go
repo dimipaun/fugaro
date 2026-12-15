@@ -62,7 +62,7 @@ const (
 // profile lists it has a review job even when it defines no Claude account at
 // all (D1417, D1422). The provider key (config.ProviderKeyAccount, AK6a) is the
 // axis's second non-account value and is listed for the same reason: it is an
-// admission of its own (DeriveAccounts keys the accounts block by the axis
+// admission of its own (DeriveOwnAccounts keys the accounts block by the axis
 // value), so a service that spelled it as the sentinel's account would admit a
 // caller to a credential the job it names is not the one for.
 const sharedJobsProfile = `{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
@@ -100,10 +100,10 @@ profiles:
 
 // sharedJobsPolicyDoc is the policy node the same installation publishes: the
 // profiles block verbatim, and the accounts block `publish` derives from the
-// local config (DeriveAccounts), which is what a profile listing accounts is
-// judged against. The sentinel's own entry is derived like every other axis
-// value's — from the profiles that name it, kept to the reach the key itself
-// has in the local config (config.ProjectSecretReaches).
+// local config (projectpolicy.DeriveOwnAccounts), which is what a profile
+// listing accounts is judged against. The sentinel's own entry is derived like
+// every other axis value's — from the key's own reach in the local config
+// (config.ProjectSecretReaches).
 func sharedJobsPolicyDoc() string {
 	return `{
 		"version": 9,

@@ -2508,6 +2508,13 @@ func (c *Config) PolicyRepos() map[string]projectpolicy.RepoAccount {
 // membership rule — the only rule the gate applies to a profile's accounts
 // (D4191) — answers the same either way.
 //
+// This block is the one both doors build a profile's account list from: the
+// deploy gate filters the profiles it deploys with it (infra.projectJobs), and
+// so does the publish, which drops against THIS block and not against the
+// accounts block it writes — that one is derived with the allow-list, so it can
+// carry an account no enrolled repository reaches, and a profile naming one
+// would be a job no installation has (DropUnservedProfileAccounts).
+//
 // Both the write guard (`project profile`) and the deploy gate (`fugaro update`)
 // read it here rather than each deriving its own, so the two cannot disagree
 // about one config.
@@ -2543,13 +2550,35 @@ func (c *Config) DropUnservedProfileAccounts(profiles map[string]projectpolicy.P
 				kept = append(kept, ref)
 				continue
 			}
-			warns = append(warns, fmt.Sprintf("account %s serves no repository: run fugaro accounts allow %s <repo>", ref, ref))
+			warns = append(warns, fmt.Sprintf("account %s serves no repository: %s", ref, unservedFix(ref)))
 		}
 		pr.ClaudeAccounts = kept
 		out[name] = pr
 	}
 	slices.Sort(warns)
 	return out, slices.Compact(warns)
+}
+
+// unservedFix is where the list a dropped account's reach comes from lives, as
+// the one edit that would serve it. A named account's list is its own
+// claude_accounts entry, which `fugaro accounts allow` writes. The default
+// account and the project's own Anthropic API key have no claude_accounts entry
+// at all — "default" is reserved there, and the sentinel is no definition — so
+// their reach is the project_secrets entry the same name resolves to, and
+// naming the accounts command for one of them would print a command the CLI
+// refuses at once. The provider key is the one name with no entry to name: its
+// reach is the whole enrolment and no project_secrets entry may be written for
+// it (config.ReservedSecrets), so its line names the enrolment instead.
+func unservedFix(ref string) string {
+	switch ref {
+	case config.DefaultClaudeAccount:
+		return "set project_secrets." + config.ClaudeAccountSecret(ref) + ".allow_data_to"
+	case config.AnthropicKeyAccount:
+		return "set project_secrets." + config.AnthropicSecret + ".allow_data_to"
+	case config.ProviderKeyAccount:
+		return "run fugaro project repos add <repo>"
+	}
+	return "run fugaro accounts allow " + ref + " <repo>"
 }
 
 // knownAccountRefs is the account refs this config can publish: every

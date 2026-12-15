@@ -539,10 +539,9 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		// a row (below). The key stays compared while the node still carries it,
 		// so an installation that has not had the removal run yet converges on
 		// the node this release publishes. What an account edit changes still
-		// reaches the node either way: the accounts block above is derived from
-		// these lists (DeriveAccounts), so declaring or dropping an account on a
-		// profile moves that member and fires this drift exactly when a publish
-		// is owed.
+		// reaches the node either way: the member above is compared, and a
+		// credential's own record moves the accounts block beside it
+		// (projectpolicy.DeriveOwnAccounts).
 		if len(np.ClaudeAccounts) > 0 {
 			add("profiles."+name+".claude_accounts", profiles[name].ClaudeAccounts, np.ClaudeAccounts, false)
 		}
@@ -1447,11 +1446,11 @@ func policyCraftWidening(old, new *projectpolicy.Policy, lc *localcfg.Config) []
 // exactly the one the conversion derives for that craft (craftDerivedAccesses).
 //
 // The names are read off the config's own account keys (lc.ClaudeAccounts) and
-// never off the node's accounts block: that block is derived from the profiles
-// and the repositories that name an account (projectpolicy.DeriveAccounts), so
-// an installation whose stages name an account nothing else does holds none of
-// it. Every name the conversion writes is one of the config's own, the alias a
-// stage key may carry resolved to the account it stands for first (D2092).
+// never off the node's accounts block: that block is each credential's own
+// record and leaves out one whose own reach is empty (DeriveOwnAccounts), so a
+// name the config declares can be absent from it. Every name the conversion
+// writes is one of the config's own, the alias a stage key may carry resolved
+// to the account it stands for first (D2092).
 //
 // The access half is asked per craft and not by the account it names: a craft
 // moved onto ANOTHER account the installation declares is an access the

@@ -1501,7 +1501,7 @@ func (r *run) checkProjectJobServed(job jobTriple) error {
 }
 
 // allowReposSource is where an account's policy list is derived from at publish
-// (projectpolicy.DeriveAccounts): a named account's own allow_data_to in the
+// (projectpolicy.DeriveOwnAccounts): a named account's own allow_data_to in the
 // project's local config, and the project_secrets entry for the default account,
 // whose name is reserved in claude_accounts.
 func allowReposSource(account string) string {

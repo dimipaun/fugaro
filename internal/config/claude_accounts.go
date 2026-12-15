@@ -106,7 +106,7 @@ const MaxClaudeAccountNameLen = 31
 // and the choice keys share NonAccountChoiceMessage, one sentence per value.
 // The readers that must keep them APART read the value itself instead, because
 // the value is the admission unit: the published accounts block is keyed by it
-// (projectpolicy's DeriveAccounts) and a service row carries it verbatim.
+// (projectpolicy's DeriveOwnAccounts) and a service row carries it verbatim.
 const AnthropicKeyAccount = AnthropicSecret + "--project"
 
 // ProviderKeySecret is the logical name of the project's provider key: the
@@ -708,10 +708,10 @@ func MountsAnthropicKey(secret string) bool {
 // is stored project-wide (D2's sweep) rather than for a list of repositories,
 // so there is no entry here for a repository to be missing from. Which
 // repositories it may serve on the review path is the policy's accounts list,
-// derived from the profiles that name the sentinel and kept to the reach
-// ProjectSecretReaches answers for the key
-// (projectpolicy.DeriveAccounts) — a refusal of this file's would be a second
-// copy of that rule, and the two would disagree.
+// derived from the key's own reach — the project_secrets entry
+// ProjectSecretReaches answers for it (projectpolicy.DeriveOwnAccounts) — a
+// refusal of this file's would be a second copy of that rule, and the two
+// would disagree.
 //
 // It resolves each entry against the two blocks an account can be defined in,
 // because that is the question this document alone can answer: "default" is

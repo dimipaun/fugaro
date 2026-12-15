@@ -730,7 +730,7 @@ const projectJobAccountConfig = "claude_accounts:\n" +
 // allow_repos the subset rule requires (projectpolicy.validProfileAccounts),
 // and the accounts block carries one exact list per account — the document that
 // says which repositories each token may be used by, derived at publish from
-// the local config above (projectpolicy.DeriveAccounts).
+// the local config above (projectpolicy.DeriveOwnAccounts).
 const projectJobAccountsPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
 	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 	`"claude_accounts":["acme-personal","default"],"allow_repos":["github/acme/app"]}},` +

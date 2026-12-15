@@ -1238,7 +1238,25 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// describes is what it refuses for (F21). The line names the fix, and the
 	// publish never stalls on it — the account is one the operator can still
 	// serve by enrolling a repository.
-	profiles, unserved := lc.DropUnservedProfileAccounts(profiles, accounts)
+	//
+	// The block the drop reads is the GATE's, not the block above: the gate is
+	// what `fugaro update` deploys the jobs from (lc.GateAccounts, and
+	// infra.projectJobs calls it), and it holds no project allow_repos — that
+	// list is the node's top-level member, which the local config does not
+	// carry (R7). So an account whose reach hangs on one — a workspace pattern
+	// the allow-list qualifies but no ENROLLED repository matches — is off the
+	// gate's block and off the deployed jobs, while the block above keeps its
+	// entry (the pattern and the allow-list that qualifies it reach the node
+	// together). Dropping against the block above would leave the node's
+	// profile naming an account no job serves, and a launch selecting it would
+	// compute the name of a job no installation has. The node's profile list and
+	// the deployed jobs are one set, and this is the block they are both built
+	// from.
+	gate, err := lc.GateAccounts()
+	if err != nil {
+		return nil, nil, false, userErr("%v", err)
+	}
+	profiles, unserved := lc.DropUnservedProfileAccounts(profiles, gate)
 	warns = append(warns, unserved...)
 	// The Bitbucket block is derived the same way and for the same reason: it
 	// is the operator's project_secrets.bitbucket-token.allow_data_to, and no

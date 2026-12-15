@@ -222,7 +222,7 @@ func accountsSwitchPlan(lc *localcfg.Config, from string) []accountsSwitchKey {
 // FROM taken out and TO appended, every other entry keeping its place — because
 // the editor has no in-place item replacement, and none is needed: an account
 // list is a SET everywhere it is read (config.AllowedClaudeAccounts sorts it,
-// projectpolicy.DeriveAccounts sorts it, config.ProjectJobAccounts sorts it),
+// projectpolicy.DeriveOwnAccounts sorts it, config.ProjectJobAccounts sorts it),
 // so where TO lands among the entries is not a fact about the config.
 //
 // settingsSetList rewrites a list written as a flow sequence (["team-a"]) by

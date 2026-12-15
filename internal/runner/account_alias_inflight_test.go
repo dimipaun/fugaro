@@ -126,7 +126,7 @@ func inflightStore(t *testing.T, slug string) *runstore.Store {
 // The second subtest is the same run against a node that describes no account
 // at all, which is the ordinary shape of a mixed project rather than an
 // anomaly: the node's accounts block is derived from the profiles that name an
-// account (projectpolicy.DeriveAccounts) while claude_account_stages is copied
+// account (projectpolicy.DeriveOwnAccounts) while claude_account_stages is copied
 // from the owner's config whole, and a mix's account need be named by no
 // profile (its job is the repository's own variant, internal/infra's
 // mixedStageAccounts). A node that says nothing about the account has no

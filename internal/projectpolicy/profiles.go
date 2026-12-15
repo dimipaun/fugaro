@@ -327,7 +327,7 @@ func providerOf(canonical string) string {
 
 // providerRequired is the refusal a profile that names no provider gets, in
 // the one place the sentence lives. validProfiles below is where the rule is
-// stated, but DeriveAccounts reaches an empty provider first on the publish
+// stated, but DeriveOwnAccounts reaches an empty provider first on the publish
 // path it shares with `fugaro update` (internal/cli/project_cmd.go derives the
 // accounts block before the document is judged), so a profile naming
 // claude_accounts without a provider would otherwise be refused for the wrong
@@ -703,7 +703,7 @@ func CheckProfiles(profiles map[string]Profile, accounts map[string]Account) err
 // admits — and therefore the half CheckProfiles cannot apply, because the
 // token is not one of its arguments. Decode applies both to every published
 // node; a caller that builds the node from a local config derives the two
-// blocks the same way publish does (DeriveAccounts, DeriveBitbucketTokenFor) and
+// blocks the same way publish does (DeriveOwnAccounts, DeriveBitbucketTokenFor) and
 // asks both halves here, so what it refuses and what a publish refuses are one
 // rule rather than two that can drift.
 //

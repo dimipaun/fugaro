@@ -392,16 +392,16 @@ func nonAccountSecret(ref string) string {
 // accountSourcePhrase is the "where this account's list comes from" clause the
 // refusals above share, so one names the block the operator can actually edit:
 // a named account's own allow_data_to, the default account's project_secrets
-// entry, or — for the axis's two non-account values — the profiles that name
-// them. The last three are NOT claude_accounts entries, and naming that block
-// for them would send the operator to write a key this configuration refuses
+// entry, or — for the axis's two non-account values — the key's own reach. The
+// last three are NOT claude_accounts entries, and naming that block for them
+// would send the operator to write a key this configuration refuses
 // (config.ValidateClaudeAccounts).
 func accountSourcePhrase(ref string) string {
 	switch ref {
 	case config.AnthropicKeyAccount:
-		return "the profiles that name the project's own Anthropic API key (their own allow_repos, kept where project_secrets." + config.AnthropicSecret + " reaches them)"
+		return "the project_secrets entry that bounds the project's own Anthropic API key (project_secrets." + config.AnthropicSecret + ".allow_data_to)"
 	case config.ProviderKeyAccount:
-		return "the profiles that name the project's provider key (their own allow_repos: the credential is the credentials service's, held once for the project, so no project_secrets entry narrows it)"
+		return "every repository the project enrolls (the credential is the credentials service's, held once for the project, so no project_secrets entry narrows it)"
 	case config.DefaultClaudeAccount:
 		return "project_secrets for the default account"
 	}

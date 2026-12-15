@@ -302,7 +302,7 @@ func (r *run) launchAccount() string {
 // internal/cli). That is not a leniency: a node that says nothing about the
 // account is the ordinary shape of a mixed project, not an anomaly — the
 // accounts block is derived from the profiles that name an account
-// (projectpolicy.DeriveAccounts), while claude_account_stages is copied from the
+// (projectpolicy.DeriveOwnAccounts), while claude_account_stages is copied from the
 // owner's config whole, and the mix's account need be named by no profile at all
 // (its job is the repository's own variant, internal/infra's mixedStageAccounts).
 // Refusing an in-flight run there would be the cost ruling D2094 chose against —

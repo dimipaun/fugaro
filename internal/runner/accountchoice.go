@@ -30,7 +30,7 @@ import (
 //   - **The walk is the list the owner reads.** Its order is the order
 //     `fugaro accounts ls` prints — the unsuffixed default first, then the
 //     admitted names sorted — and it is computed from the published node
-//     (accounts.<name>.allow_repos, projectpolicy.DeriveAccounts) rather than
+//     (accounts.<name>.allow_repos, projectpolicy.DeriveOwnAccounts) rather than
 //     from a second list kept in step by hand. The floor every rung of §11.2
 //     stands on is the same rule asked here: an account the repository is not
 //     admitted to is never a candidate, whatever the node says elsewhere.
