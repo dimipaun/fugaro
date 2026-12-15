@@ -373,6 +373,18 @@ of them decides:
   writes those three members from your installation's config, which is what makes a pool declared
   here the one a call is served by.
 
+## Engines
+
+An engine is a named lineup of crafts, each set to one model ID, defined once for the project. The owner defines them; a repository's `fugaro.yaml` cannot.
+
+- **Define.** `fugaro engines set NAME --craft coder=MODEL --craft senior-review=MODEL` writes `defaults.engines.NAME` in the project layer; `--extends ENGINE` inherits the crafts you leave out, one level only. `fugaro engines rm NAME` refuses while anything points at it.
+- **Choose.** `fugaro engines use NAME` makes it the project default; `--repo owner/name` picks one repository's, and `--area GLOB --name RULE` one path rule's. Order, lowest to highest: the project default, a path rule, the repository's own entry, a rule that names the repository, then `--engine`. A path rule is read once, before the coder starts, never from the diff.
+- **Publish.** Each write ends with `next: fugaro update`, which publishes it; a run reads engines only from the published policy node.
+- **Run.** `fugaro run --engine NAME` starts one run on an engine; a `--pr` follow-up keeps its PR's engine unless you give another. A name the published catalog lacks is refused before anything is written. `fugaro engines list` shows the catalog, the picks and the engine this checkout starts from.
+- **Read the cost.** The run record, `runs ls` and the pull request name the engine; `fugaro report --by engine` groups spend by it (`none` for a run with no engine).
+
+An engine's models beat every project model key and lose only to a grade.
+
 ## The cascade, and the project policy switch
 
 **The `cascade` switch** turns the credentials service on for a workflow, and `fugaro update` migrates an old `cascade` value into the project's routing table and pools — the chains at the top of this page are what it became. It is not a route: it is a **credential switch**. A workflow of a switched-on repository holds no model credential of its own; its calls go job → gateway → **the credentials service**, which picks a credential from its own tiers (tier A a Claude subscription token, tier B the project's Anthropic API key, tier C reserved) and attaches it to the call. **As of 0.10.1 the launch wires it**: `fugaro run` sets `FUGARO_CREDENTIALS_SERVICE_URL` on a switched-on repository's job, so the runs of a switched-on repository are served by the service rather than refused at bootstrap; see the two paragraphs on the service below for what that does not reach. It routes nothing: it names no model of its own, and the pins are the ones the configuration already answers.
