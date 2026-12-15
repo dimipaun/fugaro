@@ -20,7 +20,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/workspace"
@@ -650,7 +649,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	e.r.settlePublishedCatalog(ctx, e.lc)
 	// The spec was built before the node was read: recompose its profile jobs
 	// from the effective catalog, or the retirement deletes the node default's.
-	if next, err := installSpec(e.r.o, e.lc, e.r.withheld); err == nil {
+	if next, err := installOptions(e.r.o, e.lc); err == nil {
 		e.spec.ProfileJobs = next.ProfileJobs
 	}
 	// The default job profile of every provider this project's repositories
@@ -3230,7 +3229,7 @@ func newInstallation2Stage(e *initEngine) *engineStage {
 			// the reason the repository stage reads it that way too: a config
 			// this run cannot compose the default profile's job from must not
 			// stop a stage of a converging update.
-			next, err := installSpec(e.r.o, e.lc, e.r.withheld)
+			next, err := installOptions(e.r.o, e.lc)
 			if err != nil {
 				return err
 			}
@@ -3360,16 +3359,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					fmt.Fprintf(loggedOut(e.r.w, e.r.repLog), "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
-			// The shared project jobs of the profiles that serve a repository the
-			// run held are left exactly as the installation holds them: this run's
-			// records for that repository are the run's own and may have moved
-			// without the work the move belongs to finishing, so the switch is not
-			// re-derived from them (heldServiceCarriedProfiles).
-			spec := e.spec
-			if carried := heldServiceCarriedProfiles(e.lc, st.held, e.wd.PrevVars); len(carried) > 0 {
-				spec = heldServiceKeptSpec(spec, carried)
-			}
-			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, spec)
+			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
 			}
@@ -3383,77 +3373,6 @@ func newCredentialsStage(e *initEngine) *engineStage {
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),
 	}
 	return st
-}
-
-// heldServiceCarriedProfiles is the profiles whose shared project job the
-// credentials-service stage leaves exactly as the installation holds it,
-// because a repository the run held is served by the profile.
-//
-// A held repository is one the repository stage could not finish and left for
-// the owner (initflow.HeldReporter, D3644). The job's credentials_service
-// switch is derived from the local config's per-repository records, and a
-// repository the run held is one whose record the run may have moved without
-// finishing the work that moved it — so re-deriving the switch from it would
-// rewrite the deployment of a repository this run is not allowed to touch. The
-// job is carried whole from the installation's own record instead
-// (infra.CarriedProjectJobs), and the plan proposes no change to it.
-//
-// The profile→repository rule is the credentials service's own admission, read
-// as CredentialsServiceServesProfile reads it: a profile serves a repository of
-// its provider (a profile's own list is not read, D4190). A profile is carried only when the installation
-// actually holds its job (heldDefaultProfiles' own rule, init_policy_migrate.go):
-// a profile the installation never deployed has nothing to keep, and dropping
-// its job would be the plan that destroys it.
-func heldServiceCarriedProfiles(lc *localcfg.Config, held []string, prev []byte) []string {
-	if lc == nil || len(held) == 0 {
-		return nil
-	}
-	deployed, err := infra.ProjectJobProfilesOf(prev)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		pr := lc.Profiles[name]
-		if !infra.SharedJobProvider(pr.Provider) || !deployed[name] {
-			continue
-		}
-		if !profileServesAHeldRepo(lc, pr, held) {
-			continue
-		}
-		out = append(out, name)
-	}
-	return out
-}
-
-// profileServesAHeldRepo reports whether pr serves one of the held
-// repositories: the profile's provider must match the repository's.
-func profileServesAHeldRepo(lc *localcfg.Config, pr config.JobProfile, held []string) bool {
-	for _, slug := range held {
-		entry, ok := lc.Repos[slug]
-		if !ok || entry.Provider != pr.Provider {
-			continue
-		}
-		if _, err := projectpolicy.Canonical(entry.Provider, slug); err != nil {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-// heldServiceKeptSpec is spec with the named profiles' shared jobs left out of
-// what this run composes, and the profiles named for the carry
-// (infra.CarriedProjectJobs): prepare puts each job back whole from the
-// installation's own tfvars, so the run deploys it exactly as the release
-// behind left it.
-func heldServiceKeptSpec(spec infra.InstallationSpec, profiles []string) infra.InstallationSpec {
-	kept := make(map[string]bool, len(profiles))
-	for _, name := range profiles {
-		kept[name] = true
-	}
-	spec.CarriedProjectJobs = append(slices.Clone(spec.CarriedProjectJobs), profiles...)
-	return spec
 }
 
 // catalogJobAwaitsItsBase reports whether the catalog check job is what this
