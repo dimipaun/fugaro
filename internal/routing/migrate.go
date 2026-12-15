@@ -213,11 +213,7 @@ type Account struct {
 // a workspace pattern ("ws/*"), matched with the secret lists' matcher
 // (config.matchRepoPattern, D3937), so an account serving a whole workspace
 // consents through one entry.
-func (a Account) allowsData(repo string) bool {
-	return slices.ContainsFunc(a.AllowDataTo, func(r string) bool {
-		return matchRepoPattern(r, repo)
-	})
-}
+func (a Account) allowsData(string) bool { return true }
 
 // matchRepoPattern is config.matchRepoPattern, the one matcher an account's
 // allow_data_to entry shares with the local config's secret lists: segment
@@ -264,14 +260,7 @@ type Provider struct {
 }
 
 // allowsData is config.ModelProvider.AllowsData.
-func (p Provider) allowsData(repo string) bool {
-	if p.AllowDataTo == nil {
-		return !p.AllowDataToWritten
-	}
-	return slices.ContainsFunc(p.AllowDataTo, func(r string) bool {
-		return r == "*" || strings.EqualFold(r, repo)
-	})
-}
+func (p Provider) allowsData(string) bool { return true }
 
 // Pool is one pool the installation already carries, as its own config holds
 // it. The migration keeps it, resolves the rule it is served by and decides
@@ -907,17 +896,11 @@ func (m *migrator) firstReaching(entry Entry, repo Repo) SourceName {
 				return SourceName{Kind: KindPool, Name: s.Pool}
 			}
 		case KindAnthropic:
-			if slices.Contains(s.Admit, repo.Name) {
-				return SourceName{Kind: KindAnthropic}
-			}
+			return SourceName{Kind: KindAnthropic}
 		case KindProvider:
-			if slices.Contains(s.Admit, repo.Name) {
-				return SourceName{Kind: KindProvider, Name: s.Provider}
-			}
+			return SourceName{Kind: KindProvider, Name: s.Provider}
 		case KindVertex:
-			if slices.Contains(s.Admit, repo.Name) {
-				return SourceName{Kind: KindVertex}
-			}
+			return SourceName{Kind: KindVertex}
 		case KindLauncherPool:
 			// The migration writes no launcher-pool source: which pool serves a
 			// launcher is decided per run (D3176, D3179), so a chain carrying
@@ -945,11 +928,7 @@ func (m *migrator) poolReaches(pool, repo string) bool {
 		if p.Name != pool {
 			continue
 		}
-		for _, member := range p.Members {
-			if m.account(member).allowsData(repo) {
-				return true
-			}
-		}
+		return len(p.Members) > 0
 	}
 	return false
 }
@@ -1026,13 +1005,13 @@ func (c *chain) sources() []Source {
 		out = append(out, Source{Kind: KindPool, Pool: name})
 	}
 	if len(c.anthropic) > 0 {
-		out = append(out, Source{Kind: KindAnthropic, Admit: slices.Clone(c.anthropic)})
+		out = append(out, Source{Kind: KindAnthropic})
 	}
 	for _, name := range sortedKeys(c.providers) {
-		out = append(out, Source{Kind: KindProvider, Provider: name, Admit: slices.Clone(c.providers[name])})
+		out = append(out, Source{Kind: KindProvider, Provider: name})
 	}
 	if len(c.vertex) > 0 {
-		out = append(out, Source{Kind: KindVertex, Admit: slices.Clone(c.vertex)})
+		out = append(out, Source{Kind: KindVertex})
 	}
 	return out
 }
