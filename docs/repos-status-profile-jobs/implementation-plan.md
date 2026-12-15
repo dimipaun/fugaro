@@ -9,18 +9,19 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 ## Review focus
 
 - A repository whose workflows span two profiles: one job missing names only that workflow (T1 test).
-- The row and the launch name the same job for one workflow (T1 test over the shared function).
+- The row and the launch name the same job for one workflow (T1: both call the shared function).
+- A workflow on the base fallback passes, one with its own image fails (T1).
 - A failed policy read is a warning, never a failure (T1 test).
 
 ## Slice 1
 
 ### T1: the row checks the profile jobs a launch would land on
-- Acceptance: on a project with profile jobs, the row passes for a repository whose every workflow's `fugaro-p-<profile>-<entry>` job is deployed and whose shared account holds `run.invoker`; it fails naming each workflow with no deployed job, or no mapping, and never mentions a secret.
-- Files: `internal/cli/project_job.go`, `internal/cli/project_status.go`, `internal/cli/project_status_test.go`, `internal/cli/repos_view.go` (only if U1 needs it), `docs/releases/` (one Fixed line).
-- Interfaces: extracts the profile-and-entry resolution of `launchProjectJobFor` into one function it and the row call; produces the new row sentences.
-- Tests: `TestReposStatusJobGrantNamesTheSharedJobAccount` (reseeded with a profile job), plus new `TestReposStatusJobGrantEveryWorkflowJob`, `TestReposStatusJobGrantNoMapping`, `TestReposStatusJobGrantPolicyUnreadIsWarning`; the launch's existing `project_job` tests unchanged.
-- Command: `go test ./internal/cli/ -run 'ReposStatusJobGrant|ProjectJob|Docs' -count=1`.
-- Red step: the reseeded test fails on today's code (no repo label on the job).
+- Acceptance: on a project with profile jobs, the row passes for a repository whose every workflow's `fugaro-p-<profile>-<entry>` job is deployed and whose shared account holds `run.invoker`; it fails naming each workflow whose job is not deployed or that the launch refuses, passes for a workflow on the base fallback (F5), warns when a read is missing (F8), and never mentions a secret.
+- Files: `internal/cli/project_job.go`, `internal/cli/project_status.go`, `internal/cli/project_status_test.go`, `internal/cli/repos_view.go` (only if U1 needs it), the next release's notes in `docs/releases/` (one bullet).
+- Interfaces: extracts the pure part of `launchProjectJobFor` (profile, mapping or base fallback, refusals, `gcp.ProfileJobName`) into one function taking the policy and the workflow document, which the launch and the row both call (F4, F5, F9, U2); produces the new row sentences.
+- Tests: `TestReposStatusJobGrantNamesTheSharedJobAccount` (reseeded with a profile job), plus new `TestReposStatusJobGrantEveryWorkflowJob` (two profiles, one job missing), `TestReposStatusJobGrantBaseFallbackPasses`, `TestReposStatusJobGrantOwnImageFails`, `TestReposStatusJobGrantUnreadIsWarning` (policy unreadable; no workflow), each built on `viewCatalogNodeBase` extended with a published `WorkflowImages` and a second profile; the launch's existing `project_job` tests and `TestLauncherRunnerInfraAgree` unchanged and still green.
+- Command: `go test ./internal/cli/ -run 'ReposStatusJobGrant|ProjectJob|LauncherRunnerInfraAgree|Docs' -count=1`.
+- Red step: the reseeded test and each new pass-case test fail on today's code (no repo label on the job); the unread-warning test fails because today's row reads no policy.
 - Depends on: none.
 - Commit: `fix(repos status): job-and-grant checks the profile jobs a launch lands on`.
 - Reviewer tier: standard.
