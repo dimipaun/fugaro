@@ -3,8 +3,11 @@ package cli
 //fugaro:labels settings,models
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 func subcommandNamed(t *testing.T, path ...string) bool {
@@ -44,5 +47,22 @@ func TestModelsProviderSetHasNoAllowDataTo(t *testing.T) {
 	}
 	if strings.Contains(c.Long, "allow_data_to") {
 		t.Error("models provider set help still names allow_data_to")
+	}
+}
+
+func TestAccountsAddRotationLeavesAPreviousReleasesListAlone(t *testing.T) {
+	path := accountsAddFixture(t, accountsAddLocalExistingAccount)
+	accountsAddCheckout(t, "acme/app")
+	ownerAtTheTerminal(t)
+
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy"); err != nil {
+		t.Fatalf("a rotation of an account carrying an earlier release's list was refused: %v\n%s", err, out)
+	}
+	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lc.ClaudeAccounts["legacy"].AllowDataTo; !slices.Equal(got, []string{"acme/app"}) {
+		t.Errorf("the rotation touched the stale list: %v, want it left for update to strip", got)
 	}
 }
