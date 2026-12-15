@@ -677,7 +677,7 @@ func TestSecretsDenyRefusesTheShapeNoEditCanReach(t *testing.T) {
 func TestSecretsAllowRefusesTheFlowBlockThatCannotHoldTheEntry(t *testing.T) {
 	cases := map[string]struct{ shape, name string }{
 		"an empty flow block":                {"project_secrets: {}\n", "bitbucket-token"},
-		"a flow block holding another entry": {"project_secrets: { bitbucket-token: { allow_data_to: [\"acme/app\"] } }\n", "claude-oauth-token"},
+		"a flow block holding another entry": {"project_secrets: { bitbucket-token: { allow_data_to: [\"acme/app\"] } }\n", "github-app-key"},
 	}
 	for label, tc := range cases {
 		t.Run(label, func(t *testing.T) {
@@ -701,5 +701,82 @@ func TestSecretsAllowRefusesTheFlowBlockThatCannotHoldTheEntry(t *testing.T) {
 				t.Errorf("the refusal wrote the config:\n%s", after)
 			}
 		})
+	}
+}
+
+const defaultAccountListRefusal = "claude-oauth-token serves every admitted repository; it takes no list"
+
+// TestSecretsAllowRefusesTheDefaultAccount: the default account's token serves
+// every admitted repository, so no spelling writes a list for it (D4210).
+func TestSecretsAllowRefusesTheDefaultAccount(t *testing.T) {
+	path := secretsPolicyFixture(t)
+	noTerminal(t)
+	before := readFileString(t, path)
+
+	for _, args := range [][]string{
+		{"secrets", "allow", "claude-oauth-token", "acme/web"},
+		{"secrets", "deny", "claude-oauth-token", "acme/web"},
+	} {
+		_, _, err := execute(t, args...)
+		if err == nil || err.Error() != defaultAccountListRefusal {
+			t.Errorf("%v: got %v, want %q", args, err, defaultAccountListRefusal)
+		} else if ExitCode(err) != ExitUserError {
+			t.Errorf("%v: exit %d, want a user error", args, ExitCode(err))
+		}
+	}
+	if after := readFileString(t, path); after != before {
+		t.Errorf("a refused command changed the config:\n%s", after)
+	}
+}
+
+// TestSecretsSetRefusesTheDefaultAccountList: the policy flag of `secrets set`
+// is the same write, so it is refused the same way.
+func TestSecretsSetRefusesTheDefaultAccountList(t *testing.T) {
+	path := secretsPolicyFixture(t)
+	noTerminal(t)
+	before := readFileString(t, path)
+
+	_, _, err := execute(t, "secrets", "set", "claude-oauth-token", "--allow-data-to", "acme/web")
+	if err == nil || err.Error() != defaultAccountListRefusal {
+		t.Fatalf("got %v, want %q", err, defaultAccountListRefusal)
+	}
+	if after := readFileString(t, path); after != before {
+		t.Errorf("a refused command changed the config:\n%s", after)
+	}
+}
+
+// TestSecretsAllowKeepsOtherNames: only the default account's token loses its
+// list; another secret's list is written as before (D4210).
+func TestSecretsAllowKeepsOtherNames(t *testing.T) {
+	path := secretsPolicyFixture(t)
+	noTerminal(t)
+
+	if _, _, err := execute(t, "secrets", "allow", "bitbucket-token", "acme/web"); err != nil {
+		t.Fatalf("secrets allow bitbucket-token: %v", err)
+	}
+	if got := secretsPolicyEntry(t, path, "bitbucket-token").AllowDataTo; !slices.Equal(got, []string{"acme/app", "acme/web"}) {
+		t.Errorf("bitbucket-token allow_data_to = %v", got)
+	}
+}
+
+// TestAgentSessionCannotStoreAnAccountToken: on a managed project only the
+// owner's terminal stores an account's token, since no list bounds it now
+// (D4205). The default and a named account are both refused, nothing is stored.
+func TestAgentSessionCannotStoreAnAccountToken(t *testing.T) {
+	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
+	writes := r.secretWrites(t)
+	t.Setenv(accountsAddAgent, "1")
+
+	for name, want := range map[string]string{
+		"claude-oauth-token":        "an agent session can't add a Claude account here: run fugaro accounts add default in your own terminal",
+		"claude-oauth-token-team-a": accountsAddRefusalAgent,
+	} {
+		_, _, err := executeStdin(t, addToken()+"\n", "secrets", "set", name, "--project-wide")
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: got %v, want %q", name, err, want)
+		}
+	}
+	if len(writes.created)+len(writes.added) != 0 {
+		t.Errorf("a token was stored: created %v, added %v", writes.created, writes.added)
 	}
 }

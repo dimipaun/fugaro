@@ -148,6 +148,26 @@ func marshal(doc *yaml.Node) ([]byte, error) {
 	return yaml.Marshal(doc)
 }
 
+// keyString spells a path the way a --ours=KEY flag names one key: the path's
+// parts joined by dots, with a dot or backslash inside a part escaped by a
+// backslash. A literal key "a.b" and the nested a -> b therefore keep
+// different spellings, so one never resolves the other's conflict.
+func keyString(path []string) string {
+	var b strings.Builder
+	for i, k := range path {
+		if i > 0 {
+			b.WriteByte('.')
+		}
+		for _, r := range k {
+			if r == '.' || r == '\\' {
+				b.WriteByte('\\')
+			}
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // childPath extends path by one key without sharing the backing array with
 // the caller's slice.
 func childPath(path []string, key string) []string {
@@ -158,13 +178,21 @@ func childPath(path []string, key string) []string {
 }
 
 // nodeText renders a value as one line, for a conflict or a change a person
-// reads. A side that does not hold the key is the empty string.
+// reads. A side that does not hold the key is the empty string, so a value a
+// side does hold is never the empty string: an explicit null (`a:`) renders as
+// null and an empty string (`a: ""`) as "".
 func nodeText(n *yaml.Node) string {
 	if n == nil {
 		return ""
 	}
 	if n.Kind == yaml.ScalarNode {
-		return n.Value
+		if n.Value != "" {
+			return n.Value
+		}
+		if n.Tag == "!!null" {
+			return "null"
+		}
+		return `""`
 	}
 	out, err := yaml.Marshal(n)
 	if err != nil {
@@ -191,7 +219,7 @@ func (r *Resolution) side(path []string) (Side, bool) {
 	if r == nil {
 		return "", false
 	}
-	if s, ok := r.Keys[strings.Join(path, ".")]; ok {
+	if s, ok := r.Keys[keyString(path)]; ok {
 		return s, true
 	}
 	if r.All != "" {

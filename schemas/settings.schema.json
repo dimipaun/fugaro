@@ -598,7 +598,8 @@
           "default": "unset = false: nothing chooses an account for the owner"
         },
         "claude_accounts.*.allow_data_to": {
-          "default": "unset = nobody"
+          "default": "unset = nobody",
+          "retired": "every account and provider serves every admitted repository; `fugaro update` removes the list, see docs/retire-allow-data-to/spec.md"
         },
         "clone_urls": {
           "default": "unset = none: a run clones from its provider's own URL for its repository (https://github.com/owner/name.git)"
@@ -1721,7 +1722,8 @@
           "default": "unset = none: an entry that says nothing about the switch is the state `fugaro update` turns on, and a written false is a hold it never lifts"
         },
         "providers.*.allow_data_to": {
-          "default": "unset = nobody"
+          "default": "unset = nobody",
+          "retired": "every account and provider serves every admitted repository; `fugaro update` removes the list, see docs/retire-allow-data-to/spec.md"
         },
         "providers.*.auth": {
           "default": "unset = none"

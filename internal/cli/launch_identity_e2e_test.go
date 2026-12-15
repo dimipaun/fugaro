@@ -170,7 +170,6 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 		envRTDBURL:               "https://aurora-fp-default-rtdb.firebaseio.com",
 		envFirebaseFP:            "aurora-fp",
 		envCredentialsServiceURL: svc.url(),
-		envJobAccounts:           `[{"provider":"github","repo":"acme/app","workflow":"web"}]`,
 		envSignerAccount:         issuerSigner,
 		envLauncherAccounts:      `["` + issuerPerson + `"]`,
 		envPersonAccounts:        `["` + issuerPerson + `"]`,
