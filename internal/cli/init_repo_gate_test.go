@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,12 +29,17 @@ func hostileRepoRig(t *testing.T, origin string) (*initRig, string) {
 	return r, dir
 }
 
-func noCloudTouched(t *testing.T, r *initRig, what string) {
+// noCloudTouched: allowed is the one read a coding agent's session makes first,
+// the owner's published project document, which the gate judges the checkout by.
+func noCloudTouched(t *testing.T, r *initRig, what string, allowed ...string) {
 	t.Helper()
 	if calls := r.calls(t); len(calls) != 0 {
 		t.Errorf("%s: terraform ran: %q", what, calls)
 	}
 	for _, rq := range r.gcs.Requests() {
+		if rq.Method == "GET" && slices.Contains(allowed, rq.Path) {
+			continue
+		}
 		t.Errorf("%s: Cloud Storage was reached: %s %s", what, rq.Method, rq.Path)
 	}
 }
@@ -85,7 +91,11 @@ func TestInitRepoAloneIsBehindTheHostileGate(t *testing.T) {
 				t.Setenv(tc.env, "1")
 			}
 			out, errOut, err := executeStdin(t, tc.stdin, append([]string{"setup", "--repo", "--github-app-id", "42"}, append(tc.args, dir)...)...)
-			noCloudTouched(t, r, name)
+			if tc.env != "" {
+				noCloudTouched(t, r, name, "/storage/v1/b/fugaro-runs-proj-1234/o/fugaro/project-config.yaml")
+			} else {
+				noCloudTouched(t, r, name)
+			}
 			all := ErrorText(err) + out + errOut
 			if len(tc.wants) == 0 {
 				// The person at the terminal: the gate's note names the
@@ -94,6 +104,9 @@ func TestInitRepoAloneIsBehindTheHostileGate(t *testing.T) {
 				// origin for its own reason (a host that is not github's, which
 				// no workflow resolves), and reaching that refusal is what says
 				// the gate opened.
+				if !strings.Contains(all, "(project aurora, GCP project proj-1234)") {
+					t.Errorf("the confirmation does not name the project:\n%s", all)
+				}
 				if !strings.Contains(out, "this checkout's repository is not one of the project's yet") ||
 					!strings.Contains(out, "repository: acme/hostile on host evil.example") {
 					t.Fatalf("the gate's note was not what the person read:\n%s", out)
@@ -717,4 +730,38 @@ func TestSetupOnboardingIsASeparateAnswerFromTheProjectQuestion(t *testing.T) {
 			t.Errorf("%s is the wizard's own table row, and onboarding the checkout's repository is the gate's question", q.label)
 		}
 	}
+}
+
+// TestRepoGateJudgesAnAgentByThePublishedDocument: in a coding agent's session
+// the repositories the gate knows are the owner's published ones, so a
+// repository only the agent's own file lists is refused as unlisted.
+func TestRepoGateJudgesAnAgentByThePublishedDocument(t *testing.T) {
+	r, dir := hostileRepoRig(t, "https://github.com/acme/hostile.git")
+	fakeTerminal(t)
+	t.Setenv("CLAUDECODE", "1")
+	published, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(b), "  acme/sandbox:", "  acme/hostile: { provider: github, base_branch: main, workflows: [web] }\n  acme/sandbox:", 1)
+	if edited == string(b) {
+		t.Fatal("the rig's config has no repos entry to edit")
+	}
+	if err := os.WriteFile(r.cfg, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := agentViewRead
+	agentViewRead = func(context.Context, *localcfg.Config) (*localcfg.Config, int64, []byte, bool, error) {
+		return published, 1, nil, true, nil
+	}
+	t.Cleanup(func() { agentViewRead = old })
+	_, _, err = executeStdin(t, "", "setup", "--repo", "--github-app-id", "42", dir)
+	if err == nil || !strings.Contains(ErrorText(err), "needs your own opt-in") {
+		t.Fatalf("an agent-edited repos entry passed the gate: %v", err)
+	}
+	noCloudTouched(t, r, "agent-edited file")
 }

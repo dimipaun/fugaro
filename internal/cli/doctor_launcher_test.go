@@ -497,7 +497,7 @@ func TestDoctorPrintsItsInformationLines(t *testing.T) {
 		putProjectSecret(t, r.sm, "aurora", "claude-oauth-token", []byte("fake-token-9876543210"))
 		out, _, _ := execute(t, "doctor", "--all")
 		if !strings.Contains(out, "info project-account-stored: ") ||
-			!strings.Contains(out, "repositories acme/app in claude_accounts.acme-personal.allow_data_to") {
+			!strings.Contains(out, "account acme-personal, token claude-oauth-token-acme-personal") {
 			t.Fatalf("the project accounts' reach is not in the printed output:\n%s", out)
 		}
 	})

@@ -171,6 +171,22 @@ func (c *Config) ProjectPart() *Config {
 	return &out
 }
 
+// WithProjectKeysOf returns c with every project key taken from pub, a
+// published project document: an agent session's converge applies what the
+// owner published and keeps its own personal keys (D4105, R28).
+func (c *Config) WithProjectKeysOf(pub *Config) *Config {
+	out := *c
+	v, from := reflect.ValueOf(&out).Elem(), reflect.ValueOf(pub).Elem()
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if row, ok := ProjectKeyOf(yamlKeyOf(f)); f.PkgPath == "" && ok && row.Class == ClassProject {
+			v.Field(i).Set(from.Field(i))
+		}
+	}
+	return &out
+}
+
 // yamlKeyOf is the key a field of Config is written as.
 func yamlKeyOf(f reflect.StructField) string {
 	name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
