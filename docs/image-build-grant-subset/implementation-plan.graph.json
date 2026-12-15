@@ -1,0 +1,29 @@
+{
+ "schema_version": 3,
+ "plan": "docs/image-build-grant-subset/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "the grant pairs what the build asked for",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/buildtoken.go",
+     "internal/credsvc/buildtoken_test.go",
+     "internal/creds/buildpairs.go",
+     "internal/buildtoken/buildtoken.go",
+     "docs/shared-jobs-default/contract-build-token.md",
+     "docs/releases/v0.42.0.md"
+    ]
+   }
+  }
+ ],
+ "edges": [],
+ "decoupling": [],
+ "contract_changes": []
+}

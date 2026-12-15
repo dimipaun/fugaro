@@ -1,0 +1,406 @@
+{
+ "schema_version": 3,
+ "plan": "docs/cross-repo-context/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "A0",
+   "title": "the entry grammar",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/task/task.go",
+     "internal/task/task_test.go",
+     "schemas/task.schema.json",
+     "schemas/schemas_test.go",
+     "docs/cross-repo-context/context-ref-grammar.md"
+    ]
+   }
+  },
+  {
+   "id": "A1",
+   "title": "the runner clones the pinned commit",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/context_repos.go",
+     "internal/runner/context_repos_test.go",
+     "internal/runner/prompts.go",
+     "internal/runner/prflow.go",
+     "docs/cross-repo-context/fence-note.md"
+    ]
+   }
+  },
+  {
+   "id": "A2",
+   "title": "the launcher resolves and records the ref",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/launch_identity.go",
+     "internal/cli/run_allowlist.go",
+     "internal/cli/run_context_ref_test.go",
+     "internal/cli/docs_context_test.go",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "A3",
+   "title": "readers keep seeing repository names",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/budget_session.go",
+     "internal/runview/runview.go",
+     "internal/watch/build.go",
+     "internal/watch/finished.go",
+     "internal/runview/runview_context_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I-ref",
+   "title": "end to end: pinned context",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run_context_ref_e2e_test.go",
+     "internal/runner/context_ref_e2e_test.go",
+     "SECURITY.md",
+     "website/content/security.md"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "B0",
+   "title": "the proxy context-read design",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/cross-repo-context/bitbucket-context-design.md",
+     "internal/gitproxy/rules.go",
+     "internal/gitproxy/rules_identity_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B1",
+   "title": "rules serve a read-only context read",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitproxy/rules.go",
+     "internal/gitproxy/rules_context_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B2",
+   "title": "the service routes and audits it",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/bitbucketproxy.go",
+     "internal/credsvc/bitbucketproxy_context_test.go",
+     "internal/credsvc/github.go",
+     "internal/credsvc/server.go"
+    ]
+   }
+  },
+  {
+   "id": "B3",
+   "title": "the runner clones through the proxy",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/context_repos.go",
+     "internal/runner/context_repos_bitbucket_test.go",
+     "internal/runner/runner.go"
+    ]
+   }
+  },
+  {
+   "id": "B4",
+   "title": "lift the launch refusal",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/run_context_bitbucket_test.go",
+     "internal/cli/docs_context_test.go",
+     "internal/cli/testdata/laconic_allowlist.txt"
+    ]
+   }
+  },
+  {
+   "id": "I-bb",
+   "title": "end to end: Bitbucket context and the live check",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run_context_bitbucket_e2e_test.go",
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/gcp-live-checklist.md"
+    ]
+   },
+   "kind": "integration"
+  },
+  {
+   "id": "F1",
+   "title": "selecting consumers",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run_fanout_select.go",
+     "internal/cli/run_fanout_select_test.go"
+    ]
+   }
+  },
+  {
+   "id": "F2",
+   "title": "the fan-out launch",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/run_fanout.go",
+     "internal/cli/run_fanout_test.go",
+     "plugin/skills/parallelism/SKILL.md",
+     "internal/cli/docs_run_fanout_test.go"
+    ]
+   }
+  },
+  {
+   "id": "F3",
+   "title": "the batch report",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/runs.go",
+     "internal/cli/runs_report.go",
+     "internal/cli/runs_report_test.go",
+     "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "D1",
+   "title": "docs and notes",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/cross-repo-context/usage.md",
+     "docs/cross-repo-context/README.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "A1",
+   "needs": "A0",
+   "reason": "the grammar helper"
+  },
+  {
+   "task": "A2",
+   "needs": "A0",
+   "reason": "the grammar helper"
+  },
+  {
+   "task": "B1",
+   "needs": "B0",
+   "reason": "the path shape, identity field and reason names the design fixes"
+  },
+  {
+   "task": "B2",
+   "needs": "B0",
+   "reason": "the path shape, identity field and reason names the design fixes"
+  },
+  {
+   "task": "B3",
+   "needs": "B0",
+   "reason": "the path shape, identity field and reason names the design fixes"
+  },
+  {
+   "task": "I-ref",
+   "needs": "A1",
+   "reason": "wires both sides"
+  },
+  {
+   "task": "I-ref",
+   "needs": "A2",
+   "reason": "wires both sides"
+  },
+  {
+   "task": "I-ref",
+   "needs": "A0",
+   "reason": "the grammar helper"
+  },
+  {
+   "task": "B3",
+   "needs": "A1",
+   "reason": "both write internal/runner/context_repos.go"
+  },
+  {
+   "task": "F2",
+   "needs": "F1",
+   "reason": "calls selectFanOut"
+  },
+  {
+   "task": "F2",
+   "needs": "A2",
+   "reason": "both write internal/cli/run.go"
+  },
+  {
+   "task": "B4",
+   "needs": "B1",
+   "reason": "a launch that passes must meet a run that clones"
+  },
+  {
+   "task": "B4",
+   "needs": "B2",
+   "reason": "a launch that passes must meet a run that clones"
+  },
+  {
+   "task": "B4",
+   "needs": "B3",
+   "reason": "a launch that passes must meet a run that clones"
+  },
+  {
+   "task": "B4",
+   "needs": "A2",
+   "reason": "both write internal/cli/run.go"
+  },
+  {
+   "task": "F3",
+   "needs": "F2",
+   "reason": "reads the batch label F2 writes"
+  },
+  {
+   "task": "F3",
+   "needs": "A2",
+   "reason": "both write plugin/skills/working/SKILL.md"
+  },
+  {
+   "task": "I-bb",
+   "needs": "B1",
+   "reason": "wires the real sides"
+  },
+  {
+   "task": "I-bb",
+   "needs": "B2",
+   "reason": "wires the real sides"
+  },
+  {
+   "task": "I-bb",
+   "needs": "B3",
+   "reason": "wires the real sides"
+  },
+  {
+   "task": "I-bb",
+   "needs": "B4",
+   "reason": "the launch lift"
+  },
+  {
+   "task": "D1",
+   "needs": "F2",
+   "reason": "documents it"
+  },
+  {
+   "task": "D1",
+   "needs": "F3",
+   "reason": "documents it"
+  },
+  {
+   "task": "D1",
+   "needs": "I-ref",
+   "reason": "documents it"
+  },
+  {
+   "task": "D1",
+   "needs": "I-bb",
+   "reason": "documents it"
+  },
+  {
+   "task": "A3",
+   "needs": "A0",
+   "reason": "the grammar helper"
+  },
+  {
+   "task": "I-ref",
+   "needs": "A3",
+   "reason": "wires all readers"
+  },
+  {
+   "task": "B2",
+   "needs": "B1",
+   "reason": "the service passes the rules' verdict through; a context repository handed to today's Decide would allow a push"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
