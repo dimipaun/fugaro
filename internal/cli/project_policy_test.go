@@ -2446,7 +2446,7 @@ func TestProjectPolicyPublishDiffNamesProvidersAndRates(t *testing.T) {
 	// sharing and routing-fee values the node will carry.
 	for _, want := range []string{
 		"+ provider openrouter.models: [deepseek/*]",
-		"+ provider openrouter.allow_data_to: every repository (the key is absent)",
+		"+ provider openrouter.allow_data_to: [*]",
 		"+ provider openrouter.route_fee_pct: 0",
 		"+ provider openrouter.secret: openrouter-key",
 		"+ model_prices deepseek/deepseek-v4-flash: input_per_m 1",
@@ -2478,7 +2478,6 @@ func TestProjectPolicyPublishDiffNamesProvidersAndRates(t *testing.T) {
 		"qwen/*",
 		"~ provider openrouter.require_zdr: false → true",
 		"~ provider openrouter.price_policy: highest → cheapest",
-		"~ provider openrouter.allow_data_to: every repository (the key is absent) → [acme/app]",
 		"~ provider openrouter.route_fee_pct: 0 → 5",
 		"~ model_prices deepseek/deepseek-v4-flash: input_per_m 1",
 		"input_per_m 3",

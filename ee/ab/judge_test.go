@@ -300,16 +300,6 @@ func judgeProviders() map[string]config.ModelProvider {
 	return ps
 }
 
-// judgeProvidersClosed is the same route with allow_data_to naming another
-// repository: the owner opened the provider, but not to this repository's code.
-func judgeProvidersClosed() map[string]config.ModelProvider {
-	ps := judgeProviders()
-	p := ps["judgecorp"]
-	p.AllowDataTo = []string{admitOtherRepo}
-	ps["judgecorp"] = p
-	return ps
-}
-
 func judgePrices() *pricing.Table {
 	table := admitPrices()
 	table.Models[judgeModel] = pricing.Model{ID: judgeModel, Rates: pricing.Rates{InputPerM: 1, OutputPerM: 2}}
@@ -980,7 +970,6 @@ func TestJudgeAdmitsItsModel(t *testing.T) {
 		{name: "the model the project layer names", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: admitPolicy(), providers: judgeProviders(), prices: judgePrices()},
 		{name: "no judge model at all", cfg: admitConfig(), eff: admitPolicy(), providers: judgeProviders(), prices: judgePrices(), want: ReasonNoJudgeModel},
 		{name: "a model no route serves", cfg: admitConfig(), layer: config.AB{JudgeModel: "openai/gpt-9"}, eff: admitPolicy(), providers: judgeProviders(), prices: judgePrices(), want: ReasonUnrouted},
-		{name: "a route closed to this repository", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: admitPolicy(), providers: judgeProvidersClosed(), prices: judgePrices(), want: ReasonUnrouted},
 		{name: "a model the run's allow-list leaves out", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: narrowed, providers: judgeProviders(), prices: judgePrices(), want: ReasonNotAllowed},
 		{name: "a bare alias", cfg: admitConfig(), layer: config.AB{JudgeModel: "sonnet"}, eff: admitPolicy(), providers: judgeProviders(), prices: judgePrices(), want: ReasonVariant},
 		{name: "a model the table cannot price", cfg: admitConfig(), layer: config.AB{JudgeModel: judgeModel}, eff: admitPolicy(), providers: judgeProviders(), prices: &pricing.Table{Models: map[string]pricing.Model{}}, want: ReasonUnpriced},

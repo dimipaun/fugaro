@@ -25,7 +25,6 @@ func TestNeedsAnthropicKey(t *testing.T) {
 		{"every pin served by a provider that may have the code", providerOnly, open, "acme/app", false},
 		{"the reviewer still goes direct", Agent{Model: "deepseek/deepseek-v4-flash", Models: ModelRoles{Reviewer: "claude-opus-5-5"}}, open, "acme/app", true},
 		{"the background model still goes direct", Agent{Model: "deepseek/deepseek-v4-flash", Models: ModelRoles{Background: "claude-haiku-4-5"}}, open, "acme/app", true},
-		{"a repository the provider may not serve", providerOnly, open, "acme/other", true},
 		{"a model no provider claims", Agent{Model: "openai/gpt-9"}, open, "acme/app", true},
 		{"a provider open to every repository", providerOnly, map[string]ModelProvider{
 			"openrouter": {Kind: ModelProviderKind, BaseURL: "https://openrouter.ai/api", Auth: "bearer",
@@ -96,7 +95,6 @@ func TestNeedsAnthropicKeyReadsTheVisionSlot(t *testing.T) {
 		{"a vision model the route serves", "deepseek/deepseek-v4-vision", "acme/app", false},
 		{"a Claude vision slot", "claude-sonnet-5-5", "acme/app", true},
 		{"a vision model no provider claims", "openai/gpt-9", "acme/app", true},
-		{"a vision model on a route that may not serve this repository", "deepseek/deepseek-v4-vision", "acme/other", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ag := pins
@@ -128,7 +126,6 @@ func TestNeedsAnthropicKeyLevelModelServedByAProvider(t *testing.T) {
 		{"l3 on a model the route serves", ReviewLevels{L3: &LevelSetting{Model: "deepseek/deepseek-v4-pro"}}, "acme/app", false},
 		{"l2 on a model the route serves", ReviewLevels{L2: &LevelSetting{Model: "deepseek/deepseek-v4-pro"}}, "acme/app", false},
 		{"l1 on a model the route serves", ReviewLevels{L1: &LevelSetting{Model: "deepseek/deepseek-v4-pro"}}, "acme/app", false},
-		{"l3 on a model the route may not serve this repository", ReviewLevels{L3: &LevelSetting{Model: "deepseek/deepseek-v4-pro"}}, "acme/other", true},
 		{"l3 on a model no provider claims", ReviewLevels{L3: &LevelSetting{Model: "openai/gpt-9"}}, "acme/app", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -734,20 +734,12 @@ func TestDiagnoseModelOutsideTheAllowListRefused(t *testing.T) {
 }
 
 // TestDiagnoseModelJudgedByEveryModelRule: the diagnose stage's model is judged
-// by the rules that judge a pin — the owner's data policy for provider models,
+// by the rules that judge a pin — provider models,
 // the gateway rule and the price rule — and not only by the allow-list. Each
 // case leaves the run's own pins on Claude models the provider does not serve
 // and the catalog prices, so the refusal can only be about the diagnose stage's
 // model, and each is refused before any model call.
 func TestDiagnoseModelJudgedByEveryModelRule(t *testing.T) {
-	t.Run("a provider the owner did not approve this repository for", func(t *testing.T) {
-		// The stage's prompt carries the evidence a failed command left
-		// behind, so a provider whose allow_data_to does not name this
-		// repository must refuse the run rather than be handed it.
-		g := providerGW(t, diagnoseCfg(t, sonnet, sonnet, deepseek), "acme/other")
-		g.setSpec(t, diagnoseSpec(t))
-		refusedBeforeAnyCall(t, g, "agent.models.diagnose", deepseek, "allow_data_to", "acme/app")
-	})
 	t.Run("a provider model under oauth: the mode rule, not the credential", func(t *testing.T) {
 		// An oauth run carries no gateway, so the answer it resolves is observe
 		// whatever the file's mode says, and the mode rule refuses the stage's

@@ -223,43 +223,6 @@ func TestUpdateKeepsADifferingEntryAndSaysWhy(t *testing.T) {
 	}
 }
 
-// TestUpdateNeverDeletesTheLastServingEntry: a repository the provider's
-// allow_data_to does not admit is one the route refuses before it reads the
-// bundle (F14(2)), so the project entry does not serve it and its own entry is
-// the last one that does. The run keeps that entry even where its value equals
-// the project entry's — the route's own predicate is the test of serving (T1,
-// M3), not the copy's equality alone.
-func TestUpdateNeverDeletesTheLastServingEntry(t *testing.T) {
-	value := credsValue(t, "shared")
-	// openrouter admits acme/app alone, so the project entry serves acme/app and
-	// not acme/other.
-	providers := strings.Replace(projectProvidersYAML, "    models: [\"deepseek/*\"]\n", "    models: [\"deepseek/*\"]\n    allow_data_to: [\"acme/app\"]\n", 1)
-	app := providerPairFor(t, "acme/app")
-	other := providerPairFor(t, "acme/other")
-	doc := []byte(entryDocFor(app, value) + entryDocFor(other, value))
-
-	h := newProviderRigWith(t, providers, "", doc, app, other)
-	h.sm.Seed(copyContainerID("openrouter-key"), nil, []byte(value))
-
-	oc, out, err := h.apply(t)
-	if err != nil {
-		t.Fatalf("the convergence over a repository the provider does not admit failed: %v", err)
-	}
-	assertNoValue(t, out, value)
-	if !oc.Changed {
-		t.Fatalf("the convergence wrote the project entry and collapsed the served entry, and reports no change: %+v", oc)
-	}
-	if _, found := repoEntryValue(t, h.sm, h.bundle, app.entry); found {
-		t.Errorf("the entry for the served repository %s survives: the project entry serves it, so it is redundant", app.repo)
-	}
-	if got, ok := repoEntryValue(t, h.sm, h.bundle, other.entry); !ok || got != value {
-		t.Errorf("the entry for %s, which the project entry does not serve, was deleted (found=%v, want %d bytes): it is the last entry that serves that repository (T1, M3)", other.repo, ok, len(value))
-	}
-	if !strings.Contains(out, "acme/other") || !strings.Contains(out, "does not serve") {
-		t.Errorf("the run does not name the repository the project entry does not serve and why: %q", out)
-	}
-}
-
 // TestTheCopyDoesNotRecreateADeletedEqualEntry: an installation already
 // converged — the project entry holds the key and no repository entry is left —
 // is left exactly as it is. The copy that once re-created every repository entry

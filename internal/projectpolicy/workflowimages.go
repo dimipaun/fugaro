@@ -143,8 +143,16 @@ func CutWorkflowImageKey(key string) (repo, workflow string, ok bool) {
 
 // ProfileJobEntries is every catalog entry a profile job of this project exists
 // for: the catalog's default entry — the one every workflow that names none
-// runs, and the entry every job name carries (F13, config.DefaultCatalogEntry)
-// — and every entry the workflow mapping names (IM7).
+// runs, and the entry every job name carries (F13) — every entry the
+// repository-to-image map names (repo_images), and every entry the workflow
+// mapping names (IM7).
+//
+// The default is the entry the catalog MARKS as its default, and
+// config.DefaultCatalogEntry only when the catalog marks none or the project
+// has no catalog (D4195): a project whose catalog is the team image and marks
+// it default runs that image on the fallback job, and the `base` name is not a
+// second job beside it. A project with no catalog at all keeps exactly the
+// `base` job it has today.
 //
 // It is the entry half of the project's profile jobs, one job per (profile the
 // policy defines) × (entry here): the installer deploys that set (J2b) and the
@@ -154,16 +162,21 @@ func CutWorkflowImageKey(key string) (repo, workflow string, ok bool) {
 // job nobody places.
 //
 // Sorted and deduplicated. The default entry is always in the set, whatever the
-// mapping says: an installation that has migrated no workflow still has the job
-// the default entry's image is deployed on.
+// maps say: an installation that has migrated no workflow still has the job the
+// default entry's image is deployed on.
 //
 // p may be nil — a project that has published no policy defines no profile, so
 // no job is built from this set at all — and the answer is then the default
 // entry alone.
 func (p *Policy) ProfileJobEntries() []string {
-	out := []string{config.DefaultCatalogEntry}
 	if p == nil {
-		return out
+		return []string{config.DefaultCatalogEntry}
+	}
+	out := []string{catalogDefaultEntry(p.ImageCatalog)}
+	for _, entry := range p.RepoImages {
+		if !slices.Contains(out, entry) {
+			out = append(out, entry)
+		}
 	}
 	for _, entry := range p.WorkflowImages {
 		if !slices.Contains(out, entry) {
@@ -172,4 +185,20 @@ func (p *Policy) ProfileJobEntries() []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// catalogDefaultEntry is the entry a catalog marks as its default, and
+// config.DefaultCatalogEntry when it marks none or there is no catalog. It is
+// the entry every workflow that names none runs, so it is the entry the
+// fallback profile job carries: catalog.Default's rule, spelled here because
+// this package cannot import internal/catalog (that package reads this one).
+func catalogDefaultEntry(c *config.Catalog) string {
+	if c != nil {
+		for _, e := range c.Entries {
+			if e.Default {
+				return e.Name
+			}
+		}
+	}
+	return config.DefaultCatalogEntry
 }
