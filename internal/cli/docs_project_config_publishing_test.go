@@ -13,19 +13,22 @@ import (
 func TestDocsProjectConfigPublishing(t *testing.T) {
 	pins := map[string][]string{
 		"docs/project-layer.md": {
-			"merging it key by key with what another publisher has published since this machine last read it",
+			"merged key by key with what was published since its last publish or pull",
 			"A key changed here and in the bucket is a conflict: nothing is written until `--ours` or `--theirs` settles it.",
 			"if another publisher wrote in between, it reads and merges again, up to three times",
-			"A removed key stays removed unless the bucket changed it.",
+			"A removed key stays removed; one the bucket changed too is a conflict.",
 			"`fugaro update` at its plan, which then applies exactly the generations it read, whatever is published after",
 			"It is never published from a coding agent's session",
-			"a failed mirror never fails the publish and is retried by `fugaro apply`",
+			"a rollback is not mirrored. A failed mirror never fails the publish, and `fugaro apply` mirrors the current generation.",
 			"`fugaro-user`, `fugaro-host`, `fugaro-version` and, from `--message`, `fugaro-message`",
 			"Publishing and pulling never add or drop one",
+			"the layer is replaced whole, after its diff",
+			"`fugaro apply` says so in one line: the change applies at the next update",
 		},
 		"docs/shared-config/spec.md": {
 			"supersedes the local-wins rule",
 			"Superseded by the project document (R13",
+			"both limits hold only where no project document is written",
 		},
 		"plugin/skills/working/reference/status.md": {
 			"`fugaro config status` says whether this machine has unpublished changes or the bucket moved",
