@@ -745,6 +745,10 @@ type Policy struct {
 	// block of this node gets.
 	ReportsCommit *ReportsCommit `json:"reports_commit,omitempty"`
 
+	// ConfigMirror is where the project's config is mirrored (D4098, R12): a
+	// top-level key, so a reader behind lists it in UnknownKeys and reads on.
+	ConfigMirror *ConfigMirror `json:"config_mirror,omitempty"`
+
 	// ImageServices is the services each catalog entry's image provides
 	// (D1904): the entry's own list, keyed by the entry's name, which a run
 	// reads back to start the services its tests need before they run.
@@ -1035,6 +1039,7 @@ var knownTopLevelKeys = map[string]bool{
 	"engines": true, "engine": true,
 	"orchestrator": true, "binaries": true,
 	"reports_commit":      true,
+	"config_mirror":       true,
 	"triage":              true,
 	"review_against_task": true,
 	// The member's personal-workspace-tokens switch (R9, D2972): a top-level
@@ -2820,6 +2825,13 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.ReportsCommit = block
+	}
+	if craw, ok := doc["config_mirror"]; ok && !IsNull(craw) {
+		block, err := decodeConfigMirror(craw)
+		if err != nil {
+			return nil, true, err
+		}
+		p.ConfigMirror = block
 	}
 	if sraw, ok := doc["image_services"]; ok && !IsNull(sraw) {
 		if err := json.Unmarshal(sraw, &p.ImageServices); err != nil {

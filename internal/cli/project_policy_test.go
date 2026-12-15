@@ -4878,3 +4878,28 @@ func TestProjectPolicyPublishCarriesTheEnginesTheNodeHolds(t *testing.T) {
 		t.Errorf("the published node lost the project's picks: %+v", p.Engine)
 	}
 }
+
+func TestConfigMirrorPublished(t *testing.T) {
+	f := newProjectFixture(t, "config_mirror: { repo: acme/config, dir: ops/fugaro }\n")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the publish refused a config naming a mirror: %v", err)
+	}
+	p := publishedPolicy(t, f)
+	if got := p.ConfigMirrorRepo(); got != "acme/config" || p.ConfigMirror.Dir != "ops/fugaro" {
+		t.Fatalf("node mirror = %+v, want acme/config in ops/fugaro", p.ConfigMirror)
+	}
+	rewriteProjectConfig(t, f, "")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("silent publish: %v", err)
+	}
+	if got := publishedPolicy(t, f).ConfigMirrorRepo(); got != "acme/config" {
+		t.Errorf("a silent file took the mirror away: %q", got)
+	}
+	rewriteProjectConfig(t, f, "config_mirror: {}\n")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("clearing publish: %v", err)
+	}
+	if p := publishedPolicy(t, f); p.ConfigMirror != nil {
+		t.Errorf("an empty block left the mirror %+v", p.ConfigMirror)
+	}
+}
