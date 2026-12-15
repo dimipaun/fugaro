@@ -22,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repourl"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/spf13/cobra"
 )
 
 // cloudState is the cloud step's state as read from local files only.
@@ -42,8 +43,12 @@ type cloudVerdict struct {
 }
 
 // resolveCloudRepo is the local-only prefix cloudCheck and jobConfigCopyNote
-// share: root's fugaro.yaml and the local project config, resolved without a
-// bucket, the registry or a job, and no credentials. v is non-nil when
+// share: root's fugaro.yaml and the local project config, resolved without the
+// registry or a job, and no credentials; the project's bucket is read only in
+// an agent session, for the published view. Production reaches the checkout
+// branch only outside the cloud step (which runs with u.view or u.check set),
+// and that read is not pinned to the update's generation (pullAgentView
+// ignores configPinFrom). v is non-nil when
 // resolution itself is the answer (cloudFailed, or one of U9's cloudNotHere
 // skips: a development build, no fugaro.yaml, a teammate checkout, a
 // repository not onboarded); the other return values are only valid when v
@@ -81,6 +86,11 @@ func resolveCloudRepo(ctx context.Context, root string, co cloudOptions) (rf res
 		}
 		return resolvedFile{}, nil, "", "", "", failed(repo, err)
 	}
+	view := &cobra.Command{}
+	view.SetContext(ctx)
+	if lc, err = newInitRun(view, &initOptions{}).viewOf(lc); err != nil {
+		return resolvedFile{}, nil, "", "", "", failed(repo, err)
+	}
 	oi, ok := readOrigin(ctx, root)
 	if !ok {
 		return resolvedFile{}, nil, "", "", "", failed(repo, errors.New("cannot read the checkout's origin"))
@@ -96,8 +106,8 @@ func resolveCloudRepo(ctx context.Context, root string, co cloudOptions) (rf res
 }
 
 // cloudCheck is the cloud step's state from a checkout's fugaro.yaml and the
-// local project config alone: never a bucket, the registry or a job, and no
-// credentials (fugaro update --check, and the skips of the cloud step). It
+// local project config alone: never the registry or a job, and no credentials;
+// an agent session also reads the published document, once (fugaro update --check, and the skips of the cloud step). It
 // cannot see a build that failed after the base moved: build records live in
 // the bucket. It prints nothing; rerun is the command line a blocked reason
 // tells the user to run again ("" is the bare fugaro update).

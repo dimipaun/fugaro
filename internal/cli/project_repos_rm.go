@@ -562,9 +562,9 @@ func reposRemovalApply(ctx context.Context, cmd *cobra.Command, o *projectReposO
 	if err := reposRemovalWriteLocal(out, plan); err != nil {
 		return err
 	}
-	after, err := localcfg.Load(plan.path)
+	after, err := reposRemovalReadBack(ctx, cmd, plan.path)
 	if err != nil {
-		return userErr("reading back %s: %v", safetext.Field(plan.path), err)
+		return err
 	}
 	if err := reposRemovalCloud(ctx, cmd, out, c, after, plan); err != nil {
 		return err
@@ -582,6 +582,13 @@ func reposRemovalApply(ctx context.Context, cmd *cobra.Command, o *projectReposO
 	fmt.Fprintln(out, reposRemovalKept(plan))
 	fmt.Fprintln(out, reposRemovalOffboarding(plan))
 	return nil
+}
+
+// reposRemovalReadBack is the config the cloud step deletes jobs from: the file
+// the writes left, through the loader, so an agent's unpublished key aims
+// nothing (R28).
+func reposRemovalReadBack(ctx context.Context, cmd *cobra.Command, path string) (*localcfg.Config, error) {
+	return newInitRun(cmd, &initOptions{}).loadView(ctx, path)
 }
 
 // reposRemovalWriteLocal removes the `repos:` entry and this machine's own

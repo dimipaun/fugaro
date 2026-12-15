@@ -104,9 +104,7 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 			// this pass's own last write, so its bytes are the state the next
 			// write must carry forward. A file it cannot parse keeps the
 			// config; the write below reports that failure itself.
-			if cur, err := localcfg.Parse(b); err == nil {
-				lc = cur
-			}
+			lc = r.reloadWritten(b, lc)
 		}
 	}
 }
