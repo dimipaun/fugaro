@@ -116,6 +116,7 @@ As of 2026-12-15 (US Eastern), read from `main` at `a23dc32658`.
 | --- | --- | --- |
 | cache-fallback-warm | 3/11 | T4 and T8 and the rest by plan edges; a miss restores the entry's latest archive within a monthly (default) rollover period, and an optional `warm` seeds a miss and writes at once (amended by docs/fence-egress); decisions D3970–D3980; all 11 approved by the owner; docs/cache-fallback-warm |
 | catalog-downloads-mirror | 2/11 | T3, T4, T7 and T11 and the rest by plan edges; a catalog entry's pinned downloads are copied once to `mirror/<alg>/<hex>` and reach the Dockerfile as the local image `fugaro-downloads`; decisions D4070–D4077; all 11 approved by the owner 2026-12-12; docs/catalog-downloads-mirror |
+| cross-repo-context | 0/15 | none approved; D4250–D4257 answered by the owner 2026-12-15; owner Check 1250; docs/cross-repo-context |
 | more-fixes-after-0-41-0 | 0/9 | none approved; D4240–D4243 and D4247 answered by the owner 2026-12-15; owner Checks 1240 to 1242; docs/more-fixes-after-0-41-0 |
 | project-config-publishing | 17/25 | M5b, UL4, GM4 and K1 and the credentials read grant in a local agent; M5c, M5d, M6 and GM5 by plan edges; the whole project config is one bucket document, published by a key-level three-way merge, with a fail-fast update lease, `config history` and `rollback`; decisions D4090–D4105; all 25 approved by the owner 2026-12-12; owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); docs/project-config-publishing |
 
