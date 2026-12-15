@@ -223,6 +223,48 @@ func TestResolveOursAndTheirs(t *testing.T) {
 	}
 }
 
+func TestDottedKeyIsNotAmbiguous(t *testing.T) {
+	base := "a:\n  b: 1\n\"a.b\": 1\n"
+	ours := "a:\n  b: 2\n\"a.b\": 2\n"
+	theirs := "a:\n  b: 3\n\"a.b\": 3\n"
+
+	res, err := Merge3([]byte(base), []byte(ours), []byte(theirs))
+	if err != nil {
+		t.Fatalf("Merge3: %v", err)
+	}
+	if len(res.Conflicts) != 2 {
+		t.Fatalf("conflicts: %+v", res.Conflicts)
+	}
+	keys := map[string]bool{}
+	for _, c := range res.Conflicts {
+		keys[c.Key()] = true
+	}
+	if !keys["a.b"] || !keys[`a\.b`] {
+		t.Fatalf("the nested a->b and the literal key a.b must spell differently: %+v", res.Conflicts)
+	}
+	// Naming one spelling settles only that key; the other stays unresolved.
+	if _, err := Resolve(res, Resolution{Keys: map[string]Side{"a.b": SideOurs}}); err == nil ||
+		!strings.Contains(err.Error(), `a\.b`) {
+		t.Fatalf("resolving the nested key must leave the literal one unresolved: %v", err)
+	}
+	both, err := Resolve(res, Resolution{Keys: map[string]Side{"a.b": SideOurs, `a\.b`: SideTheirs}})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	var out struct {
+		A struct {
+			B string `yaml:"b"`
+		} `yaml:"a"`
+		Dot string `yaml:"a.b"`
+	}
+	if err := yaml.Unmarshal(both, &out); err != nil {
+		t.Fatalf("merged is not valid YAML: %v", err)
+	}
+	if out.A.B != "2" || out.Dot != "3" {
+		t.Fatalf("each key took its own side: %s", both)
+	}
+}
+
 func TestResolveRefusesAnUnresolvedConflict(t *testing.T) {
 	base := "a: 1\nb: 1\n"
 	ours := "a: 2\nb: 4\n"
