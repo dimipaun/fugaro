@@ -54,6 +54,27 @@ func TestEveryConfigKeyIsClassified(t *testing.T) {
 	if seen == 0 {
 		t.Fatal("no Config field was read; the test proves nothing")
 	}
+	// The keys D4101 itself names, listed here and not read from the table:
+	// the drop test reads the table, so nothing in this file would notice a
+	// row moved to ClassProject — and a personal key wrongly called the
+	// project's is published to every operator.
+	for _, key := range namedPersonal {
+		row, ok := rows[key]
+		if !ok {
+			t.Errorf("%s has no row in ProjectKeys, though D4101 names it", key)
+			continue
+		}
+		if row.Class == ClassProject {
+			t.Errorf("%s is ClassProject, though D4101 names it one machine's", key)
+		}
+	}
+}
+
+// namedPersonal are the keys D4101 names as personal or derived.
+var namedPersonal = []string{
+	"user", "commit_name", "commit_email", "endpoints", "bucket_url", "registry",
+	"orchestrator_daemon", "update_check", "rigor_pending", "layer_generation",
+	"policy_generation", "project_config_generation",
 }
 
 // TestProjectPartDropsPersonalKeys pins that nothing one machine's own reaches
@@ -72,8 +93,15 @@ func TestProjectPartDropsPersonalKeys(t *testing.T) {
 		got := reflect.ValueOf(part).Elem().FieldByIndex(f.Index)
 		want := reflect.ValueOf(full).Elem().FieldByIndex(f.Index)
 		if row.Class == ClassProject {
-			if !reflect.DeepEqual(got.Interface(), want.Interface()) {
-				t.Errorf("ProjectPart changed %s, a project key: %v -> %v", row.Key, want.Interface(), got.Interface())
+			wantVal := want.Interface()
+			if cs, ok := wantVal.(*CredentialsService); ok {
+				// The claim-deploy record is the one per-machine member a
+				// project key carries, and ProjectPart strips it (U6); it is
+				// asserted below.
+				wantVal = withoutRepoClaimDeployRecord(cs)
+			}
+			if !reflect.DeepEqual(got.Interface(), wantVal) {
+				t.Errorf("ProjectPart changed %s, a project key: %v -> %v", row.Key, wantVal, got.Interface())
 			}
 			continue
 		}
@@ -86,6 +114,20 @@ func TestProjectPartDropsPersonalKeys(t *testing.T) {
 	}
 	if filled == 0 {
 		t.Fatal("no personal key could be filled, so the test proves nothing")
+	}
+	// credentials_service is the project's, and its record of when this
+	// machine's own update first found the claim-signing service is not: a
+	// published copy would date every teammate's file from one machine's
+	// deploy, and release the repository-table drop early (U6).
+	if full.CredentialsService == nil || full.CredentialsService.RepoClaimDeployedAt == "" {
+		t.Fatal("the test could not fill credentials_service.repo_claim_deployed_at, so nothing was proved")
+	}
+	cs := part.CredentialsService
+	if cs == nil || cs.URL == "" {
+		t.Fatalf("ProjectPart dropped credentials_service, which is the project's: %+v", cs)
+	}
+	if cs.RepoClaimDeployedAt != "" {
+		t.Errorf("ProjectPart kept credentials_service.repo_claim_deployed_at, one machine's own record (U6): %q", cs.RepoClaimDeployedAt)
 	}
 }
 

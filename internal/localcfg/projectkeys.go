@@ -106,7 +106,7 @@ var ProjectKeys = []ConfigKey{
 	{"mailbox", ClassProject, "the installation's pairing item names, which the shared file already unions"},
 	{"issues", ClassPersonal, "this terminal's issue thresholds; the committed report carries no part of them"},
 	{"escalation", ClassPersonal, "the outer loop's ladder as this machine states it"},
-	{"credentials_service", ClassProject, "the installation's credentials service URL every machine's launches need"},
+	{"credentials_service", ClassProject, "the installation's credentials service URL every machine's launches need, without the claim-deploy record this machine wrote"},
 	{"intake", ClassPersonal, "the address a person's token is sent to; publishing it would name a host of a launcher's choosing (R9)"},
 	{"secret_rotation_days", ClassPersonal, "this operator's own reminder of how often the installation's credentials are rotated"},
 	{"secret_expires", ClassPersonal, "the expiry this operator recorded per secret name"},
@@ -161,6 +161,12 @@ func (c *Config) ProjectPart() *Config {
 		}
 		v.Field(i).Set(reflect.Zero(f.Type))
 	}
+	// The credentials service block is the installation's, and the record of
+	// when this machine's own update first found a service signing the
+	// repository claim is not: Shared strips it for the same reason (U6), and a
+	// published copy would date every teammate's file from one machine's
+	// deploy.
+	out.CredentialsService = withoutRepoClaimDeployRecord(out.CredentialsService)
 	return &out
 }
 
