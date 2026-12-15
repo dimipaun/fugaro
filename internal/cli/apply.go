@@ -376,12 +376,21 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 		ran = append(ran, apply.CatalogBuild)
 	}
 
-	stageNames := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == apply.CatalogBuild })
+	stageNames := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == apply.CatalogBuild || n == apply.ConfigMirror })
 	stages, unanswered := stagesNamed(e, stageNames...)
 	opts := e.options()
 	opts.ReportBorrowed = true
 	res, runErr := e.r.runStages(cmd.Context(), stages, opts)
 	cmd.SetOut(answer)
+	// The mirror is a step of its own, after the stages that publish what it
+	// mirrors; one that is not done stays owed and fails nothing.
+	if slices.Contains(names, apply.ConfigMirror) {
+		if applyConfigMirror(cmd.Context(), cmd.ErrOrStderr(), lc) {
+			ran = append(ran, apply.ConfigMirror)
+		} else {
+			kept = append(kept, apply.ConfigMirror)
+		}
+	}
 
 	states := map[string]initflow.StageResult{}
 	if res != nil {

@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
@@ -487,6 +488,8 @@ func publishLayer(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.P
 		case err != nil:
 			return 0, remote(fmt.Errorf("nothing was published: writing %s: %w", config.LayerKey, err))
 		}
+		// Before the local records: the object is published whatever they do.
+		mirrorPublished(ctx, w, rec.lc, creds.ConfigMirrorLayer, gen)
 		if merging {
 			*l = *next
 			if err := writeMergedLayer(w, rec.file, ours, next.Raw); err != nil {
