@@ -347,7 +347,7 @@ func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun,
 	// `fugaro update` takes the lock for. So this door takes it too — here,
 	// where the project is known and before the loop prepares anything, and not
 	// in a stage, for the reason runInit.lockWorkdirs states.
-	unlock, err := r.lockWorkdirs(lc.GCPProject)
+	unlock, err := r.lockTheDoor(ctx, lc)
 	if err != nil {
 		return nil, err
 	}

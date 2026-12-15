@@ -707,6 +707,16 @@ func refreshInitOptions(o refreshOptions) *initOptions {
 	return &initOptions{cloud: o.cloud, imageSource: o.imageSource, expectDigests: o.expectDigests, yes: o.yes, ask: o.ask, door: o.door}
 }
 
+// lockRefreshDoor takes the locks of the command's own refresh. A refresh a
+// converge drives (it hands its own writer) runs under that run's lease, which
+// a second one would find held and which its release would give back (F25).
+func (r *initRun) lockRefreshDoor(ctx context.Context, lc *localcfg.Config, o refreshOptions) (func(), error) {
+	if o.out != nil {
+		return func() {}, nil
+	}
+	return r.lockTheDoor(ctx, lc)
+}
+
 func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 	ctx := cmd.Context()
 	// A leak first, before anything opens the cloud: GODEBUG is read before
@@ -781,6 +791,11 @@ func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 		o.onPlan(p.snapshot())
 	}
 	r.setProject(p.lc)
+	unlock, err := r.lockRefreshDoor(ctx, p.lc, o)
+	if err != nil {
+		return refreshStopped(1, nil, o, err)
+	}
+	defer unlock()
 	// The spec of the door this refresh runs under: installSpec is
 	// installOptions for the command's own door (a refresh that is nobody's
 	// step carries nothing), and the carry of a default profile the config can

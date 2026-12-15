@@ -6582,7 +6582,12 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// already holds it. Only the door takes it, for the reason
 	// runInit.lockWorkdirs states.
 	if !embedded {
-		unlock, err := r.lockTheDoor(ctx, lc)
+		// A plan writes nothing, so it takes the workdirs and no lease (R14).
+		lock := r.lockTheDoor
+		if o.planOnly {
+			lock = func(ctx context.Context, lc *localcfg.Config) (func(), error) { return r.lockRoots(ctx, lc.GCPProject) }
+		}
+		unlock, err := lock(ctx, lc)
 		if err != nil {
 			return err
 		}

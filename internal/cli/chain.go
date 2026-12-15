@@ -238,7 +238,7 @@ func chainApply(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, se
 	// steps of a chain are stages of that converge: this run takes the lock
 	// where the project is known and before the loop prepares anything, as
 	// `fugaro apply` does.
-	unlock, err := r.lockWorkdirs(lc.GCPProject)
+	unlock, err := r.lockDoor(ctx, lc, stepsNeedLease(names))
 	if err != nil {
 		return err
 	}
