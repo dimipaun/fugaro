@@ -167,7 +167,7 @@ func TestAutoRefusesAnAccountTheJobDoesNotHold(t *testing.T) {
 					t.Errorf("the refusal does not name %s: %s", want, reason)
 				}
 			}
-			if !strings.Contains(reason, "mounted into its job before the run starts") {
+			if !strings.Contains(reason, "allow_repos bounds its token") {
 				t.Errorf("the refusal does not say why this run cannot serve the stage from that account: %s", reason)
 			}
 			if len(h.r.rec.StageAccounts) != 0 {
