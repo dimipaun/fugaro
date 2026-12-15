@@ -730,27 +730,13 @@ func imageSourceWord(s reposViewImageSource) string {
 	return "nothing, which is a refusal"
 }
 
-// reposStatusRowAllowDataToOf is the fifth row: the accounts whose
-// allow_data_to names this repository, plus the provider names this machine
-// leaves open to every repository (config.OpenProviders, doctor's own reading
-// of the same fact).
-func reposStatusRowAllowDataToOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
+// reposStatusRowAllowDataToOf is the fifth row. It keeps its id for readers of
+// the document and says the one thing that is left: no list narrows an account
+// or a provider (D4211).
+func reposStatusRowAllowDataToOf(_ *localcfg.Config, row reposViewRepo) doctorCheck {
 	name := reposViewLocalNameOf(row.Canonical, row.Local.Key)
-	admits := namedClaudeAccounts(lc, name)
-	problem := fmt.Sprintf("no Claude account's allow_data_to names %s", pluginwire.Printable(name))
-	if len(admits) > 0 {
-		problem = fmt.Sprintf("%s is named by the account(s) %s", pluginwire.Printable(name), strings.Join(printableNames(admits), ", "))
-	}
-	open := config.OpenProviders(lc.Providers)
-	if len(open) == 0 {
-		return doctorCheck{ID: reposStatusRowAllowDataTo, OK: true, Severity: "info", Problem: problem}
-	}
-	// A provider open to every repository is a warning and never a failure: the
-	// owner ruled that state valid, and this only makes it visible beside the
-	// repository it admits.
-	return doctorCheck{ID: reposStatusRowAllowDataTo, Severity: "warning",
-		Problem: problem + ", and every repository may also use " + strings.Join(printableNames(open), ", ") + ", which name no repository (an absent allow_data_to, or the explicit [\"*\"] marker)",
-		Fix:     "add allow_data_to: [" + quoteWord(name) + "] to those providers in your local config, or leave them open to every repository on purpose"}
+	return doctorCheck{ID: reposStatusRowAllowDataTo, OK: true, Severity: "info",
+		Problem: fmt.Sprintf("every Claude account and provider serves %s", pluginwire.Printable(name))}
 }
 
 // reposStatusRowBrokerOf is whether the credentials service serves the

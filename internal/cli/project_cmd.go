@@ -3595,10 +3595,10 @@ func accountDiffLines(out io.Writer, before, now map[string]projectpolicy.Accoun
 	}
 }
 
-// accountText is one account as one line: its repositories, which is the whole
-// of what an accounts entry carries.
-func accountText(a projectpolicy.Account) string {
-	return fmt.Sprintf("allow_data_to %s", strings.Join(a.Reach(), ", "))
+// accountText is one account as one line: every account serves every
+// repository the project admits, so the node's derived list is not printed.
+func accountText(projectpolicy.Account) string {
+	return "serves every repository the project admits"
 }
 
 // bitbucketLines is the Bitbucket block and the API-root allow-list as lines,

@@ -98,8 +98,8 @@ type modelsRoute struct {
 	Models []string `json:"models"`
 	// FeePct is route_fee_pct: what is added to every charge on the route.
 	FeePct float64 `json:"route_fee_pct,omitempty"`
-	// AllowDataTo is the repositories whose code may be sent here, as
-	// written, or ["*"] for a route open to every repository.
+	// AllowDataTo and OpenToAll are constants: members readers keep, no list
+	// narrows a route (D4211).
 	AllowDataTo []string `json:"allow_data_to"`
 	OpenToAll   bool     `json:"open_to_every_repo"`
 	// Note says what the entry's own keys do not, such as the switch that
@@ -239,16 +239,10 @@ func modelsRouteRows(lc *localcfg.Config) []modelsRoute {
 		row := modelsRoute{
 			Name: name, Kind: p.Kind, BaseURL: p.BaseURL, Host: hostOf(p.BaseURL),
 			Models: slices.Clone(p.Models), FeePct: p.RouteFeePct,
-			AllowDataTo: slices.Clone(p.AllowDataTo), OpenToAll: p.OpenToEveryRepo(),
-		}
-		if row.OpenToAll {
-			row.AllowDataTo = []string{"*"}
+			AllowDataTo: []string{"*"}, OpenToAll: true,
 		}
 		if row.Models == nil {
 			row.Models = []string{}
-		}
-		if row.AllowDataTo == nil {
-			row.AllowDataTo = []string{}
 		}
 		if p.RequireZDROn() {
 			row.Note = "require_zdr: prices the ZDR-eligible endpoints"
@@ -352,9 +346,7 @@ func modelsModelRow(lc *localcfg.Config, table *pricing.Table, id string, row pr
 
 // modelsAllowedTo is the repositories a model may be used by: [] when nothing
 // serves it, [] when the project's budget.allowed_models is set and leaves it
-// out, every repository on the direct route (no allow_data_to governs a call
-// to Anthropic), and otherwise the serving route's own allow_data_to, with
-// ["*"] for a route open to every repository.
+// out, and every repository otherwise (D4211).
 func modelsAllowedTo(lc *localcfg.Config, id string) []string {
 	route := modelsRouteOf(lc, id)
 	if route == "" {
@@ -363,17 +355,12 @@ func modelsAllowedTo(lc *localcfg.Config, id string) []string {
 	if lc != nil && lc.Budget != nil && len(lc.Budget.AllowedModels) > 0 && !slices.Contains(lc.Budget.AllowedModels, id) {
 		return []string{}
 	}
-	if route == config.RouteDirect {
-		return []string{"*"}
+	if route != config.RouteDirect {
+		if _, ok := lc.Providers[route]; !ok {
+			return []string{}
+		}
 	}
-	p, ok := lc.Providers[route]
-	if !ok {
-		return []string{}
-	}
-	if p.OpenToEveryRepo() {
-		return []string{"*"}
-	}
-	return slices.Clone(p.AllowDataTo)
+	return []string{"*"}
 }
 
 // modelsUsage resolves each repository the project records, out of the
