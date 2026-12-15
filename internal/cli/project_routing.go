@@ -14,8 +14,8 @@ import (
 // `fugaro project routing`: the Claude routing switch of the operator's own
 // config, the one key that decides where a run's Claude calls go (spec §5, row
 // G8). `via: openrouter` and `via: auto` send the Claude IDs the switch names to
-// the provider entry that claims them — a third party — and only the entry's own
-// allow_data_to decides which repositories' code may be sent there (D1b). That
+// the provider entry that claims them — a third party — and every repository
+// the project admits may have its code sent there. That
 // is why this family is a security surface and not only a settings one: a
 // mistake here is a data-egress change, and the command refuses the one shape
 // the publisher refuses, one step earlier and in its own words.
@@ -44,8 +44,8 @@ func newProjectRoutingShowCmd() *cobra.Command {
 			"via: cascade keeps every call going to Anthropic under the ID a pin names and\n" +
 			"lets the credentials service decide which credential carries it; via:\n" +
 			"openrouter and via: auto send the Claude IDs the switch lists to the provider\n" +
-			"entry that claims them, and only that entry's allow_data_to decides which\n" +
-			"repositories' code may be sent there; via: direct, and no switch at all, route\n" +
+			"entry that claims them, and every repository the project admits may have\n" +
+			"its code sent there; via: direct, and no switch at all, route\n" +
 			"nothing and every call goes to Anthropic.\n\n" +
 			"The read is offline: it opens this machine's project config and nothing else.",
 		Args: cobra.NoArgs,
@@ -157,7 +157,7 @@ func runProjectRoutingShow(cmd *cobra.Command, jsonOut bool) error {
 
 func runProjectRoutingSet(cmd *cobra.Command, target string, o *projectRoutingSetOptions) error {
 	if target != settingsRoutingTarget {
-		return userErr("routing has one switch, %s: `fugaro project routing set %s --via ...` sets where this project's Claude calls go (%s writes a provider, its secret and its allow_data_to, and the switch only names which of them carries a call)",
+		return userErr("routing has one switch, %s: `fugaro project routing set %s --via ...` sets where this project's Claude calls go (%s writes a provider and its secret, and the switch only names which of them carries a call)",
 			settingsRoutingTarget, settingsRoutingTarget, "fugaro models add")
 	}
 	if o.via == "" {
@@ -210,7 +210,7 @@ func runProjectRoutingSet(cmd *cobra.Command, target string, o *projectRoutingSe
 	// an unset — is the ordinary write it looks like.
 	if !projectRoutingListless(o.via) {
 		e.Typed = true
-		e.TypedWhy = fmt.Sprintf("this sends Claude calls to the provider route %s names: the prompts, the file excerpts and the diffs of every run the switch covers leave for that provider instead of Anthropic, and only the entry's own allow_data_to decides which repositories' code may be sent there", o.via)
+		e.TypedWhy = fmt.Sprintf("this sends Claude calls to the provider route %s names: the prompts, the file excerpts and the diffs of every run the switch covers leave for that provider instead of Anthropic, and every repository the project admits may have its code sent there", o.via)
 	}
 	if err := projectConfigEditLocal(cmd, lc, sel, e); err != nil {
 		return err
@@ -251,7 +251,7 @@ func projectRoutingSetWhat(path, via string, models []string) string {
 	case config.RouteDirect:
 		return fmt.Sprintf("set routing.claude.via to %s in %s: no Claude call takes a provider route, so every one goes to Anthropic", via, path)
 	default:
-		return fmt.Sprintf("set routing.claude.via to %s in %s, carrying %s: a run sends these Claude IDs to the provider entry that claims them, and only the repositories in that entry's allow_data_to may have their code sent there", via, path, strings.Join(nonNil(models), ", "))
+		return fmt.Sprintf("set routing.claude.via to %s in %s, carrying %s: a run sends these Claude IDs to the provider entry that claims them, and every repository the project admits may have its code sent there", via, path, strings.Join(nonNil(models), ", "))
 	}
 }
 

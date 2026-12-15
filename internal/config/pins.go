@@ -447,8 +447,7 @@ func craftRouteProblems(crafts []CraftModel, rt *Routing, providers map[string]M
 // ANTHROPIC_API_KEY in the job (internal/runner/routing.go's applyRouting). In
 // those states this rule still admits a route ID the switch resolves, and
 // applyRouting leaves every pin spelled as the configuration wrote it: what
-// admits the pin there is the operator's own claim on the route (the entry's
-// allow_data_to names this repository, D1b's safeguard) plus the canonical
+// admits the pin there is the operator's own claim on the route plus the canonical
 // model on the list, not the switch. So the rule answers "is this model
 // allowed?" and never promises the run takes the route; that promise is D1a's
 // explicit list, and it is applyRouting that keeps it.
@@ -495,14 +494,10 @@ type CraftAccess struct {
 	Pools       []Pool
 	// Accounts are the project's Claude accounts by name: a credential of type
 	// claude-oauth is the account of the same name (D1621 — the migration
-	// derives one from the other), and the account's own allow_data_to is what
-	// admits a repository to it. The run reads the same rule off the published
-	// node, where the publish carries that list as the account's allow_repos,
-	// which is why the refusal below names both spellings, as the run's own
-	// skip sentence does.
+	// derives one from the other), and the project's allow_repos is what admits
+	// a repository to it.
 	Accounts map[string]ClaudeAccount
-	// Providers are the provider entries by name, whose allow_data_to admits a
-	// repository to an openrouter member.
+	// Providers are the provider entries by name, the openrouter members' entries.
 	Providers map[string]ModelProvider
 }
 
@@ -520,9 +515,7 @@ type CraftAccess struct {
 //
 // The per-member question is F10's, and the answer is read from the same
 // predicates the run's own walk reads (internal/runner/poolchoice.go's
-// poolMemberAdmits): a Claude account's and a provider entry's own AllowsData
-// over the same two lists — allow_repos for an account, allow_data_to for a
-// provider. A member of a type no document here answers is not refused: an
+// poolMemberAdmits): a Claude account's and a provider entry's own AllowsData. A member of a type no document here answers is not refused: an
 // Anthropic key is the credentials service's, whose own admission rule is that
 // service's, and this check holds none of its facts (the same division
 // poolMemberAdmits' own comment states).
@@ -542,8 +535,7 @@ func CheckCraftAccess(crafts []CraftModel, a CraftAccess) []Problem {
 // craftAccessRefusal is why the credential or pool this craft's calls go out on
 // may not be given this repository's code, "" when it may. The two sentences
 // differ because the fixes differ: a pool is mended by listing a member that
-// admits the repository, and a credential by the repository being listed in its
-// own allow list.
+// is defined, and a credential by defining it.
 //
 // A name no document holds is admitted here: that a name resolves to nothing at
 // all is the resolver's own problem (craft.Resolve reports it at the access
@@ -558,7 +550,7 @@ func craftAccessRefusal(name string, a CraftAccess) string {
 				return ""
 			}
 		}
-		return fmt.Sprintf("cannot be served by this craft's access: the pool %s lists no member that may be given %s's code (allow_data_to for a provider, allow_repos for a Claude account), so every member of it is skipped and the craft is left with nothing to run on (D1627) — list a member that admits this repository, or point the craft's access at a credential or pool that does",
+		return fmt.Sprintf("cannot be served by this craft's access: the pool %s lists no member %s may use, so every member is skipped and the craft has nothing to run on — list a defined member, or point the access at another pool",
 			CodeSpan(name), CodeSpan(a.Repo))
 	}
 	// A single credential is a pool of one, read through the same predicate
@@ -569,13 +561,13 @@ func craftAccessRefusal(name string, a CraftAccess) string {
 	if craftMemberAdmits(m, a) {
 		return ""
 	}
-	return fmt.Sprintf("cannot be served by this craft's access: the credential %s may not be given %s's code (allow_data_to for a provider, allow_repos for a Claude account), so no call of this craft can be served — list this repository in that credential's allow list, or point the craft's access at a credential or pool that admits it",
+	return fmt.Sprintf("cannot be served by this craft's access: the credential %s is not one %s may use, so no call of this craft can be served — define it, or point the access at another credential or pool",
 		CodeSpan(name), CodeSpan(a.Repo))
 }
 
 // craftMemberAdmits is F10's rule for one member, over the documents the
-// caller holds: an account admits every repository (its list is ignored, D4200), a provider
-// admits what its allow_data_to lists, and the built-in vertex is the project's
+// caller holds: an account and a provider admit every repository the project's allow_repos
+// admits, and the built-in vertex is the project's
 // own GCP service, which has no list to be admitted to (D1624). A provider
 // entry this document does not carry is not admitted, which is the run's own
 // answer (a member whose provider is absent is a member the repository may not
