@@ -660,6 +660,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro creds":             "is a name for set and ls: a bare run prints its own usage and returns",
 	"fugaro creds ls":          "prints the no-project-config refusal",
 	"fugaro doctor":            "runs its whole check and reports what this world lacks",
+	"fugaro engines list":      "prints the no-project-config refusal",
 	"fugaro graph":             "refuses: the edition is not in this build",
 	"fugaro image allow ls":    "prints the no-project-config refusal",
 	"fugaro image build":       "refuses before the build: the budget database a build's lease is taken from is not in this world",
