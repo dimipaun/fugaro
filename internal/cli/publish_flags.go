@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
@@ -58,11 +59,27 @@ func withPublishMessage(ctx context.Context, msg string) context.Context {
 	return context.WithValue(ctx, publishMessageKey{}, msg)
 }
 
+// plainText reports a rune that must not reach another operator's terminal:
+// a control character or a Unicode line or paragraph separator.
+func plainText(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }
+
+// metadataValue is v, or "" when it is not printable UTF-8: an odd $USER or
+// hostname drops its own key rather than failing every publish.
+func metadataValue(v string) string {
+	if !utf8.ValidString(v) || strings.IndexFunc(v, plainText) >= 0 {
+		return ""
+	}
+	return v
+}
+
 // cleanPublishMessage is --message: one line of at most 200 characters.
 func cleanPublishMessage(m string) (string, error) {
 	m = strings.TrimSpace(m)
 	if strings.ContainsAny(m, "\r\n") {
 		return "", errors.New("--message is one line")
+	}
+	if !utf8.ValidString(m) || strings.IndexFunc(m, plainText) >= 0 {
+		return "", errors.New("--message is one line of printable text")
 	}
 	if utf8.RuneCountInString(m) > publishMessageMax {
 		return "", fmt.Errorf("--message is at most %d characters", publishMessageMax)
@@ -80,7 +97,7 @@ func publishContext(ctx context.Context, lc *localcfg.Config) context.Context {
 	if user == "" {
 		user = os.Getenv("USER")
 	}
-	md := map[string]string{"fugaro-user": user, "fugaro-host": hostName(), "fugaro-version": Version}
+	md := map[string]string{"fugaro-user": metadataValue(user), "fugaro-host": metadataValue(hostName()), "fugaro-version": metadataValue(Version)}
 	if m, _ := ctx.Value(publishMessageKey{}).(string); m != "" {
 		md["fugaro-message"] = m
 	}

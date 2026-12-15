@@ -76,7 +76,7 @@ func TestMessageFlagIsOneBoundedLine(t *testing.T) {
 			t.Errorf("%s has no --message/-m (%v)", cmd, err)
 		}
 	}
-	for _, bad := range []string{"two\nlines", strings.Repeat("x", 201)} {
+	for _, bad := range []string{"two\nlines", strings.Repeat("x", 201), "bad\xffutf8", "esc\x1b[2J", "nul\x00", "sep\u2028x", "sep\u2029x"} {
 		if _, err := cleanPublishMessage(bad); err == nil {
 			t.Errorf("message %q accepted", bad)
 		}
@@ -86,5 +86,40 @@ func TestMessageFlagIsOneBoundedLine(t *testing.T) {
 	}
 	if _, err := cleanPublishMessage(strings.Repeat("x", 200)); err != nil {
 		t.Errorf("200 characters refused: %v", err)
+	}
+}
+
+func TestOddUserOrHostNeverFailsAPublish(t *testing.T) {
+	r := newLayerMergeRig(t)
+	r.lc.User = "bad\xff\x1b"
+	if _, err := r.b.Create(publishContext(context.Background(), r.lc), "odd", []byte("x"), "text/plain"); err != nil {
+		t.Fatalf("a write with an odd user failed: %v", err)
+	}
+	got := newestMetadata(t, r.b, "odd")
+	if _, ok := got["fugaro-user"]; ok {
+		t.Errorf("an unprintable user was stored: %q", got["fugaro-user"])
+	}
+}
+
+func TestMetadataReachesOnlyTheLayerAndProjectWrites(t *testing.T) {
+	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	ctx := withPublishMessage(context.Background(), "why")
+	if _, _, err := publishSharedValue(ctx, r.lc(), "", func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	vs, err := r.bucket().ListVersions(context.Background(), infra.SharedConfigObject)
+	if err != nil || len(vs) == 0 {
+		t.Fatalf("the legacy copy was not written: %v, %v", vs, err)
+	}
+	for k := range vs[0].Metadata {
+		if strings.HasPrefix(k, "fugaro-") {
+			t.Errorf("the legacy shared copy carries %s", k)
+		}
+	}
+	if _, err := publishProjectConfig(ctx, r.lc(), projectPublishOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if md := newestMetadata(t, r.bucket(), infra.ProjectConfigObject); md["fugaro-message"] != "why" {
+		t.Errorf("the project document lost its metadata: %v", md)
 	}
 }
