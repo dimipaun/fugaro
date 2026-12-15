@@ -44,9 +44,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance:
   - `DeriveOwnAccountsAdmitting` publishes every account the config declares (named, default, key credential) with `everyRepoReach`'s list: every enrolled repository plus every qualifying `allow_repos` pattern (D4206). It ignores the account's own list.
   - An account whose derived reach is empty is left off the published profile and the deployed jobs, with one warning line (as #5557's T3 does).
-  - `GateAccounts` follows. `policyAccountsRefusal` (F6) admits a published reach equal to `everyRepoReach` of the node's own `allow_repos` and enrolled repositories, and still refuses anything wider.
+  - `GateAccounts` follows. `policyAccountsRefusal` (F6) admits an account reach whose every entry `pol.AllowRepos` admits (the list `policyReposRefusal` already keeps from widening), including for an account name an agent session adds. Anything wider is still refused.
   - `projectpolicy/accounts.go`'s messages stop naming `accounts allow` (F21).
   - A `bitbucket/*/*` entry warns, once, that it qualifies no reach (F20).
+  - The managed publish gate (`project_policy_managed.go`, round 3, probable) also admits exactly two other changes, so an agent session's `update` on a managed project converges: providers' lists becoming `["*"]` (P1, `policyUnjudgedRefusal`), and chain sources' `admit` becoming the project's `allow_repos` (P3b, `policyRoutingTableRefusal`). If `update`'s publish doesn't pass this gate, the task says so and leaves these two alone.
 - Files: `internal/projectpolicy/accounts_own.go`, `internal/projectpolicy/accounts.go`, `internal/localcfg/localcfg.go`, `internal/cli/project_policy_managed.go`, `internal/projectpolicy/accounts_every_repo_test.go` (new), `internal/cli/publish_every_repo_test.go` (new).
 - Tests:
   - `TestPublishEveryAccountWithEveryRepoReach`
@@ -55,6 +56,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `TestEmptyReachLeavesTheAccountOffTheProfile`
   - `TestManagedRepublishAcceptsTheDerivedReach`
   - `TestManagedRepublishRefusesAWiderReach`
+  - `TestManagedRepublishAdmitsANewAccountWithinAllowRepos`
+  - `TestManagedRepublishAdmitsTheDerivedProviderAndChainLists`
   - `TestReleaseBehindDecodesTheDerivedBlock`
 - Command: `go test ./internal/projectpolicy/ -run 'TestPublish|TestDeriveOwn|TestEmptyReach|TestReleaseBehind' -count=1 && go test ./internal/cli/ -run 'TestPublish|TestManagedRepublish' -count=1`
 - Red step: `TestPublishIgnoresTheAccountsOwnList` fails on main.
@@ -63,8 +66,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus, with an independent review.
 
 #### A2: the runner's messages stop naming an account's list
-- Acceptance: the refusals in `checkProjectJobAccount` and `allowReposSource` (`projectjob.go`), and in `creds_wait.go` and `poolchoice.go`, name the project's `allow_repos`, not an account's list (F21). The logic is unchanged.
-- Files: `internal/runner/projectjob.go`, `internal/runner/creds_wait.go`, `internal/runner/poolchoice.go`, `internal/runner/account_messages_test.go` (new).
+- Acceptance: the refusals in `checkProjectJobAccount` and `allowReposSource` (`projectjob.go`), `admitStageAccount` (`agentenv.go`), `accountchoice.go`, `creds_wait.go` and `poolchoice.go` name the project's `allow_repos`, not an account's list (F21). The logic is unchanged.
+- Files: `internal/runner/projectjob.go`, `internal/runner/agentenv.go`, `internal/runner/accountchoice.go`, `internal/runner/creds_wait.go`, `internal/runner/poolchoice.go`, `internal/runner/account_messages_test.go` (new).
 - Tests: `TestRunnerAccountRefusalNamesAllowRepos`.
 - Command: `go test ./internal/runner/ -run 'TestRunnerAccountRefusal' -count=1 && go test ./internal/runner/ -count=1 -timeout 40m`
 - Red step: `TestRunnerAccountRefusalNamesAllowRepos` fails on main: the sentence names `allow_data_to`.
@@ -76,7 +79,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance:
   - `noAccountServesMessage` (`cascade.go`) no longer names `fugaro accounts allow` (F21).
   - The task reads `pool.go` and `craftsAndPoolSkips` and reports U1. If they apply an account's own list, they switch to the published reach.
-- Files: `internal/credsvc/cascade.go`, `internal/credsvc/account_message_test.go` (new).
+- Files: `internal/credsvc/cascade.go`, `internal/credsvc/pool.go` (only if U1 finds a list read there), `internal/credsvc/account_message_test.go` (new).
 - Tests: `TestNoAccountServesNamesNoRemovedCommand`.
 - Command: `go test ./internal/credsvc/ -count=1`
 - Red step: `TestNoAccountServesNamesNoRemovedCommand` fails on main.
@@ -104,8 +107,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus.
 
 #### A4b: the CLI's messages stop naming the removed commands
-- Acceptance: `internal/cli/workspace.go` and `settings_set.go` no longer name `accounts allow` or `deny`, nor ask for an account's list (F21).
-- Files: `internal/cli/workspace.go`, `internal/cli/settings_set.go`, `internal/cli/account_messages_test.go` (new).
+- Acceptance: `internal/cli/workspace.go` and `settings_set.go` no longer name `accounts allow` or `deny`, nor ask for an account's list (F21). `checkProjectJobAccountCovers`' refusal (`project_job.go`) names enrolling the repository, or an `allow_repos` pattern with a literal owner (F20), instead of an account's list.
+- Files: `internal/cli/workspace.go`, `internal/cli/settings_set.go`, `internal/cli/project_job.go`, `internal/cli/account_messages_test.go` (new).
 - Tests: `TestCLIMessagesNameNoRemovedCommand`, `TestStageAccountNeedsNoList`.
 - Command: `go test ./internal/cli/ -run 'TestCLIMessagesNameNoRemoved|TestStageAccount|TestWorkspace' -count=1`
 - Red step: `TestCLIMessagesNameNoRemovedCommand` fails on main.
@@ -133,7 +136,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus, with an independent review.
 
 #### A6: the routing migration needs no list
-- Acceptance: `routing.Migrate`'s `Account.allowsData` and `providerAllows` admit every repository, the default account included. `update_routing_migrate.go` stops passing lists.
+- Acceptance: `routing.Migrate`'s `Account.allowsData`, `providerAllows` and `firstReaching` admit every repository, the default account included. The migration writes no `admit` list, and `update_routing_migrate.go` stops passing lists. So the migration can't re-add what M3 strips.
 - Files: `internal/routing/migrate.go`, `internal/cli/update_routing_migrate.go`, `internal/routing/migrate_open_test.go` (new).
 - Tests: `TestMigrateAccountsServeEveryRepo`, `TestMigrateDefaultAccountConsents`.
 - Command: `go test ./internal/routing/ -run 'TestMigrate' -count=1 && go test ./internal/cli/ -run 'Routing' -count=1`
@@ -152,7 +155,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `providerRepoAllowed` keeps only the `allow_repos` check.
   - For older binaries, the writer publishes every provider with `allow_data_to: ["*"]` in the node (`policyProviders`), never `[]` or null (F19). The job env (`runner.ProvidersFor`) already writes `[repo]`, which older runners accept; it keeps doing so for every provider.
   - `OpenProviders` and its siblings stay until D1.
-- Files: `internal/config/providers.go`, `internal/config/routing.go`, `internal/projectpolicy/policy.go`, `internal/credsvc/forward.go`, `internal/runner/providers.go`, `internal/cli/project_cmd.go`, `internal/config/provider_open_test.go` (new).
+- Files: `internal/config/providers.go`, `internal/config/routing.go`, `internal/projectpolicy/policy.go`, `internal/credsvc/forward.go`, `internal/runner/providers.go`, `internal/cli/project_cmd.go`, `internal/config/provider_open_test.go` (new), `internal/credsvc/forward_allow_repos_test.go` (new), `internal/projectpolicy/provider_release_behind_test.go` (new).
 - Tests:
   - `TestProviderAllowsEveryRepo`
   - `TestRoutingClaudeNeedsNoList`
@@ -170,8 +173,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - In `planSource` (`internal/credsvc/chain.go`), `sourceAdmits` decides with `AdmitRepo(shared.AllowRepos, canonical)` and ignores `Source.Admit` (F18). `serveVertex` (`vertex.go`) already calls `runRepoAdmission`, so its `sourceAdmits` call is simply dropped.
   - A chain source still refuses a repository outside `allow_repos`.
   - `infra.ChainSourceServes`, `diagnoseagent`'s chain check and `localcfg/routing.go`'s `Admit` check ignore the list (D4209).
-- Files: `internal/credsvc/chain.go`, `internal/credsvc/vertex.go`, `internal/infra/chain_spec.go`, `internal/diagnoseagent/creds.go`, `internal/localcfg/routing.go`, `internal/credsvc/chain_admission_test.go` (new).
-- Tests: `TestChainSourceGatedByAllowRepos`, `TestChainSourceRefusesOutsideAllowRepos`, `TestChainSourceServesEveryAdmittedRepo`.
+- Files: `internal/credsvc/chain.go`, `internal/credsvc/vertex.go`, `internal/infra/chain_spec.go`, `internal/diagnoseagent/creds.go`, `internal/localcfg/routing.go`, `internal/credsvc/chain_admission_test.go` (new), `internal/infra/chain_spec_admit_test.go` (new).
+- Tests: `TestChainSourceGatedByAllowRepos`, `TestChainSourceRefusesOutsideAllowRepos`, `TestChainSourceServesEveryAdmittedRepo`, and `TestChainSourceServesIgnoresAdmit` (infra, new, in `internal/infra/chain_spec_admit_test.go`).
 - Command: `go test ./internal/credsvc/ -run 'TestChainSource|TestPlanSource|TestVertex' -count=1 && go test ./internal/infra/ -run 'TestChainSource' -count=1 && go test ./internal/diagnoseagent/ ./internal/localcfg/ -count=1`
 - Red step: `TestChainSourceServesEveryAdmittedRepo` fails on main for a source whose `admit` omits the repository.
 - Depends on: none.
@@ -243,6 +246,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `TestUpdateKeepsOtherSecretLists`
   - `TestUpdateStripIsIdempotent`
   - `TestUpdateConvergesTheNodeInOneRun`
+  - `TestAgentUpdateOnAManagedProjectConverges`
   - `TestUpdateLeavesARunInFlightRunning`
 - Command: `go test ./internal/cli/ -run 'TestUpdateStrip|TestUpdateKeepsOtherSecretLists|TestUpdateConvergesTheNode|TestUpdateLeavesARunInFlightRunning' -count=1`
 - Red step: `TestUpdateStripsCredentialLists` fails on main.
@@ -259,7 +263,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `accounts add --repos` and `models provider set --allow-data-to` are removed.
   - `accounts_add_converge.go`, `accounts_rm.go` and `accounts_pool.go` stop showing a list.
   - `scripts/live-checks/lib/fugaro-surface.tsv` drops the lines.
-- Files: `internal/cli/accounts.go`, `internal/cli/accounts_allow.go` (deleted), `internal/cli/accounts_add.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_rm.go`, `internal/cli/accounts_pool.go`, `internal/cli/models_provider.go`, `internal/cli/root.go`, `internal/cli/report_exempt.go`, `scripts/live-checks/lib/fugaro-surface.tsv`, and the removed commands' tests.
+- Files: `internal/cli/accounts.go`, `internal/cli/accounts_allow.go` (deleted), `internal/cli/accounts_add.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_rm.go`, `internal/cli/accounts_pool.go`, `internal/cli/accounts_switch.go`, `internal/cli/models_provider.go`, `internal/cli/root.go`, `internal/cli/report_exempt.go`, `scripts/live-checks/lib/fugaro-surface.tsv`, and the removed commands' tests.
 - Tests: `TestAccountsAllowIsGone`, `TestAccountsAddHasNoRepos`, `TestModelsProviderSetHasNoAllowDataTo`, `TestEveryCommandRunsWithClosedStdin`, and `scripts/live_check_surface_test.go`.
 - Command: `go test ./internal/cli/ -run 'TestAccounts|TestModelsProvider|TestEveryCommandRunsWithClosedStdin' -count=1 && go test ./scripts/ -count=1`
 - Red step: `TestAccountsAllowIsGone` fails on main.
@@ -317,7 +321,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 | 3 | M1a |
 | 4 | S1, S2 |
 
-Critical path: four levels: P1 → D1 → M1a → S1 (and S2), with A5 → M1a beside it. A1 and A5 also wait for #5557's T3 and T8 to merge.
+Critical path: four levels. `fugaro plan graph` names A4a → D1 → M1a → S1; P1 → D1 and A5 → M1a are as long. A1 and A5 also wait for #5557's T3 and T8 to merge.
 
 ### The dependencies the plan broke and kept
 
@@ -338,10 +342,10 @@ Critical path: four levels: P1 → D1 → M1a → S1 (and S2), with A5 → M1a b
 | File | Level 1 | Level 2 | Level 3 | Level 4 |
 | --- | --- | --- | --- | --- |
 | `internal/projectpolicy/accounts_own.go`, `accounts.go`, `internal/localcfg/localcfg.go`, `internal/cli/project_policy_managed.go` | A1 | | | |
-| `internal/runner/projectjob.go`, `creds_wait.go`, `poolchoice.go` | A2 | | | |
+| `internal/runner/projectjob.go`, `agentenv.go`, `accountchoice.go`, `creds_wait.go`, `poolchoice.go` | A2 | | | |
 | `internal/credsvc/cascade.go` | A3 | | | |
 | `internal/config/claude_accounts.go`, `project_secrets.go`, `pins.go` | A4a | | | |
-| `internal/cli/workspace.go`, `settings_set.go` | A4b | | | |
+| `internal/cli/workspace.go`, `settings_set.go`, `project_job.go` | A4b | | | |
 | `internal/infra/tfvars.go`, `projectjobs.go`, `spec.go`, `internal/cli/creds.go` | A5 | | | |
 | `internal/cli/secrets.go` | A5 | M1b | | |
 | `internal/cli/accounts_add.go` | A5 | | M1a | |

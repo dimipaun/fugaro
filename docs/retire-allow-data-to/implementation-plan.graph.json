@@ -35,7 +35,9 @@
      "internal/runner/projectjob.go",
      "internal/runner/creds_wait.go",
      "internal/runner/poolchoice.go",
-     "internal/runner/account_messages_test.go"
+     "internal/runner/account_messages_test.go",
+     "internal/runner/agentenv.go",
+     "internal/runner/accountchoice.go"
     ]
    }
   },
@@ -50,7 +52,8 @@
     "prediction": true,
     "paths": [
      "internal/credsvc/cascade.go",
-     "internal/credsvc/account_message_test.go"
+     "internal/credsvc/account_message_test.go",
+     "internal/credsvc/pool.go"
     ]
    }
   },
@@ -83,7 +86,8 @@
     "paths": [
      "internal/cli/workspace.go",
      "internal/cli/settings_set.go",
-     "internal/cli/account_messages_test.go"
+     "internal/cli/account_messages_test.go",
+     "internal/cli/project_job.go"
     ]
    }
   },
@@ -139,7 +143,9 @@
      "internal/credsvc/forward.go",
      "internal/runner/providers.go",
      "internal/cli/project_cmd.go",
-     "internal/config/provider_open_test.go"
+     "internal/config/provider_open_test.go",
+     "internal/credsvc/forward_allow_repos_test.go",
+     "internal/projectpolicy/provider_release_behind_test.go"
     ]
    }
   },
@@ -158,7 +164,8 @@
      "internal/infra/chain_spec.go",
      "internal/diagnoseagent/creds.go",
      "internal/localcfg/routing.go",
-     "internal/credsvc/chain_admission_test.go"
+     "internal/credsvc/chain_admission_test.go",
+     "internal/infra/chain_spec_admit_test.go"
     ]
    }
   },
@@ -252,7 +259,8 @@
      "internal/cli/models_provider.go",
      "internal/cli/root.go",
      "internal/cli/report_exempt.go",
-     "scripts/live-checks/lib/fugaro-surface.tsv"
+     "scripts/live-checks/lib/fugaro-surface.tsv",
+     "internal/cli/accounts_switch.go"
     ]
    }
   },

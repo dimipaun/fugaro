@@ -1,6 +1,6 @@
 # Reconciliation: retire allow_data_to
 
-Checked against `main` at `5150dbd73f`, 2026-12-14. Amended after review rounds 1 and 2, the same day. Where this disagrees with `spec.md`, this wins.
+Checked against `main` at `5150dbd73f`, 2026-12-14. Amended after review rounds 1–3, the same day. Where this disagrees with `spec.md`, this wins.
 
 ## Capability map
 
@@ -9,7 +9,7 @@ Checked against `main` at `5150dbd73f`, 2026-12-14. Amended after review rounds 
 | `account-reach` | Every Claude account (named, default, key credential) serves every repository the project admits: the local gates, the published derived list (D4206), the messages that named a list, and the token copies a profile's jobs need | none |
 | `provider-reach` | Every model provider and every chain source serves every admitted repository; D1b and the "open provider" warnings go | none |
 | `commands-and-migration` | The commands and flags that wrote the lists go, `update` strips the keys from the local config, and the managed fence changes | `account-reach`, `provider-reach` |
-| `surfaces` | Docs, skills, schemas' prose, the settings registry, the live-check surface and the console's dead branches | `commands-and-migration` |
+| `surfaces` | Docs, skills, schemas' prose, the settings registry and the live-check surface. The console's dead branches are a follow-up | `commands-and-migration` |
 
 **Cross-plan edge.** `enrolment-after-0-41-0` (PR #5557) T3 removes the publish-side subset rule and deletes `DeriveAccounts` (`internal/projectpolicy/accounts.go`, `internal/localcfg/localcfg.go`), and its T8 edits `internal/infra/tfvars.go`. This plan's A1 and A5 edit those files, so they start after #5557's T3 and T8 merge.
 
@@ -109,7 +109,7 @@ Checked against `main` at `5150dbd73f`, 2026-12-14. Amended after review rounds 
   - the plugin's `setup` skill and its `decisions.md` and `managed.md`, and the `working` skill's `repos.md` and `diagnose.md`, with `plugin/setup_skill_test.go` pinning `--allow-data-to`;
   - `website/content/cli-reference.md` and `security.md`, which are generated.
 - **F18 (Gap, review 1).** In the credentials service's chain path, the only repository gate is a chain source's own `admit` list: `sourceAdmits` (`internal/credsvc/chain.go`), called from `planSource`'s arms and from `vertex.go`. Removing the list without a replacement would make every chain source refuse every repository, or admit every one. So new readers gate a chain source by the project's `allow_repos` (`AdmitRepo(shared.AllowRepos, canonical)`), while the writer keeps publishing `admit` as the project's `allow_repos` entries for older readers (`modelRoutingForPublish`, `internal/cli/init_policy_publish.go`).
-- **F19 (Rule, review 1).** With no version bump, older binaries still run D1b. The writer keeps publishing a provider's `allow_data_to` as `["*"]`, never `[]` or null, in the node (`policyProviders`) and in the job env (`runner.ProvidersFor`). New readers ignore it.
+- **F19 (Rule, review 1).** With no version bump, older binaries still run D1b. The writer keeps publishing a provider's `allow_data_to` as `["*"]`, never `[]` or null, in the node (`policyProviders`). The job env (`runner.ProvidersFor`) already writes `[repo]`, which older runners accept. New readers ignore it.
 - **F20 (Gap).** The limit of the derived list (`everyRepoReach`, `accounts_own.go`): an `allow_repos` entry whose provider or owner is a wildcard qualifies no reach. Such a project's accounts reach its enrolled repositories and its literal-owner patterns only, and the derivation warns once per entry. The release notes say so.
 - **F21 (Exists, review 1).** Messages that name a list or the removed commands:
   - the credentials service's `noAccountServesMessage` (`cascade.go`);
@@ -145,6 +145,11 @@ Resolutions (one defensible answer each):
 ## Open tensions and open items
 
 - **Cross-plan edge**: A1 and A5 wait for #5557's T3 and T8.
+- **Round 3, probable:** whether an agent session's `update` on a managed project passes `policyPublishVerdict`. If it does, P1's providers change and P3b's `admit` rewrite would be refused (`policyUnjudgedRefusal`, `policyRoutingTableRefusal`). A1 admits exactly those values in the managed gate, and M3 pins `TestAgentUpdateOnAManagedProjectConverges`. The first run confirms the path.
+- **Follow-ups, no task:**
+  - the console's dead "none" and list branches (`console/src/renderer/screens/projects.ts`);
+  - stale messages in `models_use.go`, `ee/ab/admit.go` (`providerReason`), `config/account_aliases.go` and `project_routing.go`;
+  - a `docs/status.md` row when the plan merges.
 
 ## UNVERIFIED
 
