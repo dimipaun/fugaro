@@ -527,6 +527,27 @@ func TestUpdateWalkEnrolsTheAdmittedRepo(t *testing.T) {
 	}
 }
 
+// TestUpdateKeepsANonMainBaseBranch: a repository's file that writes no
+// git.base_branch leaves the entry's own branch alone, so the walk's
+// enrolment does not turn master into the default main (#5645).
+func TestUpdateKeepsANonMainBaseBranch(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{
+		repos: []string{repo}, proxy: true,
+		yaml: strings.Replace(enrolledRootsYAML, "git: { provider: bitbucket, base_branch: main }", "git: { provider: bitbucket }", 1),
+	})
+	if out, err := r.update(t); err != nil {
+		t.Fatalf("the update failed: %v\n%s", err, out)
+	}
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lc.Repos[repo].BaseBranch; got != "master" {
+		t.Errorf("%s's entry carries base_branch %q after the update, want master", repo, got)
+	}
+}
+
 // TestRetiredRootKeepsSecretContainers: M1 (D2313) under the walk. The
 // containers hold the values a returning repository-level secrets feature will
 // want, so a whole-root retirement takes them out of the root's state and

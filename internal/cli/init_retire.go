@@ -2164,7 +2164,8 @@ func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.
 			continue
 		}
 		r.res.Workdir = rdir
-		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: s.view.Repo, Cfg: s.view.Cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
+		sets := config.SetsGitBaseBranch(s.view.YAML)
+		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: s.view.Repo, Cfg: s.view.Cfg, FileSetsBaseBranch: &sets, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
 		if err != nil {
 			r.warn(fmt.Sprintf("%s's own root is not retired here: its spec could not be composed from its default branch (%v); an update in its checkout retires it", oneLineCLI(s.view.Repo), err))
 			continue
