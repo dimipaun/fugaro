@@ -118,7 +118,7 @@
         },
         "allow_data_to": {
           "type": "array",
-          "description": "The repositories whose code may be sent here, as written, or [\"*\"] for a route open to every repository (the direct route included, which no allow_data_to governs).",
+          "description": "Always [\"*\"]: every route serves every repository the project admits. Kept for readers of older releases.",
           "items": {
             "type": "string",
             "minLength": 1
@@ -126,7 +126,7 @@
         },
         "open_to_every_repo": {
           "type": "boolean",
-          "description": "config.ModelProvider.OpenToEveryRepo: the entry has no allow_data_to at all, or the explicit [\"*\"] marker."
+          "description": "Always true. Kept for readers of older releases."
         },
         "note": {
           "type": "string",

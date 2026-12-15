@@ -108,7 +108,7 @@ func TestPolicyShowPrintsAccounts(t *testing.T) {
 	// in their own right).
 	for _, want := range []string{
 		"  accounts: anthropic-api-key--project, ops, provider-key--project",
-		"  account ops: allow_data_to bitbucket/acme/other, github/acme/app",
+		"  account ops: serves every repository the project admits",
 		"claude_accounts ops",
 	} {
 		if !strings.Contains(out, want) {
@@ -244,14 +244,14 @@ func TestPublishAdmitsAnAccountNoProfileServes(t *testing.T) {
 	if v := f.db.Value(projectpolicy.PathRepos() + "/" + slug); v != nil {
 		t.Fatalf("the publish wrote a child at %s/%s: %v", projectpolicy.PathRepos(), slug, v)
 	}
-	// `policy show` names the account, with the repository its own record
-	// admits (D10): a block that filled the node and printed "none" would tell
-	// the operator their account did nothing.
+	// `policy show` names the account and says it serves every repository the
+	// project admits (D10, D4200): a block printing "none" would tell the
+	// operator their account did nothing.
 	shown, _, err := execute(t, "project", "policy", "show")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ops", "  account ops: allow_data_to bitbucket/acme/other, github/acme/app"} {
+	for _, want := range []string{"ops", "  account ops: serves every repository the project admits"} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("policy show does not print %q:\n%s", want, shown)
 		}
