@@ -1345,11 +1345,13 @@ func (r *initRun) asking(f func() error) error {
 // preflight first, and the cause (a second converge) is then reported as that
 // stage's problem. Here it is one line and one exit code.
 func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(), error) {
-	if err := refuseHostileEnv(lc); err != nil {
-		return nil, err
-	}
-	if err := r.gateTerraform(); err != nil {
-		return nil, err
+	if !r.o.printVars {
+		if err := refuseHostileEnv(lc); err != nil {
+			return nil, err
+		}
+		if err := r.gateTerraform(); err != nil {
+			return nil, err
+		}
 	}
 	return r.lockDoor(ctx, lc, true)
 }
@@ -2281,7 +2283,7 @@ func refuseHostileEnv(lc *localcfg.Config) error {
 // gateTerraform refuses a missing or unsupported terraform. The doors that
 // always run terraform ask it before the update lease, which is a cloud write.
 func (r *initRun) gateTerraform() error {
-	if r.o.printVars {
+	if r.o.printVars || r.o.publishConfig {
 		return nil
 	}
 	if r.tfBin == "" {

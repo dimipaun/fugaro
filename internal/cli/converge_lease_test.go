@@ -231,10 +231,26 @@ func TestHostileEnvIsRefusedBeforeTheLease(t *testing.T) {
 				t.Fatalf("the run was not refused for the environment: %v", err)
 			}
 			for _, rq := range r.gcs.Requests()[before:] {
-				if args[0] == "apply" || strings.Contains(rq.Path, infra.UpdateLeaseObject) || strings.HasPrefix(rq.Path, "/upload/") {
-					t.Errorf("the lease was reached before the gate: %s %s", rq.Method, rq.Path)
-				}
+				t.Errorf("a cloud request before the gate: %s %s", rq.Method, rq.Path)
 			}
 		})
+	}
+}
+
+// TestHoldUpdateLeaseAsksTheEnvironmentFirst: the doors that lock workdirs and
+// then run stages, and an agent session's loop head, reach the lease only
+// through holdUpdateLease, whose own environment check is the one guard there.
+func TestHoldUpdateLeaseAsksTheEnvironmentFirst(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	t.Setenv("GOOGLE_IMPERSONATE_SERVICE_ACCOUNT", "someone@proj-1234.iam.gserviceaccount.com")
+	e := rigEngine(t, r, &initOptions{yes: true, door: "accounts add"})
+	before := len(r.gcs.Requests())
+	err := e.r.holdUpdateLease(t.Context(), e.lc)
+	if err == nil || !strings.Contains(ErrorText(err), "GOOGLE_IMPERSONATE_SERVICE_ACCOUNT") {
+		t.Fatalf("the lease was not refused for the environment: %v", err)
+	}
+	if got := len(r.gcs.Requests()); got != before {
+		t.Errorf("%d cloud request(s) before the gate", got-before)
 	}
 }

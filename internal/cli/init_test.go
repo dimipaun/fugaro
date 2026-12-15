@@ -977,6 +977,18 @@ func TestInitPrintVarsNoCalls(t *testing.T) {
 	}
 }
 
+// --print-vars makes no cloud call and runs no terraform, so neither a foreign
+// project in the environment nor a missing terraform refuses it.
+func TestInitPrintVarsIgnoresTheGates(t *testing.T) {
+	newInitRig(t)
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "other-project")
+	t.Setenv("PATH", t.TempDir())
+	out, _, err := executeStdin(t, "", "setup", "--print-vars", "--no-log-isolation")
+	if err != nil || !strings.Contains(out, initProject) {
+		t.Fatalf("err %v, out:\n%s", err, out)
+	}
+}
+
 func TestInitConfigOnly(t *testing.T) {
 	r := newInitRig(t)
 	r.stateBucket()
