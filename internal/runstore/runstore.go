@@ -1770,6 +1770,9 @@ type Record struct {
 	StartedAt  time.Time  `json:"started_at"`
 	Deadline   *time.Time `json:"deadline,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// FinalVerifyReused is the n of the verify the run's last verify reused, 0 when
+	// it ran its own.
+	FinalVerifyReused int `json:"final_verify_reused,omitempty"`
 	// FinalizeReserveS is the workflow's timeouts.finalize_reserve at the
 	// task's ref, overrides applied, in seconds; read it with
 	// FinalizeReserve. Absent until bootstrap has read fugaro.yaml.
