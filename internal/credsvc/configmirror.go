@@ -26,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // ConfigObjectReader reads one object of the runs bucket at a generation. A
@@ -116,8 +117,15 @@ func (s *Server) configMirror(ctx context.Context, w http.ResponseWriter, caller
 	}
 	br, ok := bodyRepoOf(gitprov.KindBitbucket, shared.ConfigMirror.Repo)
 	if !ok {
-		refuse("", StatusRequestRefused, ErrorRequestRefused, requestRefused+"the published config_mirror names no Bitbucket repository (owner/name)")
+		refuse("", StatusRequestRefused, ErrorRequestRefused, requestRefused+"the published config_mirror names no repository (owner/name)")
 		return
+	}
+	// The node names no host: a repository the project records a GitHub App
+	// for is a GitHub mirror, any other is Bitbucket's (GM3).
+	gh, _ := bodyRepoOf(gitprov.KindGitHub, shared.ConfigMirror.Repo)
+	appID := s.cfg.RepoAppIDs[gh.slug]
+	if appID != "" {
+		br = gh
 	}
 	dir := shared.ConfigMirror.Dir
 	if !configMirrorDirOK(dir) {
@@ -146,6 +154,34 @@ func (s *Server) configMirror(ctx context.Context, w http.ResponseWriter, caller
 	if len(content) == 0 || len(content) > personActMaxContent {
 		refuse(br.slug, StatusRequestRefused, ErrorRequestRefused, requestRefused+"the published document is empty or larger than the act's cap")
 		return
+	}
+	m := mirrorJob{br: br, file: file, msg: msg, content: content, caller: caller, shared: shared, sc: sc, w: w, appID: appID}
+	if appID != "" {
+		s.mirrorGitHub(ctx, m)
+		return
+	}
+	s.mirrorBitbucket(ctx, m)
+}
+
+// mirrorJob is what the host-neutral prefix settled: the destination, the
+// bytes the service itself read and the one-line message.
+type mirrorJob struct {
+	br      bodyRepo
+	file    string
+	msg     string
+	content []byte
+	caller  string
+	shared  *projectpolicy.Policy
+	sc      Scope
+	w       http.ResponseWriter
+	appID   string
+}
+
+func (s *Server) mirrorBitbucket(ctx context.Context, m mirrorJob) {
+	br, w, caller, file, msg, content, shared, sc := m.br, m.w, m.caller, m.file, m.msg, m.content, m.shared, m.sc
+	credential := string(bbtokens.LegacyName)
+	refuse := func(repo string, status int, typ, msg string) {
+		s.refusePersonAct(ctx, w, caller, repo, credential, status, typ, msg)
 	}
 	b, err := s.cfg.Bundles.Load(ctx)
 	if err != nil {
@@ -203,15 +239,7 @@ func (s *Server) configMirror(ctx context.Context, w http.ResponseWriter, caller
 			return
 		}
 	}
-	if !s.configMirrors.allow(br.slug) {
-		refuse(br.slug, StatusUnavailable, ErrorStateUnavailable,
-			"this service mirrors one repository 10 times an hour per instance, and this repository has been mirrored as often as that")
-		return
-	}
-	// Audited before the push, as personAct does: a push cannot be unmade.
-	if err := s.auditPersonAct(ctx, caller, br.slug, credential, StatusOK); err != nil {
-		s.log.Error("credsvc: a config mirror's audit line was not written", "error", err)
-		s.refuse(w, StatusUnavailable, ErrorStateUnavailable, "the act could not be audited, so nothing was written")
+	if !s.mirrorWriteGate(ctx, w, caller, br.slug, credential) {
 		return
 	}
 	if err := host.commit(ctx, configMirrorBranch, parent, file, msg, content); err != nil {
@@ -231,6 +259,23 @@ func (s *Server) configMirror(ctx context.Context, w http.ResponseWriter, caller
 		return
 	}
 	writeReadAnswer(w, ans)
+}
+
+// mirrorWriteGate is the last stop before a push, on either host: the rate
+// limit, then the audit line, written BEFORE the push as personAct does because
+// a push cannot be unmade. It answers the refusal itself and reports false.
+func (s *Server) mirrorWriteGate(ctx context.Context, w http.ResponseWriter, caller, repo, credential string) bool {
+	if !s.configMirrors.allow(repo) {
+		s.refusePersonAct(ctx, w, caller, repo, credential, StatusUnavailable, ErrorStateUnavailable,
+			"this service mirrors one repository 10 times an hour per instance, and this repository has been mirrored as often as that")
+		return false
+	}
+	if err := s.auditPersonAct(ctx, caller, repo, credential, StatusOK); err != nil {
+		s.log.Error("credsvc: a config mirror's audit line was not written", "error", err)
+		s.refuse(w, StatusUnavailable, ErrorStateUnavailable, "the act could not be audited, so nothing was written")
+		return false
+	}
+	return true
 }
 
 // answerConfigMirror audits and answers a mirror that found its branch already
