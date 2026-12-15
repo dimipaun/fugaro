@@ -30,6 +30,8 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/update_job_model_migrate.go",
      "internal/cli/init_stages.go",
      "internal/cli/project_enroll_apply_parity_test.go"
     ]
@@ -37,7 +39,7 @@
   },
   {
    "id": "T2",
-   "title": "write workflow_images and call the shared preamble",
+   "title": "write workflow_images and plan profile jobs only",
    "run": null,
    "version": null,
    "tier": "small",
@@ -60,8 +62,10 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "docs/releases/",
      "website/content/cli-reference.md",
-     "plugin/skills/setup/SKILL.md"
+     "plugin/skills/setup/SKILL.md",
+     "internal/cli/project_enroll.go"
     ]
    }
   }
@@ -75,7 +79,7 @@
   {
    "task": "T2",
    "needs": "T3",
-   "reason": "behaviour: T2 calls the method T3 extracts"
+   "reason": "behaviour: T2 relies on the guard change T3 makes"
   },
   {
    "task": "T4",

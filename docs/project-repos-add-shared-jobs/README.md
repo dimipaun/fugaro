@@ -2,7 +2,7 @@
 
 Status: plan only; nothing is implemented; no task approved. Progress is in [docs/status.md](../status.md).
 
-Owner: Paul Korepanov (issue #5662, with its one comment). Reconciled and planned on 2026-12-15 for Dimi Paun.
+Owner: the author of issue #5662 (`paulkore`), with its one comment. Reconciled and planned on 2026-12-15.
 
 | File | Role |
 | --- | --- |
