@@ -90,31 +90,18 @@ type reposEnrolment struct {
 	local *localcfg.Config
 	path  string
 	old   []byte
-	// imageEntry is the catalog entry the repository's job runs, imageKey the
-	// repo_images key it is written under (provider/owner/name, S3) and imageWhy
-	// the line for a step that writes no mapping.
-	imageEntry string
-	imageKey   string
-	imageWhy   string
-	// imageMap is the map this machine's file will hold: the project's effective
-	// map, MIGRATED (R13) so every key of it carries its provider, with this
-	// repository's own key written into it — and exactly imageNow when the step
-	// writes no key, because a migration rides the write and never starts one.
-	// imageNow is the map the file itself holds today — its repo_images where it
-	// writes one, its legacy image_map otherwise — so the step can say whether
-	// the document moves at all: the write is the difference between the two, and
-	// the member it replaces is named at the write.
+	// imageEntries are the catalog entries the repository's workflows run, and
+	// imageWhy the line for a step that writes no mapping.
+	imageEntries []string
+	imageWhy     string
+	// imageMap is the workflow_images map this machine's file will hold: what
+	// the file or, where it names none, the published node holds, with a key
+	// for each of this repository's workflows. It is exactly imageNow when the
+	// step writes no key. imageNow is the file's own map. repo_images is never
+	// written: update's job-model step owns the per-workflow mapping.
 	imageMap map[string]string
 	imageNow map[string]string
-	// imageMigrated is true when the project's map was still the legacy one and
-	// this step's write states it under provider keys for the first time, and
-	// imageDropped is the one line per name that migration could not carry (R1).
-	// Both are set only by that write: a step that wrote no map migrated none.
-	imageMigrated bool
-	imageDropped  []string
-	// imageSeeded is true when the map comes from the published node because
-	// this file names none: the note below says why that matters.
-	imageSeeded bool
+	imageNew []string
 	// allow is the published allow-list as the read returned it, and allowWhy
 	// the step's own line.
 	allow    []string
@@ -194,10 +181,10 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 	// A job on an image no build has produced is refused by Cloud Run only
 	// after the converge; say the real cause first. An unreadable record is
 	// not a refusal.
-	if plan.imageEntry != "" {
-		switch entry, err := unbuiltCatalogEntry(ctx, lc, []string{plan.imageEntry}); {
+	if len(plan.imageEntries) > 0 {
+		switch entry, err := unbuiltCatalogEntry(ctx, lc, plan.imageEntries); {
 		case err != nil:
-			fmt.Fprintf(cmd.ErrOrStderr(), "warning: whether the image of %s is built is not checked: %s\n", pluginwire.Printable(plan.imageEntry), oneLineCLI(err.Error()))
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: whether the images of %s are built is not checked: %s\n", pluginwire.Printable(strings.Join(plan.imageEntries, ", ")), oneLineCLI(err.Error()))
 		case entry != "":
 			return userErr("the image of %s is not built yet, so its job would not start: run `%s image build %s`, then add the repository again; nothing was enrolled", pluginwire.Printable(entry), selfCommand(), pluginwire.Printable(entry))
 		}
@@ -331,7 +318,7 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	if err != nil {
 		return plan, err
 	}
-	if err := reposEnrolmentImage(ctx, &plan, lc, node, row); err != nil {
+	if err := reposEnrolmentImage(&plan, lc, node, row); err != nil {
 		return plan, err
 	}
 	// The anchor last of the reads, and before the plan: it is the one write
@@ -670,120 +657,66 @@ func reposEnrolmentPolicyNode(ctx context.Context, lc *localcfg.Config, db *rtdb
 	return publishedPolicyOf(raw, true)
 }
 
-// fileImageMap is the map this machine's project config names itself — one of
-// the two members: its repo_images where it writes one, the legacy image_map
-// otherwise. It is the FILE's map and not the effective one, the published
-// node's being no part of this document, which is what the write compares the
-// file it is about to replace against.
-func fileImageMap(lc *localcfg.Config) map[string]string {
-	if lc.RepoImages != nil {
-		return lc.RepoImages
+// reposEnrolmentImage is the catalog entry each of the repository's workflows
+// runs — the row's answer, the same resolution `ls` and `status` print — and
+// the workflow_images map this machine's file will hold (D4271). A workflow the
+// map already names is left as it is: the mapping is the project's statement
+// about which entry it runs. A file that names no map starts from the node's,
+// because a file that states a map states the whole one (D1906). repo_images
+// is never read or written, so a project that keeps it empty keeps it empty.
+func reposEnrolmentImage(plan *reposEnrolment, lc *localcfg.Config, node *projectpolicy.Policy, row reposViewRepo) error {
+	plan.imageNow = lc.WorkflowImages
+	base := lc.WorkflowImages
+	if base == nil && node != nil {
+		base = node.WorkflowImages
 	}
-	return lc.ImageMap
-}
-
-// imageMapMigratedLine is the one sentence step 3 answers the migration with,
-// printed under the plan's line and again where the file is written: one fact,
-// one sentence (R11).
-const imageMapMigratedLine = "note: the repository-to-image map (`repo_images`) is migrated: every mapping this project served as a bare name carries its provider now"
-
-// reposEnrolmentImage is the catalog entry the repository's job runs — the
-// row's answer, which is the same resolution `ls` and `status` print — and the
-// map this machine's file will hold.
-//
-// A repository the map already names is left as it is: the mapping is the
-// project's own statement about which entry that repository runs, and a
-// converge that overwrote it with whatever this machine's catalog would choose
-// would move a project setting it was not asked about.
-//
-// Otherwise the map is MERGED and never replaced. Under the keep rule (D1906,
-// localcfg.ImageMapEffective) a file that writes a map states the project's
-// whole map, so a file that names none — the state every machine is in before
-// its first `fugaro image map set` — would publish a one-entry map over the
-// node's and take every other repository's mapping away with it. The write
-// starts from the effective map for that reason, as `fugaro image map set`'s
-// does (imageMapWith, whose note says the project's map is carried into the
-// file), so the node's entries survive.
-//
-// The migration (R13, S3) rides that write and never starts one. A project
-// still serving the old member — on this machine or on the published node — has
-// its mappings turned into provider keys first, so the file states the project's
-// WHOLE map under the one rule: a partial repo_images beside the legacy member
-// would make R2 read only the new one and drop every other mapping to the
-// default (F23). A step with no key to write leaves the map alone, because
-// migrating the node's map into a file that names none would state the project's
-// map as this machine's own (D1906) and the next publish of this machine would
-// serve that copy over a teammate's later mapping.
-func reposEnrolmentImage(ctx context.Context, plan *reposEnrolment, lc *localcfg.Config, node *projectpolicy.Policy, row reposViewRepo) error {
-	migrated, dropped := migrateImageMap(ctx, lc, node)
-	plan.imageNow = fileImageMap(lc)
-	_, byProvider := lc.RepoImagesEffective(node)
-	// Migrated is what MOVED and not what was read: a project whose effective
-	// map is the legacy one but empty has nothing to carry over, and the plan
-	// must not answer a migration it did not make.
-	projectLegacy := !byProvider && len(migrated) > 0
-	if migrated == nil && plan.local.ImageMap != nil {
-		// This file writes a map that names nothing, which the keep rule reads
-		// as "nothing is mapped on purpose" — it is how a published map is taken
-		// away. The migration carries that statement into the new member rather
-		// than dropping it: a file that names neither member reads the node's
-		// map again, and a mapping someone cleared would come back.
-		migrated = map[string]string{}
-	}
-	// The map the file holds while this step writes no new key: exactly what it
-	// holds now, so a file that names none keeps naming none. Only the write
-	// below moves it.
 	plan.imageMap = plan.imageNow
-	plan.imageSeeded = plan.imageNow == nil && len(migrated) > 0
-	// The provider this command already resolved for the repository
-	// (reposEnrolmentProvider): the key's kind is the allow-list entry's kind,
-	// read once and written once, so a project's config entry that names no
-	// provider beside an allow_repos admit at another still gets the key of the
-	// repository the command is actually enrolling. R1's first-hit resolution,
-	// the checkout included, is what answered it.
-	key, err := repoImageKey(ctx, lc, node, plan.ownerName, plan.provider)
-	if err != nil {
-		return err
+	var next map[string]string
+	var have []string
+	for _, w := range row.Workflows {
+		// The base entry's job is declared whatever the map says, and update drops
+		// a key naming it, so writing one would only be undone.
+		if w.Entry == "" || w.Entry == config.DefaultCatalogEntry {
+			continue
+		}
+		key, err := projectpolicy.WorkflowImageKey(plan.provider, plan.ownerName, w.Name)
+		if err != nil {
+			return userErr("workflow %s of %s: %v", pluginwire.Printable(w.Name), pluginwire.Printable(plan.canonical), oneLineCLI(err.Error()))
+		}
+		entry := w.Entry
+		if e, ok := base[key]; ok {
+			entry = e
+			have = append(have, w.Name)
+		}
+		if !slices.Contains(plan.imageEntries, entry) {
+			plan.imageEntries = append(plan.imageEntries, entry)
+		}
+		if _, ok := base[key]; ok {
+			continue
+		}
+		if next == nil {
+			next = maps.Clone(base)
+			if next == nil {
+				next = map[string]string{}
+			}
+		}
+		next[key] = w.Entry
+		plan.imageNew = append(plan.imageNew, key)
 	}
-	plan.imageKey = key
-	if e, ok := migrated[key]; ok {
-		plan.imageEntry = e
-		plan.imageWhy = "already repo_images[" + key + "] = " + pluginwire.Printable(e)
-		return nil
+	switch {
+	case len(plan.imageNew) > 0:
+		plan.imageMap = next
+		parts := make([]string, 0, len(plan.imageNew))
+		for _, k := range plan.imageNew {
+			parts = append(parts, "workflow_images["+pluginwire.Printable(k)+"] = "+pluginwire.Printable(next[k]))
+		}
+		plan.imageWhy = "writes " + strings.Join(parts, ", ")
+	case len(have) > 0:
+		plan.imageWhy = "already workflow_images for " + enrolListLine(have)
+	default:
+		plan.imageWhy = "left out: no workflow runs an entry but the base one, so there is no mapping to write"
 	}
-	if row.ImageEntry == "" {
-		// No catalog entry chose this job's image: it runs the installation's
-		// base image, the shared dependency layer, or the image this project
-		// builds for the repository itself (reposViewImageSource). There is
-		// nothing to map, and the step says which of them it is rather than
-		// leaving the line empty.
-		plan.imageWhy = "left out: this job's image is not a catalog entry's (" + string(row.ImageSource) + "), so there is no mapping to write"
-		return nil
-	}
-	plan.imageEntry = row.ImageEntry
-	plan.imageMap = enrolImageMap(migrated, key, row.ImageEntry)
-	plan.imageWhy = "writes repo_images[" + key + "] = " + pluginwire.Printable(row.ImageEntry)
-	if plan.imageSeeded {
-		plan.imageWhy += " (from the map the published node holds, which this file does not name)"
-	}
-	// The migration's sentence and the names it could not carry belong to the
-	// write that states them, and to no other: a step that wrote no map lost
-	// nothing and migrated nothing.
-	plan.imageMigrated = projectLegacy
-	plan.imageDropped = dropped
 	return nil
-}
-
-// enrolImageMap is the map the file will hold: the effective map — this
-// machine's where it names one, the published node's otherwise, migrated either
-// way — with this one repository's key set. It is imageMapWith's rule (copy,
-// then set one key) over the map the step is merging into, which is the whole of
-// why the step reads the project before it writes the file.
-func enrolImageMap(now map[string]string, key, entry string) map[string]string {
-	m := make(map[string]string, len(now)+1)
-	maps.Copy(m, now)
-	m[key] = entry
-	return m
 }
 
 // allowStepWhy is the allow-list step's line: the entry the node already
@@ -819,11 +752,6 @@ func reposEnrolmentPlan(w io.Writer, lc *localcfg.Config, plan reposEnrolment) {
 	// one thing, and a plan that said only "the anchor line" would leave a
 	// person answering for a line they never read. A file whose shape leaves
 	// the line to them gets the note instead of a line nothing will write.
-	//
-	// Step 3 gets the migration's sentence for its own reason: "writes
-	// repo_images[...]" is one mapping, and the step may also move every mapping
-	// the project serves onto a provider key — the same thing the answer will
-	// say the command did, said before it does it.
 	notes := map[int]string{}
 	switch {
 	case plan.anchor != nil:
@@ -831,20 +759,11 @@ func reposEnrolmentPlan(w io.Writer, lc *localcfg.Config, plan reposEnrolment) {
 	case plan.anchorNote != "":
 		notes[0] = "note: " + plan.anchorNote
 	}
-	if plan.imageMigrated {
-		notes[2] = imageMapMigratedLine
-	}
 	for i, l := range lines {
 		fmt.Fprintf(w, "  %d. %s\n", i+1, l)
 		if n := notes[i]; n != "" {
 			fmt.Fprintf(w, "     %s\n", n)
 		}
-	}
-	// A name the migration could not carry is a mapping the project loses, and
-	// the plan is where a person answering for the step reads it: one line per
-	// name, in the migration's own wording (R11).
-	for _, l := range plan.imageDropped {
-		fmt.Fprintf(w, "  %s\n", l)
 	}
 	// The build is named because it is the one thing enrolment needs and this
 	// command does NOT do: the question above covers the six steps, and a
@@ -985,24 +904,13 @@ func reposEnrolmentWriteLocal(out io.Writer, plan reposEnrolment) error {
 	} else {
 		fmt.Fprintf(out, "%s is already as this enrolment wants it\n", safetext.Field(plan.path))
 	}
-	// A step with no key to write states no map: the migration rides the write
-	// and the file that names no map keeps naming none (reposEnrolmentImage).
-	if plan.imageEntry != "" && !maps.Equal(plan.imageNow, plan.imageMap) {
+	// A step with no key to write states no map, so a file that names none
+	// keeps naming none.
+	if len(plan.imageNew) > 0 {
 		next := *cur
-		next.RepoImages = plan.imageMap
-		// The legacy member goes with the write, which is what "never writes
-		// image_map" means in a file that held one: the map is stated once, under
-		// the member every reader of this release reads first (R2, S3).
-		//
-		// The publish this command runs carries repo_images (U1b, R14), so the
-		// mapping reaches the node every teammate and the credentials service
-		// read. The node's own legacy member is kept there until the step after
-		// the credentials service takes it away (D3376), and the two name the
-		// same repository: the key carries the provider the file now does.
-		next.ImageMap = nil
+		next.WorkflowImages = plan.imageMap
 		// The bytes the first write left, re-read rather than re-marshalled:
-		// userSave's old is the file the write replaces, and a marshal of the
-		// parsed value is not the same bytes as the document it was parsed from.
+		// userSave's old is the file the write replaces.
 		data, err := os.ReadFile(plan.path)
 		if err != nil {
 			return userErr("reading %s: %v", safetext.Field(plan.path), err)
@@ -1010,18 +918,8 @@ func reposEnrolmentWriteLocal(out io.Writer, plan reposEnrolment) error {
 		if err := userSave(out, plan.path, data, &next); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "repo_images[%s] = %s\n", plan.imageKey, pluginwire.Printable(plan.imageEntry))
-		if plan.imageMigrated {
-			fmt.Fprintf(out, "%s\n", imageMapMigratedLine)
-		}
-		// A dropped name is a mapping the project loses, and this is the step
-		// that lost it: the line the plan printed is printed again where it
-		// happened, in the migration's own wording.
-		for _, l := range plan.imageDropped {
-			fmt.Fprintf(out, "%s\n", l)
-		}
-		if plan.imageSeeded {
-			fmt.Fprintf(out, "note: this machine's project config named no repo-to-image map, so the mappings the published node holds are written into this file too (a file that states a map states the whole one)\n")
+		for _, k := range plan.imageNew {
+			fmt.Fprintf(out, "workflow_images[%s] = %s\n", pluginwire.Printable(k), pluginwire.Printable(plan.imageMap[k]))
 		}
 	}
 	if _, err := localcfg.Load(plan.path); err != nil {
@@ -1306,13 +1204,22 @@ func reposEnrolmentReport(cmd *cobra.Command, lc *localcfg.Config, plan reposEnr
 			return "the checkout's own root was converged and deployed"
 		}))
 	}
-	if plan.imageEntry != "" {
-		fmt.Fprintf(w, "enrolled %s in project %s: the one step left is the first image build — `fugaro image build %s` — and then fugaro run --repo %s is ready\n",
-			pluginwire.Printable(plan.canonical), pluginwire.Printable(lc.Name), pluginwire.Printable(plan.imageEntry), plan.canonical)
+	if len(plan.imageEntries) > 0 {
+		fmt.Fprintf(w, "enrolled %s in project %s: the one step left is the first image build — `%s` — and then fugaro run --repo %s is ready\n",
+			pluginwire.Printable(plan.canonical), pluginwire.Printable(lc.Name), pluginwire.Printable(enrolBuildCommands(plan.imageEntries)), plan.canonical)
 		return
 	}
 	fmt.Fprintf(w, "enrolled %s in project %s: fugaro run --repo %s is ready\n",
 		pluginwire.Printable(plan.canonical), pluginwire.Printable(lc.Name), plan.canonical)
+}
+
+// enrolBuildCommands is the build command of each entry, one for each.
+func enrolBuildCommands(entries []string) string {
+	cmds := make([]string, len(entries))
+	for i, e := range entries {
+		cmds[i] = "fugaro image build " + e
+	}
+	return strings.Join(cmds, "` and `")
 }
 
 // enrolStageLine is one stage's answer in the report: the stage's own words
