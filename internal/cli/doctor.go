@@ -2192,7 +2192,7 @@ type projectAccountJob struct {
 // The two halves come from the local config rather than from the published
 // policy, because that is the document doctor can read on a machine that has
 // never published: the policy's accounts block is derived from exactly these
-// two fields (projectpolicy.DeriveAccounts), and `fugaro project policy show`
+// two fields (projectpolicy.DeriveOwnAccounts), and `fugaro project policy show`
 // prints the node as it stands.
 func projectAccountJobs(lc *localcfg.Config) []projectAccountJob {
 	var out []projectAccountJob
@@ -2237,9 +2237,9 @@ func projectAccountJobs(lc *localcfg.Config) []projectAccountJob {
 // projectAccountReach is one account's reach, as one line: which profile and
 // account it is, which token container it holds, and the repositories that
 // token may be used by. The list is spelled the way the local config writes it
-// (a slug, owner/name); the policy qualifies each entry with the profile's
-// provider when it is published (projectpolicy.DeriveAccounts), and `fugaro
-// project policy show` prints that node.
+// (a slug, owner/name); the policy qualifies each entry with the provider of the
+// repository's own repos entry when it is published (projectpolicy.DeriveOwnAccounts),
+// and `fugaro project policy show` prints that node.
 func projectAccountReach(j projectAccountJob) string {
 	repos := "none"
 	if len(j.Repos) > 0 {

@@ -604,7 +604,7 @@ func TestFinishedCacheKeepsTheJob(t *testing.T) {
 	pol := &projectpolicy.Policy{Version: projectpolicy.Version, Profiles: map[string]projectpolicy.Profile{
 		"pmain": {JobProfile: config.JobProfile{Provider: "github", Secrets: []string{"api-token"}}},
 	}}
-	job := gcp.ProjectJobName("pmain", "github", "")
+	job := gcp.ProfileJobName("pmain", config.DefaultCatalogEntry)
 	putQueuedJob(t, put, "acme-a", id, job, at)
 	putFinished(t, put, "acme-a", id, "succeeded", at.Add(time.Second))
 
@@ -624,7 +624,7 @@ func TestFinishedCacheKeepsTheJob(t *testing.T) {
 		row := v.Repos[0].Finished[0]
 		return [4]string{row.Job, row.Profile, row.Provider, row.Account}
 	}
-	want := [4]string{job, "pmain", "github", ""}
+	want := [4]string{job, "", "", ""} // a profile job's name carries no provider or account (projectJobIndex.ref)
 	_, fin1, _, err := sc.scan(ctx)
 	if err != nil {
 		t.Fatalf("scan 1: %v", err)

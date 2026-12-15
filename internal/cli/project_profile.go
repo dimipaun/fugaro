@@ -603,6 +603,10 @@ func projectProfileCheck(path string, lc *localcfg.Config) error {
 	profiles := policyProfiles(lc)
 	accounts, err := lc.GateAccounts()
 	if err == nil {
+		// An account whose own reach came out empty is left off every profile
+		// that names it, the publish's own rule (F21, D4191): the guard must not
+		// refuse a config the publish lands.
+		profiles, _ = lc.DropUnservedProfileAccounts(profiles, accounts)
 		err = projectpolicy.CheckProfiles(profiles, accounts)
 	}
 	var token *projectpolicy.BitbucketToken

@@ -1452,7 +1452,7 @@ func projectJobAccount(name string) string {
 // (design §6.1). The list of repositories whose runs may use that token is the
 // account's own record, read through Account.Reach(): the account's own
 // allow_data_to where the published node carries it, else the allow_repos mirror
-// it was derived from (D3800, D3801; DeriveAccounts), and it is the rule the
+// it was derived from (D3800, D3801; DeriveOwnAccounts), and it is the rule the
 // runner re-checks at run start: this is the same comparison, on the same list,
 // made where the job is chosen rather than only where the run starts.
 //
