@@ -24,7 +24,8 @@
           "internal/cli/testdata/writer_gaps.golden",
           "internal/cli/docs_config_management_test.go",
           "docs/config-management/README.md",
-          "docs/desktop-console/spec.md"
+          "docs/desktop-console/spec.md",
+          "docs/config-management/reconciliation.md"
         ]
       }
     },
@@ -91,6 +92,7 @@
           "internal/runner/verifyserve.go",
           "internal/runner/gate.go",
           "internal/runner/rebase.go",
+          "internal/runner/runner.go",
           "internal/runner/verifyhook_test.go"
         ]
       }
@@ -107,7 +109,9 @@
         "paths": [
           "docs/design/v1.md",
           "docs/project-layer.md",
-          "docs/releases/*.md"
+          "docs/releases/*.md",
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json"
         ]
       }
     },
@@ -148,12 +152,15 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 1,
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cache/archive.go",
-          "internal/cache/archive_test.go"
+          "internal/cache/cache.go",
+          "internal/cache/key.go",
+          "internal/cache/archive_test.go",
+          "internal/runner/lockcache.go"
         ]
       }
     }
