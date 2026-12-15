@@ -1519,15 +1519,13 @@ func TestChecklistHasCheck50(t *testing.T) {
 	// The two halves a routed call needs — the route entry's claim and the
 	// published switch — neither routing on its own, resolved through
 	// config.RoutingClaudeFor and pricing.RouteIDFor, with a repository's
-	// config still refused a `routing:` key (D1a) and `allow_data_to` still the
-	// safeguard on the provider path (D1b).
+	// config still refused a `routing:` key (D1a) and no list to opt in (D4208).
 	mustContain("body", body,
 		"**The two halves a routed call needs, and neither routes on its own.**",
 		"`routing.claude`",
 		"`via: openrouter`",
-		"`allow_data_to`",
 		"D1a",
-		"D1b",
+		"D4208",
 		"`fugaro project policy publish`",
 		"`config.RoutingClaudeFor`",
 		"`internal/config/routing.go`",

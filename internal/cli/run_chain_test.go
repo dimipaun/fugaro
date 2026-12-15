@@ -77,10 +77,8 @@ func chainLayer(yaml string) *task.ProjectLayer {
 
 // chainTableYAML is a project's first table, written the way `fugaro routing
 // set` writes one: one entry for the model the cascade fixture's run calls,
-// over three sources of which the first is admitted to another repository
-// alone. That source is the one the grant must leave out — the service refuses
-// a grant naming a source the table does not give this repository — and the
-// other two are the ones it must ask for.
+// over three sources of which the first names another repository in its admit
+// list. The list is ignored (D4209): the grant asks for all three.
 const chainTableYAML = `model_routing:
     - match: claude-*
       chain:
@@ -108,16 +106,11 @@ const chainUnroutedYAML = `model_routing:
 // that may serve this repository (C2's GrantSource, R4, D3171) — and hands the
 // job the service's address beside the slip.
 //
-// A source this repository is not admitted to is left out of the request and
-// not merely unused: the service refuses a grant naming a source the table does
-// not give the repository (CS14), so one such name would be the whole grant
-// refused rather than one source of it skipped. The pool kinds are asked for
-// whatever the repository, since which member serves them is the walk's answer
-// at the call and not a fact the launcher can read (D3180, D3182).
+// A source's own admit list is ignored (D4209): the project's allow_repos gates
+// the repository, so the grant asks for every source of the entry's chain.
 //
-// Mutation (verified, run and restored): sending the entry's chain whole — the
-// vertex source with it — asks the service for a source the table admits to
-// other/repo alone.
+// Mutation: a launcher filter that reads Admit again drops the vertex source
+// and fails this test.
 func TestRunGrantsByTheTable(t *testing.T) {
 	r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
 		chainCheckout(t, f.cloudFixture, chainLaunchYAML)
@@ -128,11 +121,12 @@ func TestRunGrantsByTheTable(t *testing.T) {
 		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
 	})
 	want := []creds.GrantSource{
+		{Kind: string(routing.KindVertex)},
 		{Kind: string(routing.KindPool), Pool: "team"},
 		{Kind: string(routing.KindLauncherPool)},
 	}
 	if got := r.req.Sources; !slices.Equal(got, want) {
-		t.Errorf("the grant asked for %+v, want %+v: the sources the run's models reach by the table, minus the ones this repository is not admitted to", got, want)
+		t.Errorf("the grant asked for %+v, want %+v: every source the run's models reach by the table, admit lists ignored", got, want)
 	}
 	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue, envSlip + "=" + fakeSlipID}; !slices.Equal(plain, want) {
 		t.Errorf("the launch handed the job %v, want %v: a run the table serves is told about the service and carries its slip", plain, want)
