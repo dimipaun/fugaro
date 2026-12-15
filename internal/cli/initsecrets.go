@@ -1533,6 +1533,9 @@ func (s *secretsStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 // take prompts for one secret, validates it and stores it. The value is
 // held only inside this call, with core dumps off while it is.
 func (s *secretsStage) take(ctx context.Context, st secretStore, f *os.File, w io.Writer, name string) error {
+	if err := accountTokenFence(ctx, s.e.lc, agentMarker(os.Getenv, s.e.r.stdinTerminal()), name); err != nil {
+		return err
+	}
 	if strings.HasPrefix(name, config.ClaudeOAuthTokenPrefix) && !claudeOAuthAccountAllowed(s.e.lc.ClaudeAccounts, name, s.tg.repo) {
 		// The resolve()-time filter above already keeps such a name out of
 		// tg.wanted; this is the independent backstop that never reads or

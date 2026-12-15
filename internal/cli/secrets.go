@@ -613,6 +613,37 @@ func secretKeyNameHint(lc *localcfg.Config, name string) string {
 	return fmt.Sprintf(secretKeyConventionHint, config.ProviderSecretConvention(entry))
 }
 
+// accountTokenFence is D4205's: no list bounds an account's token now, so an
+// agent session on a managed project stores none. A mark that cannot be read
+// refuses too, since the fence must not open on a failed read.
+func accountTokenFence(ctx context.Context, lc *localcfg.Config, marker, name string) error {
+	if marker == "" || !config.ClaudeOAuthSecret(name) {
+		return nil
+	}
+	clients, err := newInitClients(ctx, lc)
+	if err != nil {
+		return err
+	}
+	_, db, _ := budgetDBFor(ctx, lc)
+	gate, err := readManagedGate(ctx, managedGateEnv{lc: lc, s: clients.Storage, crm: clients.CRM, db: db}, managedGateFacts{
+		Subcommand:  "secrets set",
+		Argv:        os.Args[1:],
+		Declined:    "nothing was stored",
+		AgentMarker: marker,
+	})
+	if err != nil {
+		return err
+	}
+	if !gate.managed {
+		return nil
+	}
+	account := strings.TrimPrefix(name, config.ClaudeOAuthTokenPrefix)
+	if name == config.ClaudeOAuthToken {
+		account = config.DefaultClaudeAccount
+	}
+	return accountsAddAgentRefusal(account)
+}
+
 // isClaudeOAuthSecret reports whether name is the bare default Claude OAuth
 // secret or a named account's derived one (config.ClaudeAccountSecret's
 // shape): the set of secrets claude setup-token mints a value for, so
@@ -865,6 +896,9 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		return err
 	}
 	defer env.Close()
+	if err := accountTokenFence(ctx, env.lc, agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())), name); err != nil {
+		return err
+	}
 	// D2 (plan Task 2.1 step 1): with neither flag the project copy is the
 	// default -- but only for a name *this repository* may mount project-wide.
 	// A repository's own application secret has no project-wide meaning, so it
@@ -1159,6 +1193,9 @@ const (
 // refusal in a session included; the read takes no value and the fence still
 // stands before every write.
 func secretsSetPolicy(cmd *cobra.Command, o secretsOptions, name string) error {
+	if name == config.ClaudeOAuthToken {
+		return userErr("%s serves every admitted repository; it takes no list", config.ClaudeOAuthToken)
+	}
 	if err := settingsDryRunFlags(settingsWriteOptions{dryRun: o.dryRun, jsonOut: o.asJSON, yes: o.yes}); err != nil {
 		return err
 	}
