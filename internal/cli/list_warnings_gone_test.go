@@ -31,9 +31,15 @@ func TestDoctorHasNoListChecks(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &o); err != nil {
 		t.Fatalf("json: %v\n%s", err, out)
 	}
+	for _, c := range o.Checks {
+		switch c.ID {
+		case "provider-open-to-every-repository", "account-reach", "pool-member-unadmitted":
+			t.Errorf("doctor still carries %s: %+v", c.ID, c)
+		}
+	}
 	for _, id := range []string{"provider-open-to-every-repository", "account-reach", "pool-member-unadmitted"} {
-		if c, ok := doctorCheckByID(o.Checks, id); ok {
-			t.Errorf("doctor still carries %s: %+v", id, c)
+		if strings.Contains(out, id) {
+			t.Errorf("doctor's output still names %s", id)
 		}
 	}
 }
