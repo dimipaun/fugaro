@@ -1319,3 +1319,31 @@ func TestPlanStatusWindowWritesNothing(t *testing.T) {
 		t.Errorf("the same read twice gave two windows:\n got %+v\nwant %+v", second, first)
 	}
 }
+
+// A Bitbucket pull request of another repository is never looked up, and one
+// of this repository is read through the option.
+func TestPlanMergesReadsOnlyThisRepositorysBitbucketPRs(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	stub := func(_ context.Context, ws, name string, _ int) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, ws+"/"+name)
+		return "merged", nil
+	}
+	other, own := "https://bitbucket.org/other/app/pull-requests/1", "https://bitbucket.org/acme/app/pull-requests/2"
+	facts := []plan.RunFact{
+		{RunID: "20261025-000002-aaaa", Repo: "acme/app", PRURL: other},
+		{RunID: "20261025-000001-aaaa", Repo: "acme/app", PRURL: own},
+	}
+	merge := planMerges(context.Background(), facts, "acme/app", stub, func(string) {})
+	if !reflect.DeepEqual(asked, []string{"acme/app"}) {
+		t.Errorf("the option was asked for %v, want only acme/app", asked)
+	}
+	if m, k := merge(other); m || k {
+		t.Errorf("other/app = merged %v, known %v, want unknown", m, k)
+	}
+	if m, k := merge(own); !m || !k {
+		t.Errorf("acme/app = merged %v, known %v, want merged and known", m, k)
+	}
+}
