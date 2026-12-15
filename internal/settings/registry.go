@@ -653,7 +653,8 @@ const (
 	// docOrchestrator's reason: the two keys and the default that turns a
 	// schedule on are stated there and nowhere else yet, and a spec of the
 	// installation's own would be the document that takes the rows over.
-	docPeriodicReviews = "docs/periodic-reviews/implementation-plan.md"
+	docPeriodicReviews  = "docs/periodic-reviews/implementation-plan.md"
+	docConfigPublishing = "docs/project-config-publishing/implementation-plan.md"
 	// docTroubleshoot is the document that states the issue nudge's
 	// thresholds (docs/troubleshoot-issue/). The spec states the behaviour
 	// (§6: the wording gets firmer as an issue ages or recurs more often, at
@@ -1663,6 +1664,8 @@ var localRows = []Row{
 	// writes (owner ruling 2026-11-18).
 	locLocal("reports_commit.repo", "none: the project commits no report anywhere, and a written empty block is how the owner takes a designation away", "project", docPeriodicReviews),
 	locLocal("reports_commit.dir", "docs/fugaro-reviews-mirror: a folder the report layout never writes, so a designated repository's own reports and the mirror cannot meet", "project", docPeriodicReviews),
+	locLocal("config_mirror.repo", "none: the project mirrors its config nowhere, and a written empty block is how the owner takes the destination away", "project", docConfigPublishing),
+	locLocal("config_mirror.dir", "none: the repository root", "project", docConfigPublishing),
 
 	// The node-only blocks' local carriers (config-ownership plan task N1,
 	// D2607, F22, F23): the cascade, and the record that states an explicit

@@ -1312,8 +1312,10 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's own under $XDG_CONFIG_HOME/fugaro/projects) |
 | `-h`, `--help` | bool | `false` | no | help for apply |
 | `--json` | bool | `false` | no | print the answer as a JSON document |
+| `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--status` | bool | `false` | no | print the steps that are owed and change nothing |
+| `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
 
 Subcommands:
 
@@ -2558,8 +2560,10 @@ Flags:
 | `--executable-changes` | bool | `false` | no | allow a change to a profile's commands, image.apt or image.setup (they run as shell in every repository that takes the profile); a coding agent's session is refused it |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for publish |
+| `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
 
 Subcommands:
 
@@ -10902,10 +10906,8 @@ adversarial, triage, fix) — and it is how a stage is repointed from one accoun
 another without editing the local config by hand. Its value is a name the local
 config's claude_accounts declares, or `default` for the unsuffixed account: an
 undeclared name is refused naming the declared ones, and an account whose
-allow_data_to does not cover every repository this project onboards is refused
-naming the repositories it misses — a stage's account is chosen for the
-repository a run is for, so an account that covers less has every run on the
-rest refused at the launch. `unset stages.<stage>.claude_account` puts the key
+reach does not cover every repository this project onboards is refused
+naming the repositories it misses. `unset stages.<stage>.claude_account` puts the key
 back to the project's default account.
 
 Three classes a coding agent's session may not write, and they are the whole of

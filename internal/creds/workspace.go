@@ -155,7 +155,7 @@ type MemberPolicy func(name string) bool
 // config.AnthropicSecret (the name the service's own audit lines, the wire
 // contract and the pool speak), while the member's policy keys it by
 // config.AnthropicKeyAccount, the sentinel the accounts block's tier-B entry is
-// derived under (projectpolicy's DeriveAccounts). The installation's own cascade
+// derived under (projectpolicy's DeriveOwnAccounts). The installation's own cascade
 // pairs the two spellings the same way and for the same reason (credsvc's
 // offeredToReview), and a pool-to-policy lookup that did not would ask the
 // member's policy about a name it never holds — silently, because a miss is a
@@ -166,7 +166,7 @@ type MemberPolicy func(name string) bool
 // same reason (D2978, F7): the pool speaks config.ProviderKeySecret, which is
 // the credential's own logical name and its document key, while the accounts
 // block files that credential's axis value as config.ProviderKeyAccount
-// (projectpolicy's DeriveAccounts, AK6a's second non-account value). Asking the
+// (projectpolicy's DeriveOwnAccounts, AK6a's second non-account value). Asking the
 // member's policy for "provider-key" would be a question no conforming policy
 // answers: the workspace's offering of the provider key would be dropped as
 // ErrMemberPolicy for every member. It is a hazard as well as a miss, which is

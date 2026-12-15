@@ -210,17 +210,23 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 	// refuse describes a job no workflow could ever select.
 	//
 	// The rules are the policy's own, and so is the accounts block they are
-	// judged against: lc.GateAccounts, which is the account's own record with
-	// the widening the retained subset rule (D3805) needs to keep converging
-	// (localcfg.GateAccounts says which), so a profile that names an account
-	// nothing defines, or admits a repository its account's own record does not
-	// cover, is refused at init with the sentence the publisher prints — and
-	// never deployed as a job whose token is bounded by a list no node states.
+	// judged against: lc.GateAccounts, the account's own record with no profile
+	// union (localcfg.GateAccounts says which), so a profile that names an
+	// account nothing defines is refused at init with the sentence the
+	// publisher prints — and never deployed as a job whose account no node
+	// names.
 	profiles := profilesAsPolicy(lc.Profiles)
 	accounts, err := lc.GateAccounts()
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	// An account whose own reach came out empty is left off the block above and
+	// off every profile that names it (F21, D4191): the membership rule refuses
+	// a profile naming an account the block does not define, and no job is
+	// deployed for an account nothing describes. The line the drop would print
+	// is the publish's to print — the same config reaches both doors, and the
+	// publish is where the operator's edit is judged.
+	profiles, _ = lc.DropUnservedProfileAccounts(profiles, accounts)
 	if err := projectpolicy.CheckProfiles(profiles, accounts); err != nil {
 		return nil, userErr("%v", err)
 	}
@@ -244,7 +250,10 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 	}
 	out := make(map[string]ProjectJob, len(lc.Profiles))
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		pr := lc.Profiles[name]
+		// The filtered profile, so an account with no reach gets no job of its
+		// own: the axis below is the profile's own claude_accounts, and one
+		// name the drop took off it is one job not deployed.
+		pr := profiles[name].JobProfile
 		// A carried profile's job is the installation's own (projectJobs'
 		// header): nothing is composed for it, and CheckProfiles above has
 		// already judged the profile for the policy that keeps it.
@@ -388,7 +397,7 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 		// the credential, and `fugaro secrets ls` would flag a MISSING name no
 		// `claude setup-token` step could fill. What such a name keeps is its
 		// claude_accounts entry — the reach its allow_data_to bounds, which
-		// DeriveAccounts and CheckProfiles judged above and this does not move —
+		// DeriveOwnAccounts and CheckProfiles judged above and this does not move —
 		// and what it does not get is a job. `fugaro accounts add` refuses to
 		// put one in a profile's list (accounts_add.go, MC22), so the config
 		// that reaches this is one written by hand.
@@ -1419,14 +1428,12 @@ func sharedJobServedEnv(env map[string]string, served bool) {
 // The mount is refused, rather than granted, when the installation creates no
 // container for it: a job whose secret_env names a container the root does not
 // create plans nothing, and the job then fails at run time, in the credential.
-// The configs that reach here are already refused earlier — publish and init
-// derive the accounts block through projectpolicy.DeriveAccounts, which
-// requires the account's own list (claude_accounts.<name>.allow_data_to, or
-// project_secrets.<claude-oauth-token>.allow_data_to for the default account)
-// to name at least one repository, and a non-empty list there is exactly what
-// projectSecretContainers turns into a container — so this is the backstop
-// that keeps the two rules from drifting apart, and the one that fires if
-// either stops holding.
+// A config whose account reaches no repository is off the block the jobs are
+// built from and off every profile naming it before this is reached
+// (projectpolicy.DeriveOwnAccounts, localcfg.DropUnservedProfileAccounts), and
+// a non-empty list there is exactly what projectSecretContainers turns into a
+// container — so this is the backstop that keeps the two rules from drifting
+// apart, and the one that fires if either stops holding.
 func projectAccountMount(lc *localcfg.Config, profile string, pr config.JobProfile, account string, secretEnv, env map[string]string, served bool) error {
 	// The axis's non-account values are the project's own Anthropic API key and
 	// the project's provider key (config.AnthropicKeyAccount,

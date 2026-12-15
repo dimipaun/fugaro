@@ -880,49 +880,46 @@ func fencedYAML(t *testing.T, path string) []string {
 }
 
 // TestDocsProjectClaudeAccountsExamplesValidate holds the guide's canonical
-// example to the rule the guide itself states. §3 presents the account block
-// and the profile as the operator's two edits, and §4 says publish and
-// `fugaro setup` refuse a profile that admits a repository one of the accounts
-// it lists does not cover (projectpolicy's validProfileAccounts, D3's subset
-// rule). An example that cannot pass that rule is a config an operator copies
-// and is refused — and refused in a way that points at the wrong repair, since
-// the refusal names the profile's allow_repos first and the account's list
-// second.
+// example to the rules publish and `fugaro setup` apply to it. §3 presents the
+// account block and the profile as the operator's two edits, and §4's
+// membership rule refuses a profile that lists an account the block does not
+// define: an example that cannot pass it is a config an operator copies and is
+// refused.
 //
 // So the page's local-config blocks are merged into ONE config and put through
 // the pair internal/infra's ProjectJobs runs before it deploys a job:
-// projectpolicy.DeriveAccounts (the accounts block, derived from
-// claude_accounts and project_secrets exactly as publish derives it) and
-// projectpolicy.CheckProfiles (the profile rules, the subset rule among them).
-//
-// Mutation (verified, run and restored): narrow the guide's project_secrets
-// entry back to ["acme/webapp"] alone — this fails with validProfileAccounts'
-// own refusal, naming the profile's github/acme/tools.
+// projectpolicy.DeriveOwnAccounts (the accounts block, derived from each
+// account's own record over the enrolled repositories exactly as publish
+// derives it) and projectpolicy.CheckProfiles (the profile rules, the
+// membership rule among them). The page states no `repos:` block, so the
+// repositories its profiles admit are the enrolments the block is read
+// against.
 func TestDocsProjectClaudeAccountsExamplesValidate(t *testing.T) {
 	profiles, accounts, secrets := localConfigFragments(t, projectClaudeAccountsDoc)
 	if len(profiles) == 0 || len(accounts) == 0 {
 		t.Fatalf("%s's local-config blocks no longer carry both a claude_accounts and a profiles block: this test validates the pair §3 presents as the operator's two edits", projectClaudeAccountsDoc)
 	}
-	for name, pr := range profiles {
-		if len(pr.ClaudeAccounts) > 0 && len(pr.AllowRepos) == 0 {
-			// §4's own rule, checked here so the validation below is reached
-			// with a list rather than with the "write your own allow_repos"
-			// refusal: an example that lists accounts and no repositories is
-			// not the example the page describes.
-			t.Errorf("%s's profiles.%s lists claude_accounts and writes no allow_repos, which the page's own subset rule refuses", projectClaudeAccountsDoc, name)
+	repos := map[string]projectpolicy.RepoAccount{}
+	for _, pr := range profiles {
+		for _, r := range pr.AllowRepos {
+			provider, name, ok := strings.Cut(r, "/")
+			if !ok || provider == "" || name == "" {
+				continue
+			}
+			repos[name] = projectpolicy.RepoAccount{Provider: provider}
 		}
 	}
-	derived, err := projectpolicy.DeriveAccounts(profiles, accounts, secrets, nil)
+	derived, err := projectpolicy.DeriveOwnAccounts(accounts, secrets, repos)
 	if err != nil {
 		t.Fatalf("%s's example is refused where publish derives the accounts block: %v", projectClaudeAccountsDoc, err)
 	}
 	if err := projectpolicy.CheckProfiles(profiles, derived); err != nil {
 		t.Fatalf("%s's example is refused by the rules publish and `fugaro setup` apply to a profile: %v", projectClaudeAccountsDoc, err)
 	}
-	// And the claim that makes it pass, one repository at a time: every
-	// repository a profile admits is covered by EVERY account it lists — the
-	// intersection §4 states, not the union an earlier revision of the page
-	// described.
+	// And the claim the page makes about its own example, one repository at a
+	// time: every repository a profile admits is covered by EVERY account it
+	// lists — the intersection §4 states, not the union an earlier revision of
+	// the page described.
 	for name, pr := range profiles {
 		for _, acct := range pr.ClaudeAccounts {
 			for _, repo := range pr.AllowRepos {

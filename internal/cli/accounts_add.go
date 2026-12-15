@@ -223,8 +223,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// A key credential's name is NOT a Claude account token, and the profile's
 	// list is the list that serves one: profiles.<p>.claude_accounts is what
 	// deploys the per-account job whose environment carries
-	// CLAUDE_CODE_OAUTH_TOKEN, and what publishes accounts.<name>.allow_repos at
-	// all (projectpolicy.DeriveAccounts derives that block from these lists).
+	// CLAUDE_CODE_OAUTH_TOKEN, so a key credential is listed on no profile.
 	// The container such a job mounts — claude-oauth-token-<name> — is never
 	// written for a key credential (accountsAddSecretName: its value lives under
 	// the credential's own derived name), so listing the name here would deploy a

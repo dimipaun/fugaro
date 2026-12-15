@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
@@ -127,6 +128,10 @@ type initOptions struct {
 	// `image refresh` — and those keep --region as the per-invocation override
 	// it is.
 	planning bool
+
+	// layerMerge is apply's --ours and --theirs: how the layer stage settles a
+	// key another publisher changed too.
+	layerMerge configmerge.Resolution
 
 	publishConfig       bool // --publish-config: publish the shared config to the runs bucket and stop
 	forget, yes, asJSON bool
