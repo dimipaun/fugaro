@@ -5,18 +5,24 @@
  "nodes": [
   {
    "id": "A1",
-   "title": "every profile job carries its entry's stamp, under both names",
+   "title": "a profile job whose image the catalog chose carries that entry's stamp, under both names",
    "run": null,
    "version": null,
    "tier": "small",
-   "size": 1,
+   "size": 1.5,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/infra/profilejobs.go",
      "internal/infra/profilejobs_test.go",
-     "internal/infra/testdata/repo-root-github-vertex.tfvars.json",
-     "docs/releases/v0.42.0.md"
+     "internal/runner/isolation.go",
+     "docs/releases/v0.42.0.md",
+     "internal/infra/testdata/installation-accounts.tfvars.json",
+     "internal/infra/testdata/installation-budget.tfvars.json",
+     "internal/infra/testdata/installation-budget-job.tfvars.json",
+     "internal/infra/testdata/installation-coordinator.tfvars.json",
+     "internal/infra/testdata/installation-eu.tfvars.json",
+     "internal/infra/testdata/installation-viewers.tfvars.json"
     ]
    }
   },
@@ -66,7 +72,8 @@
      "internal/credsvc/why.go",
      "internal/credsvc/leaserelease.go",
      "internal/credsvc/cascade_lease_test.go",
-     "internal/credsvc/pause_lease_test.go"
+     "internal/credsvc/pause_lease_test.go",
+     "internal/creds/leases.go"
     ]
    }
   },
@@ -91,12 +98,14 @@
    "run": null,
    "version": null,
    "tier": "large",
-   "size": 3,
+   "size": 4,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/runner/followup.go",
      "internal/runner/runner.go",
+     "internal/runner/prflow.go",
+     "internal/runner/promote.go",
      "internal/runner/resume_nopr_test.go"
     ]
    }
