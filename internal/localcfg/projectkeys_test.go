@@ -194,7 +194,7 @@ func TestNoProjectKeyHoldsASecret(t *testing.T) {
 		if !ok {
 			continue
 		}
-		for path, p := range secretProblems(row.Key, src, structs, 0) {
+		for path, p := range secretProblems(row.Key, src, structs, "", 0) {
 			if _, ok := notSecretValues[path]; !ok {
 				t.Error(p)
 			}
@@ -205,11 +205,17 @@ func TestNoProjectKeyHoldsASecret(t *testing.T) {
 // notSecretValues are nested fields whose name says secret and whose value is
 // not one.
 var notSecretValues = map[string]string{
-	"batch.Secrets":              "secret resource names, never values (design §1.6)",
-	"budget.FirebaseAPIKey":      "a web key restricted to Identity Toolkit and Secure Token, public by design",
-	"budget.TokenSigner":         "the signer account's address",
-	"mailbox.KeychainItem":       "the name of an OS keychain item, never its value",
-	"workspace_pin.AssertionKey": "the member-held key assertions are verified against, a pin",
+	"batch.Secrets":                          "secret resource names, never values (design §1.6)",
+	"providers.Secret":                       "the logical name of the secret holding the key, never the key (config/providers.go)",
+	"profiles.Secrets":                       "secret names a job profile selects, never values",
+	"bitbucket_tokens.ProjectKey":            "a Bitbucket project key shown to operators, never matched",
+	"credential_cascade.ConcurrencyPerToken": "a count of runs per shared credential",
+	"image_catalog.Entries.Source.Context":   "a build directory; the comment says the checkout carries a credential, the field does not",
+	"image_catalog.Entries.Downloads.URL":    "an https URL, whose comment says it carries no credential",
+	"budget.FirebaseAPIKey":                  "a web key restricted to Identity Toolkit and Secure Token, public by design",
+	"budget.TokenSigner":                     "the signer account's address",
+	"mailbox.KeychainItem":                   "the name of an OS keychain item, never its value",
+	"workspace_pin.AssertionKey":             "the member-held key assertions are verified against, a pin",
 }
 
 // TestSecretCheckCatchesPlantedFields proves the check above can fail: an API
@@ -220,6 +226,8 @@ type Up struct {
 	Token string
 }
 type Cfg struct {
+	// Provider is one entry of another package's table.
+	Provider other.Prov ` + "`yaml:\"provider\"`" + `
 	// OpenAIKey is the API key the runs send to the provider.
 	OpenAIKey string ` + "`yaml:\"openai_key\"`" + `
 	// Upstream carries the bearer token sent with each call.
@@ -244,12 +252,23 @@ type Cfg struct {
 			}
 		}
 	}
+	foreign, err := parser.ParseFile(fset, "o.go", `package other
+type Prov struct {
+	// APIKey is the API key the gateway sends.
+	APIKey string
+	Name   string
+}
+`, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	structs["other.Prov"] = foreign.Decls[0].(*ast.GenDecl).Specs[0].(*ast.TypeSpec).Type.(*ast.StructType)
 	got := map[string]int{}
 	for _, f := range cfg.Fields.List {
 		src := fieldSource{name: f.Names[0].Name, comment: f.Doc.Text(), expr: f.Type, typ: f.Names[0].Name}
-		got[f.Names[0].Name] = len(secretProblems(f.Names[0].Name, src, structs, 0))
+		got[f.Names[0].Name] = len(secretProblems(f.Names[0].Name, src, structs, "", 0))
 	}
-	if got["OpenAIKey"] == 0 || got["Upstream"] == 0 {
+	if got["OpenAIKey"] == 0 || got["Upstream"] == 0 || got["Provider"] == 0 {
 		t.Errorf("a planted secret field passed the check: %v", got)
 	}
 	if got["Region"] != 0 {
@@ -260,7 +279,7 @@ type Cfg struct {
 // secretProblems is what is wrong with one field published to every operator:
 // a comment that says it holds a secret value, or a secret-named plain scalar,
 // in the field or in a struct of this package it holds.
-func secretProblems(key string, src fieldSource, structs map[string]*ast.StructType, depth int) map[string]string {
+func secretProblems(key string, src fieldSource, structs map[string]*ast.StructType, pkg string, depth int) map[string]string {
 	out := map[string]string{}
 	if m := secretHeldRE.FindString(src.comment); m != "" {
 		out[key] = (key + " is the project's but its comment says it holds a secret value (" + m + "); a field that holds one is personal (U4)")
@@ -271,8 +290,8 @@ func secretProblems(key string, src fieldSource, structs map[string]*ast.StructT
 	if depth > 4 {
 		return out
 	}
-	for _, name := range namedTypes(src.expr) {
-		st, ok := structs[name]
+	for _, ref := range namedTypes(src.expr, pkg) {
+		st, ok := structs[ref.key]
 		if !ok {
 			continue
 		}
@@ -281,7 +300,7 @@ func secretProblems(key string, src fieldSource, structs map[string]*ast.StructT
 				var buf bytes.Buffer
 				_ = printer.Fprint(&buf, token.NewFileSet(), f.Type)
 				inner := fieldSource{name: n.Name, typ: buf.String(), comment: f.Doc.Text(), expr: f.Type}
-				for k, v := range secretProblems(key+"."+n.Name, inner, structs, depth+1) {
+				for k, v := range secretProblems(key+"."+n.Name, inner, structs, ref.pkg, depth+1) {
 					out[k] = v
 				}
 			}
@@ -290,52 +309,75 @@ func secretProblems(key string, src fieldSource, structs map[string]*ast.StructT
 	return out
 }
 
-// namedTypes are the identifiers a type expression is built from, other than
-// the builtin scalars.
-func namedTypes(e ast.Expr) []string {
+// typeRef is a named type: its key in the struct map and the package its own
+// unqualified names resolve in ("" for localcfg).
+type typeRef struct{ key, pkg string }
+
+// namedTypes are the types a type expression is built from, other than the
+// builtin scalars. A name inside a type of another package resolves in that
+// package.
+func namedTypes(e ast.Expr, pkg string) []typeRef {
 	switch x := e.(type) {
 	case *ast.StarExpr:
-		return namedTypes(x.X)
+		return namedTypes(x.X, pkg)
 	case *ast.ArrayType:
-		return namedTypes(x.Elt)
+		return namedTypes(x.Elt, pkg)
 	case *ast.MapType:
-		return namedTypes(x.Value)
+		return namedTypes(x.Value, pkg)
 	case *ast.Ident:
-		return []string{x.Name}
+		if pkg == "" {
+			return []typeRef{{x.Name, ""}}
+		}
+		return []typeRef{{pkg + "." + x.Name, pkg}}
+	case *ast.SelectorExpr:
+		if id, ok := x.X.(*ast.Ident); ok {
+			return []typeRef{{id.Name + "." + x.Sel.Name, id.Name}}
+		}
 	}
 	return nil
 }
 
-// packageStructs reads every struct type the package declares in its own
-// non-test files.
+// foreignPackages are the packages whose types Config's fields are built from,
+// read as "pkg.Type".
+var foreignPackages = []string{"config", "projectpolicy", "policy", "routing", "mobileauth"}
+
+// packageStructs reads every struct type the package and the packages its
+// fields are built from declare in their non-test files. The comments are read
+// too: a nested field's comment says what it holds.
 func packageStructs(t *testing.T) map[string]*ast.StructType {
 	t.Helper()
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
 	out := map[string]*ast.StructType{}
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
+	read := func(dir, prefix string) {
+		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("read %s: %v (%d files)", dir, err, len(files))
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
-		if err != nil {
-			t.Fatalf("parse %s: %v", name, err)
-		}
-		for _, d := range file.Decls {
-			gd, ok := d.(*ast.GenDecl)
-			if !ok {
+		for _, name := range files {
+			if strings.HasSuffix(name, "_test.go") {
 				continue
 			}
-			for _, sp := range gd.Specs {
-				if ts, ok := sp.(*ast.TypeSpec); ok {
-					if st, ok := ts.Type.(*ast.StructType); ok {
-						out[ts.Name.Name] = st
+			file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ParseComments)
+			if err != nil {
+				t.Fatalf("parse %s: %v", name, err)
+			}
+			for _, d := range file.Decls {
+				gd, ok := d.(*ast.GenDecl)
+				if !ok {
+					continue
+				}
+				for _, sp := range gd.Specs {
+					if ts, ok := sp.(*ast.TypeSpec); ok {
+						if st, ok := ts.Type.(*ast.StructType); ok {
+							out[prefix+ts.Name.Name] = st
+						}
 					}
 				}
 			}
 		}
+	}
+	read(".", "")
+	for _, p := range foreignPackages {
+		read(filepath.Join("..", p), p+".")
 	}
 	return out
 }

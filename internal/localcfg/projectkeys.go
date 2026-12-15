@@ -156,7 +156,7 @@ func (c *Config) ProjectPart() *Config {
 			continue
 		}
 		row, ok := ProjectKeyOf(yamlKeyOf(f))
-		if !ok || row.Class == ClassProject {
+		if ok && row.Class == ClassProject {
 			continue
 		}
 		v.Field(i).Set(reflect.Zero(f.Type))
