@@ -1639,7 +1639,7 @@ func (p JobProfile) AllowReposWritten() bool { return p.allowReposWritten }
 // this release writes for a release N−1 reader (F8, F22). One key needs a
 // value put back: timeout_class, which DefaultProfileTimeoutClass fills when
 // the profile names none. The other four need nothing — provider is still
-// required of a profile a policy carries (projectpolicy's providerRequired),
+// required by release N's reader,
 // so it is written at the value the profile names — and the three lists'
 // absence IS their default, because the node refuses a list written with
 // nothing in it.

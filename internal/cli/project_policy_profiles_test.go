@@ -3,7 +3,9 @@ package cli
 //fugaro:labels project
 
 import (
+	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -336,5 +338,60 @@ func TestBuildProjectPolicyRefusesAnEmptyProfileAllowRepos(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "profiles.standard.allow_repos") {
 		t.Errorf("the refusal does not name the key it refused: %v", err)
+	}
+}
+
+// A policy the writer builds always carries a provider on every profile, the
+// release behind refuses the whole node otherwise. update's policy stage and
+// publish both build through buildProjectPolicy.
+func TestBuildProjectPolicyRefusesAProfileWithoutAProvider(t *testing.T) {
+	lc := &localcfg.Config{
+		Name:   "acme",
+		Budget: &localcfg.Budget{Mode: "observe"},
+		Profiles: map[string]config.JobProfile{
+			projectpolicy.DefaultProfileName: {Provider: "github", CPU: 2, Memory: "4Gi"},
+			"bare":                           {CPU: 2, Memory: "4Gi"},
+		},
+	}
+	if _, _, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, nil, false, nil); err == nil || !strings.Contains(err.Error(), "profiles.bare") {
+		t.Fatalf("a profile with no provider was built into a policy (err=%v)", err)
+	}
+}
+
+// TestEveryWrittenNodeDecodesUnderTheMergeBaseReader: the node this release
+// writes holds a provider from config.Providers on every profile, which is the
+// rule the 0.41.x reader applies to the whole node.
+func TestEveryWrittenNodeDecodesUnderTheMergeBaseReader(t *testing.T) {
+	lc := &localcfg.Config{
+		Name:   "acme",
+		Budget: &localcfg.Budget{Mode: "observe"},
+		Profiles: map[string]config.JobProfile{
+			projectpolicy.DefaultProfileName: {Provider: "github", CPU: 2, Memory: "4Gi"},
+			"standard-bitbucket":             {Provider: "bitbucket", CPU: 2, Memory: "4Gi"},
+		},
+	}
+	pol, _, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, nil, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(pol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Profiles map[string]struct {
+			Provider string `json:"provider"`
+		} `json:"profiles"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Profiles) != 2 {
+		t.Fatalf("written profiles: %s", raw)
+	}
+	for name, pr := range doc.Profiles {
+		if !slices.Contains(config.Providers, pr.Provider) {
+			t.Errorf("profile %s is written with provider %q: the release behind refuses the node", name, pr.Provider)
+		}
 	}
 }

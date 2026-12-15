@@ -3475,3 +3475,15 @@ func TestRecordedJobIsNotTrustedForItsProfile(t *testing.T) {
 // retiredBitbucketReadPath is the Bitbucket read mint the service no longer
 // serves: a call to it is the defect this fixture watches for.
 const retiredBitbucketReadPath = "/v1/bitbucket/read-token"
+
+// A profile naming no provider serves no forge: an explicit job_profile on it
+// keeps the repository on its own job rather than reading "" as any forge.
+func TestResolveProfileJobProfileWithNoProviderServesNoForge(t *testing.T) {
+	p, found, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/app"],"profiles":{"standard":{"cpu":2,"memory":"4Gi"}}}`))
+	if err != nil || !found {
+		t.Fatalf("fixture: %v", err)
+	}
+	if _, _, err := resolveProfileJob(nil, p, "ci", config.Workflow{JobProfile: "standard"}, "github", "acme/app"); err == nil {
+		t.Fatal("a repository resolved onto a profile that names no provider")
+	}
+}
