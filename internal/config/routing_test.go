@@ -101,34 +101,10 @@ func TestRoutingRefusesAGlob(t *testing.T) {
 	}
 }
 
-// TestRoutingRefusesOpenrouterWithoutAllowDataTo: D1b's safeguard is real, not
-// nominal — a route resolves to a provider only when that provider's
-// allow_data_to is *written* (a list, or the explicit ["*"]). Under the owner's
-// ruling an absent key already means every repository, so an absent key here is
-// exactly the state the safeguard exists to refuse.
+// TestRoutingRefusesOpenrouterWithoutAllowDataTo: the route resolves whatever
+// the provider's allow_data_to says (D4208); only the claim rules remain.
 func TestRoutingRefusesOpenrouterWithoutAllowDataTo(t *testing.T) {
 	switchOn := &Routing{Claude: &RoutingClaude{Via: RouteOpenRouter, Models: []string{canonicalClaude}}}
-	for _, tc := range []struct {
-		name  string
-		route ModelProvider
-	}{
-		{"allow_data_to absent", ModelProvider{Kind: ModelProviderKind, BaseURL: "https://openrouter.ai/api", Auth: "bearer", Secret: "openrouter-api-key", Models: []string{"anthropic/claude-sonnet-5.5"}}},
-		{"allow_data_to written with nothing under it", func() ModelProvider {
-			p := claudeRoute(nil)
-			p.allowDataToWritten = true
-			return p
-		}()},
-	} {
-		got := problemsText(CheckRouting(switchOn, map[string]ModelProvider{"openrouter": tc.route}, "routing"))
-		if !strings.Contains(got, "allow_data_to") || !strings.Contains(got, "openrouter") {
-			t.Errorf("%s: problems = %q, want a refusal naming allow_data_to and the provider", tc.name, got)
-		}
-		// And the resolver agrees: no route to take, rather than a silent
-		// fall back to the direct path.
-		if route, _, ok := RoutingClaudeFor(switchOn.Claude, canonicalClaude, map[string]ModelProvider{"openrouter": tc.route}); ok || route != "" {
-			t.Errorf("%s: RoutingClaudeFor = (%q, ok %v), want no resolution", tc.name, route, ok)
-		}
-	}
 	// Written as a list, and as the explicit wildcard: both resolve.
 	for _, allow := range [][]string{{"*"}, {"edgeappinc/fugarosandbox"}} {
 		providers := map[string]ModelProvider{"openrouter": claudeRoute(allow)}

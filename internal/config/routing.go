@@ -164,8 +164,6 @@ func CheckRouting(r *Routing, providers map[string]ModelProvider, path string) [
 			// every run of the project would halt with a cause that is not the
 			// real one (the review finding on this change).
 			ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("%s resolves to the provider entry %s, and the switch's own name for the direct route is %s: the resolver returns a provider entry's name as the route (never the via word), so a provider entry named %s cannot be told from the direct route by the code that reads the resolution. Rename the provider entry (to any other name) and update the models it claims", m, claims[0].name, RouteDirect, RouteDirect)})
-		case !claims[0].p.AllowDataToWritten():
-			ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("%s resolves to provider %s, whose allow_data_to is not written: name the repositories whose code may be sent there, or write [\"*\"] to mean every one of them on purpose (D1b; an absent allow_data_to already means every repository, which is why this one path requires it to be written)", m, claims[0].name)})
 		case !routeIDPair(m, claims[0].claim):
 			// The route entry claims a spelling of this model that the
 			// checked-in map does not pair with it: two spellings that look
@@ -344,7 +342,7 @@ func RoutingClaudeFor(c *RoutingClaude, model string, providers map[string]Model
 		return RouteDirect, model, true
 	}
 	claims := claudeClaimsFor(providers, model)
-	if len(claims) != 1 || !claims[0].p.AllowDataToWritten() {
+	if len(claims) != 1 {
 		return "", "", false
 	}
 	if reservedRouteName(claims[0].name) {

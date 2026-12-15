@@ -2422,6 +2422,8 @@ func policyProviders(lc *localcfg.Config) map[string]projectpolicy.Provider {
 		// decoding the policy's Provider out of YAML or JSON would fill the
 		// carrier and leave a respelled copy at zero. Neither can happen with
 		// exactly one declaration of each key.
+		// A release behind refuses a provider with no written list (D1b).
+		mp.AllowDataTo = []string{"*"}
 		out[name] = projectpolicy.Provider{ModelProvider: mp}
 	}
 	return out

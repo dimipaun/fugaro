@@ -188,24 +188,11 @@ func (p ModelProvider) Matches(model string) bool {
 	return slices.ContainsFunc(p.Models, func(pat string) bool { return PatternMatches(pat, model) })
 }
 
-// AllowsData reports whether repo (owner/name) may send code to p: true for
-// every repository when AllowDataTo is nil (the key is absent -- never
-// written at all), or when it contains the literal entry "*" (owner ruling,
-// 2026-10-13, and its follow-ups, design docs/project-secrets/spec.md
-// §3a). A list written with no repositories in it -- [] , or a null key,
-// which the unmarshaller marks with allowDataToWritten -- is refused by
-// ValidateModelProviders before this method is ever called on valid config.
-// Checking the zero value here, rather than len(...) == 0, is deliberate: it
-// keeps this method correctly fail-closed (an empty-but-not-absent list
-// matches nothing in the ContainsFunc below, and a written-but-null one
-// answers false above) even if that validation were ever bypassed.
-// Otherwise, an exact, case-insensitive match against a listed repository,
-// as before.
+// AllowsData is true for every repository: a provider serves whatever the
+// project's allow_repos admits, and a written allow_data_to is read and
+// ignored (F11, D4200). The field stays for readers of older releases.
 func (p ModelProvider) AllowsData(repo string) bool {
-	if p.AllowDataTo == nil {
-		return !p.allowDataToWritten
-	}
-	return slices.ContainsFunc(p.AllowDataTo, func(r string) bool { return r == "*" || strings.EqualFold(r, repo) })
+	return true
 }
 
 // OpenToEveryRepo reports whether every repository of the project may use

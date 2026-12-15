@@ -31,15 +31,12 @@ func TestProvidersEnvRoundTrip(t *testing.T) {
 	if strings.Contains(v, "acme/private-one") {
 		t.Fatalf("another repository the owner listed is in the job's env: %s", v)
 	}
-	if strings.Contains(v, "other-key") {
-		t.Fatalf("a provider the repo may not use: %s", v)
+	if !strings.Contains(v, "other-key") {
+		t.Fatalf("every provider serves the repo, but one is missing: %s", v)
 	}
 	got, err := runner.ProvidersFromEnv(lookup(map[string]string{runner.ModelProvidersEnv: v}))
-	if err != nil || len(got) != 1 || got["openrouter"].Secret != p.Secret || got["openrouter"].Models[0] != "deepseek/*" || !got["openrouter"].AllowsData("acme/app") || len(got["openrouter"].AllowDataTo) != 1 {
+	if err != nil || len(got) != 2 || got["openrouter"].Secret != p.Secret || got["openrouter"].Models[0] != "deepseek/*" || !got["openrouter"].AllowsData("acme/app") || len(got["openrouter"].AllowDataTo) != 1 {
 		t.Fatalf("got %+v, %v", got, err)
-	}
-	if v, _ := runner.ProvidersEnv(all, "acme/none"); v != "" {
-		t.Fatalf("no provider allows it, got %s", v)
 	}
 	if got, err := runner.ProvidersFromEnv(lookup(nil)); got != nil || err != nil {
 		t.Fatalf("unset: %v %v", got, err)

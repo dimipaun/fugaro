@@ -469,52 +469,24 @@ func TestCraftModelOnAnAccessThatDoesNotAdmitTheRepoRefused(t *testing.T) {
 	craft := func(access string) []CraftModel {
 		return []CraftModel{{Craft: CraftCoder, Model: "claude-sonnet-5-5", Access: access}}
 	}
-	ps := CheckCraftAccess(craft("shared"), docs)
-	if paths(ps) != "agent.crafts.coder.model" {
-		t.Fatalf("a pool no member of which admits the repository: %v", ps)
-	}
-	for _, want := range []string{"shared", "acme/app", "allow_data_to", "allow_repos", "D1627"} {
-		if !strings.Contains(ps[0].Message, want) {
-			t.Errorf("the pool refusal does not name %q: %s", want, ps[0].Message)
+	// A provider's allow_data_to no longer narrows it (D4200): the pool, the
+	// credential and the built-in vertex all admit the repository.
+	for _, access := range []string{"shared", "acme", CredentialVertex, "unheld"} {
+		if ps := CheckCraftAccess(craft(access), docs); len(ps) != 0 {
+			t.Fatalf("access %s: %v", access, ps)
 		}
 	}
-	// A credential of its own that does not admit it: the same verdict, in the
-	// sentence that names the fix that applies to one credential.
-	ps = CheckCraftAccess(craft("acme"), docs)
-	if paths(ps) != "agent.crafts.coder.model" || !strings.Contains(ps[0].Message, "the credential") {
-		t.Fatalf("a credential that does not admit the repository: %v", ps)
-	}
-	// One admitting member is enough, whichever kind it is (D1627's skip), and
-	// the built-in vertex admits every repository because there is no provider
-	// to be admitted to (D1624).
-	admitting := craftFixture()
-	admitting.Providers["acme"] = ModelProvider{Kind: ModelProviderKind, BaseURL: "https://acme.example/api", Auth: "bearer", Secret: "acme-api-key", Models: []string{"acme/*"}, AllowDataTo: []string{"acme/app"}}
-	if ps := CheckCraftAccess(craft("shared"), admitting); len(ps) != 0 {
-		t.Fatalf("a pool with one admitting member: %v", ps)
-	}
-	if ps := CheckCraftAccess(craft(CredentialVertex), docs); len(ps) != 0 {
-		t.Fatalf("the built-in vertex: %v", ps)
-	}
-	// A provider entry that admits the repository, and one the document does
-	// not carry at all: the second is refused, which is the run's own
-	// fail-closed answer for a member whose provider it does not have.
-	if ps := CheckCraftAccess(craft("acme"), admitting); len(ps) != 0 {
-		t.Fatalf("an admitting provider: %v", ps)
-	}
+	// A provider credential with no provider entry is refused, which is the
+	// run's own fail-closed answer for a member whose provider it does not have.
 	ghost := craftFixture()
 	ghost.Credentials = append(ghost.Credentials, Credential{Name: "ghost", Type: CredentialTypeOpenRouter})
-	if ps := CheckCraftAccess(craft("ghost"), ghost); len(ps) != 1 {
+	ps := CheckCraftAccess(craft("ghost"), ghost)
+	if paths(ps) != "agent.crafts.coder.model" {
 		t.Fatalf("an openrouter credential with no provider entry: %v", ps)
 	}
-	// A name no document holds is the built-in vertex (D1624), which admits
-	// every repository: that it resolves to nothing at all is the resolver's
-	// own problem, reported at the access key and not here.
-	if ps := CheckCraftAccess(craft("unheld"), docs); len(ps) != 0 {
-		t.Fatalf("a name no document holds: %v", ps)
-	}
 	// The key in the document that wrote the craft is where the refusal lands.
-	layer := []CraftModel{{Craft: CraftReview, Model: "claude-haiku-4-5", Path: "crafts.review.model", Access: "shared"}}
-	if got := paths(CheckCraftAccess(layer, docs)); got != "crafts.review.model" {
+	layer := []CraftModel{{Craft: CraftReview, Model: "claude-haiku-4-5", Path: "crafts.review.model", Access: "ghost"}}
+	if got := paths(CheckCraftAccess(layer, ghost)); got != "crafts.review.model" {
 		t.Fatalf("the refusal was reported at %q, want the installation config's key", got)
 	}
 }
@@ -552,8 +524,10 @@ func TestUnsetCraftModelsChangeNoVerdict(t *testing.T) {
 	}
 	// The control: one of those crafts with a model on the same access is
 	// refused, so the three verdicts above are F17 and not a dead check.
-	named := []CraftModel{{Craft: CraftCoder, Model: "claude-sonnet-5-5", Access: "shared"}}
-	if ps := CheckCraftAccess(named, docs); len(ps) != 1 {
+	ghost := craftFixture()
+	ghost.Credentials = append(ghost.Credentials, Credential{Name: "ghost", Type: CredentialTypeOpenRouter})
+	named := []CraftModel{{Craft: CraftCoder, Model: "claude-sonnet-5-5", Access: "ghost"}}
+	if ps := CheckCraftAccess(named, ghost); len(ps) != 1 {
 		t.Errorf("the control: %v", ps)
 	}
 }
