@@ -1,0 +1,235 @@
+package configmerge
+
+import (
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// mergeRoot merges ours and theirs against the base document, keeping ours'
+// own document fields (its head and foot comments).
+func mergeRoot(bd, od, td *yaml.Node, res *Resolution) (*yaml.Node, []Conflict, error) {
+	merged, conflicts, err := mergeMappings(nil, bd.Content[0], od.Content[0], td.Content[0], res)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := *od
+	out.Content = []*yaml.Node{merged}
+	return &out, conflicts, nil
+}
+
+// mergeMappings merges three mapping nodes key by key. o is never nil; b and
+// t may be, for a key only one side holds.
+func mergeMappings(path []string, b, o, t *yaml.Node, res *Resolution) (*yaml.Node, []Conflict, error) {
+	oKeys, oVals := mappingEntries(o)
+	bKeys, bVals := mappingEntries(b)
+	tKeys, tVals := mappingEntries(t)
+
+	// Ours' order first, so the result reads as the document a person is
+	// looking at; theirs' new keys after it; base's keys ours dropped last,
+	// where the deletion stands unless theirs edited the key.
+	order := make([]string, 0, len(oKeys)+len(tKeys)+len(bKeys))
+	seen := make(map[string]bool, cap(order))
+	for _, keys := range [][]string{oKeys, tKeys, bKeys} {
+		for _, k := range keys {
+			if !seen[k] {
+				order = append(order, k)
+				seen[k] = true
+			}
+		}
+	}
+
+	out := *o
+	out.Content = nil
+	var conflicts []Conflict
+	for _, k := range order {
+		val, cs, err := mergeValue(childPath(path, k), bVals[k], oVals[k], tVals[k], res)
+		if err != nil {
+			return nil, nil, err
+		}
+		conflicts = append(conflicts, cs...)
+		if val == nil {
+			continue
+		}
+		key := keyNodeOf(o, k)
+		if key == nil {
+			key = keyNodeOf(t, k)
+		}
+		if key == nil {
+			key = keyNodeOf(b, k)
+		}
+		out.Content = append(out.Content, key, val)
+	}
+	return &out, conflicts, nil
+}
+
+// mergeValue merges one key's three values. A side that does not hold the key
+// is nil. The result is nil for a key the merge deletes.
+func mergeValue(path []string, b, o, t *yaml.Node, res *Resolution) (*yaml.Node, []Conflict, error) {
+	switch {
+	case nodeEqual(o, t):
+		// Both sides hold the same value; ours' node keeps its comments.
+		return copyNode(o), nil, nil
+	case nodeEqual(o, b):
+		// Ours is unchanged from the base, so theirs' value wins.
+		return copyNode(t), nil, nil
+	case nodeEqual(t, b):
+		return copyNode(o), nil, nil
+	}
+	if isMapping(o) && isMapping(t) && (b == nil || b.Kind == yaml.MappingNode) {
+		return mergeMappings(path, b, o, t, res)
+	}
+	if res != nil {
+		if side, ok := res.side(path); ok {
+			if side == SideTheirs {
+				return copyNode(t), nil, nil
+			}
+			return copyNode(o), nil, nil
+		}
+	}
+	return copyNode(o), []Conflict{{
+		Path:   path,
+		Base:   nodeText(b),
+		Ours:   nodeText(o),
+		Theirs: nodeText(t),
+	}}, nil
+}
+
+func isMapping(n *yaml.Node) bool { return n != nil && n.Kind == yaml.MappingNode }
+
+// nodeEqual compares two values by what they hold, ignoring comments: a
+// change that only moves a comment is not a change of value. A nil node is a
+// key the document does not hold.
+func nodeEqual(a, b *yaml.Node) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Kind != b.Kind || a.Tag != b.Tag || a.Value != b.Value || len(a.Content) != len(b.Content) {
+		return false
+	}
+	for i := range a.Content {
+		if !nodeEqual(a.Content[i], b.Content[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// mappingEntries returns a mapping's keys in order and its values by key. A
+// nil or non-mapping node has none.
+func mappingEntries(n *yaml.Node) ([]string, map[string]*yaml.Node) {
+	if !isMapping(n) {
+		return nil, nil
+	}
+	keys := make([]string, 0, len(n.Content)/2)
+	vals := make(map[string]*yaml.Node, len(n.Content)/2)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		keys = append(keys, n.Content[i].Value)
+		vals[n.Content[i].Value] = n.Content[i+1]
+	}
+	return keys, vals
+}
+
+func keyNodeOf(n *yaml.Node, key string) *yaml.Node {
+	if !isMapping(n) {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return n.Content[i]
+		}
+	}
+	return nil
+}
+
+// marshal renders a document node the way every writer of these documents
+// does, so the merged bytes are the shape the readers expect.
+func marshal(doc *yaml.Node) ([]byte, error) {
+	return yaml.Marshal(doc)
+}
+
+// childPath extends path by one key without sharing the backing array with
+// the caller's slice.
+func childPath(path []string, key string) []string {
+	out := make([]string, len(path)+1)
+	copy(out, path)
+	out[len(path)] = key
+	return out
+}
+
+// nodeText renders a value as one line, for a conflict or a change a person
+// reads. A side that does not hold the key is the empty string.
+func nodeText(n *yaml.Node) string {
+	if n == nil {
+		return ""
+	}
+	if n.Kind == yaml.ScalarNode {
+		return n.Value
+	}
+	out, err := yaml.Marshal(n)
+	if err != nil {
+		return n.Tag
+	}
+	return strings.Join(strings.Fields(string(out)), " ")
+}
+
+func copyNode(n *yaml.Node) *yaml.Node {
+	if n == nil {
+		return nil
+	}
+	c := *n
+	if len(n.Content) > 0 {
+		c.Content = make([]*yaml.Node, len(n.Content))
+		for i, child := range n.Content {
+			c.Content[i] = copyNode(child)
+		}
+	}
+	return &c
+}
+
+func (r *Resolution) side(path []string) (Side, bool) {
+	if r == nil {
+		return "", false
+	}
+	if s, ok := r.Keys[strings.Join(path, ".")]; ok {
+		return s, true
+	}
+	if r.All != "" {
+		return r.All, true
+	}
+	return "", false
+}
+
+func diffMappings(path []string, b, o *yaml.Node, out *[]Change) {
+	bKeys, bVals := mappingEntries(b)
+	oKeys, oVals := mappingEntries(o)
+	seen := make(map[string]bool, len(bKeys)+len(oKeys))
+	order := make([]string, 0, len(bKeys)+len(oKeys))
+	for _, keys := range [][]string{bKeys, oKeys} {
+		for _, k := range keys {
+			if !seen[k] {
+				order = append(order, k)
+				seen[k] = true
+			}
+		}
+	}
+	for _, k := range order {
+		bv, ov := bVals[k], oVals[k]
+		child := childPath(path, k)
+		if isMapping(bv) && isMapping(ov) {
+			diffMappings(child, bv, ov, out)
+			continue
+		}
+		if nodeEqual(bv, ov) {
+			continue
+		}
+		kind := ChangeChanged
+		switch {
+		case bv == nil:
+			kind = ChangeAdded
+		case ov == nil:
+			kind = ChangeRemoved
+		}
+		*out = append(*out, Change{Path: child, Kind: kind, Base: nodeText(bv), Ours: nodeText(ov)})
+	}
+}
