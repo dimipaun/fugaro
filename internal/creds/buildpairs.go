@@ -10,7 +10,7 @@ import (
 
 // Build pairs are the service's record of what a Bitbucket build's grant paired
 // its identity to (B1, D2302; contract-build-token.md rule 9): the repositories
-// of ONE catalog entry, written under
+// a build asked for out of ONE catalog entry, written under
 // creds/buildpairs/<identity>/<build id> as the grant is answered
 // (credsvc/answerBuildGrant) and read by the proxy's own admission on every
 // call that build's git makes (credsvc/buildProxy).
@@ -46,7 +46,7 @@ import (
 // proxy asks the record whether it has ended, exactly as a lease is asked
 // (Lease.Live): a test states the time it means, and a service has one clock
 // per call. A pairing that outlived its build would be a standing grant to the
-// entry's repositories for whoever runs as the project's build identity next,
+// paired repositories for whoever runs as the project's build identity next,
 // which is why the value is written and checked rather than left to a cleanup.
 type BuildPair struct {
 	// Identity is the project's build identity the pairing was written for: the
@@ -68,8 +68,8 @@ type BuildPair struct {
 	// operator reading the node can see what a build was paired for without
 	// re-reading a map that has since moved.
 	Entry string `json:"entry"`
-	// Repositories are the entry's repositories at the instant of the grant, by
-	// canonical name and sorted, and they are the whole of the fence around a
+	// Repositories are the repositories the build asked for, a subset of the
+	// entry's at the instant of the grant, by canonical name and sorted, and they are the whole of the fence around a
 	// build's proxy traffic: a call for a repository that is not one of these
 	// is refused by name, which is S2's rule read for a build.
 	Repositories []string `json:"repositories"`
