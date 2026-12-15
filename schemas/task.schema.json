@@ -482,15 +482,16 @@
     }
   },
   "dependentRequired": {
-    "branch": ["pr", "previous_run"],
+    "branch": ["previous_run"],
     "pr": ["branch", "previous_run"],
-    "previous_run": ["branch", "pr"],
-    "resumes": ["branch", "pr", "previous_run"],
+    "previous_run": ["branch"],
+    "resumes": ["branch", "previous_run"],
     "owner_ruled": ["branch", "pr", "previous_run"],
     "mutate": ["review_prs"],
     "own_text": ["from_findings"]
   },
   "allOf": [
+    { "if": { "anyOf": [{ "required": ["branch"] }, { "required": ["previous_run"] }] }, "then": { "anyOf": [{ "required": ["pr"] }, { "required": ["resumes"] }] } },
     { "not": { "allOf": [{ "required": ["review_prs"] }, { "anyOf": [{ "required": ["branch"] }, { "required": ["pr"] }, { "required": ["previous_run"] }] }] } },
     { "not": { "allOf": [{ "required": ["ab"] }, { "properties": { "overrides": { "required": ["model"] } }, "required": ["overrides"] }] } },
     { "if": { "required": ["mutate"] }, "then": { "properties": { "review_prs": { "maxItems": 1 } } } }
