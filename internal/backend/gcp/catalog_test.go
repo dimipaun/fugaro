@@ -745,7 +745,7 @@ func TestCatalogBuildRunsAsTheBuildIdentity(t *testing.T) {
 	// identity holds nothing here, and an empty field is no account at all.
 	slug := catalogSlug(t)
 	for _, tc := range []struct{ what, sa, want string }{
-		{"a job account", ServiceAccountID(slug, "web") + "@" + project + ".iam.gserviceaccount.com", "is not the project's build identity"},
+		{"a job account", testutil.ServiceAccountNamed(slug, "web") + "@" + project + ".iam.gserviceaccount.com", "is not the project's build identity"},
 		{"the identity of another project", BuildIdentityEmail("proj-5678"), "is not the project's build identity"},
 		{"no account at all", "", "has no build identity"},
 	} {

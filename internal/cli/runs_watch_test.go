@@ -18,7 +18,6 @@ import (
 	"gocloud.dev/blob"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
@@ -26,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // `fugaro runs watch` prints the long-run triage (O14c).
@@ -322,7 +322,7 @@ func TestRunsWatchTriageReachesNoWriteSeam(t *testing.T) {
 	// execution its launch record names, so the print reads the host and the
 	// backend for real and the instruments are watching seams it reaches.
 	f.findings(t)
-	job := gcp.JobName(appSlug, "web")
+	job := testutil.JobNamed(appSlug, "web")
 	exec := startRunExecution(f.cloudFixture, job, appSlug, triageRunID)
 	if err := f.store(t).WriteLaunch(context.Background(), &runstore.Launch{
 		Version: 1, RunID: triageRunID, Backend: "cloud-run", Job: job,

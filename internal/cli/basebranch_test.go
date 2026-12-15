@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -81,7 +80,7 @@ func publishBaseBranch(t *testing.T, db *gcpfake.RTDB, branch string) {
 func addOtherRepo(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	f.appendConfig(t, "  acme/other: { provider: github, workflows: [web] }\n")
-	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", "acme/other"), "web"), "2", "4Gi")
 	// A launch asks the service for its run's ticket and signs nothing itself
 	// (LM18), so its job image is also judged by the identity gate: the record
 	// below is the oldest base whose runner knows the claim.

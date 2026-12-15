@@ -5830,7 +5830,6 @@
         "internal/backend/gcp/**",
         "internal/backend/gcp/*.go",
         "internal/backend/gcp/names.go",
-        "internal/backend/gcp/testdata/oldnames/*.txt",
         "internal/backlog/**",
         "internal/basepin/**",
         "internal/bbtokens/**",

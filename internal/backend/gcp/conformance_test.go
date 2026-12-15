@@ -5,6 +5,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/backendtest"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // TestGCPBackendPassesConformance runs the shared suite against this
@@ -19,7 +20,7 @@ func TestGCPBackendPassesConformance(t *testing.T) {
 	backendtest.Run(t, func(t *testing.T) backend.Backend {
 		b, fr, _ := newTestBackend(t)
 		fr.AddJob(backendtest.Job, "4", "8Gi")
-		fr.AddJob(JobName(backendtest.Slug, backendtest.Workflow), "4", "8Gi")
+		fr.AddJob(testutil.JobNamed(backendtest.Slug, backendtest.Workflow), "4", "8Gi")
 		return b
 	})
 }

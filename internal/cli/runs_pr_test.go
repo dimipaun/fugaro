@@ -17,11 +17,11 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // openPRIndexBucket is the fixture's runs bucket, open.
@@ -92,7 +92,7 @@ func seedIndexedReview(t *testing.T, f *cloudFixture, id string, pr int) {
 	if err := s.CreateTask(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 	at, err := runstore.RunTime(id)
 	if err != nil {
 		t.Fatal(err)

@@ -21,6 +21,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // accounts_add_converge_test.go is the converge half of `fugaro accounts add`
@@ -496,7 +497,7 @@ func TestAccountsAddReportNamesTheProfileTheRunResolved(t *testing.T) {
 	// The block names no per-account job at all: an account deploys none of its
 	// own (spec item 4), so neither profile's derived job may appear.
 	for _, p := range []string{"standard", "zeta"} {
-		if job := gcp.ProjectJobName(p, "github", "team-a"); strings.Contains(out, job) {
+		if job := testutil.ProjectJobNamed(p, "github", "team-a"); strings.Contains(out, job) {
 			t.Errorf("the block names the per-account job %s, and the job model retired it:\n%s", job, out)
 		}
 	}

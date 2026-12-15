@@ -17,13 +17,13 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 func cancelled(t *testing.T, f *cloudFixture, id string) bool {
@@ -120,7 +120,7 @@ func TestDoubleLaunchViewsFollowTheRecord(t *testing.T) {
 	// `ls` hides runs older than its window, so the ID's date must follow the clock.
 	id := time.Now().UTC().Format("20060102-150405") + "-abcd"
 	dup := seedRun(t, f, id, "", "", true) // launch.json names this one
-	owner := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+	owner := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 	f.run.SetState(dup, backend.StateFailed)
 	f.run.SetState(owner, backend.StateRunning)
 	writeStage(t, f, id, owner, "implement")
@@ -692,7 +692,7 @@ func TestCancelForbiddenDeleteReportsLockHeldAndTheOperatorCommand(t *testing.T)
 	if err := s.CreateTask(ctx, &task.Spec{Version: 1, RunID: id, Repo: "acme/app", Ref: "main", Workflow: "web", Task: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 	if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Execution: exec, LaunchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}

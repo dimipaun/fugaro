@@ -158,7 +158,7 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	// takes the entry back out (noCredentialsService), which is the world a job
 	// recomposed without it is deployed in.
 	f.run.SetDefaultJobEnv(jobEnvOf(f.budget, f.service))
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, "web"), "4", "8Gi")
 	// The installation names its project in the runs bucket, as its
 	// Terraform does; every cloud command checks it.
 	f.writeMarker(t, "aurora", "proj-1234")
@@ -462,7 +462,7 @@ func (f *cloudFixture) noBudget(t *testing.T) {
 	// deployed its jobs without one, and a launch reads the job it is about to
 	// start back — the environment the fixture gave them is the database's.
 	f.run.SetDefaultJobEnv(nil)
-	f.run.SetJobEnv(gcp.JobName(appSlug, "web"), nil)
+	f.run.SetJobEnv(testutil.JobNamed(appSlug, "web"), nil)
 }
 
 // appendConfig adds top-level YAML (such as registry: …) to the local config. A

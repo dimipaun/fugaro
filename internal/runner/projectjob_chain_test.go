@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // TestAPerAccountJobNameIsRefusedUnderAPolicyThatDefinesItsProfile: the old
@@ -15,7 +15,7 @@ import (
 func TestAPerAccountJobNameIsRefusedUnderAPolicyThatDefinesItsProfile(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	p := policyOf(map[string]config.JobProfile{"standard": profileOf("github", "acme-personal")})
-	job := gcp.ProjectJobName("standard", "github", "acme-personal")
+	job := testutil.ProjectJobNamed("standard", "github", "acme-personal")
 	r := identityRun(t, job, slug, nil, p, true)
 	if _, _, _, err := r.jobIdentity(context.Background()); err == nil || !strings.Contains(err.Error(), job) {
 		t.Fatalf("jobIdentity(%s) = %v, want a refusal naming the job", job, err)

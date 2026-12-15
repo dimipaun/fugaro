@@ -64,7 +64,7 @@ func seedRun(t *testing.T, f *cloudFixture, id, batch, who string, launched bool
 	if !launched {
 		return ""
 	}
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 	_ = s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Execution: exec, LaunchedAt: time.Now()})
 	return exec
 }
@@ -154,7 +154,7 @@ func TestLsFollowsTheRecordsExecution(t *testing.T) {
 	f.run.Project, f.run.Region = "proj-1234", "us-east5"
 	id := time.Now().UTC().Format("20060102") + "-000001-aaaa"
 	dup := seedRun(t, f, id, "", "someone@example.com", true)
-	owner := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+	owner := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 	f.run.SetState(dup, backend.StateSucceeded)
 	f.run.SetState(owner, backend.StateRunning)
 	writeRecord(t, f, id, &runstore.Record{Version: 1, RunID: id, Status: runstore.StatusRunning, Stage: "implement", Execution: owner})
@@ -685,7 +685,7 @@ func seedSpec(t *testing.T, f *cloudFixture, spec *task.Spec, launched bool) str
 	if !launched {
 		return ""
 	}
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, spec.RunID)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, spec.RunID)
 	if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: spec.RunID, Execution: exec, LaunchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -1539,7 +1539,7 @@ func seedSpecBy(t *testing.T, f *cloudFixture, spec *task.Spec, by string) {
 	if err := s.CreateTask(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, spec.RunID)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, spec.RunID)
 	if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: spec.RunID, Execution: exec, LaunchedBy: by, LaunchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -3135,7 +3135,7 @@ func lsSummaryFixture(t *testing.T, b *blobx.Bucket, id string, wanted bool) (*t
 	if err := s.CreateTask(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	launch := &runstore.Launch{Version: 1, RunID: id, Backend: "cloud-run", Job: gcp.JobName(appSlug, "web"),
+	launch := &runstore.Launch{Version: 1, RunID: id, Backend: "cloud-run", Job: testutil.JobNamed(appSlug, "web"),
 		LogURL: "https://example.test/logs", LaunchedBy: "someone@example.com",
 		LaunchedAt: at, PlanTask: "runs-ls-speed/RL4"}
 	if err := s.WriteLaunch(ctx, launch); err != nil {
@@ -3431,7 +3431,7 @@ func TestSummaryGoneAtTheReReadIsTheRunsRecord(t *testing.T) {
 			f := newCloudFixture(t)
 			b := blobx.Wrap(memblob.OpenBucket(nil))
 			t.Cleanup(func() { b.Close() })
-			exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+			exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 			spec := &task.Spec{Version: 1, RunID: id, Repo: "acme/app", Ref: "main", Workflow: "web",
 				Task: "the run's prompt", Title: "the run's title"}
 			rec := &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web",
@@ -3488,7 +3488,7 @@ func TestAStaleSummaryAtTheReReadIsTheRunsRecord(t *testing.T) {
 	f := newCloudFixture(t)
 	b := blobx.Wrap(memblob.OpenBucket(nil))
 	t.Cleanup(func() { b.Close() })
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 	spec := &task.Spec{Version: 1, RunID: id, Repo: "acme/app", Ref: "main", Workflow: "web",
 		Task: "the run's prompt", Title: "the run's title"}
 	s := runstore.Open(b.Bucket, appSlug, id)

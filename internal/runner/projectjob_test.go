@@ -79,7 +79,7 @@ func (j projectJob) jobName() string {
 	if j.entry != "" {
 		return gcp.ProfileJobName(j.profile, j.entry)
 	}
-	return gcp.ProjectJobName(j.profile, j.provider, j.account)
+	return testutil.ProjectJobNamed(j.profile, j.provider, j.account)
 }
 
 // projectJobOf is the fixture's own project job: the default profile, serving

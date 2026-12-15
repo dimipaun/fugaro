@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // profileSecretName is the one workflow secret the profile declares and the
@@ -59,7 +59,7 @@ func profileSecretWorld(t *testing.T) (*cloudFixture, *gcpfake.RTDB) {
 		t.Fatalf("config publish: %v", err)
 	}
 	layerCheckout(t, f, profileSecretWorkflowYAML)
-	f.run.AddJob(gcp.JobName(mustSlug("github", launchSecretRepo), "svc"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", launchSecretRepo), "svc"), "2", "4Gi")
 	writeBuildRecord(t, f, mustSlug("github", launchSecretRepo), "svc", releaseIdentity)
 	return f, f.budget.DB
 }

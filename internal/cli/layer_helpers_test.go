@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -424,7 +423,7 @@ func noLayerBucketReads(t *testing.T) {
 func layerCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 	t.Helper()
 	testutil.IsolateGit(t)
-	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), config.ImplicitWorkflow), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", "acme/other"), config.ImplicitWorkflow), "2", "4Gi")
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")

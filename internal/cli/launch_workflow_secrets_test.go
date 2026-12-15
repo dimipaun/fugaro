@@ -17,13 +17,13 @@ import (
 
 	"gocloud.dev/blob"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // launchSecretRepo is the repository every test here launches: its checkout's
@@ -44,7 +44,7 @@ func launchSecretWorld(t *testing.T) (*cloudFixture, *gcpfake.RTDB) {
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	layerCheckout(t, f, launchSecretWorkflowYAML)
-	f.run.AddJob(gcp.JobName(mustSlug("github", launchSecretRepo), "svc"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", launchSecretRepo), "svc"), "2", "4Gi")
 	f.appendConfig(t, "  acme/other: { provider: github, base_branch: main, workflows: [svc] }\n")
 	writeBuildRecord(t, f, mustSlug("github", launchSecretRepo), "svc", releaseIdentity)
 	return f, f.budget.DB
@@ -126,7 +126,7 @@ func TestLaunchWithNoCheckoutSkipsTheCheck(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
 	registerOtherLocally(t, f)
-	f.run.AddJob(gcp.JobName(mustSlug("github", launchSecretRepo), config.ImplicitWorkflow), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", launchSecretRepo), config.ImplicitWorkflow), "2", "4Gi")
 	writeBuildRecord(t, f, mustSlug("github", launchSecretRepo), config.ImplicitWorkflow, releaseIdentity)
 	seedLaunchSecretRule(t, f.budget.DB, "deploy-token", creds.ProjectSecretRule{Repos: []string{"acme/web"}})
 

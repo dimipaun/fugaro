@@ -271,13 +271,13 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 		"credentials_service:\n  url: " + svc.URL + "\n" +
 		"model_routing:\n  - match: \"deepseek/*\"\n    chain:\n      - kind: anthropic\n        admit: [acme/app]\n  - match: \"claude-*\"\n    chain:\n      - kind: anthropic\n        admit: [acme/app]\n"
 	f.writeConfigDir(t, cfg)
-	run.AddJob(gcp.JobName(slug, "web"), "4", "8Gi")
+	run.AddJob(testutil.JobNamed(slug, "web"), "4", "8Gi")
 	// The database the job reaches through its own environment: every launch of
 	// an installation whose config names one mints the run's identity (AB4,
 	// F7), and a job deployed before the database existed — no address in its
 	// environment — is refused with `fugaro update --repo`'s own fix (R6, U6),
 	// so the fixture's job is one an update onto this installation deployed.
-	run.SetJobEnv(gcp.JobName(slug, "web"), map[string]string{
+	run.SetJobEnv(testutil.JobNamed(slug, "web"), map[string]string{
 		runner.RTDBURLEnv:          db.URL,
 		abCredentialsServiceURLEnv: svc.URL,
 	})

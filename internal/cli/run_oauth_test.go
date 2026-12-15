@@ -36,7 +36,7 @@ var otherSlug = mustSlug("github", "acme/other")
 func otherCheckout(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	testutil.IsolateGit(t)
-	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(otherSlug, "svc"), "2", "4Gi")
 	// acme/other is the repository these tests launch, and a launch asks the
 	// service for its run's ticket and signs nothing itself (LM18): a
 	// repository the local config does not record as served cannot be launched.

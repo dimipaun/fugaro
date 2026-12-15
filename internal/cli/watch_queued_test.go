@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -727,7 +726,7 @@ func TestWatchJSONHostileJobNameIsTextOnly(t *testing.T) {
 			"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"},
 		},
 	})
-	job := gcp.ProjectJobName("standard", "github", "")
+	job := testutil.ProjectJobNamed("standard", "github", "")
 	now := time.Now()
 	named, hostile := runID(2*time.Minute, "f001"), runID(time.Minute, "f002")
 	f.writeTask(t, appSlug, named, "")

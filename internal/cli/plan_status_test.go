@@ -21,7 +21,6 @@ import (
 
 	"gocloud.dev/blob"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/estimate"
 	"github.com/dimipaun/fugaro/internal/plan"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -170,7 +169,7 @@ func seedRunObjects(t *testing.T, f *cloudFixture, id, planTask string, rec *run
 	if err := s.CreateTask(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 	if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Execution: exec, LaunchedAt: time.Now(), PlanTask: planTask}); err != nil {
 		t.Fatal(err)
 	}
