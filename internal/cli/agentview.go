@@ -41,4 +41,7 @@ func (r *initRun) viewOf(lc *localcfg.Config) (*localcfg.Config, error) {
 func (r *initRun) adoptView(from *initRun, lc *localcfg.Config) {
 	r.agentPub, r.agentFile, r.agentData, r.agentGen = from.agentPub, from.agentFile, from.agentData, from.agentGen
 	r.lc = lc
+	if r.agentPub != nil {
+		*lc = *lc.WithProjectKeysOf(r.agentPub) // idempotent: lc may be a fresh read of the file
+	}
 }

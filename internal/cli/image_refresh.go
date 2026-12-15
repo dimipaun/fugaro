@@ -92,8 +92,9 @@ type refreshOptions struct {
 	// resolves the repository, its fugaro.yaml and its origin from it instead of
 	// from a directory. dir and view are never both set.
 	view *refreshView
-	// pulled is the run driving this refresh, when one does: the refresh takes
-	// its pulled view of the project document instead of reading it again.
+	// pulled is the run driving this refresh, when one does: the config the
+	// refresh selects, or reads from the view, gets that run's pulled project
+	// keys in place and the document is not read again.
 	pulled *initRun
 	// overlay, set by runImageRefresh, puts the agent's view on the local config
 	// preflight selected, so the plan is made from what a converge applies.
@@ -796,8 +797,15 @@ func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 	}
 	var p *refreshPlan
 	var err error
-	if o.view == nil && o.pulled == nil {
-		o.overlay = func(lc *localcfg.Config) { r.pullAgentView(lc); r.lc = lc }
+	if o.view == nil {
+		o.overlay = func(lc *localcfg.Config) {
+			if o.pulled != nil {
+				r.adoptView(o.pulled, lc)
+				return
+			}
+			r.pullAgentView(lc)
+			r.lc = lc
+		}
 	}
 	if o.view != nil {
 		// A refresh for a repository the caller read from the project: no

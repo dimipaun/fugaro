@@ -5,10 +5,13 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/spf13/cobra"
 )
 
 func refreshViewPlan(t *testing.T, p *pinRig, lc *localcfg.Config) *refreshPlan {
@@ -97,5 +100,80 @@ func TestLoaderReadsTheFileWithNoDocument(t *testing.T) {
 	_, err = bad.loadView(context.Background(), p.cfg)
 	if err == nil || len(err.Error()) > 140 {
 		t.Errorf("an unreadable document must refuse in one short line: %v", err)
+	}
+}
+
+// publishedView stubs the bucket read with the file's own config carrying a
+// max_parallel the file does not have, and returns that figure.
+func publishedView(t *testing.T, cfg string) int {
+	t.Helper()
+	file, err := localcfg.Load(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := *file
+	pub.MaxParallel = file.MaxParallel + 26
+	old := agentViewRead
+	agentViewRead = func(context.Context, *localcfg.Config) (*localcfg.Config, int64, []byte, bool, error) {
+		return &pub, 5, nil, true, nil
+	}
+	t.Cleanup(func() { agentViewRead = old })
+	return pub.MaxParallel
+}
+
+func runViewRefresh(t *testing.T, r *anchorModeRig, o refreshOptions) (plan *refreshPlan, e *initEngine) {
+	t.Helper()
+	fakeSteps(t, "base", userErr("declined"))
+	inner := newRefreshSteps
+	newRefreshSteps = func(rr *initRun, ee *initEngine, p *refreshPlan) refreshSteps {
+		e = ee
+		return inner(rr, ee, p)
+	}
+	cmd := newImageRefreshCmd()
+	cmd.SetIn(strings.NewReader(""))
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetContext(t.Context())
+	o.dir, o.yes = r.dir, true
+	o.onPlan = func(p *refreshPlan) { plan = p }
+	_ = runImageRefresh(cmd, o)
+	if plan == nil || e == nil {
+		t.Fatalf("the refresh stopped before its steps: plan %v, engine %v", plan, e)
+	}
+	return plan, e
+}
+
+// A refresh on a checkout inside an update (pulled set, no view) plans and
+// builds its engine from the update's view, not from the file.
+func TestAgentRefreshOnACheckoutInsideUpdateAppliesThePull(t *testing.T) {
+	useVersion(t, "0.5.1")
+	useSelf(t)
+	r := newAnchorModeRig(t, refreshYAML, true)
+	want := publishedView(t, r.cfg)
+	outer := &initRun{cmd: &cobra.Command{}, o: &initOptions{}, w: io.Discard}
+	pub, _ := localcfg.Load(r.cfg)
+	pub.MaxParallel = want
+	outer.agentPub = pub
+	agentViewRead = func(context.Context, *localcfg.Config) (*localcfg.Config, int64, []byte, bool, error) {
+		t.Error("the nested refresh read the bucket again")
+		return nil, 0, nil, false, errors.New("no")
+	}
+	plan, e := runViewRefresh(t, r, refreshOptions{pulled: outer})
+	if plan.lc.MaxParallel != want || e.lc.MaxParallel != want {
+		t.Errorf("plan %d, engine %d: want the published %d", plan.lc.MaxParallel, e.lc.MaxParallel, want)
+	}
+}
+
+// A standalone agent refresh makes its plan from the view too: the overlay
+// runs in preflight, before the plan is built.
+func TestAgentImageRefreshPlansFromThePull(t *testing.T) {
+	useVersion(t, "0.5.1")
+	useSelf(t)
+	r := newAnchorModeRig(t, refreshYAML, true)
+	t.Setenv("CLAUDECODE", "1")
+	want := publishedView(t, r.cfg)
+	plan, e := runViewRefresh(t, r, refreshOptions{})
+	if plan.lc.MaxParallel != want || e.lc.MaxParallel != want {
+		t.Errorf("plan %d, engine %d: want the published %d", plan.lc.MaxParallel, e.lc.MaxParallel, want)
 	}
 }
