@@ -57,6 +57,8 @@ func (s *Server) freeEndedLeases(ctx context.Context, err error) bool {
 			s.log.Warn("credsvc: an ended run's lease could not be dropped", "run", h.Run, "error", derr)
 			continue
 		}
+		s.leaseWaits.forget(h.Slug, h.Run)
+		s.log.Info("credsvc: dropped the lease of a finished run", "held_by", shortRun(h.Run))
 		dropped = true
 	}
 	return dropped
@@ -84,11 +86,7 @@ func leaseHeldCause(until *creds.ExhaustedUntil, reset time.Time) string {
 			holder = h
 		}
 	}
-	short := holder.Run
-	if len(short) > 4 {
-		short = short[len(short)-4:]
-	}
-	return until.Earliest + ": held by run " + short + " until " + reset.UTC().Format(time.RFC3339)
+	return until.Earliest + ": held by run " + shortRun(holder.Run) + " until " + reset.UTC().Format(time.RFC3339)
 }
 
 // leaseWaitBook records the stages that already took their one lease-only wait
@@ -121,4 +119,12 @@ func (b *leaseWaitBook) forget(slug, run string) {
 			delete(b.seen, k)
 		}
 	}
+}
+
+// shortRun is the last four characters of a run id, how a run is named in a line.
+func shortRun(run string) string {
+	if len(run) > 4 {
+		return run[len(run)-4:]
+	}
+	return run
 }

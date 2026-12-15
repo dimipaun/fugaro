@@ -365,3 +365,54 @@ func TestWorkspaceScopeFreesNoLease(t *testing.T) {
 		t.Fatal("the installation scope cannot release a lease")
 	}
 }
+
+// leaseOnlyAnswer is the answer a selection gives when the holders' leases alone
+// hold the credential.
+func leaseOnlyAnswer(holders ...creds.Run) error {
+	var hs []creds.Lease
+	for _, h := range holders {
+		hs = append(hs, creds.Lease{Slug: h.Slug, Run: h.ID})
+	}
+	return &creds.ExhaustedUntil{Earliest: testAccount, LeaseOnly: true, Holders: hs}
+}
+
+func TestWorkspaceScopedCallFreesNoLease(t *testing.T) {
+	f := newLeaseFixture(t)
+	hs := f.holdAll(t, 5*time.Minute, "ef56")
+	f.end(hs[0])
+	ctx := withScope(context.Background(), workspaceScope{})
+	if f.svc.server.freeEndedLeases(ctx, leaseOnlyAnswer(hs...)) || !f.state.hasLease(hs[0]) {
+		t.Fatal("a workspace-scoped call dropped a lease")
+	}
+	if !f.svc.server.freeEndedLeases(context.Background(), leaseOnlyAnswer(hs...)) || f.state.hasLease(hs[0]) {
+		t.Fatal("the control, an installation call, did not drop the ended run's lease")
+	}
+}
+
+func TestFreeingALeaseClearsItsStageWaits(t *testing.T) {
+	f := newLeaseFixture(t)
+	hs := f.holdAll(t, 5*time.Minute, "ef56")
+	f.end(hs[0])
+	srv := f.svc.server
+	srv.leaseWaits.first(hs[0].Slug, hs[0].ID, "implement")
+	srv.freeEndedLeases(context.Background(), leaseOnlyAnswer(hs...))
+	if !srv.leaseWaits.first(hs[0].Slug, hs[0].ID, "implement") {
+		t.Fatal("the freed run's once-per-stage record was kept")
+	}
+}
+
+func TestDroppedLeaseLineNamesTheShortIdOnly(t *testing.T) {
+	f := newLeaseFixture(t)
+	hs := f.holdAll(t, 5*time.Minute, "ef56")
+	f.end(hs[0])
+	f.svc.server.freeEndedLeases(context.Background(), leaseOnlyAnswer(hs...))
+	var line string
+	for _, l := range strings.Split(f.logs.String(), "\n") {
+		if strings.Contains(l, "dropped the lease of a finished run") {
+			line = l
+		}
+	}
+	if !strings.Contains(line, "held_by=ef56") || strings.Contains(line, hs[0].ID) || strings.Contains(strings.ToLower(line), "fake-") {
+		t.Fatalf("the line is %q, want the short id alone and no credential data", line)
+	}
+}

@@ -67,3 +67,25 @@ func TestPoolRuleAnswerCarriesTheLeaseFields(t *testing.T) {
 		t.Fatalf("pool answer = %v; want a lease-only wait naming run soon", err)
 	}
 }
+
+func TestReleaseLeaseDropsOnlyThatRunsLease(t *testing.T) {
+	db := newFakeDB()
+	st := &RTDBStore{DB: db}
+	a := Run{Slug: run.Slug, ID: "run-a"}
+	b := Run{Slug: run.Slug, ID: "run-b"}
+	for _, r := range []Run{a, b} {
+		if err := st.SetPlacement(ctx, r, a1.Name, Lease{Credential: a1.Name, Until: now.Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.ReleaseLease(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	leases, err := st.Leases(ctx, now)
+	if err != nil || len(leases) != 1 || leases[0].Run != b.ID {
+		t.Fatalf("leases = %+v, %v; want only run-b's", leases, err)
+	}
+	if name, found, err := st.Current(ctx, a); err != nil || !found || name != a1.Name {
+		t.Fatalf("run-a's placement = %q %v %v; want it kept: only the lease is released", name, found, err)
+	}
+}
