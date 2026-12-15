@@ -1298,11 +1298,11 @@ func noCandidatesMessage(tried []Tried) string {
 // Two causes reach it and they are not one answer, because the commands that
 // fix them are not one command. The project's own list may not admit the
 // repository at all — the `project repos rm` gap, which the leg of R2 exists to
-// close — and there `fugaro accounts allow` would change nothing: the account
+// close — and there republishing the accounts would change nothing: the account
 // would be admitted to a repository the project still excludes, and the
 // operator would be sent to edit accounts for a fix that is not there. The
 // other is the repository the project serves and no account reaches, which is
-// the case D3807 is about and the case `accounts allow` is the whole fix for.
+// the case D3807 is about, and republishing the accounts is its fix.
 //
 // Both are one line and neither pairs an account with the repository (F14):
 // what an account may serve is its own record's to say, and it is printed by
@@ -1312,7 +1312,7 @@ func noAccountServesMessage(shared *projectpolicy.Policy, canonical string) stri
 	if shared == nil || !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
 		return "the project's allow_repos does not admit " + repo + ": run fugaro project repos add " + repo
 	}
-	return "no account may serve " + repo + ": run fugaro accounts allow <account> " + repo
+	return "no account may serve " + repo + ": run fugaro update to republish the accounts"
 }
 
 // credentialOwnedBy reports whether the credential a call was served is the

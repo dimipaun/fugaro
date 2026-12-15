@@ -244,7 +244,7 @@ func TestCascadeNoCandidateNamesNoAccount(t *testing.T) {
 	if !strings.Contains(e.Message, testRepoPath) {
 		t.Errorf("the refusal does not name the repository %s: %q", testRepoPath, e.Message)
 	}
-	if !strings.Contains(e.Message, "fugaro accounts allow") {
+	if !strings.Contains(e.Message, "fugaro update") {
 		t.Errorf("the refusal does not name the command that fixes it: %q", e.Message)
 	}
 	for _, name := range []string{"default", testAccount} {

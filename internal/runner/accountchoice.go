@@ -252,11 +252,15 @@ func (r *run) checkStageAccount(ctx context.Context, stage string) string {
 	// not answer it, so the walk stops the run here rather than switching to a
 	// credential this container does not hold.
 	if own := claudeAccountOf(r.spec.OAuthToken); own != claudeAccountOf(name) {
-		return fmt.Sprintf("the stage's account under claude_account_auto is %q, and this run's own credential is %q: a run holds one account's token — mounted into its job before the run starts, or, in a local run, the one CLAUDE_CODE_OAUTH_TOKEN in its environment — so a stage of it is served by that account and no other. The run stops rather than running this stage as an account its own job does not hold — the record would name an account that did not answer it, and the account's own allow_repos is what bounds which repositories may use its token. Choosing an account per stage needs a job (or a credentials service) that holds the accounts the walk reaches, which this release does not deploy",
-			selectedName(name), selectedName(r.spec.OAuthToken))
+		return accountHeldRefusal(selectedName(name), selectedName(r.spec.OAuthToken))
 	}
 	r.recordStageAccount(stage, name)
 	return ""
+}
+
+// accountHeldRefusal is one line because a halt detail is read at a glance.
+func accountHeldRefusal(stage, held string) string {
+	return fmt.Sprintf("claude_account_auto picks %q, but this run holds %q only; the project's allow_repos bounds its token. Name one account.", stage, held)
 }
 
 // recordStageAccount writes the account a stage's attempt is served by into

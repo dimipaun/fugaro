@@ -400,7 +400,7 @@ func TestMemberOutsideAllowDataToSkipped(t *testing.T) {
 	if member.Name != "" || reason == "" {
 		t.Fatalf("a pool whose only member this repository is not admitted to served the stage: %+v", member)
 	}
-	for _, want := range []string{"foreign", "or-foreign", "allow_data_to"} {
+	for _, want := range []string{"foreign", "or-foreign", "allow_repos"} {
 		if !strings.Contains(reason, want) {
 			t.Errorf("the refusal does not say %q: %s", want, reason)
 		}
@@ -743,7 +743,7 @@ func TestThePublishedNodeIsThePoolTheRunWalks(t *testing.T) {
 		t.Errorf("the member is read as type %q, want the node's own credential definition of it (%q): the type is what decides which path serves the member",
 			member.Type, config.CredentialTypeOpenRouter)
 	}
-	if !strings.Contains(log.String(), "or-foreign") || !strings.Contains(log.String(), "allow_data_to") {
+	if !strings.Contains(log.String(), "or-foreign") || !strings.Contains(log.String(), "allow_repos") {
 		t.Errorf("the member this repository may not be given was not recorded as the skipped one: %q", log.String())
 	}
 
@@ -756,7 +756,7 @@ func TestThePublishedNodeIsThePoolTheRunWalks(t *testing.T) {
 	if member.Name != "" || reason == "" {
 		t.Fatalf("a pool none of whose members this repository may be given served the stage: %+v", member)
 	}
-	for _, want := range []string{"acme-pair", "or-foreign", "or-primary", "allow_data_to"} {
+	for _, want := range []string{"acme-pair", "or-foreign", "or-primary", "allow_repos"} {
 		if !strings.Contains(reason, want) {
 			t.Errorf("the refusal does not name %q: %s", want, reason)
 		}

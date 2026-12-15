@@ -1553,11 +1553,6 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 		}
 		return e.deployCredentialsService(ctx)
 	}
-	// The installation's record says the service is deployed, and this run's spec
-	// has to say the same: the block in this document is what the run that
-	// deployed the service left behind, and the config write that records it in
-	// the local config is the last step of that run.
-	e.specReviewJobsOfTheService()
 	_, err = e.writeCarriedCredentials(ctx, doc)
 	return err
 }
@@ -2458,44 +2453,7 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	if err := e.wd.WriteVars(doc); err != nil {
 		return userErr("writing the installation's %s: %v", infra.VarsFile, err)
 	}
-	// And this run's spec gains the review jobs of that same config, the
-	// implicit default job among them (infra's implicitReviewVariant, which the
-	// config's block is the opt-in of): the job this run's own apply creates,
-	// and what every later stage of the run plans the root from.
-	e.specReviewJobsOfTheService()
 	return nil
-}
-
-// specReviewJobsOfTheService replaces this run's review set with the one the
-// installation's own record describes: the set a config that HAS the
-// credentials service composes (credentialsServiceOptedIn). Both of its callers
-// stand in front of such an installation — the run that is deploying the block
-// and the run that found the block already in the installation's tfvars,
-// whatever the local config says — and the implicit default review job is the
-// member the config's own answer is missing.
-//
-// The spec is not a local detail: every prepare of the run rewrites the
-// installation root's tfvars FROM it (init.go), so a set composed from a config
-// that names no service plans that root without the job. Where the state holds
-// the job and the config does not — a run that died between the installation
-// root's apply and the config write that records the block, the only run that
-// creates it (init.go's writeConfig, the last step) — that plan is the job's
-// own destruction, RefuseProjectJobDeletes stops the whole update on it, and the
-// writer that would have repaired the spec sits downstream of the refusal: every
-// later run repeats it, under a message naming a profile that is not what is
-// missing. The carried branch is the one that reads the installation's record as
-// the fact it is.
-//
-// A config that cannot describe the set is not a reason to stop a run: the
-// review job is what is missing, and the next run composes it from the block it
-// finds.
-func (e *initEngine) specReviewJobsOfTheService() {
-	review, err := infra.ProjectReviewJobs(credentialsServiceOptedIn(e.lc), e.spec.RunsBucket, e.spec.EnableVertex)
-	if err != nil {
-		fmt.Fprintf(e.r.w, "the review jobs are not deployed: %v\n", err)
-		return
-	}
-	e.spec.ProjectReviewJobs = review
 }
 
 // credentialsServiceOptedIn is lc as the installation this run is about to
@@ -3258,21 +3216,12 @@ func newInstallation2Stage(e *initEngine) *engineStage {
 			// the reason the repository stage reads it that way too: a config
 			// this run cannot compose the default profile's job from must not
 			// stop a stage of a converging update.
-			//
-			// The shared project jobs are read again with them (S10): their
-			// image is the project's catalog default, and the images stage is
-			// what moves that — the entry is written on the base image the run
-			// started with, before the stage that pins this release's, so the
-			// first apply's jobs carry the image the run started with. The same
-			// lag, and the same apply to close it, as the scheduled jobs beside
-			// them.
 			next, err := installSpec(e.r.o, e.lc, e.r.withheld)
 			if err != nil {
 				return err
 			}
 			e.spec.CatalogCheck = next.CatalogCheck
 			e.spec.Reports = next.Reports
-			e.spec.ProjectJobs = next.ProjectJobs
 			// The profile jobs run the same default entry's image, so they lag
 			// the same way if left on the spec built before the pin.
 			e.spec.ProfileJobs = next.ProfileJobs
@@ -3314,17 +3263,6 @@ func newInstallation2Stage(e *initEngine) *engineStage {
 // so the two can never disagree about whether there is anything to do — the
 // disagreement that would leave a hop hand-written onto an older release where
 // it is while the credentials service beside it is current.
-//
-// The image is not the only thing this stage settles. The shared project jobs'
-// switch is read from the local config's per-repository records, and two
-// writers move them inside a run that applies the installation root: the
-// upgrade backfill (init.go's install, after that root's first apply) and the
-// repository stage's own record write. A run whose records have moved past the
-// jobs its spec holds has a grant to make that no later apply of this run would
-// otherwise make, and a launcher that reads the records live has already been
-// told to use it (ProjectJobsCredentialsServiceStale) — so that run answers with
-// an apply rather than the sentence, and the root is planned once more with the
-// switch re-derived (installRoot).
 func newCredentialsStage(e *initEngine) *engineStage {
 	// Declared before its literal, not with it: the run closure below reads
 	// the held set off the stage (Held), and a variable is not in scope
@@ -3355,18 +3293,6 @@ func newCredentialsStage(e *initEngine) *engineStage {
 				// stage may not answer "nothing to move" about either.
 				return ""
 			case stale:
-				return ""
-			case infra.ProjectJobsCredentialsServiceStale(e.spec.ProjectJobs, e.lc):
-				// The image is this release's and the run still has an apply to
-				// make: the records the shared project jobs' switch is read from
-				// moved after the last apply of this root — the upgrade backfill
-				// writes them at the end of the installation stage, and the
-				// repository stage writes the checkout it converges — so a
-				// profile the launcher now hands the service's address has no
-				// roles/run.invoker grant on it yet, and the run it is handed to
-				// halts at the front door (D143). This stage is the run's only
-				// further apply of the installation root, so the grant lands
-				// here or on a second `fugaro update`.
 				return ""
 			}
 			if write, _ := e.orchestratorVerdict(doc, image); write {
@@ -3518,27 +3444,8 @@ func heldServiceKeptSpec(spec infra.InstallationSpec, profiles []string) infra.I
 	for _, name := range profiles {
 		kept[name] = true
 	}
-	spec.ProjectJobs = withoutProfileJobs(spec.ProjectJobs, kept)
-	spec.ProjectReviewJobs = withoutProfileJobs(spec.ProjectReviewJobs, kept)
 	spec.CarriedProjectJobs = append(slices.Clone(spec.CarriedProjectJobs), profiles...)
 	return spec
-}
-
-// withoutProfileJobs is jobs less every entry whose profile is in kept. It is
-// nil when nothing is left, so the composed document omits the key rather than
-// writing an empty map.
-func withoutProfileJobs(jobs map[string]infra.ProjectJob, kept map[string]bool) map[string]infra.ProjectJob {
-	var out map[string]infra.ProjectJob
-	for name, job := range jobs {
-		if kept[job.Profile] {
-			continue
-		}
-		if out == nil {
-			out = make(map[string]infra.ProjectJob, len(jobs))
-		}
-		out[name] = job
-	}
-	return out
 }
 
 // catalogJobAwaitsItsBase reports whether the catalog check job is what this
