@@ -116,6 +116,18 @@ func doctorImageEnvCheck(job string, j *runapi.GoogleCloudRunV2Job) doctorCheck 
 	// OK with a Severity is what files a check as a measurement (doctorClassOf):
 	// nothing here is wrong, it is what doctor measured (F13).
 	c := doctorCheck{ID: "image-env-" + job, Severity: "info", OK: true}
+	if entry == "" && j != nil && j.Labels[gcp.LabelEntry] != "" {
+		_, newKey := env[runner.ImageNameEnv]
+		_, oldKey := env[runner.LegacyImageEntryEnv]
+		if !newKey && !oldKey {
+			// Deployed before the stamp: the runner reads no entry, so none of the image's variables reach a run.
+			return doctorCheck{ID: c.ID, Severity: "warning",
+				Problem: "this catalog job has no image stamp, so a run drops its image's variables",
+				Fix:     "run fugaro update"}
+		}
+		c.Problem = "this catalog job runs the installation's base image, so a run passes none of an image's own variables"
+		return c
+	}
 	if entry == "" {
 		c.Problem = "the job's image is not catalog-stamped — no project image_catalog entry chose it (a repository-built image, a job deployed before the stamp, or a project job, which runs the installation's base image) — so a run of it passes none of its image's own variables"
 		return c

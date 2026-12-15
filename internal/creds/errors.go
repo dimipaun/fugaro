@@ -67,6 +67,13 @@ type ExhaustedUntil struct {
 	// naming the credentials without a class, which is the shape before this
 	// field existed.
 	Earliest string
+	// LeaseOnly reports that the earliest credential carries no mark and only
+	// other runs' leases hold it, so the wait ends when they lapse or are freed.
+	// It is false for every other wait.
+	LeaseOnly bool
+	// Holders are those leases (a run's slug and id and a time, never a value);
+	// nil unless LeaseOnly.
+	Holders []Lease
 }
 
 func (e *ExhaustedUntil) Error() string {

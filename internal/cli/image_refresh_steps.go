@@ -70,14 +70,25 @@ func (r *initRun) refreshBase(ctx context.Context, e *initEngine, kinds []string
 	return nil
 }
 
+func (p *refreshPlan) loadLC(ctx context.Context) (*localcfg.Config, error) {
+	if p.load != nil {
+		return p.load(ctx, p.lcPath)
+	}
+	lc, err := localcfg.Load(p.lcPath)
+	if err != nil {
+		return nil, userErr("%s: %v", p.lcPath, err)
+	}
+	return lc, nil
+}
+
 // refreshReload re-reads the local config the base step wrote and computes
 // the repository's spec, as fugaro image build does without the
 // installation's outputs (a kind the local config has no base for stands in
 // with the release's, for the spec only).
 func refreshReload(ctx context.Context, p *refreshPlan) (*refreshTarget, error) {
-	lc, err := localcfg.Load(p.lcPath)
+	lc, err := p.loadLC(ctx)
 	if err != nil {
-		return nil, userErr("%s: %v", p.lcPath, err)
+		return nil, err
 	}
 	// Re-resolved strictly through the shared helper, against this
 	// freshly reloaded lc, rather than reused from p.cfg
@@ -101,9 +112,9 @@ func refreshReload(ctx context.Context, p *refreshPlan) (*refreshTarget, error) 
 // (R13) — so the file's parse and its git.base_branch answer are the ones the
 // plan already holds (p.cfg, p.sets).
 func refreshReloadView(ctx context.Context, p *refreshPlan) (*refreshTarget, error) {
-	lc, err := localcfg.Load(p.lcPath)
+	lc, err := p.loadLC(ctx)
 	if err != nil {
-		return nil, userErr("%s: %v", p.lcPath, err)
+		return nil, err
 	}
 	repoURL, err := p.view.repoURL()
 	if err != nil {

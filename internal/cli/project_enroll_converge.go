@@ -292,7 +292,7 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	// the refused workflow's Source: a resolution the resolver refused carries
 	// no source at all (reposViewWorkflowOf), so a branch on it would answer
 	// "the map" for every refusal, including the repository's own pin.
-	_, defs := reposViewWorkflowDefs(ctx, lc, plan.localKey)
+	_, defs, _ := reposViewWorkflowDefs(ctx, lc, plan.localKey)
 	for _, w := range row.Workflows {
 		if w.State == "" {
 			continue
@@ -1190,7 +1190,7 @@ func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepR
 	// stage the checkout's, which is the pair `fugaro update` takes the lock
 	// for. So this door takes it too — here, where the project is known and
 	// before the loop prepares anything.
-	unlock, err := r.lockWorkdirs(lc.GCPProject)
+	unlock, err := r.lockDoor(ctx, lc, true)
 	if err != nil {
 		return nil, err
 	}

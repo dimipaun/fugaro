@@ -343,7 +343,7 @@ func TestResumesValidation(t *testing.T) {
 		want string
 	}{
 		{"no follow-up", func(s *Spec) { s.Branch, s.PR, s.PreviousRun = "", 0, "" },
-			"resumes needs branch, pr and previous_run"},
+			"resumes needs branch and previous_run"},
 		{"another run than the chain", func(s *Spec) { s.PreviousRun = "20260925-000000-0000" },
 			"a resumed run picks up the pause of the run it continues"},
 		{"not a run id", func(s *Spec) { s.Resumes = "the-last-one" }, "is not a run ID"},

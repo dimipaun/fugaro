@@ -118,14 +118,14 @@ func (r *run) imageServices() string {
 }
 
 // egressEntry is the catalog entry whose egress list applies to this run (R7).
-// A project job's entry is its own identity's — empty on a run in no project job, which then reaches nothing — and a per-repository
-// workflow job's is the stamp the deploy wrote (imageNameStamp): the old name
-// the deploy has written since D1371 read first, so the image's own ENV of the
-// new name can never stand in for it, falling back to the new name only on a
-// job redeployed past the rename. It is never the image's own ENV, which a
-// repository's Dockerfile could forge, and never a launch stamp: on a project
-// job the environment carries no stamp and the job's name is the entry
-// (infra/projectjobs.go, projectJobEnv).
+// A project job's entry is its own identity's, empty on a run in no project
+// job, which then reaches nothing; a profile job's environment carries the
+// same entry as its stamp, but the identity is what is read here. A
+// per-repository workflow job's is the stamp the deploy wrote (imageNameStamp):
+// the old name the deploy has written since D1371 read first, so the image's
+// own ENV of the new name can never stand in for it, falling back to the new
+// name only on a job redeployed past the rename. It is never the image's own
+// ENV, which a repository's Dockerfile could forge, and never a launch stamp.
 func (r *run) egressEntry() string {
 	if _, project := r.projectJob(); project {
 		return r.job.Entry

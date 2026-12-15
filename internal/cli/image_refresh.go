@@ -92,6 +92,13 @@ type refreshOptions struct {
 	// resolves the repository, its fugaro.yaml and its origin from it instead of
 	// from a directory. dir and view are never both set.
 	view *refreshView
+	// pulled is the run driving this refresh, when one does: the config the
+	// refresh selects, or reads from the view, gets that run's pulled project
+	// keys in place and the document is not read again.
+	pulled *initRun
+	// overlay, set by runImageRefresh, puts the agent's view on the local config
+	// preflight selected, so the plan is made from what a converge applies.
+	overlay func(*localcfg.Config)
 	// door is the door this refresh runs under, empty for the command itself:
 	// the converge runs the refresh as one of its own steps
 	// (init_checkout_upgrade.go's stepCtx), and a step of `fugaro update`'s
@@ -226,7 +233,10 @@ type refreshPlan struct {
 	// FileSetsBaseBranch), which is what the spec of a repository read from the
 	// project is built with: there is no second resolution to read it off, so
 	// the plan carries the answer (U4).
-	sets             *bool
+	sets *bool
+	// load is the loader of the local config steps 3 and 4 re-read (loadView);
+	// nil reads the file.
+	load             func(ctx context.Context, path string) (*localcfg.Config, error)
 	workflows, kinds []string
 	// want[kind] is the reference the kind's builds move to, and is set
 	// only when that reference is already known offline: the entry the
@@ -352,6 +362,9 @@ func refreshPreflight(ctx context.Context, o refreshOptions, iopts *initOptions)
 		lc, lcPath, old = m.lc, m.lcPath, m.lcOld
 	} else if lc, lcPath, old, err = loadRepoConfig(ctx, iopts, root); err != nil {
 		return nil, err
+	}
+	if o.overlay != nil {
+		o.overlay(lc)
 	}
 	for _, c := range preflight.Environment(os.Getenv, lc.GCPProject) {
 		if !c.OK {
@@ -673,6 +686,7 @@ type refreshSteps struct {
 }
 
 var newRefreshSteps = func(r *initRun, e *initEngine, p *refreshPlan) refreshSteps {
+	p.load = r.loadView
 	return refreshSteps{
 		base: func(ctx context.Context) error { return r.refreshBase(ctx, e, p.kinds) },
 		reload: func(ctx context.Context) (*refreshTarget, error) {
@@ -705,6 +719,24 @@ func refreshAnchorNote(ctx context.Context, w io.Writer, root, here string, lc *
 // this literal cannot drift from it.
 func refreshInitOptions(o refreshOptions) *initOptions {
 	return &initOptions{cloud: o.cloud, imageSource: o.imageSource, expectDigests: o.expectDigests, yes: o.yes, ask: o.ask, door: o.door}
+}
+
+// lockRefreshDoor takes the locks of the command's own refresh. A refresh a
+// converge drives (it hands its own writer) runs under that run's lease, which
+// a second one would find held and which its release would give back (F25).
+func (r *initRun) lockRefreshDoor(ctx context.Context, lc *localcfg.Config, o refreshOptions) (func(), error) {
+	if o.out != nil {
+		return func() {}, nil
+	}
+	r.leaseCommand = "fugaro image refresh"
+	// lockDoor and not lockTheDoor: a refresh runs no Terraform, so it must not
+	// newly need the binary.
+	unlock, err := r.lockDoor(ctx, lc, true)
+	if err != nil {
+		// As written: the stop message would carry the refusal past a line.
+		return nil, &refusedAsIs{err}
+	}
+	return unlock, nil
 }
 
 func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
@@ -765,6 +797,16 @@ func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 	}
 	var p *refreshPlan
 	var err error
+	if o.view == nil {
+		o.overlay = func(lc *localcfg.Config) {
+			if o.pulled != nil {
+				r.adoptView(o.pulled, lc)
+				return
+			}
+			r.pullAgentView(lc)
+			r.lc = lc
+		}
+	}
 	if o.view != nil {
 		// A refresh for a repository the caller read from the project: no
 		// working directory is its screen (R6, R10).
@@ -780,7 +822,15 @@ func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 	if o.onPlan != nil {
 		o.onPlan(p.snapshot())
 	}
+	if o.pulled != nil {
+		r.adoptView(o.pulled, p.lc)
+	}
 	r.setProject(p.lc)
+	unlock, err := r.lockRefreshDoor(ctx, p.lc, o)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	// The spec of the door this refresh runs under: installSpec is
 	// installOptions for the command's own door (a refresh that is nobody's
 	// step carries nothing), and the carry of a default profile the config can

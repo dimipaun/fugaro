@@ -602,6 +602,7 @@ func TestPolicyPublishInAnAgentSessionRefusesAWidenedFollowup(t *testing.T) {
 		t.Fatalf("the owner's own publish was refused: %v\n%s", err, out)
 	}
 	rewriteProjectConfig(t, f, "followup:\n  trusted: [\""+followupLocalTrusted+"\"]\n")
+	withStorageEndpoint(t, f)
 	before := nodeOf(t, f.db)
 	t.Setenv("CLAUDECODE", "1")
 	out, errOut, err := executeStdin(t, "", "project", "policy", "publish")

@@ -94,20 +94,30 @@ var sharedJobProviders = []string{"github", "bitbucket"}
 // image of its own, and an entry's image is the reference the catalog build
 // pushes it to (repoCtx.catalogImage's rule, written once below).
 func projectJobImage(lc *localcfg.Config) (string, error) {
+	image, _, err := projectJobSelection(lc)
+	return image, err
+}
+
+// projectJobSelection is projectJobImage with the catalog entry the selection
+// chose beside it: empty when the job runs the base image.
+func projectJobSelection(lc *localcfg.Config) (image, entry string, err error) {
 	host, err := RegistryHost(lc)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	base := lc.BaseImage(config.BaseKind)
 	sel, err := catalog.JobImage(catalog.ImageRequest{Catalog: lc.ImageCatalog, Backend: catalog.Backend(lc.Backend())})
 	if err != nil {
-		return "", userErr("the project's image for its shared jobs: %v", err)
+		return "", "", userErr("the project's image for its shared jobs: %v", err)
+	}
+	if sel.Source == catalog.SourceCatalog {
+		entry = sel.Entry.Name
 	}
 	return sel.Image(catalog.Images{
 		Base:    base,
 		Repo:    base,
 		Catalog: func(e config.Entry) string { return catalogEntryImage(host, gcp.SharedRegistryRepoID(), e) },
-	}), nil
+	}), entry, nil
 }
 
 // ProjectJobImage is projectJobImage for a caller outside this package: the
