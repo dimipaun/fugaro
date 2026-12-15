@@ -1057,7 +1057,14 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 		return err
 	}
 	defer env.Close()
-	stages, err := reposEnrolmentRunStages(ctx, cmd, run, lc, plan.path, plan.old)
+	// The file as the enrolment just wrote it: the stages' write compares against
+	// it, and an older copy makes them re-read the file and drop what only the
+	// run's own preamble holds in memory.
+	cur, err := os.ReadFile(plan.path)
+	if err != nil {
+		return userErr("reading %s: %v", plan.path, err)
+	}
+	stages, err := reposEnrolmentRunStages(ctx, cmd, run, lc, plan.path, cur)
 	if err != nil {
 		// The steps this command wrote to the record are still owed, every one of
 		// them, and the sentence that finishes them goes beside the stage's own

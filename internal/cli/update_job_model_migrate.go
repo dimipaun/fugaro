@@ -241,6 +241,12 @@ func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModel
 	if len(fresh) == 0 {
 		return
 	}
+	if o.noBuild {
+		for _, en := range fresh {
+			r.warn(fmt.Sprintf("the entry %s is not built: run %s image build %s", en.Name, selfCommand(), en.Name))
+		}
+		return
+	}
 	// Every nested command and its own flag set is built before the first
 	// goroutine starts: pflag's AddFlag writes the *Flag it is handed, and the
 	// flags handed to it here are the run's own (rebuildCatalog's own reason).

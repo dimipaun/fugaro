@@ -48,6 +48,9 @@ func TestUpdateAfterReposAddPlansNoDelete(t *testing.T) {
 	if _, errOut, err := r.enrol(t, enrolRepo); err != nil {
 		t.Fatalf("enrol: %v\n%s", err, errOut)
 	}
+	if disk, err := os.ReadFile(r.cfg); err != nil || !strings.Contains(string(disk), "profiles:") || !strings.Contains(string(disk), "standard:") {
+		t.Errorf("the local config on disk holds no default profile after add (%v):\n%s", err, disk)
+	}
 	added := profileJobNames(t)
 	// The update stops on the repository's own secret, after the installation stage this test reads.
 	if _, _, err := executeStdin(t, "aurora\n", "update"); err != nil {
@@ -65,7 +68,7 @@ func TestUpdateAfterReposAddPlansNoDelete(t *testing.T) {
 // profile-job launcher reads is written by the enrolment too, so the apply and
 // the node it publishes carry what the update after it would write.
 //
-// Mutation (run, restore): guard migrateJobModelImages on the update door alone.
+// Mutation (run, restore): guard migrateJobModelImages on the update door alone, or drop the noBuild return in startJobModelBuilds; or pass plan.old to the stages.
 func TestReposAddDoorMapsWorkflowImagesLikeUpdate(t *testing.T) {
 	r := newInitRig(t)
 	e := repoJobImagesEngine(t, r)
@@ -73,11 +76,15 @@ func TestReposAddDoorMapsWorkflowImagesLikeUpdate(t *testing.T) {
 	e.r.res.Outputs = nil
 	useJobModelRepos(t, jobModelView("bitbucket", "acme/app", jobModelDockerfileYAML,
 		map[string]string{"docker/web.Dockerfile": jobModelDockerfile}))
-	recordJobModelBuilds(t)
+	built := recordJobModelBuilds(t)
+	e.r.o.noBuild = true
 
 	e.migrateJobModelImages(t.Context())
 
 	if got := e.lc.WorkflowImages["bitbucket/acme/app/web"]; got == "" {
 		t.Errorf("the enrolment mapped no workflow: %v", e.lc.WorkflowImages)
+	}
+	if got := built(); len(got) != 0 {
+		t.Errorf("the enrolment started the builds %v: the first build is update's billable step", got)
 	}
 }
