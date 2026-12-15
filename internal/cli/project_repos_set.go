@@ -18,13 +18,18 @@ import (
 )
 
 // This file is D1173's writer for the two shapes a bare scalar cannot express
-// (docs/config-management/spec.md §3.4): a job profile's block — the seven keys
-// the registry spells `job_profiles.*` (internal/settings/registry.go:647) and
-// this machine's project config spells `profiles.*` — and a repository's
+// (docs/config-management/spec.md §3.4): a job profile's block — the keys the
+// registry spells `job_profiles.*` (internal/settings/registry.go:647) and this
+// machine's project config spells `profiles.*` — and a repository's
 // `workflows` selection. Both are entries of an object list addressed by NAME
 // and never by position (D1163), and both are written into the local project
 // config, the file `fugaro project policy publish` builds the node from (the
 // profiles) and `fugaro doctor` reads a repository's selection out of.
+//
+// A profile's `allow_repos` is retired (D4190): admission is the project's own
+// allow_repos, so the flag is off the help and refused — except for a profile
+// that mounts `bitbucket-token`, whose own exact list the decoder still
+// requires (F16), which is the one write this command keeps for it.
 //
 // The `repos.*` scalars and lists are NOT here: D1173 hands them to the generic
 // writer, so they are `fugaro settings set repos.<owner/name>.<key>` — the same
@@ -38,9 +43,9 @@ import (
 // compare-and-swap), read through the managed gate exactly as `settings set` is
 // (settingsManagedStep, gate.recorded) and held against the file's own loader
 // first (settingsReparse). It is SEC for the gate's reason: a profile carries
-// `secrets` and `allow_repos`, the lists a run's mounts and its admission are
-// decided by, so a coding agent's session is refused this write — by the gate
-// in a managed project, and by the settings path's own fence everywhere else.
+// `secrets`, the list a run's mounts are decided by, so a coding agent's
+// session is refused this write — by the gate in a managed project, and by the
+// settings path's own fence everywhere else.
 
 func newProjectReposSetCmd() *cobra.Command {
 	var o projectReposSetOptions
@@ -52,7 +57,7 @@ machine's project config:
 
     fugaro project repos set acme/app --workflows web,docs
     fugaro project repos set --job-profile gpu --provider github --cpu 4 \
-        --memory 8Gi --timeout-class 12h --secrets acme-db --allow-repos acme/app
+        --memory 8Gi --timeout-class 12h --secrets acme-db
 
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
@@ -62,8 +67,8 @@ list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
 A job profile is what a Cloud Run job is deployed as, addressed by name
-(D1163): the seven keys are provider, cpu, memory, timeout_class, secrets,
-allow_repos and claude_accounts, and the flags below write them. The block is
+(D1163): the keys are provider, cpu, memory, timeout_class, secrets and
+claude_accounts, and the flags below write them. The block is
 created when the config does not hold one under that name, and a NEW profile
 must name its own --provider: a profile with no provider is one no job of it can
 be deployed, and fugaro project policy publish refuses such a policy.
@@ -83,7 +88,7 @@ The write and the publish are one act, through the same chain fugaro settings
 set runs for a key it writes: the keys land in this machine's project config and
 the policy node they are served from is published by this same command, so no
 second command is needed. A repository's workflows selection is a key the
-generic writer spells too; a profile's seven keys are not, and the generic path
+generic writer spells too; a profile's keys are not, and the generic path
 refuses them and names this command's family instead (D853). --no-apply saves
 the write and leaves the publish to fugaro apply.
 
@@ -102,7 +107,8 @@ managed project by that project's gate.`,
 	f.StringVar(&o.memory, "memory", "", "profiles.NAME.memory: the Cloud Run memory the job is deployed with, e.g. 4Gi")
 	f.StringVar(&o.timeoutClass, "timeout-class", "", "profiles.NAME.timeout_class: the job's task timeout as a duration, e.g. 6h or 90m")
 	f.StringSliceVar(&o.secrets, "secrets", nil, "profiles.NAME.secrets: the Secret Manager names the profile's job mounts, comma-separated; the list is written whole")
-	f.StringSliceVar(&o.allowRepos, "allow-repos", nil, "profiles.NAME.allow_repos: the repositories the profile serves, comma-separated; the list is written whole")
+	f.StringSliceVar(&o.allowRepos, "allow-repos", nil, "retired: a profile's allow_repos no longer limits which repositories it serves, so the flag is refused; kept off the help for the one profile that still needs it, one mounting bitbucket-token, whose exact list the decoder requires")
+	_ = f.MarkHidden("allow-repos")
 	f.StringSliceVar(&o.claudeAccounts, "claude-accounts", nil, "profiles.NAME.claude_accounts: the Claude accounts the profile serves, comma-separated; the list is written whole")
 	f.StringSliceVar(&o.workflows, "workflows", nil, "repos.REPO.workflows: which of the repository's own workflows this project runs, comma-separated; the selection is written whole")
 	f.BoolVar(&o.ask, "ask", false, "in a project whose marks say it is managed, ask the confirmation this write would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed")
@@ -150,12 +156,26 @@ type projectReposMember struct {
 	list []string
 }
 
+// projectReposAllowReposRetired is the refusal a profile's retired allow_repos
+// gets (D4190, F6): admission is the project's own allow_repos now, and the
+// command that admits a repository is `project repos add`. It names no profile,
+// because the flag is the profile's own and the sentence is the same whichever
+// name it addresses.
+const projectReposAllowReposRetired = "a profile's allow_repos is retired: admit repositories with fugaro project repos add"
+
 // runProjectReposSet is `project repos set`: the shape is the flags', and each
 // shape's own function writes it.
 func runProjectReposSet(cmd *cobra.Command, args []string, o projectReposSetOptions) error {
 	sel, lc, err := settingsAimedSelection(settingsWriteOptions{project: o.project, config: o.config})
 	if err != nil {
 		return err
+	}
+	// A profile's allow_repos is retired, and the refusal comes before either
+	// shape reads or writes anything. The one profile it is kept for is one that
+	// mounts bitbucket-token: the decoder still requires its own exact list
+	// (F16), so that write is the flag's only remaining use.
+	if cmd.Flags().Changed("allow-repos") && !projectReposProfileMountsBitbucket(cmd, lc, o) {
+		return userErr(projectReposAllowReposRetired)
 	}
 	target := settingsTarget{layer: settingsLayerLocal, kind: settingsDocLocal, path: sel.Path, project: lc.Name}
 	if o.jobProfile == "" {
@@ -168,7 +188,7 @@ func runProjectReposSet(cmd *cobra.Command, args []string, o projectReposSetOpti
 		return userErr("--job-profile addresses a job profile by name, so it takes no repository argument: `fugaro project repos set %s --workflows web` writes that repository's selection and `fugaro project repos set --job-profile NAME --provider github` writes a profile", quoteWord(args[0]))
 	}
 	if len(o.workflows) > 0 {
-		return userErr("--workflows is a repository's selection and --job-profile names a job profile: a profile's keys are --provider, --cpu, --memory, --timeout-class, --secrets, --allow-repos and --claude-accounts, and `fugaro project repos set owner/name --workflows web,docs` writes the selection")
+		return userErr("--workflows is a repository's selection and --job-profile names a job profile: a profile's keys are --provider, --cpu, --memory, --timeout-class, --secrets and --claude-accounts, and `fugaro project repos set owner/name --workflows web,docs` writes the selection")
 	}
 	return runProjectReposSetProfile(cmd, o, sel, lc, target)
 }
@@ -186,7 +206,7 @@ func runProjectReposSetProfile(cmd *cobra.Command, o projectReposSetOptions, sel
 		return err
 	}
 	if len(members) == 0 {
-		return userErr("--job-profile %s writes the block's keys and none was named: name at least one of --provider, --cpu, --memory, --timeout-class, --secrets, --allow-repos and --claude-accounts (the block is what `fugaro settings` reads and `fugaro project policy publish` publishes)", pluginwire.Printable(name))
+		return userErr("--job-profile %s writes the block's keys and none was named: name at least one of --provider, --cpu, --memory, --timeout-class, --secrets and --claude-accounts (the block is what `fugaro settings` reads and `fugaro project policy publish` publishes)", pluginwire.Printable(name))
 	}
 	// A name the config does not define is a profile this write CREATES, and a
 	// profile is whole only with its provider: the key is required by the
@@ -300,12 +320,10 @@ func projectReposEntry(lc *localcfg.Config, canon string) (string, bool) {
 // A flag that WAS given and names nothing is refused rather than written. An
 // empty value is a value — it is what the file then holds and what every run
 // reads — and for the lists it is worse than that: a whole-list write with no
-// members leaves the key out, and an absent key is a different fact (an absent
-// profiles.NAME.allow_repos is the project's own allow_repos, which widens the
-// profile to every repository the project enrolls). profiles.* is in neither the
-// generic allowlist nor its prefixes, so this command is the only thing that
-// writes one, and the one direction it must not move is this one. The workflows
-// shape refuses the same input (--workflows "").
+// members leaves the key out, and an absent key is a different fact. profiles.*
+// is in neither the generic allowlist nor its prefixes, so this command is the
+// only thing that writes one, and the one direction it must not move is this
+// one. The workflows shape refuses the same input (--workflows "").
 func projectReposProfileMembers(cmd *cobra.Command, o projectReposSetOptions) ([]projectReposMember, error) {
 	f := cmd.Flags()
 	var out []projectReposMember
@@ -350,7 +368,7 @@ func projectReposProfileMembers(cmd *cobra.Command, o projectReposSetOptions) ([
 			empty = empty || strings.TrimSpace(v) == ""
 		}
 		if empty {
-			return nil, userErr("--%s names profiles.NAME.%s whole, one member per name, and this list has an empty member: a list with nothing in it is not what this flag can write — the key would leave the file, and an absent key is another fact entirely (an absent profiles.NAME.allow_repos is the project's own allow_repos, which widens the profile to every repository the project enrolls). Name the members that stay",
+			return nil, userErr("--%s names profiles.NAME.%s whole, one member per name, and this list has an empty member: a list with nothing in it is not what this flag can write — the key would leave the file, and an absent key is another fact entirely. Name the members that stay",
 				l.flag, l.field)
 		}
 		out = append(out, projectReposMember{field: l.field, path: l.field, list: l.values})
@@ -430,6 +448,22 @@ func projectReposSetList(data []byte, path []string, wanted []string) ([]byte, e
 		}
 	}
 	return out, nil
+}
+
+// projectReposProfileMountsBitbucket reports whether the profile --job-profile
+// addresses mounts the Bitbucket token once this write lands: the file's own
+// secrets, or the flag's list when --secrets was given. It is the one profile a
+// retired --allow-repos is still accepted for, because the decoder requires
+// such a profile to write its own exact list (F16, validBitbucketProfile).
+func projectReposProfileMountsBitbucket(cmd *cobra.Command, lc *localcfg.Config, o projectReposSetOptions) bool {
+	if o.jobProfile == "" {
+		return false
+	}
+	secrets := lc.Profiles[o.jobProfile].Secrets
+	if cmd.Flags().Changed("secrets") {
+		secrets = o.secrets
+	}
+	return slices.Contains(secrets, config.BitbucketSecret)
 }
 
 // projectReposProfileNames is the profiles the config defines, for a refusal
