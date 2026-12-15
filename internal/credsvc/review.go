@@ -1,29 +1,17 @@
 package credsvc
 
-// The review class (C3.9a): the third kind of caller this service admits, the
-// repository table that pairs it with a run, and the claim rule that makes a
-// run identity a review one (docs/c39-review-identity/spec.md §2, §3).
+// The caller classes and the claim rule that makes a run identity a review
+// one (docs/c39-review-identity/spec.md §3.3). A review run is placed by its
+// run identity's claims, not by a class of its own.
 //
-// The review-only variant (docs/cloud-senior-review/ CSR7) is one job per
-// (profile, account) of the published policy, whose account names no
-// repository at all, so the pairing is the account's admission to the
-// repository the run identity names (spec §3.2).
-//
-// This file is SECURITY-SENSITIVE and is reviewed as such. It holds the class
-// the rest of the package branches on, the pairings that resolve a caller's
-// repository from the run identity's own signed name, and the one admission
-// check the pairing makes — which is the cascade's own (admittedAccounts), not
-// a second spelling of it.
+// This file is SECURITY-SENSITIVE and is reviewed as such.
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -47,20 +35,6 @@ const (
 	// workspace's routes read the member the account resolved to and not the
 	// class.
 	ClassMemberJob JobClass = "member"
-	// ClassReview is the review-only variant of a project job, per
-	// (profile, account): admitted to the mint, the sign and the model path
-	// for its own account only, and refused everywhere else (spec §2.1).
-	//
-	// Its account names the ONE credential a call of the class is offered
-	// (reviewCandidates), and that is what serves the call today: the class
-	// reads the account to CHOOSE a credential, and the class's offering is
-	// decided in cascade.go's arm and nowhere else. Reconciliation F47 is that
-	// this class reach a model the way a run does — the model path's answer for
-	// the run identity's repository, walked from the project's routing table —
-	// and that walk is CS1's, whose own arm in cascade.go replaces the one
-	// below; until it lands, a review job reaches a model no differently from
-	// today.
-	ClassReview JobClass = "review"
 	// ClassProfileJob is the ONE service account every profile job of an
 	// installation runs as (spec item 5, C-RS's ProfileJobAccount, J2a): the
 	// class F4's and F25's whole point, because the account proves only that
@@ -76,166 +50,6 @@ const (
 	// own derivation).
 	ClassProfileJob JobClass = "profile"
 )
-
-// ReviewJobName is the review-only variant's Cloud Run job name for one
-// (profile, provider, account) of the published policy's profiles. It is
-// gcp.ProjectJobName's own derivation over the variant's axis, so the variant
-// is one job per (profile, account) exactly as the coding job is, and its name
-// cannot collide with the coding job's.
-//
-// The suffix is config.ReviewVariantSuffix's, one value named once, so the
-// service and the deployer (internal/infra/projectjobs.go) cannot spell the
-// variant's names differently.
-func ReviewJobName(profile, provider, account string) string {
-	return gcp.ProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
-}
-
-// ReviewServiceAccountID is the review-only variant's service account ID, the
-// name ReviewJobName's job runs as.
-func ReviewServiceAccountID(profile, provider, account string) string {
-	return gcp.ProjectServiceAccountID(profile, provider, account+config.ReviewVariantSuffix)
-}
-
-// ReviewJobAccount is one review job: the service account it runs as, and the
-// credential a call it makes is served by.
-//
-// The two are different names of the same thing. Email is what the caller is
-// verified as — the account Cloud Run minted its ID token for, derived from
-// the (profile, provider, account) triple. Account is what the *published
-// admissions* speak: the name the shared node's accounts block is keyed by,
-// which is the name the pairing looks the caller up under and the name of the
-// ONE credential a review call is offered — a tier-A account's name, or one of
-// the account axis's two values that name no account at all: the sentinel
-// config.AnthropicKeyAccount, which names the project's own Anthropic API key
-// and the bundle's tier-B entry, and config.ProviderKeyAccount, which names the
-// project's provider key (docs/api-key-review, D1417 and AK6a). A caller cannot
-// write either.
-//
-// The row's second half is the credential and not an admission only, which is
-// where F47's shape is not yet reached: what would serve a call of the class is
-// the model path's answer for the run identity's repository, and that walk is
-// CS1's (ClassReview).
-type ReviewJobAccount struct {
-	// Email is the review job's service account, in the spelling the
-	// deployment configured (AuthConfig.ReviewJobAccounts folds it for
-	// matching and keeps this spelling for the identity and the audit line).
-	Email string
-	// Account is the account-axis value as the policy's accounts block spells
-	// it. It is never empty: the axis spells the default account as the empty
-	// string (config.ProjectJobAccounts) and the admissions spell it
-	// config.DefaultClaudeAccount. It is a Claude account's name, or one of the
-	// axis's two non-account values (config.AnthropicKeyAccount for the
-	// project's own key, config.ProviderKeyAccount for the project's provider
-	// key), neither of which is an account.
-	Account string
-}
-
-// ReviewJobAccountsFor computes the service accounts of the installation's
-// review-only jobs: one per (profile, provider, account) the published policy
-// publishes, derived exactly as CSR7 deploys them
-// (ReviewServiceAccountID over config.ProjectJobAccounts' axis, the one
-// function the deployer, the launcher and the runner share for a profile's job
-// set).
-//
-// Its shape is fail-closed:
-// the set is computed from the *published policy* rather than listed, so an
-// installation that publishes no profile for an account derives no review job
-// for it, and an account the service admits is an account the deployer created.
-// TestReviewAccountsAreTheNamesProjectJobsDeploys builds one installation both
-// ways and requires the two answers to agree, and TestSharedAndReviewSetsAreDisjoint
-// requires the two classes not to overlap — an account in both would be refused
-// everywhere (verifyJob) and the review job could never mint. What the
-// deployment holds and this derivation cannot is the implicit default job of an
-// installation with no profiles at all (the paragraph after the axis's
-// non-account values): the two sides agree over the profile-derived variants, and
-// that one row is the deliberate difference.
-//
-// The account name is the one the admissions speak, and the axis spells the
-// default account as the empty string: that mapping is
-// config.ProjectJobTokenAccount's, spelled here because the review job holds
-// no token of its own to join (the variant mounts nothing under O1 — its model
-// calls come here).
-//
-// The axis's two non-account values (config.AnthropicKeyAccount,
-// config.ProviderKeyAccount) ride this loop like every other axis value: a
-// profile that names one has a review-only variant the installation deploys for
-// it, so the value is a review job whose ONE offered credential is the bundle
-// entry the pairing looks up under that value rather than an account's token —
-// which is exactly what this class is (D1417, and AK6a for the second value).
-//
-// It is the POLICY side of the deployed set and not the set the service starts
-// with: AuthConfig.ReviewJobAccounts is the deployment's OWN table, the rows the
-// installation's tfvars write into the service's environment
-// (internal/infra's ProjectReviewJobs rendered as FUGARO_REVIEW_JOB_ACCOUNTS,
-// internal/cli's credentialsServiceReviewJobAccounts), because this service
-// builds its configuration from its environment and reads no policy (D143).
-// The two agree over every profile-derived variant, and they differ by ONE row
-// on purpose: an installation that has opted into the service and declares no
-// profile at all deploys the single implicit default review job (internal/infra's
-// implicitReviewVariant, the owner's requirement of 2026-11-13), whose triple no
-// published profile states — so the deployment admits a caller of that job and
-// this derivation, which reads profiles, cannot name it. What the row buys the
-// caller is one gate further in, and that gate is the whole of what the row is
-// worth: the pairing still requires the account to be admitted to the run
-// identity's repository by the policy's own admissions (pairReview), which the
-// runner places that job against and piece 2 of C1 carried
-// (TestPairReviewAdmitsTheDefaultAccountWithNoProfiles, and the runner's
-// the runner's placement). A profile-less project admits the
-// default account through the accounts block its own publish derives from the
-// repository's claude_accounts, so no row of this table ever admits a caller on
-// its own.
-func ReviewJobAccountsFor(p *projectpolicy.Policy, gcpProject string) []ReviewJobAccount {
-	if p == nil {
-		return nil
-	}
-	var out []ReviewJobAccount
-	for _, name := range p.ProfileNames() {
-		pr, err := p.ProfileFor(name)
-		if err != nil {
-			// A profile the policy itself cannot read is not a review job.
-			// Decode refuses one, so this is unreachable through a published
-			// node, and a reader that cannot be given a bad profile must not
-			// invent an account name from it.
-			continue
-		}
-		for _, account := range config.ProjectJobAccounts(pr.JobProfile) {
-			out = append(out, ReviewJobAccountFor(name, pr.Provider, account, gcpProject))
-		}
-	}
-	slices.SortFunc(out, func(a, b ReviewJobAccount) int { return cmp.Compare(a.Email, b.Email) })
-	return slices.Compact(out)
-}
-
-// ReviewJobAccountFor derives ONE review job's row from the triple that names
-// it — the same derivation ReviewJobAccountsFor makes for every profile the
-// published policy holds, over the triple a *deployment* configured
-// (internal/cli's credentialsServiceConfig reads the installation module's
-// FUGARO_REVIEW_JOB_ACCOUNTS document, whose rows are exactly these three
-// fields, because the service reads no policy at its start-up).
-//
-// It is one function and not two spells of the same names on purpose: the
-// account a service admits has to be the account the deployer created
-// (docs/c39-review-identity/spec.md §2.2's one derivation), and the two callers
-// above are the deployment's document and the published policy — a second
-// spelling of ReviewServiceAccountID or of the email shape would be a service
-// that admits an account nobody deployed, or, worse, refuses the one that
-// exists.
-//
-// The account segment is config.ReviewVariantAccount's mapping of the axis's
-// value — the axis spells the default account as the empty string
-// (config.ProjectJobAccounts) and the variant, and the admissions, spell it
-// config.DefaultClaudeAccount — and it is that function rather than a second
-// `if` here because it is the mapping the deployer builds the variant's name
-// with and the one the pairing looks a review caller up under. The variant
-// mounts no token of its own to join (O1), which is why this is not
-// config.ProjectJobTokenAccount's.
-func ReviewJobAccountFor(profile, provider, account, gcpProject string) ReviewJobAccount {
-	name := config.ReviewVariantAccount(account)
-	return ReviewJobAccount{
-		Email:   serviceAccountEmail(ReviewServiceAccountID(profile, provider, name), gcpProject),
-		Account: name,
-	}
-}
 
 // ReviewOf holds a verified run identity to the review claim rule (spec §3.3):
 // it pushes nothing and it reviews at least one pull request.
@@ -334,28 +148,6 @@ func mintPermissions(id Identity, scope identitywire.RunScope) (map[string]strin
 	return nil, fmt.Errorf("%w: the calling account is not one this service mints an installation token for", ErrUnverified)
 }
 
-// reviewAccount is the review row of the calling account: the table NewServer
-// built, looked up by the FOLDED account.
-//
-// The two sides are spelled by two lists. The table is keyed by the folded
-// email (NewServer), and the account Verify answers with is the VERIFIER's own
-// spelling — so the lookup folds on the way in, exactly as the verifier folds a
-// presented claim, and a deployment that spelled the two lists in different
-// cases pairs its caller rather than refusing it for a reason no operator could
-// read. Folding either side alone leaves the other direction missing.
-//
-// An email that cannot be folded is a miss and not an error: verifyJob could
-// not have answered a class for one (it folds the claim the same way), so the
-// refusal it produces is fail-closed and unreachable through ServeHTTP.
-func (s *Server) reviewAccount(email string) (ReviewJobAccount, bool) {
-	folded, ok := foldEmail(email)
-	if !ok {
-		return ReviewJobAccount{}, false
-	}
-	ra, ok := s.review[folded]
-	return ra, ok
-}
-
 // reviewAccountName is the account one review row's name stands for in the
 // published policy: the account axis spells a profile's no-account job
 // config.DefaultClaudeAccount (config.ReviewVariantAccount), and that name is
@@ -404,78 +196,10 @@ func (s *Server) reviewSigningAccount(ctx context.Context, account string) strin
 	return reviewAccountName(shared, account)
 }
 
-// pairReview is the review class's pairing (spec §3.2 steps 1-3), and the
-// answer is the canonical repository every check after it is made against: the
-// repository is the run identity's own claim (T8), and the caller's account
-// must be admitted to that repository by the model path's own admission check.
-//
-// The admission it resolves is the account's and so is the credential the call
-// is then offered (cascade.go's arm, reviewCandidates): this pairing is what
-// decides which account a review call may be served by, and the account is the
-// name of that credential. F47's shape — the account read for the admission
-// alone, and the credential the model path's answer for the run identity's
-// repository — arrives with CS1's walk (ClassReview).
-//
-// The admission is admittedAccounts and not a read of the repository's child
-// node: the child names the accounts an administrator admitted, and the
-// intersection also requires the shared node to define the account and to
-// offer it to this repository. Reading the child alone is the narrower
-// spelling that keeps admitting a repository the owner withdrew with `fugaro
-// project repos rm` — that command takes the repository out of the project's
-// allow-list and does not touch its child — so the pairing takes the whole
-// intersection and no second implementation of O4 exists.
-//
-// An absent child is an empty admission and never an error (a repository
-// admitted to nothing is admitted to nothing); an unreadable child or node is
-// a refusal, because fail closed is a refusal and not a silent nothing.
-func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
-	// Step 4 comes first: the claim rule is a fact about the run identity
-	// alone, so it is asked before anything is read — before the admissions and,
-	// because the pairing runs in ServeHTTP before the stop
-	// flag and before the bundle, before both of those too. Its refusal is an
-	// ErrUnverified through refusePairing and so a refusal this service records
-	// once: asking it inside Verify, which returns an empty Identity on the way
-	// out, was a refusal with no line at all.
-	if err := ReadOnlyRunOf(id); err != nil {
-		return "", err
-	}
-	ra, ok := s.reviewAccount(id.JobAccount)
-	if !ok {
-		// The verifier answered a class this service's own table does not
-		// hold: the two lists are configured together, so this is a
-		// deployment that disagrees with itself, and the safe answer is the
-		// refusal rather than an account name guessed from the email.
-		return "", fmt.Errorf("%w: the calling account is not one of this service's review job accounts", ErrUnverified)
-	}
-	canonical, err := ResolveRepo(id.Repo, id.Slug, nil, false)
-	if err != nil {
-		return "", fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
-	}
-	admitted, err := s.admittedAccounts(ctx, id, canonical)
-	if err != nil {
-		return "", fmt.Errorf("%w: the repository's admissions could not be read", ErrUnavailable)
-	}
-	// The account the caller is judged by is the one name it resolves to
-	// (reviewAccountName): a review row of the axis's default spelling is served
-	// as the account the policy's default_claude_account names, so the entry that
-	// admits it — and the one that refuses it — is that account's own. A policy
-	// that cannot be read here is a refusal and not a fallback to the spelling:
-	// the fallback would be exactly the second account's list.
-	shared, found, err := scopeOfCall(ctx, s).Policy().Shared(ctx)
-	if err != nil || !found {
-		return "", fmt.Errorf("%w: the repository's admissions could not be read", ErrUnavailable)
-	}
-	if !admitted[reviewAccountName(shared, ra.Account)] {
-		return "", fmt.Errorf("%w: the calling account is not admitted to the run identity's repository", ErrUnverified)
-	}
-	return canonical, nil
-}
-
 // pairProfileJob is the profile-job class's pairing: the one check the class's
 // account permits, which is that the run identity carries a repository claim.
 //
-// It is pairReview's first step and nothing more, and the missing steps are the
-// class's whole design rather than an omission: a profile job's account names
+// It is one check and nothing more, by design: a profile job's account names
 // no repository and no profile (spec item 5, D3612 — one account for every job),
 // so there is nothing of the account's to hold the identity to. What may be
 // reached is the identity's claim set, and that is checked where the claim set

@@ -335,7 +335,6 @@ func labelRouteSvcWith(t *testing.T, mutate func(*svc, *Config)) (*svc, *labelFa
 			Keys:                 s.keys,
 			JobKeys:              s.jobKeys,
 			Outcomes:             RTDBOutcomes{DB: s.db},
-			ReviewJobAccounts:    []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			VerifierAccounts:     []string{testVerifierSA},
 			PersonAccounts:       []string{testPersonAccount},
 			CoordinatorAccount:   testCoordinatorAccount,
@@ -347,7 +346,6 @@ func labelRouteSvcWith(t *testing.T, mutate func(*svc, *Config)) (*svc, *labelFa
 			t.Fatalf("the label route's classes cannot be configured together: %v", err)
 		}
 		cfg.Auth, s.auth = auth, auth
-		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
 		cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
 		s.src.docs = [][]byte{mintBundleDoc(t)}
 		if mutate != nil {

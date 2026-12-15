@@ -401,7 +401,6 @@ func issueRouteSvcWith(t *testing.T, mutate func(t *testing.T, s *svc, cfg *Conf
 			Keys:                 s.keys,
 			JobKeys:              s.jobKeys,
 			Outcomes:             RTDBOutcomes{DB: s.db},
-			ReviewJobAccounts:    []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			VerifierAccounts:     []string{testVerifierSA},
 			PersonAccounts:       []string{testPersonAccount},
 			CoordinatorAccount:   testCoordinatorAccount,
@@ -413,7 +412,6 @@ func issueRouteSvcWith(t *testing.T, mutate func(t *testing.T, s *svc, cfg *Conf
 			t.Fatalf("the issue route's classes cannot be configured together: %v", err)
 		}
 		cfg.Auth, s.auth = auth, auth
-		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
 		// Two GitHub repositories and one Bitbucket one are in play: the second
 		// GitHub repository is what "the rate is per repository" needs, and the
 		// Bitbucket one is a repository this installation holds and this route

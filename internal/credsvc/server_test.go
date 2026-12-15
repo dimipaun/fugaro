@@ -996,9 +996,6 @@ func (c fixtureClaims) RunScope(id Identity) identitywire.RunScope {
 	return testClaimSet(id.Slug, func(sc *identitywire.RunScope) {
 		sc.Job = job
 		sc.ContextRepos = id.ContextRepos
-		if id.JobClass == ClassReview {
-			sc.Purpose = identitywire.PurposeReview
-		}
 	})
 }
 

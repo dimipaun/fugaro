@@ -489,20 +489,8 @@ type Config struct {
 	// carries). It is what the ticket route holds an ask's account domain to
 	// (installationAccountDomain), so an installation whose job tables the job
 	// model's switch has retired (J5c) still answers the one domain its
-	// accounts live in. Empty derives it from the review rows above,
-	// which is what a deployment that names no project gets.
+	// accounts live in. Empty derives it from the workspace member rows.
 	GCPProject string
-	// ReviewAccounts are the installation's review jobs (C3.9a): the same rows
-	// AuthConfig.ReviewJobAccounts holds, and the reason they are here as well
-	// is that the pairing needs the account NAME — the name the published
-	// admissions speak — where the verifier needs the class. A caller the
-	// verifier answered as a review one whose email is not in this table is
-	// refused (pairReview): the two lists are configured together, so a
-	// disagreement is a deployment that cannot serve the class at all.
-	//
-	// It may be empty, and an empty one is the same statement an empty AuthConfig.ReviewJobAccounts makes: this installation has no review
-	// job, so no caller of that class exists.
-	ReviewAccounts []ReviewJobAccount
 	// RepoAppIDs is the GitHub App ID the project records for each repository,
 	// keyed by the run identity's slug (the installation publishes it in
 	// FUGARO_GITHUB_APP_IDS). It is what a read mint that names no App ID is
@@ -701,15 +689,10 @@ func (k RTDBKills) Stop(ctx context.Context, slug string) (bool, string, error) 
 
 // Server is the credentials service: one http.Handler.
 type Server struct {
-	cfg Config
-	log *slog.Logger
-	now func() time.Time
-	// review is Config.ReviewAccounts by folded email: the same lookup the
-	// verifier makes (NewAuthenticator folds the same way), held here because
-	// the pairing and the cascade's offering rule both need the account name
-	// rather than the class.
-	review map[string]ReviewJobAccount
-	audit  *Auditor
+	cfg   Config
+	log   *slog.Logger
+	now   func() time.Time
+	audit *Auditor
 	// slips holds the slip bodies this service has verified, for the five
 	// minutes R4 gives them (slipCache). It is this service's own memory and
 	// not the store's: the store is what the record IS, and this is what one
@@ -894,7 +877,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, review: make(map[string]ReviewJobAccount, len(cfg.ReviewAccounts)), audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
+	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
 	// The scope resolver (C1): the deployment's own, unless the configuration
 	// named one. An installation's is built from this same Config — the one
 	// database, the one table, the bundle — so that the front door and the
@@ -903,28 +886,6 @@ func NewServer(cfg Config) (*Server, error) {
 	s.resolver = cfg.Resolver
 	if s.resolver == nil {
 		s.resolver = installationResolver{s: s}
-	}
-	for _, ra := range cfg.ReviewAccounts {
-		if ra.Email == "" || ra.Account == "" {
-			return nil, errors.New("credsvc: a review job account with no email or no value on the account axis binds nothing")
-		}
-		// Keyed by the folded email, exactly as the verifier keys its own
-		// review table: the account Verify answers with is the CONFIGURED
-		// spelling of the email it matched, so a deployment whose two lists
-		// spell the same address in different cases would have the verifier
-		// admit a caller this table could not look up — a miss on case alone,
-		// and a pairing refused for a reason no operator could see.
-		folded, ok := foldEmail(ra.Email)
-		if !ok {
-			return nil, errors.New("credsvc: a review job service account is not a printable ASCII email address")
-		}
-		if prev, dup := s.review[folded]; dup {
-			if prev.Account != ra.Account {
-				return nil, errors.New("credsvc: the same review job account is bound to two values of the account axis")
-			}
-			continue
-		}
-		s.review[folded] = ra
 	}
 	// The launcher's pool (C2's lookup, PL4): the real one, in place of the
 	// lookup a process that built no server holds. It is assigned here and not

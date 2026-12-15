@@ -11,7 +11,6 @@ package credsvc
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -38,13 +37,6 @@ import (
 // when the list holds one: a repository with no shared token is never given
 // tier A, and an installation whose bundle holds no tier-A credential never
 // consults an admission at all (Global Constraint 4's drop, if it had applied).
-//
-// A review caller is the one caller whose candidate list is not this
-// narrowing: the pairing has already resolved the ONE credential it may be
-// served by, and the class buys no other (reviewCandidates). The scope answers
-// that list as final (Offered), because a narrowed list would never contain an
-// entry a review caller may fall to — and this function is where the two are
-// told apart rather than after the selector, because the list is decided here.
 //
 // The project's crafts narrow it once more (poolOffering, MC6): a node that
 // publishes crafts offers the union of what they go out on and nothing beside
@@ -93,55 +85,6 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 		// the answer, and it travels as this error rather than as an empty list,
 		// which the selector would answer with a sentence about the bundle.
 		return nil, creds.StrategyFailover, "", nil, err
-	}
-	if id.JobClass == ClassReview {
-		// A review caller's list is its own and final (offeringsForReview): that
-		// class's credentials are decided before the cascade's own narrowing,
-		// and what it is served is the account's read-only set rather than the
-		// pool. The rule is the class's and not the scope's, because it is the
-		// pairing's answer read one way for one class (spec §2.3); what the
-		// scope answered above is asked for the same reason every other reader
-		// is — it is the pool this call belongs to — and is then not what a
-		// review call is served by.
-		ra, ok := s.reviewAccount(id.JobAccount)
-		if !ok {
-			// The lookup is guarded although the pairing has already refused an
-			// account this table does not hold (pairReview): the class is the
-			// verifier's answer and the two lists are configured separately, so
-			// a caller admitted as a review one whose email this table does not
-			// carry is a deployment disagreeing with itself — and a service that
-			// panicked on a state it cannot name would be the worse answer to
-			// it.
-			return nil, creds.StrategyFailover, "", nil, fmt.Errorf("%w: the calling account is not one of this service's review job accounts", ErrUnavailable)
-		}
-		// What a review call is offered is not the pairing's one credential and
-		// no more: it is what the call's OWN MODEL can use, whatever the job's
-		// pairing resolved (offeringsForReview). The pairing is still what says
-		// who the caller is (pairReview), and a call its credential can run is
-		// offered exactly that credential.
-		model, _ := callModel(body)
-		account := reviewAccountName(shared, ra.Account)
-		out, skipped, err := s.offeringsForReview(ctx, id, canonical, account, reviewOfferings(b), model)
-		if err != nil {
-			return nil, creds.StrategyFailover, "", nil, err
-		}
-		// A list that is the pairing's OWN credential and nothing else is served
-		// outright (creds.Selector.Exclusive): the pairing named one credential
-		// for this call, and the cascade's tier order — the ladder the tier gate
-		// holds a pooled call to — is not a question a review call asks, because
-		// what it may go out on was decided before the ladder (offeringsForReview,
-		// CS13). It is what keeps a review paired with the project's Anthropic key
-		// served now that the paid key left the cascade (T3a, AK4): the pairing
-		// names it, no ladder reaches it, and the call's own right is the one
-		// thing that serves it. The list is the pairing's alone only where
-		// offeringsForReview took the pairing's own arm; a Claude call of a job
-		// paired with the PROVIDER key is offered the admitted Claude set instead
-		// and keeps the ordinary selection.
-		exclusive := ""
-		if len(out) == 1 && offeredToReview(out[0], account) {
-			exclusive = out[0].Name
-		}
-		return out, creds.StrategyFailover, exclusive, skipped, nil
 	}
 	// The project's crafts narrow the pool one step further (poolOffering, MC6),
 	// which is where a pool's members enter this list and where a credential no
@@ -565,173 +508,6 @@ func keepCandidates(cands []creds.Credential, keep func(creds.Credential) bool) 
 	return out, dropped
 }
 
-// reviewOfferings is the set a review caller is offered FROM: the bundle's
-// model credentials and, beside them, the project's provider key — the one
-// entry of the bundle that is in no coding caller's list (Credentials) and is
-// in this one (AK6b, F15).
-//
-// The entry is offered and not filtered out, because the pairing is what
-// decides who may be served by it and the LIST is what carries the pairing to
-// the selector: a review run paired with the account axis's value for that
-// credential (config.ProviderKeyAccount) is offered it, and creds.Select then
-// refuses it by name — tier C is the reserved third-party route, and the
-// refusal's sentence names Check 50 (D150, C3.6) — which is the answer the run
-// is owed. Dropping the entry here would answer the same call with the other
-// sentence ("no credential is offered") and would be this file deciding a
-// question that belongs to the selector.
-//
-// The append is safe on the accessor's own copy: Credentials answers a fresh
-// slice, so nothing here writes into the bundle's entries.
-func reviewOfferings(b *Bundle) []creds.Credential {
-	all := b.Credentials()
-	if e, ok := b.ProviderKey(); ok {
-		all = append(all, creds.Credential{Name: e.Name, Tier: e.Tier})
-	}
-	return all
-}
-
-// reviewCandidates is the candidate list of a review caller: the pairing's ONE
-// credential, and nothing else at all.
-//
-// The class buys three routes and no privilege beyond them (spec §2.3), and on
-// the model path that is exactly this list: a review call a Claude model can run
-// is offered nothing beside the credential its job is of — never another tier-A
-// account's entry, and never a tier B or C one — so it has nothing for the
-// cascade's ladder to fall to even where the policy's `fallback` would allow one
-// (spec §10).
-//
-// ONE pairing is read another way, and it is the whole of the exception
-// (offeringsForReview): a job paired with config.ProviderKeyAccount, whose first
-// review runs a model a provider serves and whose later Claude stages do not,
-// would be refused its whole Claude access by this list, because creds.Select
-// serves no Claude model a tier-C key (D3000). A Claude call of that pairing is
-// therefore offered the repository's admitted Claude-tier entries in place of
-// the one credential — the same admission the pairing itself resolved through —
-// and a call for a model a provider runs is offered the provider key as it
-// always was. Nothing else is widened: every other pairing keeps this list
-// whole.
-//
-// The credential is the one the pairing resolved, in one of the axis's three
-// spellings (docs/api-key-review, D1417, D1419):
-//
-//   - an account name, which is the name of the tier-A credential in the
-//     bundle: the pairing resolved it from the published admissions, so the two
-//     are the same string by construction and not by a second lookup;
-//   - config.AnthropicKeyAccount, the sentinel that is not an account: it names
-//     the project's own Anthropic API key, which the bundle holds at tier B
-//     under its own secret's name (config.AnthropicSecret), and the entry
-//     offered is that one — matched by name AND tier, so a bundle that grew a
-//     second tier-B credential would never have it offered to a review caller
-//     (the class is served by the key it named and by nothing beside it);
-//   - config.ProviderKeyAccount, the outage sentinel: it names the project's
-//     provider key, which the bundle holds at tier C under its own logical name
-//     (config.ProviderKeySecret, AK6b). The entry is offered the same way — by
-//     name and tier together — and the offer is where the CALL is refused:
-//     creds.Select serves a tier-C credential to every model but a Claude one
-//     (D3000), and nothing fills Selector.Model yet, which reads as a Claude
-//     one: so the run paired with this value reads the refusal that names Check
-//     50 (checkCandidates, D150) and reaches no provider until that check has
-//     run. That is what this half is for: the bundle can hold the key and the
-//     service can forward with it, and nothing routes a Claude model to a third
-//     party yet.
-//
-// Every credential it did not offer is reported as not admitted, which is what
-// that reason means for a caller: this call may not be served by it. A new
-// reason would be a value this contract's closed set does not carry, and the
-// runner reads that set to build a run's halt message.
-func reviewCandidates(all []creds.Credential, account string) ([]creds.Credential, []Tried) {
-	var out []creds.Credential
-	var skipped []Tried
-	for _, c := range all {
-		if offeredToReview(c, account) {
-			out = append(out, c)
-			continue
-		}
-		skipped = append(skipped, Tried{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonNotAdmitted})
-	}
-	return out, skipped
-}
-
-// offeredToReview reports whether one credential is the one a review caller
-// paired with account may be served by, and it is the whole of the rule above.
-//
-// No two of the spellings can overlap: both sentinels carry a doubled dash,
-// which config.ClaudeAccountNameRE refuses, so no account name is ever one of
-// them and no arm can answer for another's value. The sentinels' arms match the
-// tier as well as the name, so what one offers is the project's key at tier B,
-// and what the other offers is the provider key at tier C, and never a
-// credential that merely goes by either name — the bundle is free to grow
-// entries, and only this rule knows that a review caller paired with one of
-// these values is served by that credential or by nothing at all.
-func offeredToReview(c creds.Credential, account string) bool {
-	switch account {
-	case config.AnthropicKeyAccount:
-		return c.Tier == creds.TierB && c.Name == config.AnthropicSecret
-	case config.ProviderKeyAccount:
-		return c.Tier == creds.TierC && c.Name == config.ProviderKeySecret
-	}
-	return c.Tier == creds.TierA && c.Name == account
-}
-
-// offeringsForReview is the candidate list of a review caller for one call: what
-// the call's OWN MODEL can use, whatever the job's pairing resolved.
-//
-// The pairing is the class's answer to who may be served (reviewCandidates) and
-// it is that answer whole for a call the pairing's own credential can run: a
-// Claude account or the project's key serves a Claude model, and the provider key
-// serves a model a provider runs. The one crossing the class must not refuse is a
-// job paired with the provider key whose Claude stages run on Claude models —
-// its first review is a third-party model and its triage is not (docs/api-key-review,
-// D1417) — because creds.Select serves no Claude model a tier-C key (D3000), so
-// offering the pairing's one credential there refuses the job's whole Claude
-// access. What such a call is offered instead is the repository's ADMITTED Claude
-// credentials, the same intersection the pairing resolved the provider key
-// through (admittedAccounts): a repository whose node admits no Claude account is
-// offered none, which the selector answers with the class's own no-candidate
-// refusal.
-//
-// The scope's pool was read above and is deliberately not consulted here: a
-// review call's list is the class's and not the pool's (spec §2.3), and the
-// admission that narrows it is the repository's own — the child node and the
-// project's allow-list, read for the run identity's repository alone.
-func (s *Server) offeringsForReview(ctx context.Context, id Identity, canonical, account string, all []creds.Credential, model string) ([]creds.Credential, []Tried, error) {
-	if account != config.ProviderKeyAccount || creds.ProviderServes(model) {
-		out, skipped := reviewCandidates(all, account)
-		return out, skipped, nil
-	}
-	admitted, err := s.admittedAccounts(ctx, id, canonical)
-	if err != nil {
-		return nil, nil, err
-	}
-	var out []creds.Credential
-	var skipped []Tried
-	for _, c := range all {
-		// A tier-C credential is never offered to a Claude call, whatever the
-		// admission names: the model is the question here and not the pairing.
-		if c.Tier != creds.TierC && admittedReviewCredential(c, admitted) {
-			out = append(out, c)
-			continue
-		}
-		skipped = append(skipped, Tried{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonNotAdmitted})
-	}
-	return out, skipped, nil
-}
-
-// admittedReviewCredential reports whether a Claude-tier credential of a review
-// caller's offerings is one the repository's admission names: an account the
-// admitted set holds, or the project's Anthropic key where the set names the
-// sentinel that stands for it. It is offeredToReview read over the admission
-// instead of over the pairing, so one rule answers both questions — which
-// credential a name stands for — and the two cannot disagree.
-func admittedReviewCredential(c creds.Credential, admitted map[string]bool) bool {
-	for name := range admitted {
-		if offeredToReview(c, name) {
-			return true
-		}
-	}
-	return false
-}
-
 // admittedAccounts is O4's admission, and it is the account's own rule read
 // against the repository this call is about — two published facts and no read
 // of a per-repository record (R1):
@@ -785,28 +561,6 @@ func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical st
 	for name, acct := range shared.Accounts {
 		if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 			out[name] = true
-		}
-	}
-	if id.JobClass == ClassReview {
-		// A profile's no-account review job is spelled config.DefaultClaudeAccount
-		// on the account axis, and the policy's default_claude_account names the
-		// account that job is served as (reviewAccountName). That name is the
-		// caller's account throughout — the pairing admits it by that one
-		// (pairReview), the call is offered it (candidatesFor) and its verdict is
-		// signed under it (verdict.go's sign) — so the admission is the resolved
-		// name's and never the spelling's own: the entry under the spelling is
-		// made the resolved account's answer, present where the account's own
-		// allow-list admits it and gone where it does not. Left standing, the
-		// spelling's own entry would admit a caller by an accounts-block entry
-		// that the account it is then served as never held.
-		if ra, ok := s.reviewAccount(id.JobAccount); ok {
-			if name := reviewAccountName(shared, ra.Account); name != ra.Account {
-				if out[name] {
-					out[ra.Account] = true
-				} else {
-					delete(out, ra.Account)
-				}
-			}
 		}
 	}
 	return out, nil

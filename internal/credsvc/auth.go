@@ -401,20 +401,6 @@ type AuthConfig struct {
 	JobKeys KeySource
 	// Outcomes reads the write-once outcomes.
 	Outcomes OutcomeReader
-	// ReviewJobAccounts are the installation's review-only jobs
-	// (ReviewJobAccountsFor over the published policy's profiles). A caller
-	// whose verified email is one of them is of the review class (review.go):
-	// admitted on the model path for its own account only, where the pairing
-	// resolves which account that is (server.go), and refused everywhere the
-	// class has no route.
-	//
-	// Like SharedJobAccounts it may be empty, and an empty one is a statement
-	// rather than a missing gate: an installation that publishes no profile
-	// for a review job has none. It is decided from the verified email for the
-	// same reason, and a caller whose account is in both this set and
-	// JobAccounts is refused rather than admitted, because the two classes do
-	// not have the same routes.
-	ReviewJobAccounts []ReviewJobAccount
 	// VerifierAccounts are the identities that may ask the verify route
 	// whether a verdict's signature is this service's (C3.9f, D1068): the
 	// coordinator's own account, and the owner's for a manual check. A verifier
@@ -625,10 +611,6 @@ type Authenticator struct {
 	// configured spelling of a workspace member's account: the fold is how a
 	// claim is matched and the spelling is what the identity carries.
 	memberAccounts map[string]string
-	// reviewAccounts maps a presented email, folded the same way, to the
-	// review job's row: the class is read from this map and the account name
-	// the pairing uses comes from the same row.
-	reviewAccounts map[string]ReviewJobAccount
 	// profileJobAccount is the one address every profile job of this
 	// installation runs as, in the spelling this configuration's own rows are
 	// spelled in, or "" where those rows agree on no project (C-RS's
@@ -697,14 +679,8 @@ type Authenticator struct {
 func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// The profile-job class's one account is derived before the guard, because
 	// the guard counts it. The project is the deployment's own spelling
-	// (GCPProject) where it names one, and the project the account rows below
-	// agree on otherwise: an installation whose job tables the job model's
-	// switch has retired (J5c) spells it here and holds no row that could, and
-	// a converged one would then be refused the class that serves its runs.
+	// (GCPProject).
 	profileJobProject := cfg.GCPProject
-	if profileJobProject == "" {
-		profileJobProject = accountProject(configuredJobAccountEmails(cfg))
-	}
 	switch {
 	case cfg.Project == "":
 		return nil, errors.New("credsvc: no Fugaro project: the fp claim could not be checked")
@@ -749,27 +725,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	isRunJob := func(folded string) bool {
 		_, member := accounts[folded]
 		return member || (profileFolded != "" && folded == profileFolded)
-	}
-	// The review set is read the same way, and it is held to one rule more:
-	// the value of the account axis a review call is served by is never empty,
-	// because an empty one is a credential no bundle holds and a pairing that
-	// could only refuse.
-	review := make(map[string]ReviewJobAccount, len(cfg.ReviewJobAccounts))
-	for _, ra := range cfg.ReviewJobAccounts {
-		folded, ok := foldEmail(ra.Email)
-		if !ok {
-			return nil, errors.New("credsvc: a review job service account is not a printable ASCII email address")
-		}
-		if ra.Account == "" {
-			return nil, errors.New("credsvc: a review job account names no value on the account axis, so no call of it could be served")
-		}
-		if prev, dup := review[folded]; dup {
-			if prev.Account != ra.Account {
-				return nil, errors.New("credsvc: the same review job service account is bound to two values of the account axis")
-			}
-			continue
-		}
-		review[folded] = ra
 	}
 	// The verifier list is the fourth set and the only one that is not a job
 	// set: its entries are bare addresses, matched by the same fold, and a
@@ -831,9 +786,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		}
 		if isRunJob(folded) {
 			return nil, errors.New("credsvc: a person account is also one of the job service accounts, so one caller would be two classes")
-		}
-		if _, isReview := review[folded]; isReview {
-			return nil, errors.New("credsvc: a person account is also a review job service account, so one caller would be two classes")
 		}
 		if _, isVerifier := verifiers[folded]; isVerifier {
 			return nil, errors.New("credsvc: a person account is also one of the verifiers, so one caller would be two classes")
@@ -897,9 +849,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		if isRunJob(folded) {
 			return nil, errors.New("credsvc: a roster service account is also one of the installation's job service accounts, so one caller would be two classes")
 		}
-		if _, isReview := review[folded]; isReview {
-			return nil, errors.New("credsvc: a roster service account is also one of the review job accounts, so one caller would be two classes")
-		}
 	}
 	// The orchestrator list is read last and by the verifier list's rules: its
 	// entries are bare addresses, matched by the same fold, and a duplicate
@@ -942,9 +891,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		if isRunJob(folded) {
 			return nil, errors.New("credsvc: an orchestrator account is also one of the installation's job service accounts, and the daemon class is not a run")
 		}
-		if _, isReview := review[folded]; isReview {
-			return nil, errors.New("credsvc: an orchestrator account is also one of the review job accounts, and the daemon class is not a review")
-		}
 		orchestrators[folded] = email
 	}
 	// The build list is read LAST, and it is the one list held against every
@@ -971,9 +917,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		}
 		if isRunJob(folded) {
 			return nil, errors.New("credsvc: a build service account is also one of the installation's job service accounts, so one caller would be two classes")
-		}
-		if _, isReview := review[folded]; isReview {
-			return nil, errors.New("credsvc: a build service account is also one of the review job accounts, so one caller would be two classes")
 		}
 		if _, isVerifier := verifiers[folded]; isVerifier {
 			return nil, errors.New("credsvc: a build service account is also one of the installation's verifiers, so one caller would be two classes")
@@ -1011,7 +954,7 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	if profileJobAccount != "" {
 		// One caller, one class: the classes do not have the same routes — the
 		// profile-job class is served by the run's claim set alone, and a
-		// per-repository or review account of the same address would be a
+		// per-repository account of the same address would be a
 		// deployment that cannot say which it meant (verifyJob's own rule for
 		// the three tables).
 		folded, ok := foldEmail(profileJobAccount)
@@ -1021,9 +964,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		if _, dup := accounts[folded]; dup {
 			return nil, errors.New("credsvc: the profile-job account is also one of the installation's job service accounts, so one caller would be two classes")
 		}
-		if _, dup := review[folded]; dup {
-			return nil, errors.New("credsvc: the profile-job account is also one of the review job accounts, so one caller would be two classes")
-		}
 	}
 	now := cfg.Now
 	if now == nil {
@@ -1032,7 +972,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	return &Authenticator{
 		cfg:                     cfg,
 		memberAccounts:          accounts,
-		reviewAccounts:          review,
 		profileJobAccount:       profileJobAccount,
 		jobProject:              profileJobProject,
 		verifierAccounts:        verifiers,
@@ -1083,12 +1022,9 @@ func (a *Authenticator) Verify(ctx context.Context, req Request) (Identity, erro
 		return Identity{}, err
 	}
 	id.Job, id.JobAccount, id.JobClass = req.Job, account, class
-	// The review claim rule (spec §3.3) is NOT asked here. It is the pairing's
-	// first step (pairReview), and that is where it is answered — because a
-	// refusal from this function returns Identity{} and is answered by
-	// refuseIdentity, which writes no audit line, while the area rule holds a
-	// refusal to exactly one line once both identities are verified. Both are
-	// by the time the pairing runs.
+	// The review claim rule (spec §3.3) is NOT asked here: a refusal from this
+	// function returns Identity{} and writes no audit line, while the area rule
+	// holds a refusal to exactly one line once both identities are verified.
 	return id, nil
 }
 
@@ -1139,20 +1075,6 @@ func (a *Authenticator) verifyJob(ctx context.Context, tok string, now time.Time
 	// Run job, so the account is the job; the header is text the caller writes,
 	// and a launcher may override any environment variable, so a gate read off
 	// it would be one a caller could satisfy by writing a header.
-	//
-	// The review class is read first, and an account a deployment's input puts
-	// in two classes is refused rather than admitted: the classes do not have
-	// the same routes — a review caller is offered one account's model
-	// credential and nothing else.
-	if ra, review := a.reviewAccounts[folded]; review {
-		if _, alsoMember := a.memberAccounts[folded]; alsoMember {
-			return "", "", fmt.Errorf("%w: the caller's account is both a review job's and a workspace member's, and the two classes do not have the same routes", ErrUnverifiedJob)
-		}
-		if err := checkCallerToken(claims, now); err != nil {
-			return "", "", err
-		}
-		return ra.Email, ClassReview, nil
-	}
 	// The profile-job class is read next: its ONE account is served by the
 	// run's claim set and nothing the account holds (F25), so a call of the
 	// class is admitted here and then bound by that claim set.

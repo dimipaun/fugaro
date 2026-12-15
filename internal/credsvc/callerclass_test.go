@@ -3,8 +3,7 @@ package credsvc
 // The caller-class matrix (BB4, G4): every class this service admits, on every
 // route it serves, admitted or refused exactly as designed.
 //
-// The classes of these seven routes are five — a per-repository job, a review
-// job, a verifier, a person and the coordinator (BB5) — and each is matched
+// The classes of these seven routes are four — a profile job, a verifier, a person and the coordinator (BB5) — and each is matched
 // against its OWN list (verifyJob against the job accounts, VerifyVerifier
 // against the verifier list, and the read mint's one admission against the
 // people and, when the installation has one, the coordinator account). "Which
@@ -142,7 +141,6 @@ func classMatrixSvc(t *testing.T) (*svc, *bitbucketFake) {
 			Keys:               s.keys,
 			JobKeys:            s.jobKeys,
 			Outcomes:           RTDBOutcomes{DB: s.db},
-			ReviewJobAccounts:  []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			VerifierAccounts:   []string{testVerifierSA},
 			PersonAccounts:     []string{testPersonAccount},
 			CoordinatorAccount: testCoordinatorAccount,
@@ -157,7 +155,6 @@ func classMatrixSvc(t *testing.T) (*svc, *bitbucketFake) {
 			t.Fatalf("the matrix's classes cannot be configured together: %v", err)
 		}
 		cfg.Auth, s.auth = auth, auth
-		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
 		// The body routes check the repository with the published allow_repos
 		// (D3741), so the matrix publishes one admitting the two repositories it
 		// aims a call at.
@@ -210,14 +207,6 @@ var classVerdicts = map[string]classVerdict{
 	"job/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
 	"job/messages":    admitted,
 	"job/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-
-	"review/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"review/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"review/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"review/mint":        admitted,
-	"review/sign":        admitted,
-	"review/messages":    admitted,
-	"review/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
 
 	"verifier/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
 	"verifier/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
@@ -307,14 +296,6 @@ var gcloudVerdicts = map[string]classVerdict{
 	"job/messages":    {StatusUnverified, ErrorUnverifiedJobIdentity},
 	"job/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
 
-	"review/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"review/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"review/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"review/mint":        {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"review/sign":        {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"review/messages":    {StatusUnverified, ErrorUnverifiedJobIdentity},
-	"review/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
-
 	"verifier/read-token":  {StatusUnverified, ErrorUnverifiedJobIdentity},
 	"verifier/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
 	"verifier/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
@@ -386,11 +367,6 @@ func TestRouteCallerClassMatrix(t *testing.T) {
 			name:  "job",
 			token: func(s *svc, aud string) string { return s.jobToken(audienceClaim(aud)) },
 			run:   func(s *svc) string { return s.runToken() },
-		},
-		{
-			name:  "review",
-			token: func(s *svc, aud string) string { return s.reviewJobToken(audienceClaim(aud)) },
-			run:   func(s *svc) string { return s.reviewRunToken() },
 		},
 		{
 			name:  "verifier",
@@ -508,14 +484,14 @@ func TestRouteCallerClassMatrix(t *testing.T) {
 		})
 	}
 	// The upstream's own count is the other half of the matrix: the model path
-	// has exactly two admitted callers (the job's and the review job's), and
+	// has exactly one admitted caller (the profile job's), and
 	// the second pass admits none at all — the gcloud audience opens the two
 	// read mints and nothing else. A cell that admitted a third is a caller
 	// that reached the one route whose reach costs money, which no status this
 	// test read would have shown if the extra call had been answered beside a
 	// refusal.
-	if n := s.up.Count(); n != 2 {
-		t.Errorf("the upstream saw %d model calls, want the two admitted callers' and no more", n)
+	if n := s.up.Count(); n != 1 {
+		t.Errorf("the upstream saw %d model calls, want the one admitted caller's and no more", n)
 	}
 }
 
@@ -571,14 +547,6 @@ func TestNewAuthenticatorRefusesAPersonThatIsAnotherClass(t *testing.T) {
 			name:   "a per-repository job's account",
 			person: testJobSA,
 			want:   "job service account",
-		},
-		{
-			name:   "a review job's account",
-			person: testReviewSA,
-			authFor: func(cfg *AuthConfig) {
-				cfg.ReviewJobAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
-			},
-			want: "review job service account",
 		},
 		{
 			name:   "a verifier's address",
@@ -639,14 +607,6 @@ func TestNewAuthenticatorRefusesABuildThatIsAnotherClass(t *testing.T) {
 				cfg.MemberAccounts = []string{testBuildSA}
 			},
 			want: "job service account",
-		},
-		{
-			name:  "a review job's account",
-			build: testBuildSA,
-			authFor: func(cfg *AuthConfig) {
-				cfg.ReviewJobAccounts = []ReviewJobAccount{{Email: testBuildSA, Account: testReviewAccount}}
-			},
-			want: "review job account",
 		},
 		{
 			name:  "a verifier's address",
@@ -734,7 +694,6 @@ func TestPersonListStaysDisjointInTheOtherDirection(t *testing.T) {
 	f := newFixture(t)
 	cfg := personAuthConfig(f, testPersonAccount, func(cfg *AuthConfig) {
 		cfg.VerifierAccounts = []string{testVerifierSA, testJobSA}
-		cfg.ReviewJobAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
 	})
 	if _, err := NewAuthenticator(cfg); err != nil {
 		t.Fatalf("NewAuthenticator refused a verifier that is also a job's account, which is C3.9f's own configuration: %v", err)
