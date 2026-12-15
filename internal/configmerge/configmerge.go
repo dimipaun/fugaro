@@ -89,11 +89,12 @@ type Change struct {
 // Key is the change's dotted path.
 func (c Change) Key() string { return strings.Join(c.Path, ".") }
 
-// Merge3 merges ours and theirs against base. A key changed on one side
-// takes that side; changed on both sides to the same value it merges; to
-// different values it is a Conflict, and the merged document keeps ours'
-// value there. The merged bytes are valid YAML either way; a caller with a
-// conflict writes neither the bucket nor the working copy.
+// Merge3 merges ours and theirs against base. All three documents are
+// required: a nil one is refused, never read as an absent side. A key changed
+// on one side takes that side; changed on both sides to the same value it
+// merges; to different values it is a Conflict, and the merged document keeps
+// ours' value there. The merged bytes are valid YAML either way; a caller with
+// a conflict writes neither the bucket nor the working copy.
 func Merge3(base, ours, theirs []byte) (Result, error) {
 	bd, od, td, err := parse3(base, ours, theirs)
 	if err != nil {
@@ -148,7 +149,11 @@ func Resolve(r Result, res Resolution) ([]byte, error) {
 // with ours' added keys last. Mappings are descended into; a list is one
 // value.
 func Diff(base, ours []byte) ([]Change, error) {
-	bd, od, _, err := parse3(base, ours, nil)
+	bd, err := parseDoc("base", base)
+	if err != nil {
+		return nil, err
+	}
+	od, err := parseDoc("ours", ours)
 	if err != nil {
 		return nil, err
 	}
@@ -157,8 +162,8 @@ func Diff(base, ours []byte) ([]Change, error) {
 	return changes, nil
 }
 
-// parse3 parses and checks the documents a merge reads. theirs may be nil,
-// for Diff. A missing document is reported by name.
+// parse3 parses and checks the three documents a merge reads. A missing or
+// unreadable document is reported by name.
 func parse3(base, ours, theirs []byte) (bd, od, td *yaml.Node, err error) {
 	if bd, err = parseDoc("base", base); err != nil {
 		return nil, nil, nil, err
@@ -166,10 +171,8 @@ func parse3(base, ours, theirs []byte) (bd, od, td *yaml.Node, err error) {
 	if od, err = parseDoc("ours", ours); err != nil {
 		return nil, nil, nil, err
 	}
-	if theirs != nil {
-		if td, err = parseDoc("theirs", theirs); err != nil {
-			return nil, nil, nil, err
-		}
+	if td, err = parseDoc("theirs", theirs); err != nil {
+		return nil, nil, nil, err
 	}
 	return bd, od, td, nil
 }
