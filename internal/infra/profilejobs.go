@@ -47,11 +47,11 @@ type ProfileJob struct {
 }
 
 // ProfileJobs is the installation's profile jobs, by job name: one job per
-// (profile the local config declares) × (catalog entry the project's workflow
-// mapping names, plus the catalog's default entry), which is the set the
-// policy's profile names and the mapping's entries multiply to
-// (projectpolicy.ProfileJobEntries, the one function the runner places a run
-// with, J1).
+// (profile the local config declares) × (catalog entry the project's
+// repo_images and workflow_images maps name, plus the entry the catalog marks
+// default), which is the set the policy's profile names and the entry set
+// multiply to (projectpolicy.ProfileJobEntries, the one function the runner
+// places a run with, J1).
 //
 // The profiles are the local config's, sorted, exactly as the per-account jobs
 // are composed from them, and they are filtered by nothing: a profile a shared
@@ -69,18 +69,20 @@ type ProfileJob struct {
 // bucket and vertex are the installation's, computed by Installation, so the
 // environment is the one the rest of the installation is built with. Nothing
 // here reads a repository, and nothing here reads a secret: the set is a
-// function of the profiles, the mapping and the catalog.
+// function of the profiles, the maps and the catalog.
 func ProfileJobs(lc *localcfg.Config, bucket string, vertex bool) (map[string]ProfileJob, error) {
 	if lc == nil || len(lc.Profiles) == 0 {
 		return nil, nil
 	}
-	// The entry set is the runner's own function, asked of the local config's
-	// mapping: the mapping is the project layer `fugaro update` publishes, and
-	// the default entry is in the set whether the mapping names it or not. A
-	// name the deployer computed and the runner did not (or the other way
-	// round) would be a job nobody places, or a placement onto a job that was
-	// never deployed.
+	// The entry set is the runner's own function, asked of the effective
+	// catalog and the local config's maps: the default entry is in the set
+	// whether the maps name it or not, and every repo_images and
+	// workflow_images entry is beside it (F12, F13). A name the deployer
+	// computed and the runner did not (or the other way round) would be a job
+	// nobody places, or a placement onto a job that was never deployed.
 	entries := (&projectpolicy.Policy{
+		ImageCatalog:   lc.ImageCatalogEffective(nil),
+		RepoImages:     projectpolicy.RepoImages(lc.RepoImages),
 		WorkflowImages: projectpolicy.WorkflowImages(lc.WorkflowImages),
 	}).ProfileJobEntries()
 	images, err := profileJobImages(lc, entries)
@@ -157,9 +159,10 @@ func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 // entry's image to be built, and a refusal here would stop an installation
 // that converges today.
 func profileJobImages(lc *localcfg.Config, entries []string) (map[string]string, error) {
+	cat := lc.ImageCatalogEffective(nil)
 	out := make(map[string]string, len(entries))
 	for _, entry := range entries {
-		e, ok := catalogEntryNamed(lc.ImageCatalog, entry)
+		e, ok := catalogEntryNamed(cat, entry)
 		if !ok || e.Source.Kind != config.SourceImage {
 			image, err := projectJobImage(lc)
 			if err != nil {
