@@ -22,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repourl"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/spf13/cobra"
 )
 
 // cloudState is the cloud step's state as read from local files only.
@@ -79,6 +80,11 @@ func resolveCloudRepo(ctx context.Context, root string, co cloudOptions) (rf res
 		if checkoutNamesProject(ctx, root) && (errors.As(err, &se) || errors.Is(err, localcfg.ErrMissing)) {
 			return resolvedFile{}, nil, "", repo, "", &cloudVerdict{state: cloudNotHere, repo: repo, reason: "no local project config selects this checkout (" + oneLine(err.Error()) + "): the cloud step is for the operator who set the project up"}
 		}
+		return resolvedFile{}, nil, "", "", "", failed(repo, err)
+	}
+	view := &cobra.Command{}
+	view.SetContext(ctx)
+	if lc, err = newInitRun(view, &initOptions{}).viewOf(lc); err != nil {
 		return resolvedFile{}, nil, "", "", "", failed(repo, err)
 	}
 	oi, ok := readOrigin(ctx, root)
