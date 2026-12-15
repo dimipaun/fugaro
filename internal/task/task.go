@@ -190,13 +190,12 @@ type Spec struct {
 	// stage it was in, the session it saved and the commit it pushed, and
 	// where this run enters rather than at the first stage (R18, D3185).
 	//
-	// A resumed run is also a follow-up of the run it continues — branch, pr
-	// and previous_run are the same run's — and Validate holds the two
-	// together: the chain link is what carries the chain's remaining budget
-	// into the resumed run (D1045 to D1047, internal/runner/policy.go), the
-	// pull request is the one whose branch holds the checkpoint, and a task
-	// whose two members named different runs would continue one chain and
-	// read another run's pause. The member itself is what says a run resumes
+	// A resumed run is also a follow-up of the run it continues — branch and
+	// previous_run are the same run's, and pr is its pull request when it had
+	// one — and Validate holds the two together: the chain link is what
+	// carries the chain's remaining budget into the resumed run (D1045 to
+	// D1047, internal/runner/policy.go), and a task whose two members named
+	// different runs would continue one chain and read another run's pause. The member itself is what says a run resumes
 	// rather than works: a follow-up carries none and starts its own work,
 	// exactly as it always has.
 	//

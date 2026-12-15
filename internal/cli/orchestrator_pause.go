@@ -19,12 +19,10 @@ package cli
 // stored task is read back with the command's own --retry reader (retrySpec),
 // the new run's task is derived from it and stored by the one place any launch
 // stores a task (createTask), and the run is started by the command's claim,
-// mint and job execution (launchRun). What the resume adds is the two chain
-// members task.Validate requires beside `resumes` — the paused run's pull
-// request and branch, which the record is the only reader of.
+// mint and job execution (launchRun). What the resume adds is the paused run's
+// branch and pull request (resumeTask), which the record is the only reader of.
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -436,12 +434,10 @@ var _ orchestrator.ResumeLauncher = (*orchestratorPauseLauncher)(nil)
 // Resume starts the run that continues the paused run, and answers its id.
 //
 // The task is the paused run's own, read back with the command's --retry reader,
-// with the three members a resumed run adds: the run id of its own, `resumes`
-// naming the paused run, and `previous_run` naming it too (task.Spec.Resumes —
-// a resumed run continues the paused run's chain). Its branch and pull request
-// are the paused run's, from the paused run's own record: a first launch's task
-// carries neither member (the runner discovers the branch it was given and opens
-// the pull request), and a task without both is refused by task.Validate.
+// with the members a resumed run adds (resumeTask): the run id of its own,
+// `resumes` and `previous_run` naming the paused run, and its branch and pull
+// request from the paused run's own record. A pause with no pull request leaves
+// `pr` unset and the run opens it at its first push.
 //
 // The task is stored before the launch, because the run reads its own task at
 // bootstrap: launchRun starts the execution and writes the launch record, and
@@ -471,20 +467,11 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 	if rec == nil || rec.Status != runstore.StatusPaused {
 		return "", userErr("run %s/%s is not paused any more, so nothing resumed it", safetext.Field(slug), task.ShortRun(req.Run))
 	}
-	branch := cmp.Or(rec.Branch, ts.Branch, "fugaro/"+req.Run)
-	if rec.PR == nil || rec.PR.Number <= 0 {
-		return "", userErr("run %s/%s paused with no pull request, so there is no chain for a resume to continue; the pause is left standing", safetext.Field(slug), task.ShortRun(req.Run))
-	}
 	runID, err := task.NewRunID(l.now(), rand.Reader)
 	if err != nil {
 		return "", err
 	}
-	next := *ts
-	next.RunID = runID
-	next.Branch = branch
-	next.PR = rec.PR.Number
-	next.PreviousRun = req.Run
-	next.Resumes = req.Run
+	next := resumeTask(ts, rec, req.Run, runID)
 	if err := createTask(ctx, l.env, runstore.Open(l.env.bucket.Bucket, slug, runID), &next, l.warn); err != nil {
 		return "", err
 	}
