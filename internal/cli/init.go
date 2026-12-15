@@ -6624,14 +6624,16 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	if err != nil {
 		return err
 	}
-	r.setProject(lc)
-	// The hostile-checkout gate and the spec are settled before the lease,
-	// which is a cloud write: a refused checkout reaches no cloud.
+	// The hostile-checkout gate comes before setProject: an agent session's
+	// overlay reads the bucket, and a refused checkout reaches no cloud.
 	if !embedded && !o.planOnly && !o.forget && !o.printVars {
 		if err := r.gateRepo(ctx, root, lc); err != nil {
 			return err
 		}
 	}
+	r.setProject(lc)
+	// The spec is computed before the lease, which is a cloud write: a
+	// refused spec reaches no cloud.
 	in := infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: fileSetsBaseBranch(rf), RepoURL: repoURL, GitHubAppID: o.githubAppID}
 	var spec infra.RepoSpec
 	if !o.forget {

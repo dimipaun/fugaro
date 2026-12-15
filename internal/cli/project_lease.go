@@ -59,9 +59,6 @@ func openLeaseStore(ctx context.Context, o cloudOptions) (string, *infra.UpdateL
 	if err != nil {
 		return "", nil, err
 	}
-	if err := refuseHostileEnv(lc); err != nil {
-		return "", nil, err
-	}
 	c, err := newInitClients(ctx, lc)
 	if err != nil {
 		return "", nil, err

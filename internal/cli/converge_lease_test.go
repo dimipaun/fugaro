@@ -25,7 +25,7 @@ func TestEveryConvergingDoorRefusesAHeldLease(t *testing.T) {
 
 	t.Run("apply", func(t *testing.T) {
 		owed(t, initflow.Rules, apply.Change{Kind: apply.Resource, Key: apply.ResourceRepo})
-		before := len(r.work(t))
+		before := len(r.calls(t))
 		out, errOut, err := executeStdin(t, "", "apply", "--json")
 		if err == nil {
 			t.Fatalf("apply ran beside another machine's update:\n%s%s", out, errOut)
@@ -33,8 +33,8 @@ func TestEveryConvergingDoorRefusesAHeldLease(t *testing.T) {
 		if got := ErrorText(err); !strings.Contains(got, "builder-7 (pid 4211) holds the update lease of project") || strings.Contains(got, "--wait") {
 			t.Errorf("the refusal is %q", got)
 		}
-		if got := len(r.work(t)); got != before {
-			t.Errorf("the refused apply ran terraform: %q", r.work(t)[before:])
+		if got := len(r.calls(t)); got != before {
+			t.Errorf("the refused apply ran terraform: %q", r.calls(t)[before:])
 		}
 	})
 	for _, door := range []string{"setup", updateDoor.name, "accounts add"} {
@@ -100,7 +100,7 @@ func TestSettingsSetDuringUpdateOwesTheSteps(t *testing.T) {
 	otherMachine(t, r, heldBy)
 	cmd, out := afterWriteCmd(t, "settings", "set")
 	change := afterWriteChange{Key: "workspace_cap.web", Store: settings.StoreLocal}
-	before := len(r.work(t))
+	before := len(r.calls(t))
 	err := publishAfterWrite(t.Context(), cmd, change)
 	if err == nil {
 		t.Fatalf("the write went live beside another machine's update:\n%s", out.String())
@@ -108,8 +108,8 @@ func TestSettingsSetDuringUpdateOwesTheSteps(t *testing.T) {
 	if got, want := ErrorText(err), ErrorText(afterWriteNotLive(change)); got != want {
 		t.Errorf("the write ends on %q, want %q", got, want)
 	}
-	if got := len(r.work(t)); got != before {
-		t.Errorf("the write ran terraform: %q", r.work(t)[before:])
+	if got := len(r.calls(t)); got != before {
+		t.Errorf("the write ran terraform: %q", r.calls(t)[before:])
 	}
 	if p := record(t); len(p.Steps) == 0 {
 		t.Error("the steps the write owes were not recorded")
@@ -252,5 +252,17 @@ func TestHoldUpdateLeaseAsksTheEnvironmentFirst(t *testing.T) {
 	}
 	if got := len(r.gcs.Requests()); got != before {
 		t.Errorf("%d cloud request(s) before the gate", got-before)
+	}
+}
+
+// TestApplyOwingOnlyAPublishRunsUnderAForeignEnv: the environment is refused
+// before the lease, and a publish-only apply takes none.
+func TestApplyOwingOnlyAPublishRunsUnderAForeignEnv(t *testing.T) {
+	applyWorld(t)
+	fakeTerminal(t)
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "other-project")
+	owed(t, initflow.Policy, apply.Change{Kind: apply.Setting, Key: "orchestrator.max_running"})
+	if out, errOut, err := executeStdin(t, "", "apply", "--json"); err != nil {
+		t.Fatalf("a publish-only apply was refused: %v\n%s%s", err, out, errOut)
 	}
 }
