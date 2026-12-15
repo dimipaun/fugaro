@@ -1364,6 +1364,14 @@ func (r *initRun) asking(f func() error) error {
 // preflight first, and the cause (a second converge) is then reported as that
 // stage's problem. Here it is one line and one exit code.
 func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	if !r.o.printVars {
+		if err := refuseHostileEnv(lc); err != nil {
+			return nil, err
+		}
+		if err := r.gateTerraform(); err != nil {
+			return nil, err
+		}
+	}
 	return r.lockDoor(ctx, lc, true)
 }
 
@@ -1424,7 +1432,7 @@ func (r *initRun) lockDoor(ctx context.Context, lc *localcfg.Config, lease bool)
 // made now applies at the update's next run. It waits for nothing and any
 // failure to look is silence: the line is a courtesy, not a gate.
 func (r *initRun) noteHeldLease(ctx context.Context, lc *localcfg.Config) {
-	if r.o.printVars {
+	if r.o.printVars || refuseHostileEnv(lc) != nil {
 		return
 	}
 	c, err := newInitClients(ctx, lc)
@@ -1544,6 +1552,9 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 	}
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
 		return nil
+	}
+	if err := refuseHostileEnv(lc); err != nil {
+		return err
 	}
 	c, err := newInitClients(ctx, lc)
 	if err != nil {
@@ -2267,10 +2278,8 @@ func (e *initEngine) markCreated(ctx context.Context) {
 // doctor), and finds terraform. It prints the local config's warnings once
 // it passes.
 func (r *initRun) checkEnv(lc *localcfg.Config) (string, error) {
-	for _, c := range preflight.Environment(os.Getenv, lc.GCPProject) {
-		if !c.OK {
-			return "", userErr("%s; %s", c.Problem, c.Fix)
-		}
+	if err := refuseHostileEnv(lc); err != nil {
+		return "", err
 	}
 	bin, err := exec.LookPath("terraform")
 	if err != nil {
@@ -2291,6 +2300,32 @@ func (r *initRun) checkEnv(lc *localcfg.Config) (string, error) {
 		r.warn(w)
 	}
 	return bin, nil
+}
+
+func refuseHostileEnv(lc *localcfg.Config) error {
+	for _, c := range preflight.Environment(os.Getenv, lc.GCPProject) {
+		if !c.OK {
+			return userErr("%s; %s", c.Problem, c.Fix)
+		}
+	}
+	return nil
+}
+
+// gateTerraform refuses a missing or unsupported terraform. The doors that
+// always run terraform ask it before the update lease, which is a cloud write.
+func (r *initRun) gateTerraform() error {
+	if r.o.printVars || r.o.publishConfig {
+		return nil
+	}
+	if r.tfBin == "" {
+		bin, err := exec.LookPath("terraform")
+		if err != nil {
+			return userErr("%s needs terraform (>= 1.9, < 2) on PATH: %v", r.o.doorProgram(), err)
+		}
+		r.tfBin = bin
+	}
+	_, err := r.terraformVersion()
+	return err
 }
 
 // terraform prepares the workdir dir for root and a terraform that runs
@@ -6591,6 +6626,25 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		return err
 	}
 	r.setProject(lc)
+	// setProject first: in an agent session it overlays the owner's published
+	// project keys, which the gate judges the checkout by. Both come before the
+	// lease, which is a cloud write.
+	if !embedded && !o.planOnly && !o.forget && !o.printVars {
+		if err := r.gateRepo(ctx, root, lc); err != nil {
+			return err
+		}
+	}
+	// The spec is computed before the lease, which is a cloud write: a
+	// refused spec reaches no cloud.
+	in := infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: fileSetsBaseBranch(rf), RepoURL: repoURL, GitHubAppID: o.githubAppID}
+	var spec infra.RepoSpec
+	if !o.forget {
+		// Every name, before any cloud call: a spec that can't be
+		// computed (a GitHub repository without its App ID) stops here.
+		if spec, err = infra.Repo(in); err != nil {
+			return initErr(err)
+		}
+	}
 	// The repository's workdir is one of the project's (RepoWorkdir is under
 	// the same directory the installation's workdir is in), so it is the same
 	// lock the converge takes — and a run that reaches here as a stage of one
@@ -6604,11 +6658,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		defer unlock()
 	}
 	r.res.Repo = repo
-	if !embedded && !o.planOnly && !o.forget && !o.printVars {
-		if err := r.gateRepo(ctx, root, lc); err != nil {
-			return err
-		}
-	}
 	if !o.forget {
 		// The ceiling and the keys the layer would clamp are the run's own
 		// account of what it is about to apply, not the step's line: with a
@@ -6621,15 +6670,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 			w = cmd.ErrOrStderr()
 		}
 		printCeiling(w, lc, cfg)
-	}
-	in := infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: fileSetsBaseBranch(rf), RepoURL: repoURL, GitHubAppID: o.githubAppID}
-	var spec infra.RepoSpec
-	if !o.forget {
-		// Every name, before any cloud call: a spec that can't be
-		// computed (a GitHub repository without its App ID) stops here.
-		if spec, err = infra.Repo(in); err != nil {
-			return initErr(err)
-		}
 	}
 	// A repository's root plans none of the job model's retired jobs (J5c,
 	// J5d-a): every launch is a profile job, so the root carries no workflow.

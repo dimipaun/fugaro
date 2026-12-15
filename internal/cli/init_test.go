@@ -353,6 +353,19 @@ func (r *initRig) dirs(t *testing.T) []string {
 	return out
 }
 
+// work is the terraform calls past the version probe the lease gate makes
+// before any cloud access.
+func (r *initRig) work(t *testing.T) [][]string {
+	t.Helper()
+	var out [][]string
+	for _, c := range r.calls(t) {
+		if c[0] != "version" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func (r *initRig) ran(t *testing.T, sub string) [][]string {
 	t.Helper()
 	var out [][]string
@@ -961,6 +974,18 @@ func TestInitPrintVarsNoCalls(t *testing.T) {
 	}
 	if len(r.calls(t)) != 0 {
 		t.Errorf("--print-vars ran terraform: %q", r.calls(t))
+	}
+}
+
+// --print-vars makes no cloud call and runs no terraform, so neither a foreign
+// project in the environment nor a missing terraform refuses it.
+func TestInitPrintVarsIgnoresTheGates(t *testing.T) {
+	newInitRig(t)
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "other-project")
+	t.Setenv("PATH", t.TempDir())
+	out, _, err := executeStdin(t, "", "setup", "--print-vars", "--no-log-isolation")
+	if err != nil || !strings.Contains(out, initProject) {
+		t.Fatalf("err %v, out:\n%s", err, out)
 	}
 }
 
