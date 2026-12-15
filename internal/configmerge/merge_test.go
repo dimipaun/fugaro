@@ -82,6 +82,48 @@ func TestDeleteAgainstEditConflicts(t *testing.T) {
 	}
 }
 
+// A key a side holds as an explicit null or an empty string must not read as a
+// key the side does not hold: the empty string is the absent-key marker.
+func TestExplicitEmptyValueIsNotAnAbsentKey(t *testing.T) {
+	cases := []struct {
+		name                           string
+		base, ours, theirs             string
+		baseText, oursText, theirsText string
+	}{
+		{"null against a delete", "a: 1\nb: 1\n", "a:\nb: 1\n", "b: 1\n", "1", "null", ""},
+		{"empty string against a delete", "a: 1\nb: 1\n", "a: \"\"\nb: 1\n", "b: 1\n", "1", `""`, ""},
+		{"a delete against null", "a: 1\nb: 1\n", "b: 1\n", "a:\nb: 1\n", "1", "", "null"},
+		{"a null base against an edit and a delete", "a:\nb: 1\n", "a: 1\nb: 1\n", "b: 1\n", "null", "1", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := Merge3([]byte(tc.base), []byte(tc.ours), []byte(tc.theirs))
+			if err != nil {
+				t.Fatalf("Merge3: %v", err)
+			}
+			if len(res.Conflicts) != 1 || res.Conflicts[0].Key() != "a" {
+				t.Fatalf("conflicts: %+v", res.Conflicts)
+			}
+			c := res.Conflicts[0]
+			if c.Base != tc.baseText || c.Ours != tc.oursText || c.Theirs != tc.theirsText {
+				t.Fatalf("conflict: %+v", c)
+			}
+			// The merged document stays valid YAML with ours' value in place.
+			doc(t, res.Merged)
+		})
+	}
+}
+
+func TestDiffRendersAnExplicitNull(t *testing.T) {
+	changes, err := Diff([]byte("a: 1\n"), []byte("a:\n"))
+	if err != nil {
+		t.Fatalf("Diff: %v", err)
+	}
+	if len(changes) != 1 || changes[0].Base != "1" || changes[0].Ours != "null" {
+		t.Fatalf("changes: %+v", changes)
+	}
+}
+
 func TestDeletionMerges(t *testing.T) {
 	base := "a: 1\nb: 1\n"
 	ours := "a: 1\n"
@@ -193,6 +235,27 @@ func TestAliasesRefused(t *testing.T) {
 	}
 }
 
+func TestMerge3RefusesAMissingDocument(t *testing.T) {
+	// A nil document is a caller that passed nothing, not a document a side
+	// does not hold: it is refused by name, never dereferenced.
+	for _, which := range []string{"base", "ours", "theirs"} {
+		t.Run(which, func(t *testing.T) {
+			base, ours, theirs := []byte("a: 1\n"), []byte("a: 1\n"), []byte("a: 1\n")
+			switch which {
+			case "base":
+				base = nil
+			case "ours":
+				ours = nil
+			case "theirs":
+				theirs = nil
+			}
+			if _, err := Merge3(base, ours, theirs); err == nil || !strings.Contains(err.Error(), which) {
+				t.Fatalf("expected a refusal naming %s, got %v", which, err)
+			}
+		})
+	}
+}
+
 func TestResolveOursAndTheirs(t *testing.T) {
 	base := "a: 1\nb: 1\n"
 	ours := "a: 2\nb: 4\n"
@@ -220,6 +283,48 @@ func TestResolveOursAndTheirs(t *testing.T) {
 	}
 	if got := doc(t, one); got["a"] != "2" || got["b"] != "5" {
 		t.Fatalf("per key: %s", one)
+	}
+}
+
+func TestDottedKeyIsNotAmbiguous(t *testing.T) {
+	base := "a:\n  b: 1\n\"a.b\": 1\n"
+	ours := "a:\n  b: 2\n\"a.b\": 2\n"
+	theirs := "a:\n  b: 3\n\"a.b\": 3\n"
+
+	res, err := Merge3([]byte(base), []byte(ours), []byte(theirs))
+	if err != nil {
+		t.Fatalf("Merge3: %v", err)
+	}
+	if len(res.Conflicts) != 2 {
+		t.Fatalf("conflicts: %+v", res.Conflicts)
+	}
+	keys := map[string]bool{}
+	for _, c := range res.Conflicts {
+		keys[c.Key()] = true
+	}
+	if !keys["a.b"] || !keys[`a\.b`] {
+		t.Fatalf("the nested a->b and the literal key a.b must spell differently: %+v", res.Conflicts)
+	}
+	// Naming one spelling settles only that key; the other stays unresolved.
+	if _, err := Resolve(res, Resolution{Keys: map[string]Side{"a.b": SideOurs}}); err == nil ||
+		!strings.Contains(err.Error(), `a\.b`) {
+		t.Fatalf("resolving the nested key must leave the literal one unresolved: %v", err)
+	}
+	both, err := Resolve(res, Resolution{Keys: map[string]Side{"a.b": SideOurs, `a\.b`: SideTheirs}})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	var out struct {
+		A struct {
+			B string `yaml:"b"`
+		} `yaml:"a"`
+		Dot string `yaml:"a.b"`
+	}
+	if err := yaml.Unmarshal(both, &out); err != nil {
+		t.Fatalf("merged is not valid YAML: %v", err)
+	}
+	if out.A.B != "2" || out.Dot != "3" {
+		t.Fatalf("each key took its own side: %s", both)
 	}
 }
 

@@ -386,7 +386,9 @@ flag	accounts rm	value		--profile
 flag	accounts switch	bool		--dry-run
 flag	accounts switch	bool	-h	--help
 flag	apply	bool		--json
+flag	apply	bool		--ours
 flag	apply	bool		--status
+flag	apply	bool		--theirs
 flag	apply	bool	-h	--help
 flag	apply	value		--config
 flag	apply	value		--project
@@ -549,6 +551,8 @@ flag	config layer	bool	-h	--help
 flag	config list	bool		--json
 flag	config list	bool	-h	--help
 flag	config publish	bool		--executable-changes
+flag	config publish	bool		--ours
+flag	config publish	bool		--theirs
 flag	config publish	bool	-h	--help
 flag	config publish	value		--config
 flag	config publish	value		--gcp-project

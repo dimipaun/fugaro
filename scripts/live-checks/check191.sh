@@ -1453,7 +1453,7 @@ step_policy() {
   # than here. The block is keyed by account-axis value, and two of those
   # values are no Claude account at all — the project's own key is published
   # into it as anthropic-api-key--project and provider-key--project
-  # (internal/projectpolicy's DeriveAccounts, config.AxisNonAccountValue) — so
+  # (internal/projectpolicy's DeriveOwnAccounts, config.AxisNonAccountValue) — so
   # an entry naming one of the two admits a run to that tier-B credential and
   # this gate passes on it; the task asks for an entry, and the PASS row says
   # what such an entry does and does not settle. Nor does it settle what the

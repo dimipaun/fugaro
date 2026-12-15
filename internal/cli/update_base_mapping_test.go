@@ -125,7 +125,7 @@ func TestUpdateKeepsTheResolvedEntrysJobDeclared(t *testing.T) {
 	if entry != "team" {
 		t.Fatalf("the launcher resolves %q for the plain workflow, want the catalog's marked default team", entry)
 	}
-	jobs, err := infra.ProfileJobs(e.lc, initRunsBucket, false)
+	jobs, err := infra.ProfileJobs(e.lc, nil, initRunsBucket, false)
 	if err != nil {
 		t.Fatal(err)
 	}

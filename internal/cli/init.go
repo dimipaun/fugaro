@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
@@ -78,8 +79,14 @@ type initOptions struct {
 	// that already exists, even one an earlier run of fugaro setup created
 	// and a plain first run would resume; created, when set, is
 	// filled with what this run did, for the caller to check.
-	strictCreate                    bool
-	created                         *initCreation
+	strictCreate bool
+	created      *initCreation
+	// publishedPolicy is the project's published policy node, settled by
+	// settlePublishedCatalog before a spec is built: the installation's profile
+	// jobs are composed from the effective catalog and repo_images, and a spec
+	// built without it would deploy a job set the launcher does not resolve a
+	// launch against (F13). nil: the node was not read or its read failed.
+	publishedPolicy                 *projectpolicy.Policy
 	cloud                           cloudOptions
 	schedulerRegion                 string
 	runsBucket, stateBucket         string
@@ -121,6 +128,10 @@ type initOptions struct {
 	// `image refresh` — and those keep --region as the per-invocation override
 	// it is.
 	planning bool
+
+	// layerMerge is apply's --ours and --theirs: how the layer stage settles a
+	// key another publisher changed too.
+	layerMerge configmerge.Resolution
 
 	publishConfig       bool // --publish-config: publish the shared config to the runs bucket and stop
 	forget, yes, asJSON bool
@@ -2944,6 +2955,10 @@ func installOptionsCarrying(o *initOptions, lc *localcfg.Config, carried []strin
 		AlertEmail:         o.alertEmail,
 		RegistryCleanup:    cmp.Or(o.registryCleanup, lc.Terraform.RegistryCleanup),
 		NoLogIsolation:     o.noLogIsolation || lc.Terraform.NoLogIsolation,
+		// The node the run read, when it read one (settlePublishedCatalog):
+		// the profile jobs are composed from the effective catalog, so the job
+		// set this spec declares is the one the launcher places runs on (F13).
+		PublishedPolicy: o.publishedPolicy,
 	}
 	if o.operatorsChanged {
 		opts.Launchers = append([]string{}, o.operators...)

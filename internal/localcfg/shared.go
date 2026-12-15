@@ -292,6 +292,7 @@ func (c *Config) Shared() *Config {
 	// ParseShared refuses the key besides, because a shared config carrying it
 	// was not written by the converge.
 	s.ReportsCommit = nil
+	s.ConfigMirror = nil
 	// ImageCatalog travels the verifier list's way and is dropped here for a
 	// sharper reason than the floor's: the catalog decides which image a run's
 	// job executes in and which Dockerfile is fetched to build it, so a

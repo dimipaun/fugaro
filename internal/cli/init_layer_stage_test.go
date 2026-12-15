@@ -628,45 +628,6 @@ func TestUpdateLayerStageRefusesWhenTheGenerationMovedSinceTheSeed(t *testing.T)
 	}
 }
 
-// TestUpdateLayerStageRefusesWhenThePublishedGenerationIsNewer: the record says
-// this machine's file was written from an older generation than the published
-// object's, so publishing would replace someone else's newer layer with it. The
-// run shows the three-way state and re-seeds the local file under its own
-// confirmation, and the object is not written.
-func TestUpdateLayerStageRefusesWhenThePublishedGenerationIsNewer(t *testing.T) {
-	r := newLayerRig(t, testProjectLayer)
-	fakeTerminal(t)
-	path := localLayerPath(t)
-	recordLayer(t, localEdit, "3")
-	read := layerPublishedRead
-	t.Cleanup(func() { layerPublishedRead = read })
-	layerPublishedRead = func(context.Context, *localcfg.Config, string) ([]byte, int64, bool, error) {
-		return []byte(testProjectLayer), 7, true, nil
-	}
-
-	out, errOut, err := executeStdin(t, "", "update")
-	if err != nil {
-		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
-	}
-	if got, _ := layerObject(t, r); got != layerAfterUpdate(t, testProjectLayer) {
-		t.Errorf("the object was overwritten from the older local file: %q", got)
-	}
-	all := out + errOut
-	if !strings.Contains(all, "generation 3 recorded for this machine's config") ||
-		!strings.Contains(all, "generation 7 published") ||
-		!strings.Contains(all, config.LayerSum([]byte(testProjectLayer))) ||
-		!strings.Contains(all, config.LayerSum([]byte(localEdit))) {
-		t.Errorf("the three-way state was not shown:\n%s", all)
-	}
-	if data, _ := os.ReadFile(path); string(data) != layerAfterUpdate(t, testProjectLayer) {
-		t.Errorf("the local layer file was not re-seeded from the published one:\n%s", data)
-	}
-	backups, err := filepath.Glob(path + ".bak-*")
-	if err != nil || len(backups) == 0 {
-		t.Errorf("the file the re-seed replaced was not backed up: %v %v", backups, err)
-	}
-}
-
 // TestUpdateLayerStageAdoptsTheGenerationWhenNothingIsRecorded: an installation
 // that carries no layer_generation — every installation this release reaches —
 // publishes as it would and records the generation it read, saying so, rather
@@ -1230,39 +1191,5 @@ func TestUpdateLayerStageVerifiesTheReseedItWrote(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "is not the published project layer it was written from") {
 		t.Errorf("the refusal is not the re-seed one: %v", err)
-	}
-}
-
-// TestUpdateLayerStageRefusesWhenTheRecordIsAheadOfThePublishedGeneration: the
-// record is not the generation published now, and which side is larger does not
-// matter — an older record is another machine's publish this file would revert,
-// a newer one is an object this file was written from that the bucket no longer
-// holds. Either way the bytes here are not what the published object descends
-// from, so the run re-seeds rather than publishing them.
-func TestUpdateLayerStageRefusesWhenTheRecordIsAheadOfThePublishedGeneration(t *testing.T) {
-	r := newLayerRig(t, testProjectLayer)
-	fakeTerminal(t)
-	path := localLayerPath(t)
-	recordLayer(t, localEdit, "9")
-	read := layerPublishedRead
-	t.Cleanup(func() { layerPublishedRead = read })
-	layerPublishedRead = func(context.Context, *localcfg.Config, string) ([]byte, int64, bool, error) {
-		return []byte(testProjectLayer), 7, true, nil
-	}
-
-	out, errOut, err := executeStdin(t, "", "update")
-	if err != nil {
-		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
-	}
-	if got, _ := layerObject(t, r); got != layerAfterUpdate(t, testProjectLayer) {
-		t.Errorf("the object was overwritten from a file written from another generation: %q", got)
-	}
-	all := out + errOut
-	if !strings.Contains(all, "generation 9 recorded for this machine's config") ||
-		!strings.Contains(all, "generation 7 published") {
-		t.Errorf("the three-way state was not shown:\n%s", all)
-	}
-	if data, _ := os.ReadFile(path); string(data) != layerAfterUpdate(t, testProjectLayer) {
-		t.Errorf("the local layer file was not re-seeded from the published one:\n%s", data)
 	}
 }

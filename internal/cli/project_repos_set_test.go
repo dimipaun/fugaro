@@ -26,9 +26,8 @@ import (
 //     the generic writer's --add/--remove cannot express;
 //   - the chain both shapes end on: the keys a write makes are the ones the
 //     table declares a step for, so the command runs that step rather than
-//     handing the reader to a second command
-//     (TestProjectReposSetRunsTheStepItOwes), and --no-apply is the one word
-//     that saves the write and leaves the step to `fugaro apply`;
+//     handing the reader to a second command; --no-apply is the one word that
+//     saves the write and leaves the step to `fugaro apply`;
 //   - the other half of D1173: the repos.* scalars and lists are the GENERIC
 //     writer's (TestSettingsSetReposScalarWritesTheReposBlock);
 //   - the fence the SEC marking is about: a job profile carries secrets and
@@ -184,46 +183,6 @@ func TestProjectReposSetWritesAWorkflowSelection(t *testing.T) {
 	}
 	if readFileString(t, path) != before {
 		t.Errorf("a refused write left the file changed:\n%s", readFileString(t, path))
-	}
-}
-
-// TestProjectReposSetRunsTheStepItOwes is the composite rule this command owes
-// (spec rule 1, AP9): the keys it writes are settings keys the table declares a
-// step for, so the command runs that step itself instead of telling the reader
-// to run a second command. `settings set` on the same document and the same key
-// runs the same step (settingsChain), and the audit's own question is whether a
-// user-facing message sends the reader off by hand — one that ends on "next:
-// fugaro update" says yes.
-//
-// The step is the policy node's publish and this fixture's project cannot have
-// it (the github job profile with no App ID recorded), so the run stops there:
-// the exit is non-zero, the write stays, and the step is owed in this machine's
-// own record — which is what makes the sentence naming `fugaro apply` true. A
-// command that printed a hand-off instead would leave no record at all.
-func TestProjectReposSetRunsTheStepItOwes(t *testing.T) {
-	settingsWriteHomeWith(t, projectReposLocalConfig)
-	old := selfCommand
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { selfCommand = old })
-
-	out, errOut, err := execute(t, "project", "repos", "set", "acme/app", "--workflows", "web,docs")
-	all := out + errOut
-	if err == nil {
-		t.Fatalf("a write whose publish did not run reported the change live:\n%s", all)
-	}
-	all += err.Error()
-	if strings.Contains(all, "next: fugaro update") {
-		t.Errorf("the command hands the reader to a second command:\n%s", all)
-	}
-	if !strings.Contains(all, "saved and is not live yet") || !strings.Contains(all, "fugaro apply") {
-		t.Errorf("the run does not say the change is saved and not live yet and name the command that finishes it:\n%s", all)
-	}
-	_, lc := projectReposConfig(t)
-	if want := []string{"web", "docs"}; !slices.Equal(lc.Repos["acme/app"].Workflows, want) {
-		t.Errorf("repos.acme/app.workflows = %v, want the %v the write left behind", lc.Repos["acme/app"].Workflows, want)
-	}
-	if got := workspaceOwedFor(t, lc.Name, lc.GCPProject); !slices.Equal(got, []string{initflow.Policy}) {
-		t.Errorf("this machine owes %v after the run, want the %s step the write could not finish", got, initflow.Policy)
 	}
 }
 

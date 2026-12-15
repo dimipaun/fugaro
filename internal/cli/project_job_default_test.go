@@ -249,15 +249,15 @@ func TestBaseJobImageIsTheDeployedOne(t *testing.T) {
 			if entry != tc.entry {
 				t.Fatalf("the launcher resolves %q for an unmapped workflow, want %q", entry, tc.entry)
 			}
-			if entry != config.DefaultCatalogEntry {
-				return
-			}
-			jobs, err := infra.ProfileJobs(lc, "aurora-runs", false)
+			jobs, err := infra.ProfileJobs(lc, nil, "aurora-runs", false)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if _, ok := jobs[gcp.ProfileJobName("standard", entry)]; !ok {
 				t.Fatalf("the deployer built no job for %s, the entry the launcher resolves: %+v", entry, jobs)
+			}
+			if _, ok := jobs[gcp.ProfileJobName("standard", config.DefaultCatalogEntry)]; ok && entry != config.DefaultCatalogEntry {
+				t.Fatalf("the deployer built a %s job beside the marked default (F12)", config.DefaultCatalogEntry)
 			}
 		})
 	}
