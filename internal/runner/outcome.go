@@ -34,10 +34,13 @@ import (
 // a commit whose records cover it needs no verify of its own. recordChain is
 // the rule.
 //
+// base is the base branch commit bootstrap froze: a chain ends only at a
+// record measured from it (recordChain), and an empty base ends none.
+//
 // The records it is given are the runner's own (R8, D3980): an agent-written
 // file is never among them, so nothing a stage can write makes a commit
 // verified.
-func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
+func latestVerifiedTest(records []verify.Record, sha, base string) *verify.Record {
 	var latest *verify.Record
 	for i := range records {
 		r := &records[i]
@@ -50,7 +53,7 @@ func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
 			// the change unmeasured.
 			continue
 		case r.Scope == verify.ScopeSince:
-			if recordChain(records, r) == nil {
+			if recordChain(records, r, base) == nil {
 				continue
 			}
 		}
@@ -72,11 +75,12 @@ func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
 //
 // The chain ends at a record that measured the whole change — scope `run`,
 // scope `retry` (a rerun of a whole-change verify's failures), one written
-// before the scopes existed, or a `since` record with an empty base_sha, which
-// the command reads as the whole change. A `since` record whose base_sha is absent
-// was written before the field existed and says nothing about what it measured,
-// so it breaks the chain and the run's last verify runs (TV6).
-func recordChain(records []verify.Record, r *verify.Record) []verify.Record {
+// before the scopes existed, or a `since` record measured from base, the commit
+// bootstrap froze. A `since` record with no base_sha says nothing about what it
+// measured, one with another base measured from wherever the branch had moved
+// to, and an empty base freezes nothing: each breaks the chain and the run's
+// last verify runs (TV6, F7).
+func recordChain(records []verify.Record, r *verify.Record, base string) []verify.Record {
 	if !linkRecord(*r) {
 		return nil
 	}
@@ -84,15 +88,15 @@ func recordChain(records []verify.Record, r *verify.Record) []verify.Record {
 	seen := map[string]bool{r.HeadSHA: true}
 	for {
 		last := chain[len(chain)-1]
-		if wholeChangeRecord(last) {
+		if wholeChangeRecord(last, base) {
 			return chain
 		}
 		if last.BaseSHA == nil || seen[*last.BaseSHA] {
 			return nil
 		}
-		base := *last.BaseSHA
-		seen[base] = true
-		next := newestLink(records, base, r.ScopeFilter)
+		from := *last.BaseSHA
+		seen[from] = true
+		next := newestLink(records, from, r.ScopeFilter)
 		if next == nil {
 			return nil
 		}
@@ -104,31 +108,37 @@ func recordChain(records []verify.Record, r *verify.Record) []verify.Record {
 // nil when none does: what finalVerify reads before it decides it has a verify
 // left to run (D3503, TV6). A passing record is required: one that failed on
 // the head is exactly what the run's last verify is there to re-run.
-func verifiedChainOn(records []verify.Record, head string) []verify.Record {
-	rec := latestVerifiedTest(records, head)
+func verifiedChainOn(records []verify.Record, head, base string) []verify.Record {
+	rec := latestVerifiedTest(records, head, base)
 	if rec == nil || !rec.Passed {
 		return nil
 	}
-	return recordChain(records, rec)
+	return recordChain(records, rec, base)
 }
 
 // linkRecord says whether a record can be a link of a chain (recordChain).
 func linkRecord(r verify.Record) bool {
 	return r.Kind == verify.KindTest && r.Passed && r.CleanTree && !r.Picked &&
-		r.HeadSHA != "" && r.Scope != verify.ScopeFailed
+		r.HeadSHA != "" && r.Scope != verify.ScopeFailed && !selfBased(r)
+}
+
+// selfBased says whether a `since` record measured from its own head: an empty
+// selection that passes whatever the tree holds, which is what a forged base
+// buys (F19).
+func selfBased(r verify.Record) bool {
+	return r.Scope == verify.ScopeSince && r.BaseSHA != nil && *r.BaseSHA == r.HeadSHA
 }
 
 // wholeChangeRecord says whether a record measured the whole change against the
 // base branch on its own: the end of a chain (recordChain).
-func wholeChangeRecord(r verify.Record) bool {
+func wholeChangeRecord(r verify.Record, base string) bool {
 	if r.Scope != verify.ScopeSince {
 		// run, retry, and the scopes written before they existed.
 		return true
 	}
 	// A `since` verify measured the change since the commit it was handed, and
-	// the whole change only when its base is empty. An absent base says
-	// nothing about which it was (TV6).
-	return r.BaseSHA != nil && *r.BaseSHA == ""
+	// the whole change only when that is the frozen base (F7).
+	return base != "" && r.BaseSHA != nil && *r.BaseSHA == base
 }
 
 // newestLink is the newest record that can be the link whose commit is sha: the
@@ -356,7 +366,7 @@ func guidanceDecision() Decision {
 // verdict, and that difference is the difference between `failed` and the label
 // a run no review answered carries.
 func Decide(records []verify.Record, finalSHA string, last *runstore.ReviewSummary, pol FindingsPolicy, owner *runstore.OwnerDecisions, hb HandBack, fromAgent, owes bool) Decision {
-	latest := latestVerifiedTest(records, finalSHA)
+	latest := latestVerifiedTest(records, finalSHA, pol.FrozenBase)
 	switch {
 	case latest == nil:
 		return blockedDecision(ReasonNoVerifiedTest, failure.ClassForVerify(verify.Record{}, finalSHA))
@@ -837,6 +847,9 @@ func (r *run) levelRound(l policy.Level, round int) (seniorRound, bool) {
 // answer (F4): the split is computed at the call site, from the table in
 // internal/rigor, and Decide is the only code that reads it.
 type FindingsPolicy struct {
+	// FrozenBase is the base branch commit bootstrap froze, the one a chain of
+	// `since` records must end at to verify the final commit (latestVerifiedTest).
+	FrozenBase string
 	// Mode is the mode the run resolved (D22's fold). A tolerated round's
 	// reason names it, so the record says which mode let the findings through,
 	// and readiness reads it as the level whose hand-back the run owes (LV5.1),
@@ -1114,6 +1127,7 @@ func (r *run) findingsPolicy() FindingsPolicy {
 	// value findingsPolicyOf was given, so a tolerated round's reason and the
 	// run's own level can never disagree.
 	pol.Mode = r.reachedRigor()
+	pol.FrozenBase = r.frozenBase()
 	pol.Raised = r.rigorRaise
 	pol.HeldBack = r.heldBackLevel()
 	pol.StopBlocking = r.stopBlockingLevels()
