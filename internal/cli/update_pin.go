@@ -272,7 +272,7 @@ func (r *initRun) pullAgentView(lc *localcfg.Config) {
 	pub, gen, data, found, err := agentViewRead(ctx, lc)
 	switch {
 	case err != nil:
-		r.agentViewErr = viewReadErr(err, "run fugaro update in your own terminal")
+		r.agentViewErr = viewReadErr(err, "run it in your own terminal")
 	case !found:
 		r.agentNoDoc = true
 	default:
