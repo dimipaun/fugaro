@@ -1,0 +1,92 @@
+{
+ "schema_version": 3,
+ "plan": "docs/project-repos-add-shared-jobs/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "read a shared-job repository from its remote",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_remote.go",
+     "internal/cli/project_enroll_remote_test.go",
+     "internal/cli/project_enroll_converge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "the enrolment's apply plans what update plans",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/update_job_model_migrate.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/project_enroll_apply_parity_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "write workflow_images and plan profile jobs only",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_converge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "docs, plugin skill and release note",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/releases/",
+     "website/content/cli-reference.md",
+     "plugin/skills/setup/SKILL.md",
+     "internal/cli/project_enroll.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T2",
+   "needs": "T1",
+   "reason": "behaviour: T2 enrols through T1's remote read"
+  },
+  {
+   "task": "T2",
+   "needs": "T3",
+   "reason": "behaviour: T2 relies on the guard change T3 makes"
+  },
+  {
+   "task": "T4",
+   "needs": "T2",
+   "reason": "behaviour: the docs describe what T2 writes"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
