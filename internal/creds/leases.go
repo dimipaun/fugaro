@@ -71,13 +71,11 @@ import (
 // project's whole history.
 //
 // The residue a sweep leaves is not the same as the slots a lease holds, and the
-// difference is worth stating: nothing releases a slot early, so a run that has
-// finished keeps its hold until its lease lapses (DefaultLeaseTTL) unless the
-// service deletes the node when the run ends. The sweep is what keeps that
-// leftover from being a memory of every run the project ever had; deleting a
-// placement at a run's end is a task still owed to C1.10, which is the one place
-// that knows a run has finished, and until then a dead run costs a slot for ten
-// minutes and a node until it is swept.
+// difference is worth stating: a run that has finished keeps its hold until its
+// lease lapses (DefaultLeaseTTL) unless the service drops it. The service does,
+// lazily: when a refusal is only about leases it reads each holder's outcome and
+// drops the lease of every ended run (ExhaustedUntil.LeaseOnly). The sweep is
+// what keeps the leftover from being a memory of every run the project ever had.
 type Lease struct {
 	// Slug and Run are the run the lease belongs to. They are carried by the
 	// node's path, not by its value (json:"-"), and a reader fills them in.

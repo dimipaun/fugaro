@@ -305,6 +305,8 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 		probe        bool
 		held         []creds.Credential
 		about        string
+		leaseOnly    bool
+		holders      []creds.Lease
 	)
 	w.vertex = nil
 	for i := range w.plan.sources {
@@ -323,6 +325,7 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 				if !haveEarliest || until.At.Before(earliestAt) {
 					earliestAt, haveEarliest, probe = until.At, true, until.Probe
 					about = until.Earliest
+					leaseOnly, holders = until.LeaseOnly, until.Holders
 				}
 				continue
 			}
@@ -343,6 +346,7 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 		if wait > 0 {
 			if at := w.now().Add(wait); !haveEarliest || at.Before(earliestAt) {
 				earliestAt, haveEarliest, probe = at, true, false
+				leaseOnly, holders = false, nil
 			}
 			continue
 		}
@@ -376,7 +380,7 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 		if wait < 0 {
 			wait = 0
 		}
-		return creds.Credential{}, wait, &creds.ExhaustedUntil{At: earliestAt, Wait: wait, Probe: probe, Held: held, Earliest: about}
+		return creds.Credential{}, wait, &creds.ExhaustedUntil{At: earliestAt, Wait: wait, Probe: probe, Held: held, Earliest: about, LeaseOnly: leaseOnly, Holders: holders}
 	}
 	return creds.Credential{}, 0, creds.ErrNoCredential
 }

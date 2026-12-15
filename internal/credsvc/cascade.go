@@ -944,11 +944,18 @@ func (s *Server) forward(ctx context.Context, w http.ResponseWriter, cl *call, s
 	// money, the probe, the 401 and the 429, the switch record, U7's stream
 	// limit and the answer — is one code path over one answer, which is what
 	// keeps a chain-served call from being a second cascade.
-	next := func(ctx context.Context) (creds.Credential, time.Duration, error) {
+	once := func(ctx context.Context) (creds.Credential, time.Duration, error) {
 		if cl.chain != nil {
 			return cl.chain.next(ctx, sent)
 		}
 		return sel.Select(ctx, run, pool)
+	}
+	next := func(ctx context.Context) (creds.Credential, time.Duration, error) {
+		c, wait, err := once(ctx)
+		if s.freeEndedLeases(ctx, err) {
+			return once(ctx)
+		}
+		return c, wait, err
 	}
 	for {
 		c, _, err := next(ctx)
@@ -1711,6 +1718,10 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, sel
 		// that ran out named — a selection that failed on the state alone sent to
 		// nothing, so its own tried list named no account at all (pauseCause).
 		considered := withHeld(tried, until.Held)
+		if until.LeaseOnly {
+			// A lease hold is named in the cause and is not a tried credential.
+			considered = tried
+		}
 		now := s.now()
 		reset := until.At
 		if !reset.After(now) {
@@ -1737,6 +1748,9 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, sel
 		// line names it whatever the action is, and the answer carries it beside
 		// the action it rides with (below).
 		head := why
+		if head == "" && until.LeaseOnly {
+			head = leaseHeldCause(until, reset)
+		}
 		if head == "" {
 			head = s.heldCause(ctx, sel, until, reset)
 		}
@@ -1751,7 +1765,7 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, sel
 			// call gave it and not against a second decision taken later
 			// (pause.go's take).
 			if b, ok := callSlipOf(ctx); ok && b.slip != nil {
-				ans.Action, ans.ResumeAt = s.answerExhausted(ctx, id.Slug, id.Run, b.slip.Resumes, b.slip.Launcher, stage, cause, considered, now, reset)
+				ans.Action, ans.ResumeAt = s.answerExhausted(ctx, id.Slug, id.Run, b.slip.Resumes, b.slip.Launcher, stage, cause, considered, now, reset, until.LeaseOnly)
 			}
 			if ans.Action != "" {
 				// The cause rides with the action and only with it: a why with
