@@ -50,13 +50,13 @@ func TestPublishWritesTheProfilesAndShowPrintsThemWithTheirJobs(t *testing.T) {
 	if !projectpolicy.AdmitRepo(adm, "github/acme/app") || projectpolicy.AdmitRepo(adm, "github/acme/elsewhere") {
 		t.Errorf("standard's own list is %v, want the project's own list", adm)
 	}
-	// The profile's own list is the one that applies where it has one.
+	// A profile's own list is not read (D4190): admission is the project's.
 	adm, err = p.ProfileAllowRepos("wide")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(adm) != 1 || adm[0] != "github/acme/*" {
-		t.Errorf("wide's own list = %v, want its own list", adm)
+	if projectpolicy.AdmitRepo(adm, "github/acme/elsewhere") {
+		t.Errorf("wide's admission = %v, want the project's own list", adm)
 	}
 
 	out, _, err := execute(t, "project", "policy", "show")
@@ -66,10 +66,10 @@ func TestPublishWritesTheProfilesAndShowPrintsThemWithTheirJobs(t *testing.T) {
 	for _, want := range []string{
 		"profile standard: provider github, cpu 2, memory 4Gi, timeout 6h, secrets deploy-key, allow_repos the project's allow_repos",
 		"profile standard jobs: one job per (profile, provider, account): (standard, github, <account>)",
-		"profile wide: provider github, cpu 4, memory 8Gi, timeout 12h, secrets none, allow_repos github/acme/*",
-		// A secret-bearing profile with no list of its own is selectable by
-		// every enrolled repository (job_profile:), so show says so.
-		"secrets deploy-key, allow_repos the project's allow_repos (warning: every enrolled repository can select this profile and read its secrets; give it its own allow_repos)",
+		"profile wide: provider github, cpu 4, memory 8Gi, timeout 12h, secrets none, allow_repos the project's allow_repos",
+		// A secret-bearing profile is selectable by every admitted repository of
+		// its provider (job_profile:), so show says so.
+		"secrets deploy-key, allow_repos the project's allow_repos (any admitted repository of the provider can select this profile and read its secrets)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("policy show does not print %q:\n%s", want, out)

@@ -3645,22 +3645,17 @@ func profileLines(p *projectpolicy.Policy) map[string]string {
 }
 
 // profileText is a profile as one line: everything the job is deployed as, and
-// the admission list a run of it is held to. The secrets are their NAMES —
-// the node carries no value (TestPolicyCarriesNoSecretValue is the guard) —
-// and an absent list is printed as the fallback it is, never as an empty one.
+// the admission list a run of it is held to, which is always the project's
+// (a profile's own list is not read, D4190). The secrets are their NAMES — the
+// node carries no value (TestPolicyCarriesNoSecretValue is the guard).
 func profileText(pr projectpolicy.Profile) string {
 	secrets := "none"
 	if len(pr.Secrets) > 0 {
 		secrets = strings.Join(pr.Secrets, ", ")
 	}
 	allow := "the project's allow_repos"
-	switch {
-	case len(pr.AllowRepos) > 0:
-		allow = strings.Join(pr.AllowRepos, ", ")
-	case len(pr.Secrets) > 0:
-		// Any enrolled repository on the profile's provider can select it
-		// with job_profile:, and every run of it mounts these secrets.
-		allow += " (warning: every enrolled repository can select this profile and read its secrets; give it its own allow_repos)"
+	if len(pr.Secrets) > 0 {
+		allow += " (any admitted repository of the provider can select this profile and read its secrets)"
 	}
 	line := fmt.Sprintf("provider %s, cpu %d, memory %s, timeout %s, secrets %s, allow_repos %s",
 		pr.Provider, pr.CPU, pr.Memory, pr.TimeoutClass, secrets, allow)

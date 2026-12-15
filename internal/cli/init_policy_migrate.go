@@ -3082,10 +3082,7 @@ func admittedByAProfile(lc *localcfg.Config, node *projectpolicy.Policy, provide
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
 		pr := lc.Profiles[name]
-		if pr.Provider != provider {
-			continue
-		}
-		if len(pr.AllowRepos) == 0 || projectpolicy.AdmitRepo(pr.AllowRepos, canonical) {
+		if pr.Provider == provider {
 			return true
 		}
 	}

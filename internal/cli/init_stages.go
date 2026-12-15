@@ -3437,13 +3437,10 @@ func profileServesAHeldRepo(lc *localcfg.Config, pr config.JobProfile, held []st
 		if !ok || entry.Provider != pr.Provider {
 			continue
 		}
-		canonical, err := projectpolicy.Canonical(entry.Provider, slug)
-		if err != nil {
+		if _, err := projectpolicy.Canonical(entry.Provider, slug); err != nil {
 			continue
 		}
-		if len(pr.AllowRepos) == 0 || projectpolicy.AdmitRepo(pr.AllowRepos, canonical) {
-			return true
-		}
+		return true
 	}
 	return false
 }
