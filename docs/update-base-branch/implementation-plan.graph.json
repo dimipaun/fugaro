@@ -1,0 +1,13 @@
+{
+  "schema_version": 3,
+  "plan": "docs/update-base-branch/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {"id": "T1", "title": "the enrolment pass keeps the entry", "run": null, "version": null, "tier": "trivial", "size": 1,
+     "footprint": {"prediction": true, "paths": ["internal/cli/update_repo_records.go", "internal/cli/update_retire_root_test.go", "internal/cli/update_base_branch_test.go"]}},
+    {"id": "T2", "title": "the two sibling callers", "run": null, "version": null, "tier": "trivial", "size": 1,
+     "footprint": {"prediction": true, "paths": ["internal/cli/init_retire.go", "internal/cli/update_jobimages.go", "internal/cli/update_base_branch_siblings_test.go"]}}
+  ],
+  "edges": [],
+  "decoupling": []
+}
