@@ -448,16 +448,16 @@ func TestTheReleaseBehindRefusesAVersion15Node(t *testing.T) {
 			t.Errorf("the release behind's refusal does not say %q: %s", want, sentence)
 		}
 	}
-	// The emptied account is left out of the derived block, so the writer never
-	// has to land an entry for it.
+	// An account no enrolled repository reaches is left out of the derived block,
+	// so the writer never has to land an empty entry for it.
 	emptied, err := DeriveOwnAccounts(
 		map[string]config.ClaudeAccount{"ops": {}},
-		nil, map[string]RepoAccount{"acme/app": {Provider: "github"}})
+		nil, map[string]RepoAccount{})
 	if err != nil {
 		t.Fatalf("DeriveOwnAccounts: %v", err)
 	}
 	if _, ok := emptied["ops"]; ok {
-		t.Error("an emptied account is derived, want it left out")
+		t.Error("an account with no reach is derived, want it left out")
 	}
 }
 

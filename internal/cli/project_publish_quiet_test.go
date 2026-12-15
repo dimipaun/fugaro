@@ -55,11 +55,11 @@ func TestPublishPrintsNoRepositoryAccountPair(t *testing.T) {
 			t.Errorf("the publish prints a repository beside an account: %q\n%s", line, out)
 		}
 	}
-	// And each account prints its count, once: the reach of this fixture is one
-	// repository for each of the two, and a publish that printed nothing about
+	// And each account prints its count, once: the reach of this fixture is both
+	// repositories for each of the two, and a publish that printed nothing about
 	// the block would leave a changed reach unread (D3803's own reason for the
 	// line).
-	for _, want := range []string{"account ops: 1 repositories", "account spare: 1 repositories"} {
+	for _, want := range []string{"account ops: 2 repositories", "account spare: 2 repositories"} {
 		if n := strings.Count(out, want); n != 1 {
 			t.Errorf("the publish prints %q %d times, want exactly once:\n%s", want, n, out)
 		}
@@ -114,16 +114,16 @@ func TestPublishWritesTheAccountListAndNoChildren(t *testing.T) {
 			t.Fatalf("the published node carries no account %s:\n%s", name, raw)
 		}
 	}
-	if _, ok := doc.Accounts["idle"]; ok {
-		t.Errorf("the emptied account is on the node: an account that serves nobody is left out of the block rather than published with an empty list:\n%s", raw)
+	if _, ok := doc.Accounts["idle"]; !ok {
+		t.Errorf("an account with an empty own list is not on the node, every account serves every repository:\n%s", raw)
 	}
 	// The published list is the account's own, qualified with the provider of the
 	// repository's own repos entry: reading it back through Reach is the reader's
 	// own path (R6).
 	p := publishedPolicy(t, f)
 	for _, name := range []string{"ops", "spare"} {
-		if got := p.Accounts[name].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
-			t.Errorf("accounts.%s reads as %v, want the account's own repository qualified by its repos entry's provider", name, got)
+		if got := p.Accounts[name].Reach(); len(got) != 2 {
+			t.Errorf("accounts.%s reads as %v, want every enrolled repository", name, got)
 		}
 	}
 	// No child is written (T13): the reach is the account's own record alone.
@@ -133,50 +133,5 @@ func TestPublishWritesTheAccountListAndNoChildren(t *testing.T) {
 	}
 	if v := f.db.Value(projectpolicy.PathRepo(slug)); v != nil {
 		t.Errorf("the publish wrote a child at %s: %v", projectpolicy.PathRepo(slug), v)
-	}
-}
-
-// accountSwapAppYAML and accountSwapOtherYAML are the same project with one
-// account's reach moved from one of the fixture's repositories to the other. No
-// profile names the account, so the whole of its reach is its own allow_data_to
-// and the move is the only difference between the two files.
-const accountSwapAppYAML = "claude_accounts:\n" +
-	"  ops: { allow_data_to: [acme/app] }\n"
-
-const accountSwapOtherYAML = "claude_accounts:\n" +
-	"  ops: { allow_data_to: [acme/other] }\n"
-
-// TestPublishMarksAReachThatMovedAtTheSameCount: the count line is the half of
-// D3803 that still shows an operator their reach changed, and a reach can change
-// without its count moving. An account that stops admitting one repository and
-// starts admitting another reaches exactly as many repositories — and one of
-// them is a repository it could not reach before, which is a widening — so a
-// diff keyed on the count alone prints nothing about the account whose reach
-// moved, in the one place the operator reads it.
-//
-// The comparison is therefore the account's own Reach() sets, and a set that
-// changed at the same size is printed marked as changed. What is printed is
-// still the count and never the repositories (F14): the marker says a reach
-// moved, not which repositories it moved over — the list is `fugaro accounts ls
-// NAME`'s to print, and a line that named them is the tie this task removes.
-func TestPublishMarksAReachThatMovedAtTheSameCount(t *testing.T) {
-	f := newProjectFixture(t, accountSwapAppYAML)
-	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
-		t.Fatalf("publish: %v\n%s", err, out)
-	}
-	rewriteProjectExtra(t, f, accountSwapAppYAML, accountSwapOtherYAML)
-	out, _, err := execute(t, "project", "policy", "publish")
-	if err != nil {
-		t.Fatalf("publish: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "~ account ops: 1 repositories (changed)") {
-		t.Errorf("the diff says nothing about the account whose reach moved from acme/app to acme/other:\n%s", out)
-	}
-	// Still a count: the line that marks the move pairs the account with no
-	// repository, like every other line of the diff.
-	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "account ") && (strings.Contains(line, "acme/app") || strings.Contains(line, "acme/other")) {
-			t.Errorf("the diff prints a repository beside an account: %q\n%s", line, out)
-		}
 	}
 }

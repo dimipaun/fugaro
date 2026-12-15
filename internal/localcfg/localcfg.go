@@ -2563,27 +2563,9 @@ func (c *Config) DropUnservedProfileAccounts(profiles map[string]projectpolicy.P
 	return out, slices.Compact(warns)
 }
 
-// unservedFix is where the list a dropped account's reach comes from lives, as
-// the one edit that would serve it. A named account's list is its own
-// claude_accounts entry, which `fugaro accounts allow` writes. The default
-// account and the project's own Anthropic API key have no claude_accounts entry
-// at all — "default" is reserved there, and the sentinel is no definition — so
-// their reach is the project_secrets entry the same name resolves to, and
-// naming the accounts command for one of them would print a command the CLI
-// refuses at once. The provider key is the one name with no entry to name: its
-// reach is the whole enrolment and no project_secrets entry may be written for
-// it (config.ReservedSecrets), so its line names the enrolment instead.
-func unservedFix(ref string) string {
-	switch ref {
-	case config.DefaultClaudeAccount:
-		return "set project_secrets." + config.ClaudeAccountSecret(ref) + ".allow_data_to"
-	case config.AnthropicKeyAccount:
-		return "set project_secrets." + config.AnthropicSecret + ".allow_data_to"
-	case config.ProviderKeyAccount:
-		return "run fugaro project repos add <repo>"
-	}
-	return "run fugaro accounts allow " + ref + " <repo>"
-}
+// unservedFix is the one edit that serves an account: every account reaches
+// every enrolled repository, so an unserved one has none enrolled.
+func unservedFix(string) string { return "run fugaro project repos add <repo>" }
 
 // knownAccountRefs is the account refs this config can publish: every
 // claude_accounts key, plus the axis's two non-account values and the default

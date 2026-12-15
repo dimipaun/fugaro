@@ -43,8 +43,8 @@ func TestPublishDerivesAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
-		t.Fatalf("accounts.ops.allow_data_to = %v, want the account's own repository qualified with its repos entry's provider", got)
+	if got := p.Accounts["ops"].Reach(); len(got) != 2 || got[0] != "bitbucket/acme/other" || got[1] != "github/acme/app" {
+		t.Fatalf("accounts.ops.allow_data_to = %v, want every enrolled repository, provider-qualified", got)
 	}
 	if got := p.Profiles["standard"].ClaudeAccounts; len(got) != 1 || got[0] != "ops" {
 		t.Fatalf("profiles.standard.claude_accounts = %v, want the account the operator listed", got)
@@ -60,8 +60,8 @@ func TestPublishDerivesAccounts(t *testing.T) {
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)
 	}
-	if got := publishedPolicy(t, f2).Accounts["spare"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
-		t.Errorf("accounts.spare.allow_data_to = %v, want the account's own repository: the block is the account's record, not the profiles that name it", got)
+	if got := publishedPolicy(t, f2).Accounts["spare"].Reach(); len(got) != 2 {
+		t.Errorf("accounts.spare.allow_data_to = %v, want every enrolled repository", got)
 	}
 }
 
@@ -81,8 +81,8 @@ func TestPublishDerivesDefaultFromProjectSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Accounts["default"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
-		t.Fatalf("accounts.default.allow_data_to = %v, want the project_secrets entry's repository", got)
+	if got := p.Accounts["default"].Reach(); len(got) != 2 || got[0] != "bitbucket/acme/other" || got[1] != "github/acme/app" {
+		t.Fatalf("accounts.default.allow_data_to = %v, want every enrolled repository", got)
 	}
 }
 
@@ -108,7 +108,7 @@ func TestPolicyShowPrintsAccounts(t *testing.T) {
 	// in their own right).
 	for _, want := range []string{
 		"  accounts: anthropic-api-key--project, ops, provider-key--project",
-		"  account ops: allow_data_to github/acme/app",
+		"  account ops: allow_data_to bitbucket/acme/other, github/acme/app",
 		"claude_accounts ops",
 	} {
 		if !strings.Contains(out, want) {
@@ -168,7 +168,7 @@ func TestPublishDiffShowsTheAccounts(t *testing.T) {
 		// publishes (D3804) — and gains ops; ops's own line is new because the
 		// block had no entry for it before, and it is a count (D3803).
 		"~ accounts: anthropic-api-key--project, provider-key--project → anthropic-api-key--project, ops, provider-key--project",
-		"+ account ops: 1 repositories",
+		"+ account ops: 2 repositories",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the publish diff does not print %q:\n%s", want, out)
@@ -234,8 +234,8 @@ func TestPublishAdmitsAnAccountNoProfileServes(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "bitbucket/acme/other" {
-		t.Fatalf("accounts.ops.allow_data_to = %v, want the account's own repository (qualified by its repos entry's provider)", got)
+	if got := p.Accounts["ops"].Reach(); len(got) != 2 || got[0] != "bitbucket/acme/other" || got[1] != "github/acme/app" {
+		t.Fatalf("accounts.ops.allow_data_to = %v, want every enrolled repository", got)
 	}
 	slug, err := task.Slug("bitbucket", "acme/other")
 	if err != nil {
@@ -251,7 +251,7 @@ func TestPublishAdmitsAnAccountNoProfileServes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ops", "  account ops: allow_data_to bitbucket/acme/other"} {
+	for _, want := range []string{"ops", "  account ops: allow_data_to bitbucket/acme/other, github/acme/app"} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("policy show does not print %q:\n%s", want, shown)
 		}
@@ -277,8 +277,8 @@ func TestPublishIgnoresARepositoryEntrysAccounts(t *testing.T) {
 		t.Fatalf("publish refused a repository entry naming an account that does not cover it, and the entry is not a source any more: %v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
-		t.Fatalf("accounts.ops.allow_data_to = %v, want the account's own repository alone: the entry that names it cannot widen its reach", got)
+	if got := p.Accounts["ops"].Reach(); len(got) != 2 || got[0] != "bitbucket/acme/other" || got[1] != "github/acme/app" {
+		t.Fatalf("accounts.ops.allow_data_to = %v, want every enrolled repository", got)
 	}
 	slug, err := task.Slug("bitbucket", "acme/other")
 	if err != nil {
