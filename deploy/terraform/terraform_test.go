@@ -8149,3 +8149,31 @@ func TestSecretContainersAreReplicatedInTheRegion(t *testing.T) {
 			strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestNoRootCallsTheDeletedProjectModule: modules/project is gone (J5d-b20b),
+// and a root that called it again would plan one job and one service account
+// per profile, provider and account, the per-account axis the job model
+// retired. The call is refused wherever a root writes it, whatever the module
+// block is named.
+func TestNoRootCallsTheDeletedProjectModule(t *testing.T) {
+	if _, err := fs.Stat(FS, "gcp/modules/project"); err == nil {
+		t.Error("gcp/modules/project exists again: the per-account project job module was deleted and the job model's profilejob is the one job module")
+	}
+	source := regexp.MustCompile(`source\s*=\s*"[^"]*modules/project/?"`)
+	err := fs.WalkDir(FS, "gcp/roots", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".tf") {
+			return err
+		}
+		b, err := fs.ReadFile(FS, path)
+		if err != nil {
+			return err
+		}
+		if source.MatchString(stripComments(string(b))) {
+			t.Errorf("%s calls modules/project, which was deleted with the per-account project jobs (J5d-b20b)", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

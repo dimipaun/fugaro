@@ -119,10 +119,10 @@ resource "google_service_account" "profile_job" {
 # admitted for from the claims, and the invoker bit is the whole of what gets
 # the call to it.
 #
-# The member is written out rather than read off the account resource, for
-# orchestrator_runner's reason below: a computed member reaches the plan
-# unknown, and internal/infra/tf's cover then cannot name the principal's kind,
-# which is what keeps this account out of every toAccounts row.
+# The member is written out rather than read off the account resource: a
+# computed member reaches the plan unknown, and internal/infra/tf's cover then
+# cannot name the principal's kind, which is what keeps this account out of
+# every toAccounts row.
 resource "google_cloud_run_v2_service_iam_member" "profile_job_invoker" {
   count = var.credentials_service == null ? 0 : 1
 
