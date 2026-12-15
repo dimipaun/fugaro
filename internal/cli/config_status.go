@@ -75,6 +75,12 @@ func openCfgSession(ctx context.Context, only string) (*cfgSession, error) {
 	if lc == nil {
 		return nil, userErr("no project selected: run this in a checkout of a project")
 	}
+	return cfgSessionFor(ctx, lc)
+}
+
+// cfgSessionFor opens the bucket of lc and reads this machine's side of each
+// document.
+func cfgSessionFor(ctx context.Context, lc *localcfg.Config) (*cfgSession, error) {
 	bucket := "fugaro-runs-" + lc.GCPProject
 	if fakeEndpointsOnGS(lc, lc.BucketURL()) {
 		return nil, userErr("the project's storage endpoint is a fake: nothing is published there")
@@ -399,6 +405,9 @@ func newConfigPullCmd() *cobra.Command {
 			for _, d := range s.docs("") {
 				p, err := s.planPull(ctx, d, resolve, cmd.OutOrStdout())
 				if err != nil {
+					if ce := new(pullConflictError); errors.As(err, &ce) {
+						return userErr("%s", ce)
+					}
 					return err
 				}
 				if p != nil {
@@ -434,6 +443,12 @@ func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err := s.read(ctx, d); err != nil {
 		return nil, err
 	}
+	return s.planRead(ctx, d, resolve, out)
+}
+
+// planRead is planPull on a document s.read has already read, so a caller that
+// judged those bytes merges the same ones.
+func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerge.Resolution, out io.Writer) (*pullPlan, error) {
 	if !d.exists {
 		return nil, nil
 	}
@@ -461,7 +476,7 @@ func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerg
 	merged, err := mergeProject(base, ours, d.theirs, resolve, out, known && s.check(d, base) != nil)
 	var ce *projectConflictError
 	if errors.As(err, &ce) {
-		return nil, userErr("nothing was pulled: %s changed here and in the bucket (%s); settle with --ours or --theirs", d.name, conflictKeys(ce.keys))
+		return nil, &pullConflictError{doc: d.name, keys: ce.keys}
 	}
 	if err != nil {
 		return nil, userErr("nothing was pulled: %s", strings.TrimPrefix(err.Error(), "nothing was published: "))
@@ -470,6 +485,16 @@ func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerg
 		return nil, userErr("nothing was pulled: the merged %s is invalid", d.name)
 	}
 	return &pullPlan{d: d, ours: ours, merged: merged}, nil
+}
+
+// pullConflictError is a document changed here and in the bucket.
+type pullConflictError struct {
+	doc  string
+	keys []string
+}
+
+func (e *pullConflictError) Error() string {
+	return fmt.Sprintf("nothing was pulled: %s changed here and in the bucket (%s); settle with --ours or --theirs", e.doc, conflictKeys(e.keys))
 }
 
 func (s *cfgSession) applyPull(p *pullPlan, w io.Writer) error {
