@@ -57,7 +57,7 @@ def load(p, dflt):
         return dflt
 def save(p, v):
     os.makedirs(os.path.dirname(p), exist_ok=True); json.dump(v, open(p, "w"))
-def doc(k): return "layer" if k.startswith("agent.") else "project"
+def doc(k): return "layer" if k.startswith("governance.") else "project"
 bp = lambda n: d + "/bucket/" + n + ".json"
 mp = lambda n: d + "/" + m + "/" + n + ".json"
 a = sys.argv[1:]
@@ -71,14 +71,17 @@ if a[:2] == ["settings", "set"] or a[:2] == ["settings", "unset"]:
     if flag("--dry-run"):
         print(json.dumps({"version": 1, "key": k, "changed": True})); sys.exit(0)
     n = doc(k); l = local(n)
+    # The real command refuses an unset that leaves an empty block of a layer's defaults.
+    if a[1] == "unset" and n == "layer" and brk == "emptyblock":
+        print("would not read back after the edit: defaults.agent: is a block of fugaro.yaml keys, so it must be a mapping of them", file=sys.stderr); sys.exit(1)
     if a[1] == "set": l["kv"][k] = a[3]
     else: l["kv"].pop(k, None)
     save(mp(n), l); sys.exit(0)
 if a[:2] == ["settings", "get"]:
     for n in ("layer", "project"):
         if a[2] in local(n)["kv"]:
-            print(a[2] + " = " + local(n)["kv"][a[2]])
-    sys.exit(0)
+            print(json.dumps({"version": 1, "settings": [{"key": a[2], "value": local(n)["kv"][a[2]]}]})); sys.exit(0)
+    print(json.dumps({"version": 1, "settings": [{"key": a[2], "value": "unset"}]})); sys.exit(0)
 if a[:2] == ["config", "pull"]:
     for n in ("layer", "project"):
         b = bucket(n); l = local(n)
@@ -191,6 +194,34 @@ test_dry_run_writes_nothing() {
   [ ! -e "$work/d/bucket/layer.json" ] && [ ! -e "$work/d/A/layer.json" ] || fail "a dry run wrote"
 }
 
+test_failed_unset_says_so_and_fails() {
+  fresh
+  sc B FAKE_X=1 -- pull --project sbx
+  sc A FAKE_X=1 -- a --project sbx
+  sc A FAKE_BREAK=emptyblock -- restore --project sbx
+  expect_status "$rc" 1 "a refused unset"
+  expect_contains "$out" "failed, run: fugaro settings unset governance.stage_budget.fix --layer project" "the manual line"
+}
+
+test_value_is_matched_exactly() {
+  fresh
+  sc B FAKE_X=1 -- pull --project sbx
+  sc A FAKE_X=1 -- a --project sbx
+  sc B FAKE_X=1 -- b --project sbx
+  # B's key is 4 and A's budget is 5: neither may be satisfied by a value that merely contains it.
+  python3 - "$work/d/B/layer.json" <<'PY'
+import json, sys
+p = sys.argv[1]; l = json.load(open(p)); l["kv"]["governance.stage_budget.fix"] = "45"; json.dump(l, open(p, "w"))
+PY
+  fugaro_out=$(cd "$work" && env PATH="$work/bin:$PATH" FAKE_DIR="$work/d" FAKE_MACHINE=B FAKE_SEEN="$work/seen" FAKE_PY="$work/fake.py" LIVE_CHECK_LIB="$here/lib" fugaro settings get governance.stage_budget.fix)
+  expect_contains "$fugaro_out" '"45"' "the fake serves 45"
+  # settings_say is the script's own function: cut it out and run it against 45.
+  body=$(awk '/^settings_say\(\) \{/,/^\}/' "$script")
+  if (cd "$work" && env PATH="$work/bin:$PATH" FAKE_DIR="$work/d" FAKE_MACHINE=B FAKE_SEEN="$work/seen" FAKE_PY="$work/fake.py" LIVE_CHECK_LIB="$here/lib" bash -c "$body; settings_say governance.stage_budget.fix 5"); then
+    fail "settings_say matched 5 against 45"
+  fi
+}
+
 test_guards() {
   fresh
   sc A CLAUDECODE=1 -- pull --project sbx
@@ -221,6 +252,8 @@ t test_a_b_level_with_the_bucket_is_not_stale
 t test_overwrite_fails_conflict
 t test_extra_generation_fails
 t test_dry_run_writes_nothing
+t test_failed_unset_says_so_and_fails
+t test_value_is_matched_exactly
 t test_guards
 
 if [ "$failures" -ne 0 ]; then

@@ -36,7 +36,7 @@ say() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 
 STEP="" PROJECT=${CHECK1180_PROJECT:-} DRY=""
 FACTS="" ABORT=""
-A_BUDGET=21 A_PARALLEL=4 B_ROUNDS=2 B_BRANCH=check1180 A_CLASH=3
+A_BUDGET=5 A_PARALLEL=4 B_ROUNDS=4 B_BRANCH=check1180 A_CLASH=3
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/check1180.XXXXXX")
 
 fact() { FACTS="${FACTS}${FACTS:+$'\n'}$1|$2|$3"; } # KEY PASS|FAIL detail
@@ -126,8 +126,11 @@ setkey() { # setkey LABEL KEY VALUE LAYER: --dry-run first, the write only when 
   [ "$RC" = 0 ] || stop "settings set $key failed: $(out "$label" | tr '\n' ' ' | head -c 200)"
 }
 
-settings_say() { # settings_say KEY WANT: the effective value reads as WANT
-  fugaro settings get "$1" 2>&1 | grep -q -- "$2"
+settings_say() { # settings_say KEY WANT: the effective value of KEY is exactly WANT
+  fugaro settings get "$1" 2>/dev/null | python3 -c 'import json,sys
+k,w=sys.argv[1:]
+d=json.load(sys.stdin)
+sys.exit(0 if any(s.get("key")==k and str(s.get("value"))==w for s in d.get("settings",[])) else 1)' "$1" "$2"
 }
 
 done_dry() {
@@ -145,7 +148,7 @@ a)
   [ -n "$DRY" ] || { run pull fugaro config pull; [ "$RC" = 0 ] || stop "config pull failed: $(out pull | tr '\n' ' ' | head -c 200)"; }
   counts
   l0=$L p0=$P
-  setkey s1 agent.max_budget_usd "$A_BUDGET" project
+  setkey s1 governance.stage_budget.fix "$A_BUDGET" project
   setkey s2 max_parallel 3 local
   setkey s3 max_parallel "$A_PARALLEL" local
   done_dry
@@ -164,7 +167,7 @@ b)
   l0=$L p0=$P
   run status fugaro config status
   if out status | grep -q 'the bucket moved'; then fact stale PASS "config status says the bucket moved"; else fact stale FAIL "config status did not say the bucket moved (did B run pull before A published?): $(out status | tr '\n' ' ' | head -c 160)"; fi
-  setkey s1 agent.review_rounds "$B_ROUNDS" project
+  setkey s1 governance.stage_budget.review "$B_ROUNDS" project
   setkey s2 base_branch "$B_BRANCH" local
   done_dry
   run apply fugaro apply
@@ -173,9 +176,9 @@ b)
   if [ "$L" -gt "$l0" ] && [ "$P" -gt "$p0" ]; then fact history PASS "history read from this account: layer $l0 -> $L, project $p0 -> $P"; else fact history FAIL "no new generation: layer $l0 -> $L, project $p0 -> $P"; fi
   run pull2 fugaro config pull
   ok=yes
-  settings_say agent.max_budget_usd "$A_BUDGET" || ok=no
+  settings_say governance.stage_budget.fix "$A_BUDGET" || ok=no
   settings_say max_parallel "$A_PARALLEL" || ok=no
-  settings_say agent.review_rounds "$B_ROUNDS" || ok=no
+  settings_say governance.stage_budget.review "$B_ROUNDS" || ok=no
   settings_say base_branch "$B_BRANCH" || ok=no
   if [ "$ok" = yes ]; then fact both PASS "A's and B's keys are all there after the pull"; else fact both FAIL "a key of A or of B is missing after the pull"; fi
   say "next: on machine A, bash scripts/live-checks/check1180.sh conflict --project $PROJECT"
@@ -183,21 +186,21 @@ b)
 conflict)
   counts
   l0=$L p0=$P
-  setkey s1 agent.review_rounds "$A_CLASH" project
+  setkey s1 governance.stage_budget.review "$A_CLASH" project
   done_dry
   run apply fugaro apply
   counts
   if [ "$RC" != 0 ] && out apply | grep -qi conflict; then fact refused PASS "the second publisher of the same key was refused naming the conflict"; else fact refused FAIL "want a refusal naming the conflict; exit $RC: $(out apply | tr '\n' ' ' | head -c 200)"; fi
   if [ "$L" = "$l0" ] && [ "$P" = "$p0" ]; then fact nothing PASS "no generation was written"; else fact nothing FAIL "a refused publish wrote: layer $l0 -> $L, project $p0 -> $P"; fi
   run settle fugaro config pull --theirs
-  if [ "$RC" = 0 ] && settings_say agent.review_rounds "$B_ROUNDS"; then fact settle PASS "config pull --theirs kept B's value"; else fact settle FAIL "config pull --theirs did not leave B's value: $(out settle | tr '\n' ' ' | head -c 160)"; fi
+  if [ "$RC" = 0 ] && settings_say governance.stage_budget.review "$B_ROUNDS"; then fact settle PASS "config pull --theirs kept B's value"; else fact settle FAIL "config pull --theirs did not leave B's value: $(out settle | tr '\n' ' ' | head -c 160)"; fi
   say "next: from any machine, bash scripts/live-checks/check1180.sh restore --project $PROJECT"
   ;;
 restore)
   mode=--no-apply; [ -z "$DRY" ] || mode=--dry-run
-  for kv in agent.max_budget_usd:project agent.review_rounds:project max_parallel:local base_branch:local; do
+  for kv in governance.stage_budget.fix:project governance.stage_budget.review:project max_parallel:local base_branch:local; do
     run "u-${kv%%:*}" fugaro settings unset "${kv%%:*}" --layer "${kv##*:}" "$mode"
-    [ "$RC" = 0 ] || fact "${kv%%:*}" FAIL "unset failed: $(out "u-${kv%%:*}" | tr '\n' ' ' | head -c 160)"
+    [ "$RC" = 0 ] || fact "${kv%%:*}" FAIL "unset ${kv%%:*} failed, run: fugaro settings unset ${kv%%:*} --layer ${kv##*:}: $(out "u-${kv%%:*}" | tr '\n' ' ' | head -c 120)"
   done
   done_dry
   run apply fugaro apply

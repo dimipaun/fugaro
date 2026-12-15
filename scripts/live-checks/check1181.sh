@@ -25,7 +25,9 @@
 # Needs:  bash, python3, fugaro. Knobs: CHECK1181_POLL (default 15 seconds),
 #         CHECK1181_HOLD_WAIT (default 300 seconds to see the lease),
 #         CHECK1181_TTL (default 300, the lease's duration),
-#         CHECK1181_FAST (default 60, what "fast" means for `refuse`).
+#         CHECK1181_FAST (default 60, what "fast" means for `refuse`),
+#         CHECK1181_HOLDER (a case pattern for the frozen update's command line,
+#         default *fugaro*update*; `release` signals nothing else).
 # Where:  the sandbox project you name, never `belong`. Costs: real updates.
 # Runs:   by YOU; refused in a coding agent's session. Its test (check1181_test.sh)
 #         drives it against a fake `fugaro` held to the real CLI.
@@ -183,11 +185,13 @@ takeover | wait)
   fi
   extra=""
   if [ "$STEP" = takeover ]; then
+    [ -n "$AGE" ] || stop "project lease gave no age for the lease, so the five minutes cannot be read: run takeover again, or use the wait step"
     while [ "$AGE" -lt "$TTL" ]; do
       say "the lease is ${AGE}s old, waiting for ${TTL}s by the server's clock"
       sleep "$POLL"
       lease
       [ "$HELD" = yes ] || break
+      [ -n "$AGE" ] || stop "project lease gave no age for the lease: run takeover again"
     done
   else
     extra=--wait
@@ -211,6 +215,14 @@ break)
 release)
   [ -e "$pidfile" ] || stop "$pidfile does not exist: nothing here is frozen"
   pid=$(cat "$pidfile")
+  # shellcheck disable=SC2254
+  case "$(ps -o command= -p "$pid" 2>/dev/null)" in
+  ${CHECK1181_HOLDER:-*fugaro*update*}) ;;
+  *)
+    rm -f "$pidfile"
+    stop "pid $pid is not a fugaro update (it ended, or the number was reused): the stale $pidfile is removed and nothing was signalled"
+    ;;
+  esac
   [ -z "$DRY" ] || plan "would resume update pid $pid and expect it to stop at its next stage"
   kill -CONT "$pid" 2>/dev/null || true
   waited=0

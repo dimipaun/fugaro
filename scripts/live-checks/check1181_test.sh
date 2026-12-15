@@ -47,9 +47,11 @@ if [ ! -e "$marker" ]; then
   strict_fugaro_verify "$@" || exit $?
   : >"$marker"
 fi
-exec python3 "${FAKE_PY:?}" "$@"
+exec "$(dirname "$0")/fugaro-py" "${FAKE_PY:?}" "$@"
 FAKE
 chmod +x "$work/bin/gcloud" "$work/bin/fugaro"
+# release checks the holder's command line, so the fake process is named for fugaro.
+ln -s "$(python3 -c "import sys; print(sys.executable)")" "$work/bin/fugaro-py"
 cat >"$work/fake.py" <<'FAKE'
 import json, os, sys, time
 d = os.environ["FAKE_DIR"]; me = os.environ["FAKE_MACHINE"]; brk = os.environ.get("FAKE_BREAK", "")
@@ -61,7 +63,8 @@ def put(l): json.dump(l, open(lp + ".tmp", "w")); os.replace(lp + ".tmp", lp)
 if a[:3] == ["project", "lease", "break"]:
     l = lease()
     if l is None: print("no update lease is held on project sbx"); sys.exit(0)
-    os.remove(lp); print("removed the update lease of project sbx held by " + l["host"]); sys.exit(0)
+    if brk != "breaknoclear": os.remove(lp)
+    print("removed the update lease of project sbx held by " + l["host"]); sys.exit(0)
 if a[:2] == ["project", "lease"]:
     l = lease()
     if l is None or time.time() - l["t"] > 3600: print(json.dumps({"project": "sbx", "held": False})); sys.exit(0)
@@ -69,13 +72,13 @@ if a[:2] == ["project", "lease"]:
                       "age_seconds": int(time.time() - l["t"]), "pins": l["pins"]})); sys.exit(0)
 if a[0] == "update":
     l = lease()
-    live = l is not None and time.time() - l["t"] < ttl
+    live = l is not None and (time.time() - l["t"] < ttl or brk == "notakeover")
     if live and brk != "norefuse":
         if "--wait" not in a:
             print(l["host"] + " (pid " + str(l["pid"]) + ") is updating project sbx; --wait waits for it", file=sys.stderr); sys.exit(1)
         while lease() is not None and time.time() - lease()["t"] < ttl: time.sleep(0.2)
     mine = {"host": me, "pid": os.getpid(), "t": time.time(), "pins": {}}
-    put(mine); time.sleep(0.3); mine["pins"] = {"layer": 1, "project": 2}; put(mine)
+    put(mine); time.sleep(0.3); mine["pins"] = {} if brk == "nopins" else {"layer": 1, "project": 2}; put(mine)
     end = time.time() + float(os.environ.get("FAKE_UPDATE_SECONDS", "0"))
     while time.time() < end:
         time.sleep(0.2); cur = lease()
@@ -98,7 +101,7 @@ sc() {
   set +e
   out=$(cd "$work" && env -i HOME="$work" TMPDIR="$work" PATH="$work/bin:/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin" \
     FAKE_DIR="$work/d" FAKE_MACHINE="$machine" FAKE_SEEN="$work/seen" FAKE_PY="$work/fake.py" LIVE_CHECK_LIB="$here/lib" \
-    CHECK1181_POLL=1 CHECK1181_HOLD_WAIT=20 CHECK1181_TTL=2 CHECK1181_FAST=5 CHECK1181_PIDFILE="$work/hold.pid" \
+    CHECK1181_POLL=1 CHECK1181_HOLD_WAIT=20 CHECK1181_TTL=2 CHECK1181_FAST=5 CHECK1181_HOLDER="*fake.py*update*" CHECK1181_PIDFILE="$work/hold.pid" \
     "${envs[@]}" bash "$script" "$@" 2>"$work/err")
   rc=$?
   set -e
@@ -148,6 +151,48 @@ test_norefuse_fails() {
   sc A FAKE_X=1 -- release --project sbx
 }
 
+test_break_that_does_not_clear_fails() {
+  fresh
+  sc A $HOLD -- hold --project sbx
+  sc B FAKE_BREAK=breaknoclear -- break --project sbx
+  expect_status "$rc" 1 "a break that leaves the lease"
+  expect_row "$out" cleared FAIL "the lease is still held"
+  rm -f "$work/d/lease.json"
+  sc A FAKE_X=1 -- release --project sbx
+}
+
+test_takeover_that_never_happens_fails() {
+  fresh
+  sc A $HOLD -- hold --project sbx
+  sc B FAKE_BREAK=notakeover -- takeover --project sbx
+  expect_status "$rc" 1 "a lease that never expires"
+  expect_row "$out" takeover FAIL "no takeover"
+  sc A FAKE_X=1 -- release --project sbx
+}
+
+test_no_pins_is_not_a_hold() {
+  fresh
+  sc A FAKE_UPDATE_SECONDS=60 FAKE_BREAK=nopins CHECK1181_HOLD_WAIT=4 -- hold --project sbx
+  expect_status "$rc" 2 "a lease with no pins"
+  expect_contains "$out$err" "no lease with pins" "says why"
+  [ ! -e "$work/hold.pid" ] || fail "the pidfile stayed after the stop"
+}
+
+test_stale_pid_is_not_signalled() {
+  fresh
+  # A pid of a live process that is not fugaro: the script must leave it alone.
+  sleep 30 &
+  other=$!
+  echo "$other" >"$work/hold.pid"
+  sc A FAKE_X=1 -- release --project sbx
+  expect_status "$rc" 2 "a stale pid"
+  expect_contains "$out$err" "is not a fugaro update" "says why"
+  kill -0 "$other" 2>/dev/null || fail "the unrelated process was signalled"
+  [ ! -e "$work/hold.pid" ] || fail "the stale pidfile stayed"
+  kill "$other" 2>/dev/null || true
+  wait "$other" 2>/dev/null || true
+}
+
 test_dry_run_starts_nothing() {
   fresh
   sc A $HOLD -- hold --project sbx --dry-run
@@ -194,6 +239,10 @@ t test_hold_refuse_takeover_release
 t test_break
 t test_wait
 t test_norefuse_fails
+t test_break_that_does_not_clear_fails
+t test_takeover_that_never_happens_fails
+t test_no_pins_is_not_a_hold
+t test_stale_pid_is_not_signalled
 t test_dry_run_starts_nothing
 t test_stops
 
