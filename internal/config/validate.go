@@ -296,13 +296,7 @@ func Validate(c *Config) []Problem {
 			}
 		}
 		for i, ce := range w.Cache {
-			cp := fmt.Sprintf("%s.cache[%d]", p, i)
-			if len(ce.Key) == 0 {
-				add(cp+".key", "must list at least one file")
-			}
-			if len(ce.Paths) == 0 {
-				add(cp+".paths", "must list at least one path")
-			}
+			ps = append(ps, validateCacheEntry(fmt.Sprintf("%s.cache[%d]", p, i), ce)...)
 		}
 		ps = append(ps, validateWorkflowSecrets(p, w.Secrets)...)
 		if w.Resources.CPU < 1 {
@@ -328,6 +322,28 @@ func Validate(c *Config) []Problem {
 			add(p+".timeouts.stage", "must not exceed timeouts.total")
 		}
 		ps = append(ps, validateInputs(p+".inputs", w.Inputs)...)
+	}
+	return ps
+}
+
+// validateCacheEntry holds one cache entry to the rules a workflow's and a
+// profile's entry share: a key and at least one path, and a rollover of week,
+// month or none (R2). One function, so the two readers cannot drift.
+func validateCacheEntry(p string, ce CacheEntry) []Problem {
+	var ps []Problem
+	add := func(path, format string, args ...any) {
+		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
+	}
+	if len(ce.Key) == 0 {
+		add(p+".key", "must list at least one file")
+	}
+	if len(ce.Paths) == 0 {
+		add(p+".paths", "must list at least one path")
+	}
+	switch ce.Rollover {
+	case "", CacheRolloverWeek, CacheRolloverMonth, CacheRolloverNone:
+	default:
+		add(p+".rollover", "must be week, month or none")
 	}
 	return ps
 }
