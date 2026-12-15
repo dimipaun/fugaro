@@ -1,0 +1,178 @@
+{
+ "schema_version": 3,
+ "plan": "docs/more-fixes-after-0-41-0/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "A1",
+   "title": "every profile job carries its entry's stamp, under both names",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/profilejobs.go",
+     "internal/infra/profilejobs_test.go",
+     "internal/infra/testdata/repo-root-github-vertex.tfvars.json",
+     "docs/releases/v0.42.0.md"
+    ]
+   }
+  },
+  {
+   "id": "A2",
+   "title": "doctor names a catalog-backed profile job that carries no stamp",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/doctor_imageenv.go",
+     "internal/cli/doctor_imageenv_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B1",
+   "title": "a selection says when the wait is only leases, and whose",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/creds/errors.go",
+     "internal/creds/select.go",
+     "internal/creds/select_lease_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B2",
+   "title": "the service frees ended runs' leases, names a lease hold and waits it out in the job",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/cascade.go",
+     "internal/credsvc/pause.go",
+     "internal/credsvc/why.go",
+     "internal/credsvc/leaserelease.go",
+     "internal/credsvc/cascade_lease_test.go",
+     "internal/credsvc/pause_lease_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C1",
+   "title": "a resume task needs no pull request",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/task/task.go",
+     "internal/task/resume_nopr_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C2",
+   "title": "a resumed run with no pull request continues from the branch and opens it",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/followup.go",
+     "internal/runner/runner.go",
+     "internal/runner/resume_nopr_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C3",
+   "title": "both resume launchers build the task without a pull request",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/resume.go",
+     "internal/cli/orchestrator_pause.go",
+     "internal/cli/resume_task.go",
+     "internal/cli/resume_nopr_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C4",
+   "title": "the resident tick resumes the pauses that are due",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_serve.go",
+     "internal/cli/orchestrator_serve_resume.go",
+     "internal/cli/orchestrator_serve_resume_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C5",
+   "title": "watch names a pause past its resume time",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/watch/paused.go",
+     "internal/watch/plain.go",
+     "internal/watch/paused_overdue_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "B2",
+   "needs": "B1",
+   "reason": "it reads the lease-only answer B1 computes; the contract that would separate them costs more than B1's one unit"
+  },
+  {
+   "task": "C2",
+   "needs": "C1",
+   "reason": "the runner's task must pass validation before it can be run"
+  },
+  {
+   "task": "C3",
+   "needs": "C1",
+   "reason": "the launchers store a task that must pass validation"
+  },
+  {
+   "task": "C5",
+   "needs": "C3",
+   "reason": "the line it prints names a command that must work for a pause with no pull request"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
