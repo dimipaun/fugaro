@@ -34,8 +34,8 @@
      "internal/runner/context_repos.go",
      "internal/runner/context_repos_test.go",
      "internal/runner/prompts.go",
-     "internal/runner/prompts_test.go",
-     "internal/gitops/gitops.go"
+     "internal/runner/prflow.go",
+     "docs/cross-repo-context/fence-note.md"
     ]
    }
   },
@@ -51,9 +51,28 @@
     "paths": [
      "internal/cli/run.go",
      "internal/cli/launch_identity.go",
+     "internal/cli/run_allowlist.go",
      "internal/cli/run_context_ref_test.go",
      "internal/cli/docs_context_test.go",
      "plugin/skills/working/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "A3",
+   "title": "readers keep seeing repository names",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/budget_session.go",
+     "internal/runview/runview.go",
+     "internal/watch/build.go",
+     "internal/watch/finished.go",
+     "internal/runview/runview_context_test.go"
     ]
    }
   },
@@ -68,9 +87,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/run_context_ref_e2e_test.go",
-     "internal/runner/context_ref_e2e_test.go",
-     "docs/cross-repo-context/fence-note.md",
-     "docs/releases/unreleased/context-ref.md"
+     "internal/runner/context_ref_e2e_test.go"
     ]
    },
    "kind": "integration"
@@ -86,8 +103,8 @@
     "prediction": true,
     "paths": [
      "docs/cross-repo-context/bitbucket-context-design.md",
-     "internal/gitproxy/identity.go",
-     "internal/gitproxy/identity_test.go"
+     "internal/gitproxy/rules.go",
+     "internal/gitproxy/rules_identity_test.go"
     ]
    }
   },
@@ -118,6 +135,7 @@
     "paths": [
      "internal/credsvc/bitbucketproxy.go",
      "internal/credsvc/bitbucketproxy_context_test.go",
+     "internal/credsvc/github.go",
      "internal/credsvc/server.go"
     ]
    }
@@ -150,7 +168,8 @@
     "paths": [
      "internal/cli/run.go",
      "internal/cli/run_context_bitbucket_test.go",
-     "internal/cli/docs_context_test.go"
+     "internal/cli/docs_context_test.go",
+     "internal/cli/testdata/laconic_allowlist.txt"
     ]
    }
   },
@@ -167,8 +186,7 @@
      "internal/cli/run_context_bitbucket_e2e_test.go",
      "SECURITY.md",
      "website/content/security.md",
-     "docs/gcp-live-checklist.md",
-     "docs/releases/unreleased/bitbucket-context.md"
+     "docs/gcp-live-checklist.md"
     ]
    },
    "kind": "integration"
@@ -233,9 +251,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "docs/cross-repo-context/usage.md",
-     "docs/releases/unreleased/fan-out.md",
-     "website/data/release-summaries.yaml"
+     "docs/cross-repo-context/usage.md"
     ]
    }
   }
@@ -365,6 +381,21 @@
    "task": "D1",
    "needs": "I-bb",
    "reason": "documents it"
+  },
+  {
+   "task": "A3",
+   "needs": "A0",
+   "reason": "the grammar helper"
+  },
+  {
+   "task": "I-ref",
+   "needs": "A3",
+   "reason": "wires all readers"
+  },
+  {
+   "task": "B2",
+   "needs": "B1",
+   "reason": "the service passes the rules' verdict through; a context repository handed to today's Decide would allow a push"
   }
  ],
  "decoupling": [],
