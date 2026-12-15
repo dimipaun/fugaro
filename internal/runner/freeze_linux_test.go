@@ -70,6 +70,12 @@ func startHelper(t *testing.T, name string) int {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^$")
 	cmd.Env = append(os.Environ(), freezeHelperEnv+"="+name)
+	return startReady(t, cmd, name)
+}
+
+// startReady starts cmd and returns its pid once it prints "ready".
+func startReady(t *testing.T, cmd *exec.Cmd, name string) int {
+	t.Helper()
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -261,5 +267,29 @@ func TestFreezeFailsWhenTheRootIsGone(t *testing.T) {
 	}
 	if _, err := freezeFence(cmd.Process.Pid); err == nil {
 		t.Error("freezeFence of a gone pid returned no error")
+	}
+}
+
+// A single-threaded process whose timer sends itself SIGCONT and which then
+// spins is on a CPU and never switched out, so the counts alone stay put. The Go
+// runtime's own threads would move them, hence perl.
+func TestFreezeReportsAThreadThatResumedAndIsStillOnACPU(t *testing.T) {
+	perl, err := exec.LookPath("perl")
+	if err != nil {
+		t.Skip("no perl on this machine")
+	}
+	prog := `$|=1; my($c,$s)=@ARGV; my $ev=pack("x8 l l x48",18,0); my $id=pack("l",0);
+syscall($c,0,$ev,$id)==0 or die "timer_create"; $id=unpack("l",$id);
+my $spec=pack("q4",0,0,0,400000000); syscall($s,$id,0,$spec,0)==0 or die "timer_settime";
+print "ready\n"; while(1){}`
+	cmd := exec.Command(perl, "-e", prog, fmt.Sprint(syscall.SYS_TIMER_CREATE), fmt.Sprint(syscall.SYS_TIMER_SETTIME))
+	pid := startReady(t, cmd, "perl spinner")
+	resume, err := freezeFence(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(700 * time.Millisecond)
+	if err := resume(); !errors.Is(err, errFreezeNotHeld) {
+		t.Fatalf("resume = %v, want errFreezeNotHeld", err)
 	}
 }

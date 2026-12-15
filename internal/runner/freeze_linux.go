@@ -61,6 +61,9 @@ func freezeFence(pid int) (resume func() error, err error) {
 		time.Sleep(time.Millisecond)
 	}
 	before, err := snapshot(pid)
+	if err == nil && anyRunning(before) {
+		err = errors.New("the agent's processes were running after the freeze settled")
+	}
 	if err != nil {
 		cont()
 		return nil, err
@@ -68,18 +71,29 @@ func freezeFence(pid int) (resume func() error, err error) {
 	return func() error {
 		after, err := snapshot(pid)
 		cont()
-		if err != nil {
-			return err
-		}
-		if !slices.Equal(before, after) {
+		if err != nil || anyRunning(after) || !slices.Equal(before, after) {
 			return errFreezeNotHeld
 		}
 		return nil
 	}, nil
 }
 
-// snapshot lists the frozen tree as sorted "pid tid switches" lines: the
-// process set, the thread set and each thread's context-switch counts.
+// anyRunning reports a thread whose state is not stopped or a zombie. A
+// thread that resumed itself and is still on a CPU has not been switched
+// out, so its counts alone would not show it.
+func anyRunning(lines []string) bool {
+	for _, l := range lines {
+		if st := strings.Fields(l)[2]; st != "T" && st != "t" && st != "Z" {
+			return true
+		}
+	}
+	return false
+}
+
+// snapshot lists the frozen tree as sorted "pid tid state voluntary
+// nonvoluntary" lines: the process set, the thread set, each thread's state
+// and its context-switch counts. A status that cannot be read, or that lacks
+// a counter, is an error: the check never passes on what it could not see.
 func snapshot(root int) ([]string, error) {
 	procs, err := descendants(root)
 	if err != nil {
@@ -87,14 +101,20 @@ func snapshot(root int) ([]string, error) {
 	}
 	var out []string
 	for p := range procs {
-		tasks, _ := os.ReadDir(fmt.Sprintf("/proc/%d/task", p))
+		tasks, err := os.ReadDir(fmt.Sprintf("/proc/%d/task", p))
+		if err != nil {
+			return nil, err
+		}
 		for _, t := range tasks {
 			b, err := os.ReadFile(fmt.Sprintf("/proc/%d/task/%s/status", p, t.Name()))
 			if err != nil {
-				continue
+				return nil, err
 			}
-			var v, nv string
+			var st, v, nv string
 			for _, l := range strings.Split(string(b), "\n") {
+				if s, ok := strings.CutPrefix(l, "State:"); ok {
+					st, _, _ = strings.Cut(strings.TrimSpace(s), " ")
+				}
 				if s, ok := strings.CutPrefix(l, "voluntary_ctxt_switches:"); ok {
 					v = strings.TrimSpace(s)
 				}
@@ -102,7 +122,10 @@ func snapshot(root int) ([]string, error) {
 					nv = strings.TrimSpace(s)
 				}
 			}
-			out = append(out, fmt.Sprintf("%d %s %s %s", p, t.Name(), v, nv))
+			if st == "" || v == "" || nv == "" {
+				return nil, fmt.Errorf("/proc/%d/task/%s/status lacks its state or switch counts", p, t.Name())
+			}
+			out = append(out, fmt.Sprintf("%d %s %s %s %s", p, t.Name(), st, v, nv))
 		}
 	}
 	slices.Sort(out)
