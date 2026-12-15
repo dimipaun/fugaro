@@ -105,6 +105,7 @@ func publishProjectConfig(ctx context.Context, lc *localcfg.Config, o projectPub
 		return res, err
 	}
 	defer b.Close()
+	ctx = publishContext(ctx, lc)
 	var last int64
 	for try := 0; try < projectConfigTries; try++ {
 		var retry bool

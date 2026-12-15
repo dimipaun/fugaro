@@ -254,6 +254,11 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 	if err != nil {
 		return userErr("%v", err)
 	}
+	ctx, err := o.merge.context(cmd.Context())
+	if err != nil {
+		return err
+	}
+	cmd.SetContext(ctx)
 	io := &initOptions{door: applyName, yes: true, nonInteractive: true, asJSON: o.asJSON, layerMerge: resolve}
 	r := newInitRun(cmd, io)
 	r.setProject(lc)

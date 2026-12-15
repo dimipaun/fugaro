@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -292,6 +293,46 @@ func (s *UpdateLeaseStore) release(ctx context.Context, gen int64) error {
 func leaseTaken(err error) bool {
 	var ae *googleapi.Error
 	return errors.As(err, &ae) && ae.Code == http.StatusPreconditionFailed
+}
+
+// UpdateLeaseInfo is the lease as an operator reads it: who holds it, how old
+// the server says its last renewal is (R4), and the generations the holder
+// pinned. Generation is what Break names, so a break never deletes a lease
+// taken after the read.
+type UpdateLeaseInfo struct {
+	Holder     UpdateLeaseHolder
+	Generation int64
+	Age        time.Duration
+	AgeKnown   bool
+	Pins       map[string]int64
+}
+
+// Inspect reads the held lease; nil with no error is none held. It writes
+// nothing.
+func (s *UpdateLeaseStore) Inspect(ctx context.Context) (*UpdateLeaseInfo, error) {
+	o, err := s.read(ctx)
+	if o == nil {
+		return nil, err
+	}
+	info := &UpdateLeaseInfo{Holder: s.holder(ctx), Generation: o.Generation, Pins: map[string]int64{}}
+	info.Age, info.AgeKnown = serverAge(o)
+	for k, v := range o.Metadata {
+		doc, ok := strings.CutPrefix(k, "pin.")
+		if n, perr := strconv.ParseInt(v, 10, 64); ok && perr == nil {
+			info.Pins[doc] = n
+		}
+	}
+	return info, nil
+}
+
+// Break deletes the lease Inspect read, by its generation. A lease that is
+// gone or was taken since is reported as changed, never deleted.
+func (s *UpdateLeaseStore) Break(ctx context.Context, info *UpdateLeaseInfo) error {
+	err := s.release(ctx, info.Generation)
+	if leaseTaken(err) || notFound(err) {
+		return errors.New("the update lease changed since it was read; nothing was removed")
+	}
+	return err
 }
 
 // UpdateLeaseWait is how long a run waits for another update's lease, and how

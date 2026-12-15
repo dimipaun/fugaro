@@ -72,7 +72,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd())
+		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd())
 	return cmd
 }
 
@@ -1249,17 +1249,16 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// entry (the pattern and the allow-list that qualifies it reach the node
 	// together). Dropping against the block above would leave the node's
 	// profile naming an account no job serves, and a launch selecting it would
-	// compute the name of a job no installation has. The node's profile list and
-	// the deployed jobs are one set, and this is the block they are both built
-	// from.
+	// compute the name of a job no installation has.
 	gate, err := lc.GateAccounts()
 	if err != nil {
 		return nil, nil, false, userErr("%v", err)
 	}
 	profiles, unserved := lc.DropUnservedProfileAccounts(profiles, gate)
-	// The block just derived is read from each account's allow_data_to while the
-	// gate's is not (D4200), so an account the gate serves can be off the block:
-	// the node would then name an account its own block never defines.
+	// The gate serves a listed project Anthropic key by its own project_secrets
+	// list, which the allow-list's patterns do not widen, so an account the gate
+	// serves can still be off the block above; the node would then name an
+	// account its own block never defines and the membership rule refuses it.
 	profiles, notInBlock := lc.DropUnservedProfileAccounts(profiles, accounts)
 	warns = append(warns, unserved...)
 	warns = append(warns, notInBlock...)
@@ -3652,22 +3651,17 @@ func profileLines(p *projectpolicy.Policy) map[string]string {
 }
 
 // profileText is a profile as one line: everything the job is deployed as, and
-// the admission list a run of it is held to. The secrets are their NAMES —
-// the node carries no value (TestPolicyCarriesNoSecretValue is the guard) —
-// and an absent list is printed as the fallback it is, never as an empty one.
+// the admission list a run of it is held to, which is always the project's
+// (a profile's own list is not read, D4190). The secrets are their NAMES — the
+// node carries no value (TestPolicyCarriesNoSecretValue is the guard).
 func profileText(pr projectpolicy.Profile) string {
 	secrets := "none"
 	if len(pr.Secrets) > 0 {
 		secrets = strings.Join(pr.Secrets, ", ")
 	}
 	allow := "the project's allow_repos"
-	switch {
-	case len(pr.AllowRepos) > 0:
-		allow = strings.Join(pr.AllowRepos, ", ")
-	case len(pr.Secrets) > 0:
-		// Any enrolled repository on the profile's provider can select it
-		// with job_profile:, and every run of it mounts these secrets.
-		allow += " (warning: every enrolled repository can select this profile and read its secrets; give it its own allow_repos)"
+	if len(pr.Secrets) > 0 {
+		allow += " (any admitted repository of the provider can select this profile and read its secrets)"
 	}
 	line := fmt.Sprintf("provider %s, cpu %d, memory %s, timeout %s, secrets %s, allow_repos %s",
 		pr.Provider, pr.CPU, pr.Memory, pr.TimeoutClass, secrets, allow)

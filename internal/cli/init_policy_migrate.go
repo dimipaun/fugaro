@@ -3115,7 +3115,7 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 
 // admittedByAProfile reports whether the project admits the repository on a
 // profile of this provider, which is what projectpolicy.Admits answers: the
-// project's own enrolment and the profile's list, both of them.
+// project's own enrolment (a profile's own list is not read, D4190).
 //
 // The enrolment is the node's allow_repos, and reading it is not a formality: a
 // publish keeps the list the node holds and never re-seeds it from this config
@@ -3124,8 +3124,7 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 // reports as allow-list-uncovered — and it keeps the per-repository job its own
 // root deploys whatever the profiles say.
 //
-// A profile that names no allow_repos admits what the enrolment admits, so the
-// node's list is the one that decides for it. A node that is not there at all
+// The node's list decides for every profile. A node that is not there at all
 // has no list to read, and this run's own publish is what seeds one from the
 // repositories this config lists (publishAllowRepos seeds a node that is
 // absent): those are the repositories the caller walked, so the enrolment half
@@ -3136,10 +3135,7 @@ func admittedByAProfile(lc *localcfg.Config, node *projectpolicy.Policy, provide
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
 		pr := lc.Profiles[name]
-		if pr.Provider != provider {
-			continue
-		}
-		if len(pr.AllowRepos) == 0 || projectpolicy.AdmitRepo(pr.AllowRepos, canonical) {
+		if pr.Provider == provider {
 			return true
 		}
 	}
