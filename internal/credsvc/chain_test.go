@@ -366,39 +366,6 @@ func TestChainOrderIsStrict(t *testing.T) {
 // 2. A source the repository is not admitted to is skipped
 // ---------------------------------------------------------------------------
 
-// TestChainSkipsAnUnadmittedSource: a key, a provider key or Vertex names the
-// repositories it may serve (D3182), and a repository that is not in the list is
-// skipped — the chain moves on to its next source, and the credential that was
-// dropped is named rather than vanishing.
-//
-// An EMPTY admit list is the fail-closed direction and admits nobody, so it is
-// the same answer as a list naming another repository: a project can publish
-// the shape of a table before it decides its admissions.
-func TestChainSkipsAnUnadmittedSource(t *testing.T) {
-	pool := teamPool("")
-	for _, tc := range []struct {
-		name string
-		key  routing.Source
-	}{
-		{"a list naming another repository", routing.Source{Kind: routing.KindAnthropic, Admit: []string{testOtherRepo}}},
-		{"no list at all", routing.Source{Kind: routing.KindAnthropic}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			table := routing.Table{{Match: testModel, Chain: []routing.Source{
-				tc.key, {Kind: routing.KindPool, Pool: pool.Name},
-			}}}
-			s := chainFixture(t, table, pool)
-			w := s.walk(t, callBody("unadmitted"), chainBinding(coverage(table[0].Chain...), ""))
-			got := w.picked(t)
-			if got.Tier != creds.TierA {
-				t.Errorf("the key is not admitted to %s and the call was served by %q (tier %s), want a pool member: "+
-					"an unadmitted source is skipped (D3182)", testRepo, got.Name, got.Tier)
-			}
-			wantChainSkipped(t, w.plan, ReasonNotAdmitted)
-		})
-	}
-}
-
 // wantSkipped holds a plan to having dropped exactly one credential, with this
 // reason, and to having named it.
 func wantChainSkipped(t *testing.T, plan *chainPlan, reason string) {

@@ -157,9 +157,6 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 	} else if !admitted {
 		return false, Tried{Name: name, Tier: tier, Reason: ReasonNotAdmitted}
 	}
-	if !sourceAdmits(src, canonical) {
-		return false, Tried{Name: name, Tier: tier, Reason: ReasonNotAdmitted}
-	}
 	project, location := os.Getenv(vertexProjectEnv), os.Getenv(vertexRegionEnv)
 	if !vertexSegmentRE.MatchString(project) || !vertexSegmentRE.MatchString(location) {
 		s.refuseCall(ctx, w, id, PurposeForward, name, tier, StatusUnavailable, ErrorStateUnavailable,
