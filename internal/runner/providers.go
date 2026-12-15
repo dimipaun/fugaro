@@ -14,8 +14,8 @@ import (
 // ModelProvidersEnv carries the owner's model providers (the local config's
 // providers block) to a workflow job: compact JSON, an object keyed by the
 // provider's name. It holds no key, only the name of the secret that has it,
-// and only the providers that list the job's repository in allow_data_to are
-// in it, each with allow_data_to cut down to that repository. fugaro update
+// and every provider is in it, each with the job's repository as its one
+// allow_data_to entry, which older runners still read. fugaro update
 // --repo sets it from the local config; a repository's fugaro.yaml has no
 // say in it.
 const ModelProvidersEnv = "FUGARO_MODEL_PROVIDERS"
@@ -43,8 +43,8 @@ func ProvidersEnv(providers map[string]config.ModelProvider, repo string) (strin
 
 // ProvidersFor is the set of providers a run of repo has, as values: exactly
 // the ones ProvidersEnv writes into the job's environment (and the ones a run's
-// own routing, pricing and gateway see), each with allow_data_to cut down to
-// the repository it is there for.
+// own routing, pricing and gateway see), each carrying the repository as its
+// allow_data_to entry, which older runners still read.
 //
 // It is exported for the readers that have to answer a question about a run
 // they are not running — `fugaro doctor`'s routing check asks which route a
@@ -57,9 +57,6 @@ func ProvidersFor(providers map[string]config.ModelProvider, repo string) map[st
 	out := map[string]config.ModelProvider{}
 	for _, name := range slices.Sorted(maps.Keys(providers)) {
 		if p := providers[name]; p.AllowsData(repo) {
-			// The run only needs to know it is allowed: the other
-			// repositories the owner listed stay out of the job's
-			// environment.
 			p.AllowDataTo = []string{repo}
 			out[name] = p
 		}

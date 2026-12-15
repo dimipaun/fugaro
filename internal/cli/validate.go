@@ -326,10 +326,8 @@ func ceilingText(l policy.Layer) string {
 // file's shape (checked by config.Check) applies.
 // claimed is the owner's whole route table with the checkout layer's claims
 // written over the entries this repository's runs carry (layerRoutes). The
-// routes judged here are the run's own, filtered out of it with
-// runner.ProvidersFor, exactly as the run's job environment is written; a rule
-// that reads an entry's own allow_data_to needs the entries the filter drops,
-// which is why providerProblems gets this table and not the filtered one. The
+// routes judged here are the run's own (runner.ProvidersFor), exactly as the
+// run's job environment is written. The
 // *prices* stay lc.Providers' — the claim-blind table the run's environment
 // builds — so a claimed ID is priced by the owner's model_prices and never by
 // the catalog here either.
@@ -384,8 +382,7 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 	// the same reading the rest of this function gives the providers. This
 	// command reads no policy node: the switch it judges is the operator's own
 	// project config, offline. The routes are the run's own table, the
-	// operator's providers filtered by allow_data_to for this repository
-	// (runner.ProvidersFor), the same table routingProblems and providerProblems
+	// operator's providers (runner.ProvidersFor), the same table routingProblems and providerProblems
 	// read.
 	repo, rerr := originRepo(ctx)
 	if rerr != nil {
@@ -474,17 +471,13 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 
 // providerProblems are the rules for models another provider serves, with the
 // owner's providers from the project config when it is cfg's own project: the
-// runner's refusals (a model no provider claims, a repository not in
-// allow_data_to, a variant or alias, no price, auth other than api-key), and
+// runner's refusals (a model no provider claims, a variant or alias, no price, auth other than api-key), and
 // the warnings of the pins' prices (unverified placeholders, defaulted cache
-// rates). The repository is the checkout's origin; without one the
-// allow_data_to rule can't be checked, and a warning says so.
+// rates). The repository is the checkout's origin; without one its routes
+// can't be checked, and a warning says so.
 // claimed is the owner's whole route table with the layer's claims written over
 // the entries this repository's runs carry (layerRoutes), which is what the
-// rules here read: CheckProviderPolicy asks which entry serves a pin *and*
-// whether that entry's own allow_data_to names this repository, so the entries
-// the run does not carry — the ones whose allow_data_to is the reason a pin is
-// refused — must be in the table. The price table is lc.Providers' own, exactly
+// rules here read: CheckProviderPolicy asks which entry serves a pin. The price table is lc.Providers' own, exactly
 // as budgetProblems builds it and as the run's environment does.
 func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config, claimed map[string]config.ModelProvider) (problems, warnings, notes []config.Problem) {
 	if lc == nil || lc.Name != cfg.Project {
@@ -530,7 +523,7 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 			}
 		}
 		if len(claimed) > 0 {
-			warnings = append(warnings, config.Problem{Path: "providers", Message: "the repository is unknown here (no origin remote), so allow_data_to was not checked"})
+			warnings = append(warnings, config.Problem{Path: "providers", Message: "the repository is unknown here (no origin remote), so its routes were not checked"})
 		}
 	}
 	// The naming convention (owner ruling of 2026-10-18): a provider's key is
@@ -1176,13 +1169,12 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 	}
 	repo, rerr := originRepo(ctx)
 	if rerr != nil {
-		repo = "" // an unknown repository: no provider's allow_data_to can be said to cover it
+		repo = "" // an unknown repository
 	}
 	// The routes a run of this checkout carries, which is the table the switch
 	// resolves over: runRoutes, the run's own (the caller's layerRoutes table
 	// for the routing rules — the operator's providers with the layer's
-	// claude_models claims), filtered by allow_data_to for this repository,
-	// exactly as runner.ProvidersEnv writes FUGARO_MODEL_PROVIDERS
+	// claude_models claims), exactly as runner.ProvidersEnv writes FUGARO_MODEL_PROVIDERS
 	// (runner.ProvidersFor, the same filter doctor's check reads). The caller
 	// hands over a table that a layer with no claim left unfiltered (its
 	// lc.Providers), so the filter is asked here rather than assumed.
@@ -1254,7 +1246,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 					continue
 				}
 				notes = append(notes, config.Problem{Path: switchListPath(i), Message: fmt.Sprintf(
-					"%s unresolved: the switch names it, and whether a route a run of this repository carries claims it with allow_data_to written is a question about the repository, which this checkout's origin does not name (%v); run validate in the checkout, or from one whose origin names owner/name", m, rerr)})
+					"%s unresolved: the switch names it, and whether a route claims it is a question about the repository, which this checkout's origin does not name (%v); run validate in the checkout, or from one whose origin names owner/name", m, rerr)})
 			}
 		} else {
 			for _, q := range config.CheckRouting(&config.Routing{Claude: sw}, routes, "routing") {
@@ -1337,7 +1329,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 			// nobody named (providerProblems passes "" to CheckProviderPolicy
 			// for the same reason).
 			notes = append(notes, config.Problem{Path: "routing.claude", Message: fmt.Sprintf(
-				"%s unresolved: the routes a run carries are the ones its repository may send code to (allow_data_to), and this checkout's origin could not be read (%v), so no repository can be said to carry the switch's route; run validate in the checkout, or from one whose origin names owner/name", p.model, rerr)})
+				"%s unresolved: this checkout's origin could not be read (%v), so no repository can be said to carry the switch's route; run validate in the checkout, or from one whose origin names owner/name", p.model, rerr)})
 			if msg := claudeDirectKeyNote(cfg.Agent, p, routes, ownProviders, repo, mode); msg != "" {
 				notes = append(notes, config.Problem{Path: p.path, Message: msg})
 			}
@@ -1355,9 +1347,9 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 			// gated on the same difference (claudeDirectKeyNote): the two halves
 			// of one function may not disagree about whether routing reaches
 			// here — and the note, unlike this problem, never turns on the key.
-			msg := fmt.Sprintf("%s is named by routing.claude.models and does not resolve over the routes a run of %s carries: no single provider entry claims it with allow_data_to written, or the entry that claims it does not admit this repository, and a call the switch names has no direct fall-back (D1b, design §6.2)", p.model, repo)
+			msg := fmt.Sprintf("%s is named by routing.claude.models and does not resolve over the routes a run of %s carries: no single provider entry claims it, and a call the switch names has no direct fall-back (D1b, design §6.2)", p.model, repo)
 			verdict, halt := switchVerdict(reach, why)
-			msg += verdict + "; fix the list, the claim, or the allow_data_to of the entry that claims it"
+			msg += verdict + "; fix the list or the entry's claim"
 			if halt {
 				problems = append(problems, config.Problem{Path: "routing.claude", Message: msg})
 				continue

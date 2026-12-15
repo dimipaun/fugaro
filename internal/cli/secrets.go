@@ -379,8 +379,7 @@ func newSecretsSetCmd() *cobra.Command {
 Manager, creating the secret if it doesn't exist.
 
 NAME is one of ` + strings.Join(slices.Sorted(maps.Keys(config.ReservedSecrets)), ", ") + `,
-the secret of a model provider in the local config's providers block (for a
-repository that provider's allow_data_to lists), or a secret some workflow
+the secret of a model provider in the local config's providers block or a secret some workflow
 declares under secrets: in the repository's fugaro.yaml (run it from a
 checkout of the repository for those).
 
@@ -395,19 +394,17 @@ whitespace (a copy-and-paste slip, so it is refused rather than stored). Ctrl-C 
 
 Scope: with neither flag, a NAME that has a project-wide meaning is stored
 once for the whole Fugaro project, in the project's own Secret Manager --
-the API key, the GitHub App key, a model provider's own key (any provider,
-allow_data_to or not), a reserved secret your local config's project_secrets
-block allow-lists, a named Claude account's token whose account
-allow-lists at least one repository, or a secret a workflow declares that
+the API key, the GitHub App key, a model provider's own key, a reserved secret your local config's project_secrets
+block allow-lists, a named Claude account's token, or a secret a workflow declares that
 your local config's workflow_secrets block lists at least one repository
 for. --project-wide is accepted as a synonym of that default, so existing
 scripts keep working. Inside a shared job there is no IAM boundary between
 repositories: the profile is the boundary. What the project copy reaches is
 the name's own entry, and the store says which: a reserved name with no
-project_secrets entry, and a model provider's key with no allow_data_to (or
-an explicit ["*"]), reach every enrolled repository, while an entry that
-names repositories -- project_secrets', workflow_secrets' or a named
-account's -- reaches exactly those. A workflow's own secret is stored once
+project_secrets entry, and a model provider's key, reach every
+enrolled repository, while an entry that
+names repositories -- project_secrets' or workflow_secrets' -- reaches
+exactly those. A workflow's own secret is stored once
 for the project only through such an entry: with no workflow_secrets entry
 it stays in the repository's own container as before, and an entry present
 with an empty allow_data_to is refused, since it would mount nowhere.
