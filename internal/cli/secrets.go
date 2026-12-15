@@ -2474,12 +2474,8 @@ func projectSecretAllowed(lc *localcfg.Config, logical string) []string {
 	if _, ok := keyCredentialBySecret(lc, logical); ok {
 		return []string{"any repository"}
 	}
-	if name, ok := config.ProviderBySecret(lc.Providers, logical); ok {
-		p := lc.Providers[name]
-		if p.OpenToEveryRepo() && p.AllowDataTo == nil {
-			return []string{"any repository"}
-		}
-		return slices.Clone(p.AllowDataTo)
+	if _, ok := config.ProviderBySecret(lc.Providers, logical); ok {
+		return []string{"any repository"}
 	}
 	return nil
 }
