@@ -236,8 +236,9 @@ func (e *initEngine) offerRetiredKeyRemoval(ctx context.Context) {
 // at the old generation would report the file as stale on the next run.
 func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	r, lc := e.r, e.lc
+	ctx = withConfigPin(ctx, r.pin)
 	url := recordReadURL(lc)
-	data, gen, exists, err := layerPublishedRead(ctx, lc, url)
+	data, gen, exists, err := pinnedLayerRead(ctx, lc, url)
 	if err != nil {
 		r.warn(fmt.Sprintf(layerRoutingUnreadableWarn, projectRetiredKeyNames(), config.LayerKey, safetext.FieldErr(err)))
 		return
@@ -302,6 +303,7 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 		}
 		return
 	}
+	r.pin.layerForward(gen, l.Raw)
 	fmt.Fprintf(r.w, layerRoutingObjectLine+"\n", config.LayerKey, names)
 	e.fanOutTheLayerCopies(ctx, b, lc, l, gen)
 	e.stripTheLocalLayerFile(names)
