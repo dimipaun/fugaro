@@ -192,7 +192,7 @@ func TestMixedRunRefusesALaunchAccountTheNodeDoesNotAdmit(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a stage served by an account the node does not admit was resolved anyway: %v", mixed)
 	}
-	for _, want := range []string{"team-a", "allow_data_to", "github/acme/app"} {
+	for _, want := range []string{"team-a", "allow_repos", "github/acme/app"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal %q lacks %q", err, want)
 		}
@@ -331,7 +331,7 @@ func TestMixedRunInAProjectJobKeepsItsLaunchAccount(t *testing.T) {
 		if err == nil {
 			t.Fatalf("a stage served by an account the node does not admit was resolved anyway: %v", mixed)
 		}
-		for _, want := range []string{"team-a", "allow_data_to", "github/acme/app"} {
+		for _, want := range []string{"team-a", "allow_repos", "github/acme/app"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("refusal %q lacks %q", err, want)
 			}
