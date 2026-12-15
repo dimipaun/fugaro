@@ -72,6 +72,7 @@ func settingsFixture(t *testing.T, extraLocal string) (home string) {
 	// isolateProjects clears FUGARO_CONFIG, so the project is selected by
 	// its own file: name the one writeProject just wrote.
 	t.Setenv("FUGARO_CONFIG", path)
+	noAgentView(t)
 	settingsBucketAt(t)
 	if extraLocal != "" {
 		data, err := os.ReadFile(path)
