@@ -903,10 +903,6 @@ type initRun struct {
 	// --billing-account would refuse, as a plan the run never announced, the
 	// create or update of the alert this run carried the account for.
 	budgetAccount string
-	// notedOpenProviders is the once-per-run guard on the note about the
-	// providers every repository may use: the converge's repository stage
-	// runs the repo engine too, and the note belongs once.
-	notedOpenProviders bool
 	// routingMig and routingAsked are the once-per-run guard on the routing
 	// migration (update_routing_migrate.go): its answer is asked for twice — by
 	// the policy stage, which publishes the table, and by the converge's tail,
@@ -1713,7 +1709,6 @@ func runInit(r *initRun) error {
 	if err := checkFirebaseProject(o.firebase, lc.GCPProject); err != nil {
 		return err
 	}
-	r.noteOpenProviders(lc)
 	if o.publishConfig {
 		if old == nil {
 			return userErr("--publish-config publishes an existing project config, and there is none: run fugaro setup first")
@@ -5896,26 +5891,6 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	return nil
 }
 
-// noteOpenProviders says, once per run, which providers every repository of
-// the project may use (internal/config's rule): their keys are mounted into
-// every repository's job and every repository may send them code. Before
-// this design an absent allow_data_to meant nobody, so an operator who
-// never wrote the key is now at the widest setting; this says so at the one
-// command that acts on it. A note, not a warning: the owner ruled it valid.
-func (r *initRun) noteOpenProviders(lc *localcfg.Config) {
-	if r.notedOpenProviders || lc == nil {
-		return
-	}
-	r.notedOpenProviders = true
-	w := r.w
-	if r.o.printVars {
-		w = r.cmd.ErrOrStderr() // stdout stays the tfvars alone
-	}
-	for _, name := range config.OpenProviders(lc.Providers) {
-		fmt.Fprintf(w, "note: provider %s %s\n", name, lc.Providers[name].OpenToEveryRepoReason())
-	}
-}
-
 // noteSecondProject says, once a new project config is written beside
 // another, what that means for commands run outside a checkout.
 func (r *initRun) noteSecondProject() {
@@ -6631,7 +6606,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		}
 		defer unlock()
 	}
-	r.noteOpenProviders(lc)
 	r.res.Repo = repo
 	if !o.forget {
 		// The ceiling and the keys the layer would clamp are the run's own

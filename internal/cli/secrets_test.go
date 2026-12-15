@@ -1313,34 +1313,22 @@ func secretScopes(t *testing.T, out string) map[string]string {
 	return scopes
 }
 
-// TestSecretsLsProjectWideShowsAnyRepository: a provider stored
-// project-wide with no allow_data_to is available to every repository
-// (design §3a), and the ALLOWED column is the operator's only view of who
-// may mount that key, so it says so in words instead of the "-" that reads
-// as nobody. The explicit ["*"] marker and a real list are left as written.
+// TestSecretsLsProjectWideShowsAnyRepository: a provider stored project-wide
+// serves every repository the project admits whatever list its file still
+// carries (D4202), so the ALLOWED column says so in words.
 func TestSecretsLsProjectWideShowsAnyRepository(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		block string
-		want  string
 	}{
-		{"no list", noListProvider, "any repository"},
-		{"wildcard", strings.Replace(listedProvider, `["acme/app"]`, `["*"]`, 1), "*"},
-		{"listed", listedProvider, "acme/app"},
+		{"no list", noListProvider},
+		{"wildcard", strings.Replace(listedProvider, `["acme/app"]`, `["*"]`, 1)},
+		{"listed", listedProvider},
 	} {
 		sm := secretsFixture(t)
 		projectSecretFixture(t, tc.block)
-		// The project-wide container a provider's key got before KS2: the
-		// ALLOWED column is read from the provider's allow_data_to, not from it.
 		seedProjectCopy(t, sm, "openrouter-api-key", "or-not-a-real-key-1234")
-		out, _, err := execute(t, "secrets", "ls", "--project-wide")
-		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
-		}
-		if !strings.Contains(out, tc.want) {
-			t.Errorf("%s: ALLOWED does not say %q:\n%s", tc.name, tc.want, out)
-		}
-		out, _, err = execute(t, "secrets", "ls", "--project-wide", "--json")
+		out, _, err := execute(t, "secrets", "ls", "--project-wide", "--json")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -1351,8 +1339,8 @@ func TestSecretsLsProjectWideShowsAnyRepository(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &list); err != nil {
 			t.Fatalf("%s: ls --json = %s, %v", tc.name, out, err)
 		}
-		if len(list) != 1 || list[0].Allowed == nil || strings.Join(list[0].Allowed, ",") != tc.want {
-			t.Errorf("%s: allowed = %+v, want [%s]", tc.name, list, tc.want)
+		if len(list) != 1 || strings.Join(list[0].Allowed, ",") != "any repository" {
+			t.Errorf("%s: allowed = %+v, want [any repository]", tc.name, list)
 		}
 	}
 }
@@ -1457,8 +1445,7 @@ func TestSecretsLsScopeIsProjectWhenTheRepoCopyHasNoVersion(t *testing.T) {
 }
 
 // TestSecretsLsProjectWideNeverPrintsValue: --project-wide lists by the
-// installation's own label, prints the allowed repositories from local
-// config, and never reads a value.
+// installation's own label and never reads a value.
 func TestSecretsLsProjectWideNeverPrintsValue(t *testing.T) {
 	sm := secretsFixture(t)
 	projectSecretFixture(t, listedProvider)
@@ -1467,7 +1454,7 @@ func TestSecretsLsProjectWideNeverPrintsValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, id) || !strings.Contains(out, "openrouter-api-key") || !strings.Contains(out, "acme/app") {
+	if !strings.Contains(out, id) || !strings.Contains(out, "openrouter-api-key") || !strings.Contains(out, "any repository") {
 		t.Fatalf("ls --project-wide = %s", out)
 	}
 	if strings.Contains(out, "or-not-a-real-key-1234") {

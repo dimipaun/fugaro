@@ -201,12 +201,11 @@ var doctorDecisionIDs = map[string]bool{
 	// the cadence they have. Its sibling, reviews-due, is the state that is
 	// not: a closed period with no report at all is work, and the class is
 	// decided by the ID, which is why the two states carry two IDs.
-	"reviews-due-old":                   true,
-	"secret-scope-shadowed":             true,
-	"project-secret-scope-stale":        true,
-	"project-secret-optional":           true,
-	"provider-open-to-every-repository": true,
-	"provider-secret-name":              true,
+	"reviews-due-old":            true,
+	"secret-scope-shadowed":      true,
+	"project-secret-scope-stale": true,
+	"project-secret-optional":    true,
+	"provider-secret-name":       true,
 }
 
 // doctorMeasureIDs are the checks whose info-severity line is a measurement
@@ -1302,21 +1301,20 @@ var doctorShorts = map[string]doctorShort{
 	// release that understands the node is not installed yet, so the upgrade
 	// comes first, and the update behind it is what brings the installation and
 	// the checkout to that release.
-	"policy-newer-than-binary":          {"the published policy is newer than this Fugaro, so no run reads it.", "upgrade Fugaro (`brew upgrade fugaro`), then run `fugaro update`"},
-	"policy-unknown-keys":               {"an unknown key in the published policy stops every reader from reading it.", "remove the key `fugaro project policy show` prints"},
-	"allow-list-empty":                  {"the published policy admits no repository, so every run stops before it starts.", "run `fugaro project repos add owner/name`"},
-	"project-secret-stored":             {"a secret this checkout's jobs mount has no stored version.", "run `fugaro secrets set NAME`"},
-	"project-account-stored":            {"a Claude account job mounts a token the project does not store.", "run `fugaro accounts add NAME --repos OWNER/NAME --profile PROFILE` (the default account: `claude setup-token`, then `fugaro secrets set claude-oauth-token --project-wide`)"},
-	"account-in-bundle":                 {"a Claude account's token is not in the credentials bundle.", "run `fugaro creds set claude-oauth-token-NAME`"},
-	"claude-accounts-stored":            {"a named Claude account of this repository has no stored token.", "run `fugaro accounts add NAME --repos OWNER/NAME --profile PROFILE` (no profile serving the account: `claude setup-token`, then `fugaro secrets set claude-oauth-token-NAME`)"},
-	"project-layer-copy":                {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish` in this checkout"},
-	"project-secret-extra-accessors":    {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update` in that repository's checkout"},
-	"secret-scope":                      {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json` for that container's versions"},
-	"secret-scope-shadowed":             {"the project's copy is the one a run uses, so a repository copy stored beside it is not read.", ""},
-	"project-secret-scope-stale":        {"a deployed job mounts the copy the secret's scope no longer resolves to.", ""},
-	"project-secret-optional":           {"a workflow's optional key is not stored, and a run of it needs one.", "run `claude setup-token` and `fugaro secrets set anthropic-api-key`"},
-	"provider-open-to-every-repository": {"a provider's key may be mounted into every repository.", "narrow it: list the repositories in its allow_data_to, then run `fugaro update` in each"},
-	"provider-secret-name":              {"a provider's key is stored under a name Fugaro's convention does not give it.", "rename nothing: name a new provider's key `<provider>-api-key`"},
+	"policy-newer-than-binary":       {"the published policy is newer than this Fugaro, so no run reads it.", "upgrade Fugaro (`brew upgrade fugaro`), then run `fugaro update`"},
+	"policy-unknown-keys":            {"an unknown key in the published policy stops every reader from reading it.", "remove the key `fugaro project policy show` prints"},
+	"allow-list-empty":               {"the published policy admits no repository, so every run stops before it starts.", "run `fugaro project repos add owner/name`"},
+	"project-secret-stored":          {"a secret this checkout's jobs mount has no stored version.", "run `fugaro secrets set NAME`"},
+	"project-account-stored":         {"a Claude account job mounts a token the project does not store.", "run `fugaro accounts add NAME --repos OWNER/NAME --profile PROFILE` (the default account: `claude setup-token`, then `fugaro secrets set claude-oauth-token --project-wide`)"},
+	"account-in-bundle":              {"a Claude account's token is not in the credentials bundle.", "run `fugaro creds set claude-oauth-token-NAME`"},
+	"claude-accounts-stored":         {"a named Claude account of this repository has no stored token.", "run `fugaro accounts add NAME --repos OWNER/NAME --profile PROFILE` (no profile serving the account: `claude setup-token`, then `fugaro secrets set claude-oauth-token-NAME`)"},
+	"project-layer-copy":             {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish` in this checkout"},
+	"project-secret-extra-accessors": {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update` in that repository's checkout"},
+	"secret-scope":                   {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json` for that container's versions"},
+	"secret-scope-shadowed":          {"the project's copy is the one a run uses, so a repository copy stored beside it is not read.", ""},
+	"project-secret-scope-stale":     {"a deployed job mounts the copy the secret's scope no longer resolves to.", ""},
+	"project-secret-optional":        {"a workflow's optional key is not stored, and a run of it needs one.", "run `claude setup-token` and `fugaro secrets set anthropic-api-key`"},
+	"provider-secret-name":           {"a provider's key is stored under a name Fugaro's convention does not give it.", "rename nothing: name a new provider's key `<provider>-api-key`"},
 	// The vision warning spells the coder, the slot and every image file the
 	// base branch tracks, so on a repository with more than one picture it is
 	// longer than one screen line: the clip cut it where the file names are,
