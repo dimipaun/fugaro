@@ -1,4 +1,0 @@
-ProjectJobName internal/infra/projectjobs.go
-ProjectServiceAccountID internal/infra/projectjobs.go
-ProjectServiceAccountID internal/infra/tf/cover.go
-ServiceAccountID internal/infra/tf/cover.go

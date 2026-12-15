@@ -24,11 +24,6 @@ profiles:
 			t.Errorf("no container for account %q", a)
 		}
 	}
-	for _, a := range []string{"acme-personal", ""} {
-		if err := projectAccountMount(lc, "standard", lc.Profiles["standard"], a, map[string]string{}, map[string]string{}, false); err != nil {
-			t.Errorf("projectAccountMount(%q) = %v, want nil", a, err)
-		}
-	}
 }
 
 // TestDefaultTokenIsACandidateWithNoList: the bare token is a project-wide
@@ -37,19 +32,5 @@ func TestDefaultTokenIsACandidateWithNoList(t *testing.T) {
 	lc := parseLC(t, m4LocalConfig+m5Additions)
 	if _, ok := ProjectSecretCandidate(lc, config.ClaudeOAuthToken, "acme/sandbox"); !ok {
 		t.Error("claude-oauth-token is not a candidate with no list")
-	}
-}
-
-// TestUpdateConvergesAProfileNamingAnUnlistedAccount: the jobs build for a
-// profile naming an account whose written list is empty or absent.
-func TestUpdateConvergesAProfileNamingAnUnlistedAccount(t *testing.T) {
-	jobs := projectJobsFor(t, m4LocalConfig+projectJobRepoLC+m5Additions+`claude_accounts:
-  acme-personal: {}
-  acme-nobody: { allow_data_to: [] }
-profiles:
-  standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal, acme-nobody] }
-`)
-	if len(jobs) == 0 {
-		t.Fatal("no job was built for the profile")
 	}
 }

@@ -836,7 +836,7 @@ func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 	// step carries nothing), and the carry of a default profile the config can
 	// no longer compose for the converge's (init_policy_migrate.go).
 	r.settlePublishedCatalog(ctx, p.lc)
-	spec, err := installSpec(iopts, p.lc, r.withheld)
+	spec, err := installOptions(iopts, p.lc)
 	if err != nil {
 		return refreshStopped(1, nil, o, err)
 	}

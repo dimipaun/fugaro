@@ -1080,7 +1080,14 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 		return err
 	}
 	defer env.Close()
-	stages, err := reposEnrolmentRunStages(ctx, cmd, run, lc, plan.path, plan.old, plan.remote != nil)
+	// The file as the enrolment just wrote it: the stages' write compares against
+	// it, and an older copy makes them re-read the file and drop what only the
+	// run's own preamble holds in memory.
+	cur, err := os.ReadFile(plan.path)
+	if err != nil {
+		return userErr("reading %s: %v", plan.path, err)
+	}
+	stages, err := reposEnrolmentRunStages(ctx, cmd, run, lc, plan.path, cur, plan.remote != nil)
 	if err != nil {
 		// The steps this command wrote to the record are still owed, every one of
 		// them, and the sentence that finishes them goes beside the stage's own
@@ -1191,6 +1198,9 @@ func reposEnrolmentDeployed(plan reposEnrolment, stages map[string]initflow.Stag
 		pluginwire.Printable(plan.canonical), state, detail, plan.ownerName)
 }
 
+// reposAddDoorName is the enrolment's door, which runs update's preamble.
+const reposAddDoorName = "project repos add"
+
 // reposEnrolmentRunStages invokes the Policy, Installation and Repository
 // stages in-process, the way `fugaro accounts add` invokes its own
 // (accountsAddRunStages, spec §2.5). The order is the registered order and not
@@ -1206,7 +1216,7 @@ func reposEnrolmentDeployed(plan reposEnrolment, stages map[string]initflow.Stag
 // cmd.OutOrStdout() directly — the policy stage's diff — cannot land on the
 // answer.
 func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
-	o := &initOptions{door: "project repos add", yes: true, nonInteractive: true, asJSON: true, noBuild: true}
+	o := &initOptions{door: reposAddDoorName, yes: true, nonInteractive: true, asJSON: true, noBuild: true}
 	r := newInitRun(cmd, o)
 	// The caller's account, not a second one (CL7a): the stages print one line
 	// each through the reporter this command opened, and the run's own output —
@@ -1227,11 +1237,12 @@ func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepR
 	// `fugaro update` does, so a config that can no longer compose the job of a
 	// default profile this installation holds must not stop it.
 	r.settlePublishedCatalog(ctx, lc)
-	spec, err := installSpec(o, lc, r.withheld)
+	spec, err := installOptions(o, lc)
 	if err != nil {
 		return nil, err
 	}
 	e := &initEngine{r: r, lc: lc, spec: spec, path: path, old: old}
+	e.createDefaultProfiles(ctx)
 	answer := cmd.OutOrStdout()
 	cmd.SetOut(cmd.ErrOrStderr())
 	opts := e.options()
