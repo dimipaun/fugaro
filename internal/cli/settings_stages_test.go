@@ -197,39 +197,6 @@ func TestSettingsSetRefusesTheAxisValuesThatAreNotAccounts(t *testing.T) {
 	}
 }
 
-// TestSettingsSetRefusesAStageAccountThatCoversLess: an account whose
-// allow_data_to misses a repository the project onboards is refused, naming the
-// repositories it misses — the launch would otherwise refuse every run of the
-// stage on them.
-func TestSettingsSetRefusesAStageAccountThatCoversLess(t *testing.T) {
-	_, localPath := settingsStageHome(t)
-	before := readFileString(t, localPath)
-	_, _, err := execute(t, "settings", "set", "stages.review.claude_account", "acme-narrow", "--layer", "local")
-	if err == nil {
-		t.Fatal("settings set wrote an account that does not cover the project's repositories")
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want %d", ExitCode(err), ExitUserError)
-	}
-	for _, want := range []string{"acme-narrow", "acme/other", "nothing was written"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal lacks %q: %v", want, err)
-		}
-	}
-	if readFileString(t, localPath) != before {
-		t.Error("the refused write changed the local config")
-	}
-	// The same name is refused as a dry run.
-	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "acme-narrow", "--dry-run"); err == nil {
-		t.Error("--dry-run reported an edit the write refuses")
-	}
-	// And the project's own default account is always admitted: no account
-	// covers less than the unsuffixed one, which every repository may choose.
-	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "default", "--layer", "local"); err != nil {
-		t.Errorf("settings set stages.review.claude_account default: %v", err)
-	}
-}
-
 // TestSettingsSetWritesAStageAccountInACodingAgentsSession: this key decides
 // which credential a stage spends, and that pick is a coding agent's session's
 // (D3425 as amended, AG3) — it names an account the config already declares,

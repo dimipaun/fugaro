@@ -207,7 +207,7 @@ func TestTheProjectEntryIsRefusedForAServiceBelowItsRelease(t *testing.T) {
 		ownerAtTheTerminal(t)
 		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
 		value := addToken()
-		out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter")
+		out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--type", "openrouter")
 		if err == nil || ExitCode(err) != ExitUserError {
 			t.Fatalf("accounts add against a service that cannot read the project family: err = %v\n%s", err, errOut)
 		}
@@ -519,7 +519,7 @@ func TestAProjectWideWriteIsRefusedWhenTheCredentialIsNarrowerThanTheProvider(t 
 		ownerAtTheTerminal(t)
 		bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
 		value := addToken()
-		out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter")
+		out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--type", "openrouter")
 		if err == nil || ExitCode(err) != ExitUserError {
 			t.Fatalf("accounts add with a credential narrower than its provider: err = %v\n%s", err, errOut)
 		}
@@ -606,7 +606,7 @@ func TestAProjectWideWriteIsRefusedForAnOpenProvider(t *testing.T) {
 func TestAccountsAddNamesTheProjectEntryNotTheCredentialList(t *testing.T) {
 	r := providerKeyRig(t, providerKeyTwoReposLocal)
 	bundleFixtureFor(t, r.sm, "aurora", nil)
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a,owner/repo-b", "--type", "openrouter")
+	out, errOut := r.add(t, "team-a", "--type", "openrouter")
 	shown := out + errOut
 	if !strings.Contains(shown, "provider-key--<provider>") {
 		t.Errorf("the serving line does not name the project's one entry:\n%s", shown)
@@ -653,7 +653,7 @@ func TestAFirstTimeProjectWideAddWritesNothingBeforeItRefuses(t *testing.T) {
 	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
 	ownerAtTheTerminal(t)
 	value := addToken()
-	out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "openrouter")
+	out, errOut, err := executeStdin(t, value+"\n", "accounts", "add", "team-a", "--type", "openrouter")
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a first accounts add of a credential narrower than its provider: err = %v\n%s", err, errOut)
 	}

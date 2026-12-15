@@ -184,7 +184,7 @@ func TestDoorsThatLockOnlyTheWorkdirsGiveTheLeaseBack(t *testing.T) {
 		r := newAddRig(t)
 		r.installationState(t)
 		r.save(t)
-		r.add(t, "team-a", "--repos", "owner/repo-a")
+		r.add(t, "team-a")
 		if _, _, ok := leaseOf(t, r.initRig); ok {
 			t.Error("accounts add left the update lease behind")
 		}

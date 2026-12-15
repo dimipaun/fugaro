@@ -807,12 +807,12 @@ func TestDoctorAccountShortsKeepTheScopeAndTheUnservedForm(t *testing.T) {
 	want := map[string][]string{
 		// The named account's one command, and the default account's pair with
 		// the scope its container is stored at.
-		"project-account-stored": {"accounts add NAME --repos OWNER/NAME --profile PROFILE",
+		"project-account-stored": {"accounts add NAME --profile PROFILE",
 			"claude setup-token", "secrets set claude-oauth-token --project-wide"},
 		// The one command for a profile that serves the account, and the pair
 		// for one no profile's claude_accounts lists: the short form covers
 		// both, because the check fires in both.
-		"claude-accounts-stored": {"accounts add NAME --repos OWNER/NAME --profile PROFILE",
+		"claude-accounts-stored": {"accounts add NAME --profile PROFILE",
 			"claude setup-token", "secrets set claude-oauth-token-NAME"},
 	}
 	for id, wants := range want {

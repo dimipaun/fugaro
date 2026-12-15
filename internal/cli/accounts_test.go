@@ -213,26 +213,6 @@ func TestAccountsLsIncompleteWhenSelectionIsAmbiguous(t *testing.T) {
 	}
 }
 
-// TestAccountsLsExcludesUnlistedRepo: a named account's allow_data_to not
-// listing the repository leaves that repository with "default" only, exactly
-// the set fugaro run --token would refuse every other name for
-// (claudeAccountAllowed).
-func TestAccountsLsExcludesUnlistedRepo(t *testing.T) {
-	f := newCloudFixture(t) // acme/app
-	f.appendConfig(t, claudeAccountsConfig)
-	out, _, err := execute(t, "accounts", "ls", "--repo", "acme/app", "--json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc accountsListDoc
-	if err := json.Unmarshal([]byte(out), &doc); err != nil {
-		t.Fatalf("unmarshal %q: %v", out, err)
-	}
-	if len(doc.Accounts) != 1 || doc.Accounts[0] != "default" {
-		t.Fatalf("accounts = %v, want [default]", doc.Accounts)
-	}
-}
-
 // TestAccountsLsDefaultsToCheckoutOrigin: with no --repo, the repository is
 // the checkout's origin remote, the same default every other repo-scoped
 // command (secrets ls, run) uses.

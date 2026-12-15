@@ -21,7 +21,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // accounts_add_converge_test.go is the converge half of `fugaro accounts add`
@@ -38,7 +37,7 @@ import (
 // ready.
 func TestAccountsAddLeavesNothingToRun(t *testing.T) {
 	r := newAddRig(t)
-	out, _ := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, _ := r.add(t, "team-a")
 
 	// The node every run of the project is admitted by: the account and the
 	// repositories its token may be used by, derived from the local config the
@@ -104,7 +103,7 @@ func TestAccountsAddPublishHoldsTheAdoptionGate(t *testing.T) {
 	r.db.Set(budget.PathMark, birchMark())
 	node, mark := r.db.Value(projectpolicy.PathShared()), r.db.Value(budget.PathMark)
 
-	out, _ := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, _ := r.add(t, "team-a")
 
 	line := accountsAddRow(t, out, "publish")
 	for _, want := range []string{"skipped:", `the database carries the Fugaro mark of project "birch"`} {
@@ -129,8 +128,8 @@ func TestAccountsAddPublishHoldsTheAdoptionGate(t *testing.T) {
 	if !strings.Contains(out, "project-wide, version 1") {
 		t.Errorf("the account's own store did not run:\n%s", out)
 	}
-	if got := r.addLocal(t).ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"owner/repo-a"}) {
-		t.Errorf("the account the command declared is %v, want owner/repo-a", got)
+	if _, ok := r.addLocal(t).ClaudeAccounts["team-a"]; !ok {
+		t.Error("the command did not declare the account")
 	}
 }
 
@@ -149,7 +148,7 @@ func TestAccountsAddStoresProjectWideAndNothingElse(t *testing.T) {
 	r := newAddRig(t)
 	writes := r.secretWrites(t)
 
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 
 	id := gcp.ProjectSecretID(initProjectName, config.ClaudeAccountSecret("team-a"))
 	if got := string(r.sm.Latest(id)); got != addToken() {
@@ -178,10 +177,10 @@ func TestAccountsAddStoresProjectWideAndNothingElse(t *testing.T) {
 func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 	r := newAddRig(t)
 	writes := r.secretWrites(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 
 	rotated := strings.Repeat("m", 48)
-	out, _, err := executeStdin(t, rotated+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, _, err := executeStdin(t, rotated+"\n", "accounts", "add", "team-a")
 	if err != nil {
 		t.Fatalf("the second run: %v\n%s", err, out)
 	}
@@ -209,8 +208,8 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 	}
 
 	lc := r.addLocal(t)
-	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"owner/repo-a"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v after the rotation, want one entry: re-declaring an account adds to the list it has", got)
+	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; len(got) != 0 {
+		t.Errorf("claude_accounts.team-a.allow_data_to = %v after the rotation, want no list", got)
 	}
 	if got := lc.Profiles["standard"].ClaudeAccounts; !slices.Equal(got, []string{"team-a"}) {
 		t.Errorf("profiles.standard.claude_accounts = %v after the rotation, want one entry", got)
@@ -227,7 +226,7 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 	// And a third run changes no key at all either: it reads the
 	// config, stores the value and converges. (The confirmation's own rotation
 	// sentence, which a widening re-run prints, is A1's — accounts_add_test.go.)
-	third, _, err := executeStdin(t, rotated+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	third, _, err := executeStdin(t, rotated+"\n", "accounts", "add", "team-a")
 	if err != nil {
 		t.Fatalf("the third run: %v\n%s", err, third)
 	}
@@ -249,7 +248,7 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 // the service fails.
 func TestAccountsAddClaudeOAuthWritesBundle(t *testing.T) {
 	r := newAddRig(t)
-	out, _ := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, _ := r.add(t, "team-a")
 
 	// The account's own container, the value's first home.
 	id := gcp.ProjectSecretID(initProjectName, config.ClaudeAccountSecret("team-a"))
@@ -294,7 +293,7 @@ func TestAccountsAddClaudeOAuthRunProcessNamesCredsSet(t *testing.T) {
 	ownerAtTheTerminal(t)
 	t.Setenv("FUGARO_RUN", "aurora/run-1")
 
-	out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err != nil {
 		t.Fatalf("accounts add in a run's own process: %v\n%s", err, out)
 	}
@@ -343,7 +342,7 @@ func TestAccountsAddClaudeOAuthBundleWriteFails(t *testing.T) {
 	// container is another one, and the write to it is unaffected.
 	r.sm.Remove(credsvc.BundleSecretID(initProjectName))
 
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, errOut := r.add(t, "team-a")
 
 	// The container write stands: it happened first, and the failure below is
 	// after it.
@@ -384,7 +383,7 @@ func TestAccountsAddClaudeOAuthBundleWriteFails(t *testing.T) {
 func TestAccountsAddClearsTheBrokenMark(t *testing.T) {
 	broken := newAddRig(t)
 	broken.db.Set(credsMarkPath("team-a"), map[string]any{"state": "broken", "since": "2026-10-01T00:00:00Z"})
-	out, _ := broken.add(t, "team-a", "--repos", "owner/repo-a")
+	out, _ := broken.add(t, "team-a")
 	if got := broken.markState(t, "team-a"); got != string(creds.StateAvailable) {
 		t.Errorf("the mark is %q after the command, want %q: the account's token was just replaced, and this is the remedy for the hold it was under", got, creds.StateAvailable)
 	}
@@ -394,7 +393,7 @@ func TestAccountsAddClearsTheBrokenMark(t *testing.T) {
 
 	backed := newAddRig(t)
 	backed.db.Set(credsMarkPath("team-a"), map[string]any{"state": "backed_off"})
-	out, _ = backed.add(t, "team-a", "--repos", "owner/repo-a")
+	out, _ = backed.add(t, "team-a")
 	if got := backed.markState(t, "team-a"); got != string(creds.StateBackedOff) {
 		t.Errorf("the bare-backed-off mark is %q after the command, want it left alone: a backed-off credential waits for a probe", got)
 	}
@@ -406,71 +405,27 @@ func TestAccountsAddClearsTheBrokenMark(t *testing.T) {
 	}
 }
 
-// TestAccountsAddNamesTheRepositoriesItCouldNotConverge is D865's corner: the
-// command runs in ONE checkout, so a --repos repository whose own checkout is
-// elsewhere has its installation half done (the job exists and serves it) and
-// its repository root not converged. The owner is told, by name, rather than
-// left to discover it — and the checkout the command runs in is not named,
-// because the Repository stage converged it.
-func TestAccountsAddNamesTheRepositoriesItCouldNotConverge(t *testing.T) {
-	r := newAddRig(t)
-	dir := filepath.Join(t.TempDir(), "checkout")
-	gitCheckout(t, dir, checkoutYAML("github", "api-key", initProjectName, ""))
-	testutil.Git(t, dir, "remote", "add", "origin", "https://github.com/owner/repo-a.git")
-	t.Chdir(dir)
-
-	out, _ := r.add(t, "team-a", "--repos", "owner/repo-a,owner/repo-b")
-
-	if !strings.Contains(out, "owner/repo-b has no checkout here, so its own repository root was not converged") {
-		t.Errorf("the command does not name the repository it could not converge:\n%s", out)
-	}
-	if !strings.Contains(out, "fugaro update") {
-		t.Errorf("the note does not say what converges that repository:\n%s", out)
-	}
-	if strings.Contains(out, "owner/repo-a has no checkout here") {
-		t.Errorf("the command names owner/repo-a, which is the checkout it runs in and whose repository root the Repository stage converged:\n%s", out)
-	}
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if last := lines[len(lines)-1]; !strings.Contains(last, "fugaro run") {
-		t.Errorf("the command's last line is %q, and a repository that needs an update in another checkout does not stop the run that is ready here", last)
-	}
-}
-
-// TestAccountsAddReportNamesTheListTheAccountEndsUpWith: a rotation re-declares
-// an account that already exists, and its allow_data_to is the list it had plus
-// the repositories this run adds — the declare never replaces the list. The
-// block's repos line is that list, read back from the config the command just
-// wrote and not from the --repos it was given: printing the flag would print a
-// shorter list than the file now holds, which is the one thing a line that
-// names claude_accounts.<name>.allow_data_to may not do.
+// TestAccountsAddReportNamesTheListTheAccountEndsUpWith: a rotation of an
+// account that already exists writes no list and the block prints none; the
+// node still carries the account, reaching every enrolled repository.
 func TestAccountsAddReportNamesTheListTheAccountEndsUpWith(t *testing.T) {
-	// The account is already there, reaching one repository, and the profile
-	// serves it: the shape every rotation starts from. The project enrolls both
-	// repositories, because an account's published reach is the enrolled
-	// repositories its own list names (canonicalReach): a repository the config
-	// does not enroll reaches nothing, however the account names it.
 	r := newAddRigWith(t, strings.Replace(addRigLocal,
 		"  owner/repo-a: { provider: github, github_app_id: \"12345\", workflows: [web] }\n",
 		"  owner/repo-a: { provider: github, github_app_id: \"12345\", workflows: [web] }\n"+
 			"  owner/repo-b: { provider: github, github_app_id: \"12345\" }\n", 1)+
-		"claude_accounts:\n  team-a:\n    allow_data_to:\n      - owner/repo-a\n")
-	out, _ := r.add(t, "team-a", "--repos", "owner/repo-b")
+		"claude_accounts:\n  team-a: {}\n")
+	out, _ := r.add(t, "team-a")
 
-	lc := r.addLocal(t)
-	want := []string{"owner/repo-a", "owner/repo-b"}
-	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, want) {
-		t.Fatalf("claude_accounts.team-a.allow_data_to = %v, want %v: a rotation merges the list", got, want)
+	if got := r.addLocal(t).ClaudeAccounts["team-a"].AllowDataTo; len(got) != 0 {
+		t.Fatalf("claude_accounts.team-a.allow_data_to = %v, want no list", got)
 	}
-	line := accountsAddRow(t, out, "repos")
-	if !strings.Contains(line, strings.Join(want, ", ")) {
-		t.Errorf("the repos line is %q, want the list the account ends up with (%s)", line, strings.Join(want, ", "))
+	if strings.Contains(out, "allow_data_to") {
+		t.Errorf("the block still names a list:\n%s", out)
 	}
-	// And the account the node carries reaches both: the line the command reads
-	// back is the same list the publish derived.
 	if acc, ok := r.policy(t).Accounts["team-a"]; !ok {
 		t.Errorf("the published node names no account team-a")
 	} else if want := []string{"github/owner/repo-a", "github/owner/repo-b"}; !slices.Equal(acc.Reach(), want) {
-		t.Errorf("the published accounts.team-a.allow_data_to = %v, want %v", acc.Reach(), want)
+		t.Errorf("the published accounts.team-a reach = %v, want %v", acc.Reach(), want)
 	}
 }
 
@@ -524,7 +479,7 @@ repos:
 // mentioned.
 func TestAccountsAddReportNamesTheProfileTheRunResolved(t *testing.T) {
 	r := newAddRigWith(t, twoProfilesLocal)
-	out, _ := r.add(t, "team-a", "--repos", "owner/repo-a", "--profile", "zeta")
+	out, _ := r.add(t, "team-a", "--profile", "zeta")
 
 	// Both profiles carry the account after the edit, which is what makes the
 	// answer undecidable from the file alone.
@@ -578,7 +533,7 @@ func TestAccountsAddFailsWhenAStageIsLeftForTheOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err == nil {
 		t.Fatalf("the command exited 0 with a stage left for the owner:\n%s", out)
 	}
@@ -610,7 +565,7 @@ func TestAccountsAddFailsWhenAStageIsLeftForTheOwner(t *testing.T) {
 // run's account of itself belongs, and it is off stdout.
 func TestAccountsAddKeepsTheStagesOffItsStdout(t *testing.T) {
 	r := newAddRig(t)
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, errOut := r.add(t, "team-a")
 
 	stage := projectpolicy.PathShared() + ": the local config states what the node does not carry"
 	if strings.Contains(out, stage) {
@@ -667,14 +622,14 @@ func secondAppRepoInConfig(t *testing.T, path string) {
 // GitHub App IDs.
 func TestAccountsAddDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	deployed := r.projectJobs(t)
 	if len(deployed) != 0 {
 		t.Fatalf("the first run composed jobs %v: the installation declares no project job", slices.Sorted(maps.Keys(deployed)))
 	}
 
 	secondAppRepoInConfig(t, r.cfg)
-	out, _ := r.add(t, "team-b", "--repos", "owner/repo-a")
+	out, _ := r.add(t, "team-b")
 
 	kept, want := maps.Clone(r.projectJobs(t)), maps.Clone(deployed)
 	if !reflect.DeepEqual(kept, want) {
@@ -715,7 +670,7 @@ func TestAccountsAddKeepsTheNewSharedJobsRow(t *testing.T) {
 	r := newAddRig(t)
 	seedAddSharedRows(t, r)
 
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, errOut := r.add(t, "team-a")
 
 	shared := credentialsTable(t, r, "shared_job_accounts")
 	if credentialRow(shared, "team-a") {
@@ -790,7 +745,7 @@ func TestAccountsAddDeploysTheDefaultEntryOfTheNodesCatalog(t *testing.T) {
 		map[string]any{"name": "team", "default": true, "source": map[string]any{"kind": "image", "image": "ghcr.io/acme/team:2"}},
 	}}
 	r.db.Set(projectpolicy.PathShared(), node)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 
 	dir, err := infra.InstallationWorkdir(os.Getenv, initProject)
 	if err != nil {

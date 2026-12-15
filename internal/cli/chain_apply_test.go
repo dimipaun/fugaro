@@ -45,7 +45,7 @@ func chainPrinted(out, errOut string) string { return out + errOut }
 // than one whose job is still deployed.
 func TestAccountsRmChain(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 
 	// rm's helper fails the test on a non-zero exit, which is the first half of
 	// this test: a removal whose steps this machine can converge must not end

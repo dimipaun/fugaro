@@ -1498,8 +1498,9 @@ func TestUpdateConvergesANodeThatLacksTheAccountChoiceKeys(t *testing.T) {
 }
 
 // TestUpdateConvergesWithAnEmptiedAccount: a config whose account lists no
-// repository (the 2026-12-08 stall) is published without it, because the release
-// behind refuses an empty list node-wide, and the next update has nothing to do.
+// repository (the 2026-12-08 stall) is published like any other, because an
+// account serves every admitted repository and its own list is ignored, and the
+// next update has nothing to do.
 func TestUpdateConvergesWithAnEmptiedAccount(t *testing.T) {
 	f := accountChoiceFixture(t)
 	rewriteProjectConfig(t, f, "claude_accounts:\n  team-b:\n    allow_data_to: [acme/app]\n  idle:\n    allow_data_to: []\n"+
@@ -1510,8 +1511,8 @@ func TestUpdateConvergesWithAnEmptiedAccount(t *testing.T) {
 		t.Fatalf("update refused an emptied account: %v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
-	if _, ok := p.Accounts["idle"]; ok {
-		t.Errorf("the emptied account is published: %v", p.AccountNames())
+	if _, ok := p.Accounts["idle"]; !ok {
+		t.Errorf("the emptied account is not published: %v", p.AccountNames())
 	}
 	next := newMigrationRig(t, f, &initOptions{})
 	st, err := next.s.Check(t.Context())
@@ -2202,29 +2203,6 @@ func TestPolicyAccountWideningCoversTheAccountKeys(t *testing.T) {
 				t.Errorf("the publish widens %v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-// TestPolicyConfigDriftRefusesToCompareAnUnpublishableAccount: a config that
-// names an account whose reach cannot be published — a repository its
-// allow_data_to names that the config enrolls with no provider — has no pair of
-// documents to compare, and the derivation refuses the config itself. The entry
-// stands for the member then, so the run goes to the publisher, whose refusal
-// names the file and the entry to fix, rather than the stage deciding there is
-// nothing to do about a config it cannot read.
-func TestPolicyConfigDriftRefusesToCompareAnUnpublishableAccount(t *testing.T) {
-	lc := &localcfg.Config{
-		Budget:         &localcfg.Budget{Mode: "enforce", PerRunUSD: 5},
-		ClaudeAccounts: map[string]config.ClaudeAccount{"team-a": {AllowDataTo: []string{"owner/repo-a"}}},
-		Repos:          map[string]localcfg.Repo{"owner/repo-a": {}},
-		Profiles:       map[string]config.JobProfile{"standard": {Provider: "github", ClaudeAccounts: []string{"team-a"}}},
-	}
-	var got []string
-	for _, d := range policyConfigDrift(lc, &projectpolicy.Policy{Budget: projectpolicy.Budget{Mode: "enforce", PerRunUSD: 5}}, nil) {
-		got = append(got, d.Member)
-	}
-	if want := []string{"accounts"}; !slices.Equal(got, want) {
-		t.Errorf("policyConfigDrift = %v, want %v: an account the config cannot publish is a member to publish", got, want)
 	}
 }
 
