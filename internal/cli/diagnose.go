@@ -1234,6 +1234,9 @@ func followUpOf(row runview.Row, rec *runstore.Record, red func(string) string) 
 // run it continued, the session, and whose comments steered it.
 func followUpLine(fu *runstore.FollowUp) string {
 	line := fmt.Sprintf("follow-up of PR #%d after %s", fu.PR, fu.PreviousRun)
+	if fu.PR == 0 {
+		line = "resume of a run with no pull request yet, after " + fu.PreviousRun
+	}
 	if fu.Session == "" {
 		return line // not started yet: the task is all there is
 	}

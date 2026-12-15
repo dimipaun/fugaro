@@ -29,65 +29,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-// projectProfilesLCBlock is the local config block the project-job tests and
-// the installation golden are built with: two profiles, both on GitHub, one
-// mounting the GitHub App key and the Anthropic key and one the App key alone,
-// plus the project-wide containers they mount.
-//
-// Both are GitHub's because GitHub is the only provider a shared job may serve
-// in phase 3: the owner ruled on 2026-10-15 that a Bitbucket credential cannot
-// be scoped to one project's repositories, so Bitbucket stays per-repository
-// (plan Task 3.0 step 2, D5 amended). Neither mounts a Claude OAuth token:
-// those are person-owned (design D2, §7) and are refused on a shared job until
-// phase 5 (TestProjectJobsRefuseAClaudeOAuthToken), so every job runs as no
-// account and its name's account segment is empty.
-const projectProfilesLCBlock = `project_secrets:
-  anthropic-api-key: { allow_data_to: [acme/webapp] }
-  github-app-key: { allow_data_to: [acme/webapp] }
-profiles:
-  standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, secrets: [github-app-key, anthropic-api-key] }
-  heavy: { provider: github, cpu: 8, memory: 32Gi, timeout_class: 24h, secrets: [github-app-key] }
-`
-
 const githubAppKeyLCBlock = `project_secrets:
   github-app-key: { allow_data_to: [acme/sandbox] }
 `
-
-// projectJobRepoLC is the GitHub repository every project-job config records,
-// with the GitHub App ID a shared job is built from (the owner's ruling of
-// 2026-10-17, plan task 3.5 step 4). It is one line appended to m4LocalConfig's
-// repos block — the way spec_test.go appends its Vertex repository — because
-// the block is the last key of that config. A project that declares job
-// profiles and records no App ID is refused:
-// TestProjectJobsNeedAGitHubAppID.
-const projectJobRepoLC = "  acme/webapp: { provider: github, base_branch: main, workflows: [web], github_app_id: \"123456789\" }\n"
-
-// projectJobSpec is installationSpecWith for the profiles-bearing config. The
-// repository line cannot travel through installationSpecWith's extraLC: it
-// belongs inside m4LocalConfig's repos block, and those extras follow the M5
-// top-level fields, so a repository put there is a parse error.
-func projectJobSpec(t *testing.T) InstallationSpec {
-	t.Helper()
-	s, err := Installation(parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+projectProfilesLCBlock), InstallOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
-// projectAccountJobSpec is projectJobSpec with the account axis's config
-// (projectAccountAxisLC). It is the fixture of
-// internal/infra/testdata/installation-accounts.tfvars.json and of the golden
-// plan its script makes, the one plan that holds an account job: the token
-// mount it carries and the secret grant beside it.
-func projectAccountJobSpec(t *testing.T) InstallationSpec {
-	t.Helper()
-	s, err := Installation(parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+projectAccountAxisLC), InstallOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
 
 // threeReposLocalConfig is m4LocalConfig with three repositories instead of
 // one, for the claim that the job set does not move with them (design §13).
@@ -103,16 +47,6 @@ var threeReposLocalConfig = func() string {
 	}
 	return strings.Replace(m4LocalConfig, one, three, 1)
 }()
-
-func projectJobsFor(t *testing.T, lc string) map[string]ProjectJob {
-	t.Helper()
-	c := parseLC(t, lc)
-	jobs, err := ProjectJobs(c, "fugaro-runs-proj-1234", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return jobs
-}
 
 // prebuiltDefaultImage is the reference catalogDefaultLCBlock's entry carries:
 // a prebuilt image, the shape D2305's entry has.
@@ -1030,20 +964,6 @@ func TestInstallationWithoutProfilesWritesNoProjectJobs(t *testing.T) {
 	}
 }
 
-// projectAccountLCBlock is the local config block the recomputation test is
-// built with: a profile serving no Claude account (an api-key profile, whose
-// job's account segment is empty) and one serving a named account and the
-// default one, with the project-wide copies both need.
-const projectAccountLCBlock = `claude_accounts:
-  acme-personal: { allow_data_to: [acme/webapp] }
-project_secrets:
-  claude-oauth-token: { allow_data_to: [acme/webapp] }
-  github-app-key: { allow_data_to: [acme/webapp] }
-profiles:
-  apikey: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, secrets: [github-app-key] }
-  standard: { provider: github, cpu: 1, memory: 2Gi, timeout_class: 1h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal, default], secrets: [github-app-key] }
-`
-
 // The account axis is computed on two sides, from two different documents: the
 // deployer computes it while it deploys (config.ProjectJobAccounts of the
 // profile it is building jobs for), and the runner recomputes it at run start
@@ -1090,25 +1010,6 @@ func TestProjectJobAccountIsWhatTheRunnerRecomputes(t *testing.T) {
 		}
 	}
 }
-
-// projectAccountAxisLC is the account axis's fixture: one named account and
-// the default one, both stored project-wide for the repository the config
-// records, and one profile serving them both beside the no-account job every
-// profile keeps. github-app-key rides along, so an account job's secret_env
-// holds a secret that is not a token: the account's token is added beside the
-// profile's own mounts, never instead of them.
-//
-// The profile writes its own allow_repos because it lists accounts (D3): a
-// profile that serves accounts must name the repositories it admits exactly,
-// and every account it serves must cover them.
-const projectAccountAxisLC = `claude_accounts:
-  acme-personal: { allow_data_to: [acme/webapp] }
-project_secrets:
-  claude-oauth-token: { allow_data_to: [acme/webapp] }
-  github-app-key: { allow_data_to: [acme/webapp] }
-profiles:
-  standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal, default], secrets: [github-app-key] }
-`
 
 // providerProfileLCBlock is the fixture a profile that mounts a PROVIDER's key
 // needs: one provider whose secret is its own key, admitted to this repository
@@ -1169,27 +1070,6 @@ func TestProjectJobAccountAxis(t *testing.T) {
 		seenSA[j.ServiceAccount.AccountID] = name
 	}
 }
-
-// keyCredentialAccountAxisLC is the account axis's fixture with a KEY
-// credential beside a token account: acme-key is a name `fugaro accounts add
-// --type openrouter` declares (MC22, D1670), whose value is stored under the
-// credential's own derived secret (config.CredentialSecret) and never under
-// acme-key's claude-oauth-token container, and acme-personal is the account
-// whose token a job of this profile really holds. The profile lists both,
-// because a key credential's claude_accounts entry keeps the meaning it has
-// for such a name — the list of repositories the key may be sent to — and only
-// the JOB is what the name must not get (config.ClaudeAccountTokenNames).
-const keyCredentialAccountAxisLC = `claude_accounts:
-  acme-personal: { allow_data_to: [acme/webapp] }
-  acme-key: { allow_data_to: [acme/webapp] }
-credentials:
-  - { name: acme-key, type: openrouter }
-project_secrets:
-  claude-oauth-token: { allow_data_to: [acme/webapp] }
-  github-app-key: { allow_data_to: [acme/webapp] }
-profiles:
-  standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal, acme-key], secrets: [github-app-key] }
-`
 
 // TestProjectJobsLeaveAKeyCredentialOut is MC22 (D1670) at the project job
 // set, and it is the same rule TestAKeyCredentialDeploysNoJobMountingAnEmptyToken
@@ -2465,29 +2345,6 @@ func TestReviewJobVariantFollowsTheProfiles(t *testing.T) {
 	}
 }
 
-// credentialsServiceLCBlock is the local config block that records the
-// installation's credentials service: the block's PRESENCE is the opt-in
-// (localcfg.CredentialsService), and its url is both the address a review-only
-// job fetches its installation token and its model calls from and the audience
-// its callers' ID tokens are minted for.
-const credentialsServiceLCBlock = "credentials_service: { url: https://fugaro-credentials-123456789012.us-east5.run.app }\n"
-
-// implicitReviewBaseLC is the installation the tests below are about, with the
-// credentials service NOT yet on it: a github project that declares no profile
-// at all, carrying the Firebase backend the credentials service's own two facts
-// come from (credentialsBudgetLC), so that one fixture answers both halves of
-// the claim — whether the job is deployed, and whether the row naming it
-// reaches the service.
-func implicitReviewBaseLC() string {
-	return m4LocalConfig + projectJobRepoLC + m5Additions + credentialsBudgetLC
-}
-
-// implicitReviewLC is implicitReviewBaseLC with the credentials service on:
-// the owner's requirement of 2026-11-13's project — github, the service on, and
-// no profiles block at all, which is the state `fugaro review --pr N` had
-// nothing to run on in.
-func implicitReviewLC() string { return implicitReviewBaseLC() + credentialsServiceLCBlock }
-
 // implicitReviewRow is the row of the credentials service's review table the
 // implicit default review job occupies, as this deployment writes it: the
 // (profile, provider, account) triple the service admits a review caller by.
@@ -2725,16 +2582,6 @@ func TestProfilesKeepTheirOwnReviewVariants(t *testing.T) {
 		}
 	}
 }
-
-// implicitReviewProfileLCBlock is the profiles a person adds to an installation
-// that declares none: the default profile on the provider no shared job serves,
-// and one github profile under a name that is not the implicit job's own. It is
-// the shape the transition below is about — a github coding job exists, and
-// nothing in the set derives the implicit review job's name or account.
-const implicitReviewProfileLCBlock = `profiles:
-  standard: { provider: bitbucket, cpu: 2, memory: 8Gi, timeout_class: 6h }
-  fast: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h }
-`
 
 // TestAddingAProfileKeepsTheImplicitReviewJob: a profile added to an
 // installation that declares none does not take the implicit review job away
