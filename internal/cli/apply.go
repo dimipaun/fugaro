@@ -77,6 +77,7 @@ type applyOptions struct {
 	// change owes, and the rule that decides whether one is answered is the
 	// chain's (chainAnswered) rather than the record reader's (applyAnswered).
 	chain bool
+	merge mergeFlags
 }
 
 func newApplyCmd() *cobra.Command {
@@ -95,6 +96,7 @@ func newApplyCmd() *cobra.Command {
 	f.BoolVar(&o.asJSON, "json", false, "print the answer as a JSON document")
 	f.StringVar(&o.config, "config", "", "the project config file to use (default: the project's own under $XDG_CONFIG_HOME/fugaro/projects)")
 	f.StringVar(&o.project, "project", "", "the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config)")
+	addMergeFlags(cmd, &o.merge)
 	return cmd
 }
 
@@ -247,7 +249,11 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 	if err := requireManaged(cmd.Context(), cmd, lc); err != nil {
 		return err
 	}
-	io := &initOptions{door: applyName, yes: true, nonInteractive: true, asJSON: o.asJSON}
+	resolve, err := o.merge.resolution()
+	if err != nil {
+		return userErr("%v", err)
+	}
+	io := &initOptions{door: applyName, yes: true, nonInteractive: true, asJSON: o.asJSON, layerMerge: resolve}
 	r := newInitRun(cmd, io)
 	r.setProject(lc)
 	// The workdirs are the converge's, whichever door converged them, and the
