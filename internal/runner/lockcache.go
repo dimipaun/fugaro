@@ -380,6 +380,17 @@ func envLookup(env []string, key string) string {
 	return ""
 }
 
+// envLookupOK is key's value in env and whether env holds it at all, the last
+// one winning as in exec.
+func envLookupOK(env []string, key string) (string, bool) {
+	for i := len(env) - 1; i >= 0; i-- {
+		if k, v, ok := strings.Cut(env[i], "="); ok && k == key {
+			return v, true
+		}
+	}
+	return "", false
+}
+
 // recordWriteTimeout bounds each result.json write, the final one
 // included, so a stalled bucket cannot hold the runner until the task
 // timeout (writebackGrace leaves room for it).

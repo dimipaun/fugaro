@@ -5734,24 +5734,23 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if err != nil {
 		return res, err
 	}
-	// A review launch runs on the review-only variant of that job and carries
-	// the marker its runner branches on (review.go, CSR7): never on the
-	// shared job itself, which mounts the App key the review container exists
-	// to be without, and always marked, so the run records its verdict in the
-	// artifact instead of writing a comment on the pull request it read.
+	// A review launch carries the marker its runner branches on (review.go,
+	// CSR7): the marker, and not a job of its own, is what says review — the
+	// profile job a launch resolved mounts no App key and no Claude token, so a
+	// review runs on it like any other run of the profile, and the run records
+	// its verdict in the artifact instead of writing a comment on the pull
+	// request it read.
 	//
 	// The class marker is the same decision (T-TC12, D2411): the launcher
 	// writes it on the runs that are a review class without being a review
 	// recipe — a cloud diagnosis is one, and reads a bundle rather than a pull
-	// request — and the runner takes the variant from the same field
+	// request — and the runner takes the class from the same field
 	// (projectjob.go's runClass reads Mode == review || ReviewClass). A
 	// launcher that read the mode alone would start such a run on the job that
 	// mounts the App key and halt it at bootstrap for a marker it wrote.
 	reviewJob := spec.Mode == recipe.ModeReview || spec.ReviewClass
-	// The coding job the review variant below is derived from, kept because
-	// the variant does not carry the pair its own account is derived from
-	// (projectJobReviewFor) and the run's identity is asked for as that
-	// account (runAccount).
+	// The coding job, kept because the run's identity is asked for as the
+	// account of the job the launch resolved (runAccount).
 	codingJob := job
 	if reviewJob {
 		if job, err = env.reviewJobFor(ctx, job, spec, slug); err != nil {
@@ -5761,12 +5760,11 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	deployedReview := reviewOnDeployedJob(reviewJob, job)
 	// An account-axis value that is no account, named as the run's own
 	// credential (claudeAccountAllowed's arm), is placed on the shared project
-	// job whose account segment is that value — and on the review-only variant
-	// of it, which is the one job a review served by that credential runs on
-	// (D1417, D1422, AK6a). A launch the shared path resolved can be on either;
-	// a per-repository launch has no account axis to place the value on (JX6),
-	// so starting it would run a job this installation was never asked for. The
-	// launch stops here, before the claim, as the account gate's refusals do.
+	// job whose account segment is that value (D1417, D1422, AK6a). A launch
+	// the shared path resolved is on one; a per-repository launch has no
+	// account axis to place the value on (JX6), so starting it would run a job
+	// this installation was never asked for. The launch stops here, before the
+	// claim, as the account gate's refusals do.
 	if job == nil && config.AxisNonAccountValue(spec.OAuthToken) {
 		return res, userErr("this launch names %s (%s) as the run's own account, but the value is not a Claude account and a per-repository job carries no account segment: the shared project job of a profile that lists it is the job it names, and a repository reaches one only when the published policy serves a profile for its provider. Nothing was launched: have the published policy serve this repository from a profile of its provider, or launch without --token",
 			nonAccountPhrase(spec.OAuthToken), spec.OAuthToken)

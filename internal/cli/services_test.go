@@ -33,7 +33,7 @@ import (
 // other side of that: a launch entry naming it is not refused by the backends
 // (it is not one of backend.ReservedEnvNames), which is what lets the value
 // above travel at all — while the deploy's own stamp, which the launcher must
-// not be able to rewrite, is (ImageEntryEnv).
+// not be able to rewrite, is (ImageNameEnv).
 func TestServicesStampAlwaysWritten(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -69,9 +69,9 @@ func TestServicesStampAlwaysWritten(t *testing.T) {
 	}
 	// The contrast, one line further: the deploy's own stamp is the one a
 	// launch may not rewrite, and the backends refuse an entry naming it.
-	if _, err := backend.LaunchEnv(backend.LaunchSpec{Env: []string{backend.ImageEntryEnv + "=web"}},
-		backend.ReservedEnvNames(backend.ImageEntryEnv)...); err == nil {
-		t.Errorf("a launch entry naming %s was accepted, and the deploy is its writer", backend.ImageEntryEnv)
+	if _, err := backend.LaunchEnv(backend.LaunchSpec{Env: []string{backend.ImageNameEnv + "=web"}},
+		backend.ReservedEnvNames(backend.ImageNameEnv)...); err == nil {
+		t.Errorf("a launch entry naming %s was accepted, and the deploy is its writer", backend.ImageNameEnv)
 	}
 }
 

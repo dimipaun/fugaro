@@ -117,7 +117,16 @@ type JSONRun struct {
 	// the expanded detail) rather than being a second fact of its own. A reader
 	// that needs it for a live row is the console's Live screen, and it reads
 	// the source this member carries.
-	Source   string   `json:"source"`
+	Source string `json:"source"`
+	// Engine is the engine the run ran under, its name alone (docs/engines,
+	// D4126; runstore.Record.Engine, plan task B3, through watch.MergeFacts):
+	// the live half of the record's own `engine`, which `fugaro runs ls --json`
+	// prints from `runview.Row`. Absent rather than "-" when there is none — a
+	// run that resolved no engine, and one the reader has no record for —
+	// because the console's engine column is blank then, not marked: the mark
+	// would read as an engine called "-". A name a launcher wrote, so a reader
+	// classifies it as text and never as an instruction.
+	Engine   string   `json:"engine,omitempty"`
 	Notional bool     `json:"notional"` // SpentUSD is a subscription's list price
 	SpentUSD *float64 `json:"spent_usd"`
 	AgeSecs  *float64 `json:"age_seconds"`
@@ -409,7 +418,7 @@ func BuildJSON(project string, v View) JSONDoc {
 		j := JSONRun{Run: run.Run, Slug: safetext.Strip(run.Slug), Repo: repo, AllRepos: rowRepos(run, repo),
 			Title: run.Title, Stage: run.Stage, Round: run.Round,
 			Verify: run.Verify, Models: run.Models, Recipe: run.Recipe, Auth: "-", Notional: run.Notional, Halted: run.Halted,
-			Mode: run.Mode, From: run.From, Source: run.Source,
+			Mode: run.Mode, From: run.From, Source: run.Source, Engine: run.Engine,
 			Health:      [...]string{HealthOK: "ok", HealthSilent: "silent", HealthLost: "lost"}[run.Health],
 			Deadline:    [...]string{DeadlineOK: "ok", DeadlineNear: "near", DeadlineOver: "over"}[run.Deadline],
 			Queued:      run.Queued,

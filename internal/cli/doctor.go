@@ -713,6 +713,9 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if checkBitbucketToken {
 		o.Checks = append(o.Checks, doctorBundleChecks(ctx, lc)...)
 	}
+	// Read by default, outside an agent session, a run and http2debug (D4154):
+	// readCredentialsBundle refuses those itself.
+	o.Checks = append(o.Checks, doctorAccountBundleChecks(ctx, lc, projSecrets, projOK)...)
 	if c := projectAccountStoredCheck(lc, projSecrets, projOK); c != nil {
 		// Outside the checkout branch on purpose: an account job is the
 		// project's, not this repository's (the profile and the jobs it is

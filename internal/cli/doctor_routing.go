@@ -141,12 +141,12 @@ func doctorRoutingFix(p routing.Problem) string {
 // policy and is unexported: re-deriving it here would be a second reading of
 // what a bundle key means, which is the one thing this check may not add.
 //
-// The bundle document is read, and that read is a person's, opt-in and named:
-// it is the flag doctor already reads it behind (`--check-bitbucket-token`,
-// refused in a coding agent's session before anything is opened), and a run
-// without it gets the unread line that names the flag rather than an answer
-// nobody asked for. That container is the service's every credential, so
-// opening it on an ordinary run would be a read the owner never opted into;
+// The bundle document is read behind the flag doctor already reads it behind
+// (`--check-bitbucket-token`), and a run without it gets the unread line that
+// names the flag. Doctor's account check reads it by default (D4154: anywhere
+// but an agent session, a run process and http2debug), but that read answers
+// one question about accounts; this check's source-by-source walk stays opt-in,
+// because it is the service's every credential that it compares against;
 // what the check compares is names, and what its lines carry is names — no
 // value is printed, put in an error or written anywhere.
 //

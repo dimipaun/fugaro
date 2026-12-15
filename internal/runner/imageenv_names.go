@@ -49,8 +49,9 @@ func SecretEnvNames(jobEnv map[string]string) []string {
 //     into every job and a test pins it to. Each is FUGARO_-prefixed and so
 //     refused by the list above already; naming them here states the intent
 //     rather than adding a rule.
-//   - ImageEntryEnv, the stamp itself, so the agent never sees which entry its
-//     image came from any more than it sees anything else FUGARO_ names.
+//   - ImageNameEnv and LegacyImageEntryEnv, the stamp itself under both its
+//     names, so the agent never sees which entry its image came from any more
+//     than it sees anything else FUGARO_ names.
 //   - the names the job's FUGARO_SECRET_ENVS declares that declared does not
 //     hold (F8). A job mounts every secret of its workflow, so a name the run
 //     did not declare must not arrive through an image's variable: it reaches
@@ -69,7 +70,7 @@ func SecretEnvNames(jobEnv map[string]string) []string {
 // job's own list, because a name the job itself declares does reach runs.
 //
 // Whether a job carries the stamp at all is the caller's check: a job with no
-// ImageEntryEnv passes nothing, whatever this returns (D1371's fail-closed),
+// ImageNameEnv passes nothing, whatever this returns (D1371's fail-closed),
 // and the stamp's absence is a different fact from an empty result.
 func ImageEnvDroppedNames(jobEnv map[string]string, declared []string) []string {
 	jobSecrets := SecretEnvNames(jobEnv)
@@ -113,13 +114,39 @@ func imageEnvDroppedNamesForRun(jobEnv map[string]string, declared, held []strin
 	return dropped
 }
 
-// imageEnvDropped is the one rule, over one name: the names ImageEntryEnv and
+// imageEnvDropped is the one rule, over one name: the names ImageNameEnv and
 // config.ReservedEnv refuse, a name outside config.EnvNameRE's shape, the
 // platform's own, and a mounted secret the reader's run did not declare.
 func imageEnvDropped(name string, jobSecrets, declared []string) bool {
-	if name == ImageEntryEnv || config.ReservedEnv(name) || !config.EnvNameRE.MatchString(name) ||
-		slices.Contains(backend.PlatformEnvNames, name) {
+	if name == ImageNameEnv || name == LegacyImageEntryEnv || config.ReservedEnv(name) ||
+		!config.EnvNameRE.MatchString(name) || slices.Contains(backend.PlatformEnvNames, name) {
 		return true
 	}
 	return slices.Contains(jobSecrets, name) && !slices.Contains(declared, name)
+}
+
+// imageNameStamp returns the catalog-entry stamp a job's environment holds
+// through lookup, and "" — the fail-closed "the catalog chose no image" — when
+// neither name is set.
+//
+// LegacyImageEntryEnv is read first and its *presence* decides, not its value:
+// the deploy has written the name on every job since D1371, the empty value
+// included, so a job that carries it carries the deploy's stamp and the
+// deploy's value is the one to read. Reading ImageNameEnv first would let a
+// repository image's own ENV of that name stand in for the deploy's stamp on a
+// job deployed before this release — whose job template carries only the old
+// name — widening the image-forgery residual past SECURITY.md's "a job not
+// applied since D1371" to a job the deploy did stamp. ImageNameEnv is read only
+// where no old-name stamp is present: a job redeployed past the rename, where
+// the deploy wrote the new name instead (D4067).
+//
+// Both names are reserved at launch on either backend
+// (backend.ReservedEnvNames), so a launcher can set neither and this can never
+// read a name a launcher wrote.
+func imageNameStamp(lookup func(string) (string, bool)) string {
+	if v, ok := lookup(LegacyImageEntryEnv); ok {
+		return strings.TrimSpace(v)
+	}
+	v, _ := lookup(ImageNameEnv)
+	return strings.TrimSpace(v)
 }

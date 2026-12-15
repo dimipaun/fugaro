@@ -13,10 +13,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
-	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -309,208 +306,19 @@ func checkReviewJobAdmitted() error {
 	return userErr("this fugaro predates the release in which the credentials service admits the review job's own caller: the review's account belongs to a project-scoped job, and whether the service admits that class is not a question this launcher can ask it (E7's second half) — it is a fact the binary carries, and this one was built while the answer was no, so it refuses the launch whatever the installation in front of it admits. Upgrade Fugaro (`brew upgrade dimipaun/tap/fugaro`), then run `fugaro update` with the newer binary: that is the whole upgrade, and the command that deploys the service's review class beside the review-only job variant. Until then, review a pull request in the run's own job with fugaro run --pr N --recipe " + reviewOnlyRecipe)
 }
 
-// reviewJobFor is the job a review launch runs on: CSR7's review-only variant
-// of the shared project job env.launchProjectJobFor resolved — the second job
-// per (profile, provider, account), with its own service account, which mounts
-// no secret at all — and never the shared job itself, which mounts the App key
-// a review must not be able to read (D883). The variant is resolved from the
-// coding job's own name through runner.ProjectJobOfPolicy, the computation the
-// runner matches CLOUD_RUN_JOB against, so this launcher never parses a job name
-// back (R2-5) and can never disagree with the policy about which profile,
-// provider and account the job belongs to.
+// reviewJobFor is the job a review launch runs on: the ordinary profile job its
+// workflow's launch resolved (spec items 2 and 7). A review is a run, not a job
+// of its own — the profile job mounts no App key, and what says review is the
+// run's own marker (reviewJob, run.go) and the identity the credentials service
+// hands it, the same identity every other run of the profile job carries. There
+// is no review twin to resolve and no second job to derive, so this returns the
+// coding job unchanged.
 //
-// A launch that resolved no shared project job has no variant to derive from: a
-// repository the published policy serves no profile for keeps the per-repository
-// job it has always had — a project that published no profiles at all publishes
-// no job either; a repository the profile does not admit is refused long before
-// this. What such a review
-// runs on instead is the installation's implicit review-only job of the
-// repository's own provider (implicitReviewJobFor, plan task RJ8), and starting
-// the repository's own coding job in its place is the one thing this command
-// exists not to do.
-func (e *cloudEnv) reviewJobFor(ctx context.Context, coding *launchProjectJob, spec *task.Spec, slug string) (*launchProjectJob, error) {
-	if coding == nil {
-		return e.implicitReviewJobFor(ctx, spec, slug)
-	}
-	// A review is a run on the ordinary profile job its workflow's launch
-	// resolved, and not a job of its own (spec items 2 and 7, J5d-a): the job
-	// mounts no App key and no Claude token either way, so what says review is
-	// the run's own marker (reviewJob, run.go) and the identity the credentials
-	// service hands it — the same identity every other run of the profile job
-	// carries. There is no review twin to resolve, and no account axis on the
-	// name to derive one from.
-	if coding.ProfileJob {
-		return coding, nil
-	}
-	p, found, err := e.policy.read(ctx, e.lc)
-	if err != nil {
-		return nil, policyReadErr(err)
-	}
-	if !found || p == nil {
-		return nil, userErr("a review runs on the review-only variant of %s, and this project has published no policy to derive it from", pluginwire.Printable(coding.Name))
-	}
-	profile, provider, account, ok := runner.ProjectJobOfPolicy(p, coding.Name)
-	if !ok {
-		return nil, userErr("the review-only variant of %s cannot be resolved: the published policy defines no such job, so there is nothing beside it to launch", pluginwire.Printable(coding.Name))
-	}
-	job := projectJobReviewFor(profile, provider, account, coding.Timeout)
-	return &job, nil
-}
-
-// implicitReviewJobFor is the job a review launch runs on when it resolved no
-// shared coding job: the installation's implicit review-only job of the
-// repository's own provider (internal/infra's ProjectReviewJobs, which deploys
-// one per provider an installation can carry — plan task RJ8, finding F6).
-//
-// The provider is derived from the slug and the repository through
-// runner.ProviderForSlug, the launcher's advisory twin of the derivation the
-// runner's admission makes for a per-repository run and the list internal/cli
-// holds to config.Providers (TestProviderKindsAgreeWithTheConfigsList), so the
-// two cannot disagree about which provider's job this launch is for. It is
-// deliberately not read from the job's name or the config's entry: the local
-// config's provider key is optional, a repository whose entry names none is on
-// the kind its checkout's fugaro.yaml gives it (repoSlug), and the repository's
-// task is the one place that says what this run is for.
-//
-// The job is read out of the config's own composed review set — the function
-// the deployer built the deployed jobs with — and never recomputed here, so a
-// gate this launcher read differently from the deployer cannot resolve a job no
-// installation has and leave Cloud Run to answer 404 for a review that was never
-// placed. A set that does not hold the job is a refusal, and the sentence names
-// the gates the provider's job is composed behind.
-//
-// The account is the one axis value the job serves, and it is the project's
-// DEFAULT account rather than the unsuffixed one: the job's segment is fixed at
-// deployment as the axis's empty-string account (internal/infra's
-// ImplicitReviewJobName), and the axis spells that account
-// config.DefaultClaudeAccount — which is the name of the unsuffixed token for a
-// project that names no default, and the account the published policy's
-// default_claude_account maps the default to for one that does (D873's rung 4,
-// copied from the owner's local config at publish). So the review's own account
-// is resolved through the policy's default before the comparison
-// (implicitReviewServedAccount), and a launch whose account IS that default —
-// whatever it read it from, the repository's own agent.oauth_token or
-// the config's default_claude_account — is the review this job serves.
-//
-// What is refused here is a review naming any OTHER account: the credentials
-// service pairs the caller it verifies with the account that job was deployed
-// for, so a launch naming another one would be admitted to a container whose
-// reviewer is served as an account the task does not say.
-//
-// A Bitbucket review is refused unless the published node brokers the
-// repository. The implicit job mounts no credential at all, so the Bitbucket
-// token it works with can only come from the credentials service, and the
-// service forwards that token for a repository only where the node admits it
-// with proxy: true — the same document it reads when the job asks. A repository
-// the node does not admit that way would be opened with no token at all: the
-// run starts, reaches its git access, and dies on a missing variable a
-// container's own output is the only place to read. The refusal is the launch's
-// instead, and it names the job that does hold the token (the repository's own).
-//
-// Two more facts decide it, and they are the run's own rather than the
-// deployment's: whether the project has published a policy, by which the run
-// places itself in the job it is in (internal/runner's matchJobName), and, where
-// that policy derives this job's name from a profile of its own, whether that
-// profile admits the repository.
-func (e *cloudEnv) implicitReviewJobFor(ctx context.Context, spec *task.Spec, slug string) (*launchProjectJob, error) {
-	provider, ok := runner.ProviderForSlug(slug, spec.Repo)
-	if !ok {
-		return nil, userErr("this review was launched for the slug %s, and that is not the slug of the repository its task names (%s) under any provider kind (%s): the slug and the task must name one repository, and the job a review runs on is the review job of the repository's own provider. Nothing was launched", slug, spec.Repo, strings.Join(runner.ProviderKinds(), ", "))
-	}
-	job, ok := e.implicitReviewJob(provider)
-	if !ok {
-		return nil, userErr("a review runs on a review-only job, and this installation deploys no implicit review-only job for the provider %s: `fugaro review` reads that job out of the installation's own configuration — the same computation the install applied — and the config composes an implicit review-only job of a provider only when the credentials service is opted in (this launch got that far, so it is), a repository of that provider is recorded in the installation's repos (%s is the axis the provider's job is composed for), no profile's review variant already holds the name (%s), and the github job is composed only from a config that records exactly one GitHub App ID — the App a shared job's repositories are built from, which onboarding the repository the App serves writes: in a checkout of it, fugaro update --github-app-id <id>, then fugaro update, the whole upgrade and the command that deploys the job. Run fugaro doctor, or read the review in the run's own job with fugaro run --pr N --recipe %s",
-			provider, provider, infra.ImplicitReviewJobName(provider), reviewOnlyRecipe)
-	}
-	// The account the job serves is read from the policy, and the policy is read
-	// before the account is judged rather than after it: the two are one
-	// question (the doc comment above). It is the launch's own memoized read
-	// (policyReadOnce), so the placements below ask it no second time.
-	p, found, err := e.policy.read(ctx, e.lc)
-	if err != nil {
-		return nil, policyReadErr(err)
-	}
-	served := implicitReviewServedAccount(p)
-	if account := reviewAccount(spec); account != served {
-		return nil, userErr("this review names the Claude account %q, and it runs on the installation's implicit review-only job of the provider %s, which serves one account: the project's default one (%s). That job's account segment is fixed where it is deployed, its container mounts no credential of its own, and the installation's credentials service pairs the caller it verifies with the account the job was deployed for — so a review launched onto it could not be served as the account this launch names. A launch takes its account from the repository's own agent.oauth_token, else from the project's default_claude_account: where this project reviews on %s, name it as the default_claude_account and publish the policy (fugaro project policy publish); otherwise read the review in the run's own job, which carries the account its own workflow selects, with fugaro run --pr N --recipe %s",
-			pluginwire.Printable(account), provider, pluginwire.Printable(served), pluginwire.Printable(account), reviewOnlyRecipe)
-	}
-	if provider == gitprov.KindBitbucket && !e.nodeBrokersBitbucket(ctx, slug, spec) {
-		return nil, userErr("a review of the Bitbucket repository %s runs on the installation's implicit review-only job, and that job mounts no Bitbucket token: its git access is brokered by the installation's credentials service, which forwards the token for a repository only where the published policy admits it with proxy: true — the block derived from project_secrets.bitbucket-token, and the same document the service reads when the job asks. This project's node does not admit %s that way, so a review launched onto that job would open the repository with no token at all and stop at its first git call, in the container, where nothing is left to say why. Read the review in the run's own job, which holds the repository's own token, with fugaro run --pr N --recipe %s; or broker this repository's access, by setting proxy: true on its project_secrets.bitbucket-token entry, running fugaro project policy publish, then fugaro update in %s's checkout",
-			pluginwire.Printable(spec.Repo), pluginwire.Printable(spec.Repo), reviewOnlyRecipe, pluginwire.Printable(spec.Repo))
-	}
-	if !found || p == nil {
-		return nil, userErr("a review runs on the installation's implicit review-only job, and this project has published no policy: the run is placed in that job by the job's own name whether or not a policy is published — the job is the installation's, not the policy's — and admission is the slug binding alone, so what refuses this review is the credentials service, at the run's first credential request: every credential that job has is the service's (it mounts none of its own), and the service admits an account to a repository only through the published policy's admissions, which with none admit nothing, so the run would stop inside the container this launch had already paid for. Publish the project's policy with fugaro project policy publish (fugaro doctor first, for the rules a policy is read under and the version this Fugaro writes), and this review has the policy that places it; until then, read the review in the run's own job, with fugaro run --pr N --recipe " + reviewOnlyRecipe)
-	}
-	if profile, provider, _, ok := runner.ProjectJobOfPolicy(p, job.Job); ok && !runner.ProjectJobIsImplicitReviewJob(p, job.Job) {
-		if err := profileAdmissionRefusal(p, profile, provider, spec.Repo); err != nil {
-			return nil, err
-		}
-	}
-	return &launchProjectJob{
-		Name:    job.Job,
-		Profile: job.Profile,
-		Timeout: time.Duration(job.TaskTimeoutS) * time.Second,
-	}, nil
-}
-
-// implicitReviewServedAccount is the one Claude account the implicit review-only
-// job serves, as an account is spelled everywhere else (config.DefaultClaudeAccount
-// for the unsuffixed one, a name of the local config's claude_accounts for any
-// other): the project's own default_claude_account where the published policy
-// names one, and the unsuffixed default otherwise. An absent policy is the
-// second answer, which is the one a policy-less project publishes and the one
-// the job's segment carries.
-//
-// It is read from the policy and not from the job's account segment, which is
-// the same fact spelled the other way: the deployer fixes the segment as the
-// axis's empty-string account (internal/infra's ImplicitReviewJobName, the name
-// e.implicitReviewJob resolves the job by), and the axis spells that account
-// config.DefaultClaudeAccount — the name the credentials service admits the
-// caller under. Which account that name means for this project is the policy's
-// own statement (default_claude_account, D873's rung 4, resolved through the
-// owner's aliases before it was published): a project that reviews as `belong`
-// has its reviews served as `belong` on this job and no other, and a project
-// that names no default is served as the unsuffixed account the segment stands
-// for.
-func implicitReviewServedAccount(p *projectpolicy.Policy) string {
-	if p != nil && p.DefaultClaudeAccount != "" {
-		return p.DefaultClaudeAccount
-	}
-	return config.DefaultClaudeAccount
-}
-
-// implicitReviewJob is the installation's implicit review-only job of provider
-// as a launch runs on it, composed from the local config by the deployer's own
-// function (infra.ProjectReviewJobs), and whether the config composes one at
-// all. It is the same derivation the credentials service's review class is read
-// from, so the name, the account and the task timeout a review launch hands the
-// execution are the installation's own facts and not a second spelling of them:
-// a launcher that computed the name itself would resolve a job nobody deployed,
-// which is the 404 this resolution exists to avoid.
-//
-// Its timeout is the job's own Cloud Run task timeout, which the composed job
-// carries: the implicit job is no profile's, so there is no timeout_class to
-// read it from (D2387), and the number the deployer deployed the job with is
-// the one that bounds a run of it. A clock this launcher and the platform agree
-// on is what makes the budget token's window the job's own.
-//
-// A config the derivation refuses is the same answer rather than an error, and
-// the states it refuses in are states in which no such job is deployed: two
-// GitHub App IDs recorded, or a github profile with none, is an update that
-// never converged. This is a question about a job that may simply not be there
-// (implicitReviewVariant answers it the same way), and a review launch is not
-// the place to report an installation's own deploy problem.
-func (e *cloudEnv) implicitReviewJob(provider string) (infra.ProjectJob, bool) {
-	if e.lc == nil {
-		return infra.ProjectJob{}, false
-	}
-	jobs, err := infra.ProjectReviewJobs(e.lc, e.lc.RunsBucketName(), e.lc.UsesVertex())
-	if err != nil {
-		return infra.ProjectJob{}, false
-	}
-	job, ok := jobs[infra.ImplicitReviewJobName(provider)]
-	return job, ok
+// A launch that resolved no profile job never reaches here: launchProjectJobFor
+// refuses it before the claim (noProfileJobRefusal, J5d-a), and the two callers
+// (run.go's launchRun and troubleshoot_preflight) pass only what it returned.
+func (e *cloudEnv) reviewJobFor(_ context.Context, coding *launchProjectJob, _ *task.Spec, _ string) (*launchProjectJob, error) {
+	return coding, nil
 }
 
 // checkReviewService is E7's first half, and the half an owner can supply. A

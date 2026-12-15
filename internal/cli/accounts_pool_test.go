@@ -3,13 +3,17 @@ package cli
 //fugaro:labels accounts
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // accountsPoolCredentials is the owner's half of the pool fixture: four
@@ -663,6 +667,149 @@ func TestPoolLsSaysWhenNobodySelectedAProject(t *testing.T) {
 	if !strings.Contains(out, "no project config selected") {
 		t.Errorf("the read does not say why it has nothing to show:\n%s", out)
 	}
+}
+
+// accountsPoolLsPersonal is a pool whose principal is a person: its members are
+// that person's own per-user containers, in that person's namespace (D3179 as
+// amended, F55), and the project's bundle never holds one.
+const accountsPoolLsPersonal = `
+pools:
+  - name: mine
+    principal: { kind: person, id: "1053" }
+    members:
+      - oauth-one
+`
+
+// accountsPoolLsServiceHome is the read's fixture wired to an installation that
+// holds the credentials service and to a Secret Manager fake, so that the
+// bundle's names are a real reading: the caller's pools, the service block the
+// opt-in writes, the fake's endpoint, and no coding-agent marker
+// (accountsPoolHomeWith's own), so the read happens.
+func accountsPoolLsServiceHome(t *testing.T, pools string) (*gcpfake.Secrets, string) {
+	t.Helper()
+	sm := gcpfake.NewSecrets(t)
+	path := accountsPoolHomeWith(t, accountsPoolCredentials+pools+`
+credentials_service: { url: https://fugaro-credentials-abcde-uc.a.run.app }
+endpoints: { secret_manager: `+sm.URL+`/, no_auth: true }
+`)
+	return sm, path
+}
+
+// TestAccountsPoolLsInBundleField is the red this task exists for: an account
+// whose token never reached the credentials service's bundle is one a profile
+// job cannot be served from at all, and every command said `available` about it
+// (issue #5285, F7). The bundle holds one of the two subscriptions the pool
+// walks, under the account's own served name (R2), so the document says which
+// one the service cannot serve.
+func TestAccountsPoolLsInBundleField(t *testing.T) {
+	sm, _ := accountsPoolLsServiceHome(t, accountsPoolLsPools)
+	seedProxyBundle(t, sm, []byte(config.ClaudeOAuthToken+"-oauth-one: "+credsValue(t, "one")+"\n"))
+
+	out, errOut, err := execute(t, "accounts", "pool", "ls", "--json")
+	if err != nil {
+		t.Fatalf("accounts pool ls --json: %v\n%s", err, out)
+	}
+	poolLsMatchesTheSchema(t, out)
+	if strings.Contains(errOut, "bundle was not read") {
+		t.Errorf("the read happened and the command still says it did not: %q", errOut)
+	}
+
+	var doc routing.PoolListDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("the document is not C2's shape: %v\n%s", err, out)
+	}
+	if len(doc.Pools) != 2 || doc.Pools[0].Name != "subs" {
+		t.Fatalf("the document does not carry the two pools the config defines:\n%s", out)
+	}
+	members := map[string]routing.PoolMember{}
+	for _, m := range doc.Pools[0].Members {
+		members[m.Name] = m
+	}
+	for _, c := range []struct {
+		name string
+		want bool
+	}{{"oauth-one", true}, {"oauth-two", false}} {
+		m, ok := members[c.name]
+		if !ok {
+			t.Fatalf("the pool does not walk %s: %+v", c.name, doc.Pools[0].Members)
+		}
+		if m.InBundle == nil {
+			t.Fatalf("member %s carries no in_bundle, and the bundle was read: %+v", c.name, m)
+		}
+		if *m.InBundle != c.want {
+			t.Errorf("member %s is in_bundle=%v, want %v:\n%s", c.name, *m.InBundle, c.want, out)
+		}
+		// The state keeps its meaning (F8): a member the service cannot serve
+		// at all is still a member nothing holds.
+		if m.State != string(creds.StateAvailable) {
+			t.Errorf("member %s state = %q, want the word a member nothing holds has", c.name, m.State)
+		}
+	}
+}
+
+// TestAccountsPoolLsPersonalNoField: a personal pool's members are the person's
+// own containers and never the project's bundle's, so the document says nothing
+// about them rather than a false about a namespace the bundle never holds (R2,
+// D3179 as amended).
+func TestAccountsPoolLsPersonalNoField(t *testing.T) {
+	sm, _ := accountsPoolLsServiceHome(t, accountsPoolLsPersonal)
+	// The bundle holds the account the personal pool walks, so a field written
+	// off the member's name alone would read true here.
+	seedProxyBundle(t, sm, []byte(config.ClaudeOAuthToken+"-oauth-one: "+credsValue(t, "one")+"\n"))
+
+	out, _, err := execute(t, "accounts", "pool", "ls", "--json")
+	if err != nil {
+		t.Fatalf("accounts pool ls --json: %v\n%s", err, out)
+	}
+	poolLsMatchesTheSchema(t, out)
+
+	var doc routing.PoolListDoc
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("the document is not C2's shape: %v\n%s", err, out)
+	}
+	var mine *routing.PoolEntry
+	for i := range doc.Pools {
+		if doc.Pools[i].Name == "mine" {
+			mine = &doc.Pools[i]
+		}
+	}
+	if mine == nil {
+		t.Fatalf("the document carries no pool named mine:\n%s", out)
+	}
+	if mine.Principal.Kind != routing.PrincipalPerson {
+		t.Fatalf("the personal pool's principal reads %+v, want the person the config names", mine.Principal)
+	}
+	if len(mine.Members) != 1 || mine.Members[0].Name != "oauth-one" {
+		t.Fatalf("the personal pool is not the one the config declares: %+v", mine.Members)
+	}
+	if mine.Members[0].InBundle != nil {
+		t.Errorf("a personal pool's member carries in_bundle=%v, and its namespace is never in the project's bundle", *mine.Members[0].InBundle)
+	}
+}
+
+// TestAccountsPoolLsBundleUnreadOmitsField: in a coding agent's session the
+// bundle is not read at all (readCredentialsBundle's own fence), and the
+// document says so by saying nothing — an absent in_bundle, never a false about
+// a bundle nobody read — with the skip stated in this command's own words (R2,
+// D4154 as amended).
+func TestAccountsPoolLsBundleUnreadOmitsField(t *testing.T) {
+	sm, _ := accountsPoolLsServiceHome(t, accountsPoolLsPools)
+	seedProxyBundle(t, sm, []byte(config.ClaudeOAuthToken+"-oauth-one: "+credsValue(t, "one")+"\n"))
+	t.Setenv(agentMarkers[0], "1")
+
+	out, errOut, err := execute(t, "accounts", "pool", "ls", "--json")
+	if err != nil {
+		t.Fatalf("accounts pool ls --json: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "in_bundle") {
+		t.Errorf("the document carries in_bundle for a bundle that was never read:\n%s", out)
+	}
+	if !strings.Contains(errOut, "bundle was not read") {
+		t.Errorf("the command does not state its own skip: %q", errOut)
+	}
+	// An absent optional member is not a member a reader refuses: the document
+	// is still the contract's shape.
+	poolLsMatchesTheSchema(t, out)
 }
 
 // TestPoolFamilyUnknownSubcommand: the family names its own children when it is

@@ -570,7 +570,7 @@ describe('the row model', () => {
       expect(row.tag).toBe('tr')
       expect(row.getAttribute('data-queued')).not.toBeNull()
       const cells = row.childNodes().filter((child) => child.tag === 'td')
-      expect(cells).toHaveLength(9)
+      expect(cells).toHaveLength(10)
       const id = one(row, 'live-run-id')
       expect(id.tag).toBe('td')
       expect(id.textContent).not.toBe('')
@@ -582,13 +582,14 @@ describe('the row model', () => {
       expect(texts(row, 'live-run-spend')).toHaveLength(1)
       expect(texts(row, 'live-run-age')).toHaveLength(1)
     }
-    // The nine `td`s and the `th` row are the same columns: a heading with no
+    // The ten `td`s and the `th` row are the same columns: a heading with no
     // cell under it is a column the reader looks for and does not find.
     expect(texts(tree, 'live-table-head')).toEqual([
       'RUN',
       'TASK',
       'PIPELINE',
       'CODER / REVIEWER',
+      'ENGINE',
       'COST',
       'ELAPSED',
       'BY',
@@ -716,6 +717,20 @@ describe('the row model', () => {
     ])
     const without = renderLive(factory, modelOf(theLastFrame()), 'light')
     expect(all(without, 'live-run-started-by')).toEqual([])
+  })
+
+  it('draws the ENGINE cell, blank for a row whose document carries none', () => {
+    // The engines release's column (docs/engines D4126; T10): the engine the run
+    // ran under, its name alone, fed from the runs stream's `engine`. A row whose
+    // document carries none draws the column's cell and **no element in it**,
+    // exactly as the BY cell beside it does -- an empty cell is the truth about
+    // an engine nobody recorded, where a `-` would read as an engine by that name.
+    const frame = theLastFrame()
+    const runs = frame.runs.map((run) => ({ ...run, engine: 'fugaro-pro' }))
+    const tree = renderLive(factory, buildLiveModel({ ...frame, runs }, new BurnHistory()), 'light')
+    expect(texts(tree, 'live-run-engine-name')).toEqual(['fugaro-pro', 'fugaro-pro'])
+    const without = renderLive(factory, modelOf(theLastFrame()), 'light')
+    expect(all(without, 'live-run-engine-name')).toEqual([])
   })
 
   it('takes a run\'s rigor from the join by id, and draws no chip without one', () => {

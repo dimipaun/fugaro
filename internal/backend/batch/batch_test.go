@@ -2122,7 +2122,7 @@ func TestLaunchCarriesTheSpecEnv(t *testing.T) {
 	// chose no image (docs/image-env, D1371) — or overwrite the stamp the
 	// deployed job carried. Nothing is sent for any of them, which is the check
 	// Cloud Run's own test makes over its reserved names.
-	for _, name := range append([]string{backend.ImageEntryEnv}, backend.PlatformEnvNames...) {
+	for _, name := range append([]string{backend.ImageNameEnv, backend.LegacyImageEntryEnv}, backend.PlatformEnvNames...) {
 		sent := len(bf.Creates())
 		s.Env = []string{name + "=someone-elses-" + strings.ToLower(name)}
 		if _, err := b.Launch(ctx, s); !errors.Is(err, backend.ErrRejected) {
@@ -2141,6 +2141,26 @@ func TestLaunchCarriesTheSpecEnv(t *testing.T) {
 	}
 	if got := len(bf.Creates()); got != before {
 		t.Fatalf("a refused launch still created %d job(s)", got-before)
+	}
+}
+
+// TestLaunchReservesBothImageNames: both spellings of the catalog stamp are
+// refused from a launch entry — the new FUGARO_IMAGE_NAME and the legacy
+// FUGARO_IMAGE_ENTRY every reader falls back to (D4067). A launch may not name
+// either, because the fallback reads the legacy name when the new one is absent
+// and a launcher-written value would then be the entry a run reaches (R7).
+func TestLaunchReservesBothImageNames(t *testing.T) {
+	ctx := context.Background()
+	b, bf, _, _ := newTestBackend(t, nil)
+	for _, name := range []string{backend.ImageNameEnv, backend.LegacyImageEntryEnv} {
+		s := spec()
+		s.Env = []string{name + "=someone-elses-entry"}
+		if _, err := b.Launch(ctx, s); !errors.Is(err, backend.ErrRejected) {
+			t.Fatalf("Launch with Env naming %s = %v, want ErrRejected", name, err)
+		}
+	}
+	if got := len(bf.Creates()); got != 0 {
+		t.Fatalf("a refused launch created %d job(s)", got)
 	}
 }
 

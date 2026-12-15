@@ -514,12 +514,13 @@ func scalarConfigDiff(job, now map[string]string) string {
 // note is not about. IgnoredSecretsVar is the second list of the same kind
 // (D2313): the repository-level secret NAMES the plan that deployed the job
 // left out of its mounts, which that same file and the versions its containers
-// hold decide, so it is excluded on the same terms. infra.ImageEntryEnv is
-// dropped for the same reason: it is the catalog entry the deploy chose from
-// the published catalog, which this note's spec is built without, so a job
-// deployed from a published catalog would read as drifted on every plain
-// update. A changed local-config provider already shows up directly, through
-// providersDiff, with or without this key.
+// hold decide, so it is excluded on the same terms. infra.ImageNameEnv — and
+// the legacy infra.LegacyImageEntryEnv the deploy writes beside it for one
+// release (D4067) — is dropped for the same reason: it is the catalog entry the
+// deploy chose from the published catalog, which this note's spec is built
+// without, so a job deployed from a published catalog would read as drifted on
+// every plain update. A changed local-config provider already shows up directly,
+// through providersDiff, with or without this key.
 func scalarConfigEnv(env map[string]string) map[string]string {
 	out := make(map[string]string, len(env))
 	for k, v := range env {
@@ -532,7 +533,8 @@ func scalarConfigEnv(env map[string]string) map[string]string {
 	delete(out, infra.ModelPricesEnv)
 	delete(out, runner.SecretEnvsVar)
 	delete(out, runner.IgnoredSecretsVar)
-	delete(out, infra.ImageEntryEnv)
+	delete(out, infra.ImageNameEnv)
+	delete(out, infra.LegacyImageEntryEnv)
 	return out
 }
 

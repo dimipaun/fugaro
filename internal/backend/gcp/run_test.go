@@ -122,16 +122,18 @@ func TestLaunchCarriesTheSpecEnv(t *testing.T) {
 	// region, which internal/infra's platformEnv writes into the deployed
 	// job), the two Cloud Run fills in itself, which the codec reads back
 	// to say which job and execution this is (internal/backend's codec.go),
-	// and FUGARO_IMAGE_ENTRY, the stamp that says the operator's catalog chose
+	// and FUGARO_IMAGE_NAME, the stamp that says the operator's catalog chose
 	// this image and that the runner gates the image's own variables on
 	// (docs/image-env, D1371) — a launcher entry naming it would hand an image
-	// a stamp its catalog never gave it. The override is merged into that
+	// a stamp its catalog never gave it. Both spellings are reserved: the new
+	// name and the legacy FUGARO_IMAGE_ENTRY the reader falls back to (D4067).
+	// The override is merged into that
 	// environment rather than replacing it, so each of these was applied over
 	// the value the run reads its own identity and configuration from — the
 	// reservation the seam documents, which Batch asks for the same list
 	// (backend.ReservedEnvNames) and this backend made for FUGARO_RUN alone
 	// (the review finding on this change).
-	for _, name := range append([]string{"CLOUD_RUN_JOB", "CLOUD_RUN_EXECUTION", backend.ImageEntryEnv}, backend.PlatformEnvNames...) {
+	for _, name := range append([]string{"CLOUD_RUN_JOB", "CLOUD_RUN_EXECUTION", backend.ImageNameEnv, backend.LegacyImageEntryEnv}, backend.PlatformEnvNames...) {
 		before := len(fr.Requests())
 		spec.Env = []string{name + "=someone-elses-" + strings.ToLower(name)}
 		if _, err := b.Launch(ctx, spec); !errors.Is(err, backend.ErrRejected) {
@@ -140,6 +142,27 @@ func TestLaunchCarriesTheSpecEnv(t *testing.T) {
 		if got := len(fr.Requests()); got != before {
 			t.Errorf("a launch env naming %s was sent to the API: %d requests, want the %d before it", name, got, before)
 		}
+	}
+}
+
+// TestLaunchReservesBothImageNames: both spellings of the catalog stamp are
+// refused from a launch entry — the new FUGARO_IMAGE_NAME and the legacy
+// FUGARO_IMAGE_ENTRY every reader falls back to (D4067). A launch may not name
+// either, because the fallback reads the legacy name when the new one is absent
+// and a launcher-written value would then be the entry a run reaches (R7).
+func TestLaunchReservesBothImageNames(t *testing.T) {
+	ctx := context.Background()
+	b, fr, _ := newTestBackend(t)
+	fr.AddJob(webJob, "4", "8Gi")
+	for _, name := range []string{backend.ImageNameEnv, backend.LegacyImageEntryEnv} {
+		spec := backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd", Job: webJob,
+			Env: []string{name + "=someone-elses-entry"}}
+		if _, err := b.Launch(ctx, spec); !errors.Is(err, backend.ErrRejected) {
+			t.Fatalf("Launch with Env naming %s = %v, want a refusal (backend.ErrRejected)", name, err)
+		}
+	}
+	if got := len(fr.Requests()); got != 0 {
+		t.Fatalf("a refused launch sent %d request(s) to the API", got)
 	}
 }
 

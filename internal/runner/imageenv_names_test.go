@@ -72,7 +72,7 @@ func TestImageEnvDroppedNamesDropsANameAShellCannotExpress(t *testing.T) {
 // origin marker and the installation's identity are the deployment's, and the
 // agent sees neither.
 func TestImageEnvDroppedNamesDropsTheStampAndThePlatformNames(t *testing.T) {
-	env := map[string]string{runner.ImageEntryEnv: "base"}
+	env := map[string]string{runner.ImageNameEnv: "base"}
 	for _, name := range backend.PlatformEnvNames {
 		env[name] = "us-east5"
 	}

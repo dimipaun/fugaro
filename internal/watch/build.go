@@ -257,6 +257,18 @@ type RunRow struct {
 	// every other bucket-derived string; nothing decides anything by it, and
 	// it is never joined into a path.
 	PlanTask string
+	// Engine is the engine the run ran under, its name alone (docs/engines,
+	// D4126, plan task B3): the run's own record (runstore.Record.Engine),
+	// which is the value `fugaro runs ls --json` prints as runview.Row.Engine.
+	// This row is built from the registry entry, which carries no engine, so
+	// MergeFacts stamps it from the record the scan already reads. It is "" for
+	// a run the reader has no record for and for one whose record named none.
+	// An absent value means "not recorded", never "no engine": a run under a
+	// project with no catalog has none to record.
+	//
+	// Sanitised by MergeFacts like every other bucket-derived string; nothing
+	// decides anything by it.
+	Engine string
 
 	// Credential is the name — never the value — of the credential the run's
 	// cascade is spending on, as the run itself reported it

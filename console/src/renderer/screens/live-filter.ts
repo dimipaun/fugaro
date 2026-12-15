@@ -4,13 +4,13 @@
 // D3706).
 //
 // **What is here and what is not.** This module holds the *choice* -- which
-// statuses, launchers, recipes and repositories a person has narrowed the run
-// list to, and which column it is sorted by -- and the pure functions that turn
-// a row list into the narrowed, ordered one. It draws the chip bar, the one
-// control the choice has, and it holds the choice for the session so a poll
-// that redraws the screen cannot drop it. It does **not** draw the table: the
-// rows, the endings and every cell stay in `live.ts`, which asks this module for
-// the order and the filter.
+// statuses, launchers, recipes, engines and repositories a person has narrowed
+// the run list to, and which column it is sorted by -- and the pure functions
+// that turn a row list into the narrowed, ordered one. It draws the chip bar,
+// the one control the choice has, and it holds the choice for the session so a
+// poll that redraws the screen cannot drop it. It does **not** draw the table:
+// the rows, the endings and every cell stay in `live.ts`, which asks this module
+// for the order and the filter.
 //
 // **Watch's order is the default and it is not recoverable.** The document's
 // `runs[]` is already in `watch`'s order (`internal/watch/build.go`'s
@@ -37,10 +37,11 @@ import type { LiveRunRow, RunState, ScreenElement, ScreenFactory } from './live'
 // The filter.
 // ---------------------------------------------------------------------------
 
-/** LiveFilterField is the four things a chip can narrow by (spec section 2,
- * D3706): the run's state, who launched it, the recipe it ran and the
- * repository it is in. The order is the order the chip bar draws them. */
-export type LiveFilterField = 'status' | 'launcher' | 'recipe' | 'repo'
+/** LiveFilterField is the five things a chip can narrow by (spec section 2,
+ * D3706): the run's state, who launched it, the recipe it ran, the engine it
+ * ran under and the repository it is in. The order is the order the chip bar
+ * draws them. */
+export type LiveFilterField = 'status' | 'launcher' | 'recipe' | 'engine' | 'repo'
 
 /** LiveFilter is one field's selected values, each a list so a field can hold
  * more than one. **An empty list is no constraint at all**, which is why the
@@ -51,6 +52,7 @@ export interface LiveFilter {
   readonly status: readonly RunState[]
   readonly launcher: readonly string[]
   readonly recipe: readonly string[]
+  readonly engine: readonly string[]
   readonly repo: readonly string[]
 }
 
@@ -59,14 +61,16 @@ export const LIVE_FILTER_NONE: LiveFilter = Object.freeze({
   status: Object.freeze([] as RunState[]),
   launcher: Object.freeze([] as string[]),
   recipe: Object.freeze([] as string[]),
+  engine: Object.freeze([] as string[]),
   repo: Object.freeze([] as string[]),
 })
 
-/** LIVE_FILTER_FIELDS is the four fields in drawing order. */
+/** LIVE_FILTER_FIELDS is the five fields in drawing order. */
 export const LIVE_FILTER_FIELDS: readonly LiveFilterField[] = Object.freeze([
   'status',
   'launcher',
   'recipe',
+  'engine',
   'repo',
 ])
 
@@ -78,6 +82,7 @@ export const LIVE_FILTER_LABEL = 'Filter runs'
 const LIVE_FILTER_STATUS_WORD = 'Status'
 const LIVE_FILTER_LAUNCHER_WORD = 'Launcher'
 const LIVE_FILTER_RECIPE_WORD = 'Recipe'
+const LIVE_FILTER_ENGINE_WORD = 'Engine'
 const LIVE_FILTER_REPO_WORD = 'Repository'
 
 /** The field hooks, spelled once per field so a stylesheet and a test read a
@@ -85,6 +90,7 @@ const LIVE_FILTER_REPO_WORD = 'Repository'
 const FIELD_STATUS = 'status'
 const FIELD_LAUNCHER = 'launcher'
 const FIELD_RECIPE = 'recipe'
+const FIELD_ENGINE = 'engine'
 const FIELD_REPO = 'repo'
 
 /** liveFilterValuesOf is one row's values for a field: **a list, even though a
@@ -96,11 +102,12 @@ function liveFilterValuesOf(row: LiveRunRow, field: LiveFilterField): readonly s
   if (field === 'status') return [runStateOf(row)]
   if (field === 'launcher') return row.launchedBy === null ? [] : [row.launchedBy]
   if (field === 'recipe') return row.recipe === null ? [] : [row.recipe]
+  if (field === 'engine') return row.engine === null ? [] : [row.engine]
   return [row.slug]
 }
 
 /** isLiveFilterField is whether a string the DOM hands back names one of the
- * four fields -- the check `entry.ts`'s wiring makes before it hands an
+ * five fields -- the check `entry.ts`'s wiring makes before it hands an
  * attribute's value to a toggle, so a chip from another screen (or a hand-made
  * one) cannot name a field this module does not know. */
 export function isLiveFilterField(raw: string): raw is LiveFilterField {
@@ -133,6 +140,7 @@ export function toggleLiveFilter(filter: LiveFilter, field: LiveFilterField, val
   if (field === 'status') return { ...filter, status: next as readonly RunState[] }
   if (field === 'launcher') return { ...filter, launcher: next }
   if (field === 'recipe') return { ...filter, recipe: next }
+  if (field === 'engine') return { ...filter, engine: next }
   return { ...filter, repo: next }
 }
 
@@ -144,6 +152,7 @@ export function clearLiveFilter(filter: LiveFilter, field?: LiveFilterField): Li
   if (field === 'status') return { ...filter, status: LIVE_FILTER_NONE.status }
   if (field === 'launcher') return { ...filter, launcher: LIVE_FILTER_NONE.launcher }
   if (field === 'recipe') return { ...filter, recipe: LIVE_FILTER_NONE.recipe }
+  if (field === 'engine') return { ...filter, engine: LIVE_FILTER_NONE.engine }
   return { ...filter, repo: LIVE_FILTER_NONE.repo }
 }
 
@@ -184,7 +193,7 @@ export interface LiveFilterChoice {
  * each field's distinct values, with a count and the selection.
  *
  * The order is fixed per field -- the five statuses in the console's own
- * lifecycle order, the other three alphabetically -- because a chip list that
+ * lifecycle order, the other four alphabetically -- because a chip list that
  * reordered itself per frame would move the control under the finger about to
  * press it.
  */
@@ -229,6 +238,7 @@ export type LiveSortColumn =
   | 'task'
   | 'pipeline'
   | 'coder'
+  | 'engine'
   | 'cost'
   | 'elapsed'
   | 'by'
@@ -242,6 +252,7 @@ export const LIVE_SORT_COLUMNS: readonly LiveSortColumn[] = Object.freeze([
   'task',
   'pipeline',
   'coder',
+  'engine',
   'cost',
   'elapsed',
   'by',
@@ -322,6 +333,7 @@ function sortValueOf(row: LiveRunRow, column: LiveSortColumn): number | string |
   if (column === 'task') return row.title
   if (column === 'pipeline') return pipelineRankOf(row)
   if (column === 'coder') return row.models
+  if (column === 'engine') return row.engine
   if (column === 'cost') return row.spend.value
   if (column === 'elapsed') return row.age.value
   if (column === 'by') return row.launchedBy
@@ -446,6 +458,7 @@ export function renderLiveFilterBar(
     if (field === 'status') group.setAttribute('data-filter-group', FIELD_STATUS)
     else if (field === 'launcher') group.setAttribute('data-filter-group', FIELD_LAUNCHER)
     else if (field === 'recipe') group.setAttribute('data-filter-group', FIELD_RECIPE)
+    else if (field === 'engine') group.setAttribute('data-filter-group', FIELD_ENGINE)
     else group.setAttribute('data-filter-group', FIELD_REPO)
     filterFieldHeading(group, factory, field)
     for (const choice of choices) {
@@ -463,6 +476,7 @@ function filterFieldHeading(parent: ScreenElement, factory: ScreenFactory, field
   if (field === 'status') literal(heading, LIVE_FILTER_STATUS_WORD)
   else if (field === 'launcher') literal(heading, LIVE_FILTER_LAUNCHER_WORD)
   else if (field === 'recipe') literal(heading, LIVE_FILTER_RECIPE_WORD)
+  else if (field === 'engine') literal(heading, LIVE_FILTER_ENGINE_WORD)
   else literal(heading, LIVE_FILTER_REPO_WORD)
 }
 
@@ -474,6 +488,7 @@ function filterChip(factory: ScreenFactory, choice: LiveFilterChoice): ScreenEle
   if (choice.field === 'status') chip.setAttribute('data-filter-field', FIELD_STATUS)
   else if (choice.field === 'launcher') chip.setAttribute('data-filter-field', FIELD_LAUNCHER)
   else if (choice.field === 'recipe') chip.setAttribute('data-filter-field', FIELD_RECIPE)
+  else if (choice.field === 'engine') chip.setAttribute('data-filter-field', FIELD_ENGINE)
   else chip.setAttribute('data-filter-field', FIELD_REPO)
   // The value the press hands back, and **not a drawing**: it is the model's
   // own value, compared against the model and never written to a text slot or
@@ -489,10 +504,11 @@ function filterChip(factory: ScreenFactory, choice: LiveFilterChoice): ScreenEle
 }
 
 /** drawChipLabel writes a chip's word: the console's own state word for a
- * status, and the value itself -- through `putText` -- for the other three. */
+ * status, and the value itself -- through `putText` -- for the other four. */
 function drawChipLabel(chip: ScreenElement, choice: LiveFilterChoice): void {
   if (choice.field === 'status') stateWordInto(chip, choice.value as RunState)
   else if (choice.field === 'launcher') putText(chip, choice.value, 'label', 'runs[].launched_by')
   else if (choice.field === 'recipe') putText(chip, choice.value, 'label', 'runs[].recipe')
+  else if (choice.field === 'engine') putText(chip, choice.value, 'label', 'runs[].engine')
   else putText(chip, choice.value, choice.value.includes('/') ? 'repository' : 'slug', 'repos[].repo')
 }
