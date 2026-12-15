@@ -357,7 +357,6 @@ func TestDocsMultiModelRecordsTheReviewAccountException(t *testing.T) {
 		"`implement`",
 		"`review_first`",
 		"a second provider's key",
-		"`allow_data_to`",
 		"the runner's environment",
 		"allow-list",
 		"mixed-credentials/spec.md",

@@ -148,7 +148,7 @@ not a substitute for reading the code you were given.
   run — it is a different command from this diagnosis.
 - **Credentials.** A job prefers the account the project names, in the order
   the configuration gives, and a project's account may only be used for a
-  repository its `allow_data_to` list covers. A local diagnosis is different:
+  repository the project admits. A local diagnosis is different:
   it runs on the machine's own credential — the Claude login already on that
   machine, or `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` if the
   environment sets one — and it reads no secret of the installation's and needs

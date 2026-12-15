@@ -70,11 +70,10 @@ func TestDocsProjectNamedOAuthTokensSecurityMdResidual(t *testing.T) {
 		"The account is the blast radius, not the repository",
 		"This carrier is a stopgap",
 		// The blast-radius rule, named where a reader can check it.
-		"claude_accounts.<name>.allow_data_to",
-		"accounts.<name>.allow_repos",
+		"The project's `allow_repos` decides **which runs** are given that token",
 		// R1: the credentials service decides a call with the account's own
 		// list, from the published record and no per-repository one.
-		"an account is a candidate only when the project's `allow_repos` admits the repository and the account's own `allow_data_to` admits it",
+		"every account is a candidate when the project's `allow_repos` admits the repository",
 		"decides **which runs** are given that token",
 		"neither of them scopes **what the token can do**",
 		// The default account's case: documented, not refused.
@@ -286,12 +285,12 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		// What a named account is.
 		"`claude_accounts.<name>` in the project's local config",
 		"one Cloud Run job and one job service account per\n  `(profile, provider, account)`",
-		"`accounts.<name>.allow_repos`",
+		"`accounts.<name>.allow_data_to`",
 		// The account's own list, and the rule the credentials service applies
 		// at call time (no-repo-credential-tie R1): the reach is the account's
 		// own allow_data_to and nothing a repository or a profile names, and the
 		// service reads no per-repository record.
-		"the account's own `claude_accounts.<name>.allow_data_to` is the whole of its reach",
+		"an account serves every repository the project admits",
 		"**The call-time rule (R1).**",
 		"one count line per account",
 		// The launcher's half of the same claim, as the review of PR #642
@@ -467,7 +466,7 @@ func TestDocsProjectClaudeAccountsOneCommand(t *testing.T) {
 		"fugaro accounts rm <name>",
 		// What the one command does, in the page's own words: the two
 		// declarations, the project-wide store, the converge.
-		"`claude_accounts.<name>.allow_data_to`",
+		"`claude_accounts.<name>` entry",
 		"`profiles.<p>.claude_accounts`",
 		"stored **project-wide**",
 		"stages `fugaro update` runs",

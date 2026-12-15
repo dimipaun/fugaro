@@ -23,6 +23,7 @@ import (
 
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/agentenv"
+	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
@@ -841,6 +842,9 @@ type initRun struct {
 	// and a coding agent's session whose managed gate is shut — and a nil
 	// lease is what tells the guard (leaseHeld) that it has nothing to check.
 	lease *infra.UpdateLease
+	// leaseCommand names the lease's holder where the door's own name is not the
+	// command (image refresh runs as no door of its own).
+	leaseCommand string
 	// gcpProject is the GCP project ID every Google call uses;
 	// projectName is the project's name, shown and typed to confirm; region is
 	// the region its Cloud Run jobs live in, which is what the in-flight read
@@ -1378,7 +1382,7 @@ func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(),
 // or the project's published documents and change no infrastructure, so they
 // may run beside an update, which pinned the generations it applies. A step
 // this table does not name takes the lease.
-var leaseFreeSteps = map[string]bool{initflow.Layer: true, initflow.Policy: true, "config-mirror": true}
+var leaseFreeSteps = map[string]bool{initflow.Layer: true, initflow.Policy: true, apply.ConfigMirror: true}
 
 // stepsNeedLease reports whether any of names is off the lease-free list.
 func stepsNeedLease(names []string) bool {
@@ -1425,6 +1429,25 @@ func (r *initRun) lockDoor(ctx context.Context, lc *localcfg.Config, lease bool)
 		return nil, err
 	}
 	return func() { unlock(); r.releaseUpdateLease(ctx) }, nil
+}
+
+// repoLock is the repository door's lock: a plan takes the workdirs only, a
+// forget and a real run take the lease too.
+func (r *initRun) repoLock() func(context.Context, *localcfg.Config) (func(), error) {
+	if r.o.planOnly {
+		return r.lockPlanOnly
+	}
+	return r.lockTheDoor
+}
+
+// lockPlanOnly is the door of a plan: the workdirs and no lease, but an agent
+// whose published view could not be read is refused as at every other door,
+// not planned from its own file.
+func (r *initRun) lockPlanOnly(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	if r.agentViewErr != nil {
+		return nil, r.agentViewErr
+	}
+	return r.lockRoots(ctx, lc.GCPProject)
 }
 
 // noteHeldLease says, when an update holds the project's lease, that a publish
@@ -1549,7 +1572,9 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 	if r.lease != nil || r.o.printVars {
 		return nil
 	}
-	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
+	// An agent's refresh has no stage loop to ask again, and its gate is the
+	// refresh's own (r.refresh), so it takes the lease at the door or never.
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() && r.refresh == nil {
 		return nil
 	}
 	if err := refuseHostileEnv(lc); err != nil {
@@ -1560,7 +1585,7 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 		r.warn(fmt.Sprintf("no update lease (%v); a second update of this project would not wait", err))
 		return nil
 	}
-	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: r.o.doorProgram()}
+	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: cmp.Or(r.leaseCommand, r.o.doorProgram())}
 	wait := updateLeaseWait
 	wait.Wait = r.o.wait
 	lease, err := infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc)), lc.GCPProject, holder, wait, r.updateWaitLine)
@@ -6650,7 +6675,8 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// already holds it. Only the door takes it, for the reason
 	// runInit.lockWorkdirs states.
 	if !embedded {
-		unlock, err := r.lockTheDoor(ctx, lc)
+		// A plan writes nothing, so it takes the workdirs and no lease (R14).
+		unlock, err := r.repoLock()(ctx, lc)
 		if err != nil {
 			return err
 		}

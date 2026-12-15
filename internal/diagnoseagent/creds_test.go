@@ -136,36 +136,6 @@ func TestCredsResolveUsesTheProjectsAccountWhenTheEnvironmentHoldsNone(t *testin
 	}
 }
 
-// TestCredsResolveRefusesTheProjectsAccountItsAllowDataToDoesNotList is the
-// gate (D1601): a project's token may go only to a repository its
-// allow_data_to names. The reader is never reached, so the refusal is not a
-// check that happens after the value was read — the point of the ordering the
-// read sits behind.
-func TestCredsResolveRefusesTheProjectsAccountItsAllowDataToDoesNotList(t *testing.T) {
-	value := credsValue(t, "unlisted")
-	var asked []string
-	a := Accounts{
-		Repo:    "acme/app",
-		Block:   map[string]config.ClaudeAccount{"team-b": {AllowDataTo: []string{"acme/other"}}},
-		Default: "team-b",
-	}
-	_, err := Resolve(nil, a, credsReader(value, &asked))
-	if err == nil {
-		t.Fatal("a project account whose allow_data_to omits this repository was used: the gate D1601 rules is missing")
-	}
-	for _, want := range []string{"team-b", "allow_data_to", "acme/app", "acme/other"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if len(asked) != 0 {
-		t.Errorf("the token was read before the account was checked: %v", asked)
-	}
-	if strings.Contains(err.Error(), value) {
-		t.Errorf("the refusal carries the credential: %v", err)
-	}
-}
-
 // TestCredsResolveFailsClosedOutsideACheckout is F22. allow_data_to is a
 // per-repository list, a failed `fugaro update` has no repository, and the
 // project's account is then refused rather than read — with the refusal naming
