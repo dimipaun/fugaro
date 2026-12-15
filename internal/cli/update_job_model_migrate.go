@@ -155,8 +155,12 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	// spelling that takes a published one away (a project with no catalog maps
 	// every plain workflow without gaining an entry), and writeDefaultCatalogEntry's
 	// nil guard no longer holds for a catalog this step made non-nil.
+	// A config that states no map starts from the node's, so a key for a repository this run did not read is not lost on publish.
 	if e.lc.WorkflowImages == nil {
 		e.lc.WorkflowImages = map[string]string{}
+		if p != nil {
+			maps.Copy(e.lc.WorkflowImages, p.WorkflowImages)
+		}
 	}
 	added := 0
 	for _, en := range entries {

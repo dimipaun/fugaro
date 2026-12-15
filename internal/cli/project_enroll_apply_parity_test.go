@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // profileJobNames is the profile jobs the installation's last composed spec
@@ -86,5 +87,65 @@ func TestReposAddDoorMapsWorkflowImagesLikeUpdate(t *testing.T) {
 	}
 	if got := built(); len(got) != 0 {
 		t.Errorf("the enrolment started the builds %v: the first build is update's billable step", got)
+	}
+}
+
+const enrolImageYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  web:\n    image: { apt: [jq] }\n    commands: { build: sh build.sh, test: sh test.sh }\n"
+
+// enrolWithAPublishedKey is the enrolment rig over a checkout whose workflow
+// carries an image definition (so the add door maps it), with a node that holds
+// the key of another repository this run does not read.
+func enrolWithAPublishedKey(t *testing.T) *addRig {
+	t.Helper()
+	r := enrolRig(t)
+	enrolCheckoutAt(t, enrolImageYAML, true)
+	node := addPolicyNode()
+	raw, err := json.Marshal(projectpolicy.WorkflowImages{"github/owner/repo-z/web": "team"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var block map[string]any
+	if err := json.Unmarshal(raw, &block); err != nil {
+		t.Fatal(err)
+	}
+	node["workflow_images"] = block
+	r.db.Set(projectpolicy.PathShared(), node)
+	return r
+}
+
+// TestReposAddKeepsAnotherRepositorysPublishedWorkflowImage: the add door runs
+// update's job-model step, and the node it publishes keeps the key a teammate
+// published for a repository this command did not read.
+//
+// Mutation (run, restore): seed the map empty again in migrateJobModelImages.
+func TestReposAddKeepsAnotherRepositorysPublishedWorkflowImage(t *testing.T) {
+	r := enrolWithAPublishedKey(t)
+	if out, errOut, err := r.enrol(t, enrolRepo); err != nil {
+		t.Fatalf("enrol: %v\n%s\n%s", err, out, errOut)
+	}
+	got := r.policy(t).WorkflowImages
+	if got["github/owner/repo-z/web"] != "team" {
+		t.Errorf("the published workflow_images = %v: the other repository's key is gone", got)
+	}
+	if got["github/owner/repo-b/web"] == "" {
+		t.Errorf("the published workflow_images = %v: the enrolled repository is not mapped", got)
+	}
+}
+
+// TestReposAddLowerCasesTheWorkflowImageKey: a mixed-case spelling enrols under
+// the one key the launch looks up.
+func TestReposAddLowerCasesTheWorkflowImageKey(t *testing.T) {
+	r := enrolWithAPublishedKey(t)
+	if out, errOut, err := r.enrol(t, "Owner/Repo-B"); err != nil {
+		t.Fatalf("enrol: %v\n%s\n%s", err, out, errOut)
+	}
+	got := r.policy(t).WorkflowImages
+	if got["github/owner/repo-b/web"] == "" {
+		t.Errorf("the published workflow_images = %v, want the lower-cased key github/owner/repo-b/web", got)
+	}
+	for k := range got {
+		if k != strings.ToLower(k) {
+			t.Errorf("the key %q is not lower-cased", k)
+		}
 	}
 }
