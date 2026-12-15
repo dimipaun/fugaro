@@ -283,8 +283,8 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	// is no selection for a run of it to be built from, and D2401 refuses
 	// rather than letting the plan show a job that serves nothing.
 	if len(row.Workflows) == 0 {
-		return plan, userErr("cannot read %s's workflow list, and nothing here guesses one: it is the repository's own selection (fugaro.yaml, workflows:), read from %s. Add one to that file and run this again, or write the allow-list entry alone with `fugaro project repos add %s --allow-list-only`",
-			pluginwire.Printable(ownerName), plan.sourceWhere(), ownerName)
+		return plan, userErr("%s: no workflow list in fugaro.yaml: add one and run this again, or use `fugaro project repos add %s --allow-list-only`",
+			pluginwire.Printable(ownerName), ownerName)
 	}
 	// A workflow whose image the resolver refused is a refusal and not a
 	// warning (D2401): what a run of it would be is a question nothing here

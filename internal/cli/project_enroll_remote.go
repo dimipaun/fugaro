@@ -34,7 +34,11 @@ func reposEnrolmentRemote(ctx context.Context, lc *localcfg.Config, db *rtdb.Cli
 			return nil, "", userErr("cannot tell which git provider %s is on: write it as provider/%s, or run this from its checkout", pluginwire.Printable(ownerName), ownerName)
 		}
 	}
-	needCheckout := userErr("no published profile serves %s: run `fugaro update`, or run this from a checkout of %s", pluginwire.Printable(ownerName), pluginwire.Printable(ownerName))
+	canonical, err := projectpolicy.Canonical(provider, ownerName)
+	if err != nil {
+		return nil, "", userErr("the repository %s: %v", pluginwire.Printable(ownerName), err)
+	}
+	needCheckout := userErr("no profile serves %s: run this from its checkout, or use `fugaro project repos add %s --allow-list-only`", pluginwire.Printable(canonical), pluginwire.Printable(canonical))
 	node, err := reposEnrolmentPolicyNode(ctx, lc, db)
 	if err != nil {
 		return nil, "", err
@@ -42,7 +46,6 @@ func reposEnrolmentRemote(ctx context.Context, lc *localcfg.Config, db *rtdb.Cli
 	if node == nil {
 		return nil, "", needCheckout
 	}
-	canonical := provider + "/" + ownerName
 	// The read mint refuses a repository the published list does not admit, and
 	// this command publishes the entry only after the read.
 	if !projectpolicy.AdmitRepo(node.AllowRepos, canonical) {
@@ -51,10 +54,10 @@ func reposEnrolmentRemote(ctx context.Context, lc *localcfg.Config, db *rtdb.Cli
 	if !infra.SharedRepo(node, provider, ownerName) {
 		return nil, "", needCheckout
 	}
-	if err := refuseKeyReadInAgent(os.Getenv, "fugaro project repos add", enrolledReadWhat); err != nil {
-		return nil, "", err
+	if agentMarker(os.Getenv, processTerminal()) != "" {
+		return nil, "", userErr("a coding agent's session may not read a repository's fugaro.yaml: run this in your own terminal window")
 	}
-	read, _, err := repofiles.Read(ctx, repofiles.Input{Repos: []repofiles.Listed{{Repo: ownerName, Provider: provider}}}, enrolledReadOpener(&cloudEnv{lc: lc}))
+	read, _, err := repofiles.Read(ctx, repofiles.Input{Repos: []repofiles.Listed{{Repo: projectpolicy.RepoName(canonical), Provider: provider}}}, enrolledReadOpener(&cloudEnv{lc: lc}))
 	if err != nil || len(read) != 1 {
 		return nil, "", userErr("reading %s's fugaro.yaml from its remote was cancelled", pluginwire.Printable(ownerName))
 	}
@@ -126,11 +129,4 @@ func cutRunes(s string, n int) string {
 		return string(r[:n]) + "..."
 	}
 	return s
-}
-
-func (p reposEnrolment) sourceWhere() string {
-	if p.remote != nil {
-		return "its remote"
-	}
-	return "the checkout at " + safetext.Field(p.checkout)
 }

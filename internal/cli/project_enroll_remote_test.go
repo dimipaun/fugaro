@@ -5,6 +5,10 @@ package cli
 import (
 	"context"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/spf13/cobra"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,8 +77,14 @@ func TestReposAddOwnRootRepositoryStillNeedsItsCheckout(t *testing.T) {
 	r.db.Set(projectpolicy.PathShared()+"/profiles", nil)
 	before := readFileString(t, r.cfg)
 	out, _, err := r.enrolOwnerAt(t, enrolEntry)
-	if err == nil || !strings.Contains(err.Error(), "from a checkout of "+enrolRepo) {
+	if err == nil || !strings.Contains(err.Error(), "run this from its checkout") {
 		t.Fatalf("err = %v, want the refusal naming the checkout\n%s", err, out)
+	}
+	if len(err.Error()) > 140 {
+		t.Errorf("the refusal is %d characters: %v", len(err.Error()), err)
+	}
+	if !strings.Contains(err.Error(), "--allow-list-only") {
+		t.Errorf("the refusal does not name --allow-list-only: %v", err)
 	}
 	if got := readFileString(t, r.cfg); got != before {
 		t.Errorf("the refused run wrote the local config:\n%s", got)
@@ -104,6 +114,9 @@ func TestReposAddWithoutCheckoutReadsNothingInAnAgentSession(t *testing.T) {
 	if err == nil {
 		t.Fatalf("project repos add read a remote in an agent session:\n%s", out)
 	}
+	if len(err.Error()) > 140 {
+		t.Errorf("the refusal is %d characters: %v", len(err.Error()), err)
+	}
 	if got := readFileString(t, r.cfg); got != before {
 		t.Errorf("the refused run wrote the local config:\n%s", got)
 	}
@@ -122,5 +135,29 @@ func TestReposAddWithoutCheckoutRefusesARepositoryTheListDoesNotAdmit(t *testing
 	}
 	if len(err.Error()) > 140 {
 		t.Errorf("the refusal is %d characters", len(err.Error()))
+	}
+}
+
+func TestReposAddWithoutCheckoutAdmitsTheCanonicalName(t *testing.T) {
+	r := remoteRig(t, remoteYAML)
+	out, _, err := r.enrolOwnerAt(t, enrolEntry+".git")
+	if err != nil && strings.Contains(err.Error(), "allow-list") {
+		t.Fatalf("a .git spelling of an admitted repository is refused as unadmitted: %v\n%s", err, out)
+	}
+}
+
+func TestReposEnrolmentStageListDropsTheRepositoryStageWithoutACheckout(t *testing.T) {
+	names := func(noCheckout bool) []string {
+		var out []string
+		for _, s := range reposEnrolmentStageList(&initEngine{r: newInitRun(&cobra.Command{}, &initOptions{}), lc: &localcfg.Config{}}, noCheckout) {
+			out = append(out, s.Name())
+		}
+		return out
+	}
+	if got := names(true); slices.Contains(got, initflow.Repository) {
+		t.Errorf("no-checkout stages = %v, want no %s", got, initflow.Repository)
+	}
+	if got := names(false); !slices.Contains(got, initflow.Repository) {
+		t.Errorf("checkout stages = %v, want %s", got, initflow.Repository)
 	}
 }
