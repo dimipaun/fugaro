@@ -97,7 +97,7 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 		return err
 	}
 	// A switch decides which account this project's stages spend, which is the
-	// account's own project-wide allow_data_to's business — so it is declared by
+	// project's business — so it is declared by
 	// a project admin and by nobody else, exactly as `accounts add` declares an
 	// account.
 	if err := accessGateProject(cmd.Context(), lc, nil, "nothing was written", "switching a model account"); err != nil {
@@ -288,14 +288,14 @@ func accountsSwitchRefusals(lc *localcfg.Config, from, to string) error {
 	}
 	// TO is a declaration this file already holds, never "default": the default
 	// account is the unsuffixed secret, which no claude_accounts entry declares
-	// and which therefore has no allow_data_to for the rule below to read. The
+	// and which therefore has no entry for the rule below to read. The
 	// alias's own target rule (accountsAliasProblem) is the shape of this one.
 	if target, isAlias := lc.ClaudeAccountAliases[to]; isAlias {
 		return userErr("claude_account_aliases.%s is an alias, and a switch names a declared account and never a name standing for one: the account here is %s, so run this switch with that name; nothing was written",
 			pluginwire.Printable(to), pluginwire.Printable(target))
 	}
 	if _, declared := lc.ClaudeAccounts[to]; !declared {
-		return userErr("%s is not an account this config declares, and a switch only moves the keys onto an account that is already here: declare it with `fugaro accounts add %s`, whose --repos names the repositories its token may be used by, then run this switch again; nothing was written",
+		return userErr("%s is not a declared account: run `fugaro accounts add %s`, then this switch again; nothing was written",
 			pluginwire.Printable(to), pluginwire.Printable(to))
 	}
 	return nil

@@ -10277,6 +10277,7 @@
       "package": "./internal/credsvc",
       "reads": [
         "*",
+        ".github/workflows/**",
         "cmd/fugaro/**",
         "deploy/terraform/**",
         "deploy/terraform/gcp/modules/installation/build_identity.tf",

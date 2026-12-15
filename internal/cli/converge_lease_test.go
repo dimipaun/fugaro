@@ -184,7 +184,7 @@ func TestDoorsThatLockOnlyTheWorkdirsGiveTheLeaseBack(t *testing.T) {
 		r := newAddRig(t)
 		r.installationState(t)
 		r.save(t)
-		r.add(t, "team-a", "--repos", "owner/repo-a")
+		r.add(t, "team-a")
 		if _, _, ok := leaseOf(t, r.initRig); ok {
 			t.Error("accounts add left the update lease behind")
 		}
@@ -212,5 +212,57 @@ func TestWorkdirLockFailureGivesTheLeaseBack(t *testing.T) {
 	}
 	if _, _, ok := leaseOf(t, r); ok {
 		t.Error("the refused door kept the lease")
+	}
+}
+
+// TestHostileEnvIsRefusedBeforeTheLease: the lease is a cloud write, so a
+// hostile environment is refused by update and apply before any lease object
+// is read or written.
+func TestHostileEnvIsRefusedBeforeTheLease(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	t.Setenv("GOOGLE_IMPERSONATE_SERVICE_ACCOUNT", "someone@proj-1234.iam.gserviceaccount.com")
+	owed(t, initflow.Rules, apply.Change{Kind: apply.Resource, Key: apply.ResourceRepo})
+	for _, args := range [][]string{{"apply", "--json"}, {updateDoor.name}} {
+		t.Run(args[0], func(t *testing.T) {
+			before := len(r.gcs.Requests())
+			_, _, err := executeStdin(t, "", args...)
+			if err == nil || !strings.Contains(ErrorText(err), "GOOGLE_IMPERSONATE_SERVICE_ACCOUNT") {
+				t.Fatalf("the run was not refused for the environment: %v", err)
+			}
+			for _, rq := range r.gcs.Requests()[before:] {
+				t.Errorf("a cloud request before the gate: %s %s", rq.Method, rq.Path)
+			}
+		})
+	}
+}
+
+// TestHoldUpdateLeaseAsksTheEnvironmentFirst: the doors that lock workdirs and
+// then run stages, and an agent session's loop head, reach the lease only
+// through holdUpdateLease, whose own environment check is the one guard there.
+func TestHoldUpdateLeaseAsksTheEnvironmentFirst(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	t.Setenv("GOOGLE_IMPERSONATE_SERVICE_ACCOUNT", "someone@proj-1234.iam.gserviceaccount.com")
+	e := rigEngine(t, r, &initOptions{yes: true, door: "accounts add"})
+	before := len(r.gcs.Requests())
+	err := e.r.holdUpdateLease(t.Context(), e.lc)
+	if err == nil || !strings.Contains(ErrorText(err), "GOOGLE_IMPERSONATE_SERVICE_ACCOUNT") {
+		t.Fatalf("the lease was not refused for the environment: %v", err)
+	}
+	if got := len(r.gcs.Requests()); got != before {
+		t.Errorf("%d cloud request(s) before the gate", got-before)
+	}
+}
+
+// TestApplyOwingOnlyAPublishRunsUnderAForeignEnv: the environment is refused
+// before the lease, and a publish-only apply takes none.
+func TestApplyOwingOnlyAPublishRunsUnderAForeignEnv(t *testing.T) {
+	applyWorld(t)
+	fakeTerminal(t)
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "other-project")
+	owed(t, initflow.Policy, apply.Change{Kind: apply.Setting, Key: "orchestrator.max_running"})
+	if out, errOut, err := executeStdin(t, "", "apply", "--json"); err != nil {
+		t.Fatalf("a publish-only apply was refused: %v\n%s%s", err, out, errOut)
 	}
 }

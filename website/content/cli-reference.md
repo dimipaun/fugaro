@@ -184,13 +184,11 @@ Flags:
 
 Subcommands:
 
-- `fugaro accounts add` -- Declare a named Claude account and the repositories its token may be used by
+- `fugaro accounts add` -- Declare a named Claude account
 - `fugaro accounts alias` -- Point a name at one named Claude account, so the keys naming it choose that account
-- `fugaro accounts allow` -- Add repositories to a named Claude account's allow-list (claude_accounts.NAME.allow_data_to)
 - `fugaro accounts cascade` -- State the credentials cascade this installation publishes to its project
 - `fugaro accounts clear` -- Clear one account's broken or exhausted credential mark, after replacing its token
 - `fugaro accounts craft` -- Point a craft at the credential or pool its calls go out on
-- `fugaro accounts deny` -- Remove repositories from a named Claude account's allow-list
 - `fugaro accounts grade` -- Point an escalation grade at the credential its rung's calls go out on
 - `fugaro accounts ls` -- List the named Claude accounts (claude_accounts in the local config) a repository may use with fugaro run --token
 - `fugaro accounts pool` -- List, declare and remove the named pools a craft's access may name
@@ -199,20 +197,18 @@ Subcommands:
 
 ## `fugaro accounts add`
 
-Declare a named Claude account and the repositories its token may be used by
+Declare a named Claude account
 
 Declare a named Claude OAuth account in this project, and converge the
 installation on it.
 
-It writes claude_accounts.<name>.allow_data_to — the repositories the account's
-token may be used by, and the field every other rule is built on — and adds the
-name to one profile's claude_accounts, so the profile's jobs may serve it. A key
+It declares claude_accounts.<name> and adds the name to one profile's
+claude_accounts, so the profile's jobs may serve it. The account serves every
+repository the project admits (allow_repos). A key
 credential (--type openrouter or anthropic) is added to no profile's list and
 gets no job of its own: that list is what serves an account's Claude OAuth
 token, and the credentials service serves a key credential's value, so no job
 of the account's own carries it.
-
---repos defaults to this checkout's origin repository.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
@@ -265,18 +261,12 @@ only source of the value, so a login you cancelled or that failed costs one
 paste rather than the command. A login that failed stores nothing and still
 leaves you the prompt.
 
-Run it at your own terminal. This file decides where a credential may be sent
-and this command then stores the token itself, so in a project whose marks say
-it is managed the token is written for YOU and nobody else: before the token
-prompt it prints the repositories the token may be used by and says that a job
-on those repositories can read it. Nothing is asked — the terminal is what makes
-a run yours, and no flag stands in for one — so a pipe and a run with no
-terminal are refused before a byte is written.
-
-A coding agent's session may still declare a bounded account: the repositories
-it names are the only ones the token may be used by, and none of them is beyond
-this checkout. The token is not written for it, because a secret is the one
-step no plan admits.
+Run it at your own terminal. This command stores the token itself, so in a
+project whose marks say it is managed the token is written for YOU and nobody
+else: before the token prompt it says that a job on any admitted repository can
+read it. Nothing is asked — the terminal is what makes a run yours, and no flag
+stands in for one — so a pipe and a run with no terminal are refused before a
+byte is written. A coding agent's session is refused on a managed project.
 
 Usage: `fugaro accounts add NAME`
 
@@ -287,10 +277,9 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this declaration would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--claude` | bool | `false` | no | run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt |
 | `-h`, `--help` | bool | `false` | no | help for add |
-| `--personal` | bool | `false` | no | with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --repos, --profile, --type, --ask and --yes |
+| `--personal` | bool | `false` | no | with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --profile, --type, --ask and --yes |
 | `--pool` | string | "" | no | put the token in the named pool: declare the pool with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
 | `--profile` | string | "" | no | the profile whose claude_accounts gains the name (default: the only profile, when there is exactly one); refused for a key credential, which is added to no profile's list |
-| `--repos` | string | "" | no | the repositories the token may be used by, as owner/name,owner/name (default: this checkout's origin) |
 | `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, the name is declared in claude_accounts alone, as it always was) |
 
 Subcommands:
@@ -391,46 +380,6 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for set |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro accounts allow`
-
-Add repositories to a named Claude account's allow-list (claude_accounts.NAME.allow_data_to)
-
-Add each REPO to claude_accounts.NAME.allow_data_to, the list of
-repositories the account's token may be used by, and nothing else.
-
-A NAME the config does not declare yet is declared here with the repositories
-this run names: allow is the first form of the pair, so an account whose
-token may be spent from one repository needs no second command. A NAME it does
-declare keeps the repositories its list already holds — the edit appends the
-ones named, so a run that repeats an entry writes nothing.
-
-The list is the per-repository decision the published policy's accounts block
-is derived from: a profile serves the account to its jobs, and this list is
-what bounds the token of each of them. Adding a repository is therefore a
-widening of where the token may be spent, and it is read back by the owner's
-own publish rather than by this command — nothing here reaches the cloud.
-
-The repositories are written as owner/name, the shape the loader holds this
-list to. A repository the file already names is left where it is, and the
-sentence above the diff prints the list the file ends up with, not the one the
-command line named.
-
-This is a local file edit. It ends on one line: next: fugaro update — the
-published policy's accounts block is derived from this list, so the change
-reaches the project's runs in that run and not before it.
-
-Usage: `fugaro accounts allow NAME REPO...`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for allow |
 
 Subcommands:
 
@@ -677,33 +626,6 @@ Subcommands:
 
 This command has no subcommands.
 
-## `fugaro accounts deny`
-
-Remove repositories from a named Claude account's allow-list
-
-Remove each REPO from claude_accounts.NAME.allow_data_to, so the
-account's token may no longer be used by it.
-
-A repository the list does not name is not an error and not a write: the
-command says there is no change, because the state it was asked for is the
-state the file is in.
-
-This is a local file edit. It ends on one line: next: fugaro update — the
-published policy's accounts block is derived from this list, so the change
-reaches the project's runs in that run and not before it.
-
-Usage: `fugaro accounts deny NAME REPO...`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for deny |
-
-Subcommands:
-
-This command has no subcommands.
-
 ## `fugaro accounts grade`
 
 Point an escalation grade at the credential its rung's calls go out on
@@ -768,9 +690,8 @@ List the named Claude accounts (claude_accounts in the local config) a repositor
 List the names fugaro run --token NAME (and a repository's own agent.oauth_token)
 accept for a repository: "default" (the repository's own unnamed
 claude-oauth-token secret, always allowed) first, then every claude_accounts
-name in the local config whose allow_data_to lists the repository, sorted
-(config.AllowedClaudeAccounts, the one place that decides the question) and
-less every name the credentials block declares a key credential
+name in the local config, sorted (config.AllowedClaudeAccounts, the one place
+that decides the question) and less every name the credentials block declares a key credential
 (config.ClaudeAccountTokenNames), whose value is the key its provider issued
 under the credential's own derived secret and not a Claude account's token at
 all.
@@ -901,9 +822,8 @@ migration marked legacy-open are all refused before the file is touched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-A pool names only accounts this config already declares, each with its own
-allow_data_to bounding where its key may be sent, so a coding agent's session
-declares one like any other local-config write (D3425 as amended, AG3).
+A pool names only accounts this config already declares, so a coding agent's
+session declares one like any other local-config write (D3425 as amended, AG3).
 
 Usage: `fugaro accounts pool add NAME [MEMBER...]`
 
@@ -1024,12 +944,6 @@ each craft's access name the one its stages need.
 The table is offline: it reads the selected project's config file and reaches no
 bucket, no database and no host.
 
-The NOT ADMITTED column names, per member, the repositories its own
-claude_accounts entry does not admit: a member is offered to a repository only
-where its allow_data_to lists it, whatever a profile's claude_accounts says, so a
-member listed here is one this project's runs are never served by. --repo
-OWNER/NAME asks about one repository instead of all of them.
-
 --json prints the document the console's pools screen reads
 (docs/model-credentials-routing/contract-pools.md): the project, its pools and
 each pool's members, with the state, the next reset, the usage and the headroom
@@ -1056,7 +970,6 @@ Flags:
 | `--json` | bool | `false` | no | print the machine-readable document instead of the table: the project, its pools, and each pool's members with their state, next reset, usage and headroom (never a value) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
-| `--repo` | string | "" | no | ask the admission question about one repository (OWNER/NAME) instead of every repository this project enrols |
 
 Subcommands:
 
@@ -2445,6 +2358,7 @@ Subcommands:
 - `fugaro config list` -- List the Fugaro installations this machine has
 - `fugaro config publish` -- Publish the project layer: defaults and profiles for every repository of the project (fugaro/project-layer.yaml in the runs bucket)
 - `fugaro config pull` -- Merge the published project layer and project config into this machine's files
+- `fugaro config rollback` -- Publish an earlier generation of the project layer or project config again, as a new generation
 - `fugaro config show` -- Print the checkout's fugaro.yaml resolved over the project layer, with where each value comes from
 - `fugaro config status` -- Say whether each published config document has unpublished changes here, or moved in the bucket
 
@@ -2629,6 +2543,27 @@ Flags:
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 | `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config rollback`
+
+Publish an earlier generation of the project layer or project config again, as a new generation
+
+Read generation GEN (see fugaro config history), check it, and publish its content as a new generation: history is never rewritten. The project keys of this machine's working copy become the restored ones; a personal key is never touched. The default document is the project config. A coding agent's session is refused.
+
+Usage: `fugaro config rollback GEN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--document` | string | "" | no | layer or project (default: project) |
+| `--executable-changes` | bool | `false` | no | allow the layer's commands, image.apt or image.setup to change |
+| `-h`, `--help` | bool | `false` | no | help for rollback |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 
 Subcommands:
 
@@ -6219,8 +6154,7 @@ Write and remove the provider routes of this project's config
 Write or remove one entry of the project config's providers block.
 
 A route is what a repository's code goes down: its endpoint, the credential it
-is sent with, the repositories whose code may be sent there and the fee added to
-its calls. `models provider set` writes the leaves of one entry and
+is sent with and the fee added to its calls. `models provider set` writes the leaves of one entry and
 `models provider rm` takes one away whole; `models ls` shows the
 routes this project has.
 
@@ -6247,8 +6181,7 @@ Remove a provider route from this project's config
 
 Remove one entry of the project config's providers block whole.
 
-The route, its claim on the models it served, its fee and the repositories
-it allowed go together: what is left of the entry is the entry.
+The route, its claim on the models it served and its fee go together: what is left of the entry is the entry.
 
 A repository that pins a model only this route served is not refused (D783
 is about a model, and this is the route behind one). Each such repository's
@@ -6295,13 +6228,9 @@ belongs in Secret Manager (`fugaro secrets set <name>`), and what lands in
 the file is that name. A value that looks like a key is refused, and the
 refusal never repeats it.
 
---allow-data-to is the whole list of repositories (owner/name, or `*` for
-every repository) whose code may be sent down the route: the names it gives
-replace the ones the file carries.
-
-Four of these leaves widen the route — --base-url, --allow-data-to,
---require-zdr and --route-fee-pct — so they are the owner's own step and a
-coding agent's session is refused them (D2617).
+Three of these leaves widen the route — --base-url, --require-zdr and
+--route-fee-pct — so they are the owner's own step and a coding agent's
+session is refused them (D2617).
 
 `fugaro update` in a repository's own checkout is what puts the
 route in that repository's runs.
@@ -6312,7 +6241,6 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--allow-data-to` | string | "" | no | the repositories whose code may be sent down this route (owner/name, comma-separated; `*` is every repository) |
 | `--auth` | string | "" | no | how the credential is sent: bearer or x-api-key |
 | `--base-url` | string | "" | no | the endpoint this route's calls go to (https) |
 | `-h`, `--help` | bool | `false` | no | help for set |

@@ -538,7 +538,7 @@ func TestTheAccountsConvergeTakesTheWorkdirLock(t *testing.T) {
 	defer func() { _ = lock.Release() }()
 
 	before := len(r.calls(t))
-	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err == nil {
 		t.Fatalf("the accounts converge ran while a converge held the workdirs:\n%s%s", out, errOut)
 	}
@@ -815,7 +815,7 @@ func TestWaitCappedRefuses(t *testing.T) {
 	if elapsed := time.Since(start); elapsed < 2*time.Second {
 		t.Errorf("the door refused after %s, want it to wait its cap first", elapsed)
 	}
-	if got := r.calls(t); len(got) != 0 {
+	if got := r.work(t); len(got) != 0 {
 		t.Errorf("the refused update ran terraform: %q", got)
 	}
 }
@@ -1041,7 +1041,7 @@ func TestSecondUpdateFailsFast(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Errorf("the refusal took %s", elapsed)
 	}
-	if got := r.calls(t); len(got) != 0 {
+	if got := r.work(t); len(got) != 0 {
 		t.Errorf("the refused update ran terraform: %q", got)
 	}
 }

@@ -290,11 +290,9 @@ func runAccountsAddPersonal(cmd *cobra.Command, name string, o accountsAddOption
 	}
 	// The flags of the config half are refused rather than ignored: this path
 	// writes no config at all — the pool is at the credentials service and the
-	// token is in your own container — so a repository list, a profile, a type
+	// token is in your own container — so a profile, a type
 	// and the confirmation flags have nothing to act on here.
 	switch {
-	case o.repos != "":
-		return userErr("--personal writes no config, so --repos does not apply: the runs you launch are bound by the project's own admissions; nothing was stored")
 	case o.profile != "":
 		return userErr("--personal writes no config, so --profile does not apply: a pool of your own is no profile's account; nothing was stored")
 	case o.typ != "":
