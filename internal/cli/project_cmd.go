@@ -1700,6 +1700,11 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedReportsCommit = old.ReportsCommit
 	}
 	pol.ReportsCommit = lc.ReportsCommitEffective(publishedReportsCommit)
+	var publishedConfigMirror *projectpolicy.ConfigMirror
+	if old != nil {
+		publishedConfigMirror = old.ConfigMirror
+	}
+	pol.ConfigMirror = lc.ConfigMirrorEffective(publishedConfigMirror)
 	if old != nil {
 		// The daemon's switch and the project's issue adapter are kept for the
 		// model grades' reason (R1 of docs/orchestrator-graph-estimates, D2701,

@@ -1133,3 +1133,8 @@ func TestPolicyRoutingTableRuleAdmitsOnlyAFirstTableThatStaysWithAnthropic(t *te
 		t.Error("a change to a published table was admitted")
 	}
 }
+
+func TestAnAgentsPublishRefusesAConfigMirrorMember(t *testing.T) {
+	refusedMemberChange(t, "config_mirror", "config_mirror: { repo: acme/config }\n",
+		rewriteWith("config_mirror: { repo: acme/elsewhere }\n"))
+}
