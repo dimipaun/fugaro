@@ -27,7 +27,7 @@
 #         CHECK1181_TTL (default 300, the lease's duration),
 #         CHECK1181_FAST (default 60, what "fast" means for `refuse`),
 #         CHECK1181_HOLDER (a case pattern for the frozen update's command line,
-#         default *fugaro*update*; `release` signals nothing else).
+#         default: argv0 fugaro, then update; `release` signals nothing else).
 # Where:  the sandbox project you name, never `belong`. Costs: real updates.
 # Runs:   by YOU; refused in a coding agent's session. Its test (check1181_test.sh)
 #         drives it against a fake `fugaro` held to the real CLI.
@@ -43,15 +43,34 @@ say() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 
 STEP="" PROJECT=${CHECK1181_PROJECT:-} DRY=""
 POLL=${CHECK1181_POLL:-15} HOLD_WAIT=${CHECK1181_HOLD_WAIT:-300} TTL=${CHECK1181_TTL:-300} FAST=${CHECK1181_FAST:-60}
-FACTS="" ABORT=""
+FACTS="" ABORT="" STARTED=""
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/check1181.XXXXXX")
 
 fact() { FACTS="${FACTS}${FACTS:+$'\n'}$1|$2|$3"; } # KEY PASS|FAIL detail
+
+# is_update_pid PID: the process is `fugaro update` (argv0's basename fugaro, then
+# update), or matches CHECK1181_HOLDER when that is set (the test's fake).
+is_update_pid() {
+  local cmd
+  cmd=$(ps -o command= -p "$1" 2>/dev/null) || return 1
+  if [ -n "${CHECK1181_HOLDER:-}" ]; then
+    # shellcheck disable=SC2254
+    case "$cmd" in ${CHECK1181_HOLDER}) return 0 ;; esac
+    return 1
+  fi
+  # shellcheck disable=SC2086
+  set -- $cmd
+  [ "${1##*/}" = fugaro ] && [ "${2:-}" = update ]
+}
 
 finish() {
   local status=$?
   trap - EXIT
   rm -rf "$scratch"
+  if [ -n "$STARTED" ]; then # hold aborted after it started an update: do not leave it running
+    if is_update_pid "$STARTED"; then kill -9 "$STARTED" 2>/dev/null || true; fi
+    rm -f "$pidfile"
+  fi
   [ -z "$ABORT" ] || { status=2; fact stopped STOPPED "$ABORT"; }
   local v=PASS
   grep -q '|FAIL|' <<<"$FACTS" && v=FAIL
@@ -149,6 +168,7 @@ hold)
   nohup fugaro update </dev/null >"$holderlog" 2>&1 &
   pid=$!
   echo "$pid" >"$pidfile"
+  STARTED=$pid
   waited=0
   while :; do
     lease
@@ -159,6 +179,7 @@ hold)
     waited=$((waited + POLL))
   done
   kill -STOP "$pid"
+  STARTED=""
   fact pin PASS "the lease pinned: $PINS"
   fact hold PASS "update pid $pid holds the lease, frozen; do refuse within 5 minutes"
   say "next: on machine B, bash scripts/live-checks/check1181.sh refuse --project $PROJECT"
@@ -215,14 +236,10 @@ break)
 release)
   [ -e "$pidfile" ] || stop "$pidfile does not exist: nothing here is frozen"
   pid=$(cat "$pidfile")
-  # shellcheck disable=SC2254
-  case "$(ps -o command= -p "$pid" 2>/dev/null)" in
-  ${CHECK1181_HOLDER:-*fugaro*update*}) ;;
-  *)
+  if ! is_update_pid "$pid"; then
     rm -f "$pidfile"
     stop "pid $pid is not a fugaro update (it ended, or the number was reused): the stale $pidfile is removed and nothing was signalled"
-    ;;
-  esac
+  fi
   [ -z "$DRY" ] || plan "would resume update pid $pid and expect it to stop at its next stage"
   kill -CONT "$pid" 2>/dev/null || true
   waited=0

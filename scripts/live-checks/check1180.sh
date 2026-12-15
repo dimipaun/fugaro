@@ -36,7 +36,8 @@ say() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 
 STEP="" PROJECT=${CHECK1180_PROJECT:-} DRY=""
 FACTS="" ABORT=""
-A_BUDGET=5 A_PARALLEL=4 B_ROUNDS=4 B_BRANCH=check1180 A_CLASH=3
+# Stage budgets are fractions of the run cap, 0 <= v < 1 (config validate), below Fugaro's own figure.
+A_BUDGET=${CHECK1180_A_BUDGET:-0.4} A_PARALLEL=4 B_ROUNDS=${CHECK1180_B_BUDGET:-0.3} B_BRANCH=check1180 A_CLASH=${CHECK1180_CLASH_BUDGET:-0.2}
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/check1180.XXXXXX")
 
 fact() { FACTS="${FACTS}${FACTS:+$'\n'}$1|$2|$3"; } # KEY PASS|FAIL detail

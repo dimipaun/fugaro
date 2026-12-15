@@ -68,6 +68,11 @@ def bucket(n): return load(bp(n), {"gen": 0, "kv": {}})
 def local(n): return load(mp(n), {"base": 0, "basekv": {}, "kv": {}})
 if a[:2] == ["settings", "set"] or a[:2] == ["settings", "unset"]:
     k = a[2]
+    if a[1] == "set" and k.startswith("governance.stage_budget."):
+        try: ok = 0 <= float(a[3]) < 1
+        except ValueError: ok = False
+        if not ok:
+            print("would not read back after the edit: " + k + ": must be 0 (the default) or a fraction of the run's cap between 0 and 1: the cap stays the ceiling whatever a stage is given", file=sys.stderr); sys.exit(1)
     if flag("--dry-run"):
         print(json.dumps({"version": 1, "key": k, "changed": True})); sys.exit(0)
     n = doc(k); l = local(n)
@@ -208,18 +213,27 @@ test_value_is_matched_exactly() {
   sc B FAKE_X=1 -- pull --project sbx
   sc A FAKE_X=1 -- a --project sbx
   sc B FAKE_X=1 -- b --project sbx
-  # B's key is 4 and A's budget is 5: neither may be satisfied by a value that merely contains it.
+  # A's budget is 0.4: 0.45 must not satisfy it.
   python3 - "$work/d/B/layer.json" <<'PY'
 import json, sys
-p = sys.argv[1]; l = json.load(open(p)); l["kv"]["governance.stage_budget.fix"] = "45"; json.dump(l, open(p, "w"))
+p = sys.argv[1]; l = json.load(open(p)); l["kv"]["governance.stage_budget.fix"] = "0.45"; json.dump(l, open(p, "w"))
 PY
   fugaro_out=$(cd "$work" && env PATH="$work/bin:$PATH" FAKE_DIR="$work/d" FAKE_MACHINE=B FAKE_SEEN="$work/seen" FAKE_PY="$work/fake.py" LIVE_CHECK_LIB="$here/lib" fugaro settings get governance.stage_budget.fix)
-  expect_contains "$fugaro_out" '"45"' "the fake serves 45"
-  # settings_say is the script's own function: cut it out and run it against 45.
+  expect_contains "$fugaro_out" '"0.45"' "the fake serves 0.45"
+  # settings_say is the script's own function: cut it out and run it against 0.45.
   body=$(awk '/^settings_say\(\) \{/,/^\}/' "$script")
-  if (cd "$work" && env PATH="$work/bin:$PATH" FAKE_DIR="$work/d" FAKE_MACHINE=B FAKE_SEEN="$work/seen" FAKE_PY="$work/fake.py" LIVE_CHECK_LIB="$here/lib" bash -c "$body; settings_say governance.stage_budget.fix 5"); then
-    fail "settings_say matched 5 against 45"
+  if (cd "$work" && env PATH="$work/bin:$PATH" FAKE_DIR="$work/d" FAKE_MACHINE=B FAKE_SEEN="$work/seen" FAKE_PY="$work/fake.py" LIVE_CHECK_LIB="$here/lib" bash -c "$body; settings_say governance.stage_budget.fix 0.4"); then
+    fail "settings_say matched 0.4 against 0.45"
   fi
+}
+
+test_out_of_range_budget_stops_before_any_write() {
+  fresh
+  sc B FAKE_X=1 -- pull --project sbx
+  sc A CHECK1180_A_BUDGET=5 -- a --project sbx
+  expect_status "$rc" 2 "a budget of 5"
+  expect_contains "$out$err" "must be 0 (the default) or a fraction" "the refusal is quoted"
+  [ ! -e "$work/d/bucket/layer.json" ] || fail "a refused dry run wrote to the bucket"
 }
 
 test_guards() {
@@ -254,6 +268,7 @@ t test_extra_generation_fails
 t test_dry_run_writes_nothing
 t test_failed_unset_says_so_and_fails
 t test_value_is_matched_exactly
+t test_out_of_range_budget_stops_before_any_write
 t test_guards
 
 if [ "$failures" -ne 0 ]; then

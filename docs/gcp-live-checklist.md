@@ -29711,6 +29711,8 @@ bash scripts/live-checks/check1180.sh conflict --project <sandbox>              
 bash scripts/live-checks/check1180.sh restore --project <sandbox>               # either
 ```
 
+The keys are `governance.stage_budget.fix` (0.4 on A) and `.review` (0.3 on B, 0.2 in the conflict) at the project layer, fractions of the run cap below Fugaro's own, so none loosens a ceiling; `max_parallel` and `base_branch` are set at the local layer. A value out of range stops the step at its `--dry-run`, before any write (`CHECK1180_A_BUDGET`, `CHECK1180_B_BUDGET` and `CHECK1180_CLASH_BUDGET` override them).
+
 - **a.** Three `--no-apply` sets and one `fugaro apply`: one new generation of the layer and one of the project config. **The failure is any other count.**
 - **b.** B, still at the generation it pulled, changes other keys: `config status` says the bucket moved, the apply merges, and after a pull A's and B's keys are all there. `config history` is read from B's own account (U3). **The failure is a key of A or B missing, or no new generation.**
 - **conflict.** A, still at the generation before B's publish, sets the key B set: the apply is refused naming the conflict and writes nothing, and `config pull --theirs` keeps B's value. **The failure is an apply that succeeds or any new generation.**
@@ -29746,9 +29748,9 @@ bash scripts/live-checks/check1181.sh release --project <sandbox>              #
 - **wait.** `update --wait` waits out the dead lease and finishes. **The failure is an update that exits non-zero or leaves a lease held.**
 - **release.** A's update, resumed, stops at its next stage and says it lost the lease. **The failure is an update that keeps running.**
 
-Knobs: `CHECK1181_POLL` (default 15 seconds), `CHECK1181_HOLD_WAIT` (300), `CHECK1181_TTL` (300), `CHECK1181_FAST` (60), `CHECK1181_HOLDER` (`*fugaro*update*`). It refuses a project naming `belong` and a coding agent's session. The block ends `CHECK 1181 RESULT: PASS|FAIL|INCOMPLETE (exit N)`: 0 PASS, 1 FAIL, 2 a guard stop.
+Knobs: `CHECK1181_POLL` (default 15 seconds), `CHECK1181_HOLD_WAIT` (300), `CHECK1181_TTL` (300), `CHECK1181_FAST` (60), `CHECK1181_HOLDER` (a case pattern; default argv0 `fugaro` then `update`). It refuses a project naming `belong` and a coding agent's session. The block ends `CHECK 1181 RESULT: PASS|FAIL|INCOMPLETE (exit N)`: 0 PASS, 1 FAIL, 2 a guard stop.
 
-**Always run `release`, including after a FAIL or a stop:** it ends the frozen update on machine A, and the pid it reads must still be a `fugaro` `update` command line (`CHECK1181_HOLDER` overrides the pattern) or it signals nothing and removes the stale file. SIGSTOP freezes only `fugaro`: a `terraform` child of the frozen update keeps running while B takes over, so use a sandbox installation only.
+**Always run `release`, including after a FAIL or a stop:** it ends the frozen update on machine A, and the pid it reads must still be a `fugaro update` command line (`CHECK1181_HOLDER` overrides the match) or it signals nothing and removes the stale file. SIGSTOP freezes only `fugaro`: a `terraform` child of the frozen update keeps running while B takes over, so use a sandbox installation only.
 
 **Restore.** Each `release` ends the frozen update; nothing else was written.
 

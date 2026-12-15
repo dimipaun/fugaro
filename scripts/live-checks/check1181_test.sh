@@ -67,6 +67,7 @@ if a[:3] == ["project", "lease", "break"]:
     print("removed the update lease of project sbx held by " + l["host"]); sys.exit(0)
 if a[:2] == ["project", "lease"]:
     l = lease()
+    if brk == "leasefail" and l is not None: print("reading the lease failed", file=sys.stderr); sys.exit(1)
     if l is None or time.time() - l["t"] > 3600: print(json.dumps({"project": "sbx", "held": False})); sys.exit(0)
     print(json.dumps({"project": "sbx", "held": True, "host": l["host"], "pid": l["pid"], "command": "update",
                       "age_seconds": int(time.time() - l["t"]), "pins": l["pins"]})); sys.exit(0)
@@ -193,6 +194,30 @@ test_stale_pid_is_not_signalled() {
   wait "$other" 2>/dev/null || true
 }
 
+test_lookalike_pid_is_not_signalled() {
+  fresh
+  # argv is `python3 -c ... fugaro update`: it names fugaro and update but is not fugaro update.
+  python3 -c "import time; time.sleep(100)" fugaro update 2>/dev/null &
+  other=$!
+  echo "$other" >"$work/hold.pid"
+  sc A CHECK1181_HOLDER= -- release --project sbx
+  expect_status "$rc" 2 "a lookalike pid under the default match"
+  expect_contains "$out$err" "is not a fugaro update" "says why"
+  kill -0 "$other" 2>/dev/null || fail "the lookalike was signalled"
+  kill "$other" 2>/dev/null || true
+  wait "$other" 2>/dev/null || true
+}
+
+test_hold_abort_kills_its_update() {
+  fresh
+  sc A FAKE_UPDATE_SECONDS=60 FAKE_BREAK=leasefail -- hold --project sbx
+  expect_status "$rc" 2 "a lease that cannot be read"
+  [ ! -e "$work/hold.pid" ] || fail "the pidfile stayed"
+  pid=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pid"])' "$work/d/lease.json")
+  sleep 1
+  ! kill -0 "$pid" 2>/dev/null || fail "the update the aborted hold started is still running"
+}
+
 test_dry_run_starts_nothing() {
   fresh
   sc A $HOLD -- hold --project sbx --dry-run
@@ -243,6 +268,8 @@ t test_break_that_does_not_clear_fails
 t test_takeover_that_never_happens_fails
 t test_no_pins_is_not_a_hold
 t test_stale_pid_is_not_signalled
+t test_lookalike_pid_is_not_signalled
+t test_hold_abort_kills_its_update
 t test_dry_run_starts_nothing
 t test_stops
 
