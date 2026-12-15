@@ -52,7 +52,13 @@
      "internal/projectpolicy/accounts.go",
      "internal/projectpolicy/accounts_test.go",
      "internal/localcfg/gate_accounts_test.go",
-     "internal/cli/publish_pattern_reach_test.go"
+     "internal/cli/publish_pattern_reach_test.go",
+     "internal/cli/project_cmd.go",
+     "internal/infra/projectjobs.go",
+     "internal/cli/docs_project_named_oauth_tokens_test.go",
+     "internal/cli/project_job_test.go",
+     "internal/credsvc/review_test.go",
+     "internal/infra/projectjobs_test.go"
     ]
    }
   },
@@ -69,7 +75,8 @@
      "internal/projectpolicy/workflowimages.go",
      "internal/infra/profilejobs.go",
      "internal/projectpolicy/workflowimages_entries_test.go",
-     "internal/infra/profilejobs_entries_test.go"
+     "internal/infra/profilejobs_entries_test.go",
+     "internal/runner/projectjob_entries_test.go"
     ]
    }
   },
@@ -88,7 +95,9 @@
      "internal/cli/image_map.go",
      "internal/cli/update_job_model_migrate.go",
      "internal/cli/project_job_default_test.go",
-     "internal/cli/launch_unmapped_entry_test.go"
+     "internal/cli/launch_unmapped_entry_test.go",
+     "internal/backend/backend.go",
+     "internal/backend/gcp/*.go"
     ]
    }
   },
@@ -103,7 +112,8 @@
     "prediction": true,
     "paths": [
      "internal/cli/update_base_job_test.go",
-     "docs/releases/*.md"
+     "docs/releases/*.md",
+     "docs/workspace-pattern-enrolment/reconciliation.md"
     ]
    }
   },
@@ -119,7 +129,10 @@
     "paths": [
      "internal/infra/tfvars.go",
      "internal/infra/tfvars_shared_rows_test.go",
-     "internal/credsvc/review_shared_admission_test.go"
+     "internal/credsvc/review_shared_admission_test.go",
+     "internal/infra/credentialsvars_test.go",
+     "internal/infra/credentials_tables_test.go",
+     "internal/infra/installation_test.go"
     ]
    }
   }
