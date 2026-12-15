@@ -193,6 +193,27 @@ func TestAliasesRefused(t *testing.T) {
 	}
 }
 
+func TestMerge3RefusesAMissingDocument(t *testing.T) {
+	// A nil document is a caller that passed nothing, not a document a side
+	// does not hold: it is refused by name, never dereferenced.
+	for _, which := range []string{"base", "ours", "theirs"} {
+		t.Run(which, func(t *testing.T) {
+			base, ours, theirs := []byte("a: 1\n"), []byte("a: 1\n"), []byte("a: 1\n")
+			switch which {
+			case "base":
+				base = nil
+			case "ours":
+				ours = nil
+			case "theirs":
+				theirs = nil
+			}
+			if _, err := Merge3(base, ours, theirs); err == nil || !strings.Contains(err.Error(), which) {
+				t.Fatalf("expected a refusal naming %s, got %v", which, err)
+			}
+		})
+	}
+}
+
 func TestResolveOursAndTheirs(t *testing.T) {
 	base := "a: 1\nb: 1\n"
 	ours := "a: 2\nb: 4\n"
