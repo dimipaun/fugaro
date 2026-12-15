@@ -82,6 +82,51 @@ func TestDeleteAgainstEditConflicts(t *testing.T) {
 	}
 }
 
+// A key a side holds as an explicit null or an empty string must not read as a
+// key the side does not hold: the empty string is the absent-key marker.
+func TestExplicitEmptyValueIsNotAnAbsentKey(t *testing.T) {
+	cases := []struct {
+		name                           string
+		base, ours, theirs             string
+		baseText, oursText, theirsText string
+	}{
+		{"null against a delete", "a: 1\nb: 1\n", "a:\nb: 1\n", "b: 1\n", "1", "null", ""},
+		{"empty string against a delete", "a: 1\nb: 1\n", "a: \"\"\nb: 1\n", "b: 1\n", "1", `""`, ""},
+		{"a delete against null", "a: 1\nb: 1\n", "b: 1\n", "a:\nb: 1\n", "1", "", "null"},
+		{"a null base against an edit and a delete", "a:\nb: 1\n", "a: 1\nb: 1\n", "b: 1\n", "null", "1", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := Merge3([]byte(tc.base), []byte(tc.ours), []byte(tc.theirs))
+			if err != nil {
+				t.Fatalf("Merge3: %v", err)
+			}
+			if len(res.Conflicts) != 1 || res.Conflicts[0].Key() != "a" {
+				t.Fatalf("conflicts: %+v", res.Conflicts)
+			}
+			c := res.Conflicts[0]
+			if c.Base != tc.baseText || c.Ours != tc.oursText || c.Theirs != tc.theirsText {
+				t.Fatalf("conflict: %+v", c)
+			}
+			// The merged document stays valid YAML with ours' value in place.
+			if _, err := Merge3([]byte(tc.base), []byte(tc.ours), []byte(tc.ours)); err != nil {
+				t.Fatalf("merge is not valid: %v", err)
+			}
+			doc(t, res.Merged)
+		})
+	}
+}
+
+func TestDiffRendersAnExplicitNull(t *testing.T) {
+	changes, err := Diff([]byte("a: 1\n"), []byte("a:\n"))
+	if err != nil {
+		t.Fatalf("Diff: %v", err)
+	}
+	if len(changes) != 1 || changes[0].Base != "1" || changes[0].Ours != "null" {
+		t.Fatalf("changes: %+v", changes)
+	}
+}
+
 func TestDeletionMerges(t *testing.T) {
 	base := "a: 1\nb: 1\n"
 	ours := "a: 1\n"

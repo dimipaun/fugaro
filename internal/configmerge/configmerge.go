@@ -48,7 +48,8 @@ type Resolution struct {
 
 // Conflict is a key changed on both sides to different values (including a
 // delete against an edit). Base, Ours and Theirs are the three values as one
-// line each, empty for a side that does not hold the key.
+// line each, empty for a side that does not hold the key; a held null or empty
+// string is rendered as null or "" so it is not read as an absent key.
 type Conflict struct {
 	Path               []string
 	Base, Ours, Theirs string
@@ -79,7 +80,8 @@ const (
 
 // Change is one key-level difference between a base and a working copy.
 // Base and Ours are the two values as one line each, empty for the side that
-// does not hold the key.
+// does not hold the key; a held null or empty string is rendered as null or
+// "" so it is not read as an absent key.
 type Change struct {
 	Path       []string
 	Kind       ChangeKind
