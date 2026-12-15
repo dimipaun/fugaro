@@ -2306,6 +2306,9 @@ var runAccountGrants = setOf(
 	// the one identity the installation hands the bucket, and it is not a run
 	// account: no job, build or launcher holds this row.
 	`google_storage_bucket_iam_member | "roles/storage.objectAdmin" | bucket=google_storage_bucket.runs.name | google_service_account.credentials[0].member | for_each= | perms=`,
+	// The same account's config read: objectViewer under a condition naming two
+	// objects by exact name, so it is read-only and has no write path to the marker.
+	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | google_service_account.credentials[0].member | for_each= | perms=`,
 	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=var.runs_bucket | google_service_account.job.member | for_each= | perms=`,
 	// The same account's read-only grant on the budget token objects, in the
 	// workflow module (tokens/<slug>/, one repository) and in the project

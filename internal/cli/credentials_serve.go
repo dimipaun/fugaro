@@ -445,6 +445,27 @@ func credentialsDatabase(ctx context.Context, url string, ts oauth2.TokenSource)
 	return rtdb.New(url, rtdb.Auth{Source: ts})
 }
 
+// openConfigObjectsFn is a seam: the default opens the runs bucket with the
+// service's own credentials, which a hermetic test has none of.
+var openConfigObjectsFn = func(ctx context.Context, bucket string) (credsvc.ConfigObjectReader, error) {
+	return blobx.Open(ctx, "gs://"+bucket)
+}
+
+func openConfigObjects(ctx context.Context, bucket string, errw io.Writer) credsvc.ConfigObjectReader {
+	if !gcp.ValidBucketName(bucket) {
+		if bucket != "" {
+			fmt.Fprintln(errw, "config-mirror: the runs bucket name is not a bucket name, so the act answers 503")
+		}
+		return nil
+	}
+	r, err := openConfigObjectsFn(ctx, bucket)
+	if err != nil {
+		fmt.Fprintln(errw, "config-mirror: the runs bucket did not open, so the act answers 503:", err)
+		return nil
+	}
+	return r
+}
+
 // credentialsServiceConfig builds the service's configuration out of the
 // deployment's environment, and it is the whole of this task's wiring.
 //
@@ -501,24 +522,6 @@ func credentialsDatabase(ctx context.Context, url string, ts oauth2.TokenSource)
 // same way), and errw is where the service's own log lines go: the same writer
 // hostCredentialsService logs to, so the auditor and the process share one
 // stream.
-// openConfigObjectsFn is a seam: the default opens the runs bucket with the
-// service's own credentials, which a hermetic test has none of.
-var openConfigObjectsFn = func(ctx context.Context, bucket string) (credsvc.ConfigObjectReader, error) {
-	return blobx.Open(ctx, "gs://"+bucket)
-}
-
-func openConfigObjects(ctx context.Context, bucket string, errw io.Writer) credsvc.ConfigObjectReader {
-	if bucket == "" {
-		return nil
-	}
-	r, err := openConfigObjectsFn(ctx, bucket)
-	if err != nil {
-		fmt.Fprintln(errw, "config-mirror: the runs bucket did not open, so the act answers 503:", err)
-		return nil
-	}
-	return r
-}
-
 func credentialsServiceConfig(ctx context.Context, getenv func(string) string, errw io.Writer) (credsvc.Config, error) {
 	// WHICH SERVICE THIS PROCESS IS (R2, C2). FUGARO_WORKSPACE_MODE is the
 	// mode's own name: it is set only on the workspace's service and its value

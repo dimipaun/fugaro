@@ -6397,6 +6397,11 @@ func TestCredentialsServiceConfigReadIsTwoObjectsReadOnly(t *testing.T) {
 	}
 	pre := `resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/`
 	want := pre + `project-layer.yaml\" || ` + pre + `project-config.yaml\"`
+	// Go's builder is what the cover check compares a plan against: the two must be one string.
+	hcl := strings.NewReplacer(`\"`, `"`, "${var.runs_bucket}", "B").Replace(m[1])
+	if got := tf.CredentialsConfigCondition("B"); got != hcl {
+		t.Errorf("tf.CredentialsConfigCondition = %s, credentials.tf says %s", got, hcl)
+	}
 	if m[1] != want {
 		t.Errorf("credentials_config_condition = %s\nwant exactly the two config documents by name:\n%s", m[1], want)
 	}

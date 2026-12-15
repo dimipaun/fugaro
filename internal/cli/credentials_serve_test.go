@@ -239,6 +239,19 @@ func TestCredentialsServeWiresConfigObjectsOnTheRunsBucket(t *testing.T) {
 		t.Fatalf("with %s set: ConfigObjects = %v (opened %q), want a reader on that bucket", envRunsBucket, cfg.ConfigObjects, opened)
 	}
 
+	openConfigObjectsFn = func(_ context.Context, bucket string) (credsvc.ConfigObjectReader, error) {
+		opened = bucket
+		return stubConfigObjects{}, nil
+	}
+	for _, bad := range []string{"b/x", "b?x", "b x", "b\tx"} {
+		opened = ""
+		t.Setenv(envRunsBucket, bad)
+		cfg, err = credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+		if err != nil || cfg.ConfigObjects != nil || opened != "" {
+			t.Fatalf("bucket %q: err %v, ConfigObjects %v, opened %q, want nil and never opened", bad, err, cfg.ConfigObjects, opened)
+		}
+	}
+	t.Setenv(envRunsBucket, "fugaro-runs-proj-1")
 	openConfigObjectsFn = func(context.Context, string) (credsvc.ConfigObjectReader, error) {
 		return nil, errors.New("no credentials")
 	}
