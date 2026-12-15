@@ -583,12 +583,10 @@ func (s *Server) answerBuildToken(ctx context.Context, w http.ResponseWriter, ca
 // answerBuildGrant answers the Bitbucket half: the repositories paired to this
 // build's identity, and no token at all (R6, D2302).
 //
-// The pairing is the ENTRY's repositories and not the request's subset, which is
-// the contract's own words ("the service pairs the build's identity to the
-// entry's repositories for this build") and the plan's: the proxy answers for the
-// entry a build bakes, and a request naming a repository outside the entry's set
-// was refused before this was reached. The request's own narrowing is what the
-// build's clone step checks out; the fence around the entry is this.
+// The pairing is the REQUEST's subset of the entry's repositories, never the
+// whole entry: the proxy admits what the pairing holds, so a build of one
+// repository of a multi-repository entry reaches that one alone, as a GitHub
+// build's token does, and the step's exact-equality check on the grant holds.
 //
 // The URL is this service's own, from the deployment and never from the request's
 // Host header — a grant URL built from a caller's text would send a build's clone
@@ -602,9 +600,22 @@ func (s *Server) answerBuildGrant(ctx context.Context, w http.ResponseWriter, ca
 			"this installation's credentials service has no URL of its own, so it cannot name the proxy a build's git would reach")
 		return
 	}
-	repos := make([]string, 0, len(entry))
+	asked := make(map[string]bool, len(req.Repositories))
+	for _, name := range req.Repositories {
+		asked[name] = true
+	}
+	repos := make([]string, 0, len(req.Repositories))
 	for _, r := range entry {
-		repos = append(repos, r.name)
+		if asked[r.name] {
+			repos = append(repos, r.name)
+		}
+	}
+	// buildEntryRepos already refused a name outside the entry; a pairing that
+	// is not exactly the request is never answered, so a widening cannot pass.
+	if len(repos) == 0 || len(repos) != len(req.Repositories) {
+		s.refuseBuild(ctx, w, caller, PurposeBuildGrant, "", StatusRequestRefused, ErrorRequestRefused,
+			requestRefused+"the call names a repository outside the entry's set")
+		return
 	}
 	expires := s.now().Add(clampBuildTTL(req.TTLSeconds))
 	// The pairing is RECORDED before the grant is answered (rule 9), and this is
@@ -632,7 +643,7 @@ func (s *Server) answerBuildGrant(ctx context.Context, w http.ResponseWriter, ca
 		// above the credential's issuance are the operator's to see either way.
 		s.log.Error("credsvc: a build's pairing was not recorded", "error", err)
 		s.refuseBuild(ctx, w, caller, PurposeBuildGrant, "", StatusUnavailable, ErrorStateUnavailable,
-			"the pairing a build's git reaches the entry's repositories through could not be recorded, and a grant this service cannot record is one it will not answer")
+			"the pairing a build's git reaches its repositories through could not be recorded, and a grant this service cannot record is one it will not answer")
 		return
 	}
 	s.answerBuild(ctx, w, caller, req.BuildID, buildtoken.Response{Proxy: &buildtoken.ProxyGrant{

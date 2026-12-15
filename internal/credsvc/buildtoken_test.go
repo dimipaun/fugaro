@@ -874,6 +874,75 @@ func TestBitbucketBuildGetsAProxyGrantAndNoToken(t *testing.T) {
 	})
 }
 
+// TestBuildProxyRefusesARepositoryTheBuildDidNotAsk holds the grant to the
+// request's subset: an entry mapped onto two repositories, a build asking for
+// one of them, is paired that one alone, and its git reaches no other.
+func TestBuildProxyRefusesARepositoryTheBuildDidNotAsk(t *testing.T) {
+	twoRepoEntry := func(s *svc, _ *Config) {
+		doc := strings.Replace(buildProxyPolicyDoc(t),
+			`"`+proxySiblingRepo+`": "`+buildSiblingEntry+`"`,
+			`"`+proxySiblingRepo+`": "`+buildStoreEntry+`"`, 1)
+		// The entry's every repository must be admitted before a build of any
+		// of them is answered.
+		doc = strings.Replace(doc, `"allow_repos": ["`+testRepo+`"`,
+			`"allow_repos": ["bitbucket/`+proxySiblingRepo+`", "`+testRepo+`"`, 1)
+		s.policy.shared = decodeTestPolicy(t, doc)
+	}
+
+	t.Run("the grant and the pairing hold the asked repository alone", func(t *testing.T) {
+		s, up, _ := buildProxySvc(t, twoRepoEntry)
+		if entry := s.policy.shared.ImageMap[proxySiblingRepo]; entry != buildStoreEntry {
+			t.Fatalf("the fixture does not map %s onto the entry %q: %q", proxySiblingRepo, buildStoreEntry, entry)
+		}
+		grant := buildGrant(t, s)
+		if want := []string{testBitbucketRepo}; !slices.Equal(grant.Repositories, want) {
+			t.Errorf("the grant pairs %v, want the asked repository %v", grant.Repositories, want)
+		}
+		pair, found, err := s.pairs.BuildPair(context.Background(), testBuildSA, buildBuildID)
+		if err != nil || !found {
+			t.Fatalf("the pairing was not recorded: found %v, err %v", found, err)
+		}
+		if want := []string{testBitbucketRepo}; !slices.Equal(pair.Repositories, want) {
+			t.Errorf("the pairing holds %v, want the asked repository %v", pair.Repositories, want)
+		}
+
+		resp, body := s.buildProxyCall(t, http.MethodGet, proxyPath(proxySiblingRepo+".git/info/refs?service=git-upload-pack"), nil)
+		proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonOtherRepository)
+		if n := up.count(); n != 0 {
+			t.Errorf("the upstream saw %d calls, and a repository the build did not ask for reaches no forge", n)
+		}
+
+		up.answerWith(http.StatusOK, "001e# service=git-upload-pack\n0000")
+		resp, body = s.buildProxyCall(t, http.MethodGet, proxyPath(proxyGitPath("info/refs")+"?service=git-upload-pack"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("the asked repository was answered %d, want 200: %s", resp.StatusCode, body)
+		}
+	})
+
+	for _, tc := range []struct {
+		name  string
+		repos []string
+	}{
+		{"an empty request", nil},
+		{"a repository outside the entry", []string{proxySiblingRepo + "-x"}},
+		{"a repository of another entry", []string{buildElsewhereRepo}},
+	} {
+		t.Run(tc.name+" is refused and records nothing", func(t *testing.T) {
+			s, _, _ := buildProxySvc(t, twoRepoEntry)
+			resp, body := s.buildCall(t, buildBody(t, buildRequestBody{
+				Entry: buildStoreEntry, BuildID: buildBuildID, Provider: gitprov.KindBitbucket,
+				Repositories: tc.repos, TTLSeconds: 600,
+			}), s.buildToken())
+			if resp.StatusCode == http.StatusOK {
+				t.Fatalf("the route answered a grant: %s", body)
+			}
+			if _, found, _ := s.pairs.BuildPair(context.Background(), testBuildSA, buildBuildID); found {
+				t.Error("a refused call recorded a pairing")
+			}
+		})
+	}
+}
+
 // ---------------------------------------------------------------------------
 // The pairing, and the data plane it opens
 // ---------------------------------------------------------------------------
