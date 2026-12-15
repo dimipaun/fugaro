@@ -90,8 +90,7 @@ the policy node published, the account's job deployed, this checkout's repositor
 through the stages `fugaro update` runs, behind one confirmation. Its last line says what is left,
 which is a `fugaro run` and never an update.
 
-`--repos owner/a,owner/b` names the repositories the token may be sent to (the default is this
-checkout's origin), and `--profile NAME` names the profile whose jobs serve the account (the default
+`--profile NAME` names the profile whose jobs serve the account (the default
 is the only profile, when the config holds exactly one). The rules §4 states are applied to the
 config this would write, before anything is written.
 
@@ -559,10 +558,9 @@ Per repository checkout, `fugaro doctor` carries three checks for this feature:
 
 - **`project-account-stored`** — every account job the installation serves has a stored project-wide
   version of its token. A missing one is a failing check naming the job, the profile, the account
-  and the token, with the fix on the line `fugaro accounts add <name> --repos <owner/name> --profile <profile>` for a
-  named account a profile serves — §2's one command, spelled with the account's own `allow_data_to`
-  and the profile that already serves it, so pasting it neither widens the account with the checkout
-  it happens to run in nor picks a profile for itself — `claude setup-token; fugaro secrets set claude-oauth-token-<name>` for a
+  and the token, with the fix on the line `fugaro accounts add <name> --profile <profile>` for a
+  named account a profile serves — §2's one command, spelled with the profile that already
+  serves it, so pasting it does not pick a profile for itself — `claude setup-token; fugaro secrets set claude-oauth-token-<name>` for a
   named account no profile's `claude_accounts` lists, where `accounts add` would refuse in a project
   with several profiles and otherwise serve the account from a profile that did not — and
   `claude setup-token; fugaro secrets set claude-oauth-token --project-wide` for

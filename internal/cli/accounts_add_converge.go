@@ -57,7 +57,7 @@ import (
 // credential's own derived name and not the account's (accountsAddSecretName,
 // MC22). Every other step is the same one for both — a key credential is
 // declared, bounded and converged exactly as an account is (D1669).
-func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, path string, old []byte, name, typ, profile string, repos []string) error {
+func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, path string, old []byte, name, typ, profile string) error {
 	// The command's own account (CL7a): the steps below print through one
 	// reporter and the run's full output is kept in one log, and both are this
 	// command's — the converge is invoked in-process, so a second run with a
@@ -75,8 +75,7 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 
 	// Step 5: the secret, project-wide, as a new version of the secret this
 	// run's type owns. It runs after the local config and not before it because
-	// projectWideAccepted refuses a name whose allow_data_to lists no repository:
-	// the field has to exist first (spec §2.2 step 5).
+	// the declaration has to exist first (spec §2.2 step 5).
 	//
 	// The type is resolved ONCE, from the flag AND from the type the config
 	// declares the name with, and every half below judges the RESOLVED type: a
@@ -130,12 +129,14 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 	// read-back that fails ends it with a cross: this command's last line says
 	// there is nothing left to run, and a run that cannot read back what it
 	// wrote may not close on "Done" (G3, G8).
-	readBack := run.rep.Step("Reading back " + pluginwire.Printable(repos[0]))
-	defer readBack.Abandon()
-	check, err := accountsAddCheck(cmd, repos[0])
-	if err != nil {
-		readBack.Failed(errors.New(oneLine(err.Error())), nil)
-		return err
+	var check accountsListDoc
+	if repo, oerr := originRepo(ctx); oerr == nil {
+		readBack := run.rep.Step("Reading back " + pluginwire.Printable(repo))
+		defer readBack.Abandon()
+		if check, err = accountsAddCheck(cmd, repo); err != nil {
+			readBack.Failed(errors.New(oneLine(err.Error())), nil)
+			return err
+		}
 	}
 	// The publish line is read off the node itself and not off what the
 	// confirmation said the publish would write: this command's last line says
@@ -143,37 +144,35 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 	// does not carry would be the one sentence it may not print. The read is the
 	// stage's own (readPolicyNode) and not a second one — nothing is written
 	// here, and a node this reader cannot read says so instead.
-	allow, unpublished := accountsAddNodeAccount(ctx, after, name)
-	accountsAddReport(cmd, after, stages, name, typ, profile, repos, version, mark, check, allow, unpublished, bundleErr)
+	unpublished := accountsAddNodeAccount(ctx, after, name)
+	accountsAddReport(cmd, after, stages, name, typ, profile, version, mark, check, unpublished, bundleErr)
 	return nil
 }
 
 // accountsAddNodeAccount reads accounts.<name> back off the published node and
-// answers the repositories it admits. allow is nil for a node that does not
-// carry the account — and unpublished then says which of the reasons it is: no
-// reachable node, a node that cannot be read, or one that names another set of
-// accounts than the config the command just wrote.
-func accountsAddNodeAccount(ctx context.Context, lc *localcfg.Config, name string) (allow []string, unpublished string) {
+// answers "" when the node carries it, or the reason it does not: no reachable
+// node, a node that cannot be read, or one that names another set of accounts
+// than the config the command just wrote.
+func accountsAddNodeAccount(ctx context.Context, lc *localcfg.Config, name string) (unpublished string) {
 	_, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
-		return nil, oneLine(err.Error())
+		return oneLine(err.Error())
 	}
 	_, found, raw, err := readPolicyNode(ctx, db, lc)
 	switch {
 	case err != nil:
-		return nil, oneLine(err.Error())
+		return oneLine(err.Error())
 	case !found:
-		return nil, "nothing is published at " + projectpolicy.PathShared()
+		return "nothing is published at " + projectpolicy.PathShared()
 	}
 	p, err := publishedPolicyOf(raw, found)
 	if err != nil {
-		return nil, oneLine(err.Error())
+		return oneLine(err.Error())
 	}
-	acc, ok := p.Accounts[name]
-	if !ok {
-		return nil, "the node names no account " + pluginwire.Printable(name)
+	if _, ok := p.Accounts[name]; !ok {
+		return "the node names no account " + pluginwire.Printable(name)
 	}
-	return acc.Reach(), ""
+	return ""
 }
 
 // accountsAddStoreSecret runs the store of step 5 and answers the version it
@@ -457,7 +456,7 @@ func accountsAddCheck(cmd *cobra.Command, repo string) (accountsListDoc, error) 
 // results and the command's own read-back. A step that was skipped says so in
 // the stage's words, so a project with no budget backend is a sentence rather
 // than a silent "published".
-func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, name, typ, profile string, repos []string, version, mark string, check accountsListDoc, allow []string, unpublished string, bundleErr error) {
+func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, name, typ, profile string, version, mark string, check accountsListDoc, unpublished string, bundleErr error) {
 	w := cmd.OutOrStdout()
 	// The type this run's value was stored under, resolved exactly as the store
 	// step resolved it: a re-run carries no --type, and both the container this
@@ -473,12 +472,6 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 	} else {
 		row("account", name, secret+" (project-wide)")
 	}
-	// The list the account ENDS UP with, read back from the config this command
-	// wrote, and not the --repos it was given: re-declaring an account adds to
-	// the list it already has, so a line naming the flag would print a shorter
-	// list than the file now holds. It is A1's confirmation's own source, for
-	// A1's reason (accountsAddWhat).
-	row("repos", strings.Join(lc.ClaudeAccounts[name].AllowDataTo, ", "), "claude_accounts."+pluginwire.Printable(name)+".allow_data_to")
 	// The profile the command resolved, which is the one the confirmation named
 	// and whose claude_accounts the edit above wrote. Read off the file only
 	// when there is none: a project where two profiles list the account has no
@@ -491,13 +484,9 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 		row("profile", profile, "profiles."+pluginwire.Printable(profile)+".claude_accounts += "+pluginwire.Printable(name))
 	}
 	row("mark", name, mark)
-	row("publish", "policy node", accountsAddPublishLine(name, stages[initflow.Policy], allow, unpublished))
+	row("publish", "policy node", accountsAddPublishLine(name, stages[initflow.Policy], unpublished))
 	if check.Repo != "" {
 		row("check", "accounts ls", pluginwire.Printable(check.Repo)+" may use: "+strings.Join(check.Accounts, ", "))
-	}
-	for _, repo := range accountsAddUnconverged(cmd.Context(), repos) {
-		fmt.Fprintf(w, "%s has no checkout here, so its own repository root was not converged: run `fugaro update` in that checkout (fugaro doctor says whether it matters)\n",
-			pluginwire.Printable(repo))
 	}
 	// The last line is what the owner does next, and for an account it is a run.
 	// It is not for a key credential: such a name is served by no Claude account
@@ -588,56 +577,23 @@ func accountsAddKeyServingLine(name, typ string) string {
 
 // accountsAddPublishLine is what the published node now carries for this
 // account, read back from the node and never from the derivation the
-// confirmation named: the derivation is what the publish would write, and the
-// one thing this line may not do is report it as written. A stage that was
-// skipped prints its own reason, and every other state speaks in the node's
-// terms — the account's list, or the fact that the node does not carry it.
+// confirmation named. A stage that was skipped prints its own reason, and every
+// other state speaks in the node's terms: it carries the account, or it does
+// not.
 //
 // A key credential is read back like any other account, because the block is
 // derived from each credential's own record (projectpolicy.DeriveOwnAccounts):
-// the claude_accounts.<name>.allow_data_to entry this command wrote for it is
-// its own reach, so the node carries accounts.<name> whether or not a profile
-// lists the name. It is no job's account — a profile's list is what serves a
-// run a Claude account token, and a key credential is on none — and that is a
-// fact about the jobs, not about the node's block.
-func accountsAddPublishLine(name string, st initflow.StageResult, allow []string, unpublished string) string {
+// the node carries accounts.<name> whether or not a profile lists the name. It
+// is no job's account — a profile's list is what serves a run a Claude account
+// token, and a key credential is on none.
+func accountsAddPublishLine(name string, st initflow.StageResult, unpublished string) string {
 	switch {
 	case st.State == initflow.Skipped:
 		return "skipped: " + oneLine(st.Detail)
-	case allow != nil:
-		return "accounts." + pluginwire.Printable(name) + ".allow_data_to = [" + strings.Join(allow, ", ") + "]"
+	case unpublished == "":
+		return "accounts." + pluginwire.Printable(name)
 	}
 	return "not published: " + unpublished
-}
-
-// projectPublishMembers is the accounts block the local config derives for the
-// lines that have to say what the node carries:
-// projectpolicy.DeriveOwnAccountsAdmitting, each account's own allow_data_to
-// qualified by the provider of its own repos entry and widened by no profile,
-// with the project's allow_repos in hand so a workspace pattern (D3937) is the
-// provider-qualified pattern the allow-list qualifies its owner with (D3934,
-// R3). It is the same build `fugaro project policy publish` writes, so a line
-// here names the list the node will hold. The derivation's warnings are returned
-// for the caller to print: an owner nothing qualifies is left out of the block,
-// and the operator reads why.
-func projectPublishMembers(lc *localcfg.Config, allowRepos []string) (map[string]projectpolicy.Account, []string, error) {
-	return projectpolicy.DeriveOwnAccountsAdmitting(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos(), allowRepos)
-}
-
-// projectAllowRepos is the project's published allow_repos, read off the node
-// the confirmation line's reach is qualified by (D3934): a workspace pattern
-// account (D3937) is published as the pattern the allow-list qualifies its owner
-// with, so the sentence needs the same list the publish will use. A node that is
-// absent or cannot be read answers nil — the derivation then publishes the reach
-// the release behind published, no allow-list and every enrolled repository —
-// and the read never becomes a refusal of its own: the confirmation is not the
-// gate, and the publish that follows names what it could not read.
-func projectAllowRepos(ctx context.Context, lc *localcfg.Config) []string {
-	p, found, err := projectPolicyRead(ctx, lc)
-	if err != nil || !found {
-		return nil
-	}
-	return p.AllowRepos
 }
 
 // accountsAddProfileOf is the profile that now serves name: what the block
@@ -651,18 +607,4 @@ func accountsAddProfileOf(lc *localcfg.Config, name string) string {
 		}
 	}
 	return ""
-}
-
-// accountsAddUnconverged is D865's corner: a repository the command named whose
-// checkout is not the one the command runs in. Its installation half is done —
-// the job exists and serves it — and its own repository root is not, which the
-// command names rather than leaving the owner to discover it (spec §2.5).
-func accountsAddUnconverged(ctx context.Context, repos []string) []string {
-	var out []string
-	for _, repo := range repos {
-		if checkoutRoot(ctx, repo) == "" {
-			out = append(out, repo)
-		}
-	}
-	return out
 }

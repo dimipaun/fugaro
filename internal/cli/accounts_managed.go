@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -24,15 +23,12 @@ import (
 // helper, read and called from here, with the rules this command's own document
 // is judged by (the managed plan's §2 accounts handoff row, D1012).
 //
-// What this command writes is the file that decides where a named account's
-// token may be sent (`allow_data_to`) and which profile serves it, and it then
-// reads the token itself and stores it project-wide. The two halves have two
-// different doors, and the owner's ruling of 2026-11-09 is what settles the
-// second: on a managed project the declaration is a document a plan gate can
-// read (the name and the repositories), so a coding
-// agent's session that declares a BOUNDED account is admitted to write it
-// (D1012), while the token — money or permanent, D1026 — is answered for by the
-// owner, and only at the owner's own terminal.
+// What this command writes is the account's entry and the profile that serves
+// it, and it then reads the token itself and stores it project-wide. An account
+// serves every repository the project admits, so there is no list to bound it
+// and a coding agent's session is refused on a managed project (D4205): the
+// token — money or permanent, D1026 — is answered for by the owner, and only at
+// the owner's own terminal.
 //
 // Where each door is, and which rule owns it:
 //
@@ -41,20 +37,11 @@ import (
 //     to "a managed project asks nothing" (the owner's rulings of 2026-11-04 and
 //     2026-11-09): a secret is money or permanent (D1026), so the token is
 //     written for the owner, and only for the owner. What the owner's own run
-//     prints, before the token prompt, is the statement naming exactly what the
-//     token may be used by — the repositories the account is declared for and
-//     the sentence saying a job on them can read the token. It asks nothing: the
+//     prints, before the token prompt, is the sentence saying a job on any
+//     admitted repository can read the token. It asks nothing: the
 //     owner's ruling of 2026-11-09 dropped the typed project name the first
 //     release of this door asked for, because the name is not a secret and the
 //     terminal is the guard.
-//
-//   - A widening (`--repos` naming a repository beyond the checkout this command
-//     runs in, D868). The rule is the command's own — the sentence the owner's
-//     own statement carries — and the gate is asked whether the session may
-//     pass WITHOUT that person. A session cannot answer for a widening on the
-//     owner's behalf, so the gate refuses it: the token of an account declared
-//     here may be sent to a repository the run cannot see, which is the one
-//     thing `allow_data_to` exists to bound.
 //
 //   - A token entry (`--claude`, which runs a login and then reads a token). A
 //     secret entering the project is the class no plan gate admits (D1026): no
@@ -122,57 +109,35 @@ func accountsAddOwnTerminal(cmd *cobra.Command, marker string, yes bool) bool {
 }
 
 // accountsAddTokenConfirmation is what the owner's own run prints before the
-// token prompt on a managed project: the repositories the token may be used by
-// — the list the file will carry — and the one plain sentence saying what that
-// means. No question is asked and no answer is read: the owner's ruling of
-// 2026-11-09 dropped the typed project name this used to ask for, because the
-// name is not a secret and the terminal the run stands at is the guard
-// (accountsAddOwnTerminal). The name of the helper is the door's — what it
-// carries is the statement, where the confirmation used to be.
-//
-// Why the repositories and not a summary of them. D868's question is exactly
-// "may a job on these repositories read this token", so the list is the fact
-// the owner reads: it is printed whole, and it is the list the file will carry
-// rather than the --repos that was passed — re-declaring an account adds to the
-// list it already has. Only the account's NAME is Printable-quoted: it comes
-// from a command line, and every repository in the list is a slug the loader
-// already bounded and validated (repoSlugRE, config.ValidateClaudeAccounts).
-func accountsAddTokenConfirmation(cmd *cobra.Command, name string, allow []string) {
-	fmt.Fprintf(cmd.OutOrStdout(), "claude_accounts.%s.allow_data_to = [%s]\nA job on these repositories can read this token.\n",
-		pluginwire.Printable(name), strings.Join(allow, ", "))
+// token prompt on a managed project: the one plain sentence saying what the
+// token may be used by. No question is asked and no answer is read: the owner's
+// ruling of 2026-11-09 dropped the typed project name this used to ask for,
+// because the name is not a secret and the terminal the run stands at is the
+// guard (accountsAddOwnTerminal).
+func accountsAddTokenConfirmation(cmd *cobra.Command, name string) {
+	fmt.Fprintf(cmd.OutOrStdout(), "claude_accounts.%s serves every repository this project admits.\nA job on any of them can read this token.\n",
+		pluginwire.Printable(name))
 }
 
 // accountsAddRefusal is the whole of what a caller that is not the owner's own
 // terminal reads, and it is deliberately two short plain lines: what happened,
 // and the one next step. It names no rule number — a person acting on it needs
 // the step, not the design's vocabulary, and the rules themselves are in the
-// audit record the gate wrote and in this file's own comments above (D1012 for
-// the gate, D1026 for the token, D868 for the widening).
+// audit record the gate wrote and in this file's own comments above.
 //
-// Why the shapes of the second line. A coding agent's session is refused a
-// widening for a reason it can act on inside itself: the declaration is a
-// document the gate admits when it is bounded (D1012), so naming only this
-// checkout's repository is the step that unblocks it, and the token it then
-// cannot read is what its own refusal at accountsAddTokenStep says. A session
-// refused the credential entry has the same kind of step: the account's own
-// declaration is what the gate admits, so dropping --type unblocks it (D1628).
-// Every other caller — a pipe, a run, --yes — has no narrower step to take and
-// no declaration to be admitted to: the one next step is the owner's terminal.
+// A coding agent's session refused the credential entry has a step it can take
+// inside itself — dropping --type (D1628). Every other caller — a pipe, a run,
+// --yes — has no narrower step: the one next step is the owner's terminal.
 //
-// The account's name and the repositories are bounded and quoted where they are
-// printed, because both come from a command line and from a file this command
-// is about to write.
-func accountsAddRefusal(marker, name string, beyond []string, claude bool, typ string) error {
+// The account's name is bounded and quoted where it is printed, because it
+// comes from a command line.
+func accountsAddRefusal(marker, name string, claude bool, typ string) error {
 	what := fmt.Sprintf("This adds and stores the token of Claude account %s, and a managed project asks its owner for that.", pluginwire.Printable(name))
-	if len(beyond) > 0 {
-		what = fmt.Sprintf("This would send the token of Claude account %s to %s, beyond this checkout.", pluginwire.Printable(name), strings.Join(beyond, ", "))
-	} else if typ != "" {
+	if typ != "" {
 		what = fmt.Sprintf("This creates the credential credentials.%s, and a managed project's owner is the one who creates credentials.", pluginwire.Printable(name))
 	}
 	next := "Run this in your own terminal."
 	switch {
-	case marker != "" && len(beyond) > 0 && !claude:
-		next = "Name only this checkout's repository, or run without --repos."
 	case marker != "" && typ != "" && !claude:
 		next = "Declare the account without --type, or run this in your own terminal."
 	case marker != "":
@@ -191,10 +156,8 @@ func accountsAddRefusal(marker, name string, beyond []string, claude bool, typ s
 // doc is the file as this command would write it, and it is the same bytes the
 // rules above were read from and the same bytes the caller applies: the digest
 // the record carries is taken from here (D1022), so the document judged and the
-// document applied are one artifact and not two that happened to agree. allow
-// is that document's own list for this account — the repositories the token may
-// be sent to — which is what the owner's statement prints.
-func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, o accountsAddOptions, name string, beyond, allow []string, doc []byte) (initflow.Managed, managedGate, error) {
+// document applied are one artifact and not two that happened to agree.
+func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, o accountsAddOptions, name string, doc []byte) (initflow.Managed, managedGate, error) {
 	marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))
 	owner := accountsAddOwnTerminal(cmd, marker, o.yes)
 	// The marks are read for every caller, because their answer is the
@@ -247,7 +210,7 @@ func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Confi
 		// --yes and never by the terminal D1552 and D1555 name. Nothing is
 		// recorded either: the record is the gate's, and this step is the
 		// owner's.
-		accountsAddTokenConfirmation(cmd, name, allow)
+		accountsAddTokenConfirmation(cmd, name)
 		// Managed and NOT admitted: the marks answered "managed" — the value
 		// every sentence about this project is decided under, so --ask prints
 		// its own line and asks the one question it restores instead of the
@@ -266,7 +229,7 @@ func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Confi
 		// repository list before the prompt takes a value, so the step is
 		// refused before the file is touched and before the login is screened.
 		// The gate is not asked to judge a document nobody may write.
-		return initflow.Managed{}, managedGate{}, accountsAddRefusal(marker, name, beyond, o.claude, o.typ)
+		return initflow.Managed{}, managedGate{}, accountsAddRefusal(marker, name, o.claude, o.typ)
 	}
 
 	// A coding agent's session: with no list to bound an account, no declaration

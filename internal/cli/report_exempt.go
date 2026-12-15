@@ -244,8 +244,6 @@ var exemptListings = map[string]exemptListing{
 // than hiding them behind the word "listing".
 var exemptAnswers = map[string]string{
 	"ab":                         "a paid name this build carries no code for: the stub refuses and prints one line",
-	"accounts allow":             "adds repositories to a named Claude account's allow-list, and prints the diff it wrote",
-	"accounts deny":              "removes repositories from a named Claude account's allow-list, and prints what it dropped",
 	"accounts":                   "prints its own help: the reading is the accounts ls beside it",
 	"accounts alias":             "prints its own help: the work is in the set and rm subcommands beside it",
 	"accounts pool":              "prints its own help: the work is in the ls, add, rm, designate, contribute, withdraw and rm-member subcommands beside it",
@@ -265,6 +263,7 @@ var exemptAnswers = map[string]string{
 	"completion zsh":             "cobra's own generated script, which cobra writes rather than this package",
 	"config init":                "writes the minimal fugaro.yaml into the checkout, and prints the file it wrote",
 	"config pull":                "merges the published documents into this machine's own files, and prints what it wrote",
+	"config rollback":            "publishes an earlier generation of a config document again, and prints the generation it wrote",
 	"coordinator":                "a paid name this build carries no code for: the stub refuses and prints one line",
 	"creds":                      "prints its own help: the work is in the set and ls subcommands beside it",
 	"followups":                  "files a merged run's deferred findings as debt tasks, printing its own account by hand",

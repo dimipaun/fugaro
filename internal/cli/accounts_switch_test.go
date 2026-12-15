@@ -418,8 +418,8 @@ func TestAccountsSwitchRefusesATargetItMayNotUse(t *testing.T) {
 	before := switchFile(t)
 	for _, tc := range []struct{ name, to, want string }{
 		{"alias", "reviewer", "claude_account_aliases.reviewer is an alias"},
-		{"undeclared", "nope", "is not an account this config declares"},
-		{"default", "default", "is not an account this config declares"},
+		{"undeclared", "nope", "is not a declared account"},
+		{"default", "default", "is not a declared account"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, errOut, err := execute(t, "accounts", "switch", "team-a", tc.to)
