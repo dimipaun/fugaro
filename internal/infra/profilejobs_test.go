@@ -123,8 +123,11 @@ func TestOneJobPerProfileEntry(t *testing.T) {
 			// with the run's identity), no redaction list for mounts it does not have,
 			// and no FUGARO_CREDENTIALS_SERVED — a run in a profile job is
 			// served by the name it is in, not by a variable (J1).
-			if !reflect.DeepEqual(job.Env, env) {
-				t.Errorf("%s carries %v, want the installation's own environment %v", name, job.Env, env)
+			// plus the stamp of the entry whose image it runs (A1).
+			want := maps.Clone(env)
+			want[ImageNameEnv], want[LegacyImageEntryEnv] = entry, entry
+			if !reflect.DeepEqual(job.Env, want) {
+				t.Errorf("%s carries %v, want the installation's own environment and its stamp: %v", name, job.Env, want)
 			}
 		}
 	}
@@ -358,5 +361,91 @@ func TestProfileJobRetirementsNameThePairTheDocumentDropped(t *testing.T) {
 	declared := []byte(`{"profile_jobs": {` + quote(gone) + `: {"profile": "legacy", "entry": "base", "job": ` + quote(gone) + `}}}`)
 	if rets, err = ProjectJobRetirements(declared, profileJobsStateOf(t, gone)); err != nil || len(rets) != 0 {
 		t.Errorf("the retirement is %+v (err %v); want none for a pair the document declares", rets, err)
+	}
+}
+
+// TestProfileJobsCarryTheEntryStamp: a job whose image the catalog chose
+// carries that entry's name under both stamp names, the same value for one
+// release (D4067).
+//
+// Mutation (run, restore): drop the two stamp assignments in ProfileJobs, and
+// this fails.
+func TestProfileJobsCarryTheEntryStamp(t *testing.T) {
+	jobs, err := ProfileJobs(parseLC(t, profileJobConfig(t)), nil, "fugaro-runs-proj-1234", false)
+	if err != nil || len(jobs) == 0 {
+		t.Fatalf("jobs %d, err %v", len(jobs), err)
+	}
+	for _, j := range jobs {
+		if j.Env[ImageNameEnv] != j.Entry || j.Env[LegacyImageEntryEnv] != j.Entry {
+			t.Errorf("%s stamps %q and %q, want both %q", j.Job, j.Env[ImageNameEnv], j.Env[LegacyImageEntryEnv], j.Entry)
+		}
+	}
+}
+
+// TestProfileJobFallbackStampsTheDefaultEntry: an entry the mapping names that
+// the catalog lacks, or builds from a source, runs the default entry's image,
+// so its stamp is the default's name and not its own.
+//
+// Mutation (run, restore): stamp the job's own entry instead of the selection's
+// in ProfileJobs; the "fast" job then claims an image it does not run.
+func TestProfileJobFallbackStampsTheDefaultEntry(t *testing.T) {
+	const local = m4LocalConfig + projectJobRepoLC + m5Additions + profileJobsProfilesLCBlock + profileJobsMappingLCBlock
+	for name, extra := range map[string]string{
+		"missing": profileJobsTeamDefaultCatalog,
+		"source-built": "image_catalog:\n  entries:\n    - name: team\n      default: true\n      source: { kind: image, image: ghcr.io/dimipaun/aurora-team:2.0 }\n" +
+			"    - name: fast\n      source: { kind: inline, inline: \"FROM scratch\\n\" }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			jobs, err := ProfileJobs(parseLC(t, local+extra), nil, "fugaro-runs-proj-1234", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			j := jobs[gcp.ProfileJobName("standard", "fast")]
+			if j.Job == "" {
+				t.Fatalf("no fast job in %v", slices.Sorted(maps.Keys(jobs)))
+			}
+			if j.Image != "ghcr.io/dimipaun/aurora-team:2.0" || j.Env[ImageNameEnv] != "team" || j.Env[LegacyImageEntryEnv] != "team" {
+				t.Errorf("fast runs %q stamped %q/%q, want the default's image and the name team", j.Image, j.Env[ImageNameEnv], j.Env[LegacyImageEntryEnv])
+			}
+		})
+	}
+}
+
+// TestProfileJobOnTheBaseImageCarriesNoStamp: with no catalog the job runs the
+// base image, which no entry chose: both names are present and empty, as
+// spec.go writes them, so an image's own ENV cannot stand in.
+//
+// Mutation (run, restore): stamp the job's entry name unconditionally; the
+// base job then claims the entry "base" and this fails.
+func TestProfileJobOnTheBaseImageCarriesNoStamp(t *testing.T) {
+	jobs, err := ProfileJobs(parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+profileJobsProfilesLCBlock), nil, "fugaro-runs-proj-1234", false)
+	if err != nil || len(jobs) == 0 {
+		t.Fatalf("jobs %d, err %v", len(jobs), err)
+	}
+	for _, j := range jobs {
+		for _, k := range []string{ImageNameEnv, LegacyImageEntryEnv} {
+			if v, ok := j.Env[k]; !ok || v != "" {
+				t.Errorf("%s: %s = %q (present %v), want present and empty", j.Job, k, v, ok)
+			}
+		}
+	}
+}
+
+// TestProfileJobsShareNoEnvMap: each job owns its map, so a later write to one
+// job's env reaches no other.
+//
+// Mutation (run, restore): assign the shared base map to Env without
+// maps.Clone; the stamps overwrite each other and the write below shows in all.
+func TestProfileJobsShareNoEnvMap(t *testing.T) {
+	jobs, err := ProfileJobs(parseLC(t, profileJobConfig(t)), nil, "fugaro-runs-proj-1234", false)
+	if err != nil || len(jobs) < 2 {
+		t.Fatalf("jobs %d, err %v", len(jobs), err)
+	}
+	names := slices.Sorted(maps.Keys(jobs))
+	jobs[names[0]].Env["PROBE"] = "x"
+	for _, n := range names[1:] {
+		if _, ok := jobs[n].Env["PROBE"]; ok {
+			t.Errorf("%s shares %s's env map", n, names[0])
+		}
 	}
 }
