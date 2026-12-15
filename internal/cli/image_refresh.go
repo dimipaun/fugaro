@@ -715,7 +715,9 @@ func (r *initRun) lockRefreshDoor(ctx context.Context, lc *localcfg.Config, o re
 		return func() {}, nil
 	}
 	r.leaseCommand = "fugaro image refresh"
-	return r.lockTheDoor(ctx, lc)
+	// lockDoor and not lockTheDoor: a refresh runs no Terraform, so it must not
+	// newly need the binary.
+	return r.lockDoor(ctx, lc, true)
 }
 
 func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
