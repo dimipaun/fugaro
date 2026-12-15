@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
-	"github.com/dimipaun/fugaro/internal/initflow"
 )
 
 func newConfigRollbackCmd() *cobra.Command {
@@ -36,7 +35,7 @@ func newConfigRollbackCmd() *cobra.Command {
 				return err
 			}
 			if m := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); m != "" {
-				return userErr("nothing was published: %s", initflow.AgentRefusal(m))
+				return userErr("nothing was published: a coding agent's session (%s is set) cannot roll back; run it in your own terminal", m)
 			}
 			s, err := openCfgSession(ctx, only)
 			if err != nil {
@@ -85,12 +84,16 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 	if err := s.restorable(d, old); err != nil {
 		return userErr("nothing was published: generation %d %s", gen, err)
 	}
+	if err := settingsAccessGate(ctx, s.lc, "fugaro config rollback"); err != nil {
+		return err
+	}
 	cur := vs[0].Generation
 	if cur == gen {
 		fmt.Fprintf(out, "generation %d is already the published %s: nothing to do\n", gen, d.name)
 		return nil
 	}
-	if now, g, err := s.b.ReadMaxStrict(ctx, d.key, d.limit); err == nil && g == cur && bytes.Equal(now, old) {
+	now, g, rerr := s.b.ReadMaxStrict(ctx, d.key, d.limit)
+	if rerr == nil && g == cur && bytes.Equal(now, old) {
 		fmt.Fprintf(out, "the published %s already holds generation %d's content: nothing to do\n", d.name, gen)
 		return nil
 	}
@@ -98,8 +101,20 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 	var newGen int64
 	if d.name == docLayer {
 		l, _ := projectLayerProblems(old, s.lc)
-		if newGen, err = publishLayer(ctx, errOut, s.b, l, executable, nil, layerRecord{}, nil); err != nil {
+		// Conditioned on the generation listed above, so a publisher landing
+		// since is refused as the project path refuses it.
+		var at *layerAt
+		if rerr == nil {
+			if g != cur {
+				return userErr("nothing was published: another publisher changed the %s while this ran; look at it (fugaro config history) and run this again", d.name)
+			}
+			at = &layerAt{old: now, gen: cur, exists: true}
+		}
+		if newGen, err = publishLayer(ctx, errOut, s.b, l, executable, at, layerRecord{}, nil); err != nil {
 			return err
+		}
+		if failed := fanOutLayer(ctx, nil, out, &cloudEnv{lc: s.lc, bucket: s.b}, l, newGen); failed > 0 {
+			return remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run fugaro config publish again", failed))
 		}
 	} else {
 		projectPublishRace(ctx, s.b)
@@ -124,7 +139,10 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 		return nil
 	}
 	d.gen = newGen
-	return s.applyPull(&pullPlan{d: d, ours: d.ours, merged: old}, out)
+	if err := s.applyPull(&pullPlan{d: d, ours: d.ours, merged: old}, out); err != nil {
+		return fmt.Errorf("the %s was published, and this step failed after it: %w", d.name, err)
+	}
+	return nil
 }
 
 // restorable says why this release would not publish data again, without

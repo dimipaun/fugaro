@@ -5,13 +5,18 @@ package cli
 import (
 	"bytes"
 	"context"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // rollbackRig has the project document at two generations: the first as the
@@ -122,12 +127,12 @@ func TestRollbackOfTheProjectDocumentRefusedInAgentSession(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	before := a.r.versions()
 	out, err := a.run("config", "rollback", first, "--document", "project")
-	if err == nil || a.r.versions() != before || !strings.Contains(err.Error()+out, "CLAUDECODE") {
+	if err == nil || a.r.versions() != before || !strings.Contains(err.Error()+out, "CLAUDECODE") || len(err.Error()) > 140 {
 		t.Errorf("rollback in an agent session = %v (versions %d -> %d)\n%s", err, before, a.r.versions(), out)
 	}
 }
 
-func TestRollbackOfTheLayerFollowsD3425(t *testing.T) {
+func TestRollbackOfTheLayerRefusesAnAgentAndNeedsTheExecutableFlag(t *testing.T) {
 	noAgentSession(t)
 	a, _ := newCfgMachines(t)
 	a.use()
@@ -158,5 +163,81 @@ func TestRollbackOfTheLayerFollowsD3425(t *testing.T) {
 	}
 	if !strings.Contains(a.layerText(), "sh build.sh") {
 		t.Errorf("the local layer file was not rolled back:\n%s", a.layerText())
+	}
+}
+
+// layerRollbackRig has the layer at two generations, the second with another
+// build command, and returns the first one's generation and bytes.
+func layerRollbackRig(t *testing.T) (a *cfgMachine, first string, firstDoc string) {
+	t.Helper()
+	noAgentSession(t)
+	a, _ = newCfgMachines(t)
+	a.use()
+	vs, err := a.r.bucket().ListVersions(context.Background(), config.LayerKey)
+	if err != nil || len(vs) != 1 {
+		t.Fatalf("layer versions = %v, %v", vs, err)
+	}
+	firstDoc = a.layerText()
+	a.writeLayer(strings.Replace(firstDoc, "sh build.sh", "sh other.sh", 1))
+	if err := a.publishLayerFile(); err != nil {
+		t.Fatal(err)
+	}
+	return a, itoa64(vs[0].Generation), firstDoc
+}
+
+func TestRollbackRefreshesTheRepositoryCopies(t *testing.T) {
+	a, first, firstDoc := layerRollbackRig(t)
+	f, err := os.OpenFile(a.cfg, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("repos:\n  owner/repo-a: { provider: github }\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	slug, err := task.Slug("github", "owner/repo-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := a.run("config", "rollback", first, "--document", "layer", "--executable-changes"); err != nil {
+		t.Fatalf("rollback: %v\n%s", err, out)
+	}
+	got, _, err := a.r.bucket().Read(context.Background(), config.LayerCopyKey(slug))
+	if err != nil || string(got) != firstDoc {
+		t.Errorf("the repository copy = %q, %v; want the restored layer", got, err)
+	}
+}
+
+func TestRollbackOfTheLayerRefusesABucketThatMovedMeanwhile(t *testing.T) {
+	a, first, _ := layerRollbackRig(t)
+	versions := func() int {
+		v, _ := a.r.bucket().ListVersions(context.Background(), config.LayerKey)
+		return len(v)
+	}
+	before := versions()
+	old := layerPublishRace
+	layerPublishRace = func(ctx context.Context, b *blobx.Bucket) {
+		data, gen, _ := b.Read(ctx, config.LayerKey)
+		_, _ = b.ReplaceIfType(ctx, config.LayerKey, append(data, "# moved\n"...), "application/yaml", gen, data)
+	}
+	t.Cleanup(func() { layerPublishRace = old })
+	out, err := a.run("config", "rollback", first, "--document", "layer", "--executable-changes")
+	if err == nil || !strings.Contains(err.Error(), "another publisher") || versions() != before+1 {
+		t.Errorf("rollback = %v (layer versions %d, want %d)\n%s", err, versions(), before+1, out)
+	}
+}
+
+func TestRollbackAsksTheAccessGate(t *testing.T) {
+	a, first, _ := rollbackRig(t)
+	db := gcpfake.NewRTDB(t)
+	db.Set(budget.PathProject, "belong")
+	db.Set(budget.PathMark, installMark("belong", "fugaro-belong"))
+	db.Set(accesslib.PathNode, accessNodeDoc(userStored(t, settingsAccessRepoUser, accesslib.RoleAdmin, "bitbucket/acme/sandbox")))
+	a.r.edit("max_parallel: 25", "max_parallel: 25\nbudget: { mode: enforce, per_run_usd: 5, firebase_project: "+initProject+", rtdb_url: "+db.URL+" }")
+	userPairAs(t, settingsAccessRepoUser)
+	before := a.r.versions()
+	out, err := a.run("config", "rollback", first, "--document", "project")
+	if err == nil || !strings.Contains(err.Error(), "admin at project scope") || a.r.versions() != before {
+		t.Errorf("a repository-scoped admin's rollback = %v (versions %d -> %d)\n%s", err, before, a.r.versions(), out)
 	}
 }
