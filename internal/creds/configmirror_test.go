@@ -26,7 +26,7 @@ func TestConfigMirrorClientRoundTrip(t *testing.T) {
 	c := &ServicePersonAct{URL: srv.URL, HTTP: srv.Client(), IDToken: func(context.Context) (string, error) { return "id-token", nil }}
 	ans, err := c.ConfigMirror(context.Background(), ConfigMirrorProject, 9, "config: project 9")
 	if err != nil {
-		t.Skipf("the hardened client refuses the test server: %v", err)
+		t.Fatalf("ConfigMirror: %v", err)
 	}
 	if ans.Commit != "abc123" || ans.Branch != "fugaro/config-mirror" {
 		t.Errorf("answer = %+v", ans)

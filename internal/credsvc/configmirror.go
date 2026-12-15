@@ -111,7 +111,7 @@ func (s *Server) configMirror(ctx context.Context, w http.ResponseWriter, caller
 	}
 	if shared.ConfigMirror == nil || shared.ConfigMirror.Repo == "" {
 		refuse("", StatusRequestRefused, ErrorRequestRefused,
-			requestRefused+"the project publishes no config_mirror: publish one with `fugaro project policy publish`")
+			requestRefused+"the project publishes no config_mirror: see `fugaro project policy publish`")
 		return
 	}
 	br, ok := bodyRepoOf(gitprov.KindBitbucket, shared.ConfigMirror.Repo)
@@ -122,7 +122,7 @@ func (s *Server) configMirror(ctx context.Context, w http.ResponseWriter, caller
 	dir := shared.ConfigMirror.Dir
 	if !configMirrorDirOK(dir) {
 		refuse(br.slug, StatusRequestRefused, ErrorRequestRefused,
-			requestRefused+"the published config_mirror folder is not one this act writes: plain segments, never .github or .bitbucket")
+			requestRefused+"the config_mirror folder is not allowed: plain segments, never .github or .bitbucket")
 		return
 	}
 	file = path.Join(dir, file)
@@ -183,6 +183,10 @@ func (s *Server) configMirror(ctx context.Context, w http.ResponseWriter, caller
 	}
 	parent := head
 	if exists {
+		if head == "" {
+			refuse(br.slug, StatusUnavailable, ErrorStateUnavailable, "bitbucket.org did not answer the mirror branch's head")
+			return
+		}
 		cur, err := host.raw(ctx, http.MethodGet, host.repoPath()+"/src/"+url.PathEscape(head)+"/"+escapePath(file), nil)
 		switch {
 		case err == nil && bytes.Equal(cur, content):

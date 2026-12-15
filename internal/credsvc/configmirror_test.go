@@ -253,3 +253,21 @@ func TestMirrorNoReaderFailsClosed(t *testing.T) {
 	resp, body := m.call(t, mirrorReq("layer", 7), m.personToken(testPersonAccount))
 	proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "reads no published")
 }
+
+func TestMirrorRefusesAnEmptyBranchHead(t *testing.T) {
+	m := mirrorSvc(t, "d", layerObjs())
+	m.up.mu.Lock()
+	base := m.up.answer
+	m.up.answer = func(r *http.Request) proxyAnswer {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/refs/branches") && strings.Contains(r.URL.Query().Get("q"), configMirrorBranch) {
+			return proxyAnswer{status: 200, body: []byte(`{"values":[{"name":"` + configMirrorBranch + `","target":{"hash":""}}]}`)}
+		}
+		return base(r)
+	}
+	m.up.mu.Unlock()
+	resp, body := m.call(t, mirrorReq("layer", 7), m.personToken(testPersonAccount))
+	proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "head")
+	if n := len(srcPosts(t, m.up)); n != 0 || len(m.auditLines(t)) != 1 {
+		t.Errorf("%d commits, %d lines", n, len(m.auditLines(t)))
+	}
+}

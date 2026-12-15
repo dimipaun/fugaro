@@ -4,12 +4,14 @@ package credsvc
 // person asks the service to make, with the bundle's narrowest covering token,
 // which never leaves this process.
 //
-// Two acts and nothing else. A starter pushes fugaro.yaml on
+// Three acts and nothing else. A starter pushes fugaro.yaml on
 // fugaro/starter-fugaro-yaml in a repository of the inventory; a state save
 // pushes one file under the published reports_commit folder on
 // fugaro/state-<stamp>, in that block's repository only, which may be outside
-// the inventory. Both are create-only (a branch that exists is never written),
+// the inventory. The first two are create-only (a branch that exists is never written),
 // based on the default branch, and end in a pull request opened or returned.
+// The third, config-mirror (configmirror.go), differs: it commits the published
+// project config and appends to fugaro/config-mirror, opening no pull request.
 // The branch families, the starter's path and the destination of a state save
 // are this file's, not fields of the call.
 //
