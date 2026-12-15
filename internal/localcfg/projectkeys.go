@@ -181,7 +181,7 @@ func (c *Config) WithProjectKeysOf(pub *Config) *Config {
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 		if row, ok := ProjectKeyOf(yamlKeyOf(f)); f.PkgPath == "" && ok && row.Class == ClassProject {
-			v.Field(i).Set(from.Field(i))
+			v.Field(i).Set(cloneRef(from.Field(i)))
 		}
 	}
 	return &out
@@ -191,4 +191,41 @@ func (c *Config) WithProjectKeysOf(pub *Config) *Config {
 func yamlKeyOf(f reflect.StructField) string {
 	name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
 	return name
+}
+
+// cloneRef copies a map or slice so the overlay shares none with pub.
+func cloneRef(v reflect.Value) reflect.Value {
+	switch v.Kind() {
+	case reflect.Map:
+		if v.IsNil() {
+			return v
+		}
+		m := reflect.MakeMapWithSize(v.Type(), v.Len())
+		for it := v.MapRange(); it.Next(); {
+			m.SetMapIndex(it.Key(), it.Value())
+		}
+		return m
+	case reflect.Ptr:
+		if v.IsNil() {
+			return v
+		}
+		n := reflect.New(v.Type().Elem())
+		n.Elem().Set(cloneRef(v.Elem()))
+		return n
+	case reflect.Struct:
+		out := reflect.New(v.Type()).Elem()
+		out.Set(v)
+		for i := 0; i < v.NumField(); i++ {
+			if f := out.Field(i); f.CanSet() {
+				f.Set(cloneRef(v.Field(i)))
+			}
+		}
+		return out
+	case reflect.Slice:
+		if v.IsNil() {
+			return v
+		}
+		return reflect.AppendSlice(reflect.MakeSlice(v.Type(), 0, v.Len()), v)
+	}
+	return v
 }
