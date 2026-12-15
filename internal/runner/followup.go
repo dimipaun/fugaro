@@ -246,6 +246,13 @@ func (r *run) readBaseFile(ctx context.Context, rev, rel string) (string, error)
 // recorded, in one save.
 func (r *run) checkPullRequest(ctx context.Context) error {
 	n := r.spec.PR
+	if n == 0 {
+		// A resume of a pause that had no pull request yet: there is none to
+		// check, and the first push opens it (adoptOpenedPR).
+		r.rec.FollowUp = &runstore.FollowUp{PreviousRun: r.spec.PreviousRun, StartSHA: r.follow.startSHA}
+		r.save(ctx)
+		return nil
+	}
 	repoInfo, err := r.provider.Repository(ctx)
 	if err != nil {
 		return fmt.Errorf("reading the repository: %w", err)
@@ -562,20 +569,23 @@ func (r *run) reportPosted(ctx context.Context, pr gitprov.PR) bool {
 // and nothing but a short note for the last case goes on the pull request.
 func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done bool, err error) {
 	n, branch := r.spec.PR, r.rec.Branch
-	pr, err := r.readPRRetrying(ctx)
-	if err != nil {
-		// Never push to a pull request whose state is unknown.
-		err = fmt.Errorf("reading PR #%d before the push: %w", n, err)
-		r.storeUnposted(ctx, err, records)
-		return false, err
+	var pr gitprov.PRInfo
+	if n > 0 {
+		pr, err = r.readPRRetrying(ctx)
+		if err != nil {
+			// Never push to a pull request whose state is unknown.
+			err = fmt.Errorf("reading PR #%d before the push: %w", n, err)
+			r.storeUnposted(ctx, err, records)
+			return false, err
+		}
+		if pr.State != gitprov.PROpen {
+			r.endUnchanged(ctx, fmt.Sprintf("PR #%d was %s during the run; nothing was pushed", n, pr.State), records)
+			return true, nil
+		}
+		// What finalize changes is the state people see now, which they may
+		// have changed during the run: the report's "was ready" is about it.
+		r.follow.wasReady = !pr.Draft
 	}
-	if pr.State != gitprov.PROpen {
-		r.endUnchanged(ctx, fmt.Sprintf("PR #%d was %s during the run; nothing was pushed", n, pr.State), records)
-		return true, nil
-	}
-	// What finalize changes is the state people see now, which they may
-	// have changed during the run: the report's "was ready" is about it.
-	r.follow.wasReady = !pr.Draft
 	if rej := r.workflowGuard(ctx); rej != nil {
 		return true, r.endRefused(ctx, rej, n, records)
 	}
@@ -592,7 +602,9 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 		reason := fmt.Sprintf("someone pushed to %s during the run; nothing was overwritten", branch)
 		note := "**Fugaro:** " + reason + ". This run's changes were not pushed; start a new follow-up to build on the branch as it is now.\n" +
 			gitprov.ReportMarker(r.rec.RunID) + "\n"
-		if cerr := r.provider.Comment(ctx, gitprov.PR{Number: n, URL: pr.URL}, note); cerr != nil {
+		if n == 0 {
+			// No pull request to carry the note: the record has the reason.
+		} else if cerr := r.provider.Comment(ctx, gitprov.PR{Number: n, URL: pr.URL}, note); cerr != nil {
 			r.d.Log.Warn("posting the note about the refused push failed", "err", r.redact(cerr.Error()))
 		}
 		r.endUnchanged(ctx, reason, records)
@@ -601,6 +613,22 @@ func (r *run) pushFollowUp(ctx context.Context, records []verify.Record) (done b
 	err = fmt.Errorf("pushing %s: %w", branch, err)
 	r.storeUnposted(ctx, err, records)
 	return false, err
+}
+
+// noPRResume reports a resumed run whose pause had no pull request: it
+// continues the branch and opens the pull request at its first push.
+func (r *run) noPRResume() bool { return r.follow != nil && r.spec.PR == 0 }
+
+// adoptOpenedPR turns a no-PR resume into a follow-up of the pull request it
+// just opened, so the rest of finalize treats it like any other.
+func (r *run) adoptOpenedPR(ctx context.Context, pr gitprov.PR) {
+	r.spec.PR = pr.Number
+	r.follow.pr.URL, r.follow.wasReady = pr.URL, !pr.Draft
+	r.rec.PR = &runstore.PRRef{Number: pr.Number, URL: pr.URL}
+	r.rec.FollowUp.PR = pr.Number
+	r.save(ctx)
+	r.noteRegistryPRURL(pr.URL)
+	r.noteChangeSetMember(ctx, pr)
 }
 
 // readPRRetrying reads the follow-up's pull request, retrying a failure
