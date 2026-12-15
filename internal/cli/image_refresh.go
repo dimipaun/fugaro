@@ -717,7 +717,12 @@ func (r *initRun) lockRefreshDoor(ctx context.Context, lc *localcfg.Config, o re
 	r.leaseCommand = "fugaro image refresh"
 	// lockDoor and not lockTheDoor: a refresh runs no Terraform, so it must not
 	// newly need the binary.
-	return r.lockDoor(ctx, lc, true)
+	unlock, err := r.lockDoor(ctx, lc, true)
+	if err != nil {
+		// As written: the stop message would carry the refusal past a line.
+		return nil, &refusedAsIs{err}
+	}
+	return unlock, nil
 }
 
 func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
@@ -796,7 +801,7 @@ func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 	r.setProject(p.lc)
 	unlock, err := r.lockRefreshDoor(ctx, p.lc, o)
 	if err != nil {
-		return refreshStopped(1, nil, o, err)
+		return err
 	}
 	defer unlock()
 	// The spec of the door this refresh runs under: installSpec is

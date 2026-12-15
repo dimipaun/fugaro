@@ -1430,6 +1430,25 @@ func (r *initRun) lockDoor(ctx context.Context, lc *localcfg.Config, lease bool)
 	return func() { unlock(); r.releaseUpdateLease(ctx) }, nil
 }
 
+// repoLock is the repository door's lock: a plan takes the workdirs only, a
+// forget and a real run take the lease too.
+func (r *initRun) repoLock() func(context.Context, *localcfg.Config) (func(), error) {
+	if r.o.planOnly {
+		return r.lockPlanOnly
+	}
+	return r.lockTheDoor
+}
+
+// lockPlanOnly is the door of a plan: the workdirs and no lease, but an agent
+// whose published view could not be read is refused as at every other door,
+// not planned from its own file.
+func (r *initRun) lockPlanOnly(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	if r.agentViewErr != nil {
+		return nil, r.agentViewErr
+	}
+	return r.lockRoots(ctx, lc.GCPProject)
+}
+
 // noteHeldLease says, when an update holds the project's lease, that a publish
 // made now applies at the update's next run. It waits for nothing and any
 // failure to look is silence: the line is a courtesy, not a gate.
@@ -6656,11 +6675,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// runInit.lockWorkdirs states.
 	if !embedded {
 		// A plan writes nothing, so it takes the workdirs and no lease (R14).
-		lock := r.lockTheDoor
-		if o.planOnly {
-			lock = func(ctx context.Context, lc *localcfg.Config) (func(), error) { return r.lockRoots(ctx, lc.GCPProject) }
-		}
-		unlock, err := lock(ctx, lc)
+		unlock, err := r.repoLock()(ctx, lc)
 		if err != nil {
 			return err
 		}

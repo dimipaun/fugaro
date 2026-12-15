@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update,apply
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -16,9 +17,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
-// TestEveryLockWorkdirsCallerTakesTheLease: lockRoots is the one caller of
-// lockWorkdirs, so a door that locks the workdirs cannot skip the lease (R22).
-func TestEveryLockWorkdirsCallerTakesTheLease(t *testing.T) {
+// TestNoCallerLocksWorkdirsOutsideLockRoots: lockRoots is the one caller of
+// lockWorkdirs. It says nothing of the lease: a plan and lockDoor(false) reach
+// lockRoots without one on purpose (R14).
+func TestNoCallerLocksWorkdirsOutsideLockRoots(t *testing.T) {
 	fset := token.NewFileSet()
 	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
 	if err != nil {
@@ -162,5 +164,94 @@ func TestImageRefreshNamesItselfAsTheLeaseHolder(t *testing.T) {
 	defer unlock()
 	if h, _, ok := leaseOf(t, r); !ok || h.Command != "fugaro image refresh" {
 		t.Errorf("the lease holder is %+v (there=%v)", h, ok)
+	}
+}
+
+// TestConvergeDoorsAreRefusedAtTheDoorBesideALease: accounts add and rm and
+// repos add are refused beside another machine's update before they read the
+// catalog or build a spec, and without the "applies at its next update" line a
+// lease-free door would print.
+func TestConvergeDoorsAreRefusedAtTheDoorBesideALease(t *testing.T) {
+	refused := func(t *testing.T, out, errOut string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(ErrorText(err), "builder-7 (pid 4211) holds the update lease") {
+			t.Fatalf("the door ran beside an update: %v\n%s%s", err, out, errOut)
+		}
+		if strings.Contains(out+errOut, "applies at its next update") {
+			t.Errorf("the door took no lease and only noted the update:\n%s%s", out, errOut)
+		}
+	}
+	t.Run("accounts add and rm", func(t *testing.T) {
+		r := newAddRig(t)
+		r.installationState(t)
+		r.save(t)
+		r.add(t, "team-a",)
+		otherMachine(t, r.initRig, heldBy)
+		ownerAtTheTerminal(t)
+		out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "team-b",)
+		refused(t, out, errOut, err)
+		out, errOut, err = executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+		refused(t, out, errOut, err)
+	})
+	t.Run("project repos add", func(t *testing.T) {
+		r := enrolRig(t)
+		otherMachine(t, r.initRig, heldBy)
+		out, errOut, err := r.enrol(t, enrolRepo)
+		refused(t, out, errOut, err)
+	})
+}
+
+// TestRepoDoorTakesTheLeaseExceptForAPlan: --plan-only takes the workdirs and
+// no lease, so another machine's update does not refuse it and none is
+// written; --forget and a real run are refused beside one.
+func TestRepoDoorTakesTheLeaseExceptForAPlan(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	other := otherMachine(t, r, heldBy)
+	_ = other
+	plan := rigEngine(t, r, &initOptions{yes: true, planOnly: true})
+	unlock, err := plan.r.repoLock()(t.Context(), plan.lc)
+	if err != nil {
+		t.Fatalf("a plan was refused beside an update: %v", err)
+	}
+	unlock()
+	if h, _, ok := leaseOf(t, r); !ok || h != heldBy {
+		t.Errorf("the plan touched the lease: %+v (there=%v)", h, ok)
+	}
+	for _, o := range []*initOptions{{yes: true, forget: true}, {yes: true}} {
+		e := rigEngine(t, r, o)
+		if unlock, err := e.r.repoLock()(t.Context(), e.lc); err == nil {
+			unlock()
+			t.Errorf("%+v took its locks beside another machine's update", *o)
+		}
+	}
+}
+
+// TestAPlanFromAnAgentWithNoPublishedViewIsRefused: a plan takes no lease and
+// still refuses an agent whose published view could not be read.
+func TestAPlanFromAnAgentWithNoPublishedViewIsRefused(t *testing.T) {
+	r, _ := applyWorld(t)
+	e := rigEngine(t, r, &initOptions{yes: true, planOnly: true})
+	e.r.agentViewErr = userErr("the published project config could not be read; run fugaro update in your own terminal")
+	if unlock, err := e.r.repoLock()(t.Context(), e.lc); err == nil {
+		unlock()
+		t.Fatal("a plan went on from the agent's own file")
+	}
+}
+
+// TestImageRefreshLeaseRefusalIsOneShortLine: the refusal is printed as
+// written, under 140 characters, with its cause kept.
+func TestImageRefreshLeaseRefusalIsOneShortLine(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	otherMachine(t, r, heldBy)
+	e := rigEngine(t, r, &initOptions{yes: true})
+	_, err := e.r.lockRefreshDoor(t.Context(), e.lc, refreshOptions{})
+	var as *refusedAsIs
+	if !errors.As(err, &as) {
+		t.Fatalf("the refusal is %T, want refusedAsIs", err)
+	}
+	if got := ErrorText(err); len(got) > 140 || !strings.Contains(got, "holds the update lease") {
+		t.Errorf("the refusal is %q", got)
 	}
 }
