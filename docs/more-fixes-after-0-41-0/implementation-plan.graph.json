@@ -5,11 +5,11 @@
  "nodes": [
   {
    "id": "A1",
-   "title": "a profile job whose image the catalog chose carries that entry's stamp, under both names",
+   "title": "a profile job carries the stamp of the catalog entry whose image it runs, under both names",
    "run": null,
    "version": null,
    "tier": "small",
-   "size": 1.5,
+   "size": 2,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -22,7 +22,11 @@
      "internal/infra/testdata/installation-budget-job.tfvars.json",
      "internal/infra/testdata/installation-coordinator.tfvars.json",
      "internal/infra/testdata/installation-eu.tfvars.json",
-     "internal/infra/testdata/installation-viewers.tfvars.json"
+     "internal/infra/testdata/installation-viewers.tfvars.json",
+     "internal/infra/tf/testdata/golden/installation-accounts.plan.json",
+     "internal/infra/tf/testdata/golden/installation-coordinator.plan.json",
+     "internal/infra/tf/testdata/golden/installation-eu.plan.json",
+     "internal/infra/tf/testdata/golden/installation-viewers.plan.json"
     ]
    }
   },
