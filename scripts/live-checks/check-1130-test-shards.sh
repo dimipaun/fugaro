@@ -28,8 +28,11 @@
 #               [--always <a,b>] [--dry-run]
 #             --dry-run prints the plan and calls NOTHING.
 # Needs:      bash, mktemp, python3, fugaro. Knobs: CHECK1130_WAIT_SECONDS
-#             (default 7200, per run, all three run at once) and
-#             CHECK1130_POLL_SECONDS (default 60).
+#             (default 7200, whole seconds of at least 1; the three runs run at
+#             once but are waited for one after another, each with its own
+#             budget, so the worst case is 3 x WAIT_SECONDS) and
+#             CHECK1130_POLL_SECONDS (default 60, at least 1). The pre-launch
+#             shard check reads `name:` lines of fugaro.yaml, not only shards.
 # Where:      the installation and repository you name, NEVER `belong`.
 # Costs:      three paid runs, each bounded by the repository's per-run cap.
 #             Nothing else is written; the runs' pull requests stay yours to close.
@@ -38,13 +41,15 @@
 #             CURSOR_AGENT, AI_AGENT); its own test drives it against a fake
 #             `fugaro`, with no cloud and no run.
 # Output:     progress on stderr, ONE block on stdout whose last line is
-#             `CHECK 1130 RESULT: PASS|FAIL|UNVERIFIED (exit N)`: 0 PASS, 1 FAIL,
+#             `CHECK 1130 RESULT: PASS|FAIL|INCOMPLETE (exit N)`: 0 PASS, 1 FAIL,
 #             2 stopped before it measured, 3 ran to the end with a row UNVERIFIED.
 set -Eeuo pipefail
 
-{ set +x; } 2>/dev/null
 XTRACE=no
+case "${-:-}" in *x*) XTRACE=yes ;; esac
 case "${SHELLOPTS:-}" in *xtrace*) XTRACE=yes ;; esac
+case "${BASHOPTS:-}" in *xtrace*) XTRACE=yes ;; esac
+{ set +x; } 2>/dev/null
 
 PROG=${0##*/}
 say() { printf '%s: %s\n' "$PROG" "$*" >&2; }
@@ -52,6 +57,7 @@ say() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 CHECKOUT="" DOCS_FILE="" SHARD="" SHARD_FILE="" ENV_PAIR="" ENV_SHARD="" ALWAYS="" DRY_RUN=""
 WAIT_SECONDS=${CHECK1130_WAIT_SECONDS:-7200}
 POLL_SECONDS=${CHECK1130_POLL_SECONDS:-60}
+case "$WAIT_SECONDS$POLL_SECONDS" in *[!0-9]* | "") WAIT_SECONDS=bad ;; esac
 SCRATCH=""
 FACTS=""
 ABORT=""
@@ -67,7 +73,7 @@ finish() {
   trap - EXIT
   [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
   local v
-  [ -z "$ABORT" ] || { status=2; fact stopped FAIL "$ABORT"; }
+  [ -z "$ABORT" ] || { status=2; fact stopped STOPPED "$ABORT"; }
   v=$(verdict "$FACTS")
   if [ "$status" = 0 ]; then
     case "$v" in PASS) status=0 ;; FAIL) status=1 ;; *) status=3 ;; esac
@@ -77,6 +83,7 @@ finish() {
     [ -n "$key" ] || continue
     printf '  %-10s %-11s %s\n' "$key" "$state" "$detail"
   done <<<"$FACTS"
+  case "$status" in 2 | 3) v=INCOMPLETE ;; esac
   printf 'CHECK 1130 RESULT: %s (exit %s)\n' "$v" "$status"
   exit "$status"
 }
@@ -94,6 +101,8 @@ for marker in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT 
   [ -z "${!marker:-}" ] || found="${found}${found:+, }$marker"
 done
 [ -z "$found" ] || stop "this shell carries $found, so it is a coding agent's session, and no agent runs any step of Check 1130: it launches paid runs. Run it yourself: bash scripts/live-checks/check-1130-test-shards.sh --checkout <a checkout> ..."
+[ "$WAIT_SECONDS" != bad ] && [ "$WAIT_SECONDS" -ge 1 ] && [ "$POLL_SECONDS" -ge 1 ] ||
+  stop "CHECK1130_WAIT_SECONDS and CHECK1130_POLL_SECONDS must be whole numbers of at least 1"
 [ "$XTRACE" = no ] || stop "this shell is tracing (bash -x); run it without -x: bash scripts/live-checks/check-1130-test-shards.sh ..."
 
 usage="Usage: bash scripts/live-checks/check-1130-test-shards.sh --checkout <a checkout> --docs-file <path> --shard <name> --shard-file <path> --env <NAME=VALUE> --env-shard <name> [--always <a,b>] [--dry-run]"
@@ -129,10 +138,12 @@ for t in mktemp python3 fugaro; do command -v "$t" >/dev/null 2>&1 || stop "Chec
 YAML=$CHECKOUT/fugaro.yaml
 [ -f "$YAML" ] || stop "$CHECKOUT carries no fugaro.yaml, so it is not a repository this check reads"
 grep -Eq '^version:[[:space:]]*2([[:space:]]|$)' "$YAML" || stop "$YAML is not version 2: Check 1130 runs on a repository whose fugaro.yaml is version 2 with shards"
+set -f
 for s in $SHARD $ENV_SHARD ${ALWAYS//,/ }; do
   case "$s" in *[!A-Za-z0-9_-]*) stop "'$s' is not a shard name (letters, digits, _ and -)" ;; esac
   grep -Eq "name:[[:space:]]*['\"]?$s['\"]?[[:space:]]*\$" "$YAML" || stop "$YAML names no shard '$s': Check 1130 launches paid runs, so it reads the names before it does"
 done
+set +f
 
 if [ -n "$DRY_RUN" ]; then
   say "plan: no fugaro is called, nothing is launched"

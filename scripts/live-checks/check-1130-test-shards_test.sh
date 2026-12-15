@@ -131,7 +131,7 @@ run_case() {
 exec_case() {
   rc=0
   out=$(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE -u CURSOR_AGENT -u AI_AGENT $case_env \
-    FAKE_DIR=$dir FAKE_LOG=$dir/log FAKE_SEEN=$work/seen PATH="$fakebin:$PATH" CHECK1130_WAIT_SECONDS=0 CHECK1130_POLL_SECONDS=1 \
+    FAKE_DIR=$dir FAKE_LOG=$dir/log FAKE_SEEN=$work/seen PATH="$fakebin:$PATH" CHECK1130_WAIT_SECONDS=${case_wait:-1} CHECK1130_POLL_SECONDS=${case_poll:-1} \
     bash "$script" "$@" 2>"$dir/err") || rc=$?
 }
 
@@ -275,6 +275,39 @@ test_dry_run() {
   expect_contains "$(cat "$dir/err")" "PAID RUN 3" dry-run
 }
 
+test_xtrace() {
+  run_case xtrace
+  good
+  rc=0
+  out=$(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE -u CURSOR_AGENT -u AI_AGENT \
+    FAKE_DIR=$dir FAKE_LOG=$dir/log FAKE_SEEN=$work/seen PATH="$fakebin:$PATH" \
+    bash -x "$script" "${args[@]}" 2>/dev/null) || rc=$?
+  expect_status "$rc" 2 xtrace
+  expect_contains "$out" "INCOMPLETE (exit 2)" xtrace
+  [ ! -s "$dir/log" ] || fail "xtrace: a fugaro call was made"
+}
+
+test_bad_wait_knobs() {
+  run_case bad-knobs
+  good
+  local v
+  for v in 0 -1 abc; do
+    case_wait=$v exec_case "${args[@]}"
+    expect_status "$rc" 2 "bad-knobs wait $v"
+  done
+  case_wait=1 case_poll=0 exec_case "${args[@]}"
+  expect_status "$rc" 2 "bad-knobs poll 0"
+  [ ! -s "$dir/log" ] || fail "bad-knobs: a fugaro call was made"
+}
+
+test_glob_shard_name() {
+  run_case glob
+  good
+  exec_case --checkout "$work/repo" --docs-file docs/x.md --shard '*' --shard-file api/x.go --env REGION=eu --env-shard web
+  expect_status "$rc" 2 glob
+  [ ! -s "$dir/log" ] || fail "glob: a fugaro call was made"
+}
+
 # CHECK_TEST_SHARD="i/n" runs every n-th test starting at i, CHECK_TEST_ONLY=name that one alone.
 t() {
   if [ -n "${CHECK_TEST_ONLY:-}" ]; then
@@ -301,6 +334,9 @@ t test_v1
 t test_unnamed_shard
 t test_missing_flag
 t test_dry_run
+t test_xtrace
+t test_bad_wait_knobs
+t test_glob_shard_name
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures failure(s)" >&2
