@@ -36,6 +36,15 @@ import (
 // answered by "run fugaro update".
 const CatalogBuild = "catalog-build"
 
+// ConfigMirror is the other step that is not a stage: the credentials service's
+// commit of the published project config to the mirror repository (D4099). A
+// publish that could not mirror owes it; it changes no infrastructure and takes
+// no lease (R14).
+const ConfigMirror = "config-mirror"
+
+// ResourceConfigMirror is the change a failed mirror records.
+const ResourceConfigMirror = "config-mirror"
+
 // Kind is what a Change is keyed by.
 type Kind string
 
@@ -391,5 +400,5 @@ func Order(names []string) []string {
 // KnownStep reports whether name is a step this build can run: an initflow
 // stage or CatalogBuild.
 func KnownStep(name string) bool {
-	return name == CatalogBuild || slices.Contains(initflow.Names(), name)
+	return name == CatalogBuild || name == ConfigMirror || slices.Contains(initflow.Names(), name)
 }

@@ -23,6 +23,7 @@ import (
 
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/agentenv"
+	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
@@ -1378,7 +1379,7 @@ func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(),
 // or the project's published documents and change no infrastructure, so they
 // may run beside an update, which pinned the generations it applies. A step
 // this table does not name takes the lease.
-var leaseFreeSteps = map[string]bool{initflow.Layer: true, initflow.Policy: true, "config-mirror": true}
+var leaseFreeSteps = map[string]bool{initflow.Layer: true, initflow.Policy: true, apply.ConfigMirror: true}
 
 // stepsNeedLease reports whether any of names is off the lease-free list.
 func stepsNeedLease(names []string) bool {

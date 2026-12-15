@@ -1474,6 +1474,7 @@ func TestAgentMayEnrol(t *testing.T) {
 
 	t.Run("policy publish", func(t *testing.T) {
 		f := newProjectFixture(t, "")
+		withStorageEndpoint(t, f)
 		f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 		t.Setenv("CLAUDECODE", "1")
 
