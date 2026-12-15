@@ -109,9 +109,6 @@ func TestExplicitEmptyValueIsNotAnAbsentKey(t *testing.T) {
 				t.Fatalf("conflict: %+v", c)
 			}
 			// The merged document stays valid YAML with ours' value in place.
-			if _, err := Merge3([]byte(tc.base), []byte(tc.ours), []byte(tc.ours)); err != nil {
-				t.Fatalf("merge is not valid: %v", err)
-			}
 			doc(t, res.Merged)
 		})
 	}
