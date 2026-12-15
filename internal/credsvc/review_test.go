@@ -356,28 +356,32 @@ func implicitReviewRow() ReviewJobAccount {
 
 // profilelessPolicyDoc is the document a project that declares no profile
 // publishes, with its accounts block DERIVED rather than spelled out:
-// projectpolicy.DeriveAccounts over no profiles and one repos entry naming the
-// default account is exactly what `fugaro project policy publish` writes for
-// such a project — the block is the union of what the profiles name (nothing
-// here) and what the repositories' own claude_accounts name, kept where the
-// project_secrets entry that decides the default token's project-wide copy
-// reaches the repository.
+// projectpolicy.DeriveOwnAccounts over the project_secrets entry that decides
+// the default token's project-wide copy is exactly what `fugaro project policy
+// publish` writes for such a project — the block is the default account's own
+// record, the repositories that entry reaches, and no profile or repository
+// list widens it (D3800/D3805).
+//
+// entry is the repository the project_secrets entry names; "" writes no entry
+// at all, which is a project whose accounts block names nothing.
 //
 // It is derived here because that derivation is the U2 answer this test pins:
 // a project with no profiles admits the default account to a repository by the
 // accounts block its own publish writes, and a test that spelled the block
 // itself would pass while publish wrote nothing.
-func profilelessPolicyDoc(t *testing.T, allowRepos []string, entry string, accounts ...string) string {
+func profilelessPolicyDoc(t *testing.T, allowRepos []string, entry string) string {
 	t.Helper()
-	block, err := projectpolicy.DeriveAccounts(nil, nil,
-		map[string]config.ProjectSecret{
+	var secrets map[string]config.ProjectSecret
+	var repos map[string]projectpolicy.RepoAccount
+	if entry != "" {
+		secrets = map[string]config.ProjectSecret{
 			config.ClaudeAccountSecret(config.DefaultClaudeAccount): {AllowDataTo: []string{entry}},
-		},
-		map[string]projectpolicy.RepoAccount{
-			entry: {Provider: gitprov.KindGitHub, Accounts: accounts},
-		})
+		}
+		repos = map[string]projectpolicy.RepoAccount{entry: {Provider: gitprov.KindGitHub}}
+	}
+	block, err := projectpolicy.DeriveOwnAccounts(nil, secrets, repos)
 	if err != nil {
-		t.Fatalf("the fixture's own local config is not one DeriveAccounts accepts: %v", err)
+		t.Fatalf("the fixture's own local config is not one DeriveOwnAccounts accepts: %v", err)
 	}
 	written, err := json.Marshal(block)
 	if err != nil {
@@ -412,10 +416,10 @@ func profilelessPolicyDoc(t *testing.T, allowRepos []string, entry string, accou
 // U2's answer, and what the positive case is derived from: no profile has to
 // exist for the policy to admit the default account to a repository. What
 // admits it is the accounts block `fugaro project policy publish` derives for a
-// project that declares none — the repository's own repos.<owner/name>
-// .claude_accounts naming the default account — read as the admission
-// (admittedAccounts): the account's own record and the project's own
-// allow-list, and since T2 nothing else (R1, F2).
+// project that declares none — the default account's own record, the
+// repositories the project_secrets entry that decides its project-wide copy
+// reaches — read as the admission (admittedAccounts): the account's own record
+// and the project's own allow-list, and since T2 nothing else (R1, F2).
 //
 // Mutation (run, restored): read the deployment's row alone (serve the call by
 // ra.Account without asking admittedAccounts). The two refused cases below are
@@ -445,7 +449,7 @@ func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 	}
 
 	t.Run("the policy admits the default account to the repository", func(t *testing.T) {
-		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, testRepoPath, config.DefaultClaudeAccount))
+		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, testRepoPath))
 		resp, body := call(t, s)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the implicit review job's caller was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
@@ -465,8 +469,9 @@ func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 	})
 	t.Run("the accounts block names no account", func(t *testing.T) {
 		// The deployment's row is in place and the accounts block the project
-		// publishes names nothing: an empty admission is not the row's.
-		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, testRepoPath))
+		// publishes names nothing (no project_secrets entry, so no account of
+		// the block's own): an empty admission is not the row's.
+		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, ""))
 		resp, body := call(t, s)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
@@ -483,10 +488,10 @@ func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 	})
 	t.Run("the accounts block offers the default account to another repository", func(t *testing.T) {
 		// The accounts block names the default account and does not offer it
-		// here: the block is what projectpolicy.DeriveAccounts wrote for the
+		// here: the block is what projectpolicy.DeriveOwnAccounts wrote for the
 		// project's OTHER repository, and the project's own allow-list names
 		// both, so the admission is empty for this one.
-		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo, testOtherRepo}, testOtherRepoPath, config.DefaultClaudeAccount))
+		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo, testOtherRepo}, testOtherRepoPath))
 		resp, body := call(t, s)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)

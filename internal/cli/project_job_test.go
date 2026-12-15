@@ -1293,7 +1293,7 @@ func newProjectJobProviderKeyFixture(t *testing.T) *projectJobFixture {
 // provider key is a value of the account axis of its OWN, so
 //
 //   - a policy that publishes it derives an accounts entry keyed by it
-//     (projectpolicy.DeriveAccounts) and by nothing beside it — the axis value
+//     (projectpolicy.DeriveOwnAccounts) and by nothing beside it — the axis value
 //     is the admission unit, so one value for two credentials would leave a
 //     repository admitted to a key its job is not the one for;
 //   - the deployer builds the profile's job for it (internal/infra's
@@ -1313,11 +1313,7 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the fixture's local config does not parse: %v", err)
 	}
-	profiles := map[string]projectpolicy.Profile{}
-	for name, pr := range lc.Profiles {
-		profiles[name] = projectpolicy.Profile{JobProfile: pr}
-	}
-	accounts, err := projectpolicy.DeriveAccounts(profiles, lc.ClaudeAccounts, lc.ProjectSecrets, nil)
+	accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
 	if err != nil {
 		t.Fatalf("a profile naming the provider key derived no block: %v", err)
 	}
@@ -1325,8 +1321,11 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 	if !ok {
 		t.Fatalf("the derived accounts block = %v, want an entry keyed by %s: the value is the admission unit the credentials service intersects a repository's child with", accounts, config.ProviderKeyAccount)
 	}
-	if want := []string{"github/acme/app"}; !slices.Equal(entry.Reach(), want) {
-		t.Errorf("accounts.%s.allow_data_to = %v, want %v (the naming profile's own list)", config.ProviderKeyAccount, entry.Reach(), want)
+	// The provider key's reach is every repository the project enrolls: its
+	// credential is the credentials service's own, held once for the project,
+	// and no profile list narrows it (D3804).
+	if want := []string{"github/acme/app", "github/acme/other"}; !slices.Equal(entry.Reach(), want) {
+		t.Errorf("accounts.%s.allow_data_to = %v, want %v (every enrolled repository)", config.ProviderKeyAccount, entry.Reach(), want)
 	}
 	if _, sentinel := accounts[config.AnthropicKeyAccount]; sentinel {
 		t.Errorf("the derived block carries %s as well as %s: one axis value for two credentials is one repository admitted to a key its job is not the one for", config.AnthropicKeyAccount, config.ProviderKeyAccount)

@@ -363,11 +363,9 @@ func providerRequired(at string) error {
 // rules that hold a profile listing accounts to it are validProfileAccounts':
 // every listed account is an account the policy defines, and no Anthropic API
 // key is mounted beside them (D4). The subset rule that once paired a profile's
-// own allow_repos with the accounts it serves is decided by strict: the read
-// path has dropped it (D3805), and the write path — the publisher's gate and the
-// `project profile` guard — keeps it one more release, because the release
-// behind still refuses the whole node over one such pair (D3801, F6).
-func validProfiles(profiles map[string]Profile, accounts map[string]Account, strict bool) error {
+// own allow_repos with the accounts it serves is gone from both paths (D4191),
+// so nothing here reads the profile's list against the account's.
+func validProfiles(profiles map[string]Profile, accounts map[string]Account) error {
 	if len(profiles) == 0 {
 		// A block that carries nothing defines nothing — not even the profile
 		// every workflow defaults to. Leaving the key out is how a policy says
@@ -491,7 +489,7 @@ func validProfiles(profiles map[string]Profile, accounts map[string]Account, str
 		}
 		// The accounts the profile serves, judged last: a name the block does
 		// not define is a job whose account nothing describes.
-		if err := validProfileAccounts(at, pr, accounts, strict); err != nil {
+		if err := validProfileAccounts(at, pr, accounts); err != nil {
 			return err
 		}
 	}
@@ -691,16 +689,12 @@ func sortedProfileNames(entries map[string]json.RawMessage) []string {
 // publish` would refuse can never be deployed as one nobody can select.
 //
 // accounts is the policy's accounts block, derived from the same local config
-// by the same function publish uses (DeriveAccounts): a caller that passed an
-// empty one would make every profile listing an account fail the membership
-// rule below, with a sentence about a policy that was never published, on a
-// `fugaro update` that has the account in hand.
-//
-// It is the WRITE path (strict), so it keeps the subset rule this release has
-// already dropped from the read path (D3805): a caller here is about to land or
-// deploy a profile the release behind would refuse whole over one such pair.
+// by the same function publish uses (DeriveOwnAccountsAdmitting): a caller that
+// passed an empty one would make every profile listing an account fail the
+// membership rule below, with a sentence about a policy that was never
+// published, on a `fugaro update` that has the account in hand.
 func CheckProfiles(profiles map[string]Profile, accounts map[string]Account) error {
-	return validProfiles(profiles, accounts, true)
+	return validProfiles(profiles, accounts)
 }
 
 // CheckBitbucketProfileRepos is validBitbucketProfileRepos for the same kind of

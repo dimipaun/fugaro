@@ -1215,8 +1215,11 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// the node is built, so the sentence names the file rather than the node.
 	// The profiles are then judged against the block by the node's own rules
 	// (checkPolicyBytes decodes the document this function returns), which is
-	// where the subset rule fires: a profile admitting a repository one of its
-	// accounts does not cover is refused before anything is written.
+	// the membership rule alone: a profile naming an account the block does not
+	// define is refused before anything is written. The write-side subset rule
+	// is gone (D4191), so a profile admitting a repository one of its accounts
+	// does not reach publishes: a profile is a job, and the account's own record
+	// is the whole of its reach (D3800/D3805).
 	// The project's allow_repos is handed to the derivation: an account whose
 	// allow_data_to is a workspace pattern (D3937) is published as the
 	// provider-qualified pattern the allow-list qualifies its owner with (D3934,
@@ -1228,6 +1231,15 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	if err != nil {
 		return nil, nil, false, userErr("%v", err)
 	}
+	// An account whose own reach came out empty is left off the block above (a
+	// policy's accounts entry may not be empty), so it must leave every profile
+	// that names it too: the node's membership rule refuses a profile naming an
+	// account the block does not define, and a job whose account nothing
+	// describes is what it refuses for (F21). The line names the fix, and the
+	// publish never stalls on it — the account is one the operator can still
+	// serve by enrolling a repository.
+	profiles, unserved := lc.DropUnservedProfileAccounts(profiles, accounts)
+	warns = append(warns, unserved...)
 	// The Bitbucket block is derived the same way and for the same reason: it
 	// is the operator's project_secrets.bitbucket-token.allow_data_to, and no
 	// command writes it by hand (D473, D493). It is derived whether or not a

@@ -704,9 +704,9 @@ profiles:
 		lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+c.lc)
 		// The accounts block the deployer judges the profiles against is
 		// derived from the same config, exactly as ProjectJobs derives it.
-		accounts, err := projectpolicy.DeriveAccounts(profilesAsPolicy(lc.Profiles), lc.ClaudeAccounts, lc.ProjectSecrets, nil)
+		accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
 		if err != nil {
-			t.Fatalf("%s: DeriveAccounts: %v", c.name, err)
+			t.Fatalf("%s: DeriveOwnAccounts: %v", c.name, err)
 		}
 		want := projectpolicy.CheckProfiles(profilesAsPolicy(lc.Profiles), accounts)
 		if want == nil {
@@ -1255,7 +1255,7 @@ func TestProjectJobsLeaveAKeyCredentialOut(t *testing.T) {
 	// the same config: a key credential keeps its claude_accounts entry, whose
 	// allow_data_to is the reach its key may be sent to (D1670) — the rule here
 	// drops a job and never the account.
-	accounts, err := projectpolicy.DeriveAccounts(profilesAsPolicy(lc.Profiles), lc.ClaudeAccounts, lc.ProjectSecrets, nil)
+	accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1470,8 +1470,10 @@ profiles:
 // credential, which is the one place a shared job must not fail.
 //
 // The configs here never reach ProjectJobs: publish and init derive the
-// accounts block through projectpolicy.DeriveAccounts, which refuses an
-// account no repository may use before any job is built. This pins the
+// accounts block through projectpolicy.DeriveOwnAccounts, which leaves an
+// account no repository may use off the block, and the writer leaves it off
+// every profile naming it in the same sweep (DropUnservedProfileAccounts), so
+// the job this backstop refuses is never built. This pins the
 // backstop itself — the rule that keeps the mount and the container from
 // drifting apart — and it names the block the operator has to edit, which
 // differs by account: claude_accounts for a named one, project_secrets for the
@@ -1535,10 +1537,10 @@ profiles:
 // for (D1422): no Claude account anywhere, and its reviews still have a job.
 //
 // The profile writes its own allow_repos because it lists an account (D3), and
-// the sentinel's published list is derived from exactly that list, kept where
-// project_secrets.anthropic-api-key reaches the repositories
-// (projectpolicy.anthropicKeySlugs) — so the key's own reach is written here
-// too, or DeriveAccounts refuses the empty list it would publish.
+// the sentinel's published list is the project_secrets.anthropic-api-key entry
+// it is narrowed by (DeriveOwnAccountsAdmitting, F4) — so the key's own reach
+// is written here too, or the derive leaves the key off the block and the
+// writer leaves it off the profile that names it.
 const anthropicKeyProfileLC = `project_secrets:
   anthropic-api-key: { allow_data_to: [acme/webapp] }
 profiles:
@@ -1642,9 +1644,9 @@ profiles:
 			// The service's half, over the same installation: the policy node
 			// publish derives from this local config, judged by the one function
 			// that turns the axis into admitted accounts.
-			accounts, err := projectpolicy.DeriveAccounts(profilesAsPolicy(lc.Profiles), lc.ClaudeAccounts, lc.ProjectSecrets, nil)
+			accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
 			if err != nil {
-				t.Fatalf("DeriveAccounts over the test's own config: %v", err)
+				t.Fatalf("DeriveOwnAccounts over the test's own config: %v", err)
 			}
 			p := &projectpolicy.Policy{Version: projectpolicy.Version, Profiles: profilesAsPolicy(lc.Profiles), Accounts: accounts}
 			admitted := credsvc.ReviewJobAccountsFor(p, "proj-1234")

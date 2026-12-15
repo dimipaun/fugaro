@@ -221,6 +221,13 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
+	// An account whose own reach came out empty is left off the block above and
+	// off every profile that names it (F21, D4191): the membership rule refuses
+	// a profile naming an account the block does not define, and no job is
+	// deployed for an account nothing describes. The line the drop would print
+	// is the publish's to print — the same config reaches both doors, and the
+	// publish is where the operator's edit is judged.
+	profiles, _ = lc.DropUnservedProfileAccounts(profiles, accounts)
 	if err := projectpolicy.CheckProfiles(profiles, accounts); err != nil {
 		return nil, userErr("%v", err)
 	}
@@ -244,7 +251,10 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 	}
 	out := make(map[string]ProjectJob, len(lc.Profiles))
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		pr := lc.Profiles[name]
+		// The filtered profile, so an account with no reach gets no job of its
+		// own: the axis below is the profile's own claude_accounts, and one
+		// name the drop took off it is one job not deployed.
+		pr := profiles[name].JobProfile
 		// A carried profile's job is the installation's own (projectJobs'
 		// header): nothing is composed for it, and CheckProfiles above has
 		// already judged the profile for the policy that keeps it.
