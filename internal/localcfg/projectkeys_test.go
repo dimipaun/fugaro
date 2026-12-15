@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/printer"
 	"go/token"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -179,9 +180,12 @@ func fillConfigValue(v reflect.Value) {
 }
 
 // TestNoProjectKeyHoldsASecret is U4's fence: no key published to every
-// operator may hold a secret value, only the name of one.
+// operator may hold a secret value, only the name of one. It looks inside the
+// package's own struct types too, since a record's field holds a value as well
+// as a top-level key does.
 func TestNoProjectKeyHoldsASecret(t *testing.T) {
 	fields := configFieldSources(t)
+	structs := packageStructs(t)
 	for _, row := range ProjectKeys {
 		if row.Class != ClassProject {
 			continue
@@ -190,22 +194,161 @@ func TestNoProjectKeyHoldsASecret(t *testing.T) {
 		if !ok {
 			continue
 		}
-		if m := secretHeldRE.FindString(src.comment); m != "" {
-			t.Errorf("%s is the project's but its comment says it holds a secret value (%q); a field that holds one is personal (U4)", row.Key, m)
-		}
-		if namesASecret(src.name, src.typ) && scalarShape(src.expr) {
-			t.Errorf("%s is the project's, its name or type %s names a secret, and its type is a plain scalar: a secret value has no home in a published document (U4)", row.Key, src.typ)
+		for path, p := range secretProblems(row.Key, src, structs, 0) {
+			if _, ok := notSecretValues[path]; !ok {
+				t.Error(p)
+			}
 		}
 	}
 }
 
+// notSecretValues are nested fields whose name says secret and whose value is
+// not one.
+var notSecretValues = map[string]string{
+	"batch.Secrets":              "secret resource names, never values (design §1.6)",
+	"budget.FirebaseAPIKey":      "a web key restricted to Identity Toolkit and Secure Token, public by design",
+	"budget.TokenSigner":         "the signer account's address",
+	"mailbox.KeychainItem":       "the name of an OS keychain item, never its value",
+	"workspace_pin.AssertionKey": "the member-held key assertions are verified against, a pin",
+}
+
+// TestSecretCheckCatchesPlantedFields proves the check above can fail: an API
+// key field, one worded around the verb, and a token inside a named record.
+func TestSecretCheckCatchesPlantedFields(t *testing.T) {
+	const planted = `package p
+type Up struct {
+	Token string
+}
+type Cfg struct {
+	// OpenAIKey is the API key the runs send to the provider.
+	OpenAIKey string ` + "`yaml:\"openai_key\"`" + `
+	// Upstream carries the bearer token sent with each call.
+	Upstream map[string]Up ` + "`yaml:\"upstream\"`" + `
+	// Region is where the installation lives.
+	Region string ` + "`yaml:\"region\"`" + `
+}
+`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "p.go", planted, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	structs := map[string]*ast.StructType{}
+	var cfg *ast.StructType
+	for _, d := range file.Decls {
+		for _, sp := range d.(*ast.GenDecl).Specs {
+			ts := sp.(*ast.TypeSpec)
+			structs[ts.Name.Name] = ts.Type.(*ast.StructType)
+			if ts.Name.Name == "Cfg" {
+				cfg = structs["Cfg"]
+			}
+		}
+	}
+	got := map[string]int{}
+	for _, f := range cfg.Fields.List {
+		src := fieldSource{name: f.Names[0].Name, comment: f.Doc.Text(), expr: f.Type, typ: f.Names[0].Name}
+		got[f.Names[0].Name] = len(secretProblems(f.Names[0].Name, src, structs, 0))
+	}
+	if got["OpenAIKey"] == 0 || got["Upstream"] == 0 {
+		t.Errorf("a planted secret field passed the check: %v", got)
+	}
+	if got["Region"] != 0 {
+		t.Errorf("a plain field was flagged: %v", got)
+	}
+}
+
+// secretProblems is what is wrong with one field published to every operator:
+// a comment that says it holds a secret value, or a secret-named plain scalar,
+// in the field or in a struct of this package it holds.
+func secretProblems(key string, src fieldSource, structs map[string]*ast.StructType, depth int) map[string]string {
+	out := map[string]string{}
+	if m := secretHeldRE.FindString(src.comment); m != "" {
+		out[key] = (key + " is the project's but its comment says it holds a secret value (" + m + "); a field that holds one is personal (U4)")
+	}
+	if namesASecret(src.name, src.typ) && scalarShape(src.expr) {
+		out[key] = (key + " is the project's, its name or type " + src.typ + " names a secret, and its type is a plain scalar: a secret value has no home in a published document (U4)")
+	}
+	if depth > 4 {
+		return out
+	}
+	for _, name := range namedTypes(src.expr) {
+		st, ok := structs[name]
+		if !ok {
+			continue
+		}
+		for _, f := range st.Fields.List {
+			for _, n := range f.Names {
+				var buf bytes.Buffer
+				_ = printer.Fprint(&buf, token.NewFileSet(), f.Type)
+				inner := fieldSource{name: n.Name, typ: buf.String(), comment: f.Doc.Text(), expr: f.Type}
+				for k, v := range secretProblems(key+"."+n.Name, inner, structs, depth+1) {
+					out[k] = v
+				}
+			}
+		}
+	}
+	return out
+}
+
+// namedTypes are the identifiers a type expression is built from, other than
+// the builtin scalars.
+func namedTypes(e ast.Expr) []string {
+	switch x := e.(type) {
+	case *ast.StarExpr:
+		return namedTypes(x.X)
+	case *ast.ArrayType:
+		return namedTypes(x.Elt)
+	case *ast.MapType:
+		return namedTypes(x.Value)
+	case *ast.Ident:
+		return []string{x.Name}
+	}
+	return nil
+}
+
+// packageStructs reads every struct type the package declares in its own
+// non-test files.
+func packageStructs(t *testing.T) map[string]*ast.StructType {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]*ast.StructType{}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		for _, d := range file.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok {
+				continue
+			}
+			for _, sp := range gd.Specs {
+				if ts, ok := sp.(*ast.TypeSpec); ok {
+					if st, ok := ts.Type.(*ast.StructType); ok {
+						out[ts.Name.Name] = st
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
 // secretHeldRE matches the ways a comment states that the value itself is in
-// the field, and not the ways the tree already states the opposite — the
-// credentials block's "whose secret value this file never holds", the tokens'
-// "each token's value in the service's bundle and nowhere else", the mailbox's
-// "the config holds the NAME of the OS keychain item the key lives at". A
-// secret named by a key is fine; a secret value held by one is not.
-var secretHeldRE = regexp.MustCompile(`(?i)\b(holds?|carries|stores|keeps|contains)\s+(the\s+|a\s+|an\s+|its\s+|this\s+|each\s+|every\s+|their\s+|one\s+)*(secret|token|password|passphrase|credential)s?\b`)
+// the field or sent with it, and not the ways the tree already states the
+// opposite — the credentials block's "whose secret value this file never
+// holds", the tokens' "each token's value in the service's bundle and nowhere
+// else", the mailbox's "the config holds the NAME of the OS keychain item the
+// key lives at". A secret named by a key is fine; a secret value held by one is
+// not. Other words may sit between the verb and the secret word, but not a
+// sentence end.
+var secretHeldRE = regexp.MustCompile(`(?i)\b(holds?|carries|stores|keeps|contains)\b[^.\n]{0,40}?\b(secret|token|password|passphrase|credential|api[ _]key)s?\b`)
 
 // fieldSource is one Config field as it is written in the source.
 type fieldSource struct {
@@ -283,12 +426,13 @@ func namesASecret(name, typ string) bool {
 	return secretNameRE.MatchString(name + " " + typ)
 }
 
-var secretNameRE = regexp.MustCompile(`(?i)(secret|token|password|passphrase|credential)`)
+var secretNameRE = regexp.MustCompile(`(?i)(secret|token|password|passphrase|credential|key)`)
 
 // scalarShape is whether a type is a string, or a container of one — the shape
-// a secret value would be held in. A named type is not: the tree's
-// secret-shaped keys hold a record (config.ProjectSecret,
-// config.BitbucketToken) whose value lives in a secret store. Nor is a switch:
+// a secret value would be held in. A named type is not here: its own fields
+// are checked by secretProblems, and the tree's secret-shaped keys hold a
+// record (config.ProjectSecret, config.BitbucketToken) whose value lives in a
+// secret store. Nor is a switch:
 // `personal_workspace_tokens` names tokens and holds a bool.
 func scalarShape(e ast.Expr) bool {
 	switch x := e.(type) {

@@ -114,7 +114,7 @@ var ProjectKeys = []ConfigKey{
 	{"user", ClassPersonal, "the person this machine's runs are launched by"},
 	{"commit_name", ClassPersonal, "the name this machine's runs author their commits with"},
 	{"commit_email", ClassPersonal, "the address this machine's runs author their commits with"},
-	{"max_parallel", ClassPersonal, "the person's own launch cap, counted against the installation's active runs"},
+	{"max_parallel", ClassProject, "the launch cap every machine defaults to, which the shared file already publishes when a machine sets none"},
 	{"endpoints", ClassPersonal, "this machine's test and fake overrides"},
 	{"base_branch", ClassProject, "the project's default base branch, which the policy node already carries"},
 	{"followup", ClassProject, "the accounts whose comments a follow-up acts on, and the public-repository rule"},
