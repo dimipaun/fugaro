@@ -7881,9 +7881,10 @@ run this from it: without one the command refuses and names
 is mapped and never built — the first image build is billable and it is
 `fugaro image build <entry>`'s — and the map step starts from the map the
 published node holds, so enrolling one repository cannot take another's
-mapping away. A repository the allow-list does not admit is refused until
-`--allow-list-only` admits it, and `fugaro update` after this deletes nothing. Nothing here asks a run to finish, and nothing
-rewrites what a run in flight holds.
+mapping away. Without a checkout, a repository the allow-list does not
+admit is refused until `--allow-list-only` admits it. The next
+`fugaro update` deletes none of the jobs it deployed. Nothing here asks a
+run to finish, and nothing rewrites what a run in flight holds.
 
 On Bitbucket the starter's pull request is opened with the installation's own
 bitbucket-token secret — the repository's own container, or the project-wide
