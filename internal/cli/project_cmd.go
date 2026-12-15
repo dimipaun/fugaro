@@ -228,6 +228,11 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		return err
 	}
 	out := cmd.OutOrStdout()
+	if agent != "" && !o.delete {
+		if err := agentPolicyView(ctx, lc, out); err != nil {
+			return err
+		}
+	}
 	// emptyAllowListConfirmed is whether this run's one empty-allow-list
 	// confirmation has been answered, so a retry of the write loop does not ask
 	// the operator the same question again.
