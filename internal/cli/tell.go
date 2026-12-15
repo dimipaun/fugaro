@@ -14,7 +14,6 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -252,11 +251,10 @@ func tellFlagsList(flags []string) string {
 //
 // Which account that is comes from the run itself and not from the policy's
 // shape: the job its launch recorded (runstore.Launch.Job), placed by the
-// published policy exactly as a launch places it (projectJobOfRecord). A run on
-// a shared project job reads its messages through that job account's
-// whole-tokens/ grant (gcp.ProjectTokenBucketCondition, the widening plan task
-// 3.2 deploys); a run on its own repository's job reads them through the
-// slug-scoped gcp.TokenBucketCondition its root writes (modules/workflow/sa.tf,
+// published policy. A run on a profile job holds no bucket grant by design (it
+// reads through the credentials service) and is sent without a check; a run on
+// its own repository's job reads its messages through the slug-scoped
+// gcp.TokenBucketCondition its root writes (modules/workflow/sa.tf,
 // job_tokens). Pairing the run with its own job is the whole content of the
 // check: a read another account holds is a read of a run this one is not, and
 // the runner would find no message while the record went on saying it accepts
@@ -298,6 +296,9 @@ func tellTokenGrant(ctx context.Context, env *cloudEnv, s *runstore.Store, slug,
 		unchecked(err)
 		return nil
 	}
+	if want.profileJob {
+		return nil
+	}
 	svc, err := storage.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Storage)...)
 	if err != nil {
 		unchecked(err)
@@ -316,9 +317,9 @@ func tellTokenGrant(ctx context.Context, env *cloudEnv, s *runstore.Store, slug,
 }
 
 // tellTokenRead is the binding this run's messages are read through: the
-// condition the binding has to carry, and — for a shared project job, whose
-// condition names no repository and so no account — the title and member that
-// say whose binding it is. A per-repository read needs neither: its expression
+// condition the binding has to carry, and — where it names no repository and so
+// no account — the title and member that say whose binding it is. A
+// per-repository read needs neither: its expression
 // names the slug, and every job account of that repository holds it under a
 // title of its own (the workflow variants differ in the title's saID and in
 // nothing else), so the expression is the account scope here.
@@ -326,12 +327,15 @@ func tellTokenGrant(ctx context.Context, env *cloudEnv, s *runstore.Store, slug,
 // missing and fix are the refusal's own two sentences about it, so that a
 // person reads which read is missing and which command writes it.
 type tellTokenRead struct {
+	profileJob bool // a profile job's account holds no bucket grant: it reads through the credentials service, so there is nothing to judge
 	expression string
 	title      string // "" for a per-repository read, whose expression already scopes it
 	member     string // the member whose binding this is, likewise ""
 	missing    string
 	fix        string
 }
+
+var errTellRetiredJob = errors.New("this run was on a retired job")
 
 // tellTokenReadFor is that read, worked out from the job the run's launch
 // recorded. A launch nothing records — a run that never launched, or a
@@ -342,8 +346,6 @@ type tellTokenRead struct {
 // A review-only variant's account is not derived here (credsvc owns that name),
 // and does not need to be: a run whose recipe has no coder stage carries no
 // accepting block, and tell refuses it before this (F24).
-var errTellRetiredJob = errors.New("this run was on a retired job")
-
 func tellTokenReadFor(ctx context.Context, env *cloudEnv, s *runstore.Store, slug, bucket string) (tellTokenRead, error) {
 	l, _, err := recordedLaunch(ctx, s)
 	if err != nil {
@@ -359,14 +361,7 @@ func tellTokenReadFor(ctx context.Context, env *cloudEnv, s *runstore.Store, slu
 	}
 	if found && pol != nil {
 		if _, _, ok := runner.ProfileJobOfPolicy(pol, job); ok {
-			member := "serviceAccount:" + identitywire.ProfileJobAccount(env.lc.GCPProject)
-			return tellTokenRead{
-				expression: gcp.ProjectTokenBucketCondition(bucket),
-				title:      gcp.ProjectTokenBucketConditionTitle(identitywire.ProfileJobAccountID),
-				member:     member,
-				missing:    "no read of tokens/ for " + member + ", the account of the profile job " + job + " this run launched on",
-				fix:        "The installation's project jobs have not been re-applied since the budget token moved under tokens/: an operator runs fugaro update",
-			}, nil
+			return tellTokenRead{profileJob: true}, nil
 		}
 		if _, _, _, ok := runner.ProjectJobOfPolicy(pol, job); ok {
 			return tellTokenRead{}, errTellRetiredJob
