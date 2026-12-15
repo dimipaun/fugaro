@@ -489,10 +489,6 @@ func TestDocsProjectClaudeAccountsOneCommand(t *testing.T) {
 	// are checked together: dropping the bullet leaves §3's cross-reference
 	// pointing at nothing.
 	lc := &localcfg.Config{ClaudeAccounts: map[string]config.ClaudeAccount{"acme-team": {}}}
-	if projectWideAccepted(lc, config.ClaudeOAuthTokenPrefix+"acme-team") {
-		t.Error("projectWideAccepted accepted a named account whose allow_data_to names no repository: §2's bullet about a hand-stored named token is stale, and §3's cross-reference with it")
-	}
-	lc.ClaudeAccounts["acme-team"] = config.ClaudeAccount{AllowDataTo: []string{"acme/webapp"}}
 	if !projectWideAccepted(lc, config.ClaudeOAuthTokenPrefix+"acme-team") {
 		t.Error("projectWideAccepted refused a named account that names a repository: §2's bullet about a hand-stored named token is stale, and §3's cross-reference with it")
 	}

@@ -215,7 +215,7 @@ func TestSecretsLeftSplitsTheChain(t *testing.T) {
 	t.Cleanup(func() { selfCommand = old })
 	e := &initEngine{r: &initRun{o: &initOptions{}}, lc: &localcfg.Config{Name: "aurora"}}
 	lf := (&secretsStage{e: e, tg: &secretTarget{repo: "acme/app", wanted: []string{"claude-oauth-token"}}}).Left()
-	want := []string{"claude setup-token", "fugaro secrets set claude-oauth-token --repo acme/app"}
+	want := []string{"claude setup-token", "fugaro secrets set claude-oauth-token"}
 	if fmt.Sprint(lf.Commands) != fmt.Sprint(want) {
 		t.Fatalf("commands = %q, want %q", lf.Commands, want)
 	}

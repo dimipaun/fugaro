@@ -1903,7 +1903,7 @@ func TestProjectSecretContainers(t *testing.T) {
 		{"project_secrets entry with an empty list", "project_secrets:\n  bitbucket-token: { allow_data_to: [] }\n", nil},
 		{"provider with no list", noListProviderLC, []string{"no-list-key"}},
 		{"provider with a list", providerLC, []string{"openrouter-api-key", "other-key"}},
-		{"named account with a list", accounts, []string{"claude-oauth-token-acme-personal"}},
+		{"every declared account, whatever its written list", accounts, []string{"claude-oauth-token-acme-nobody", "claude-oauth-token-acme-personal"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
