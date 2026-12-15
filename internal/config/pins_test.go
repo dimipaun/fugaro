@@ -469,7 +469,7 @@ func TestCraftModelOnAnAccessThatDoesNotAdmitTheRepoRefused(t *testing.T) {
 	craft := func(access string) []CraftModel {
 		return []CraftModel{{Craft: CraftCoder, Model: "claude-sonnet-5-5", Access: access}}
 	}
-	// A provider's allow_data_to no longer narrows it (D4200): the pool, the
+	// A provider's allow_data_to no longer narrows it (D4202): the pool, the
 	// credential and the built-in vertex all admit the repository.
 	for _, access := range []string{"shared", "acme", CredentialVertex, "unheld"} {
 		if ps := CheckCraftAccess(craft(access), docs); len(ps) != 0 {

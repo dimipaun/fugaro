@@ -3674,7 +3674,7 @@ func spelledMember(members []string, name string) string {
 
 // validProviders holds the providers block to the rules internal/config holds
 // the same document to in fugaro.yaml (ValidateModelProviders). A provider's
-// allow_data_to is read and ignored, so a null one is not refused (D4200).
+// allow_data_to is read and ignored, so a null one is not refused (D4202).
 func validProviders(raw json.RawMessage, providers map[string]Provider) error {
 	// A provider named twice is one provider to this reader (the map keeps the
 	// last entry), and the entry it keeps is the whole of what that provider

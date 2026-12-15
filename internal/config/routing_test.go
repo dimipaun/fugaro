@@ -101,9 +101,9 @@ func TestRoutingRefusesAGlob(t *testing.T) {
 	}
 }
 
-// TestRoutingRefusesOpenrouterWithoutAllowDataTo: the route resolves whatever
+// TestRoutingClaimRules: the route resolves whatever
 // the provider's allow_data_to says (D4208); only the claim rules remain.
-func TestRoutingRefusesOpenrouterWithoutAllowDataTo(t *testing.T) {
+func TestRoutingClaimRules(t *testing.T) {
 	switchOn := &Routing{Claude: &RoutingClaude{Via: RouteOpenRouter, Models: []string{canonicalClaude}}}
 	// Written as a list, and as the explicit wildcard: both resolve.
 	for _, allow := range [][]string{{"*"}, {"edgeappinc/fugarosandbox"}} {

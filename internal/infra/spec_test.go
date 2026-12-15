@@ -1561,7 +1561,7 @@ func TestWorkflowSecretCannotShadowProviderSecret(t *testing.T) {
 }
 
 // The job names every provider, each with allow_data_to cut to that one
-// repository, which older runners still read (D4200).
+// repository, which older runners still read (D4202).
 func TestProvidersEnvInTheJobIsCutToTheRepo(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+providerLC)
 	lc := in.LC.Providers["openrouter"]

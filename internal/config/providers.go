@@ -190,7 +190,7 @@ func (p ModelProvider) Matches(model string) bool {
 
 // AllowsData is true for every repository: a provider serves whatever the
 // project's allow_repos admits, and a written allow_data_to is read and
-// ignored (F11, D4200). The field stays for readers of older releases.
+// ignored (F11, D4202). The field stays for readers of older releases.
 func (p ModelProvider) AllowsData(repo string) bool {
 	return true
 }

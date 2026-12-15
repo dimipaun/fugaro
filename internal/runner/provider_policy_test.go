@@ -267,9 +267,6 @@ func refusedBeforeAnyCall(t *testing.T, g *gw, want ...string) {
 }
 
 func TestNoCallBeforeRefusal(t *testing.T) {
-	t.Run("repository not in allow_data_to", func(t *testing.T) {
-		refusedBeforeAnyCall(t, providerGW(t, providerPinned(t), "acme/other"), "allow_data_to", "agent.models.coder", "acme/app")
-	})
 	t.Run("no provider claims the model", func(t *testing.T) {
 		g := providerGW(t, providerPinned(t), "acme/app")
 		g.deps.Providers = nil
@@ -294,10 +291,6 @@ func TestNoCallBeforeRefusal(t *testing.T) {
 		cfg := strings.Replace(providerPinned(t), "auth: api-key", "auth: vertex", 1)
 		refusedBeforeAnyCall(t, providerRun(t, cfg, "observe", "", nil, "acme/app"), "budget.mode enforce")
 	})
-	t.Run("the repository's own allowed_models names an unapproved provider model", func(t *testing.T) {
-		cfg := gwConfig(t, "") + "budget:\n  allowed_models: [" + sonnet + ", " + haiku + ", " + deepseek + "]\n"
-		refusedBeforeAnyCall(t, providerGW(t, cfg, "acme/other"), "budget.allowed_models[2]", "allow_data_to")
-	})
 	t.Run("the owner's allow-list does not carry it", func(t *testing.T) {
 		g := providerGW(t, providerPinned(t), "acme/app")
 		// The ceiling the job carries names the routes too (fugaro update
@@ -311,27 +304,6 @@ func TestNoCallBeforeRefusal(t *testing.T) {
 		g.deps.Spend = ceilingOf(t, runner.BudgetModeEnv, "enforce", runner.MaxRunUSDEnv, "5",
 			runner.AllowedModelsEnv, sonnet+","+haiku, runner.ModelProvidersEnv, string(raw))
 		refusedBeforeAnyCall(t, g, "agent.models.coder", "allowed_models from ceiling")
-	})
-}
-
-// TestAllowDataToStillGatesProviderRoutes (plan Task 2.1, Review Focus 8; the
-// plan files it under internal/gateway, where it cannot live: internal/gateway
-// has no repository identity at all and never reads allow_data_to -- the gate
-// is the runner's provider-policy check, enforced before any call, and this
-// file is where the rest of that check is tested). D2 stores keys
-// project-wide, and this pins that it changes nothing about which
-// repositories' code a provider route may carry: the data-policy gate is
-// unchanged, and a key mounted in a shared job is still no permission.
-func TestAllowDataToStillGatesProviderRoutes(t *testing.T) {
-	t.Run("a repository the list does not name is refused", func(t *testing.T) {
-		refusedBeforeAnyCall(t, providerGW(t, providerPinned(t), "acme/other"), "allow_data_to", "acme/app")
-	})
-	t.Run("a repository the list names runs", func(t *testing.T) {
-		g := providerGW(t, providerPinned(t), "acme/app")
-		rec, err := g.run(t, implement("feature"), review("ship", 0))
-		if err != nil || rec.Status != runstore.StatusSucceeded {
-			t.Fatalf("rec = %+v, err = %v", rec, err)
-		}
 	})
 }
 
@@ -351,16 +323,6 @@ func TestUnclaimedClaudeSeniorRefused(t *testing.T) {
 	if _, _, ok := config.ProviderFor(g.deps.Providers, claimedSenior); ok {
 		t.Fatal("the control fixture claims the ID: it is not a control")
 	}
-}
-
-// TestClaimedClaudeSeniorAllowDataToRefused pins the first of the two
-// refusals a claim must not erode (Review Focus 12, the security story): a
-// route that names the Claude ID grants passage through the claim rule and
-// nothing else. The owner's allow_data_to still decides whose code may be
-// sent there, for the claimed senior exactly as for the coder.
-func TestClaimedClaudeSeniorAllowDataToRefused(t *testing.T) {
-	g := claimedRun(t, claimedPinned(t), "enforce", "50", nil, "acme/other")
-	refusedClaimedRun(t, g, "allow_data_to", "agent.models.reviewer", "agent.models.coder", "acme/app")
 }
 
 // TestClaimedClaudeSeniorOAuthRefused pins the second: a claim buys a provider

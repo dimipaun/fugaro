@@ -1592,10 +1592,9 @@ func providerNamed(r *http.Request) (string, string) {
 // The canonical name is the pairing's own (the scope's Repos table, D1066) and
 // never anything the call says; the project's allow_repos admits it by pattern
 // (projectpolicy.AdmitRepo), and the git provider's segment is dropped
-// (projectpolicy.RepoName) because a provider's allow_data_to names a
-// repository as owner/name. A repository the allow-list does not admit is refused.
+// (projectpolicy.RepoName). A repository the allow-list does not admit is refused.
 //
-// The provider's own allow_data_to no longer narrows it (D4200).
+// The provider's own allow_data_to no longer narrows it (D4202).
 //
 // It is the one predicate the provider route and the offering both read, so a
 // key the route refuses is a key the cascade never offers and the two cannot
