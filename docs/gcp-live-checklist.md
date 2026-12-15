@@ -29766,7 +29766,7 @@ bash scripts/live-checks/check1182.sh publish --project <sandbox> --mirror <git 
 bash scripts/live-checks/check1182.sh restore --project <sandbox> --mirror <git url>
 ```
 
-- **publish.** Sets `governance.stage_budget.fix` (0.35; `CHECK1182_BUDGET` overrides) at the project layer and runs `fugaro apply`. The layer moves to a new generation, `apply` says it mirrored that generation, `fugaro/config-mirror` gains exactly one commit (or is created), and its head commit names the generation and holds the value. **The failure is a missing line, a missing branch, any other commit count, or a head commit naming another generation or lacking the value.**
+- **publish.** Sets `governance.stage_budget.fix` (0.35; `CHECK1182_BUDGET` overrides) at the project layer and runs `fugaro apply` (it stops, exit 2, if the key is already set there, so restore undoes only this write). The layer moves to a new generation, `apply` says it mirrored that generation, `fugaro/config-mirror` gains exactly one commit (or is created), and its head commit names the generation and holds the value. **The failure is a missing line, a missing branch, any other commit count, or a head commit naming another generation or lacking the value.**
 - **restore.** Unsets the key and applies: one more commit, naming the new generation, with the value gone.
 
 It refuses a project naming `belong` and a coding agent's session. The block ends `CHECK 1182 RESULT: PASS|FAIL|INCOMPLETE (exit N)`: 0 PASS, 1 FAIL, 2 a guard stop. It cannot see a pull request: confirm by eye that none was opened.

@@ -112,13 +112,15 @@ newest_gen() {
 }
 
 # mirror_commits DIR: commits on the mirror branch, or "absent" when the branch does not exist yet.
+# ls-remote exits 2 for no match: any other failure is not "absent", it stops the check.
 mirror_commits() {
+  local rc=0
+  git ls-remote --exit-code --heads "$MIRROR" "$BRANCH" >"$scratch/ls.out" 2>"$scratch/ls.err" || rc=$?
+  if [ "$rc" = 2 ]; then echo absent; return 0; fi
+  [ "$rc" = 0 ] || return 1
   rm -rf "$scratch/$1"
-  if git clone --quiet --branch "$BRANCH" --single-branch "$MIRROR" "$scratch/$1" 2>/dev/null; then
-    git -C "$scratch/$1" rev-list --count HEAD
-  else
-    echo absent
-  fi
+  git clone --quiet --branch "$BRANCH" --single-branch "$MIRROR" "$scratch/$1" 2>"$scratch/ls.err" || return 1
+  git -C "$scratch/$1" rev-list --count HEAD
 }
 
 mirror_has() { # mirror_has DIR GEN: the head commit names GEN and its layer file holds VALUE (or lacks KEY when restoring)
@@ -131,7 +133,11 @@ mirror_has() { # mirror_has DIR GEN: the head commit names GEN and its layer fil
 
 mode=--no-apply
 [ -z "$DRY" ] || mode=--dry-run
-if [ "$STEP" = publish ]; then run set fugaro settings set "$KEY" "$VALUE" --layer project --dry-run; else run set fugaro settings unset "$KEY" --layer project --dry-run; fi
+if [ "$STEP" = publish ]; then
+  run set fugaro settings set "$KEY" "$VALUE" --layer project --dry-run --json
+  [ "$RC" != 0 ] || python3 -c 'import json,sys; sys.exit(1 if json.load(open(sys.argv[1])).get("old") else 0)' "$scratch/set.out" ||
+    stop "$KEY is already set at the project layer: unset it first, so restore undoes only what this check wrote"
+else run set fugaro settings unset "$KEY" --layer project --dry-run; fi
 [ "$RC" = 0 ] || stop "the --dry-run of $KEY was refused: $(out set | tr '\n' ' ' | head -c 200)"
 if [ -n "$DRY" ]; then
   say "dry run: nothing was written"
@@ -142,7 +148,7 @@ if [ -n "$DRY" ]; then
 fi
 
 g0=$(newest_gen) || stop "config history could not be read: $(tr '\n' ' ' <"$scratch/hist.err" | head -c 200)"
-c0=$(mirror_commits before)
+c0=$(mirror_commits before) || stop "the mirror could not be read: $(tr '\n' ' ' <"$scratch/ls.err" | head -c 200)"
 if [ "$STEP" = publish ]; then run set fugaro settings set "$KEY" "$VALUE" --layer project "$mode"; else run set fugaro settings unset "$KEY" --layer project "$mode"; fi
 [ "$RC" = 0 ] || stop "settings $STEP of $KEY failed: $(out set | tr '\n' ' ' | head -c 200)"
 run apply fugaro apply
@@ -150,7 +156,7 @@ if [ "$RC" = 0 ]; then fact apply PASS "the change was published"; else fact app
 g1=$(newest_gen) || stop "config history could not be read: $(tr '\n' ' ' <"$scratch/hist.err" | head -c 200)"
 if [ "$g1" -gt "$g0" ]; then fact generation PASS "the layer moved to generation $g1 (was $g0)"; else fact generation FAIL "no new layer generation ($g0 -> $g1)"; fi
 if out apply | grep -Eq "mirrored the layer, generation $g1\$"; then fact says PASS "apply said it mirrored generation $g1"; else fact says FAIL "apply did not say it mirrored the layer at generation $g1: $(out apply | tr '\n' ' ' | head -c 160)"; fi
-c1=$(mirror_commits after)
+c1=$(mirror_commits after) || stop "the mirror could not be read after the publish: $(tr '\n' ' ' <"$scratch/ls.err" | head -c 200)"
 if [ "$c1" = absent ]; then
   fact branch FAIL "the mirror has no $BRANCH after the publish"
 else

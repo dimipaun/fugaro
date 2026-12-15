@@ -57,7 +57,8 @@ a = sys.argv[1:]
 s = load()
 def git(*args, cwd=None): subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 if a[:2] in (["settings", "set"], ["settings", "unset"]):
-    if "--dry-run" in a: sys.exit(0)
+    if "--dry-run" in a:
+        print(json.dumps({"version": 1, "key": a[2], "old": s["kv"].get(a[2], ""), "changed": True})); sys.exit(0)
     if a[1] == "set": s["kv"][a[2]] = a[3]
     else: s["kv"].pop(a[2], None)
     json.dump(s, open(st, "w")); sys.exit(0)
@@ -175,6 +176,20 @@ test_dry_run_writes_nothing() {
   [ ! -e "$work/d/state.json" ] || fail "a dry run wrote"
 }
 
+test_key_already_set_stops() {
+  fresh
+  run_step publish FAKE_X=1
+  run_step publish FAKE_X=1; expect_status "$rc" 2 "a key already set"
+  expect_contains "$out$err" "already set at the project layer" "says why"
+}
+
+test_unreadable_mirror_stops() {
+  fresh
+  sc FAKE_X=1 -- publish --project sbx --mirror "$work/d/nowhere.git"; expect_status "$rc" 2 "a mirror that cannot be read is not an absent branch"
+  expect_contains "$out$err" "the mirror could not be read" "says why"
+  [ ! -e "$work/d/state.json" ] || fail "a stop wrote state"
+}
+
 test_guards() {
   fresh
   run_step publish CLAUDECODE=1; expect_status "$rc" 2 "agent session"
@@ -207,6 +222,8 @@ t test_restore_with_value_left_fails
 t test_no_new_generation_fails
 t test_apply_failure_fails
 t test_dry_run_writes_nothing
+t test_key_already_set_stops
+t test_unreadable_mirror_stops
 t test_guards
 
 if [ "$failures" -ne 0 ]; then
