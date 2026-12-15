@@ -65,7 +65,7 @@ const BuildTokenPath = "/v1/build/token"
 // the cap here ("What this contract does not decide"), and Request.TTLSeconds is
 // the build's NEED, which the service caps rather than trusts. So a call asking
 // for longer is served the cap and not the ask: a pairing that outlived its
-// build would be a standing grant to the entry's repositories for whoever runs
+// build would be a standing grant to the paired repositories for whoever runs
 // as the project's build identity next, which is the one thing rule 2's
 // bookkeeping cannot close.
 //
@@ -300,9 +300,8 @@ func (s *Server) buildEntryRepos(shared *projectpolicy.Policy, req BuildTokenReq
 			message: requestRefused + "the repository " + r + " is not one the image map puts on " + req.Entry +
 				", and a build's credential covers the repositories of the entry it names and no others"}
 	}
-	// The entry's repositories, in one order: the grant names the whole set, the
-	// token is scoped to the request's subset of it, and both are spelled the same
-	// way so that an operator reading two builds' answers reads one order.
+	// The entry's repositories, in one order: the grant and the token are both the
+	// request's subset, spelled in the entry's sorted order, so that an operator reading two builds' answers reads one order.
 	names := make([]string, 0, len(onEntry))
 	for name := range onEntry {
 		names = append(names, name)
@@ -611,7 +610,8 @@ func (s *Server) answerBuildGrant(ctx context.Context, w http.ResponseWriter, ca
 		}
 	}
 	// buildEntryRepos already refused a name outside the entry; a pairing that
-	// is not exactly the request is never answered, so a widening cannot pass.
+	// is not exactly the request is unreachable after buildEntryRepos; refuse rather
+	// than pair less than was asked.
 	if len(repos) == 0 || len(repos) != len(req.Repositories) {
 		s.refuseBuild(ctx, w, caller, PurposeBuildGrant, "", StatusRequestRefused, ErrorRequestRefused,
 			requestRefused+"the call names a repository outside the entry's set")

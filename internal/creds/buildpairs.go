@@ -46,7 +46,7 @@ import (
 // proxy asks the record whether it has ended, exactly as a lease is asked
 // (Lease.Live): a test states the time it means, and a service has one clock
 // per call. A pairing that outlived its build would be a standing grant to the
-// entry's repositories for whoever runs as the project's build identity next,
+// paired repositories for whoever runs as the project's build identity next,
 // which is why the value is written and checked rather than left to a cleanup.
 type BuildPair struct {
 	// Identity is the project's build identity the pairing was written for: the
