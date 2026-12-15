@@ -149,7 +149,7 @@ func newProjectReposAddCmd() *cobra.Command {
 			"     request for the starter on a branch of its own; merge it, run again:\n" +
 			"     until it is merged a second run finds that pull request, writes nothing)\n" +
 			"  2. this machine's project config: the repository's repos: entry\n" +
-			"  3. this machine's project config: its repo-to-image mapping\n" +
+			"  3. this machine's project config: its workflow_images keys, one per workflow\n" +
 			"  4. the published policy's allow_repos\n" +
 			"  5. the publish of the policy node (fugaro update's policy stage)\n" +
 			"  6. the repository's job set and its roles/run.invoker grant\n" +
@@ -166,9 +166,10 @@ func newProjectReposAddCmd() *cobra.Command {
 			"run this from it: without one the command refuses and names\n" +
 			"--allow-list-only. The catalog's entry for the repository\n" +
 			"is mapped and never built — the first image build is billable and it is\n" +
-			"`fugaro image build <entry>`'s — and the map step merges the entry into the\n" +
-			"map the published node holds, so enrolling one repository cannot take\n" +
-			"another's mapping away. Nothing here asks a run to finish, and nothing\n" +
+			"`fugaro image build <entry>`'s — and the map step starts from the map the\n" +
+			"published node holds, so enrolling one repository cannot take another's\n" +
+			"mapping away. A repository the allow-list does not admit is refused until\n" +
+			"`--allow-list-only` admits it, and `fugaro update` after this deletes nothing. Nothing here asks a run to finish, and nothing\n" +
 			"rewrites what a run in flight holds.\n" +
 			"\n" +
 			"On Bitbucket the starter's pull request is opened with the installation's own\n" +

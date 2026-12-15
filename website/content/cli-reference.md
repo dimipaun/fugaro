@@ -7862,7 +7862,7 @@ far as it can:
      request for the starter on a branch of its own; merge it, run again:
      until it is merged a second run finds that pull request, writes nothing)
   2. this machine's project config: the repository's repos: entry
-  3. this machine's project config: its repo-to-image mapping
+  3. this machine's project config: its workflow_images keys, one per workflow
   4. the published policy's allow_repos
   5. the publish of the policy node (fugaro update's policy stage)
   6. the repository's job set and its roles/run.invoker grant
@@ -7879,9 +7879,10 @@ commit. One that keeps a root of its own is deployed from its checkout, so
 run this from it: without one the command refuses and names
 --allow-list-only. The catalog's entry for the repository
 is mapped and never built — the first image build is billable and it is
-`fugaro image build <entry>`'s — and the map step merges the entry into the
-map the published node holds, so enrolling one repository cannot take
-another's mapping away. Nothing here asks a run to finish, and nothing
+`fugaro image build <entry>`'s — and the map step starts from the map the
+published node holds, so enrolling one repository cannot take another's
+mapping away. A repository the allow-list does not admit is refused until
+`--allow-list-only` admits it, and `fugaro update` after this deletes nothing. Nothing here asks a run to finish, and nothing
 rewrites what a run in flight holds.
 
 On Bitbucket the starter's pull request is opened with the installation's own
