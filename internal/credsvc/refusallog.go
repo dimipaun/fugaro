@@ -301,6 +301,17 @@ func (r *stateReads) UpdateUsage(ctx context.Context, name string, f func(creds.
 	return u, labelRead(stateWrite, err)
 }
 
+// ReleaseLease passes the installation's lease release through to the store this
+// reader wraps, for the reason UpdateObservation does: this wrapper is what the
+// scope answers. A store without the capability releases nothing.
+func (r *stateReads) ReleaseLease(ctx context.Context, run creds.Run) error {
+	store, ok := r.CascadeState.(stateLeaseReleaser)
+	if !ok {
+		return errors.New("this installation's state cannot release a lease")
+	}
+	return labelRead(stateWrite, store.ReleaseLease(ctx, run))
+}
+
 // logRefusal writes the one server-side line a refusal leaves.
 //
 // cause is the error the refusal was taken on, or nil for a refusal that is not

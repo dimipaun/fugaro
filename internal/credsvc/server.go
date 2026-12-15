@@ -750,7 +750,8 @@ type Server struct {
 	// me — is a question about a call, and a service that has restarted answers
 	// it with a refusal, which is the direction that ends a run rather than
 	// suspending a chain nothing resumes.
-	pauses pauseBook
+	pauses     pauseBook
+	leaseWaits leaseWaitBook
 	// mobile is the mount of the public service (I1, F31): non-nil exactly when
 	// this Server is the mobile one, in which case it serves the mobile route
 	// set and no other. It is read once per call by ServeHTTP and is never
@@ -1961,6 +1962,7 @@ func (s *Server) forgetRun(ctx context.Context, slug, run string) {
 		s.log.Warn("credsvc: an ended run's placement could not be removed", "error", err)
 	}
 	s.pauses.forget(slug, run)
+	s.leaseWaits.forget(slug, run)
 }
 
 // slipBodyTTL is how long the body of a slip this service verified is held in
