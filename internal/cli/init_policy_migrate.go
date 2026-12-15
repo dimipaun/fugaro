@@ -2427,9 +2427,9 @@ func profileNames(defaults []defaultProfile) []string {
 // define yet, so that the installation stage — the one that turns profiles into
 // project jobs — deploys its job in this same `fugaro update` (S5, R1, D2310).
 //
-// It is the update door's alone: a profile describes a project that exists, and
-// `fugaro setup` is a first run whose plan the operator reads before anything
-// is created.
+// It is the update door's and the enrolment's (which applies the installation
+// too): a profile describes a project that exists, and `fugaro setup` is a first
+// run whose plan the operator reads before anything is created.
 //
 // The step is here, before the loop, and not a stage of its own: what it writes
 // is an input to the spec the installation stage plans, so the apply must carry
@@ -2442,7 +2442,7 @@ func profileNames(defaults []defaultProfile) []string {
 // config lists is admitted by one of them (writeDefaultCatalogEntry).
 func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	r, o := e.r, e.r.o
-	if e.lc == nil || o.doorName() != updateDoor.name || o.planOnly {
+	if e.lc == nil || !o.runsUpdatePreamble() || o.planOnly {
 		return
 	}
 	providers, repos := usedProviders(e.lc)

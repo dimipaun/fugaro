@@ -338,6 +338,13 @@ func (o *initOptions) doorName() string {
 	return o.door
 }
 
+// runsUpdatePreamble is whether this door plans from the document `update`
+// plans from: the enrolment applies the installation too, and an apply from a
+// config without the default profiles deletes their jobs at the next update.
+func (o *initOptions) runsUpdatePreamble() bool {
+	return o.doorName() == updateDoor.name || o.doorName() == reposAddDoorName
+}
+
 // doorProgram is doorName with the program in front, for the sentences that
 // spell a whole command line.
 func (o *initOptions) doorProgram() string { return "fugaro " + o.doorName() }

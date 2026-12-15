@@ -160,9 +160,11 @@ func newProjectReposAddCmd() *cobra.Command {
 			"and the ones already done are left alone. A value it cannot read it refuses\n" +
 			"with the one command that supplies it, and never guesses one.\n" +
 			"\n" +
-			"Step 6 converges the repository's own root, which is deployed from a\n" +
-			"checkout of it, so run this from that checkout: without one the command\n" +
-			"refuses and names --allow-list-only. The catalog's entry for the repository\n" +
+			"A repository on the project's shared jobs needs no checkout: its fugaro.yaml\n" +
+			"is read from its remote, and a missing gcp_project line is printed to\n" +
+			"commit. One that keeps a root of its own is deployed from its checkout, so\n" +
+			"run this from it: without one the command refuses and names\n" +
+			"--allow-list-only. The catalog's entry for the repository\n" +
 			"is mapped and never built — the first image build is billable and it is\n" +
 			"`fugaro image build <entry>`'s — and the map step merges the entry into the\n" +
 			"map the published node holds, so enrolling one repository cannot take\n" +
