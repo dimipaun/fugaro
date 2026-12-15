@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
@@ -502,6 +503,7 @@ func publishLayer(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.P
 				return gen, fmt.Errorf("%w: %w", errLayerWritten, err)
 			}
 		}
+		mirrorPublished(ctx, w, rec.lc, creds.ConfigMirrorLayer, gen)
 		return gen, nil
 	}
 }
