@@ -391,9 +391,15 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 		}
 	}
 	part := src.ProjectPart()
-	if optIn != "" && part.Batch != nil {
+	if part.Batch != nil {
 		batch := *part.Batch
-		batch.OptIn = optIn
+		// The Secret Manager mounts are retired (R10): the update drops them from
+		// the machine's file after this document is built, and a teammate's
+		// bootstrap must never be handed one.
+		batch.Secrets = nil
+		if optIn != "" {
+			batch.OptIn = optIn
+		}
 		part.Batch = &batch
 	}
 	data, err := part.Marshal()
