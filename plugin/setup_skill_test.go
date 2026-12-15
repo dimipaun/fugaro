@@ -406,6 +406,44 @@ func TestSetupSkillLinksMultiModelAndStatesEnforce(t *testing.T) {
 	}
 }
 
+// TestSkillsStateCredentialsCarryNoRepositoryList (retire-allow-data-to S2,
+// D4205): no skill file may state the retired per-credential list as current,
+// and the files that explain a credential's reach say allow_repos is the only
+// gate and that a session never declares an account.
+func TestSkillsStateCredentialsCarryNoRepositoryList(t *testing.T) {
+	read := func(p string) string {
+		data, err := os.ReadFile(filepath.FromSlash(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	files := setupFiles(t)
+	for _, p := range []string{"skills/working/reference/repos.md", "skills/working/reference/diagnose.md"} {
+		files[p] = read(p)
+	}
+	for name, body := range files {
+		for _, stale := range []string{"--allow-data-to", "accounts allow", "accounts deny", "An account's reach is its own"} {
+			if strings.Contains(body, stale) {
+				t.Errorf("%s still names %q: credentials carry no repository list", name, stale)
+			}
+		}
+	}
+	for p, wants := range map[string][]string{
+		"skills/setup/reference/decisions.md":  {"carries no repository list", "`allow_repos` admits"},
+		"skills/setup/SKILL.md":                {"serves every repository the project's `allow_repos` admits"},
+		"skills/setup/reference/managed.md":    {"has no list to bound it", "(D4205)"},
+		"skills/working/reference/repos.md":    {"carries no repository list", "`allow_repos` admits"},
+		"skills/working/reference/diagnose.md": {"Accounts carry no list", "D4205"},
+	} {
+		for _, want := range wants {
+			if !strings.Contains(files[p], want) {
+				t.Errorf("%s never says %q", p, want)
+			}
+		}
+	}
+}
+
 // TestSetupSkillChecksCatalogTagsCoverNeeds (R3 review): a workflow that runs a
 // catalog entry builds no per-repository image, and `fugaro validate` checks
 // only that its `needs:` are well formed (internal/config/catalog.go's

@@ -123,7 +123,7 @@ When the evidence is there, the account the run used is out of headroom, not a r
 4. Relaunch the same work from another pool, with the user's go-ahead. Name it `--pool NAME`, which needs a chain of the run's models to name the launcher's pool; where none does, the launch is refused with the fix — `fugaro routing set` adds a `launcher-pool` source, the owner's write, so name it for the user. Name the pool explicitly on a follow-up (`reference/followup.md`), which would otherwise go out on the pool that just failed, and the same way on a fresh launch (`reference/launch.md`).
 5. Tell the user, in one line, which account hit the limit and which this switched to. In a batch, do this per run without blocking the rest, then summarize.
 
-Never print or ask for a token value, or add a name (or widen an `allow_data_to`) to get around the allow-list: it is the owner's local config, enforced by the CLI itself.
+Never print or ask for a token value, or add a name to get around the allow-list: it is the owner's local config, enforced by the CLI itself. Accounts carry no list (D4205).
 
 ## 6. Recommend
 
