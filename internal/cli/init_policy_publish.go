@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/yamledit"
@@ -362,7 +363,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	// rows' reason, and it is handed the craft_pools this publish would write
 	// (craftPools above): the pools travel in both blocks, so the row and the
 	// node cannot come to describe different projects.
-	add("model_routing", modelRoutingForPublish(lc, p, craftPools), p.ModelRouting, false)
+	add("model_routing", modelRoutingForPublish(lc, p, craftPools, p.AllowRepos), p.ModelRouting, false)
 	// The cascade and the model grades are the same case one block over
 	// (D2607, F5, F6): the local config is their carrier from this release on,
 	// so a config that states a member the node does not carry is exactly the
@@ -853,7 +854,7 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// refused here as well as by the writer's own read-back below — the decode's
 	// sentence for a broken node is the block's own, while this one names the
 	// table the operator is about to publish and the fix the check carries.
-	pol.ModelRouting = modelRoutingForPublish(lc, old, pol.CraftPools)
+	pol.ModelRouting = modelRoutingForPublish(lc, old, pol.CraftPools, pol.AllowRepos)
 	if problems, _ := pol.ModelRoutingProblems(); len(problems) > 0 {
 		return nil, nil, nil, nil, userErr("the routing table this publish would write is not one a run can be served by, so nothing was written: %s %s", problems[0].Path, problems[0].Message)
 	}
@@ -954,7 +955,7 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 // blocks together. A pool left out of craft_pools (an ownerless one this
 // machine's config states) is left out here, which is what keeps the service
 // from resolving a source to a pool no run may be served from.
-func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pools []config.Pool) *projectpolicy.ModelRouting {
+func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pools []config.Pool, allow []string) *projectpolicy.ModelRouting {
 	var out projectpolicy.ModelRouting
 	node := make(map[string]config.Pool)
 	if old != nil && old.ModelRouting != nil {
@@ -977,6 +978,7 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 	if len(out.Entries) == 0 && (old == nil || old.ModelRouting == nil) {
 		return nil
 	}
+	out.Entries = admitChainSources(out.Entries, allow)
 	stated := make(map[string]config.Pool, len(lc.Pools))
 	for _, c := range lc.Pools {
 		stated[c.Name] = c
@@ -2516,4 +2518,23 @@ func (m *policyMigration) importPolicyNodeCloneURLs(w io.Writer) error {
 // no trailing zeroes ("5", never "5.000000").
 func formatFloat(f float64) string {
 	return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.6f", f), "0"), ".")
+}
+
+// admitChainSources writes the project's allow_repos as the admit of every
+// single-credential chain source: a credentials service older than the retired
+// lists still gates a source by its admit, and the project's admission is what
+// now governs it. Pool sources take none (RT2).
+func admitChainSources(entries []routing.Entry, allow []string) []routing.Entry {
+	out := make([]routing.Entry, len(entries))
+	for i, e := range entries {
+		e.Chain = slices.Clone(e.Chain)
+		for j, s := range e.Chain {
+			switch s.Kind {
+			case routing.KindAnthropic, routing.KindProvider, routing.KindVertex:
+				e.Chain[j].Admit = slices.Clone(allow)
+			}
+		}
+		out[i] = e
+	}
+	return out
 }
