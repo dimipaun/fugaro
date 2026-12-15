@@ -69,6 +69,9 @@ cmd	diagnose
 cmd	doctor
 cmd	engines
 cmd	engines list
+cmd	engines rm
+cmd	engines set
+cmd	engines use
 cmd	escalation
 cmd	escalation ls
 cmd	escalation show
@@ -613,6 +616,24 @@ flag	engines list	value		--config
 flag	engines list	value		--gcp-project
 flag	engines list	value		--project
 flag	engines list	value		--region
+flag	engines rm	bool		--ask
+flag	engines rm	bool	-h	--help
+flag	engines rm	value		--config
+flag	engines rm	value		--project
+flag	engines set	bool		--ask
+flag	engines set	bool	-h	--help
+flag	engines set	value		--config
+flag	engines set	value		--craft
+flag	engines set	value		--description
+flag	engines set	value		--extends
+flag	engines set	value		--project
+flag	engines use	bool		--ask
+flag	engines use	bool	-h	--help
+flag	engines use	value		--area
+flag	engines use	value		--config
+flag	engines use	value		--name
+flag	engines use	value		--project
+flag	engines use	value		--repo
 flag	escalation	bool	-h	--help
 flag	escalation	bool	-v	--verbose
 flag	escalation ls	bool		--json

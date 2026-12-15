@@ -10902,10 +10902,8 @@ adversarial, triage, fix) — and it is how a stage is repointed from one accoun
 another without editing the local config by hand. Its value is a name the local
 config's claude_accounts declares, or `default` for the unsuffixed account: an
 undeclared name is refused naming the declared ones, and an account whose
-allow_data_to does not cover every repository this project onboards is refused
-naming the repositories it misses — a stage's account is chosen for the
-repository a run is for, so an account that covers less has every run on the
-rest refused at the launch. `unset stages.<stage>.claude_account` puts the key
+reach does not cover every repository this project onboards is refused
+naming the repositories it misses. `unset stages.<stage>.claude_account` puts the key
 back to the project's default account.
 
 Three classes a coding agent's session may not write, and they are the whole of
@@ -11651,6 +11649,7 @@ Flags:
 | `--runs-bucket` | string | "" | no | the runs bucket (default: the project config's, else fugaro-runs-<gcp-project>) |
 | `--scheduler-region` | string | "" | no | Cloud Scheduler region of the daily image checks (default: the region, or the nearest one Scheduler offers) |
 | `--state-bucket` | string | "" | no | the Terraform state bucket (default: the project config's, else fugaro-tfstate-<gcp-project>) |
+| `--wait` | bool | `false` | no | wait for another update of the project to finish (up to 30 minutes) instead of refusing at once |
 
 Subcommands:
 
