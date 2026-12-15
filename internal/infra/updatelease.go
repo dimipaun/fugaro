@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -85,7 +86,7 @@ func (e *UpdateLeaseBusyError) Error() string {
 	if e.Waited > 0 {
 		return fmt.Sprintf("waited %s for %s on project %s; rerun when it finishes", e.Waited.Round(time.Second), e.Holder.who(), e.Project)
 	}
-	return fmt.Sprintf("%s is updating project %s; rerun when it finishes", e.Holder.who(), e.Project)
+	return fmt.Sprintf("%s is updating project %s; --wait waits for it", e.Holder.who(), e.Project)
 }
 
 // UpdateLeaseLostError is a lease this run held and no longer holds: the
@@ -167,14 +168,39 @@ type leaseState struct {
 // state reads the lease: one metadata read, never the body. A missing object is
 // (leaseState{}, false, nil).
 func (s *UpdateLeaseStore) state(ctx context.Context) (leaseState, bool, error) {
+	o, err := s.read(ctx)
+	if o == nil {
+		return leaseState{}, false, err
+	}
+	return leaseState{gen: o.Generation, metagen: o.Metageneration}, true, nil
+}
+
+// read is the lease object's metadata; a missing object is (nil, nil).
+func (s *UpdateLeaseStore) read(ctx context.Context) (*storage.Object, error) {
 	o, err := s.storage.Objects.Get(s.bucket, UpdateLeaseObject).Context(ctx).Do()
 	switch {
 	case notFound(err):
-		return leaseState{}, false, nil
+		return nil, nil
 	case err != nil:
-		return leaseState{}, false, fmt.Errorf("reading gs://%s/%s: %w", s.bucket, UpdateLeaseObject, err)
+		return nil, fmt.Errorf("reading gs://%s/%s: %w", s.bucket, UpdateLeaseObject, err)
 	}
-	return leaseState{gen: o.Generation, metagen: o.Metageneration}, true, nil
+	return o, nil
+}
+
+// serverAge is how far the object's last write or renewal is behind the
+// Date of the very response that carried it: both are the storage server's
+// clock, so no clock of this machine's is compared (R4). Unreadable is not
+// old: it reports false and the lease stays live.
+func serverAge(o *storage.Object) (time.Duration, bool) {
+	updated, err := time.Parse(time.RFC3339Nano, o.Updated)
+	if err != nil {
+		return 0, false
+	}
+	date, err := http.ParseTime(o.ServerResponse.Header.Get("Date"))
+	if err != nil {
+		return 0, false
+	}
+	return date.Sub(updated), true
 }
 
 // holder reads the lease's body, which is the wording of a line and nothing
@@ -264,6 +290,10 @@ type UpdateLeaseWait struct {
 	TTL time.Duration
 	// Cap is how long the door waits at all before refusing.
 	Cap time.Duration
+	// Wait is --wait. Without it the run looks once: a lease the server's own
+	// clock says is TTL stale is taken over by generation, any other is
+	// refused at once (D4095, R4).
+	Wait bool
 }
 
 // DefaultUpdateLeaseWait is what `fugaro update` waits with: a lease renewed
@@ -317,6 +347,9 @@ func AcquireUpdateLease(ctx context.Context, s *UpdateLeaseStore, project string
 	if !exists {
 		return nil, ErrNoUpdateLease
 	}
+	if !wait.Wait {
+		return acquireOnce(ctx, s, project, holder, wait)
+	}
 	start := time.Now()
 	// seen and observed are the last state this run saw and when it began
 	// seeing exactly it, on this machine's own clock: the lease is expired
@@ -365,6 +398,29 @@ func AcquireUpdateLease(ctx context.Context, s *UpdateLeaseStore, project string
 		case <-t.C:
 		}
 	}
+}
+
+// acquireOnce is the run that does not wait (R4).
+func acquireOnce(ctx context.Context, s *UpdateLeaseStore, project string, holder UpdateLeaseHolder, wait UpdateLeaseWait) (*UpdateLease, error) {
+	o, err := s.read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var gen int64
+	if o != nil {
+		if age, ok := serverAge(o); !ok || age <= wait.TTL {
+			return nil, &UpdateLeaseBusyError{Project: project, Holder: s.holder(ctx)}
+		}
+		gen = o.Generation
+	}
+	taken, err := s.take(ctx, holder, gen)
+	switch {
+	case err == nil:
+		return s.hold(ctx, project, holder, wait, taken), nil
+	case leaseTaken(err):
+		return nil, &UpdateLeaseBusyError{Project: project, Holder: s.holder(ctx)}
+	}
+	return nil, fmt.Errorf("taking the update lease of project %s: %w", project, err)
 }
 
 // waitLeaseLine is the liveness line: who holds the lease, on which machine,
@@ -439,6 +495,29 @@ func (l *UpdateLease) Held(ctx context.Context) error {
 		return nil
 	}
 	return l.lose(ctx, nil)
+}
+
+// Pin records the generations this run pinned (document to generation) on the
+// lease object's metadata by a patch, like a renewal: the object's generation
+// never moves, so the run's own lease is not read as lost (R16).
+func (l *UpdateLease) Pin(ctx context.Context, pins map[string]int64) error {
+	if l == nil || len(pins) == 0 {
+		return nil
+	}
+	meta := make(map[string]string, len(pins))
+	for doc, gen := range pins {
+		meta["pin."+doc] = strconv.FormatInt(gen, 10)
+	}
+	o, err := l.store.storage.Objects.Patch(l.store.bucket, UpdateLeaseObject, &storage.Object{Metadata: meta}).
+		IfGenerationMatch(l.generation()).Context(ctx).Do()
+	if err != nil {
+		if leaseTaken(err) {
+			return l.lose(ctx, err)
+		}
+		return fmt.Errorf("pinning on the update lease of project %s: %w", l.project, err)
+	}
+	l.setState(leaseState{gen: o.Generation, metagen: o.Metageneration})
+	return nil
 }
 
 // lose records the lease as lost, once, naming whoever has it now. It is the

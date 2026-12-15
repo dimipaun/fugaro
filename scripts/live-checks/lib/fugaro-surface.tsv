@@ -1510,6 +1510,7 @@ flag	setup	bool		--print-vars
 flag	setup	bool		--provision-batch
 flag	setup	bool		--publish-config
 flag	setup	bool		--repo
+flag	setup	bool		--wait
 flag	setup	bool	-h	--help
 flag	setup	value		--admin
 flag	setup	value		--alert-email
@@ -1580,6 +1581,7 @@ flag	update	bool		--print-vars
 flag	update	bool		--provision-batch
 flag	update	bool		--publish-config
 flag	update	bool		--repo
+flag	update	bool		--wait
 flag	update	bool	-h	--help
 flag	update	value		--admin
 flag	update	value		--alert-email
