@@ -61,7 +61,7 @@ Subcommands:
 - `fugaro project` -- The project's policy, its allow-list and the repositories enrolled
 - `fugaro reaper` -- Sweep the Batch jobs and VMs a run has leaked
 - `fugaro recipes` -- List, show, validate, publish and remove recipes, the task loop a run follows after implement
-- `fugaro report` -- Report what the project spent, by day, week, month, year, repository, model, person or mode
+- `fugaro report` -- Report what the project spent, by day, week, month, year, repository, model, person, mode or engine
 - `fugaro restore` -- Rebuild a managed project from zero, into a new GCP project ID, and print what is not restored
 - `fugaro resume` -- Resume a paused run yourself, when the orchestrator will not
 - `fugaro review` -- Review a pull request in a job of its own
@@ -8426,7 +8426,7 @@ This command has no subcommands.
 
 ## `fugaro report`
 
-Report what the project spent, by day, week, month, year, repository, model, person or mode
+Report what the project spent, by day, week, month, year, repository, model, person, mode or engine
 
 Report model spend from the project's spend history.
 
@@ -8443,9 +8443,11 @@ groups by the rigor mode each run resolved (poc, startup, pro, critical, hotfix,
 and none for a run whose record carries no mode, or carries one this version does
 not know), read from the run records and not from this history: a mode row made
 only of runs whose records could not be read is marked unreadable and reads n/a,
-never 0. Dollars are exact (integer micro-dollars). Model $, NOTIONAL~ (a
-subscription's list-price figure, never billed) and COMPUTE $ are separate
-columns and never summed; compute reads n/a when no run's compute was estimated.
+never 0. --by engine groups by the engine each run ran under, and none for a run
+whose record names none, also from the run records. Dollars are exact (integer
+micro-dollars). Model $, NOTIONAL~ (a subscription's list-price figure, never
+billed) and COMPUTE $ are separate columns and never summed; compute reads n/a
+when no run's compute was estimated.
 A person is the stored requester address; `unknown` is spend, and runs, with no
 requester recorded. By model, a subscription model's dollars are notional
 (priced from its tokens, so they can differ slightly from the run's recorded
@@ -8479,7 +8481,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--by` | string | `day` | no | group by day, week, month, year, repo, model, person or mode |
+| `--by` | string | `day` | no | group by day, week, month, year, repo, model, person, mode or engine |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--csv` | bool | `false` | no | print CSV (RFC 4180) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |

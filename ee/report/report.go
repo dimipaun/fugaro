@@ -60,6 +60,7 @@ const (
 	ByModel  Dim = "model"
 	ByPerson Dim = "person"
 	ByMode   Dim = "mode"
+	ByEngine Dim = "engine"
 )
 
 // ModeNone is ByMode's row for a run whose record carries no rigor mode, and
@@ -67,13 +68,16 @@ const (
 // reads it and never the record's raw text.
 const ModeNone = "none"
 
+// EngineNone is ByEngine's row for a run whose record names no engine.
+const EngineNone = "none"
+
 // ParseDim parses --by.
 func ParseDim(s string) (Dim, error) {
 	switch d := Dim(s); d {
-	case ByDay, ByWeek, ByMonth, ByYear, ByRepo, ByModel, ByPerson, ByMode:
+	case ByDay, ByWeek, ByMonth, ByYear, ByRepo, ByModel, ByPerson, ByMode, ByEngine:
 		return d, nil
 	}
-	return "", fmt.Errorf("--by %q: use day, week, month, year, repo, model, person or mode", s)
+	return "", fmt.Errorf("--by %q: use day, week, month, year, repo, model, person, mode or engine", s)
 }
 
 // IsPeriod says whether d groups by time.
@@ -87,6 +91,9 @@ type Rec struct {
 	// day rollups carry no mode, so only the run-record reader sets it and
 	// only the by-mode grouping reads it; "" is ModeNone's row.
 	Mode string
+	// Engine is the engine name the run's record carries, for ByEngine rows,
+	// set by the run-record reader alone; "" is EngineNone's row.
+	Engine string
 	// Unreadable marks a run whose record the reader could not read at all, so
 	// not one of its figures is known. It still counts as a run.
 	Unreadable bool
@@ -249,6 +256,15 @@ func Build(recs []Rec, d Dim) Report {
 			}
 		case d == ByMode:
 			key := modeKey(r.Mode)
+			a := get(key, "")
+			a.row.Key = Text(key)
+			a.row.NotionalTracked = true
+			addRecord(a, r)
+		case d == ByEngine:
+			key := r.Engine
+			if key == "" {
+				key = EngineNone
+			}
 			a := get(key, "")
 			a.row.Key = Text(key)
 			a.row.NotionalTracked = true
