@@ -989,7 +989,7 @@ func TestProjectJobOAuthRefusedRepoNotAllowed(t *testing.T) {
 	if err == nil {
 		t.Fatal("a launch onto the job of an account whose list does not cover this repository was admitted")
 	}
-	for _, want := range []string{"acme-personal", "github/acme/app", "enrol", "nothing was launched"} {
+	for _, want := range []string{"acme-personal", "github/acme/app", "repos add", "nothing was launched"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
@@ -1038,7 +1038,7 @@ func TestProjectJobNonOAuthRefusedWhereTheJobTokenIsNotAllowed(t *testing.T) {
 		if err == nil {
 			t.Fatalf("a launch whose agent.auth is %q was admitted as the account %q onto the no-account job, which holds the default account's token for a repository its list does not cover", auth, got)
 		}
-		for _, want := range []string{config.DefaultClaudeAccount, "github/acme/app", "enrol", "nothing was launched"} {
+		for _, want := range []string{config.DefaultClaudeAccount, "github/acme/app", "repos add", "nothing was launched"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal of an agent.auth %q launch does not name %q: %v", auth, want, err)
 			}

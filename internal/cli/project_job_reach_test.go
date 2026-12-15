@@ -40,7 +40,7 @@ func TestProjectJobGuardReadsReach(t *testing.T) {
 	if err == nil {
 		t.Fatal("a launch onto the job of an account whose allow_data_to does not cover this repository was admitted")
 	}
-	for _, want := range []string{"acme-personal", "github/acme/app", "enrol", "allow_repos", "nothing was launched"} {
+	for _, want := range []string{"acme-personal", "github/acme/app", "repos add", "allow_repos", "nothing was launched"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
