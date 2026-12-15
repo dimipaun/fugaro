@@ -83,30 +83,23 @@ package credsvc
 //
 // # Who it serves, and who it refuses
 //
-// The call is a per-repository job's, and the repository, the workflow and the
+// The call is a profile job's, and the repository, the workflow and the
 // container are all decided by the service:
 //
-//   - the REPOSITORY is the calling job account's own binding. Version 1's
-//     record is keyed by the slug (JobAccount.Slug, creds.PathWorkflowSecrets)
-//     and the pairing in ServeHTTP has already held that slug equal to the
-//     verified run identity's; version 2's allow-list is checked against
-//     JobAccount.Repo, the same repository in the spelling the published policy
-//     speaks. Neither is a field of the call.
-//   - the WORKFLOW is the RUN's claim where its identity carries one (C-RS's
-//     `workflow`, RS7) and the account's own row where it does not (the job
-//     release N's launcher bound, JobAccount.Workflow; JobAccountsFor built it
-//     from the same pair the deployer derived the account's name from) —
-//     workflowOf decides the one from the other and never reads
-//     X-Fugaro-Run-Job, which is the caller's claim and decides nothing anywhere
-//     in this service. One workflow's run is never served another's secrets,
-//     which is what G19 is.
+//   - the REPOSITORY is the run identity's own: version 1's record is keyed by
+//     the slug (workflowJob.Slug, creds.PathWorkflowSecrets) and version 2's
+//     allow-list is checked against workflowJob.Repo, the same repository in
+//     the spelling the published policy speaks. Neither is a field of the call.
+//   - the WORKFLOW is the RUN's claim (C-RS's `workflow`, RS7), read from the
+//     claim set and never from X-Fugaro-Run-Job, which is the caller's claim
+//     and decides nothing anywhere in this service. One workflow's run is never
+//     served another's secrets, which is what G19 is.
 //   - the CONTAINER is the record's entry for the variable the call names
 //     (version 1), or the project container the name builds (version 2), and
 //     nothing a caller sends can reach a container the record does not hold.
 //
-// Everything else is refused, and refused by DEFAULT: a shared project job and
-// a review job are turned away here on EITHER version (their accounts name no
-// one workflow's job, report.go's synthesised rows), and a launcher and a person
+// Everything else is refused, and refused by DEFAULT: a review job is turned
+// away here on EITHER version (its account names no one workflow's job), and a launcher and a person
 // never arrive — neither holds a run identity, so RequestFromHTTP refuses them
 // before this file is reached (F21: the class gate is version 2's as much as
 // version 1's). An absent record, a record this release does not know the
@@ -539,13 +532,6 @@ const (
 	// the owner's own act and a run can print it: which repositories ARE listed
 	// is the owner's business and is not in this sentence (G18).
 	workflowSecretNotAllowed = "this repository may not fetch that workflow secret: an operator runs `fugaro secrets allow NAME owner/repo` to admit it"
-	// workflowSecretRepoNotAdmitted answers a repository the project's published
-	// policy no longer admits (D3740, D3741, R3), which is a different gate from
-	// workflowSecretNotAllowed's record: this one is `allow_repos`, re-checked
-	// per call, so a repository an operator removed from the project stops being
-	// served inside the policy read's freshness rather than at the identity's
-	// expiry.
-	workflowSecretRepoNotAdmitted = "the project's published policy does not admit this repository, so it is served no workflow secret"
 	// workflowSecretUnmarked answers a container that is there but is not one
 	// this service serves a workflow secret from (F18, G2): no marker, so it is
 	// the project's own credential of that name rather than a workflow secret's.
@@ -671,7 +657,7 @@ type projectSecretRefusal struct {
 // refusal and not in what the fence decides, and no caller has to ask a second
 // time whether there is a reader at all. Every input is the service's own: name
 // and container are the call's, held to the grammar before this is reached, and
-// repo is the VERIFIED caller's (JobAccount.Repo, never a field of a call).
+// repo is the VERIFIED caller's (workflowJob.Repo, never a field of a call).
 //
 // The order is fail-closed, and each step is answered before the next is
 // reached: the reader, the record, the allow-list, the marker read, the marker.
@@ -729,29 +715,13 @@ func ownerName(canonical string) string {
 	return rest
 }
 
-// workflowOf answers the workflow whose secrets a call is served for: the run's
-// own claim where its verified identity carries one (C-RS's `workflow`, F16,
-// RS7), and the calling job account's own row where it does not.
-//
-// The claim is what a profile job's run has and what release N's per-repository
-// job account does not: a job becomes (profile, catalog entry) and carries no
-// workflow (spec item 2), so its launcher names the workflow in the claim set
-// and the account that used to carry it is a row a profile job has none of. The
-// second arm is therefore not a value's fallback but the release-behind
-// admission, and it answers exactly what every call was served before the claim
-// set existed — an account whose identity predates it (RS7's ticket) is read as
-// the zero scope C-RS's stub answers, and the account IS the job (server.go's
-// JobAccount.Workflow). A claim set that carries a workflow decides, so an
-// account's row can never be read INSTEAD of the run's own claim.
-//
-// What is read is the claims' workflow and the deployment's row, and never
-// X-Fugaro-Run-Job: the header is text the caller writes and decides nothing
-// here (G19).
-func workflowOf(id Identity, accountWorkflow string) string {
-	if scope := runScopeSource.RunScope(id); scope.Workflow != "" {
-		return scope.Workflow
-	}
-	return accountWorkflow
+// workflowJob is what the workflow-secrets route serves a call by: the
+// repository's slug and canonical name from the verified identity, and the
+// workflow from the run's claim set.
+type workflowJob struct {
+	Slug     string
+	Repo     string
+	Workflow string
 }
 
 // workflowSecrets answers one workflow-secrets call.
@@ -768,68 +738,34 @@ func workflowOf(id Identity, accountWorkflow string) string {
 // refused before any record is read; then the body, before the record; then the
 // record, before any container; then the container, before any value. Nothing on
 // this path serves a value that a step above it did not authorise.
-func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity, ja JobAccount) {
-	if id.JobClass != ClassRepository && id.JobClass != ClassProfileJob {
-		// A shared project job's account and a review job's name no one
-		// workflow's job (the pairing synthesises their rows), and what a
-		// WORKFLOW job is served is its own workflow's secrets: a caller whose
-		// account cannot say which workflow that is is refused whole rather
-		// than served the repository's union (G19). The refusal is the
-		// pairing's own vocabulary — the run identity is not one this route
-		// serves — so no runner needs a new case.
-		//
-		// The profile-job class is served, and its workflow is the one claim
-		// this route cannot do without: its account is one for every profile
-		// job of the installation (spec item 5) and holds no row here, so the
-		// workflow comes from the run's own claim set (workflowOf, F16) and
-		// from nothing the job mounts — which is what makes "a run is served
-		// its workflow's secrets" true on a job that carries no workflow.
+func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity, ja workflowJob) {
+	if id.JobClass != ClassProfileJob {
+		// A review job's account names no one workflow's job, and what a
+		// workflow job is served is its own workflow's secrets: a caller whose
+		// account cannot say which workflow that is is refused whole rather than
+		// served the repository's union (G19). The refusal is the pairing's own
+		// vocabulary, so no runner needs a new case.
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnverified, ErrorUnverifiedRunIdentity, workflowSecretNotThisJob)
 		return
 	}
-	if id.JobClass == ClassProfileJob {
-		// The class's own gate, and the same one the mint and the storage route
-		// make (callScope): the claim set's shape and RS1's mapping, both of
-		// them before any record is read. It is made here as well because this
-		// route reaches the record without the scope's other answers — the
-		// repository is the identity's slug and the workflow the claim's
-		// (workflowOf) — and a class whose every other route holds a call to the
-		// job its repository's policy maps it to is a class whose one remaining
-		// route must hold it to the same thing, or the gate would be a property
-		// of two routes and not of the class. What is borrowed is the GATE and
-		// not the answer.
-		if _, ok := s.callScope(ctx, w, id, WorkflowSecretsPath); !ok {
-			return
-		}
-	} else {
-		// The per-repository class's own gate, and the one this route lacked: its
-		// repository is the verified calling job account's own binding — the
-		// pairing has already held the account's slug equal to the run identity's,
-		// so the identity names the same repository and never a field of the call
-		// — and it is held to the project's published admission on that
-		// repository, re-checked per call (D3740, D3741, R3). Until this the class
-		// read no policy at all and the deployed job row was the whole gate, so a
-		// repository an operator removed from allow_repos kept being served its
-		// workflow secrets until the identity expired (F9). A project that
-		// publishes no policy keeps the table's answer — the account's own row,
-		// which a deployment wrote from the same table — and a policy that cannot
-		// be read is the service's own failure, answered as unavailable rather
-		// than as a verdict about the call (R3, R5).
-		allow, published, err := bodyRepoPolicy(ctx, scopeOfCall(ctx, s).Policy())
-		if err != nil {
-			s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, bodyRepoFault(err).Error())
-			return
-		}
-		if published && !projectpolicy.AdmitRepo(allow, ja.Repo) {
-			s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnverified, ErrorUnverifiedRunIdentity, workflowSecretRepoNotAdmitted)
-			return
-		}
+	// The class's own gate, and the same one the mint and the storage route
+	// make (callScope): the claim set's shape and RS1's mapping, both of
+	// them before any record is read. It is made here as well because this
+	// route reaches the record without the scope's other answers — the
+	// repository is the identity's slug and the workflow the claim's
+	// (workflowOf) — and a class whose every other route holds a call to the
+	// job its repository's policy maps it to is a class whose one remaining
+	// route must hold it to the same thing, or the gate would be a property
+	// of two routes and not of the class. What is borrowed is the GATE and
+	// not the answer.
+	if _, ok := s.callScope(ctx, w, id, WorkflowSecretsPath); !ok {
+		return
 	}
 	// The workflow is the RUN's, resolved once, before any record or container
 	// is reached: the route serves one workflow of one repository and which one
 	// that is is a fact about the run (F16, RS6), not about the job it happens
 	// to run on.
-	ja.Workflow = workflowOf(id, ja.Workflow)
+	ja.Workflow = runScopeSource.RunScope(id).Workflow
 	req, err := readWorkflowSecretsRequest(r)
 	if err != nil {
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
@@ -852,7 +788,7 @@ func (s *Server) workflowSecrets(ctx context.Context, w http.ResponseWriter, r *
 // and when the code host could not be reached. Both fall back to the record's
 // own container for the variable, unchanged, because that is what the job's
 // mount would have carried.
-func (s *Server) workflowSecretByEnv(ctx context.Context, w http.ResponseWriter, id Identity, ja JobAccount, req WorkflowSecretsRequest) {
+func (s *Server) workflowSecretByEnv(ctx context.Context, w http.ResponseWriter, id Identity, ja workflowJob, req WorkflowSecretsRequest) {
 	if !s.workflowSecretsFromFile() {
 		s.workflowSecretFromRecord(ctx, w, id, ja, req)
 		return
@@ -902,7 +838,7 @@ func (s *Server) workflowSecretByEnv(ctx context.Context, w http.ResponseWriter,
 // whole for the two states that still reach it — the door D2313 keeps being
 // open, and a code host that could not be reached — and it goes when the record
 // does (UO7b).
-func (s *Server) workflowSecretFromRecord(ctx context.Context, w http.ResponseWriter, id Identity, ja JobAccount, req WorkflowSecretsRequest) {
+func (s *Server) workflowSecretFromRecord(ctx context.Context, w http.ResponseWriter, id Identity, ja workflowJob, req WorkflowSecretsRequest) {
 	if s.cfg.WorkflowSecrets == nil {
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, workflowSecretNoReader)
 		return
@@ -990,7 +926,7 @@ func (s *Server) workflowSecretFromRecord(ctx context.Context, w http.ResponseWr
 // leaves out is refused with ErrorWorkflowSecretNotAllowed — the one answer the
 // runner falls back to version 1 on (credsvc.ErrorWorkflowSecretNotAllowed),
 // which keeps a repository already served by S3 working until its name is copied.
-func (s *Server) workflowSecretByName(ctx context.Context, w http.ResponseWriter, id Identity, ja JobAccount, req WorkflowSecretsRequest) {
+func (s *Server) workflowSecretByName(ctx context.Context, w http.ResponseWriter, id Identity, ja workflowJob, req WorkflowSecretsRequest) {
 	if !config.RepoSecretsOff {
 		// G9, F24: the door is open, so a repository's own copies are in force
 		// and a project copy would shadow a repository's own value; this version
@@ -1020,7 +956,7 @@ func (s *Server) workflowSecretByName(ctx context.Context, w http.ResponseWriter
 //
 // name and container are the caller's: each version derives them where its own
 // refusal belongs, and ans is the answer without its value, which is added here.
-func (s *Server) serveProjectSecret(ctx context.Context, w http.ResponseWriter, id Identity, ja JobAccount, name, container string, ans WorkflowSecretsResponse) {
+func (s *Server) serveProjectSecret(ctx context.Context, w http.ResponseWriter, id Identity, ja workflowJob, name, container string, ans WorkflowSecretsResponse) {
 	src, ref := s.projectSecretReadable(ctx, name, container, ja.Repo)
 	if ref != nil {
 		s.refuseProjectSecret(ctx, w, id, container, ref)

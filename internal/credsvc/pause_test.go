@@ -57,7 +57,6 @@ func newPauses(t *testing.T, mutate func(*svc, *Config)) *pauses {
 			t.Fatalf("the fixture's classes cannot be configured: %v", err)
 		}
 		cfg.Auth, s.auth = a, a
-		cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{Email: testSiblingSA, Slug: s.slug, Repo: testRepo})
 		if mutate != nil {
 			mutate(s, cfg)
 		}
@@ -375,7 +374,7 @@ func TestTheActionIsTheServices(t *testing.T) {
 				Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub},
 			},
 		}
-		id := Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassRepository}
+		id := Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassProfileJob}
 
 		asked := func(stage string) ExhaustedUntil {
 			t.Helper()

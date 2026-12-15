@@ -22,7 +22,7 @@ func (s *svc) candidatesFor(t *testing.T) ([]creds.Credential, []Tried, error) {
 	if err != nil {
 		t.Fatalf("loading the fixture's own bundle: %v", err)
 	}
-	id := Identity{Slug: s.slug, JobClass: ClassRepository}
+	id := Identity{Slug: s.slug, JobClass: ClassProfileJob}
 	cands, _, _, skipped, err := s.server.candidates(context.Background(), id, testRepo, s.policy.shared, b)
 	return cands, skipped, err
 }

@@ -164,9 +164,6 @@ func TestServeWorkspaceModeBuildsTheWorkspaceResolver(t *testing.T) {
 	if cfg.Resolver == nil {
 		t.Fatal("the workspace's configuration handed the Server no resolver: with the mode's name set the process serves the workspace's own scope, and nil is the installation's — which would read this deployment's own database and this deployment's own tables for a member's call")
 	}
-	if cfg.JobAccounts != nil {
-		t.Errorf("the workspace's configuration carries %d installation job rows: a workspace's deployment has no job document (internal/infra/tf's WorkspaceServiceEnv), and its runs are bound by the node its resolver reads", len(cfg.JobAccounts))
-	}
 	if built.Workspace == nil || built.Node == nil || built.Meter == nil {
 		t.Fatalf("C1's constructor was handed Workspace=%v Node=%v Meter=%v, and the mode builds all three: the front door over the published node, the reader of that node and the workspace's own meter", built.Workspace != nil, built.Node != nil, built.Meter != nil)
 	}
@@ -228,9 +225,6 @@ func TestServeWithoutTheModeIsUnchanged(t *testing.T) {
 	}
 	if cfg.Resolver != nil {
 		t.Error("an installation's configuration handed the Server a resolver of its own: nil is the installation's scope, built by NewServer over this same configuration (scope_installation.go)")
-	}
-	if len(cfg.JobAccounts) == 0 {
-		t.Fatal("an installation's configuration carries no job table: the table is what the installation's scope binds a caller's verified account to a repository with, and an empty one is a service that can bind nothing")
 	}
 	if _, err := credsvc.NewServer(cfg); err != nil {
 		t.Fatalf("NewServer refused an installation's configuration: %v", err)

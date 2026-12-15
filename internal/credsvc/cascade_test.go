@@ -678,7 +678,7 @@ func TestProviderKeyEntryIsNotOfferedToAnyOtherCaller(t *testing.T) {
 	}
 
 	cands, _, _, skipped, err := s.server.candidates(context.Background(),
-		Identity{Slug: s.slug, JobAccount: testJobSA, JobClass: ClassRepository}, testRepo, s.policy.shared, b)
+		Identity{Slug: s.slug, JobAccount: testJobSA, JobClass: ClassProfileJob}, testRepo, s.policy.shared, b)
 	if err != nil {
 		t.Fatalf("candidates: %v", err)
 	}

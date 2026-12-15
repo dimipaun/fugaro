@@ -48,6 +48,7 @@ import (
 	"encoding/pem"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,6 +68,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
+var gvJobAccount = credsvc.ProfileJobAccount(gvFirebase)
+
 const (
 	// gvRepo, gvProvider, gvProject and gvFirebase are the installation the run
 	// belongs to: the repository its job account is bound to, and the fugaro and
@@ -78,9 +81,8 @@ const (
 	// gvJob and gvJobAccount are the run's job: the name it presents and the
 	// service account Cloud Run IAM admits, which is what binds the call to one
 	// repository.
-	gvJob        = "fugaro-gemini-job"
-	gvJobAccount = "fugaro-appjob-a1b2c3@proj-1234.iam.gserviceaccount.com"
-	gvRun        = "20261130-052844-e4b7"
+	gvJob = "fugaro-gemini-job"
+	gvRun = "20261130-052844-e4b7"
 	// gvModel is the canonical id the coder's calls name, gvSpelling is how the
 	// map writes it on Vertex, and gvRegion and gvGCPProject are the two facts a
 	// Vertex call is built from (FUGARO_REGION, FUGARO_GCP_PROJECT).
@@ -235,12 +237,12 @@ func vertexIdentity(t *testing.T) string {
 func (w *vertexWorld) answers() {
 	t := w.t
 	cfg := e2eBaseConfig(w.svc, w.side, w.client)
-	cfg.JobAccounts = []credsvc.JobAccount{{Email: gvJobAccount, Slug: w.slug, Repo: w.repo}}
+	cfg.Policy = pjPolicy{inner: cfg.Policy, repos: []string{w.repo}}
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         gvProject,
 		FirebaseProject: gvFirebase,
 		Audience:        w.svc.address(),
-		JobAccounts:     []string{gvJobAccount},
+		GCPProject:      gvFirebase,
 		Outcomes:        credsvc.RTDBOutcomes{DB: w.client},
 		Keys:            w.google.runs,
 		JobKeys:         w.google.jobs,
@@ -249,6 +251,7 @@ func (w *vertexWorld) answers() {
 	if err != nil {
 		t.Fatalf("the fixture's credentials service's front door could not be built: %v", err)
 	}
+	cfg.GCPProject = gvFirebase
 	cfg.Auth = auth
 	srv, err := credsvc.NewServer(cfg)
 	if err != nil {
@@ -289,7 +292,7 @@ func gvCanonicalRaw() string { return gvProvider + "/" + gvRepo }
 // fs and frp claims are the repository's slug and its canonical name — a run
 // identity carries both (T8, R1) — and whose fr claim is the run's id.
 func (w *vertexWorld) runToken() string {
-	return w.google.runs.sign(w.t, map[string]any{
+	claims := map[string]any{
 		"aud":     gvFirebase,
 		"iss":     "https://securetoken.google.com/" + gvFirebase,
 		"sub":     "r~" + w.slug + "~" + gvRun,
@@ -302,7 +305,9 @@ func (w *vertexWorld) runToken() string {
 		"iat":     w.now.Unix(),
 		"exp":     w.now.Add(time.Hour).Unix(),
 		"fx":      w.now.Add(time.Hour).UnixMilli(),
-	})
+	}
+	maps.Copy(claims, pjClaims("web", w.repo))
+	return w.google.runs.sign(w.t, claims)
 }
 
 // jobToken is the job account's Google ID token for the service's own address,

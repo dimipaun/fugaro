@@ -74,7 +74,7 @@ func projectEntrySvc(t *testing.T, policyDoc string, bundle []byte) (*svc, *logB
 			Project:         testProject,
 			FirebaseProject: testFirebase,
 			Audience:        testAudience,
-			JobAccounts:     []string{testJobSA, testOtherSA},
+			GCPProject:      testFirebase,
 			Keys:            s.keys,
 			JobKeys:         s.jobKeys,
 			Outcomes:        RTDBOutcomes{DB: s.db},

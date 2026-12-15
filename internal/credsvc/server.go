@@ -10,7 +10,6 @@ package credsvc
 // than a route that checks.
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +23,6 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -34,7 +32,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/secretname"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // The two Anthropic paths the service serves, spelled as Anthropic spells them:
@@ -320,189 +317,6 @@ func servedRoute(r *http.Request) bool {
 	return false
 }
 
-// JobAccount is one job service account and the repository whose runs are
-// launched as it. It is the binding the service checks a run token against
-// (review finding N1): a run token names a repository slug, a job token names
-// the service account it was minted for, and only a pair that a deployment
-// published together is one run.
-//
-// Repo is the canonical repository name (projectpolicy.Canonical) the
-// account's runs belong to. It is what the tier-A admission is checked
-// against, because the published policy speaks canonical names and the run
-// token speaks a slug.
-type JobAccount struct {
-	Email string
-	Slug  string
-	Repo  string
-	// Workflow is the workflow whose job runs as this account, as the
-	// deployment spells it (RepoJob.Workflow). It is what the workflow-secrets
-	// route serves a call by where the run's own identity carries no claim set
-	// (B3.2, G19, RS6): one repository has one job account per workflow, the
-	// account is the job (nothing about the caller decides its class), and a
-	// release N launcher's identity names no workflow, so the account says
-	// WHICH workflow's secrets that call is served — never X-Fugaro-Run-Job,
-	// which is text the caller writes. A profile job's run names its workflow
-	// in the run-scope claim instead and holds no row here. A row with no
-	// workflow is a row this build cannot derive (JobAccountsFor refuses one)
-	// and is served no workflow secret at all: the record holds no empty
-	// workflow name (creds.PutWorkflowSecrets refuses one), so such a row is
-	// refused by the record rather than by a check here.
-	Workflow string
-}
-
-// SharedJobAccount is one shared project job's service account and the profile
-// whose runs are launched as it: the binding a shared coding caller's run
-// identity is held to (C3.9's coding half, D2078, G21).
-//
-// Profile is the policy's own name for the profile the job was deployed over
-// (internal/infra/projectjobs.go deploys one job per (profile, provider,
-// account) of the published policy). It is what the call's admission is read
-// through: the repositories the call is bound to are this profile's, and the
-// accounts it may be served by are the ones the profile names.
-//
-// Repos are those repositories, as the published policy spells them
-// (projectpolicy.ProfileAllowRepos: the profile's own allow_repos, the
-// project's when the profile names none), so the canonical repository a run
-// identity resolves to is checked against the same patterns every other
-// admission of this service is. A row with no Repos admits no repository: a
-// profile that enrolls none is a profile whose callers are refused, and the
-// refusal is the fail-closed answer and not a row that could never be
-// deployed.
-type SharedJobAccount struct {
-	Email   string
-	Profile string
-	Repos   []string
-}
-
-// RepoJob is one repository's job service account, as the deployment knows
-// it. It is the input of JobAccountsFor, which turns a deployment's shape into
-// the flat table the service reads.
-type RepoJob struct {
-	// Repo is the repository, spelled as the operator spells it ("acme/app");
-	// JobAccountsFor canonicalises it.
-	Repo string
-	// Workflow is the workflow whose job runs as this account. A repository
-	// has one job per workflow, each with its own service account.
-	Workflow string
-}
-
-// JobAccountsFor builds the binding table for an installation's
-// per-repository jobs: every repository's every workflow's job service
-// account, paired with the repository whose runs are launched as it.
-//
-// The account's ID is derived from the slug and the workflow
-// (gcp.ServiceAccountID), which is the one derivation the deployer uses to
-// create the account, and the slug is derived from the provider and the
-// repository (task.Slug), which is the one derivation the runner uses to name
-// a run's nodes — so the slug in this table is the slug a run token carries
-// and not a second spelling of it. Both derivations happen here rather than
-// being taken as arguments, because a table an operator typed is a table that
-// can disagree with the accounts that exist. A caller whose email is in no row
-// is refused, so an installation that passes nothing here serves nobody
-// (NewServer refuses the empty table).
-func JobAccountsFor(fugaroProject, gcpProject, provider string, jobs []RepoJob) ([]JobAccount, error) {
-	out := make([]JobAccount, 0, len(jobs))
-	for _, j := range jobs {
-		if j.Workflow == "" {
-			return nil, fmt.Errorf("credsvc: job accounts for %q: a job with no workflow", j.Repo)
-		}
-		slug, err := task.Slug(provider, j.Repo)
-		if err != nil {
-			return nil, fmt.Errorf("credsvc: job accounts for %q: %w", j.Repo, err)
-		}
-		canonical, err := projectpolicy.Canonical(provider, j.Repo)
-		if err != nil {
-			return nil, fmt.Errorf("credsvc: job accounts for %q: %w", j.Repo, err)
-		}
-		out = append(out, JobAccount{
-			Email:    serviceAccountEmail(gcp.ServiceAccountID(slug, j.Workflow), gcpProject),
-			Slug:     slug,
-			Repo:     canonical,
-			Workflow: j.Workflow,
-		})
-	}
-	return out, nil
-}
-
-// SharedJobAccountsFor computes the rows of the installation's shared project
-// jobs: one per (profile, provider, account) the policy publishes, derived
-// exactly as internal/infra/projectjobs.go deploys them
-// (gcp.ProjectServiceAccountID over config.ProjectJobAccounts' axis, the two
-// functions the deployer, the launcher and the runner share), each bound to the
-// profile it serves and to the repositories that profile admits. It is the
-// class C1.10's verifier answers a shared coding caller as (C3.9's coding half,
-// D2078), and it is computed from the policy rather than from a list, so the
-// accounts the service admits are the accounts the deployer created and not a
-// second list that can drift.
-// TestSharedJobAccountsAreTheNamesProjectJobsDeploys builds one installation
-// both ways and requires the two sets to be equal, which is what makes the
-// claim a test rather than a comment.
-//
-// The account's ID is the profile's own triple and holds no Fugaro project
-// name: a project job's service account is named after the job it runs, which
-// is what makes it the signal a caller cannot forge (the account a run is in
-// is the account Cloud Run minted its ID token for). The email's domain is the
-// GCP project, which is the only place the installation's name enters.
-//
-// A policy that publishes no profile yields nothing: an installation with no
-// shared job has no row, and the class is then one no caller belongs to.
-//
-// A revision does not call this at start-up: reading the published policy there
-// is the dependency on installation state D143 forbids (internal/cli's
-// credentialsServiceConfig builds its rows from its own environment, and
-// SharedJobAccountFor is the derivation that side shares with this one).
-func SharedJobAccountsFor(p *projectpolicy.Policy, gcpProject string) []SharedJobAccount {
-	if p == nil {
-		return nil
-	}
-	var out []SharedJobAccount
-	for _, name := range p.ProfileNames() {
-		pr, err := p.ProfileFor(name)
-		if err != nil {
-			// A profile the policy itself cannot read is not a shared job's
-			// account. Decode refuses one, so this is unreachable through a
-			// published node, and a reader that cannot be given a bad profile
-			// must not invent an account name from it.
-			continue
-		}
-		// The profile's own list, and never the profile's list alone: what a
-		// caller of this row is bound to is the repositories the profile
-		// serves, and ProfileAllowRepos is the policy's own answer to that
-		// (the project's list when the profile names none, so a profile that
-		// names none is not a profile that admits everything).
-		repos, err := p.ProfileAllowRepos(name)
-		if err != nil {
-			continue
-		}
-		for _, account := range config.ProjectJobAccounts(pr.JobProfile) {
-			out = append(out, SharedJobAccountFor(name, pr.Provider, account, repos, gcpProject))
-		}
-	}
-	slices.SortFunc(out, func(a, b SharedJobAccount) int { return cmp.Compare(a.Email, b.Email) })
-	return slices.CompactFunc(out, func(a, b SharedJobAccount) bool { return a.Email == b.Email })
-}
-
-// SharedJobAccountFor derives ONE shared job's row from the profile, the
-// provider and the account its job and its service account were deployed over
-// (gcp.ProjectServiceAccountID, the same derivation the deployer makes), with
-// the repositories that profile serves.
-//
-// It is the one spelling of these rows both sides use — SharedJobAccountsFor
-// builds every row of a published policy with it, and a deployment that cannot
-// read that policy at start-up (D143) derives its own rows with it — so a
-// service's rows and the policy's rows cannot disagree about an account's name.
-// account is the axis's own spelling, in which the empty string is the
-// profile's no-account job, exactly as config.ProjectJobAccounts produces it
-// (ReviewVariantAccount is NOT applied here: this class's job is the coding
-// one, which the axis spells as it is).
-func SharedJobAccountFor(profile, provider, account string, repos []string, gcpProject string) SharedJobAccount {
-	return SharedJobAccount{
-		Email:   serviceAccountEmail(gcp.ProjectServiceAccountID(profile, provider, account), gcpProject),
-		Profile: profile,
-		Repos:   slices.Clone(repos),
-	}
-}
-
 // serviceAccountEmail is a service account ID as the email a Google ID token
 // names it by.
 func serviceAccountEmail(id, gcpProject string) string {
@@ -670,18 +484,12 @@ type Config struct {
 	// carries whatever it was built with, and an attr or a group on an audit
 	// line is a field the contract does not have.
 	AuditLog slog.Handler
-	// JobAccounts binds a job service account to the repository whose runs
-	// are launched as it. It is the table the run-to-job binding is checked
-	// against (N1), so an empty one leaves the deployment's own scope with
-	// nothing to bind — which NewServer refuses unless the deployment handed in
-	// a resolver of its own (Resolver), whose binding is its own.
-	JobAccounts []JobAccount
 	// GCPProject is the GCP project this installation's job service accounts
 	// live in, spelled by the deployment (the same value AuthConfig.GCPProject
 	// carries). It is what the ticket route holds an ask's account domain to
 	// (installationAccountDomain), so an installation whose job tables the job
 	// model's switch has retired (J5c) still answers the one domain its
-	// accounts live in. Empty derives it from the three account tables above,
+	// accounts live in. Empty derives it from the review rows above,
 	// which is what a deployment that names no project gets.
 	GCPProject string
 	// ReviewAccounts are the installation's review jobs (C3.9a): the same rows
@@ -692,22 +500,9 @@ type Config struct {
 	// refused (pairReview): the two lists are configured together, so a
 	// disagreement is a deployment that cannot serve the class at all.
 	//
-	// It may be empty, and an empty one is the same statement an empty
-	// SharedAccounts makes: this installation has no review job, so no caller
-	// of that class exists.
+	// It may be empty, and an empty one is the same statement an empty AuthConfig.ReviewJobAccounts makes: this installation has no review
+	// job, so no caller of that class exists.
 	ReviewAccounts []ReviewJobAccount
-	// SharedAccounts are the installation's shared project jobs (C3.9's coding
-	// half): the same rows AuthConfig.SharedJobAccounts holds, and the reason
-	// they are here as well is that the pairing needs the profile and the
-	// repositories the row is bound to, where the verifier needs the class. A
-	// caller the verifier answered as a shared one whose email is not in this
-	// table is refused (pairShared): the two lists are configured together, so
-	// a disagreement is a deployment that cannot serve the class at all.
-	//
-	// It may be empty, and an empty one is the statement an empty
-	// SharedJobAccounts makes: this installation has no shared project job, so
-	// no caller of that class exists.
-	SharedAccounts []SharedJobAccount
 	// RepoAppIDs is the GitHub App ID the project records for each repository,
 	// keyed by the run identity's slug (the installation publishes it in
 	// FUGARO_GITHUB_APP_IDS). It is what a read mint that names no App ID is
@@ -906,19 +701,14 @@ func (k RTDBKills) Stop(ctx context.Context, slug string) (bool, string, error) 
 
 // Server is the credentials service: one http.Handler.
 type Server struct {
-	cfg  Config
-	log  *slog.Logger
-	now  func() time.Time
-	jobs map[string]JobAccount
+	cfg Config
+	log *slog.Logger
+	now func() time.Time
 	// review is Config.ReviewAccounts by folded email: the same lookup the
 	// verifier makes (NewAuthenticator folds the same way), held here because
 	// the pairing and the cascade's offering rule both need the account name
 	// rather than the class.
 	review map[string]ReviewJobAccount
-	// shared is Config.SharedAccounts by folded email, and it holds what the
-	// pairing needs that the class alone does not say: the profile the account
-	// belongs to and the repositories that profile is bound to (pairShared).
-	shared map[string]SharedJobAccount
 	audit  *Auditor
 	// slips holds the slip bodies this service has verified, for the five
 	// minutes R4 gives them (slipCache). It is this service's own memory and
@@ -1104,7 +894,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, jobs: make(map[string]JobAccount, len(cfg.JobAccounts)), review: make(map[string]ReviewJobAccount, len(cfg.ReviewAccounts)), shared: make(map[string]SharedJobAccount, len(cfg.SharedAccounts)), audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
+	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, review: make(map[string]ReviewJobAccount, len(cfg.ReviewAccounts)), audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
 	// The scope resolver (C1): the deployment's own, unless the configuration
 	// named one. An installation's is built from this same Config — the one
 	// database, the one table, the bundle — so that the front door and the
@@ -1113,15 +903,6 @@ func NewServer(cfg Config) (*Server, error) {
 	s.resolver = cfg.Resolver
 	if s.resolver == nil {
 		s.resolver = installationResolver{s: s}
-	}
-	for _, ja := range cfg.JobAccounts {
-		if ja.Email == "" || ja.Slug == "" || ja.Repo == "" {
-			return nil, errors.New("credsvc: a job account with no email, slug or repository binds nothing")
-		}
-		if _, dup := s.jobs[ja.Email]; dup {
-			return nil, errors.New("credsvc: the same job account is bound to two repositories")
-		}
-		s.jobs[ja.Email] = ja
 	}
 	for _, ra := range cfg.ReviewAccounts {
 		if ra.Email == "" || ra.Account == "" {
@@ -1144,29 +925,6 @@ func NewServer(cfg Config) (*Server, error) {
 			continue
 		}
 		s.review[folded] = ra
-	}
-	for _, sa := range cfg.SharedAccounts {
-		if sa.Email == "" || sa.Profile == "" {
-			return nil, errors.New("credsvc: a shared project job account with no email or no profile binds nothing")
-		}
-		// Keyed by the folded email, exactly as the verifier keys its own
-		// shared table (NewAuthenticator) and for the reason the review loop
-		// above gives.
-		folded, ok := foldEmail(sa.Email)
-		if !ok {
-			return nil, errors.New("credsvc: a shared project job service account is not a printable ASCII email address")
-		}
-		if prev, dup := s.shared[folded]; dup {
-			// One account, one profile: the verifier refuses the same
-			// duplicate on its own list and by the same test
-			// (NewAuthenticator), which is what keeps the class a caller is
-			// admitted as and the binding it is paired by one answer.
-			if prev.Profile != sa.Profile {
-				return nil, errors.New("credsvc: the same shared project job account is bound to two profiles")
-			}
-			continue
-		}
-		s.shared[folded] = sa
 	}
 	// The launcher's pool (C2's lookup, PL4): the real one, in place of the
 	// lookup a process that built no server holds. It is assigned here and not
@@ -2128,21 +1886,11 @@ func callerNamed(id Identity) bool {
 	return id.Slug != "" || id.Run != "" || id.BuildID != ""
 }
 
-// jobRow is the per-repository job's own row as the deployment published it:
-// the account, the repository the call's pairing resolved and the workflow whose
-// job it is (a repository has one job account per workflow, and the account and
-// not the caller's header is what says which one a call is served by).
-//
-// It is read where a route serves a job account — the mint and the workflow
-// secrets, neither of which a workspace's deployment serves (R14) — and never on
-// the model path, which is what keeps the cascade's readers the scope's. The
-// pairing has already held the call to this account, so the two assignments fill
-// a review or a shared caller's row, whose account names no repository of its
-// own and whose repository is the pairing's answer.
-func (s *Server) jobRow(id Identity, canonical string) JobAccount {
-	ja := s.jobs[id.JobAccount]
-	ja.Email, ja.Slug, ja.Repo = id.JobAccount, id.Slug, canonical
-	return ja
+// jobRow is the workflow-secrets route's view of the call: the verified
+// identity's slug, the repository the pairing resolved and the workflow the
+// run's own claim set names, never a field the caller sent.
+func (s *Server) jobRow(id Identity, canonical string) workflowJob {
+	return workflowJob{Slug: id.Slug, Repo: canonical}
 }
 
 // presentsSlip answers whether the call carries either of the slip's two
@@ -2808,7 +2556,7 @@ var _ RunScopeSource = serverRunScope{}
 
 // runScopeSource is the source this process answers with. It is assigned in
 // NewServer and never read before one exists: a service that serves no call has
-// no source, and every reader of it (callScope, workflowOf) runs past
+// no source, and every reader of it (callScope, jobRow) runs past
 // ServeHTTP's verification.
 var runScopeSource RunScopeSource
 

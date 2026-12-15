@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -729,16 +728,6 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	if err != nil {
 		return credsvc.Config{}, userErr("%v", err)
 	}
-	// The shared coding class (B5.1), read by the review class's own rule and
-	// for the same reason: the entry arrives with the deployment of the shared
-	// jobs, so an installation whose module does not render it starts with an
-	// empty set and refuses every caller of the class whole -- the state this
-	// class was in under Global Constraint 6 -- rather than refuse to bind a
-	// port (`envSharedJobAccounts` states the direction and why it matters).
-	sharedAccounts, err := credentialsServiceSharedJobAccounts(getenv(envSharedJobAccounts), env[envGCPProject])
-	if err != nil {
-		return credsvc.Config{}, userErr("%v", err)
-	}
 	// The GitHub App IDs the project records for its repositories (D3813), read
 	// by the class lists' own rule and for the same reason: the entry arrives
 	// with the deployment that records them, so a service deployed by a release
@@ -825,30 +814,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	if err := credentialsServiceAudience(env[envCredentialsServiceURL]); err != nil {
 		return credsvc.Config{}, userErr("%v", err)
 	}
-	// The installation's own job document, and the two tables derived from it.
-	// A workspace's process reads none of them and its container carries no such
-	// name (credentialsServiceWorkspaceEnvNames): the identities it admits are
-	// the members' job accounts the published node names, and the repositories a
-	// call is bound to are the node's own per-account lists (C3's
-	// JobAccountRepos), so a table built from an environment here would be a
-	// second answer to a question the node has already answered. The two
-	// values stay empty, and cfg.JobAccounts with them: a workspace's process is
-	// configured with no job document at all, its resolver binds its runs
-	// through the node, and NewServer accepts an empty table from a deployment
-	// that hands in a resolver of its own (server.go's check).
-	var (
-		accounts []credsvc.JobAccount
-	)
 	emails := []string{}
-	if workspace == "" {
-		accounts, err = credentialsServiceJobAccounts(env[envJobAccounts], env[envProject], env[envGCPProject])
-		if err != nil {
-			return credsvc.Config{}, userErr("%v", err)
-		}
-		for _, a := range accounts {
-			emails = append(emails, a.Email)
-		}
-	}
 
 	tokens, secrets := credentialsProductionWiring()
 	if credentialsTest != nil {
@@ -909,9 +875,9 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// (AuthConfig.GCPProject): the profile-job class's one account is
 		// derived from it, so a converged installation whose job tables the
 		// switch retired (J5c) still serves the class that runs its runs.
-		GCPProject:  env[envGCPProject],
-		Audience:    env[envCredentialsServiceURL],
-		JobAccounts: emails,
+		GCPProject:     env[envGCPProject],
+		Audience:       env[envCredentialsServiceURL],
+		MemberAccounts: emails,
 		// The verify route's own class (C3.9f, D1068): the accounts that may
 		// ask whether a verdict's signature is this service's. Empty is the
 		// state every installation starts in, and the route answers every
@@ -939,13 +905,6 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// module renders no review-job document starts in, and a caller of the
 		// class is then no class at all rather than a class with no route.
 		ReviewJobAccounts: reviewAccounts,
-		// The shared coding class (B5.1): the jobs a coding run in a shared
-		// project job runs in, by the service account each one was deployed
-		// as, with the profile it belongs to and the repositories that
-		// profile is bound to. Empty is the state an installation whose module
-		// renders no shared-job document starts in, and a caller of the class
-		// is then a caller no route is served for.
-		SharedJobAccounts: sharedAccounts,
 		// The build class (B1, B5): the project's build identity, which is the
 		// account a catalog build runs as and the one caller class of the build
 		// route. Empty is the state a service deployed before the module
@@ -1052,8 +1011,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// Every audited act goes to the process's log, which is the stream
 		// Cloud Logging reads; the one auditor that redacts is built inside
 		// NewServer (NewProbeAuditor arms it with this service's loader).
-		AuditLog:    log.Handler(),
-		JobAccounts: accounts,
+		AuditLog: log.Handler(),
 		// The GCP project the installation's accounts live in (the same value
 		// the verifier above was built with): what the ticket route holds an
 		// ask's account domain to, where a converged installation's job tables
@@ -1066,11 +1024,6 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// the run identity's own claim, so this table is no longer read
 		// against a slug table.
 		ReviewAccounts: reviewAccounts,
-		// The shared coding class's own table (B5.1): the same rows
-		// AuthConfig.SharedJobAccounts holds, because the pairing needs the
-		// profile and the repositories the row is bound to where the verifier
-		// needs only the class.
-		SharedAccounts: sharedAccounts,
 		// The GitHub App the project records for each of those repositories
 		// (D3813), keyed by the same slug the table above is: what a read mint
 		// that names no App ID of its own is signed as. It is read from its own
@@ -1869,72 +1822,6 @@ func credentialsServiceCoordinator(raw string) (string, error) {
 	return raw, nil
 }
 
-// credentialsServiceJobAccounts turns FUGARO_JOB_ACCOUNTS into the two things
-// NewServer is given that this variable holds: the binding table, one account
-// per (repository, workflow), derived from the triple by the one derivation
-// the deployer used (credsvc.JobAccountsFor over task.Slug and
-// gcp.ServiceAccountID).
-//
-// An empty array is accepted (T8, F13): the installation's slug table is gone,
-// so an installation with no enrolled repository deploys this service and its
-// key bundle with no job at all, and `fugaro secrets set <entry>-api-key` is
-// what the first one is for. Every run of such an installation is refused at
-// the pairing, which is fail-closed.
-//
-// A row that names no workflow is the job model's own repository row (J5c):
-// once the switch is on the repository root plans no per-repository job, so
-// there is no job of it to bind a caller to — and the row still names the
-// repository and no job. So the row binds no caller (no account is derived from it).
-//
-// The document is strict: a JSON array of objects with exactly those three
-// fields, a provider and a repository that are both non-empty, and a workflow
-// that may be empty (the repository row above). Terraform writes it from an
-// input the owner supplies (credentials.tf), so a malformed one is a
-// deployment that is wrong; an unknown field is refused rather than ignored
-// because a triple that names a fact this command does not read (say
-// "project") is an owner expecting a binding that would not be made.
-func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]credsvc.JobAccount, error) {
-	var jobs []struct {
-		Provider string `json:"provider"`
-		Repo     string `json:"repo"`
-		Workflow string `json:"workflow"`
-	}
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&jobs); err != nil {
-		return nil, fmt.Errorf("%s is not the installation's job accounts: it must be a JSON array of {\"provider\": ..., \"repo\": ..., \"workflow\": ...} objects, one per job whose service account may call the service. Nothing was started and no credential was issued", envJobAccounts)
-	}
-	byProvider := map[string][]credsvc.RepoJob{}
-	for i, j := range jobs {
-		if j.Provider == "" || j.Repo == "" {
-			// The index and the field names, not the entry: a triple is the
-			// one value in this environment that can hold a name an operator
-			// would not want in a log, and the refusal has to be actionable
-			// without it.
-			return nil, fmt.Errorf("%s: entry %d names no provider or repository, and both are needed to derive the account's name and the repository's slug", envJobAccounts, i)
-		}
-		byProvider[j.Provider] = append(byProvider[j.Provider], credsvc.RepoJob{Repo: j.Repo, Workflow: j.Workflow})
-	}
-	out := make([]credsvc.JobAccount, 0, len(jobs))
-	for _, provider := range slices.Sorted(maps.Keys(byProvider)) {
-		rows := byProvider[provider]
-		// Only a row that names a workflow is a job of this installation: a row
-		// that names none is the repository row, and JobAccountsFor refuses it
-		// by name rather than deriving an account no deployment creates.
-		jobRows := slices.DeleteFunc(slices.Clone(rows), func(j credsvc.RepoJob) bool { return j.Workflow == "" })
-		accts, err := credsvc.JobAccountsFor(fugaroProject, gcpProject, provider, jobRows)
-		if err != nil {
-			// Not the derivation's own error: it quotes the repository. What
-			// is left is actionable because the entry above has been checked
-			// for its three fields, so what can be wrong here is the provider
-			// or the repository's shape.
-			return nil, fmt.Errorf("%s names a job whose service account cannot be derived: the provider must be a provider kind (lower case, starting with a letter) and the repository a canonical path this build can name, because the account's name is derived from the two rather than configured. Nothing was started and no credential was issued", envJobAccounts)
-		}
-		out = append(out, accts...)
-	}
-	return out, nil
-}
-
 // credentialsServiceGitHubAppIDs turns FUGARO_GITHUB_APP_IDS into the App ID
 // the project records for each of its GitHub repositories, keyed by the slug
 // the repository table is keyed by (task.Slug over gitprov.KindGitHub), which
@@ -2045,97 +1932,6 @@ func credentialsServiceReviewJobAccounts(raw, gcpProject string) ([]credsvc.Revi
 	// disagrees with itself rather than a document this function can repair.
 	slices.SortFunc(out, func(a, b credsvc.ReviewJobAccount) int { return cmp.Compare(a.Email, b.Email) })
 	return slices.Compact(out), nil
-}
-
-// credentialsServiceSharedJobAccounts turns FUGARO_SHARED_JOB_ACCOUNTS into
-// the shared class's table (C3.9's coding half, B5.1): one row per shared
-// project job this installation deployed, keyed by the service account the
-// caller is verified as, carrying the profile it belongs to and the
-// repositories that profile is bound to.
-//
-// The document is a JSON array of {"profile": ..., "provider": ...,
-// "account": ..., "repos": [...]} objects — the review document's own axis,
-// which is the axis one shared job per (profile, provider, account) is
-// deployed over (config.ProjectJobAccounts over a profile's job profile), plus
-// the one member the coding class needs that the review class does not: the
-// repositories G21 holds a shared caller's run identity to. They are the
-// profile's own allow_repos as the installation published them, and they
-// travel here so that the row says what the job was deployed for without a
-// read of its own. They are not the binding's verdict, which the pairing takes
-// from the project's own answer for the profile (projectpolicy.Admits): a
-// profile's list may be wider than the project's, and it is the project's
-// enrollment that says a repository may be served. The review class needs no
-// such member because it takes its repository from the run identity's own
-// claim alone (T8).
-//
-// The account may be absent, which is the axis's spelling of the default
-// account, and each row's service account is derived from the first three
-// fields by credsvc.SharedJobAccountFor — the same derivation the policy read
-// makes (credsvc.SharedJobAccountsFor), so there is one spelling of these names
-// and not two.
-//
-// The two rules the class-specific entries are read by hold here
-// (`envSharedJobAccounts` states them): an absent or empty value is the EMPTY
-// set, the fail-closed statement that this installation admits no shared
-// project job — every caller of the class is then refused whole, which is the
-// state of an installation whose module does not render the entry yet — while
-// a value that is present and is not this document is refused here, because it
-// is a deployment that is wrong and would otherwise be read as a service that
-// admits nobody. An empty array is the empty set and not a refusal, for the
-// review table's reason: an installation that deploys no shared job still
-// starts and refuses the class.
-//
-// An entry's `repos` must be PRESENT — an empty array is the deny-all profile
-// and not a refusal, and a missing one is a document nobody could have written
-// on purpose, refused by name rather than read as the same thing.
-//
-// A REFUSAL NAMES A VARIABLE AND AN ENTRY, NEVER A VALUE.
-func credentialsServiceSharedJobAccounts(raw, gcpProject string) ([]credsvc.SharedJobAccount, error) {
-	if raw == "" {
-		return nil, nil
-	}
-	var rows []struct {
-		Profile  string    `json:"profile"`
-		Provider string    `json:"provider"`
-		Account  string    `json:"account"`
-		Repos    *[]string `json:"repos"`
-	}
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&rows); err != nil {
-		return nil, fmt.Errorf("%s is not the installation's shared project job accounts: it must be a JSON array of {\"profile\": ..., \"provider\": ..., \"account\": ..., \"repos\": [...]} objects, one per shared project job this installation deployed. Nothing was started and no credential was issued", envSharedJobAccounts)
-	}
-	out := make([]credsvc.SharedJobAccount, 0, len(rows))
-	for i, r := range rows {
-		if r.Profile == "" || r.Provider == "" {
-			// The index and the field names, not the entry, by the review
-			// table's own rule: the row is a value of this environment, and
-			// the refusal has to be actionable without it.
-			return nil, fmt.Errorf("%s: entry %d has no profile or no provider (both are required: the shared job's service account is derived from the profile, the provider and the account, and a row without them names an account nobody deployed)", envSharedJobAccounts, i)
-		}
-		if !task.ValidProvider(r.Provider) {
-			return nil, fmt.Errorf("%s: entry %d names a provider that is not a provider kind (lower case, starting with a letter), so the shared job's service account cannot be derived from it and would be one this installation cannot have deployed", envSharedJobAccounts, i)
-		}
-		if r.Repos == nil {
-			return nil, fmt.Errorf("%s: entry %d names no repositories at all (the member is required, and an empty array is how a profile bound to none is written): a shared caller is served for the identity's repository only when the profile admits it, so a row read as deny-all is a job this service refuses every call of", envSharedJobAccounts, i)
-		}
-		for _, repo := range *r.Repos {
-			if repo == "" {
-				return nil, fmt.Errorf("%s: entry %d has an empty entry in repos (every entry is one canonical \"<provider>/<owner>/<name>\" repository, and an empty one admits nothing)", envSharedJobAccounts, i)
-			}
-		}
-		out = append(out, credsvc.SharedJobAccountFor(r.Profile, r.Provider, r.Account, *r.Repos, gcpProject))
-	}
-	// The same order the policy read makes (credsvc.SharedJobAccountsFor), and
-	// the repeats are NOT dropped here, which is the one difference from the
-	// review table: a row carries its profile and its repositories, so two rows
-	// that name one account are either the same row twice — which
-	// credsvc.NewAuthenticator and NewServer both read as one — or a deployment
-	// that binds one account to two profiles, which both refuse by name. A
-	// document this function collapsed on the email alone would hide the second
-	// from them.
-	slices.SortFunc(out, func(a, b credsvc.SharedJobAccount) int { return cmp.Compare(a.Email, b.Email) })
-	return out, nil
 }
 
 // The host's own bounds. A proxied model call is long-lived -- it streams a

@@ -71,11 +71,10 @@ func newReviewSvcSpelled(t *testing.T, verifierEmail, tableEmail string, extra .
 			Project:           testProject,
 			FirebaseProject:   testFirebase,
 			Audience:          testAudience,
-			JobAccounts:       []string{testJobSA},
+			GCPProject:        testFirebase,
 			Keys:              s.keys,
 			JobKeys:           s.jobKeys,
 			Outcomes:          RTDBOutcomes{DB: s.db},
-			SharedJobAccounts: []SharedJobAccount{sharedRow()},
 			ReviewJobAccounts: []ReviewJobAccount{{Email: verifierEmail, Account: testReviewAccount}},
 			Now:               func() time.Time { return s.now },
 		})
@@ -654,7 +653,7 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 		// account's answer, which is what keeps a reader of it from admitting
 		// the spelling by a block entry the served account never held.
 		admitted, err := s.server.admittedAccounts(context.Background(), Identity{
-			JobClass: ClassReview, Slug: s.slug, JobAccount: row.Email, Profile: projectpolicy.DefaultProfileName,
+			JobClass: ClassReview, Slug: s.slug, JobAccount: row.Email,
 		}, testRepo)
 		if err != nil {
 			t.Fatalf("reading the admissions: %v", err)
@@ -709,7 +708,7 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 			admitOnly(t, s, testRepo, testAccount)
 		})
 		admitted, err := s.server.admittedAccounts(context.Background(), Identity{
-			JobClass: ClassShared, Slug: s.slug, Profile: sharedCodingProfile,
+			JobClass: ClassProfileJob, Slug: s.slug,
 		}, testRepo)
 		if err != nil {
 			t.Fatalf("reading the admissions: %v", err)
@@ -836,8 +835,8 @@ func TestReviewIdentityRequiresNoBranchAndAtLeastOnePR(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify refused a per-repository run with neither claim: %v", err)
 	}
-	if other.JobClass != ClassRepository {
-		t.Errorf("class = %q, want %q", other.JobClass, ClassRepository)
+	if other.JobClass != ClassProfileJob {
+		t.Errorf("class = %q, want %q", other.JobClass, ClassProfileJob)
 	}
 }
 
@@ -1376,23 +1375,6 @@ func TestMintRefusalsAreAuditedAndCarryNoToken(t *testing.T) {
 			},
 		},
 		{
-			name:    "a run identity that is not the calling job's",
-			status:  StatusUnverified,
-			errType: ErrorUnverifiedRunIdentity,
-			call: func(t *testing.T) (*svc, *ghFake, *http.Response, []byte) {
-				s, gh := mintSvc(t, nil)
-				other := testSlug(t, testOtherRepoPath)
-				run := s.runToken(func(c map[string]any) {
-					c["fs"] = other
-					c["frp"] = testOtherRepo
-					c["sub"] = "r~" + other + "~" + s.run
-					c["user_id"] = c["sub"]
-				})
-				resp, body := s.mintTokens(t, mintBody(testAppID), run, s.jobToken(), s.job)
-				return s, gh, resp, body
-			},
-		},
-		{
 			name:    "a body this contract cannot read",
 			status:  StatusUnavailable,
 			errType: ErrorStateUnavailable,
@@ -1514,24 +1496,6 @@ func testPolicyDocOneProfile(name string, accounts ...string) string {
 func newSharedCodingSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
 	t.Helper()
 	return newSvcWith(t, func(s *svc, cfg *Config) {
-		auth, err := NewAuthenticator(AuthConfig{
-			Project:           testProject,
-			FirebaseProject:   testFirebase,
-			Audience:          testAudience,
-			JobAccounts:       []string{testJobSA},
-			Keys:              s.keys,
-			JobKeys:           s.jobKeys,
-			Outcomes:          RTDBOutcomes{DB: s.db},
-			SharedJobAccounts: []SharedJobAccount{sharedRow()},
-			Now:               func() time.Time { return s.now },
-		})
-		if err != nil {
-			t.Fatalf("the fixture's own verifier configuration is not one NewAuthenticator accepts: %v", err)
-		}
-		// The fixture's verifier and the server's are the same object, so a
-		// test can call either and be asking the same configuration.
-		cfg.Auth, s.auth = auth, auth
-		cfg.SharedAccounts = []SharedJobAccount{sharedRow()}
 		pol := &fakePolicy{
 			shared:      decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, testAccount)),
 			sharedFound: true,
@@ -1574,131 +1538,6 @@ func (s *svc) sharedJobToken(mutate ...func(map[string]any)) string {
 	return s.jobToken(append([]func(map[string]any){
 		func(c map[string]any) { c["email"] = testSharedSA },
 	}, mutate...)...)
-}
-
-// TestSharedCodingCallerServedForAProfileRepository is B5.1's red step: a
-// coding run in a shared project job is served for its own repository, which is
-// one the profile its job is of is bound to.
-//
-// Before this task the account was refused whole (Global Constraint 6), so the
-// caller was answered "the caller is not one of the installation's job service
-// accounts" whatever repository it was on — the state a shared job's runs were
-// in with the service deployed and switched on. What the class buys is the
-// pairing and nothing else (C3.9's coding half): the run is served an account
-// the repository's admission and its profile's own list both hold, exactly as a
-// per-repository job's run is served one its repository admits.
-func TestSharedCodingCallerServedForAProfileRepository(t *testing.T) {
-	s := newSharedCodingSvc(t)
-	resp, body := s.callTokens(t, callBody("shared-coding"), s.sharedRunToken(), s.sharedJobToken(), s.job)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the shared coding caller was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
-	}
-	if got := resp.Header.Get(HeaderCredential); got != testAccount {
-		t.Errorf("%s = %q, want the account the profile serves and the repository admits, %q", HeaderCredential, got, testAccount)
-	}
-	if got := resp.Header.Get(HeaderTier); got != TierA {
-		t.Errorf("%s = %q, want %q: the account is an OAuth token", HeaderTier, got, TierA)
-	}
-	if n := s.up.Count(); n != 1 {
-		t.Fatalf("the upstream saw %d requests, want 1", n)
-	}
-	auth := s.up.Seen()[0].Header.Get("Authorization")
-	if !strings.Contains(auth, fakeCred(t, testAccount)) {
-		t.Error("the call did not carry the account the pairing resolved")
-	}
-	if strings.Contains(auth, fakeCred(t, "default")) {
-		t.Error("the call carried an account the repository's own node does not admit")
-	}
-	// The admission is read for the RUN IDENTITY's repository (the class's
-	// pairing), exactly as it is for a review caller's.
-	// The line names the shared job's own account, which is what an operator
-	// searches the class by: the account is the caller's, and the job name the
-	// run reports is not.
-	lines := forwardLines(t, s.audit)
-	if len(lines) != 1 {
-		t.Fatalf("an answered shared call wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-	}
-	for field, want := range map[string]any{
-		"caller":     testSharedSA,
-		"credential": testAccount,
-		"tier":       TierA,
-		"status":     StatusOK,
-	} {
-		if got := lines[0][field]; got != want {
-			t.Errorf("the audit line's %s = %v, want %q", field, got, want)
-		}
-	}
-
-	// The mint, the class's other route (C3.9's coding half): a shared coding
-	// caller is handed the run's own write set, scoped to the one repository
-	// the pairing resolved — the class is one job serving several repositories,
-	// and the reach of the token stays the one repository its profile is bound
-	// to.
-	t.Run("the GitHub mint", func(t *testing.T) {
-		gh := newGHFake(t)
-		m := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
-			cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
-			s.src.docs = [][]byte{mintBundleDoc(t)}
-		})
-		resp, body := m.mintTokens(t, mintBody(testAppID), m.sharedRunToken(), m.sharedJobToken(), m.job)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the shared caller's mint answered %d, want 200: %s", resp.StatusCode, body)
-		}
-		if ans := mintAnswer(t, body); ans.Repository != testRepo {
-			t.Errorf("the mint's answer names the repository %q, want the pairing's own %q", ans.Repository, testRepo)
-		}
-		_, sent := gh.both(t)
-		var asked struct {
-			Repositories []string          `json:"repositories"`
-			Permissions  map[string]string `json:"permissions"`
-		}
-		if err := json.Unmarshal([]byte(sent.body), &asked); err != nil {
-			t.Fatalf("the mint's body is not the JSON this test reads: %v (%s)", err, sent.body)
-		}
-		if want := github.RunTokenPermissions(); !maps.Equal(asked.Permissions, want) {
-			t.Errorf("the mint asked GitHub for %v, want the run's own set %v: a shared coding run does what any coding run does with its repository", asked.Permissions, want)
-		}
-		_, wantRepo, _ := strings.Cut(testRepoPath, "/")
-		if len(asked.Repositories) != 1 || asked.Repositories[0] != wantRepo {
-			t.Errorf("the mint asked for repositories %v, want the paired repository alone", asked.Repositories)
-		}
-	})
-}
-
-// TestSharedCodingCallerRefusedForARepositoryOutsideItsProfile: the row's
-// repositories are the binding this class is made of (G21, F40). A shared job
-// serves every repository its profile is bound to and no other, so a run
-// identity of another repository is refused rather than served the profile's
-// account — which is the whole difference between this class and a
-// per-repository job's, whose account names one repository.
-//
-// The refusal is a pairing refusal and carries the pairing's vocabulary: the
-// account is verified (the class is answered), so the call is refused once and
-// recorded once, with the sentence the per-repository class's own binding
-// refusal carries.
-func TestSharedCodingCallerRefusedForARepositoryOutsideItsProfile(t *testing.T) {
-	s := newSharedCodingSvc(t)
-	other := testSlug(t, testOtherRepoPath)
-	resp, body := s.callTokens(t, callBody("shared-other-repo"), s.sharedRunTokenOf(other, testOtherRepo), s.sharedJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-	}
-	got := refusal(t, resp.StatusCode, body)
-	if got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-	}
-	if !strings.Contains(got.Message, "profile") {
-		t.Errorf("the refusal is %q, want it to name what the run identity failed: the profile the calling job is of", got.Message)
-	}
-	if n := s.up.Count(); n != 0 {
-		t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
-	}
-	if n := s.src.readCount(); n != 0 {
-		t.Errorf("the bundle was read %d times, want none: the pairing comes first", n)
-	}
-	if lines := parseAuditLines(t, s.audit.String()); len(lines) != 1 {
-		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-	}
 }
 
 // testPolicyDocProfileWiderThanTheProject is the project's policy with the
@@ -1747,219 +1586,6 @@ func testPolicyDocProfilesNameBoth(project string) string {
 		"profiles": {` + profiles + `},
 		"credentials": {"fallback": "auto"}
 	}`
-}
-
-// TestSharedCodingCallerRefusedForARepositoryTheProjectDenies: the profile's own
-// list is not the admission, and a shared caller is held to the project's
-// enrollment as well (G21 with design §4.3: "there is never a state in which a
-// shared job serves a repository that has not been allowed").
-//
-// The fixture is the state that tells the two apart, and it is a policy an
-// owner may publish: the project enrolls one repository and the profile the
-// caller's job serves names that one and one more. A binding read off the
-// row's list alone — the profile's own allow_repos, which is what
-// SharedJobAccountFor carries — would serve this caller the GitHub write token
-// and the project's model credential for a repository the project denies.
-// projectpolicy.Admits is the verdict, and the pairing reads it live.
-//
-// The refusal is the pairing's: the account is verified and the repository is
-// one this installation's table serves, so the call is refused once and
-// recorded once, beside the class's own tests.
-func TestSharedCodingCallerRefusedForARepositoryTheProjectDenies(t *testing.T) {
-	s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
-		doc := decodeTestPolicy(t, testPolicyDocProfileWiderThanTheProject())
-		s.policy.shared = doc
-		// The row is the deployment's own derivation (SharedJobAccountsFor):
-		// the profile's list, both repositories, which is exactly what the
-		// project's enrollment does not admit.
-		cfg.SharedAccounts = []SharedJobAccount{{
-			Email:   testSharedSA,
-			Profile: sharedCodingProfile,
-			Repos:   []string{testRepo, testOtherRepo},
-		}}
-		if !projectpolicy.AdmitRepo(cfg.SharedAccounts[0].Repos, testOtherRepo) {
-			t.Fatal("the fixture's row does not admit the repository the project denies, so the refusal below would not be this test's")
-		}
-	})
-	other := testSlug(t, testOtherRepoPath)
-	resp, body := s.callTokens(t, callBody("shared-project-denies"), s.sharedRunTokenOf(other, testOtherRepo), s.sharedJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-	}
-	got := refusal(t, resp.StatusCode, body)
-	if got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-	}
-	if !strings.Contains(got.Message, "project") {
-		t.Errorf("the refusal is %q, want it to name the project's admission: the profile's own list admitted this repository", got.Message)
-	}
-	if n := s.up.Count(); n != 0 {
-		t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
-	}
-	if n := s.src.readCount(); n != 0 {
-		t.Errorf("the bundle was read %d times, want none: the pairing comes first", n)
-	}
-	if lines := parseAuditLines(t, s.audit.String()); len(lines) != 1 {
-		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-	}
-
-	// And the class's other route, which is what the review named: the mint
-	// reads no policy of its own, so a shared job whose profile list is wider
-	// than the project's would be handed the GitHub write token over a
-	// repository the project denies — the pairing is the only check on the
-	// route, and it is the same check.
-	t.Run("the GitHub mint", func(t *testing.T) {
-		gh := newGHFake(t)
-		m := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
-			cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
-			s.src.docs = [][]byte{mintBundleDoc(t)}
-			s.policy.shared = decodeTestPolicy(t, testPolicyDocProfileWiderThanTheProject())
-			cfg.SharedAccounts = []SharedJobAccount{{
-				Email:   testSharedSA,
-				Profile: sharedCodingProfile,
-				Repos:   []string{testRepo, testOtherRepo},
-			}}
-		})
-		resp, body := m.mintTokens(t, mintBody(testAppID), m.sharedRunTokenOf(other, testOtherRepo), m.sharedJobToken(), m.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the mint answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-		}
-		if n := gh.count(); n != 0 {
-			t.Errorf("GitHub saw %d requests, want none: no installation token is minted for a repository the project denies", n)
-		}
-		if lines := parseAuditLines(t, m.audit.String()); len(lines) != 1 {
-			t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), m.audit.String())
-		}
-	})
-}
-
-// TestSharedCodingCallerRefusedForARepositoryTheRowDoesNotName: the row is the
-// pairing's OTHER gate, and this is the state in which only the row can refuse.
-//
-// The row is the repositories the calling job was DEPLOYED for
-// (SharedJobAccountFor writes the published profile's allow_repos into it), and
-// a published profile is a document an owner edits: the live profile and the
-// project's enrollment may have been widened since. projectpolicy.Admits then
-// answers yes for a repository the row never named, so a pairing held to the
-// project's verdict alone would serve this job — which was never deployed for
-// that repository — the GitHub write token and the project's model credential
-// over it. The row is what says the job's own reach, and both gates are read.
-//
-// The fixture asserts its own premise: the live policy admits the second
-// repository, so the refusal below is the row's and not the project's, on the
-// model path and on the mint alike.
-func TestSharedCodingCallerRefusedForARepositoryTheRowDoesNotName(t *testing.T) {
-	other := testSlug(t, testOtherRepoPath)
-	s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
-		doc := decodeTestPolicy(t, testPolicyDocTheProjectEnrollsBothRepositories())
-		s.policy.shared = doc
-		// The row as a deployment derived it: the profile's list as it stood
-		// when the job was deployed, which names the fixture's repository alone.
-		cfg.SharedAccounts = []SharedJobAccount{{
-			Email:   testSharedSA,
-			Profile: sharedCodingProfile,
-			Repos:   []string{testRepo},
-		}}
-		if admits, err := doc.Admits(sharedCodingProfile, testOtherRepo); err != nil || !admits {
-			t.Fatalf("the fixture's policy does not admit the second repository (%v, %v): the refusal below would be the project's, and this test would pin the other gate", admits, err)
-		}
-	})
-	resp, body := s.callTokens(t, callBody("shared-row-names-one-repo"), s.sharedRunTokenOf(other, testOtherRepo), s.sharedJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-	}
-	got := refusal(t, resp.StatusCode, body)
-	if got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-	}
-	if !strings.Contains(got.Message, "bound to") {
-		t.Errorf("the refusal is %q, want it to name the calling job's own binding: the live policy admits this repository", got.Message)
-	}
-	if n := s.up.Count(); n != 0 {
-		t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
-	}
-	if n := s.src.readCount(); n != 0 {
-		t.Errorf("the bundle was read %d times, want none: the pairing comes first", n)
-	}
-	if lines := parseAuditLines(t, s.audit.String()); len(lines) != 1 {
-		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-	}
-
-	t.Run("the GitHub mint", func(t *testing.T) {
-		gh := newGHFake(t)
-		m := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
-			cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
-			s.src.docs = [][]byte{mintBundleDoc(t)}
-			s.policy.shared = decodeTestPolicy(t, testPolicyDocTheProjectEnrollsBothRepositories())
-			cfg.SharedAccounts = []SharedJobAccount{{
-				Email:   testSharedSA,
-				Profile: sharedCodingProfile,
-				Repos:   []string{testRepo},
-			}}
-		})
-		resp, body := m.mintTokens(t, mintBody(testAppID), m.sharedRunTokenOf(other, testOtherRepo), m.sharedJobToken(), m.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the mint answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-		}
-		if n := gh.count(); n != 0 {
-			t.Errorf("GitHub saw %d requests, want none: no installation token is minted for a repository the calling job was not deployed for", n)
-		}
-		if lines := parseAuditLines(t, m.audit.String()); len(lines) != 1 {
-			t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), m.audit.String())
-		}
-	})
-}
-
-// TestSharedCodingCallerRefusedWhenThePolicyIsUnreadable: the project's own
-// answer is what the pairing is held to, so a node the service cannot read is a
-// refusal and never a fallback to the row alone (D143). The row here admits the
-// repository, so only the node's absence can refuse the call.
-//
-// The route is the mint's, and that is the point: the model path reads the
-// project's policy for itself a few checks later, so an unreadable node refuses
-// a model call whether or not the pairing asked. The mint reads no policy at
-// all (D145) — the pairing's read is the only one on that route — so this is
-// where the fallback the test forbids would show, as an installation token
-// issued for a repository nobody checked.
-func TestSharedCodingCallerRefusedWhenThePolicyIsUnreadable(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		mutate func(*fakePolicy)
-	}{
-		{name: "the node is absent", mutate: func(p *fakePolicy) { p.sharedFound = false }},
-		{name: "the read failed", mutate: func(p *fakePolicy) { p.sharedErr = errors.New("the database is not answering") }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			gh := newGHFake(t)
-			s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
-				cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
-				s.src.docs = [][]byte{mintBundleDoc(t)}
-				tc.mutate(s.policy)
-			})
-			resp, body := s.mintTokens(t, mintBody(testAppID), s.sharedRunToken(), s.sharedJobToken(), s.job)
-			if resp.StatusCode != StatusUnavailable {
-				t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
-			}
-			if got := refusal(t, resp.StatusCode, body); got.Error != ErrorStateUnavailable {
-				t.Errorf("the refusal is %q, want %q", got.Error, ErrorStateUnavailable)
-			}
-			if n := gh.count(); n != 0 {
-				t.Errorf("GitHub saw %d requests, want none: no installation token is issued off a policy that could not be read", n)
-			}
-			if n := s.src.readCount(); n != 0 {
-				t.Errorf("the bundle was read %d times, want none: the pairing comes first", n)
-			}
-			if lines := parseAuditLines(t, s.audit.String()); len(lines) != 1 {
-				t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-			}
-		})
-	}
 }
 
 // TestSharedCodingCallerServedTheAccountTheRepositoryAdmits: a shared caller is
@@ -2139,27 +1765,5 @@ func TestReviewPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
 	unclaimed := Identity{Slug: s.slug, JobAccount: testReviewSA, JobClass: ClassReview}
 	if _, err := s.server.pairReview(ctx, unclaimed); !errors.Is(err, ErrUnverified) {
 		t.Errorf("the review pairing answered %v for an identity with no claim, want ErrUnverified", err)
-	}
-}
-
-// TestSharedPairingResolvesTheSignedRepositoryClaim: the shared class's pairing
-// resolves the repository through ResolveRepo off the run identity's signed
-// claim (T3's acceptance), and since T8 the claim is the only source of it. A
-// pairing that ignored id.Repo would refuse this call as unresolved.
-func TestSharedPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
-	ctx := context.Background()
-	s := newSharedCodingSvc(t)
-	claimed := Identity{Slug: s.slug, Repo: testRepo, JobAccount: testSharedSA}
-	canonical, err := s.server.pairShared(ctx, claimed)
-	if err != nil {
-		t.Fatalf("the shared pairing answered %v for a signed claim, want the claim's repository", err)
-	}
-	if canonical != testRepo {
-		t.Errorf("the shared pairing resolved %q, want the claim's %q", canonical, testRepo)
-	}
-	// An identity that signed no claim is refused.
-	unclaimed := Identity{Slug: s.slug, JobAccount: testSharedSA}
-	if _, err := s.server.pairShared(ctx, unclaimed); !errors.Is(err, ErrUnverified) {
-		t.Errorf("the shared pairing answered %v for an identity with no claim, want ErrUnverified", err)
 	}
 }
