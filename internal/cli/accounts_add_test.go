@@ -71,7 +71,7 @@ repos:
 
 // accountsAddLocalExistingAccount already declares the account the command is
 // asked for, so re-declaring it is a rotation (spec §2.2 step 1) and its
-// allow_data_to grows instead of being written from --repos alone.
+// allow_data_to a release behind wrote is left as it is.
 const accountsAddLocalExistingAccount = `version: 1
 name: aurora
 gcp_project: proj-1234
@@ -147,7 +147,7 @@ func TestAccountsAddKeepsCommentsAndOrder(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "acme/app")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err != nil {
 		t.Fatalf("accounts add: %v\n%s", err, out)
 	}
@@ -185,7 +185,7 @@ diff:
 	// cut the rest of the diff off this reading rather than fail it: the
 	// sentence that names the write is asserted to be the very next line, and
 	// anything between the two is a line this command may not print there.
-	if end == len(rest) || !strings.HasPrefix(rest[end], "declare claude_accounts.team-a.allow_data_to") {
+	if end == len(rest) || !strings.HasPrefix(rest[end], "declare claude_accounts.team-a;") {
 		t.Errorf("the line after the diff is not the sentence naming the write:\n%s", out)
 	}
 	if len(removed) != 0 {
@@ -196,9 +196,7 @@ diff:
 	// claude_accounts block keeps the two-space indent it was written with, and
 	// the profile's list is the profile's own.
 	if want := []string{
-		"  team-a:",
-		"    allow_data_to:",
-		"      - acme/app",
+		"  team-a: {}",
 		"    claude_accounts:",
 		"      - team-a",
 	}; !slices.Equal(added, want) {
@@ -212,8 +210,8 @@ diff:
 	if err != nil {
 		t.Fatalf("the edited file does not read back: %v", err)
 	}
-	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"acme/app"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want [acme/app]", got)
+	if _, ok := lc.ClaudeAccounts["team-a"]; !ok {
+		t.Error("claude_accounts.team-a was not declared")
 	}
 	if got := lc.ClaudeAccounts["legacy"].AllowDataTo; !slices.Equal(got, []string{"acme/app"}) {
 		t.Errorf("the account added by hand was lost: claude_accounts.legacy.allow_data_to = %v", got)
@@ -221,14 +219,14 @@ diff:
 }
 
 // TestAccountsAddWritesTheDeclarationAndTheProfile: the two keys the command
-// owns are written, and nothing else is. The account's allow_data_to is the
-// repositories --repos names; the profile's claude_accounts gains the name;
+// owns are written, and nothing else is. The account's entry is
+// declared with no list; the profile's claude_accounts gains the name;
 // the profile's own allow_repos and every other account are left alone.
 func TestAccountsAddWritesTheDeclarationAndTheProfile(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "acme/app,acme/lib", "--profile", "standard")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--profile", "standard")
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
@@ -236,8 +234,8 @@ func TestAccountsAddWritesTheDeclarationAndTheProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the edited file does not read back: %v", err)
 	}
-	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"acme/app", "acme/lib"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want [acme/app acme/lib]", got)
+	if got, ok := lc.ClaudeAccounts["team-a"]; !ok || len(got.AllowDataTo) != 0 {
+		t.Errorf("claude_accounts.team-a = %+v (declared %v), want declared with no list", got, ok)
 	}
 	if got := lc.Profiles["standard"].ClaudeAccounts; !slices.Equal(got, []string{"team-a"}) {
 		t.Errorf("profiles.standard.claude_accounts = %v, want [team-a]", got)
@@ -248,7 +246,7 @@ func TestAccountsAddWritesTheDeclarationAndTheProfile(t *testing.T) {
 	if got := lc.ClaudeAccounts["legacy"].AllowDataTo; !slices.Equal(got, []string{"acme/app"}) {
 		t.Errorf("the other account was rewritten: allow_data_to = %v", got)
 	}
-	if !strings.Contains(out, "claude_accounts.team-a.allow_data_to") {
+	if !strings.Contains(out, "declare claude_accounts.team-a") {
 		t.Errorf("the output does not name the key it wrote:\n%s", out)
 	}
 	if !strings.Contains(out, "profiles.standard.claude_accounts") {
@@ -257,69 +255,46 @@ func TestAccountsAddWritesTheDeclarationAndTheProfile(t *testing.T) {
 }
 
 // TestAccountsAddConfirmsTheWideningItMakes is D868 read off the text: the one
-// confirmation says what the account's allow_data_to will become and which
-// profile gains the name, and — only when the token may reach a repository
-// beyond the checkout the command runs in — the sentence saying what that
-// widening means. The rest of the block is printed either way, so the
-// confirmation is never a bare "y" (spec §2.6).
+// confirmation says which entry is declared and which profile gains the name.
+// An account serves every admitted repository, so it names no list and no
+// widening (spec §2.6).
 func TestAccountsAddConfirmsTheWideningItMakes(t *testing.T) {
-	t.Run("beyond this checkout", func(t *testing.T) {
-		accountsAddCheckout(t, "acme/other")
-		accountsAddFixture(t, accountsAddLocal)
-		ownerAtTheTerminal(t)
-		out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "acme/app")
-		if err != nil {
-			t.Fatalf("accounts add: %v", err)
+	accountsAddCheckout(t, "acme/other")
+	accountsAddFixture(t, accountsAddLocal)
+	ownerAtTheTerminal(t)
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	if err != nil {
+		t.Fatalf("accounts add: %v", err)
+	}
+	for _, want := range []string{"declare claude_accounts.team-a;", "profiles.standard.claude_accounts"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the confirmation does not print %q:\n%s", want, out)
 		}
-		for _, want := range []string{
-			"claude_accounts.team-a.allow_data_to",
-			"profiles.standard.claude_accounts",
-			"; a launcher that may start a run on acme/app can have that run print team-a's token",
-		} {
-			if !strings.Contains(out, want) {
-				t.Errorf("the confirmation does not print %q:\n%s", want, out)
-			}
+	}
+	for _, bad := range []string{"allow_data_to", "a launcher that may start a run on"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("the confirmation names %q:\n%s", bad, out)
 		}
-	})
-	t.Run("this checkout only", func(t *testing.T) {
-		accountsAddCheckout(t, "acme/app")
-		accountsAddFixture(t, accountsAddLocal)
-		ownerAtTheTerminal(t)
-		out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
-		if err != nil {
-			t.Fatalf("accounts add: %v", err)
-		}
-		if !strings.Contains(out, "claude_accounts.team-a.allow_data_to = [acme/app]") {
-			t.Errorf("the confirmation does not state the change:\n%s", out)
-		}
-		if strings.Contains(out, "a launcher that may start a run on") {
-			t.Errorf("the confirmation claims a widening for the checkout's own repository:\n%s", out)
-		}
-	})
+	}
 }
 
 // TestAccountsAddConfirmsTheRotationItMakes: re-declaring an account the file
-// already has is a rotation (spec §2.2 step 1), so the confirmation says so,
-// and it names the list the account ends up with — the one it already has plus
-// --repos, which is what the write leaves — rather than the flag alone
-// (spec §2.6).
+// already has is a rotation (spec §2.2 step 1), so the confirmation says so, and
+// a list the file still carries from an earlier release is left as it is.
 func TestAccountsAddConfirmsTheRotationItMakes(t *testing.T) {
 	accountsAddCheckout(t, "acme/app")
 	path := accountsAddFixture(t, accountsAddLocalExistingAccount)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy", "--repos", "acme/other")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy")
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
-	if !strings.Contains(out, "claude_accounts.legacy.allow_data_to = [acme/app, acme/other]") {
-		t.Errorf("the confirmation does not name the list the account ends up with:\n%s", out)
-	}
-	if !strings.Contains(out, "rotation") {
+	if !strings.Contains(out, "declare claude_accounts.legacy (a rotation") {
 		t.Errorf("the confirmation does not say the account already exists:\n%s", out)
 	}
-	if after := readFileString(t, path); !strings.Contains(after, "- acme/other") {
-		t.Errorf("the account's allow_data_to did not grow, so the confirmation and the write disagree:\n%s", after)
+	if after := readFileString(t, path); strings.Contains(after, "acme/other") {
+		t.Errorf("the rotation wrote a repository:\n%s", after)
 	}
 }
 
@@ -507,7 +482,7 @@ func TestAccountsAddPrintsNoValueShape(t *testing.T) {
 		}
 	}
 
-	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "acme/app")
+	out, errOut, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}

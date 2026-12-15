@@ -292,7 +292,7 @@ func TestAccountsAddManagedRefusesAWideningInAnAgentSession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a,acme/other")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err == nil {
 		t.Fatalf("a widening was applied in a coding agent's session:\n%s", out)
 	}
@@ -336,7 +336,7 @@ func TestAccountsAddManagedRefusesClaudeInAnAgentSession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--claude")
+	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--claude")
 	if err == nil {
 		t.Fatalf("a run carrying a token entry was admitted:\n%s", out)
 	}
@@ -371,7 +371,7 @@ func TestAccountsAddManagedRefusesACredentialInAnAgentSession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--type", "claude-oauth")
+	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--type", "claude-oauth")
 	if err == nil {
 		t.Fatalf("a coding agent's session declared a credential:\n%s", out)
 	}
@@ -399,7 +399,7 @@ func TestAccountsAddManagedDoesNotReadAPastedToken(t *testing.T) {
 	writes := r.secretWrites(t)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err == nil {
 		t.Fatalf("a token entry was read and applied in a coding agent's session:\n%s", out)
 	}
@@ -442,7 +442,7 @@ func TestAccountsManagedRefusesUnmanaged(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksNone)
 	before := readFileString(t, r.cfg)
 
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, _, err := executeStdin(t, "", "accounts", "add", "team-a")
 	if err == nil {
 		t.Fatalf("the declaration of a project that is not managed was written:\n%s", out)
 	}
@@ -466,7 +466,7 @@ func TestAccountsManagedRefusesUnmanagedWithoutABudgetURL(t *testing.T) {
 	withoutABudgetURL(t, r.cfg)
 	before := readFileString(t, r.cfg)
 
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, _, err := executeStdin(t, "", "accounts", "add", "team-a")
 	if err == nil {
 		t.Fatalf("the declaration of a project that is not managed was written:\n%s", out)
 	}
@@ -488,7 +488,7 @@ func TestAccountsAddUnmanagedKeepsTheRefusalInAnAgentSession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err == nil {
 		t.Fatalf("the command wrote in a coding agent's session:\n%s", out)
 	}
@@ -535,7 +535,7 @@ func TestAccountsAddManagedUnreadMarksKeepTheRefusal(t *testing.T) {
 			before := readFileString(t, r.cfg)
 			t.Setenv(accountsAddAgent, "1")
 
-			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 			if err == nil {
 				t.Fatalf("a project this program cannot prove is managed was admitted:\n%s", out)
 			}
@@ -572,22 +572,12 @@ func TestAccountsAddManagedRefusesARunThatAnswersNothing(t *testing.T) {
 	for _, tc := range []struct {
 		what  string
 		local func(*testing.T) string
-		args  []string
 		want  string
 	}{
 		{
 			what:  "a pipe with no flag",
 			local: func(*testing.T) string { return addRigLocal },
-			args:  []string{"--repos", "owner/repo-a"},
 			want:  accountsAddRefusalRun,
-		},
-		{
-			// The widening's own fixture, which admits acme/other.
-			what:  "a widening",
-			local: managedAddLocalWide,
-			args:  []string{"--repos", "owner/repo-a,acme/other"},
-			want: "This would send the token of Claude account team-a to acme/other, beyond this checkout.\n" +
-				"Run this in your own terminal.",
 		},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
@@ -597,7 +587,7 @@ func TestAccountsAddManagedRefusesARunThatAnswersNothing(t *testing.T) {
 			noAgentSession(t)
 			noTerminal(t)
 
-			out, _, err := executeStdin(t, addToken()+"\n", append([]string{"accounts", "add", "team-a"}, tc.args...)...)
+			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 			if err == nil {
 				t.Fatalf("a run with nobody at the terminal was admitted:\n%s", out)
 			}
@@ -682,7 +672,7 @@ func TestAccountsAddManagedAdmitsOnlyTheOwnerAtTheirOwnTerminal(t *testing.T) {
 			before := readFileString(t, r.cfg)
 			tc.setup(t)
 
-			args := []string{"accounts", "add", "team-a", "--repos", "owner/repo-a"}
+			args := []string{"accounts", "add", "team-a"}
 			// The owner's answer is on stdin for every case: the run that is
 			// admitted is admitted because of the terminal and not because a
 			// line happened to be there, and the run that is refused is refused
@@ -701,7 +691,7 @@ func TestAccountsAddManagedAdmitsOnlyTheOwnerAtTheirOwnTerminal(t *testing.T) {
 				t.Errorf("the token of a run that is not the owner's was stored: created %v, added %v", writes.created, writes.added)
 			}
 			lc := r.addLocal(t)
-			declared := !slices.Equal(lc.ClaudeAccounts["team-a"].AllowDataTo, []string(nil))
+			_, declared := lc.ClaudeAccounts["team-a"]
 			if declared != tc.declared {
 				t.Errorf("the declaration was written = %v, want %v: claude_accounts.team-a = %+v", declared, tc.declared, lc.ClaudeAccounts["team-a"])
 			}
@@ -732,19 +722,19 @@ func TestAccountsAddManagedOwnerTerminalIsShownWhatTheTokenMayBeUsedBy(t *testin
 	writes := r.secretWrites(t)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeOwnerStdin(t, ownerAddStdin(), "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, _, err := executeOwnerStdin(t, ownerAddStdin(), "accounts", "add", "team-a")
 	if err != nil {
 		t.Fatalf("the owner's own terminal was refused: %v\nstdout:\n%s", err, out)
 	}
 	// The list is printed whole, and it is the list the file carries: the
 	// sentence beside it is what the list means, and the two are one statement.
-	wantList := "claude_accounts.team-a.allow_data_to = [owner/repo-a]\nA job on these repositories can read this token."
+	wantList := "claude_accounts.team-a serves every repository this project admits.\nA job on any of them can read this token."
 	if !strings.Contains(out, wantList) {
 		t.Errorf("the owner's own run does not print the repositories and the sentence:\n%s", out)
 	}
 	lc := r.addLocal(t)
-	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"owner/repo-a"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want the declared repository", got)
+	if _, ok := lc.ClaudeAccounts["team-a"]; !ok {
+		t.Error("claude_accounts.team-a was not declared")
 	}
 	// No question is asked, and none of the confirmation this door used to
 	// carry is left: the printed list is the whole of what the owner reads
@@ -785,7 +775,7 @@ func TestAccountsAddManagedOwnerTerminalKeepsTheAskPromise(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeOwnerStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a", "--ask")
+	out, _, err := executeOwnerStdin(t, "", "accounts", "add", "team-a", "--ask")
 	if err == nil {
 		t.Fatalf("--ask asked for nothing and the run went through:\n%s", out)
 	}
@@ -806,39 +796,6 @@ func TestAccountsAddManagedOwnerTerminalKeepsTheAskPromise(t *testing.T) {
 	}
 }
 
-// The widening at the owner's own terminal, which is the door it has. A
-// widening is D868's question and only the owner can answer it, so at that
-// terminal the list naming the repository beyond this checkout is printed and
-// the declaration is written; the same run in a coding agent's session is
-// refused, because a session cannot answer for a repository the run cannot see
-// (TestAccountsAddManagedRefusesAWideningInAnAgentSession).
-func TestAccountsAddManagedOwnerTerminalWidensTheDeclaration(t *testing.T) {
-	r := newManagedAddRig(t, managedAddLocalWide(t), addMarksManaged)
-	writes := r.secretWrites(t)
-	ownerAtTheTerminal(t)
-
-	out, _, err := executeOwnerStdin(t, ownerAddStdin(), "accounts", "add", "team-a", "--repos", "owner/repo-a,acme/other")
-	if err != nil {
-		t.Fatalf("the owner's own terminal was refused the widening it is the door to: %v\nstdout:\n%s", err, out)
-	}
-	lc := r.addLocal(t)
-	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"owner/repo-a", "acme/other"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want the declaration this run asked for", got)
-	}
-	// The printed list is the whole list, both repositories, because the list is
-	// what the owner is being told the token may be used by.
-	wantList := "claude_accounts.team-a.allow_data_to = [owner/repo-a, acme/other]\nA job on these repositories can read this token."
-	if !strings.Contains(out, wantList) {
-		t.Errorf("the run does not print every repository the token may be sent to:\n%s", out)
-	}
-	if len(writes.created) == 0 && len(writes.added) == 0 {
-		t.Errorf("the owner's own run stored no token: created %v, added %v", writes.created, writes.added)
-	}
-	if recs := r.audits(t); len(recs) != 0 {
-		t.Errorf("the owner's own step filed %+v", recs)
-	}
-}
-
 // The other class the door covers is the token entry: --claude runs a login and
 // then reads a token, which is the step no plan gate admits (accountsAddRules),
 // so in a managed project the flag has to work at the owner's own terminal —
@@ -853,7 +810,7 @@ func TestAccountsAddManagedOwnerTerminalRunsTheClaudeLogin(t *testing.T) {
 	ownerAtTheTerminal(t)
 
 	m, gate, err := accountsAddGate(t.Context(), gateCmd(), lc,
-		accountsAddOptions{claude: true}, "team-a", nil, []string{"owner/repo-a"}, []byte("version: 1\n"))
+		accountsAddOptions{claude: true}, "team-a", []byte("version: 1\n"))
 	if err != nil {
 		t.Fatalf("--claude at the owner's own terminal was refused: %v", err)
 	}
@@ -871,7 +828,7 @@ func TestAccountsAddManagedOwnerTerminalRunsTheClaudeLogin(t *testing.T) {
 	// not the flag.
 	t.Setenv(accountsAddAgent, "1")
 	_, _, err = accountsAddGate(t.Context(), gateCmd(), lc,
-		accountsAddOptions{claude: true}, "team-a", nil, nil, []byte("version: 1\n"))
+		accountsAddOptions{claude: true}, "team-a", []byte("version: 1\n"))
 	if err == nil || err.Error() != accountsAddRefusalAgent {
 		t.Fatalf("--claude in a coding agent's session was not refused in this command's own two lines: %v", err)
 	}
@@ -892,7 +849,7 @@ func TestAccountsAddManagedOwnerTerminalDeclaresTheCredential(t *testing.T) {
 	ownerAtTheTerminal(t)
 
 	m, gate, err := accountsAddGate(t.Context(), gateCmd(), lc,
-		accountsAddOptions{typ: "claude-oauth"}, "team-a", nil, []string{"owner/repo-a"}, []byte("version: 1\n"))
+		accountsAddOptions{typ: "claude-oauth"}, "team-a", []byte("version: 1\n"))
 	if err != nil {
 		t.Fatalf("--type at the owner's own terminal was refused: %v", err)
 	}
@@ -907,7 +864,7 @@ func TestAccountsAddManagedOwnerTerminalDeclaresTheCredential(t *testing.T) {
 	}
 	t.Setenv(accountsAddAgent, "1")
 	_, _, err = accountsAddGate(t.Context(), gateCmd(), lc,
-		accountsAddOptions{typ: "claude-oauth"}, "team-a", nil, nil, []byte("version: 1\n"))
+		accountsAddOptions{typ: "claude-oauth"}, "team-a", []byte("version: 1\n"))
 	if err == nil || err.Error() != accountsAddRefusalAgent {
 		t.Fatalf("--type in a coding agent's session was not refused in this command's own two lines: %v", err)
 	}

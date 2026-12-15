@@ -725,7 +725,7 @@ func managementWorldAccountsAdd(t *testing.T) managementRun {
 	r := newAddRig(t)
 	ownerAtTheTerminal(t)
 	return managementRun{
-		args:  []string{"accounts", "add", "team-a", "--repos", "owner/repo-a"},
+		args:  []string{"accounts", "add", "team-a"},
 		stdin: addToken() + "\n",
 		owner: true,
 		check: func(t *testing.T, out, _ string, err error) {
@@ -747,7 +747,7 @@ func managementWorldAccountsAdd(t *testing.T) managementRun {
 // that stops naming it and the installation whose job set it owned — run here.
 func managementWorldAccountsRm(t *testing.T) managementRun {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	return managementRun{
 		args: []string{"accounts", "rm", "team-a", "--profile", "standard"},
 		check: func(t *testing.T, out, _ string, err error) {
