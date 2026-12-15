@@ -1258,6 +1258,8 @@ probe account carries predefined grants only).
 | 1102 | **`fugaro update` with a run in flight retires the git copies** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1102**, release 2): the run finishes, no job mounts `github-app-key`, and a second `fugaro update` removes the git copies from Secret Manager | See "Check 1102" below; **you** run it, at your own terminal, on a sandbox project, **never `belong`**; **no agent runs any step of it** | One small run, held open across two updates. **OWNER-RUN, NOT RUN.** |
 | 1120 | **A workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads** ([`docs/command-lists/`](command-lists/implementation-plan.md), its **Check 1120** and task **T9**; **T1**, **T2**, **T7**): after the command-lists release and `fugaro update`, `update`, `doctor` and `validate` each name a repository still on version 1 with T7's line; a version-1 command still runs unchanged; a three-item `test` list runs every item; a list whose first item sets `set -e` and fails stops there; a version-2 project layer of lists is accepted where one writing a string is refused; and a CLI from before the release refuses a version-2 repository with the `brew upgrade` line | See "Check 1120" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]` (refused in a coding agent's session; **never `belong`**); **no agent runs any step of it** | It reads `fugaro doctor`, `version` and `config show` and runs its own scratch documents through `sh`; **step 5 is the one row that attempts a launch** — with `--old-cli`, which a pre-release binary refuses before anything is charged, and the check refuses a `--old-cli` reporting the installed CLI's own version. Its one write is the `fugaro update` of step 1, in the checkout you name, the update you run anyway and idempotent. **OWNER-RUN, NOT RUN.** |
 | 1130 | **A sharded workflow runs the shards a change selects** ([`docs/test-shards/`](test-shards/implementation-plan.md), its **Check 1130** and task **T11**; **T4**, **T6**, **T7**): after the test-shards release and `fugaro update`, on a version-2 repository with shards, a docs-only change runs no shard but the always ones and ends ready; a change under one shard's paths runs that shard and the always shards and no other; `--env` adds its shard; and `fugaro runs show` names each shard with why, the skipped ones and the variable | See "Check 1130" below; **you** run it, at your own terminal, on a sharded repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1130-test-shards.sh --checkout <the checkout> --docs-file <path> --shard <name> --shard-file <path> --env <NAME=VALUE> --env-shard <name>` (refused in a coding agent's session); **no agent runs any step of it** | Three paid runs on the repository, each bounded by its per-run cap; their pull requests stay yours to close. **OWNER-RUN, NOT RUN.** |
+| 1180 | **Two machines publish the project layer and the project config against the real bucket** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1180** and task **K1**): different keys both land, the same key is refused on the second with nothing written, and three `--no-apply` sets and one `fugaro apply` make one generation of each document; `config history` is read from a launcher's account (U3) | See "Check 1180" below; **you** run it, on a **sandbox** installation from two machines, **never `belong`**: `bash scripts/live-checks/check1180.sh <pull\|a\|b\|conflict\|restore> --project <name>` (refused in a coding agent's session); **no agent runs any step of it** | A few generations of the layer and the project config; no model call. **OWNER-RUN, NOT RUN.** |
+| 1181 | **The update lease on the real server clock** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1181** and task **K1**; reconciliation U1): a second update from another machine fails fast naming the holder, a dead holder's lease lets a third update take over after five minutes without `--wait`, `--wait` waits it out, `fugaro project lease break` clears a live lease, and the lease shows the generations the update pinned | See "Check 1181" below; **you** run it, on a **sandbox** installation from two machines, **never `belong`**: `bash scripts/live-checks/check1181.sh <hold\|refuse\|takeover\|wait\|break\|release> --project <name>` (refused in a coding agent's session); **no agent runs any step of it** | Real `fugaro update` runs on the sandbox. **OWNER-RUN, NOT RUN.** |
 | 1200 | **The 0.41.x update reads every repository of a Bitbucket-served project** ([`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md), its **Check 1200** and task **T6**; #5495, #5496, #5497, #5499): after 0.41.2 and `fugaro update`, the checkout and secrets stages read every enrolled repository with no `unread`, the update from a `master` checkout warns nothing about `origin/main`, and a context listing past one page is not refused | See "Check 1200" below; **you** run it at your own terminal, from a checkout of the project whose base branch is `master`, **never `belong`**; **no agent runs any step of it** | `fugaro update` (idempotent, the update you run anyway), `fugaro update --check` and one `fugaro image build`, a paid Cloud Build only if the entry's image is stale. **OWNER-RUN, NOT RUN.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 | 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
@@ -29693,3 +29695,59 @@ echo "Check 1212 ready"
 **Restore.** Nothing was written.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1180: two machines publish the project layer and the project config (a sandbox installation from two machines, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md) task **K1**. **Owner-run**, after the release and `fugaro update` on both machines, on a sandbox installation. It proves against the real bucket what `gcpfake` assumes: generation preconditions and noncurrent reads. Each step runs `settings set --dry-run` before it writes anything, and `--dry-run` stops there.
+
+```sh
+bash scripts/live-checks/check1180.sh pull --project <sandbox>                  # machine B
+bash scripts/live-checks/check1180.sh a --project <sandbox> --dry-run           # machine A
+bash scripts/live-checks/check1180.sh a --project <sandbox>                     # machine A
+bash scripts/live-checks/check1180.sh b --project <sandbox> --dry-run           # machine B
+bash scripts/live-checks/check1180.sh b --project <sandbox>                     # machine B
+bash scripts/live-checks/check1180.sh conflict --project <sandbox> --dry-run    # machine A
+bash scripts/live-checks/check1180.sh conflict --project <sandbox>              # machine A
+bash scripts/live-checks/check1180.sh restore --project <sandbox>               # either
+```
+
+- **a.** Three `--no-apply` sets and one `fugaro apply`: one new generation of the layer and one of the project config. **The failure is any other count.**
+- **b.** B, still at the generation it pulled, changes other keys: `config status` says the bucket moved, the apply merges, and after a pull A's and B's keys are all there. `config history` is read from B's own account (U3). **The failure is a key of A or B missing, or no new generation.**
+- **conflict.** A, still at the generation before B's publish, sets the key B set: the apply is refused naming the conflict and writes nothing, and `config pull --theirs` keeps B's value. **The failure is an apply that succeeds or any new generation.**
+
+It refuses a project naming `belong` and a coding agent's session. The block ends `CHECK 1180 RESULT: PASS|FAIL|INCOMPLETE (exit N)`: 0 PASS, 1 FAIL, 2 a guard stop.
+
+**Restore.** The `restore` step unsets the four keys it set (`agent.max_budget_usd`, `agent.review_rounds`, `max_parallel`, `base_branch`) and applies.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1180_test.sh`, against a fake `fugaro` held to the real CLI's surface, run by `go test ./scripts`.
+
+## Check 1181: the update lease on the real server clock (a sandbox installation from two machines, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md) task **K1**; it settles **U1** of the reconciliation, that a lease renewal moves the object's `updated` time on GCS. **Owner-run**, after the release and `fugaro update` on both machines, on a sandbox installation. The holder is a real `fugaro update` that `hold` freezes with SIGSTOP once the lease shows its pins: a frozen process renews nothing, as a killed one. Each step first reads the lease (`fugaro project lease`); `--dry-run` stops there and starts, breaks and kills nothing.
+
+```sh
+bash scripts/live-checks/check1181.sh hold --project <sandbox> --dry-run       # machine A
+bash scripts/live-checks/check1181.sh hold --project <sandbox>                 # machine A
+bash scripts/live-checks/check1181.sh refuse --project <sandbox>               # machine B, within five minutes
+bash scripts/live-checks/check1181.sh takeover --project <sandbox>             # machine B
+bash scripts/live-checks/check1181.sh release --project <sandbox>              # machine A
+bash scripts/live-checks/check1181.sh hold --project <sandbox>                 # machine A
+bash scripts/live-checks/check1181.sh break --project <sandbox>                # machine B
+bash scripts/live-checks/check1181.sh release --project <sandbox>              # machine A
+bash scripts/live-checks/check1181.sh hold --project <sandbox>                 # machine A
+bash scripts/live-checks/check1181.sh wait --project <sandbox>                 # machine B
+bash scripts/live-checks/check1181.sh release --project <sandbox>              # machine A
+```
+
+- **hold.** The lease shows the generations the update pinned. **The failure is a lease with no pins.**
+- **refuse.** An update from B fails within `CHECK1181_FAST` seconds (default 60) and names A's host. **The failure is an update that runs, or one that names no holder.**
+- **takeover.** After the lease is five minutes old by the server's clock, an update without `--wait` takes it over and finishes, and no lease is held afterwards. **The failure is a refusal after five minutes.**
+- **break.** `fugaro project lease break` removes the live lease. **The failure is a lease still held.**
+- **wait.** `update --wait` waits out the dead lease and finishes.
+- **release.** A's update, resumed, stops at its next stage and says it lost the lease. **The failure is an update that keeps running.**
+
+Knobs: `CHECK1181_POLL` (default 15 seconds), `CHECK1181_HOLD_WAIT` (300), `CHECK1181_TTL` (300), `CHECK1181_FAST` (60). It refuses a project naming `belong` and a coding agent's session. The block ends `CHECK 1181 RESULT: PASS|FAIL|INCOMPLETE (exit N)`: 0 PASS, 1 FAIL, 2 a guard stop.
+
+**Restore.** Each `release` ends the frozen update; nothing else was written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check1181_test.sh`, against a fake `fugaro` held to the real CLI's surface, run by `go test ./scripts`.
