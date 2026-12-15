@@ -2445,6 +2445,7 @@ Subcommands:
 - `fugaro config list` -- List the Fugaro installations this machine has
 - `fugaro config publish` -- Publish the project layer: defaults and profiles for every repository of the project (fugaro/project-layer.yaml in the runs bucket)
 - `fugaro config pull` -- Merge the published project layer and project config into this machine's files
+- `fugaro config rollback` -- Publish an earlier generation of the project layer or project config again, as a new generation
 - `fugaro config show` -- Print the checkout's fugaro.yaml resolved over the project layer, with where each value comes from
 - `fugaro config status` -- Say whether each published config document has unpublished changes here, or moved in the bucket
 
@@ -2629,6 +2630,27 @@ Flags:
 | `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 | `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config rollback`
+
+Publish an earlier generation of the project layer or project config again, as a new generation
+
+Read generation GEN (see fugaro config history), check it, and publish its content as a new generation: history is never rewritten. The project keys of this machine's working copy become the restored ones; a personal key is never touched. The default document is the project config. A coding agent's session is refused.
+
+Usage: `fugaro config rollback GEN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--document` | string | "" | no | layer or project (default: project) |
+| `--executable-changes` | bool | `false` | no | allow the layer's commands, image.apt or image.setup to change |
+| `-h`, `--help` | bool | `false` | no | help for rollback |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 
 Subcommands:
 
