@@ -78,8 +78,16 @@ type initOptions struct {
 	// that already exists, even one an earlier run of fugaro setup created
 	// and a plain first run would resume; created, when set, is
 	// filled with what this run did, for the caller to check.
-	strictCreate                    bool
-	created                         *initCreation
+	strictCreate bool
+	created      *initCreation
+	// publishedCatalog is the project's published image catalog, settled once
+	// by the converge (settlePublishedCatalog) before the first stage plans and
+	// read by every spec this run composes: the installation's profile jobs are
+	// built from the effective catalog, and a run that settled none would
+	// deploy a job set the launcher does not resolve a launch against (F13).
+	// nil is the run that read no node — --print-vars, and every door that
+	// composes a spec without converging.
+	publishedCatalog                *config.Catalog
 	cloud                           cloudOptions
 	schedulerRegion                 string
 	runsBucket, stateBucket         string
@@ -2944,6 +2952,12 @@ func installOptionsCarrying(o *initOptions, lc *localcfg.Config, carried []strin
 		AlertEmail:         o.alertEmail,
 		RegistryCleanup:    cmp.Or(o.registryCleanup, lc.Terraform.RegistryCleanup),
 		NoLogIsolation:     o.noLogIsolation || lc.Terraform.NoLogIsolation,
+		// The catalog the converge read, when it read one: the installation's
+		// profile jobs are composed from the effective catalog, so the job set
+		// this spec declares is the one the launcher places runs on (F13).
+		// nil on the doors that compose a spec without converging, which is
+		// what they have always done.
+		PublishedCatalog: o.publishedCatalog,
 	}
 	if o.operatorsChanged {
 		opts.Launchers = append([]string{}, o.operators...)

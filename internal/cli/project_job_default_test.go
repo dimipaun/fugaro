@@ -343,7 +343,7 @@ func TestBaseJobImageIsTheDeployedOne(t *testing.T) {
 				ImageCatalog: tc.cat,
 				Profiles:     map[string]config.JobProfile{"standard": {}},
 			}
-			jobs, err := infra.ProfileJobs(lc, "aurora-runs", false)
+			jobs, err := infra.ProfileJobs(lc, nil, "aurora-runs", false)
 			if err != nil {
 				t.Fatal(err)
 			}

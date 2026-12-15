@@ -70,7 +70,17 @@ type ProfileJob struct {
 // environment is the one the rest of the installation is built with. Nothing
 // here reads a repository, and nothing here reads a secret: the set is a
 // function of the profiles, the maps and the catalog.
-func ProfileJobs(lc *localcfg.Config, bucket string, vertex bool) (map[string]ProfileJob, error) {
+//
+// published is the project's published image catalog, which the caller reads
+// from the policy node and hands in (F13): internal/infra holds no client that
+// could read it, exactly as it holds none for a repository's spec
+// (Inputs.Policy). The effective catalog is then this machine's when it states
+// one and the node's otherwise, which is the answer the launcher resolves a
+// launch against — the deployer and the launcher name one job set, and neither
+// retires the other's jobs. nil is the caller that read no node, which is
+// --print-vars and nothing else: an installation's own config is then the whole
+// of what this run knows, and the set is the one it has today.
+func ProfileJobs(lc *localcfg.Config, published *config.Catalog, bucket string, vertex bool) (map[string]ProfileJob, error) {
 	if lc == nil || len(lc.Profiles) == 0 {
 		return nil, nil
 	}
@@ -81,11 +91,11 @@ func ProfileJobs(lc *localcfg.Config, bucket string, vertex bool) (map[string]Pr
 	// computed and the runner did not (or the other way round) would be a job
 	// nobody places, or a placement onto a job that was never deployed.
 	entries := (&projectpolicy.Policy{
-		ImageCatalog:   lc.ImageCatalogEffective(nil),
+		ImageCatalog:   lc.ImageCatalogEffective(published),
 		RepoImages:     projectpolicy.RepoImages(lc.RepoImages),
 		WorkflowImages: projectpolicy.WorkflowImages(lc.WorkflowImages),
 	}).ProfileJobEntries()
-	images, err := profileJobImages(lc, entries)
+	images, err := profileJobImages(lc, published, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +148,7 @@ func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 
 // profileJobImages is the image of every entry of the set, by entry name.
 //
-// An entry this project's catalog holds runs its own reference
+// An entry the project's effective catalog holds runs its own reference
 // (catalogEntryImage, the same function a repository's job and a per-account
 // job resolve an entry through, so the reference of one entry cannot come
 // apart from the reference another job of the project runs it as). Every other
@@ -158,8 +168,8 @@ func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 // inert until the switch (J4), which is the release that requires every mapped
 // entry's image to be built, and a refusal here would stop an installation
 // that converges today.
-func profileJobImages(lc *localcfg.Config, entries []string) (map[string]string, error) {
-	cat := lc.ImageCatalogEffective(nil)
+func profileJobImages(lc *localcfg.Config, published *config.Catalog, entries []string) (map[string]string, error) {
+	cat := lc.ImageCatalogEffective(published)
 	out := make(map[string]string, len(entries))
 	for _, entry := range entries {
 		e, ok := catalogEntryNamed(cat, entry)

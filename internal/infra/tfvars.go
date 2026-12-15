@@ -141,6 +141,16 @@ type InstallOptions struct {
 	// ReportsPaused is rendered by R7, the reports job's own plan;
 	// CatalogCheckPaused is rendered by CatalogCheck.
 	ReportsPaused, CatalogCheckPaused *bool
+	// PublishedCatalog is the project's published image catalog, read from the
+	// policy node by the caller: the installation's profile jobs are composed
+	// from the effective catalog — this machine's when it states one, the
+	// node's otherwise — which is the one the launcher resolves a launch
+	// against, so the deployer and the launcher name one job set (F13).
+	// internal/infra holds no client that could read the node, and Repo's own
+	// Inputs.Policy is the same seam for a repository's spec. nil is the caller
+	// that read no node — --print-vars — and the config is then the whole of
+	// what the spec knows.
+	PublishedCatalog *config.Catalog
 }
 
 // jobPaused is one paused option's value, with the job's own default where the
@@ -3443,7 +3453,7 @@ func Installation(lc *localcfg.Config, o InstallOptions) (InstallationSpec, erro
 	// stops declaring is therefore retired, not kept (ProjectJobRetirements,
 	// which walks this axis too) — except an instance a run is on, which
 	// CarriedProjectJobNames puts back whole.
-	profileJobs, err := ProfileJobs(lc, bucket, s.EnableVertex)
+	profileJobs, err := ProfileJobs(lc, o.PublishedCatalog, bucket, s.EnableVertex)
 	if err != nil {
 		return InstallationSpec{}, err
 	}

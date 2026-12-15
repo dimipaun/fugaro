@@ -23,34 +23,62 @@ const profileJobsTeamDefaultCatalog = `image_catalog:
 `
 
 // TestProfileJobsBuildFromTheEffectiveCatalog: the deployer builds the entry set
-// from the catalog the config states (the effective catalog, F13), so a catalog
-// whose marked default is the team entry deploys one job per profile for `team`
-// — running the team entry's own image — and no `base` job beside it. On the
-// release behind the deployer read only the workflow mapping, so the base job
-// was the one it built, and it ran the marked default's image under the base
-// name (F12): the entry and the image disagreed.
+// from the effective catalog (F13) — this machine's when it states one, the
+// published node's otherwise — so a catalog whose marked default is the team
+// entry deploys one job per profile for `team`, running the team entry's own
+// image, and no `base` job beside it. On the release behind the deployer read
+// only the workflow mapping, so the base job was the one it built, and it ran
+// the marked default's image under the base name (F12): the entry and the image
+// disagreed.
+//
+// The two rows are the two halves of the keep rule, and the second is the gap
+// F13 is about: a config that states no catalog at all is not a project with
+// none — the node may carry one, the launcher resolves a launch against it, and
+// a deployer that read only the file would deploy the `base` job while every
+// launch lands on `team`'s, and would then retire the job it did not declare.
+//
+// Mutation (run, restore): read the config's own catalog (`lc.ImageCatalog`)
+// instead of the effective one, as main does — the second row builds a `base`
+// job and fails.
 func TestProfileJobsBuildFromTheEffectiveCatalog(t *testing.T) {
-	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+
-		profileJobsProfilesLCBlock+profileJobsTeamDefaultCatalog)
-	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
-	if err != nil {
-		t.Fatal(err)
+	const local = m4LocalConfig + projectJobRepoLC + m5Additions + profileJobsProfilesLCBlock
+	// The node's catalog, decoded by the same parser the file's goes through,
+	// so the two rows are one spelling of one catalog.
+	published := parseLC(t, local+profileJobsTeamDefaultCatalog).ImageCatalog
+	if published == nil {
+		t.Fatal("the fixture no longer states the team-default catalog")
 	}
-	profiles := slices.Sorted(maps.Keys(lc.Profiles))
-	if len(jobs) != len(profiles) {
-		t.Fatalf("%d jobs, want one per profile for the catalog's marked default: %v", len(jobs), slices.Sorted(maps.Keys(jobs)))
-	}
-	for _, profile := range profiles {
-		job, ok := jobs[gcp.ProfileJobName(profile, "team")]
-		if !ok {
-			t.Fatalf("no job for (%s, team): the catalog marks team default, so its job is the one the project deploys; the set is %v", profile, slices.Sorted(maps.Keys(jobs)))
-		}
-		if job.Entry != "team" || job.Image != "ghcr.io/dimipaun/aurora-team:2.0" {
-			t.Errorf("the job of (%s, team) is entry %q on %q, want the marked default and its own reference", profile, job.Entry, job.Image)
-		}
-	}
-	if _, ok := jobs[gcp.ProfileJobName(profiles[0], config.DefaultCatalogEntry)]; ok {
-		t.Errorf("the project deploys a %s job beside the marked default: the two would run one image under two names (F12)", config.DefaultCatalogEntry)
+	for _, tc := range []struct {
+		name      string
+		lc        string
+		published *config.Catalog
+	}{
+		{"the config states the catalog", local + profileJobsTeamDefaultCatalog, nil},
+		{"the config states none and the node does", local, published},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lc := parseLC(t, tc.lc)
+			jobs, err := ProfileJobs(lc, tc.published, "fugaro-runs-proj-1234", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			profiles := slices.Sorted(maps.Keys(lc.Profiles))
+			if len(jobs) != len(profiles) {
+				t.Fatalf("%d jobs, want one per profile for the catalog's marked default: %v", len(jobs), slices.Sorted(maps.Keys(jobs)))
+			}
+			for _, profile := range profiles {
+				job, ok := jobs[gcp.ProfileJobName(profile, "team")]
+				if !ok {
+					t.Fatalf("no job for (%s, team): the catalog marks team default, so its job is the one the project deploys; the set is %v", profile, slices.Sorted(maps.Keys(jobs)))
+				}
+				if job.Entry != "team" || job.Image != "ghcr.io/dimipaun/aurora-team:2.0" {
+					t.Errorf("the job of (%s, team) is entry %q on %q, want the marked default and its own reference", profile, job.Entry, job.Image)
+				}
+			}
+			if _, ok := jobs[gcp.ProfileJobName(profiles[0], config.DefaultCatalogEntry)]; ok {
+				t.Errorf("the project deploys a %s job beside the marked default: the two would run one image under two names (F12)", config.DefaultCatalogEntry)
+			}
+		})
 	}
 }
 
@@ -60,7 +88,7 @@ func TestProfileJobsBuildFromTheEffectiveCatalog(t *testing.T) {
 // state an installation the catalog has not reached is in.
 func TestProfileJobsNoCatalogKeepsBase(t *testing.T) {
 	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+profileJobsProfilesLCBlock)
-	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
+	jobs, err := ProfileJobs(lc, nil, "fugaro-runs-proj-1234", false)
 	if err != nil {
 		t.Fatal(err)
 	}
