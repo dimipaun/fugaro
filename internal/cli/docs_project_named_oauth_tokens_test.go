@@ -421,7 +421,7 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 	// never covered) and refuses to pick a profile for itself in a project with
 	// several — so the page states them where the operator copies the command
 	// from.
-	if want := "`fugaro accounts add <name> --repos <owner/name> --profile <profile>`"; !strings.Contains(doc, want) {
+	if want := "`fugaro accounts add <name> --profile <profile>`"; !strings.Contains(doc, want) {
 		t.Errorf("%s does not show the fix project-account-stored prints as %s", projectClaudeAccountsDoc, want)
 	}
 	if want := "`claude setup-token; fugaro secrets set claude-oauth-token-<name>`"; !strings.Contains(doc, want) {
