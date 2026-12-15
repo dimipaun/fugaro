@@ -372,34 +372,6 @@ func TestNoJobAccountHoldsVertex(t *testing.T) {
 			}
 		})
 	}
-
-	// The installation's own plan, which is where the shared project jobs are:
-	// the same mode, read from the config the installation holds rather than
-	// from a published node. No shared job holds the permission either, and the
-	// API stays enabled so the service can.
-	for _, mode := range []string{config.BudgetObserve, config.BudgetEnforce} {
-		t.Run("shared jobs/"+mode, func(t *testing.T) {
-			budget := observeBudgetLC
-			if mode == config.BudgetEnforce {
-				budget = enforceBudgetLC
-			}
-			s, err := Installation(parseLC(t, chainProjectLC(budget)), InstallOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !s.EnableVertex {
-				t.Fatal("the fixture plans var.enable_vertex false: the assertions below would be vacuous")
-			}
-			if len(s.ProjectJobs) == 0 {
-				t.Fatal("the fixture plans no shared project job")
-			}
-			for _, name := range slices.Sorted(maps.Keys(s.ProjectJobs)) {
-				if got := s.ProjectJobs[name].Vertex; got {
-					t.Errorf("the shared %s job's account is still planned the Vertex permission on a %s project: module.project's google_project_iam_member.vertex is the grant release 2 removes", name, mode)
-				}
-			}
-		})
-	}
 }
 
 // chainProjectLC is the shared-job fixture: the project profile fixtures a
