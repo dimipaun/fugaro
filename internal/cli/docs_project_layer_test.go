@@ -854,7 +854,7 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	for _, want := range []string{
-		"A publish writes no per-repository record; an account's reach is its own `claude_accounts.<n>.allow_data_to` and nothing a profile or a repository names",
+		"A publish writes no per-repository record; an account serves every repository the project admits, and nothing a profile or a repository names narrows it",
 		"The diff also **warns** when the node it wrote carries a member an older",
 		"`routing.claude.via: cascade`, which stops those **and**",
 		"refuses to **turn the credentials cascade off**",
