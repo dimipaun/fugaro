@@ -602,7 +602,7 @@ func layerConflictsRefusal(w io.Writer, cs []configmerge.Conflict, hideBase, hid
 		}
 		fmt.Fprintf(w, "  %s: base %s, yours %s, published %s\n", key, show(c.Base, hideBase), show(c.Ours, false), show(c.Theirs, hideTheirs))
 	}
-	return userErr("nothing was published: another publisher changed %d key(s) you changed too (above); use --ours or --theirs", len(cs))
+	return userErr("nothing was published: another publisher changed %d key(s) you changed too (above); run fugaro apply --ours or --theirs", len(cs))
 }
 
 // writeMergedLayer puts the merged layer into the local layer file, which the

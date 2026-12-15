@@ -748,6 +748,9 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 // and the after-write door — so a stage's lines are a stage's wherever they
 // were reported from.
 func (r *initRun) runStages(ctx context.Context, stages []initflow.Stage, o initflow.Options) (*initflow.Result, error) {
+	if r.agentViewErr != nil {
+		return nil, r.agentViewErr
+	}
 	// The project's update lease, asked once more at the head of the loop for
 	// the one session that could not take it at the door: in a coding agent's
 	// session the lease is taken only under the managed gate, like every
@@ -1080,6 +1083,18 @@ type initRun struct {
 	// through the operator's own credentials (policyReadOnce.read). Readiness's
 	// D11 gate turns on whether one exists.
 	policy policyReadOnce
+	// pin is what an update read at its plan (pinConfig). The agent* fields are
+	// an agent session's view of the project document (pullAgentView): the
+	// parsed document with its generation and bytes, this machine's file as it
+	// was before the overlay, a failed read the door refuses, and whether the
+	// bucket holds no document yet.
+	pin          *configPin
+	agentPub     *localcfg.Config
+	agentFile    *localcfg.Config
+	agentData    []byte
+	agentGen     int64
+	agentViewErr error
+	agentNoDoc   bool
 
 	// policyStage is the converge's policy stage, set when this run registered
 	// one (initStages). It is held here as well as on the engine because the
@@ -1184,23 +1199,26 @@ type initRun struct {
 
 // initResult is what --json prints.
 type initResult struct {
-	Project    string                     `json:"project"`
-	GCPProject string                     `json:"gcp_project"`
-	Repo       string                     `json:"repo,omitempty"`
-	Workdir    string                     `json:"workdir,omitempty"`
-	Changes    *infra.PlanCounts          `json:"changes,omitempty"`
-	Applied    bool                       `json:"applied"`
-	Outputs    *infra.InstallationOutputs `json:"outputs,omitempty"`
-	Config     string                     `json:"config,omitempty"`
-	Backup     string                     `json:"backup,omitempty"`
-	Forgotten  bool                       `json:"forgotten,omitempty"`
-	Deleted    []string                   `json:"deleted,omitempty"`
-	Enabled    []string                   `json:"enabled,omitempty"`
-	Created    string                     `json:"created_project,omitempty"`
-	Undelete   string                     `json:"undelete,omitempty"`
-	Builds     []string                   `json:"builds,omitempty"`
-	Missing    []string                   `json:"missing,omitempty"`
-	Warnings   []string                   `json:"warnings,omitempty"`
+	Project    string            `json:"project"`
+	GCPProject string            `json:"gcp_project"`
+	Repo       string            `json:"repo,omitempty"`
+	Workdir    string            `json:"workdir,omitempty"`
+	Changes    *infra.PlanCounts `json:"changes,omitempty"`
+	// ConfigGenerations is the generation of each published config document
+	// the update pinned at its plan, by document name.
+	ConfigGenerations map[string]int64           `json:"config_generations,omitempty"`
+	Applied           bool                       `json:"applied"`
+	Outputs           *infra.InstallationOutputs `json:"outputs,omitempty"`
+	Config            string                     `json:"config,omitempty"`
+	Backup            string                     `json:"backup,omitempty"`
+	Forgotten         bool                       `json:"forgotten,omitempty"`
+	Deleted           []string                   `json:"deleted,omitempty"`
+	Enabled           []string                   `json:"enabled,omitempty"`
+	Created           string                     `json:"created_project,omitempty"`
+	Undelete          string                     `json:"undelete,omitempty"`
+	Builds            []string                   `json:"builds,omitempty"`
+	Missing           []string                   `json:"missing,omitempty"`
+	Warnings          []string                   `json:"warnings,omitempty"`
 	// Retire is the retirement set the run predicted -- the summary's own
 	// rows, with the state's and the labels' fields filled in -- so --json
 	// carries the same thing the run printed (design §3.2). It is set by
@@ -1376,6 +1394,13 @@ func stagesNeedLease(stages []initflow.Stage) bool {
 // lease false it takes the workdir locks alone and, when an update is running,
 // says once that the change applies at its next run (R18).
 func (r *initRun) lockDoor(ctx context.Context, lc *localcfg.Config, lease bool) (func(), error) {
+	if r.agentViewErr != nil {
+		return nil, r.agentViewErr
+	}
+	if r.agentNoDoc {
+		r.agentNoDoc = false
+		fmt.Fprintln(r.w, "no project config is published yet: the owner's own fugaro update creates it; this run reads your file")
+	}
 	if !lease {
 		unlock, err := r.lockRoots(ctx, lc.GCPProject)
 		if err == nil {
@@ -1731,6 +1756,11 @@ func runInit(r *initRun) error {
 		// the diff is printed as this run writes it.
 		r.refreshLocalOptIn(path, publishedOptIn)
 		return r.printResult()
+	}
+	if o.doorName() == updateDoor.name && !o.printVars && !o.configOnly && !o.forget {
+		if err := r.pinConfig(cmd.Context()); err != nil {
+			return err
+		}
 	}
 	spec, err := installSpec(o, lc, r.withheld)
 	if err != nil {
@@ -2868,6 +2898,7 @@ func (o *initOptions) creationBudgetAccount() string {
 // setProject records lc's project: its GCP ID for the Google calls, its
 // name for the account and the confirmations.
 func (r *initRun) setProject(lc *localcfg.Config) {
+	r.pullAgentView(lc)
 	r.lc = lc
 	r.gcpProject, r.projectName, r.region = lc.GCPProject, lc.Name, lc.Region
 	r.res.Project, r.res.GCPProject = lc.Name, lc.GCPProject
@@ -5434,6 +5465,9 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	if old != nil {
 		if cur, err := os.ReadFile(path); err == nil && !bytes.Equal(cur, old) {
 			if fresh, err := localcfg.Parse(cur); err == nil && fresh.GCPProject == lc.GCPProject {
+				if r.agentPub != nil {
+					fresh = fresh.WithProjectKeysOf(r.agentPub)
+				}
 				*lc, old = *fresh, cur
 			}
 		}
@@ -5652,7 +5686,7 @@ func (r *initRun) publishSharedConfig(ctx context.Context, lc *localcfg.Config) 
 		fmt.Fprintf(r.w, "note: the shared config was not published: %s; run "+r.o.doorProgram()+" --publish-config in your own terminal\n", initflow.AgentRefusal(m))
 		return
 	}
-	written, publishedOptIn, err := publishSharedWarn(ctx, lc, r.warn)
+	written, publishedOptIn, err := publishSharedWarn(withConfigPin(ctx, r.pin), lc, r.warn)
 	if err != nil {
 		r.warn("could not publish the shared config: " + err.Error() + " (teammates will need fugaro setup until it is published)")
 		return
@@ -5760,6 +5794,11 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	data, err := next.Marshal()
 	if err != nil {
 		return err
+	}
+	if r.agentPub != nil && old != nil {
+		if data, err = r.agentMinimalWrite(old, data); err != nil {
+			return err
+		}
 	}
 	if _, err := localcfg.Parse(data); err != nil {
 		return userErr("the new local config: %v", err)

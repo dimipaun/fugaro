@@ -108,11 +108,18 @@ func publishProjectConfig(ctx context.Context, lc *localcfg.Config, o projectPub
 	}
 	defer b.Close()
 	ctx = publishContext(ctx, lc)
+	pin := configPinFrom(ctx)
+	if pin != nil && o.AtGeneration == 0 {
+		o.AtGeneration = pin.projectGen
+	}
 	var last int64
 	for try := 0; try < projectConfigTries; try++ {
 		var retry bool
 		res, last, retry, err = publishProjectOnce(ctx, b, lc, a, o)
 		if !retry {
+			if err == nil {
+				pin.moveForward(ctx, res, o.Warn)
+			}
 			return res, err
 		}
 	}

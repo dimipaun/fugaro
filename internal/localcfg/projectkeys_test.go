@@ -497,3 +497,12 @@ func scalarShape(e ast.Expr) bool {
 	}
 	return false
 }
+
+func TestWithProjectKeysOfKeepsPersonalKeys(t *testing.T) {
+	mine := &Config{Name: "a", MaxParallel: 7, User: "me", LayerGeneration: "5"}
+	pub := &Config{Name: "a", MaxParallel: 33, User: "other"}
+	got := mine.WithProjectKeysOf(pub)
+	if got.MaxParallel != 33 || got.User != "me" || got.LayerGeneration != "5" || mine.MaxParallel != 7 {
+		t.Errorf("overlay = %+v (source %+v)", got, mine)
+	}
+}

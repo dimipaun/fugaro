@@ -108,6 +108,10 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 		warn(projectAgentLine(pub.AgentMarker))
 		return false, "", nil
 	}
+	if pub.Moved {
+		warn(pinMovedLine)
+		return false, "", nil
+	}
 	// With no document to follow (this machine's own keys failed the project
 	// document's checks) the copy is this machine's view, whose own checks
 	// below say why it is not written.
