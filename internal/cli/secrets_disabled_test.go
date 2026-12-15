@@ -70,59 +70,6 @@ profiles:
 	return lc
 }
 
-// TestWorkflowSecretsAreAcceptedAndIgnoredBySharedJobs is the acceptance's
-// two words, over one fixture: a workflow whose `secrets:` names a secret of
-// its own is a valid file — the ruling disables the feature, it does not make
-// the file wrong — and no shared job mounts it.
-//
-// The second half is the property the ruling rests on and the one that needs
-// no change to hold: a project job's mounts come from the profile the run
-// selected, and a repository's own container is reachable only by a job that
-// repository alone runs (infra.projectJobSecrets, whose refusal of a name that
-// is not stored project-wide is TestProjectJobSecretsMustBeProjectWide's). So
-// what this test pins is that the repository's declaration reaches the shared
-// job set through no path at all — the profile's own mount is there, beside
-// it, and the workflow's name is not.
-func TestWorkflowSecretsAreAcceptedAndIgnoredBySharedJobs(t *testing.T) {
-	repoSecretsOn(t)
-	cfg, problems := config.Parse([]byte(workflowSecretsYAML))
-	if len(problems) > 0 {
-		t.Fatalf("a workflow declaring a secret of its own is accepted (D2313); Parse = %v", problems)
-	}
-	// The one word validate has about the block is the warning, which is what
-	// "accepted" means here: a Problem would make the file undeployable.
-	for _, p := range problems {
-		if strings.Contains(p.Path, ".secrets") {
-			t.Errorf("the declared secret is a problem: %v", p)
-		}
-	}
-	if ws := config.RepoSecretsWarnings(cfg, nil); len(ws) != 1 {
-		t.Fatalf("the file's declared secrets earn one warning; got %v", ws)
-	}
-
-	jobs, err := infra.ProjectJobs(repoSecretsLC(t), "fugaro-runs-proj-1234", false)
-	if err != nil {
-		t.Fatalf("building the shared job set: %v", err)
-	}
-	job, ok := jobs[gcp.ProjectJobName("standard", "github", "")]
-	if !ok {
-		t.Fatalf("the fixture deployed no shared job: %v", jobs)
-	}
-	if got, want := job.SecretEnv[config.ReservedSecrets[config.AnthropicSecret]], config.AnthropicSecret; got != want {
-		t.Errorf("the shared job mounts %q for %s, want %s: the profile's own mount is the control", got, config.ReservedSecrets[config.AnthropicSecret], want)
-	}
-	for env, name := range job.SecretEnv {
-		if name == "npm-token" || name == "deploy-token" {
-			t.Errorf("the shared job mounts %s → %s: a workflow's own secret is not a shared job's to mount", env, name)
-		}
-	}
-	for env := range job.Env {
-		if env == "NPM_TOKEN" || env == "DEPLOY_TOKEN" {
-			t.Errorf("the shared job's plain env carries %s, which is a workflow secret's variable", env)
-		}
-	}
-}
-
 // TestValidateWarnsThatRepoSecretsAreIgnored: the warning reaches a person
 // through `fugaro validate` — one line, per repository, on stderr where every
 // other warning goes, with the file still valid and the command still exiting

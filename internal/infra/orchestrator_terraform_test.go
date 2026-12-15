@@ -234,13 +234,10 @@ func TestOrchestratorGrantsAreTheDesignsTableRows(t *testing.T) {
 		signAddr = "module.installation.google_kms_crypto_key_iam_member.orchestrator_mailbox_signer[0]"
 	)
 	want := []string{accountAddr, secretAddr, accessAddr, launcherRow, writeRow, readRow, minterRow, stateReadRow, serviceAddr, invokerAddr, tickAddr, signAddr}
-	for key := range spec.ProjectJobs {
-		want = append(want, `google_cloud_run_v2_job_iam_member.orchestrator_runner["`+key+`"]`)
-	}
 	sort.Strings(want)
 
 	// The plan's own rows: the account, the pairing key's container and its one
-	// reader, one binding per project job, and nothing beside them. A row
+	// reader, and nothing beside them. A row
 	// missing is a launch, a mint or a copy of the pairing key the resident
 	// orchestrator cannot make; a row added is a grant with no row in the
 	// design's table.
@@ -294,20 +291,6 @@ func TestOrchestratorGrantsAreTheDesignsTableRows(t *testing.T) {
 	if _, ok := labels["fugaro_secret"]; ok {
 		t.Errorf("%s carries fugaro_secret: this container is one version per pairing with two writers and neither of them Terraform, so discovery must not read it as one of the project's logical secrets", secretAddr)
 	}
-	for key := range spec.ProjectJobs {
-		addr := `google_cloud_run_v2_job_iam_member.orchestrator_runner["` + key + `"]`
-		rc, ok := on[addr]
-		if !ok {
-			continue
-		}
-		if got, want := str(rc.After["role"]), "projects/"+spec.Project+"/roles/"+customRoleID(t, on, "job_runner"); got != want {
-			t.Errorf("%s: role is %q, want %q — the job's launchers hold that same custom role, so the two grants of it name one role", addr, got, want)
-		}
-		if got := str(rc.After["member"]); got != member {
-			t.Errorf("%s: member is %q, want %q", addr, got, member)
-		}
-	}
-
 	for _, c := range []struct {
 		addr string
 		role string

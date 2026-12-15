@@ -2123,7 +2123,7 @@ func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.
 	// The cloud work only once a repository is served: a project no profile
 	// serves returned above with its one line and reads neither the
 	// installation's state bucket nor its outputs.
-	inst, err := installSpec(r.o, lc, r.withheld)
+	inst, err := installOptions(r.o, lc)
 	if err != nil {
 		return err
 	}

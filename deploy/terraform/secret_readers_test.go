@@ -1108,7 +1108,6 @@ var runJobMountUntilRows = []struct {
 // workflow's own secrets is the defect the Terraform half refuses.
 var goRunJobBuilders = []string{
 	"internal/infra/spec.go",
-	"internal/infra/projectjobs.go",
 	"internal/backend/gcp/build.go",
 	"internal/backend/gcp/catalog.go",
 }
