@@ -183,16 +183,6 @@ func projectAccountJobSpec(t *testing.T) InstallationSpec {
 	return s
 }
 
-func projectJobsFor(t *testing.T, lc string) map[string]ProjectJob {
-	t.Helper()
-	c := parseLC(t, lc)
-	jobs, err := ProjectJobs(c, "fugaro-runs-proj-1234", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return jobs
-}
-
 // projectAccountLCBlock is the local config block the recomputation test is
 // built with: a profile serving no Claude account (an api-key profile, whose
 // job's account segment is empty) and one serving a named account and the

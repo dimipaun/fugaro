@@ -28,7 +28,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -87,8 +86,8 @@ func newReviewFixtureAt(t *testing.T, service string) *projectJobFixture {
 	isolateState(t)
 	writeInstallationServiceImage(t, os.Getenv("XDG_STATE_HOME"), initProject, service)
 	for _, account := range []string{"acme-personal", ""} {
-		job := reviewVariantJob("standard", "github", infra.ReviewVariantAccount(account))
-		f.run.AddProjectJob(job, "standard", "github", infra.ReviewVariantAccount(account), "2", "4Gi")
+		job := reviewVariantJob("standard", "github", config.ReviewVariantAccount(account))
+		f.run.AddProjectJob(job, "standard", "github", config.ReviewVariantAccount(account), "2", "4Gi")
 		f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	}
 	return f

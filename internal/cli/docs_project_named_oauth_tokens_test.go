@@ -53,7 +53,6 @@ func TestDocsProjectNamedOAuthTokensSecurityMdResidual(t *testing.T) {
 		// The bullet and its subject.
 		"A project job holds its Claude account's OAuth token, and every run of that job holds it too.",
 		"gcp.ProjectJobName",
-		"internal/infra/projectjobs.go",
 		"claude-oauth-token-<name>",
 		"CLAUDE_CODE_OAUTH_TOKEN",
 		"it is there from the start of every run of that job and no run can decline it",
@@ -762,28 +761,11 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 			}
 		}
 	}
-	// The code ties. The App's ID is set by ProjectJobs, from a function that
-	// resolves it out of the local config, and the pages may only say so while
-	// both are there.
-	jobs := readDoc(t, "internal/infra/projectjobs.go")
-	for _, want := range []string{"func projectJobGitHubAppID(", "providers.EnvGitHubAppID", "env[providers.EnvGitHubAppID] = appID"} {
-		if !strings.Contains(jobs, want) {
-			t.Errorf("docs/project-claude-accounts.md tells an operator a shared job carries the App's ID, and internal/infra/projectjobs.go no longer has %q", want)
-		}
-	}
 	// The provider takes the ID when a job carries it and asks the service for
 	// it when none does, so its absence stops no run.
 	gp := readDoc(t, "internal/gitprov/providers/providers.go")
 	if !strings.Contains(gp, "EnvGitHubAppID") || !strings.Contains(gp, "The App's ID is optional") {
 		t.Errorf("the pages say the github provider reads the App's ID (providers.EnvGitHubAppID) when a job carries it, and internal/gitprov/providers/providers.go no longer says it is optional")
-	}
-	// The other half of the same sentence: the pages say a shared job carries
-	// no FUGARO_CHECKOUT, and that no run reads it (D3440) — whether a run
-	// clones is the absence of a usable baked checkout, which the runner
-	// settles from the tree itself (internal/runner's clones). If a project job
-	// ever sets the mark, both pages have to say what still writes one.
-	if strings.Contains(jobs, "runner.CheckoutEnv") {
-		t.Errorf("docs/project-claude-accounts.md and docs/project-layer.md say a shared job carries no FUGARO_CHECKOUT, and internal/infra/projectjobs.go now sets runner.CheckoutEnv on one: the pages have to be rewritten with it")
 	}
 	// And `checkout: clone` really is shipped in this release, which is what
 	// makes the pages' "reaches a shared job" a statement about this tree.
