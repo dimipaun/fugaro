@@ -954,6 +954,15 @@
         "image_catalog.entries.*.description": {
           "default": "unset = none"
         },
+        "image_catalog.entries.*.downloads.*.sha256": {
+          "default": "unset = none"
+        },
+        "image_catalog.entries.*.downloads.*.sha512": {
+          "default": "unset = none"
+        },
+        "image_catalog.entries.*.downloads.*.url": {
+          "default": "unset = none"
+        },
         "image_catalog.entries.*.egress": {
           "default": "unset = none: fenced commands reach no registry"
         },
