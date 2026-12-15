@@ -7873,9 +7873,11 @@ enrolment a failure or a Ctrl-C left half done the missing steps are done
 and the ones already done are left alone. A value it cannot read it refuses
 with the one command that supplies it, and never guesses one.
 
-Step 6 converges the repository's own root, which is deployed from a
-checkout of it, so run this from that checkout: without one the command
-refuses and names --allow-list-only. The catalog's entry for the repository
+A repository on the project's shared jobs needs no checkout: its fugaro.yaml
+is read from its remote, and a missing gcp_project line is printed to
+commit. One that keeps a root of its own is deployed from its checkout, so
+run this from it: without one the command refuses and names
+--allow-list-only. The catalog's entry for the repository
 is mapped and never built — the first image build is billable and it is
 `fugaro image build <entry>`'s — and the map step merges the entry into the
 map the published node holds, so enrolling one repository cannot take
