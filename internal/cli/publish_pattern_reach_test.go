@@ -264,3 +264,29 @@ func TestPublishDropsTheProfileAccountNoJobServes(t *testing.T) {
 		t.Errorf("warnings = %v, want %q", warns, want)
 	}
 }
+
+// TestPublishDropsAListedKeyTheBlockOmits: the gate serves a listed project
+// Anthropic key by its own list, while the published block, derived with the
+// allow-list, leaves it out when nothing qualifies its pattern. A profile naming
+// it must lose it, or the node names an account its block does not define.
+func TestPublishDropsAListedKeyTheBlockOmits(t *testing.T) {
+	lc := &localcfg.Config{
+		Name:           "acme",
+		Budget:         &localcfg.Budget{Mode: "observe"},
+		ProjectSecrets: map[string]config.ProjectSecret{config.AnthropicSecret: {AllowDataTo: []string{"acme/*"}}},
+		Repos:          map[string]localcfg.Repo{"acme/app": {Provider: "github"}},
+		Profiles: map[string]config.JobProfile{
+			"standard": {Provider: "github", CPU: 2, Memory: "4Gi", TimeoutClass: "6h", ClaudeAccounts: []string{config.AnthropicKeyAccount}},
+		},
+	}
+	pol, _, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, nil, false, nil)
+	if err != nil {
+		t.Fatalf("building the project's policy: %v", err)
+	}
+	if _, ok := pol.Accounts[config.AnthropicKeyAccount]; ok {
+		t.Fatalf("the block carries the key: the fixture no longer exercises the gap")
+	}
+	if got := pol.Profiles["standard"].ClaudeAccounts; len(got) != 0 {
+		t.Errorf("profiles.standard.claude_accounts = %v, want the key left off", got)
+	}
+}

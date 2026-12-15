@@ -32,6 +32,14 @@ func TestManagedRepublishRefusesAWiderReach(t *testing.T) {
 	}
 }
 
+func TestManagedRepublishJudgesEveryEntryNotOnlyTheFirst(t *testing.T) {
+	old := managedNode(map[string][]string{"ops": {"github/acme/app"}}, "github/acme/*")
+	now := managedNode(map[string][]string{"ops": {"github/acme/tools", "github/evil/x"}}, "github/acme/*")
+	if got := policyAccountsRefusal(old, now); got == "" {
+		t.Error("an entry outside allow_repos hid behind an admitted one")
+	}
+}
+
 func TestManagedRepublishAdmitsANewAccountWithinAllowRepos(t *testing.T) {
 	old := managedNode(nil, "github/acme/*")
 	now := managedNode(map[string][]string{"fresh": {"github/acme/app"}}, "github/acme/*")

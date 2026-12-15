@@ -1249,15 +1249,19 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// entry (the pattern and the allow-list that qualifies it reach the node
 	// together). Dropping against the block above would leave the node's
 	// profile naming an account no job serves, and a launch selecting it would
-	// compute the name of a job no installation has. The gate's block is a subset
-	// of the one above (every account reaches every enrolled repository there
-	// too), so an account it serves is never off the node's block.
+	// compute the name of a job no installation has.
 	gate, err := lc.GateAccounts()
 	if err != nil {
 		return nil, nil, false, userErr("%v", err)
 	}
 	profiles, unserved := lc.DropUnservedProfileAccounts(profiles, gate)
+	// The gate serves a listed project Anthropic key by its own project_secrets
+	// list, which the allow-list's patterns do not widen, so an account the gate
+	// serves can still be off the block above; the node would then name an
+	// account its own block never defines and the membership rule refuses it.
+	profiles, notInBlock := lc.DropUnservedProfileAccounts(profiles, accounts)
 	warns = append(warns, unserved...)
+	warns = append(warns, notInBlock...)
 	// The Bitbucket block is derived the same way and for the same reason: it
 	// is the operator's project_secrets.bitbucket-token.allow_data_to, and no
 	// command writes it by hand (D473, D493). It is derived whether or not a

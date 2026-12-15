@@ -3400,8 +3400,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 //
 // The profile→repository rule is the credentials service's own admission, read
 // as CredentialsServiceServesProfile reads it: a profile serves a repository of
-// its provider when it names no allow_repos, or its list admits the
-// repository's canonical name. A profile is carried only when the installation
+// its provider (a profile's own list is not read, D4190). A profile is carried only when the installation
 // actually holds its job (heldDefaultProfiles' own rule, init_policy_migrate.go):
 // a profile the installation never deployed has nothing to keep, and dropping
 // its job would be the plan that destroys it.
@@ -3428,9 +3427,7 @@ func heldServiceCarriedProfiles(lc *localcfg.Config, held []string, prev []byte)
 }
 
 // profileServesAHeldRepo reports whether pr serves one of the held
-// repositories: the profile's provider must match the repository's, and its
-// allow_repos must admit it — or name none, which is the machine's own list
-// admitting every repository of the provider.
+// repositories: the profile's provider must match the repository's.
 func profileServesAHeldRepo(lc *localcfg.Config, pr config.JobProfile, held []string) bool {
 	for _, slug := range held {
 		entry, ok := lc.Repos[slug]

@@ -214,7 +214,7 @@ func policyProfileRefusal(old, pol *projectpolicy.Policy) string {
 // every admitted repository (D4206), and that list is judged by the repos rule.
 func policyAccountsRefusal(old, pol *projectpolicy.Policy) string {
 	for _, name := range slices.Sorted(maps.Keys(pol.Accounts)) {
-		if e := widenedAllowList(accountAllowRepos(old, name), pol.Accounts[name].Reach()); e != "" && !projectpolicy.AdmitRepo(pol.AllowRepos, e) {
+		if e := widenedAllowList(append(slices.Clone(accountAllowRepos(old, name)), pol.AllowRepos...), pol.Accounts[name].Reach()); e != "" {
 			return ruleSaid(policyAccountsRule, fmt.Sprintf("accounts.%s admits %s, which the published block did not", name, e))
 		}
 	}
