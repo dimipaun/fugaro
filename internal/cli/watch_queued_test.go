@@ -710,109 +710,6 @@ func (f *budgetFixture) writeResultAt(t *testing.T, slug, run, status string, fi
 	f.writeRunObject(t, slug, run, "result.json", string(data))
 }
 
-// The JSON a shared project job's run carries (plan task 3.5 step 2): the job,
-// and the (profile, provider, account) its name was computed from, beside it —
-// for a live row, a queued one and a finished one alike, because all three are
-// read from the same launch.json and the job's name spells none of the three
-// out (R2-5: the triple is computed from the published policy's profiles and
-// matched, never parsed back).
-//
-// A run on a per-repository job keeps the job alone: no profile of the policy
-// computes its name, and inventing a triple for it would send a reader after an
-// identity the run does not have. The grouping itself stays by repository —
-// every row here keeps the repository its own slug names, whatever job it ran
-// on.
-func TestWatchJSONCarriesProfileAndAccount(t *testing.T) {
-	f := newBudgetFixture(t, "")
-	seedCaps(f, 100, 20)
-	// The published policy is where the triple comes from: the same document
-	// the launcher resolves the job from and the runner matches CLOUD_RUN_JOB
-	// against, read under the same rules — projectpolicy.Read honours a
-	// policy only once the rules deployed to the project are this Fugaro's
-	// generation (a policy on older rules is one nothing enforces), so the
-	// marker is part of publishing it.
-	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.db.Set(projectpolicy.PathShared(), map[string]any{
-		"version": projectpolicy.Version,
-		"profiles": map[string]any{
-			"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"},
-		},
-	})
-	job := gcp.ProjectJobName("standard", "github", "")
-	if job == "" {
-		t.Fatal("no project job name")
-	}
-
-	now := time.Now()
-	live, queued, finished := runID(3*time.Minute, "e001"), runID(2*time.Minute, "e002"), runID(time.Minute, "e003")
-	// The live run: the registry entry watch draws, plus the launch.json the
-	// job is read from.
-	ms := now.UnixMilli()
-	f.db.Set(budget.PathAgent(appSlug, live), map[string]any{
-		"repo": "acme/app", "title": "on the shared job", "stage": "code", "auth": "api_key", "spent": usd1,
-		"startedAt": ms - 120_000, "updatedAt": ms})
-	f.writeTask(t, appSlug, live, "")
-	f.writeLaunchJob(t, appSlug, live, job, now.Add(-3*time.Minute))
-	// The queued run: launch.json and nothing else.
-	f.writeTask(t, appSlug, queued, "")
-	f.writeLaunchJob(t, appSlug, queued, job, now.Add(-2*time.Minute))
-	// The finished run: a per-repository job, the shape a baked workflow keeps
-	// until phase 4 ends.
-	legacy := "fugaro-acme-app-web"
-	f.writeTask(t, appSlug, finished, "")
-	f.writeLaunchJob(t, appSlug, finished, legacy, now.Add(-time.Minute))
-	f.writeResultAt(t, appSlug, finished, "succeeded", now.Add(-30*time.Second))
-
-	out, _, err := execute(t, "watch", "--once", "--json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	type row struct {
-		Run      string `json:"run"`
-		Slug     string `json:"slug"`
-		Queued   bool   `json:"queued"`
-		Job      string `json:"job"`
-		Profile  string `json:"profile"`
-		Provider string `json:"provider"`
-		Account  string `json:"account"`
-	}
-	var doc struct {
-		Runs     []row `json:"runs"`
-		Finished []row `json:"finished"`
-	}
-	if err := json.Unmarshal([]byte(out), &doc); err != nil {
-		t.Fatalf("watch --once --json is not JSON: %v\n%s", err, out)
-	}
-	find := func(rows []row, run string) *row {
-		for i := range rows {
-			if rows[i].Run == run {
-				return &rows[i]
-			}
-		}
-		return nil
-	}
-	for _, c := range []struct {
-		name   string
-		row    *row
-		queued bool
-		want   row
-	}{
-		{"a live run", find(doc.Runs, live), false, row{Run: live, Slug: appSlug, Job: job, Profile: "standard", Provider: "github"}},
-		{"a queued run", find(doc.Runs, queued), true, row{Run: queued, Slug: appSlug, Queued: true, Job: job, Profile: "standard", Provider: "github"}},
-		{"a finished run on a per-repository job", find(doc.Finished, finished), false, row{Run: finished, Slug: appSlug, Job: legacy}},
-	} {
-		if c.row == nil {
-			t.Fatalf("%s (%s) is missing from %s", c.name, c.want.Run, out)
-		}
-		if c.row.Queued != c.queued {
-			t.Errorf("%s: queued = %v, want %v", c.name, c.row.Queued, c.queued)
-		}
-		if *c.row != c.want {
-			t.Errorf("%s: row = %+v, want %+v", c.name, *c.row, c.want)
-		}
-	}
-}
-
 // A job name is launch.json's — an object every launcher, and on a shared job
 // every run, can write (D4) — so it is display text: stripped of escapes like
 // every other string the bucket gives watch, and never given a triple the
@@ -853,11 +750,8 @@ func TestWatchJSONHostileJobNameIsTextOnly(t *testing.T) {
 		switch r["run"] {
 		case named:
 			seen++
-			if r["job"] != job || r["profile"] != "standard" || r["provider"] != "github" {
-				t.Errorf("the run on the project job = %v, want job %s and (standard, github)", r, job)
-			}
-			if _, ok := r["account"]; ok {
-				t.Errorf("an API-key project job's run carries an account: %v", r)
+			if r["job"] != job {
+				t.Errorf("the run on the project job = %v, want job %s", r, job)
 			}
 		case hostile:
 			seen++

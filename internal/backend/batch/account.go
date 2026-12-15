@@ -62,7 +62,7 @@ import (
 // on a real installation**, and this is the one thing BR10 leaves open rather
 // than guesses at. The account exists -- the launcher resolves the job, and so
 // its (profile, provider, account) triple, from the project's published policy
-// at launch (internal/cli's launchProjectJobFor, runner.ProjectJobOfPolicy) --
+// at launch (internal/cli's launchProjectJobFor, runner.ProfileJobOfPolicy) --
 // but that resolution happens long after this backend was opened, and the
 // options it is opened with are the only place an account has ever been
 // carried in. A per-launch account on LaunchSpec is what closes it, which is

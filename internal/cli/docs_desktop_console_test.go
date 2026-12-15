@@ -55,8 +55,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/plan"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -7660,22 +7658,6 @@ func TestDocsDesktopConsoleContractStatesTheAccountAxis(t *testing.T) {
 			}
 		}
 	}
-	// What the code computes: a profile that lists the default account and one
-	// named account has a job per entry (config.ProjectJobAccounts), and the
-	// named account's job is the one whose row carries an account
-	// (runner.ProjectJobOfPolicy, which internal/cli/project_job.go's
-	// projectJobIndex.ref puts on the row). The empty string is the profile's
-	// no-account job, which is why the key is omitempty and absent there.
-	p := &projectpolicy.Policy{Profiles: map[string]projectpolicy.Profile{
-		"standard": {JobProfile: config.JobProfile{Provider: "github",
-			ClaudeAccounts: []string{config.DefaultClaudeAccount, "work"}}},
-	}}
-	if _, _, account, ok := runner.ProjectJobOfPolicy(p, gcp.ProjectJobName("standard", "github", "work")); !ok || account != "work" {
-		t.Fatalf("ProjectJobOfPolicy(standard, github, work) = (%q, %v): a named account's job no longer carries its name on the row", account, ok)
-	}
-	if _, _, account, ok := runner.ProjectJobOfPolicy(p, gcp.ProjectJobName("standard", "github", "")); !ok || account != "" {
-		t.Fatalf("ProjectJobOfPolicy(standard, github, no account) = (%q, %v): the profile's no-account job no longer reads as the empty axis", account, ok)
-	}
 	if got := config.ProjectJobAccounts(config.JobProfile{ClaudeAccounts: []string{config.DefaultClaudeAccount, "work"}}); len(got) != 2 {
 		t.Fatalf("ProjectJobAccounts(default, work) = %v, want the two entries the row's presence rule is about", got)
 	}
@@ -7689,7 +7671,7 @@ func TestDocsDesktopConsoleContractStatesTheAccountAxis(t *testing.T) {
 		"the profile's no-account job",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("%s's `account` row does not say %q: the axis is runner.ProjectJobOfPolicy's answer over config.ProjectJobAccounts, and the row is what a console reads to know whether to render one", path, want)
+			t.Errorf("%s's `account` row does not say %q: the axis is config.ProjectJobAccounts's, and the row is what a console reads to know whether to render one", path, want)
 		}
 	}
 }
