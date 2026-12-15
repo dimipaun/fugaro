@@ -66,7 +66,7 @@ A named account is:
   blast radius of a hostile run ([SECURITY.md](../SECURITY.md), design §6.1 and its threat-model
   row for a launcher: "that reach is the per-repository job's today, unchanged").
 - **no list**: an account serves every repository the project admits, and the project's
-  `allow_repos` is the only gate. The published policy's `accounts.<name>.allow_repos` is derived
+  `allow_repos` is the only gate. The published policy's `accounts.<name>.allow_data_to` is derived
   at publish from the project's own list, never hand-written. The credentials service, the launcher
   and the runner each decide a call for a repository by the project's `allow_repos`, at call time
   and from no per-repository record (§4). Only the owner's own terminal declares or stores an
@@ -179,7 +179,7 @@ project_secrets:
 ```
 
 An account has no `allow_data_to`: it serves every repository the project's `allow_repos` admits,
-and the published `accounts.<name>.allow_repos` is derived from that list (§3, §4). `fugaro update`
+and the published `accounts.<name>.allow_data_to` is derived from that list (§3, §4). `fugaro update`
 removes a leftover `allow_data_to` from the local config, and a copy a previous release wrote is
 read and ignored. `default` is reserved and may not appear as a key of `claude_accounts`; its token
 is the unsuffixed `claude-oauth-token`.
@@ -206,7 +206,7 @@ profile mounts a token. The profile's `allow_repos` is the repositories that pro
 **every account it lists has to cover every one of them** (§4): every account serves every
 repository the project admits, so the example above is valid.
 
-**No repository or profile names an account's repositories.** The published `accounts.<name>.allow_repos`
+**No repository or profile names an account's repositories.** The published `accounts.<name>.allow_data_to`
 is derived from the project's `allow_repos`: a profile's or a repository's list never widens or
 narrows it (§4), and there is no `repos.<owner/name>.claude_accounts` key — a
 per-repository job is served by the same call-time rule as a shared one, so a repository that keeps
@@ -281,7 +281,7 @@ publish (`projectpolicy`'s `validProfileAccounts`), with a refusal naming both l
 repository in one and not the other: the repair is the profile's `allow_repos`, and the operator
 meets that decision where they make it rather than at a run. The project's `allow_repos` is the
 bound either way: nothing a profile or a repository names widens the published
-`accounts.<name>.allow_repos` beyond it (§3).
+`accounts.<name>.allow_data_to` beyond it (§3).
 
 ## 5. What `fugaro setup` deploys, and the version-3 rollout
 
@@ -449,7 +449,7 @@ names the fix:
   `profiles.<p>.claude_accounts` in the project's local config, store its token and publish again
   (per installation) — or run this repository on a profile that serves the account it selects.
 - *The account's list does not cover this repository.* The message names the shared job, the account
-  whose token it holds, `accounts.<name>.allow_repos` and the repository that is not on it, and says
+  whose token it holds, `accounts.<name>.allow_data_to` and the repository that is not on it, and says
   the block is derived at publish from the project's local config. **Fix:** the project's owner's —
   admit the repository in the project's `allow_repos` and publish the policy again (per
   installation).
@@ -463,7 +463,7 @@ names the fix:
   does not use. The fix is the launcher's.
 - *The policy describes no list for the account*: fails closed rather than using an unbounded token
   (unreachable through a decoded policy, kept as a halt).
-- *This repository is not on `accounts.<name>.allow_repos`*: the run stops before the agent starts,
+- *This repository is not on `accounts.<name>.allow_data_to`*: the run stops before the agent starts,
   with the sentence above and `"The run stops before the agent starts, independently of the launcher
   that started it"`.
 
@@ -571,7 +571,7 @@ replaces this carrier: the service holds the tokens and hands one to a run that 
 and the launcher stops being able to place a credential in a job's definition at all. Until then,
 what the seam costs is stated where the operator meets it: **every run of an account's job holds
 that account's token**, whatever the run does and whoever launched it — the account is the blast
-radius (§1), and `accounts.<name>.allow_repos` plus the two gates are what bound it.
+radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bound it.
 
 ## 11. Limits of this release
 

@@ -285,7 +285,7 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		// What a named account is.
 		"`claude_accounts.<name>` in the project's local config",
 		"one Cloud Run job and one job service account per\n  `(profile, provider, account)`",
-		"`accounts.<name>.allow_repos`",
+		"`accounts.<name>.allow_data_to`",
 		// The account's own list, and the rule the credentials service applies
 		// at call time (no-repo-credential-tie R1): the reach is the account's
 		// own allow_data_to and nothing a repository or a profile names, and the
