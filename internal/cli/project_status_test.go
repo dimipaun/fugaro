@@ -198,15 +198,12 @@ func TestReposStatusCarriesTheSlugEveryReaderWouldHaveToSpell(t *testing.T) {
 	}
 }
 
-// TestReposStatusJobGrantNamesTheSharedJobAccount is the red b6 exists for on
-// the status side: the seventh row reads the grant held by the one shared
-// profile job account every run goes out on, not a per-repository job account
-// derived from the slug (J5d, D4).
-//
-// Mutation (verified, run and restored): put gcp.ServiceAccountID back into
-// reposStatusRowJobGrantOf's member — this test fails, the row reporting the
-// shared account holds no run.invoker.
-func TestReposStatusJobGrantNamesTheSharedJobAccount(t *testing.T) {
+// jobGrantFixture is a project with profile jobs: two github profiles, the
+// shared job account's run.invoker on the credentials service, a checkout whose
+// fugaro.yaml is yaml, and a Cloud Run fake holding exactly the named jobs. The
+// mapping is the published workflow-to-entry map, keyed as RTDB holds it.
+func jobGrantFixture(t *testing.T, yaml string, extra map[string]string, mapping map[string]any, jobNames ...string) *projectFixture {
+	t.Helper()
 	f := newProjectFixture(t, "")
 	jobs, svcs, iam := gcpfake.NewRun(t), gcpfake.NewRunServices(t), gcpfake.NewIAM(t)
 	url := cloudRunEndpoint(t, jobs, svcs)
@@ -215,17 +212,101 @@ func TestReposStatusJobGrantNamesTheSharedJobAccount(t *testing.T) {
 		return s + "credentials_service: { url: https://credentials.example.com }\n"
 	})
 	viewCatalogNodeBase(t, f.db, []string{"github/acme/app"}, "")
-	slug := slugOf(t, "github", "acme/app")
-	jobs.SetJob("fugaro-p-base-app", map[string]string{gcp.LabelRepo: slug}, "fake/app")
+	node, _ := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	node["profiles"] = map[string]any{
+		"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "4Gi", "timeout_class": "6h"},
+		"other":    map[string]any{"provider": "github", "cpu": 2, "memory": "4Gi", "timeout_class": "6h"},
+	}
+	if mapping != nil {
+		node["workflow_images"] = mapping
+	}
+	f.db.Set(projectpolicy.PathShared(), node)
+	catalogCheckoutFiles(t, yaml, extra)
+	for _, j := range jobNames {
+		jobs.SetJob(j, nil, "fake/app")
+	}
 	svcs.AddService(infra.CredentialsServiceName)
 	svcs.SetServicePolicy(infra.CredentialsServiceName, gcpfake.Binding{Role: runInvokeRoles[0],
 		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccount("proj-1234")}})
+	return f
+}
 
+const jobGrantWebYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
+	"  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
+
+func jobGrantRow(t *testing.T) reposStatusRow {
+	t.Helper()
 	out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
-	row := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowJobGrant)
-	if !row.OK {
-		t.Fatalf("the job-and-grant row = %+v, want the shared job account's run.invoker grant read as held", row)
+	return statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowJobGrant)
+}
+
+// TestReposStatusJobGrantNamesTheSharedJobAccount is the red b6 exists for on
+// the status side: the seventh row reads the grant held by the one shared
+// profile job account every run goes out on, not a per-repository job account
+// derived from the slug (J5d, D4), and the job it checks is the profile job the
+// workflow's mapping names, not one carrying the repository's label.
+//
+// Mutation (verified, run and restored): put gcp.ServiceAccountID back into
+// reposStatusRowJobGrantOf's member — this test fails, the row reporting the
+// shared account holds no run.invoker.
+func TestReposStatusJobGrantNamesTheSharedJobAccount(t *testing.T) {
+	jobGrantFixture(t, jobGrantWebYAML, nil, map[string]any{"github%2Facme%2Fapp%2Fweb": "tools"}, gcp.ProfileJobName("standard", "tools"))
+	if row := jobGrantRow(t); !row.OK {
+		t.Fatalf("the job-and-grant row = %+v, want the mapped profile job and the shared account's run.invoker grant read as held", row)
 	}
+}
+
+// TestReposStatusJobGrantEveryWorkflowJob: a repository whose workflows span two
+// profiles, one job missing, fails naming only that workflow.
+func TestReposStatusJobGrantEveryWorkflowJob(t *testing.T) {
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
+		"  web: { commands: { build: sh build.sh, test: sh test.sh } }\n" +
+		"  ci: { job_profile: other, commands: { build: sh build.sh, test: sh test.sh } }\n"
+	jobGrantFixture(t, yaml, nil, nil, gcp.ProfileJobName("standard", "base"))
+	row := jobGrantRow(t)
+	if row.OK || row.Severity == "warning" || !strings.Contains(row.Problem, "ci") || strings.Contains(row.Problem, "web") {
+		t.Fatalf("the job-and-grant row = %+v, want a failure naming ci alone", row)
+	}
+}
+
+// TestReposStatusJobGrantUnmappedWorkflowPasses: a workflow the mapping does not
+// name that the launch places on the default entry's job passes.
+func TestReposStatusJobGrantUnmappedWorkflowPasses(t *testing.T) {
+	jobGrantFixture(t, jobGrantWebYAML, nil, nil, gcp.ProfileJobName("standard", "base"))
+	if row := jobGrantRow(t); !row.OK {
+		t.Fatalf("the job-and-grant row = %+v, want a pass for an unmapped workflow the launch accepts", row)
+	}
+}
+
+// TestReposStatusJobGrantOwnImageFails: an unmapped workflow that builds its own
+// image is one the launch refuses, so the row fails naming it.
+func TestReposStatusJobGrantOwnImageFails(t *testing.T) {
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
+		"  web: { dockerfile: Dockerfile, commands: { build: sh build.sh, test: sh test.sh } }\n"
+	jobGrantFixture(t, yaml, map[string]string{"Dockerfile": "FROM scratch\n"}, nil, gcp.ProfileJobName("standard", "base"))
+	row := jobGrantRow(t)
+	if row.OK || row.Severity == "warning" || !strings.Contains(row.Problem, "web") {
+		t.Fatalf("the job-and-grant row = %+v, want a failure naming web", row)
+	}
+}
+
+// TestReposStatusJobGrantUnreadIsWarning: a policy that could not be read, or no
+// checkout to read workflows from, is a warning and never a failure (F8).
+func TestReposStatusJobGrantUnreadIsWarning(t *testing.T) {
+	t.Run("no policy", func(t *testing.T) {
+		f := jobGrantFixture(t, jobGrantWebYAML, nil, nil, gcp.ProfileJobName("standard", "base"))
+		f.db.Set(projectpolicy.PathShared(), nil)
+		if row := jobGrantRow(t); row.OK || row.Severity != "warning" {
+			t.Fatalf("the job-and-grant row = %+v, want a warning", row)
+		}
+	})
+	t.Run("no checkout", func(t *testing.T) {
+		jobGrantFixture(t, jobGrantWebYAML, nil, nil, gcp.ProfileJobName("standard", "base"))
+		t.Chdir(t.TempDir())
+		if row := jobGrantRow(t); row.OK || row.Severity != "warning" {
+			t.Fatalf("the job-and-grant row = %+v, want a warning", row)
+		}
+	})
 }
 
 // TestReposStatusEmptyContainerExitIsNonzero: the exit status of the empty

@@ -642,7 +642,7 @@ func reposViewRowOf(ctx context.Context, lc *localcfg.Config, cat *config.Catalo
 	// turns it into the repo_images key — a "github/acme/app" handed in as
 	// Canonical would read as an owner called "github/acme" and find no mapping.
 	localName := reposViewLocalNameOf(canonical, localKey)
-	names, defs := reposViewWorkflowDefs(ctx, lc, localKey)
+	names, defs, _ := reposViewWorkflowDefs(ctx, lc, localKey)
 	for _, name := range names {
 		row.Workflows = append(row.Workflows, reposViewWorkflowOf(lc, cat, imap, localName, row.Provider, name, defs[name]))
 	}
@@ -670,24 +670,26 @@ func reposViewRowImage(lc *localcfg.Config, cat *config.Catalog, imap imageMappi
 // reposViewWorkflowDefs is the workflow names the repository states and the
 // definition behind each. The checkout's own document wins where this machine
 // has one; otherwise this machine's config's names stand for workflows whose
-// keys nothing here can read.
-func reposViewWorkflowDefs(ctx context.Context, lc *localcfg.Config, localKey string) ([]string, map[string]config.Workflow) {
-	defs := map[string]config.Workflow{}
+// keys nothing here can read. read is true only for the checkout's own
+// document: a name alone carries no profile and no image, so a judgement of
+// the job a workflow lands on needs the document.
+func reposViewWorkflowDefs(ctx context.Context, lc *localcfg.Config, localKey string) (names []string, defs map[string]config.Workflow, read bool) {
+	defs = map[string]config.Workflow{}
 	if localKey == "" {
-		return nil, defs
+		return nil, defs, false
 	}
 	if cfg := checkoutConfig(ctx, localKey); cfg != nil {
-		names := slices.Sorted(maps.Keys(cfg.Workflows))
+		names = slices.Sorted(maps.Keys(cfg.Workflows))
 		for _, n := range names {
 			defs[n] = cfg.Workflows[n]
 		}
-		return names, defs
+		return names, defs, true
 	}
-	names := slices.Clone(lc.Repos[localKey].Workflows)
+	names = slices.Clone(lc.Repos[localKey].Workflows)
 	for _, n := range names {
 		defs[n] = config.Workflow{}
 	}
-	return names, defs
+	return names, defs, false
 }
 
 // reposViewWorkflowOf resolves one workflow's image through the one resolver.

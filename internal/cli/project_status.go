@@ -74,6 +74,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -224,7 +226,7 @@ func runProjectReposStatus(cmd *cobra.Command, o *projectReposOptions, args []st
 	if err != nil {
 		return err
 	}
-	reads := &reposStatusReads{lc: lc, view: v}
+	reads := &reposStatusReads{lc: lc, view: v, db: db}
 	doc := reposStatusDoc{Version: reposStatusDocVersion, Project: lc.Name}
 	// A named repository is the whole screen: the caller asked about one, and
 	// the nine rows of every OTHER repository are not an answer to that. Where
@@ -256,6 +258,11 @@ func runProjectReposStatus(cmd *cobra.Command, o *projectReposOptions, args []st
 type reposStatusReads struct {
 	lc   *localcfg.Config
 	view *reposView
+	db   *rtdb.Client
+
+	policyOnce bool
+	policyNode *projectpolicy.Policy
+	policyWhy  string
 
 	projectOnce bool
 	projectList []gcp.SecretInfo
@@ -840,36 +847,61 @@ func reposStatusRowLastRunOf(ctx context.Context, lc *localcfg.Config, row repos
 		Problem: fmt.Sprintf("%s's last run is %s, and its outcome is %s", p, pluginwire.Printable(ids[0]), pluginwire.Printable(string(rec.Outcome)))}
 }
 
-// reposStatusRowJobGrantOf is the seventh row: the repository's job is
+// reposStatusRowJobGrantOf is the seventh row: every workflow's profile job is
 // deployed, and the one shared job account every run goes out on holds
 // run.invoker on the credentials service (F10, J5d).
 //
-// Both reads and both judgements are doctor's own -- doctorListedJobs for the
-// region's jobs, and the service's IAM policy judged by invokerGranted over
-// runInvokeRoles -- so a grant this row calls missing is one doctor calls
-// missing.
+// The jobs are the ones a launch would land on: each workflow's name comes
+// from resolveProfileJob, the function the launch calls, so a workflow the
+// launch refuses fails here by name and one it places passes. Both reads and
+// both judgements are doctor's own -- doctorListedJobs for the region's jobs,
+// and the service's IAM policy judged by invokerGranted over runInvokeRoles --
+// so a grant this row calls missing is one doctor calls missing.
 func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row reposViewRepo, reads *reposStatusReads) doctorCheck {
 	p := pluginwire.Printable(row.Canonical)
-	repo := reposViewLocalNameOf(row.Canonical, row.Local.Key)
-	slug, err := task.Slug(row.Provider, repo)
-	if err != nil {
-		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: fmt.Sprintf("%s is not a repository whose jobs could be looked up: %v", p, err)}
-	}
 	jobs, ok, why := reads.listedJobs(ctx)
 	if !ok {
 		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: "the project's Cloud Run jobs could not be listed, so whether " + p + "'s job is deployed is not in this answer: " + why,
+			Problem: "the project's Cloud Run jobs could not be listed, so whether " + p + "'s jobs are deployed is not in this answer: " + why,
 			Fix:     "rerun with the Cloud Run API reachable and your credentials available"}
 	}
-	if !slices.ContainsFunc(jobs, func(j doctorListedJob) bool { return j.Labels[gcp.LabelRepo] == slug }) {
+	localName := reposViewLocalNameOf(row.Canonical, row.Local.Key)
+	names, defs, fromCheckout := reposViewWorkflowDefs(ctx, lc, row.Local.Key)
+	if !fromCheckout {
+		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
+			Problem: "no checkout of " + p + " was read, so which jobs its workflows land on is not in this answer",
+			Fix:     "run this in " + quoteWord(row.Canonical) + "'s checkout"}
+	}
+	pol, why := reads.policy(ctx)
+	if pol == nil {
+		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
+			Problem: "the published policy was not read, so which jobs " + p + "'s workflows land on is not in this answer: " + why,
+			Fix:     "rerun with the project's database reachable"}
+	}
+	var refused, missing []string
+	for _, name := range names {
+		profile, entry, err := resolveProfileJob(lc, pol, name, defs[name], row.Provider, localName)
+		if err != nil {
+			refused = append(refused, pluginwire.Printable(name))
+			continue
+		}
+		job := gcp.ProfileJobName(profile, entry)
+		if !slices.ContainsFunc(jobs, func(j doctorListedJob) bool { return j.Name == job || strings.HasSuffix(j.Name, "/jobs/"+job) }) {
+			missing = append(missing, pluginwire.Printable(name))
+		}
+	}
+	fix := selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout"
+	if len(refused) > 0 {
 		return doctorCheck{ID: reposStatusRowJobGrant,
-			Problem: fmt.Sprintf("%s has no job in %s: the readiness gate plans none for a workflow mounting a secret with no enabled version, so an enrolment can look complete and a launch still be refused", p, pluginwire.Printable(lc.Region)),
-			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout (store the credential the workflow mounts first, or it plans no job again)"}
+			Problem: fmt.Sprintf("%s: a launch refuses workflow %s, which has no profile job", p, strings.Join(refused, ", ")), Fix: fix}
+	}
+	if len(missing) > 0 {
+		return doctorCheck{ID: reposStatusRowJobGrant,
+			Problem: fmt.Sprintf("%s: no deployed job for workflow %s in %s", p, strings.Join(missing, ", "), pluginwire.Printable(lc.Region)), Fix: fix}
 	}
 	if lc.CredentialsService == nil {
 		return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
-			Problem: fmt.Sprintf("%s's job is deployed, and the installation has no credentials service (%s) for it to invoke", p, infra.CredentialsServiceName)}
+			Problem: fmt.Sprintf("%s's jobs are deployed, and the installation has no credentials service (%s) for it to invoke", p, infra.CredentialsServiceName)}
 	}
 	bindings, unknown, readable := reads.serviceBindings(ctx)
 	if !readable {
@@ -890,7 +922,34 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout grants the shared job account " + runInvokeRoles[0] + " on the service"}
 	}
 	return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
-		Problem: fmt.Sprintf("%s's job is deployed and its shared job account holds %s on the credentials service", p, runInvokeRoles[0])}
+		Problem: fmt.Sprintf("%s's jobs are deployed and its shared job account holds %s on the credentials service", p, runInvokeRoles[0])}
+}
+
+// policy reads the published policy once for the whole document. A nil policy
+// comes with the reason, which a row says as a warning.
+func (r *reposStatusReads) policy(ctx context.Context) (*projectpolicy.Policy, string) {
+	if r.policyOnce {
+		return r.policyNode, r.policyWhy
+	}
+	r.policyOnce = true
+	_, found, raw, err := readPolicyNode(ctx, r.db, r.lc)
+	if err == nil && !found {
+		r.policyWhy = "the project has published no policy"
+		return nil, r.policyWhy
+	}
+	var p *projectpolicy.Policy
+	if err == nil {
+		p, err = publishedPolicyOf(raw, true)
+	}
+	if err != nil || p == nil {
+		r.policyWhy = "the policy could not be read"
+		if err != nil {
+			r.policyWhy = oneLineCLI(err.Error())
+		}
+		return nil, r.policyWhy
+	}
+	r.policyNode = p
+	return p, ""
 }
 
 // listedJobs lists the region's Cloud Run jobs once for the whole document.
