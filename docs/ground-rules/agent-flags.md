@@ -41,7 +41,7 @@ would judge is a document that argument just wrote.
 
 | Flag | Why |
 | --- | --- |
-| `--publish-config` | it writes the project layer and leaves the installation as it is |
+| `--publish-config` | it writes the project layer and leaves the installation as it is; the project config is never published from a session, and the flag then refuses (D4103) |
 | `--registry-cleanup` | D3425 lifts it by name: nothing about the installation changes with it |
 | `--scheduler-region` | lifted by name with the one above (O3) |
 | `--onboard-repo` | the flag validates the value it was handed; whether the run may onboard the repository is the repository gate's own answer (authState) |

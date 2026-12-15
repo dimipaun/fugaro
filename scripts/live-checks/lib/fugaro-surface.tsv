@@ -150,6 +150,8 @@ cmd	project clone-url ls
 cmd	project clone-url rm
 cmd	project clone-url set
 cmd	project clone-url show
+cmd	project lease
+cmd	project lease break
 cmd	project policy
 cmd	project policy publish
 cmd	project policy show
@@ -1044,6 +1046,17 @@ flag	project clone-url ls	bool	-h	--help
 flag	project clone-url rm	bool	-h	--help
 flag	project clone-url set	bool	-h	--help
 flag	project clone-url show	bool	-h	--help
+flag	project lease	bool		--json
+flag	project lease	bool	-h	--help
+flag	project lease	value		--config
+flag	project lease	value		--gcp-project
+flag	project lease	value		--project
+flag	project lease	value		--region
+flag	project lease break	bool	-h	--help
+flag	project lease break	value		--config
+flag	project lease break	value		--gcp-project
+flag	project lease break	value		--project
+flag	project lease break	value		--region
 flag	project policy	bool	-h	--help
 flag	project policy	bool	-v	--verbose
 flag	project policy publish	bool		--delete
@@ -1535,6 +1548,7 @@ flag	setup	bool		--print-vars
 flag	setup	bool		--provision-batch
 flag	setup	bool		--publish-config
 flag	setup	bool		--repo
+flag	setup	bool		--wait
 flag	setup	bool	-h	--help
 flag	setup	value		--admin
 flag	setup	value		--alert-email
@@ -1605,6 +1619,7 @@ flag	update	bool		--print-vars
 flag	update	bool		--provision-batch
 flag	update	bool		--publish-config
 flag	update	bool		--repo
+flag	update	bool		--wait
 flag	update	bool	-h	--help
 flag	update	value		--admin
 flag	update	value		--alert-email

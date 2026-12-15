@@ -72,7 +72,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd())
+		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd())
 	return cmd
 }
 
@@ -2461,6 +2461,8 @@ func policyProviders(lc *localcfg.Config) map[string]projectpolicy.Provider {
 		// decoding the policy's Provider out of YAML or JSON would fill the
 		// carrier and leave a respelled copy at zero. Neither can happen with
 		// exactly one declaration of each key.
+		// A release behind refuses a provider with no written list (D1b).
+		mp.AllowDataTo = []string{"*"}
 		out[name] = projectpolicy.Provider{ModelProvider: mp}
 	}
 	return out

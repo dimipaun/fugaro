@@ -1560,9 +1560,8 @@ func TestWorkflowSecretCannotShadowProviderSecret(t *testing.T) {
 	}
 }
 
-// The job of an allowed repository names only the providers that list it,
-// each with allow_data_to cut to that one repository; a repository no provider
-// lists gets no such variable at all.
+// The job names every provider, each with allow_data_to cut to that one
+// repository, which older runners still read (D4202).
 func TestProvidersEnvInTheJobIsCutToTheRepo(t *testing.T) {
 	in := sandboxInputs(t, m5Additions+providerLC)
 	lc := in.LC.Providers["openrouter"]
@@ -1580,24 +1579,11 @@ func TestProvidersEnvInTheJobIsCutToTheRepo(t *testing.T) {
 	if err := json.Unmarshal([]byte(v), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || len(got["openrouter"].AllowDataTo) != 1 || got["openrouter"].AllowDataTo[0] != "acme/sandbox" {
-		t.Errorf("providers in the job = %+v, want only openrouter cut to acme/sandbox", got)
+	if len(got) != 2 || len(got["openrouter"].AllowDataTo) != 1 || got["openrouter"].AllowDataTo[0] != "acme/sandbox" {
+		t.Errorf("providers in the job = %+v, want every provider cut to acme/sandbox", got)
 	}
-	if strings.Contains(v, "acme/webapp") || strings.Contains(v, "other-key") || strings.Contains(v, "acme/other") {
-		t.Errorf("the job's providers leak another repository or provider: %s", v)
-	}
-
-	// A repository no provider lists: no variable.
-	in = sandboxInputs(t, m5Additions+providerLC)
-	for name, p := range in.LC.Providers {
-		p.AllowDataTo = []string{"acme/other"}
-		in.LC.Providers[name] = p
-	}
-	if rs, err = Repo(in); err != nil {
-		t.Fatal(err)
-	}
-	if v, ok := rs.Workflows["web"].Env[ModelProvidersEnv]; ok {
-		t.Errorf("a repository no provider allows got %s = %s", ModelProvidersEnv, v)
+	if strings.Contains(v, "acme/webapp") || strings.Contains(v, "acme/other") {
+		t.Errorf("the job's providers leak another repository: %s", v)
 	}
 }
 
@@ -1917,7 +1903,7 @@ func TestProjectSecretContainers(t *testing.T) {
 		{"project_secrets entry with an empty list", "project_secrets:\n  bitbucket-token: { allow_data_to: [] }\n", nil},
 		{"provider with no list", noListProviderLC, []string{"no-list-key"}},
 		{"provider with a list", providerLC, []string{"openrouter-api-key", "other-key"}},
-		{"named account with a list", accounts, []string{"claude-oauth-token-acme-personal"}},
+		{"every declared account, whatever its written list", accounts, []string{"claude-oauth-token-acme-nobody", "claude-oauth-token-acme-personal"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

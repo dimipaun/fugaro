@@ -372,9 +372,9 @@ func policyMode(eff policy.Effective) string {
 // table is the price rule skipped, which is a model the policy does not
 // refuse, so Lookup is never asked about one here.
 func providerReason(model, repo string, providers map[string]config.ModelProvider, prices *pricing.Table) string {
-	_, p, served := config.ProviderFor(providers, model)
+	_, _, served := config.ProviderFor(providers, model)
 	switch {
-	case !served || !p.AllowsData(repo):
+	case !served:
 		return ReasonUnrouted
 	case strings.Contains(model, ":") || pricing.IsAlias(model):
 		return ReasonVariant

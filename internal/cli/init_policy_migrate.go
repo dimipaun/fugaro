@@ -1778,6 +1778,40 @@ type policyMigrateStage struct {
 	// write, or the service that holds it — stands on the preview rather than
 	// being replaced by the repositories' summary.
 	wrote bool
+
+	// docChecked and docPending are the one read of the project document this
+	// run makes to tell whether a publish is owed (R14); forget drops them.
+	docChecked, docPending bool
+}
+
+// documentPending is whether the project document has a change to publish: the
+// step is owed by a settings write that touched a project key, and the node
+// alone would call itself done. A read that fails is not an owed publish: the
+// write names its own failure.
+func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
+	if !s.docChecked {
+		s.docChecked = true
+		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true})
+		s.docPending = err == nil && res.Pending
+	}
+	return s.docPending
+}
+
+// publishDocument publishes the project document ahead of the node (R14),
+// and says in one line when a coding agent's session cannot (D4103).
+func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) {
+	res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge})
+	if err != nil {
+		return false, err
+	}
+	if res.AgentMarker != "" {
+		s.e.r.warn(projectAgentLine(res.AgentMarker))
+	}
+	if res.Written {
+		fmt.Fprintf(s.e.r.stageDetail(), "published the project config to %s/%s\n", s.e.lc.BucketURL(), infra.ProjectConfigObject)
+	}
+	s.docChecked = false
+	return res.Written, nil
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget
@@ -1848,6 +1882,7 @@ func (s *policyMigrateStage) forget() {
 		return
 	}
 	s.planned, s.m, s.published, s.err = false, nil, false, nil
+	s.docChecked = false
 }
 
 // Check reports what the published node is. A refusal here is the run's, not a
@@ -1863,6 +1898,16 @@ func (s *policyMigrateStage) forget() {
 // for this stage stays owed (Undone), and only a run that published something
 // answers it.
 func (s *policyMigrateStage) Check(ctx context.Context) (initflow.Status, error) {
+	st, err := s.checkNode(ctx)
+	// A stage that skips leaves the step owed as it always did; one that finds
+	// the node done still has the project document to publish.
+	if err == nil && st.State == initflow.Done && s.documentPending(ctx) {
+		return initflow.Status{State: initflow.Todo, Detail: "the project config has changes to publish"}, nil
+	}
+	return st, err
+}
+
+func (s *policyMigrateStage) checkNode(ctx context.Context) (initflow.Status, error) {
 	if policyNodeUnreachable(s.e.lc) {
 		return initflow.Status{State: initflow.Skipped, Detail: policyNoDBReason, Undone: true}, nil
 	}
@@ -1945,6 +1990,8 @@ func (s *policyMigrateStage) Plan(ctx context.Context, env initflow.Env) (initfl
 	switch {
 	case !published && m == nil:
 		return initflow.Plan{NothingToDo: true, Detail: policyNoneDetail()}, nil
+	case m == nil && s.documentPending(ctx):
+		return initflow.Plan{Detail: "publish the project config"}, nil
 	case m == nil:
 		return initflow.Plan{NothingToDo: true, Detail: fmt.Sprintf("the published policy is version %d", projectpolicy.Version)}, nil
 	}
@@ -1995,6 +2042,10 @@ func (m *policyMigration) planDetail() string {
 // `fugaro project policy publish --delete`'s, the same reading
 // (internal/cli/project_cmd.go).
 func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
+	docWritten, err := s.publishDocument(ctx)
+	if err != nil {
+		return initflow.Outcome{}, err
+	}
 	// A managed project's gate is asked FIRST, and only this door has one: in a
 	// coding agent's session on a managed project the step that rewrites the
 	// published node is judged by the gate before it writes, and an admitted
@@ -2021,6 +2072,9 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		return initflow.Outcome{}, err
 	}
 	if m == nil {
+		if docWritten {
+			return initflow.Outcome{Changed: true, Detail: "published the project config"}, nil
+		}
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
 	// The write's own precondition, before the gate is asked and before the

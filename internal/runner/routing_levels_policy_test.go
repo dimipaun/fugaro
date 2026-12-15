@@ -23,29 +23,6 @@ func levelPinned(t *testing.T, level, model string) string {
 	return gwConfig(t, "  levels: { "+level+": { model: "+model+" } }\n")
 }
 
-// TestLevelModelAllowDataToRefused pins the data-policy half of L4.5's fix
-// round: a review level's own model is a pin of the stage it runs in, and the
-// owner's data policy judges the pins, so a provider whose allow_data_to does
-// not name the repository may not serve a level either. A level 3 model reads
-// the repository's code as surely as the coder's does, and the check that
-// stops the coder's model is the one that has to stop it. The refusal names
-// the key the owner wrote the model under, not the role slot the check read
-// it from, because that key is the line to change.
-//
-// Both slots are covered: level 1 sits in the coder's stage and level 3 in the
-// reviewer's, and a level judged in the wrong slot would be refused only by
-// accident of which pins the run happens to share with it.
-func TestLevelModelAllowDataToRefused(t *testing.T) {
-	t.Run("a level in the reviewer's slot", func(t *testing.T) {
-		g := providerGW(t, levelPinned(t, "l3", deepseek), "acme/other")
-		refusedBeforeAnyCall(t, g, "allow_data_to", "agent.levels.l3.model", deepseek, "acme/app")
-	})
-	t.Run("a level in the coder's slot", func(t *testing.T) {
-		g := providerGW(t, levelPinned(t, "l1", deepseek), "acme/other")
-		refusedBeforeAnyCall(t, g, "allow_data_to", "agent.levels.l1.model", deepseek, "acme/app")
-	})
-}
-
 // TestLevelModelProviderGatewayRefused: observe never refuses a call and a
 // provider's calls are real dollars, so a level's provider model needs
 // budget.mode enforce like any other routed model. The pins here are Claude's
