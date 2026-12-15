@@ -99,7 +99,7 @@ func findSub(t *testing.T, cmd *cobra.Command, name string) *cobra.Command {
 }
 
 // The service's environment is the installation module's: credentials.tf sets
-// seven names on the service's container, internal/infra/tf's
+// six names on the service's container, internal/infra/tf's
 // credentialsServiceEnv is the allow-list that pins exactly those, and
 // credentialsServiceEnvNames is what this command reads. A service started
 // without one of them cannot say which installation it is serving, so the
@@ -107,7 +107,7 @@ func findSub(t *testing.T, cmd *cobra.Command, name string) *cobra.Command {
 // job makes for the same variables, and one that never quotes the value it
 // found (or did not find).
 //
-// It walks the seven REQUIRED names and not the eighth: the module renders
+// It walks the six REQUIRED names and not the optional ones: the module renders
 // FUGARO_VERIFIER_ACCOUNTS only on an installation that named a verifier, so
 // requiring it here would refuse exactly the deployments this list exists to
 // keep working (TestCredentialsServeStartsWithoutTheVerifierList is the other
@@ -146,7 +146,6 @@ var credentialsServeEnv = map[string]string{
 	envRTDBURL:               "https://aurora-fp-default-rtdb.firebaseio.com",
 	envFirebaseFP:            "aurora-fp",
 	envCredentialsServiceURL: "https://fugaro-credentials-abcde-uc.a.run.app",
-	envJobAccounts:           `[{"provider":"github","repo":"acme/webapp","workflow":"api"}]`,
 	envVerifierAccounts:      `["person-1@example.com"]`,
 	// The App ID the project records for the repository the job row above
 	// names (D3813). The NUMBER is not a secret — a job is handed the same one
@@ -764,7 +763,6 @@ func TestCredentialsServiceConfigReadsARepositoryRow(t *testing.T) {
 	for _, n := range []string{envVerifierAccounts} {
 		t.Setenv(n, credentialsServeEnv[n])
 	}
-	t.Setenv(envJobAccounts, `[{"provider":"github","repo":"acme/webapp"}]`)
 	fakeCredentialsService(t)
 
 	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
@@ -800,8 +798,7 @@ func TestCredentialsServiceConfigSpellsTheProjectForAConvergedInstallation(t *te
 	// The converged state (J5c): every account class is empty -- the document
 	// names its repositories and no job -- so the project is the only thing
 	// left that says where the installation's accounts live.
-	t.Setenv(envJobAccounts, `[{"provider":"github","repo":"acme/webapp"}]`)
-	for _, n := range []string{envVerifierAccounts, envSharedJobAccounts, envPersonAccounts} {
+	for _, n := range []string{envVerifierAccounts, envPersonAccounts} {
 		t.Setenv(n, "")
 	}
 	fakeCredentialsService(t)
@@ -997,7 +994,6 @@ func TestCredentialsServiceRefusalsNeverCarryAValue(t *testing.T) {
 		envRTDBURL:               "https://" + secret(envFirebaseFP) + "-default-rtdb.firebaseio.com",
 		envFirebaseFP:            secret(envFirebaseFP),
 		envCredentialsServiceURL: "https://" + secret(envCredentialsServiceURL) + ".run.app",
-		envJobAccounts:           `[{"provider":"github","repo":"` + secret("repo") + `","workflow":"api"}]`,
 		envVerifierAccounts:      `["` + secret("verifier") + `@example.com"]`,
 		envCoordinatorAccount:    secret("coordinator") + "@example.com",
 	}
@@ -1007,13 +1003,11 @@ func TestCredentialsServiceRefusalsNeverCarryAValue(t *testing.T) {
 	}{
 		{"every name is missing", map[string]string{
 			envProject: "", envGCPProject: "", envRegion: "", envRTDBURL: "",
-			envFirebaseFP: "", envCredentialsServiceURL: "", envJobAccounts: "",
+			envFirebaseFP: "", envCredentialsServiceURL: "",
 		}},
 		{"the database URL is not one", map[string]string{envRTDBURL: "s3cr3t-db"}},
 		{"the database is another project's", map[string]string{envRTDBURL: "https://s3cr3t-other-default-rtdb.firebaseio.com"}},
 		{"the audience is malformed", map[string]string{envCredentialsServiceURL: "s3cr3t-url"}},
-		{"the job accounts are malformed", map[string]string{envJobAccounts: "s3cr3t-jobs"}},
-		{"a job cannot be derived", map[string]string{envJobAccounts: `[{"provider":"github","repo":"s3cr3t-nope","workflow":"api"}]`}},
 		{"the verifier list is malformed", map[string]string{envVerifierAccounts: "s3cr3t-verifiers"}},
 		{"the coordinator account carries a space", map[string]string{envCoordinatorAccount: "s3cr3t-coordinator s3cr3t"}},
 	} {
@@ -1079,7 +1073,7 @@ func TestCredentialsServiceEnvIsTheDeploymentsOwn(t *testing.T) {
 		inModule[m[1]] = true
 	}
 	pending := infraTF.CredentialsServiceEnvAwaitingTheModule()
-	read := append(slices.Clone(credentialsServiceEnvNames), envVerifierAccounts, envPersonAccounts, envLauncherAccounts, envCoordinatorAccount, envReviewJobAccounts, envSharedJobAccounts, envBuildAccounts, envRunsBucket, envOrchestratorAccounts, envSignerAccount, envRosterServiceAccounts, envImplicitAdmins, envBatchEnabled, envGitHubAppIDs)
+	read := append(slices.Clone(credentialsServiceEnvNames), envVerifierAccounts, envPersonAccounts, envLauncherAccounts, envCoordinatorAccount, envJobAccounts, envReviewJobAccounts, envSharedJobAccounts, envBuildAccounts, envRunsBucket, envOrchestratorAccounts, envSignerAccount, envRosterServiceAccounts, envImplicitAdmins, envBatchEnabled, envGitHubAppIDs)
 	for _, n := range read {
 		if slices.Contains(pending, n) {
 			if inModule[n] {
@@ -1787,8 +1781,6 @@ func TestCredentialsServiceStartsOnAConvergedEnvironment(t *testing.T) {
 	for _, n := range credentialsServiceEnvNames {
 		t.Setenv(n, credentialsServeEnv[n])
 	}
-	t.Setenv(envJobAccounts, `[{"provider":"github","repo":"acme/webapp"}]`)
-	t.Setenv(envSharedJobAccounts, "")
 	fakeCredentialsService(t)
 
 	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
@@ -1797,5 +1789,22 @@ func TestCredentialsServiceStartsOnAConvergedEnvironment(t *testing.T) {
 	}
 	if _, err := credsvc.NewServer(cfg); err != nil {
 		t.Fatalf("NewServer refused a converged environment: %v", err)
+	}
+}
+
+// TestCredentialsServiceIgnoresTheJobDocuments: a deployment of the previous
+// shape still renders the three job documents, and the service neither
+// requires nor reads them, whatever they hold.
+func TestCredentialsServiceIgnoresTheJobDocuments(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	for _, n := range []string{envJobAccounts, envSharedJobAccounts, envReviewJobAccounts} {
+		t.Setenv(n, "not-json")
+	}
+	fakeCredentialsService(t)
+
+	if _, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard); err != nil {
+		t.Fatalf("credentialsServiceConfig: %v", err)
 	}
 }
