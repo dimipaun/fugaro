@@ -70,7 +70,7 @@ func (r *run) baseUnreadable() bool {
 	switch {
 	case r.review && len(r.reviewHeads) == 1:
 		return !config.ValidBranchName(r.reviewHeads[0].Base)
-	case r.follow != nil:
+	case r.follow != nil && r.spec.PR > 0:
 		return !config.ValidBranchName(r.follow.pr.Base)
 	}
 	return false
