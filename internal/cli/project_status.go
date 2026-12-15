@@ -840,36 +840,73 @@ func reposStatusRowLastRunOf(ctx context.Context, lc *localcfg.Config, row repos
 		Problem: fmt.Sprintf("%s's last run is %s, and its outcome is %s", p, pluginwire.Printable(ids[0]), pluginwire.Printable(string(rec.Outcome)))}
 }
 
-// reposStatusRowJobGrantOf is the seventh row: the repository's job is
+// reposStatusRowJobGrantOf is the seventh row: every workflow's profile job is
 // deployed, and the one shared job account every run goes out on holds
 // run.invoker on the credentials service (F10, J5d).
 //
-// Both reads and both judgements are doctor's own -- doctorListedJobs for the
-// region's jobs, and the service's IAM policy judged by invokerGranted over
-// runInvokeRoles -- so a grant this row calls missing is one doctor calls
-// missing.
+// The jobs are the ones a launch would land on: each workflow's name comes
+// from resolveProfileJob, the function the launch calls, so a workflow the
+// launch refuses fails here by name and one it places passes. Both reads and
+// both judgements are doctor's own -- doctorListedJobs for the region's jobs,
+// and the service's IAM policy judged by invokerGranted over runInvokeRoles --
+// so a grant this row calls missing is one doctor calls missing.
 func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row reposViewRepo, reads *reposStatusReads) doctorCheck {
 	p := pluginwire.Printable(row.Canonical)
-	repo := reposViewLocalNameOf(row.Canonical, row.Local.Key)
-	slug, err := task.Slug(row.Provider, repo)
-	if err != nil {
-		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: fmt.Sprintf("%s is not a repository whose jobs could be looked up: %v", p, err)}
-	}
 	jobs, ok, why := reads.listedJobs(ctx)
 	if !ok {
 		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: "the project's Cloud Run jobs could not be listed, so whether " + p + "'s job is deployed is not in this answer: " + why,
+			Problem: "the project's Cloud Run jobs could not be listed, so whether " + p + "'s jobs are deployed is not in this answer: " + why,
 			Fix:     "rerun with the Cloud Run API reachable and your credentials available"}
 	}
-	if !slices.ContainsFunc(jobs, func(j doctorListedJob) bool { return j.Labels[gcp.LabelRepo] == slug }) {
-		return doctorCheck{ID: reposStatusRowJobGrant,
-			Problem: fmt.Sprintf("%s has no job in %s: the readiness gate plans none for a workflow mounting a secret with no enabled version, so an enrolment can look complete and a launch still be refused", p, pluginwire.Printable(lc.Region)),
-			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout (store the credential the workflow mounts first, or it plans no job again)"}
+	localName := reposViewLocalNameOf(row.Canonical, row.Local.Key)
+	names, defs, fromCheckout := reposViewWorkflowDefs(ctx, lc, row.Local.Key)
+	if !fromCheckout {
+		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
+			Problem: "no checkout of " + p + " was read, so which jobs its workflows land on is not in this answer",
+			Fix:     "run this in " + quoteWord(row.Canonical) + "'s checkout"}
+	}
+	pol := reads.view.Allow.policy
+	if pol == nil {
+		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
+			Problem: cappedLine("the published policy was not read, so which jobs " + p + "'s workflows land on is not in this answer: " + reads.view.Allow.State),
+			Fix:     "rerun with the project's database reachable"}
+	}
+	var refused, missing []string
+	var refusal error
+	var jobName string
+	for _, name := range names {
+		profile, entry, err := resolveProfileJob(lc, pol, name, defs[name], row.Provider, localName)
+		if err != nil {
+			refused, refusal = append(refused, pluginwire.Printable(name)), err
+			continue
+		}
+		jobName = gcp.ProfileJobName(profile, entry)
+		if !slices.ContainsFunc(jobs, func(j doctorListedJob) bool { return j.Name == jobName || strings.HasSuffix(j.Name, "/jobs/"+jobName) }) {
+			missing = append(missing, pluginwire.Printable(name)+" ("+jobName+")")
+		}
+	}
+	if len(refused) > 0 || len(missing) > 0 {
+		var parts []string
+		if len(refused) == 1 && len(missing) == 0 {
+			parts = append(parts, "workflow "+refused[0]+": "+oneLineCLI(refusal.Error()))
+		} else if len(refused) > 0 {
+			parts = append(parts, "a launch refuses "+namesCapped(refused))
+		}
+		if len(missing) > 0 {
+			parts = append(parts, "no deployed job for "+namesCapped(missing))
+		}
+		fix := ""
+		if len(missing) > 0 {
+			fix = selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout"
+		}
+		if fix == "" {
+			fix = "fix what the launch refuses, as the line says"
+		}
+		return doctorCheck{ID: reposStatusRowJobGrant, Problem: cappedLine(p + ": " + strings.Join(parts, "; ")), Fix: fix}
 	}
 	if lc.CredentialsService == nil {
 		return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
-			Problem: fmt.Sprintf("%s's job is deployed, and the installation has no credentials service (%s) for it to invoke", p, infra.CredentialsServiceName)}
+			Problem: fmt.Sprintf("%s's jobs are deployed, and the installation has no credentials service (%s) for it to invoke", p, infra.CredentialsServiceName)}
 	}
 	bindings, unknown, readable := reads.serviceBindings(ctx)
 	if !readable {
@@ -890,7 +927,16 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout grants the shared job account " + runInvokeRoles[0] + " on the service"}
 	}
 	return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
-		Problem: fmt.Sprintf("%s's job is deployed and its shared job account holds %s on the credentials service", p, runInvokeRoles[0])}
+		Problem: fmt.Sprintf("%s's profile jobs are deployed and its shared job account holds %s on the credentials service", p, runInvokeRoles[0])}
+}
+
+// namesCapped is the first three names and a count of the rest, so a row's line
+// stays short however many workflows a repository has.
+func namesCapped(names []string) string {
+	if len(names) <= 3 {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:3], ", "), len(names)-3)
 }
 
 // listedJobs lists the region's Cloud Run jobs once for the whole document.

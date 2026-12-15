@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/configmerge"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -119,6 +120,9 @@ func publishProjectConfig(ctx context.Context, lc *localcfg.Config, o projectPub
 		if !retry {
 			if err == nil {
 				pin.moveForward(ctx, res, o.Warn)
+				if res.Written {
+					mirrorPublished(ctx, os.Stderr, lc, creds.ConfigMirrorProject, res.Generation)
+				}
 			}
 			return res, err
 		}
