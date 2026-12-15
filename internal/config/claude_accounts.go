@@ -215,15 +215,10 @@ type ClaudeAccount struct {
 	AllowDataTo []string `yaml:"allow_data_to,omitempty" json:"allow_data_to,omitempty"`
 }
 
-// AllowsData reports whether repo (owner/name) may choose a. Case-folded,
-// like ModelProvider.AllowsData, and — like ProjectSecret.AllowsData — an
-// entry may be a workspace pattern ("ws/*"), so one account serves a whole
-// workspace with one entry (D3937). The secret lists' matcher
-// (matchRepoPattern) decides it, and the same matcher is the published
-// policy's account reach, so the two cannot disagree about a pattern.
-func (a ClaudeAccount) AllowsData(repo string) bool {
-	return slices.ContainsFunc(a.AllowDataTo, func(r string) bool { return matchRepoPattern(r, repo) })
-}
+// AllowsData is true for every repository: an account serves whatever the
+// project's allow_repos admits, so a list a file still carries is read and
+// ignored (D4200).
+func (a ClaudeAccount) AllowsData(string) bool { return true }
 
 // ClaudeAccountSecret is the logical secret name holding name's token:
 // "claude-oauth-token" for "" or "default", else
@@ -366,8 +361,7 @@ func ClaudeAccountProfile(profiles map[string]JobProfile, account string) string
 }
 
 // AllowedClaudeAccounts are the names repo may choose among: "default"
-// always, plus every configured name whose allow_data_to lists repo,
-// sorted. This is the one place that decides the question in design §6a;
+// always, plus every configured name, sorted. This is the one place that decides the question in design §6a;
 // infra's job-variant loop (Task 4) and the CLI's --token resolution
 // (Task 6) both call it, never duplicate the logic.
 func AllowedClaudeAccounts(accounts map[string]ClaudeAccount, repo string) []string {
