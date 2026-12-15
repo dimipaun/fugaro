@@ -35,7 +35,7 @@ The Anthropic key is needed wherever a chain names `anthropic`, and refused at r
 
 If the project's other repositories already route a model, recommend the same.
 
-The operator's local config holds the Claude accounts (`claude_accounts`); `agent.oauth_token` is retired — a run's source is the routing table's. `fugaro accounts pool ls` reads them. An account's reach is its own `allow_data_to` — the repositories its token may be spent from — read by the credentials service at call time; no repository names an account.
+The operator's local config holds the Claude accounts (`claude_accounts`); `agent.oauth_token` is retired — a run's source is the routing table's. `fugaro accounts pool ls` reads them. A credential carries no repository list: an account, provider or key serves every repository the project's `allow_repos` admits, and that is the only gate; no repository names an account.
 
 ## 3. `agent.models`
 
@@ -85,7 +85,7 @@ With several workflows, confirm the names (`fugaro run --workflow` selects one).
 
 ## What scope a secret's value goes to
 
-Init's prompts (skill step 9) have no `--repo` to pass: a project-wide name goes to the project's Secret Manager; a git credential does not: the credentials service's bundle holds it (one workspace or project token may serve many repositories). A project-scope name's reach is its entry's `allow_data_to` — `*` inside a segment (`myworkspace/*`, never across `/`) reaches what it matches, now and later — or the provider's for a provider key: say which repositories it reaches. A covered name is not asked for.
+Init's prompts (skill step 9) have no `--repo` to pass: a project-wide name goes to the project's Secret Manager; a git credential does not: the credentials service's bundle holds it (one workspace or project token may serve many repositories). A model credential (account, provider or key) has no list: it serves every repository `allow_repos` admits. Any other project-scope name's reach is its entry's `allow_data_to` — `*` inside a segment (`myworkspace/*`, never across `/`) reaches what it matches, now and later — say which repositories it reaches. A covered name is not asked for.
 
 For this repository's own copy of a platform credential, the user runs it in their own terminal window, not through the agent, and starts setup again:
 
