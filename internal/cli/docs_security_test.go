@@ -1332,3 +1332,32 @@ func TestDocsBackendsMdSaysHowToReachALaunchingInstallation(t *testing.T) {
 		}
 	}
 }
+
+// The config-mirror act's bullet (GM5, R15) is pinned in SECURITY.md and in its
+// generated copy: each clause is a limit the code holds and a softer sentence
+// would overstate or understate.
+func TestDocsSecurityNamesTheConfigMirrorAct(t *testing.T) {
+	for _, rel := range []string{"SECURITY.md", "website/content/security.md"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(data)
+		for _, want := range []string{
+			"The third person act, `config-mirror`",
+			"appends where the other two acts, `starter` and `state`, only create",
+			"(`layer` or `project`, a closed list)",
+			"**which published generation**",
+			"**opens no pull request**",
+			"**appends** to it",
+			"a read-only grant of its own on exactly those two objects",
+			"until `fugaro update` applies the grant the act answers 503",
+			"The CLI does not call the act where it detects a coding agent's session, and that is a speed bump and not a boundary",
+			"an older one included",
+		} {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s: missing %q", rel, want)
+			}
+		}
+	}
+}
