@@ -452,8 +452,7 @@ func TestVerifyWithoutAPriorRecordSetsNoBase(t *testing.T) {
 // handed no base answers with one of its own — this repository's own falls back
 // to origin/<base>, a ref the agent writes (test-shards F14). So the command is
 // handed the commit bootstrap froze instead — the same base the final verify is
-// handed (D3981) — while the record keeps the empty base that says it measured
-// the whole change and so ends a chain (D3503, TV6).
+// handed (D3981) — and the record names it in base_sha (F7).
 func TestVerifyWithNoPassingHeadHandsTheFrozenBase(t *testing.T) {
 	f := setup(t)
 	frozen := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
@@ -477,8 +476,8 @@ func TestVerifyWithNoPassingHeadHandsTheFrozenBase(t *testing.T) {
 	if base != frozen || scope != string(ScopeSince) {
 		t.Fatalf("the command saw base=%q scope=%q, want the frozen base %q and %q", base, scope, frozen, ScopeSince)
 	}
-	if rec.BaseSHA == nil || *rec.BaseSHA != "" {
-		t.Fatalf("record base = %v, want an empty base: the verify measured the whole change", rec.BaseSHA)
+	if rec.BaseSHA == nil || *rec.BaseSHA != frozen {
+		t.Fatalf("record base = %v, want the frozen base the command was handed", rec.BaseSHA)
 	}
 }
 
@@ -1216,5 +1215,96 @@ func TestLogTailKeepsLongLines(t *testing.T) {
 	}
 	if tail != strings.Repeat("0", 1000) {
 		t.Fatalf("tail is %d bytes, want the whole 1000-byte line", len(tail))
+	}
+}
+
+func withFrozenBase(t *testing.T, f fixture) string {
+	t.Helper()
+	frozen := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.BaseSHA = frozen
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	return frozen
+}
+
+func runnerRun(t *testing.T, f fixture, o Options) Record {
+	t.Helper()
+	o.StateDir, o.Kind, o.Runner, o.Stdout, o.Stderr = f.stateDir, KindTest, true, io.Discard, io.Discard
+	rec, err := Run(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+func TestARecordCarriesItsBase(t *testing.T) {
+	f := setup(t)
+	frozen := withFrozenBase(t, f)
+	commit(t, f, "a.txt")
+	first := run(t, f, KindTest, false)
+	if first.BaseSHA == nil || *first.BaseSHA != frozen {
+		t.Fatalf("first base = %v, want %q", first.BaseSHA, frozen)
+	}
+	commit(t, f, "b.txt")
+	second := run(t, f, KindTest, false)
+	if second.BaseSHA == nil || *second.BaseSHA != first.HeadSHA {
+		t.Fatalf("second base = %v, want the first record's head %q", second.BaseSHA, first.HeadSHA)
+	}
+}
+
+func TestAForgedRecordFileDoesNotSetTheBase(t *testing.T) {
+	f := setup(t)
+	frozen := withFrozenBase(t, f)
+	commit(t, f, "a.txt")
+	head := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	if err := writeRecord(f.stateDir, &Record{Kind: KindTest, Passed: true, CleanTree: true, HeadSHA: head, Scope: ScopeRun}); err != nil {
+		t.Fatal(err)
+	}
+	rec := runnerRun(t, f, Options{})
+	if rec.BaseSHA == nil || *rec.BaseSHA != frozen {
+		t.Fatalf("base = %v, want the frozen %q, not the forged record's head", rec.BaseSHA, frozen)
+	}
+}
+
+func TestAFailedScopeRecordKeepsItsOwnBase(t *testing.T) {
+	f := setup(t)
+	withFrozenBase(t, f)
+	f.fails(t, "beta")
+	failed := run(t, f, KindTest, false)
+	commit(t, f, "fix.txt")
+	rec := runnerRun(t, f, Options{Held: []Record{failed}})
+	if rec.Scope != ScopeFailed || rec.BaseSHA == nil || *rec.BaseSHA != failed.HeadSHA {
+		t.Fatalf("record = scope %q base %v, want %q based on %q", rec.Scope, rec.BaseSHA, ScopeFailed, failed.HeadSHA)
+	}
+}
+
+func TestARerunTakesItsPreviousRecordFromHeld(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	failed := run(t, f, KindTest, false)
+	// The record file names the failure, yet the runner reads only Held.
+	if _, err := Run(context.Background(), Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true, Runner: true, Stdout: io.Discard, Stderr: io.Discard}); err == nil {
+		t.Fatal("a runner rerun with nothing held ran")
+	}
+	rec := runnerRun(t, f, Options{Rerun: true, Held: []Record{failed}})
+	if !rec.Rerun || !slices.Equal(rec.Retried, []string{"pkg.Suite.beta"}) {
+		t.Fatalf("record = %+v, want a rerun of the held failure", rec)
+	}
+}
+
+func TestARerunCarriesItsPreviousBase(t *testing.T) {
+	f := setup(t)
+	f.fails(t, "beta")
+	failed := run(t, f, KindTest, false)
+	other := "0123456789abcdef"
+	failed.Scope, failed.BaseSHA = ScopeRun, &other
+	rec := runnerRun(t, f, Options{Rerun: true, Held: []Record{failed}})
+	if rec.BaseSHA == nil || *rec.BaseSHA != other {
+		t.Fatalf("rerun base = %v, want the previous record's %q", rec.BaseSHA, other)
 	}
 }

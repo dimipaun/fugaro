@@ -280,7 +280,7 @@ func TestMixedRunWithoutARepointIsUnchanged(t *testing.T) {
 // (defaultAccountToken) rather than the fixture's mixedToken, and why no
 // subtest here asserts what stage_accounts records.
 func TestMixedRunInAProjectJobKeepsItsLaunchAccount(t *testing.T) {
-	job := jobTriple{Profile: "standard", Provider: "github"}
+	job := jobTriple{Profile: "standard"}
 	accounts := map[string]projectpolicy.Account{
 		"team-a": {AllowDataTo: []string{"github/acme/*"}},
 		"team-b": {AllowDataTo: []string{"github/acme/*"}},
@@ -318,16 +318,6 @@ func TestMixedRunInAProjectJobKeepsItsLaunchAccount(t *testing.T) {
 				t.Errorf("stage %s presents the token %q, want the token this job holds (%q): the guard has no token of team-a to serve it on here, and serving it as team-b would present a token the job does not hold at all", stage, got, defaultAccountToken)
 			}
 		}
-	})
-
-	t.Run("the job's provider names the repository, not the slug", func(t *testing.T) {
-		var log bytes.Buffer
-		r := inflightRun(t, "team-a", "team-b", accounts, job, &log)
-		// A slug no provider kind derives: the store's slug is the per-
-		// repository half of this read, and a project job's job is placed by
-		// its name whatever the slug says (checkProviderAdmission, project.go).
-		r.d.Store = inflightStore(t, "acme-app")
-		kept(t, r, &log)
 	})
 
 	t.Run("a node that stops admitting the account stops the run", func(t *testing.T) {

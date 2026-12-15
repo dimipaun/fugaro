@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
@@ -190,6 +191,12 @@ func testPolicyDocControls(fallback string, stops bool, concurrency int) string 
 
 func decodeTestPolicy(t *testing.T, doc string) *projectpolicy.Policy {
 	t.Helper()
+	// The fixture's caller is a profile job, and the service serves it only for
+	// a repository the policy maps to a profile job: a document that spells no
+	// profile gets the one mapping the fixture's repository runs on.
+	if !strings.Contains(doc, `"profiles"`) && !strings.Contains(doc, `"image_catalog"`) && !strings.Contains(doc, `"image_map"`) && strings.HasPrefix(strings.TrimSpace(doc), "{") {
+		doc = strings.Replace(doc, "{", `{"profiles": {"standard": `+rs1ProfileDoc("github", "github/acme/*")+`, "elsewhere": `+rs1ProfileDoc("bitbucket", "bitbucket/workspace-a/*", "bitbucket/acme/*", "bitbucket/"+patternWorkspace+"/*")+`}, "image_catalog": {"entries": [`+rs1Catalog(true)+`]}, `+rs1Mapping+`,`, 1)
+	}
 	p, found, err := projectpolicy.Decode([]byte(doc))
 	if err != nil {
 		t.Fatalf("the test's own policy document is not one Decode accepts: %v", err)
@@ -698,21 +705,18 @@ func newSvcWith(t *testing.T, mutate func(*svc, *Config)) *svc {
 		pairs:  testBuildPairs(t),
 	}
 	cfg := Config{
-		Auth:    f.auth,
-		Bundles: &BundleLoader{Source: s.src, Now: func() time.Time { return f.now }},
-		Policy:  s.policy,
-		State:   s.state,
-		Kills:   s.kills,
-		JobAccounts: []JobAccount{
-			{Email: testJobSA, Slug: f.slug, Repo: testRepo},
-			{Email: testOtherSA, Slug: testSlug(t, testOtherRepoPath), Repo: testOtherRepo},
-		},
-		Client: &http.Client{Transport: hostRewriter{base: upURL, rt: http.DefaultTransport}},
-		Log:    slog.New(slog.NewTextHandler(s.logs, nil)),
-		Now:    func() time.Time { return f.now },
-		DB:     s.nodes,
-		Probes: s.probes,
-		Slips:  testSlips(t),
+		Auth:       f.auth,
+		Bundles:    &BundleLoader{Source: s.src, Now: func() time.Time { return f.now }},
+		Policy:     s.policy,
+		State:      s.state,
+		Kills:      s.kills,
+		GCPProject: testFirebase,
+		Client:     &http.Client{Transport: hostRewriter{base: upURL, rt: http.DefaultTransport}},
+		Log:        slog.New(slog.NewTextHandler(s.logs, nil)),
+		Now:        func() time.Time { return f.now },
+		DB:         s.nodes,
+		Probes:     s.probes,
+		Slips:      testSlips(t),
 		// The build pairings (B1, rule 9): what a Bitbucket build's grant
 		// records and what the proxy's build half reads. It is wired here
 		// rather than left nil because a service with no store answers no
@@ -738,6 +742,12 @@ func newSvcWith(t *testing.T, mutate func(*svc, *Config)) *svc {
 		t.Fatalf("NewServer: %v", err)
 	}
 	s.server = srv
+	// The fixture's caller is the profile-job class, which is served by its
+	// claim set alone: this source answers the set a launcher would sign for the
+	// identity's repository, and a test that wants another installs its own.
+	prev := runScopeSource
+	runScopeSource = fixtureClaims{s: s, real: prev}
+	t.Cleanup(func() { runScopeSource = prev })
 	s.http = httptest.NewUnstartedServer(srv)
 	// The fixture's server speaks what the deployment's host speaks (B1.0):
 	// HTTP/1.1 and HTTP/2 cleartext on one listener, from the standard
@@ -966,4 +976,32 @@ func TestRunScopeForgeReadsTheSignedRepositoryClaim(t *testing.T) {
 	if got := src.RunScope(id(s.slug, "")).Forge; got != "" {
 		t.Errorf("RunScope forge = %q for an identity with no claim, want the empty forge (T8, R1)", got)
 	}
+}
+
+// fixtureClaims answers the claim set a launcher signs for a run of the
+// identity's repository, on the first profile job the fixture's policy maps it
+// to.
+type fixtureClaims struct {
+	s    *svc
+	real RunScopeSource
+}
+
+func (c fixtureClaims) RunScope(id Identity) identitywire.RunScope {
+	job := gcp.ProfileJobName("standard", testProfileEntry)
+	if p := c.s.policy.shared; p != nil {
+		if jobs := profileJobsFor(p, id.Repo); len(jobs) > 0 {
+			job = gcp.ProfileJobName(jobs[0].Profile, jobs[0].Entry)
+		}
+	}
+	return testClaimSet(id.Slug, func(sc *identitywire.RunScope) {
+		sc.Job = job
+		sc.ContextRepos = id.ContextRepos
+		if id.JobClass == ClassReview {
+			sc.Purpose = identitywire.PurposeReview
+		}
+	})
+}
+
+func (c fixtureClaims) StorageToken(ctx context.Context, sc identitywire.RunScope) (identitywire.StorageTokenAnswer, error) {
+	return c.real.StorageToken(ctx, sc)
 }

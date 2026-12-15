@@ -292,6 +292,10 @@ var managedExemptCommands = map[string]string{
 	"config show":                "it only reads: the checkout's fugaro.yaml resolved over the project layer",
 	"coordinator":                "a paid name: the stub this build shows refuses in one line and runs nothing, and the Subscription Edition's own command is not this table's to classify",
 	"craft ls":                   "it only reads: a listing of each craft's effective model and the chain it goes out on",
+	"engines list":               "it only reads: the published engines, the default and area picks, and the engine this checkout runs",
+	"engines rm":                 "it writes the project layer's own file on this machine, and nothing in the project",
+	"engines set":                "it writes the project layer's own file on this machine, and nothing in the project",
+	"engines use":                "it writes the project layer's own file on this machine, and nothing in the project",
 	"credentials serve":          "the credentials service's own image runs it: it serves the project's own credentials",
 	"creds":                      "a parent command: it prints its own help, and the work is in set and ls beside it",
 	"creds ls":                   "it only reads: the names and metadata of the bundle's credentials, never a value",
@@ -548,7 +552,7 @@ func newCoreRoot() *cobra.Command {
 	root.PersistentFlags().BoolP(verboseFlag, "v", false, "print the run's full output as it goes, not one line per step")
 	root.AddCommand(
 		newVersionCmd(), newValidateCmd(), newConfigCmd(), newVerifyCmd(), newExecCmd(), newImageCmd(),
-		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newWorkspaceCmd(), newRoutingCmd(),
+		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newEnginesCmd(), newWorkspaceCmd(), newRoutingCmd(),
 		// The independent review's own command. It is registered like any other
 		// core command, and its launch still refuses where one of E7's two
 		// halves is missing — an installation with no credentials service, or a

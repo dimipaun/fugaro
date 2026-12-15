@@ -1329,10 +1329,33 @@ type RerunFailed struct {
 	Each    string `yaml:"each" json:"each"`
 }
 
+// The values a cache entry's rollover may name (R2). An absent rollover means
+// CacheRolloverMonth; CacheRolloverNone turns the period off.
+const (
+	CacheRolloverWeek  = "week"
+	CacheRolloverMonth = "month"
+	CacheRolloverNone  = "none"
+)
+
 // CacheEntry is a content-addressed dependency cache (restored and written back in M4).
 type CacheEntry struct {
 	Key   []string `yaml:"key"`
 	Paths []string `yaml:"paths"`
+	// Rollover is how often the entry's key rolls over: week, month or none.
+	// "" is absent, which means month (RolloverOrDefault).
+	Rollover string `yaml:"rollover"`
+	// Warm is the one command that fetches what the entry holds, run on a miss
+	// before the first stage; a 0 exit writes the archive. "" is unset.
+	Warm string `yaml:"warm"`
+}
+
+// RolloverOrDefault answers the entry's rollover with its default applied: an
+// entry that sets none rolls over monthly (R2).
+func (c CacheEntry) RolloverOrDefault() string {
+	if c.Rollover == "" {
+		return CacheRolloverMonth
+	}
+	return c.Rollover
 }
 
 // Secret maps a logical secret name to the environment variable it is exposed

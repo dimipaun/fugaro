@@ -387,7 +387,7 @@ func (s *svc) candidatesFromPool(t *testing.T, pool poolOfferingWithout, id Iden
 // (candidates), and a test that wants another repository's entry in the list has
 // to say which repository the call IS.
 func (s *svc) identity() Identity {
-	return Identity{Slug: s.slug, JobClass: ClassRepository}
+	return Identity{Slug: s.slug, JobClass: ClassProfileJob}
 }
 
 // TestTheOfferingsProviderCredentialIsNotWhatAProbeRunsOn is where the two

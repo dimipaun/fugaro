@@ -41,6 +41,7 @@ Subcommands:
 - `fugaro creds` -- Set and list the credentials service's one bundle secret (the owner)
 - `fugaro diagnose` -- Explain how a run went: status, tests, review findings, the agent's last word, logs
 - `fugaro doctor` -- Check that Fugaro is set up and ready, without changing anything
+- `fugaro engines` -- Show and edit the project's engines: named lineups of craft models a run is started with
 - `fugaro escalation` -- Read what the escalation ladder has done to the project's pull requests
 - `fugaro estimate` -- Reprice one run's recorded tokens on another model
 - `fugaro followups` -- File the findings a merged run deferred as follow-up tasks
@@ -60,7 +61,7 @@ Subcommands:
 - `fugaro project` -- The project's policy, its allow-list and the repositories enrolled
 - `fugaro reaper` -- Sweep the Batch jobs and VMs a run has leaked
 - `fugaro recipes` -- List, show, validate, publish and remove recipes, the task loop a run follows after implement
-- `fugaro report` -- Report what the project spent, by day, week, month, year, repository, model, person or mode
+- `fugaro report` -- Report what the project spent, by day, week, month, year, repository, model, person, mode or engine
 - `fugaro restore` -- Rebuild a managed project from zero, into a new GCP project ID, and print what is not restored
 - `fugaro resume` -- Resume a paused run yourself, when the orchestrator will not
 - `fugaro review` -- Review a pull request in a job of its own
@@ -3752,6 +3753,137 @@ Flags:
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--security` | bool | `false` | no | also print the IAM and security sweep (who may read a credential, who may sign a budget token, what a launcher may start) |
 | `--strict` | bool | `false` | no | fail the command on a warning, not only an error: the plugin this machine does not have, a run that launched without the project layer (CI mode) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro engines`
+
+Show and edit the project's engines: named lineups of craft models a run is started with
+
+Usage: `fugaro engines`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for engines |
+
+Subcommands:
+
+- `fugaro engines list` -- Show the published engines, the default and area picks, and the engine this checkout's repository runs
+- `fugaro engines rm` -- Remove one engine from the project layer, unless something still points at it
+- `fugaro engines set` -- Write or replace one engine in the project layer
+- `fugaro engines use` -- Make an engine the project's default, one repository's, or one area's
+
+## `fugaro engines list`
+
+Show the published engines, the default and area picks, and the engine this checkout's repository runs
+
+Show the engines the project published: each one's name, the engine it extends
+and each craft's model after inheritance, then the default, the repository
+entries and the areas in the order the first match wins, then the engine a run
+of this checkout's repository starts from and the rank that chose it.
+
+It reads the published policy node, the only place a run reads engines from,
+and asks nothing.
+
+Usage: `fugaro engines list`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for list |
+| `--json` | bool | `false` | no | print the versioned document |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro engines rm`
+
+Remove one engine from the project layer, unless something still points at it
+
+Remove `defaults.engines.NAME` from this machine's project layer file. It refuses,
+naming them, while the default, a repository, an area or another engine's
+--extends points at it, and writes nothing. It asks nothing.
+
+Usage: `fugaro engines rm NAME`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro engines set`
+
+Write or replace one engine in the project layer
+
+Write one engine into this machine's project layer file: `defaults.engines.NAME`,
+replaced whole when it exists. --craft CRAFT=MODEL gives a craft its model and
+may repeat; crafts left out come from --extends, one level only.
+
+The catalog is checked before a byte is written. The write ends with
+`next: fugaro update`, which publishes it; it asks nothing.
+
+Usage: `fugaro engines set NAME --craft CRAFT=MODEL... [--extends ENGINE] [--description TEXT]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--craft` | stringArray | `[]` | no | a craft and its model, as CRAFT=MODEL; repeat for each craft the engine sets |
+| `--description` | string | "" | no | what the engine is for, as `engines list` prints it |
+| `--extends` | string | "" | no | the engine whose crafts this one inherits when it leaves them out |
+| `-h`, `--help` | bool | `false` | no | help for set |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro engines use`
+
+Make an engine the project's default, one repository's, or one area's
+
+Write which engine runs into this machine's project layer file. With no flag it
+sets `defaults.engine.default`, the engine every repository starts from.
+--repo owner/name sets `defaults.engine.repos` for that repository.
+--area GLOB --name RULE sets the engine of one path rule; with --repo it
+writes the member of that rule for the repository, as `rigor set` does.
+
+The engine must be in the catalog. The write ends with `next: fugaro update`
+and asks nothing.
+
+Usage: `fugaro engines use NAME [--repo REPO] [--area GLOB --name NAME]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--area` | string | "" | no | the glob of the path rule; with --repo, the paths of that repository the member is about |
+| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `-h`, `--help` | bool | `false` | no | help for use |
+| `--name` | string | "" | no | the area rule's name, required with --area |
+| `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+| `--repo` | string | "" | no | the repository the engine is for, as owner/name or a path to its checkout |
 
 Subcommands:
 
@@ -8294,7 +8426,7 @@ This command has no subcommands.
 
 ## `fugaro report`
 
-Report what the project spent, by day, week, month, year, repository, model, person or mode
+Report what the project spent, by day, week, month, year, repository, model, person, mode or engine
 
 Report model spend from the project's spend history.
 
@@ -8311,9 +8443,11 @@ groups by the rigor mode each run resolved (poc, startup, pro, critical, hotfix,
 and none for a run whose record carries no mode, or carries one this version does
 not know), read from the run records and not from this history: a mode row made
 only of runs whose records could not be read is marked unreadable and reads n/a,
-never 0. Dollars are exact (integer micro-dollars). Model $, NOTIONAL~ (a
-subscription's list-price figure, never billed) and COMPUTE $ are separate
-columns and never summed; compute reads n/a when no run's compute was estimated.
+never 0. --by engine groups by the engine each run ran under, and none for a run
+whose record names none, also from the run records. Dollars are exact (integer
+micro-dollars). Model $, NOTIONAL~ (a subscription's list-price figure, never
+billed) and COMPUTE $ are separate columns and never summed; compute reads n/a
+when no run's compute was estimated.
 A person is the stored requester address; `unknown` is spend, and runs, with no
 requester recorded. By model, a subscription model's dollars are notional
 (priced from its tokens, so they can differ slightly from the run's recorded
@@ -8347,7 +8481,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--by` | string | `day` | no | group by day, week, month, year, repo, model, person or mode |
+| `--by` | string | `day` | no | group by day, week, month, year, repo, model, person, mode or engine |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--csv` | bool | `false` | no | print CSV (RFC 4180) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |

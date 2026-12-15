@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ import (
 	"gocloud.dev/gcerrors"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 )
 
@@ -89,6 +91,11 @@ var (
 	ErrForbidden = errors.New("permission denied")
 	// ErrNotExist means Read found no object.
 	ErrNotExist = errors.New("object does not exist")
+	// ErrNoGenerations means a backend keeps no object generations (file://
+	// and mem://, the local run's and the test's drivers): a caller that needs
+	// one version of an object cannot have it there and must publish without a
+	// base (R17).
+	ErrNoGenerations = errors.New("the backend keeps no object generations")
 	// ErrTooLarge means Read found an object larger than MaxReadBytes.
 	ErrTooLarge = errors.New("object is too large")
 	// ErrMismatch means GetFile read an object whose sha256 is not the one
@@ -446,6 +453,72 @@ func (b *Bucket) read(ctx context.Context, key string, limit int, strict bool) (
 		return data, sr.Attrs.Generation, nil
 	}
 	return data, 0, nil
+}
+
+// Generation is one stored version of an object: the number GCS gave it, when
+// it was written, and the custom metadata it carries. ListVersions returns
+// them newest first.
+type Generation struct {
+	Generation int64
+	Updated    time.Time
+	Metadata   map[string]string
+}
+
+// ReadGeneration reads key at generation gen, which may be a noncurrent
+// version: the base a publish merges against (design §4.1). A generation the
+// object does not hold is ErrNotExist, and a backend with no generations
+// (file://, mem://) is ErrNoGenerations (R17). An object larger than
+// MaxReadBytes is ErrTooLarge.
+func (b *Bucket) ReadGeneration(ctx context.Context, key string, gen int64) ([]byte, error) {
+	c := b.client()
+	if c == nil {
+		return nil, ErrNoGenerations
+	}
+	r, err := c.Bucket(b.GCSName).Object(key).Generation(gen).NewReader(ctx)
+	switch {
+	case errors.Is(err, storage.ErrObjectNotExist):
+		return nil, ErrNotExist
+	case err != nil:
+		return nil, strictReadErr(err, true)
+	}
+	defer r.Close()
+	data, err := io.ReadAll(io.LimitReader(r, int64(MaxReadBytes)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxReadBytes {
+		return nil, fmt.Errorf("%s: %w (the cap is %d bytes)", key, ErrTooLarge, MaxReadBytes)
+	}
+	return data, nil
+}
+
+// ListVersions lists key's generations, newest first, with the time each was
+// written and the metadata it carries. A backend with no generations is
+// ErrNoGenerations (R17); a key with none is an empty list.
+func (b *Bucket) ListVersions(ctx context.Context, key string) ([]Generation, error) {
+	c := b.client()
+	if c == nil {
+		return nil, ErrNoGenerations
+	}
+	it := c.Bucket(b.GCSName).Objects(ctx, &storage.Query{Versions: true, Prefix: key})
+	var out []Generation
+	for {
+		a, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			return nil, strictReadErr(err, true)
+		}
+		// Prefix is not a name: a listing of key also holds the objects whose
+		// names begin with it.
+		if a.Name != key {
+			continue
+		}
+		out = append(out, Generation{Generation: a.Generation, Updated: a.Updated, Metadata: a.Metadata})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Generation > out[j].Generation })
+	return out, nil
 }
 
 // isForbidden reports an HTTP 403 from GCS.

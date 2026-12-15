@@ -467,7 +467,7 @@ func TestAPoolMemberIsAdmittedByItsOwnAllowList(t *testing.T) {
 
 	ctx := context.Background()
 	id := Identity{Slug: s.slug, Run: s.run, Project: testProject,
-		JobClass: ClassShared, Profile: config.DefaultJobProfile}
+		JobClass: ClassProfileJob}
 	slip := chainBinding(coverage(table[0].Chain...), "")
 
 	w := s.walkIdent(t, ctx, id, callBody("profile"), slip)
@@ -1119,7 +1119,7 @@ func TestAReviewCallIsNeverServedByTheChain(t *testing.T) {
 		}
 		// And the same identity, one class over, IS served by the chain — so the
 		// answer above is the class's and not the fixture's table being unreadable.
-		plan, served := byChain(t, ClassRepository)
+		plan, served := byChain(t, ClassProfileJob)
 		if !served || plan == nil || len(plan.sources) != 1 {
 			t.Fatalf("a repository call is served by %v sources (byChain %v), want the table's one: the fixture must "+
 				"publish a table this call would be served by", len(plan.sources), served)

@@ -44,7 +44,7 @@ func reachRun(t *testing.T, p *projectpolicy.Policy) *run {
 	slug := identitySlug(t, "github", "acme/app")
 	spec := &task.Spec{Version: 1, RunID: "20261213-031309-abcd", Repo: "acme/app", Ref: "main",
 		Workflow: identityWorkflow, Task: "Add a feature"}
-	return accountRun(t, gcp.ProjectJobName("standard", "github", ""), slug, spec, p)
+	return accountRun(t, gcp.ProfileJobName("standard", config.DefaultCatalogEntry), slug, spec, p)
 }
 
 // admitsByReach is the four guards' admission over one node: the account's own

@@ -29,18 +29,6 @@ import (
 // a run read — leaves the installation once its value is in the fugaro_p_<name>
 // grammar and the configuration no longer produces a container for it.
 //
-// It retires two classes through that one mechanism, and KS16 is the second:
-// the installation's project-wide containers holding a model credential a
-// shared project job mounted (infra.ProjectModelContainers), which leave by
-// KS15's rule — once the credentials bundle holds the credential's newest value
-// and no deployed job names the container any more (infra.RetiredProjectModelCopies
-// reads the first fact, infra.ProjectCopiesToDelete the second). The container
-// is the same for_each instance the workflow-secret copies are, so the mark,
-// the address, the state removal and the API delete are the ones below, and the
-// only thing the two classes do not share is what says a copy exists: the
-// fugaro_p_ record IS5 wrote for one, the credentials bundle itself for the
-// other. Each class prints its own line.
-//
 // # Why a state removal is part of it
 //
 // The module's `google_secret_manager_secret.project` is a for_each over
@@ -122,17 +110,10 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 	// subtraction the state removal makes below, against the config's own half
 	// of spec.ProjectSecrets rather than the plan discovery unions it with.
 	copies := infra.UnplannedCopies(infra.RetiredProjectCopies(copied, lc.Name, infra.ProjectCopiesDropped), spec.ProjectSecrets)
-	// KS16's class: the installation's project-wide model containers, which
-	// leave by the same rule and through the same mechanism. The container is
-	// the same for_each instance the D3325 copies are, marked retired by the
-	// same labels, out of the state by the same address and deleted by the same
-	// API call — which is the whole of "the project-wide model containers
-	// follow KS15's rule".
-	models := infra.UnplannedCopies(r.retiredModelCopies(ctx, lc), spec.ProjectSecrets)
 	// The git class does its own reads and its own agent fence: it needs the
 	// bundle's values, which no coding agent's session may read.
 	git := r.retireGitCopies(ctx, c, lc, spec)
-	if len(copies) == 0 && len(models) == 0 {
+	if len(copies) == 0 {
 		return git
 	}
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
@@ -153,19 +134,15 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 	// it": with answered false the set is empty, every copy stays alive, and
 	// the next update asks again.
 	deletable := map[string]bool{}
-	for _, cp := range infra.ProjectCopiesToDelete(append(slices.Clone(copies), models...), mounted, answered) {
+	for _, cp := range infra.ProjectCopiesToDelete(copies, mounted, answered) {
 		deletable[cp.ID] = true
 	}
-	// One line per class: they are two kinds of secret in the operator's
-	// project, and a line that counted them together would leave out which of
-	// the two a number is about.
 	workflow, workflowLater := r.retireCopiesOfClass(ctx, svc, lc, copies, deletable, workflowSecretCopies)
-	modeled, modeledLater := r.retireCopiesOfClass(ctx, svc, lc, models, deletable, projectModelCopies)
 	// A copy this run could not take down is a change left for a later update,
 	// and this run writes no fingerprint over one: the next run would skip the
 	// installation root before reaching this step (D3456).
-	r.rootDeferred = r.rootDeferred || workflowLater > 0 || modeledLater > 0
-	return append(append(workflow, modeled...), git...)
+	r.rootDeferred = r.rootDeferred || workflowLater > 0
+	return append(workflow, git...)
 }
 
 // copyClass is how one class of retired copies is named in the step's own
@@ -175,7 +152,6 @@ type copyClass struct{ kind, copies string }
 
 var (
 	workflowSecretCopies = copyClass{kind: "workflow secret", copies: "workflow-secret copies"}
-	projectModelCopies   = copyClass{kind: "project-wide model secret", copies: "project-wide model copies"}
 )
 
 // retireCopiesOfClass takes one class of retired copies down: mark (the labels
@@ -276,68 +252,6 @@ func (r *initRun) removeRetiredCopiesFromState(ctx context.Context, t *tf.TF, co
 	for _, a := range gone {
 		r.warn(a + " was already out of Terraform's state")
 	}
-}
-
-// retiredModelCopies is KS16's class of the retired set: the installation's
-// project-wide model containers whose newest value the credentials bundle
-// already holds, which is the copy KS15's rule waits for — a container goes
-// only once the service serves what its job stops mounting (D3005, R7).
-//
-// The bundle is the reading the repository door's own readiness makes
-// (readCredentialsBundle), so a run with no service, no document or no
-// readable version retires nothing here and asks again on its next update. A
-// coding agent's session is not asked at all: it makes no cloud write, and
-// reading the bundle on it would take a read it can do nothing with, which is
-// the one line the refusal below already prints.
-func (r *initRun) retiredModelCopies(ctx context.Context, lc *localcfg.Config) []infra.ProjectCopy {
-	containers := infra.ProjectModelContainers(lc)
-	if len(containers) == 0 {
-		return nil
-	}
-	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
-		return nil
-	}
-	names, record := r.readCredentialsBundle(ctx, lc)
-	if !record {
-		return nil
-	}
-	return infra.RetiredProjectModelCopies(containers, copiedModelNames(lc, containers, names, r.credsProviderKey))
-}
-
-// copiedModelNames is the project-wide model containers a bundle reading found
-// a value for: for each, the name its credential is SERVED under, which is not
-// always the container's own logical name — a name the bundle does not hold is
-// the one thing that keeps its container (KS15's "only after its copy").
-//
-// Two of the three kinds are named the same as their container: a reserved
-// model name (the Anthropic key) is served under its own name, and a Claude
-// account's token under the account's, which is resolved through this machine's
-// aliases first — the bundle is keyed by the account a name stands for. The
-// provider key is the one that differs: the bundle holds it under
-// config.ProviderKeyAccount, a name no container is stored under, so it is read
-// from the reading's own flag instead — the same reason it is kept out of the
-// names it returns.
-func copiedModelNames(lc *localcfg.Config, containers map[string]string, names map[string]bool, providerKey bool) []string {
-	out := []string{}
-	for _, name := range slices.Sorted(maps.Keys(containers)) {
-		if _, isProvider := config.ProviderBySecret(lc.Providers, name); isProvider {
-			if providerKey {
-				out = append(out, name)
-			}
-			continue
-		}
-		served := name
-		if account, isAccount := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); isAccount {
-			served = account
-			if resolved, _ := lc.ResolveAccount(account); resolved != "" {
-				served = resolved
-			}
-		}
-		if names[served] {
-			out = append(out, name)
-		}
-	}
-	return out
 }
 
 // workflowCopiesInGrammar is the names whose value the installation already

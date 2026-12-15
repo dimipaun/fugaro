@@ -87,7 +87,7 @@ func newReviewFixtureAt(t *testing.T, service string) *projectJobFixture {
 	isolateState(t)
 	writeInstallationServiceImage(t, os.Getenv("XDG_STATE_HOME"), initProject, service)
 	for _, account := range []string{"acme-personal", ""} {
-		job := credsvc.ReviewJobName("standard", "github", infra.ReviewVariantAccount(account))
+		job := reviewVariantJob("standard", "github", infra.ReviewVariantAccount(account))
 		f.run.AddProjectJob(job, "standard", "github", infra.ReviewVariantAccount(account), "2", "4Gi")
 		f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	}
@@ -1197,4 +1197,8 @@ func TestReviewShowNoAgainstLineForAnOlderArtifact(t *testing.T) {
 	if strings.Contains(out, "against:") {
 		t.Errorf("review show printed an against: line for an artifact that carries none:\n%s", out)
 	}
+}
+
+func reviewVariantJob(profile, provider, account string) string {
+	return gcp.ProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
 }

@@ -232,3 +232,67 @@ func TestGCSFakeAnswersMissingAs403UnderPrefix(t *testing.T) {
 		}
 	}
 }
+
+// TestFakePatchMovesUpdated: a metadata patch (a lease renewal or a pin) moves
+// the object's updated and metageneration, leaves its generation and its body
+// alone, and carries the metadata the patch set — all stamped by the fake's
+// own clock, which SetClock fixes.
+func TestFakePatchMovesUpdated(t *testing.T) {
+	ctx := context.Background()
+	g := NewGCS(t)
+	base := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	g.SetClock(func() time.Time { return base })
+	obj := g.Client(t).Bucket("runs").Object("fugaro/leases/update")
+	w := obj.NewWriter(ctx)
+	_, _ = w.Write([]byte(`{"holder":{"host":"builder-7"}}`))
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := obj.Attrs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !before.Updated.Equal(base) {
+		t.Fatalf("the object's updated = %v, want the fake's clock %v", before.Updated, base)
+	}
+	later := base.Add(2 * time.Minute)
+	g.SetClock(func() time.Time { return later })
+	if _, err := obj.Update(ctx, storage.ObjectAttrsToUpdate{Metadata: map[string]string{"fugaro-pin": "layer@7"}}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := obj.Attrs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.Updated.Equal(later) {
+		t.Fatalf("a metadata patch left updated at %v, want %v", after.Updated, later)
+	}
+	if after.Metageneration != before.Metageneration+1 {
+		t.Fatalf("metageneration = %d, want %d", after.Metageneration, before.Metageneration+1)
+	}
+	if after.Generation != before.Generation {
+		t.Fatalf("a metadata patch moved the generation from %d to %d", before.Generation, after.Generation)
+	}
+	if got := after.Metadata["fugaro-pin"]; got != "layer@7" {
+		t.Fatalf("the patch's metadata = %v, want fugaro-pin layer@7", after.Metadata)
+	}
+}
+
+// TestFakeSendsDate: every answer carries the fake's clock in its Date header,
+// which is the server time a caller judges a lease's age against (R4), not the
+// machine's real clock net/http would stamp.
+func TestFakeSendsDate(t *testing.T) {
+	g := NewGCS(t)
+	noon := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	g.SetClock(func() time.Time { return noon })
+	g.Put("runs", "fugaro/leases/update", []byte(`{}`))
+	resp, err := http.Get(g.URL + "/storage/v1/b/runs/o/fugaro/leases/update")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if got, want := resp.Header.Get("Date"), noon.Format(http.TimeFormat); got != want {
+		t.Fatalf("Date header = %q, want %q", got, want)
+	}
+}

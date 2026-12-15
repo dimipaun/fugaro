@@ -87,7 +87,7 @@ func TestPauseAnswerWhy(t *testing.T) {
 				Launcher: routing.Principal{Kind: routing.PrincipalPerson, ID: testLauncherSub},
 			},
 		}
-		id := Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassRepository}
+		id := Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassProfileJob}
 
 		asked := func(stage string, at time.Time) ExhaustedUntil {
 			t.Helper()

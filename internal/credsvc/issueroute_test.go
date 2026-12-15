@@ -397,7 +397,7 @@ func issueRouteSvcWith(t *testing.T, mutate func(t *testing.T, s *svc, cfg *Conf
 			Project:              testProject,
 			FirebaseProject:      testFirebase,
 			Audience:             testAudience,
-			JobAccounts:          []string{testJobSA},
+			GCPProject:           testFirebase,
 			Keys:                 s.keys,
 			JobKeys:              s.jobKeys,
 			Outcomes:             RTDBOutcomes{DB: s.db},

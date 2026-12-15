@@ -328,23 +328,6 @@ func TestAnAttestationFromAnotherJobsVMIsRefused(t *testing.T) {
 	})
 }
 
-// TestAnAccountOutsideTheJobTableIsRefused: the caller is not this run's
-// account. It IS one of the installation's job accounts — the other
-// repository's — so the service verifies it and the refusal is audited, and it
-// is not the account the launch named, so the claim is refused BEFORE the
-// platform is read: a claim that is not this run's costs no read of the job.
-func TestAnAccountOutsideTheJobTableIsRefused(t *testing.T) {
-	f, link := newAttestedClaimFixture(t)
-	ticket, _ := f.batch(t, attestedJob, attestedJobID)
-	link.runningJob(testAttestation, attestedJob, attestedJobID, f.now)
-
-	resp, body := f.claimCall(t, attestedClaimBody(t, ticket, testAttestation, testNonce), f.jobBearer(testOtherSA))
-	wantAttestationRefusal(t, f, resp, body, StatusUnverified, ErrorUnverifiedRunIdentity)
-	if asked := link.asked(); len(asked) != 0 {
-		t.Errorf("the link was asked %+v about a claim from an account that is not the run's: the VM question is asked only once the record's own checks have passed", asked)
-	}
-}
-
 // TestAPersonClassAndAnUnlistedServiceAccountAreRefused: the claim's class
 // fence, which is C1's table and does not change with this plan (D3123, R20).
 // The claim is served to a run's own job service account and to nobody else: a

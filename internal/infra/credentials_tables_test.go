@@ -2,14 +2,13 @@ package infra
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 )
 
 // The credentials service's three job tables are members this side composes out
@@ -23,139 +22,13 @@ import (
 // the document already carries and sorts it (D3472); the tests here pin the
 // shared table's three properties, one per acceptance bullet.
 
-// TestSharedTableUnionsDeployedRows is NU4's red step: the shared table the
-// refresh renders is UNIONED with the rows the document already carries, as the
-// job and review tables are, so a machine whose config lists fewer repositories
-// — a fresh checkout, or one that never ran `fugaro repos add` for a teammate's
-// repository — never removes a row the installation deployed. The installation
-// is updated from any of its machines, and every table has to agree about the
-// jobs that exist: the coding table is unioned like every table here, so a
-// shared row narrowed to the updating machine's own record would be a job the
-// installation still runs and the service refuses whole.
-//
-// Mutation (verified, run and restored): replace the union with the derived rows
-// alone (write `shared` over `mergedShared` in RefreshCredentialsServiceJobAccounts)
-// — the deployed row vanished and this test fails on it, which is the red step.
-func TestSharedTableUnionsDeployedRows(t *testing.T) {
-	// The machine that ran the last update recorded both repositories of the
-	// provider; the block it left carries the row its config derived then.
-	wide := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+credentialsBudgetLC+projectAccountLCBlock)
-	rows, err := CredentialsSharedJobAccounts(wide)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := credsVarsSpec()
-	svc.SharedJobAccounts = nil
-	for _, r := range rows {
-		if r.Profile != "apikey" {
-			continue
-		}
-		r.Repos = append(slices.Clone(r.Repos), "github/acme/extra")
-		svc.SharedJobAccounts = append(svc.SharedJobAccounts, r)
-	}
-	if len(svc.SharedJobAccounts) != 1 {
-		t.Fatalf("the wide config derives no apikey row: %+v", rows)
-	}
-	vars, err := SetCredentialsService([]byte(credsVarsDiscovered), svc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// This machine's config records the block's own repository and one of its
-	// own, and not the teammate's one the carried row holds: a teammate's clone,
-	// or a checkout that was never `fugaro repos add`ed for it. It has to record
-	// acme/webapp, because the account's own allow_data_to names it and the block
-	// is the account's own record now — a repository the config does not enroll
-	// is left off (projectpolicy.DeriveOwnAccounts), and a profile naming the
-	// account would then be refused rather than refreshed.
-	narrow := parseLC(t, m4LocalConfig+projectJobRepoLC+
-		"  acme/narrow: { provider: github, base_branch: main, workflows: [web], github_app_id: \"123456789\" }\n"+
-		m5Additions+credentialsBudgetLC+projectAccountLCBlock)
-	got, err := RefreshCredentialsServiceJobAccounts(vars, narrow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		CredentialsService *CredentialsServiceSpec `json:"credentials_service"`
-	}
-	if err := json.Unmarshal(got, &doc); err != nil {
-		t.Fatalf("the result is not a tfvars document: %v\n%s", err, got)
-	}
-	if doc.CredentialsService == nil {
-		t.Fatalf("credentials_service was dropped:\n%s", got)
-	}
-	// The deployed row survives the narrower machine's refresh, carrying both of
-	// the repositories it held (a fallback row is unioned, never replaced:
-	// sharedRowReposComeFromTheMachine) plus the one this machine's own coding
-	// table runs a job for.
-	var haveShared []CredentialsSharedJob
-	for _, r := range doc.CredentialsService.SharedJobAccounts {
-		if r.Profile == "apikey" {
-			haveShared = append(haveShared, r)
-		}
-	}
-	if len(haveShared) != 1 {
-		t.Fatalf("the deployed apikey shared row was dropped by the narrower machine's refresh: %+v", doc.CredentialsService.SharedJobAccounts)
-	}
-	repos := slices.Clone(haveShared[0].Repos)
-	slices.Sort(repos)
-	if want := []string{"github/acme/extra", "github/acme/narrow", "github/acme/webapp"}; !slices.Equal(repos, want) {
-		t.Errorf("the apikey row's repositories after the narrower machine's refresh = %v, want %v: a row the refresh narrowed is a shared job the service refuses whole", repos, want)
-	}
-	// Every row this machine's own config derives is written beside it, so the
-	// union grows in both directions and nothing the installation already serves
-	// is lost.
-	derived, err := CredentialsSharedJobAccounts(narrow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	have := map[string]bool{}
-	for _, r := range doc.CredentialsService.SharedJobAccounts {
-		have[credentialsSharedJobKey(r)] = true
-	}
-	for _, r := range derived {
-		if !have[credentialsSharedJobKey(r)] {
-			t.Errorf("the refresh dropped a row this machine derives: %+v not in %+v", r, doc.CredentialsService.SharedJobAccounts)
-		}
-	}
-
-	// A row for a profile the config no longer names at all is kept WHOLE, which
-	// is the same union one axis over: with the switch off the refresh removes
-	// nothing, and one machine's shorter config removes nothing either. The row
-	// goes only when the installation retires the job it names
-	// (ForgetUndeclaredJobRows, over the composed document), never because one
-	// machine's config does not name it.
-	goneSvc := credsVarsSpec()
-	goneSvc.JobAccounts = []CredentialsJob{{Provider: "github", Repo: "acme/webapp", Workflow: "web"}}
-	goneSvc.SharedJobAccounts = []CredentialsSharedJob{{Profile: "gone", Provider: "github", Account: "", Repos: []string{"github/acme/old"}}}
-	goneVars, err := SetCredentialsService([]byte(credsVarsDiscovered), goneSvc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err = RefreshCredentialsServiceJobAccounts(goneVars, narrow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(got, &doc); err != nil {
-		t.Fatal(err)
-	}
-	var kept bool
-	for _, r := range doc.CredentialsService.SharedJobAccounts {
-		if r.Profile == "gone" && slices.Equal(r.Repos, []string{"github/acme/old"}) {
-			kept = true
-		}
-	}
-	if !kept {
-		t.Errorf("a shared row for a profile the config no longer names was dropped: %+v", doc.CredentialsService.SharedJobAccounts)
-	}
-}
-
 // undeclaredRowsDoc is a tfvars document declaring the given project-job names
 // and carrying the given shared and review rows, for the two
 // ForgetUndeclaredJobRows tests: the two legacy axes are declared by name,
 // exactly as the installation root's document declares them (DeclaredProjectJobs
 // reads the maps' keys), and the rows are the credentials service's own two
 // tables.
-func undeclaredRowsDoc(t *testing.T, shared []CredentialsSharedJob, review []CredentialsReviewJob, declaredJobs, declaredReview []string) []byte {
+func undeclaredRowsDoc(t *testing.T, shared []CredentialsSharedJob, review []CredentialsReviewJob, declaredJobs []CredentialsSharedJob, declaredReview []CredentialsReviewJob) []byte {
 	t.Helper()
 	svc := credsVarsSpec()
 	svc.SharedJobAccounts = shared
@@ -169,12 +42,12 @@ func undeclaredRowsDoc(t *testing.T, shared []CredentialsSharedJob, review []Cre
 		t.Fatal(err)
 	}
 	jobs := map[string]any{}
-	for _, name := range declaredJobs {
-		jobs[name] = map[string]any{}
+	for i, r := range declaredJobs {
+		jobs[fmt.Sprint("job", i)] = map[string]any{"profile": r.Profile, "provider": r.Provider, "account": r.Account}
 	}
 	reviews := map[string]any{}
-	for _, name := range declaredReview {
-		reviews[name] = map[string]any{}
+	for i, r := range declaredReview {
+		reviews[fmt.Sprint("job", i)] = map[string]any{"profile": r.Profile, "provider": r.Provider, "account": r.Account}
 	}
 	doc[ProjectJobsKey] = jobs
 	doc[ProjectReviewJobsKey] = reviews
@@ -201,8 +74,7 @@ func TestForgetUndeclaredJobRowsDropsSharedAndReviewRows(t *testing.T) {
 	vars := undeclaredRowsDoc(t,
 		[]CredentialsSharedJob{keptShared, goneShared},
 		[]CredentialsReviewJob{keptReview, goneReview},
-		[]string{gcp.ProjectJobName(keptShared.Profile, keptShared.Provider, keptShared.Account)},
-		[]string{credsvc.ReviewJobName(keptReview.Profile, keptReview.Provider, keptReview.Account)})
+		[]CredentialsSharedJob{keptShared}, []CredentialsReviewJob{keptReview})
 	out, droppedShared, droppedReview, err := ForgetUndeclaredJobRows(vars)
 	if err != nil {
 		t.Fatal(err)
@@ -242,14 +114,7 @@ func TestForgetUndeclaredJobRowsKeepsDeclaredOnes(t *testing.T) {
 		{Profile: "apikey", Provider: "github", Account: config.DefaultClaudeAccount},
 		{Profile: "standard", Provider: "github", Account: config.DefaultClaudeAccount},
 	}
-	var declaredJobs, declaredReview []string
-	for _, r := range shared {
-		declaredJobs = append(declaredJobs, gcp.ProjectJobName(r.Profile, r.Provider, r.Account))
-	}
-	for _, r := range review {
-		declaredReview = append(declaredReview, credsvc.ReviewJobName(r.Profile, r.Provider, r.Account))
-	}
-	vars := undeclaredRowsDoc(t, shared, review, declaredJobs, declaredReview)
+	vars := undeclaredRowsDoc(t, shared, review, shared, review)
 	out, droppedShared, droppedReview, err := ForgetUndeclaredJobRows(vars)
 	if err != nil {
 		t.Fatal(err)
@@ -276,7 +141,6 @@ func TestForgetUndeclaredJobRowsKeepsDeclaredOnes(t *testing.T) {
 func TestUnreadListKeepsDeployedBlock(t *testing.T) {
 	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+credentialsBudgetLC+projectAccountLCBlock)
 	svc := credsVarsSpec()
-	svc.SharedJobAccounts = []CredentialsSharedJob{{Profile: "standard", Provider: "github", Account: "", Repos: []string{"github/acme/webapp"}}}
 	vars, err := SetCredentialsService([]byte(credsVarsDiscovered), svc)
 	if err != nil {
 		t.Fatal(err)
@@ -293,101 +157,32 @@ func TestUnreadListKeepsDeployedBlock(t *testing.T) {
 	if err := json.Unmarshal(vars, &rawDoc); err != nil {
 		t.Fatal(err)
 	}
-	rawDoc["credentials_service"].(map[string]any)["shared_job_accounts"] = "none"
+	rawDoc["credentials_service"].(map[string]any)["job_accounts"] = "none"
 	broken, err := sortedJSON(rawDoc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out, err := RefreshCredentialsServiceJobAccounts(broken, lc)
 	if err == nil {
-		t.Fatalf("the refresh wrote a document around a shared table it could not read:\n%s", out)
+		t.Fatalf("the refresh wrote a document around a job table it could not read:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "shared_job_accounts") {
+	if !strings.Contains(err.Error(), "job_accounts") {
 		t.Errorf("the refusal does not name the member it could not read: %v", err)
 	}
 	if out != nil {
 		t.Errorf("a refused refresh returned bytes (%d) rather than leaving the caller's document alone: the block must be kept whole", len(out))
 	}
 	// The same member ABSENT is the ordinary case and is not refused: a block
-	// from the release before this one renders no shared row, and the refresh
+	// from the release before this one renders no row, and the refresh
 	// writes the ones this machine derives.
 	without := credsVarsSpec()
-	without.SharedJobAccounts = nil
+	without.JobAccounts = nil
 	withoutVars, err := SetCredentialsService([]byte(credsVarsDiscovered), without)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := RefreshCredentialsServiceJobAccounts(withoutVars, lc); err != nil {
-		t.Errorf("an absent shared table is the fail-closed state and must not be refused: %v", err)
-	}
-}
-
-// TestCredentialsTablesSorted pins the other half of D3472: each table the
-// refresh writes is SORTED by its own row identity, so two machines that hold
-// the same set of rows write the same bytes however they came by them. Those
-// bytes are the plan's input — a table whose content is the same but whose order
-// differs plans a Cloud Run service update (a NEW revision) for a reordering no
-// owner can see, and a repeat update then churns a revision every run.
-//
-// Mutation (verified, run and restored): drop any one of the three SortFunc
-// calls in RefreshCredentialsServiceJobAccounts — the table it belongs to keeps
-// the incoming order and this test fails on that table.
-func TestCredentialsTablesSorted(t *testing.T) {
-	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+credentialsBudgetLC+projectAccountLCBlock)
-	svc := credsVarsSpec()
-	// Every table is carried out of order, with rows every table's identity
-	// keeps apart: the union collapses a row the config still derives onto the
-	// carried one, so the output carries each identity once.
-	svc.JobAccounts = []CredentialsJob{
-		{Provider: "github", Repo: "acme/webapp", Workflow: "web_bmb"},
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
-	}
-	svc.ReviewJobAccounts = []CredentialsReviewJob{
-		{Profile: "standard", Provider: "github", Account: "acme-personal"},
-		{Profile: "apikey", Provider: "github", Account: "default"},
-	}
-	svc.SharedJobAccounts = []CredentialsSharedJob{
-		{Profile: "standard", Provider: "github", Account: "acme-personal", Repos: []string{"github/acme/webapp"}},
-		{Profile: "apikey", Provider: "github", Account: "", Repos: []string{"github/acme/zeta", "github/acme/alpha"}},
-	}
-	vars, err := SetCredentialsService([]byte(credsVarsDiscovered), svc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := RefreshCredentialsServiceJobAccounts(vars, lc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		CredentialsService *CredentialsServiceSpec `json:"credentials_service"`
-	}
-	if err := json.Unmarshal(got, &doc); err != nil {
-		t.Fatalf("the result is not a tfvars document: %v\n%s", err, got)
-	}
-	if doc.CredentialsService == nil {
-		t.Fatalf("credentials_service was dropped:\n%s", got)
-	}
-	var jobKeys, reviewKeys, sharedKeys []string
-	for _, r := range doc.CredentialsService.JobAccounts {
-		jobKeys = append(jobKeys, credentialsJobKey(r))
-	}
-	for _, r := range doc.CredentialsService.ReviewJobAccounts {
-		reviewKeys = append(reviewKeys, credentialsReviewJobKey(r))
-	}
-	for _, r := range doc.CredentialsService.SharedJobAccounts {
-		sharedKeys = append(sharedKeys, credentialsSharedJobKey(r))
-		if !slices.IsSorted(r.Repos) {
-			t.Errorf("shared row %q carries unsorted repositories %v: a reordering is a new revision for no fact", credentialsSharedJobKey(r), r.Repos)
-		}
-	}
-	if !slices.IsSorted(jobKeys) {
-		t.Errorf("job_accounts is not sorted by its row identity: %q", jobKeys)
-	}
-	if !slices.IsSorted(reviewKeys) || hasDuplicate(reviewKeys) {
-		t.Errorf("review_job_accounts is not a sorted, duplicate-free table: %q", reviewKeys)
-	}
-	if !slices.IsSorted(sharedKeys) || hasDuplicate(sharedKeys) {
-		t.Errorf("shared_job_accounts is not a sorted, duplicate-free table: %q", sharedKeys)
+		t.Errorf("an absent job table must not be refused: %v", err)
 	}
 }
 

@@ -112,9 +112,7 @@ func newMobileServer(cfg Config) (*Server, error) {
 		cfg:    cfg,
 		log:    cfg.Log,
 		now:    cfg.Now,
-		jobs:   map[string]JobAccount{},
 		review: map[string]ReviewJobAccount{},
-		shared: map[string]SharedJobAccount{},
 		audit:  cfg.Mobile.Audit,
 		mobile: &mobileMount{
 			pair:    cfg.Mobile.Pair,

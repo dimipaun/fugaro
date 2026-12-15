@@ -213,9 +213,6 @@ func proxyTokensWorldOf(t *testing.T, node string, doc []byte, values map[string
 		loader = cfg.Bundles
 		cfg.Policy = RTDBPolicy{DB: client}
 		cfg.State = store
-		cfg.SharedAccounts = []SharedJobAccount{{
-			Email: testSharedSA, Profile: sharedCodingProfile, Repos: canonicals,
-		}}
 		cfg.Client = up.client()
 		s.src.docs = [][]byte{doc}
 	})

@@ -70,8 +70,8 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	if call.JobAccount != testJobSA {
 		t.Errorf("the scope's caller was verified as %q, want the job account %q", call.JobAccount, testJobSA)
 	}
-	if call.JobClass != ClassRepository {
-		t.Errorf("the scope's caller is of class %q, want %q for a workflow job of one repository", call.JobClass, ClassRepository)
+	if call.JobClass != ClassProfileJob {
+		t.Errorf("the scope's caller is of class %q, want %q for a workflow job of one repository", call.JobClass, ClassProfileJob)
 	}
 	// An installation answers no repository table at all (T8, R1): the
 	// repository a call is keyed by is the run identity's own signed claim,
@@ -79,9 +79,6 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	// below is the job account's binding.
 	if sc.Repos() != nil {
 		t.Errorf("the installation's scope answers a table (%v), and an installation has none (T8)", sc.Repos())
-	}
-	if ja, found := s.server.jobs[call.JobAccount]; !found || ja.Slug != s.slug || ja.Repo != testRepo {
-		t.Errorf("the deployment's row for %q is %+v/%v, want the configured job bound to %s", call.JobAccount, ja, found, testRepo)
 	}
 
 	// Every route of this service, and the one predicate the resolver shares

@@ -118,8 +118,7 @@ func (r *run) imageServices() string {
 }
 
 // egressEntry is the catalog entry whose egress list applies to this run (R7).
-// A project job's entry is its own identity's — empty on a per-account or
-// implicit review job, which then reaches nothing — and a per-repository
+// A project job's entry is its own identity's — empty on a run in no project job, which then reaches nothing — and a per-repository
 // workflow job's is the stamp the deploy wrote (imageNameStamp): the old name
 // the deploy has written since D1371 read first, so the image's own ENV of the
 // new name can never stand in for it, falling back to the new name only on a
