@@ -1592,14 +1592,9 @@ func providerNamed(r *http.Request) (string, string) {
 // The canonical name is the pairing's own (the scope's Repos table, D1066) and
 // never anything the call says; the project's allow_repos admits it by pattern
 // (projectpolicy.AdmitRepo), and the git provider's segment is dropped
-// (projectpolicy.RepoName) because a provider's allow_data_to names a
-// repository as owner/name. A repository the allow-list does not admit is refused.
+// (projectpolicy.RepoName). A repository the allow-list does not admit is refused.
 //
-// The provider's allow_data_to then decides: an exact list admits the
-// repositories it names, and an absent list or the literal ["*"] admits every
-// repository the allow-list admits (config.ModelProvider.AllowsData) — which
-// is the change D3670 makes, an open provider that served nobody now serving
-// every policy-admitted repository.
+// The provider's own allow_data_to no longer narrows it (D4202).
 //
 // It is the one predicate the provider route and the offering both read, so a
 // key the route refuses is a key the cascade never offers and the two cannot
@@ -1611,11 +1606,7 @@ func providerRepoAllowed(shared *projectpolicy.Policy, name string, provider pro
 	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
 		return "", "the project's allow_repos does not admit this run's repository, so no provider key of the project serves it"
 	}
-	repo := projectpolicy.RepoName(canonical)
-	if !provider.AllowsData(repo) {
-		return "", "providers." + name + ".allow_data_to does not name this run's repository"
-	}
-	return repo, ""
+	return projectpolicy.RepoName(canonical), ""
 }
 
 // providerServedEntry is the entry a routed call is served from, derived from

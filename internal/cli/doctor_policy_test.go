@@ -1339,28 +1339,6 @@ func TestDoctorResolvesTheSwitchOverTheRoutesARunCarries(t *testing.T) {
 	if cm := doctorChecksByID(t)["routing-cache-markers"]; !strings.Contains(cm.Problem, "unmeasured") {
 		t.Errorf("a routed repository leaves the cost question live: %+v", cm)
 	}
-	// The same switch, and the entry admits another repository: a run of
-	// acme/app carries no such route, so the resolution is unresolved here and
-	// the check says what that run does — it halts.
-	doctorPolicyRig(t, doctorPolicy(switchToOpenrouter), doctorRunRoutes(`["acme/other"]`, "  acme/app:\n    provider: github\n"))
-	res = doctorChecksByID(t)["routing-resolution"]
-	if !strings.Contains(res.Problem, "acme/app: claude-sonnet-5-5 -> unresolved") {
-		t.Fatalf("a route the repository is not allow-listed for is printed as resolved: %+v", res)
-	}
-	if strings.Contains(res.Problem, "-> openrouter") {
-		t.Errorf("the check prints a resolution a run of this repository does not take: %+v", res)
-	}
-	// The halt is the run's own (R1): every run of a configuration is the
-	// vertex arm, whose gateway is on, so the line says the run of this
-	// repository halts at the switch rather than naming a credential.
-	for _, want := range []string{"halts at it", "allow_data_to"} {
-		if !strings.Contains(res.Problem, want) {
-			t.Errorf("the unresolved line does not say %q: %+v", want, res)
-		}
-	}
-	if cm := doctorChecksByID(t)["routing-cache-markers"]; !strings.Contains(cm.Problem, "no Claude ID is routed") {
-		t.Errorf("nothing routes here, and the cost question is stated as live: %+v", cm)
-	}
 	// With no repository named there is no route table to resolve over: the
 	// check says unresolved and why, rather than resolving over the node's
 	// block — the whole finding — or over nothing at all.
@@ -1375,70 +1353,6 @@ func TestDoctorResolvesTheSwitchOverTheRoutesARunCarries(t *testing.T) {
 	if cm := doctorChecksByID(t)["routing-cache-markers"]; !strings.Contains(cm.Problem, "undetermined") {
 		t.Errorf("the cost question is stated as answered here: %+v", cm)
 	}
-}
-
-// TestDoctorDoesNotPromiseAHaltTheSwitchNeverReaches is the review finding on
-// the unresolved line: it said "a run of this repository whose gateway is on
-// halts" for every switch, which is false of a switch doctor had the via to
-// read — via: auto never routes a Vertex run, which is the one arm every run of
-// a configuration is (R1). The line is worded from the runner's own decision
-// about the switch (routingReachOf — runner.RoutingInertReason, the function
-// applyRouting branches on), which is the same question internal/runner's
-// TestAutoDoesNotRouteAVertexRun pins.
-//
-// doctor reads the policy and this machine's config, not the repository's
-// fugaro.yaml, so the credential is not its to read: it says which run halts,
-// never that every one does.
-func TestDoctorDoesNotPromiseAHaltTheSwitchNeverReaches(t *testing.T) {
-	switchTo := func(via string) func(*projectpolicy.Policy) {
-		return func(p *projectpolicy.Policy) {
-			// The node's own block: projectpolicy holds a published switch to
-			// claiming provider entries (validRouting), so a node written with
-			// a via and no entry that serves the model is refused as a whole
-			// and the check never sees it. The routes a *run* resolves over are
-			// this machine's config's (rows below), which is the table this
-			// line is about.
-			p.Providers = map[string]projectpolicy.Provider{"openrouter": {ModelProvider: config.ModelProvider{
-				Kind: "anthropic-compat", BaseURL: "https://openrouter.ai/api", Auth: "bearer",
-				Secret: "openrouter-api-key", Models: []string{"anthropic/claude-sonnet-5.5"},
-				AllowDataTo: []string{"*"},
-			}}}
-			p.Routing = &config.Routing{Claude: &config.RoutingClaude{Via: via, Models: []string{"claude-sonnet-5-5"}}}
-		}
-	}
-	// The machine's route admits acme/other only, so a run of acme/app carries
-	// none: the state this line is about.
-	const routes = "  acme/app:\n    provider: github\n"
-	rows := func() string {
-		return doctorRunRoutes(`["acme/other"]`, routes)
-	}
-	// via: auto: the switch routes no Vertex run, and every run of a
-	// configuration is the vertex arm (R1), so no run reaches the switch and
-	// the line says nothing halts under it.
-	doctorPolicyRig(t, doctorPolicy(switchTo(config.RouteAuto)), rows())
-	res := doctorChecksByID(t)["routing-resolution"]
-	if !strings.Contains(res.Problem, "acme/app: claude-sonnet-5-5 -> unresolved") {
-		t.Fatalf("the unresolved state is not printed: %+v", res)
-	}
-	for _, want := range []string{"allow_data_to", "via: auto does not route a Vertex run", "nothing halts under it"} {
-		if !strings.Contains(res.Problem, want) {
-			t.Errorf("the auto line does not say %q: %+v", want, res)
-		}
-	}
-	if strings.Contains(res.Problem, "halts at it") {
-		t.Errorf("the halt is asserted for a switch no run of this configuration reaches: %+v", res)
-	}
-	// via: openrouter is the contrast on the same fixture: every run reaches the
-	// switch there, and the line says so.
-	doctorPolicyRig(t, doctorPolicy(switchTo(config.RouteOpenRouter)), rows())
-	res = doctorChecksByID(t)["routing-resolution"]
-	if !strings.Contains(res.Problem, "a run of this repository halts at it") {
-		t.Fatalf("an explicit switch's halt is not reported: %+v", res)
-	}
-	// The third state this test carried — the node's own mode off, where no
-	// run reached the switch at all and nothing halted — is gone with the mode
-	// (AB1b, D3009): no mode takes a gateway away from a run, so the line above
-	// is the same one in every mode the node can name.
 }
 
 // TestDoctorResolvesTheSwitchOverTheLayerARunMerges is the second review
@@ -1528,64 +1442,6 @@ func doctorSwitchTo(via string) func(*projectpolicy.Policy) {
 		}}}
 		p.Routing = &config.Routing{Claude: &config.RoutingClaude{Via: via, Models: []string{"claude-sonnet-5-5"}}}
 	}
-}
-
-// TestDoctorReadsTheJobModeANodeWithoutABudgetKeeps is the review finding on
-// doctorNodeMode: it read a node with no budget block as mode off, and both
-// facts it stands on say otherwise. projectpolicy's decoder refuses a published
-// block that names no mode (validBudget), so leaving the key out is how a policy
-// sets no budget at all, and runner.policyCeiling replaces the environment's
-// ceiling key by key — a node that says nothing about the mode leaves the mode
-// the job was deployed with standing. An enforcing installation whose node says
-// nothing about the budget therefore runs with its gateway on, and halts on a
-// switch no run of the repository can carry out, while doctor printed "no run of
-// this repository reaches the switch (budget.mode is off) … nothing halts under
-// it" — the opposite of what every run does.
-//
-// The mode the check answers the node's silence with is the job's own: this
-// machine's config, whose ceiling update --repo deploys into the environment, the
-// same reading the drift note compares the deployed job with — and the check is
-// pinned to that reading rather than to the string "off" happening to be wrong.
-func TestDoctorReadsTheJobModeANodeWithoutABudgetKeeps(t *testing.T) {
-	// The node with no budget key at all: the block is deleted rather than
-	// emptied, because an empty one is a node projectpolicy refuses.
-	node := func(t *testing.T) map[string]any {
-		t.Helper()
-		b, err := json.Marshal(doctorPolicy(doctorSwitchTo(config.RouteOpenRouter)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var m map[string]any
-		if err := json.Unmarshal(b, &m); err != nil {
-			t.Fatal(err)
-		}
-		delete(m, "budget")
-		return m
-	}
-	// The machine's route admits acme/other only, so a run of acme/app carries
-	// none and the switch is unresolved for it: the reach is the half that
-	// changes between the two states below.
-	rows := doctorRunRoutes(`["acme/other"]`, "  acme/app:\n    provider: github\n")
-	// The machine enforces (doctorPolicyRig's own ceiling): the job's gateway is
-	// on, so every run of the project reaches the switch and halts at it.
-	_, db := doctorPolicyRig(t, nil, rows)
-	db.Set(projectpolicy.PathShared(), node(t))
-	res := doctorChecksByID(t)["routing-resolution"]
-	if !strings.Contains(res.Problem, "acme/app: claude-sonnet-5-5 -> unresolved") {
-		t.Fatalf("the unresolved state is not printed: %+v", res)
-	}
-	if !strings.Contains(res.Problem, "a run of this repository halts at it") {
-		t.Errorf("a node that sets no budget is not read with the job's own mode (enforce): %+v", res)
-	}
-	if strings.Contains(res.Problem, "budget.mode is off") {
-		t.Errorf("a node that sets no budget key is read as mode off: %+v", res)
-	}
-	// The other direction — the same node under a machine whose mode is off,
-	// where nothing reached the switch — is gone with the mode (AB1b, D3009):
-	// the check asks its reach of the vertex arm (routingReachOf above), and a
-	// vertex run has a gateway whatever the mode says, so no mode of this
-	// machine leaves that line inert. The arm that words that state is the
-	// CLI's own reading of the mode, and it is dead here rather than false.
 }
 
 // TestDoctorResolvesASwitchEveryAPIKeyRunTakes is the review finding on the

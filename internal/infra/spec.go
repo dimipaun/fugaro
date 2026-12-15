@@ -1592,8 +1592,8 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 	if err := budgetEnv(lc, ws.Env); err != nil {
 		return WorkflowSpec{}, userErr("%v", err)
 	}
-	// Only the providers this repository may send code to are named; the
-	// keys are mounted below.
+	// Every provider is named, each cut to this repository for older runners;
+	// the keys are mounted below.
 	pv, err := runner.ProvidersEnv(lc.Providers, c.in.Repo)
 	if err != nil {
 		return WorkflowSpec{}, userErr("%v", err)

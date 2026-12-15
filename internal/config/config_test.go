@@ -904,9 +904,8 @@ func TestVisionSlotIsJudgedOnlyWhenSet(t *testing.T) {
 	// to a provider that does not list it, and the gateway rule, which a
 	// provider's calls need on enforce because they are real dollars.
 	prices := providerPrices(t)
-	got := problemsText(CheckProviderPolicy(a, nil, "edgeappinc/edgeweb", providers, prices))
-	if !strings.Contains(got, "agent.models.vision") || !strings.Contains(got, "allow_data_to") {
-		t.Errorf("a written vision model served by a provider whose allow_data_to leaves the repository out: CheckProviderPolicy reported %q", got)
+	if got := problemsText(CheckProviderPolicy(a, nil, "edgeappinc/edgeweb", providers, prices)); got != "" {
+		t.Errorf("a provider's allow_data_to no longer refuses a repository: CheckProviderPolicy reported %q", got)
 	}
 	if got := problemsText(CheckProviderGateway(a, "", providers, "observe")); !strings.Contains(got, "agent.models.vision") || !strings.Contains(got, "enforce") {
 		t.Errorf("a written vision model under observe: CheckProviderGateway reported %q", got)

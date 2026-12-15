@@ -34,17 +34,6 @@ func admitProviders() map[string]config.ModelProvider {
 	}}
 }
 
-// admitProvidersClosed is the same route with allow_data_to naming another
-// repository: the owner opened the provider, but not to this repository's code
-// (F18).
-func admitProvidersClosed() map[string]config.ModelProvider {
-	ps := admitProviders()
-	p := ps["openrouter"]
-	p.AllowDataTo = []string{admitOtherRepo}
-	ps["openrouter"] = p
-	return ps
-}
-
 func admitPrices() *pricing.Table {
 	return &pricing.Table{Models: map[string]pricing.Model{
 		admitChallenger: {ID: admitChallenger, Rates: pricing.Rates{InputPerM: 1, OutputPerM: 2}},
@@ -182,11 +171,6 @@ func TestAdmitRefusesUnroutedChallenger(t *testing.T) {
 		providers   map[string]config.ModelProvider
 	}{
 		{"no provider claims it", "openai/gpt-9", admitProviders()},
-		{"the route does not name the repository", admitChallenger, admitProvidersClosed()},
-		// A variant of a model the route does not serve this repository is
-		// unrouted, not a variant: the reason is asked in the policy's own
-		// order, and where the code may go is the sharper truth about it.
-		{"a variant of a model the route does not serve here", admitChallenger + ":free", admitProvidersClosed()},
 	} {
 		model, ok, why := admit(admitConfig(), admitLayer(tc.model), admitPolicy(), tc.providers, admitPrices())
 		if ok || model != "" || why != ReasonUnrouted {

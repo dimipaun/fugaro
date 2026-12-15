@@ -1203,14 +1203,6 @@ func TestAttachNamesTheProvidersThatMayReceiveTheFile(t *testing.T) {
 			t.Errorf("the warning does not name %s: %q", want, buf.String())
 		}
 	}
-	// A provider this repository may not send code to is not a destination:
-	// its model goes direct, exactly as runner.ProvidersEnv leaves it.
-	closed := &localcfg.Config{Providers: map[string]config.ModelProvider{
-		"acme-gw": {Models: []string{"coder-*"}, AllowDataTo: []string{"other/repo"}},
-	}}
-	if got := attachProviders(closed, ag, "acme/app"); strings.Join(got, ",") != attachRouteVertex {
-		t.Fatalf("attachProviders with a closed provider = %v, want only the route", got)
-	}
 }
 
 // TestAttachProviderWarningIsSilentWithoutAttachments: it is printed once per
