@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // The launch is one of the readers an alias is resolved at (D2091, D2092): a
@@ -94,7 +94,7 @@ func aliasRenameFixture(t *testing.T) *cloudFixture {
 	// the alias block would start on the other one rather than fail for a job
 	// the installation does not have: the refusal below is the alias rule's and
 	// not a missing job's.
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, "web"), "2", "4Gi")
 	return f
 }
 
@@ -203,7 +203,7 @@ func followUpOnAliasedPR(t *testing.T, token, id string) (*cloudFixture, string)
 		"claude_account_aliases:\n  reviewer: acme-overflow\n  reviewer-other: acme-personal\n")
 	baseBranchCheckout(t, "acme/app", aliasChainYAML, "main")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, "web"), "2", "4Gi")
 	spec := firstRunSpec(rootID)
 	spec.OAuthToken = "acme-overflow"
 	seedSpec(t, f, spec, false)
@@ -230,7 +230,7 @@ func aliasChainFixture(t *testing.T) *cloudFixture {
 		aliasBlock("reviewer", "acme-overflow")+"default_claude_account: reviewer\n")
 	baseBranchCheckout(t, limitsRepo, aliasChainYAML, "main")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, "web"), "2", "4Gi")
 	seedChainRun(t, f, chainRun, 0, task.Overrides{})
 	return f
 }

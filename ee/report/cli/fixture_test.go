@@ -13,12 +13,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	fcli "github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // This file is the moved tests' fixture. The helpers it holds were
@@ -111,7 +111,7 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 		t.Fatal(err)
 	}
 	t.Setenv("FUGARO_CONFIG", path)
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, "web"), "4", "8Gi")
 	// The installation names its project in the runs bucket, as its
 	// Terraform does; every cloud command checks it.
 	f.writeMarker(t, "aurora", "proj-1234")

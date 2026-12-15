@@ -23,7 +23,6 @@ import (
 	"gocloud.dev/blob/driver"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/recipe"
@@ -31,6 +30,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // requireDistinctNames skips a test that needs two names its filesystem keeps
@@ -79,7 +79,7 @@ func seedArtifactRun(t *testing.T, f *cloudFixture, id string, files []runstore.
 	// delivered.
 	// The execution reports its run (FUGARO_RUN): next-0.8.5's
 	// CheckRunExecution refuses a record naming an execution that does not.
-	exec := f.run.StartWithEnv(gcp.JobName(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/" + id})
+	exec := f.run.StartWithEnv(testutil.JobNamed(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/" + id})
 	// Ignored for the same reason as task.json above: a subtest re-seeds the
 	// run, and what matters is that its record names the newest execution.
 	_ = s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Execution: exec, LaunchedAt: time.Now()})

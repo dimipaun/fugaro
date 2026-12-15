@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 const (
@@ -51,7 +52,7 @@ func newSweepEnv(t *testing.T) *sweepEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := gcp.JobName(sweepSlug, "web")
+	job := testutil.JobNamed(sweepSlug, "web")
 	fr.AddJob(job, "1", "2Gi")
 	db.Set("config/mode", "enforce")
 	db.Set("config/caps/global/dailyMicros", 50_000_000)
@@ -181,7 +182,7 @@ func TestSweepKeepsLiveRuns(t *testing.T) {
 	e.entry(runB, time.Minute) // its execution ended a moment ago: the entry may still be about to be deleted
 	e.exec(runB, backend.StateFailed)
 	e.entry(runC, 30*time.Minute) // a stranger's execution names no run: it cannot be attributed to a job, so it keeps every entry
-	strangerJob := gcp.JobName(sweepSlug, "stranger")
+	strangerJob := testutil.JobNamed(sweepSlug, "stranger")
 	e.run.AddJob(strangerJob, "1", "2Gi")
 	e.run.Start(strangerJob)
 	rep := e.sweep()

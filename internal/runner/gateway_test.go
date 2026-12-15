@@ -20,7 +20,6 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/gateway"
@@ -239,7 +238,7 @@ func TestCascadeEnforceWithoutCapsHaltsNoCap(t *testing.T) {
 	// job names.
 	g.deps.Local = false
 	g.deps.Project = "aurora"
-	g.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
+	g.deps.Execution = cloudRunExecution(testutil.JobNamed(repoSlug, "app"))
 	g.deps.Env = append(g.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
 	b := publishPolicy(t, g, fmt.Sprintf(`{"version":%d,"allow_repos":["*"],"routing":{"claude":{"via":"cascade"}},"budget":{"mode":"enforce","allowed_models":["claude-sonnet-5-5"]}}`, projectpolicy.Version))
 	// Nothing to lease against, anywhere: the run may not begin.

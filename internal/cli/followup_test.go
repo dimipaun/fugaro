@@ -18,7 +18,6 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
@@ -403,7 +402,7 @@ func TestRunPRTakesOverLockWhenBackendConfirmsTermination(t *testing.T) {
 	f := newCloudFixture(t)
 	seedRoot(t, f, rootID, time.Now().Add(-time.Hour))
 	holder := wallRunIDAt(0, "000100", "bbbb")
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, holder)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, holder)
 	f.run.SetState(exec, backend.StateFailed)
 	key := lock.Key(appSlug, "fugaro/"+rootID)
 	data, _ := json.Marshal(lock.Holder{RunID: holder, Execution: exec, ExpiresAt: time.Now().Add(time.Hour)})
@@ -427,7 +426,7 @@ func TestRunPRRefusesLockWhenExecutionStillRunning(t *testing.T) {
 	f := newCloudFixture(t)
 	seedRoot(t, f, rootID, time.Now().Add(-time.Hour))
 	holder := wallRunIDAt(0, "000100", "bbbb")
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, holder)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, holder)
 	f.run.SetState(exec, backend.StateRunning)
 	data, _ := json.Marshal(lock.Holder{RunID: holder, Execution: exec, ExpiresAt: time.Now().Add(time.Hour)})
 	putBuildObject(t, f, lock.Key(appSlug, "fugaro/"+rootID), data)
@@ -485,7 +484,7 @@ func TestCheckBranchLockRequiresTheSameExecutionNamed(t *testing.T) {
 	env := envOn(t, f, bucket)
 	defer env.Close()
 	holder := wallRunIDAt(0, "000100", "bbbb")
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, holder)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, holder)
 	f.run.SetState(exec, backend.StateFailed)
 	env.be = mismatchedNameBackend{Backend: env.be, answerAs: "projects/proj-1234/locations/us-east5/jobs/fugaro-acme-app-web/executions/some-other-run"}
 	branch := "fugaro/" + rootID
@@ -514,7 +513,7 @@ func TestCheckBranchLockForbiddenDeleteNamesTheOperatorCommand(t *testing.T) {
 	env := envOn(t, f, g.Bucket(t, "runs"))
 	defer env.Close()
 	holder := wallRunIDAt(0, "000100", "bbbb")
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, holder)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, holder)
 	f.run.SetState(exec, backend.StateFailed)
 	branch := "fugaro/" + rootID
 	key := lock.Key(appSlug, branch)
@@ -562,7 +561,7 @@ func TestLockClearMessageNeverReReadsTheGeneration(t *testing.T) {
 	env := envOn(t, f, g.Bucket(t, "runs"))
 	defer env.Close()
 	holder := wallRunIDAt(0, "000100", "bbbb")
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, holder)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, holder)
 	f.run.SetState(exec, backend.StateFailed)
 	branch := "fugaro/" + rootID
 	key := lock.Key(appSlug, branch)
@@ -630,7 +629,7 @@ func TestLockMessagesSanitizeTheRunID(t *testing.T) {
 	t.Run("the cleared note", func(t *testing.T) {
 		f := newCloudFixture(t)
 		seedRoot(t, f, rootID, time.Now().Add(-time.Hour))
-		exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, hostileID)
+		exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, hostileID)
 		f.run.SetState(exec, backend.StateFailed)
 		data, _ := json.Marshal(lock.Holder{RunID: hostileID, Execution: exec, ExpiresAt: time.Now().Add(time.Hour)})
 		putBuildObject(t, f, lock.Key(appSlug, "fugaro/"+rootID), data)
@@ -648,7 +647,7 @@ func TestLockMessagesSanitizeTheRunID(t *testing.T) {
 		g := gcpfake.NewGCS(t)
 		env := envOn(t, f, g.Bucket(t, "runs"))
 		defer env.Close()
-		exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, hostileID)
+		exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, hostileID)
 		f.run.SetState(exec, backend.StateFailed)
 		branch := "fugaro/" + rootID
 		key := lock.Key(appSlug, branch)
@@ -677,7 +676,7 @@ func TestRunPRRefusesWhenLockChangesDuringTakeover(t *testing.T) {
 	f := newCloudFixture(t)
 	seedRoot(t, f, rootID, time.Now().Add(-time.Hour))
 	holder := wallRunIDAt(0, "000100", "bbbb")
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, holder)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, holder)
 	f.run.SetState(exec, backend.StateFailed)
 	key := lock.Key(appSlug, "fugaro/"+rootID)
 	data, _ := json.Marshal(lock.Holder{RunID: holder, Execution: exec, ExpiresAt: time.Now().Add(time.Hour)})

@@ -312,7 +312,7 @@ func TestCancelRefusesAnotherRunsExecution(t *testing.T) {
 	const mine, theirs = "20261016-110000-aaaa", "20261016-110000-bbbb"
 	// The other run is in the repository's own job: one job per (repository,
 	// workflow) is today's model, and its two runs share it.
-	theirsExec := f.run.StartWithEnv(gcp.JobName(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/" + theirs})
+	theirsExec := f.run.StartWithEnv(testutil.JobNamed(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/" + theirs})
 	f.run.SetState(theirsExec, backend.StateRunning)
 	seedSharedRun(t, f.cloudFixture, appSlug, "acme/app", theirs, theirsExec)
 	seedSharedRun(t, f.cloudFixture, appSlug, "acme/app", mine, theirsExec)
@@ -526,7 +526,7 @@ func TestTimeoutFromWorkflow(t *testing.T) {
 //
 // Mutation (run, restore): drop the `job.ProfileJob` arm from runAccount's
 // switch (launch_identity.go) and the ask names
-// gcp.ProjectServiceAccountID(profile, provider, "") — an account no switched
+// testutil.ProjectServiceAccountNamed(profile, provider, "") — an account no switched
 // installation deploys — rather than the shared one.
 func TestProfileJobLaunchNamesTheSharedAccount(t *testing.T) {
 	f := newMappedProjectJobFixture(t)
@@ -764,7 +764,7 @@ func newProjectJobServingFixture(t *testing.T) *projectJobFixture {
 	f := newProjectJobAccountFixture(t)
 	rewriteProfileLine(t, f.cloudFixture, projectJobServingProfile)
 	publishPolicy(t, f.launchBudgetFixture, projectJobAccountsPolicy)
-	job := gcp.ProjectJobName("standard", "github", "acme-personal")
+	job := testutil.ProjectJobNamed("standard", "github", "acme-personal")
 	f.run.AddProjectJob(job, "standard", "github", "acme-personal", "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	f.run.AddJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
@@ -1153,7 +1153,7 @@ func newProjectJobSentinelFixtureMode(t *testing.T, mode string) *projectJobFixt
 	f := newProjectJobFixtureMode(t, mode)
 	rewriteProfileLine(t, f.cloudFixture, projectJobSentinelProfile)
 	publishPolicy(t, f.launchBudgetFixture, projectJobSentinelPolicy)
-	job := gcp.ProjectJobName("standard", "github", config.AnthropicKeyAccount)
+	job := testutil.ProjectJobNamed("standard", "github", config.AnthropicKeyAccount)
 	f.run.AddProjectJob(job, "standard", "github", config.AnthropicKeyAccount, "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	f.run.AddJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
@@ -1238,7 +1238,7 @@ func newProjectJobProviderKeyFixture(t *testing.T) *projectJobFixture {
 	f := newProjectJobFixture(t)
 	rewriteProfileLine(t, f.cloudFixture, projectJobProviderKeyProfile)
 	publishPolicy(t, f.launchBudgetFixture, projectJobProviderKeyPolicy)
-	job := gcp.ProjectJobName("standard", "github", config.ProviderKeyAccount)
+	job := testutil.ProjectJobNamed("standard", "github", config.ProviderKeyAccount)
 	f.run.AddProjectJob(job, "standard", "github", config.ProviderKeyAccount, "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	f.run.AddJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
@@ -1369,7 +1369,7 @@ func TestLaunchRefusesAPolicyMountingAClaudeOAuthToken(t *testing.T) {
 // logs prints the other repository's line and this test fails.
 func TestReadViewsRefuseAGoneExecution(t *testing.T) {
 	f := newProjectJobFixture(t)
-	other := gcp.JobName(otherSlug, "web")
+	other := testutil.JobNamed(otherSlug, "web")
 	f.run.AddJob(other, "4", "8Gi")
 	// A name of the other repository's job that Cloud Run does not have (any
 	// longer): its logs are still in the log bucket.
@@ -1434,7 +1434,7 @@ func TestLaunchProfileAllowReposDoesNotNarrowAdmission(t *testing.T) {
 // other half of the same finding: the comparison above is on the repository's
 // provider against the profile's, so a Bitbucket repository whose workflow
 // selects a *Bitbucket* profile agreed with it and the launch went onto
-// gcp.ProjectJobName(profile, "bitbucket", "") — a job the converge deploys
+// testutil.ProjectJobNamed(profile, "bitbucket", "") — a job the converge deploys
 // for no profile (internal/infra's ProjectJobs skips a provider no shared job
 // serves; the owner's ruling of 2026-10-15, D5 as amended). Cloud Run answers
 // that jobs.run with a 404, which the backend wraps as a missing job, after
@@ -1470,7 +1470,7 @@ func TestLaunchRefusesABitbucketProfileWithNoSharedJob(t *testing.T) {
 	// project builds, so the policy's image gate judges that image's build
 	// record.
 	writeBuildRecord(t, f.cloudFixture, bbSlug, "web", nodeRelease)
-	f.run.AddJob(gcp.JobName(bbSlug, "web"), "4", "8Gi")
+	f.run.AddJob(testutil.JobNamed(bbSlug, "web"), "4", "8Gi")
 	// A policy a project with repositories on both providers publishes: the
 	// github standard profile, and the Bitbucket one a Bitbucket workflow
 	// selects. The project admits the Bitbucket repository, and the Bitbucket
@@ -1482,7 +1482,7 @@ func TestLaunchRefusesABitbucketProfileWithNoSharedJob(t *testing.T) {
 	// is the assertion below and not an unknown-job error: no installation
 	// deploys it (ProjectJobs skips the profile), and a launch must not make it
 	// a real one.
-	never := gcp.ProjectJobName("standard-bitbucket", "bitbucket", "")
+	never := testutil.ProjectJobNamed("standard-bitbucket", "bitbucket", "")
 	f.run.AddProjectJob(never, "standard-bitbucket", "bitbucket", "", "2", "4Gi")
 
 	testutil.IsolateGit(t)
@@ -1969,7 +1969,7 @@ func TestNoCheckoutBitbucketIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.run.AddJob(gcp.JobName(bbSlug, "web"), "4", "8Gi")
+	f.run.AddJob(testutil.JobNamed(bbSlug, "web"), "4", "8Gi")
 	// The build record the fixture's own repository has: the launch reads the
 	// policy the fixture publishes, so the record's base is the release that
 	// introduced the node's version (releasePolicy, not releaseIdentity).
@@ -2735,7 +2735,7 @@ func TestLaunchWithoutCheckoutReadsABitbucketRefThroughBitbucket(t *testing.T) {
 	// The repository's own job, deployed as the installation deploys it: the
 	// launch reads it before the claim is taken, and a repository on a provider
 	// the policy serves no profile for keeps its own (repoJobGoneRefusal).
-	f.run.AddJob(gcp.JobName(sandbox, "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(sandbox, "web"), "2", "4Gi")
 	s := newServiceReadFixture(t)
 	s.useBitbucket(t, f.cloudFixture)
 	isolateCache(t)
@@ -2781,7 +2781,7 @@ func TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentIsRefused(t *testing.
 	// The repository's own job, deployed as the installation deploys it: the
 	// launch reads it before the claim is taken, and a repository on a provider
 	// the policy serves no profile for keeps its own (repoJobGoneRefusal).
-	f.run.AddJob(gcp.JobName(sandbox, "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(sandbox, "web"), "2", "4Gi")
 	s := newServiceReadFixture(t)
 	s.document = ""
 	s.useBitbucket(t, f.cloudFixture)

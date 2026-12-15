@@ -2106,7 +2106,7 @@ func TestDoctorSecretScopeIsSilentOnABackendWithNoDeployedJob(t *testing.T) {
 		// The deployed job's own mounted reference: the project-wide copy,
 		// while the repository's own is the one Readiness resolves now -- the
 		// state TestDoctorFlagsStaleScope warns about.
-		job := gcp.JobName(slug, "app")
+		job := testutil.JobNamed(slug, "app")
 		r.run.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`",
 		  "template":{"template":{"containers":[{"image":"fake/app","env":[
 		    {"name":"FUGARO_GITHUB_APP_PRIVATE_KEY","valueSource":{"secretKeyRef":{"secret":"`+projID+`","version":"latest"}}}]}]}}}`)
@@ -2539,8 +2539,8 @@ func TestDoctorNamesAGrantLeftOnARetiredVariantAccount(t *testing.T) {
 	const name = "claude-oauth-token-acme-personal"
 	projID := putProjectSecret(t, r.sm, "aurora", name, []byte("project-value"))
 	slug := mustSlug("github", "acme/other")
-	variant := gcp.ServiceAccountID(slug, "app_acme-personal")
-	if variant == gcp.ServiceAccountID(slug, "app") {
+	variant := testutil.ServiceAccountNamed(slug, "app_acme-personal")
+	if variant == testutil.ServiceAccountNamed(slug, "app") {
 		t.Fatal("the variant account id equals the bare workflow's: this test proves nothing")
 	}
 	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
@@ -2585,7 +2585,7 @@ func TestDoctorProjectSecretChecksReadNoValue(t *testing.T) {
 	// A deployed job still mounting the repository's own copy, so the
 	// scope check has something to read too.
 	slug := mustSlug("github", "acme/app")
-	job := gcp.JobName(slug, "app")
+	job := testutil.JobNamed(slug, "app")
 	r.run.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`",
 	  "template":{"template":{"containers":[{"image":"fake/app","env":[
 	    {"name":"FUGARO_GITHUB_APP_PRIVATE_KEY","valueSource":{"secretKeyRef":{"secret":"`+gcp.SecretID(slug, "github-app-key")+`","version":"latest"}}}]}]}}}`)
@@ -2756,7 +2756,7 @@ func TestDoctorProjectAccountStored(t *testing.T) {
 	// No per-account job is named: the account is served by the profile's shared
 	// jobs, and the job model retired the derived name (spec item 4).
 	for _, p := range []string{"acme-personal", ""} {
-		if job := gcp.ProjectJobName("standard", "github", p); strings.Contains(c.Problem, job) {
+		if job := testutil.ProjectJobNamed("standard", "github", p); strings.Contains(c.Problem, job) {
 			t.Errorf("the problem %q names the per-account job %s, and the job model retired it", c.Problem, job)
 		}
 	}
@@ -2939,7 +2939,7 @@ func TestDoctorProjectAccountStoredPresent(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"acme-personal", ""} {
-		if job := gcp.ProjectJobName("standard", "github", p); strings.Contains(c.Problem, job) {
+		if job := testutil.ProjectJobNamed("standard", "github", p); strings.Contains(c.Problem, job) {
 			t.Errorf("the reach line %q names the per-account job %s, and the job model retired it", c.Problem, job)
 		}
 	}

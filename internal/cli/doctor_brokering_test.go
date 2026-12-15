@@ -350,7 +350,7 @@ func brokeringProfileJobAccount() string {
 // and not the shared profile job account is the state the check has to report,
 // and it is what a test uses to tell the shared grant from a repository's.
 func brokeringRepositoryJobAccount() string {
-	return "serviceAccount:" + gcp.ServiceAccountID(mustSlug("bitbucket", "workspace-a/repo-a"), "app") + "@proj-1234.iam.gserviceaccount.com"
+	return "serviceAccount:" + testutil.ServiceAccountNamed(mustSlug("bitbucket", "workspace-a/repo-a"), "app") + "@proj-1234.iam.gserviceaccount.com"
 }
 
 // brokeringBundleDoc is the bundle document the credentials service holds, in
@@ -1609,7 +1609,7 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 		// table too; J5d-b5 took the per-repository name out of this check, which
 		// reads the profile jobs now, so a retired job's mount is not read: the
 		// retirement is `fugaro update`'s alone.
-		variant := gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), "app_workspace-a-team")
+		variant := testutil.JobNamed(mustSlug("bitbucket", "workspace-a/repo-a"), "app_workspace-a-team")
 		r.jobMountingToken(t, variant)
 
 		o, err := r.doctor(t)

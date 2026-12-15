@@ -30,6 +30,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // retireJobsAccountYAML is the installation's own local config for these
@@ -185,8 +186,8 @@ func retireJobsRig(t *testing.T) (r *convergeRig, gone, kept string) {
 	registerInstallation(t, r.initRig)
 	seedAccountTokens(t, r, "team-a", "team-b")
 
-	gone = gcp.ProjectJobName("standard", "github", "team-a")
-	kept = gcp.ProjectJobName("standard", "github", "team-b")
+	gone = testutil.ProjectJobNamed("standard", "github", "team-a")
+	kept = testutil.ProjectJobNamed("standard", "github", "team-b")
 	// One answer for every state read: the retirement removes the addresses
 	// once, and a fixture whose second answer had them gone would say nothing
 	// about the removal either way.
@@ -692,8 +693,8 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 	records[key] = `{"entry":"base"}`
 	seedAccountTokens(t, r, "team-a", "team-b")
 
-	gone := gcp.ProjectJobName("standard", "github", "team-a")
-	kept := gcp.ProjectJobName("standard", "github", "team-b")
+	gone := testutil.ProjectJobNamed("standard", "github", "team-a")
+	kept := testutil.ProjectJobNamed("standard", "github", "team-b")
 	// The review twins of both, named the way the deployer derives them
 	// (infra.ProjectReviewJobs over the same axis): the job name carries the
 	// suffix, and the labels are their coding job's.
@@ -829,7 +830,7 @@ func TestUpdateLeavesAProjectJobItsConfigStillDeclares(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	seedAccountTokens(t, r, "team-a", "team-b")
 
-	live := gcp.ProjectJobName("standard", "github", "team-a")
+	live := testutil.ProjectJobNamed("standard", "github", "team-a")
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
 		projectJobState{Name: live, Labels: projectJobStateLabels("standard", "github", "team-a")})}
 	r.run.AddProjectJob(live, "standard", "github", "team-a", "2", "8Gi")
@@ -863,7 +864,7 @@ func TestUpdateDropsStaleSharedRowsFromThePreviousRelease(t *testing.T) {
 
 	// The stale row of team-a names no job the installation holds; team-b's job
 	// is retired with the old axes, and both rows go.
-	if d := r.run.JobDeletes(); slices.Contains(d, gcp.ProjectJobName("standard", "github", "team-a")) {
+	if d := r.run.JobDeletes(); slices.Contains(d, testutil.ProjectJobNamed("standard", "github", "team-a")) {
 		t.Errorf("deleted jobs = %v; want nothing of team-a, whose job the installation never held", d)
 	}
 	shared := credentialsTable(t, r, "shared_job_accounts")
@@ -888,7 +889,7 @@ func staleRowsRig(t *testing.T) *convergeRig {
 	r.appendConfig(t, retireJobsAccountYAML)
 	registerInstallation(t, r.initRig)
 	seedAccountTokens(t, r, "team-a", "team-b")
-	kept := gcp.ProjectJobName("standard", "github", "team-b")
+	kept := testutil.ProjectJobNamed("standard", "github", "team-b")
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
 		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")})}
 	r.run.AddProjectJob(kept, "standard", "github", "team-b", "2", "8Gi")

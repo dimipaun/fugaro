@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // The tests in this file are the job-identity decision's own (plan task 3.3):
@@ -155,7 +156,7 @@ func TestJobIdentityIsNotAParser(t *testing.T) {
 		},
 		{
 			why: "a per-repository job of a repository whose owner is p",
-			job: gcp.JobName(legacySlug, identityWorkflow),
+			job: testutil.JobNamed(legacySlug, identityWorkflow),
 			// A project job of a profile named "p" would be this name's own
 			// shape, so the policy that defines one is the near miss: the name
 			// must halt (nothing places a per-repository job any more, J5d-a),
@@ -226,11 +227,11 @@ func TestJobIdentityRefusesAnUnknownProjectJob(t *testing.T) {
 // the read went.
 //
 // Mutation (run, restored): return no error for a name that recomputes to
-// gcp.JobName(slug, workflow). This test fails, and so does
+// testutil.JobNamed(slug, workflow). This test fails, and so does
 // TestRunnerLeavesAPerRepositoryJobToTheOldRules.
 func TestPerRepositoryJobNameIsRefused(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
-	job := gcp.JobName(slug, identityWorkflow)
+	job := testutil.JobNamed(slug, identityWorkflow)
 	for _, tc := range []struct {
 		name  string
 		p     *projectpolicy.Policy
@@ -269,8 +270,8 @@ func TestJobIdentityRefusesANameItCannotPlace(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	for _, job := range []string{
 		"someone-elses-job",
-		gcp.JobName(identitySlug(t, "github", "other/repo"), identityWorkflow),
-		gcp.JobName(slug, "other-workflow"),
+		testutil.JobNamed(identitySlug(t, "github", "other/repo"), identityWorkflow),
+		testutil.JobNamed(slug, "other-workflow"),
 	} {
 		t.Run(job, func(t *testing.T) {
 			r := identityRun(t, job, slug, nil, policyOf(map[string]config.JobProfile{"standard": profileOf("github")}), true)
