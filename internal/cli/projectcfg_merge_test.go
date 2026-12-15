@@ -706,3 +706,49 @@ func TestProjectConfigMergedDocumentIsJudged(t *testing.T) {
 		t.Error("the oversized merge was written")
 	}
 }
+
+// Each document is valid alone; only their union breaks a cross-key rule (a
+// base image on a registry host the other side moved), so the merged
+// document's own check is what refuses it.
+func TestProjectConfigMergeOfTwoValidDocumentsIsRefusedWhenInvalid(t *testing.T) {
+	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	r.mustPublish()
+	base, base0 := r.object()
+	theirs := strings.NewReplacer(
+		"region: us-east5", "region: us-west1",
+		"registry_host: us-east5-docker", "registry_host: us-west1-docker",
+		"scheduler_region: us-east5", "scheduler_region: us-west1").Replace(string(base))
+	r.put(theirs)
+	if err := checkProjectDocumentForTest(theirs); err != nil {
+		t.Fatalf("their document must be valid alone: %v", err)
+	}
+	_, gen := r.object()
+	r.edit("max_parallel: 20", "max_parallel: 20\nbase_images:\n    base: us-east5-docker.pkg.dev/fugaro-belong/"+infra.BaseRegistry+"/img:1\n")
+	_, err := r.publish(projectPublishOptions{})
+	if err == nil || !strings.Contains(err.Error(), "merged project config is invalid") {
+		t.Fatalf("a merge of two valid documents that is invalid = %v, want the merged-document refusal", err)
+	}
+	if _, g := r.object(); g != gen {
+		t.Error("the invalid merge was written")
+	}
+	if got := r.lc().ProjectConfigGeneration; got != genStr(base0) {
+		t.Errorf("recorded generation = %q, want %q: an invalid merge records none", got, genStr(base0))
+	}
+}
+
+func checkProjectDocumentForTest(doc string) error {
+	return checkProjectDocument([]byte(doc), SharedAnchor{Name: "belong", GCPProject: "fugaro-belong", Bucket: "fugaro-runs-fugaro-belong"})
+}
+
+func TestProjectMessagesStayLaconic(t *testing.T) {
+	for _, m := range agentenv.Markers {
+		if l := projectAgentLine(m); len(l) > 140 {
+			t.Errorf("the agent line for %s is %d characters: %s", m, len(l), l)
+		}
+	}
+	keys := []string{"a", "b", "c", "d", "e", "f", "g"}
+	got := (&projectConflictError{keys: keys}).Error()
+	if !strings.Contains(got, "a, b, c, d, e and 2 more") || strings.Contains(got, ", f") {
+		t.Errorf("a long conflict list is capped: %s", got)
+	}
+}

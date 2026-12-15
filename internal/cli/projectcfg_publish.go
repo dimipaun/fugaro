@@ -77,7 +77,7 @@ type projectPublishResult struct {
 
 // projectAgentLine is the one line an agent session's publish prints.
 func projectAgentLine(marker string) string {
-	return fmt.Sprintf("the project config was not published (%s is set): run %s update --publish-config in your own terminal", marker, selfCommand())
+	return fmt.Sprintf("project config not published (%s is set): run %s update --publish-config in your own terminal", marker, selfCommand())
 }
 
 // publishProjectConfig publishes ProjectPart of the local config as
@@ -287,7 +287,13 @@ func projectFirstDocument(ctx context.Context, b *blobx.Bucket, a SharedAnchor, 
 type projectConflictError struct{ keys []string }
 
 func (e *projectConflictError) Error() string {
-	return fmt.Sprintf("nothing was published: another publisher changed %s too; settle with --ours or --theirs", strings.Join(e.keys, ", "))
+	keys := e.keys
+	more := ""
+	if len(keys) > 5 {
+		more = fmt.Sprintf(" and %d more", len(keys)-5)
+		keys = keys[:5]
+	}
+	return fmt.Sprintf("nothing was published: another publisher changed %s%s too; settle with --ours or --theirs", strings.Join(keys, ", "), more)
 }
 
 // mergeProject merges and settles the conflicts as resolve says. Conflicts it
