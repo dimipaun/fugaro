@@ -1519,7 +1519,7 @@ func TestWorkspaceSharedIsRefusedWhereTheMembersAllowListNoLongerNamesTheRun(t *
 // the name the pool, the wire contract and the service's audit lines speak, and
 // the member's published `accounts` block files it under
 // config.AnthropicKeyAccount ("anthropic-api-key--project"), the sentinel
-// DeriveAccounts derives the entry under. Asking the member's policy in the
+// DeriveOwnAccounts derives the entry under. Asking the member's policy in the
 // pool's own spelling finds no entry and drops the credential in silence — and
 // silence is the failure mode: the pool would be offered to a member whose
 // policy admits the key and served nothing, with no refusal anywhere to read.
