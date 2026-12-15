@@ -386,3 +386,23 @@ func noAgentView(t *testing.T) {
 	}
 	t.Cleanup(func() { agentViewRead = old })
 }
+
+// An agent's unpublished base_images entry is never put back into the engine's
+// view by the images stage's reload of the file (R28).
+func TestAgentImagesRecordKeepsThePulledBaseImages(t *testing.T) {
+	p := newPinRigWith(t, false)
+	p.appendConfig(t, "base_images:\n  "+config.BaseKind+": example.com/agent/base-go:1\n")
+	r, lc := agentRun(t, p)
+	pub := *lc
+	pub.BaseImages = map[string]string{config.BaseKind: "example.com/pub/base-go:1"}
+	r.agentPub = &pub
+	lc.BaseImages = pub.BaseImages
+	s := &imagesStage{e: &initEngine{r: r, lc: lc, path: p.cfg}}
+	err := s.record(context.Background(), []planned{{item: imageItem{label: config.BaseKind, kind: config.BaseKind, version: "1"}, pin: "example.com/new/base-go:1", digest: "sha256:aa"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.e.lc.BaseImages[config.BaseKind]; got != "example.com/pub/base-go:1" {
+		t.Errorf("the engine took the agent's unpublished base image: %q", got)
+	}
+}
