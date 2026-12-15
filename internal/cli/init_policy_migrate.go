@@ -1077,7 +1077,7 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 			// not make, a first node — keeps it.
 			if !(m.grantOnly(loosening) || (ownerHand && m.accountChoiceOnly(loosening))) {
 				if err := confirmTypedStrict(cmd, m.lc, why, what); err != nil {
-					return err
+					return &policyOwedError{kind: policyRaiseLine, err: err}
 				}
 			}
 		} else if err := confirmStageWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, what); err != nil {
@@ -1591,6 +1591,24 @@ func refuseMigrationUnknownKeys(moved []byte) error {
 		projectpolicy.PathShared(), len(p.UnknownKeys), unknownKeysText(p.UnknownKeys), selfCommand()+" update")
 }
 
+// What `fugaro update` says when it leaves the policy step to the owner's own
+// apply (R8, R20): the node is never written, and nothing else stops.
+const (
+	policyMovedLine = "the policy node changed during this update; run fugaro apply to publish yours"
+	policyRaiseLine = "a pulled ceiling raise needs your confirmation; run fugaro apply to publish the policy"
+)
+
+// policyOwedError marks a refusal of the policy write that an update with a
+// pinned project config leaves owed instead of failing on. Every other door
+// keeps the refusal as it is.
+type policyOwedError struct {
+	kind string
+	err  error
+}
+
+func (e *policyOwedError) Error() string { return e.err.Error() }
+func (e *policyOwedError) Unwrap() error { return e.err }
+
 // write puts the migrated node back with the ETag it was read at. A concurrent
 // writer — another publish, a hand edit through the console — makes the
 // precondition fail, and that is a refusal, not a retry: the operator confirmed
@@ -1599,8 +1617,8 @@ func refuseMigrationUnknownKeys(moved []byte) error {
 func (m *policyMigration) write(ctx context.Context) error {
 	if err := m.db.PutIfMatch(ctx, projectpolicy.PathShared(), m.etag, json.RawMessage(m.payload())); err != nil {
 		if errors.Is(err, rtdb.ErrPrecondition) {
-			return userErr("the policy node at %s changed while this %s was being confirmed (another publish landed meanwhile), so nothing was written: read what the node now holds with 'fugaro project policy show', then run %s again",
-				projectpolicy.PathShared(), m.writeName(), selfCommand()+" update")
+			return &policyOwedError{kind: policyMovedLine, err: userErr("the policy node at %s changed while this %s was being confirmed (another publish landed meanwhile), so nothing was written: read what the node now holds with 'fugaro project policy show', then run %s again",
+				projectpolicy.PathShared(), m.writeName(), selfCommand()+" update")}
 		}
 		return dbErr(m.lc, err, true)
 	}
@@ -2111,6 +2129,11 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	if err := s.e.r.asking(func() error {
 		return policyMigrationConfirm(ctx, cmd, m, env.Yes, s.e.r.w, admitted, s.e.r.gateUnderway(), s.e.r.o.ownerHand(), s.e.r.conditions(), s.inflightAnswer())
 	}); err != nil {
+		var owed *policyOwedError
+		if errors.As(err, &owed) && s.e.r.pin != nil && s.e.r.pin.projectGen != 0 {
+			s.e.r.warn(owed.kind)
+			return initflow.Outcome{Detail: "left for fugaro apply"}, nil
+		}
 		return initflow.Outcome{}, err
 	}
 	// The node is written — a nil error from the confirmation is the write at

@@ -11,7 +11,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // withStorageEndpoint gives a project fixture the fake runs bucket the agent's
@@ -113,5 +115,101 @@ func TestAgentPolicyPublishBuildsFromThePulledDocument(t *testing.T) {
 	}
 	if lc.MaxParallel != 20 || !strings.Contains(out.String(), "max_parallel") || !strings.Contains(out.String(), "fugaro apply") {
 		t.Errorf("the node is not built from the pulled document (max_parallel %d): %q", lc.MaxParallel, out.String())
+	}
+}
+
+// pinnedMigrationRig is the policy stage of an update that pinned a project
+// config, over a node the local config would change.
+func pinnedMigrationRig(t *testing.T, node map[string]any) (*migrationRig, *projectFixture) {
+	t.Helper()
+	f := newProjectFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), node)
+	h := newMigrationRig(t, f, &initOptions{})
+	h.s.e.r.pin = &configPin{projectGen: 7}
+	return h, f
+}
+
+func TestPolicyMovedMidRunIsOwed(t *testing.T) {
+	h, f := pinnedMigrationRig(t, staleBudgetNode())
+	if err := h.check(); err != nil {
+		t.Fatal(err)
+	}
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNodeAt(7))
+	out, err := h.apply(t, true)
+	if err != nil {
+		t.Fatalf("a node that moved mid-update failed the update: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, policyMovedLine) || len(policyMovedLine) > 140 {
+		t.Errorf("the owed step is not named in one line:\n%s", out)
+	}
+	if got := nodeCeiling(t, f); got != 7 {
+		t.Errorf("the update wrote over the other writer's node: ceiling %v", got)
+	}
+}
+
+func TestRefusedPulledRaiseLeavesOnlyPolicyOwed(t *testing.T) {
+	h, f := pinnedMigrationRig(t, staleBudgetNodeAt(3))
+	out, err := h.apply(t, true)
+	if err != nil {
+		t.Fatalf("a refused pulled raise failed the update: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, policyRaiseLine) || len(policyRaiseLine) > 140 {
+		t.Errorf("the owed step is not named in one line:\n%s", out)
+	}
+	if got := nodeCeiling(t, f); got != 3 {
+		t.Errorf("the refused raise was written: ceiling %v", got)
+	}
+}
+
+func TestPulledCeilingRaiseMeetsTheLooseningCheck(t *testing.T) {
+	f := newProjectFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNodeAt(3))
+	h := newMigrationRig(t, f, &initOptions{})
+	h.s.e.r.pin = nil // no pulled document: the typed confirmation still refuses --yes
+	if _, err := h.apply(t, true); err == nil {
+		t.Error("a ceiling raise was written without the typed confirmation")
+	}
+	if got := nodeCeiling(t, f); got != 3 {
+		t.Errorf("the raise was written: ceiling %v", got)
+	}
+}
+
+func TestPlainUpdateLeavesNothingOwed(t *testing.T) {
+	h, f := pinnedMigrationRig(t, staleBudgetNodeAt(5))
+	out, err := h.apply(t, true)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(out, "fugaro apply") {
+		t.Errorf("an update with nothing refused left a step owed:\n%s", out)
+	}
+	_ = f
+}
+
+// The policy step's own document publish is on the pinned generation: with a
+// different key moved in the bucket it would otherwise merge and write.
+func TestPolicyStepDocumentPublishIsOnThePin(t *testing.T) {
+	p := newPinRig(t)
+	p.appendConfig(t, "max_parallel: 10\n")
+	lc, err := localcfg.Load(p.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lc.Build.ServiceAccount = ""
+	if lc.RegistryHost == "" {
+		lc.RegistryHost, _ = infra.RegistryHost(lc)
+	}
+	r := &initRun{o: &initOptions{}, w: io.Discard, lc: lc, pin: &configPin{projectGen: p.projectGen, project: p.projectBytes}}
+	moved := p.moveProject(t, []byte(string(p.projectBytes)+"update_check: false\n"))
+	s := newPolicyMigrateStage(&initEngine{r: r, lc: lc})
+	written, err := s.publishDocument(context.Background())
+	if err != nil || written {
+		t.Fatalf("the policy step published past its pin: written=%v err=%v", written, err)
+	}
+	if _, gen, _ := p.bucket.Read(context.Background(), infra.ProjectConfigObject); gen != moved {
+		t.Errorf("the bucket moved from generation %d to %d", moved, gen)
+	}
+	if len(r.res.Warnings) == 0 || r.res.Warnings[len(r.res.Warnings)-1] != pinMovedLine {
+		t.Errorf("the owed step is not named: %v", r.res.Warnings)
 	}
 }
