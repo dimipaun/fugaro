@@ -3820,7 +3820,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get instead of writing on the gate's verdict; refused where nobody can answer |
+| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `-h`, `--help` | bool | `false` | no | help for rm |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
@@ -3846,7 +3846,7 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get instead of writing on the gate's verdict; refused where nobody can answer |
+| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--craft` | stringArray | `[]` | no | a craft and its model, as CRAFT=MODEL; repeat for each craft the engine sets |
 | `--description` | string | "" | no | what the engine is for, as `engines list` prints it |
@@ -3878,7 +3878,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--area` | string | "" | no | the glob of the path rule; with --repo, the paths of that repository the member is about |
-| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get instead of writing on the gate's verdict; refused where nobody can answer |
+| `--ask` | bool | `false` | no | in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `-h`, `--help` | bool | `false` | no | help for use |
 | `--name` | string | "" | no | the area rule's name, required with --area |

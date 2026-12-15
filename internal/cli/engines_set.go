@@ -138,7 +138,7 @@ The catalog is checked before a byte is written. The write ends with
 	return cmd
 }
 
-const enginesAskHelp = "in a managed project, ask the confirmation a write would otherwise get instead of writing on the gate's verdict; refused where nobody can answer"
+const enginesAskHelp = "in a managed project, ask the confirmation a write would otherwise get, instead of the gate's verdict; refused where nobody can answer"
 
 func runEnginesSet(cmd *cobra.Command, name string, o enginesSetOptions) error {
 	if len(o.crafts) == 0 && o.extends == "" {
