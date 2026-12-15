@@ -88,6 +88,9 @@ func withCondFor(after map[string]any, typ, role string, person bool) {
 		// gcp builds for that account (mirrorGrant). Without it the cell below
 		// reads as a refusal the table never predicted.
 		after["condition"] = []any{map[string]any{"title": gcp.MirrorConditionTitle(BuildIdentityAccountID), "expression": gcp.MirrorCondition("fugaro-runs-proj-1"), "description": nil}}
+	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectViewer" && strings.HasPrefix(str(after["member"]), "serviceAccount:"+CredentialsAccountID+"@"):
+		// The same account's read of the two config documents (CredentialsConfigCondition).
+		after["condition"] = []any{map[string]any{"title": "fugaro-credentials-config-read", "expression": CredentialsConfigCondition("fugaro-runs-proj-1"), "description": nil}}
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectAdmin" && strings.HasPrefix(str(after["member"]), "serviceAccount:"+CredentialsAccountID+"@"):
 		// The credentials service's account and D3613's grant (RS3): the four
 		// run roots of this run's bucket, no repository, from the builder the
@@ -547,7 +550,7 @@ func TestGrantRulesPinnedCells(t *testing.T) {
 		{project, "roles/datastore.user", credentials, false},
 		{project, "projects/proj-1/roles/fugaroHistory", credentials, false},
 		{sacct, "roles/iam.serviceAccountUser", credentials, false},
-		{bkt, "roles/storage.objectViewer", credentials, false},
+		{bkt, "roles/storage.objectViewer", credentials, true}, // the config read, under its own condition
 		// Roles on the wrong type, or to the wrong kind of principal.
 		{bkt, "roles/storage.objectAdmin", account, false},
 		{project, "roles/storage.objectAdmin", person, false},
@@ -823,7 +826,7 @@ func TestCredentialsAccountIsItsOwnPrincipalKind(t *testing.T) {
 		// pinned by TestStorageTokenBoundary). The account therefore holds
 		// the reach a run is refused, and the boundary is what keeps a run
 		// off another repository's objects.
-		"google_storage_bucket_iam_member": {"roles/storage.objectAdmin": true},
+		"google_storage_bucket_iam_member": {"roles/storage.objectAdmin": true, "roles/storage.objectViewer": true},
 		"google_project_iam_member": {
 			customKey + CredentialsDatabaseRole: true,
 			// The dynamic-delivery pair (D1931, DS2.2): the prefix accessor,
@@ -1003,6 +1006,12 @@ func TestCredentialsRunsBucketGrantRefusesEveryOtherWidening(t *testing.T) {
 	}{
 		{"the module's own grant", "roles/storage.objectAdmin", bucket, cond(CredentialsRunsCondition(bucket)), true},
 		{"a read-only role", "roles/storage.objectUser", bucket, cond(CredentialsRunsCondition(bucket)), false},
+		{"the config read, objectViewer on the two documents", "roles/storage.objectViewer", bucket, cond(CredentialsConfigCondition(bucket)), true},
+		{"objectViewer under the run roots", "roles/storage.objectViewer", bucket, cond(CredentialsRunsCondition(bucket)), false},
+		{"objectAdmin under the config documents", "roles/storage.objectAdmin", bucket, cond(CredentialsConfigCondition(bucket)), false},
+		{"objectViewer on the whole fugaro/ prefix", "roles/storage.objectViewer", bucket, cond(`resource.name.startsWith("projects/_/buckets/` + bucket + `/objects/fugaro/")`), false},
+		{"objectViewer on a sibling object", "roles/storage.objectViewer", bucket, cond(CredentialsConfigCondition(bucket) + ` || resource.name == "projects/_/buckets/` + bucket + `/objects/fugaro/managed.json"`), false},
+		{"objectViewer with no condition", "roles/storage.objectViewer", bucket, nil, false},
 		{"another bucket", "roles/storage.objectAdmin", "fugaro-runs-elsewhere", cond(CredentialsRunsCondition("fugaro-runs-elsewhere")), false},
 		{"no condition", "roles/storage.objectAdmin", bucket, nil, false},
 		{"two conditions", "roles/storage.objectAdmin", bucket, append(cond(CredentialsRunsCondition(bucket)), cond(CredentialsRunsCondition(bucket))...), false},
