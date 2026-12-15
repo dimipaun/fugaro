@@ -44,7 +44,7 @@ import (
 // each one of them takes it apart one way.
 func signSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
 	t.Helper()
-	return newReviewSvcSpelled(t, testReviewSA, testReviewSA, append([]func(*svc, *Config){
+	return newReviewSvcWith(t, append([]func(*svc, *Config){
 		func(s *svc, cfg *Config) {
 			s.src.docs = [][]byte{reviewSigningDoc(t)}
 			cfg.Signs = s.probes
@@ -997,22 +997,20 @@ func verifySvc(t *testing.T, verifiers []string, extra ...func(*svc, *Config)) *
 	t.Helper()
 	return newSvcWith(t, func(s *svc, cfg *Config) {
 		auth, err := NewAuthenticator(AuthConfig{
-			Project:           testProject,
-			FirebaseProject:   testFirebase,
-			Audience:          testAudience,
-			GCPProject:        testFirebase,
-			Keys:              s.keys,
-			JobKeys:           s.jobKeys,
-			Outcomes:          RTDBOutcomes{DB: s.db},
-			ReviewJobAccounts: []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
-			VerifierAccounts:  verifiers,
-			Now:               func() time.Time { return s.now },
+			Project:          testProject,
+			FirebaseProject:  testFirebase,
+			Audience:         testAudience,
+			GCPProject:       testFirebase,
+			Keys:             s.keys,
+			JobKeys:          s.jobKeys,
+			Outcomes:         RTDBOutcomes{DB: s.db},
+			VerifierAccounts: verifiers,
+			Now:              func() time.Time { return s.now },
 		})
 		if err != nil {
 			t.Fatalf("the fixture's own verifier configuration is not one NewAuthenticator accepts: %v", err)
 		}
 		cfg.Auth, s.auth = auth, auth
-		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
 		s.src.docs = [][]byte{reviewSigningDoc(t)}
 		cfg.Signs = s.probes
 		for _, m := range extra {
@@ -1153,21 +1151,15 @@ func TestVerifyRouteAnswersValidForTheRealPairAndFalseForTheTamperedOne(t *testi
 // too, on the served call and on a refusal, because a name is the whole of what
 // an operator reads when the two spellings fail to meet.
 func TestSignRouteSignsUnderTheAccountAFixRoundVerifiesWith(t *testing.T) {
-	row := implicitReviewRow()
-	if row.Account != config.DefaultClaudeAccount {
-		t.Fatalf("the implicit review job's row is of the account %q, want the axis's own %q", row.Account, config.DefaultClaudeAccount)
-	}
+	row := struct{ Email string }{testReviewSA}
 	// The fixture behind a sign call of that row: the published node that names
-	// an account other than the axis's spelling as its default one, that
-	// account's admission of the fixture's repository, and the document the
-	// entry is read from.
+	// an account other than the axis's spelling as its default one, and the
+	// document the entry is read from.
 	signer := func(t *testing.T, doc []byte) *svc {
 		t.Helper()
-		return newReviewSvcSpelled(t, row.Email, row.Email, func(s *svc, cfg *Config) {
-			cfg.ReviewAccounts = []ReviewJobAccount{row}
-			s.policy.shared = decodeTestPolicy(t, defaultAccountPolicyDoc(
-				`"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`, testAccount))
-			admitOnly(t, s, testRepo, testAccount)
+		return newReviewSvcWith(t, func(s *svc, cfg *Config) {
+			rs1Policy(t)(s, cfg)
+			s.policy.shared.DefaultClaudeAccount = testAccount
 			s.src.docs = [][]byte{doc}
 			cfg.Signs = s.probes
 		})
@@ -1202,7 +1194,7 @@ func TestSignRouteSignsUnderTheAccountAFixRoundVerifiesWith(t *testing.T) {
 		// And the row's own spelling is not a second answer: the document holds
 		// no entry under it, so a round that asked about that name instead would
 		// be told the key is not there at all.
-		resp, body = v.verifyCall(t, verifyBody(row.Account, s.run, s.slug, digest, sig))
+		resp, body = v.verifyCall(t, verifyBody(config.DefaultClaudeAccount, s.run, s.slug, digest, sig))
 		if resp.StatusCode != StatusUnavailable {
 			t.Fatalf("the answer for the axis's own spelling is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
 		}

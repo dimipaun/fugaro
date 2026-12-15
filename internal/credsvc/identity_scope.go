@@ -456,7 +456,7 @@ const ProfileJobAccountID = identitywire.ProfileJobAccountID
 // ask's account is compared against.
 //
 // It is exported the way the two other classes' spellings are
-// (SharedJobAccountFor, ReviewServiceAccountID), so a test can hold it to the
+// (SharedJobAccountFor), so a test can hold it to the
 // account a deployment really creates rather than to a second copy of the rule.
 func ProfileJobAccount(gcpProject string) string {
 	return serviceAccountEmail(ProfileJobAccountID, gcpProject)

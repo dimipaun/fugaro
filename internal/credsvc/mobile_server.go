@@ -109,11 +109,10 @@ func newMobileServer(cfg Config) (*Server, error) {
 	}
 	cfg.Client = upstreamClient(cfg.Client)
 	s := &Server{
-		cfg:    cfg,
-		log:    cfg.Log,
-		now:    cfg.Now,
-		review: map[string]ReviewJobAccount{},
-		audit:  cfg.Mobile.Audit,
+		cfg:   cfg,
+		log:   cfg.Log,
+		now:   cfg.Now,
+		audit: cfg.Mobile.Audit,
 		mobile: &mobileMount{
 			pair:    cfg.Mobile.Pair,
 			session: cfg.Mobile.Session,

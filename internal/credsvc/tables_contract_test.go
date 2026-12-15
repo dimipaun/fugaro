@@ -121,7 +121,6 @@ func TestServiceStartsWithoutJobTables(t *testing.T) {
 		cfg.FirebaseProject = doc.Service.FirebaseProject
 		cfg.Audience = doc.Service.URL
 		cfg.GCPProject = doc.Project
-		cfg.ReviewJobAccounts = nil
 	})
 	config := func() Config {
 		return Config{
@@ -137,14 +136,10 @@ func TestServiceStartsWithoutJobTables(t *testing.T) {
 			Now:      func() time.Time { return f.now },
 		}
 	}
-	srv, err := NewServer(config())
+	_, err = NewServer(config())
 	if err != nil {
 		t.Fatalf("NewServer refused a document that names no job table: %v", err)
 	}
-	if n := len(srv.review); n != 0 {
-		t.Errorf("the service holds %d review job rows and the document named none", n)
-	}
-
 	// The run identity is admitted as the profile-job class, whose reach is the
 	// run's own claim set and nothing the account holds.
 	profileAccount := ProfileJobAccount(doc.Project)

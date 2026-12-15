@@ -552,19 +552,6 @@ func chainRemaining(members []creds.Credential, sent map[string]bool) []creds.Cr
 // the project publishes no table (PublishedTable). Every other answer is a plan
 // or a refusal, and the refusal is a *chainRefusal the caller writes itself.
 func (s *Server) chainFor(ctx context.Context, cl *call, id Identity, canonical string, shared *projectpolicy.Policy, b *Bundle, binding *slipBinding) (*chainPlan, bool, error) {
-	if id.JobClass == ClassReview {
-		// A review caller is the one caller whose candidate list is not this
-		// service's to narrow: the pairing has already resolved the ONE
-		// credential it may be served by, and the class buys no other
-		// (reviewCandidates). A chain is a list this service chooses from, so
-		// serving a review call by one would hand it the project's whole pool —
-		// which is why such a call is NOT served by the table in this release
-		// and is served by the path it is served by today. It is CS13's task
-		// that takes the review job (with the shared project jobs and the
-		// diagnose agent) to the table, and it is the task that has to say what
-		// a chain means for a class whose list is read-only.
-		return nil, false, nil
-	}
 	if shared == nil {
 		return nil, false, nil
 	}

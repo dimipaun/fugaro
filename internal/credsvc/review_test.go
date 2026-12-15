@@ -1,9 +1,8 @@
 package credsvc
 
-// The review class's own tests (C3.9a): the third account class, the
-// repository table that resolves a run identity's slug to the canonical
-// repository a review call is about, and the claim rule that makes a run
-// identity a review one (docs/c39-review-identity/spec.md §2, §3).
+// The review claim rule's tests (docs/c39-review-identity/spec.md §3): a
+// review run is a profile job's run whose claim set says review, and the rule
+// makes a run identity a review one.
 //
 // Everything here is hermetic (Convention 9): the upstream is
 // internal/gateway/anthropicfake on loopback, the policy is a decoded
@@ -12,8 +11,6 @@ package credsvc
 // The service accounts here are names and never tokens.
 
 import (
-	"cmp"
-	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -21,101 +18,56 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gateway"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
-const (
-	// testReviewAccount is the Claude account the fixture's review job is
-	// served as, by the name the published admissions spell it with: the
-	// fixture's bundle holds it, and the fixture's admissions offer it to the
-	// fixture's repository.
-	testReviewAccount = testAccount
-	// testReviewProfile is the profile the fixture's review job is of, and
-	// testReviewSA the service account it runs as: the variant's own spelling
-	// (ReviewServiceAccountID), which is what makes the account the deployer
-	// would create the account this fixture's verifier admits. It is a name and
-	// not a credential.
-	testReviewProfile = "profile-one"
-)
+// testReviewAccount is the Claude account the fixture's review run is served
+// as: the fixture's bundle holds it, and the fixture's admissions offer it to
+// the fixture's repository.
+const testReviewAccount = testAccount
 
-// testReviewSA is the review job's service account, derived the one way the
-// deployer derives it.
-var testReviewSA = serviceAccountEmail(ReviewServiceAccountID(testReviewProfile, "anthropic", testReviewAccount), testFirebase)
+// testReviewSA is the one account every profile job runs as, a review's
+// included: a review run is told from a coding run by its claims alone.
+var testReviewSA = ProfileJobAccount(testFirebase)
 
-// newReviewSvc is the fixture with the one review job account this class is
-// about: the account the caller is verified as, the row that names the Claude
-// account a call of it is served by, and the table that resolves the run
-// identity's slug.
+// newReviewSvc is the fixture whose caller is a profile job's run; the run
+// identity it presents (reviewRunToken) is a review's, and the fixture's claim
+// source answers the review purpose for it.
 func newReviewSvc(t *testing.T) *svc {
 	t.Helper()
-	return newReviewSvcSpelled(t, testReviewSA, testReviewSA)
+	return newReviewSvcWith(t)
 }
 
-// newReviewSvcSpelled is newReviewSvc with the two lists' own spellings of the
-// one service account: the verifier's (AuthConfig.ReviewJobAccounts, which is
-// what a presented claim is matched against and what the identity then carries)
-// and the pairing's table (Config.ReviewAccounts). A deployment configures them
-// together, and the one test that spells them differently is what holds the
-// table to the fold the verifier matches by.
-func newReviewSvcSpelled(t *testing.T, verifierEmail, tableEmail string, extra ...func(*svc, *Config)) *svc {
+func newReviewSvcWith(t *testing.T, extra ...func(*svc, *Config)) *svc {
 	t.Helper()
-	return newSvcWith(t, func(s *svc, cfg *Config) {
-		auth, err := NewAuthenticator(AuthConfig{
-			Project:           testProject,
-			FirebaseProject:   testFirebase,
-			Audience:          testAudience,
-			GCPProject:        testFirebase,
-			Keys:              s.keys,
-			JobKeys:           s.jobKeys,
-			Outcomes:          RTDBOutcomes{DB: s.db},
-			ReviewJobAccounts: []ReviewJobAccount{{Email: verifierEmail, Account: testReviewAccount}},
-			Now:               func() time.Time { return s.now },
-		})
-		if err != nil {
-			t.Fatalf("the fixture's own verifier configuration is not one NewAuthenticator accepts: %v", err)
-		}
-		// The fixture's verifier and the server's are the same object, so a
-		// test can call either and be asking the same configuration.
-		cfg.Auth, s.auth = auth, auth
-		cfg.ReviewAccounts = []ReviewJobAccount{{Email: tableEmail, Account: testReviewAccount}}
+	s := newSvcWith(t, func(s *svc, cfg *Config) {
 		for _, m := range extra {
 			m(s, cfg)
 		}
 	})
+	// The sign route signs a profile-job review under the policy's default
+	// account: the fixture's own review account.
+	if p := s.policy.shared; p != nil && p.DefaultClaudeAccount == "" {
+		p.DefaultClaudeAccount = testReviewAccount
+	}
+	prev := runScopeSource
+	runScopeSource = reviewClaims{prev}
+	t.Cleanup(func() { runScopeSource = prev })
+	return s
 }
 
-// newAnthropicKeyReviewSvc is the review fixture whose pairing names the
-// sentinel instead of a Claude account: the installation publishes
-// config.AnthropicKeyAccount in the shared node's accounts block, offers it to
-// the fixture's repository, and the repository's own node admits it — so the
-// pairing resolves the caller exactly as it resolves an account's name, and the
-// credential that name stands for is the bundle's tier-B key.
-//
-// The verifier's own list is left as it is, and deliberately: the class and the
-// email are all verifyJob reads of it (auth.go), while the account name a review
-// call is served by is the pairing's table's (server.go's ReviewAccounts). So
-// this fixture changes the one spelling that decides what the call is served by
-// — which is the same split the two lists have in a deployment, where both are
-// derived from one axis (ReviewJobAccountsFor).
-func newAnthropicKeyReviewSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
-	t.Helper()
-	return newReviewSvcSpelled(t, testReviewSA, testReviewSA, append([]func(*svc, *Config){
-		func(s *svc, cfg *Config) {
-			cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: config.AnthropicKeyAccount}}
-			s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto",
-				`"default": {"allow_repos": ["`+testRepo+`"]},
-					"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]},
-					"`+config.AnthropicKeyAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
-			admitOnly(t, s, testRepo, config.AnthropicKeyAccount)
-		},
-	}, extra...)...)
+// reviewClaims answers the claim set a launcher signs for a review: the
+// fixture's own set with the review purpose, whatever the identity's shape.
+type reviewClaims struct{ RunScopeSource }
+
+func (c reviewClaims) RunScope(id Identity) identitywire.RunScope {
+	sc := c.RunScopeSource.RunScope(id)
+	sc.Purpose = identitywire.PurposeReview
+	return sc
 }
 
 // reviewMintSvc is the review fixture behind the mint's fake GitHub, with the
@@ -132,7 +84,7 @@ func newAnthropicKeyReviewSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
 func reviewMintSvc(t *testing.T) (*svc, *ghFake) {
 	t.Helper()
 	gh := newGHFake(t)
-	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(s *svc, cfg *Config) {
+	s := newReviewSvcWith(t, func(s *svc, cfg *Config) {
 		cfg.Client = &http.Client{Transport: ghTransport{srv: gh.srv}}
 		s.src.docs = [][]byte{mintBundleDoc(t)}
 	})
@@ -155,658 +107,28 @@ func (s *svc) reviewJobToken(mutate ...func(map[string]any)) string {
 	}, mutate...)...)
 }
 
-// TestReviewAccountIsAdmittedOnTheModelPathForItsOwnAccount is C3.9a's red
-// step, and it is the whole of what the class buys on the route a review run
-// reaches first.
-//
-// A review job's account names no repository, so the binding the service makes
-// for every other caller (ja.Slug == id.Slug) cannot be made for it: the
-// repository is the run identity's own slug resolved through the repository
-// table, and the account's admission to it is the pairing. Without the class
-// the caller is refused with "the caller is not one of the installation's job
-// service accounts", which is the state this task exists to change.
+// TestReviewAccountIsAdmittedOnTheModelPathForItsOwnAccount: a review run is
+// admitted by its run identity (the profile-job class's claim set, whose
+// purpose is a review), not by an account of its own, and is served the
+// account the repository's admission offers it.
 func TestReviewAccountIsAdmittedOnTheModelPathForItsOwnAccount(t *testing.T) {
 	s := newReviewSvc(t)
+	admitOnly(t, s, testRepo, testReviewAccount)
 	resp, body := s.callTokens(t, callBody("review-admitted"), s.reviewRunToken(), s.reviewJobToken(), s.job)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the review caller was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
+		t.Fatalf("the review run was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
 	}
 	if got := resp.Header.Get(HeaderCredential); got != testReviewAccount {
-		t.Errorf("%s = %q, want the review job's own account %q", HeaderCredential, got, testReviewAccount)
+		t.Errorf("%s = %q, want the account the repository admits, %q", HeaderCredential, got, testReviewAccount)
 	}
 	if got := resp.Header.Get(HeaderTier); got != TierA {
-		t.Errorf("%s = %q, want %q: a review caller is served by a shared account", HeaderTier, got, TierA)
+		t.Errorf("%s = %q, want %q", HeaderTier, got, TierA)
 	}
 	if n := s.up.Count(); n != 1 {
 		t.Fatalf("the upstream saw %d requests, want 1", n)
 	}
-	auth := s.up.Seen()[0].Header.Get("Authorization")
-	if !strings.Contains(auth, fakeCred(t, testReviewAccount)) {
-		t.Error("the call did not carry the account the pairing resolved")
-	}
-	if strings.Contains(auth, fakeCred(t, "default")) {
-		t.Error("the call carried an account the pairing did not resolve")
-	}
-}
-
-// TestReviewPairingMayNameTheProjectsAnthropicKey is AK4's red step: a review
-// caller whose pairing names the sentinel is served by the bundle's tier-B
-// entry, and the forwarded call carries the project's own key to Anthropic's
-// own address.
-//
-// Before the change the pairing's name resolved to a tier-A account and to
-// nothing else (reviewCandidates), so a pairing that named the sentinel had no
-// credential to offer at all: the caller was answered with the typed wait and
-// the upstream saw nothing — F13's state, and the state a review run whose
-// project holds no Claude account would be left in for good.
-//
-// The two accounts the bundle also holds are the strongest part of this: both
-// are tier A, both are admitted to the fixture's repository, and the fixture's
-// policy is `fallback: auto`, so a service that treated the sentinel as one
-// name among the accounts would answer with one of them instead of the key.
-func TestReviewPairingMayNameTheProjectsAnthropicKey(t *testing.T) {
-	s := newAnthropicKeyReviewSvc(t)
-	resp, body := s.callTokens(t, callBody("review-project-key"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the review caller was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
-	}
-	if got := resp.Header.Get(HeaderCredential); got != config.AnthropicSecret {
-		t.Errorf("%s = %q, want the project's own key %q", HeaderCredential, got, config.AnthropicSecret)
-	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Errorf("%s = %q, want %q: the project's key is real money", HeaderTier, got, TierB)
-	}
-	if got := resp.Header.Get(HeaderSwitch); got != "" {
-		t.Errorf("%s = %q, want none: a review call is served by one credential or by none", HeaderSwitch, got)
-	}
-	if n := s.up.Count(); n != 1 {
-		t.Fatalf("the upstream saw %d requests, want 1", n)
-	}
-	req := s.up.Seen()[0]
-	if got := req.Header.Get("x-api-key"); got != fakeCred(t, "paid") {
-		t.Error("the call did not carry the project's key")
-	}
-	if got := req.Header.Get("Authorization"); got != "" {
-		t.Error("the call carried an Authorization header a tier-B call must not have")
-	}
-
-	// The key reaches Anthropic and nowhere else: the destination is read off
-	// the request the service built, before the fixture's host rewriter would
-	// have made every host look the same (forward_test's recordingTransport).
-	t.Run("the call is built for Anthropic's own endpoint", func(t *testing.T) {
-		rec := &recordingTransport{}
-		r := newAnthropicKeyReviewSvc(t, func(_ *svc, cfg *Config) {
-			cfg.Client = &http.Client{Transport: rec}
-		})
-		resp, _ := r.callTokens(t, callBody("review-project-key-destination"), r.reviewRunToken(), r.reviewJobToken(), r.job)
-		if resp.StatusCode == http.StatusOK {
-			t.Fatal("the answer is 200: no request may leave a recording transport")
-		}
-		urls := rec.seen()
-		if len(urls) != 1 {
-			t.Fatalf("the service built %d requests, want 1: %v", len(urls), urls)
-		}
-		if want := gateway.AnthropicBase(gateway.Upstream{}) + MessagesPath; urls[0] != want {
-			t.Errorf("the call was built for %q, want %q: the project's key goes to Anthropic's own endpoint or nowhere", urls[0], want)
-		}
-	})
-}
-
-// TestReviewRowsCarryEachAxisValueOfItsOwn is AK6a's half of this file: a
-// review row's Account is the axis value the job it names was deployed under,
-// and the axis's two non-account values are two values with two rows — one
-// credential each, which is what the pairing looks a caller up under and what
-// the offer rule then matches by name and tier.
-//
-// The rows are derived over the published policy alone (ReviewJobAccountsFor
-// reads config.ProjectJobAccounts), so nothing here needs a bundle entry: the
-// provider key's own credential is AK6b's bundle key, and until it exists a
-// caller paired with this value is offered nothing at all (offeredToReview
-// answers it by name and tier, one credential, no fallback) — the fail-closed
-// state, not a second credential borrowed from the sentinel.
-//
-// Mutation (run, restore): let the provider key ride config.AnthropicKeyAccount
-// — the value is the admission unit, so both rows are derived over the
-// sentinel's variant account segment and the two collapse into one
-// (slices.Compact); and the profile's own list then holds the same value twice,
-// which is the state that makes a repository admitted to one credential the one
-// the other's job is not the one for.
-func TestReviewRowsCarryEachAxisValueOfItsOwn(t *testing.T) {
-	doc := `{
-		"version": 9,
-		"budget": ` + testBudgetDoc + `,
-		"allow_repos": ["` + testRepo + `"],
-		"accounts": {
-			"` + config.AnthropicKeyAccount + `": {"allow_repos": ["` + testRepo + `"]},
-			"` + config.ProviderKeyAccount + `": {"allow_repos": ["` + testRepo + `"]}
-		},
-		"profiles": {"` + projectpolicy.DefaultProfileName + `": {"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
-			"allow_repos": ["` + testRepo + `"],
-			"claude_accounts": ["` + config.AnthropicKeyAccount + `", "` + config.ProviderKeyAccount + `"]}},
-		"credentials": {"fallback": "auto"}
-	}`
-	p := decodeTestPolicy(t, doc)
-	got := ReviewJobAccountsFor(p, testFirebase)
-	// The want is written out rather than derived through the function under
-	// test's own helper, so that a value mapped onto the other's account
-	// segment shows up as the collapse it is: the two rows would be one.
-	want := []ReviewJobAccount{
-		{
-			// The profile's own no-account job, which every profile keeps and
-			// whose row the admissions spell as the default account.
-			Email:   serviceAccountEmail(ReviewServiceAccountID(projectpolicy.DefaultProfileName, "github", config.DefaultClaudeAccount), testFirebase),
-			Account: config.DefaultClaudeAccount,
-		},
-		{
-			Email:   serviceAccountEmail(ReviewServiceAccountID(projectpolicy.DefaultProfileName, "github", config.AnthropicKeyAccount), testFirebase),
-			Account: config.AnthropicKeyAccount,
-		},
-		{
-			Email:   serviceAccountEmail(ReviewServiceAccountID(projectpolicy.DefaultProfileName, "github", config.ProviderKeyAccount), testFirebase),
-			Account: config.ProviderKeyAccount,
-		},
-	}
-	slices.SortFunc(want, func(a, b ReviewJobAccount) int { return cmp.Compare(a.Email, b.Email) })
-	if !slices.Equal(got, want) {
-		t.Fatalf("ReviewJobAccountsFor = %v, want one row per axis value, %v", got, want)
-	}
-}
-
-// TestReviewAccountIsRefusedTheModelPathForAnotherAccount: the pairing is the
-// class's, and it admits the caller for its own account only. The repository's
-// published node admits the default account and not the one the review job is
-// of, so the account that serves this call is not the one the pairing resolved
-// — and there is no other account to be served by, which is the whole of what
-// "for its own account only" means on this route.
-func TestReviewAccountIsRefusedTheModelPathForAnotherAccount(t *testing.T) {
-	s := newReviewSvc(t)
-	admitOnly(t, s, testRepo, "default")
-	resp, body := s.callTokens(t, callBody("review-other-account"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-	}
-	if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q: %s", got.Error, ErrorUnverifiedRunIdentity, got.Message)
-	}
-	if n := s.up.Count(); n != 0 {
-		t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
-	}
-	if n := s.src.readCount(); n != 0 {
-		t.Errorf("the bundle was read %d times, want none: the pairing comes first", n)
-	}
-}
-
-// implicitReviewRow is the deployment's own row for the installation's
-// implicit default review-only job (internal/infra's implicitReviewVariant,
-// named by ImplicitReviewJobName): the derivation internal/cli's
-// credentialsServiceConfig renders into FUGARO_REVIEW_JOB_ACCOUNTS, which is
-// where BOTH of this service's lists come from — the verifier's
-// AuthConfig.ReviewJobAccounts and the pairing's Config.ReviewAccounts are one
-// document read twice, which is why a fixture sets them from one value.
-//
-// The account segment is the axis's empty one and not a name: the deployment
-// derives the row from the job's triple, and config.ReviewVariantAccount is
-// what spells the axis's default account, so the row's account is the
-// config.DefaultClaudeAccount the published accounts block spells its own
-// entries with.
-func implicitReviewRow() ReviewJobAccount {
-	return ReviewJobAccountFor(projectpolicy.DefaultProfileName, gitprov.KindGitHub, "", testFirebase)
-}
-
-// profilelessPolicyDoc is the document a project that declares no profile
-// publishes, with its accounts block DERIVED rather than spelled out:
-// projectpolicy.DeriveAccounts over no profiles and one repos entry naming the
-// default account is exactly what `fugaro project policy publish` writes for
-// such a project — the block is the union of what the profiles name (nothing
-// here) and what the repositories' own claude_accounts name, kept where the
-// project_secrets entry that decides the default token's project-wide copy
-// reaches the repository.
-//
-// It is derived here because that derivation is the U2 answer this test pins:
-// a project with no profiles admits the default account to a repository by the
-// accounts block its own publish writes, and a test that spelled the block
-// itself would pass while publish wrote nothing.
-func profilelessPolicyDoc(t *testing.T, allowRepos []string, entry string, accounts ...string) string {
-	t.Helper()
-	block, err := projectpolicy.DeriveAccounts(nil, nil,
-		map[string]config.ProjectSecret{
-			config.ClaudeAccountSecret(config.DefaultClaudeAccount): {AllowDataTo: []string{entry}},
-		},
-		map[string]projectpolicy.RepoAccount{
-			entry: {Provider: gitprov.KindGitHub, Accounts: accounts},
-		})
-	if err != nil {
-		t.Fatalf("the fixture's own local config is not one DeriveAccounts accepts: %v", err)
-	}
-	written, err := json.Marshal(block)
-	if err != nil {
-		t.Fatalf("the fixture's own accounts block is not one json can write: %v", err)
-	}
-	list, err := json.Marshal(allowRepos)
-	if err != nil {
-		t.Fatalf("the fixture's own allow-list is not one json can write: %v", err)
-	}
-	return `{
-		"version": 9,
-		"budget": ` + testBudgetDoc + `,
-		"allow_repos": ` + string(list) + `,
-		"accounts": ` + string(written) + `,
-		"credentials": {"fallback": "auto"}
-	}`
-}
-
-// TestPairReviewAdmitsTheDefaultAccountWithNoProfiles is C1 piece 2's other
-// half, and the one the deployment's table alone does not decide (reconciliation
-// F4, the plan's constraint "the default account must be admitted to the
-// repository by the policy, not by the table alone").
-//
-// The installation's implicit review-only job is a row of the deployment's own
-// table — FUGARO_REVIEW_JOB_ACCOUNTS, which is what makes the caller a review
-// one at all and which no profile of a profile-less project could derive — and
-// what the row buys is one gate further in: the pairing, which serves the call
-// by the account the published admissions admit. So a review run of the
-// implicit job is served by the default account where the policy says so, and
-// refused where it does not, with the row in place both times.
-//
-// U2's answer, and what the positive case is derived from: no profile has to
-// exist for the policy to admit the default account to a repository. What
-// admits it is the accounts block `fugaro project policy publish` derives for a
-// project that declares none — the repository's own repos.<owner/name>
-// .claude_accounts naming the default account — read as the admission
-// (admittedAccounts): the account's own record and the project's own
-// allow-list, and since T2 nothing else (R1, F2).
-//
-// Mutation (run, restored): read the deployment's row alone (serve the call by
-// ra.Account without asking admittedAccounts). The two refused cases below are
-// served, and a review caller of the implicit job is admitted to a repository
-// the project never enrolled or whose accounts block offers it to another
-// repository.
-func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
-	row := implicitReviewRow()
-	if row.Account != config.DefaultClaudeAccount {
-		t.Fatalf("the implicit review job's row is of the account %q, want %q: the deployment derives it from the axis's empty account, which config.ReviewVariantAccount spells for the default one", row.Account, config.DefaultClaudeAccount)
-	}
-	// A review run of the implicit job: the run identity names its pull requests
-	// and pushes nothing, the caller's token is the job's own service account
-	// (row.Email, the address the verifier matches), and the fixture's policy is
-	// the caller's.
-	reviewSvc := func(t *testing.T, doc string) *svc {
-		t.Helper()
-		return newReviewSvcSpelled(t, row.Email, row.Email, func(s *svc, cfg *Config) {
-			cfg.ReviewAccounts = []ReviewJobAccount{row}
-			s.policy.shared = decodeTestPolicy(t, doc)
-		})
-	}
-	call := func(t *testing.T, s *svc) (*http.Response, []byte) {
-		t.Helper()
-		return s.callTokens(t, callBody("implicit-review"), s.reviewRunToken(),
-			s.jobToken(func(c map[string]any) { c["email"] = row.Email }), s.job)
-	}
-
-	t.Run("the policy admits the default account to the repository", func(t *testing.T) {
-		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, testRepoPath, config.DefaultClaudeAccount))
-		resp, body := call(t, s)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the implicit review job's caller was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
-		}
-		if got := resp.Header.Get(HeaderCredential); got != config.DefaultClaudeAccount {
-			t.Errorf("%s = %q, want the account the policy admits it by, %q", HeaderCredential, got, config.DefaultClaudeAccount)
-		}
-		if got := resp.Header.Get(HeaderTier); got != TierA {
-			t.Errorf("%s = %q, want %q: the default account is a tier-A entry of the bundle", HeaderTier, got, TierA)
-		}
-		if n := s.up.Count(); n != 1 {
-			t.Fatalf("the upstream saw %d requests, want 1", n)
-		}
-		if auth := s.up.Seen()[0].Header.Get("Authorization"); !strings.Contains(auth, fakeCred(t, config.DefaultClaudeAccount)) {
-			t.Error("the call did not carry the account the pairing resolved")
-		}
-	})
-	t.Run("the accounts block names no account", func(t *testing.T) {
-		// The deployment's row is in place and the accounts block the project
-		// publishes names nothing: an empty admission is not the row's.
-		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, testRepoPath))
-		resp, body := call(t, s)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "not admitted to the run identity's repository") {
-			t.Errorf("the refusal is %q (%s), want the pairing's own: the row admits the caller to the class, and the policy decides the repository", got.Error, got.Message)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
-		}
-		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the pairing comes first", n)
-		}
-	})
-	t.Run("the accounts block offers the default account to another repository", func(t *testing.T) {
-		// The accounts block names the default account and does not offer it
-		// here: the block is what projectpolicy.DeriveAccounts wrote for the
-		// project's OTHER repository, and the project's own allow-list names
-		// both, so the admission is empty for this one.
-		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo, testOtherRepo}, testOtherRepoPath, config.DefaultClaudeAccount))
-		resp, body := call(t, s)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "not admitted to the run identity's repository") {
-			t.Errorf("the refusal is %q (%s), want the pairing's own: the account's own allow_repos is the leg that does not reach this repository", got.Error, got.Message)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none", n)
-		}
-	})
-}
-
-// defaultAccountPolicyDoc is the document a project whose profile names no
-// claude_accounts publishes: every job of that profile is the no-account one,
-// whose account the axis spells config.DefaultClaudeAccount, and the node's
-// default_claude_account names the account of its own accounts block those jobs
-// are served as (the owner's 2026-11-29 report). block is the accounts block
-// written out, and def the default_claude_account member — the empty string
-// leaves the member out, which is the policy of an installation that has set no
-// default.
-//
-// The profile is the fixture's shared one beside the default one every policy
-// defines, so one document serves both the review cases below (the review
-// pairing reads no profile of its own) and the shared coding one (whose
-// identity carries the profile its job is of).
-func defaultAccountPolicyDoc(block, def string) string {
-	member := ""
-	if def != "" {
-		member = `"default_claude_account": "` + def + `",`
-	}
-	body := `{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"}`
-	return `{
-		"version": 9,
-		"budget": ` + testBudgetDoc + `,
-		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
-		"accounts": {` + block + `},
-		` + member + `
-		"profiles": {
-			"` + projectpolicy.DefaultProfileName + `": ` + body + `,
-			"` + sharedCodingProfile + `": ` + body + `
-		},
-		"credentials": {"fallback": "auto"}
-	}`
-}
-
-// TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount: a profile that
-// names no claude_accounts deploys the no-account job of every variant it has,
-// and the account that job is SERVED as is the project's default account —
-// which the published node names with default_claude_account. The pairing
-// therefore reads the axis's spelling (config.DefaultClaudeAccount) as the
-// policy's name for that one account: the account the accounts block defines,
-// admits to the repository and offers to this run is the account the row
-// resolves to, and no second account is admitted beside it.
-//
-// The failure this repairs: a cloud senior review of a repository whose profile
-// names no claude_accounts was answered 403 unverified_run_identity — the row's
-// account was the axis's spelling while the admissions, the accounts block and
-// every credential of the bundle spelled that account default_claude_account.
-// The coding runs of such a project were served, so only the review job's
-// caller was refused.
-//
-// The mapping is the review pairing's own and it is not a second admission:
-// every case below is judged by the same admission the class has always been
-// judged by (the account's own record and the project's allow-list, and since
-// T2 nothing else), and the last one pins that the shared coding class is not
-// reached by it — a coding caller is admitted by its own profile's axis, which
-// this change leaves exactly as it was.
-//
-// The repository's own node is planted in most cases below and read by none of
-// them: it is the state a release behind leaves on disk, and what each case
-// shows is that it decides nothing (R4b, F2).
-func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
-	row := implicitReviewRow()
-	if row.Account != config.DefaultClaudeAccount {
-		t.Fatalf("the implicit review job's row is of the account %q, want %q", row.Account, config.DefaultClaudeAccount)
-	}
-	// reviewSvc is the fixture with doc as the published node and child as the
-	// repository's own node: the state a release behind writes, and the state
-	// this release stops writing, which nothing on this path reads (T2, F2).
-	reviewSvc := func(t *testing.T, doc, child string) *svc {
-		t.Helper()
-		return newReviewSvcSpelled(t, row.Email, row.Email, func(s *svc, cfg *Config) {
-			cfg.ReviewAccounts = []ReviewJobAccount{row}
-			s.policy.shared = decodeTestPolicy(t, doc)
-		})
-	}
-	call := func(t *testing.T, s *svc) (*http.Response, []byte) {
-		t.Helper()
-		return s.callTokens(t, callBody("axis-default-review"), s.reviewRunToken(),
-			s.jobToken(func(c map[string]any) { c["email"] = row.Email }), s.job)
-	}
-	// The accounts block a project that sets a default account publishes, and
-	// the same block with a second account the repository is admitted to beside
-	// it: the refused case below is about the child naming that other one.
-	block := `"` + testAccount + `": {"allow_repos": ["` + testRepo + `"]}`
-	blockAndOther := block + `, "bob": {"allow_repos": ["` + testRepo + `"]}`
-
-	t.Run("the axis's default account is the policy's default account", func(t *testing.T) {
-		s := reviewSvc(t, defaultAccountPolicyDoc(block, testAccount), testChildDoc(testAccount))
-		resp, body := call(t, s)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the review caller of the default-account variant was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
-		}
-		if got := resp.Header.Get(HeaderCredential); got != testAccount {
-			t.Errorf("%s = %q, want the account the policy's default_claude_account names, %q", HeaderCredential, got, testAccount)
-		}
-		if got := resp.Header.Get(HeaderTier); got != TierA {
-			t.Errorf("%s = %q, want %q: the account is a tier-A entry of the bundle", HeaderTier, got, TierA)
-		}
-		if n := s.up.Count(); n != 1 {
-			t.Fatalf("the upstream saw %d requests, want 1", n)
-		}
-		auth := s.up.Seen()[0].Header.Get("Authorization")
-		if !strings.Contains(auth, fakeCred(t, testAccount)) {
-			t.Error("the call did not carry the credential the policy's default account names")
-		}
-		if strings.Contains(auth, fakeCred(t, config.DefaultClaudeAccount)) {
-			t.Error("the call carried the unsuffixed account's credential, which is not the one the pairing admitted")
-		}
-		// The admission is the class's own and it is read for the run identity's
-		// repository, exactly as it is for a review caller of a named account —
-		// and it is the shared node it is read from, never a per-repository
-		// record (T2, R1).
-	})
-	t.Run("a child naming another account changes nothing", func(t *testing.T) {
-		// The child names bob and the accounts block offers the account the row
-		// resolves to: the call is served, because the child is not read (T2).
-		s := reviewSvc(t, defaultAccountPolicyDoc(blockAndOther, testAccount), testChildDoc("bob"))
-		resp, body := call(t, s)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the answer is %d, want the upstream's 200: the accounts block admits the account the row resolves to, and the child is not read: %s", resp.StatusCode, body)
-		}
-		if got := resp.Header.Get(HeaderCredential); got != testAccount {
-			t.Errorf("%s = %q, want the account the policy's default_claude_account names, %q", HeaderCredential, got, testAccount)
-		}
-	})
-	t.Run("the child names the axis's spelling and the default account does not admit the repository", func(t *testing.T) {
-		// The axis's spelling is a name of its own in the accounts block, and a
-		// repository it admits is not a repository the policy's default account
-		// admits: the child here names the spelling while the account the caller
-		// is served as (testAccount) lists another repository, so admitting the
-		// caller would serve it a credential outside that credential's own
-		// allow_repos. The axis stands for one account, and the one account is
-		// what the admission is read for.
-		s := reviewSvc(t, defaultAccountPolicyDoc(
-			`"`+config.DefaultClaudeAccount+`": {"allow_repos": ["`+testRepo+`"]},
-			"`+testAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`, testAccount),
-			testChildDoc(config.DefaultClaudeAccount))
-		resp, body := call(t, s)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: the child names the axis's spelling, which is not the account the caller is served as: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "not admitted to the run identity's repository") {
-			t.Errorf("the refusal is %q (%s), want the pairing's own", got.Error, got.Message)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
-		}
-		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none", n)
-		}
-		// And the admission the pairing reads carries no entry of its own for
-		// the axis's spelling: what it answers about that name is the resolved
-		// account's answer, which is what keeps a reader of it from admitting
-		// the spelling by a block entry the served account never held.
-		admitted, err := s.server.admittedAccounts(context.Background(), Identity{
-			JobClass: ClassReview, Slug: s.slug, JobAccount: row.Email,
-		}, testRepo)
-		if err != nil {
-			t.Fatalf("reading the admissions: %v", err)
-		}
-		if admitted[config.DefaultClaudeAccount] {
-			t.Errorf("the admissions admit the axis's spelling (%q) on its own accounts-block entry, want the resolved account's answer: %v",
-				config.DefaultClaudeAccount, admitted)
-		}
-	})
-	t.Run("a child naming the axis's spelling changes nothing", func(t *testing.T) {
-		// Both entries admit the repository and the child names the axis's
-		// spelling: the account the caller is served as is the policy's default
-		// one, whose own record admits the repository — and the child is not
-		// read, so the spelling's entry is neither a second way in nor a way
-		// out.
-		s := reviewSvc(t, defaultAccountPolicyDoc(
-			`"`+config.DefaultClaudeAccount+`": {"allow_repos": ["`+testRepo+`"]},
-			"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`, testAccount),
-			testChildDoc(config.DefaultClaudeAccount))
-		resp, body := call(t, s)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the answer is %d, want the upstream's 200: the account the row resolves to admits the repository, and the child is not read: %s", resp.StatusCode, body)
-		}
-		if got := resp.Header.Get(HeaderCredential); got != testAccount {
-			t.Errorf("%s = %q, want the account the policy's default_claude_account names, %q", HeaderCredential, got, testAccount)
-		}
-	})
-	t.Run("the policy names no default account", func(t *testing.T) {
-		// The member is what makes the axis stand for another name: without it
-		// the axis is the unsuffixed account and nothing else, which is the
-		// behaviour this service has always had.
-		s := reviewSvc(t, defaultAccountPolicyDoc(block, ""), testChildDoc(testAccount))
-		resp, body := call(t, s)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "not admitted to the run identity's repository") {
-			t.Errorf("the refusal is %q (%s), want the pairing's own", got.Error, got.Message)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none", n)
-		}
-	})
-	t.Run("a coding caller is judged by its own profile", func(t *testing.T) {
-		// The same policy and the same repository, and a shared project job's
-		// coding caller of that profile: a profile that lists no account does
-		// not narrow (admittedAccounts' ClassShared rule), so the caller is
-		// admitted what the repository's own admission names, and the
-		// project's default account stands for nothing here.
-		s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
-			s.policy.shared = decodeTestPolicy(t, defaultAccountPolicyDoc(block, testAccount))
-			admitOnly(t, s, testRepo, testAccount)
-		})
-		admitted, err := s.server.admittedAccounts(context.Background(), Identity{
-			JobClass: ClassProfileJob, Slug: s.slug,
-		}, testRepo)
-		if err != nil {
-			t.Fatalf("reading the admissions: %v", err)
-		}
-		if len(admitted) != 1 || !admitted[testAccount] {
-			t.Errorf("the coding caller is admitted %v, want only %s: its profile lists no account, so it does not narrow what the repository admits", admitted, testAccount)
-		}
-	})
-}
-
-// TestReviewCallerIsJudgedByThePublishedAdmission: the pairing reads what the
-// installation publishes, and a repository the published policy does not admit
-// it refuses rather than guesses (F13). Every step below is a refusal and never
-// a fallback, and the last one is the fail-closed rule the model path already
-// follows: a node that cannot be read is not an empty node.
-//
-// The first case is the other half of T2 (R4b, F2): the repository's own node is
-// not read at all, so one that is absent — the shape a release behind leaves on
-// disk for a repository it never wrote one for, and the shape the next release
-// stops writing — changes nothing about a call the accounts block admits.
-func TestReviewCallerIsJudgedByThePublishedAdmission(t *testing.T) {
-	t.Run("a repository with no node of its own is served", func(t *testing.T) {
-		s := newReviewSvc(t)
-		resp, body := s.callTokens(t, callBody("review-unpublished"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the answer is %d, want the upstream's 200: the accounts block admits this account, and the repository's own node is not read at all: %s", resp.StatusCode, body)
-		}
-		if n := s.up.Count(); n != 1 {
-			t.Errorf("the upstream saw %d requests, want 1", n)
-		}
-	})
-	t.Run("the project's allow-list does not name the repository", func(t *testing.T) {
-		// The gap `fugaro project repos rm` leaves: the account's own record
-		// still names the repository, and the project does not. Reading the
-		// account's record alone would keep admitting it.
-		s := newReviewSvc(t)
-		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
-			`["`+testOtherRepo+`"]`,
-			`"default": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]},
-			"`+testAccount+`": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]}`))
-		resp, body := s.callTokens(t, callBody("review-withdrawn"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none", n)
-		}
-	})
-	t.Run("the published node cannot be read", func(t *testing.T) {
-		s := newReviewSvc(t)
-		s.policy.sharedErr = errors.New("the database refused the read")
-		resp, body := s.callTokens(t, callBody("review-unreadable"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode != StatusUnavailable {
-			t.Fatalf("the answer is %d, want %d: a node that cannot be read is a refusal, not an empty admission: %s", resp.StatusCode, StatusUnavailable, body)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorStateUnavailable {
-			t.Errorf("the refusal is %q, want %q", got.Error, ErrorStateUnavailable)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none", n)
-		}
-	})
-}
-
-// TestReviewTableIsKeyedTheWayTheVerifierKeysItsOwn: the verifier's list and
-// the pairing's table are two lists, and the account Verify answers with is the
-// spelling the VERIFIER'S list carries — so a deployment whose two lists spell
-// the same address in different cases would have a caller the verifier admits
-// and the pairing cannot look up, which is a refusal no operator could read.
-//
-// Both directions are covered, because the two sides are looked up in opposite
-// ones: the table is keyed by the folded email (NewServer), and the account the
-// pairing looks up is the verifier's own spelling, so it is folded on the way
-// in (Server.reviewAccount). Either fold alone leaves the other direction
-// missing — the first subtest passes with only the key folded, the second only
-// with the lookup folded.
-func TestReviewTableIsKeyedTheWayTheVerifierKeysItsOwn(t *testing.T) {
-	loud := strings.ToUpper(testReviewSA)
-	if loud == testReviewSA {
-		t.Fatal("the fixture's own service account is already upper case, so this test would cover nothing")
-	}
-	for _, tc := range []struct {
-		name                      string
-		verifierEmail, tableEmail string
-	}{
-		{"the table's list is the loud one", testReviewSA, loud},
-		{"the verifier's list is the loud one", loud, testReviewSA},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newReviewSvcSpelled(t, tc.verifierEmail, tc.tableEmail)
-			resp, body := s.callTokens(t, callBody("review-case-folded"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("the review caller was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
-			}
-			if got := resp.Header.Get(HeaderCredential); got != testReviewAccount {
-				t.Errorf("%s = %q, want the review job's own account %q", HeaderCredential, got, testReviewAccount)
-			}
-		})
+	if auth := s.up.Seen()[0].Header.Get("Authorization"); !strings.Contains(auth, fakeCred(t, testReviewAccount)) {
+		t.Error("the call did not carry the admitted account")
 	}
 }
 
@@ -820,8 +142,8 @@ func TestReviewIdentityRequiresNoBranchAndAtLeastOnePR(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify refused a review run: %v", err)
 	}
-	if id.JobClass != ClassReview {
-		t.Errorf("class = %q, want %q", id.JobClass, ClassReview)
+	if id.JobClass != ClassProfileJob {
+		t.Errorf("class = %q, want %q: a review run is told by its claims, not by a class", id.JobClass, ClassProfileJob)
 	}
 	if id.JobAccount != testReviewSA {
 		t.Errorf("job account = %q, want %q", id.JobAccount, testReviewSA)
@@ -837,45 +159,6 @@ func TestReviewIdentityRequiresNoBranchAndAtLeastOnePR(t *testing.T) {
 	}
 	if other.JobClass != ClassProfileJob {
 		t.Errorf("class = %q, want %q", other.JobClass, ClassProfileJob)
-	}
-}
-
-// TestReviewIdentityWithABranchIsRefused: a coding run launched into the
-// review job is refused, never downgraded to a review. Its identity is a
-// different act — it means to push — and answering it as a review would hand
-// the read-only set to it.
-//
-// The refusal is the pairing's last step (spec §3.2 step 4), and it is asked
-// on the HTTP path for that reason: both identities are whole by then, so the
-// area rule holds the refusal to exactly one audit line. A claim rule asked
-// inside Verify would refuse a caller the service has no identity to write a
-// line about — zero lines, on a call whose two identities were both verified.
-func TestReviewIdentityWithABranchIsRefused(t *testing.T) {
-	s := newReviewSvc(t)
-	fb := "fugaro/" + s.run
-	resp, body := s.callTokens(t, callBody("review-with-branch"),
-		s.reviewRunToken(func(c map[string]any) { c["fb"] = fb }), s.reviewJobToken(), s.job)
-	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-	}
-	got := refusal(t, resp.StatusCode, body)
-	if got.Error != ErrorUnverifiedRunIdentity {
-		t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-	}
-	if !strings.Contains(got.Message, "branch") {
-		t.Errorf("the refusal is %q, want it to name the claim that failed", got.Message)
-	}
-	if strings.Contains(got.Message, fb) {
-		t.Errorf("the refusal %q echoes the branch: an fb is caller text", got.Message)
-	}
-	if n := s.up.Count(); n != 0 {
-		t.Errorf("the upstream saw %d requests, want none", n)
-	}
-	if n := s.src.readCount(); n != 0 {
-		t.Errorf("the bundle was read %d times, want none: the claim rule comes before it", n)
-	}
-	if lines := auditLines(t, s.audit); len(lines) != 1 {
-		t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
 	}
 }
 
@@ -1090,16 +373,21 @@ func TestReviewMintRefusesARunIdentityWithABranch(t *testing.T) {
 		t.Fatalf("the fixture's own identity is not one Verify answers: %v", err)
 	}
 	for _, tc := range []struct {
-		name string
-		id   Identity
+		name   string
+		id     Identity
+		review bool
 	}{
-		{"a review identity carrying a branch", shape},
-		{"a class this service does not mint for", Identity{Slug: s.slug, Run: s.run, JobAccount: testSharedSA}},
+		{"a review identity carrying a branch", shape, true},
+		{"a class this service does not mint for", Identity{Slug: s.slug, Run: s.run, JobAccount: testSharedSA}, false},
 	} {
 		// The claim set is the one the release behind's identity carries
 		// (identityScope): the chooser reads its purpose from there, which is
 		// what tells this identity's class from its run's purpose.
-		perms, err := mintPermissions(tc.id, s.server.identityScope(tc.id))
+		scope := s.server.identityScope(tc.id)
+		if tc.review {
+			scope.Purpose = identitywire.PurposeReview
+		}
+		perms, err := mintPermissions(tc.id, scope)
 		if err == nil {
 			t.Errorf("mintPermissions served the set %v to %s", perms, tc.name)
 			continue
@@ -1193,124 +481,13 @@ func TestReviewClaimGetsReadOnly(t *testing.T) {
 			t.Errorf("the mint asked GitHub for the run's write set %v: a review run holds the write reach O1 exists to keep from it", sent.Permissions)
 		}
 	})
-
-	t.Run("a review job's run whose claim set says code is refused", func(t *testing.T) {
-		s, gh := reviewMintSvc(t)
-		withClaims(t, testClaimSet(s.slug))
-		resp, body := s.mintTokens(t, mintBody(testAppID), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: the review class is never handed the write set: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-		}
-		if n := gh.count(); n != 0 {
-			t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
-		}
-		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the claim set comes before it", n)
-		}
-		if lines := mintAuditLines(t, s); len(lines) != 1 {
-			t.Errorf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-		}
-	})
 }
 
-// TestReviewMintRefusesARepositoryTheAccountIsNotAdmittedFor: D1064's third
-// step, read on the route this task opens. The repository is the run identity's
-// own slug resolved through the table, and the calling account's admission to
-// it is the model path's own check — the intersection of the repository's node,
-// the shared node's offer and the two allow-lists — so a review job whose
-// account the owner has not admitted to that repository is refused rather than
-// served a token for it.
-//
-// Both halves are here because both are the same intersection, and each alone
-// is a way the repository can be withdrawn: the child node that does not name
-// the account, and the project's allow-list that has dropped the repository
-// (`fugaro project repos rm`, which leaves the child untouched).
-func TestReviewMintRefusesARepositoryTheAccountIsNotAdmittedFor(t *testing.T) {
-	t.Run("the repository's node does not name the account", func(t *testing.T) {
-		s, gh := reviewMintSvc(t)
-		admitOnly(t, s, testRepo, "default")
-		resp, body := s.mintTokens(t, mintBody(testAppID), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		got := refusal(t, resp.StatusCode, body)
-		if got.Error != ErrorUnverifiedRunIdentity {
-			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-		}
-		if !strings.Contains(got.Message, "admitted") {
-			t.Errorf("the refusal is %q, want it to name the admission that failed", got.Message)
-		}
-		if n := gh.count(); n != 0 {
-			t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
-		}
-		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the pairing comes before it", n)
-		}
-		if lines := mintAuditLines(t, s); len(lines) != 1 {
-			t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-		}
-	})
-	t.Run("the project's allow-list does not name the repository", func(t *testing.T) {
-		s, gh := reviewMintSvc(t)
-		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
-			`["`+testOtherRepo+`"]`,
-			`"default": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]},
-			"`+testAccount+`": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]}`))
-		resp, body := s.mintTokens(t, mintBody(testAppID), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if n := gh.count(); n != 0 {
-			t.Errorf("GitHub saw %d requests, want none", n)
-		}
-		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the pairing comes before it", n)
-		}
-	})
-}
-
-// TestReviewMintRefusesBeforeReadingTheBundle: the refusal order is part of the
-// contract, and it is the code's to fix: unverified identities, the class the
-// mint does not admit, the pairing (the claim rule with it), the stop flag, the
-// bundle, and the mint. Two facts hold it on this route, and neither is about
-// the text of a refusal.
-//
-// The first is that the pairing is asked BEFORE the stop flag: a caller whose
-// claim rule fails is answered the pairing's refusal even while the operator's
-// switch is on, which is the order ServeHTTP makes the two in and not a second
-// arrangement for the new class. The second is that a caller the pairing admits
-// is refused by the switch with the bundle unread — the switch is read before
-// the one document that holds every credential, exactly as the comment on the
-// order says — so a stopped service reads no key material at all.
+// TestReviewMintRefusesBeforeReadingTheBundle: a review run is refused by the
+// stop flag with the bundle unread — the switch is read before the one document
+// that holds every credential — so a stopped service reads no key material at
+// all.
 func TestReviewMintRefusesBeforeReadingTheBundle(t *testing.T) {
-	t.Run("the pairing is asked before the stop flag", func(t *testing.T) {
-		s, gh := reviewMintSvc(t)
-		s.kills.global = true
-		resp, body := s.mintTokens(t, mintBody(testAppID),
-			s.reviewRunToken(func(c map[string]any) { c["fb"] = "fugaro/" + s.run }), s.reviewJobToken(), s.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: the pairing comes first, so the switch is not what refuses this caller: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		got := refusal(t, resp.StatusCode, body)
-		if got.Error != ErrorUnverifiedRunIdentity {
-			t.Errorf("the refusal is %q, want %q: the stop flag's state_unavailable would mean the order is the other way round", got.Error, ErrorUnverifiedRunIdentity)
-		}
-		if !strings.Contains(got.Message, "branch") {
-			t.Errorf("the refusal is %q, want the claim rule's own sentence", got.Message)
-		}
-		if n := gh.count(); n != 0 {
-			t.Errorf("GitHub saw %d requests, want none", n)
-		}
-		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the pairing comes before the switch and before the bundle", n)
-		}
-		if lines := mintAuditLines(t, s); len(lines) != 1 {
-			t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
-		}
-	})
 	t.Run("the stop flag is answered with the bundle unread", func(t *testing.T) {
 		s, gh := reviewMintSvc(t)
 		s.kills.repos[s.slug] = true
@@ -1360,17 +537,6 @@ func TestMintRefusalsAreAuditedAndCarryNoToken(t *testing.T) {
 				s, gh := reviewMintSvc(t)
 				resp, body := s.mintTokens(t, mintBody(testAppID),
 					s.reviewRunToken(func(c map[string]any) { c["fb"] = "fugaro/" + s.run }), s.reviewJobToken(), s.job)
-				return s, gh, resp, body
-			},
-		},
-		{
-			name:    "a review account not admitted to the run's repository",
-			status:  StatusUnverified,
-			errType: ErrorUnverifiedRunIdentity,
-			call: func(t *testing.T) (*svc, *ghFake, *http.Response, []byte) {
-				s, gh := reviewMintSvc(t)
-				admitOnly(t, s, testRepo, "default")
-				resp, body := s.mintTokens(t, mintBody(testAppID), s.reviewRunToken(), s.reviewJobToken(), s.job)
 				return s, gh, resp, body
 			},
 		},
@@ -1628,142 +794,16 @@ func TestSharedCodingCallerServedTheAccountTheRepositoryAdmits(t *testing.T) {
 	}
 }
 
-// TestReviewCallerUnchanged: the review class is not touched by B5.1. The
-// account a review call is served by is the pairing's own and never a profile's
-// list — a review job's account names no profile at all (Identity.Profile is
-// empty for it), and the class's offering is still the one credential its job
-// is of (reviewCandidates).
-//
-// The fixture is the one that would fail if the profile narrowing were applied
-// to every class: its policy defines the DEFAULT profile — the profile an empty
-// Identity.Profile resolves to — as serving the project's key alone, and its
-// review job is of the fixture's second Claude account.
-func TestReviewCallerUnchanged(t *testing.T) {
-	p, found, err := projectpolicy.Decode([]byte(testPolicyDocOneProfile(projectpolicy.DefaultProfileName, config.AnthropicKeyAccount)))
-	if err != nil || !found {
-		t.Fatalf("the test's own policy document is not one Decode accepts: %v", err)
+// TestPairReviewRunResolvesTheSignedRepositoryClaim: a profile-job run's
+// repository is its run identity's own signed name, and an identity that
+// carries none resolves to nothing.
+func TestPairReviewRunResolvesTheSignedRepositoryClaim(t *testing.T) {
+	s := newReviewSvc(t)
+	got, err := s.server.pairProfileJob(Identity{Slug: s.slug, Repo: testRepo})
+	if err != nil || got != testRepo {
+		t.Fatalf("pairProfileJob = %q, %v, want %q", got, err, testRepo)
 	}
-	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(s *svc, cfg *Config) {
-		s.policy.shared = p
-	})
-	resp, body := s.callTokens(t, callBody("review-unchanged"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the review caller was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
-	}
-	if got := resp.Header.Get(HeaderCredential); got != testReviewAccount {
-		t.Errorf("%s = %q, want the review job's own account %q: a review caller is served the pairing's credential and no profile's list", HeaderCredential, got, testReviewAccount)
-	}
-	if got := resp.Header.Get(HeaderTier); got != TierA {
-		t.Errorf("%s = %q, want %q", HeaderTier, got, TierA)
-	}
-	if n := s.up.Count(); n != 1 {
-		t.Fatalf("the upstream saw %d requests, want 1", n)
-	}
-	if auth := s.up.Seen()[0].Header.Get("Authorization"); !strings.Contains(auth, fakeCred(t, testReviewAccount)) {
-		t.Error("the call did not carry the account the pairing resolved")
-	}
-}
-
-// TestTheReviewJobGoesByTheTable is CS13 for the review job. It pins the class
-// as it stands, and the account it carries is the CREDENTIAL a call of it is
-// offered: a caller whose account the repository admits, and which the bundle
-// holds no credential under, is refused with the class's own no-candidate
-// answer rather than served by the model path (reviewCandidates, cascade.go's
-// arm), and an account the repository does not admit is refused by the pairing
-// before anything reads a credential — the upstream saw no request and the
-// bundle was read no time at all.
-//
-// Reconciliation F47 — a review job reaching a model as a run does, by the
-// model path's answer for the run identity's repository — is what the first
-// case is written to flip: the plan gives that walk to CS1 (its files are
-// internal/credsvc/chain.go and this package's cascade.go), and once it is the
-// class's serving path this caller is served instead of refused. Until then the
-// answer pinned here is the account-chosen one, and the case says so instead of
-// reading the walk into an answer that has it not.
-func TestTheReviewJobGoesByTheTable(t *testing.T) {
-	// No bundle entry is ever written under this name: it is the account the
-	// review job is deployed for and the name the admissions speak, and it is
-	// deliberately not a credential the fixture's bundle could serve.
-	const unheld = "acme-unheld"
-	reviewSvc := func(t *testing.T) *svc {
-		t.Helper()
-		return newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(s *svc, cfg *Config) {
-			cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: unheld}}
-			s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto",
-				`"default": {"allow_repos": ["`+testRepo+`"]},
-				"`+unheld+`": {"allow_repos": ["`+testRepo+`"]}`))
-		})
-	}
-
-	t.Run("the account chooses the credential the call is offered", func(t *testing.T) {
-		s := reviewSvc(t)
-		resp, body := s.callTokens(t, callBody("review-by-the-table"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode == http.StatusOK {
-			t.Fatalf("the call was served: %s — the fixture's bundle holds no credential under %q, so an account-chosen path has nothing to serve it with", body, unheld)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorNoCandidateCredentials {
-			t.Fatalf("the refusal is %q, want %q: %s — the class is served by the row's account today, and CS1's walk is what replaces that", got.Error, ErrorNoCandidateCredentials, got.Message)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none: the class had no credential to send one with", n)
-		}
-	})
-
-	t.Run("an account the repository does not admit is refused before any credential is read", func(t *testing.T) {
-		s := reviewSvc(t)
-		// The accounts block admits another account: the admission
-		// (admittedAccounts) is what decides, and this caller's name is not in
-		// it.
-		admitOnly(t, s, testRepo, config.DefaultClaudeAccount)
-		resp, body := s.callTokens(t, callBody("review-not-admitted"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-			t.Errorf("the refusal is %q, want %q: %s", got.Error, ErrorUnverifiedRunIdentity, got.Message)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
-		}
-		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the pairing refused the caller before any credential was chosen", n)
-		}
-	})
-
-	t.Run("the row's account is the axis value the admissions spell", func(t *testing.T) {
-		// The derivation is the deployer's own axis (ReviewJobAccountFor over
-		// config.ProjectJobAccounts), and the axis's empty account is the
-		// default account's name: a value the published admissions are keyed
-		// by, and the name the class offers a call under.
-		if row := ReviewJobAccountFor(testReviewProfile, "anthropic", "", testFirebase); row.Account != config.DefaultClaudeAccount {
-			t.Errorf("ReviewJobAccountFor(…, \"\", …).Account = %q, want %q: the axis spells the default account as the empty string and the admissions spell it config.DefaultClaudeAccount", row.Account, config.DefaultClaudeAccount)
-		}
-	})
-}
-
-// TestReviewPairingResolvesTheSignedRepositoryClaim: the profile-job and review
-// pairings resolve a run identity's repository from its signed claim alone
-// (T8, R1) — the installation's table was the phase-1 fallback and is gone. An
-// identity that carries no claim is refused by both.
-func TestReviewPairingResolvesTheSignedRepositoryClaim(t *testing.T) {
-	ctx := context.Background()
-	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA)
-
-	if canonical, err := s.server.pairProfileJob(Identity{Slug: s.slug, Repo: testRepo}); err != nil || canonical != testRepo {
-		t.Errorf("the profile-job pairing answered %q/%v for a signed claim, want %q", canonical, err, testRepo)
-	}
-	review := Identity{Slug: s.slug, Repo: testRepo, JobAccount: testReviewSA, JobClass: ClassReview}
-	if canonical, err := s.server.pairReview(ctx, review); err != nil || canonical != testRepo {
-		t.Errorf("the review pairing answered %q/%v for a signed claim, want %q", canonical, err, testRepo)
-	}
-
-	// An identity that signed no claim: the claim is the whole of the
-	// repository's resolution, so both classes refuse it.
-	if _, err := s.server.pairProfileJob(Identity{Slug: s.slug}); !errors.Is(err, ErrUnverified) {
-		t.Errorf("the profile-job pairing answered %v for an identity with no claim, want ErrUnverified", err)
-	}
-	unclaimed := Identity{Slug: s.slug, JobAccount: testReviewSA, JobClass: ClassReview}
-	if _, err := s.server.pairReview(ctx, unclaimed); !errors.Is(err, ErrUnverified) {
-		t.Errorf("the review pairing answered %v for an identity with no claim, want ErrUnverified", err)
+	if got, err := s.server.pairProfileJob(Identity{Slug: s.slug}); !errors.Is(err, ErrUnverified) {
+		t.Fatalf("pairProfileJob with no repository claim = %q, %v, want ErrUnverified", got, err)
 	}
 }

@@ -144,10 +144,8 @@ const ProviderKeySecret = "provider-key"
 // the point of it: the axis's value IS the admission unit (projectpolicy's
 // accounts block is keyed by it and the credentials service intersects a
 // repository's child admission with it), so one value for two credentials would
-// leave one repository admitted to a key its job is not the one for — and the
-// class's pairing fixes which credential serves a review call from the account
-// alone (credsvc's offeredToReview matches by name and tier, one credential and
-// no fallback).
+// leave one repository admitted to a key its job is not the one for — and a
+// review is served by the account's own credential.
 //
 // It is derived from the credential's own name (ProviderKeySecret) so the two
 // spellings cannot drift, and the doubled dash is deliberate, for the sentinel's
@@ -501,9 +499,8 @@ func NonAccountChoiceMessage(name string) string {
 // would name a job nobody deployed: the runner recomputes the variant's name
 // to place a review run in it (internal/runner's profile job placement), the
 // deployer builds the job with the same mapping (internal/infra's
-// ReviewVariantAccount is this function) and the credentials service admits
-// its account over the same axis (internal/credsvc's ReviewJobAccountsFor),
-// so the three cannot disagree.
+// ReviewVariantAccount is this function) and the launcher and the runner
+// read the same axis, so they cannot disagree.
 func ReviewVariantAccount(account string) string {
 	if account == "" {
 		return DefaultClaudeAccount
@@ -519,9 +516,7 @@ func ReviewVariantAccount(account string) string {
 // It is defined here because the account NAME rule needs it: an account whose
 // own name ends in it derives the job name and the service account of another
 // account's variant, which is a configuration no installation may hold (see
-// reviewAccountNameMessage). credsvc.ReviewVariantSuffix is this constant —
-// the service spells the variant's names with it (credsvc.ReviewJobName), and
-// it names the same one value rather than a second copy of it.
+// reviewAccountNameMessage). internal/infra spells the variant's names with it.
 const ReviewVariantSuffix = "-review"
 
 // reviewAccountNameMessage is the ONE sentence both halves of the name rule
