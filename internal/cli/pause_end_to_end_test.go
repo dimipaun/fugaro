@@ -258,7 +258,7 @@ func (w *pauseWorld) pauseAnswers() {
 		Project:              "aurora",
 		FirebaseProject:      "proj-1234",
 		Audience:             w.svc.address(),
-		JobAccounts:          []string{chainAppAccount, chainOtherAccount},
+		GCPProject:           "proj-1234",
 		Keys:                 w.google.runs,
 		JobKeys:              w.google.jobs,
 		Outcomes:             credsvc.RTDBOutcomes{DB: w.db},
@@ -277,7 +277,7 @@ func (w *pauseWorld) pauseAnswers() {
 		Auth:            auth,
 		AuditLog:        slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}),
 		Bundles:         &credsvc.BundleLoader{Source: e2eBundle{chainBundleDoc(t)}},
-		Policy:          credsvc.RTDBPolicy{DB: w.db},
+		Policy:          pjPolicy{inner: credsvc.RTDBPolicy{DB: w.db}, repos: []string{chainCanonical(t, chainProviderA, chainAppRepo), chainCanonical(t, chainProviderB, chainOtherRepo)}},
 		State:           &creds.RTDBStore{DB: w.db},
 		Kills:           credsvc.RTDBKills{DB: w.db},
 		DB:              w.db,
@@ -287,6 +287,7 @@ func (w *pauseWorld) pauseAnswers() {
 		BuildPairs:      &creds.RTDBStore{DB: w.db},
 		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: w.db},
 		Client:          w.side.outside.client(),
+		GCPProject:      "proj-1234",
 		// The identity half (LM18, C1): the issuer a launcher of this release
 		// reaches for its run's ticket, and the run for the claim that turns it
 		// into a token. Signer is the account the fixture's IAM endpoint signs
@@ -303,10 +304,6 @@ func (w *pauseWorld) pauseAnswers() {
 		// and the resume's due date are both compared against it (Config.Now
 		// and not AuthConfig's, which is the front door's).
 		Now: func() time.Time { return w.now },
-		JobAccounts: []credsvc.JobAccount{
-			{Email: chainAppAccount, Slug: chainSlug(t, chainProviderA, chainAppRepo), Repo: chainCanonical(t, chainProviderA, chainAppRepo)},
-			{Email: chainOtherAccount, Slug: chainSlug(t, chainProviderB, chainOtherRepo), Repo: chainCanonical(t, chainProviderB, chainOtherRepo)},
-		},
 	})
 	if err != nil {
 		t.Fatalf("the fixture's credentials service could not be built: %v", err)

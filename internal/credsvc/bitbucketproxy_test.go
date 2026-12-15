@@ -305,7 +305,6 @@ func proxySvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUpstream
 	s := newSvcWith(t, func(s *svc, cfg *Config) {
 		s.slug = slug
 		s.repo = canonical
-		cfg.JobAccounts = []JobAccount{{Email: testJobSA, Slug: slug, Repo: canonical}}
 		cfg.Client = up.client()
 		pol := &fakePolicy{shared: decodeTestPolicy(t, proxyPolicyDoc(t)), sharedFound: true}
 		cfg.Policy, s.policy = pol, pol
@@ -2036,11 +2035,6 @@ func proxySharedSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUp
 	t.Helper()
 	return proxyReviewSvc(t, append([]func(*svc, *Config){
 		func(s *svc, cfg *Config) {
-			cfg.SharedAccounts = []SharedJobAccount{{
-				Email:   testSharedSA,
-				Profile: sharedCodingProfile,
-				Repos:   []string{testCanonical(t, testBitbucketRepo)},
-			}}
 			pol := &fakePolicy{shared: decodeTestPolicy(t, proxySharedCodingPolicyDoc(t)), sharedFound: true}
 			cfg.Policy, s.policy = pol, pol
 		},
@@ -2068,11 +2062,6 @@ func sharedProfileAdmitsTheSibling(t *testing.T) func(*svc, *Config) {
 		pr := pol.shared.Profiles[sharedCodingProfile]
 		pr.AllowRepos = append([]string{}, both...)
 		pol.shared.Profiles[sharedCodingProfile] = pr
-		for i := range cfg.SharedAccounts {
-			if cfg.SharedAccounts[i].Email == testSharedSA {
-				cfg.SharedAccounts[i].Repos = append([]string{}, both...)
-			}
-		}
 	}
 }
 
@@ -2565,22 +2554,6 @@ func TestBitbucketProxyRefusesARepoOutsideTheProfile(t *testing.T) {
 		class     string
 	}{
 		{
-			name:      "a run identity of a repository the calling job's profile does not admit",
-			canonical: siblingCanonical,
-			path:      siblings,
-			mutate: func(_ *svc, cfg *Config) {
-				// The row names the repository, so the gate that closes is the
-				// profile's and not the row's.
-				cfg.SharedAccounts = []SharedJobAccount{{
-					Email:   testSharedSA,
-					Profile: sharedCodingProfile,
-					Repos:   []string{testCanonical(t, testBitbucketRepo), siblingCanonical},
-				}}
-			},
-			status: StatusUnverified,
-			typ:    ErrorUnverifiedRunIdentity,
-		},
-		{
 			name:      "a fetch of another repository of the same workspace",
 			canonical: testCanonical(t, testBitbucketRepo),
 			path:      siblings,
@@ -2852,29 +2825,6 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 			t.Errorf("the audit line = %v, want the claims' repository %q under the git purpose", line, sibling)
 		}
 		s.noTokenAnywhere(t, token, string(ans))
-	})
-
-	t.Run("an identity claiming a repository this deployment does not serve is refused", func(t *testing.T) {
-		s, up, _ := proxySharedSvc(t)
-		// The identity's claim names a repository of the fixture's workspace
-		// that no profile of this deployment admits, and the CALL names the
-		// fixture's own: the refusal is the claim's and not the request's,
-		// which is what tells an identity this deployment cannot serve from a
-		// repository the request asked for. T8 took the run-scope slug out of
-		// this question — for an installation the claim IS the repository, and
-		// the slug a launcher also mints cannot widen it.
-		resp, ans := s.proxySharedCall(t, http.MethodGet,
-			proxyPath(proxyGitPath("info/refs")+"?service=git-upload-pack"), nil, testCanonical(t, testWorkspace+"/repo-c"))
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("an identity claiming a repository the deployment does not serve answered %d, want %d (%s)", resp.StatusCode, StatusUnverified, ans)
-		}
-		if e := refusal(t, resp.StatusCode, ans); e.Error != ErrorUnverifiedRunIdentity {
-			t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorUnverifiedRunIdentity, e.Message)
-		}
-		if n := up.count(); n != 0 {
-			t.Fatalf("the upstream saw %d calls, and a claim this deployment cannot serve forwards nothing: %+v", n, up.calls())
-		}
-		s.onlyAuditLine(t)
 	})
 
 	t.Run("the identity's claim is the whole of what the call may reach", func(t *testing.T) {

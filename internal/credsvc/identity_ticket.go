@@ -681,14 +681,6 @@ func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, slug, cano
 		// row by accident.
 		return false, nil
 	}
-	if ja, ok := s.jobs[folded]; ok && ja.Slug == slug {
-		return true, nil
-	}
-	for _, row := range s.cfg.SharedAccounts {
-		if foldedAddress(row.Email) == folded && projectpolicy.AdmitRepo(row.Repos, canonical) {
-			return true, nil
-		}
-	}
 	for _, row := range s.cfg.ReviewAccounts {
 		if foldedAddress(row.Email) == folded {
 			return true, nil
@@ -770,7 +762,7 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 
 // installationAccountDomain is the domain every service account address of this
 // installation is spelled in — its GCP project, which is the only place the
-// installation's name enters an account's address (SharedJobAccountsFor) — and
+// installation's name enters an account's address (ReviewJobAccountsFor) — and
 // "" when the rows the service was configured with do not agree on one.
 //
 // It is read from the project the deployment spells (Config.GCPProject) where
@@ -840,17 +832,13 @@ func accountProject(emails []string) string {
 }
 
 // configuredJobAccountEmails is every account address an AuthConfig spells for
-// the installation's jobs: the three classes the verifier holds rows for, which
-// are the same rows a Server pairs a call by. It is read for the one thing a
-// list of addresses answers — the project they live in (accountDomain) — and
-// never as a roster, and only where the deployment spells no project of its own
+// the installation's jobs: the review rows the verifier holds, which are the
+// same rows a Server pairs a call by. It is read for the one thing a list of
+// addresses answers — the project they live in (accountDomain) — and never as a
+// roster, and only where the deployment spells no project of its own
 // (AuthConfig.GCPProject, which a converged installation names instead: J5c).
 func configuredJobAccountEmails(cfg AuthConfig) []string {
-	out := make([]string, 0, len(cfg.JobAccounts)+len(cfg.SharedJobAccounts)+len(cfg.ReviewJobAccounts))
-	out = append(out, cfg.JobAccounts...)
-	for _, row := range cfg.SharedJobAccounts {
-		out = append(out, row.Email)
-	}
+	out := make([]string, 0, len(cfg.ReviewJobAccounts))
 	for _, row := range cfg.ReviewJobAccounts {
 		out = append(out, row.Email)
 	}
@@ -864,13 +852,7 @@ func configuredJobAccountEmails(cfg AuthConfig) []string {
 // deployment spells none (Config.GCPProject), which a converged installation
 // names instead (J5c).
 func (s *Server) installationAccountEmails() []string {
-	out := make([]string, 0, len(s.cfg.JobAccounts)+len(s.cfg.SharedAccounts)+len(s.cfg.ReviewAccounts))
-	for _, ja := range s.cfg.JobAccounts {
-		out = append(out, ja.Email)
-	}
-	for _, row := range s.cfg.SharedAccounts {
-		out = append(out, row.Email)
-	}
+	out := make([]string, 0, len(s.cfg.ReviewAccounts))
 	for _, row := range s.cfg.ReviewAccounts {
 		out = append(out, row.Email)
 	}

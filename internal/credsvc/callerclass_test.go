@@ -138,11 +138,10 @@ func classMatrixSvc(t *testing.T) (*svc, *bitbucketFake) {
 			Project:            testProject,
 			FirebaseProject:    testFirebase,
 			Audience:           testAudience,
-			JobAccounts:        []string{testJobSA},
+			GCPProject:         testFirebase,
 			Keys:               s.keys,
 			JobKeys:            s.jobKeys,
 			Outcomes:           RTDBOutcomes{DB: s.db},
-			SharedJobAccounts:  []SharedJobAccount{sharedRow()},
 			ReviewJobAccounts:  []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			VerifierAccounts:   []string{testVerifierSA},
 			PersonAccounts:     []string{testPersonAccount},
@@ -574,11 +573,6 @@ func TestNewAuthenticatorRefusesAPersonThatIsAnotherClass(t *testing.T) {
 			want:   "job service account",
 		},
 		{
-			name:   "a shared project job's account",
-			person: testSharedSA,
-			want:   "shared job service account",
-		},
-		{
 			name:   "a review job's account",
 			person: testReviewSA,
 			authFor: func(cfg *AuthConfig) {
@@ -642,17 +636,9 @@ func TestNewAuthenticatorRefusesABuildThatIsAnotherClass(t *testing.T) {
 			name:  "a per-repository job's account",
 			build: testBuildSA,
 			authFor: func(cfg *AuthConfig) {
-				cfg.JobAccounts = []string{testBuildSA}
+				cfg.MemberAccounts = []string{testBuildSA}
 			},
 			want: "job service account",
-		},
-		{
-			name:  "a shared project job's account",
-			build: testBuildSA,
-			authFor: func(cfg *AuthConfig) {
-				cfg.SharedJobAccounts = []SharedJobAccount{{Email: testBuildSA, Profile: testSharedProfile, Repos: []string{testSharedRepo}}}
-			},
-			want: "shared project job's service account",
 		},
 		{
 			name:  "a review job's account",
@@ -764,7 +750,7 @@ func buildAuthConfig(f *fixture, build string, extra func(*AuthConfig)) AuthConf
 		Project:         testProject,
 		FirebaseProject: testFirebase,
 		Audience:        testAudience,
-		JobAccounts:     []string{testJobSA},
+		GCPProject:      testFirebase,
 		Keys:            f.keys,
 		JobKeys:         f.jobKeys,
 		Outcomes:        RTDBOutcomes{DB: f.db},
@@ -782,16 +768,15 @@ func buildAuthConfig(f *fixture, build string, extra func(*AuthConfig)) AuthConf
 // needs — so a case holds one thing and not a whole configuration.
 func personAuthConfig(f *fixture, person string, extra func(*AuthConfig)) AuthConfig {
 	cfg := AuthConfig{
-		Project:           testProject,
-		FirebaseProject:   testFirebase,
-		Audience:          testAudience,
-		JobAccounts:       []string{testJobSA},
-		Keys:              f.keys,
-		JobKeys:           f.jobKeys,
-		Outcomes:          RTDBOutcomes{DB: f.db},
-		SharedJobAccounts: []SharedJobAccount{sharedRow()},
-		PersonAccounts:    []string{person},
-		Now:               func() time.Time { return f.now },
+		Project:         testProject,
+		FirebaseProject: testFirebase,
+		Audience:        testAudience,
+		GCPProject:      testFirebase,
+		Keys:            f.keys,
+		JobKeys:         f.jobKeys,
+		Outcomes:        RTDBOutcomes{DB: f.db},
+		PersonAccounts:  []string{person},
+		Now:             func() time.Time { return f.now },
 	}
 	if extra != nil {
 		extra(&cfg)

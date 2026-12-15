@@ -33,17 +33,20 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -258,12 +261,6 @@ func newSecretsRoute(t *testing.T, svc *secretsService) http.Handler {
 		ProjectSecrets:  secretsRouteProjectRecord{svc: svc},
 		AuditLog:        slog.NewJSONHandler(io.Discard, nil),
 		Log:             slog.New(slog.NewTextHandler(io.Discard, nil)),
-		JobAccounts: []credsvc.JobAccount{{
-			Email:    secretsJobAccount,
-			Slug:     repoSlug,
-			Repo:     secretsSlug,
-			Workflow: "app",
-		}},
 	})
 	if err != nil {
 		t.Fatalf("the workflow-secrets route would not start: %v", err)
@@ -285,7 +282,10 @@ func (secretsRouteVerifier) Verify(context.Context, credsvc.Request) (credsvc.Id
 		Project:    "aurora",
 		Job:        fixtureJob(),
 		JobAccount: secretsJobAccount,
-		JobClass:   credsvc.ClassRepository,
+		JobClass:   credsvc.ClassProfileJob,
+		Workflow:   "app",
+		Purpose:    string(identitywire.PurposeCode),
+		ProfileJob: gcp.ProfileJobName("standard", "app"),
 	}, nil
 }
 
@@ -310,13 +310,18 @@ func (secretsRouteVerifier) VerifyBuildCaller(context.Context, string) (string, 
 	return "", errNoSecretsRouteClass
 }
 
-// secretsRoutePolicy is the published policy, which the workflow-secrets route
-// reads none of (workflowsecrets.go's own account): an installation with no
-// node published is the state a deployment that has never published one is in.
+// secretsRoutePolicy is the published policy the profile-job class is admitted
+// by: the fixture's repository, mapped to one profile job.
 type secretsRoutePolicy struct{}
 
 func (secretsRoutePolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) {
-	return nil, false, nil
+	p, found, err := projectpolicy.Decode([]byte(`{
+		"version": ` + strconv.Itoa(projectpolicy.Version) + `,
+		"allow_repos": ["` + secretsSlug + `"],
+		"profiles": {"standard": {"provider": "github", "cpu": 1, "memory": "2Gi", "timeout_class": "1h", "allow_repos": ["` + secretsSlug + `"]}},
+		"image_catalog": {"entries": [{"name": "app", "default": true, "source": {"kind": "dockerfile", "repo": "acme/app", "path": ".fugaro/app.Dockerfile"}}]}
+	}`))
+	return p, found, err
 }
 
 // secretsRouteKills is the operator's stop switches, both off: a stopped

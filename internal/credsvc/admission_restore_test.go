@@ -209,7 +209,7 @@ func TestSharedProfileThatListsAnAccountDoesNotNarrow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loading the fixture's bundle: %v", err)
 	}
-	id := Identity{Slug: s.slug, Run: s.run, Project: testProject, JobAccount: testSharedSA, JobClass: ClassShared, Profile: sharedCodingProfile}
+	id := Identity{Slug: s.slug, Run: s.run, Project: testProject, JobAccount: testSharedSA, JobClass: ClassProfileJob}
 	out, _, _, skipped, err := s.server.candidatesFor(context.Background(), id, testRepo, s.policy.shared, b, nil)
 	if err != nil {
 		t.Fatalf("candidatesFor: %v", err)

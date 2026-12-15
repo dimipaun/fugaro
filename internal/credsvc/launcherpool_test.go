@@ -229,7 +229,7 @@ func newLauncherPools(t *testing.T, storeNet bool, pools ...config.Pool) *lpFixt
 			Project:         testProject,
 			FirebaseProject: testFirebase,
 			Audience:        testAudience,
-			JobAccounts:     []string{testJobSA, testSiblingSA},
+			GCPProject:      testFirebase,
 			Keys:            s.keys,
 			JobKeys:         s.jobKeys,
 			Outcomes:        RTDBOutcomes{DB: s.db},
