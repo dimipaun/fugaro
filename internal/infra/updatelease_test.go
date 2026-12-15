@@ -101,3 +101,66 @@ func TestPinIsAMetadataPatch(t *testing.T) {
 		t.Errorf("the pin read as a takeover: %v", err)
 	}
 }
+
+func TestPinAfterATakeoverIsLost(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	s := leaseRig(t, &now)
+	dead, err := AcquireUpdateLease(t.Context(), s, "p", leaseHolder, quietWait, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dead.Release(context.Background()) })
+	now = now.Add(6 * time.Minute)
+	other, err := AcquireUpdateLease(t.Context(), s, "p", UpdateLeaseHolder{Host: "me", PID: 1, Command: "fugaro update"}, quietWait, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Release(context.Background()) })
+
+	var lost *UpdateLeaseLostError
+	if err := dead.Pin(t.Context(), map[string]int64{"project.yaml": 1}); !errors.As(err, &lost) {
+		t.Fatalf("a pin after a takeover returned %v, want a loss", err)
+	}
+	if err := dead.Pin(t.Context(), map[string]int64{"project.yaml": 2}); !errors.As(err, &lost) {
+		t.Errorf("a second pin returned %v, want the same loss", err)
+	}
+}
+
+// A renewal that lands between a waiter's read and its takeover moves only the
+// metageneration, and the takeover must name it.
+func TestTakeoverRefusesARenewedLease(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	s := leaseRig(t, &now)
+	live, err := AcquireUpdateLease(t.Context(), s, "p", leaseHolder, quietWait, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = live.Release(context.Background()) })
+	seen, _, _ := s.state(t.Context())
+	if _, err := s.renew(t.Context(), seen.gen); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.take(t.Context(), UpdateLeaseHolder{Host: "me"}, seen); !leaseTaken(err) {
+		t.Errorf("a takeover of a lease renewed since the read returned %v, want a 412", err)
+	}
+}
+
+func TestLiveSeesOnlyAFreshLease(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	s := leaseRig(t, &now)
+	if _, held, err := s.Live(t.Context(), 5*time.Minute); err != nil || held {
+		t.Fatalf("an empty bucket reads as held=%v err=%v", held, err)
+	}
+	l, err := AcquireUpdateLease(t.Context(), s, "p", leaseHolder, quietWait, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Release(context.Background()) })
+	if h, held, _ := s.Live(t.Context(), 5*time.Minute); !held || h.Host != "builder-7" {
+		t.Errorf("a fresh lease reads as %+v held=%v", h, held)
+	}
+	now = now.Add(6 * time.Minute)
+	if _, held, _ := s.Live(t.Context(), 5*time.Minute); held {
+		t.Error("a stale lease reads as held")
+	}
+}

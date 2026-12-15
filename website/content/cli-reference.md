@@ -1312,6 +1312,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's own under $XDG_CONFIG_HOME/fugaro/projects) |
 | `-h`, `--help` | bool | `false` | no | help for apply |
 | `--json` | bool | `false` | no | print the answer as a JSON document |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 | `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--status` | bool | `false` | no | print the steps that are owed and change nothing |
@@ -2580,6 +2581,7 @@ Flags:
 | `--executable-changes` | bool | `false` | no | allow a change to a profile's commands, image.apt or image.setup (they run as shell in every repository that takes the profile); a coding agent's session is refused it |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for publish |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 | `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
@@ -2602,6 +2604,7 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for pull |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 | `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
 
@@ -7316,6 +7319,7 @@ Subcommands:
 
 - `fugaro project binaries` -- The paths a run may add a binary at, and the cap one is held to
 - `fugaro project clone-url` -- The clone URL each of the project's repositories clones from
+- `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
 - `fugaro project profile` -- The project's job profiles: the shapes its jobs are deployed as
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
@@ -7523,6 +7527,53 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for set |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project lease`
+
+Show the update lease: who holds it, how old it is, what it pinned
+
+Print the project's update lease: the holder's host, pid and command, its age
+by the storage server's clock, and the generations it pinned. Writes nothing.
+
+Usage: `fugaro project lease [--json]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for lease |
+| `--json` | bool | `false` | no | machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+- `fugaro project lease break` -- Delete the update lease, stopping its holder at its next stage
+
+## `fugaro project lease break`
+
+Delete the update lease, stopping its holder at its next stage
+
+Delete the update lease by the generation read, and name whom it removed. Asks
+nothing. Your own terminal's act: refused in a coding agent's session.
+
+Usage: `fugaro project lease break`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for break |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 

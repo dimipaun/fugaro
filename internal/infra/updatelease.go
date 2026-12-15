@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,11 +51,11 @@ type UpdateLeaseHolder struct {
 	Command string `json:"command"`
 }
 
-// who is the holder as a line a person reads says it: "another fugaro update
+// Who is the holder as a line a person reads says it: "another fugaro update
 // on builder-7 (pid 4211)". A holder this program cannot read — an object
 // whose body is not ours, an empty one — says "another fugaro update" alone,
 // which is the honest answer and the one that still tells the reader to wait.
-func (h UpdateLeaseHolder) who() string {
+func (h UpdateLeaseHolder) Who() string {
 	name := "another fugaro update"
 	if h.Command != "" {
 		name = "another " + h.Command
@@ -84,9 +85,9 @@ type UpdateLeaseBusyError struct {
 // update that found the lease across a network.
 func (e *UpdateLeaseBusyError) Error() string {
 	if e.Waited > 0 {
-		return fmt.Sprintf("waited %s for %s on project %s; rerun when it finishes", e.Waited.Round(time.Second), e.Holder.who(), e.Project)
+		return fmt.Sprintf("waited %s for %s on project %s; rerun when it finishes", e.Waited.Round(time.Second), e.Holder.Who(), e.Project)
 	}
-	return fmt.Sprintf("%s is updating project %s; --wait waits for it", e.Holder.who(), e.Project)
+	return fmt.Sprintf("%s is updating project %s; --wait waits for it", e.Holder.Who(), e.Project)
 }
 
 // UpdateLeaseLostError is a lease this run held and no longer holds: the
@@ -106,7 +107,7 @@ func (e *UpdateLeaseLostError) Error() string {
 	case e.Cause != nil:
 		return fmt.Sprintf("the update lease of project %s could not be renewed (%v); this run stopped there", e.Project, e.Cause)
 	case e.There:
-		return fmt.Sprintf("%s took over the update lease of project %s; this run stopped there", e.Holder.who(), e.Project)
+		return fmt.Sprintf("%s took over the update lease of project %s; this run stopped there", e.Holder.Who(), e.Project)
 	default:
 		return fmt.Sprintf("the update lease of project %s was released; this run stopped there", e.Project)
 	}
@@ -121,6 +122,20 @@ func (e *UpdateLeaseLostError) Unwrap() error { return e.Cause }
 // such a project at its installation stage, naming `fugaro setup` — and it
 // attempts no write in a bucket fugaro has not made.
 var ErrNoUpdateLease = errors.New("the project has no state bucket, so there is no update lease")
+
+// Live reports the holder of a lease whose last renewal is within ttl of the
+// server's own clock, without taking or touching it. A lease it cannot age is
+// live, as in acquireOnce: unknown is not older.
+func (s *UpdateLeaseStore) Live(ctx context.Context, ttl time.Duration) (UpdateLeaseHolder, bool, error) {
+	o, err := s.read(ctx)
+	if o == nil {
+		return UpdateLeaseHolder{}, false, err
+	}
+	if age, ok := serverAge(o); ok && age > ttl {
+		return UpdateLeaseHolder{}, false, nil
+	}
+	return s.holder(ctx), true, nil
+}
 
 // UpdateLeaseStore is the lease as the state bucket holds it. Everything a
 // holder and a waiter do to the lease goes through the object's generation:
@@ -233,15 +248,21 @@ func (s *UpdateLeaseStore) holder(ctx context.Context) UpdateLeaseHolder {
 // watched expire without two waiters both taking it. It returns the
 // generation of the lease it took, which is what the holder renews and
 // releases by.
-func (s *UpdateLeaseStore) take(ctx context.Context, holder UpdateLeaseHolder, gen int64) (leaseState, error) {
+func (s *UpdateLeaseStore) take(ctx context.Context, holder UpdateLeaseHolder, seen leaseState) (leaseState, error) {
 	body, err := json.Marshal(struct {
 		Holder UpdateLeaseHolder `json:"holder"`
 	}{Holder: holder})
 	if err != nil {
 		return leaseState{}, fmt.Errorf("encoding the update lease: %w", err)
 	}
-	o, err := s.storage.Objects.Insert(s.bucket, &storage.Object{Name: UpdateLeaseObject, ContentType: "application/json"}).
-		IfGenerationMatch(gen).Media(bytes.NewReader(body)).Context(ctx).Do()
+	call := s.storage.Objects.Insert(s.bucket, &storage.Object{Name: UpdateLeaseObject, ContentType: "application/json"}).
+		IfGenerationMatch(seen.gen)
+	if seen.gen != 0 {
+		// A renewal landing after the read moves only the metageneration; naming
+		// it too is what keeps a takeover from replacing a lease that was just renewed.
+		call = call.IfMetagenerationMatch(seen.metagen)
+	}
+	o, err := call.Media(bytes.NewReader(body)).Context(ctx).Do()
 	if err != nil {
 		return leaseState{}, err
 	}
@@ -272,6 +293,46 @@ func (s *UpdateLeaseStore) release(ctx context.Context, gen int64) error {
 func leaseTaken(err error) bool {
 	var ae *googleapi.Error
 	return errors.As(err, &ae) && ae.Code == http.StatusPreconditionFailed
+}
+
+// UpdateLeaseInfo is the lease as an operator reads it: who holds it, how old
+// the server says its last renewal is (R4), and the generations the holder
+// pinned. Generation is what Break names, so a break never deletes a lease
+// taken after the read.
+type UpdateLeaseInfo struct {
+	Holder     UpdateLeaseHolder
+	Generation int64
+	Age        time.Duration
+	AgeKnown   bool
+	Pins       map[string]int64
+}
+
+// Inspect reads the held lease; nil with no error is none held. It writes
+// nothing.
+func (s *UpdateLeaseStore) Inspect(ctx context.Context) (*UpdateLeaseInfo, error) {
+	o, err := s.read(ctx)
+	if o == nil {
+		return nil, err
+	}
+	info := &UpdateLeaseInfo{Holder: s.holder(ctx), Generation: o.Generation, Pins: map[string]int64{}}
+	info.Age, info.AgeKnown = serverAge(o)
+	for k, v := range o.Metadata {
+		doc, ok := strings.CutPrefix(k, "pin.")
+		if n, perr := strconv.ParseInt(v, 10, 64); ok && perr == nil {
+			info.Pins[doc] = n
+		}
+	}
+	return info, nil
+}
+
+// Break deletes the lease Inspect read, by its generation. A lease that is
+// gone or was taken since is reported as changed, never deleted.
+func (s *UpdateLeaseStore) Break(ctx context.Context, info *UpdateLeaseInfo) error {
+	err := s.release(ctx, info.Generation)
+	if leaseTaken(err) || notFound(err) {
+		return errors.New("the update lease changed since it was read; nothing was removed")
+	}
+	return err
 }
 
 // UpdateLeaseWait is how long a run waits for another update's lease, and how
@@ -371,7 +432,7 @@ func AcquireUpdateLease(ctx context.Context, s *UpdateLeaseStore, project string
 			seen, observed = cur, time.Now()
 		}
 		if !there || time.Since(observed) >= wait.TTL {
-			taken, err := s.take(ctx, holder, seen.gen)
+			taken, err := s.take(ctx, holder, seen)
 			if err == nil {
 				return s.hold(ctx, project, holder, wait, taken), nil
 			}
@@ -406,14 +467,14 @@ func acquireOnce(ctx context.Context, s *UpdateLeaseStore, project string, holde
 	if err != nil {
 		return nil, err
 	}
-	var gen int64
+	var seen leaseState
 	if o != nil {
 		if age, ok := serverAge(o); !ok || age <= wait.TTL {
 			return nil, &UpdateLeaseBusyError{Project: project, Holder: s.holder(ctx)}
 		}
-		gen = o.Generation
+		seen = leaseState{gen: o.Generation, metagen: o.Metageneration}
 	}
-	taken, err := s.take(ctx, holder, gen)
+	taken, err := s.take(ctx, holder, seen)
 	switch {
 	case err == nil:
 		return s.hold(ctx, project, holder, wait, taken), nil
@@ -426,7 +487,7 @@ func acquireOnce(ctx context.Context, s *UpdateLeaseStore, project string, holde
 // waitLeaseLine is the liveness line: who holds the lease, on which machine,
 // for which project, and how long this run has been waiting (D3436).
 func waitLeaseLine(holder UpdateLeaseHolder, project string, waited time.Duration) string {
-	return fmt.Sprintf("still waiting for %s on project %s (%s)", holder.who(), project, waited.Round(time.Second))
+	return fmt.Sprintf("still waiting for %s on project %s (%s)", holder.Who(), project, waited.Round(time.Second))
 }
 
 // hold wraps the lease this run just took and starts its renewal.
@@ -503,6 +564,9 @@ func (l *UpdateLease) Held(ctx context.Context) error {
 func (l *UpdateLease) Pin(ctx context.Context, pins map[string]int64) error {
 	if l == nil || len(pins) == 0 {
 		return nil
+	}
+	if lost := l.lostErr(); lost != nil {
+		return lost
 	}
 	meta := make(map[string]string, len(pins))
 	for doc, gen := range pins {

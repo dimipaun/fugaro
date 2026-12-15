@@ -112,30 +112,20 @@ profiles:
 		t.Errorf("profiles.standard.claude_accounts = %v, want both unserved accounts off it", got)
 	}
 	want := []string{
-		"account default serves no repository: set project_secrets.claude-oauth-token.allow_data_to",
-		"account team-a serves no repository: run fugaro accounts allow team-a <repo>",
+		"account default serves no repository: run fugaro project repos add <repo>",
+		"account team-a serves no repository: run fugaro project repos add <repo>",
 	}
 	if !slices.Equal(warns, want) {
 		t.Errorf("the drop printed %v, want %v", warns, want)
 	}
 }
 
-// TestUnservedFixNamesAWritableBlock: the fix a dropped account's line names
-// points at a block the operator can actually edit. `fugaro accounts allow` is
-// refused at once for "default" (reserved in claude_accounts) and for the
-// axis's two non-account values (they are project secrets, D3804), and no
-// project_secrets entry may be written for the provider key at all
-// (config.ReservedSecrets) — so a line naming one of those would send the
-// operator to a command that refuses them.
-func TestUnservedFixNamesAWritableBlock(t *testing.T) {
-	for _, c := range []struct{ ref, want string }{
-		{"team-a", "run fugaro accounts allow team-a <repo>"},
-		{config.DefaultClaudeAccount, "set project_secrets.claude-oauth-token.allow_data_to"},
-		{config.AnthropicKeyAccount, "set project_secrets." + config.AnthropicSecret + ".allow_data_to"},
-		{config.ProviderKeyAccount, "run fugaro project repos add <repo>"},
-	} {
-		if got := unservedFix(c.ref); got != c.want {
-			t.Errorf("unservedFix(%q) = %q, want %q", c.ref, got, c.want)
+// TestUnservedFixNamesEnrolling: every account's reach is the enrolment, so the
+// one fix is enrolling a repository.
+func TestUnservedFixNamesEnrolling(t *testing.T) {
+	for _, ref := range []string{"team-a", config.DefaultClaudeAccount, config.AnthropicKeyAccount, config.ProviderKeyAccount} {
+		if got, want := unservedFix(ref), "run fugaro project repos add <repo>"; got != want {
+			t.Errorf("unservedFix(%q) = %q, want %q", ref, got, want)
 		}
 	}
 }

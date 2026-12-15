@@ -298,11 +298,10 @@ func (r *run) launchAccount() string {
 //
 // Where the node describes no list for the account there is nothing to hold the
 // stage to, and the stage keeps the launch's account on the admission the launch
-// itself made (claudeAccountMembership over claude_accounts.<name>.allow_data_to,
-// internal/cli). That is not a leniency: a node that says nothing about the
-// account is the ordinary shape of a mixed project, not an anomaly — the
-// accounts block is derived from the profiles that name an account
-// (projectpolicy.DeriveOwnAccounts), while claude_account_stages is copied from the
+// itself made (claudeAccountMembership, internal/cli). That is not a leniency:
+// a node that says nothing about the account is the ordinary shape of a mixed
+// project, not an anomaly — the accounts block holds only accounts that reach an
+// enrolled repository (projectpolicy.DeriveOwnAccountsAdmitting), while claude_account_stages is copied from the
 // owner's config whole, and the mix's account need be named by no profile at all
 // (its job is the repository's own variant, internal/infra's mixedStageAccounts).
 // Refusing an in-flight run there would be the cost ruling D2094 chose against —

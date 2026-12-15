@@ -79,15 +79,16 @@ var reporterCommands = map[string]string{
 	// publish and the repository's own root, and prints each as a step of its
 	// run rather than one row by hand — which is what keeps its siblings,
 	// whose write is one row each, in exemptAnswers below.
-	"project repos add": "project-repos-add",
-	"reaper":            "reaper",
-	"restore":           "restore",
-	"resume":            "resume",
-	"run":               "run",
-	"secrets rm":        "secrets-rm",
-	"secrets set":       "secrets-set",
-	"setup":             "setup",
-	"update":            "update",
+	"project lease break": "project-lease-break",
+	"project repos add":   "project-repos-add",
+	"reaper":              "reaper",
+	"restore":             "restore",
+	"resume":              "resume",
+	"run":                 "run",
+	"secrets rm":          "secrets-rm",
+	"secrets set":         "secrets-set",
+	"setup":               "setup",
+	"update":              "update",
 	// The workspace projects-and-users family (D2802, D1354): every write of it
 	// is a step of its own run -- the declaration in the workspace's own config,
 	// the roster node, the member's own roster and mirror, and the trail -- so
@@ -197,6 +198,7 @@ var exemptListings = map[string]exemptListing{
 	"plan graph":               {"a listing: a plan's tasks, their dependencies and their footprints, as a graph", true},
 	"plan status":              {"a listing: every plan's tasks, joined to the runs working on them", true},
 	"project clone-url ls":     {"a listing: the clone URL each repository of the project is given, table or document", true},
+	"project lease":            {"a listing: the update lease, its holder and its pins, as a line or a document", true},
 	"project policy show":      {"a listing: the published policy, which is the answer itself", true},
 	"project profile ls":       {"a listing: the project's run profiles, as a table or a document", true},
 	"project profile show":     {"a listing: one run profile, or every one, as a table or a document", true},
