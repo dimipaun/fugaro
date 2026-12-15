@@ -51,11 +51,10 @@ func TestARunEndsWithAFinalVerifyOfTheWholeRun(t *testing.T) {
 	}
 }
 
-// TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify is TV6's skip at the
-// run level (D3503). Since T4 the autofix's since record names the frozen base
-// rather than "", so TV6's chain no longer ends at it and the final verify runs
-// until T9 ends a chain at the frozen base; the test says so.
-func TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify(t *testing.T) {
+// TestTheReportedRunReusesItsSinceVerify is the #5505 run: one since record
+// from the frozen base on the commit the run ships, and no final verify. The
+// run records which verify it reused (F8).
+func TestTheReportedRunReusesItsSinceVerify(t *testing.T) {
 	cfg := gateCfg(t, "lint-fix", 1, `test -n "$FUGARO_VERIFY_BASE"`, "test -f fixed", "touch fixed")
 	h := newHarnessFiles(t, cfg, nil, gateFiles("lint-fix", lintFixRecipe))
 	var logs bytes.Buffer
@@ -71,20 +70,22 @@ func TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A since record now names the frozen base, so it ends no chain until T9
-	// accepts a chain that ends at the frozen base: the final verify runs.
-	ranFinal, sinceBased := false, false
+	reused := 0
 	for _, r := range records {
 		if r.Kind != verify.KindTest {
 			continue
 		}
-		ranFinal = ranFinal || r.Scope == verify.ScopeRun
-		sinceBased = sinceBased || (r.Scope == verify.ScopeSince && r.BaseSHA != nil && *r.BaseSHA != "")
+		if r.Scope == verify.ScopeRun {
+			t.Fatalf("a final verify ran: %+v", r)
+		}
+		if r.Scope == verify.ScopeSince && r.HeadSHA == rec.HeadSHA {
+			reused = r.N
+		}
 	}
-	if !ranFinal || !sinceBased {
-		t.Fatalf("final verify ran = %v, since record names the frozen base = %v, want both", ranFinal, sinceBased)
+	if reused == 0 || rec.FinalVerifyReused != reused {
+		t.Fatalf("final_verify_reused = %d, want %d, the since record on the final head", rec.FinalVerifyReused, reused)
 	}
-	if out := logs.String(); strings.Contains(out, "skipping the run's last verify") {
-		t.Fatalf("the log names a skip before T9:\n%s", out)
+	if out := logs.String(); !strings.Contains(out, "skipping the run's last verify") {
+		t.Fatalf("the log names no skip:\n%s", out)
 	}
 }
