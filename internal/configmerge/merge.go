@@ -178,13 +178,21 @@ func childPath(path []string, key string) []string {
 }
 
 // nodeText renders a value as one line, for a conflict or a change a person
-// reads. A side that does not hold the key is the empty string.
+// reads. A side that does not hold the key is the empty string, so a value a
+// side does hold is never the empty string: an explicit null (`a:`) renders as
+// null and an empty string (`a: ""`) as "".
 func nodeText(n *yaml.Node) string {
 	if n == nil {
 		return ""
 	}
 	if n.Kind == yaml.ScalarNode {
-		return n.Value
+		if n.Value != "" {
+			return n.Value
+		}
+		if n.Tag == "!!null" {
+			return "null"
+		}
+		return `""`
 	}
 	out, err := yaml.Marshal(n)
 	if err != nil {
