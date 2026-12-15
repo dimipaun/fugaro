@@ -16,7 +16,8 @@
      "internal/cli/project_job.go",
      "internal/cli/project_status.go",
      "internal/cli/project_status_test.go",
-     "internal/cli/repos_view.go"
+     "internal/cli/repos_view.go",
+     "docs/releases/*.md"
     ]
    }
   }
