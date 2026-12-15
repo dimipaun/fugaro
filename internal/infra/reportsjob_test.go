@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // reportsLocal is the local config the reports job's tests are about: one
@@ -351,13 +352,10 @@ func TestReportsJobNameIsNotAWorkflowJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{gcp.JobName(slug, "web"), gcp.CheckJobName(slug), gcp.SchedulerJobName(slug)} {
+	for _, name := range []string{testutil.JobNamed(slug, "web"), gcp.CheckJobName(slug), gcp.SchedulerJobName(slug)} {
 		if name == ReportsJobName {
 			t.Fatalf("a job of %s is named %q, the reports job's own name", slug, name)
 		}
-	}
-	if !strings.HasPrefix(gcp.JobName(slug, "web"), "fugaro-") {
-		t.Fatalf("a workflow job of %s is named %q, which does not carry the prefix the reports job is kept out of", slug, gcp.JobName(slug, "web"))
 	}
 	// The name's two constraints are one thing in the module too: its
 	// validation refuses a job that does not start with the prefix, and the

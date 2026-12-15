@@ -12,7 +12,6 @@ import (
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -20,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // update_access_test.go is the roles step of the converge (update_access.go,
@@ -1278,7 +1278,7 @@ func heldDefaultProfileRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 		t.Fatal(err)
 	}
 	vars, err := json.Marshal(map[string]any{"project_jobs": map[string]any{
-		gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", ""): map[string]any{"profile": projectpolicy.DefaultProfileName},
+		testutil.ProjectJobNamed(projectpolicy.DefaultProfileName, "github", ""): map[string]any{"profile": projectpolicy.DefaultProfileName},
 	}})
 	if err != nil {
 		t.Fatal(err)

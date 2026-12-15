@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -359,7 +358,7 @@ func TestRunMemoizesTheLayerReadThroughTheRealCommand(t *testing.T) {
 	isolateCache(t)
 	publishedLayer(t, f, "") // the default runs bucket name; no layer object needed
 	testutil.IsolateGit(t)
-	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")

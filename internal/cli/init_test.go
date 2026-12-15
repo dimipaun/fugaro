@@ -2002,7 +2002,7 @@ func grantBuildAccountFor(t *testing.T, sm *gcpfake.Secrets, secretID, email str
 func TestInitRefusesAProjectJobDeleteWhateverAllowDeleteNames(t *testing.T) {
 	r := newInitRig(t)
 	r.stateBucket()
-	mod := `module.project["` + gcp.ProjectJobName("standard", "github", "") + `"]`
+	mod := `module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"]`
 	job := mod + ".google_cloud_run_v2_job.this"
 	grant := mod + `.google_cloud_run_v2_job_iam_member.launcher["user:launcher@example.com"]`
 	r.setPlan(t, change(grant, "delete"), change(job, "delete", "create"))
@@ -2030,7 +2030,7 @@ func TestInitDefersAProjectJobDeleteWithARunInFlight(t *testing.T) {
 	const job = "fugaro-p-acme-standard-github-0123456789ab"
 	r := newInitRig(t)
 	r.stateBucket()
-	mod := `module.project["` + gcp.ProjectJobName("standard", "github", "") + `"]`
+	mod := `module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"]`
 	r.setPlan(t,
 		change(mod+`.google_cloud_run_v2_job_iam_member.launcher["user:launcher@example.com"]`, "delete"),
 		planChange{"address": mod + ".google_cloud_run_v2_job.this",

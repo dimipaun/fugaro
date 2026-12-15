@@ -11,10 +11,11 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // The jobs of acme-app's web and api workflows.
-var webJob, apiJob = JobName("acme-app", "web"), JobName("acme-app", "api")
+var webJob, apiJob = testutil.JobNamed("acme-app", "web"), testutil.JobNamed("acme-app", "api")
 
 // historyJob is the history job's own name (internal/infra.HistoryJob),
 // spelled rather than imported: this package's tests do not import
@@ -294,7 +295,7 @@ func TestListedExecutionsCarryTheirOwnRegion(t *testing.T) {
 	fr.AddJob(webJob, "4", "8Gi")
 	fr.AddJob(apiJob, "4", "8Gi")
 	for _, wf := range []string{"web", "api"} {
-		if _, err := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: wf, RunID: "20260927-10000" + wf[:1] + "-abcd", Job: JobName("acme-app", wf)}); err != nil {
+		if _, err := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: wf, RunID: "20260927-10000" + wf[:1] + "-abcd", Job: testutil.JobNamed("acme-app", wf)}); err != nil {
 			t.Fatal(err)
 		}
 	}

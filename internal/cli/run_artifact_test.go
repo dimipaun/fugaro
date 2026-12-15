@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/recipe"
@@ -178,7 +177,7 @@ func cloneCheckout(t *testing.T, f *cloudFixture, base, agentLines string, extra
 	f.appendConfig(t, "base_images: {base: "+base+"}\n")
 	testutil.IsolateGit(t)
 	other := mustSlug("github", "acme/other")
-	f.run.AddJob(gcp.JobName(other, "svc"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(other, "svc"), "2", "4Gi")
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")

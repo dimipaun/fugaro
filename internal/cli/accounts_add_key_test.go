@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/streams"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // accounts_add_key_test.go is `accounts add --type` for the two KEY
@@ -1511,7 +1512,7 @@ func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 		t.Errorf("profiles.standard.claude_accounts = %v, want no team-a: a key credential is not a run's Claude account token", lc.Profiles["standard"].ClaudeAccounts)
 	}
 	jobs := r.projectJobs(t)
-	if _, ok := jobs[gcp.ProjectJobName("standard", "github", "team-a")]; ok {
+	if _, ok := jobs[testutil.ProjectJobNamed("standard", "github", "team-a")]; ok {
 		t.Errorf("the job set carries a job for the key credential: jobs = %v", slices.Sorted(maps.Keys(jobs)))
 	}
 	for jobName, j := range jobs {

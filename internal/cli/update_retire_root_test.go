@@ -37,6 +37,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // The project's two repositories: the one the shared retire rig's fixtures are
@@ -342,7 +343,7 @@ func (r *enrolledRootsRig) stateObjects(t *testing.T, repo string) []string {
 // (internal/backend/gcp): the state the release behind left carries the names
 // the module was planned with, and a hand-built one would be the fixture's
 // opinion rather than the module's.
-func enrolledJobName(slug string) string      { return gcp.JobName(slug, "app") }
+func enrolledJobName(slug string) string      { return testutil.JobNamed(slug, "app") }
 func enrolledCheckJobName(slug string) string { return gcp.CheckJobName(slug) }
 
 // repoRootStateDoc is the repository root's state as the release behind wrote it

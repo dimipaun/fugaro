@@ -566,10 +566,10 @@ func (r *initRepoRig) bootstrap(t *testing.T) {
 		if ws.LegacyImage == "" {
 			t.Fatal("the fixture's local config has no legacy registry")
 		}
-		saID := gcp.ServiceAccountID(ws.Slug, name)
+		saID := testutil.ServiceAccountNamed(ws.Slug, name)
 		email := saID + "@" + initRepoProject + ".iam.gserviceaccount.com"
 		r.iam.AddServiceAccount(initRepoProject, email, gcp.LegacyJobSADisplayName(ws.Slug, name))
-		r.run.SetJob(gcp.JobName(ws.Slug, name),
+		r.run.SetJob(testutil.JobNamed(ws.Slug, name),
 			withLabels(managedLabels, gcp.LabelRepo, spec.Label, gcp.LabelWorkflow, name), ws.LegacyImage+":latest")
 		bucket = append(bucket, gcpfake.Binding{Role: "roles/storage.objectUser", Members: []string{"serviceAccount:" + email},
 			Condition: &gcpfake.IAMCondition{

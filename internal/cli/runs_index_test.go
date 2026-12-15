@@ -17,12 +17,12 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // indexFake is the run index a listing reads in these tests: the documents a
@@ -397,7 +397,7 @@ func TestRunsLsJoinsAnActiveRunOlderThanTheWindow(t *testing.T) {
 	// installation can be read for (backend.ActiveSince), and ten days makes the
 	// eight-day run below one that may still be going -- which the fixture's
 	// default, under the run cap, would not.
-	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 10*24*time.Hour)
+	f.run.SetJobTimeout(testutil.JobNamed(appSlug, "web"), 10*24*time.Hour)
 
 	// A run going since eight days ago -- a day past the seven-day window a
 	// listing with no --since is read for -- with the execution that launch
@@ -461,7 +461,7 @@ func TestStaleActiveEntryKeepsTheListingFloor(t *testing.T) {
 	// listing is read for are still on its first page.
 	old := at.Add(-30 * 24 * time.Hour)
 	for range 250 {
-		exec := f.run.Start(gcp.JobName(appSlug, "web"))
+		exec := f.run.Start(testutil.JobNamed(appSlug, "web"))
 		f.run.SetState(exec, backend.StateSucceeded)
 		f.run.SetCreated(exec, old)
 	}
@@ -526,7 +526,7 @@ func TestStaleActiveEntryIsNotAnInfraError(t *testing.T) {
 	// A run the index still carries as active a month after it started, whose
 	// execution the platform has deleted: its record names it, nothing holds it.
 	id := recentRunID(t, 30*24*time.Hour, "beef")
-	gone := backend.ExecID{GCPProject: f.run.Project, Region: f.run.Region, Job: gcp.JobName(appSlug, "web"), Name: "gone-1"}.String()
+	gone := backend.ExecID{GCPProject: f.run.Project, Region: f.run.Region, Job: testutil.JobNamed(appSlug, "web"), Name: "gone-1"}.String()
 	seedSharedRun(t, f, appSlug, "acme/app", id, gone)
 	writeRecord(t, f, id, &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web",
 		Status: runstore.StatusRunning, Execution: gone})

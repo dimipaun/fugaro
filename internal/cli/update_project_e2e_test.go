@@ -40,6 +40,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // The project's three repositories, all GitHub here so the one forge stands in
@@ -423,7 +424,7 @@ func pu2EntryList() []string {
 func deployPU2Job(t *testing.T, r *initRig, repo, image string) {
 	t.Helper()
 	slug, label := checkJobOwner(t, gitprov.KindGitHub, repo)
-	r.run.SetJob(gcp.JobName(slug, "web"), map[string]string{
+	r.run.SetJob(testutil.JobNamed(slug, "web"), map[string]string{
 		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "web",
 	}, image)
 }

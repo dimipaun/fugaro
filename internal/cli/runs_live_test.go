@@ -14,10 +14,10 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // liveWindow is the mixed window the live queries are judged on: a run whose
@@ -71,7 +71,7 @@ func seedLiveRun(t *testing.T, f *cloudFixture, id string, rec *runstore.Record,
 		// A run the runner got to is a run a launcher started: its launch.json
 		// and its record are both there, and the row's execution is the
 		// record's.
-		exec = startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+		exec = startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 		at, err := runstore.RunTime(id)
 		if err != nil {
 			t.Fatal(err)
@@ -336,7 +336,7 @@ func TestLiveSetListsWithinRunLifetime(t *testing.T) {
 	at := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	lsNow = func() time.Time { return at }
 	f := newCloudFixture(t)
-	job := gcp.JobName(appSlug, "web")
+	job := testutil.JobNamed(appSlug, "web")
 	// A month of terminal executions the live set has no business reading,
 	// started before the run that is going so the fake's newest-first order
 	// still puts the live one on the first page.

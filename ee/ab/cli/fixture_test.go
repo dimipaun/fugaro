@@ -17,7 +17,6 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/ee/ab"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	fcli "github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -25,6 +24,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/tier"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
@@ -86,7 +86,7 @@ func newABFixture(t *testing.T) *abFixture {
 		t.Fatal(err)
 	}
 	t.Setenv("FUGARO_CONFIG", path)
-	run.AddJob(gcp.JobName(abAppSlug, "web"), "4", "8Gi")
+	run.AddJob(testutil.JobNamed(abAppSlug, "web"), "4", "8Gi")
 	marker, err := json.Marshal(infra.ProjectMarker{Version: 1, Name: "aurora", GCPProject: "proj-1234"})
 	if err != nil {
 		t.Fatal(err)

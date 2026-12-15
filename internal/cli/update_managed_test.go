@@ -494,7 +494,7 @@ func TestUpdateManagedJobReplaceAppliesWithAWarning(t *testing.T) {
 // gateDeleteLeft — the left-for-you offers "fugaro update --allow-delete
 // <grant> --allow-delete <job>".
 func TestUpdateManagedProjectJobRemovalLeavesNoCommand(t *testing.T) {
-	mod := `module.project["` + gcp.ProjectJobName("standard", "github", "") + `"]`
+	mod := `module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"]`
 	grant := mod + `.google_cloud_run_v2_job_iam_member.launcher["user:launcher@example.com"]`
 	job := mod + ".google_cloud_run_v2_job.this"
 	removal := func(address, typ string, actions ...string) planChange {

@@ -256,7 +256,7 @@ func (r *liveRig) checkCaps(ctx context.Context) time.Duration {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := "projects/" + liveProject + "/locations/" + liveRegion + "/jobs/" + gcp.JobName(r.slug, liveWorkflow)
+	job := "projects/" + liveProject + "/locations/" + liveRegion + "/jobs/" + testutil.JobNamed(r.slug, liveWorkflow)
 	j, err := svc.Projects.Locations.Jobs.Get(job).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("reading the sandbox job %s: %v", job, err)
@@ -1081,7 +1081,7 @@ func (r *liveRig) checkExecutionTimeout(ctx context.Context, execution string) {
 	}
 	name := execution
 	if !strings.HasPrefix(name, "projects/") {
-		name = "projects/" + liveProject + "/locations/" + liveRegion + "/jobs/" + gcp.JobName(r.slug, liveWorkflow) + "/executions/" + name
+		name = "projects/" + liveProject + "/locations/" + liveRegion + "/jobs/" + testutil.JobNamed(r.slug, liveWorkflow) + "/executions/" + name
 	}
 	x, err := svc.Projects.Locations.Jobs.Executions.Get(name).Context(ctx).Do()
 	if err != nil {

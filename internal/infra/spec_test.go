@@ -26,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden tfvars under internal/infra/testdata")
@@ -150,7 +151,7 @@ func legacyM5Spec(t *testing.T, in Inputs, checked ...string) RepoSpec {
 	// carries none (J5d-b9), and the readers that still name the job of an
 	// installation a release behind read it off the fixture.
 	for name, ws := range rs.Workflows {
-		ws.Job = gcp.JobName(rs.Slug, name)
+		ws.Job = testutil.JobNamed(rs.Slug, name)
 		rs.Workflows[name] = ws
 	}
 	return rs

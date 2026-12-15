@@ -937,10 +937,9 @@ func TestOriginStateFixtureShape(t *testing.T) {
 	if !slices.Equal(containers, want) {
 		t.Errorf("containers = %v, want %v", containers, want)
 	}
-	// The retired variant's job name is the one the spec derives for it, so
-	// the fixture is the origin's real name rather than a placeholder.
-	if got := gcp.JobName("acme/webapp", "go_bmb"); !strings.Contains(string(raw), got) {
-		t.Errorf("no resource in the fixture state is named %s (the spec's own derived name)", got)
+	// The origin's real job name, not a placeholder.
+	if got := "fugaro-acme-webapp-go-bmb-56f1e9f74859"; !strings.Contains(string(raw), got) {
+		t.Errorf("no resource in the fixture state is named %s", got)
 	}
 }
 
