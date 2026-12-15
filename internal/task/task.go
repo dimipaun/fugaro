@@ -1880,7 +1880,9 @@ func (s *Spec) Validate() error {
 	}
 	anyFollowUp := s.Branch != "" || s.PR != 0 || s.PreviousRun != ""
 	allFollowUp := s.Branch != "" && s.PR > 0 && s.PreviousRun != ""
-	if anyFollowUp && !allFollowUp {
+	// A pause taken before its pull request existed resumes on its branch alone.
+	resumeNoPR := s.Resumes != "" && s.Branch != "" && s.PR == 0 && s.PreviousRun != ""
+	if anyFollowUp && !allFollowUp && !resumeNoPR {
 		bad("task spec: branch, pr and previous_run must be set together")
 	}
 	anyReview := s.ReviewPRs != nil
@@ -2073,8 +2075,8 @@ func (s *Spec) Validate() error {
 	// name the same run. A task that named one run for the chain and another
 	// for the pause would continue one run's budget while reading another
 	// run's work, which no launcher may write and no run may act on.
-	if s.Resumes != "" && !allFollowUp {
-		bad("task spec: resumes needs branch, pr and previous_run: a resumed run continues the paused run's chain on the pull request it paused on")
+	if s.Resumes != "" && !allFollowUp && !resumeNoPR {
+		bad("task spec: resumes needs branch and previous_run: a resumed run continues the paused run's chain on its branch")
 	}
 	if s.Resumes != "" && s.Resumes != s.PreviousRun {
 		bad("task spec: resumes names %q and previous_run names %q; a resumed run picks up the pause of the run it continues", s.Resumes, s.PreviousRun)
