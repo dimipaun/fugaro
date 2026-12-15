@@ -110,7 +110,7 @@ func TestBaseValidationOnABareRun(t *testing.T) {
 	newRun := func(ref string) *run {
 		return &run{
 			d:    Deps{Log: slog.New(slog.DiscardHandler)},
-			spec: &task.Spec{Ref: ref},
+			spec: &task.Spec{Ref: ref, PR: 1},
 			cfg:  &config.Config{Git: config.Git{BaseBranch: "main"}},
 		}
 	}
