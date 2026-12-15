@@ -123,6 +123,10 @@ type reposEnrolment struct {
 	// from it, because its fugaro.yaml is where its workflows and its base
 	// branch come from and a job is deployed from one (D2401).
 	checkout string
+	// remote is the repository's fugaro.yaml read from its remote when this
+	// machine holds no checkout of it: a repository on the project's shared
+	// jobs has nothing to deploy from one (project_enroll_remote.go).
+	remote *repoView
 	// anchor is the gcp_project line that checkout's own fugaro.yaml lacks, as
 	// the read prepared it: the plan prints the line, and the write offers it
 	// through writeAnchor's own gate (R8). nil when there is nothing to offer —
@@ -238,19 +242,21 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	// workflow list, its base branch, its image — is read out of it, and
 	// because the one refusal this raises has to name the fixing command
 	// before a person reads a plan built from half of it (D2401).
+	var provider string
 	if plan.checkout = checkoutRoot(ctx, ownerName); plan.checkout == "" {
-		return plan, userErr("cannot read %s here: this command enrols a repository from its own checkout — its fugaro.yaml is where its workflows and its base branch come from, and its job set is deployed from there too. Run it from a checkout of %s, or write the allow-list entry alone with `fugaro project repos add %s --allow-list-only`",
-			pluginwire.Printable(ownerName), pluginwire.Printable(ownerName), ownerName)
-	}
-	if plan.starterPR, err = enrolOpenStarter(ctx, out, lc, ownerName, plan.checkout, plan.entryNow, plan.entryKnown); err != nil {
-		return plan, err
-	}
-	if plan.starterPR != "" {
-		return plan, nil
-	}
-	provider, err := reposEnrolmentProvider(ctx, ownerName, plan.entryNow, plan.entryKnown)
-	if err != nil {
-		return plan, err
+		if plan.remote, provider, err = reposEnrolmentRemote(ctx, lc, db, arg, ownerName, plan.entryNow, plan.entryKnown); err != nil {
+			return plan, err
+		}
+	} else {
+		if plan.starterPR, err = enrolOpenStarter(ctx, out, lc, ownerName, plan.checkout, plan.entryNow, plan.entryKnown); err != nil {
+			return plan, err
+		}
+		if plan.starterPR != "" {
+			return plan, nil
+		}
+		if provider, err = reposEnrolmentProvider(ctx, ownerName, plan.entryNow, plan.entryKnown); err != nil {
+			return plan, err
+		}
 	}
 	plan.provider = provider
 	canonical, err := projectpolicy.Canonical(provider, ownerName)
@@ -268,7 +274,7 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	// repository made of": its workflows with the catalog entry each runs, its
 	// base branch, its image and its accounts. See reposEnrolmentRow for why
 	// it is built by reposViewRowOf rather than by newReposView.
-	row, allow, err := reposEnrolmentRow(ctx, lc, db, canonical, plan.localKey)
+	row, allow, err := reposEnrolmentRow(ctx, lc, db, canonical, plan.localKey, plan.remote)
 	if err != nil {
 		return plan, err
 	}
@@ -278,7 +284,7 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	// rather than letting the plan show a job that serves nothing.
 	if len(row.Workflows) == 0 {
 		return plan, userErr("cannot read %s's workflow list, and nothing here guesses one: it is the repository's own selection (fugaro.yaml, workflows:), read out of the checkout at %s. Add one to that file and run this again, or write the allow-list entry alone with `fugaro project repos add %s --allow-list-only`",
-			pluginwire.Printable(ownerName), safetext.Field(plan.checkout), ownerName)
+			pluginwire.Printable(ownerName), safetext.Field(plan.source()), ownerName)
 	}
 	// A workflow whose image the resolver refused is a refusal and not a
 	// warning (D2401): what a run of it would be is a question nothing here
@@ -293,6 +299,9 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	// no source at all (reposViewWorkflowOf), so a branch on it would answer
 	// "the map" for every refusal, including the repository's own pin.
 	_, defs, _ := reposViewWorkflowDefs(ctx, lc, plan.localKey)
+	if plan.remote != nil {
+		defs = plan.remote.Cfg.Workflows
+	}
 	for _, w := range row.Workflows {
 		if w.State == "" {
 			continue
@@ -328,6 +337,10 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	// The anchor last of the reads, and before the plan: it is the one write
 	// this command makes into the checkout it stands in, and a file it may not
 	// edit refuses here, before a person has answered for the enrolment.
+	if plan.remote != nil {
+		plan.anchorNote = reposEnrolmentRemoteAnchor(lc, plan.remote)
+		return plan, nil
+	}
 	if plan.anchor, plan.anchorNote, err = reposEnrolmentAnchor(lc, plan.checkout); err != nil {
 		return plan, err
 	}
@@ -381,10 +394,13 @@ func reposEnrolmentAnchor(lc *localcfg.Config, checkout string) (*anchorEdit, st
 // operator's name otherwise — which is exactly the key the entry about to be
 // written is stored under — so the checkout's fugaro.yaml and its base branch
 // are read from the same place `ls` reads them.
-func reposEnrolmentRow(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, canonical, localKey string) (reposViewRepo, reposViewAllow, error) {
+func reposEnrolmentRow(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, canonical, localKey string, remote *repoView) (reposViewRepo, reposViewAllow, error) {
 	allow, cat, imap, projectBase, err := reposViewAllowOf(ctx, lc, db)
 	if err != nil {
 		return reposViewRepo{}, reposViewAllow{}, err
+	}
+	if remote != nil {
+		return reposViewRowWith(lc, cat, imap, projectBase, canonical, localKey, allow, remoteRowSource(remote)), allow, nil
 	}
 	return reposViewRowOf(ctx, lc, cat, imap, projectBase, canonical, localKey, allow), allow, nil
 }
@@ -792,12 +808,12 @@ func allowStepWhy(have []string, canonical string) string {
 func reposEnrolmentPlan(w io.Writer, lc *localcfg.Config, plan reposEnrolment) {
 	fmt.Fprintf(w, "enrolling %s in project %s: this will change\n", pluginwire.Printable(plan.canonical), pluginwire.Printable(lc.Name))
 	lines := []string{
-		"the repository's own fugaro.yaml: read for its workflows (" + enrolListLine(workflowNames(plan.row)) + ") and its base branch (" + safetext.Field(plan.row.BaseBranch) + "), and written only for the anchor line, through the gate, in that repository's own checkout",
+		plan.yamlLine(),
 		"project config: " + plan.entryWhy,
 		"project config: " + plan.imageWhy,
 		"allow-list: " + plan.allowWhy,
 		"publish: the policy node " + projectpolicy.PathShared() + ", from this machine's config (fugaro update's policy stage)",
-		"job: the repository's job set and its roles/run.invoker grant on the credentials service, from the checkout at " + safetext.Field(plan.checkout),
+		plan.jobLine(),
 	}
 	// The anchor line sits under the step that writes it: the first step writes
 	// one thing, and a plan that said only "the anchor line" would leave a
@@ -854,6 +870,9 @@ func workflowNames(row reposViewRepo) []string {
 // happen would be asking about a run this invocation does not make.
 func reposEnrolmentWhat(lc *localcfg.Config, plan reposEnrolment, noApply bool) string {
 	tail := "publish the node from this machine's config, and converge and deploy its own root"
+	if plan.remote != nil {
+		tail = "publish the node from this machine's config, and converge the project's jobs"
+	}
 	if noApply {
 		tail = "and save the publish of the node and the deploy of its own root for fugaro apply to run later"
 	}
@@ -905,6 +924,10 @@ func reposEnrolmentApply(ctx context.Context, cmd *cobra.Command, o *projectRepo
 	names, err := chainSteps(reposEnrolmentChanges())
 	if err != nil {
 		return err
+	}
+	if plan.remote != nil {
+		// The Repository stage deploys a checkout's own root: owed by no one here.
+		names = slices.DeleteFunc(names, func(n string) bool { return n == initflow.Repository })
 	}
 	queued, err := chainSave(after, reposEnrolmentChanges(), names)
 	if err != nil {
@@ -1057,7 +1080,7 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 		return err
 	}
 	defer env.Close()
-	stages, err := reposEnrolmentRunStages(ctx, cmd, run, lc, plan.path, plan.old)
+	stages, err := reposEnrolmentRunStages(ctx, cmd, run, lc, plan.path, plan.old, plan.remote != nil)
 	if err != nil {
 		// The steps this command wrote to the record are still owed, every one of
 		// them, and the sentence that finishes them goes beside the stage's own
@@ -1066,7 +1089,9 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 		applyKeptLine(cmd.OutOrStdout(), names)
 		return err
 	}
-	if err := reposEnrolmentDeployed(plan, stages); err != nil {
+	if plan.remote != nil {
+		// Nothing is deployed from a checkout there is none of.
+	} else if err := reposEnrolmentDeployed(plan, stages); err != nil {
 		applyKeptLine(cmd.OutOrStdout(), names)
 		return err
 	}
@@ -1102,6 +1127,9 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 // already, or the plan's own note said why it is not.
 func reposEnrolmentAnchorWrite(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, plan reposEnrolment) error {
 	out := cmd.OutOrStdout()
+	if plan.remote != nil {
+		return nil
+	}
 	a, _, err := reposEnrolmentAnchor(lc, plan.checkout)
 	if err != nil || a == nil {
 		return err
@@ -1177,7 +1205,7 @@ func reposEnrolmentDeployed(plan reposEnrolment, stages map[string]initflow.Stag
 // pointed at stderr for the length of the run, so a stage that prints to
 // cmd.OutOrStdout() directly — the policy stage's diff — cannot land on the
 // answer.
-func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old []byte) (map[string]initflow.StageResult, error) {
+func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
 	o := &initOptions{door: "project repos add", yes: true, nonInteractive: true, asJSON: true, noBuild: true}
 	r := newInitRun(cmd, o)
 	// The caller's account, not a second one (CL7a): the stages print one line
@@ -1211,7 +1239,7 @@ func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepR
 	// three of the six this command accounts for, and the closing line is
 	// printed where this command's own run ends.
 	opts.ReportBorrowed = true
-	res, err := e.r.runStages(ctx, reposEnrolmentStageList(e), opts)
+	res, err := e.r.runStages(ctx, reposEnrolmentStageList(e, noCheckout), opts)
 	cmd.SetOut(answer)
 	if err != nil {
 		return nil, userErr("%v", err)
@@ -1238,8 +1266,12 @@ func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepR
 // repository with none was refused before the plan was printed (D2401), so by
 // the time this list is built the checkout this command runs from is the one
 // that stage converges.
-func reposEnrolmentStageList(e *initEngine) []initflow.Stage {
-	stages, _ := stagesNamed(e, initflow.Policy, initflow.Installation, initflow.Repository)
+func reposEnrolmentStageList(e *initEngine, noCheckout bool) []initflow.Stage {
+	names := []string{initflow.Policy, initflow.Installation, initflow.Repository}
+	if noCheckout {
+		names = names[:2]
+	}
+	stages, _ := stagesNamed(e, names...)
 	return stages
 }
 
@@ -1248,7 +1280,7 @@ func reposEnrolmentStageList(e *initEngine) []initflow.Stage {
 func reposEnrolmentReport(cmd *cobra.Command, lc *localcfg.Config, plan reposEnrolment, stages map[string]initflow.StageResult) {
 	w := cmd.OutOrStdout()
 	row := func(label, value string) { fmt.Fprintf(w, "%-12s%s\n", label, value) }
-	row("fugaro.yaml", "read from "+safetext.Field(plan.checkout)+": workflows "+enrolListLine(workflowNames(plan.row))+", base branch "+safetext.Field(plan.row.BaseBranch))
+	row("fugaro.yaml", "read from "+safetext.Field(plan.source())+": workflows "+enrolListLine(workflowNames(plan.row))+", base branch "+safetext.Field(plan.row.BaseBranch))
 	row("local config", plan.entryWhy)
 	row("image map", plan.imageWhy)
 	row("allow-list", plan.allowWhy)
@@ -1258,9 +1290,11 @@ func reposEnrolmentReport(cmd *cobra.Command, lc *localcfg.Config, plan reposEnr
 	row("job", enrolStageLine(stages[initflow.Installation], func() string {
 		return "the project's job set (fugaro update's installation stage)"
 	}))
-	row("repository", enrolStageLine(stages[initflow.Repository], func() string {
-		return "the checkout's own root was converged and deployed"
-	}))
+	if plan.remote == nil {
+		row("repository", enrolStageLine(stages[initflow.Repository], func() string {
+			return "the checkout's own root was converged and deployed"
+		}))
+	}
 	if plan.imageEntry != "" {
 		fmt.Fprintf(w, "enrolled %s in project %s: the one step left is the first image build — `fugaro image build %s` — and then fugaro run --repo %s is ready\n",
 			pluginwire.Printable(plan.canonical), pluginwire.Printable(lc.Name), pluginwire.Printable(plan.imageEntry), plan.canonical)

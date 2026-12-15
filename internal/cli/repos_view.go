@@ -612,6 +612,32 @@ func reposViewRowNames(allow reposViewAllow, keys map[string]string) []string {
 // versioned document the console reads, with no state sentence to say what the
 // empty string meant.
 func reposViewRowOf(ctx context.Context, lc *localcfg.Config, cat *config.Catalog, imap imageMapping, projectBase, canonical, localKey string, allow reposViewAllow) reposViewRepo {
+	return reposViewRowWith(lc, cat, imap, projectBase, canonical, localKey, allow, reposViewRowFile(ctx, lc, localKey))
+}
+
+// reposViewRowFile is what the checkout's fugaro.yaml gives a row, or what
+// this machine's config names where it holds no checkout.
+func reposViewRowFile(ctx context.Context, lc *localcfg.Config, localKey string) reposViewRowSource {
+	src := reposViewRowSource{}
+	if localKey == "" {
+		return src
+	}
+	src.names, src.defs, _ = reposViewWorkflowDefs(ctx, lc, localKey)
+	src.file, src.fileSets = checkoutBaseBranch(ctx, localKey)
+	return src
+}
+
+// reposViewRowSource is what a row reads off the repository's own fugaro.yaml:
+// its workflows and its base branch. A checkout gives it, and so does a read of
+// the repository's remote (project_enroll_remote.go).
+type reposViewRowSource struct {
+	names    []string
+	defs     map[string]config.Workflow
+	file     string
+	fileSets bool
+}
+
+func reposViewRowWith(lc *localcfg.Config, cat *config.Catalog, imap imageMapping, projectBase, canonical, localKey string, allow reposViewAllow, src reposViewRowSource) reposViewRepo {
 	row := reposViewRepo{
 		Canonical: canonical,
 		Provider:  providerOf(canonical),
@@ -627,11 +653,7 @@ func reposViewRowOf(ctx context.Context, lc *localcfg.Config, cat *config.Catalo
 	// checkoutRoot canonicalises the name a launch writes against origin's, and
 	// a repository this machine holds no entry for is one no launch of its names
 	// here.
-	file, fileSets := "", false
-	if localKey != "" {
-		file, fileSets = checkoutBaseBranch(ctx, localKey)
-	}
-	row.BaseBranch, _ = config.EffectiveBaseBranch(file, fileSets, repoBranch, projectBase)
+	row.BaseBranch, _ = config.EffectiveBaseBranch(src.file, src.fileSets, repoBranch, projectBase)
 
 	// The workflows are the checkout's where this machine has one: image_name:
 	// and needs: live in the repository's own fugaro.yaml, which is the file
@@ -645,9 +667,8 @@ func reposViewRowOf(ctx context.Context, lc *localcfg.Config, cat *config.Catalo
 	// turns it into the repo_images key — a "github/acme/app" handed in as
 	// Canonical would read as an owner called "github/acme" and find no mapping.
 	localName := reposViewLocalNameOf(canonical, localKey)
-	names, defs, _ := reposViewWorkflowDefs(ctx, lc, localKey)
-	for _, name := range names {
-		row.Workflows = append(row.Workflows, reposViewWorkflowOf(lc, cat, imap, localName, row.Provider, name, defs[name]))
+	for _, name := range src.names {
+		row.Workflows = append(row.Workflows, reposViewWorkflowOf(lc, cat, imap, localName, row.Provider, name, src.defs[name]))
 	}
 	// The row names one image, and it is the repository's job's: the first
 	// workflow by name where the repository states any, and the project's own
