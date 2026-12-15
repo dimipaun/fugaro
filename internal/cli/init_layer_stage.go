@@ -415,7 +415,10 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 		// the published object descends from, and publishing would replace a
 		// layer this machine cannot account for. The owner decides, and the
 		// remedy is the re-seed, not this file's bytes.
-		if hasRecord && recorded != gen {
+		//
+		// Only where the backend keeps no generations (gen 0): where it does,
+		// the publish merges against the recorded one (D4091).
+		if hasRecord && recorded != gen && gen == 0 {
 			p.stale = &layerGenerationState{recorded: p.recorded, published: gen}
 			break
 		}
@@ -779,12 +782,14 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	}
 	defer b.Close()
 	at := &layerAt{old: p.published, gen: p.gen, exists: p.pubExists}
-	rec := layerRecord{path: p.configPath, lc: p.lc}
+	rec := layerRecord{path: p.configPath, lc: p.lc, file: p.path, resolve: s.e.r.o.layerMerge}
 	confirm := func() error { return s.e.r.asking(func() error { return s.confirmWrite(p.lc, env, layerPublishWhat) }) }
 	gen, err := publishLayer(ctx, w, b, p.l, false, at, rec, confirm)
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
+	// A merge wrote the layer back into the file: what Verify reads back is it.
+	p.local = p.l.Raw
 	// The object write has landed: what is left is the fan-out, and a record
 	// claims the document every repository of the project resolves against.
 	s.published = true
