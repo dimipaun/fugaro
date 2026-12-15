@@ -377,7 +377,6 @@ func TestSetupSkillLinksMultiModelAndStatesEnforce(t *testing.T) {
 		"per-run cap",
 		"merge it, then run setup, then set the key",
 		"every repository",
-		"`fugaro models provider set --allow-data-to`",
 	} {
 		if !strings.Contains(topic, want) {
 			t.Errorf("decisions.md's `agent.models` topic never says %q: a provider coder needs the guide, the gateway in enforce mode and the ordering before it is picked", want)
@@ -404,6 +403,63 @@ func TestSetupSkillLinksMultiModelAndStatesEnforce(t *testing.T) {
 	const block = "```bash user-runs\nfugaro setup\nfugaro secrets set openrouter-api-key\n```"
 	if !strings.Contains(topic, block) {
 		t.Errorf("decisions.md's `agent.models` topic does not put the lint-allowed commands in a user-runs block:\nwant %q", block)
+	}
+}
+
+// removedListForms matches the commands and flags retire-allow-data-to removed;
+// `secrets set --allow-data-to` stays valid for non-model secrets (D4210).
+var removedListForms = regexp.MustCompile("fugaro accounts (allow|deny)\\b|accounts (allow|deny) |accounts (add|pool ls)[^\\n`]*(--allow-data-to|--repos)|models provider set[^\\n`]*--allow-data-to|An account's reach is its own")
+
+func TestRemovedListFormsPattern(t *testing.T) {
+	for _, bad := range []string{
+		"fugaro accounts allow NAME owner/name",
+		"run `fugaro accounts deny NAME owner/name`",
+		"fugaro accounts add NAME --allow-data-to owner/name",
+		"fugaro models provider set X --allow-data-to owner/name",
+		"An account's reach is its own list",
+	} {
+		if !removedListForms.MatchString(bad) {
+			t.Errorf("pattern misses the removed form %q", bad)
+		}
+	}
+	if removedListForms.MatchString("fugaro secrets set X --allow-data-to owner/name") {
+		t.Error("pattern flags `secrets set --allow-data-to`, which stays valid")
+	}
+}
+
+// TestSkillsStateCredentialsCarryNoRepositoryList (retire-allow-data-to S2):
+// no skill file states a removed list form, and the files that explain a
+// credential's reach say it has no list (D4200) and only the owner adds one (D4205).
+func TestSkillsStateCredentialsCarryNoRepositoryList(t *testing.T) {
+	files := map[string]string{}
+	err := filepath.WalkDir("skills", func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".md") {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		files[filepath.ToSlash(p)] = string(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range files {
+		if m := removedListForms.FindString(body); m != "" {
+			t.Errorf("%s still states the removed form %q: credentials carry no repository list", name, m)
+		}
+	}
+	for p, wants := range map[string][]string{
+		"skills/setup/reference/decisions.md":  {"carries no repository list", "`allow_repos` admits"},
+		"skills/setup/SKILL.md":                {"serves every repository the project's `allow_repos` admits"},
+		"skills/setup/reference/managed.md":    {"has no list to bound it", "(D4205)"},
+		"skills/working/reference/repos.md":    {"carries no repository list", "`allow_repos` admits", "(D4200)"},
+		"skills/working/reference/diagnose.md": {"Accounts carry no list (D4200)", "(D4205)"},
+	} {
+		for _, want := range wants {
+			if !strings.Contains(files[p], want) {
+				t.Errorf("%s never says %q", p, want)
+			}
+		}
 	}
 }
 

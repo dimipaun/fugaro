@@ -597,14 +597,14 @@ func TestUpdateConvergesPreviousInstallation(t *testing.T) {
 			t.Errorf("after fugaro update, credentials holds no %s: %+v", name, written.Credentials)
 		}
 	}
-	// The grant is the account's and stays its own: the account entry is still
-	// in the file (nothing here removes one), so deriving a credential for a
-	// narrowed account takes no reach from anyone, and the readers that decide
-	// egress — the policy node's allow_repos, doctor, the reach of a secret —
-	// read exactly what they read before.
+	// The account entry stays and its list goes: an account serves every
+	// admitted repository, so update strips what the release behind wrote.
 	for _, name := range []string{"team-a", "team-b"} {
-		if allow := written.ClaudeAccounts[name].AllowDataTo; !slices.Equal(allow, []string{"dimipaun/fugaro"}) {
-			t.Errorf("after fugaro update, claude_accounts.%s.allow_data_to = %v, want the repositories it admitted before", name, allow)
+		acct, ok := written.ClaudeAccounts[name]
+		if !ok {
+			t.Errorf("after fugaro update, claude_accounts.%s is gone", name)
+		} else if len(acct.AllowDataTo) != 0 {
+			t.Errorf("after fugaro update, claude_accounts.%s.allow_data_to = %v, want it stripped", name, acct.AllowDataTo)
 		}
 	}
 	got := resolveCrafts(t, written)

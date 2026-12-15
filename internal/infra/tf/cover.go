@@ -502,7 +502,7 @@ var grantRules = map[string]map[string]who{
 		// (gcp.CatalogReadCondition) and this account's title, which is what
 		// catalogReadGrant reads. A repository's build could not rewrite a
 		// definition before this bit existed, and the identity cannot either.
-		"roles/storage.objectViewer": toPeople | toAccounts | toCoordinator | toIntake | toReports | toLicence | toOrchestrator | toBuildIdentity,
+		"roles/storage.objectViewer": toPeople | toAccounts | toCoordinator | toIntake | toReports | toLicence | toOrchestrator | toBuildIdentity | toCredentials,
 		// objectCreator's toBuildIdentity is the downloads mirror a catalog
 		// build writes (R3, D4072): the build identity creates the copy of a
 		// pinned download it did not find at mirror/<alg>/<hex>, and reads it
@@ -1923,8 +1923,9 @@ func (c Cover) mcpauthStoreGrant(rc ResourceChange) string {
 // condition.
 func (c Cover) credentialsRunsBucketGrant(rc ResourceChange) string {
 	ch := rc.Change
-	if role := str(ch.After["role"]); role != "roles/storage.objectAdmin" {
-		return "grants the credentials service's account " + role + " on a bucket, and D3613 gives it roles/storage.objectAdmin on the runs bucket alone"
+	role := str(ch.After["role"])
+	if role != "roles/storage.objectAdmin" && role != "roles/storage.objectViewer" {
+		return "grants the credentials service's account " + role + " on a bucket, and D3613 gives it roles/storage.objectAdmin on the runs bucket alone, plus objectViewer on the two config documents"
 	}
 	b := str(ch.After["bucket"])
 	if !slices.Contains(c.Buckets, b) {
@@ -1937,10 +1938,23 @@ func (c Cover) credentialsRunsBucketGrant(rc ResourceChange) string {
 	if len(conds) != 1 {
 		return "grants the credentials service's account its runs bucket role under " + strconv.Itoa(len(conds)) + " conditions, and the module sets one: the four run roots, so the account reaches nothing else of the bucket"
 	}
-	if got, want := str(conds[0]["expression"]), CredentialsRunsCondition(b); got != want {
-		return "grants the credentials service's account its runs bucket role under the condition\n" + got + "\nwant the four run roots and no repository, the boundary token's own cut being elsewhere:\n" + want
+	got, want := str(conds[0]["expression"]), CredentialsRunsCondition(b)
+	if role == "roles/storage.objectViewer" {
+		want = CredentialsConfigCondition(b)
+	}
+	if got != want {
+		return "grants the credentials service's account its runs bucket role under the condition\n" + got + "\nwant exactly:\n" + want
 	}
 	return ""
+}
+
+// CredentialsConfigCondition is the one expression of the account's
+// objectViewer grant (credentials.tf's credentials_config_condition): the two
+// published config documents by exact object name, no list half and no prefix,
+// so the grant reads those two objects and nothing else under fugaro/.
+func CredentialsConfigCondition(bucket string) string {
+	pre := `resource.name == "projects/_/buckets/` + bucket + `/objects/fugaro/`
+	return pre + `project-layer.yaml" || ` + pre + `project-config.yaml"`
 }
 
 // CredentialsRunsCondition is the one expression the credentials service's

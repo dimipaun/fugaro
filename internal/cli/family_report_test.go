@@ -398,7 +398,7 @@ func TestAccountsAddDefaultIsShort(t *testing.T) {
 	noisyTerraform(t, r.initRig)
 	ownerAtTheTerminal(t)
 	plainAccount(t)
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, errOut := r.add(t, "team-a")
 	lines := reportLines(errOut)
 	for _, stage := range []string{"policy", "installation", "repository"} {
 		familyStageLine(t, lines, stage)
@@ -482,7 +482,7 @@ func TestAccountsAddClosesOnItsOwnStepsAndNotTheLoops(t *testing.T) {
 	cmd.SetIn(strings.NewReader(addToken() + "\n"))
 	cmd.SetOut(&both)
 	cmd.SetErr(&both)
-	cmd.SetArgs(NormalizeArgs([]string{"accounts", "add", "team-a", "--repos", "owner/repo-a"}))
+	cmd.SetArgs(NormalizeArgs([]string{"accounts", "add", "team-a"}))
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("accounts add team-a: %v\n%s", err, both.String())
 	}
@@ -506,7 +506,7 @@ func TestAccountsAddWritesALog(t *testing.T) {
 	r := newAddRig(t)
 	noisyTerraform(t, r.initRig)
 	ownerAtTheTerminal(t)
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, errOut := r.add(t, "team-a")
 	log := familyLog(t, "accounts-add")
 	if !strings.Contains(log, convergeNoise) {
 		t.Errorf("the log does not hold the run's own output:\n%s", log)
@@ -533,7 +533,7 @@ func TestAccountsAddLogHoldsNoValueTheRunRead(t *testing.T) {
 	r.script["apply"] = map[string]any{"exit": 0, "stdout": echo + convergeNoise + "\n"}
 	r.save(t)
 
-	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+	out, errOut := r.add(t, "team-a")
 	log := familyLog(t, "accounts-add")
 	if !strings.Contains(log, convergeNoise) {
 		t.Fatalf("the run's own output is not in the log at all, so this test proves nothing:\n%s", log)
@@ -552,7 +552,7 @@ func TestAccountsRmDefaultIsShort(t *testing.T) {
 	r := newAddRig(t)
 	ownerAtTheTerminal(t)
 	plainAccount(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
 	if err != nil {
 		t.Fatalf("%v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
@@ -575,7 +575,7 @@ func TestAccountsRmDefaultIsShort(t *testing.T) {
 func TestAccountsRmWritesALog(t *testing.T) {
 	isolateState(t)
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	noisyTerraform(t, r.initRig)
 	if _, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard"); err != nil {
 		t.Fatal(err)

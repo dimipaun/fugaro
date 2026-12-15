@@ -23,6 +23,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,8 +156,10 @@ func TestNoTieUpdateConvergesTheTiedInstallation(t *testing.T) {
 	if !ok {
 		t.Fatalf("the update took the account off the node: the run in flight is launched against it, and the reach is the account's own record's\n%s", out)
 	}
-	if got := acct.Reach(); len(got) != 1 || got[0] != "github/acme/app" {
-		t.Errorf("accounts.ops reads as %v after the update, want the account's own repository: the run in flight keeps the account it was launched against", got)
+	// Reach is every enrolled repository since retire-allow-data-to A1 (D4206),
+	// so it still includes the run's own.
+	if got := acct.Reach(); !slices.Contains(got, "github/acme/app") {
+		t.Errorf("accounts.ops reads as %v after the update, want it to include the run's repository: the run in flight keeps the account it was launched against", got)
 	}
 	if !strings.Contains(out, "1 run in flight") {
 		t.Errorf("the update did not name the run it applied beside:\n%s", out)

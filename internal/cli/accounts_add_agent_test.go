@@ -5,7 +5,6 @@ package cli
 //fugaro:labels accounts
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -44,7 +43,7 @@ func TestAccountsAddRefusesInAnAgentSession(t *testing.T) {
 		before := readFileString(t, path)
 		t.Setenv(accountsAddAgent, "1")
 
-		out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "acme/app")
+		out, _, err := executeStdin(t, "", "accounts", "add", "team-a")
 		if err == nil {
 			t.Fatalf("the command wrote on a project that is not managed:\n%s", out)
 		}
@@ -64,7 +63,7 @@ func TestAccountsAddRefusesInAnAgentSession(t *testing.T) {
 			before := readFileString(t, r.cfg)
 			t.Setenv(marker, "1")
 
-			out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+			out, _, err := executeStdin(t, "", "accounts", "add", "team-a")
 			if err == nil {
 				t.Fatal("the command wrote in a coding agent's session")
 			}
@@ -102,7 +101,7 @@ func rotationLocal(t *testing.T) string {
 		t.Fatalf("the fixture's profile block is not the one this rewrites:\n%s", addRigLocal)
 	}
 	return strings.Replace(addRigLocal, profile, profile+"    claude_accounts:\n      - team-a\n", 1) +
-		"claude_accounts:\n  team-a:\n    allow_data_to:\n      - owner/repo-a\n"
+		"claude_accounts:\n  team-a: {}\n"
 }
 
 // TestAccountsAddAsksNothing is this command's own reading of D1540: the
@@ -118,16 +117,18 @@ func TestAccountsAddAsksNothing(t *testing.T) {
 	ownerAtTheTerminal(t)
 	writes := r.secretWrites(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	assertNoPrompt(t, out)
-	if !strings.Contains(out, "declare claude_accounts.team-a.allow_data_to = [owner/repo-a]") {
+	if !strings.Contains(out, "declare claude_accounts.team-a;") {
 		t.Errorf("the run does not name the declaration it writes:\n%s", out)
 	}
-	if lc := r.addLocal(t); !slices.Equal(lc.ClaudeAccounts["team-a"].AllowDataTo, []string{"owner/repo-a"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want [owner/repo-a]", lc.ClaudeAccounts["team-a"].AllowDataTo)
+	if lc := r.addLocal(t); len(lc.ClaudeAccounts["team-a"].AllowDataTo) != 0 {
+		t.Errorf("accounts add wrote a list: %v", lc.ClaudeAccounts["team-a"].AllowDataTo)
+	} else if _, ok := lc.ClaudeAccounts["team-a"]; !ok {
+		t.Error("claude_accounts.team-a was not declared")
 	}
 	if len(writes.created) == 0 && len(writes.added) == 0 {
 		t.Errorf("the run asked nothing and stored nothing: created %v, added %v", writes.created, writes.added)
@@ -160,7 +161,7 @@ func TestAccountsAddRotationRerunRefusesInAnAgentSession(t *testing.T) {
 			before := readFileString(t, r.cfg)
 			t.Setenv(marker, "1")
 
-			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 			if err == nil {
 				t.Fatalf("a rotation re-run wrote in a coding agent's session:\n%s", out)
 			}
@@ -201,7 +202,7 @@ func TestAccountsAddRotationRerunAsksNothing(t *testing.T) {
 	ownerAtTheTerminal(t)
 	writes := r.secretWrites(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -219,52 +220,19 @@ func TestAccountsAddRotationRerunAsksNothing(t *testing.T) {
 	}
 }
 
-// TestAccountsAddWideningAllowDataToIsRefusedInASession is G9's fourth red step
-// (docs/config-management/implementation-plan.md §G9, D1172, spec §3.3): what
-// `accounts add` writes is `claude_accounts.NAME.allow_data_to`, so a widening
-// of it — a --repos naming a repository beyond the checkout this command runs
-// in — is refused in a coding agent's session, where the bounded declaration
-// beside it is admitted. The pair is the claim: what refuses is the widening
-// and not the command, which is the half D868 gives this family and the gate
-// keeps (accounts_managed.go).
-//
-// The two halves run in the same managed world on purpose. In an ordinary
-// installation the session is refused the command whole
-// (TestAccountsAddRefusesInAnAgentSession above), which says nothing about the
-// widening: a build that refused the bounded declaration too would pass there.
-// The deeper halves of each — the record the gate files, the rules it names —
-// are TestAccountsAddManagedAdmitsTheDeclarationInAnAgentSession's and
-// TestAccountsAddManagedRefusesAWideningInAnAgentSession's; this is the
-// sentence a session reads, against the same command that is admitted.
+// TestAccountsAddWideningAllowDataToIsRefusedInASession: with no list to bound
+// an account, a coding agent's session is refused the whole declaration on a
+// managed project (D4205), and the file is left as it was.
 func TestAccountsAddWideningAllowDataToIsRefusedInASession(t *testing.T) {
-	t.Run("the bounded declaration is refused too", func(t *testing.T) {
-		r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-		before := readFileString(t, r.cfg)
-		t.Setenv(accountsAddAgent, "1")
+	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
+	before := readFileString(t, r.cfg)
+	t.Setenv(accountsAddAgent, "1")
 
-		out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
-		if err == nil || err.Error() != accountsAddRefusalAgent {
-			t.Errorf("the bounded declaration ended %v, want the agent refusal\n%s", err, out)
-		}
-		if after := readFileString(t, r.cfg); after != before {
-			t.Errorf("the refused declaration wrote %s:\n%s", r.cfg, after)
-		}
-	})
-
-	t.Run("the widening is refused", func(t *testing.T) {
-		r := newManagedAddRig(t, managedAddLocalWide(t), addMarksManaged)
-		before := readFileString(t, r.cfg)
-		t.Setenv(accountsAddAgent, "1")
-
-		out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a,acme/other")
-		if err == nil {
-			t.Fatalf("a session widened allow_data_to beyond the checkout it runs in:\n%s", out)
-		}
-		if err.Error() != accountsAddRefusalAgent {
-			t.Errorf("the widening's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalAgent)
-		}
-		if after := readFileString(t, r.cfg); after != before {
-			t.Errorf("the refused widening wrote %s:\n%s", r.cfg, after)
-		}
-	})
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
+	if err == nil || err.Error() != accountsAddRefusalAgent {
+		t.Errorf("the declaration ended %v, want the agent refusal\n%s", err, out)
+	}
+	if after := readFileString(t, r.cfg); after != before {
+		t.Errorf("the refused declaration wrote %s:\n%s", r.cfg, after)
+	}
 }

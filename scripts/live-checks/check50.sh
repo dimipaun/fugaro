@@ -900,21 +900,6 @@ step_switch() {
     return 0
   fi
   ROUTE_FOUND=$route
-  local allow
-  allow=$(field "$SCRATCH/models.txt" claim_allow)
-  local open_all
-  open_all=$(field "$SCRATCH/models.txt" claim_open_to_all)
-  if [ "$open_all" != true ] && ! printf '%s' ",$allow," | grep -Fq -- ",$REPO,"; then
-    say "writing D1b's safeguard: fugaro models provider set ${route} --allow-data-to ${REPO}"
-    run_bounded "$CLI_TIMEOUT" allow "$SANDBOX" "$FUGARO_BIN" models provider set "$route" \
-      --allow-data-to "$REPO" --project "$PROJECT"
-    if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
-      unmeasured switch "fugaro models provider set ${route} --allow-data-to ${REPO} did not succeed (exit ${BOUNDED_STATUS}): the switch refuses to resolve to a route whose allow_data_to does not name this repository (config.CheckRouting, D1b), so the routed run below would be refused rather than routed. What it printed is in $SCRATCH/allow.err"
-      PREMISES=no
-      return 0
-    fi
-    CONFIG_WRITTEN=yes
-  fi
   say "writing the switch: fugaro project routing set claude --via ${route} --models ${PIN_ID}"
   run_bounded "$CLI_TIMEOUT" routing-set "$SANDBOX" "$FUGARO_BIN" project routing set claude \
     --via "$route" --models "$PIN_ID"

@@ -45,7 +45,7 @@ the project job, where the credential is a fact of the **job** and not of the ru
 A named account is:
 
 - **a name**, `claude_accounts.<name>` in the project's local config (§2 writes it), which decides
-  the repositories that may use its token (`allow_data_to`). The reserved name `default` is the
+  carries no list of repositories: it serves every repository the project admits. The reserved name `default` is the
   unsuffixed `claude-oauth-token` every repository already used, and it is defined by the
   `project_secrets` entry alone.
 - **a secret**, `claude-oauth-token-<name>`, **stored project-wide** — one copy for the whole
@@ -65,11 +65,12 @@ A named account is:
   reach is the `allow_repos` list below, not the launcher's own credentials. The account is the
   blast radius of a hostile run ([SECURITY.md](../SECURITY.md), design §6.1 and its threat-model
   row for a launcher: "that reach is the per-repository job's today, unchanged").
-- **a list**: the account's own `claude_accounts.<name>.allow_data_to` is the whole of its reach,
-  and the published policy's `accounts.<name>.allow_repos` is that list alone — derived at publish,
-  never hand-written, and never a union with a profile's or a repository's list (§3, §4). The
-  credentials service, the launcher and the runner each decide a call for a repository by the
-  project's `allow_repos` and this list, at call time and from no per-repository record (§4).
+- **no list**: an account serves every repository the project admits, and the project's
+  `allow_repos` is the only gate. The published policy's `accounts.<name>.allow_data_to` is derived
+  at publish from the project's own list, never hand-written. The credentials service, the launcher
+  and the runner each decide a call for a repository by the project's `allow_repos`, at call time
+  and from no per-repository record (§4). Only the owner's own terminal declares or stores an
+  account: an agent's session on a managed project is refused, with the line to run.
 
 Which credential a run holds is therefore decided **before** it starts, by which job it is launched
 onto. A repository that must run as another account belongs on a profile that serves it.
@@ -83,15 +84,14 @@ fugaro accounts add <name>
 ```
 
 That one command is the whole of it, and it is the path this page is about. It writes both
-declarations of §3 — the account's `claude_accounts.<name>.allow_data_to` and the name in one
+declarations of §3 — the account's `claude_accounts.<name>` entry and the name in one
 profile's `claude_accounts` — and does the rest in the same run: the token is stored **project-wide**
 as a new version of `claude-oauth-token-<name>`, and the installation is converged on the account —
 the policy node published, the account's job deployed, this checkout's repository root moved —
 through the stages `fugaro update` runs, behind one confirmation. Its last line says what is left,
 which is a `fugaro run` and never an update.
 
-`--repos owner/a,owner/b` names the repositories the token may be sent to (the default is this
-checkout's origin), and `--profile NAME` names the profile whose jobs serve the account (the default
+`--profile NAME` names the profile whose jobs serve the account (the default
 is the only profile, when the config holds exactly one). The rules §4 states are applied to the
 config this would write, before anything is written.
 
@@ -136,14 +136,10 @@ prompt, never from an argument, a flag or the environment.
   fugaro secrets set claude-oauth-token --project-wide
   ```
 
-  Without a `project_secrets.claude-oauth-token` entry with a non-empty `allow_data_to`, that
-  command is refused: the name has a project-wide meaning only when the project states which
-  repositories it is for.
+  The default account serves every repository the project admits, like every other account.
 - **A named account's token, stored by hand.** `fugaro secrets set claude-oauth-token-<name>` is
   what `accounts add` runs for you, and on its own — as §8's rotation does — it is accepted only
-  when `claude_accounts.<name>.allow_data_to` lists at least one repository (§4). Otherwise it is
-  refused and names that field, because a token whose repositories are undecidable is one no policy
-  can bound.
+  for an account `claude_accounts` declares.
 - **A repository copy.** `fugaro secrets set claude-oauth-token-<name> --repo acme/webapp` (per
   installation, naming the repository; or per repository checkout without a value, which uses this
   checkout's origin) stores the repository's own copy, which no longer wins over the project's: where
@@ -167,35 +163,26 @@ prompt, never from an argument, a flag or the environment.
 Both blocks live in the operator's local config — `~/.config/fugaro/projects/<project>.yaml`, per
 installation, operator-only, never published to the runs bucket.
 
-`fugaro accounts add` writes two keys in them: the account's `allow_data_to` and the name in one
-profile's `claude_accounts`. The rest is written by hand — the `project_secrets` entry the `default`
-account's token is declared by (§2), and the profile's own `allow_repos`, which the command requires
-to be there but never writes — and §4's rules hold either way.
+`fugaro accounts add` writes two keys in them: the account's own entry and the name in one
+profile's `claude_accounts`. The rest is written by hand — the profile's own `allow_repos`, which
+the command requires to be there but never writes — and §4's rules hold either way.
 
 **The account**, next to `providers` and `project_secrets`:
 
 ```yaml
 # per installation: the project's local config
 claude_accounts:
-  acme-team:
-    allow_data_to:
-      - acme/webapp
-      - acme/tools
+  acme-team: {}
 
 project_secrets:
-  claude-oauth-token:
-    allow_data_to:
-      - acme/webapp
-      - acme/tools
+  claude-oauth-token: {}   # declares the default account
 ```
 
-`allow_data_to` is the same owner/name list a model provider carries: the repositories whose runs
-may use that token. It takes a workspace pattern too (`ws/*`, never `*`), which reaches every
-repository of the workspace the project's `allow_repos` admits, with no entry of its own. It is also what decides whether the token's project-wide copy may exist at all
-(§2), and the whole of what `accounts.<name>.allow_repos` is derived from (§3, §4). `default` is reserved and may
-not appear as a key of `claude_accounts`; its list is the `project_secrets` entry above — here the
-same two repositories as `acme-team`, which is what lets the profile below list both accounts (the
-subset rule, §4).
+An account has no `allow_data_to`: it serves every repository the project's `allow_repos` admits,
+and the published `accounts.<name>.allow_data_to` is derived from that list (§3, §4). `fugaro update`
+removes a leftover `allow_data_to` from the local config, and a copy a previous release wrote is
+read and ignored. `default` is reserved and may not appear as a key of `claude_accounts`; its token
+is the unsuffixed `claude-oauth-token`.
 
 **The profile**, which is where the project says which accounts a shared job serves:
 
@@ -216,29 +203,27 @@ profiles:
 profile states accounts: `fugaro setup` deploys one job per entry (plus the profile's no-account
 job), and a Claude OAuth token in a profile's `secrets:` is still refused — that field is not how a
 profile mounts a token. The profile's `allow_repos` is the repositories that profile admits, and
-**every account it lists has to cover every one of them** (§4): the example above is valid because
-both `default` and `acme-team` carry both repositories, and a profile that admits a repository one
-of its accounts does not carry is refused at publish rather than deployed.
+**every account it lists has to cover every one of them** (§4): every account serves every
+repository the project admits, so the example above is valid.
 
-**No repository or profile names an account's repositories.** The published `accounts.<name>.allow_repos`
-is the account's **own** `claude_accounts.<name>.allow_data_to` and nothing else: a profile's or a
-repository's list never widens it (§4), and there is no `repos.<owner/name>.claude_accounts` key — a
+**No repository or profile names an account's repositories.** The published `accounts.<name>.allow_data_to`
+is derived from the project's `allow_repos`: a profile's or a repository's list never widens or
+narrows it (§4), and there is no `repos.<owner/name>.claude_accounts` key — a
 per-repository job is served by the same call-time rule as a shared one, so a repository that keeps
 its own job needs no entry to be admitted to an account.
 
-**The call-time rule (R1).** The credentials service decides a call from two published facts and
-reads no per-repository record: for a call about a repository, **an account is a candidate only when
-the project's `allow_repos` admits the repository and the account's own `allow_data_to` admits it**.
-`allow_repos` is the leg that closes the `fugaro project repos rm` gap — a repository dropped there
-stops at once with no account edit — and the account's own list is the whole of its reach. Pools and
-cascades filter their members by that predicate, so an account is a candidate for a repository
-exactly when both lists carry it, and a call no account may serve halts `no_candidate_credentials`,
-naming the repository and the one command that fixes it (`fugaro accounts allow`).
+**The call-time rule (R1).** The credentials service decides a call from two published facts —
+the project's `allow_repos` and the account's derived list — and reads no per-repository record: for a
+call about a repository, **an account is a candidate when
+the project's `allow_repos` admits the repository**, and it serves every repository the project admits
+except one the derived list leaves out (a bare `*`, a wildcard provider or owner, or a concrete name nobody enrolled). That closes the `fugaro project repos rm` gap —
+a repository dropped there stops at once with no account edit. Pools and cascades filter their
+members by that predicate, and a call no account may serve halts `no_candidate_credentials`,
+naming the repository and the project's `allow_repos` that does not admit it.
 
 **What a publish prints is one count line per account.** The diff names an account and the *number*
 of repositories its token may be used by — `+ account acme-team: 2 repositories` — never the
-repositories themselves: the list is `fugaro accounts ls NAME`'s to print, and neither publish nor
-update pairs a repository with an account.
+repositories themselves; neither publish nor update pairs a repository with an account.
 
 ## 4. The rules `publish` and `fugaro setup` enforce
 
@@ -295,11 +280,10 @@ The subset rule is an **intersection, not a union**: a profile is not "some acco
 this repository" — the repositories it admits are the ones **every** account it lists carries. So a
 profile whose list names a repository that even one of its accounts does not carry is refused at
 publish (`projectpolicy`'s `validProfileAccounts`), with a refusal naming both lists and the
-repository in one and not the other: the repair is the account's `allow_data_to` (add the
-repository there and publish again) or the profile's `allow_repos`, and the operator meets that
-decision where they make it rather than at a run. The account's own list is the bound either way:
-nothing a profile or a repository names widens the published `accounts.<name>.allow_repos` beyond
-the account's own `allow_data_to` (§3).
+repository in one and not the other: the repair is the profile's `allow_repos`, and the operator
+meets that decision where they make it rather than at a run. The project's `allow_repos` is the
+bound either way: nothing a profile or a repository names widens the published
+`accounts.<name>.allow_data_to` beyond it (§3).
 
 ## 5. What `fugaro setup` deploys, and the version-3 rollout
 
@@ -384,8 +368,7 @@ fugaro project policy show
 ```
 
 It prints the profiles and, for each account the config names, the repositories its token may be
-used by — the account's own `claude_accounts.<name>.allow_data_to` alone (§3). An account whose
-list reaches no enrolled repository is not published: it is one no call could select, and a block
+used by — every repository the project admits (§3). An account that reaches no enrolled repository is not published: it is one no call could select, and a block
 entry for it would publish a list on a node every run of the project can read.
 
 ## 6. Launch a run as a named account
@@ -434,8 +417,7 @@ Manager call and no value):
 fugaro accounts ls
 ```
 
-It prints `default` first, then every `claude_accounts` name whose `allow_data_to` lists this
-repository, sorted — that is the list `--token` accepts. A name the `credentials` block declares a
+It prints `default` first, then every `claude_accounts` name, sorted — that is the list `--token` accepts. A name the `credentials` block declares a
 key credential is not in that list: it is no Claude account's token, so `--token` may not name it.
 
 After the names it prints the `credentials` block, one line per entry, as
@@ -449,7 +431,7 @@ once one of the runs it lists has an account, and `fugaro diagnose` prints an `A
 that account is not `default`.
 
 A named account is selected by a workflow's `agent.oauth_token` (or by `--token` on the launch).
-Naming one this repository's `allow_data_to` does not list is refused.
+Naming one the project does not declare is refused.
 
 ## 7. How a refusal reads, and what to do
 
@@ -469,10 +451,10 @@ names the fix:
   `profiles.<p>.claude_accounts` in the project's local config, store its token and publish again
   (per installation) — or run this repository on a profile that serves the account it selects.
 - *The account's list does not cover this repository.* The message names the shared job, the account
-  whose token it holds, `accounts.<name>.allow_repos` and the repository that is not on it, and says
+  whose token it holds, `accounts.<name>.allow_data_to` and the repository that is not on it, and says
   the block is derived at publish from the project's local config. **Fix:** the project's owner's —
-  add the repository to that account's `allow_data_to` and publish the policy again (per
-  installation), or run the repository on a profile whose account covers it.
+  admit the repository in the project's `allow_repos` and publish the policy again (per
+  installation).
 
 **The runner (inside the job).** Four rules, each a way for the job and the run to disagree:
 
@@ -483,7 +465,7 @@ names the fix:
   does not use. The fix is the launcher's.
 - *The policy describes no list for the account*: fails closed rather than using an unbounded token
   (unreachable through a decoded policy, kept as a halt).
-- *This repository is not on `accounts.<name>.allow_repos`*: the run stops before the agent starts,
+- *This repository is not on `accounts.<name>.allow_data_to`*: the run stops before the agent starts,
   with the sentence above and `"The run stops before the agent starts, independently of the launcher
   that started it"`.
 
@@ -532,17 +514,15 @@ fugaro settings unset stages.review.claude_account
 ```
 
 The value is a name the project's `claude_accounts` declares, or `default` for the unsuffixed
-account. A name nothing declares is refused with the declared names, and a name whose `allow_data_to`
-does not cover every repository this project onboards is refused naming the repositories it misses:
-the account a stage runs on is chosen for the repository a run is for, so an account that covers
-less would have every run on the rest refused at the launch, and the write stops before it happens.
+account. A name nothing declares is refused with the declared names; every declared account serves
+every repository the project admits, so no other check applies.
 `unset` is the way back — the stage then runs on `default_claude_account`, the account every stage
 uses when nothing more specific does (§3). This is the command that repoints a stage when the
 account it runs on has run out; §6's `--token` and the committed `agent.oauth_token` stay the run's
 own and the repository's own ways of naming an account.
 
-**Changing which repositories an account may reach** is an edit to `allow_data_to` in the project's
-local config (per installation), followed by a publish:
+**Changing which repositories an account may reach** is an edit to the project's `allow_repos` in
+its local config (per installation), followed by a publish:
 
 ```bash
 fugaro project policy publish
@@ -559,10 +539,9 @@ Per repository checkout, `fugaro doctor` carries three checks for this feature:
 
 - **`project-account-stored`** — every account job the installation serves has a stored project-wide
   version of its token. A missing one is a failing check naming the job, the profile, the account
-  and the token, with the fix on the line `fugaro accounts add <name> --repos <owner/name> --profile <profile>` for a
-  named account a profile serves — §2's one command, spelled with the account's own `allow_data_to`
-  and the profile that already serves it, so pasting it neither widens the account with the checkout
-  it happens to run in nor picks a profile for itself — `claude setup-token; fugaro secrets set claude-oauth-token-<name>` for a
+  and the token, with the fix on the line `fugaro accounts add <name> --profile <profile>` for a
+  named account a profile serves — §2's one command, spelled with the profile that already
+  serves it, so pasting it does not pick a profile for itself — `claude setup-token; fugaro secrets set claude-oauth-token-<name>` for a
   named account no profile's `claude_accounts` lists, where `accounts add` would refuse in a project
   with several profiles and otherwise serve the account from a profile that did not — and
   `claude setup-token; fugaro secrets set claude-oauth-token --project-wide` for
@@ -594,7 +573,7 @@ replaces this carrier: the service holds the tokens and hands one to a run that 
 and the launcher stops being able to place a credential in a job's definition at all. Until then,
 what the seam costs is stated where the operator meets it: **every run of an account's job holds
 that account's token**, whatever the run does and whoever launched it — the account is the blast
-radius (§1), and `accounts.<name>.allow_repos` plus the two gates are what bound it.
+radius (§1), and `accounts.<name>.allow_data_to` plus the two gates are what bound it.
 
 ## 11. Limits of this release
 
@@ -661,9 +640,8 @@ installation that wants the account alone. A name the config already defines wit
 **refused** rather than retyped: a type decides which half of a run serves the name, and the file is
 where a type is changed.
 
-A credential carries a **name and a type and no grant of its own**. `allow_data_to` (§2, §4) stays
-the account's, and every reader that scopes the token's reach still reads it there: a credential a
-pool lists is bounded by the account entry the same name holds, not by the pool.
+A credential carries a **name and a type and no grant of its own**. A credential a pool lists serves every repository the project admits, as its account
+entry does, and the pool narrows nothing.
 
 **Three of the four types are declarable by this command, and each of the three is one whose value
 it stores.** `--type claude-oauth` stores the account's own token as above; `--type openrouter` and
@@ -723,9 +701,7 @@ second run of the command replaces the members rather than adding to them;
 `failover`. `fugaro accounts pool rm <name>` removes the pool and **clears the crafts whose access
 named it**, on the same bytes, rather than leave an access pointing at nothing.
 `fugaro accounts pool ls` prints each pool's strategy, its members in order, which half of a run
-serves them, and — per member — the repositories its own `allow_data_to` does not admit, since a
-member that admits none of the project's is served to none of them; `--repo OWNER/NAME` asks that
-question about one repository instead of every repository the project enrols.
+serves them.
 
 All three are **offline** — they read and write this config file and reach no bucket, no database
 and no host, `ls --json` alone excepted, which reads the project's database for its figures — and
@@ -874,8 +850,8 @@ name follows the account name rule and the credential names that are reserved, i
 exactly one thing.
 
 **A repoint changes new launches only.** The launch resolves the alias, and it does so **before** the
-account's own `allow_data_to` is asked about it: the allow-list is asked about the account the run will
-hold and never about the alias, so an alias is no way around an account's own list. What the run then
+project's `allow_repos` is asked about the account: it is asked about the account the run will
+hold and never about the alias, so an alias is no way around it. What the run then
 carries is the resolved account — the task's account, the job variant it lands on, and the record's
 `oauth_account` and `stage_accounts` all name the account, and no alias field is added anywhere
 (D2099). **A run already in flight keeps the account its launch resolved**: its job mounts that
@@ -899,9 +875,8 @@ its own line. The run record names the resolved account only.
 **What an alias is not.** `claude_account_auto`'s walk is a walk over the accounts, and an alias is
 never one of its candidates; a pool may not list an alias, and a craft's access may name one only in a
 later release, after the stage keys move into it (D2100). Nothing about this adds reach: the target must
-be an account you already defined, every name is checked against that account's own `allow_data_to`
-after resolution, and the block lives only where you alone write — so a repoint moves which admitted
-account a stage uses, and cannot make an account usable by a repository that account does not admit.
+be an account you already defined, the block lives only where you alone write — so a repoint moves which account a stage uses,
+and cannot make an account usable by a repository the project does not admit.
 
 ## 16. Moving every key from one account to another: one command
 
@@ -934,7 +909,7 @@ secret, a job or an execution.
 
 **`<to>` must already be declared here**, as an account of `claude_accounts` — never an alias standing
 for one, and never `default`, which is the unsuffixed secret rather than a declaration. Nothing about
-a repository is checked: the account's own `allow_data_to` is the whole of its reach (§1, §3), and the
+a repository is checked: the project's `allow_repos` is the whole of an account's reach (§1, §3), and the
 keys a switch moves name the credential a stage spends, never a repository, so a switch reads no
 repository and no list has to cover one before the write.
 
@@ -1009,8 +984,7 @@ and the release after refuses them (§16). `fugaro run --pool` names, for one ru
 served to (§13). `fugaro accounts pool designate` records which pool your own runs go out on — what a
 chain's `launcher-pool` source resolves to — and `fugaro accounts pool contribute` puts your own
 token into a pool that takes contributions, with `withdraw` and `rm-member` taking it back out.
-`fugaro accounts pool ls` prints each pool with its rule, its members, the half that serves them and,
-per member, the repositories its own `allow_data_to` does not admit.
+`fugaro accounts pool ls` prints each pool with its rule, its members and the half that serves them.
 
 **What this release leaves on the bridge.** A configuration the checks would refuse — a Claude model
 through a provider before the live check that admits it, a Vertex model with no checked-in spelling —

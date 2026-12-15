@@ -35,13 +35,13 @@ The Anthropic key is needed wherever a chain names `anthropic`, and refused at r
 
 If the project's other repositories already route a model, recommend the same.
 
-The operator's local config holds the Claude accounts (`claude_accounts`); `agent.oauth_token` is retired — a run's source is the routing table's. `fugaro accounts pool ls` reads them. An account's reach is its own `allow_data_to` — the repositories its token may be spent from — read by the credentials service at call time; no repository names an account.
+The operator's local config holds the Claude accounts (`claude_accounts`); `agent.oauth_token` is retired — a run's source is the routing table's. `fugaro accounts pool ls` reads them. A credential carries no repository list: an account, provider or key serves every repository the project's `allow_repos` admits, and that is the only gate; no repository names an account.
 
 ## 3. `agent.models`
 
 `coder` implements and fixes, `reviewer` reviews, `background` is Claude Code's own small requests. A role left out uses `agent.model`, else Claude Code's default. **The project layer's, not `fugaro.yaml`'s** (D3237): the user sets each in their own terminal with `fugaro models use <role> <id> --layer project`. Read model IDs and prices from `fugaro budget prices` (offline), never from memory. It lists only routed models: never call a model unknown before `fugaro models search <name>`. A craft's own `agent.crafts.<craft>.model` (`fugaro craft ls`) is what it runs. With a budget on, every model a chain reaches through a key or Vertex must be an explicit ID with a price (no aliases) and `background` is required; a pool-served model is not priced, so its pins and prices don't apply. Recommend, and give the reason for each role: a strong model for `coder` because it writes the change the review has to catch mistakes in; at least as strong for `reviewer`, which misses what the coder got wrong; a small, cheap one for `background`, whose requests are minor and frequent. Ask first, open-ended, which models the user wants for `coder` and `reviewer`; recommend only when they ask or have no preference, and never from the repository's domain. Quote the prices you read, never recommend a model only because it is the biggest or the first listed.
 
-**Before recommending a provider coder, state both.** A provider model needs `budget.mode: enforce` with a per-run cap; for a first-time project the order is **merge it, then run setup, then set the key**. The user adds a catalog model with `fugaro models add <id>` — one command: it writes the `openrouter` route, opened to **every repository**, routes the model in the project's `model_routing` table, and ends with the key to store — and narrows the route with `fugaro models provider set --allow-data-to`; both are the owner's, run in their own terminal window, not through the agent.
+**Before recommending a provider coder, state both.** A provider model needs `budget.mode: enforce` with a per-run cap; for a first-time project the order is **merge it, then run setup, then set the key**. The user adds a catalog model with `fugaro models add <id>` — one command: it writes the `openrouter` route, opened to **every repository**, routes the model in the project's `model_routing` table, and ends with the key to store — and changes it with `fugaro models provider set`, whose reach is the project's `allow_repos`; both are the owner's, run in their own terminal window, not through the agent.
 
 The user runs these in their own terminal, not through the agent:
 
@@ -85,7 +85,7 @@ With several workflows, confirm the names (`fugaro run --workflow` selects one).
 
 ## What scope a secret's value goes to
 
-Init's prompts (skill step 9) have no `--repo` to pass: a project-wide name goes to the project's Secret Manager; a git credential does not: the credentials service's bundle holds it (one workspace or project token may serve many repositories). A project-scope name's reach is its entry's `allow_data_to` — `*` inside a segment (`myworkspace/*`, never across `/`) reaches what it matches, now and later — or the provider's for a provider key: say which repositories it reaches. A covered name is not asked for.
+Init's prompts (skill step 9) have no `--repo` to pass: a project-wide name goes to the project's Secret Manager; a git credential does not: the credentials service's bundle holds it (one workspace or project token may serve many repositories). A model credential (account, provider or key) has no list: it serves every repository `allow_repos` admits. Any other project-scope name's reach is its entry's `allow_data_to` — `*` inside a segment (`myworkspace/*`, never across `/`) reaches what it matches, now and later — say which repositories it reaches. A covered name is not asked for.
 
 For this repository's own copy of a platform credential, the user runs it in their own terminal window, not through the agent, and starts setup again:
 
