@@ -114,7 +114,7 @@ func (s *cfgSession) rollback(ctx context.Context, out, errOut io.Writer, d *cfg
 			return err
 		}
 		if failed := fanOutLayer(ctx, nil, out, &cloudEnv{lc: s.lc, bucket: s.b}, l, newGen); failed > 0 {
-			return remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run fugaro config publish again", failed))
+			return remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run this again", failed))
 		}
 	} else {
 		projectPublishRace(ctx, s.b)

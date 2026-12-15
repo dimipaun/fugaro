@@ -244,6 +244,8 @@ func TestImageRefreshManagedNoQuestionReadsNothing(t *testing.T) {
 	r := newManagedRefreshRig(t, managedRefreshMarker(1))
 	noAgentSession(t)
 	noTerminal(t)
+	// The rig itself reads the published project config (the agent view, M5c) while it is built; only what the door does after this is the claim.
+	setup := len(r.gcs.Requests())
 	// A read that would fail the gate: a run that asks nothing must not make it.
 	r.gcs.FailObjectGetsAfter(initRunsBucket, managed.MarkerObject, 0)
 	if m := openRefreshManaged(t.Context(), gateCmd(), refreshOptions{}, &initOptions{yes: true}); m != nil {
@@ -252,7 +254,7 @@ func TestImageRefreshManagedNoQuestionReadsNothing(t *testing.T) {
 	if m := openRefreshManaged(t.Context(), gateCmd(), refreshOptions{}, &initOptions{}); m != nil {
 		t.Fatal("a run with no terminal took the gate's path, and it is refused before any step runs")
 	}
-	if n := len(r.gcs.Requests()); n != 0 {
+	if n := len(r.gcs.Requests()) - setup; n != 0 {
 		t.Errorf("a run that asks nothing made %d storage requests", n)
 	}
 	if n := len(r.crm.Requests()); n != 0 {
