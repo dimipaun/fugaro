@@ -94,50 +94,59 @@ func (s *ServicePersonAct) StateSave(ctx context.Context, repo, stamp, file stri
 }
 
 func (s *ServicePersonAct) call(ctx context.Context, req PersonActRequest) (PersonActAnswer, error) {
-	if s.URL == "" || s.IDToken == nil {
-		return PersonActAnswer{}, fmt.Errorf("%w: there is no credentials service to ask", ErrPersonAct)
-	}
 	if err := checkPersonActRequest(req); err != nil {
 		return PersonActAnswer{}, err
-	}
-	if err := checkServiceURL(s.URL, ErrPersonAct); err != nil {
-		return PersonActAnswer{}, err
-	}
-	id, err := s.IDToken(ctx)
-	if err != nil {
-		return PersonActAnswer{}, fmt.Errorf("%w: your identity token could not be minted: %v", ErrPersonAct, err)
-	}
-	if !printableValue(id) {
-		return PersonActAnswer{}, fmt.Errorf("%w: your identity token is not one header value", ErrPersonAct)
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return PersonActAnswer{}, fmt.Errorf("%w: the request could not be built", ErrPersonAct)
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(s.URL, "/")+PersonActPath, bytes.NewReader(body))
+	data, err := s.post(ctx, body)
 	if err != nil {
-		return PersonActAnswer{}, fmt.Errorf("%w: the request could not be built", ErrPersonAct)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+id)
-	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
-	if err != nil {
-		return PersonActAnswer{}, fmt.Errorf("%w: the credentials service could not be reached", ErrPersonAct)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, personActMaxAnswer+1))
-	if err != nil || len(data) > personActMaxAnswer {
-		return PersonActAnswer{}, fmt.Errorf("%w: the service's answer could not be read", ErrPersonAct)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return PersonActAnswer{}, fmt.Errorf("%w: %s", ErrPersonAct, personActRefusal(resp.StatusCode, data))
+		return PersonActAnswer{}, err
 	}
 	var ans PersonActAnswer
 	if err := json.Unmarshal(data, &ans); err != nil || ans.URL == "" || ans.Branch == "" {
 		return PersonActAnswer{}, fmt.Errorf("%w: the service's answer is not an act's", ErrPersonAct)
 	}
 	return ans, nil
+}
+
+// post sends one act's body and returns the service's 200 answer.
+func (s *ServicePersonAct) post(ctx context.Context, body []byte) ([]byte, error) {
+	if s.URL == "" || s.IDToken == nil {
+		return nil, fmt.Errorf("%w: there is no credentials service to ask", ErrPersonAct)
+	}
+	if err := checkServiceURL(s.URL, ErrPersonAct); err != nil {
+		return nil, err
+	}
+	id, err := s.IDToken(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: your identity token could not be minted: %v", ErrPersonAct, err)
+	}
+	if !printableValue(id) {
+		return nil, fmt.Errorf("%w: your identity token is not one header value", ErrPersonAct)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(s.URL, "/")+PersonActPath, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("%w: the request could not be built", ErrPersonAct)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+id)
+	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the credentials service could not be reached", ErrPersonAct)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, personActMaxAnswer+1))
+	if err != nil || len(data) > personActMaxAnswer {
+		return nil, fmt.Errorf("%w: the service's answer could not be read", ErrPersonAct)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%w: %s", ErrPersonAct, personActRefusal(resp.StatusCode, data))
+	}
+	return data, nil
 }
 
 // personActRefusal is the service's own sentence for a refusal, one line and
