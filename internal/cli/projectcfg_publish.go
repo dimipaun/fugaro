@@ -73,6 +73,8 @@ type projectPublishResult struct {
 	Moved bool
 	// Pending is a dry run's answer: a write is due.
 	Pending bool
+	// Merged is the document the bucket holds, or would hold, after the publish.
+	Merged []byte
 }
 
 // projectAgentLine is the one line an agent session's publish prints.
@@ -213,6 +215,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	if err := checkProjectDocument(merged, a); err != nil {
 		return res, gen, false, userErr("nothing was published: the merged project config is invalid: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
+	res.Merged = merged
 	same := false
 	if exists {
 		changes, derr := configmerge.Diff(theirs, merged)

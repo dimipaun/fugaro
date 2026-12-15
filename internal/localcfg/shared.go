@@ -491,6 +491,22 @@ func SameInstallation(published, local *Config) bool {
 // function with the value they are writing passed explicitly.
 func MergeShared(published, local *Config) *Config { return MergeSharedOptIn(published, local, "") }
 
+// LegacyShared is what the release-behind shared config holds while the
+// project document is authoritative (R13): the shared subset of doc and
+// nothing merged in, except the batch opt-in fact, which an ordinary publish
+// (optIn "") keeps from the published copy so a teammate's withdrawal stands (R26).
+func LegacyShared(published, doc *Config, optIn string) *Config {
+	out := doc.Shared()
+	if out.Batch != nil {
+		var pb *Batch
+		if SameInstallation(published, doc) {
+			pb = published.Batch
+		}
+		out.Batch = mergeBatchBlock(out.Batch, pb, optIn)
+	}
+	return out
+}
+
 // MergeSharedOptIn is MergeShared with the opt-in fact its caller is writing
 // (R15): optIn, when it is one of the fact's written values, is what the
 // published block carries, and "" is an ordinary publish, where the published

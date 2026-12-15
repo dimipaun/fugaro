@@ -847,7 +847,9 @@ func TestPublishSharedOversizeReplacementKeepsTheWritersValue(t *testing.T) {
 			if err != nil || !written {
 				t.Fatalf("written=%v err=%v", written, err)
 			}
-			if len(warned) != 1 || !strings.Contains(warned[0], "too large to merge") || !strings.Contains(warned[0], "replacing it with this machine's view") {
+			// The legacy copy follows the document and is never merged from, so
+			// a bloated one is replaced without a word.
+			if len(warned) != 0 {
 				t.Errorf("warnings = %q", warned)
 			}
 			if fact != tc.want {
