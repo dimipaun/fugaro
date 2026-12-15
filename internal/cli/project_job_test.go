@@ -1293,9 +1293,12 @@ func newProjectJobProviderKeyFixture(t *testing.T) *projectJobFixture {
 // provider key is a value of the account axis of its OWN, so
 //
 //   - a policy that publishes it derives an accounts entry keyed by it
-//     (projectpolicy.DeriveOwnAccounts) and by nothing beside it — the axis value
-//     is the admission unit, so one value for two credentials would leave a
-//     repository admitted to a key its job is not the one for;
+//     (projectpolicy.DeriveOwnAccounts), its own and not the Anthropic key's —
+//     the axis value is the admission unit, so one entry for two credentials
+//     would leave a repository admitted to a key its job is not the one for.
+//     The block is the project's credentials' own reach (D4191), so it carries
+//     the Anthropic key's entry beside it: each value is published under its own
+//     name, and this world narrows neither;
 //   - the deployer builds the profile's job for it (internal/infra's
 //     ProjectJobs), mounting nothing on it (the credential is the credentials
 //     service's, AK6b);
@@ -1303,9 +1306,9 @@ func newProjectJobProviderKeyFixture(t *testing.T) *projectJobFixture {
 //     value.
 //
 // Mutation (run, restore): let the provider key ride config.AnthropicKeyAccount
-// (the loser's reading, §1) — the derive answers one entry where the profile
-// named the other value, and the assertion that the sentinel is absent from the
-// block goes red.
+// (the loser's reading, §1) — the derive answers the Anthropic key's entry alone
+// where the profile named the provider key, and the lookup for
+// accounts.<provider key> goes red.
 func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 	f := newProjectJobProviderKeyFixture(t)
 	addRepoAppIDToFixture(t, f.cloudFixture)
@@ -1327,8 +1330,13 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 	if want := []string{"github/acme/app", "github/acme/other"}; !slices.Equal(entry.Reach(), want) {
 		t.Errorf("accounts.%s.allow_data_to = %v, want %v (every enrolled repository)", config.ProviderKeyAccount, entry.Reach(), want)
 	}
-	if _, sentinel := accounts[config.AnthropicKeyAccount]; sentinel {
-		t.Errorf("the derived block carries %s as well as %s: one axis value for two credentials is one repository admitted to a key its job is not the one for", config.AnthropicKeyAccount, config.ProviderKeyAccount)
+	// The project's own Anthropic key is published beside it, under its own
+	// name: the block is every credential's own reach (D4191), and a value that
+	// reached nobody would be the one entry left out. What this test pins is
+	// that the two values are two entries — a derive that made the provider key
+	// ride the Anthropic one would answer neither lookup for the provider key.
+	if _, own := accounts[config.AnthropicKeyAccount]; !own {
+		t.Errorf("the derived block = %v, want an entry keyed by %s beside %s: the axis's two non-account values are two credentials, each published under its own name (D3804)", accounts, config.AnthropicKeyAccount, config.ProviderKeyAccount)
 	}
 
 	coding, err := infra.ProjectJobs(lc, lc.RunsBucket, false)
