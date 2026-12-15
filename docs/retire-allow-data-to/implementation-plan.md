@@ -44,7 +44,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance:
   - `DeriveOwnAccountsAdmitting` publishes every account the config declares (named, default, key credential) with `everyRepoReach`'s list: every enrolled repository plus every qualifying `allow_repos` pattern (D4206). It ignores the account's own list.
   - An account whose derived reach is empty is left off the published profile and the deployed jobs, with one warning line (as #5557's T3 does).
-  - `GateAccounts` follows. `policyAccountsRefusal` doesn't count this release's derived widening as an agent session's (F6).
+  - `GateAccounts` follows. `policyAccountsRefusal` (F6) admits a published reach equal to `everyRepoReach` of the node's own `allow_repos` and enrolled repositories, and still refuses anything wider.
   - `projectpolicy/accounts.go`'s messages stop naming `accounts allow` (F21).
   - A `bitbucket/*/*` entry warns, once, that it qualifies no reach (F20).
 - Files: `internal/projectpolicy/accounts_own.go`, `internal/projectpolicy/accounts.go`, `internal/localcfg/localcfg.go`, `internal/cli/project_policy_managed.go`, `internal/projectpolicy/accounts_every_repo_test.go` (new), `internal/cli/publish_every_repo_test.go` (new).
@@ -54,8 +54,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `TestPublishIgnoresTheAccountsOwnList`
   - `TestEmptyReachLeavesTheAccountOffTheProfile`
   - `TestManagedRepublishAcceptsTheDerivedReach`
+  - `TestManagedRepublishRefusesAWiderReach`
   - `TestReleaseBehindDecodesTheDerivedBlock`
-- Command: `go test ./internal/projectpolicy/ -run 'TestPublish|TestDeriveOwn|TestEmptyReach|TestReleaseBehind' -count=1 && go test ./internal/cli/ -run 'TestPublish|TestManagedRepublish|TestPolicyAccounts' -count=1`
+- Command: `go test ./internal/projectpolicy/ -run 'TestPublish|TestDeriveOwn|TestEmptyReach|TestReleaseBehind' -count=1 && go test ./internal/cli/ -run 'TestPublish|TestManagedRepublish' -count=1`
 - Red step: `TestPublishIgnoresTheAccountsOwnList` fails on main.
 - Depends on: none in this plan. Externally, #5557's T3 (`accounts.go`, `localcfg.go`).
 - Commit: `feat(policy): publish every account as serving every admitted repository`
@@ -65,7 +66,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance: the refusals in `checkProjectJobAccount` and `allowReposSource` (`projectjob.go`), and in `creds_wait.go` and `poolchoice.go`, name the project's `allow_repos`, not an account's list (F21). The logic is unchanged.
 - Files: `internal/runner/projectjob.go`, `internal/runner/creds_wait.go`, `internal/runner/poolchoice.go`, `internal/runner/account_messages_test.go` (new).
 - Tests: `TestRunnerAccountRefusalNamesAllowRepos`.
-- Command: `go test ./internal/runner/ -run 'TestRunnerAccountRefusal|TestCheckProjectJobAccount|TestPoolChoice|TestCredsWait' -count=1`
+- Command: `go test ./internal/runner/ -run 'TestRunnerAccountRefusal' -count=1 && go test ./internal/runner/ -count=1 -timeout 40m`
 - Red step: `TestRunnerAccountRefusalNamesAllowRepos` fails on main: the sentence names `allow_data_to`.
 - Depends on: none.
 - Commit: `fix(runner): account refusals name the project's allow_repos`
@@ -76,8 +77,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `noAccountServesMessage` (`cascade.go`) no longer names `fugaro accounts allow` (F21).
   - The task reads `pool.go` and `craftsAndPoolSkips` and reports U1. If they apply an account's own list, they switch to the published reach.
 - Files: `internal/credsvc/cascade.go`, `internal/credsvc/account_message_test.go` (new).
-- Tests: `TestNoAccountServesNamesNoRemovedCommand`, and the existing `TestAdmittedAccounts*`.
-- Command: `go test ./internal/credsvc/ -run 'TestNoAccountServes|TestAdmittedAccounts|TestCascade' -count=1`
+- Tests: `TestNoAccountServesNamesNoRemovedCommand`.
+- Command: `go test ./internal/credsvc/ -count=1`
 - Red step: `TestNoAccountServesNamesNoRemovedCommand` fails on main.
 - Depends on: none.
 - Commit: `fix(credsvc): the no-account message names no removed command`
@@ -117,13 +118,15 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `projectSecretContainers` makes a container for every declared account, the default one included. `projectAccountMount` never refuses for a missing list (F4).
   - `projectScopeName`, `projectWideAccepted` and `claudeOAuthAccountAllowed` accept every account and key credential. `projectSecretAllowed` shows "any repository".
   - `providerKeyProjectBoundRefusal` goes, with its call sites.
-- Files: `internal/infra/tfvars.go`, `internal/infra/projectjobs.go`, `internal/cli/secrets.go`, `internal/cli/creds.go`, `internal/cli/accounts_add.go`, `internal/cli/token_copies_test.go` (new).
+  - `ProjectSecretCandidateFromNode` (`internal/infra/spec.go`) makes the claude-oauth names a project-wide candidate with no list (round 2).
+- Files: `internal/infra/tfvars.go`, `internal/infra/projectjobs.go`, `internal/infra/spec.go`, `internal/cli/secrets.go`, `internal/cli/creds.go`, `internal/cli/accounts_add.go`, `internal/cli/token_copies_test.go` (new).
 - Tests:
   - `TestContainerForEveryAccount`
   - `TestProjectWideAcceptsAnAccountWithNoList`
   - `TestKeyCredentialStoresWithNoList`
   - `TestUpdateConvergesAProfileNamingAnUnlistedAccount`
-- Command: `go test ./internal/infra/ -run 'TestContainer|TestProjectSecretContainers|TestProjectAccountMount' -count=1 && go test ./internal/cli/ -run 'TestProjectWide|TestKeyCredential|TestUpdateConvergesAProfile|TestSecrets' -count=1`
+  - `TestDefaultTokenIsACandidateWithNoList`
+- Command: `go test ./internal/infra/ -run 'TestContainer|TestProjectSecretContainers|TestProjectAccountMount|TestDefaultToken|TestProjectSecretCandidate' -count=1 && go test ./internal/cli/ -run 'TestProjectWide|TestKeyCredential|TestUpdateConvergesAProfile|TestSecrets' -count=1`
 - Red step: `TestContainerForEveryAccount` fails on main.
 - Depends on: none in this plan. Externally, #5557's T3 and T8 (`projectjobs.go`, `tfvars.go`).
 - Commit: `feat(secrets): an account's token is stored project-wide with no list`
@@ -133,7 +136,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance: `routing.Migrate`'s `Account.allowsData` and `providerAllows` admit every repository, the default account included. `update_routing_migrate.go` stops passing lists.
 - Files: `internal/routing/migrate.go`, `internal/cli/update_routing_migrate.go`, `internal/routing/migrate_open_test.go` (new).
 - Tests: `TestMigrateAccountsServeEveryRepo`, `TestMigrateDefaultAccountConsents`.
-- Command: `go test ./internal/routing/ -run 'TestMigrate' -count=1 && go test ./internal/cli/ -run 'TestUpdateRoutingMigrate' -count=1`
+- Command: `go test ./internal/routing/ -run 'TestMigrate' -count=1 && go test ./internal/cli/ -run 'Routing' -count=1`
 - Red step: `TestMigrateDefaultAccountConsents` fails on main.
 - Depends on: none.
 - Commit: `feat(routing): the migration reads no account or provider list`
@@ -147,7 +150,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - D1b goes in this release's readers: `AllowDataToWritten`'s checks in `CheckRouting`, `RoutingClaudeFor` and the node's `validRouting` (D4208).
   - `validProviders` drops the null-list refusal.
   - `providerRepoAllowed` keeps only the `allow_repos` check.
-  - For older binaries, the writer publishes every provider with `allow_data_to: ["*"]` in the node (`policyProviders`) and in the job env (`runner.ProvidersFor`), never `[]` or null (F19).
+  - For older binaries, the writer publishes every provider with `allow_data_to: ["*"]` in the node (`policyProviders`), never `[]` or null (F19). The job env (`runner.ProvidersFor`) already writes `[repo]`, which older runners accept; it keeps doing so for every provider.
   - `OpenProviders` and its siblings stay until D1.
 - Files: `internal/config/providers.go`, `internal/config/routing.go`, `internal/projectpolicy/policy.go`, `internal/credsvc/forward.go`, `internal/runner/providers.go`, `internal/cli/project_cmd.go`, `internal/config/provider_open_test.go` (new).
 - Tests:
@@ -156,7 +159,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `TestPublishedProviderListIsStar`
   - `TestReleaseBehindPassesD1bOnThePublishedNode`
   - `TestForwardStillGatesAllowRepos`
-- Command: `go test ./internal/config/ ./internal/runner/ -run 'TestProvider|TestRouting|TestPublishedProvider' -count=1 && go test ./internal/projectpolicy/ -run 'TestValidProviders|TestValidRouting|TestReleaseBehind' -count=1 && go test ./internal/credsvc/ -run 'TestForward|TestProviderRepoAllowed' -count=1`
+- Command: `go test ./internal/config/ ./internal/runner/ -run 'TestProvider|TestRouting|TestPublishedProvider' -count=1 && go test ./internal/projectpolicy/ -count=1 && go test ./internal/credsvc/ -run 'TestForward|TestProviderRepoAllowed' -count=1`
 - Red step: `TestRoutingClaudeNeedsNoList` fails on main with "allow_data_to is not written".
 - Depends on: none.
 - Commit: `feat(providers): every provider serves every admitted repository`
@@ -164,7 +167,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### P3a: a chain source is gated by the project's allow_repos
 - Acceptance:
-  - `sourceAdmits` (`internal/credsvc/chain.go`, called from `planSource` and `vertex.go`) decides with `AdmitRepo(shared.AllowRepos, canonical)` and ignores `Source.Admit` (F18).
+  - In `planSource` (`internal/credsvc/chain.go`), `sourceAdmits` decides with `AdmitRepo(shared.AllowRepos, canonical)` and ignores `Source.Admit` (F18). `serveVertex` (`vertex.go`) already calls `runRepoAdmission`, so its `sourceAdmits` call is simply dropped.
   - A chain source still refuses a repository outside `allow_repos`.
   - `infra.ChainSourceServes`, `diagnoseagent`'s chain check and `localcfg/routing.go`'s `Admit` check ignore the list (D4209).
 - Files: `internal/credsvc/chain.go`, `internal/credsvc/vertex.go`, `internal/infra/chain_spec.go`, `internal/diagnoseagent/creds.go`, `internal/localcfg/routing.go`, `internal/credsvc/chain_admission_test.go` (new).
@@ -178,7 +181,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### P3b: chain sources are written for older readers
 - Acceptance:
   - `models add` no longer copies a provider's list into a chain source, and no longer splices `allow_data_to: "*"` into a route.
-  - `modelRoutingForPublish` publishes every chain source's `admit` as the project's `allow_repos` entries, so an older credentials service gates by the project's admission (F18).
+  - `modelRoutingForPublish` publishes the `admit` of every anthropic, provider and vertex chain source as the project's `allow_repos` entries (pool and launcher-pool sources take none, RT2), so an older credentials service gates by the project's admission (F18).
 - Files: `internal/cli/models_add.go`, `internal/cli/init_policy_publish.go`, `internal/cli/models_add_test.go`, `internal/cli/chain_publish_test.go` (new).
 - Tests: `TestModelsAddWritesNoList`, `TestPublishedChainAdmitIsAllowRepos`.
 - Command: `go test ./internal/cli/ -run 'TestModelsAdd|TestPublishedChainAdmit|TestPolicyPublish' -count=1`
@@ -202,7 +205,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `TestReposStatusAllowDataToIsInfo`
   - `TestModelsLsRouteIsOpen`
   - the existing `TestModelsLs*` and schema tests.
-- Command: `go test ./internal/cli/ -run 'TestDoctor|TestUpdatePrintsNoOpen|TestReposStatus|TestModelsLs|TestValidate|TestPolicyDiff' -count=1 && go test ./internal/config/ -count=1`
+- Command: `go test ./internal/cli/ -run 'TestDoctor|TestUpdatePrintsNoOpen|TestReposStatus|TestModelsLs|TestValidate' -count=1 && go test ./internal/config/ -count=1`
 - Red step: `TestDoctorHasNoListChecks` fails on main.
 - Depends on: P1 (both write `providers.go` and `project_cmd.go`), A4a (the gates the checks read).
 - Commit: `chore(cli): drop the warnings and checks about credential lists`
@@ -222,7 +225,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### M3: update strips the lists, and the release says what changed
 - Acceptance:
-  - A new `update` step deletes these from this machine's config, with one line: `removed allow_data_to from N accounts and providers: every one serves every admitted repository`:
+  - A new `update` step deletes these from this machine's config, with one line: `removed N credential lists: every account, provider and chain source serves every admitted repository`:
     - `claude_accounts.*.allow_data_to`;
     - `providers.*.allow_data_to`;
     - `project_secrets.claude-oauth-token.allow_data_to`;
@@ -232,7 +235,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - The next release's notes carry a `### For operators` section:
     - run `fugaro update`;
     - every account and provider now serves every admitted repository;
-    - an `allow_repos` entry with a wildcard owner gives accounts no reach (F20).
+    - an `allow_repos` entry with a wildcard owner gives accounts no reach (F20);
+    - a teammate still on 0.41.x who republishes narrows the node back to their own lists until the next `update` on this release.
 - Files: `internal/cli/update_strip_lists.go` (new), `internal/cli/init_stages.go`, `internal/cli/update_strip_lists_test.go` (new), the next release's notes under `docs/releases/`.
 - Tests:
   - `TestUpdateStripsCredentialLists`
@@ -244,7 +248,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Red step: `TestUpdateStripsCredentialLists` fails on main.
 - Depends on: every local reader must ignore a list before `update` removes it, and the publish must already write the new lists:
   - A4a, P1, P3a and A6 (the readers);
-  - A1 and P3b (the publish's drift check, `init_policy_publish.go`, republishes what A1 and P3b derive).
+  - A1 and P3b (the publish's drift check, `init_policy_publish.go`, republishes what A1 and P3b derive);
+  - A5 (round 2: without it, the token copies still need a list, and `projectAccountMount` refuses `update` once the lists are stripped).
 - Commit: `feat(update): remove per-credential repository lists from the local config`
 - Reviewer tier: standard.
 
@@ -266,13 +271,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance:
   - `secrets allow`, `secrets deny` and `secrets set --allow-data-to` refuse `claude-oauth-token`: `claude-oauth-token serves every admitted repository; it takes no list`. Other names work as before (D4210).
   - The settings registry marks `claude_accounts.*.allow_data_to` and `providers.*.allow_data_to` retired (`RetiredWhy`), and `schemas/settings.schema.json` is regenerated.
-- Files: `internal/cli/secrets_allow.go`, `internal/cli/secrets.go`, `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/secrets_allow_test.go`, `internal/settings/registry_test.go`.
-- Tests: `TestSecretsAllowRefusesTheDefaultAccount`, `TestSecretsAllowKeepsOtherNames`, `TestSecretsSetRefusesTheDefaultAccountList`, `TestSettingsSchema`.
-- Command: `go test ./internal/cli/ -run 'TestSecretsAllow|TestSecretsSet' -count=1 && go test ./internal/settings/ -count=1`
+  - D4205's fence on tokens (round 2): in an agent session on a managed project, `secrets set` and the init secrets step (`initsecrets.go`) refuse to store a `claude-oauth-token[-<n>]` value, with the line M2 uses. Until now the account's list bounded that store.
+- Files: `internal/cli/secrets_allow.go`, `internal/cli/secrets.go`, `internal/cli/initsecrets.go`, `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/secrets_allow_test.go`, `internal/settings/registry_test.go`.
+- Tests: `TestSecretsAllowRefusesTheDefaultAccount`, `TestSecretsAllowKeepsOtherNames`, `TestSecretsSetRefusesTheDefaultAccountList`, `TestAgentSessionCannotStoreAnAccountToken`, and the schema tests.
+- Command: `go test ./internal/cli/ -run 'TestSecretsAllow|TestSecretsSet|TestAgentSessionCannotStore|TestInitSecrets' -count=1 && go test ./internal/settings/ ./schemas/ -count=1`
 - Red step: `TestSecretsAllowRefusesTheDefaultAccount` fails on main.
 - Depends on: A5 (both write `secrets.go`).
 - Commit: `feat(secrets): the default account's token takes no list`
-- Reviewer tier: standard.
+- Reviewer tier: opus (the managed fence).
 
 ### Slice D: `surfaces`
 
@@ -295,8 +301,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `plugin/setup_skill_test.go` pins it.
   - `website/content/cli-reference.md` is regenerated.
 - Files: those skill files, `plugin/setup_skill_test.go`, `website/content/cli-reference.md`.
-- Tests: `go test ./plugin/...`, `TestSkillsNamePaidFlagsThatExist`, the Docs tests.
-- Command: `go test ./plugin/... ./ee/plugincheck/ -count=1 && go test ./internal/cli/ -run 'Docs|TestWebsiteCliRef' -count=1 && (cd website && npm run check)`
+- Tests: `go test ./plugin/...`, `TestSkillsNamePaidFlagsThatExist`, `TestCliReference*`, the Docs tests.
+- Command: `go test ./plugin/... ./ee/plugincheck/ -count=1 && go test ./internal/cli/ -run Docs -count=1 && go test ./internal/clidoc/... -count=1 && (cd website && npm run check)`
 - Red step: `TestSetupSkillLinksMultiModelAndStatesEnforce` fails once M1a has removed `--allow-data-to`.
 - Depends on: M1a.
 - Commit: `docs(plugin): skills state that credentials carry no repository list`
@@ -319,7 +325,7 @@ Critical path: four levels: P1 → D1 → M1a → S1 (and S2), with A5 → M1a b
 - No edge was broken; the decoupling pass is on. Every kept edge is behaviour or a shared file:
   - **Behaviour:**
     - M3 needs A4a, P1, P3a and A6, the readers;
-    - M3 needs A1 and P3b, the publish;
+    - M3 needs A1 and P3b, the publish, and A5, the token copies;
     - D1 needs A4a.
   - **A shared file:**
     - D1 needs P1 (`providers.go`, `project_cmd.go`);
@@ -336,7 +342,7 @@ Critical path: four levels: P1 → D1 → M1a → S1 (and S2), with A5 → M1a b
 | `internal/credsvc/cascade.go` | A3 | | | |
 | `internal/config/claude_accounts.go`, `project_secrets.go`, `pins.go` | A4a | | | |
 | `internal/cli/workspace.go`, `settings_set.go` | A4b | | | |
-| `internal/infra/tfvars.go`, `projectjobs.go`, `internal/cli/creds.go` | A5 | | | |
+| `internal/infra/tfvars.go`, `projectjobs.go`, `spec.go`, `internal/cli/creds.go` | A5 | | | |
 | `internal/cli/secrets.go` | A5 | M1b | | |
 | `internal/cli/accounts_add.go` | A5 | | M1a | |
 | `internal/routing/migrate.go`, `internal/cli/update_routing_migrate.go` | A6 | | | |
@@ -346,7 +352,7 @@ Critical path: four levels: P1 → D1 → M1a → S1 (and S2), with A5 → M1a b
 | `internal/cli/models_add.go`, `init_policy_publish.go` | P3b | | | |
 | `internal/cli/accounts_managed.go` | M2 | | | |
 | `internal/cli/doctor.go`, `doctor_render.go`, `init.go`, `validate.go`, `project_status.go`, `models_ls.go` | | D1 | | |
-| `internal/cli/secrets_allow.go`, `internal/settings/registry.go`, `schemas/settings.schema.json` | | M1b | | |
+| `internal/cli/secrets_allow.go`, `initsecrets.go`, `internal/settings/registry.go`, `schemas/settings.schema.json` | | M1b | | |
 | `internal/cli/update_strip_lists.go`, `init_stages.go`, `docs/releases/` | | M3 | | |
 | `internal/cli/accounts.go`, `accounts_*.go` (rest), `models_provider.go`, `root.go`, `report_exempt.go`, `scripts/live-checks/lib/fugaro-surface.tsv` | | | M1a | |
 | `SECURITY.md`, `README.md`, `docs/*.md` (F16), `docs/licensing/subscription-terms.md`, `internal/diagnoseagent/guide.md`, `website/content/security.md`, `website/content/subscription-terms.md` | | | | S1 |

@@ -102,7 +102,8 @@
      "internal/cli/secrets.go",
      "internal/cli/creds.go",
      "internal/cli/accounts_add.go",
-     "internal/cli/token_copies_test.go"
+     "internal/cli/token_copies_test.go",
+     "internal/infra/spec.go"
     ]
    }
   },
@@ -270,7 +271,8 @@
      "internal/settings/registry.go",
      "schemas/settings.schema.json",
      "internal/cli/secrets_allow_test.go",
-     "internal/settings/registry_test.go"
+     "internal/settings/registry_test.go",
+     "internal/cli/initsecrets.go"
     ]
    }
   },
@@ -386,6 +388,11 @@
    "task": "S2",
    "needs": "M1a",
    "reason": "the skills name what M1a removed"
+  },
+  {
+   "task": "M3",
+   "needs": "A5",
+   "reason": "the token copies must need no list before update strips it"
   }
  ],
  "decoupling": [],

@@ -1,6 +1,6 @@
 # Reconciliation: retire allow_data_to
 
-Checked against `main` at `5150dbd73f`, 2026-12-14. Amended after review round 1, the same day. Where this disagrees with `spec.md`, this wins.
+Checked against `main` at `5150dbd73f`, 2026-12-14. Amended after review rounds 1 and 2, the same day. Where this disagrees with `spec.md`, this wins.
 
 ## Capability map
 
@@ -127,7 +127,7 @@ Checked against `main` at `5150dbd73f`, 2026-12-14. Amended after review round 1
 | D4202 | Providers' `allow_data_to` | — (the owner's call, D4198 in #5557) | — | **Retired**, 2026-12-14, owner; the "open provider" warnings go |
 | D4203 | The default account (`project_secrets.claude-oauth-token`)? | Same rule | Keep its list | **Same rule**, 2026-12-14, owner: as recommended |
 | D4204 | Key credentials (`--type anthropic\|openrouter`)? | Same as providers | Keep their lists | **Same as providers**, 2026-12-14, owner: as recommended |
-| D4205 | The managed fence with no list (F13) | Only the owner's terminal declares or stores an account; an agent session is refused with the line to run | Agents may declare | **Owner's terminal only**, 2026-12-14, owner: as recommended |
+| D4205 | The managed fence with no list (F13; round 2: also `secrets set` and `initsecrets`, where the list was the only bound on storing a token) | Only the owner's terminal declares or stores an account; an agent session is refused with the line to run | Agents may declare | **Owner's terminal only**, 2026-12-14, owner: as recommended |
 | D4206 | How the published policy says "every repository" (F2, F3) | A derived list (`everyRepoReach`), no bump | A new marker, policy v16 | **New marker, v16**, 2026-12-14, owner. *Not the recommendation.* **Amended after review, 2026-12-14, owner: derived list, no bump** (the recommendation). Round 1 found the break wider than runs in flight: unrebuilt job images halt at bootstrap, and an older workspace credentials service refuses the node. Every declared account is published with `everyRepoReach`'s list (F20) |
 | D4207 | v16 against the in-flight rule | Two releases: readers learn the marker first | One release with update holding the write; or one release accepting the break | **One release, accept the break**, 2026-12-14, owner. *Not the recommendation.* **Moot after D4206's amendment:** no bump, no break, and the in-flight rule holds unchanged |
 | D4208 | D1b (F8) | Drop it: `routing.claude` is itself the choice | Keep an explicit opt-in | **Drop it**, 2026-12-14, owner: as recommended |
