@@ -8,7 +8,7 @@ Every person who uses an installation keeps a local project config, `~/.config/f
 
 **Goal.** A teammate with a launcher or operator role, in a checkout of an onboarded repository, on a fresh machine, runs `fugaro run`, `ls`, `diagnose` and the rest with no setup command. A tampered shared file cannot redirect their tools to another project's database or token signer, and no secret ever appears in it.
 
-**Non-goals.** Replacing the local config (it stays, and always wins). Changing how operators adopt. Sharing anything per-person or owner-only. Discovering installations that use a custom `--runs-bucket` name. Repository settings shared by a project live in the project layer: see [../layered-config/spec.md](../layered-config/spec.md).
+**Non-goals.** Replacing the local config (it stays; the project document of [../project-config-publishing/](../project-config-publishing/spec.md) supersedes the local-wins rule: the bucket is the source of truth, and a publish merges key by key and refuses a key both sides changed until `--ours` or `--theirs` settles it). Changing how operators adopt. Sharing anything per-person or owner-only. Discovering installations that use a custom `--runs-bucket` name. Repository settings shared by a project live in the project layer: see [../layered-config/spec.md](../layered-config/spec.md).
 
 ## 2. Decisions (from the user)
 
@@ -109,6 +109,7 @@ None blocking. To decide in the plan: the 64 KiB cap and the 7-day offline allow
 
 Found in review and not fixed, on purpose:
 
+- **Superseded by the project document (R13 of [../project-config-publishing/reconciliation.md](../project-config-publishing/reconciliation.md)): this limit and the next.** A key removed here is removed from `fugaro/project-config.yaml` by the next publish, and a repository removed here leaves its `repos` entry; the legacy `fugaro/config.yaml`, written for one release beside it, is the document's shared subset and follows it; both limits hold only where no project document is written.
 - **Zero values cannot clear a published scalar.** The merge takes the local value only when it is non-zero, so removing a scalar locally leaves the published one. Edit or delete the object by hand.
 - **Offboarding is not published.** A repository removed from the local config stays in the published `repos` until the object is edited, or republished by hand.
 - **Version skew.** A legitimate object written by a newer or older fugaro (a key this binary does not know, or one it now refuses) fails `ParseShared`, so the publisher replaces it, dropping other machines' repositories and prices, and teammates on that binary are refused with "ask an operator to run fugaro init again".

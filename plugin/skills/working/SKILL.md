@@ -33,7 +33,7 @@ Then read the file for what you are doing:
 |---|---|
 | launching a run | `reference/launch.md` |
 | checking what the project has enrolled, or why a repository cannot run | `reference/repos.md` |
-| asking what is running, finished or failed, or about spend | `reference/status.md` |
+| asking what runs, ended or failed, spend or the published config | `reference/status.md` |
 | reading what a run printed | `reference/logs.md` |
 | explaining why a run failed, halted or looks odd | `reference/diagnose.md` |
 | continuing a Fugaro pull request | `reference/followup.md` |
