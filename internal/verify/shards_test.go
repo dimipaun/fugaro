@@ -164,9 +164,8 @@ func TestSelectSinceLastPass(t *testing.T) {
 
 // TestShardedSinceWithNoPassingHead: a sharded `since` verify the run's own
 // records left no passing head for was handed no base and measured the whole
-// change, so its record carries an empty base_sha — the record that ends a
-// chain a commit's verification reads (D3503, TV6) — while its shards still
-// select, and are handed, the commit bootstrap froze (R3, D3981).
+// change, so its shards select, are handed and its record names the commit bootstrap
+// froze (R3, D3981, F7).
 func TestShardedSinceWithNoPassingHead(t *testing.T) {
 	f := setup(t)
 	base := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
@@ -187,8 +186,8 @@ func TestShardedSinceWithNoPassingHead(t *testing.T) {
 	if rec.Scope != ScopeSince || !rec.Passed {
 		t.Fatalf("record = %+v, want a passing %q", rec, ScopeSince)
 	}
-	if rec.BaseSHA == nil || *rec.BaseSHA != "" {
-		t.Fatalf("base_sha = %v, want present and empty: the verify measured the whole change", rec.BaseSHA)
+	if rec.BaseSHA == nil || *rec.BaseSHA != base {
+		t.Fatalf("base_sha = %v, want the frozen base %q the shards were handed", rec.BaseSHA, base)
 	}
 	if rec.Selection != "the change against the base branch" {
 		t.Fatalf("selection = %q, want the whole change", rec.Selection)
@@ -350,7 +349,7 @@ func TestLastPassingHeadSkipsPicked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := lastPassingHead(context.Background(), repo, f.stateDir, head1)
+	got, err := lastPassingHead(context.Background(), repo, Options{StateDir: f.stateDir}, head1)
 	if err != nil {
 		t.Fatal(err)
 	}

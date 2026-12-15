@@ -72,6 +72,7 @@
         }
       }
     },
+    "final_verify_reused": { "type": "integer", "minimum": 1, "description": "The n of the verify the run's last verify reused instead of running its own." },
     "verify": {
       "type": "array",
       "items": {
