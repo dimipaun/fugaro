@@ -94,3 +94,9 @@ A finished run leaves the list three minutes after it finishes, on its own — s
 Next steps to offer: a failed or halted run with a draft pull request can be continued with `reference/followup.md`, once the cause is dealt with; `fugaro logs <run>` has its output.
 
 **A run waiting on the owner (`owner_decision`) is the one halt whose cause is not a number to raise.** The review left findings whose only remedies are the repository owner's — a licence or legal clearance, a product or policy choice, a step only they can run — and a fix round cannot end them, so the loop stopped rather than spend rounds on them. A review that left one beside findings the run could fix — or that shipped while carrying one — ends a draft waiting on it the same way, with no halt and the same sentences. Either way the pull request stays a draft, its status section lists the decisions under **Waiting on you** (one `- \`file\`: summary` line each), and `fugaro runs ls` and `fugaro diagnose <run>` print the same count and sentences. Say what is waiting and who it is waiting on, and stop there: only the user can answer, and `reference/followup.md` launches the follow-up once they have, with their ruling passed as `--owner-ruled`. Never invent one to get the run moving.
+
+## The project's published config
+
+Two machines can publish one project's config. `fugaro config status` says whether this machine has unpublished changes or the bucket moved; it writes nothing, so it runs in your session. `fugaro config pull` merges the published documents into this machine's files; a key changed here and in the bucket is a conflict that writes nothing and names `--ours` or `--theirs`, which is the user's call. `fugaro config history` lists who published each generation, as the publisher claimed it.
+
+Publishing the project config is the owner's own `fugaro apply`, never yours, and so is `fugaro config rollback`: tell the user and let them run it.
