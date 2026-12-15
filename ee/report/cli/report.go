@@ -71,7 +71,7 @@ func newReportCmd(d Deps) *cobra.Command {
 	var o reportOptions
 	cmd := &cobra.Command{
 		Use:   "report",
-		Short: "Report what the project spent, by day, week, month, year, repository, model, person or mode",
+		Short: "Report what the project spent, by day, week, month, year, repository, model, person, mode or engine",
 		Long: "Report model spend from the project's spend history.\n\n" +
 			"Finished days are read from the spendDaily documents in the project's Firebase\n" +
 			"Firestore (you need roles/datastore.viewer on the Firebase project, which\n" +
@@ -80,12 +80,14 @@ func newReportCmd(d Deps) *cobra.Command {
 			"marked (partial). --since and --until are UTC dates (YYYY-MM-DD); --since also\n" +
 			"takes Nd, the last N days up to --until (default 30d); --until defaults to today.\n\n" +
 			"--by day|week|month|year groups in time; weeks are ISO weeks in UTC, starting on\n" +
-			"Monday (2026-W40). --by repo|model|person groups across the range, and --by mode\n" +
+			"Monday (2026-W40). --by repo|model|person groups across the range, and --by mode|engine\n" +
 			"groups by the rigor mode each run resolved (poc, startup, pro, critical, hotfix,\n" +
 			"and none for a run whose record carries no mode, or carries one this version does\n" +
 			"not know), read from the run records and not from this history: a mode row made\n" +
 			"only of runs whose records could not be read is marked unreadable and reads n/a,\n" +
-			"never 0. Dollars are exact (integer micro-dollars). Model $, NOTIONAL~ (a\n" +
+			"never 0. --by engine groups by the engine each run ran under, and none for a run\n" +
+			"whose record names none, also from the run records. Dollars are exact (integer\n" +
+			"micro-dollars). Model $, NOTIONAL~ (a\n" +
 			"subscription's list-price figure, never billed) and COMPUTE $ are separate\n" +
 			"columns and never summed; compute reads n/a when no run's compute was estimated.\n" +
 			"A person is the stored requester address; `unknown` is spend, and runs, with no\n" +
@@ -118,7 +120,7 @@ func newReportCmd(d Deps) *cobra.Command {
 	f.StringVar(&o.repo, "repo", "", "only this repository (owner/name)")
 	f.StringVar(&o.since, "since", reportDefaultSince, "first day: YYYY-MM-DD (UTC) or Nd, the last N days")
 	f.StringVar(&o.til, "until", "", "last day, YYYY-MM-DD (UTC; default today)")
-	f.StringVar(&o.by, "by", "day", "group by day, week, month, year, repo, model, person or mode")
+	f.StringVar(&o.by, "by", "day", "group by day, week, month, year, repo, model, person, mode or engine")
 	f.BoolVar(&o.json, "json", false, "print machine-readable output")
 	f.BoolVar(&o.csv, "csv", false, "print CSV (RFC 4180)")
 	f.BoolVar(&o.stream, "stream", false, "with --json: one line per row, then the line that ends the feed")
@@ -199,8 +201,8 @@ func runReport(cmd *cobra.Command, o *reportOptions, d Deps) error {
 	lc := cloud.Config()
 	m := report.Meta{Project: lc.Name, Source: "firestore", Since: budget.DayDate(from), Un: budget.DayDate(to)}
 	warn := func(s string) { m.Warnings = append(m.Warnings, s) }
-	if dim == report.ByMode {
-		return reportByMode(ctx, cmd, o, cloud, m, from, to, d)
+	if dim == report.ByMode || dim == report.ByEngine {
+		return reportByRecords(ctx, cmd, o, cloud, m, from, to, d, dim)
 	}
 	var wantSlug string
 	if o.repo != "" {
@@ -374,6 +376,9 @@ func reportLive(ctx context.Context, cloud *fcli.Cloud, days []int64, warn func(
 // rollup, so this breakdown reads the runs bucket and never the spend history.
 const reportModeSourceNote = "these rows come from run records (the runs bucket), not the Firestore spend history: a run's rigor mode is written in its own record, and every run counts once, on its launch day"
 
+// reportEngineSourceNote is reportModeSourceNote for --by engine.
+const reportEngineSourceNote = "these rows come from run records (the runs bucket), not the Firestore spend history: a run's engine is written in its own record, and every run counts once, on its launch day"
+
 // reportShadowSpendNote is the line every spend grouping carries since model
 // A/B testing (D568): a challenger's spend is real money, so it is in the day
 // records, in these rows and in the daily cap, and no grouping here takes it
@@ -386,12 +391,16 @@ const reportModeSourceNote = "these rows come from run records (the runs bucket)
 // says those rows come from records.
 const reportShadowSpendNote = "A/B shadow spend is included in these figures: a challenger run's money is spent like any run's, and no figure here tells a challenger's spend from its champion's (`fugaro ab` is where the two arms are told apart)"
 
-// reportByMode is --by mode: what the project spent in each rigor mode its runs
-// resolved, from the run records. It needs neither Firestore nor the budget
+// reportByRecords is --by mode and --by engine: what the project spent in each
+// rigor mode, or engine, its runs resolved, from the run records. It needs neither Firestore nor the budget
 // database, so there is no degraded path for it.
-func reportByMode(ctx context.Context, cmd *cobra.Command, o *reportOptions, cloud *fcli.Cloud, m report.Meta, from, to int64, d Deps) error {
+func reportByRecords(ctx context.Context, cmd *cobra.Command, o *reportOptions, cloud *fcli.Cloud, m report.Meta, from, to int64, d Deps, dim report.Dim) error {
 	m.Source = "run-records"
-	m.Warnings = append(m.Warnings, reportModeSourceNote)
+	note := reportModeSourceNote
+	if dim == report.ByEngine {
+		note = reportEngineSourceNote
+	}
+	m.Warnings = append(m.Warnings, note)
 	env, err := fcli.OpenFromConfig(ctx, cloud.Config())
 	if err != nil {
 		return err
@@ -417,7 +426,7 @@ func reportByMode(ctx context.Context, cmd *cobra.Command, o *reportOptions, clo
 		m.Warnings = append(m.Warnings, fmt.Sprintf("the window holds more runs than the %d this report reads: only its newest %d are counted, so a run outside them is in no row", d.MaxRuns, d.MaxRuns))
 	}
 	recs, corrupt := modeRecords(objs, to)
-	rep := report.Build(recs, report.ByMode)
+	rep := report.Build(recs, dim)
 	rep.NoHours = true
 	if corrupt > 0 {
 		// A record the bucket holds and this read cannot use is money the total
@@ -453,6 +462,9 @@ func modeRecords(objs []fcli.RunRecord, to int64) ([]report.Rec, int) {
 		// record, not a repository's day.
 		rec := report.Rec{DayRecord: budget.DayRecord{Date: budget.DayDate(budget.Day(t)), Runs: 1}}
 		if c := o.Record(); c != nil {
+			if c.Engine != nil {
+				rec.Engine = c.Engine.Name
+			}
 			if c.Rigor != nil {
 				rec.Mode = string(c.Rigor.LevelOf())
 			}

@@ -197,6 +197,7 @@ export const SPEND_DIMENSIONS = Object.freeze([
   'model',
   'person',
   'mode',
+  'engine',
 ] as const)
 
 /** SpendDimension is one of them. */
@@ -1801,6 +1802,7 @@ export function keyClass(dimension: SpendDimension | null, key: string): TextCla
     case 'year':
     case 'model':
     case 'mode':
+    case 'engine':
     case null:
       return 'label'
   }

@@ -858,7 +858,7 @@ describe('the Spend screen constants', () => {
     expect(sourceConstant(go, 'ByPerson')).toBe('"person"')
     expect(sourceConstant(go, 'ByMode')).toBe('"mode"')
 
-    expect(SPEND_DIMENSIONS).toEqual(['day', 'week', 'month', 'year', 'repo', 'model', 'person', 'mode'])
+    expect(SPEND_DIMENSIONS).toEqual(['day', 'week', 'month', 'year', 'repo', 'model', 'person', 'mode', 'engine'])
   })
 
   it('bounds a day series at the CLI\'s own reportMaxDays, on both sides of it', () => {
