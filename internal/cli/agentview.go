@@ -35,6 +35,20 @@ func (r *initRun) viewOf(lc *localcfg.Config) (*localcfg.Config, error) {
 	return lc.WithProjectKeysOf(r.agentPub), nil
 }
 
+// reloadWritten is loadView for bytes a stage just wrote itself: the view of
+// them, or keep when they do not parse or the view cannot be had (the stage's
+// own write reports that).
+func (r *initRun) reloadWritten(b []byte, keep *localcfg.Config) *localcfg.Config {
+	cur, err := localcfg.Parse(b)
+	if err != nil {
+		return keep
+	}
+	if v, err := r.viewOf(cur); err == nil {
+		return v
+	}
+	return keep
+}
+
 // adoptView makes a refresh run inside another run take that run's view, so a
 // refresh stage of `update` applies the update's pinned generation and not a
 // newer one.
