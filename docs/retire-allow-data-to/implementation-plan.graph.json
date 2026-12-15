@@ -294,7 +294,9 @@
      "docs/dogfooding.md",
      "internal/diagnoseagent/guide.md",
      "website/content/security.md",
-     "internal/cli/docs_*_test.go"
+     "internal/cli/docs_*_test.go",
+     "docs/licensing/subscription-terms.md",
+     "website/content/subscription-terms.md"
     ]
    }
   },

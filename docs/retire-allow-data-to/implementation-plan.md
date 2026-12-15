@@ -6,7 +6,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4200–D4204: every Claude account (named, default, key credential) and every model provider serves every repository the project admits. D4209: chain sources' `admit` lists go too. D4210: other secrets keep their lists.
 - D4206 and D4207 (both not the recommendation): the published policy says "every repository" with a v16 marker, in one release. Runs in flight on older job images stop.
 - D4205: only the owner's terminal declares or stores an account on a managed project.
-- D4208: D1b goes. D4211: wire formats keep their members with constant values.
+- D4208: D1b goes. D4211: wire formats keep their members with constant values. D4212: the subscription terms' §7.4 names `allow_repos` (S1).
 
 ## Conventions
 
@@ -14,7 +14,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - A test name below that is not in the code today is a new test.
 - Hermetic tests only. No secret-shaped literal.
 - Messages are one short line, under about 140 characters, naming the fix.
-- **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`; run `go test ./internal/cli/ -run Docs` when a doc changes. **Ask first:** any change beyond the lists' meaning to a wire format, or a policy bump past 16. **Never:** a `.github/workflows` edit, a live cloud call by an agent, deleting the `allow_data_to` struct fields (F11, a later release), or editing `docs/licensing/` (F17).
+- **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`; run `go test ./internal/cli/ -run Docs` when a doc changes. **Ask first:** any change beyond the lists' meaning to a wire format, or a policy bump past 16. **Never:** a `.github/workflows` edit, a live cloud call by an agent, deleting the `allow_data_to` struct fields (F11, a later release), or editing `docs/licensing/` beyond S1's §7.4 revision (D4212).
 - Rigor is `pro`. The decoupling pass is on.
 
 ## Global constraints and review focus
@@ -236,8 +236,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `SECURITY.md`, `README.md`;
   - `docs/project-claude-accounts.md`, `docs/multi-model.md`, `docs/project-layer.md`, `docs/gcp-live-checklist.md`, `docs/troubleshooting-for-agents.md` (and `internal/diagnoseagent/guide.md`), `docs/dogfooding.md`.
 
-  `docs/licensing/` is untouched (F17).
-- Files: those docs, `website/content/security.md`, and the docs tests in F16.
+  - `docs/licensing/subscription-terms.md` §7.4 reads: "The Customer is solely responsible for deciding which providers it configures and which repositories may use them, for example through the Core's `allow_repos` setting." The status header adds: "and section 7.4 (Third parties the Customer chooses) as revised on <the merge date> to name the `allow_repos` setting, after `allow_data_to` was retired". `website/content/subscription-terms.md` is regenerated (D4212). Nothing else in `docs/licensing/` changes.
+- Files: those docs, `docs/licensing/subscription-terms.md`, `website/content/security.md`, `website/content/subscription-terms.md`, and the docs tests in F16.
 - Tests: `go test ./internal/cli/ -run Docs`, and `internal/diagnoseagent`'s guide test.
 - Command: `go test ./internal/cli/ -run Docs -count=1 && go test ./internal/diagnoseagent/ -count=1 && (cd website && npm run check)`
 - Red step: none (a doc change). The pinned tests change with the text.
@@ -303,7 +303,7 @@ Critical path: four levels. `fugaro plan graph` names A4a → D1 → M1a → S1;
 | `internal/cli/secrets_allow.go`, `internal/settings/registry.go`, `schemas/settings.schema.json` | | M1b | | |
 | `internal/cli/update_strip_lists.go`, `init_stages.go`, `docs/releases/` | | M3 | | |
 | `internal/cli/accounts.go`, `accounts_*.go` (rest), `models_provider.go`, `root.go`, `report_exempt.go`, `scripts/live-checks/lib/fugaro-surface.tsv` | | | M1a | |
-| `SECURITY.md`, `README.md`, `docs/*.md` (F16), `internal/diagnoseagent/guide.md`, `website/content/security.md` | | | | S1 |
+| `SECURITY.md`, `README.md`, `docs/*.md` (F16), `docs/licensing/subscription-terms.md`, `internal/diagnoseagent/guide.md`, `website/content/security.md`, `website/content/subscription-terms.md` | | | | S1 |
 | `plugin/skills/**`, `plugin/setup_skill_test.go`, `website/content/cli-reference.md` | | | | S2 |
 
 No level holds two writers of one file.

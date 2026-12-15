@@ -7,11 +7,11 @@ Owner: Dimi Paun. `spec.md` holds the owner's words and answers from reconciling
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | The capability map, findings F1–F17 and decisions D4200–D4211 with the owner's answers. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | The capability map, findings F1–F17 and decisions D4200–D4212 with the owner's answers. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 17 tasks in four levels. Nothing is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
-Numbers taken: decisions D4200–D4219 (D4200–D4211 used), Checks 1230–1239 (1230 used).
+Numbers taken: decisions D4200–D4219 (D4200–D4212 used), Checks 1230–1239 (1230 used).
 
 D4206 and D4207 are not the recommendation: the policy goes to v16 in one release, and runs in flight on older job images stop. That amends CLAUDE.md's in-flight rule for this release only.
 

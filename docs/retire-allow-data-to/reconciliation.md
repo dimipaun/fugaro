@@ -108,7 +108,7 @@ Checked against `main` at `5150dbd73f`, 2026-12-14. Where this disagrees with `s
   - `README.md`, `docs/troubleshooting-for-agents.md` (mirrored in `internal/diagnoseagent/guide.md`) and `docs/dogfooding.md`;
   - the plugin's `setup` skill and its `decisions.md` and `managed.md`, and the `working` skill's `repos.md` and `diagnose.md`, with `plugin/setup_skill_test.go` pinning `--allow-data-to`;
   - `website/content/cli-reference.md` and `security.md`, which are generated.
-- **F17 (Open).** `docs/licensing/subscription-terms.md` (the legal text, generated into the website) names "the Core's `allow_data_to` setting". Editing legal text is the owner's.
+- **F17 (Rule).** `docs/licensing/subscription-terms.md` §7.4 (the legal text, generated into `website/content/subscription-terms.md`) names "the Core's `allow_data_to` setting". The header records counsel's approval and the owner's later revision of §7.3. No test pins the sentence. Settled by D4212.
 
 ## Decisions
 
@@ -125,6 +125,7 @@ Checked against `main` at `5150dbd73f`, 2026-12-14. Where this disagrees with `s
 | D4208 | D1b (F8) | Drop it: `routing.claude` is itself the choice | Keep an explicit opt-in | **Drop it**, 2026-12-14, owner: as recommended |
 | D4209 | Chain sources' `admit` lists (F9) | Retire them too | Keep them | **Retire them**, 2026-12-14, owner: as recommended |
 | D4210 | Other secrets' lists (A2) | Keep them | Retire them too | **Keep them**, 2026-12-14, owner: as recommended |
+| D4212 | The subscription terms' §7.4 (F17) | Revise it in this plan: "…deciding which providers it configures and which repositories may use them, for example through the Core's `allow_repos` setting." The header records the revision, as it did §7.3's | Counsel first; or other wording | **Revise in the plan**, 2026-12-14, owner: as recommended |
 | D4211 | Wire formats (F15) | Keep the members with constant values: `["*"]` and `true`, and the status row as info | Remove the members and bump to v2 | **Constant values**, 2026-12-14, owner: as recommended |
 
 Resolutions (one defensible answer each):
@@ -134,7 +135,6 @@ Resolutions (one defensible answer each):
 
 ## Open tensions and open items
 
-- **F17**: the subscription terms' sentence about `allow_data_to` is the owner's to edit. No task changes it.
 - **Cross-plan edge**: C1 and A1 wait for #5557's T3.
 
 ## UNVERIFIED
