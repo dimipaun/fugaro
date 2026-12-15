@@ -41,7 +41,7 @@ func TestPolicyPublishWritesNoChildren(t *testing.T) {
 			t.Errorf("the publish wrote %s: %v", projectpolicy.PathRepo(slug), v)
 		}
 	}
-	for _, want := range []string{"account ops: 1 repositories", "account spare: 1 repositories"} {
+	for _, want := range []string{"account ops: 2 repositories", "account spare: 2 repositories"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the publish output does not contain %q:\n%s", want, out)
 		}

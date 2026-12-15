@@ -31,6 +31,7 @@ func TestAgentMaySet(t *testing.T) {
 	t.Run("settings set and unset an ordinary key", func(t *testing.T) {
 		settingsWriteHome(t)
 		agentSession(t)
+		noAgentView(t)
 		noTerminal(t)
 		local := os.Getenv("FUGARO_CONFIG")
 

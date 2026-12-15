@@ -364,11 +364,18 @@ func jobModelInlineEntry(name string, tags []string, def bool) config.Entry {
 }
 
 // TestUpdateMapsEveryWorkflow is AS6's red step and its whole point: a plain
-// baked workflow — one that names no dockerfile:, image: or shared checkout and
-// so was left out of the map before — is mapped all the same, to the entry the
-// one resolver gives it (D3680). It creates no catalog entry and starts no
-// build: there is no image of its own to migrate, and the mapping, not its
-// fugaro.yaml, is what decides the job it runs.
+// baked workflow — one that names no dockerfile:, image:, image_name: or
+// needs: — is mapped all the same, to the entry the one resolver gives it
+// (D3680). It creates no catalog entry and starts no build: there is no image
+// of its own to migrate, and the mapping, not its fugaro.yaml, is what decides
+// the job it runs.
+//
+// The key stays here because the catalog's marked default is not the base
+// entry: until projectpolicy.ProfileJobEntries carries the marked default
+// itself (T5, D4195), the key is the only thing that declares that entry's job,
+// and dropping it would leave every launch of the workflow refused (F20). The
+// key a workflow the resolver places on the base entry carries is dropped
+// (D3931 as D4193 amends it), which TestUpdateRecordsNoPlainWorkflowKey pins.
 func TestUpdateMapsEveryWorkflow(t *testing.T) {
 	r := newInitRig(t)
 	e := repoJobImagesEngine(t, r)
@@ -426,7 +433,7 @@ func TestUpdateWritesNoEmptyCatalog(t *testing.T) {
 	e.migrateJobModelImages(t.Context())
 
 	if got, ok := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; ok {
-		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want no key: an absent key is the base entry (D3931)", got)
+		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want no key: the launch resolves the entry itself (D4193)", got)
 	}
 	if e.lc.ImageCatalog != nil {
 		t.Errorf("the migration wrote a catalog %v, want nil: a mapping alone creates no entry, and an empty write takes a published catalog away", e.lc.ImageCatalog)
@@ -458,7 +465,10 @@ func TestUnpinnedWorkflowMapsToTheResolversEntry(t *testing.T) {
 
 // TestCloneWorkflowMapsToTheDefaultEntry: a checkout: clone workflow runs the
 // project's default image on a shared job (R7), so it maps to the default
-// entry's name and not to the base image's own.
+// entry's name and not to the base image's own. The default entry here is not
+// the base entry, so the key is what declares its job until
+// projectpolicy.ProfileJobEntries carries the marked default itself (T5,
+// D4195).
 func TestCloneWorkflowMapsToTheDefaultEntry(t *testing.T) {
 	r := newInitRig(t)
 	e := repoJobImagesEngine(t, r)
@@ -482,8 +492,11 @@ func TestCloneWorkflowMapsToTheDefaultEntry(t *testing.T) {
 
 // TestRepoSourceWorkflowMapsToTheDefaultImage: a workflow the resolver answers
 // SourceRepo for — the project's catalog marks no default, so there is no entry
-// to give it — maps to the project's default image, which is the base image
-// with no catalog default (R7), named by config.DefaultCatalogEntry.
+// to give it — runs the project's default image, which is the base image with
+// no catalog default (R7), named by config.DefaultCatalogEntry. That is the
+// base entry, whose job projectpolicy.ProfileJobEntries declares whatever the
+// map says, so the launch resolves it without a key and the migration records
+// none (D3931 as D4193 amends it).
 func TestRepoSourceWorkflowMapsToTheDefaultImage(t *testing.T) {
 	r := newInitRig(t)
 	e := repoJobImagesEngine(t, r)
@@ -494,7 +507,7 @@ func TestRepoSourceWorkflowMapsToTheDefaultImage(t *testing.T) {
 	e.migrateJobModelImages(t.Context())
 
 	if got, ok := e.lc.WorkflowImages["bitbucket/acme/app/web"]; ok {
-		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want no key: the project's default image is the base job's (D3931)", got)
+		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want no key: the launch resolves the project's default entry itself (D4193)", got)
 	}
 	if names := entryNames(e.lc.ImageCatalog); len(names) != 1 || names[0] != "tools" {
 		t.Errorf("the catalog holds %v, want the one entry it had: a SourceRepo workflow creates none", names)

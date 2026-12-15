@@ -19,6 +19,7 @@ package cli
 // outcome.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -77,6 +78,7 @@ type applyOptions struct {
 	// change owes, and the rule that decides whether one is answered is the
 	// chain's (chainAnswered) rather than the record reader's (applyAnswered).
 	chain bool
+	merge mergeFlags
 }
 
 func newApplyCmd() *cobra.Command {
@@ -95,6 +97,7 @@ func newApplyCmd() *cobra.Command {
 	f.BoolVar(&o.asJSON, "json", false, "print the answer as a JSON document")
 	f.StringVar(&o.config, "config", "", "the project config file to use (default: the project's own under $XDG_CONFIG_HOME/fugaro/projects)")
 	f.StringVar(&o.project, "project", "", "the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config)")
+	addMergeFlags(cmd, &o.merge)
 	return cmd
 }
 
@@ -236,6 +239,13 @@ func applyConfigStamp(path string) string {
 // whatever was queued meanwhile, of which only the entries still identical to
 // the ones read are cleared (apply.ClearUnchanged).
 func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o applyOptions) error {
+	// Only a run that will take the lease is refused here, as lockApply
+	// decides; a publish-only run reaches no cloud write beyond the record's.
+	if p, _, err := loadPendingSteps(lc); err != nil || stepsNeedLease(p.Names()) {
+		if err := refuseHostileEnv(lc); err != nil {
+			return err
+		}
+	}
 	// D1541's fence, called here because this door reaches no cloud client of
 	// its own: it starts the init engine straight away, so the run that would
 	// write into the project is the one that has to refuse it. It stands before
@@ -247,13 +257,24 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 	if err := requireManaged(cmd.Context(), cmd, lc); err != nil {
 		return err
 	}
-	io := &initOptions{door: applyName, yes: true, nonInteractive: true, asJSON: o.asJSON}
+	resolve, err := o.merge.resolution()
+	if err != nil {
+		return userErr("%v", err)
+	}
+	ctx, err := o.merge.context(cmd.Context())
+	if err != nil {
+		return err
+	}
+	cmd.SetContext(ctx)
+	io := &initOptions{door: applyName, yes: true, nonInteractive: true, asJSON: o.asJSON, layerMerge: resolve}
 	r := newInitRun(cmd, io)
 	r.setProject(lc)
 	// The workdirs are the converge's, whichever door converged them, and the
 	// redeploy is one of the stages that takes them: this door takes the lock
 	// too, where the project is known and before the loop prepares anything.
-	unlock, err := r.lockWorkdirs(lc.GCPProject)
+	// Read first and judged below: the lease is taken only for a record with a
+	// step off R14's list, and a run that owes nothing takes none.
+	unlock, err := r.lockApply(cmd.Context(), lc)
 	if err != nil {
 		return err
 	}
@@ -302,6 +323,7 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 	// (ReportBorrowed below). A converge invoked here with a reporter of its
 	// own would file a log this command never names.
 	r.rep, r.repLog = run.rep, run.log
+	r.settlePublishedCatalog(context.Background(), lc)
 	spec, err := installOptions(io, lc)
 	if err != nil {
 		return err
@@ -824,4 +846,12 @@ func applyDocJSON(lc *localcfg.Config, p *apply.Pending, recorded, current bool,
 		return []byte("{}")
 	}
 	return b
+}
+
+// lockApply takes this door's locks: the workdirs always and the update lease
+// only when the record owes a step off the lease-free list (R14). A record that
+// cannot be read takes it, the conservative side.
+func (r *initRun) lockApply(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	p, _, err := loadPendingSteps(lc)
+	return r.lockDoor(ctx, lc, err != nil || stepsNeedLease(p.Names()))
 }

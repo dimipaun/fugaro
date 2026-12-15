@@ -120,7 +120,7 @@ func TestTestsLineCountsRunnerRecordsOnly(t *testing.T) {
 	if !strings.Contains(got, "failed") || !strings.Contains(got, "2 tests, 1 failure") {
 		t.Errorf("testsLine = %q, want the runner's record, not the agent's", got)
 	}
-	if pushedVerified(rec.Verify, "abc1234") {
+	if pushedVerified(rec.Verify, "abc1234", "") {
 		t.Errorf("pushedVerified trusted an agent-written record")
 	}
 
@@ -130,13 +130,13 @@ func TestTestsLineCountsRunnerRecordsOnly(t *testing.T) {
 	if got := testsLine(rec); !strings.Contains(got, "no recorded test run") {
 		t.Errorf("testsLine of an unmarked run = %q, want no recorded test run", got)
 	}
-	if pushedVerified(rec.Verify, "abc1234") {
+	if pushedVerified(rec.Verify, "abc1234", "") {
 		t.Errorf("pushedVerified trusted an unmarked record")
 	}
 
 	// The runner's own passing record still marks the branch verified.
 	runnerPassed := []verify.Record{{N: 3, Kind: verify.KindTest, HeadSHA: "abc1234", CleanTree: true, Passed: true, Tests: 3, Runner: true}}
-	if !pushedVerified(runnerPassed, "abc1234") {
+	if !pushedVerified(runnerPassed, "abc1234", "") {
 		t.Errorf("pushedVerified ignored the runner's passing record")
 	}
 }

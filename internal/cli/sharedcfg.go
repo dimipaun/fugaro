@@ -98,6 +98,35 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 		// the real network with the developer's credentials.
 		return false, "", nil
 	}
+	// The project document goes first and from a coding agent's session never
+	// goes at all, nor does the legacy copy beside it (R10, D4103).
+	pub, err := publishProjectConfig(ctx, lc, projectPublishOptions{OptIn: optIn})
+	if err != nil {
+		return false, "", err
+	}
+	if pub.AgentMarker != "" {
+		warn(projectAgentLine(pub.AgentMarker))
+		return false, "", nil
+	}
+	if pub.Moved {
+		warn(pinMovedLine)
+		return false, "", nil
+	}
+	// With no document to follow (this machine's own keys failed the project
+	// document's checks) the copy is this machine's view, whose own checks
+	// below say why it is not written.
+	var doc *localcfg.Config
+	if !pub.Skipped && pub.Merged != nil {
+		if doc, err = parseProjectDoc(pub.Merged, anchor); err != nil {
+			return false, "", err
+		}
+	}
+	legacy := func(published *localcfg.Config) *localcfg.Config {
+		if doc == nil {
+			return localcfg.MergeSharedOptIn(published, src, optIn)
+		}
+		return localcfg.LegacyShared(published, doc, optIn)
+	}
 	b, err := sharedBucketOpener(ctx, lc.BucketURL())
 	if err != nil {
 		return false, "", err
@@ -110,7 +139,7 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 	if refused != "" {
 		warn(fmt.Sprintf("the published shared config was refused (%s); replacing it", refused))
 	}
-	merged := localcfg.MergeSharedOptIn(published, src, optIn)
+	merged := legacy(published)
 	data, err := merged.Marshal()
 	if err != nil {
 		return false, "", err
@@ -442,7 +471,7 @@ type SharedAnchor struct {
 // could name a host of its own and collect the token, which is replayable at
 // the real intake for about an hour (SECURITY.md, F7). It is never published
 // from its first release, and localcfg.Config.Shared nils it.
-var sharedForbidden = []string{"terraform", "backend", "user", "commit_name", "commit_email", "endpoints", "bucket_url", "registry", "providers", "routing", "claude_accounts", "project_secrets", "workflow_secrets", "bitbucket_api_roots", "bitbucket_tokens", "clone_urls", "update_check", "issues", "escalation", "mobile_allow", "secret_rotation_days", "secret_expires", "review_floor", "verifier_accounts", "image_catalog", "image_map", "repo_images", "bake_repos", "triage", "review_against_task", "personal_workspace_tokens", "rigor_pending", "orchestrator", "orchestrator_daemon", "default_claude_account", "stages", "claude_account_auto", "claude_account_aliases", "credentials", "pools", "subscription_spread", "crafts", "engines", "engine", "followup", "workspace", "workspace_pin", "workspace_members", "workspace_cap", "workspace_shared", "binaries", "reports_commit", "credential_cascade", "model_grades", "node_removals", "locations", "model_routing", "pause", "intake"}
+var sharedForbidden = []string{"terraform", "backend", "user", "commit_name", "commit_email", "endpoints", "bucket_url", "registry", "providers", "routing", "claude_accounts", "project_secrets", "workflow_secrets", "bitbucket_api_roots", "bitbucket_tokens", "clone_urls", "update_check", "issues", "escalation", "mobile_allow", "secret_rotation_days", "secret_expires", "review_floor", "verifier_accounts", "image_catalog", "image_map", "repo_images", "bake_repos", "triage", "review_against_task", "personal_workspace_tokens", "rigor_pending", "orchestrator", "orchestrator_daemon", "default_claude_account", "stages", "claude_account_auto", "claude_account_aliases", "credentials", "pools", "subscription_spread", "crafts", "engines", "engine", "followup", "workspace", "workspace_pin", "workspace_members", "workspace_cap", "workspace_shared", "binaries", "reports_commit", "config_mirror", "credential_cascade", "model_grades", "node_removals", "locations", "model_routing", "pause", "intake"}
 
 // ParseShared validates a published shared config against its anchor and
 // returns it (docs/shared-config/spec.md §5). Anyone holding objectAdmin
@@ -458,14 +487,28 @@ var sharedForbidden = []string{"terraform", "backend", "user", "commit_name", "c
 // localcfg.SharedMaxBytes. Every refusal names the field and says to have
 // fugaro update run again.
 func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
+	return parseSharedDoc(data, a, false)
+}
+
+// parseSharedDoc is ParseShared, and with project set the read of the project
+// document (fugaro/project-config.yaml, R13): every check of the anchor and
+// every value binding stays, and only what that document is allowed to carry
+// is let through (the keys sharedForbidden names, base_branch and
+// repos.*.base_branch), because its writers are operators and the shared
+// file's are any launcher (D4101).
+func parseSharedDoc(data []byte, a SharedAnchor, project bool) (*localcfg.Config, error) {
+	what, tail, limit := "the shared config", "; ask an operator to run fugaro update again", localcfg.SharedMaxBytes
+	if project {
+		what, tail, limit = "the project config", "", projectConfigMaxBytes
+	}
 	refuse := func(format string, args ...any) (*localcfg.Config, error) {
-		return nil, fmt.Errorf("the shared config "+format+"; ask an operator to run fugaro update again", args...)
+		return nil, fmt.Errorf(what+" "+format+tail, args...)
 	}
 	bad := func(field, why string, args ...any) (*localcfg.Config, error) {
 		return refuse("has a bad "+field+": "+why, args...)
 	}
-	if len(data) > localcfg.SharedMaxBytes {
-		return refuse("is %d bytes, over the 64 KiB limit", len(data))
+	if len(data) > limit {
+		return refuse("is %d bytes, over the %d KiB limit", len(data), limit>>10)
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
 		return refuse("is empty")
@@ -477,7 +520,7 @@ func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	// Forbidden sections are refused by key, before Parse, so a section
 	// that decodes to its zero value cannot hide.
 	for _, k := range sharedForbidden {
-		if _, ok := top[k]; ok {
+		if _, ok := top[k]; ok && !project {
 			return refuse("carries %s:, which is never published; it was not written by the converge", k)
 		}
 	}
@@ -509,7 +552,7 @@ func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 		return bad("gcp_project", "%q is not %s", c.GCPProject, a.GCPProject)
 	case c.RunsBucket != a.Bucket || c.RunsBucketName() != a.Bucket:
 		return bad("runs_bucket", "%q is not the bucket it was read from, %s", c.RunsBucket, a.Bucket)
-	case sharedNeverPublished(c):
+	case !project && sharedNeverPublished(c):
 		return refuse("carries a section that is never published (%s)", strings.Join(sharedForbidden, ", "))
 	case c.RegistryHost != c.Region+"-docker.pkg.dev/"+a.GCPProject:
 		return bad("registry_host", "%q is not this project's registry, %s-docker.pkg.dev/%s", c.RegistryHost, c.Region, a.GCPProject)
@@ -548,7 +591,7 @@ func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	if c.Build.ServiceAccount != "" {
 		return bad("build.service_account", "%q is set; it is deprecated and never published", c.Build.ServiceAccount)
 	}
-	if c.BaseBranch != "" {
+	if c.BaseBranch != "" && !project {
 		// The project's default base branch is published, but not here: it
 		// goes to the policy node (`fugaro project policy publish`), which
 		// only the owner writes and the runner fails closed on. The shared
@@ -557,7 +600,7 @@ func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 		return bad("base_branch", "%q is set; the shared config never carries a base branch (the project default is published to the policy node by fugaro project policy publish)", c.BaseBranch)
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Repos)) {
-		if c.Repos[name].BaseBranch != "" {
+		if c.Repos[name].BaseBranch != "" && !project {
 			return bad("repos."+name+".base_branch", "%q is set; it is never published: the base branch comes from the checkout's reviewed fugaro.yaml", c.Repos[name].BaseBranch)
 		}
 	}
@@ -700,7 +743,7 @@ func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 // arrived some other way (a merge, a decoder that mapped a key onto a field of
 // its own), and the check a test can hold each field of without a file.
 func sharedNeverPublished(c *localcfg.Config) bool {
-	return c.Locations != nil || c.BackendName != "" || c.User != "" || c.CommitName != "" || c.CommitEmail != "" || c.Bucket != "" || c.Registry != "" || c.Endpoints != (localcfg.Endpoints{}) || !reflect.ValueOf(c.Terraform).IsZero() || c.Providers != nil || c.Routing != nil || c.ClaudeAccounts != nil || c.ProjectSecrets != nil || c.WorkflowSecrets != nil || c.BitbucketAPIRoots != nil || c.BitbucketTokens != nil || c.CloneURLs != nil || c.UpdateCheck != nil || c.Issues != nil || c.SecretRotationDays != 0 || c.SecretExpires != nil || c.ReviewFloor != nil || c.Followup != nil || c.ImageCatalog != nil || c.ImageMap != nil || c.RepoImages != nil || c.BakeRepos != nil || c.Triage != nil || c.ReviewAgainstTask != nil || c.PersonalWorkspaceTokens != nil || c.RigorPending != "" || c.OrchestratorDaemon || c.DefaultClaudeAccount != "" || c.ClaudeAccountStages != nil || c.ClaudeAccountAuto || c.ClaudeAccountAliases != nil || c.Credentials != nil || c.Pools != nil || c.SubscriptionSpread != nil || !reflect.ValueOf(c.Crafts).IsZero() || c.Engines != nil || !reflect.ValueOf(c.Engine).IsZero() || c.Workspace != "" || !reflect.ValueOf(c.WorkspacePin).IsZero() || c.WorkspaceMembers != nil || c.WorkspaceCap != nil || c.WorkspaceShared != nil || c.Binaries != nil || c.ReportsCommit != nil || c.CredentialCascade != nil || c.ModelGrades != nil || c.NodeRemovals != nil || c.ModelRouting != nil || c.Pause != nil || c.Intake != nil
+	return c.Locations != nil || c.BackendName != "" || c.User != "" || c.CommitName != "" || c.CommitEmail != "" || c.Bucket != "" || c.Registry != "" || c.Endpoints != (localcfg.Endpoints{}) || !reflect.ValueOf(c.Terraform).IsZero() || c.Providers != nil || c.Routing != nil || c.ClaudeAccounts != nil || c.ProjectSecrets != nil || c.WorkflowSecrets != nil || c.BitbucketAPIRoots != nil || c.BitbucketTokens != nil || c.CloneURLs != nil || c.UpdateCheck != nil || c.Issues != nil || c.SecretRotationDays != 0 || c.SecretExpires != nil || c.ReviewFloor != nil || c.Followup != nil || c.ImageCatalog != nil || c.ImageMap != nil || c.RepoImages != nil || c.BakeRepos != nil || c.Triage != nil || c.ReviewAgainstTask != nil || c.PersonalWorkspaceTokens != nil || c.RigorPending != "" || c.OrchestratorDaemon || c.DefaultClaudeAccount != "" || c.ClaudeAccountStages != nil || c.ClaudeAccountAuto || c.ClaudeAccountAliases != nil || c.Credentials != nil || c.Pools != nil || c.SubscriptionSpread != nil || !reflect.ValueOf(c.Crafts).IsZero() || c.Engines != nil || !reflect.ValueOf(c.Engine).IsZero() || c.Workspace != "" || !reflect.ValueOf(c.WorkspacePin).IsZero() || c.WorkspaceMembers != nil || c.WorkspaceCap != nil || c.WorkspaceShared != nil || c.Binaries != nil || c.ReportsCommit != nil || c.ConfigMirror != nil || c.CredentialCascade != nil || c.ModelGrades != nil || c.NodeRemovals != nil || c.ModelRouting != nil || c.Pause != nil || c.Intake != nil
 }
 
 // dropLegacyBaseImages removes a base_images entry of exactly a kind
@@ -920,7 +963,7 @@ func fetchSharedConfig(ctx context.Context, getenv func(string) string, now time
 	cached, ok := localcfg.LoadSharedCache(getenv, name)
 	ours := ok && cached.GCPProject == gcp && cached.Bucket == bucket
 	if ours {
-		c, err := ParseShared([]byte(cached.YAML), anchor)
+		c, err := parseFetched([]byte(cached.YAML), anchor, cached.Project)
 		switch {
 		case err != nil:
 			// A cache that fails validation is never used again.
@@ -930,14 +973,14 @@ func fetchSharedConfig(ctx context.Context, getenv func(string) string, now time
 			return c, "", nil
 		}
 	}
-	c, gen, data, err := readSharedFromBucket(ctx, anchor)
+	c, gen, data, fromDoc, err := readBootstrap(ctx, anchor, true)
 	if err == nil {
 		// Best effort: the next command reads the bucket again.
-		_ = localcfg.SaveSharedCache(getenv, name, localcfg.SharedCacheEntry{GCPProject: gcp, Bucket: bucket, Generation: gen, CheckedAt: now, YAML: string(data)})
+		_ = localcfg.SaveSharedCache(getenv, name, localcfg.SharedCacheEntry{GCPProject: gcp, Bucket: bucket, Generation: gen, CheckedAt: now, YAML: string(data), Project: fromDoc})
 		return c, "", nil
 	}
 	if isUnreachable(err) && ours && cached.UsableOffline(now) {
-		if c, perr := ParseShared([]byte(cached.YAML), anchor); perr == nil {
+		if c, perr := parseFetched([]byte(cached.YAML), anchor, cached.Project); perr == nil {
 			return c, fmt.Sprintf("using the cached shared config of project %s, %s old: gs://%s is unreachable", name, ageDays(now.Sub(cached.CheckedAt)), bucket), nil
 		}
 	}
@@ -950,6 +993,14 @@ func fetchSharedConfig(ctx context.Context, getenv func(string) string, now time
 		_ = localcfg.DropSharedCache(getenv, name)
 	}
 	return nil, "", err
+}
+
+// parseFetched reads a cached object as the object it was read from.
+func parseFetched(data []byte, a SharedAnchor, project bool) (*localcfg.Config, error) {
+	if project {
+		return parseProjectDoc(data, a)
+	}
+	return ParseShared(data, a)
 }
 
 // sharedGone marks a fetch failure that invalidates the cached shared
@@ -980,45 +1031,111 @@ func ageDays(d time.Duration) string {
 // ParseShared. It returns the config, the object's generation and its
 // bytes.
 func readSharedFromBucket(ctx context.Context, a SharedAnchor) (*localcfg.Config, int64, []byte, error) {
+	c, gen, data, _, err := readBootstrap(ctx, a, false)
+	return c, gen, data, err
+}
+
+// readBootstrap is readSharedFromBucket that, with project set, reads the
+// project document first (R13) and falls back to the legacy copy only when
+// there is none: a document that is there and refused is refused, never
+// papered over by an older copy. fromDoc says which object the config is.
+func readBootstrap(ctx context.Context, a SharedAnchor, project bool) (c *localcfg.Config, gen int64, data []byte, fromDoc bool, err error) {
 	url := "gs://" + a.Bucket
 	b, err := sharedBucketOpener(ctx, url)
 	if err != nil {
-		return nil, 0, nil, bucketErr(url, "opening the bucket", err)
+		return nil, 0, nil, false, bucketErr(url, "opening the bucket", err)
 	}
 	defer b.Close()
+	if err := checkMarker(ctx, b, url, a); err != nil {
+		return nil, 0, nil, false, err
+	}
+	if project {
+		data, gen, err := b.ReadMaxStrict(ctx, infra.ProjectConfigObject, projectConfigMaxBytes)
+		switch {
+		case errors.Is(err, blobx.ErrNotExist):
+		case errors.Is(err, blobx.ErrTooLarge):
+			return nil, 0, nil, false, gone(userErr("%s in %s is over %d KiB; ask an operator to run fugaro config rollback", infra.ProjectConfigObject, url, projectConfigMaxBytes>>10))
+		case errors.Is(err, blobx.ErrForbidden) && jobBootstrap(ctx):
+			// A job's read grant names its objects, so one it was given before
+			// its installation's update answers 403 for this name, present or not.
+		case err != nil:
+			return nil, 0, nil, false, bucketErr(url, "reading "+infra.ProjectConfigObject, err)
+		default:
+			c, err := parseProjectDoc(data, a)
+			if err != nil {
+				return nil, 0, nil, false, gone(userErr("%s in %s: %w", infra.ProjectConfigObject, url, err))
+			}
+			return c, gen, data, true, nil
+		}
+	}
+	data, gen, err = b.ReadMaxStrict(ctx, infra.SharedConfigObject, localcfg.SharedMaxBytes)
+	switch {
+	case errors.Is(err, blobx.ErrNotExist):
+		return nil, 0, nil, false, gone(userErr("project %s has not published a shared config; ask an operator to run fugaro update (it writes %s to %s)", a.Name, infra.SharedConfigObject, url))
+	case errors.Is(err, blobx.ErrTooLarge):
+		return nil, 0, nil, false, gone(userErr("%s in %s is over the 64 KiB limit; ask an operator to run fugaro update again", infra.SharedConfigObject, url))
+	case err != nil:
+		return nil, 0, nil, false, bucketErr(url, "reading "+infra.SharedConfigObject, err)
+	}
+	c, err = ParseShared(data, a)
+	if err != nil {
+		return nil, 0, nil, false, gone(userErr("%s in %s: %w", infra.SharedConfigObject, url, err))
+	}
+	return c, gen, data, false, nil
+}
+
+type jobBootstrapKey struct{}
+
+// withJobBootstrap marks a bootstrap read made by a job: a container with no
+// checkout and no flag, whose project is $FUGARO_GCP_PROJECT alone.
+func withJobBootstrap(ctx context.Context) context.Context {
+	return context.WithValue(ctx, jobBootstrapKey{}, true)
+}
+
+// jobBootstrap is whether the read is a job's. Only a job reads the legacy copy
+// past a 403 on the project document, until `fugaro update` widens its grant; every
+// other reader refuses, because a 403 there is a real refusal of access.
+func jobBootstrap(ctx context.Context) bool { v, _ := ctx.Value(jobBootstrapKey{}).(bool); return v }
+
+// parseProjectDoc is the read of a project document a teammate bootstraps from.
+func parseProjectDoc(data []byte, a SharedAnchor) (*localcfg.Config, error) {
+	if err := checkProjectDocument(data, a); err != nil {
+		return nil, err
+	}
+	c, err := parseSharedDoc(withoutUnknownKeys(data), a, true)
+	if err != nil {
+		return nil, err
+	}
+	// Defense in depth: fugaro/ is operator-only (docs/bucket-iam/spec.md §3), but
+	// a personal key (endpoints, user, bucket_url) must never reach a teammate's
+	// or a job's config from a document.
+	return c.ProjectPart(), nil
+}
+
+// checkMarker reads the project marker the way checkCloudName does (at most
+// markerMaxBytes, version 1, a project name, and name and GCP project equal
+// to the anchor's).
+func checkMarker(ctx context.Context, b *blobx.Bucket, url string, a SharedAnchor) error {
 	data, _, err := b.ReadMaxStrict(ctx, infra.ProjectMarkerObject, markerMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
-		return nil, 0, nil, gone(userErr("no Fugaro installation at %s (it has no %s): check gcp_project in the checkout's fugaro.yaml", url, infra.ProjectMarkerObject))
+		return gone(userErr("no Fugaro installation at %s (it has no %s): check gcp_project in the checkout's fugaro.yaml", url, infra.ProjectMarkerObject))
 	case errors.Is(err, blobx.ErrTooLarge):
 		data = nil // not a marker
 	case err != nil:
-		return nil, 0, nil, bucketErr(url, "reading "+infra.ProjectMarkerObject, err)
+		return bucketErr(url, "reading "+infra.ProjectMarkerObject, err)
 	}
 	var m infra.ProjectMarker
 	if data == nil || json.Unmarshal(data, &m) != nil || m.Version != 1 || !config.ProjectNameRE.MatchString(m.Name) {
-		return nil, 0, nil, gone(userErr("%s in %s is not a version 1 project marker; ask an operator to run fugaro update", infra.ProjectMarkerObject, url))
+		return gone(userErr("%s in %s is not a version 1 project marker; ask an operator to run fugaro update", infra.ProjectMarkerObject, url))
 	}
 	switch {
 	case m.Name != a.Name:
-		return nil, 0, nil, gone(userErr("the installation at %s is project %s, not %s (%s says so): check project and gcp_project in the checkout's fugaro.yaml", url, m.Name, a.Name, infra.ProjectMarkerObject))
+		return gone(userErr("the installation at %s is project %s, not %s (%s says so): check project and gcp_project in the checkout's fugaro.yaml", url, m.Name, a.Name, infra.ProjectMarkerObject))
 	case m.GCPProject != a.GCPProject:
-		return nil, 0, nil, gone(userErr("%s in %s says gcp_project %q, not %s; ask an operator to run fugaro update", infra.ProjectMarkerObject, url, m.GCPProject, a.GCPProject))
+		return gone(userErr("%s in %s says gcp_project %q, not %s; ask an operator to run fugaro update", infra.ProjectMarkerObject, url, m.GCPProject, a.GCPProject))
 	}
-	data, gen, err := b.ReadMaxStrict(ctx, infra.SharedConfigObject, localcfg.SharedMaxBytes)
-	switch {
-	case errors.Is(err, blobx.ErrNotExist):
-		return nil, 0, nil, gone(userErr("project %s has not published a shared config; ask an operator to run fugaro update (it writes %s to %s)", a.Name, infra.SharedConfigObject, url))
-	case errors.Is(err, blobx.ErrTooLarge):
-		return nil, 0, nil, gone(userErr("%s in %s is over the 64 KiB limit; ask an operator to run fugaro update again", infra.SharedConfigObject, url))
-	case err != nil:
-		return nil, 0, nil, bucketErr(url, "reading "+infra.SharedConfigObject, err)
-	}
-	c, err := ParseShared(data, a)
-	if err != nil {
-		return nil, 0, nil, gone(userErr("%s in %s: %w", infra.SharedConfigObject, url, err))
-	}
-	return c, gen, data, nil
+	return nil
 }
 
 // bucketErr is a failed read of the runs bucket: a refusal names access

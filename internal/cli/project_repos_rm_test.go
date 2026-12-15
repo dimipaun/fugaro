@@ -82,10 +82,10 @@ const (
 // this machine's config say where the repository's state and its jobs are —
 // without it `rm` looks at no cloud resource at all — and the accounts block
 // beside the two `repos:` entries is what admits each repository through the
-// config rather than through a profile, which is the derivation
-// `config/policy/repos/<slug>` is computed from (DeriveAccounts,
-// deriveRepoAccounts): removing `repos.owner/repo-a` is what takes its
-// admission away, and `repos.owner/repo-b` is what keeps repo-b's.
+// config rather than through a profile, which is the derivation the
+// per-repository children were computed from before this release retired them
+// (update_drop_repo_children.go): removing `repos.owner/repo-a` is what takes
+// its admission away, and `repos.owner/repo-b` is what keeps repo-b's.
 //
 // The profile names no account and admits repo-b alone, so nothing but the two
 // `repos:` entries decides the two children: a profile's own `allow_repos`

@@ -459,70 +459,6 @@ func TestDoctorUnwiredCheckoutPassesStrict(t *testing.T) {
 	}
 }
 
-// TestDoctorOpenProvidersIsInformational: doctor names every provider whose
-// project config leaves it open to every repository (an absent
-// allow_data_to, or ["*"] -- design §3a), as an informational finding: the
-// owner ruled that state valid, so it informs and never fails doctor, with
-// --strict or without.
-func TestDoctorOpenProvidersIsInformational(t *testing.T) {
-	r := newDoctorRig(t)
-	doctorJSON := func(t *testing.T) doctorOutput {
-		t.Helper()
-		out, _, err := execute(t, "doctor", "--json", "--dir", t.TempDir())
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		var o doctorOutput
-		if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-			t.Fatalf("json: %v\n%s", jerr, out)
-		}
-		return o
-	}
-	// The rig has failures of its own (no base image recorded), so strictness
-	// is compared rather than expected to pass: the set of checks that fail
-	// under --strict must be the same one as before the provider existed.
-	failing := func(t *testing.T) map[string]string {
-		t.Helper()
-		out, _, _ := execute(t, "doctor", "--strict", "--json", "--dir", t.TempDir())
-		var o doctorOutput
-		if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-			t.Fatalf("json: %v\n%s", jerr, out)
-		}
-		m := map[string]string{}
-		for _, c := range o.Checks {
-			// "info" is what checksFail never fails on, so an informational
-			// finding is not part of the verdict either way.
-			if !c.OK && c.Severity != "info" {
-				m[c.ID] = c.Severity
-			}
-		}
-		return m
-	}
-	before := failing(t)
-	if _, ok := before["provider-open-to-every-repository"]; ok {
-		t.Fatal("reported with no providers configured")
-	}
-	addLocalLines(t, r, "providers:\n  openrouter:\n    kind: anthropic-compat\n    base_url: https://openrouter.ai/api\n"+
-		"    auth: bearer\n    secret: openrouter-api-key\n    models: [\"deepseek/*\"]\n")
-	o := doctorJSON(t)
-	c, ok := doctorCheckByID(o.Checks, "provider-open-to-every-repository")
-	if !ok || c.OK || c.Severity != "info" {
-		t.Fatalf("provider-open-to-every-repository = %+v", c)
-	}
-	if !strings.Contains(c.Problem, "provider openrouter has no allow_data_to") || !strings.Contains(c.Problem, "may mount its key") {
-		t.Fatalf("problem = %q", c.Problem)
-	}
-	if !strings.Contains(c.Fix, "allow_data_to") || !strings.Contains(c.Fix, "update in") {
-		t.Fatalf("fix = %q", c.Fix)
-	}
-	if !o.OK {
-		t.Fatalf("an informational state failed doctor: %+v", o)
-	}
-	if after := failing(t); !maps.Equal(before, after) {
-		t.Fatalf("--strict: the finding changed the verdict: before %v, after %v", before, after)
-	}
-}
-
 // TestDoctorProviderSecretNameIsInformational: doctor names every provider
 // whose key is not stored under the name the convention gives it
 // (<provider>-api-key), as an informational finding, and says the two halves
@@ -1364,27 +1300,6 @@ func TestDoctorClaudeAccountsStoredPresent(t *testing.T) {
 	}
 	if a := r.sm.Accessed(); len(a) != 0 {
 		t.Fatalf("doctor read a secret value: %v", a)
-	}
-}
-
-// TestDoctorClaudeAccountsStoredExcludesDisallowedRepo: a named account this
-// repository is not allowed to choose never asks for its token to be
-// stored, mirroring config.AllowedClaudeAccounts's own exclusion.
-func TestDoctorClaudeAccountsStoredExcludesDisallowedRepo(t *testing.T) {
-	r := newDoctorRig(t)
-	dir := checkoutWith(t, map[string]string{"fugaro.yaml": cliMinimalYAML})
-	testutil.Git(t, dir, "remote", "set-url", "origin", "https://github.com/acme/app.git")
-	addClaudeAccounts(t, r, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/other]\n")
-	out, _, err := execute(t, "doctor", "--json")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	var o doctorOutput
-	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
-		t.Fatalf("json: %v\n%s", jerr, out)
-	}
-	if c, ok := doctorCheckByID(o.Checks, "claude-accounts-stored"); ok {
-		t.Fatalf("a repository got a check for an account it isn't allowed: %+v", c)
 	}
 }
 
@@ -3002,8 +2917,7 @@ func TestDoctorProjectAccountFixNamesTheJobsOwnProfile(t *testing.T) {
 
 // TestDoctorProjectAccountStoredPresent: with both containers stored the check
 // passes, and it reports each account's reach — the profile and the account, the
-// container that holds the token and the repositories that token may be used by
-// — since that list is what the token's blast radius is (design §6.1). It names
+// container that holds the token (design §6.1). It names
 // no per-account job: the account is served by the profile's shared jobs, and a
 // named account is not a job axis (spec item 4). A repository's own copy does
 // not satisfy it: the project-wide container is what the profile serves.
@@ -3018,9 +2932,9 @@ func TestDoctorProjectAccountStoredPresent(t *testing.T) {
 	}
 	for _, want := range []string{
 		"account acme-personal",
-		"token claude-oauth-token-acme-personal", "repositories acme/app in claude_accounts.acme-personal.allow_data_to",
+		"token claude-oauth-token-acme-personal",
 		"account default",
-		"token claude-oauth-token", "in project_secrets.claude-oauth-token.allow_data_to",
+		"token claude-oauth-token",
 		"served to every run of the profile's jobs",
 	} {
 		if !strings.Contains(c.Problem, want) {
@@ -3117,50 +3031,5 @@ func TestDoctorPrintsNoAuth(t *testing.T) {
 		if strings.Contains(c.Problem, "agent.auth") || strings.Contains(c.Fix, "agent.auth") {
 			t.Errorf("check %s named agent.auth: problem %q, fix %q", c.ID, c.Problem, c.Fix)
 		}
-	}
-}
-
-// doctorReachConfig is the local config the account-reach and pool checks read:
-// two repositories enrolled, two named accounts, and one profile and one pool
-// that each name one of them.
-func doctorReachConfig() *localcfg.Config {
-	return &localcfg.Config{
-		Repos: map[string]localcfg.Repo{"acme/aurora": {}, "acme/other": {}},
-		ClaudeAccounts: map[string]config.ClaudeAccount{
-			"belong": {AllowDataTo: []string{"acme/aurora"}},
-			"bmb":    {AllowDataTo: []string{"acme/other"}},
-		},
-		Profiles: map[string]config.JobProfile{
-			"standard": {AllowRepos: []string{"acme/aurora", "acme/other"}, ClaudeAccounts: []string{"bmb"}},
-		},
-		Pools: []config.Pool{{Name: "cascade", Members: []string{"belong", "bmb"}}},
-	}
-}
-
-func TestDoctorNamesAPoolMemberThatAdmitsNoRepository(t *testing.T) {
-	lc := doctorReachConfig()
-	// The account reaches no enrolled repository, which account-reach's own
-	// line reports too: this test reads the pool line alone.
-	lc.ClaudeAccounts["belong"] = config.ClaudeAccount{AllowDataTo: []string{"acme/nowhere"}}
-	var pool []doctorCheck
-	for _, c := range doctorAccountReachChecks(lc) {
-		if c.ID == "pool-member-unadmitted" {
-			pool = append(pool, c)
-		}
-	}
-	if len(pool) != 1 {
-		t.Fatalf("want the one pool line, got %+v", doctorAccountReachChecks(lc))
-	}
-	c := pool[0]
-	if c.ID != "pool-member-unadmitted" || c.Severity != "warning" {
-		t.Fatalf("check = %+v", c)
-	}
-	for _, want := range []string{"pools.cascade.members", "belong", "claude_accounts.belong.allow_data_to"} {
-		if !strings.Contains(c.Problem, want) {
-			t.Fatalf("the problem does not name %q: %s", want, c.Problem)
-		}
-	}
-	if !strings.Contains(c.Fix, "accounts allow belong acme/aurora") {
-		t.Fatalf("the fix is not the one command: %s", c.Fix)
 	}
 }

@@ -126,11 +126,16 @@ func TestGCSFakeRefusesUnimplementedPreconditions(t *testing.T) {
 	mg := w.Attrs().Metageneration
 	calls := map[string]func() error{
 		"upload": func() error {
-			w := obj.If(storage.Conditions{MetagenerationMatch: mg}).NewWriter(ctx)
+			w := obj.If(storage.Conditions{MetagenerationNotMatch: mg + 1}).NewWriter(ctx)
 			_, _ = w.Write([]byte("v2"))
 			return w.Close()
 		},
-		"delete": func() error { return obj.If(storage.Conditions{GenerationNotMatch: 1}).Delete(ctx) },
+		"delete":                   func() error { return obj.If(storage.Conditions{GenerationNotMatch: 1}).Delete(ctx) },
+		"delete by metageneration": func() error { return obj.If(storage.Conditions{MetagenerationMatch: mg}).Delete(ctx) },
+		"patch by metageneration": func() error {
+			_, err := obj.If(storage.Conditions{MetagenerationMatch: mg}).Update(ctx, storage.ObjectAttrsToUpdate{CustomTime: time.Now()})
+			return err
+		},
 		"patch": func() error {
 			_, err := obj.If(storage.Conditions{MetagenerationNotMatch: mg + 1}).Update(ctx, storage.ObjectAttrsToUpdate{CustomTime: time.Now()})
 			return err

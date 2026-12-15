@@ -13,7 +13,7 @@ import (
 
 // TestRenewalServiceAccountReadsOnlyTheKeyObject is K4.2's IAM claim, read off
 // a REAL plan of the installation root: the renewal job's account holds three
-// grants and nothing else — the three-object read of the runs bucket it finds
+// grants and nothing else — the four-object read of the runs bucket it finds
 // its installation by, the licence object's write, and its four Secret Manager
 // calls on the installation's own renewal container.
 //
@@ -103,7 +103,7 @@ func TestRenewalServiceAccountReadsOnlyTheKeyObject(t *testing.T) {
 	slices.Sort(names)
 	want := sortedStrings([]string{accountAddr, jobAddr, readAddr, secretAddr, writeAddr})
 	if !slices.Equal(names, want) {
-		t.Errorf("the rows naming the renewal job's account are %v, want %v: its reach is the three-object read, the one-object write and the four calls on its own container (D524, plan K4.2)", names, want)
+		t.Errorf("the rows naming the renewal job's account are %v, want %v: its reach is the four-object read, the one-object write and the four calls on its own container (D524, plan K4.2)", names, want)
 	}
 
 	// The container is created EMPTY and is not destroyed with a coordinator

@@ -23,8 +23,8 @@ import (
 // over one installation and compare the bytes.
 //
 // The three read different documents — the installer the local config's
-// mapping (infra.ProfileJobs), the launcher and the runner the published
-// policy's — so the fixture writes the mapping both places, as `fugaro update`
+// profiles and the mapping, the launcher and the runner the published policy's
+// — so the fixture writes the mapping both places, as `fugaro update`
 // leaves a migrated project. A fixture that wrote one and not the other would
 // be an installation whose deploy and whose launch disagree, which is the
 // defect this test exists to catch rather than to assume away.
@@ -47,22 +47,25 @@ func TestLauncherRunnerInfraAgree(t *testing.T) {
 		t.Fatalf("the launch ran on %q, and the fixture registered %q", launched, job)
 	}
 
+	// The runner's answer over the published policy the launcher read: the
+	// (profile, entry) it places the launched name on. It is read first because
+	// the installer's own set is composed from the same catalog the launcher
+	// resolved against (F13): the effective one, which is the node's when the
+	// config states none.
+	p, found, err := projectpolicy.Decode([]byte(projectJobPolicy))
+	if err != nil || !found {
+		t.Fatalf("the fixture's policy document is not one Decode accepts: %v", err)
+	}
+
 	// The installer's set: one job per (profile the local config declares) ×
 	// (entry the mapping names, plus the catalog's default).
 	lc, err := localcfg.Parse([]byte(readFileString(t, os.Getenv("FUGARO_CONFIG"))))
 	if err != nil {
 		t.Fatalf("the fixture's local config does not parse: %v", err)
 	}
-	jobs, err := infra.ProfileJobs(lc, lc.RunsBucket, false)
+	jobs, err := infra.ProfileJobs(lc, p, lc.RunsBucket, false)
 	if err != nil {
 		t.Fatalf("the installation's profile jobs: %v", err)
-	}
-
-	// The runner's answer over the published policy the launcher read: the
-	// (profile, entry) it places the launched name on.
-	p, found, err := projectpolicy.Decode([]byte(projectJobPolicy))
-	if err != nil || !found {
-		t.Fatalf("the fixture's policy document is not one Decode accepts: %v", err)
 	}
 	profile, entry, ok := runner.ProfileJobOfPolicy(p, launched)
 	if !ok {

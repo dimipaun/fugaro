@@ -48,7 +48,7 @@ import (
 // is expected to report. node is the published claude_account_stages map, and
 // accounts is the node's accounts block, which is what holds the launch's
 // account to its own allow_repos — nil is a node that describes no account at
-// all, which is what a project whose profiles name none publishes.
+// all, which is what a project that enrols no repository publishes.
 //
 // The run is a local `fugaro exec` one (d.Local, rawAuth): the mix's api-key
 // gate is the exec hold's alone after RA27 (R8, D3764), a cloud run's model
@@ -126,7 +126,7 @@ func inflightStore(t *testing.T, slug string) *runstore.Store {
 // The second subtest is the same run against a node that describes no account
 // at all, which is the ordinary shape of a mixed project rather than an
 // anomaly: the node's accounts block is derived from the profiles that name an
-// account (projectpolicy.DeriveAccounts) while claude_account_stages is copied
+// account (projectpolicy.DeriveOwnAccounts) while claude_account_stages is copied
 // from the owner's config whole, and a mix's account need be named by no
 // profile (its job is the repository's own variant, internal/infra's
 // mixedStageAccounts). A node that says nothing about the account has no
@@ -192,7 +192,7 @@ func TestMixedRunRefusesALaunchAccountTheNodeDoesNotAdmit(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a stage served by an account the node does not admit was resolved anyway: %v", mixed)
 	}
-	for _, want := range []string{"team-a", "allow_data_to", "github/acme/app"} {
+	for _, want := range []string{"team-a", "allow_repos", "github/acme/app"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal %q lacks %q", err, want)
 		}
@@ -331,7 +331,7 @@ func TestMixedRunInAProjectJobKeepsItsLaunchAccount(t *testing.T) {
 		if err == nil {
 			t.Fatalf("a stage served by an account the node does not admit was resolved anyway: %v", mixed)
 		}
-		for _, want := range []string{"team-a", "allow_data_to", "github/acme/app"} {
+		for _, want := range []string{"team-a", "allow_repos", "github/acme/app"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("refusal %q lacks %q", err, want)
 			}

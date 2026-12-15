@@ -73,6 +73,11 @@ type launchProjectJob struct {
 	ProfileJob bool
 	// Profile is the profile's name, for messages.
 	Profile string
+	// Entry is the catalog entry the workflow runs on that job: the entry the
+	// project's mapping names for it, and the entry this launch resolved itself
+	// where the mapping names none (D4193). It is what the launch's pre-claim
+	// existence read names when the job it computed is not deployed (D4194).
+	Entry string
 	// Provider and Account are the run's own provider and the account axis of
 	// its credential: the account every execution on the job calls as, and the
 	// account the credentials service checks a run's slip claim against
@@ -444,29 +449,41 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	// The catalog entry this launch's workflow runs, where the project's own
 	// mapping names one (IM7, F29). The mapping is what says the installation
 	// switched for THIS workflow: `fugaro update` records a workflow's entry
-	// where it migrated the workflow's image into the catalog, and a workflow
-	// it left alone has no key at all (D3931), which the fallback below reads.
-	// The key is WorkflowImageKey's, the one spelling the migration records a
-	// mapping under (projectpolicy), so a reader and a writer cannot disagree
-	// about which workflow a mapping belongs to; its only failure is the
-	// repository name launchCanonical just refused, so no refusal is owed here.
+	// where the workflow's own file is what picks it — a pin, its needs:, or an
+	// image it builds — because those are the entries the project's default and
+	// its repository map do not deploy (D3931, F20). The key is
+	// WorkflowImageKey's, the one spelling the migration records a mapping under
+	// (projectpolicy), so a reader and a writer cannot disagree about which
+	// workflow a mapping belongs to; its only failure is the repository name
+	// launchCanonical just refused, so no refusal is owed here.
 	key, _ := projectpolicy.WorkflowImageKey(provider, spec.Repo, spec.Workflow)
 	entry, switched := p.WorkflowImages[key]
 	if !switched {
-		// A workflow the mapping does not name runs on the base entry's job
-		// where its image is that job's (D3930, R1), and is refused otherwise:
-		// an absent key is what `update` writes for a workflow that runs the
-		// base job's image (D3931), and a workflow it did not read at all — a
-		// repository the allow-list admits only by a pattern (F9) — is judged
-		// here rather than refused for a key nobody was going to write.
-		onBase, err := e.workflowRunsTheBaseJobImage(p, w, provider, spec.Repo)
+		// A workflow the mapping does not name is resolved here, the way the
+		// deployer and `update`'s migration resolve one (D4193, F21): the
+		// repository's own entry from repo_images, the workflow's tags or its
+		// image_name:, then the project's marked default. So a workflow nobody
+		// mapped lands on the job of the entry it really runs and not on the
+		// base entry's (F10) — which is the job this launch may then find is
+		// not deployed (D4194).
+		//
+		// The one workflow the resolver cannot answer for is one that builds an
+		// image of its own: its entry is one `fugaro update` computes from the
+		// repository's Dockerfile or image block (IM7, D3608), so no launch can
+		// name it, and a launch that took the resolver's default for it would
+		// run another image on a job that exists (D3930, R1). A repository the
+		// allow-list admits only by a pattern is one `update` reads nothing of
+		// (F9), so that one is named first — as the allow-list spells a
+		// repository, which is the canonical name.
+		if jobModelWorkflow(w) {
+			return nil, ownImageWorkflowRefusal(spec.Repo, spec.Workflow, canonical, namedInAllowRepos(p, canonical))
+		}
+		req := jobImageRequest(e.lc, p, w, provider, spec.Repo)
+		resolved, _, err := jobImageEntry(req, jobImageDefaultEntry(req.Catalog, req.Backend))
 		if err != nil {
 			return nil, err
 		}
-		if !onBase {
-			return nil, noDefaultJobImageRefusal(spec.Repo, spec.Workflow, canonical, namedInAllowRepos(p, canonical))
-		}
-		entry = config.DefaultCatalogEntry
+		entry = resolved
 	}
 	// The job a switched installation deployed for this pair (J2b, F13), on
 	// Cloud Run's maximum timeout — so the run's own clock is its bound and the
@@ -481,6 +498,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		Name:       gcp.ProfileJobName(choice.Profile, entry),
 		ProfileJob: true,
 		Profile:    choice.Profile,
+		Entry:      entry,
 		Provider:   pr.Provider,
 		Account:    account,
 		Timeout:    total + backend.TaskTimeoutSlack,
@@ -497,150 +515,106 @@ func noProfileJobRefusal(repo, workflow string) error {
 	return userErr("%s workflow %q has no profile job: run `fugaro update` in its checkout, then launch again", repo, workflow)
 }
 
-// workflowRunsTheBaseJobImage reports whether a workflow this project's mapping
-// does not name runs the image the base job runs (D3930, R1): a workflow with
-// no image definition of its own, resolved by the one resolver over the same
-// facts the deployer asks it, whose image reference is the one
-// infra.profileJobImages gives the base entry.
+// jobImageRequest is the request the one resolver (catalog.JobImage) is asked
+// with, over this machine's config and the project's published node: the
+// effective catalog, the repository-to-image map and the keyspace it is in, the
+// workflow's own reference and needs, and the backend a docker tag is judged
+// against. The launcher and `update`'s migration both ask it here, so the entry
+// a launch picks and the entry a migration records cannot come apart (F21).
 //
-// The comparison is by reference and not by case, which is what the two shapes
-// R1 turns on need: a catalog whose `base` entry is a prebuilt image puts a
-// marked default's entry on another image, while a catalog whose `base` entry
-// is built from a source runs the marked default's image — so a workflow that
-// resolves to the marked default is the base job's own there, and is not where
-// `base` is the prebuilt one. `image_name: base` beside another marked default
-// is the mirror: the pin names `base`'s own image, which the base job does not
-// run.
-func (e *cloudEnv) workflowRunsTheBaseJobImage(p *projectpolicy.Policy, w config.Workflow, provider, repo string) (bool, error) {
-	return workflowRunsTheBaseJobImage(e.lc, p, w, provider, repo)
-}
-
-// workflowRunsTheBaseJobImage is the launcher's judgement over a config and a
-// node, so `update` drops a mapping by the very rule the launch falls back on.
-func workflowRunsTheBaseJobImage(lc *localcfg.Config, p *projectpolicy.Policy, w config.Workflow, provider, repo string) (bool, error) {
-	if !w.Image.IsZero() || w.Dockerfile != "" {
-		// A workflow that states an image of its own runs that image: `update`
-		// is what folds it into a catalog entry and maps it (IM7), and until
-		// then no profile job holds it.
-		return false, nil
-	}
+// The repository is passed as a person spells it, which is how the resolver
+// keys the map (Canonical(provider, repo)), and never the canonical name: the
+// map is read under the canonical form of what is handed here, so a
+// provider-qualified name would be keyed twice and the repository's own entry
+// would be read as no entry at all.
+func jobImageRequest(lc *localcfg.Config, p *projectpolicy.Policy, w config.Workflow, provider, repo string) catalog.ImageRequest {
 	var published *config.Catalog
 	if p != nil {
 		published = p.ImageCatalog
 	}
-	cat := lc.ImageCatalogEffective(published)
-	base, err := baseJobImage(lc, cat)
-	if err != nil {
-		return false, err
-	}
-	// The resolver is asked the way the deployer and `update`'s migration ask
-	// it (F21): the same catalog, the same repository map and the same backend,
-	// so the entry this launch judges and the entry the migration records
-	// cannot come apart. The repository is the one they pass — as a person
-	// spells it, which the resolver keys the map by (Canonical(provider, repo))
-	// — and never the canonical name: the map is read under the canonical form
-	// of what is handed here, so a provider-qualified name would be keyed
-	// twice and the repository's own entry would be read as no entry at all.
 	images, fromRepoImages := lc.RepoImagesEffective(p)
+	return jobImageRequestOf(lc.ImageCatalogEffective(published), images, fromRepoImages,
+		catalog.Backend(lc.Backend()), provider, repo, w)
+}
+
+// jobImageRequestOf is jobImageRequest over the pieces its callers hold in
+// their own shape — the launcher reads them off a config and a node, `update`'s
+// migration off the input it computed once for every repository. Exactly one of
+// the two keyspaces is filled, which is what tells the resolver which member
+// the project's map is (R2): the keys of the effective map are
+// provider-qualified when it came from repo_images and bare repository names
+// otherwise.
+func jobImageRequestOf(cat *config.Catalog, images map[string]string, fromRepoImages bool,
+	be catalog.Backend, provider, repo string, w config.Workflow) catalog.ImageRequest {
 	req := catalog.ImageRequest{
 		Catalog:   cat,
 		Provider:  provider,
 		Canonical: repo,
 		Workflow:  w,
-		Backend:   catalog.Backend(lc.Backend()),
+		Backend:   be,
 	}
 	if fromRepoImages {
 		req.RepoImages = images
 	} else {
 		req.LegacyMap = images
 	}
+	return req
+}
+
+// jobImageEntry is the entry a workflow runs, asked of the one resolver: a
+// catalog entry's own name, and the project's default entry for every other
+// answer — SourceRepo or SourceBase — because a shared job runs the project's
+// image and not the repository's derived one (R7). The warnings the resolver
+// wrote for the choice ride back with it.
+func jobImageEntry(req catalog.ImageRequest, defaultEntry string) (string, []string, error) {
 	sel, err := catalog.JobImage(req)
 	if err != nil {
-		return false, err
+		return "", nil, err
 	}
-	ref, err := catalogSelectionImage(lc, sel)
-	if err != nil {
-		return false, err
-	}
-	return ref == base, nil
-}
-
-// baseJobImage is the image the base entry's job runs (A3): the reference of
-// the catalog's own `base` entry when it holds one whose source is an image,
-// and the project's image for a job that names no entry
-// (infra.ProjectJobImage) otherwise. It is infra.profileJobImages' rule for
-// config.DefaultCatalogEntry, asked of the effective catalog — this machine's
-// config when it writes one, the published node's otherwise (D1140) — which is
-// the catalog every other launch gate resolves an entry against
-// (effectiveCatalog).
-func baseJobImage(lc *localcfg.Config, cat *config.Catalog) (string, error) {
-	if cat != nil {
-		if e, ok := catalogEntryNamed(cat, config.DefaultCatalogEntry); ok && e.Source.Kind == config.SourceImage {
-			return e.Source.Image, nil
-		}
-	}
-	eff := *lc
-	eff.ImageCatalog = cat
-	return infra.ProjectJobImage(&eff)
-}
-
-// catalogSelectionImage is the image reference a resolver answer names, spelled
-// the way the deployer spells one (catalog.Selection.Image over the
-// installation's own references): the installation's base image for a job that
-// names no entry, and an entry's reference otherwise. The registry host is read
-// only where an entry is the answer, so a project with no catalog resolves
-// without one.
-func catalogSelectionImage(lc *localcfg.Config, sel catalog.Selection) (string, error) {
-	base := lc.BaseImage(config.BaseKind)
-	var host string
 	if sel.Source == catalog.SourceCatalog {
-		var err error
-		if host, err = infra.RegistryHost(lc); err != nil {
-			return "", err
-		}
+		return sel.Entry.Name, sel.Warnings, nil
 	}
-	return sel.Image(catalog.Images{
-		Base:    base,
-		Repo:    base,
-		Catalog: func(e config.Entry) string { return catalogEntryRef(host, e) },
-	}), nil
+	return defaultEntry, sel.Warnings, nil
 }
 
-// catalogEntryRef is where a catalog entry's image is (D1152): a prebuilt
-// entry's own reference, and otherwise the installation's one shared registry,
-// one image per entry, named catalog-<entry> with the moving :latest tag a job
-// spec names. It is internal/infra's catalogEntryImage, spelled here because
-// that one is unexported and the launcher holds no entry reference;
-// TestBaseJobImageIsTheDeployedOne holds this spelling to the deployed job's.
-func catalogEntryRef(host string, e config.Entry) string {
-	if e.Source.Kind == config.SourceImage {
-		return e.Source.Image
+// jobImageDefaultEntry is the name of the entry a workflow runs when the
+// resolver answers SourceRepo or SourceBase for it: the entry the project's
+// catalog marks as its default, which is what catalog.JobImage gives a job that
+// names no entry — and config.DefaultCatalogEntry when the project's catalog
+// marks none, or has no catalog to mark one in. It is the entry an unmapped
+// workflow's job is named for (D4193), and the entry the status row reports for
+// that workflow (F11).
+func jobImageDefaultEntry(cat *config.Catalog, be catalog.Backend) string {
+	sel, err := catalog.JobImage(catalog.ImageRequest{Catalog: cat, Backend: be})
+	if err == nil && sel.Source == catalog.SourceCatalog {
+		return sel.Entry.Name
 	}
-	return host + "/" + gcp.SharedRegistryRepoID() + "/catalog-" + e.Name + ":latest"
+	return config.DefaultCatalogEntry
 }
 
 // namedInAllowRepos reports whether the project's allow-list names the
 // repository itself rather than admitting it by a pattern alone: a named
-// repository is one `fugaro update` reads and maps (F9), so its workflow's fix
-// is the migration, while a pattern-only repository is read by no update at all
-// and has to be named before one can be.
+// repository is one `fugaro update` reads and migrates (F9), so its workflow's
+// fix is the migration, while a pattern-only repository is read by no update at
+// all and has to be named before one can be.
 func namedInAllowRepos(p *projectpolicy.Policy, canonical string) bool {
 	return slices.Contains(p.AllowRepos, canonical)
 }
 
-// noDefaultJobImageRefusal refuses a launch whose workflow this project's
-// mapping does not name and which does not run the base entry's job image
-// (D3930, R1). The mapping is what places a workflow on a profile job whose
-// image is its own, and `fugaro update` is what writes one: for a named
-// repository it reads the checkout and maps every workflow, and for a
-// repository the allow-list admits only by a pattern it reads nothing, so that
-// one is named first — as the allow-list spells a repository, which is the
-// canonical name and not the repository alone (F9, R2).
-func noDefaultJobImageRefusal(repo, workflow, canonical string, named bool) error {
+// ownImageWorkflowRefusal refuses a launch whose workflow the project's mapping
+// does not name and which builds an image of its own (D3930, R1). `fugaro
+// update` is what folds such a workflow's image into a catalog entry and
+// records it (IM7, D3608), and until it has, no profile job runs that image: the
+// resolver's own answer for the workflow would be the project's default entry,
+// which runs another image. For a repository the allow-list admits only by a
+// pattern there is nothing to migrate first — update reads no checkout of it —
+// so that one is named as the allow-list spells it, which is the canonical name
+// and not the repository alone (F9, R2).
+func ownImageWorkflowRefusal(repo, workflow, canonical string, named bool) error {
 	if named {
-		return userErr("%s workflow %q is unmapped and its image is not the base job's: run `fugaro update` in its checkout, then launch again", repo, workflow)
+		return userErr("%s workflow %q builds its own image: run `fugaro update` in its checkout, then launch again", repo, workflow)
 	}
-	return userErr("%s workflow %q is unmapped and its image is not the base job's: add %s to allow_repos and run `fugaro update`", repo, workflow, canonical)
+	return userErr("%s workflow %q builds its own image: add %s to allow_repos and run `fugaro update`", repo, workflow, canonical)
 }
 
 // projectJobIndex places a run's Cloud Run job, for the readers that show it
@@ -1452,7 +1426,7 @@ func projectJobAccount(name string) string {
 // (design §6.1). The list of repositories whose runs may use that token is the
 // account's own record, read through Account.Reach(): the account's own
 // allow_data_to where the published node carries it, else the allow_repos mirror
-// it was derived from (D3800, D3801; DeriveAccounts), and it is the rule the
+// it was derived from (D3800, D3801; DeriveOwnAccounts), and it is the rule the
 // runner re-checks at run start: this is the same comparison, on the same list,
 // made where the job is chosen rather than only where the run starts.
 //
@@ -1474,23 +1448,16 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, to
 	if err != nil {
 		return err
 	}
-	secret := config.ClaudeAccountSecret(tokenAccount)
-	source := "claude_accounts." + tokenAccount + ".allow_data_to"
-	if tokenAccount == config.DefaultClaudeAccount {
-		source = "project_secrets." + secret + ".allow_data_to"
-	}
-	held := fmt.Sprintf("this launch would run %s as the Claude account %q: the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) is held by every run of the profile %q's job, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_data_to — the list of repositories the token may be used by — is what bounds them",
-		canonical, tokenAccount, secret, profile, tokenAccount)
 	acct, ok := p.Accounts[tokenAccount]
 	if !ok {
-		return userErr("%s. The published policy has no accounts.%s entry, so there is no such list and nothing bounds which repositories may use the token this job holds. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. The project's owner publishes the block with `fugaro project policy publish`, from a local config whose profiles.%s.claude_accounts names the account",
-			held, tokenAccount, profile)
+		return userErr("profile %q: account %q is unpublished; run `fugaro project policy publish`; nothing was launched",
+			profile, tokenAccount)
 	}
 	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 		return nil
 	}
-	return userErr("%s. This repository is not on the account's allow_data_to: accounts.%s.allow_data_to is %s, and %s is not one of them. The block is derived at publish from %s in the project's local config, so the fix is the project's owner's: add this repository there and publish the policy again, or run it on a profile whose account covers it. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
-		held, tokenAccount, strings.Join(acct.Reach(), ", "), canonical, source)
+	return userErr("%s: not reached by %q; run `fugaro project repos add` or add a literal-owner allow_repos; nothing was launched",
+		canonical, tokenAccount)
 }
 
 // projectJobAgentAuth resolved the credential a launch on a shared project job

@@ -2446,7 +2446,7 @@ func TestProjectPolicyPublishDiffNamesProvidersAndRates(t *testing.T) {
 	// sharing and routing-fee values the node will carry.
 	for _, want := range []string{
 		"+ provider openrouter.models: [deepseek/*]",
-		"+ provider openrouter.allow_data_to: every repository (the key is absent)",
+		"+ provider openrouter.allow_data_to: [*]",
 		"+ provider openrouter.route_fee_pct: 0",
 		"+ provider openrouter.secret: openrouter-key",
 		"+ model_prices deepseek/deepseek-v4-flash: input_per_m 1",
@@ -2478,7 +2478,6 @@ func TestProjectPolicyPublishDiffNamesProvidersAndRates(t *testing.T) {
 		"qwen/*",
 		"~ provider openrouter.require_zdr: false → true",
 		"~ provider openrouter.price_policy: highest → cheapest",
-		"~ provider openrouter.allow_data_to: every repository (the key is absent) → [acme/app]",
 		"~ provider openrouter.route_fee_pct: 0 → 5",
 		"~ model_prices deepseek/deepseek-v4-flash: input_per_m 1",
 		"input_per_m 3",
@@ -4876,5 +4875,39 @@ func TestProjectPolicyPublishCarriesTheEnginesTheNodeHolds(t *testing.T) {
 	}
 	if p.Engine == nil || p.Engine.Default != "small" || len(p.Engine.Areas) != 1 || p.Engine.Areas[0].Engine != "small" {
 		t.Errorf("the published node lost the project's picks: %+v", p.Engine)
+	}
+}
+
+func TestConfigMirrorPublished(t *testing.T) {
+	f := newProjectFixture(t, "config_mirror: { repo: acme/config, dir: ops/fugaro }\n")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the publish refused a config naming a mirror: %v", err)
+	}
+	p := publishedPolicy(t, f)
+	if got := p.ConfigMirrorRepo(); got != "acme/config" || p.ConfigMirror.Dir != "ops/fugaro" {
+		t.Fatalf("node mirror = %+v, want acme/config in ops/fugaro", p.ConfigMirror)
+	}
+	rewriteProjectConfig(t, f, "")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("silent publish: %v", err)
+	}
+	if got := publishedPolicy(t, f).ConfigMirrorRepo(); got != "acme/config" {
+		t.Errorf("a silent file took the mirror away: %q", got)
+	}
+	rewriteProjectConfig(t, f, "config_mirror: {}\n")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("clearing publish: %v", err)
+	}
+	if p := publishedPolicy(t, f); p.ConfigMirror != nil {
+		t.Errorf("an empty block left the mirror %+v", p.ConfigMirror)
+	}
+}
+
+func TestConfigMirrorIsNeverShared(t *testing.T) {
+	if !slices.Contains(sharedForbidden, "config_mirror") {
+		t.Error("sharedForbidden does not name config_mirror")
+	}
+	if !sharedNeverPublished(&localcfg.Config{ConfigMirror: &projectpolicy.ConfigMirror{Repo: "a/b"}}) {
+		t.Error("sharedNeverPublished misses config_mirror")
 	}
 }

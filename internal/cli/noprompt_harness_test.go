@@ -190,7 +190,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// The caps are unset in the fixture's database, so the run sets one from
 	// nothing — the loosening T3's owner-session fence is about. It asks nothing
 	// now, so the sentence is the write itself rather than a banner.
-	"fugaro budget set": {args: []string{"--global", "--per-run", "50"}, reaches: "global caps per-run: not set -> $50"},
+	"fugaro config rollback": {args: []string{"1"}},
+	"fugaro budget set":      {args: []string{"--global", "--per-run", "50"}, reaches: "global caps per-run: not set -> $50"},
 	// The project-wide kill switch, which a repository's own is not: the
 	// fixture drives --all, and T3 took the ask away, so what the run says is
 	// the kill and its undo.
@@ -656,6 +657,10 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro config example":    "prints the example fugaro.yaml",
 	"fugaro config init":       "refuses outside a git checkout, which is what the world is",
 	"fugaro config layer":      "refuses with no checkout and no selected project config",
+	"fugaro config diff":       "refuses with no selected project config",
+	"fugaro config pull":       "refuses with no selected project config",
+	"fugaro config history":    "refuses with no selected project config",
+	"fugaro config status":     "refuses with no selected project config",
 	"fugaro config list":       "prints that this machine holds no installation",
 	"fugaro config publish":    "refuses with no fugaro.yaml to publish",
 	"fugaro config show":       "refuses outside a git checkout, which is what the world is",
@@ -666,7 +671,6 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro creds ls":          "prints the no-project-config refusal",
 	"fugaro engines list":      "reads the published policy node, which this world has none of, and prints that no engines are defined",
 	"fugaro doctor":            "runs its whole check and reports what this world lacks",
-	"fugaro engines list":      "prints the no-project-config refusal",
 	"fugaro graph":             "refuses: the edition is not in this build",
 	"fugaro image allow ls":    "prints the no-project-config refusal",
 	"fugaro image build":       "refuses before the build: the budget database a build's lease is taken from is not in this world",
@@ -723,6 +727,8 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro plan graph":             "refuses with no graph artifact under docs/plans",
 	"fugaro plan status":            "reads the repository's plan and stream files and reports what is missing",
 	"fugaro project clone-url ls":   "reads the selected project's own config, which this world's gives no repository a URL in, and prints that it gives none",
+	"fugaro project lease":          "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
+	"fugaro project lease break":    "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
 	"fugaro project policy publish": "refuses before its ask: the deployed rules here carry no policy marker",
 	"fugaro project policy show":    "prints that this installation has published no policy",
 	"fugaro project profile ls":     "lists this world's config, which sets no profiles block, and says that it defines none",

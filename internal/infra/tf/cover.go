@@ -487,10 +487,10 @@ var grantRules = map[string]map[string]who{
 		// grant of the write role under the read condition (or the reverse) is
 		// refused rather than read as either.
 		//
-		// objectViewer's toLicence is the renewal job's read of THREE named
-		// objects (plan K4.2): the project marker, the published config and the
-		// licence — the two the job finds its installation by, and the one it
-		// renews — under licenceReadGrant's bytes and no other condition. The
+		// objectViewer's toLicence is the renewal job's read of FOUR named
+		// objects (plan K4.2): the project marker, the published config, the
+		// licence and the project document — the three the job finds its
+		// installation by, and the one it renews — under licenceReadGrant's bytes and no other condition. The
 		// bit is on the reader row and not on the writer's for the reports
 		// rows' reason: the read is objectViewer and the write objectUser, and
 		// a grant of one role under the other's condition is refused rather
@@ -4307,7 +4307,7 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 			// three-name read (plan K4.2): its name under any other condition
 			// is refused here rather than read as some other job's grant.
 			if c.isLicenceMember(str(ch.After["member"])) {
-				return "grants objectViewer on the bucket to the installation's licence renewal job under a condition that is not its three-object read of this run's bucket (gcp.LicenceReadCondition), which is the only objectViewer the module gives it (plan K4.2)"
+				return "grants objectViewer on the bucket to the installation's licence renewal job under a condition that is not its four-object read of this run's bucket (gcp.LicenceReadCondition), which is the only objectViewer the module gives it (plan K4.2)"
 			}
 			return "grants objectViewer on the bucket to an account under a condition that is not one repository's tokens/ condition of this run's bucket, a project job's whole-tokens/ one, nor the build identity's builds/catalog/ or mirror/ one"
 		}
@@ -4360,13 +4360,13 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 		}
 		// ... and the renewal job's account for the same reason and with the
 		// same two conditioned rows (plan K4.2): objectViewer under its
-		// three-object read and objectUser under the licence object's own
+		// four-object read and objectUser under the licence object's own
 		// condition are the module's whole reach on the bucket, so an
 		// unconditioned grant of either role is the bucket-wide one — every
 		// run record, prompt, transcript, token, cache, lock and issue, none
 		// of which the job reads (D524).
 		if c.isLicenceMember(str(ch.After["member"])) {
-			return "grants " + role + " on the bucket, unconditioned, to the installation's licence renewal job: the module gives it objectViewer under its three-object read and objectUser under the licence object's own condition, and nothing else (plan K4.2)"
+			return "grants " + role + " on the bucket, unconditioned, to the installation's licence renewal job: the module gives it objectViewer under its four-object read and objectUser under the licence object's own condition, and nothing else (plan K4.2)"
 		}
 	case role == "roles/storage.objectUser" && person:
 		for _, b := range c.Buckets {
@@ -4683,15 +4683,15 @@ func (c Cover) licenceGrant(rc ResourceChange, createdSAIDs map[string]bool, tit
 }
 
 // licenceReadGrant reports whether a bucket grant is the renewal job reading
-// the three objects it finds its installation and its key by
+// the four objects it finds its installation and its key by
 // (gcp.LicenceReadCondition, plan K4.2): objectViewer, which the branch this is
 // called from has already established, on exactly the project marker, the
 // published config and the licence object of one of this run's buckets, with
 // the condition title built from the licence account.
 //
-// It is THREE names and not one, and that is the grant's whole design: the job
-// runs in a container with no checkout and no config file, so the marker and
-// the published config are how it learns which installation it renews for
+// It is FOUR names and not one, and that is the grant's whole design: the job
+// runs in a container with no checkout and no config file, so the marker, the
+// published config and the project document are how it learns which installation it renews for
 // (internal/cli's selectWith). The read carries no listing half: a List
 // request names no object, so no clause of a name condition matches one, and
 // the account stays out of the run records, the prompts and the transcripts

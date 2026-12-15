@@ -95,6 +95,12 @@ func TestMain(m *testing.M) {
 	os.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	os.Setenv("https_proxy", "http://127.0.0.1:1")
 	os.Unsetenv("STORAGE_EMULATOR_HOST")
+	// A test runs as nobody's agent unless it says so: the project document is
+	// never published from an agent session, and an inherited marker would turn
+	// every publishing test of an agent's own run into a skipped one.
+	for _, k := range agentMarkers {
+		os.Unsetenv(k)
+	}
 	// A developer's shell may export FUGARO_PROJECT and the like, which every
 	// command reads: one set at the terminal failed hundreds of tests in Check 1023.
 	// A test that needs one sets it itself.

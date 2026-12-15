@@ -1312,8 +1312,11 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's own under $XDG_CONFIG_HOME/fugaro/projects) |
 | `-h`, `--help` | bool | `false` | no | help for apply |
 | `--json` | bool | `false` | no | print the answer as a JSON document |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
+| `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--status` | bool | `false` | no | print the steps that are owed and change nothing |
+| `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
 
 Subcommands:
 
@@ -2434,12 +2437,34 @@ Flags:
 
 Subcommands:
 
+- `fugaro config diff` -- Print the key-level changes of the working copy against the generation it was published from
 - `fugaro config example` -- Print an annotated fugaro.yaml template
+- `fugaro config history` -- List the published generations of the project layer and project config, newest first
 - `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a project layer
 - `fugaro config layer` -- Print the project layer published for this checkout's project
 - `fugaro config list` -- List the Fugaro installations this machine has
 - `fugaro config publish` -- Publish the project layer: defaults and profiles for every repository of the project (fugaro/project-layer.yaml in the runs bucket)
+- `fugaro config pull` -- Merge the published project layer and project config into this machine's files
+- `fugaro config rollback` -- Publish an earlier generation of the project layer or project config again, as a new generation
 - `fugaro config show` -- Print the checkout's fugaro.yaml resolved over the project layer, with where each value comes from
+- `fugaro config status` -- Say whether each published config document has unpublished changes here, or moved in the bucket
+
+## `fugaro config diff`
+
+Print the key-level changes of the working copy against the generation it was published from
+
+Usage: `fugaro config diff`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--document` | string | "" | no | only this document: layer or project |
+| `-h`, `--help` | bool | `false` | no | help for diff |
+
+Subcommands:
+
+This command has no subcommands.
 
 ## `fugaro config example`
 
@@ -2452,6 +2477,27 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for example |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config history`
+
+List the published generations of the project layer and project config, newest first
+
+List each published generation with its time, the user, host and Fugaro version the publisher recorded, its message, and the keys it changed. User and host are the publishing machine's claims, not an audit trail. Nothing is written.
+
+Usage: `fugaro config history`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--document` | string | "" | no | only this document: layer or project |
+| `-h`, `--help` | bool | `false` | no | help for history |
+| `--json` | bool | `false` | no | print the answer as a JSON document |
+| `--limit` | int | `20` | no | show at most this many generations |
 
 Subcommands:
 
@@ -2558,8 +2604,53 @@ Flags:
 | `--executable-changes` | bool | `false` | no | allow a change to a profile's commands, image.apt or image.setup (they run as shell in every repository that takes the profile); a coding agent's session is refused it |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for publish |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
+| `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config pull`
+
+Merge the published project layer and project config into this machine's files
+
+Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A personal key of the local config is never touched.
+
+Usage: `fugaro config pull`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for pull |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
+| `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
+| `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config rollback`
+
+Publish an earlier generation of the project layer or project config again, as a new generation
+
+Read generation GEN (see fugaro config history), check it, and publish its content as a new generation: history is never rewritten. The project keys of this machine's working copy become the restored ones; a personal key is never touched. The default document is the project config. A coding agent's session is refused.
+
+Usage: `fugaro config rollback GEN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--document` | string | "" | no | layer or project (default: project) |
+| `--executable-changes` | bool | `false` | no | allow the layer's commands, image.apt or image.setup to change |
+| `-h`, `--help` | bool | `false` | no | help for rollback |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 
 Subcommands:
 
@@ -2580,6 +2671,23 @@ Flags:
 | `--offline` | bool | `false` | no | never read the runs bucket: resolve against the cached project layer, if any |
 | `--project-layer` | string | "" | no | resolve against this project layer file instead of the published one |
 | `--workflow` | string | "" | no | show only this workflow's keys besides the top-level ones |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config status`
+
+Say whether each published config document has unpublished changes here, or moved in the bucket
+
+Usage: `fugaro config status`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for status |
+| `--json` | bool | `false` | no | print the answer as a JSON document |
 
 Subcommands:
 
@@ -7255,6 +7363,7 @@ Subcommands:
 
 - `fugaro project binaries` -- The paths a run may add a binary at, and the cap one is held to
 - `fugaro project clone-url` -- The clone URL each of the project's repositories clones from
+- `fugaro project lease` -- Show the update lease: who holds it, how old it is, what it pinned
 - `fugaro project policy` -- The project's published policy (config/policy/shared)
 - `fugaro project profile` -- The project's job profiles: the shapes its jobs are deployed as
 - `fugaro project repos` -- The project's repositories: what is enrolled, and what each one is missing
@@ -7462,6 +7571,53 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for set |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro project lease`
+
+Show the update lease: who holds it, how old it is, what it pinned
+
+Print the project's update lease: the holder's host, pid and command, its age
+by the storage server's clock, and the generations it pinned. Writes nothing.
+
+Usage: `fugaro project lease [--json]`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for lease |
+| `--json` | bool | `false` | no | machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+- `fugaro project lease break` -- Delete the update lease, stopping its holder at its next stage
+
+## `fugaro project lease break`
+
+Delete the update lease, stopping its holder at its next stage
+
+Delete the update lease by the generation read, and name whom it removed. Asks
+nothing. Your own terminal's act: refused in a coding agent's session.
+
+Usage: `fugaro project lease break`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for break |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 
@@ -10902,10 +11058,8 @@ adversarial, triage, fix) — and it is how a stage is repointed from one accoun
 another without editing the local config by hand. Its value is a name the local
 config's claude_accounts declares, or `default` for the unsuffixed account: an
 undeclared name is refused naming the declared ones, and an account whose
-allow_data_to does not cover every repository this project onboards is refused
-naming the repositories it misses — a stage's account is chosen for the
-repository a run is for, so an account that covers less has every run on the
-rest refused at the launch. `unset stages.<stage>.claude_account` puts the key
+reach does not cover every repository this project onboards is refused
+naming the repositories it misses. `unset stages.<stage>.claude_account` puts the key
 back to the project's default account.
 
 Three classes a coding agent's session may not write, and they are the whole of
@@ -11651,6 +11805,7 @@ Flags:
 | `--runs-bucket` | string | "" | no | the runs bucket (default: the project config's, else fugaro-runs-<gcp-project>) |
 | `--scheduler-region` | string | "" | no | Cloud Scheduler region of the daily image checks (default: the region, or the nearest one Scheduler offers) |
 | `--state-bucket` | string | "" | no | the Terraform state bucket (default: the project config's, else fugaro-tfstate-<gcp-project>) |
+| `--wait` | bool | `false` | no | wait for another update of the project to finish (up to 30 minutes) instead of refusing at once |
 
 Subcommands:
 

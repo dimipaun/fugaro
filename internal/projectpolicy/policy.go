@@ -223,7 +223,7 @@ type Policy struct {
 	// to it, and the account's list is the per-repository decision.
 	//
 	// It is derived, never hand-written: publish computes it from the
-	// project's local config (DeriveAccounts), and `fugaro update` validates the
+	// project's local config (DeriveOwnAccounts), and `fugaro update` validates the
 	// profiles it deploys against the same block.
 	Accounts map[string]Account `json:"accounts,omitempty"`
 
@@ -745,6 +745,10 @@ type Policy struct {
 	// block of this node gets.
 	ReportsCommit *ReportsCommit `json:"reports_commit,omitempty"`
 
+	// ConfigMirror is where the project's config is mirrored (D4098, R12): a
+	// top-level key, so a reader behind lists it in UnknownKeys and reads on.
+	ConfigMirror *ConfigMirror `json:"config_mirror,omitempty"`
+
 	// ImageServices is the services each catalog entry's image provides
 	// (D1904): the entry's own list, keyed by the entry's name, which a run
 	// reads back to start the services its tests need before they run.
@@ -1035,6 +1039,7 @@ var knownTopLevelKeys = map[string]bool{
 	"engines": true, "engine": true,
 	"orchestrator": true, "binaries": true,
 	"reports_commit":      true,
+	"config_mirror":       true,
 	"triage":              true,
 	"review_against_task": true,
 	// The member's personal-workspace-tokens switch (R9, D2972): a top-level
@@ -2099,13 +2104,13 @@ func Decode(raw []byte) (*Policy, bool, error) {
 // than by the run that cannot start (checkPolicyBytes, the publisher's own
 // gate).
 //
-// The two answers differ in four places: `model_routing` and `pause`, whose
-// members are read strictly, with a routing table held to RT3's checks; the
-// profile subset rule, which the writer still applies and the reader has dropped
-// (validProfileAccounts, D3805); and an account's empty list, which the reader
-// takes (D3807) and the writer still refuses (validAccounts) — both kept on the
-// write path one more release so that a node the writer would refuse to land is
-// never one the release behind must read. Everything else is Decode, and the
+// The two answers differ in three places: `model_routing` and `pause`, whose
+// members are read strictly, with a routing table held to RT3's checks; and an
+// account's empty list, which the reader takes (D3807) and the writer still
+// refuses (validAccounts) — kept on the write path one more release so that a
+// node the writer would refuse to land is never one the release behind must
+// read. The profile subset rule, which the writer once applied here too, is gone
+// from both paths (D4191). Everything else is Decode, and the
 // rule the pair states is the one every wire this tree writes is held to — a
 // reader tolerates what it does not know, a writer lands only what it does.
 func DecodeStrict(raw []byte) (*Policy, bool, error) {
@@ -2127,9 +2132,8 @@ func decodeWithKeys(raw []byte, keys map[string]bool) (*Policy, bool, error) {
 // the reader being modelled knows, and strict is whether it is the writer
 // reading — the answer differs in `model_routing` and `pause`, whose members
 // only a writer refuses when this release does not model them, and a routing
-// table only a writer is held to RT3's checks about, and in the profile subset
-// rule (validProfileAccounts) and an account's empty list (validAccounts), both
-// kept on the write path one more release (D3805, D3807).
+// table only a writer is held to RT3's checks about, and in an account's empty
+// list (validAccounts), kept on the write path one more release (D3807).
 func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool, error) {
 	if IsNull(raw) {
 		return nil, false, nil
@@ -2627,7 +2631,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.Profiles = ps
-		if err := validProfiles(p.Profiles, p.Accounts, strict); err != nil {
+		if err := validProfiles(p.Profiles, p.Accounts); err != nil {
 			return nil, true, err
 		}
 	}
@@ -2820,6 +2824,13 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.ReportsCommit = block
+	}
+	if craw, ok := doc["config_mirror"]; ok && !IsNull(craw) {
+		block, err := decodeConfigMirror(craw)
+		if err != nil {
+			return nil, true, err
+		}
+		p.ConfigMirror = block
 	}
 	if sraw, ok := doc["image_services"]; ok && !IsNull(sraw) {
 		if err := json.Unmarshal(sraw, &p.ImageServices); err != nil {
@@ -3673,16 +3684,8 @@ func spelledMember(members []string, name string) string {
 }
 
 // validProviders holds the providers block to the rules internal/config holds
-// the same document to in fugaro.yaml (ValidateModelProviders), plus the one
-// rule that only a reader of the written document can apply.
-//
-// The one rule ValidateModelProviders cannot apply here is the null spelling of
-// allow_data_to: it reads "the key was written with nothing under it" off the
-// YAML node, and JSON has no such marker, so a written null arrives as the nil
-// slice that means every repository (ModelProvider.AllowsData). That is the
-// same ambiguity the YAML rule refuses — "shared with nobody" and "not decided
-// yet" would both be published as "every repository" — so it is refused here,
-// from the raw document.
+// the same document to in fugaro.yaml (ValidateModelProviders). A provider's
+// allow_data_to is read and ignored, so a null one is not refused (D4202).
 func validProviders(raw json.RawMessage, providers map[string]Provider) error {
 	// A provider named twice is one provider to this reader (the map keeps the
 	// last entry), and the entry it keeps is the whole of what that provider
@@ -3744,9 +3747,6 @@ func validProviders(raw json.RawMessage, providers map[string]Provider) error {
 					// compares names exactly), and the node is held to the
 					// config's rules.
 					return fmt.Errorf("projectpolicy: providers.%s.%s: a provider entry's members are spelled as fugaro.yaml spells them — write %s. A name that differs only in case is read by the decoder and not by this document's own checks, and the null spelling of allow_data_to would publish as every repository", name, member, known)
-				}
-				if data, ok := fields["allow_data_to"]; ok && IsNull(data) {
-					return fmt.Errorf("projectpolicy: providers.%s.allow_data_to: an explicit empty list is ambiguous: write [\"*\"] for every repository, or remove the key entirely", name)
 				}
 				// route_fee_pct is the other member JSON spells a written key
 				// with no value under: it is a float64, and a null decodes into

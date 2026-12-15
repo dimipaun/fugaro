@@ -91,7 +91,7 @@ func TestInitResourceManagerDisabledNeedsConfirmation(t *testing.T) {
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), enableCommand) || !strings.Contains(err.Error(), "needs a real terminal") {
 		t.Fatalf("exit %d, err %v", ExitCode(err), err)
 	}
-	if len(r.su.Enables()) != 0 || len(r.calls(t)) > 1 { // terraform version only
+	if len(r.su.Enables()) != 0 || len(r.work(t)) != 0 {
 		t.Fatalf("enables %q, terraform calls %q", r.su.Enables(), r.calls(t))
 	}
 

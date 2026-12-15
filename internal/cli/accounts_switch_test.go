@@ -499,7 +499,7 @@ func TestAccountsSwitchLeavesAListHoldingBothAccountsAlone(t *testing.T) {
 	// is already there: what is written is team-b once, and not the two the list
 	// would hold if TO were appended to a list FROM had not left. The third
 	// account beside them is kept: it is read as the set it is
-	// (config.AllowedClaudeAccounts sorts it, projectpolicy.DeriveAccounts sorts
+	// (config.AllowedClaudeAccounts sorts it, projectpolicy.DeriveOwnAccounts sorts
 	// it, config.ProjectJobAccounts sorts it), so where TO lands among the
 	// entries is not a fact about the config — the write appends it rather than
 	// putting it where FROM stood.

@@ -18,6 +18,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
@@ -30,6 +31,7 @@ func newConfigPublishCmd() *cobra.Command {
 	var (
 		o          cloudOptions
 		executable bool
+		merge      mergeFlags
 	)
 	cmd := &cobra.Command{
 		Use:   "publish [FILE]",
@@ -41,6 +43,14 @@ func newConfigPublishCmd() *cobra.Command {
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
+			resolve, err := merge.resolution()
+			if err != nil {
+				return userErr("nothing was published: %v", err)
+			}
+			if ctx, err = merge.context(ctx); err != nil {
+				return err
+			}
+			cmd.SetContext(ctx)
 			// A coding agent's session may publish (D3425): what stands in its
 			// way is the fence at the door (D2217), the managed gate's judgement
 			// of the document where the project is managed (D1012), and
@@ -144,7 +154,7 @@ func newConfigPublishCmd() *cobra.Command {
 			// hide the difference D854's refusal exists to find.
 			rec := layerRecord{}
 			if local, lerr := localcfg.LayerFile(os.Getenv, env.lc.Name); lerr == nil && filepath.Clean(local) == filepath.Clean(file) {
-				rec = layerRecord{path: policyConfigPath(env.lc), lc: env.lc}
+				rec = layerRecord{path: policyConfigPath(env.lc), lc: env.lc, file: file, resolve: resolve}
 			}
 			// at is the read the gate judged the layer document against, and the
 			// write below is conditioned on THAT read (the same rule D1024 gives
@@ -224,7 +234,7 @@ func newConfigPublishCmd() *cobra.Command {
 				}
 			}
 			bucket := "fugaro-runs-" + env.lc.GCPProject
-			_ = localcfg.SaveLayerCache(os.Getenv, env.lc.Name, localcfg.SharedCacheEntry{GCPProject: env.lc.GCPProject, Bucket: bucket, Generation: gen, CheckedAt: time.Now(), YAML: string(data)})
+			_ = localcfg.SaveLayerCache(os.Getenv, env.lc.Name, localcfg.SharedCacheEntry{GCPProject: env.lc.GCPProject, Bucket: bucket, Generation: gen, CheckedAt: time.Now(), YAML: string(l.Raw)})
 			step.Done(fmt.Sprintf("published the project layer of %s to gs://%s/%s (generation %d, sha256 %s)", env.lc.Name, bucket, config.LayerKey, gen, l.SHA256))
 			// A profile secret is a key a Fugaro one release behind does not
 			// know: it refuses the whole layer and every launch that resolves
@@ -245,6 +255,7 @@ func newConfigPublishCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&executable, "executable-changes", false, "allow a change to a profile's commands, image.apt or image.setup (they run as shell in every repository that takes the profile); a coding agent's session is refused it")
+	addMergeFlags(cmd, &merge)
 	addCloudFlags(cmd, &o)
 	return cmd
 }
@@ -352,14 +363,26 @@ type layerAt struct {
 type layerRecord struct {
 	path string
 	lc   *localcfg.Config
+	// file is the local layer file the publish is made from. Only a publish
+	// of that file merges: what it merges is written back into it, so the
+	// generation recorded beside it stays the one its bytes are written from.
+	file string
+	// resolve is --ours and --theirs.
+	resolve configmerge.Resolution
 }
+
+// layerPublishTries is how many times a publish merges against a bucket that
+// keeps moving under it (R3).
+const layerPublishTries = 3
 
 // publishLayer writes l to config.LayerKey, showing on w what it replaces
 // and every executable change, and only if the object is still the one it
 // read (or still absent): a concurrent publisher is refused, never
 // overwritten. An executable change needs executable (decision L7). It
 // returns the new generation, and records it (rec) when the write landed
-// against an object this machine's own layer file corresponds to.
+// against an object this machine's own layer file corresponds to. When the
+// bucket moved past that file's recorded generation the layer is merged
+// (layerToWrite), and l becomes the merged layer, as the file does.
 //
 // at, when it is not nil, is the object as the caller read it: the write is
 // then conditional on THAT read rather than on one taken here, which is what
@@ -376,6 +399,7 @@ type layerRecord struct {
 // executable change this door may not publish) are decided before the question
 // rather than after it. The explicit door asks a person nothing and passes nil.
 func publishLayer(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.ProjectLayer, executable bool, at *layerAt, rec layerRecord, confirm func() error) (int64, error) {
+	ctx = publishContext(ctx, rec.lc)
 	old, gen, rerr := b.ReadMaxStrict(ctx, config.LayerKey, config.LayerMaxBytes)
 	if at != nil {
 		old, gen, rerr = at.old, at.gen, nil
@@ -383,77 +407,220 @@ func publishLayer(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.P
 			rerr = blobx.ErrNotExist
 		}
 	}
-	var prev *config.ProjectLayer
-	switch {
-	case rerr == nil:
-		// prev is parsed from old (the object as it is in the bucket right
-		// now), never aliased to l (the new layer this call is about to
-		// write): comparing l to itself would always show zero executable
-		// changes and silently defeat the whole --executable-changes gate.
-		op, invalid := config.ParseProjectLayer(old, config.LayerAnchor{})
-		switch {
-		case string(old) == string(l.Raw):
-			fmt.Fprintln(w, "note: the project already has this exact layer; writing it again")
-			prev = op
-		case len(invalid) > 0:
-			// The old object is untrusted and unvalidated: never echo it
-			// (it may hold a credential a hand edit put there), and never
-			// diff against it. prev stays nil, so every executable key of
-			// l counts as changed (decision L7's fail-closed default).
-			fmt.Fprintf(w, "replacing the project layer (sha256 %s -> %s): the published layer is invalid (%d problem(s)); every executable key counts as changed\n", config.LayerSum(old), l.SHA256, len(invalid))
-		default:
-			prev = op
-			fmt.Fprintf(w, "replacing the project layer (sha256 %s -> %s):\n%s", config.LayerSum(old), l.SHA256, cappedDiffText(string(old), string(l.Raw)))
-		}
-	case errors.Is(rerr, blobx.ErrNotExist):
-	case errors.Is(rerr, blobx.ErrTooLarge):
-		return 0, userErr("nothing was published: the existing %s is over the %d KiB limit: delete it by hand, then run this again", config.LayerKey, config.LayerMaxBytes>>10)
-	default:
-		return 0, remote(fmt.Errorf("nothing was published: reading %s before replacing it: %w", config.LayerKey, rerr))
-	}
-	changes, cerr := executableChanges(prev, l)
-	if cerr != nil {
-		return 0, userErr("nothing was published: this fugaro cannot compare executable key %s: upgrade it or file a bug", cerr)
-	}
-	if len(changes) > 0 {
-		fmt.Fprintln(w, executableChangesBanner)
-		for _, c := range changes {
-			fmt.Fprintln(w, "  "+pluginwire.Printable(c))
-		}
-		if !executable {
-			return 0, userErr("nothing was published: the layer changes commands or image steps (shown above); review them, then run again with --executable-changes")
-		}
-	}
-	if confirm != nil {
-		if err := confirm(); err != nil {
+	ours := l.Raw
+	for try := 1; ; try++ {
+		next, merging, err := layerToWrite(ctx, w, b, l, old, gen, rerr, rec)
+		if err != nil {
 			return 0, err
 		}
+		var prev *config.ProjectLayer
+		switch {
+		case rerr == nil:
+			// prev is parsed from old (the object as it is in the bucket right
+			// now), never aliased to next (the layer this call is about to
+			// write): comparing next to itself would always show zero executable
+			// changes and silently defeat the whole --executable-changes gate.
+			op, invalid := config.ParseProjectLayer(old, config.LayerAnchor{})
+			switch {
+			case string(old) == string(next.Raw):
+				if merging {
+					fmt.Fprintln(w, "note: the published layer already holds this merge")
+				} else {
+					fmt.Fprintln(w, "note: the project already has this exact layer; writing it again")
+				}
+				prev = op
+			case len(invalid) > 0:
+				// The old object is untrusted and unvalidated: never echo it
+				// (it may hold a credential a hand edit put there), and never
+				// diff against it. prev stays nil, so every executable key of
+				// next counts as changed (decision L7's fail-closed default).
+				fmt.Fprintf(w, "replacing the project layer (sha256 %s -> %s): the published layer is invalid (%d problem(s)); every executable key counts as changed\n", config.LayerSum(old), next.SHA256, len(invalid))
+			default:
+				prev = op
+				fmt.Fprintf(w, "replacing the project layer (sha256 %s -> %s):\n%s", config.LayerSum(old), next.SHA256, cappedDiffText(string(old), string(next.Raw)))
+			}
+		case errors.Is(rerr, blobx.ErrNotExist):
+		case errors.Is(rerr, blobx.ErrTooLarge):
+			return 0, userErr("nothing was published: the existing %s is over the %d KiB limit: delete it by hand, then run this again", config.LayerKey, config.LayerMaxBytes>>10)
+		default:
+			return 0, remote(fmt.Errorf("nothing was published: reading %s before replacing it: %w", config.LayerKey, rerr))
+		}
+		// The gate judges what this publish changes in the generation it
+		// replaces: a merge's other half is another operator's change, already
+		// published (R23).
+		changes, cerr := executableChanges(prev, next)
+		if cerr != nil {
+			return 0, userErr("nothing was published: this fugaro cannot compare executable key %s: upgrade it or file a bug", cerr)
+		}
+		if len(changes) > 0 {
+			fmt.Fprintln(w, executableChangesBanner)
+			for _, c := range changes {
+				fmt.Fprintln(w, "  "+pluginwire.Printable(c))
+			}
+			if !executable {
+				return 0, userErr("nothing was published: the layer changes commands or image steps (shown above); review them, then run again with --executable-changes")
+			}
+		}
+		if confirm != nil && try == 1 {
+			if err := confirm(); err != nil {
+				return 0, err
+			}
+		}
+		layerPublishRace(ctx, b)
+		switch {
+		case merging && rerr == nil && bytes.Equal(next.Raw, old):
+			// The merge is the published layer: no generation to spend on it.
+		case rerr == nil:
+			gen, err = b.ReplaceIfType(ctx, config.LayerKey, next.Raw, "application/yaml", gen, old)
+		default:
+			gen, err = b.Create(ctx, config.LayerKey, next.Raw, "application/yaml")
+		}
+		if (errors.Is(err, blobx.ErrConflict) || errors.Is(err, blobx.ErrExists)) && merging && try < layerPublishTries {
+			old, gen, rerr = b.ReadMaxStrict(ctx, config.LayerKey, config.LayerMaxBytes)
+			continue
+		}
+		switch {
+		case errors.Is(err, blobx.ErrConflict), errors.Is(err, blobx.ErrExists):
+			return 0, userErr("nothing was published: another publisher changed %s while this ran; look at it (fugaro config layer) and run this again", config.LayerKey)
+		case errors.Is(err, blobx.ErrForbidden):
+			return 0, operatorWriteErr("gs://"+b.GCSName, config.LayerKey, err)
+		case err != nil:
+			return 0, remote(fmt.Errorf("nothing was published: writing %s: %w", config.LayerKey, err))
+		}
+		if merging {
+			*l = *next
+			if err := writeMergedLayer(w, rec.file, ours, next.Raw); err != nil {
+				return gen, fmt.Errorf("%w: %w", errLayerWritten, err)
+			}
+		}
+		if rec.lc != nil {
+			if err := layerGenerationRecord(w, rec.path, rec.lc, gen); err != nil {
+				// The write landed, so this is the run's outcome and not a publish
+				// that failed: a sentence that read as one would hide the object
+				// this run moved. errLayerWritten is what says so to a caller that
+				// holds something to record about a step that APPLIED (D1014).
+				return gen, fmt.Errorf("%w: %w", errLayerWritten, err)
+			}
+		}
+		return gen, nil
 	}
-	layerPublishRace(ctx, b)
-	var err error
-	if rerr == nil {
-		gen, err = b.ReplaceIfType(ctx, config.LayerKey, l.Raw, "application/yaml", gen, old)
-	} else {
-		gen, err = b.Create(ctx, config.LayerKey, l.Raw, "application/yaml")
+}
+
+// layerToWrite is the layer this publish writes over the object it read (old,
+// gen, rerr): l itself, or, when the bucket moved past the generation the local
+// layer file was written from, the key-level merge of l and the object against
+// that generation (D4091, D4092). A backend with no generations (R17), a first
+// publish that records none, and an object that is absent all write l as they
+// always did. A conflict, or a base the bucket no longer holds, writes nothing.
+func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.ProjectLayer, old []byte, gen int64, rerr error, rec layerRecord) (*config.ProjectLayer, bool, error) {
+	if rerr != nil || rec.lc == nil || gen == 0 || bytes.Equal(old, l.Raw) {
+		return l, false, nil
 	}
+	baseGen, err := strconv.ParseInt(rec.lc.LayerGeneration, 10, 64)
+	if err != nil || baseGen == gen {
+		return l, false, nil
+	}
+	base, err := b.ReadGeneration(ctx, config.LayerKey, baseGen)
 	switch {
-	case errors.Is(err, blobx.ErrConflict), errors.Is(err, blobx.ErrExists):
-		return 0, userErr("nothing was published: another publisher changed %s while this ran; look at it (fugaro config layer) and run this again", config.LayerKey)
-	case errors.Is(err, blobx.ErrForbidden):
-		return 0, operatorWriteErr("gs://"+b.GCSName, config.LayerKey, err)
+	case errors.Is(err, blobx.ErrNoGenerations):
+		return l, false, nil
+	case errors.Is(err, blobx.ErrNotExist):
+		return nil, false, userErr("nothing was published: generation %d of %s is gone from the bucket; run fugaro config pull", baseGen, config.LayerKey)
 	case err != nil:
-		return 0, remote(fmt.Errorf("nothing was published: writing %s: %w", config.LayerKey, err))
+		return nil, false, remote(fmt.Errorf("nothing was published: reading generation %d of %s: %w", baseGen, config.LayerKey, err))
 	}
-	if rec.lc != nil {
-		if err := layerGenerationRecord(w, rec.path, rec.lc, gen); err != nil {
-			// The write landed, so this is the run's outcome and not a publish
-			// that failed: a sentence that read as one would hide the object
-			// this run moved. errLayerWritten is what says so to a caller that
-			// holds something to record about a step that APPLIED (D1014).
-			return gen, fmt.Errorf("%w: %w", errLayerWritten, err)
+	merged := old
+	switch {
+	case bytes.Equal(base, l.Raw):
+		// Nothing of this machine's to add: the bucket's layer stands as it is.
+	case bytes.Equal(base, old):
+		merged = l.Raw
+	default:
+		res, err := configmerge.Merge3(base, l.Raw, old)
+		if err != nil {
+			return nil, false, userErr("nothing was published: merging with the published layer: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+		}
+		merged = res.Merged
+		if len(res.Conflicts) > 0 {
+			if unresolved := unresolvedConflicts(res.Conflicts, rec.resolve); len(unresolved) > 0 {
+				// Either side is a published object nobody validated: a hand edit
+				// may hold a credential, so an invalid one is never echoed.
+				_, baseBad := config.ParseProjectLayer(base, config.LayerAnchor{})
+				_, theirsBad := config.ParseProjectLayer(old, config.LayerAnchor{})
+				return nil, false, layerConflictsRefusal(w, unresolved, len(baseBad) > 0, len(theirsBad) > 0)
+			}
+			if merged, err = configmerge.Resolve(res, rec.resolve); err != nil {
+				return nil, false, userErr("nothing was published: resolving the conflicts: %s", pluginwire.Printable(oneLineCLI(err.Error())))
+			}
 		}
 	}
-	return gen, nil
+	next, ps := projectLayerProblems(merged, rec.lc)
+	if len(ps) > 0 {
+		return nil, false, userErr("nothing was published: the merged layer is invalid: %s", pluginwire.Printable(layerProblemsText(ps)))
+	}
+	return next, true, nil
+}
+
+func unresolvedConflicts(cs []configmerge.Conflict, res configmerge.Resolution) []configmerge.Conflict {
+	var out []configmerge.Conflict
+	for _, c := range cs {
+		if _, ok := res.Keys[c.Key()]; !ok && res.All == "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// layerConflictsRefusal prints each key changed on both sides with its three
+// values and refuses. The values are the bucket's and a file's, so they are
+// printed as one capped, printable line.
+func layerConflictsRefusal(w io.Writer, cs []configmerge.Conflict, hideBase, hideTheirs bool) error {
+	const hidden = "(hidden: the published layer is invalid)"
+	for _, c := range cs {
+		key := pluginwire.Printable(c.Key())
+		// The values that print share what the line keeps after its fixed words
+		// and the hidden ones.
+		shown, left := 3, 140-len(key)-len(":  base , yours , published ")-4
+		for _, h := range []bool{hideBase, hideTheirs} {
+			if h {
+				shown, left = shown-1, left-len(hidden)
+			}
+		}
+		room := max(8, left/shown)
+		show := func(v string, hide bool) string {
+			switch {
+			case hide:
+				return hidden
+			case v == "":
+				return "(none)"
+			}
+			if r := []rune(pluginwire.Printable(v)); len(r) > room {
+				return string(r[:room-3]) + "..."
+			} else {
+				return string(r)
+			}
+		}
+		fmt.Fprintf(w, "  %s: base %s, yours %s, published %s\n", key, show(c.Base, hideBase), show(c.Ours, false), show(c.Theirs, hideTheirs))
+	}
+	return userErr("nothing was published: another publisher changed %d key(s) you changed too (above); run fugaro apply --ours or --theirs", len(cs))
+}
+
+// writeMergedLayer puts the merged layer into the local layer file, which the
+// generation recorded after a publish says it is written from. The file it
+// replaces is backed up first and the write is atomic.
+func writeMergedLayer(w io.Writer, file string, ours, merged []byte) error {
+	if file == "" || bytes.Equal(ours, merged) {
+		return nil
+	}
+	backup, err := backupFile(file, ours, time.Now())
+	if err != nil {
+		return userErr("backing up %s before writing the merged layer: %v", file, err)
+	}
+	if err := writeFileAtomic(file, merged); err != nil {
+		return userErr("writing the merged layer to %s: %v", file, err)
+	}
+	fmt.Fprintf(w, "merged the published layer into %s (backup at %s)\n", file, backup)
+	return nil
 }
 
 // layerGenerationRecord writes the generation the local layer file's bytes are

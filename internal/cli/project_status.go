@@ -67,6 +67,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
@@ -580,7 +581,7 @@ func reposStatusRowImageOf(ctx context.Context, lc *localcfg.Config, row reposVi
 			Problem: fmt.Sprintf("%s's image is not resolved: %s", pluginwire.Printable(row.Canonical), strings.Join(unresolved, "; ")),
 			Fix:     selfCommand() + " update in " + quoteWord(reposViewLocalNameOf(row.Canonical, row.Local.Key)) + "'s checkout re-resolves it, or fix the image_name: or needs: line the repository's fugaro.yaml names"}
 	}
-	problem := fmt.Sprintf("%s runs %s, chosen by the %s", pluginwire.Printable(row.Canonical), imageEntryWord(row), imageSourceWord(row.ImageSource))
+	problem := fmt.Sprintf("%s runs %s, chosen by the %s", pluginwire.Printable(row.Canonical), imageEntryWord(launchImageEntry(lc, row, reads)), imageSourceWord(row.ImageSource))
 	// Only a catalog entry a Fugaro build writes has a build record to read: a
 	// checkout: clone or shared job's own image is the installation's, and a
 	// repository's own image is `fugaro update`'s. Those are said and not
@@ -685,21 +686,26 @@ func (r *reposStatusReads) entrySlugs() []string {
 	return out
 }
 
+// launchImageEntry is the entry the launch names for this row's job, and the
+// one this row reports (F11): the row's own entry where the resolver gave it
+// one, and otherwise the answer the launch falls back to —
+// jobImageDefaultEntry, the catalog's marked default or the base entry —
+// because that is the job a run of this repository lands on (D4193, F10). A row
+// the resolver refused names no entry, and none is invented for it.
+func launchImageEntry(lc *localcfg.Config, row reposViewRepo, reads *reposStatusReads) string {
+	if row.ImageEntry != "" || row.ImageSource == reposViewImageUnresolved {
+		return row.ImageEntry
+	}
+	return jobImageDefaultEntry(reads.view.cat, catalog.Backend(lc.Backend()))
+}
+
 // imageEntryWord is the entry in a row's sentence: the catalog entry's name, or
-// the image the project or the installation provides where no entry is involved.
-func imageEntryWord(row reposViewRepo) string {
-	if row.ImageEntry != "" {
-		return "the project image catalog's entry " + pluginwire.Printable(row.ImageEntry)
+// the refusal where the resolver named none.
+func imageEntryWord(entry string) string {
+	if entry == "" {
+		return "no image this project can resolve"
 	}
-	switch row.ImageSource {
-	case reposViewImageRepo:
-		return "the image this project builds for it"
-	case reposViewImageBase:
-		return "the installation's base image"
-	case reposViewImageShared:
-		return "the shared dependency-layer image"
-	}
-	return "no image this project can resolve"
+	return "the project image catalog's entry " + pluginwire.Printable(entry)
 }
 
 // imageSourceWord names which answer chose the entry, in the words the resolver
@@ -724,27 +730,13 @@ func imageSourceWord(s reposViewImageSource) string {
 	return "nothing, which is a refusal"
 }
 
-// reposStatusRowAllowDataToOf is the fifth row: the accounts whose
-// allow_data_to names this repository, plus the provider names this machine
-// leaves open to every repository (config.OpenProviders, doctor's own reading
-// of the same fact).
-func reposStatusRowAllowDataToOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
+// reposStatusRowAllowDataToOf is the fifth row. It keeps its id for readers of
+// the document and says the one thing that is left: no list narrows an account
+// or a provider (D4211).
+func reposStatusRowAllowDataToOf(_ *localcfg.Config, row reposViewRepo) doctorCheck {
 	name := reposViewLocalNameOf(row.Canonical, row.Local.Key)
-	admits := namedClaudeAccounts(lc, name)
-	problem := fmt.Sprintf("no Claude account's allow_data_to names %s", pluginwire.Printable(name))
-	if len(admits) > 0 {
-		problem = fmt.Sprintf("%s is named by the account(s) %s", pluginwire.Printable(name), strings.Join(printableNames(admits), ", "))
-	}
-	open := config.OpenProviders(lc.Providers)
-	if len(open) == 0 {
-		return doctorCheck{ID: reposStatusRowAllowDataTo, OK: true, Severity: "info", Problem: problem}
-	}
-	// A provider open to every repository is a warning and never a failure: the
-	// owner ruled that state valid, and this only makes it visible beside the
-	// repository it admits.
-	return doctorCheck{ID: reposStatusRowAllowDataTo, Severity: "warning",
-		Problem: problem + ", and every repository may also use " + strings.Join(printableNames(open), ", ") + ", which name no repository (an absent allow_data_to, or the explicit [\"*\"] marker)",
-		Fix:     "add allow_data_to: [" + quoteWord(name) + "] to those providers in your local config, or leave them open to every repository on purpose"}
+	return doctorCheck{ID: reposStatusRowAllowDataTo, OK: true, Severity: "info",
+		Problem: fmt.Sprintf("every Claude account and provider serves %s", pluginwire.Printable(name))}
 }
 
 // reposStatusRowBrokerOf is whether the credentials service serves the

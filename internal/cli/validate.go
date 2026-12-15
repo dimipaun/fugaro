@@ -533,15 +533,6 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 			warnings = append(warnings, config.Problem{Path: "providers", Message: "the repository is unknown here (no origin remote), so allow_data_to was not checked"})
 		}
 	}
-	// Every provider that is open to every repository is named, whatever
-	// the repository: before this design an absent allow_data_to meant
-	// nobody, and a config carried over from then now mounts the key into
-	// every repository's job and opens the data policy to all of them. A
-	// warning, never a problem: the owner's ruling makes it valid, and
-	// ["*"] is the way to keep it on purpose.
-	for _, name := range config.OpenProviders(claimed) {
-		warnings = append(warnings, config.Problem{Path: "providers." + name, Message: claimed[name].OpenToEveryRepoReason()})
-	}
 	// The naming convention (owner ruling of 2026-10-18): a provider's key is
 	// named after its entry, <provider>-api-key. A key stored under any other
 	// name keeps working — nothing is renamed and nothing is migrated — so
@@ -1210,11 +1201,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 		// no table to build.
 		routes = runner.ProvidersFor(runRoutes, repo)
 		// ownProviders is the same table before the filter: the operator's own
-		// providers exactly as the operator wrote them, which is the only table
-		// that can answer whether an entry's allow_data_to was *written*
-		// (claudeDirectKeyNote). runner.ProvidersFor rewrites every entry it
-		// keeps to `allow_data_to: [repo]` and so answers "written" for one that
-		// never wrote the key at all.
+		// providers exactly as written.
 		ownProviders = lc.Providers
 	}
 	// What a run of this configuration does with the switch, asked once of the
@@ -1865,24 +1852,11 @@ func claudeSwitchOf(r *config.Routing) *config.RoutingClaude {
 // call goes to Anthropic, and a route that would take it), and that pair is what
 // this note turns on.
 //
-// The two provider tables it asks are two different questions. routes is the
-// table the run will have, which is what "does this run need the key" is about
-// (config.AnthropicKeyNeeded, the rule providerProblems' own note asks). own is
-// the operator's own table *as the operator wrote it* — the entry's own list,
-// which is the only thing that can answer D1b's question, whether the claiming
-// entry's allow_data_to was written.
-//
-// That question must be asked of own and never of runner.ProvidersFor's table:
-// the filter rewrites every entry it keeps to `allow_data_to: [repo]` (its own
-// doc — the run only needs to know it is allowed), so over it an entry that
-// never wrote allow_data_to reads as written, and this note stated a premise
-// the warning providerProblems prints for the same file contradicts (an absent
-// allow_data_to is exactly what OpenToEveryRepoReason describes). Which entry
-// claims the model for this repository is still the run's own filter's answer —
-// a route written for other repositories only is no route this run carries, so
-// "write the switch" is not advice that run can take — and that filter is asked
-// first, for the entry's name; the written question is then asked of the
-// operator's entry by that name.
+// routes is the table the run will have, which is what "does this run need the
+// key" is about (config.AnthropicKeyNeeded, the rule providerProblems' own note
+// asks). own is the operator's own table, filtered here for this repository: a
+// route written for other repositories only is no route this run carries, so
+// "write the switch" is not advice that run can take.
 func claudeDirectKeyNote(a config.Agent, p claudePin, routes, own map[string]config.ModelProvider, repo, mode string) string {
 	if mode != policy.ModeEnforce {
 		// Without a gateway there is no routing at all: nothing is sent to a
@@ -1900,29 +1874,14 @@ func claudeDirectKeyNote(a config.Agent, p claudePin, routes, own map[string]con
 	// and the run's own resolution cannot disagree about whether a route is
 	// there.
 	probe := &config.RoutingClaude{Via: config.RouteOpenRouter, Models: []string{p.model}}
-	name, _, ok := config.RoutingClaudeFor(probe, p.model, runner.ProvidersFor(own, repo))
+	_, _, ok := config.RoutingClaudeFor(probe, p.model, runner.ProvidersFor(own, repo))
 	if !ok {
 		// No route of this project claims the model for this repository: there
 		// is nothing to send the call to, and "write the switch" would be advice
 		// this project cannot take.
 		return ""
 	}
-	if !own[name].AllowDataToWritten() {
-		// The entry admits this repository (it survived the filter above) and
-		// names no repository in allow_data_to — the state the run's own table
-		// cannot show, and the one D1b's safeguard is about: an absent
-		// allow_data_to already means every repository of the project, which is
-		// why this one path requires the list to be written. The switch cannot
-		// route through the entry as it stands, so the message says which entry
-		// names no repository, and what to write, before it says to write the
-		// switch.
-		what := `allow_data_to naming the repositories whose code may be sent there, e.g. ["owner/name"]`
-		if repo != "" {
-			what = fmt.Sprintf(`allow_data_to: [%q]`, repo)
-		}
-		return keyStates(p.model) + fmt.Sprintf(`, and provider %s of this project claims the model and its allow_data_to names no repository: an absent allow_data_to already means every repository of the project may mount its key and send it code, and an empty list is refused as naming nobody, which is why D1b's safeguard requires the list to be written before the switch may route a Claude call through that entry. Write %s on %s — or ["*"] to mean every repository on purpose — and then write routing.claude: openrouter in the project config: routing: {claude: {via: openrouter, models: [%s]}} (the switch is the operator's and never a repository's; D1a, D1b, design §6.2)`, name, what, name, p.model)
-	}
-	return keyStates(p.model) + fmt.Sprintf(", and a route of this project claims the model and its allow_data_to is written: write `routing.claude: openrouter` in the project config — routing: {claude: {via: openrouter, models: [%s]}} — to send the call there instead of to Anthropic (the switch is the operator's and never a repository's; D1a, D1b, design §6.2)", p.model)
+	return keyStates(p.model) + fmt.Sprintf(", and a route of this project claims the model: write `routing.claude: openrouter` in the project config — routing: {claude: {via: openrouter, models: [%s]}} — to send the call there instead of to Anthropic (the switch is the operator's and never a repository's; D1a, design §6.2)", p.model)
 }
 
 // keyStates opens claudeDirectKeyNote with the two states of the one fact the

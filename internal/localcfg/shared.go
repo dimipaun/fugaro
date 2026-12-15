@@ -292,6 +292,7 @@ func (c *Config) Shared() *Config {
 	// ParseShared refuses the key besides, because a shared config carrying it
 	// was not written by the converge.
 	s.ReportsCommit = nil
+	s.ConfigMirror = nil
 	// ImageCatalog travels the verifier list's way and is dropped here for a
 	// sharper reason than the floor's: the catalog decides which image a run's
 	// job executes in and which Dockerfile is fetched to build it, so a
@@ -489,6 +490,22 @@ func SameInstallation(published, local *Config) bool {
 // backend (R2) and the opt-out (R16) — are MergeSharedOptIn, which is this
 // function with the value they are writing passed explicitly.
 func MergeShared(published, local *Config) *Config { return MergeSharedOptIn(published, local, "") }
+
+// LegacyShared is what the release-behind shared config holds while the
+// project document is authoritative (R13): the shared subset of doc and
+// nothing merged in, except the batch opt-in fact, which an ordinary publish
+// (optIn "") keeps from the published copy so a teammate's withdrawal stands (R26).
+func LegacyShared(published, doc *Config, optIn string) *Config {
+	out := doc.Shared()
+	if out.Batch != nil {
+		var pb *Batch
+		if SameInstallation(published, doc) {
+			pb = published.Batch
+		}
+		out.Batch = mergeBatchBlock(out.Batch, pb, optIn)
+	}
+	return out
+}
 
 // MergeSharedOptIn is MergeShared with the opt-in fact its caller is writing
 // (R15): optIn, when it is one of the fact's written values, is what the

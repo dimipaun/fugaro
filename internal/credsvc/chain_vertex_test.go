@@ -165,45 +165,4 @@ func TestTheChainServesVertex(t *testing.T) {
 			t.Errorf("the agent is answered the event stream:\ngot  %v\nwant %v", got, want)
 		}
 	})
-
-	t.Run("a source this repository is not admitted to serves nothing", func(t *testing.T) {
-		// The admission is the source's own (D3182) and it is read on this path
-		// as it is on a key's: a table that routes a Gemini model to a Vertex
-		// source that does not admit this repository is a chain with nothing in
-		// it for this call, and the run is refused rather than served the
-		// project's Vertex because the entry happened to name it.
-		table := routing.Table{{Match: "google/gemini-*", Chain: []routing.Source{
-			{Kind: routing.KindVertex, Admit: []string{testOtherRepo}},
-		}}}
-		s, _, _ := chainVertexFixture(t, table, geminiWhole(t, "tool_call"))
-		resp, body := s.call(t, string(geminiPair(t, "tools", "anthropic")), stage)
-		if resp.StatusCode == http.StatusOK {
-			t.Fatalf("the call is served 200 by a source that admits another repository: %s", body)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("Vertex saw %d requests, want none: no source of this chain may serve this repository", n)
-		}
-		if got := resp.Header.Get(HeaderSource); got != "" {
-			t.Errorf("the refusal carries %s = %q, want no source member: nothing served this call", HeaderSource, got)
-		}
-	})
-
-	t.Run("the refusal names the source among the credentials it tried", func(t *testing.T) {
-		table := routing.Table{{Match: "google/gemini-*", Chain: []routing.Source{
-			{Kind: routing.KindVertex, Admit: []string{testOtherRepo}},
-		}}}
-		s, _, _ := chainVertexFixture(t, table, geminiWhole(t, "tool_call"))
-		resp, body := s.call(t, string(geminiPair(t, "tools", "anthropic")), stage)
-		e := refusal(t, resp.StatusCode, body)
-		var named bool
-		for _, tr := range e.Tried {
-			if tr.Name == "vertex" && tr.Reason == ReasonNotAdmitted {
-				named = true
-			}
-		}
-		if !named {
-			t.Errorf("the refusal's tried list is %+v, want the Vertex source named as not admitted: it is one of the "+
-				"four reasons the run's halt message states (D3182)", e.Tried)
-		}
-	})
 }

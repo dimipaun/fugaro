@@ -53,12 +53,17 @@ cmd	budget set
 cmd	budget show
 cmd	cancel
 cmd	config
+cmd	config diff
 cmd	config example
+cmd	config history
 cmd	config init
 cmd	config layer
 cmd	config list
 cmd	config publish
+cmd	config pull
+cmd	config rollback
 cmd	config show
+cmd	config status
 cmd	coordinator
 cmd	craft
 cmd	craft ls
@@ -69,6 +74,9 @@ cmd	diagnose
 cmd	doctor
 cmd	engines
 cmd	engines list
+cmd	engines rm
+cmd	engines set
+cmd	engines use
 cmd	escalation
 cmd	escalation ls
 cmd	escalation show
@@ -147,6 +155,8 @@ cmd	project clone-url ls
 cmd	project clone-url rm
 cmd	project clone-url set
 cmd	project clone-url show
+cmd	project lease
+cmd	project lease break
 cmd	project policy
 cmd	project policy publish
 cmd	project policy show
@@ -383,10 +393,13 @@ flag	accounts rm	value		--profile
 flag	accounts switch	bool		--dry-run
 flag	accounts switch	bool	-h	--help
 flag	apply	bool		--json
+flag	apply	bool		--ours
 flag	apply	bool		--status
+flag	apply	bool		--theirs
 flag	apply	bool	-h	--help
 flag	apply	value		--config
 flag	apply	value		--project
+flag	apply	value	-m	--message
 flag	artifacts	bool	-h	--help
 flag	artifacts	bool	-v	--verbose
 flag	artifacts get	bool		--force
@@ -533,7 +546,13 @@ flag	cancel	value		--project
 flag	cancel	value		--region
 flag	config	bool	-h	--help
 flag	config	bool	-v	--verbose
+flag	config diff	bool	-h	--help
+flag	config diff	value		--document
 flag	config example	bool	-h	--help
+flag	config history	bool		--json
+flag	config history	bool	-h	--help
+flag	config history	value		--document
+flag	config history	value		--limit
 flag	config init	bool	-h	--help
 flag	config init	value		--base-branch
 flag	config init	value		--config
@@ -546,16 +565,29 @@ flag	config layer	bool	-h	--help
 flag	config list	bool		--json
 flag	config list	bool	-h	--help
 flag	config publish	bool		--executable-changes
+flag	config publish	bool		--ours
+flag	config publish	bool		--theirs
 flag	config publish	bool	-h	--help
 flag	config publish	value		--config
 flag	config publish	value		--gcp-project
 flag	config publish	value		--project
 flag	config publish	value		--region
+flag	config publish	value	-m	--message
+flag	config pull	bool		--ours
+flag	config pull	bool		--theirs
+flag	config pull	bool	-h	--help
+flag	config pull	value	-m	--message
+flag	config rollback	bool		--executable-changes
+flag	config rollback	bool	-h	--help
+flag	config rollback	value		--document
+flag	config rollback	value	-m	--message
 flag	config show	bool		--json
 flag	config show	bool		--offline
 flag	config show	bool	-h	--help
 flag	config show	value		--project-layer
 flag	config show	value		--workflow
+flag	config status	bool		--json
+flag	config status	bool	-h	--help
 flag	coordinator	bool	-h	--help
 flag	craft	bool	-h	--help
 flag	craft	bool	-v	--verbose
@@ -613,6 +645,24 @@ flag	engines list	value		--config
 flag	engines list	value		--gcp-project
 flag	engines list	value		--project
 flag	engines list	value		--region
+flag	engines rm	bool		--ask
+flag	engines rm	bool	-h	--help
+flag	engines rm	value		--config
+flag	engines rm	value		--project
+flag	engines set	bool		--ask
+flag	engines set	bool	-h	--help
+flag	engines set	value		--config
+flag	engines set	value		--craft
+flag	engines set	value		--description
+flag	engines set	value		--extends
+flag	engines set	value		--project
+flag	engines use	bool		--ask
+flag	engines use	bool	-h	--help
+flag	engines use	value		--area
+flag	engines use	value		--config
+flag	engines use	value		--name
+flag	engines use	value		--project
+flag	engines use	value		--repo
 flag	escalation	bool	-h	--help
 flag	escalation	bool	-v	--verbose
 flag	escalation ls	bool		--json
@@ -1019,6 +1069,17 @@ flag	project clone-url ls	bool	-h	--help
 flag	project clone-url rm	bool	-h	--help
 flag	project clone-url set	bool	-h	--help
 flag	project clone-url show	bool	-h	--help
+flag	project lease	bool		--json
+flag	project lease	bool	-h	--help
+flag	project lease	value		--config
+flag	project lease	value		--gcp-project
+flag	project lease	value		--project
+flag	project lease	value		--region
+flag	project lease break	bool	-h	--help
+flag	project lease break	value		--config
+flag	project lease break	value		--gcp-project
+flag	project lease break	value		--project
+flag	project lease break	value		--region
 flag	project policy	bool	-h	--help
 flag	project policy	bool	-v	--verbose
 flag	project policy publish	bool		--delete
@@ -1510,6 +1571,7 @@ flag	setup	bool		--print-vars
 flag	setup	bool		--provision-batch
 flag	setup	bool		--publish-config
 flag	setup	bool		--repo
+flag	setup	bool		--wait
 flag	setup	bool	-h	--help
 flag	setup	value		--admin
 flag	setup	value		--alert-email
@@ -1580,6 +1642,7 @@ flag	update	bool		--print-vars
 flag	update	bool		--provision-batch
 flag	update	bool		--publish-config
 flag	update	bool		--repo
+flag	update	bool		--wait
 flag	update	bool	-h	--help
 flag	update	value		--admin
 flag	update	value		--alert-email

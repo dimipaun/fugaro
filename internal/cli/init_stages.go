@@ -639,6 +639,20 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// names its jobs in the credentials service's table (the same run grants
 	// them roles/run.invoker on that service: makeOnboardingRepoEntry).
 	e.makeOnboardingRepoEntry()
+	// The project's published image catalog is read here, once, before the
+	// first stage plans: the installation's profile jobs are composed from the
+	// effective catalog, and that is the one the launcher resolves a launch
+	// against, so the deployer's job set and the launcher's cannot come apart
+	// (F13). It is before createDefaultProfiles because that step composes the
+	// spec this run holds, and after the guard above for the reason everything
+	// here is after it: this is a read of the project, and the guard has
+	// already refused a project this release may not write to.
+	e.r.settlePublishedCatalog(ctx, e.lc)
+	// The spec was built before the node was read: recompose its profile jobs
+	// from the effective catalog, or the retirement deletes the node default's.
+	if next, err := installSpec(e.r.o, e.lc, e.r.withheld); err == nil {
+		e.spec.ProfileJobs = next.ProfileJobs
+	}
 	// The default job profile of every provider this project's repositories
 	// use joins the local config here, before the first stage plans, so that
 	// the installation stage — the one that turns profiles into project jobs —
@@ -3386,8 +3400,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 //
 // The profile→repository rule is the credentials service's own admission, read
 // as CredentialsServiceServesProfile reads it: a profile serves a repository of
-// its provider when it names no allow_repos, or its list admits the
-// repository's canonical name. A profile is carried only when the installation
+// its provider (a profile's own list is not read, D4190). A profile is carried only when the installation
 // actually holds its job (heldDefaultProfiles' own rule, init_policy_migrate.go):
 // a profile the installation never deployed has nothing to keep, and dropping
 // its job would be the plan that destroys it.
@@ -3414,22 +3427,17 @@ func heldServiceCarriedProfiles(lc *localcfg.Config, held []string, prev []byte)
 }
 
 // profileServesAHeldRepo reports whether pr serves one of the held
-// repositories: the profile's provider must match the repository's, and its
-// allow_repos must admit it — or name none, which is the machine's own list
-// admitting every repository of the provider.
+// repositories: the profile's provider must match the repository's.
 func profileServesAHeldRepo(lc *localcfg.Config, pr config.JobProfile, held []string) bool {
 	for _, slug := range held {
 		entry, ok := lc.Repos[slug]
 		if !ok || entry.Provider != pr.Provider {
 			continue
 		}
-		canonical, err := projectpolicy.Canonical(entry.Provider, slug)
-		if err != nil {
+		if _, err := projectpolicy.Canonical(entry.Provider, slug); err != nil {
 			continue
 		}
-		if len(pr.AllowRepos) == 0 || projectpolicy.AdmitRepo(pr.AllowRepos, canonical) {
-			return true
-		}
+		return true
 	}
 	return false
 }

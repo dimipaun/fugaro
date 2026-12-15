@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -262,10 +261,8 @@ func TestTheAccountsDoorKeepsTheJobOfANameTheConfigNowDeclaresAKey(t *testing.T)
 	// profiles.standard and its project-wide container is there, so the record
 	// holds the job.
 	r.add(t, "team-b", "--repos", "owner/repo-a")
-	deployed := r.projectJobs(t)
-	job := gcp.ProjectJobName("standard", "github", "team-a")
-	if _, ok := deployed[job]; !ok {
-		t.Fatalf("the fixture deployed no %s, so this test has no record to keep: %v", job, slices.Sorted(maps.Keys(deployed)))
+	if deployed := r.projectJobs(t); len(deployed) != 0 {
+		t.Fatalf("the first converge composed jobs %v: the installation declares no project job", slices.Sorted(maps.Keys(deployed)))
 	}
 
 	// The hand-written act: team-a is retyped a KEY credential, which is the
@@ -297,27 +294,13 @@ func TestTheAccountsDoorKeepsTheJobOfANameTheConfigNowDeclaresAKey(t *testing.T)
 	// grant-only publish: the gate judges it and no name is typed for it (N4).
 	r.add(t, "team-c", "--repos", "owner/repo-a")
 
-	kept := r.projectJobs(t)
-	for name, want := range deployed {
-		got, ok := kept[name]
-		if !ok {
-			t.Errorf("the record the second converge wrote holds %v, want %s among them: the document is what the next plan is made from, so a job the installation holds and this document does not is that job's destruction — which RefuseProjectJobDeletes stops the whole update on, over a remedy (put the name back into the profile's list) that this release's filter drops the job for",
-				slices.Sorted(maps.Keys(kept)), name)
-			continue
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("the second converge wrote the job %s as\n%+v\nwant the record's own entry\n%+v: a job the installation holds is stated exactly as it holds it, or the plan that follows proposes a change to it", name, got, want)
-		}
-	}
-	// And the door's own work is beside them, undiminished: the job of the
-	// account this run added.
-	if _, ok := kept[gcp.ProjectJobName("standard", "github", "team-c")]; !ok {
-		t.Errorf("the door deployed no job for the account it added: %v", slices.Sorted(maps.Keys(kept)))
+	if kept := r.projectJobs(t); len(kept) != 0 {
+		t.Errorf("the second converge composed jobs %v: the installation declares no project job (J5d-b15)", slices.Sorted(maps.Keys(kept)))
 	}
 	// The file's own declaration is where the carry found the name, and it stays
 	// where it is: a key credential keeps the claude_accounts entry whose
 	// allow_data_to is the reach its key may be sent to (D1670), and the carry
-	// moves a JOB and never an account.
+	// moves an account's job and never the account.
 	if _, ok := r.addLocal(t).ClaudeAccounts["team-a"]; !ok {
 		t.Errorf("the claude_accounts entry is gone from the local config: %v, want team-a's — a key credential keeps the entry whose allow_data_to is the reach its key may be sent to",
 			slices.Sorted(maps.Keys(r.addLocal(t).ClaudeAccounts)))

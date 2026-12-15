@@ -718,6 +718,8 @@ type run struct {
 	// stay there for the report and `runs show`, and a record the agent wrote
 	// never decides the outcome.
 	runnerVerifies []verify.Record
+	// freezeFn is the seam a test replaces; nil is freezeFence.
+	freezeFn func(pid int) (func() error, error)
 	// finalVerifyRan is whether the run's own final test verify returned a
 	// record at all. A run whose budget left only the finalize reserve makes
 	// none, and its readiness reason says so (ReasonNoFinalVerify, R8).
@@ -1943,6 +1945,14 @@ func (r *run) noteRunnerVerify(rec verify.Record, final bool) {
 	if final {
 		r.finalVerifyRan = true
 	}
+}
+
+// frozenBase is the base branch commit bootstrap froze, "" before it did.
+func (r *run) frozenBase() string {
+	if r.verifySettings == nil {
+		return ""
+	}
+	return r.verifySettings.BaseSHA
 }
 
 // runnerVerifyRecords is what readiness is given: the records this run's own
@@ -7123,7 +7133,10 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	} else {
 		r.warnAgentUnfenced(name)
 	}
+	stopVerify := r.serveVerify(stageCtx, name, &req)
+	defer stopVerify()
 	res, err := r.d.Agent.Run(stageCtx, req)
+	stopVerify()
 	// What ended the stage is what was already true when the agent returned:
 	// the stage's own deadline is the one that fired, and not the run's own
 	// bound — or the finalize reserve under it — whose context is the parent
@@ -8265,7 +8278,7 @@ func (r *run) finalize(ctx context.Context) error {
 	// pushes to the member's branch and answers on the member's record, so the
 	// head it pushed is the one the set's step must compare the pull request
 	// against (D3).
-	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(records, sha))
+	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(records, sha, r.frozenBase()))
 	r.updateCost()
 	r.narrowText = r.narrowSummary(ctx)
 	notes, gone := r.settlePR(ctx, pr, ready, reason, records)

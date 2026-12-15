@@ -14,6 +14,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/place"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -139,6 +140,15 @@ type InstallOptions struct {
 	// ReportsPaused is rendered by R7, the reports job's own plan;
 	// CatalogCheckPaused is rendered by CatalogCheck.
 	ReportsPaused, CatalogCheckPaused *bool
+	// PublishedPolicy is the project's published policy node, read by the
+	// caller: the installation's profile jobs are composed from the effective
+	// catalog and repo_images — this machine's when it states them, the node's
+	// otherwise — which is what the launcher resolves a launch against, so the
+	// deployer and the launcher name one job set (F13). internal/infra holds no
+	// client that could read the node. nil is a caller that read none
+	// (--print-vars, a failed read): the config is then the whole of what the
+	// spec knows.
+	PublishedPolicy *projectpolicy.Policy
 }
 
 // jobPaused is one paused option's value, with the job's own default where the
@@ -3111,7 +3121,7 @@ func Installation(lc *localcfg.Config, o InstallOptions) (InstallationSpec, erro
 	// stops declaring is therefore retired, not kept (ProjectJobRetirements,
 	// which walks this axis too) — except an instance a run is on, which
 	// CarriedProjectJobNames puts back whole.
-	profileJobs, err := ProfileJobs(lc, bucket, s.EnableVertex)
+	profileJobs, err := ProfileJobs(lc, o.PublishedPolicy, bucket, s.EnableVertex)
 	if err != nil {
 		return InstallationSpec{}, err
 	}
@@ -3195,7 +3205,7 @@ func Installation(lc *localcfg.Config, o InstallOptions) (InstallationSpec, erro
 // key unconditionally (§3a: a provider's key is eligible for project storage
 // whether or not its allow_data_to list exists, and an absent list is a
 // valid "every repository" state, not a reason to leave the container out)
-// and every named Claude account with a non-empty allow_data_to (D1263). A
+// every declared Claude account, with no list (D4203), and the default one when a profile names it. A
 // reserved name with no project_secrets entry has no container at all.
 //
 // A workflow_secrets entry is no longer one of them (IS6, D3324): its value
@@ -3224,8 +3234,14 @@ func projectSecretContainers(lc *localcfg.Config) map[string]string {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.ClaudeAccounts)) {
-		if len(lc.ClaudeAccounts[name].AllowDataTo) > 0 {
-			s := config.ClaudeAccountSecret(name)
+		s := config.ClaudeAccountSecret(name)
+		out[s] = gcp.ProjectSecretID(lc.Name, s)
+	}
+	// The default account is never a claude_accounts key, so a profile naming
+	// it is what declares it.
+	for _, pr := range lc.Profiles {
+		if slices.Contains(pr.ClaudeAccounts, config.DefaultClaudeAccount) {
+			s := config.ClaudeAccountSecret(config.DefaultClaudeAccount)
 			out[s] = gcp.ProjectSecretID(lc.Name, s)
 		}
 	}

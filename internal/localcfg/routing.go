@@ -73,7 +73,7 @@ func (c *Config) validateModelRouting(bad func(string, ...any)) {
 			// list here is the widening this refusal exists to stop: it looks
 			// like an admission and no walk would ever read it.
 			if len(s.Admit) > 0 && (s.Kind == routing.KindLauncherPool || s.Kind == routing.KindPool) {
-				bad("%s: kind %s carries no admit list: a pool is admitted by its members' own allow_data_to, so this list would be read by nothing (name the repositories on the account, or on a source of kind anthropic, provider or vertex)", at, s.Kind)
+				bad("%s: kind %s carries no admit list: no source reads an admit list now: the project's allow_repos gates every source", at, s.Kind)
 			}
 		}
 	}

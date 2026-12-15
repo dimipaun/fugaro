@@ -613,6 +613,37 @@ func secretKeyNameHint(lc *localcfg.Config, name string) string {
 	return fmt.Sprintf(secretKeyConventionHint, config.ProviderSecretConvention(entry))
 }
 
+// accountTokenFence is D4205's: no list bounds an account's token now, so an
+// agent session on a managed project stores none. A mark that cannot be read
+// refuses too, since the fence must not open on a failed read.
+func accountTokenFence(ctx context.Context, lc *localcfg.Config, marker, name string) error {
+	if marker == "" || !config.ClaudeOAuthSecret(name) {
+		return nil
+	}
+	clients, err := newInitClients(ctx, lc)
+	if err != nil {
+		return err
+	}
+	_, db, _ := budgetDBFor(ctx, lc)
+	gate, err := readManagedGate(ctx, managedGateEnv{lc: lc, s: clients.Storage, crm: clients.CRM, db: db}, managedGateFacts{
+		Subcommand:  "secrets set",
+		Argv:        os.Args[1:],
+		Declined:    "nothing was stored",
+		AgentMarker: marker,
+	})
+	if err != nil {
+		return err
+	}
+	if !gate.managed {
+		return nil
+	}
+	account := strings.TrimPrefix(name, config.ClaudeOAuthTokenPrefix)
+	if name == config.ClaudeOAuthToken {
+		account = config.DefaultClaudeAccount
+	}
+	return accountsAddAgentRefusal(account)
+}
+
 // isClaudeOAuthSecret reports whether name is the bare default Claude OAuth
 // secret or a named account's derived one (config.ClaudeAccountSecret's
 // shape): the set of secrets claude setup-token mints a value for, so
@@ -865,6 +896,9 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		return err
 	}
 	defer env.Close()
+	if err := accountTokenFence(ctx, env.lc, agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())), name); err != nil {
+		return err
+	}
 	// D2 (plan Task 2.1 step 1): with neither flag the project copy is the
 	// default -- but only for a name *this repository* may mount project-wide.
 	// A repository's own application secret has no project-wide meaning, so it
@@ -1159,6 +1193,9 @@ const (
 // refusal in a session included; the read takes no value and the fence still
 // stands before every write.
 func secretsSetPolicy(cmd *cobra.Command, o secretsOptions, name string) error {
+	if name == config.ClaudeOAuthToken {
+		return userErr("%s serves every admitted repository; it takes no list", config.ClaudeOAuthToken)
+	}
 	if err := settingsDryRunFlags(settingsWriteOptions{dryRun: o.dryRun, jsonOut: o.asJSON, yes: o.yes}); err != nil {
 		return err
 	}
@@ -1607,8 +1644,8 @@ func projectScopeName(lc *localcfg.Config, name, repo string) bool {
 	if _, ok := config.ProviderBySecret(lc.Providers, name); ok {
 		return true
 	}
-	if account, ok := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); ok && account != config.DefaultClaudeAccount {
-		return len(lc.ClaudeAccounts[account].AllowDataTo) > 0
+	if _, ok := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); ok {
+		return true
 	}
 	return false
 }
@@ -1692,6 +1729,10 @@ func projectSecretRefusal(name, path string) error {
 //  5. anything else -- a name no block holds -- has no project-wide meaning
 //     and is refused (§3).
 func projectWideAccepted(lc *localcfg.Config, name string) bool {
+	// An account's token has no list (D4203); accountTokenFence is its gate.
+	if name == config.ClaudeOAuthToken {
+		return true
+	}
 	if _, reserved := config.ReservedSecrets[name]; reserved {
 		ps, listed := lc.ProjectSecrets[name]
 		// The owner's own entry is the explicit opt-in #343 had, and the answer
@@ -1711,10 +1752,10 @@ func projectWideAccepted(lc *localcfg.Config, name string) bool {
 	if _, ok := config.ProviderBySecret(lc.Providers, name); ok {
 		return true // accepted unconditionally (§3a)
 	}
-	if account, ok := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); ok && account != config.DefaultClaudeAccount {
-		return len(lc.ClaudeAccounts[account].AllowDataTo) > 0
+	if _, ok := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); ok {
+		return true
 	}
-	// A key credential's own derived secret (MC22): gated by the same field a
+	// A key credential's own derived secret (MC22): declared as a key type, and
 	// named Claude account's is, because a credential is bounded as an account
 	// is — claude_accounts.<credential>.allow_data_to names the repositories
 	// the credential's key may be sent to, and it is what `fugaro accounts add
@@ -1722,8 +1763,8 @@ func projectWideAccepted(lc *localcfg.Config, name string) bool {
 	// name in the namespace whose credential is not declared with a key type
 	// is not one (keyCredentialBySecret), so a claude-oauth credential's
 	// derived key name cannot collect a copy nothing reads.
-	if cred, ok := keyCredentialBySecret(lc, name); ok {
-		return len(lc.ClaudeAccounts[cred].AllowDataTo) > 0
+	if _, ok := keyCredentialBySecret(lc, name); ok {
+		return true
 	}
 	return false
 }
@@ -1762,9 +1803,6 @@ func projectWideRefusal(lc *localcfg.Config, name string) error {
 	if _, listed := lc.WorkflowSecrets[name]; listed {
 		return projectSecretRefusal(name, "workflow_secrets."+pluginwire.Printable(name))
 	}
-	if account, ok := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); ok && account != config.DefaultClaudeAccount {
-		return projectSecretRefusal(name, "claude_accounts."+pluginwire.Printable(account)+".allow_data_to")
-	}
 	// Read in the same position as projectWideAccepted's branch, so the two
 	// answer for the same names: a name in the key credential namespace that
 	// reached this sentence is one whose credential is not declared as a key
@@ -1779,7 +1817,6 @@ func projectWideRefusal(lc *localcfg.Config, name string) error {
 		if err := keyCredentialDeclarationRefusal(lc, name, cred); err != nil {
 			return err
 		}
-		return projectSecretRefusal(name, "claude_accounts."+pluginwire.Printable(cred)+".allow_data_to")
 	}
 	if p, ok := config.ReservedProviderSecret(lc.Providers, name); ok {
 		// Reserved for a configured provider's key and not that provider's own
@@ -1838,10 +1875,7 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	// their own entry, which is the one thing a rotation has to say (F19).
 	//
 	// The reach is not the writer's to widen: D3670 has the provider route bound
-	// by the policy's allow-list and the provider's own allow_data_to, and the
-	// credential's own list bounds this write too — a credential narrower than
-	// the provider, or an open one, is refused here before the value is read
-	// (providerKeyProjectBoundRefusal).
+	// by the policy's allow-list and the provider's own allow_data_to.
 	if provider, isProvider := config.ProviderBySecret(env.lc.Providers, name); isProvider {
 		// D3006: a provider key is the whole project's, so the person who writes
 		// one is a project owner. That gate is inside the store, before the value
@@ -2430,22 +2464,18 @@ func projectSecretAllowed(lc *localcfg.Config, logical string) []string {
 		// column here would say the opposite of what the plan resolves.
 		return []string{"any repository"}
 	}
-	if name, ok := config.ClaudeAccountBySecret(lc.ClaudeAccounts, logical); ok {
-		return slices.Clone(lc.ClaudeAccounts[name].AllowDataTo)
+	if _, ok := config.ClaudeAccountBySecret(lc.ClaudeAccounts, logical); ok {
+		return []string{"any repository"}
 	}
 	// A key credential's own derived secret is bounded by the same field a
 	// named Claude account's is (MC22): its key may be sent only to the
 	// repositories claude_accounts.<credential>.allow_data_to names, so that
 	// list is this column's honest answer for it.
-	if name, ok := keyCredentialBySecret(lc, logical); ok {
-		return slices.Clone(lc.ClaudeAccounts[name].AllowDataTo)
+	if _, ok := keyCredentialBySecret(lc, logical); ok {
+		return []string{"any repository"}
 	}
-	if name, ok := config.ProviderBySecret(lc.Providers, logical); ok {
-		p := lc.Providers[name]
-		if p.OpenToEveryRepo() && p.AllowDataTo == nil {
-			return []string{"any repository"}
-		}
-		return slices.Clone(p.AllowDataTo)
+	if _, ok := config.ProviderBySecret(lc.Providers, logical); ok {
+		return []string{"any repository"}
 	}
 	return nil
 }

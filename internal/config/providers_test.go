@@ -109,20 +109,10 @@ func TestCatalogEligible(t *testing.T) {
 }
 
 func TestAllowsDataEmptyMeansAnyRepo(t *testing.T) {
-	for _, p := range []ModelProvider{{}, {AllowDataTo: nil}} {
+	for _, p := range []ModelProvider{{}, {AllowDataTo: nil}, {AllowDataTo: []string{}}} {
 		if !p.AllowsData("acme/anything") {
-			t.Fatalf("AllowsData(%+v) = false, want true (no list set, owner's final ruling)", p)
+			t.Fatalf("AllowsData(%+v) = false, want true", p)
 		}
-	}
-	// An explicit, non-nil, zero-length list is NOT the same state (P7,
-	// design §3a round 5): ValidateModelProviders refuses it outright, and
-	// AllowsData stays fail-closed on it rather than treating it as
-	// "every repository", so a bypass of that validation can never widen
-	// access by accident. The plan's own test text listed
-	// {AllowDataTo: []string{}} among the any-repo cases, which contradicts
-	// its own P7 implementation; the decision wins here.
-	if (ModelProvider{AllowDataTo: []string{}}).AllowsData("acme/anything") {
-		t.Fatal("an explicit, non-nil empty allow_data_to was treated as \"every repository\"; it must stay fail-closed")
 	}
 }
 
@@ -132,28 +122,6 @@ func TestAllowsDataWildcardMeansAnyRepo(t *testing.T) {
 		if !p.AllowsData(repo) {
 			t.Errorf("AllowsData(%q) = false, want true (explicit [\"*\"] marker)", repo)
 		}
-	}
-}
-
-func TestAllowsDataNonEmptyListUnaffectedByWildcardRule(t *testing.T) {
-	// The mutation-proof case: the wildcard/empty-list rule must be purely
-	// additive, never weakening a real, non-empty, non-wildcard list.
-	p := ModelProvider{AllowDataTo: []string{"acme/app", "Acme/Sandbox"}}
-	for _, repo := range []string{"acme/app", "acme/sandbox"} {
-		if !p.AllowsData(repo) {
-			t.Errorf("AllowsData(%q) = false, want true (listed)", repo)
-		}
-	}
-	if p.AllowsData("acme/other") {
-		t.Fatal("an unlisted repo was allowed against a real, non-empty, non-wildcard list")
-	}
-}
-
-func TestAllowsDataWildcardIsExactNotGlob(t *testing.T) {
-	// "acme/*" is NOT the wildcard: only the literal entry "*" is.
-	p := ModelProvider{AllowDataTo: []string{"acme/*"}}
-	if p.AllowsData("acme/app") {
-		t.Fatal("\"acme/*\" was treated as a glob; only the literal \"*\" entry is the wildcard")
 	}
 }
 
@@ -192,16 +160,15 @@ func TestProviderAllowDataToSpellings(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tail    string
 		anyRepo bool
-		open    bool
 		refused bool
 	}{
-		"absent":              {"", true, true, false},
-		"wildcard":            {"allow_data_to: [\"*\"]\n", true, true, false},
-		"listed":              {"allow_data_to: [acme/app]\n", false, false, false},
-		"explicit empty list": {"allow_data_to: []\n", false, false, true},
-		"null":                {"allow_data_to:\n", false, false, true},
-		"tilde":               {"allow_data_to: ~\n", false, false, true},
-		"only comments":       {"allow_data_to:\n  # - acme/app\n", false, false, true},
+		"absent":              {"", true, false},
+		"wildcard":            {"allow_data_to: [\"*\"]\n", true, false},
+		"listed":              {"allow_data_to: [acme/app]\n", true, false},
+		"explicit empty list": {"allow_data_to: []\n", false, true},
+		"null":                {"allow_data_to:\n", false, true},
+		"tilde":               {"allow_data_to: ~\n", false, true},
+		"only comments":       {"allow_data_to:\n  # - acme/app\n", false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var p ModelProvider
@@ -216,11 +183,6 @@ func TestProviderAllowDataToSpellings(t *testing.T) {
 				if !strings.Contains(ps[0].Message, "ambiguous") {
 					t.Fatalf("%s: the refusal does not name the ambiguity: %q", name, ps[0].Message)
 				}
-				// ... and it stays fail-closed even if validation is
-				// bypassed, exactly as the explicit [] does.
-				if p.AllowsData("acme/anything") {
-					t.Fatalf("%s: allows every repository despite being refused", name)
-				}
 				return
 			}
 			if len(ps) != 0 {
@@ -228,20 +190,6 @@ func TestProviderAllowDataToSpellings(t *testing.T) {
 			}
 			if got := p.AllowsData("acme/anything"); got != tc.anyRepo {
 				t.Errorf("%s: AllowsData(acme/anything) = %v, want %v", name, got, tc.anyRepo)
-			}
-			// OpenToEveryRepo is the one question validate, init and doctor
-			// ask to make the widest setting visible, so it must agree with
-			// AllowsData here and must not call a refused spelling open.
-			if got := p.OpenToEveryRepo(); got != tc.open {
-				t.Errorf("%s: OpenToEveryRepo() = %v, want %v", name, got, tc.open)
-			}
-			named := OpenProviders(map[string]ModelProvider{"openrouter": p, "other": okProvider()})
-			if tc.open {
-				if len(named) != 1 || named[0] != "openrouter" {
-					t.Errorf("%s: OpenProviders = %q, want [openrouter]", name, named)
-				}
-			} else if len(named) != 0 {
-				t.Errorf("%s: OpenProviders = %q, want none", name, named)
 			}
 		})
 	}

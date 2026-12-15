@@ -168,8 +168,6 @@ func TestDoctorNamesARepositoryTheGateWillStop(t *testing.T) {
 		{"a Claude pin the route does not claim", claudeGateLC(map[string]config.ModelProvider{"openrouter": {
 			Models: []string{"deepseek/*"}, AllowDataTo: []string{"acme/app"}}}),
 			claudeGateLayer("coder: " + gatePinModel), claudeGateYAML(), 0, ""},
-		{"a route that does not admit this repository", claudeGateLC(claudeGateRoute("acme/other")),
-			claudeGateLayer("coder: " + gatePinModel), claudeGateYAML(), 0, ""},
 		{"an observing budget", claudeGateLC(claudeGateRoute("acme/app")),
 			claudeGateLayer("coder: " + gatePinModel),
 			strings.Replace(claudeGateYAML(), "mode: enforce", "mode: observe", 1), 0, ""},

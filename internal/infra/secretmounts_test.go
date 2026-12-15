@@ -389,8 +389,10 @@ func TestWorkflowSecretEntryCannotWidenAReservedName(t *testing.T) {
 			"github-app-key":     {AllowDataTo: []string{"acme/other"}},
 		},
 	}
-	if id, ok := ProjectSecretCandidate(lc, "openrouter-api-key", "acme/sandbox"); ok {
-		t.Errorf("ProjectSecretCandidate = %q, true; want the provider's own answer (false): an entry cannot widen a name a provider already answers for", id)
+	// A provider serves every repository (D4202), so its key is a candidate
+	// for each of them whatever the entry beside it lists.
+	if _, ok := ProjectSecretCandidate(lc, "openrouter-api-key", "acme/sandbox"); !ok {
+		t.Error("ProjectSecretCandidate(openrouter-api-key) is not a candidate, want the provider's own answer (true)")
 	}
 	if _, ok := ProjectSecretCandidate(lc, "github-app-key", "acme/sandbox"); !ok {
 		t.Error("ProjectSecretCandidate(github-app-key) is not a candidate, want D2's sweep: the entry lists the other repository only and is asked last")

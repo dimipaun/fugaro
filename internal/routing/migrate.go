@@ -4,8 +4,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
-	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // MG1: the migration, as a function.
@@ -39,12 +37,11 @@ import (
 // that difference, and both are the contract's rather than this file's:
 //
 //   - a single-credential source — the Anthropic key, a provider's key, Vertex
-//     — carries the repositories admitted to it (Source.Admit, D3182), so a
-//     repository reaches the key it used and no other;
-//   - a pool carries no admission list at all: its members' own `allow_data_to`
-//     decides, and a member a repository is not admitted to is skipped
-//     (D3182, R20). That is why the accounts a repository goes out on can share
-//     one pool with accounts it may not use and still not move.
+//     — carries no list: it serves every repository the project admits
+//     (D4200), so the migration writes none;
+//   - a pool carries no list either: every account serves every admitted
+//     repository, so a repository reaches the shared pool, and a call a
+//     repository's key served today may move onto it, which is reported.
 //
 // The shared pool is what every subscription chain names, `oauth` and `cascade`
 // alike: D3183 answers whose pools the existing accounts become — the shared
@@ -84,11 +81,9 @@ import (
 //
 // Moves is the one part of the answer that is not a document to write but a
 // thing to say: the calls this table sends somewhere else than the
-// configuration does today. A pool's admission is its members' own
-// `allow_data_to` (D3182, R20) — an account's consent, which this migration
-// reads and does not write — so a repository the accounts consent to and whose
-// own configuration never used them reaches the pool after the migration where
-// it reached a key before. That is the move "nothing moves on upgrade" forbids,
+// configuration does today. Every account serves every admitted
+// repository (D4200), so a repository whose own configuration never used the
+// accounts reaches the pool after the migration where it reached a key before. That is the move "nothing moves on upgrade" forbids,
 // and the answer to it is that MG2 names it: the migration reports the pair,
 // the source it had and the source it gets, and the consent behind it is a
 // person's to change.
@@ -151,7 +146,7 @@ type Installation struct {
 	// Accounts are every Claude account the installation names — the
 	// `claude_accounts` block, the default account, a stage's account, a
 	// grade's access where it names an account — in the order the accounts
-	// block lists them, each with the consent its own `allow_data_to` carries.
+	// block lists them, each carrying its own `allow_data_to`, which is not read (D4200).
 	// Every one of them becomes a member of the shared pool, in this order
 	// (D3183), and gets a pool of one named after it (D3176).
 	Accounts []Account
@@ -194,58 +189,10 @@ type Account struct {
 	// Name is the account's name, as the config's `claude_accounts` block
 	// names it, and what the shared pool's member list carries.
 	Name string
-	// AllowDataTo are the repositories whose runs may choose this account —
-	// config.ClaudeAccount.AllowDataTo, which D3065 made the consent (F9). It
-	// is the whole of a pool's admission: a pool carries no admit list of its
-	// own, its members' allow_data_to decides (D3182, R20), and this is what
-	// tells the migration which calls its table would move.
-	//
-	// Empty means none, which is config.ClaudeAccount.AllowsData's own answer
-	// and not ModelProvider.AllowsData's: a provider key nobody wrote an
-	// allow_data_to for serves every repository, and an account nobody wrote one
-	// for serves none. The caller hands each account the list its own config
-	// holds, and an account the config does not carry at all — a name only a
-	// repository's file or a carried pool mentions — consents to nobody.
+	// AllowDataTo is config.ClaudeAccount.AllowDataTo. The migration no longer
+	// reads it: every account serves every repository the project admits
+	// (D4200), so no list decides which calls its table would move.
 	AllowDataTo []string
-}
-
-// allowsData is config.ClaudeAccount.AllowsData: an allow_data_to entry may be
-// a workspace pattern ("ws/*"), matched with the secret lists' matcher
-// (config.matchRepoPattern, D3937), so an account serving a whole workspace
-// consents through one entry.
-func (a Account) allowsData(repo string) bool {
-	return slices.ContainsFunc(a.AllowDataTo, func(r string) bool {
-		return matchRepoPattern(r, repo)
-	})
-}
-
-// matchRepoPattern is config.matchRepoPattern, the one matcher an account's
-// allow_data_to entry shares with the local config's secret lists: segment
-// against segment, case-folded, config.MatchSegment as the segment matcher so a
-// "*" never crosses "/", and a literal owner segment. It is mirrored here
-// because that one is unexported and the migration reads its own vocabulary
-// (the header above); the published policy's account reach is held to the same
-// matcher, so the local and published answers about a pattern cannot disagree.
-func matchRepoPattern(pattern, repo string) bool {
-	if pattern == "" || repo == "" {
-		return false
-	}
-	ps, cs := strings.Split(strings.ToLower(pattern), "/"), strings.Split(strings.ToLower(repo), "/")
-	if len(ps) != len(cs) {
-		return false
-	}
-	if strings.Contains(ps[0], "*") {
-		return false
-	}
-	for i := range ps {
-		if ps[i] == "" || cs[i] == "" {
-			return false
-		}
-		if !config.MatchSegment(ps[i], cs[i]) {
-			return false
-		}
-	}
-	return true
 }
 
 // Provider is one provider key of the installation: the key a repository's
@@ -255,22 +202,11 @@ type Provider struct {
 	// Name is the provider entry's name, which is what a source of kind
 	// provider names and what Model.Provider carries.
 	Name string
-	// AllowDataTo are the repositories admitted to it, and AllowDataToWritten
-	// records whether the key was written at all: an absent allow_data_to means
-	// every repository, a written empty one nobody — the two answers
-	// config.ModelProvider.AllowsData gives.
+	// AllowDataTo and AllowDataToWritten are the key's own list, which the
+	// migration no longer reads: a provider serves every admitted repository
+	// (D4200).
 	AllowDataTo        []string
 	AllowDataToWritten bool
-}
-
-// allowsData is config.ModelProvider.AllowsData.
-func (p Provider) allowsData(repo string) bool {
-	if p.AllowDataTo == nil {
-		return !p.AllowDataToWritten
-	}
-	return slices.ContainsFunc(p.AllowDataTo, func(r string) bool {
-		return r == "*" || strings.EqualFold(r, repo)
-	})
 }
 
 // Pool is one pool the installation already carries, as its own config holds
@@ -311,7 +247,7 @@ type Pool struct {
 // Repo is one repository's file, as the migration reads it.
 type Repo struct {
 	// Name is the repository's owner/name, which is what an admission list and
-	// an account's own allow_data_to carry.
+	// the accounts carry.
 	Name string
 	// Auth is the repository's `agent.auth` as the layers in force resolve it,
 	// one of the retired auth values: a repository that authenticates with
@@ -329,8 +265,7 @@ type Repo struct {
 	// craft's or a grade's access names. Each of them is a member of the shared
 	// pool, and the shared pool is what the chain names: one chain per model
 	// cannot hold a pool per stage, per craft or per grade, which is what
-	// retiring them means (D3171, F46), and the repository's own accounts
-	// narrow the walk through their own allow_data_to (R20).
+	// retiring them means (D3171, F46).
 	Accounts []string
 	// Accesses are the credentials the repository's crafts and grades go out on
 	// that are not accounts: `agent.crafts.<craft>.access` and
@@ -396,12 +331,10 @@ type Migration struct {
 // configuration it replaces does today: a repository's call of one model whose
 // first reachable source changes.
 //
-// The shared pool is what moves a call, and a pool's admission is the reason it
-// can: a pool carries no admit list of its own and reaches a repository through
-// its members' `allow_data_to` (D3182, R20), so an account's consent to a
-// repository is enough to put that repository on the pool — where the
+// The shared pool is what moves a call: every account serves every admitted
+// repository (D4200), so any repository reaches the pool — where the
 // repository's own configuration never used those accounts, an api-key
-// repository an account lists above all. The consent is a person's to write and
+// repository above all. The consent is a person's to write and
 // this migration does not touch it, so the move is reported rather than
 // prevented.
 type Move struct {
@@ -665,10 +598,9 @@ func (m *migrator) addCall(c *chain, repo Repo, model Model, name string) {
 	switch {
 	case model.Provider == "":
 		m.addAuthSource(c, repo, model, name)
-	case !m.providerAllows(model.Provider, name):
-		// The provider claims the model and does not admit this repository: it
-		// reaches nothing here, exactly as today, and admitting it would be the
-		// widening D3182 exists to prevent.
+	case !m.providerAllows(model.Provider):
+		// The provider is not one the installation carries: it reaches nothing
+		// here, as today.
 	case m.claudeThroughProvider(model):
 		// D3196: a Claude model through a provider key is the route D1a added,
 		// and a table entry for it is refused until Check 50 lands. The entry
@@ -719,10 +651,8 @@ func (m *migrator) addAuthSource(c *chain, repo Repo, model Model, name string) 
 	}
 	switch repo.Auth {
 	case authOAuth:
-		// Which member of the shared pool serves this repository is the
-		// accounts' own allow_data_to, untouched here: a member a repository is
-		// not admitted to is skipped (D3182, R20). The accounts are the
-		// credential this repository's own calls have today.
+		// The accounts are the credential this repository's own calls have
+		// today, and every one of them serves it (D4200).
 		m.ownPool(name, model.ID, pool)
 	case authCascade:
 		m.ownPool(name, model.ID, pool)
@@ -780,15 +710,14 @@ func (m *migrator) claudeThroughProvider(model Model) bool {
 	return false
 }
 
-func (m *migrator) providerAllows(provider, repo string) bool {
+func (m *migrator) providerAllows(provider string) bool {
 	for _, p := range m.in.Providers {
 		if p.Name == provider {
-			return p.allowsData(repo)
+			return true
 		}
 	}
-	// A provider a repository's file names and the installation does not carry
-	// is a configuration the config's own validation refuses; it reaches
-	// nothing here rather than being admitted by default.
+	// A provider the installation does not carry is a configuration the
+	// config's own validation refuses; it reaches nothing here.
 	return false
 }
 
@@ -838,11 +767,10 @@ func (m *migrator) ownSource(repo, model string, src SourceName) {
 //
 // The two sides are the two answers the migration has: what a repository's own
 // call goes out on today (ownSource), and what the table's chain reaches for it
-// (firstReaching, which walks a pool's admission rather than assuming it). They
-// differ where a source another repository's call put in the chain also reaches
-// this repository — the shared pool above all, whose members' `allow_data_to` is
-// a consent the migration reads but does not write — and the pair is reported so
-// that MG2 names it instead of letting the run move quietly (D3182, R20).
+// (firstReaching). They differ where a source another repository's call put in
+// the chain also reaches this repository — the shared pool above all, which
+// every account now serves — and the pair is reported so that MG2 names it
+// instead of letting the run move quietly (D3182, R20).
 //
 // A pair whose model was bridged has no entry to compare against — it is
 // reported as a bridge entry of its own (D3196) — and a pair whose two sides
@@ -895,10 +823,9 @@ func (m *migrator) buildMoves() {
 }
 
 // firstReaching is the first source of an entry's chain a repository's runs
-// reach: a single-credential source admits it by name (D3182), and a pool
-// reaches it through its members' own allow_data_to (D3182, R20) — the
-// admission a pool does not carry itself. The zero SourceName is the call
-// nothing serves, the fail-closed answer C1 gives one.
+// reach: every single-credential source serves every admitted repository
+// (D4200), and a pool reaches it when it has a member. The zero SourceName is
+// the call nothing serves, the fail-closed answer C1 gives one.
 func (m *migrator) firstReaching(entry Entry, repo Repo) SourceName {
 	for _, s := range entry.Chain {
 		switch s.Kind {
@@ -907,17 +834,11 @@ func (m *migrator) firstReaching(entry Entry, repo Repo) SourceName {
 				return SourceName{Kind: KindPool, Name: s.Pool}
 			}
 		case KindAnthropic:
-			if slices.Contains(s.Admit, repo.Name) {
-				return SourceName{Kind: KindAnthropic}
-			}
+			return SourceName{Kind: KindAnthropic}
 		case KindProvider:
-			if slices.Contains(s.Admit, repo.Name) {
-				return SourceName{Kind: KindProvider, Name: s.Provider}
-			}
+			return SourceName{Kind: KindProvider, Name: s.Provider}
 		case KindVertex:
-			if slices.Contains(s.Admit, repo.Name) {
-				return SourceName{Kind: KindVertex}
-			}
+			return SourceName{Kind: KindVertex}
 		case KindLauncherPool:
 			// The migration writes no launcher-pool source: which pool serves a
 			// launcher is decided per run (D3176, D3179), so a chain carrying
@@ -928,28 +849,15 @@ func (m *migrator) firstReaching(entry Entry, repo Repo) SourceName {
 	return SourceName{}
 }
 
-// poolReaches reports whether a pool reaches a repository: its members' own
-// allow_data_to is its admission (D3182, R20), and a member that consents is
-// enough. A pool this migration wrote no members for reaches nobody, which is
-// the same fail-closed answer an unwritten admission gives.
-//
-// No account is exempt, DefaultAccount included: the reserved `default` is
-// always a name a repository may choose (config.AllowedClaudeAccounts) and the
-// retired walk falls back to it without consulting an allow_data_to, so an
-// installation whose default account carries none reaches nothing through the
-// pool — and the migration says so, per call, in Moves, rather than assuming a
-// consent the config does not hold. Writing that consent is not this
-// migration's: "each account keeps its own admissions untouched" (D3182).
+// poolReaches reports whether a pool reaches a repository: every account
+// serves every admitted repository (D4200), so a pool with a member does, and a
+// pool this migration wrote no members for reaches nobody.
 func (m *migrator) poolReaches(pool, repo string) bool {
 	for _, p := range m.pools {
 		if p.Name != pool {
 			continue
 		}
-		for _, member := range p.Members {
-			if m.account(member).allowsData(repo) {
-				return true
-			}
-		}
+		return len(p.Members) > 0
 	}
 	return false
 }
@@ -1017,22 +925,21 @@ func (c *chain) addProvider(name, repo string) {
 }
 
 // sources is the entry's chain: the pools in name order, then the Anthropic
-// key, then the providers in name order, then Vertex. Each single-credential
-// source carries the repositories admitted to it (D3182); a pool carries none,
-// because its members' own allow_data_to is its admission.
+// key, then the providers in name order, then Vertex. No source carries a
+// list: each serves every repository the project admits (D4200).
 func (c *chain) sources() []Source {
 	var out []Source
 	for _, name := range sortedKeys(c.pools) {
 		out = append(out, Source{Kind: KindPool, Pool: name})
 	}
 	if len(c.anthropic) > 0 {
-		out = append(out, Source{Kind: KindAnthropic, Admit: slices.Clone(c.anthropic)})
+		out = append(out, Source{Kind: KindAnthropic})
 	}
 	for _, name := range sortedKeys(c.providers) {
-		out = append(out, Source{Kind: KindProvider, Provider: name, Admit: slices.Clone(c.providers[name])})
+		out = append(out, Source{Kind: KindProvider, Provider: name})
 	}
 	if len(c.vertex) > 0 {
-		out = append(out, Source{Kind: KindVertex, Admit: slices.Clone(c.vertex)})
+		out = append(out, Source{Kind: KindVertex})
 	}
 	return out
 }

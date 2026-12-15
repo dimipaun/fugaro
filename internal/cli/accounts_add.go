@@ -223,8 +223,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// A key credential's name is NOT a Claude account token, and the profile's
 	// list is the list that serves one: profiles.<p>.claude_accounts is what
 	// deploys the per-account job whose environment carries
-	// CLAUDE_CODE_OAUTH_TOKEN, and what publishes accounts.<name>.allow_repos at
-	// all (projectpolicy.DeriveAccounts derives that block from these lists).
+	// CLAUDE_CODE_OAUTH_TOKEN, so a key credential is listed on no profile.
 	// The container such a job mounts — claude-oauth-token-<name> — is never
 	// written for a key credential (accountsAddSecretName: its value lives under
 	// the credential's own derived name), so listing the name here would deploy a
@@ -466,18 +465,6 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		// the path it resolved to, so the answer is for the login itself and not
 		// for a sentence about it (spec §3.1 step 1).
 		what += fmt.Sprintf("; run %s setup-token on this terminal", pluginwire.Printable(claudeBin))
-	}
-
-	// The project's ONE provider entry (D3671) serves the provider's whole
-	// allow_data_to, so a credential this edit leaves narrower is refused on the
-	// config it WOULD write, here, before that config reaches disk and before
-	// the token is asked for: the guard the store makes too
-	// (providerKeyProjectBoundRefusal), asked ahead of it so a first-time
-	// declaration leaves the file exactly as it was.
-	if config.ProviderKeyCredentialType(typ) {
-		if err := providerKeyProjectBoundRefusal(after, name); err != nil {
-			return err
-		}
 	}
 
 	// Managed is the gate's answer above, passed into the one write path: its

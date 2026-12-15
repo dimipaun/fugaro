@@ -271,11 +271,21 @@ func (b *Bucket) client() *storage.Client {
 	return c
 }
 
+type metadataKey struct{}
+
+// WithMetadata makes every write through ctx carry md as the object's custom
+// metadata, so a publisher records who wrote a generation without every writer
+// between it and the bucket taking a parameter.
+func WithMetadata(ctx context.Context, md map[string]string) context.Context {
+	return context.WithValue(ctx, metadataKey{}, md)
+}
+
 // write writes data to key, optionally conditioned by cond (GCS only), and
 // returns the new generation (0 off GCS).
 func (b *Bucket) write(ctx context.Context, key string, data []byte, contentType string, ifNotExist bool, cond *storage.Conditions) (int64, error) {
 	var sw *storage.Writer
-	opts := &blob.WriterOptions{ContentType: contentType, IfNotExist: ifNotExist, BeforeWrite: func(as func(any) bool) error {
+	md, _ := ctx.Value(metadataKey{}).(map[string]string)
+	opts := &blob.WriterOptions{ContentType: contentType, Metadata: md, IfNotExist: ifNotExist, BeforeWrite: func(as func(any) bool) error {
 		var oh **storage.ObjectHandle
 		if cond != nil && as(&oh) {
 			*oh = (*oh).If(*cond)

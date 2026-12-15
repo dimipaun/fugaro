@@ -1470,7 +1470,11 @@ func TestProjectSecretCandidateAcceptsAReservedNameWithNoList(t *testing.T) {
 			t.Errorf("ProjectSecretCandidate(%q) = %q, %v; want %q, true", name, id, ok, gcp.ProjectSecretID(lc.Name, name))
 		}
 	}
-	for _, name := range []string{"bitbucket-token", "claude-oauth-token", "sandbox-probe"} {
+	// The default account's token needs no list either (D4203).
+	if _, ok := ProjectSecretCandidate(lc, "claude-oauth-token", "acme/sandbox"); !ok {
+		t.Error("claude-oauth-token is not a candidate with no list")
+	}
+	for _, name := range []string{"bitbucket-token", "sandbox-probe"} {
 		if id, ok := ProjectSecretCandidate(lc, name, "acme/sandbox"); ok {
 			t.Errorf("ProjectSecretCandidate(%q) = %q, true; want not a candidate", name, id)
 		}
@@ -1510,12 +1514,12 @@ func TestProjectSecretCandidateGate(t *testing.T) {
 		want    bool
 	}{
 		{"provider lists this repository", providerLC, "openrouter-api-key", "acme/sandbox", true},
-		{"provider lists another repository", providerLC, "openrouter-api-key", "acme/other", false},
+		{"provider lists another repository (allow_repos gates, not the list)", providerLC, "openrouter-api-key", "acme/other", true},
 		{"provider lists another repository, asked by it", providerLC, "other-key", "acme/other", true},
 		{"provider with no list", noListProviderLC, "no-list-key", "acme/other", true},
 		{"provider with the wildcard", wildcard, "any-key", "acme/other", true},
 		{"named account allows this repository", accounts, "claude-oauth-token-acme-personal", "acme/sandbox", true},
-		{"named account excludes this repository", accounts, "claude-oauth-token-acme-personal", "acme/other", false},
+		{"named account serves every repository", accounts, "claude-oauth-token-acme-personal", "acme/other", true},
 		{"project_secrets entry names this repository", projectSecretLC, "bitbucket-token", "acme/sandbox", true},
 		{"project_secrets entry names another repository", projectSecretLC, "bitbucket-token", "acme/other", false},
 		{"a name nothing configures", providerLC, "sandbox-probe", "acme/sandbox", false},

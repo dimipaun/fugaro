@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
@@ -78,8 +79,14 @@ type initOptions struct {
 	// that already exists, even one an earlier run of fugaro setup created
 	// and a plain first run would resume; created, when set, is
 	// filled with what this run did, for the caller to check.
-	strictCreate                    bool
-	created                         *initCreation
+	strictCreate bool
+	created      *initCreation
+	// publishedPolicy is the project's published policy node, settled by
+	// settlePublishedCatalog before a spec is built: the installation's profile
+	// jobs are composed from the effective catalog and repo_images, and a spec
+	// built without it would deploy a job set the launcher does not resolve a
+	// launch against (F13). nil: the node was not read or its read failed.
+	publishedPolicy                 *projectpolicy.Policy
 	cloud                           cloudOptions
 	schedulerRegion                 string
 	runsBucket, stateBucket         string
@@ -122,6 +129,10 @@ type initOptions struct {
 	// it is.
 	planning bool
 
+	// layerMerge is apply's --ours and --theirs: how the layer stage settles a
+	// key another publisher changed too.
+	layerMerge configmerge.Resolution
+
 	publishConfig       bool // --publish-config: publish the shared config to the runs bucket and stop
 	forget, yes, asJSON bool
 	nonInteractive      bool
@@ -132,6 +143,7 @@ type initOptions struct {
 	// that says so; and where nobody can answer a prompt it refuses the run
 	// (managed_ask.go, initflow.AskDecision).
 	ask                                 bool
+	wait                                bool
 	provisionBatch                      bool   // --provision-batch: provision the Batch backend's installation-level root (owner-run, typed confirmation)
 	coordinator                         bool   // --coordinator: opt the installation in to the coordinator's aggregation job (owner-run, at a terminal, and no flag stands in for one)
 	onboardRepo                         string // --onboard-repo owner/name: the explicit opt-in to onboard the checkout's repository
@@ -702,6 +714,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 	// get to.
 	f.StringVar(&o.onboardRepo, "onboard-repo", "", "owner/name of the checkout's origin repository (compared case-insensitively, without .git): the one opt-in that needs no terminal to wire and onboard a repository the project does not list yet, on github.com or bitbucket.org with an origin git config does not rewrite (neither it nor this flag is honoured in a coding agent's session; any other origin takes the confirmation of a person at the terminal)")
 	f.BoolVar(&o.coordinator, "coordinator", false, "with --firebase-project, opt the installation in to the coordinator's aggregation job (docs/coordinator, P5): the fugaro-coordinator service account, its roles/firebasedatabase.admin on the Firebase project (IAM cannot scope it to the coordinator's subtree; the job's own code does), roles/storage.objectViewer on the runs bucket, and — once the history image exists and the local config records a GitHub App ID — the Cloud Run job and a Scheduler job that runs it every 15 minutes. Nothing creates any of it by default. The opt-in is recorded in the local config (terraform.coordinator) once the apply has created the account, so later runs keep it. No flag covers it, it is confirmed at a real terminal, and a coding agent's session is refused. It excludes --repo and the flags that only read or only stop (--forget, --print-vars, --config-only, --publish-config)")
+	f.BoolVar(&o.wait, "wait", false, "wait for another update of the project to finish (up to 30 minutes) instead of refusing at once")
 	f.BoolVar(&o.ask, "ask", false, "ask for the confirmations a managed project's gate would have stood in for, one step at a time: without it a managed project takes no confirmation at all (the ruling of 2026-11-01), and this is the flag that puts them back for one run — the review's own question, and each step's own, the billable builds included. It never weakens the gate, which judges every document and refuses in its own sentence before any prompt, and it never stands in for a confirmation: the step's own question is asked, and a no is a no. In a project whose marks do not answer \"managed\" it changes nothing and says so, and where no prompt can be answered — a coding agent's session, --json, no terminal — it refuses the run rather than letting the gate's verdict stand in: a confirmation nobody can answer is never a silent proceed. `fugaro update --ask` turns on one thing more, on any project: it asks for each repository's missing secret values by name with a hidden prompt, where without the flag the stage prints the `fugaro secrets set` line for each and asks nothing — a coding agent's session and --json ask for none there either, and with no terminal it fails at once with that line rather than waiting for a value.")
 	f.BoolVar(&o.asJSON, "json", false, "print the result as JSON on stdout (progress goes to stderr)")
 	// --repo is hidden and deprecated (UO4a, D3461): plain `fugaro update`
@@ -735,6 +748,9 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 // and the after-write door — so a stage's lines are a stage's wherever they
 // were reported from.
 func (r *initRun) runStages(ctx context.Context, stages []initflow.Stage, o initflow.Options) (*initflow.Result, error) {
+	if r.agentViewErr != nil {
+		return nil, r.agentViewErr
+	}
 	// The project's update lease, asked once more at the head of the loop for
 	// the one session that could not take it at the door: in a coding agent's
 	// session the lease is taken only under the managed gate, like every
@@ -742,7 +758,7 @@ func (r *initRun) runStages(ctx context.Context, stages []initflow.Stage, o init
 	// converge just before the loop runs (gateRun). Every other run took the
 	// lease at the door already, and for them this is a no-op
 	// (holdUpdateLease).
-	if r.lc != nil {
+	if r.lc != nil && stagesNeedLease(stages) {
 		if err := r.holdUpdateLease(ctx, r.lc); err != nil {
 			return nil, err
 		}
@@ -890,10 +906,6 @@ type initRun struct {
 	// --billing-account would refuse, as a plan the run never announced, the
 	// create or update of the alert this run carried the account for.
 	budgetAccount string
-	// notedOpenProviders is the once-per-run guard on the note about the
-	// providers every repository may use: the converge's repository stage
-	// runs the repo engine too, and the note belongs once.
-	notedOpenProviders bool
 	// routingMig and routingAsked are the once-per-run guard on the routing
 	// migration (update_routing_migrate.go): its answer is asked for twice — by
 	// the policy stage, which publishes the table, and by the converge's tail,
@@ -1071,6 +1083,18 @@ type initRun struct {
 	// through the operator's own credentials (policyReadOnce.read). Readiness's
 	// D11 gate turns on whether one exists.
 	policy policyReadOnce
+	// pin is what an update read at its plan (pinConfig). The agent* fields are
+	// an agent session's view of the project document (pullAgentView): the
+	// parsed document with its generation and bytes, this machine's file as it
+	// was before the overlay, a failed read the door refuses, and whether the
+	// bucket holds no document yet.
+	pin          *configPin
+	agentPub     *localcfg.Config
+	agentFile    *localcfg.Config
+	agentData    []byte
+	agentGen     int64
+	agentViewErr error
+	agentNoDoc   bool
 
 	// policyStage is the converge's policy stage, set when this run registered
 	// one (initStages). It is held here as well as on the engine because the
@@ -1175,23 +1199,26 @@ type initRun struct {
 
 // initResult is what --json prints.
 type initResult struct {
-	Project    string                     `json:"project"`
-	GCPProject string                     `json:"gcp_project"`
-	Repo       string                     `json:"repo,omitempty"`
-	Workdir    string                     `json:"workdir,omitempty"`
-	Changes    *infra.PlanCounts          `json:"changes,omitempty"`
-	Applied    bool                       `json:"applied"`
-	Outputs    *infra.InstallationOutputs `json:"outputs,omitempty"`
-	Config     string                     `json:"config,omitempty"`
-	Backup     string                     `json:"backup,omitempty"`
-	Forgotten  bool                       `json:"forgotten,omitempty"`
-	Deleted    []string                   `json:"deleted,omitempty"`
-	Enabled    []string                   `json:"enabled,omitempty"`
-	Created    string                     `json:"created_project,omitempty"`
-	Undelete   string                     `json:"undelete,omitempty"`
-	Builds     []string                   `json:"builds,omitempty"`
-	Missing    []string                   `json:"missing,omitempty"`
-	Warnings   []string                   `json:"warnings,omitempty"`
+	Project    string            `json:"project"`
+	GCPProject string            `json:"gcp_project"`
+	Repo       string            `json:"repo,omitempty"`
+	Workdir    string            `json:"workdir,omitempty"`
+	Changes    *infra.PlanCounts `json:"changes,omitempty"`
+	// ConfigGenerations is the generation of each published config document
+	// the update pinned at its plan, by document name.
+	ConfigGenerations map[string]int64           `json:"config_generations,omitempty"`
+	Applied           bool                       `json:"applied"`
+	Outputs           *infra.InstallationOutputs `json:"outputs,omitempty"`
+	Config            string                     `json:"config,omitempty"`
+	Backup            string                     `json:"backup,omitempty"`
+	Forgotten         bool                       `json:"forgotten,omitempty"`
+	Deleted           []string                   `json:"deleted,omitempty"`
+	Enabled           []string                   `json:"enabled,omitempty"`
+	Created           string                     `json:"created_project,omitempty"`
+	Undelete          string                     `json:"undelete,omitempty"`
+	Builds            []string                   `json:"builds,omitempty"`
+	Missing           []string                   `json:"missing,omitempty"`
+	Warnings          []string                   `json:"warnings,omitempty"`
 	// Retire is the retirement set the run predicted -- the summary's own
 	// rows, with the state's and the labels' fields filled in -- so --json
 	// carries the same thing the run printed (design §3.2). It is set by
@@ -1336,6 +1363,59 @@ func (r *initRun) asking(f func() error) error {
 // preflight first, and the cause (a second converge) is then reported as that
 // stage's problem. Here it is one line and one exit code.
 func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	if !r.o.printVars {
+		if err := refuseHostileEnv(lc); err != nil {
+			return nil, err
+		}
+		if err := r.gateTerraform(); err != nil {
+			return nil, err
+		}
+	}
+	return r.lockDoor(ctx, lc, true)
+}
+
+// leaseFreeSteps are the steps that take no lease (R14): they write the layer
+// or the project's published documents and change no infrastructure, so they
+// may run beside an update, which pinned the generations it applies. A step
+// this table does not name takes the lease.
+var leaseFreeSteps = map[string]bool{initflow.Layer: true, initflow.Policy: true, "config-mirror": true}
+
+// stepsNeedLease reports whether any of names is off the lease-free list.
+func stepsNeedLease(names []string) bool {
+	for _, n := range names {
+		if !leaseFreeSteps[n] {
+			return true
+		}
+	}
+	return false
+}
+
+func stagesNeedLease(stages []initflow.Stage) bool {
+	names := make([]string, len(stages))
+	for i, st := range stages {
+		names[i] = st.Name()
+	}
+	return stepsNeedLease(names)
+}
+
+// lockDoor is lockTheDoor for a door that may owe only lease-free steps: with
+// lease false it takes the workdir locks alone and, when an update is running,
+// says once that the change applies at its next run (R18).
+func (r *initRun) lockDoor(ctx context.Context, lc *localcfg.Config, lease bool) (func(), error) {
+	if r.agentViewErr != nil {
+		return nil, r.agentViewErr
+	}
+	if r.agentNoDoc {
+		r.agentNoDoc = false
+		fmt.Fprintln(r.w, "no project config is published yet: the owner's own fugaro update creates it; this run reads your file")
+	}
+	if !lease {
+		unlock, err := r.lockRoots(ctx, lc.GCPProject)
+		if err == nil {
+			r.noteHeldLease(ctx, lc)
+		}
+		return unlock, err
+	}
 	if err := r.holdUpdateLease(ctx, lc); err != nil {
 		return nil, err
 	}
@@ -1345,6 +1425,23 @@ func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(),
 		return nil, err
 	}
 	return func() { unlock(); r.releaseUpdateLease(ctx) }, nil
+}
+
+// noteHeldLease says, when an update holds the project's lease, that a publish
+// made now applies at the update's next run. It waits for nothing and any
+// failure to look is silence: the line is a courtesy, not a gate.
+func (r *initRun) noteHeldLease(ctx context.Context, lc *localcfg.Config) {
+	if r.o.printVars || refuseHostileEnv(lc) != nil {
+		return
+	}
+	c, err := newInitClients(ctx, lc)
+	if err != nil {
+		return
+	}
+	store := infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc))
+	if h, held, err := store.Live(ctx, updateLeaseWait.TTL); err == nil && held {
+		fmt.Fprintf(r.notes(), "%s is updating project %s; this change applies at its next update\n", h.Who(), lc.GCPProject)
+	}
 }
 
 // lockRoots takes the workdir locks of the roots this run will enter.
@@ -1381,7 +1478,9 @@ func (r *initRun) lockWorkdirs(project string) (func(), error) {
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
-	return func() { _ = lock.Release() }, nil
+	// The run's own stages may have taken the lease at the head of the loop
+	// (runStages), and a door that locks only here would strand it for five minutes.
+	return func() { _ = lock.Release(); r.releaseUpdateLease(context.Background()) }, nil
 }
 
 // updateRoots is the Terraform root of every workdir an update may enter: the
@@ -1431,9 +1530,8 @@ const updateLeaseStateLockTimeout = 15 * time.Minute
 //
 // Whether this run takes one at all is the door's and the session's:
 //
-//   - a door that is not `update` has no lease of its own to take — the lease
-//     is a repeated update's, and `setup`, the accounts converges and the
-//     repository door keep the workdir lock's refusal;
+//   - every converging door takes it, and only `update` waits (--wait): the
+//     others are refused at once while another run holds it (R22);
 //   - --print-vars touches no cloud and writes nothing, and a lease is a cloud
 //     write;
 //   - in a coding agent's session, only under the managed gate, like every
@@ -1448,11 +1546,14 @@ const updateLeaseStateLockTimeout = 15 * time.Minute
 // the workdir locks still hold on this machine, and the run's own steps report
 // what is really wrong with the bucket.
 func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) error {
-	if r.lease != nil || r.o.doorName() != updateDoor.name || r.o.printVars {
+	if r.lease != nil || r.o.printVars {
 		return nil
 	}
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
 		return nil
+	}
+	if err := refuseHostileEnv(lc); err != nil {
+		return err
 	}
 	c, err := newInitClients(ctx, lc)
 	if err != nil {
@@ -1460,12 +1561,17 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 		return nil
 	}
 	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: r.o.doorProgram()}
-	lease, err := infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc)), lc.GCPProject, holder, updateLeaseWait, r.updateWaitLine)
+	wait := updateLeaseWait
+	wait.Wait = r.o.wait
+	lease, err := infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc)), lc.GCPProject, holder, wait, r.updateWaitLine)
 	switch {
 	case errors.Is(err, infra.ErrNoUpdateLease), err == nil && lease == nil:
 		return nil
 	case err != nil:
-		if _, busy := err.(*infra.UpdateLeaseBusyError); busy {
+		if busy, ok := err.(*infra.UpdateLeaseBusyError); ok {
+			if r.o.doorName() != updateDoor.name {
+				return userErr("%s holds the update lease of project %s; rerun when it finishes", busy.Holder.Who(), busy.Project)
+			}
 			return userErr("%v", err)
 		}
 		r.warn(fmt.Sprintf("no update lease (%v); a second update of this project would not wait", err))
@@ -1636,7 +1742,6 @@ func runInit(r *initRun) error {
 	if err := checkFirebaseProject(o.firebase, lc.GCPProject); err != nil {
 		return err
 	}
-	r.noteOpenProviders(lc)
 	if o.publishConfig {
 		if old == nil {
 			return userErr("--publish-config publishes an existing project config, and there is none: run fugaro setup first")
@@ -1662,6 +1767,11 @@ func runInit(r *initRun) error {
 		// the diff is printed as this run writes it.
 		r.refreshLocalOptIn(path, publishedOptIn)
 		return r.printResult()
+	}
+	if o.doorName() == updateDoor.name && !o.printVars && !o.configOnly && !o.forget {
+		if err := r.pinConfig(cmd.Context()); err != nil {
+			return err
+		}
 	}
 	spec, err := installSpec(o, lc, r.withheld)
 	if err != nil {
@@ -2167,10 +2277,8 @@ func (e *initEngine) markCreated(ctx context.Context) {
 // doctor), and finds terraform. It prints the local config's warnings once
 // it passes.
 func (r *initRun) checkEnv(lc *localcfg.Config) (string, error) {
-	for _, c := range preflight.Environment(os.Getenv, lc.GCPProject) {
-		if !c.OK {
-			return "", userErr("%s; %s", c.Problem, c.Fix)
-		}
+	if err := refuseHostileEnv(lc); err != nil {
+		return "", err
 	}
 	bin, err := exec.LookPath("terraform")
 	if err != nil {
@@ -2191,6 +2299,32 @@ func (r *initRun) checkEnv(lc *localcfg.Config) (string, error) {
 		r.warn(w)
 	}
 	return bin, nil
+}
+
+func refuseHostileEnv(lc *localcfg.Config) error {
+	for _, c := range preflight.Environment(os.Getenv, lc.GCPProject) {
+		if !c.OK {
+			return userErr("%s; %s", c.Problem, c.Fix)
+		}
+	}
+	return nil
+}
+
+// gateTerraform refuses a missing or unsupported terraform. The doors that
+// always run terraform ask it before the update lease, which is a cloud write.
+func (r *initRun) gateTerraform() error {
+	if r.o.printVars || r.o.publishConfig {
+		return nil
+	}
+	if r.tfBin == "" {
+		bin, err := exec.LookPath("terraform")
+		if err != nil {
+			return userErr("%s needs terraform (>= 1.9, < 2) on PATH: %v", r.o.doorProgram(), err)
+		}
+		r.tfBin = bin
+	}
+	_, err := r.terraformVersion()
+	return err
 }
 
 // terraform prepares the workdir dir for root and a terraform that runs
@@ -2799,6 +2933,7 @@ func (o *initOptions) creationBudgetAccount() string {
 // setProject records lc's project: its GCP ID for the Google calls, its
 // name for the account and the confirmations.
 func (r *initRun) setProject(lc *localcfg.Config) {
+	r.pullAgentView(lc)
 	r.lc = lc
 	r.gcpProject, r.projectName, r.region = lc.GCPProject, lc.Name, lc.Region
 	r.res.Project, r.res.GCPProject = lc.Name, lc.GCPProject
@@ -2944,6 +3079,10 @@ func installOptionsCarrying(o *initOptions, lc *localcfg.Config, carried []strin
 		AlertEmail:         o.alertEmail,
 		RegistryCleanup:    cmp.Or(o.registryCleanup, lc.Terraform.RegistryCleanup),
 		NoLogIsolation:     o.noLogIsolation || lc.Terraform.NoLogIsolation,
+		// The node the run read, when it read one (settlePublishedCatalog):
+		// the profile jobs are composed from the effective catalog, so the job
+		// set this spec declares is the one the launcher places runs on (F13).
+		PublishedPolicy: o.publishedPolicy,
 	}
 	if o.operatorsChanged {
 		opts.Launchers = append([]string{}, o.operators...)
@@ -5361,6 +5500,9 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	if old != nil {
 		if cur, err := os.ReadFile(path); err == nil && !bytes.Equal(cur, old) {
 			if fresh, err := localcfg.Parse(cur); err == nil && fresh.GCPProject == lc.GCPProject {
+				if r.agentPub != nil {
+					fresh = fresh.WithProjectKeysOf(r.agentPub)
+				}
 				*lc, old = *fresh, cur
 			}
 		}
@@ -5579,7 +5721,7 @@ func (r *initRun) publishSharedConfig(ctx context.Context, lc *localcfg.Config) 
 		fmt.Fprintf(r.w, "note: the shared config was not published: %s; run "+r.o.doorProgram()+" --publish-config in your own terminal\n", initflow.AgentRefusal(m))
 		return
 	}
-	written, publishedOptIn, err := publishSharedWarn(ctx, lc, r.warn)
+	written, publishedOptIn, err := publishSharedWarn(withConfigPin(ctx, r.pin), lc, r.warn)
 	if err != nil {
 		r.warn("could not publish the shared config: " + err.Error() + " (teammates will need fugaro setup until it is published)")
 		return
@@ -5688,6 +5830,11 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	if err != nil {
 		return err
 	}
+	if r.agentPub != nil && old != nil {
+		if data, err = r.agentMinimalWrite(old, data); err != nil {
+			return err
+		}
+	}
 	if _, err := localcfg.Parse(data); err != nil {
 		return userErr("the new local config: %v", err)
 	}
@@ -5789,26 +5936,6 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 		r.noteSecondProject()
 	}
 	return nil
-}
-
-// noteOpenProviders says, once per run, which providers every repository of
-// the project may use (internal/config's rule): their keys are mounted into
-// every repository's job and every repository may send them code. Before
-// this design an absent allow_data_to meant nobody, so an operator who
-// never wrote the key is now at the widest setting; this says so at the one
-// command that acts on it. A note, not a warning: the owner ruled it valid.
-func (r *initRun) noteOpenProviders(lc *localcfg.Config) {
-	if r.notedOpenProviders || lc == nil {
-		return
-	}
-	r.notedOpenProviders = true
-	w := r.w
-	if r.o.printVars {
-		w = r.cmd.ErrOrStderr() // stdout stays the tfvars alone
-	}
-	for _, name := range config.OpenProviders(lc.Providers) {
-		fmt.Fprintf(w, "note: provider %s %s\n", name, lc.Providers[name].OpenToEveryRepoReason())
-	}
 }
 
 // noteSecondProject says, once a new project config is written beside
@@ -6498,25 +6625,38 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 		return err
 	}
 	r.setProject(lc)
+	// setProject first: in an agent session it overlays the owner's published
+	// project keys, which the gate judges the checkout by. Both come before the
+	// lease, which is a cloud write.
+	if !embedded && !o.planOnly && !o.forget && !o.printVars {
+		if err := r.gateRepo(ctx, root, lc); err != nil {
+			return err
+		}
+	}
+	// The spec is computed before the lease, which is a cloud write: a
+	// refused spec reaches no cloud.
+	in := infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: fileSetsBaseBranch(rf), RepoURL: repoURL, GitHubAppID: o.githubAppID}
+	var spec infra.RepoSpec
+	if !o.forget {
+		// Every name, before any cloud call: a spec that can't be
+		// computed (a GitHub repository without its App ID) stops here.
+		if spec, err = infra.Repo(in); err != nil {
+			return initErr(err)
+		}
+	}
 	// The repository's workdir is one of the project's (RepoWorkdir is under
 	// the same directory the installation's workdir is in), so it is the same
 	// lock the converge takes — and a run that reaches here as a stage of one
 	// already holds it. Only the door takes it, for the reason
 	// runInit.lockWorkdirs states.
 	if !embedded {
-		unlock, err := r.lockWorkdirs(lc.GCPProject)
+		unlock, err := r.lockTheDoor(ctx, lc)
 		if err != nil {
 			return err
 		}
 		defer unlock()
 	}
-	r.noteOpenProviders(lc)
 	r.res.Repo = repo
-	if !embedded && !o.planOnly && !o.forget && !o.printVars {
-		if err := r.gateRepo(ctx, root, lc); err != nil {
-			return err
-		}
-	}
 	if !o.forget {
 		// The ceiling and the keys the layer would clamp are the run's own
 		// account of what it is about to apply, not the step's line: with a
@@ -6529,15 +6669,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 			w = cmd.ErrOrStderr()
 		}
 		printCeiling(w, lc, cfg)
-	}
-	in := infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: fileSetsBaseBranch(rf), RepoURL: repoURL, GitHubAppID: o.githubAppID}
-	var spec infra.RepoSpec
-	if !o.forget {
-		// Every name, before any cloud call: a spec that can't be
-		// computed (a GitHub repository without its App ID) stops here.
-		if spec, err = infra.Repo(in); err != nil {
-			return initErr(err)
-		}
 	}
 	// A repository's root plans none of the job model's retired jobs (J5c,
 	// J5d-a): every launch is a profile job, so the root carries no workflow.

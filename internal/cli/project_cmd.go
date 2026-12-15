@@ -72,7 +72,7 @@ func newProjectCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 	}
 	cmd.AddCommand(newProjectPolicyCmd(), newProjectShowCmd(), newProjectReposCmd(), newProjectSyncCmd(), newProjectCloneURLCmd(),
-		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd())
+		newProjectProfileCmd(), newProjectRoutingCmd(), newProjectBinariesCmd(), newProjectLeaseCmd())
 	return cmd
 }
 
@@ -1215,8 +1215,11 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// the node is built, so the sentence names the file rather than the node.
 	// The profiles are then judged against the block by the node's own rules
 	// (checkPolicyBytes decodes the document this function returns), which is
-	// where the subset rule fires: a profile admitting a repository one of its
-	// accounts does not cover is refused before anything is written.
+	// the membership rule alone: a profile naming an account the block does not
+	// define is refused before anything is written. The write-side subset rule
+	// is gone (D4191), so a profile admitting a repository one of its accounts
+	// does not reach publishes: a profile is a job, and the account's own record
+	// is the whole of its reach (D3800/D3805).
 	// The project's allow_repos is handed to the derivation: an account whose
 	// allow_data_to is a workspace pattern (D3937) is published as the
 	// provider-qualified pattern the allow-list qualifies its owner with (D3934,
@@ -1228,6 +1231,37 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	if err != nil {
 		return nil, nil, false, userErr("%v", err)
 	}
+	// An account whose own reach came out empty is left off the block above (a
+	// policy's accounts entry may not be empty), so it must leave every profile
+	// that names it too: the node's membership rule refuses a profile naming an
+	// account the block does not define, and a job whose account nothing
+	// describes is what it refuses for (F21). The line names the fix, and the
+	// publish never stalls on it — the account is one the operator can still
+	// serve by enrolling a repository.
+	//
+	// The block the drop reads is the GATE's, not the block above: the gate is
+	// what `fugaro update` deploys the jobs from (lc.GateAccounts, and
+	// infra.projectJobs calls it), and it holds no project allow_repos — that
+	// list is the node's top-level member, which the local config does not
+	// carry (R7). So an account whose reach hangs on one — a workspace pattern
+	// the allow-list qualifies but no ENROLLED repository matches — is off the
+	// gate's block and off the deployed jobs, while the block above keeps its
+	// entry (the pattern and the allow-list that qualifies it reach the node
+	// together). Dropping against the block above would leave the node's
+	// profile naming an account no job serves, and a launch selecting it would
+	// compute the name of a job no installation has.
+	gate, err := lc.GateAccounts()
+	if err != nil {
+		return nil, nil, false, userErr("%v", err)
+	}
+	profiles, unserved := lc.DropUnservedProfileAccounts(profiles, gate)
+	// The gate serves a listed project Anthropic key by its own project_secrets
+	// list, which the allow-list's patterns do not widen, so an account the gate
+	// serves can still be off the block above; the node would then name an
+	// account its own block never defines and the membership rule refuses it.
+	profiles, notInBlock := lc.DropUnservedProfileAccounts(profiles, accounts)
+	warns = append(warns, unserved...)
+	warns = append(warns, notInBlock...)
 	// The Bitbucket block is derived the same way and for the same reason: it
 	// is the operator's project_secrets.bitbucket-token.allow_data_to, and no
 	// command writes it by hand (D473, D493). It is derived whether or not a
@@ -1700,6 +1734,11 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedReportsCommit = old.ReportsCommit
 	}
 	pol.ReportsCommit = lc.ReportsCommitEffective(publishedReportsCommit)
+	var publishedConfigMirror *projectpolicy.ConfigMirror
+	if old != nil {
+		publishedConfigMirror = old.ConfigMirror
+	}
+	pol.ConfigMirror = lc.ConfigMirrorEffective(publishedConfigMirror)
 	if old != nil {
 		// The daemon's switch and the project's issue adapter are kept for the
 		// model grades' reason (R1 of docs/orchestrator-graph-estimates, D2701,
@@ -2422,6 +2461,8 @@ func policyProviders(lc *localcfg.Config) map[string]projectpolicy.Provider {
 		// decoding the policy's Provider out of YAML or JSON would fill the
 		// carrier and leave a respelled copy at zero. Neither can happen with
 		// exactly one declaration of each key.
+		// A release behind refuses a provider with no written list (D1b).
+		mp.AllowDataTo = []string{"*"}
 		out[name] = projectpolicy.Provider{ModelProvider: mp}
 	}
 	return out
@@ -3554,10 +3595,10 @@ func accountDiffLines(out io.Writer, before, now map[string]projectpolicy.Accoun
 	}
 }
 
-// accountText is one account as one line: its repositories, which is the whole
-// of what an accounts entry carries.
-func accountText(a projectpolicy.Account) string {
-	return fmt.Sprintf("allow_data_to %s", strings.Join(a.Reach(), ", "))
+// accountText is one account as one line: every account serves every
+// repository the project admits, so the node's derived list is not printed.
+func accountText(projectpolicy.Account) string {
+	return "serves every repository the project admits"
 }
 
 // bitbucketLines is the Bitbucket block and the API-root allow-list as lines,
@@ -3610,22 +3651,17 @@ func profileLines(p *projectpolicy.Policy) map[string]string {
 }
 
 // profileText is a profile as one line: everything the job is deployed as, and
-// the admission list a run of it is held to. The secrets are their NAMES —
-// the node carries no value (TestPolicyCarriesNoSecretValue is the guard) —
-// and an absent list is printed as the fallback it is, never as an empty one.
+// the admission list a run of it is held to, which is always the project's
+// (a profile's own list is not read, D4190). The secrets are their NAMES — the
+// node carries no value (TestPolicyCarriesNoSecretValue is the guard).
 func profileText(pr projectpolicy.Profile) string {
 	secrets := "none"
 	if len(pr.Secrets) > 0 {
 		secrets = strings.Join(pr.Secrets, ", ")
 	}
 	allow := "the project's allow_repos"
-	switch {
-	case len(pr.AllowRepos) > 0:
-		allow = strings.Join(pr.AllowRepos, ", ")
-	case len(pr.Secrets) > 0:
-		// Any enrolled repository on the profile's provider can select it
-		// with job_profile:, and every run of it mounts these secrets.
-		allow += " (warning: every enrolled repository can select this profile and read its secrets; give it its own allow_repos)"
+	if len(pr.Secrets) > 0 {
+		allow += " (any admitted repository of the provider can select this profile and read its secrets)"
 	}
 	line := fmt.Sprintf("provider %s, cpu %d, memory %s, timeout %s, secrets %s, allow_repos %s",
 		pr.Provider, pr.CPU, pr.Memory, pr.TimeoutClass, secrets, allow)

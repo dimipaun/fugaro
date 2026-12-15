@@ -5613,6 +5613,38 @@ func repoJobGoneRefusal(ctx context.Context, env *cloudEnv, slug string, spec *t
 	return userErr("job %s is gone: run `fugaro update`, then launch again", name)
 }
 
+// projectJobMissingRefusal is the launch's existence read of the profile job it
+// computed (D4194, F20): a workflow the project's mapping does not name is
+// resolved by the launcher itself, through repo_images and the catalog's marked
+// default (D4193), and the job of the entry it lands on is deployed by `fugaro
+// update`. So after a `brew upgrade` and before one, or on a machine whose
+// project published a mapping this installation has not deployed yet, the
+// launch would spend the claim and the budget token and stop at Cloud Run's
+// 404. The read is the backend's own deployment read, which is the only fact
+// that tells a deployed job from a name — a computed entry set cannot (F20) —
+// and a backend that keeps no deployed job to read (Cloud Batch starts one per
+// run and keeps none, jobImageReader's own note) is skipped, as one read above.
+//
+// A continuation is skipped: it stays on the job its run recorded (continuedJob)
+// and resolves no entry here, so it has none to ask about.
+func projectJobMissingRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec, job *launchProjectJob) error {
+	if job == nil || !job.ProfileJob || job.Entry == "" {
+		return nil
+	}
+	be, ok := env.be.(jobImageReader)
+	if !ok {
+		return nil
+	}
+	_, deployed, err := be.JobImage(ctx, job.Name)
+	if err != nil {
+		return remote(err)
+	}
+	if deployed {
+		return nil
+	}
+	return userErr("%s needs the %s job: run `fugaro update` in its checkout", pluginwire.Printable(spec.Repo), job.Entry)
+}
+
 // unservedProfileFix is the profile to add for a repository no deployed
 // shared-job profile serves, the fix noteUnservedRepo names: the default
 // profile projectpolicy.ProfileToAdd says the project has yet to define for the
@@ -5785,6 +5817,12 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// path resolved none — is read before the claim and before the mint, and a
 	// launch of a job `fugaro update` retired is refused here.
 	if err := repoJobGoneRefusal(ctx, env, slug, spec, job); err != nil {
+		return res, err
+	}
+	// D4194 (F20): the profile job this launch computed is read before the claim
+	// and before the mint, and a launch of a job the installation has not
+	// deployed is refused here.
+	if err := projectJobMissingRefusal(ctx, env, spec, job); err != nil {
 		return res, err
 	}
 	// The workflow variant is the per-repository job's name, so it is derived
@@ -5970,14 +6008,10 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	//
 	// The account the slip names is the account THIS EXECUTION will call as,
 	// which is the job's own and not the repository's: a profile job's runs all
-	// claim the one shared account (identitywire.ProfileJobAccount, spec item 5);
-	// a shared project job the mapping does not name carries one account per
-	// (profile, provider, account) (gcp.ProjectServiceAccountID); and a
-	// per-repository job one per (slug, workflow) (gcp.ServiceAccountID). The claim is checked
-	// against the account the grant named (slipIsThisRuns, D1937), so naming
-	// the per-repository account for a shared execution writes a slip that run
-	// can never claim: it spends its model call on the refusal, the service
-	// keeps the slip as a grant nobody claimed, and FUGARO_SLIP sits on an
+	// claim the one shared account (identitywire.ProfileJobAccount, spec item 5).
+	// The claim is checked against the account the grant named (slipIsThisRuns,
+	// D1937), so a slip naming another account is one that run can never claim:
+	// it spends its model call on the refusal and FUGARO_SLIP sits on an
 	// execution it cannot open.
 	//
 	// A review on a profile job gets its slip like any run on one: it calls as

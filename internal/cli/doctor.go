@@ -147,34 +147,10 @@ func unreadRouting(cs []doctorCheck) []doctorCheck {
 	return cs
 }
 
-// doctorOpenProvidersCheck is doctor's "provider-open-to-every-repository"
-// finding: every provider the local config leaves open to every repository
-// (an absent allow_data_to, or the explicit ["*"] marker -- design §3a),
-// named, with what that means. Informational, never red and never a
-// failure under --strict: the owner ruled the state valid, and this only
-// makes it visible, because before this design an absent list meant nobody
-// and a config carried over from then now mounts its key into every
-// repository's job. It reads the local config alone: no cloud call, no
-// value.
-func doctorOpenProvidersCheck(lc *localcfg.Config) *doctorCheck {
-	names := config.OpenProviders(lc.Providers)
-	if len(names) == 0 {
-		return nil
-	}
-	lines := make([]string, len(names))
-	for i, name := range names {
-		lines[i] = "provider " + pluginwire.Printable(name) + " " + lc.Providers[name].OpenToEveryRepoReason()
-	}
-	return &doctorCheck{ID: "provider-open-to-every-repository", Severity: "info",
-		Problem: strings.Join(lines, "; "),
-		Fix:     "to narrow it, list the repositories in that provider's allow_data_to and run " + selfCommand() + " update in each one (a deployed job keeps the key's mount and the routes it was applied with until then)"}
-}
-
 // doctorProviderSecretNamesCheck is doctor's "provider-secret-name" finding:
 // every provider of the local config whose key is not stored under the name
 // the convention gives it (<provider>-api-key, providerSecretConvention in
-// internal/config). Informational, like doctorOpenProvidersCheck and for the
-// same reason: the state is the owner's and it is valid — the key works, and
+// internal/config). Informational: the state is the owner's and it is valid — the key works, and
 // nothing is renamed or migrated (the owner's ruling of 2026-10-18) — so this
 // only makes the difference visible, and it never fails doctor, --strict
 // included. It reads the local config alone: no cloud call, no value.
@@ -507,9 +483,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if c := doctorProviderZDR(lc); c != nil {
 		o.Checks = append(o.Checks, *c)
 	}
-	if c := doctorOpenProvidersCheck(lc); c != nil {
-		o.Checks = append(o.Checks, *c)
-	}
 	if c := doctorProviderSecretNamesCheck(lc); c != nil {
 		o.Checks = append(o.Checks, *c)
 	}
@@ -637,7 +610,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// And the reach of each account the config names, which is the other half of
 	// the same question: which repositories a profile's account and a pool's
 	// member really serve (R20, D3).
-	o.Checks = append(o.Checks, doctorAccountReachChecks(lc)...)
 	// The pools the published policy serves (DS3.1, MC1): a legacy-open one is
 	// served to whoever asks and D1942 asks doctor to name it. It reads the
 	// published node for itself — the policy checks above read it through
@@ -792,103 +764,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 
 	o.OK = !checksFail(o.Checks, strict)
 	return emitDoctor(cmd, o, asJSON, view)
-}
-
-// doctorAccountReachChecks warns of the two settings that leave a run of an
-// enrolled repository with no account to be served by, both of them silent
-// before the run: a repository no account of this project reaches, and a pool
-// member that admits no repository of this project at all.
-//
-// Neither stops a publish — a repository no account reaches is published like
-// any other, and a pool member is offered to every repository its own account
-// admits and skipped for the rest (R20, D3) — so what a run meets is the halt
-// that follows, which names a usage window rather than the setting.
-func doctorAccountReachChecks(lc *localcfg.Config) []doctorCheck {
-	return append(doctorAccountReach(lc), doctorPoolMemberChecks(lc)...)
-}
-
-// doctorAccountReach warns, as one count, of every enrolled repository that no
-// account of this project reaches: a run of one has no account to be served by,
-// so its model calls halt at admission (no_candidate_credentials).
-//
-// The reach is the account's own allow_data_to — the one source the published
-// record is derived from — plus the default account's, which is the
-// repositories its project_secrets entry names. No account is named: which
-// account should serve the repository is the owner's choice, and the count is
-// the fact that has one fix.
-//
-// A project that defines no account at all is left alone: there is nothing to
-// compare a repository against, and doctor's other account checks own the state
-// a project with no credential is in.
-func doctorAccountReach(lc *localcfg.Config) []doctorCheck {
-	if !anyAccountDefined(lc) {
-		return nil
-	}
-	var uncovered []string
-	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		if !accountReachesRepo(lc, repo) {
-			uncovered = append(uncovered, repo)
-		}
-	}
-	if len(uncovered) == 0 {
-		return nil
-	}
-	return []doctorCheck{{ID: "account-reach", Severity: "warning",
-		Problem: fmt.Sprintf("%d of this project's enrolled repositories are covered by no account", len(uncovered)),
-		Fix:     fmt.Sprintf("`%s accounts allow <name> %s` lets an account serve it", selfCommand(), uncovered[0])}}
-}
-
-// anyAccountDefined reports whether the project defines an account at all: a
-// named one, or the default account's project_secrets entry.
-func anyAccountDefined(lc *localcfg.Config) bool {
-	if len(lc.ClaudeAccounts) > 0 {
-		return true
-	}
-	_, ok := lc.ProjectSecrets[config.ClaudeAccountSecret(config.DefaultClaudeAccount)]
-	return ok
-}
-
-// accountReachesRepo reports whether any account of this project may serve
-// repo: a named account's own allow_data_to, or the default account's, which is
-// the repositories its project_secrets entry reaches (accountSlugs' rule for
-// the default account, projectpolicy).
-func accountReachesRepo(lc *localcfg.Config, repo string) bool {
-	for _, acct := range lc.ClaudeAccounts {
-		if acct.AllowsData(repo) {
-			return true
-		}
-	}
-	return config.AllowedForProjectSecret(lc.ProjectSecrets, config.ClaudeAccountSecret(config.DefaultClaudeAccount), repo)
-}
-
-// doctorPoolMemberChecks warns of every pool member whose own allow_data_to
-// names no repository of this project: the account is offered to none of them,
-// so the pool is served by its other members alone — which is how a pool of two
-// came to be a pool of one with nothing saying so.
-//
-// A project that enrols no repository answers nothing: there is no repository
-// for a member to be missing from, and doctor has other lines for the empty
-// enrolment.
-func doctorPoolMemberChecks(lc *localcfg.Config) []doctorCheck {
-	repos := slices.Sorted(maps.Keys(lc.Repos))
-	if len(repos) == 0 {
-		return nil
-	}
-	var out []doctorCheck
-	for _, p := range lc.Pools {
-		for _, member := range p.Members {
-			acct, defined := lc.ClaudeAccounts[member]
-			if !defined || slices.ContainsFunc(repos, acct.AllowsData) {
-				continue
-			}
-			out = append(out, doctorCheck{ID: "pool-member-unadmitted", Severity: "warning",
-				Problem: fmt.Sprintf("pools.%s.members names the account %s, and claude_accounts.%s.allow_data_to names no repository of this project, so the pool is never served to any of them",
-					pluginwire.Printable(p.Name), pluginwire.Printable(member), pluginwire.Printable(member)),
-				Fix: fmt.Sprintf("`%s` lets the account serve one; or take %s out of pools.%s.members",
-					accountsAllowCommand(member, repos[:1], true), pluginwire.Printable(member), pluginwire.Printable(p.Name))})
-		}
-	}
-	return out
 }
 
 // doctorBaseImage warns when the installation has no Fugaro base recorded
@@ -1305,7 +1180,7 @@ func doctorProviderZDR(lc *localcfg.Config) *doctorCheck {
 // cosign on PATH for an upgrade that names no flag, which is why the message
 // names that path as well.
 //
-// Informational, like doctorOpenProvidersCheck and the tool-availability
+// Informational, like the tool-availability
 // branches of doctorCLIVersion: an absent binary is not a wrong state and
 // not this repository's business to fail CI over (--strict is the GitHub
 // App's CI mode), and a repository whose base image is its own never calls
@@ -1869,9 +1744,8 @@ func doctorProjectSecretScopeCheck(ctx context.Context, lc *localcfg.Config, fac
 // the wording says exactly that, not "no copy stored", which is false twice
 // over — a container that exists holding only disabled versions, and a
 // project-wide copy that is enabled but not eligible for this repository,
-// both reach this branch). Informational and never failing, exactly like
-// provider-open-to-every-repository: the state is the owner's, and this only
-// makes it readable in one place.
+// both reach this branch). Informational and never failing: the state is the owner's,
+// and this only makes it readable in one place.
 //
 // "secret-scope-shadowed" is the warning: a name stored both project-wide
 // and in this repository's own container, where the project's copy is the one
@@ -2170,11 +2044,9 @@ func claudeAccountsStoredCheck(lc *localcfg.Config, repo string, listed []secret
 // named account is never a job axis (spec item 4), so the account is served by
 // the profile's shared jobs and no job name is derived for it.
 type projectAccountJob struct {
-	Profile string   // the profile that serves this account
-	Account string   // the account as the policy's accounts block spells it ("default" included)
-	Token   string   // config.ClaudeAccountSecret(account): the container the account's value lives in
-	Repos   []string // the account's own repositories, as the local config writes them
-	Source  string   // the key those repositories are written in
+	Profile string // the profile that serves this account
+	Account string // the account as the policy's accounts block spells it ("default" included)
+	Token   string // config.ClaudeAccountSecret(account): the container the account's value lives in
 	// NoAccountJob is true when the account rides the profile's no-account
 	// list rather than a named entry: the default account's case (D5).
 	NoAccountJob bool
@@ -2182,18 +2054,11 @@ type projectAccountJob struct {
 
 // projectAccountJobs is every Claude account the project's profiles serve,
 // sorted by profile then account: one entry per account a profile lists,
-// with the token container the installation stores and the repositories that
-// token may be used by.
+// with the token container the installation stores.
 //
 // A profile that lists no account contributes nothing: an installation that
 // uses no accounts gets no check at all from this (the same silence
 // claudeAccountsStoredCheck keeps).
-//
-// The two halves come from the local config rather than from the published
-// policy, because that is the document doctor can read on a machine that has
-// never published: the policy's accounts block is derived from exactly these
-// two fields (projectpolicy.DeriveAccounts), and `fugaro project policy show`
-// prints the node as it stands.
 func projectAccountJobs(lc *localcfg.Config) []projectAccountJob {
 	var out []projectAccountJob
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
@@ -2211,17 +2076,6 @@ func projectAccountJobs(lc *localcfg.Config) []projectAccountJob {
 				// container otherwise (config.CredentialValueSecret).
 				Token: config.CredentialValueSecret(lc.Credentials, token), NoAccountJob: account == "",
 			}
-			if token == config.DefaultClaudeAccount {
-				// The default account is not definable in claude_accounts
-				// (its name is reserved there): its list — and so its
-				// project-wide container — is the project_secrets entry
-				// (design §4.2, D5/D6).
-				j.Source = "project_secrets." + config.ClaudeAccountSecret(token) + ".allow_data_to"
-				j.Repos = lc.ProjectSecrets[config.ClaudeAccountSecret(token)].AllowDataTo
-			} else {
-				j.Source = "claude_accounts." + pluginwire.Printable(token) + ".allow_data_to"
-				j.Repos = lc.ClaudeAccounts[token].AllowDataTo
-			}
 			out = append(out, j)
 		}
 	}
@@ -2234,23 +2088,11 @@ func projectAccountJobs(lc *localcfg.Config) []projectAccountJob {
 	return out
 }
 
-// projectAccountReach is one account's reach, as one line: which profile and
-// account it is, which token container it holds, and the repositories that
-// token may be used by. The list is spelled the way the local config writes it
-// (a slug, owner/name); the policy qualifies each entry with the profile's
-// provider when it is published (projectpolicy.DeriveAccounts), and `fugaro
-// project policy show` prints that node.
+// projectAccountReach is one account as one line: its profile, account and
+// token container.
 func projectAccountReach(j projectAccountJob) string {
-	repos := "none"
-	if len(j.Repos) > 0 {
-		printable := make([]string, len(j.Repos))
-		for i, r := range j.Repos {
-			printable[i] = pluginwire.Printable(r)
-		}
-		repos = strings.Join(printable, ", ")
-	}
-	return fmt.Sprintf("profile %s, account %s, token %s, repositories %s in %s",
-		pluginwire.Printable(j.Profile), pluginwire.Printable(j.Account), j.Token, repos, j.Source)
+	return fmt.Sprintf("profile %s, account %s, token %s",
+		pluginwire.Printable(j.Profile), pluginwire.Printable(j.Account), j.Token)
 }
 
 // defaultAccountNote is the sentence doctor owes the owner about a profile
@@ -2354,8 +2196,8 @@ func projectAccountStoredCheck(lc *localcfg.Config, project []gcp.SecretInfo, pr
 	}
 	if len(missing) == 0 {
 		return &doctorCheck{ID: "project-account-stored", OK: true, Severity: "info",
-			Problem: problem(fmt.Sprintf("the project's Claude account(s), with the repositories each one's token may be used by: %s", strings.Join(reach, "; "))),
-			Fix:     "the token's container is the project-wide copy: 'fugaro secrets set TOKEN --project-wide' stores it, and a repository copy does not reach a run. The launch gate refuses an OAuth run whose account the profile does not serve and a repository the account's list does not cover, and the runner re-decides both on its own"}
+			Problem: problem(fmt.Sprintf("the project's Claude account(s), %s", strings.Join(reach, "; "))),
+			Fix:     "the token's container is the project-wide copy: 'fugaro secrets set TOKEN --project-wide' stores it, and a repository copy does not reach a run. The launch gate refuses an OAuth run whose account the profile does not serve, and the runner re-decides it on its own"}
 	}
 	return &doctorCheck{ID: "project-account-stored",
 		Problem: problem(fmt.Sprintf("the Claude account(s) %s have a token with no stored version in the project's secrets: their runs start without the credential the profile serves them",

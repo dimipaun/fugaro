@@ -84,16 +84,13 @@ func TestProfileAllowReposFallsBackToTheProjectList(t *testing.T) {
 	}
 	p.AllowRepos = []string{"github/acme/app"}
 
-	// A profile with its own list uses it, and only it. The name is not the
-	// default one: UO2 (D3421) makes a default profile's written list a record
-	// of the enrolment, and only an operator-named profile keeps a gate of its
-	// own (the case below).
+	// A profile's own list is not read (D4190): the project's answers.
 	own, err := p.ProfileAllowRepos("backends")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(own) != 1 || own[0] != "github/acme/*" {
-		t.Errorf("ProfileAllowRepos(backends) = %v, want the profile's own list", own)
+	if len(own) != 1 || own[0] != "github/acme/app" {
+		t.Errorf("ProfileAllowRepos(backends) = %v, want the project's allow_repos", own)
 	}
 	// A profile without one falls back to the project's — and the project's is
 	// exactly one repository, so anything wider is a loosening.
@@ -856,14 +853,9 @@ func TestValidProfilesRefuseAProfileListBeyondTheBitbucketBlock(t *testing.T) {
 	}
 }
 
-// TestAdmitsIntersectsABitbucketTokenProfile: admission stays the intersection
-// of the project's allow_repos and the profile's own (§4.1, §4.3), and the
-// fixture is the state `fugaro project repos add` leaves behind — a project
-// list wider than the profile's. The block is not a third gate here; it is the
-// rule that produced the profile's list, checked where the node is judged. The
-// mutation is an Admits that reads the profile's list alone, which would admit
-// a repository the project never enrolled, or one that reads the project's
-// alone, which would admit every repository the profile's list narrows away.
+// TestAdmitsIntersectsABitbucketTokenProfile: admission is the project's
+// allow_repos and the provider; the profile's own list, written exactly for the
+// token's block, is not a gate (D4190).
 func TestAdmitsIntersectsABitbucketTokenProfile(t *testing.T) {
 	p, err := decodeBitbucketNode(t,
 		`"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/repo-a","bitbucket/workspace-a/repo-b"],"proxy":true}`,
@@ -872,16 +864,16 @@ func TestAdmitsIntersectsABitbucketTokenProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The project's enrollment is the wider list, exactly as `repos add` would
-	// leave it: the profile's list is the narrower gate and the block's the
-	// narrower still.
+	// leave it.
 	p.AllowRepos = []string{"bitbucket/workspace-a/repo-a", "bitbucket/workspace-a/repo-b", "bitbucket/workspace-a/repo-c"}
 	for _, tc := range []struct {
 		repo string
 		want bool
 	}{
-		{"bitbucket/workspace-a/repo-a", true},  // on all three lists
-		{"bitbucket/workspace-a/repo-b", false}, // the project's and the block's, not the profile's
-		{"bitbucket/workspace-a/repo-c", false}, // the project's only, which widens nothing
+		{"bitbucket/workspace-a/repo-a", true},
+		{"bitbucket/workspace-a/repo-b", true}, // not on the profile's list, which no longer gates
+		{"bitbucket/workspace-a/repo-c", true},
+		{"bitbucket/workspace-a/repo-d", false}, // not on the project's list
 		{"github/workspace-a/repo-a", false},    // another provider's, so another job's
 	} {
 		ok, err := p.Admits("standard", tc.repo)

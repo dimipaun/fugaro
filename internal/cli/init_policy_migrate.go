@@ -1778,6 +1778,40 @@ type policyMigrateStage struct {
 	// write, or the service that holds it — stands on the preview rather than
 	// being replaced by the repositories' summary.
 	wrote bool
+
+	// docChecked and docPending are the one read of the project document this
+	// run makes to tell whether a publish is owed (R14); forget drops them.
+	docChecked, docPending bool
+}
+
+// documentPending is whether the project document has a change to publish: the
+// step is owed by a settings write that touched a project key, and the node
+// alone would call itself done. A read that fails is not an owed publish: the
+// write names its own failure.
+func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
+	if !s.docChecked {
+		s.docChecked = true
+		res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{DryRun: true})
+		s.docPending = err == nil && res.Pending
+	}
+	return s.docPending
+}
+
+// publishDocument publishes the project document ahead of the node (R14),
+// and says in one line when a coding agent's session cannot (D4103).
+func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) {
+	res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge})
+	if err != nil {
+		return false, err
+	}
+	if res.AgentMarker != "" {
+		s.e.r.warn(projectAgentLine(res.AgentMarker))
+	}
+	if res.Written {
+		fmt.Fprintf(s.e.r.stageDetail(), "published the project config to %s/%s\n", s.e.lc.BucketURL(), infra.ProjectConfigObject)
+	}
+	s.docChecked = false
+	return res.Written, nil
 }
 
 // policyNoneDetail is what both doors say for a project that has a budget
@@ -1848,6 +1882,7 @@ func (s *policyMigrateStage) forget() {
 		return
 	}
 	s.planned, s.m, s.published, s.err = false, nil, false, nil
+	s.docChecked = false
 }
 
 // Check reports what the published node is. A refusal here is the run's, not a
@@ -1863,6 +1898,16 @@ func (s *policyMigrateStage) forget() {
 // for this stage stays owed (Undone), and only a run that published something
 // answers it.
 func (s *policyMigrateStage) Check(ctx context.Context) (initflow.Status, error) {
+	st, err := s.checkNode(ctx)
+	// A stage that skips leaves the step owed as it always did; one that finds
+	// the node done still has the project document to publish.
+	if err == nil && st.State == initflow.Done && s.documentPending(ctx) {
+		return initflow.Status{State: initflow.Todo, Detail: "the project config has changes to publish"}, nil
+	}
+	return st, err
+}
+
+func (s *policyMigrateStage) checkNode(ctx context.Context) (initflow.Status, error) {
 	if policyNodeUnreachable(s.e.lc) {
 		return initflow.Status{State: initflow.Skipped, Detail: policyNoDBReason, Undone: true}, nil
 	}
@@ -1945,6 +1990,8 @@ func (s *policyMigrateStage) Plan(ctx context.Context, env initflow.Env) (initfl
 	switch {
 	case !published && m == nil:
 		return initflow.Plan{NothingToDo: true, Detail: policyNoneDetail()}, nil
+	case m == nil && s.documentPending(ctx):
+		return initflow.Plan{Detail: "publish the project config"}, nil
 	case m == nil:
 		return initflow.Plan{NothingToDo: true, Detail: fmt.Sprintf("the published policy is version %d", projectpolicy.Version)}, nil
 	}
@@ -1995,6 +2042,10 @@ func (m *policyMigration) planDetail() string {
 // `fugaro project policy publish --delete`'s, the same reading
 // (internal/cli/project_cmd.go).
 func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
+	docWritten, err := s.publishDocument(ctx)
+	if err != nil {
+		return initflow.Outcome{}, err
+	}
 	// A managed project's gate is asked FIRST, and only this door has one: in a
 	// coding agent's session on a managed project the step that rewrites the
 	// published node is judged by the gate before it writes, and an admitted
@@ -2021,6 +2072,9 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		return initflow.Outcome{}, err
 	}
 	if m == nil {
+		if docWritten {
+			return initflow.Outcome{Changed: true, Detail: "published the project config"}, nil
+		}
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
 	// The write's own precondition, before the gate is asked and before the
@@ -2584,6 +2638,36 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	}
 }
 
+// settlePublishedCatalog reads the project's published policy node once, into
+// the options every spec this run composes is built from: the installation's
+// profile jobs are composed from the effective catalog — this machine's when it
+// states one, the published node's otherwise — which is the catalog the
+// launcher resolves a launch against, so the job set the deployer declares and
+// the job a launch lands on cannot come apart (F13).
+//
+// It is before the first stage for the reason createDefaultProfiles is: the
+// spec every stage below builds carries the answer. The node goes through the
+// run's own memo, so the policy stage that rewrites a node the release behind
+// published is not read here as one this release refuses, and the read is made
+// once for the whole run.
+//
+// A read that fails leaves the node unsettled rather than stopping the run:
+// the stages that need the node read it themselves and report their own
+// failure, and no step of a converging update may be stopped for a question
+// this one answers for itself (CLAUDE.md's HARD RULE). Unsettled is the local
+// config's own catalog, which is the job set every release before this one
+// deployed.
+func (r *initRun) settlePublishedCatalog(ctx context.Context, lc *localcfg.Config) {
+	p, _, err := r.policyMemo().read(ctx, lc)
+	if err != nil && !olderPolicyNode(err) {
+		r.warn("could not read the published policy; profile jobs follow the local catalog")
+		return
+	}
+	if p != nil {
+		r.o.publishedPolicy = p
+	}
+}
+
 // defaultCatalogEntryName is the name of the entry `fugaro update` writes into
 // a project's image catalog: the installation's pinned base image, as a
 // prebuilt entry marked default (D2305, S10). The name is the base image kind's
@@ -3031,7 +3115,7 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 
 // admittedByAProfile reports whether the project admits the repository on a
 // profile of this provider, which is what projectpolicy.Admits answers: the
-// project's own enrolment and the profile's list, both of them.
+// project's own enrolment (a profile's own list is not read, D4190).
 //
 // The enrolment is the node's allow_repos, and reading it is not a formality: a
 // publish keeps the list the node holds and never re-seeds it from this config
@@ -3040,8 +3124,7 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 // reports as allow-list-uncovered — and it keeps the per-repository job its own
 // root deploys whatever the profiles say.
 //
-// A profile that names no allow_repos admits what the enrolment admits, so the
-// node's list is the one that decides for it. A node that is not there at all
+// The node's list decides for every profile. A node that is not there at all
 // has no list to read, and this run's own publish is what seeds one from the
 // repositories this config lists (publishAllowRepos seeds a node that is
 // absent): those are the repositories the caller walked, so the enrolment half
@@ -3052,10 +3135,7 @@ func admittedByAProfile(lc *localcfg.Config, node *projectpolicy.Policy, provide
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
 		pr := lc.Profiles[name]
-		if pr.Provider != provider {
-			continue
-		}
-		if len(pr.AllowRepos) == 0 || projectpolicy.AdmitRepo(pr.AllowRepos, canonical) {
+		if pr.Provider == provider {
 			return true
 		}
 	}

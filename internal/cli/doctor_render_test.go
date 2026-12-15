@@ -128,14 +128,11 @@ func doctorOwnerCase(t *testing.T) []doctorCheck {
 		selfCheck(doctorOwnerBucket, true, "someone@example.com", nil, nil),
 		{ID: "secret-scope", Severity: "info",
 			Problem: "secrets this checkout's jobs mount, by the copy Fugaro resolves for each: app-api-key — repository copy, which is not the copy a run uses; claude-oauth-token — project scope"},
-		{ID: "provider-open-to-every-repository", Severity: "info",
-			Problem: "provider provider-a is open to every repository",
-			Fix:     "to narrow it, list the repositories in that provider's allow_data_to and run fugaro update --repo in each one"},
 		{ID: "provider-secret-name", Severity: "info",
 			Problem: "provider provider-a: its key is stored as anthropic-key, not provider-a-api-key"},
 		deployers,
 		{ID: "project-account-stored", OK: true, Severity: "info",
-			Problem: "the project's Claude account job(s), with the repositories each one's token may be used by: fugaro-aurora-personal (profile personal, account personal, token claude-oauth-token-personal): repositories owner/repo-a"},
+			Problem: "the project's Claude account(s), profile personal, account personal, token claude-oauth-token-personal"},
 		{ID: "everything-else", OK: true},
 	}
 }

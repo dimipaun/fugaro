@@ -336,28 +336,6 @@ func TestModelsUseEditsTheMinimalLayerFileOnlyUntilALayerIsPublished(t *testing.
 	})
 }
 
-// TestModelsUseRefusesAModelNoRouteOpensToTheRepository: the switch is judged
-// as a launch would judge it, so a model the route serves but whose
-// allow_data_to does not name every repository this project onboards is
-// refused, and nothing is written. The layer is the whole project's, so the
-// repository the route misses is the one the refusal names.
-func TestModelsUseRefusesAModelNoRouteOpensToTheRepository(t *testing.T) {
-	modelsWriteHomeWith(t, modelsUseExtra)
-	path := settingsWriteLayerFile(t, modelsUseLayerCommented)
-	before := readFileString(t, path)
-
-	_, _, err := execute(t, "models", "use", "coder", "vendor/model-x")
-	if err == nil {
-		t.Fatal("a model the route does not open to every repository was accepted")
-	}
-	if !strings.Contains(err.Error(), "owner/repo-b") {
-		t.Errorf("the refusal does not name the repository the route misses: %v", err)
-	}
-	if got := readFileString(t, path); got != before {
-		t.Errorf("the refused switch wrote the file:\n%s", got)
-	}
-}
-
 // TestModelsUseRefusesAnUnpricedModel: a model the price table cannot price is
 // refused, and the refusal names the `models add` that would fix it rather than
 // leaving the owner to guess (spec §6).

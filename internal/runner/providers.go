@@ -52,8 +52,7 @@ func ProvidersEnv(providers map[string]config.ModelProvider, repo string) (strin
 // from a second copy of it: a resolution read over the unfiltered block is a
 // route a run may not carry, and printing it is the false confidence the check
 // exists to remove. repo is the canonical owner/name a run is launched for; an
-// empty repo matches only the providers written for every repository ([]string
-// {"*"} or an absent allow_data_to), never the ones written for a list.
+// empty repo matches every provider.
 func ProvidersFor(providers map[string]config.ModelProvider, repo string) map[string]config.ModelProvider {
 	out := map[string]config.ModelProvider{}
 	for _, name := range slices.Sorted(maps.Keys(providers)) {
