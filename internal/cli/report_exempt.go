@@ -167,6 +167,7 @@ var exemptListings = map[string]exemptListing{
 	"config example":           {"a listing: the annotated fugaro.yaml template, printed whole", false},
 	"config layer":             {"a listing: the project layer published for this checkout, table or document", true},
 	"config diff":              {"a listing: the key-level changes of the working copy against its base, printed whole", false},
+	"config history":           {"a listing: each published generation with its time, publisher claims and changed keys, text or document", true},
 	"config status":            {"a listing: whether each published config document has unpublished changes or moved, text or document", true},
 	"config list":              {"a listing: the installations this machine has, as a table or a document", true},
 	"config show":              {"a listing: the checkout's resolved fugaro.yaml, with where each value comes from", true},

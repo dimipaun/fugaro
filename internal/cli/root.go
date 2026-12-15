@@ -289,6 +289,7 @@ var managedExemptCommands = map[string]string{
 	"config init":                "it writes the checkout's fugaro.yaml, and nothing in the project",
 	"config layer":               "it only reads: the project layer published for this checkout",
 	"config diff":                "it only reads: the working copy against the generation it was published from",
+	"config history":             "it only reads: the published generations of the config documents",
 	"config status":              "it only reads: whether each published config document has unpublished changes or moved",
 	"config pull":                "it writes this machine's own files from the published documents, and nothing in the project",
 	"config list":                "it only reads: a listing of the installations this machine has",
