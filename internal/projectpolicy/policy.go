@@ -3993,7 +3993,7 @@ func objectMemberNames(raw json.RawMessage) ([]string, error) {
 // the spec names them.
 //
 // `provider` is deliberately not here. The spec retires it with the other
-// five, but this release's validProfiles still requires it (providerRequired),
+// five, but release N's validProfiles requires it,
 // and so does the credentials service of this same release, which reads the
 // node live on every cascade call: taking the provider out would refuse the
 // node to a runner and a service in flight — the halt the HARD RULE forbids —

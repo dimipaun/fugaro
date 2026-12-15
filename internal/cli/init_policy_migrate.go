@@ -2317,10 +2317,7 @@ func usedProviders(lc *localcfg.Config) ([]string, map[string][]string) {
 
 // servedProviders is the providers the config's profiles block serves, in
 // config.Providers order: every provider some profile in the block pins. It is
-// the second half of the providers a default profile is written for (below) and
-// the set the publisher asks its own rule over, so that the block `fugaro
-// update` writes and the block `fugaro project policy publish` accepts cannot
-// disagree about which defaults a block must define.
+// the second half of the providers a default profile is written for (below).
 func servedProviders(lc *localcfg.Config) []string {
 	served := map[string]bool{}
 	for _, pr := range lc.Profiles {

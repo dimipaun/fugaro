@@ -55,11 +55,10 @@ func TestUpdateRemovesRetiredProfileKeys(t *testing.T) {
 // F8), so the check is the real reader: the stripped node decodes.
 //
 // The provider is the key that makes this true, and it is why the step removes
-// four keys and not the spec's five: a profile without a provider is refused by
-// validProfiles (providerRequired), so taking it out would halt the very runs
-// the removal exists to spare. The second half of the test pins that refusal,
-// so a later change that swept `provider` into RetiredProfileKeys fails here
-// rather than in production.
+// four keys and not the spec's five: release N's reader refuses a profile
+// without one, so taking it out would halt the very runs the removal exists to
+// spare. The provider check above fails a change that swept it into
+// RetiredProfileKeys.
 func TestReleaseNReaderAfterRemoval(t *testing.T) {
 	raw := releaseNNode(t)
 	stripped, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
@@ -79,11 +78,10 @@ func TestReleaseNReaderAfterRemoval(t *testing.T) {
 			t.Errorf("the removal took %s out of the profile, and it is not a retired key:\n%s", key, stripped)
 		}
 	}
-	// And the provider may not leave: a profile without one is refused by this
-	// release's own reader, which is the version bump's whole reason not to
-	// happen.
-	if _, found, err := projectpolicy.Decode(releaseNNodeWithoutProvider(t)); err == nil || !found {
-		t.Errorf("a profile naming no provider decoded (found=%v, err=%v): it is required (providerRequired), so `provider` must stay out of RetiredProfileKeys until the release that drops the requirement", found, err)
+	// A profile naming no provider is valid since P3, but the removal still
+	// leaves `provider` in place: a release N reader refuses a node without it.
+	if _, found, err := projectpolicy.Decode(releaseNNodeWithoutProvider(t)); err != nil || !found {
+		t.Errorf("a profile naming no provider is refused (found=%v): %v", found, err)
 	}
 }
 
@@ -230,7 +228,7 @@ func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
 }
 
 // releaseNNodeWithoutProvider is the same node with the provider left out, the
-// one key whose removal the reader refuses.
+// one key a release N reader still requires.
 func releaseNNodeWithoutProvider(t *testing.T) json.RawMessage {
 	t.Helper()
 	raw := releaseNNode(t)
