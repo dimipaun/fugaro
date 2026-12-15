@@ -26,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -346,27 +347,225 @@ func TestRetireFindsTheJobARunWasOnOnTheNextUpdate(t *testing.T) {
 	}
 }
 
-// TestManagedAgentSessionRefusesToRetireProjectJobs: a coding agent's session
-// on a managed project retires nothing, and nothing declares the instances the
-// state still holds, so the plan would destroy them. The session's update stops
-// before anything changes, naming the owner's own command.
-func TestManagedAgentSessionRefusesToRetireProjectJobs(t *testing.T) {
+// TestKeptJobKeepsItsRowsWhenALaterListingFails: the update after the one that
+// kept a job reads a state with no row of it, so only the listing can say a run
+// is on it. When that listing fails the update cannot tell, and it drops no
+// credentials row (the run in flight is still admitted) and writes no
+// fingerprint (the next update reaches the sweep).
+func TestKeptJobKeepsItsRowsWhenALaterListingFails(t *testing.T) {
 	j := switchedJobsRig(t)
 	r := j.rig
+	r.run.Start(j.kept)
+	seedJobTableRecord(t, r, j)
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	before, _, hadBefore := storedRootFingerprint(t, r.initRig)
+
+	r.script["show -json@installation"] = map[string]any{"stdout": emptyInstallationStateDoc}
+	r.run.FailListWith = 403
+	r.save(t)
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	if err != nil {
+		t.Fatalf("the second update stopped: %v\n%s\n%s", err, out, errOut)
+	}
+
+	if shared := credentialsTable(t, r, "shared_job_accounts"); !credentialRow(shared, "team-b") {
+		t.Errorf("the shared table dropped team-b while a run is on %s: %v", j.kept, shared)
+	}
+	if after, _, ok := storedRootFingerprint(t, r.initRig); ok && (!hadBefore || after.Hash != before.Hash) {
+		t.Error("the update that could not list the jobs stored a fingerprint; want none")
+	}
+}
+
+// TestKeptProjectJobStateRemovalFailureStopsTheUpdate: a kept instance whose
+// rows cannot leave the state would be destroyed by the plan, so the update
+// errors before any apply.
+func TestKeptProjectJobStateRemovalFailureStopsTheUpdate(t *testing.T) {
+	j := switchedJobsRig(t)
+	r := j.rig
+	r.run.Start(j.gone)
+	r.script["state rm@installation"] = map[string]any{"exit": 1, "stderr": "Error: boom\n"}
+	r.save(t)
+	currentRelease(t)
+	fakeTerminal(t)
+	isolateGateCredentials(t)
+
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+
+	if err == nil || !strings.Contains(out+errOut+err.Error(), "could not leave Terraform's state") {
+		t.Fatalf("the update ended with %v; want the state removal's refusal\n%s\n%s", err, out, errOut)
+	}
+	seenRm := false
+	for _, c := range r.calls(t) {
+		if len(c) >= 2 && c[0] == "state" && c[1] == "rm" {
+			seenRm = true
+		}
+		if seenRm && len(c) > 0 && c[0] == "apply" {
+			t.Errorf("terraform %v ran after the failed state removal", c)
+		}
+	}
+	if !seenRm {
+		t.Error("no state removal was attempted; this fixture is not the kept instance")
+	}
+}
+
+// TestManagedAgentSessionLeavesProjectJobsRunning: a coding agent's session on
+// a managed project removes the instances nothing declares from Terraform's
+// state, as the owner's terminal does, and deletes nothing: the job a run is on
+// keeps running and the update names what it left.
+func TestManagedAgentSessionLeavesProjectJobsRunning(t *testing.T) {
+	j := switchedJobsRig(t)
+	r := j.rig
+	r.run.Start(j.gone)
 	r.managedRuns(t, initProjectName, initProject)
 	t.Setenv("CLAUDECODE", "1")
 	isolateGateCredentials(t)
 
-	_, err := updateRun(t, r.initRig, "update")
+	out, err := updateRun(t, r.initRig, "update")
 
-	if err == nil || !strings.Contains(err.Error(), "only the owner's own terminal retires") {
-		t.Errorf("the session's update ended with %v; want the refusal naming the owner's terminal", err)
+	// The session's update may end with steps left for the owner (a flag that
+	// shapes the installation); what matters is that it did not stop on the jobs.
+	if err != nil && strings.Contains(err.Error(), "could not leave") {
+		t.Fatalf("the session's update stopped on the jobs: %v\n%s", err, out)
+	}
+	removed := stateRemovals(t, r)
+	for _, name := range []string{j.gone, j.kept} {
+		if addr := `module.project["` + name + `"].google_service_account.job`; !slices.Contains(removed, addr) {
+			t.Errorf("terraform state rm was handed %v; want %s", removed, addr)
+		}
 	}
 	if d := r.run.JobDeletes(); len(d) != 0 {
-		t.Errorf("deleted jobs = %v; a session retires nothing", d)
+		t.Errorf("deleted jobs = %v; a session deletes nothing", d)
 	}
-	if rm := stateRemovals(t, r); len(rm) != 0 {
-		t.Errorf("terraform state rm was handed %v; a session removes nothing", rm)
+	if !r.run.HasJob(j.gone) {
+		t.Errorf("the job %s a run is on is gone", j.gone)
+	}
+	if !strings.Contains(out, "retired project jobs: ") || !strings.Contains(out, "left running, unmanaged") {
+		t.Errorf("the update did not name the jobs it left:\n%s", out)
+	}
+}
+
+// orphanAccountRig is an installation whose old project jobs are all orphans (the
+// state holds no row of them), with the account the first one runs as.
+func orphanAccountRig(t *testing.T, email, display string) (switchedJobs, *convergeRig) {
+	t.Helper()
+	j := switchedJobsRig(t)
+	r := j.rig
+	r.script["show -json@installation"] = map[string]any{"stdout": emptyInstallationStateDoc}
+	r.run.SetJobAccount(j.gone, email)
+	r.iam.AddServiceAccount(initProject, email, display)
+	r.save(t)
+	return j, r
+}
+
+const orphanProjectAccount = "fugaro-p-standard-github-team-a-aaaa@proj-1234.iam.gserviceaccount.com"
+
+// TestSweepDeletesTheAccountOfAnOrphanedProjectJob: once the sweep has deleted
+// an orphaned project job, the account that ran as it goes too, and no other.
+func TestSweepDeletesTheAccountOfAnOrphanedProjectJob(t *testing.T) {
+	j, r := orphanAccountRig(t, orphanProjectAccount, "Fugaro project job standard github team-a")
+	other := "fugaro-p-other-bbbb@proj-1234.iam.gserviceaccount.com"
+	r.iam.AddServiceAccount(initProject, other, "Fugaro project job other")
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if r.run.HasJob(j.gone) {
+		t.Fatalf("job %s survives; this fixture wants it swept", j.gone)
+	}
+	if r.iam.HasServiceAccount(initProject, orphanProjectAccount) {
+		t.Errorf("the account %s of the swept job survives", orphanProjectAccount)
+	}
+	if !r.iam.HasServiceAccount(initProject, other) {
+		t.Errorf("an account no swept job ran as was deleted: %v", r.iam.DeletedAccounts())
+	}
+}
+
+// TestSweepNeverDeletesAnAccountThatIsNotAProjectJobs: the job is swept, but an
+// account without every mark of a project job's own is left alone — a profile
+// job's shared account, another domain, a fugaro-p- name with another display.
+func TestSweepNeverDeletesAnAccountThatIsNotAProjectJobs(t *testing.T) {
+	for name, c := range map[string]struct{ email, display string }{
+		"the profile jobs' shared account": {"fugaro-profile-job@proj-1234.iam.gserviceaccount.com", "Fugaro profile job"},
+		"a name with another display":      {orphanProjectAccount, "Fugaro job of a repository"},
+		"another project's domain":         {"fugaro-p-standard-github-team-a-aaaa@other.iam.gserviceaccount.com", "Fugaro project job x"},
+		"a name outside the pattern":       {"deployer@proj-1234.iam.gserviceaccount.com", "Fugaro project job x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			j, r := orphanAccountRig(t, c.email, c.display)
+
+			convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+			if r.run.HasJob(j.gone) {
+				t.Fatalf("job %s survives; this fixture wants it swept", j.gone)
+			}
+			if d := r.iam.DeletedAccounts(); len(d) != 0 {
+				t.Errorf("deleted accounts = %v; want none for %s", d, name)
+			}
+		})
+	}
+}
+
+// TestSweepKeepsTheAccountOfABusyJob: a job a run is on keeps its account.
+func TestSweepKeepsTheAccountOfABusyJob(t *testing.T) {
+	j, r := orphanAccountRig(t, orphanProjectAccount, "Fugaro project job standard github team-a")
+	r.run.Start(j.gone)
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if !r.run.HasJob(j.gone) || !r.iam.HasServiceAccount(initProject, orphanProjectAccount) {
+		t.Errorf("job kept = %v, account kept = %v; want both", r.run.HasJob(j.gone), r.iam.HasServiceAccount(initProject, orphanProjectAccount))
+	}
+}
+
+// TestSweepKeepsTheAccountWhenTheJobDeleteFails: the account goes only after its
+// job is gone.
+func TestSweepKeepsTheAccountWhenTheJobDeleteFails(t *testing.T) {
+	j, r := orphanAccountRig(t, orphanProjectAccount, "Fugaro project job standard github team-a")
+	r.run.SetJobFaults(gcpfake.JobFaults{DeletePolls: 0, DeleteOpError: "denied"})
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if !r.run.HasJob(j.gone) {
+		t.Fatalf("job %s was deleted; this fixture wants the delete to fail", j.gone)
+	}
+	if d := r.iam.DeletedAccounts(); len(d) != 0 {
+		t.Errorf("deleted accounts = %v; the job is still there", d)
+	}
+}
+
+// TestSweepKeepsTheAccountOfAJobItCouldNotList: a listing that fails deletes
+// nothing.
+func TestSweepKeepsTheAccountOfAJobItCouldNotList(t *testing.T) {
+	_, r := orphanAccountRig(t, orphanProjectAccount, "Fugaro project job standard github team-a")
+	r.run.FailListWith = 403
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if d := r.iam.DeletedAccounts(); len(d) != 0 {
+		t.Errorf("deleted accounts = %v; a listing that failed deletes nothing", d)
+	}
+}
+
+// TestDoctorNamesAnOrphanedProjectAccount: an account with a project job's marks
+// that no job runs as is one short line; one a job still runs as is none, and a
+// profile job's shared account is never named.
+func TestDoctorNamesAnOrphanedProjectAccount(t *testing.T) {
+	j := switchedJobsRig(t)
+	r := j.rig
+	r.iam.AddServiceAccount(initProject, orphanProjectAccount, "Fugaro project job standard github team-a")
+	r.iam.AddServiceAccount(initProject, "fugaro-profile-job@proj-1234.iam.gserviceaccount.com", "Fugaro profile job")
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checks := doctorOrphanProjectAccounts(t.Context(), lc)
+
+	if len(checks) != 1 || !strings.HasPrefix(checks[0].Problem, orphanProjectAccount) || len(checks[0].Problem) > 140 {
+		t.Fatalf("checks = %+v; want one short line naming %s alone", checks, orphanProjectAccount)
+	}
+	r.run.SetJobAccount(j.gone, orphanProjectAccount)
+	if checks := doctorOrphanProjectAccounts(t.Context(), lc); len(checks) != 0 {
+		t.Errorf("checks = %+v; a job still runs as the account", checks)
 	}
 }
 
@@ -683,27 +882,24 @@ func staleRowsRig(t *testing.T) *convergeRig {
 }
 
 // TestUpdateDoesNotRetireAProjectJobInASession is the half of the rule D2097
-// puts on every cloud write: a coding agent's session runs no update at all, so
-// the job stays, the state rows stay, and the refusal comes before either is
-// read. The delete is the one call in this file nothing can take back, which is
-// why it is asserted on its own here.
+// puts on every cloud write: a coding agent's session deletes no job. Its state
+// removal (which destroys nothing, owner's ruling 2026-12-15) reaches the rows
+// of the old project instances and no other address. The delete is the one call
+// in this file nothing can take back, which is why it is asserted on its own.
 func TestUpdateDoesNotRetireAProjectJobInASession(t *testing.T) {
 	r, gone, _ := retireJobsRig(t)
 	t.Setenv(agentMarkers[0], "1")
 
-	out, errOut, err := execute(t, "update")
-	if err == nil {
-		t.Fatalf("an update ran in a coding agent's session:\n%s\n%s", out, errOut)
-	}
+	execute(t, "update")
 	if d := r.run.JobDeletes(); len(d) != 0 {
 		t.Errorf("deleted jobs = %v; want none from a session: %s is still there", d, gone)
 	}
 	if !r.run.HasJob(gone) {
-		t.Errorf("the %s job is gone under a refused run", gone)
+		t.Errorf("the %s job is gone under a session", gone)
 	}
-	for _, c := range r.calls(t) {
-		if len(c) > 1 && c[0] == "state" && c[1] == "rm" {
-			t.Errorf("terraform was handed %v under a refused run", c)
+	for _, a := range stateRemovals(t, r) {
+		if !strings.HasPrefix(a, "module.project[") && !strings.HasPrefix(a, "module.project_review[") {
+			t.Errorf("a session removed %s from the state; want the old project instances alone", a)
 		}
 	}
 }

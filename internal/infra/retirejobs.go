@@ -377,6 +377,13 @@ func ProjectJobKeptRows(rets []Retirement, kept []string) []Retirement {
 			out = append(out, r)
 		}
 	}
+	// The installation root's own grant of the orchestrator over the job
+	// (main.tf's orchestrator_runner, keyed by the job name) is outside the
+	// module, so it would stay in state undeclared and the plan would destroy
+	// it: it leaves too, and Removals drops it when the state holds none.
+	for _, n := range kept {
+		out = append(out, Retirement{Address: `google_cloud_run_v2_job_iam_member.orchestrator_runner["` + n + `"]`, Protected: true})
+	}
 	return out
 }
 

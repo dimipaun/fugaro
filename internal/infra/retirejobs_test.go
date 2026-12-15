@@ -495,3 +495,21 @@ func TestProjectJobKeptRowsNamesEveryRowOfTheKeptInstance(t *testing.T) {
 		t.Errorf("rows = %v; want nothing of the other instance", addrs)
 	}
 }
+
+// TestProjectJobKeptRowsIncludesTheOrchestratorsGrant: the root's own grant over
+// a kept job is outside the module and leaves the state with it, and only when
+// the state holds it.
+func TestProjectJobKeptRowsIncludesTheOrchestratorsGrant(t *testing.T) {
+	grant := `google_cloud_run_v2_job_iam_member.orchestrator_runner["` + goneJobKey + `"]`
+	rets, err := ProjectJobRetirements([]byte(projectJobsVars), projectJobsStateOf(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := ProjectJobKeptRows(rets, []string{goneJobKey})
+	if got := Removals([]string{grant, goneJobAddr}, rows); !slices.Contains(got, grant) {
+		t.Errorf("removals = %v; want %s", got, grant)
+	}
+	if got := Removals([]string{goneJobAddr}, rows); slices.Contains(got, grant) {
+		t.Errorf("removals = %v; an address the state does not hold is not handed to state rm", got)
+	}
+}
