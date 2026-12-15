@@ -89,7 +89,7 @@ func TestWorkspaceCredentialIsRefusedForAMemberOutsideItsAllowList(t *testing.T)
 // The pool holds it under config.AnthropicSecret, the name the bundle, the wire
 // contract and the service's audit lines speak; the member's `accounts` block
 // files it under config.AnthropicKeyAccount, the sentinel projectpolicy's
-// DeriveAccounts derives the tier-B entry under. A lookup in the pool's own
+// DeriveOwnAccounts derives the tier-B entry under. A lookup in the pool's own
 // spelling finds no entry, and a miss is a refusal — so the paid key would be
 // offered by the workspace and admitted by nobody, silently, with no error for
 // an operator to read. The pairing mirrors the installation's own cascade
@@ -141,7 +141,7 @@ func TestSharedAsksTheMembersPolicyInThePolicySOwnSpelling(t *testing.T) {
 //
 // The pool speaks config.ProviderKeySecret, which is the credential's own
 // logical name and its document key; the member's accounts block files its axis
-// value as config.ProviderKeyAccount, the value projectpolicy's DeriveAccounts
+// value as config.ProviderKeyAccount, the value projectpolicy's DeriveOwnAccounts
 // publishes. Both claims are asked together here, because the second is a
 // HAZARD and not only a miss: "provider-key" is a name an ACCOUNT may have
 // (config's account rule admits it, and the account's document key is

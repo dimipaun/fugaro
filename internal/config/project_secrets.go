@@ -122,7 +122,7 @@ func AllowedForProjectSecret(secrets map[string]ProjectSecret, name, repo string
 // It is the eligibility half of infra.ProjectSecretCandidate's answer — the
 // two legs that do not need an InstallationSpec — spelled once here so a
 // second reader gives the same answer the deployer does. That reader is
-// projectpolicy.DeriveAccounts, which decides which repositories the project's
+// projectpolicy.DeriveOwnAccounts, which decides which repositories the project's
 // own Anthropic API key may serve on the review path
 // (config.AnthropicKeyAccount): the key rides no mount there (the review-only
 // variant mounts nothing, O1), so the deployer's own gate is never consulted
@@ -135,9 +135,9 @@ func AllowedForProjectSecret(secrets map[string]ProjectSecret, name, repo string
 // refuses it, so the block above can never list it and ProjectScopeByDefault's
 // own answer would be no — for a credential that is in fact the service's own,
 // held once for the project, and reaches every repository it is asked about.
-// The reach of that value's policy list is therefore the profiles that name it
-// and their own allow_repos, which is the whole of its bound
-// (projectpolicy.DeriveAccounts).
+// The reach of that value's policy list is therefore every repository the
+// project enrolls, which is the whole of its bound
+// (projectpolicy.DeriveOwnAccounts).
 func ProjectSecretReaches(secrets map[string]ProjectSecret, name, repo string) bool {
 	if name == ProviderKeySecret || name == ClaudeOAuthToken || strings.HasPrefix(name, ClaudeOAuthTokenPrefix) {
 		return true

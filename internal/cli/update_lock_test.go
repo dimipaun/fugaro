@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
 	"google.golang.org/api/googleapi"
 	storage "google.golang.org/api/storage/v1"
 
@@ -85,12 +86,12 @@ func (w *lockedBuffer) String() string {
 // buffers and returns the command's error. It takes no *testing.T, because it
 // runs in a goroutine while another update is still in flight, and t.Fatal is
 // not allowed there.
-func updateInto(out, errOut io.Writer, asJSON bool) error {
+func updateInto(out, errOut io.Writer, asJSON bool, extra ...string) error {
 	cmd := NewRootCmd()
 	cmd.SetIn(strings.NewReader(""))
 	cmd.SetOut(out)
 	cmd.SetErr(errOut)
-	args := []string{"update"}
+	args := append([]string{"update"}, extra...)
 	if asJSON {
 		args = append(args, "--json")
 	}
@@ -100,9 +101,9 @@ func updateInto(out, errOut io.Writer, asJSON bool) error {
 
 // updateInProcess is updateInto over two buffers: the command the test's own
 // process runs.
-func updateInProcess(asJSON bool) (string, string, error) {
+func updateInProcess(asJSON bool, extra ...string) (string, string, error) {
 	var out, errOut lockedBuffer
-	err := updateInto(&out, &errOut, asJSON)
+	err := updateInto(&out, &errOut, asJSON, extra...)
 	return out.String(), errOut.String(), err
 }
 
@@ -117,10 +118,12 @@ func runConvergeChild() int {
 			os.Setenv(k, v)
 		}
 	}
+	var extra []string
 	if os.Getenv(convergeChildWait) != "" {
 		updateLeaseWait = testLeaseWait
+		extra = append(extra, "--wait")
 	}
-	out, errOut, err := updateInProcess(os.Getenv(convergeChildJSON) != "")
+	out, errOut, err := updateInProcess(os.Getenv(convergeChildJSON) != "", extra...)
 	fmt.Fprint(os.Stdout, out)
 	fmt.Fprint(os.Stderr, errOut)
 	if err != nil {
@@ -141,9 +144,9 @@ type runningUpdate struct {
 }
 
 // startUpdate starts `fugaro update` in a goroutine, in this process.
-func startUpdate(asJSON bool) *runningUpdate {
+func startUpdate(asJSON bool, extra ...string) *runningUpdate {
 	u := &runningUpdate{out: &lockedBuffer{}, errOut: &lockedBuffer{}, done: make(chan error, 1)}
-	go func() { u.done <- updateInto(u.out, u.errOut, asJSON) }()
+	go func() { u.done <- updateInto(u.out, u.errOut, asJSON, extra...) }()
 	return u
 }
 
@@ -407,7 +410,7 @@ func TestSecondUpdateWaitsThenSkips(t *testing.T) {
 		t.Errorf("the lease names pid %d, want this process (%d)", holder.PID, os.Getpid())
 	}
 
-	second := startUpdate(false)
+	second := startUpdate(false, "--wait")
 	// What a waiting update says: the holder, the machine it is on, and how
 	// long this run has waited. It says it on stderr, which is where a run's own
 	// lines go (stdout is the --json object).
@@ -668,7 +671,7 @@ func TestOtherMachineWaitsOnLease(t *testing.T) {
 	setLeaseWait(t, testLeaseWait)
 	held := otherMachine(t, r, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
 
-	run := startUpdate(false)
+	run := startUpdate(false, "--wait")
 	_, waited := run.waitFor(t, "still waiting for another fugaro update")
 	want := "still waiting for another fugaro update on builder-7 (pid 4211) on project " + initProject
 	if !strings.Contains(waited, want) {
@@ -723,7 +726,7 @@ func TestLeaseExpiresWithoutRenewal(t *testing.T) {
 	setLeaseClock(t, r, time.Now().Add(time.Hour))
 
 	start := time.Now()
-	run := startUpdate(false)
+	run := startUpdate(false, "--wait")
 	_, waited := run.waitFor(t, "still waiting for another fugaro update")
 	if !strings.Contains(waited, "builder-7") {
 		t.Errorf("the waiting run does not name the dead holder:\n%s", waited)
@@ -760,7 +763,7 @@ func TestSkewedClockKeepsLiveLease(t *testing.T) {
 	held := otherMachine(t, r, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
 	setLeaseClock(t, r, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
 
-	run := startUpdate(false)
+	run := startUpdate(false, "--wait")
 	run.waitFor(t, "still waiting for another fugaro update")
 	// Several TTLs on, the lease is still the other machine's: it renewed
 	// throughout, and this run has done no work.
@@ -798,7 +801,7 @@ func TestWaitCappedRefuses(t *testing.T) {
 	otherMachine(t, r, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
 
 	start := time.Now()
-	out, errOut, err := updateInProcess(true)
+	out, errOut, err := updateInProcess(true, "--wait")
 	if err == nil {
 		t.Fatalf("the update ran while another machine held the lease:\n%s%s", out, errOut)
 	}
@@ -1008,5 +1011,85 @@ func TestUpdateLeaseUnderTheManagedGate(t *testing.T) {
 				t.Error("the release left the lease in the bucket")
 			}
 		})
+	}
+}
+
+// TestSecondUpdateFailsFast: without --wait a held, live lease is refused at
+// once, in one line naming the holder and --wait, and nothing is converged
+// (D4095).
+func TestSecondUpdateFailsFast(t *testing.T) {
+	r := updateRig(t)
+	r.installationState(t)
+	fakeTerminal(t)
+	otherMachine(t, r, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
+
+	start := time.Now()
+	out, errOut, err := updateInProcess(true)
+	if err == nil {
+		t.Fatalf("the update ran while another machine held the lease:\n%s%s", out, errOut)
+	}
+	if got := ExitCode(err); got != ExitUserError {
+		t.Errorf("the refused update exited %d, want %d: %v", got, ExitUserError, err)
+	}
+	want := "another fugaro update on builder-7 (pid 4211) is updating project " + initProject + "; --wait waits for it"
+	if got := ErrorText(err); got != want {
+		t.Errorf("the refusal is\n  %s\nwant\n  %s", got, want)
+	}
+	if len(want) > 140+len(initProject) {
+		t.Errorf("the refusal is %d characters", len(want))
+	}
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
+		t.Errorf("the refusal took %s", elapsed)
+	}
+	if got := r.calls(t); len(got) != 0 {
+		t.Errorf("the refused update ran terraform: %q", got)
+	}
+}
+
+// TestWaitFlagWaits: --wait keeps the wait, the liveness line and the take-over
+// once the holder lets go.
+func TestWaitFlagWaits(t *testing.T) {
+	r := updateRig(t)
+	r.installationState(t)
+	fakeTerminal(t)
+	setLeaseWait(t, testLeaseWait)
+	held := otherMachine(t, r, infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"})
+
+	run := startUpdate(false, "--wait")
+	run.waitFor(t, "still waiting for another fugaro update on builder-7")
+	if err := held.Release(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code, err := run.wait(t)
+	if err != nil || code != 0 {
+		t.Fatalf("the update that waited exited %d: %v\n%s%s", code, err, out, errOut)
+	}
+	if got := r.calls(t); len(got) == 0 {
+		t.Errorf("the update that waited converged nothing:\n%s%s", out, errOut)
+	}
+}
+
+// TestWaitIsOnlyOnUpdate: --wait is on `update` and on no other command; setup
+// refuses it by name.
+func TestWaitIsOnlyOnUpdate(t *testing.T) {
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		f := c.Flags().Lookup("wait")
+		visible := f != nil && !f.Hidden
+		if want := c.CommandPath() == "fugaro update"; visible != want {
+			t.Errorf("%s: --wait visible = %v, want %v", c.CommandPath(), visible, want)
+		}
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(NewRootCmd())
+	cmd := NewRootCmd()
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs(NormalizeArgs([]string{"setup", "--wait"}))
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(ErrorText(err), "--wait") {
+		t.Errorf("setup --wait: %v, want a refusal naming --wait", err)
 	}
 }

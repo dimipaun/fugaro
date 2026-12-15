@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
@@ -78,8 +79,14 @@ type initOptions struct {
 	// that already exists, even one an earlier run of fugaro setup created
 	// and a plain first run would resume; created, when set, is
 	// filled with what this run did, for the caller to check.
-	strictCreate                    bool
-	created                         *initCreation
+	strictCreate bool
+	created      *initCreation
+	// publishedPolicy is the project's published policy node, settled by
+	// settlePublishedCatalog before a spec is built: the installation's profile
+	// jobs are composed from the effective catalog and repo_images, and a spec
+	// built without it would deploy a job set the launcher does not resolve a
+	// launch against (F13). nil: the node was not read or its read failed.
+	publishedPolicy                 *projectpolicy.Policy
 	cloud                           cloudOptions
 	schedulerRegion                 string
 	runsBucket, stateBucket         string
@@ -122,6 +129,10 @@ type initOptions struct {
 	// it is.
 	planning bool
 
+	// layerMerge is apply's --ours and --theirs: how the layer stage settles a
+	// key another publisher changed too.
+	layerMerge configmerge.Resolution
+
 	publishConfig       bool // --publish-config: publish the shared config to the runs bucket and stop
 	forget, yes, asJSON bool
 	nonInteractive      bool
@@ -132,6 +143,7 @@ type initOptions struct {
 	// that says so; and where nobody can answer a prompt it refuses the run
 	// (managed_ask.go, initflow.AskDecision).
 	ask                                 bool
+	wait                                bool
 	provisionBatch                      bool   // --provision-batch: provision the Batch backend's installation-level root (owner-run, typed confirmation)
 	coordinator                         bool   // --coordinator: opt the installation in to the coordinator's aggregation job (owner-run, at a terminal, and no flag stands in for one)
 	onboardRepo                         string // --onboard-repo owner/name: the explicit opt-in to onboard the checkout's repository
@@ -702,6 +714,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 	// get to.
 	f.StringVar(&o.onboardRepo, "onboard-repo", "", "owner/name of the checkout's origin repository (compared case-insensitively, without .git): the one opt-in that needs no terminal to wire and onboard a repository the project does not list yet, on github.com or bitbucket.org with an origin git config does not rewrite (neither it nor this flag is honoured in a coding agent's session; any other origin takes the confirmation of a person at the terminal)")
 	f.BoolVar(&o.coordinator, "coordinator", false, "with --firebase-project, opt the installation in to the coordinator's aggregation job (docs/coordinator, P5): the fugaro-coordinator service account, its roles/firebasedatabase.admin on the Firebase project (IAM cannot scope it to the coordinator's subtree; the job's own code does), roles/storage.objectViewer on the runs bucket, and — once the history image exists and the local config records a GitHub App ID — the Cloud Run job and a Scheduler job that runs it every 15 minutes. Nothing creates any of it by default. The opt-in is recorded in the local config (terraform.coordinator) once the apply has created the account, so later runs keep it. No flag covers it, it is confirmed at a real terminal, and a coding agent's session is refused. It excludes --repo and the flags that only read or only stop (--forget, --print-vars, --config-only, --publish-config)")
+	f.BoolVar(&o.wait, "wait", false, "wait for another update of the project to finish (up to 30 minutes) instead of refusing at once")
 	f.BoolVar(&o.ask, "ask", false, "ask for the confirmations a managed project's gate would have stood in for, one step at a time: without it a managed project takes no confirmation at all (the ruling of 2026-11-01), and this is the flag that puts them back for one run — the review's own question, and each step's own, the billable builds included. It never weakens the gate, which judges every document and refuses in its own sentence before any prompt, and it never stands in for a confirmation: the step's own question is asked, and a no is a no. In a project whose marks do not answer \"managed\" it changes nothing and says so, and where no prompt can be answered — a coding agent's session, --json, no terminal — it refuses the run rather than letting the gate's verdict stand in: a confirmation nobody can answer is never a silent proceed. `fugaro update --ask` turns on one thing more, on any project: it asks for each repository's missing secret values by name with a hidden prompt, where without the flag the stage prints the `fugaro secrets set` line for each and asks nothing — a coding agent's session and --json ask for none there either, and with no terminal it fails at once with that line rather than waiting for a value.")
 	f.BoolVar(&o.asJSON, "json", false, "print the result as JSON on stdout (progress goes to stderr)")
 	// --repo is hidden and deprecated (UO4a, D3461): plain `fugaro update`
@@ -1460,7 +1473,9 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 		return nil
 	}
 	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: r.o.doorProgram()}
-	lease, err := infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc)), lc.GCPProject, holder, updateLeaseWait, r.updateWaitLine)
+	wait := updateLeaseWait
+	wait.Wait = r.o.wait
+	lease, err := infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc)), lc.GCPProject, holder, wait, r.updateWaitLine)
 	switch {
 	case errors.Is(err, infra.ErrNoUpdateLease), err == nil && lease == nil:
 		return nil
@@ -2944,6 +2959,10 @@ func installOptionsCarrying(o *initOptions, lc *localcfg.Config, carried []strin
 		AlertEmail:         o.alertEmail,
 		RegistryCleanup:    cmp.Or(o.registryCleanup, lc.Terraform.RegistryCleanup),
 		NoLogIsolation:     o.noLogIsolation || lc.Terraform.NoLogIsolation,
+		// The node the run read, when it read one (settlePublishedCatalog):
+		// the profile jobs are composed from the effective catalog, so the job
+		// set this spec declares is the one the launcher places runs on (F13).
+		PublishedPolicy: o.publishedPolicy,
 	}
 	if o.operatorsChanged {
 		opts.Launchers = append([]string{}, o.operators...)

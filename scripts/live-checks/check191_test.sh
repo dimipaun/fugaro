@@ -1145,7 +1145,7 @@ POLICY_EOF
 # The gate reads an ENTRY of the block, which is the task's own wording, and the
 # block is keyed by account-axis value rather than by Claude account: the
 # publisher keys the project's own paid key into it as anthropic-api-key--project
-# and provider-key--project (internal/projectpolicy's DeriveAccounts, and
+# and provider-key--project (internal/projectpolicy's DeriveOwnAccounts, and
 # config.AxisNonAccountValue names the two), so an entry naming one admits a run
 # to that TIER-B credential and no shared one. This test pins that reading and
 # the sentence that says so, so that a later change to the gate is a change here

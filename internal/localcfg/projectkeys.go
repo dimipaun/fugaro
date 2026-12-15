@@ -121,6 +121,7 @@ var ProjectKeys = []ConfigKey{
 	{"review_floor", ClassProject, "the levels a run of each rigor mode must run"},
 	{"binaries", ClassProject, "the paths a run may add a binary at, and the cap it is held to"},
 	{"reports_commit", ClassProject, "the repository the project's reports are committed in"},
+	{"config_mirror", ClassProject, "the repository and folder the project's config is mirrored to"},
 	{"repos", ClassProject, "the project's repositories"},
 	{"workspace", ClassProject, "the workspace this project belongs to"},
 	{"workspace_pin", ClassProject, "the workspace this project trusts and the identity acting for it there"},

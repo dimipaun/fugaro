@@ -67,6 +67,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
@@ -580,7 +581,7 @@ func reposStatusRowImageOf(ctx context.Context, lc *localcfg.Config, row reposVi
 			Problem: fmt.Sprintf("%s's image is not resolved: %s", pluginwire.Printable(row.Canonical), strings.Join(unresolved, "; ")),
 			Fix:     selfCommand() + " update in " + quoteWord(reposViewLocalNameOf(row.Canonical, row.Local.Key)) + "'s checkout re-resolves it, or fix the image_name: or needs: line the repository's fugaro.yaml names"}
 	}
-	problem := fmt.Sprintf("%s runs %s, chosen by the %s", pluginwire.Printable(row.Canonical), imageEntryWord(row), imageSourceWord(row.ImageSource))
+	problem := fmt.Sprintf("%s runs %s, chosen by the %s", pluginwire.Printable(row.Canonical), imageEntryWord(launchImageEntry(lc, row, reads)), imageSourceWord(row.ImageSource))
 	// Only a catalog entry a Fugaro build writes has a build record to read: a
 	// checkout: clone or shared job's own image is the installation's, and a
 	// repository's own image is `fugaro update`'s. Those are said and not
@@ -685,21 +686,26 @@ func (r *reposStatusReads) entrySlugs() []string {
 	return out
 }
 
+// launchImageEntry is the entry the launch names for this row's job, and the
+// one this row reports (F11): the row's own entry where the resolver gave it
+// one, and otherwise the answer the launch falls back to —
+// jobImageDefaultEntry, the catalog's marked default or the base entry —
+// because that is the job a run of this repository lands on (D4193, F10). A row
+// the resolver refused names no entry, and none is invented for it.
+func launchImageEntry(lc *localcfg.Config, row reposViewRepo, reads *reposStatusReads) string {
+	if row.ImageEntry != "" || row.ImageSource == reposViewImageUnresolved {
+		return row.ImageEntry
+	}
+	return jobImageDefaultEntry(reads.view.cat, catalog.Backend(lc.Backend()))
+}
+
 // imageEntryWord is the entry in a row's sentence: the catalog entry's name, or
-// the image the project or the installation provides where no entry is involved.
-func imageEntryWord(row reposViewRepo) string {
-	if row.ImageEntry != "" {
-		return "the project image catalog's entry " + pluginwire.Printable(row.ImageEntry)
+// the refusal where the resolver named none.
+func imageEntryWord(entry string) string {
+	if entry == "" {
+		return "no image this project can resolve"
 	}
-	switch row.ImageSource {
-	case reposViewImageRepo:
-		return "the image this project builds for it"
-	case reposViewImageBase:
-		return "the installation's base image"
-	case reposViewImageShared:
-		return "the shared dependency-layer image"
-	}
-	return "no image this project can resolve"
+	return "the project image catalog's entry " + pluginwire.Printable(entry)
 }
 
 // imageSourceWord names which answer chose the entry, in the words the resolver

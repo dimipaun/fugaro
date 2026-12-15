@@ -69,6 +69,9 @@ cmd	diagnose
 cmd	doctor
 cmd	engines
 cmd	engines list
+cmd	engines rm
+cmd	engines set
+cmd	engines use
 cmd	escalation
 cmd	escalation ls
 cmd	escalation show
@@ -383,7 +386,9 @@ flag	accounts rm	value		--profile
 flag	accounts switch	bool		--dry-run
 flag	accounts switch	bool	-h	--help
 flag	apply	bool		--json
+flag	apply	bool		--ours
 flag	apply	bool		--status
+flag	apply	bool		--theirs
 flag	apply	bool	-h	--help
 flag	apply	value		--config
 flag	apply	value		--project
@@ -546,6 +551,8 @@ flag	config layer	bool	-h	--help
 flag	config list	bool		--json
 flag	config list	bool	-h	--help
 flag	config publish	bool		--executable-changes
+flag	config publish	bool		--ours
+flag	config publish	bool		--theirs
 flag	config publish	bool	-h	--help
 flag	config publish	value		--config
 flag	config publish	value		--gcp-project
@@ -613,6 +620,24 @@ flag	engines list	value		--config
 flag	engines list	value		--gcp-project
 flag	engines list	value		--project
 flag	engines list	value		--region
+flag	engines rm	bool		--ask
+flag	engines rm	bool	-h	--help
+flag	engines rm	value		--config
+flag	engines rm	value		--project
+flag	engines set	bool		--ask
+flag	engines set	bool	-h	--help
+flag	engines set	value		--config
+flag	engines set	value		--craft
+flag	engines set	value		--description
+flag	engines set	value		--extends
+flag	engines set	value		--project
+flag	engines use	bool		--ask
+flag	engines use	bool	-h	--help
+flag	engines use	value		--area
+flag	engines use	value		--config
+flag	engines use	value		--name
+flag	engines use	value		--project
+flag	engines use	value		--repo
 flag	escalation	bool	-h	--help
 flag	escalation	bool	-v	--verbose
 flag	escalation ls	bool		--json
@@ -1510,6 +1535,7 @@ flag	setup	bool		--print-vars
 flag	setup	bool		--provision-batch
 flag	setup	bool		--publish-config
 flag	setup	bool		--repo
+flag	setup	bool		--wait
 flag	setup	bool	-h	--help
 flag	setup	value		--admin
 flag	setup	value		--alert-email
@@ -1580,6 +1606,7 @@ flag	update	bool		--print-vars
 flag	update	bool		--provision-batch
 flag	update	bool		--publish-config
 flag	update	bool		--repo
+flag	update	bool		--wait
 flag	update	bool	-h	--help
 flag	update	value		--admin
 flag	update	value		--alert-email

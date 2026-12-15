@@ -165,11 +165,7 @@ func CredentialsServiceServesProfile(lc *localcfg.Config, pr config.JobProfile) 
 		if entry.Provider != pr.Provider {
 			continue
 		}
-		canonical, err := projectpolicy.Canonical(entry.Provider, key)
-		if err != nil {
-			continue
-		}
-		if len(pr.AllowRepos) > 0 && !projectpolicy.AdmitRepo(pr.AllowRepos, canonical) {
+		if _, err := projectpolicy.Canonical(entry.Provider, key); err != nil {
 			continue
 		}
 		return true

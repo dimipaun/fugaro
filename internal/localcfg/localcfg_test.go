@@ -3496,3 +3496,15 @@ func TestReportsCommitNotInShared(t *testing.T) {
 		t.Error("Shared/MergeShared cleared the local block")
 	}
 }
+
+func TestConfigMirrorNotInShared(t *testing.T) {
+	c, err := Parse([]byte(sample + "config_mirror: {repo: acme/config}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string]*Config{"shared": c.Shared(), "merged": MergeShared(nil, c)} {
+		if got.ConfigMirror != nil {
+			t.Errorf("%s: config_mirror = %+v", name, got.ConfigMirror)
+		}
+	}
+}

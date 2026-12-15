@@ -1012,25 +1012,10 @@ func TestProjectJobOfAnotherProviderIsRefused(t *testing.T) {
 		gcp.ProfileJobName("standard", config.DefaultCatalogEntry), "may only tighten")
 }
 
-// The profile's own allow_repos is the list a shared job's admission adds to
-// the project's (design §4.1, plan task 3.3 step 4): a repository the profile
-// does not admit is refused on that profile, with the profile's list named, and
-// it is refused before any git credential exists and before any lease — so a
-// repository's own fugaro.yaml cannot widen its access by selecting a wider
-// profile, and the launch check stays advisory.
-//
-// Mutation (run, restored): drop the profile half and check the project's list
-// alone (AdmitRepo(p.AllowRepos, ...)). The first subtest's repository is on the
-// project's list, so only the profile's refusal stops it.
+// The project's allow_repos gates a project job: a repository it does not admit
+// is refused before any git credential exists and before any lease. The
+// profile's own list is not read (D4190), so no subtest depends on it.
 func TestRunnerRefusesSlugNotInProfileAllowList(t *testing.T) {
-	t.Run("the profile's own list", func(t *testing.T) {
-		job := projectJobOf()
-		job.profile = "restricted"
-		b := projectRun(t, job, "enforce", "50", projectPolicyNamed(job.profile, `["github/acme/*"]`, `["github/other/*"]`))
-		projectHost(t, b)
-		rec, err := b.run(t)
-		refusedAdmission(t, b, rec, err, "github/acme/app", "restricted", "github/other/*", "never widen")
-	})
 	t.Run("the project's list still gates a project job", func(t *testing.T) {
 		b := projectRun(t, projectJobOf(), "enforce", "50", projectPolicyFor(`["github/other/*"]`, ""))
 		projectHost(t, b)

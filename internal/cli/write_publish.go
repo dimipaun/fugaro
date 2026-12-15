@@ -134,6 +134,7 @@ func publishAfterWrite(ctx context.Context, cmd *cobra.Command, change afterWrit
 		return afterWriteOwed(lc, change, names)
 	}
 	defer unlock()
+	r.settlePublishedCatalog(context.Background(), lc)
 	spec, err := installOptions(o, lc)
 	if err != nil {
 		return afterWriteOwed(lc, change, names)

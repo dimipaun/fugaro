@@ -160,7 +160,7 @@ func runImageMapSet(cmd *cobra.Command, o cloudOptions, repo, entry string) erro
 	if err := userSave(cmd.OutOrStdout(), path, old, next); err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "the repository %s runs the catalog entry %s from now on: the mapping is in this machine's project config, and fugaro update publishes it (repo_images)\n",
+	fmt.Fprintf(cmd.OutOrStdout(), "the repository %s runs the catalog entry %s from now on: fugaro update publishes the mapping and deploys that entry's job (repo_images)\n",
 		pluginwire.Printable(key), pluginwire.Printable(entry))
 	return nil
 }
