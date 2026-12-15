@@ -55,6 +55,9 @@ Three independent modules, no edge between them; each ships alone.
 - **F24 (Gap).** Once D4240 and D4244 land, two comments are false: `internal/creds/leases.go` ("owed to C1.10") and `egressEntry` in `internal/runner/isolation.go` ("on a project job the environment carries no stamp"). The tasks that make them false fix them.
 - **F25 (Gap, reviewer's).** After D4240 frees ended runs' leases, every lease still held belongs to a live run, which renews it on every call. D4242 alone would let run B wait ten minutes, be refused again and repeat for as long as A works, spending B's job timeout where today it pauses. It needs a bound (D4247).
 
+- **F26 (Exists, settles U3).** The git proxy admits a pull-request create when its source branch equals the identity's `fb` claim (`checkPRCreate`), and `branchClaims` admits an earlier run's branch as `fb` ("the run inherited it"). A resumed run's task carries the paused run's branch, so its identity's `fb` is that branch and the create passes; `fpr` is not needed. No credentials-side change; C2 pins it with a test.
+- **F27 (Gap, settles U4).** A workspace scope keeps its leases in its own `StateStore` (`Workspace.State()`), while `forgetRun` writes the installation's database (`s.cfg.DB`), and `creds.CascadeState` has no delete on purpose. B2's release therefore covers the installation scope only, through an optional release capability the installation's store implements; a workspace scope's leases lapse on their TTL as today.
+
 ## Decisions
 
 | # | Question | Answer |
@@ -63,9 +66,10 @@ Three independent modules, no edge between them; each ships alone.
 | D4241 | How does a refusal name a lease hold? (F9, F10) | **Cause text only, no new reason** (2026-12-15, recommended). A lease-only hold is left out of the tried list, and the cause reads `claude: held by run <short id> until <time>`. No wire change. Declined: a `held` reason, until every reader tolerates an unknown one |
 | D4242 | What changes for a wait caused only by a lease? (F11) | **Wait in the job** (2026-12-15, recommended). A reset caused only by leases, no farther than the lease TTL, is waited out in the job whatever `wait_in_job` says. Defaults and published policies stay. Declined: raising the `wait_in_job` default (lengthens real usage-limit waits, misses installations that published a value) |
 | D4243 | What does a resume of a no-PR pause do? (F20, F22, F23) | **Resume from the branch and the stored task** (2026-12-15, recommended). `task.Validate` accepts `resumes` with `branch` and `previous_run` and no `pr`; the resumed run opens the pull request itself, as a first run does. Declined: relaunching as a new run (drops the checkpoint's work) and never pausing a run with no pull request (a transient wait then loses it) |
-| D4244 | Which profile jobs get the stamp, and under what names? (F1–F4) | **The name of the catalog entry whose image the job runs, under both names; both written empty only where the job runs the base image** (resolution, amended after review: F3). The per-account project jobs run the base image and get none |
+| D4244 | Which profile jobs get the stamp, and under what names? (F1–F4) | **The name of the catalog entry whose image the job runs, under both names; both written empty only where the job runs the base image** (resolution, amended after review: F3; the amended text confirmed by the owner 2026-12-15). The per-account project jobs run the base image and get none |
 | D4245 | Under what guards does the resident tick resume? (F16, F17) | **The same as `carry`** (resolution): the database clock, the budget switch and the caps, and a nil PR-state reader. A refusal is one warning line and the pass goes on |
 | D4246 | What does `watch` do for an overdue pause? (F21) | **Names it with the resume line** (resolution): one line saying the pause is past its resume time, and the command that fits it. `watch` stays read-only (D4182) |
+| D4248 | Does the lease release cover workspace scopes? (F27) | **No** (resolution): installation scope only; a workspace's leases lapse on the TTL as today, and a workspace that shows the symptom is its own follow-up |
 | D4247 | What bounds the in-job wait for a lease hold? (F25) | **Once per stage, then pause** (2026-12-15, recommended). The service remembers, in memory as `pauseBook` does, that it already answered a lease-only wait for this run and stage; the second pauses as today. A restart can allow one more wait, which is bounded. Declined: never waiting for a live holder, and waiting while the run's budget allows |
 
 ## Open tensions and items
@@ -85,6 +89,4 @@ Owner-run, none run (block 1240–1249):
 ## UNVERIFIED
 
 - U2. What `internal/watch/paused.go` prints for a paused row today. T-C5 reads it before it adds a line.
-- U3. Whether the forge proxy lets the identity of a resumed run with no pull request open one (its `fb` names an earlier run's branch and it has no `fpr`). T-C2 reads the proxy's rule first and raises a contract change request if it refuses.
-- U4. Whether the workspace credentials scope has leases to release the same way (`forgetRun` writes through `s.cfg.DB`). T-B2 reads `scope_workspace.go` first.
 - U5. That `concurrency_per_token` defaults to 1 and `pause.wait_in_job` to 5m on an installation that has published neither: taken from the issue and `projectpolicy.DefaultWaitInJob`; not read from a live policy.

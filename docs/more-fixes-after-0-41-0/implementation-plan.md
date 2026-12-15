@@ -7,6 +7,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4241: a lease hold is named in the cause, never as a new wire reason (B2).
 - D4242: a lease-only wait no longer than the lease TTL is waited out in the job (B2).
 - D4243: a pause with no pull request resumes from its branch and stored task (C1, C2, C3).
+- D4248: the lease release covers the installation scope only (B2).
 - D4247: a lease-only wait is waited out in the job once per stage, then the run pauses (B2).
 - D4244–D4246 are resolutions: A1, C4, C5. D4244 was amended after review: the stamp is the entry whose image the job runs, and empty only on the base image.
 
@@ -41,6 +42,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Depends on: none.
 - Commit: `infra: profile jobs carry their catalog entry's stamp (#5512)`
 - Reviewer tier: opus with an independent review (the agent's environment: F6).
+- Run as: a local agent (the owner, 2026-12-15): the plan goldens need terraform, jq and the google provider, which a cloud run may not have.
 
 #### A2: doctor names a catalog-backed profile job with no stamp
 - Acceptance: a profile job (`LabelEntry`) whose stamp keys are **absent** (deployed before A1) gets a warning saying its image's variables are dropped and the fix (`fugaro update`); a job whose keys are present and empty reads as an info line saying it runs the installation's base image; a stamped one reads as today; the base-image sentence is kept only for a job with no entry label.
@@ -69,7 +71,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### B2: the service frees ended runs' leases, names a lease hold and waits it out in the job
 - Acceptance: (1) on an `ExhaustedUntil` with `LeaseOnly`, the service reads each holder's outcome, drops the lease of every ended one and selects once more; the second selection's answer is the call's. (2) `/pause` drops the pausing run's own lease. (3) A lease-only hold is not added to `considered` (the cause's "tried:" tail and the log), and the cause reads `<credential>: held by run <short id> until <time>`; the wire's `Tried` list is unchanged. (4) `pauseAction` waits in the job when the wait is lease-only and no longer than the lease TTL, whatever `wait_in_job` is, once per run and stage (an in-memory record like `pauseBook`); the second lease-only wait in that stage is decided as today (pause, or the halts `pauseAction` already has). A usage-limit wait decides as before. (5) Only an "ended" answer drops a lease; a read error or a bad run id keeps it. The ended check is `Server.ticketRunEnded`, not a second scan. The stale comment in `internal/creds/leases.go` ("owed to C1.10") is corrected.
 - Files: `internal/credsvc/cascade.go`, `internal/credsvc/pause.go`, `internal/credsvc/why.go`, `internal/credsvc/leaserelease.go` (new), `internal/credsvc/cascade_lease_test.go` (new), `internal/credsvc/pause_lease_test.go` (new), `internal/creds/leases.go` (comment).
-- Interfaces: consumes B1's `LeaseOnly` and `Holders`, `Outcomes.OutcomeExists`, `forgetRun`'s lease path; produces the answer and the decision. Reads `scope_workspace.go` first (U4) and says in the PR whether a workspace scope needs the same.
+- Interfaces: consumes B1's `LeaseOnly` and `Holders`, `Outcomes.OutcomeExists`, `forgetRun`'s lease path; produces the answer and the decision. The release is the installation scope's only (F27, D4248): an optional release capability on the installation's store, which a workspace store does not implement.
 - Tests: `TestLeaseOfAFinishedRunDoesNotBlockTheNext`, `TestLeaseOfALiveRunIsKept`, `TestLeaseKeptWhenOutcomeUnreadable` (including a bad run id), `TestPauseRouteDropsTheRunsLease`, `TestHeldCauseNamesTheHolder`, `TestHeldCauseNamesNoValue`, `TestLeaseHoldNotInConsidered`, `TestLeaseWaitOncePerStage`, `TestLeaseWaitWithARenewingHolder`, `TestLeaseOnlyWaitUnderTheTTLWaitsInJob`, `TestLeaseOnlyWaitOverTheTTLPauses` (a hand-built lease: a real one is at most the TTL away), `TestUsageLimitWaitStillPauses`.
 - Command: `go test ./internal/credsvc/ -run 'TestLease|TestHeldCause|TestPauseRouteDrops|TestUsageLimitWait' -count=1`
 - Red step: `TestLeaseOfAFinishedRunDoesNotBlockTheNext` fails today: run B is refused until A's lease lapses.
@@ -91,10 +93,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### C2: a resumed run with no pull request continues from the branch and opens it
-- Acceptance: a run whose task has `resumes` and no `pr` restores the paused run's session, starts on the branch only when its head is the pause record's checkpoint (as `prepareResume` already requires), continues the resumed stage, and opens the pull request at its first push, as a first run does; checkpoints and the early draft stay off for it as they are for any follow-up. With a `pr` it behaves as today. The task first reads the forge proxy's rule for a resumed run's identity opening a pull request (U3) and raises a contract change request if it refuses. A resume that fails at bootstrap on an image that predates C1 leaves its grant spent (F23); the PR says so.
-- Files: `internal/runner/followup.go`, `internal/runner/runner.go`, `internal/runner/prflow.go`, `internal/runner/promote.go`, `internal/runner/resume_nopr_test.go` (new). `prepareResume` is in `session.go`; `r.follow` is read in about twenty runner files. A touch of `session.go`, `checkpoint.go`, `diffbase.go`, `handback_part.go`, `halt.go` or `refused.go` beyond a line each means the task is two: split it at that point.
+- Acceptance: a run whose task has `resumes` and no `pr` restores the paused run's session, starts on the branch only when its head is the pause record's checkpoint (as `prepareResume` already requires), continues the resumed stage, and opens the pull request at its first push, as a first run does; checkpoints and the early draft stay off for it as they are for any follow-up. With a `pr` it behaves as today. `TestResumeNoPRIdentityMayOpenItsPR` pins that the proxy admits the create from the inherited `fb` (F26). A resume that fails at bootstrap on an image that predates C1 leaves its grant spent (F23); the PR says so.
+- Files: `internal/runner/followup.go`, `internal/runner/runner.go`, `internal/runner/prflow.go`, `internal/runner/promote.go`, `internal/runner/resume_nopr_test.go` (new), `internal/gitproxy/rules_resume_test.go` (new). `prepareResume` is in `session.go`; `r.follow` is read in about twenty runner files. A touch of `session.go`, `checkpoint.go`, `diffbase.go`, `handback_part.go`, `halt.go` or `refused.go` beyond a line each means the task is two: split it at that point.
 - Interfaces: consumes C1's task shape and the pause record's `Checkpoint`.
-- Tests: `TestResumeNoPROpensItAtFirstPush`, `TestResumeNoPRStartsOnTheCheckpoint`, `TestResumeNoPRKeepsCheckpointsOff`, `TestResumeWithPRUnchanged`. Runner tests need a longer timeout: name them, never the package.
+- Tests: `TestResumeNoPROpensItAtFirstPush`, `TestResumeNoPRStartsOnTheCheckpoint`, `TestResumeNoPRKeepsCheckpointsOff`, `TestResumeNoPRIdentityMayOpenItsPR` (in `internal/gitproxy`, run with `go test ./internal/gitproxy/ -run TestResumeNoPR`), `TestResumeWithPRUnchanged`. Runner tests need a longer timeout: name them, never the package.
 - Command: `go test -timeout 20m ./internal/runner/ -run 'TestResumeNoPR|TestResumeWithPR' -count=1`
 - Red step: `TestResumeNoPROpensItAtFirstPush` fails today: the task is refused or the run assumes a pull request.
 - Depends on: C1 (the task must validate).

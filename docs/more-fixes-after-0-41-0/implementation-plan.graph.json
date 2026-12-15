@@ -114,7 +114,8 @@
      "internal/runner/runner.go",
      "internal/runner/prflow.go",
      "internal/runner/promote.go",
-     "internal/runner/resume_nopr_test.go"
+     "internal/runner/resume_nopr_test.go",
+     "internal/gitproxy/rules_resume_test.go"
     ]
    }
   },
