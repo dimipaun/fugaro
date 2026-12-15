@@ -57,27 +57,10 @@ func TestAccountsAddLeavesNothingToRun(t *testing.T) {
 		t.Errorf("the published profiles.standard.claude_accounts = %v, want team-a", pr.ClaudeAccounts)
 	}
 
-	// The job set: one job per (profile, provider, account), and this account's
-	// token mounted on that job and no other — the secretAccessor grant is the
-	// job's own secret_env, and the negative half is the one that matters.
-	jobs := r.projectJobs(t)
-	job, ok := jobs[gcp.ProjectJobName("standard", "github", "team-a")]
-	if !ok {
-		t.Fatalf("the job set has no standard/github/team-a: jobs = %v", slices.Sorted(maps.Keys(jobs)))
-	}
-	secret := config.ClaudeAccountSecret("team-a")
-	if got := job.SecretEnv[config.ReservedSecrets[config.ClaudeOAuthToken]]; got != secret {
-		t.Errorf("standard/github/team-a mounts %q as the Claude token, want %q", got, secret)
-	}
-	for name, j := range jobs {
-		if name == job.Job {
-			continue
-		}
-		for _, mounted := range j.SecretEnv {
-			if mounted == secret {
-				t.Errorf("job %s mounts %s too: one account's token rides on that account's job and no other", name, secret)
-			}
-		}
+	// The installation root composes no per-account job (J5d-b15), so the
+	// command leaves no job to deploy and none that mounts the token.
+	if jobs := r.projectJobs(t); len(jobs) != 0 {
+		t.Errorf("the command composed jobs %v: the installation declares no project job", slices.Sorted(maps.Keys(jobs)))
 	}
 
 	// The last line is the whole point of the command: it names the one thing
@@ -159,9 +142,9 @@ func TestAccountsAddPublishHoldsTheAdoptionGate(t *testing.T) {
 // command enters it too, so the assertion is that the two writes are the
 // account's own container and the bundle — never a repository's copy.
 //
-// The refused spellings are asserted with an EMPTY stdin: a store that reached
-// the read first would refuse the empty value instead, so the refusal naming
-// claude_accounts is the proof that the value was never read at all.
+// An account serves every repository (D4196), so no repository-scope store is
+// refused for naming one the account does not list; the writes above are the
+// whole of what the command stores.
 func TestAccountsAddStoresProjectWideAndNothingElse(t *testing.T) {
 	r := newAddRig(t)
 	writes := r.secretWrites(t)
@@ -183,25 +166,6 @@ func TestAccountsAddStoresProjectWideAndNothingElse(t *testing.T) {
 	// where a token may be sent, and nothing about the token.
 	if strings.Contains(readFileString(t, r.cfg), addToken()) {
 		t.Errorf("the local config carries the token's value:\n%s", readFileString(t, r.cfg))
-	}
-
-	// The account's own secret at repository scope, for a repository this
-	// account's allow_data_to does not name: refused before the value is read,
-	// so a repository copy of it cannot be written by hand either. The checkout
-	// is another repository's, which is what makes the repository resolvable —
-	// the refusal has to be the account rule's and not "no provider here".
-	dir := filepath.Join(t.TempDir(), "checkout-b")
-	gitCheckout(t, dir, checkoutYAML("github", "api-key", initProjectName, ""))
-	testutil.Git(t, dir, "remote", "add", "origin", "https://github.com/owner/repo-b.git")
-	testutil.Git(t, dir, "add", "fugaro.yaml")
-	testutil.Git(t, dir, "commit", "-q", "-m", "fugaro.yaml")
-	t.Chdir(dir)
-	_, _, err := executeStdin(t, "", "secrets", "set", config.ClaudeAccountSecret("team-a"), "--repo", "owner/repo-b")
-	if err == nil || !strings.Contains(err.Error(), "claude_accounts") {
-		t.Fatalf("secrets set %s --repo owner/repo-b: err = %v, want the refusal that names claude_accounts (an empty stdin proves the value was never read)", config.ClaudeAccountSecret("team-a"), err)
-	}
-	if len(writes.created) != 1 || len(writes.added) != 2 {
-		t.Errorf("the refused store wrote anyway: %v (created), %v (versions)", writes.created, writes.added)
 	}
 }
 
@@ -240,26 +204,8 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 		t.Errorf("the account line reads %q, and the rotation is version 2 of that secret", accountsAddRow(t, out, "account"))
 	}
 
-	// One job, and it mounts the account's secret and no other's.
-	jobs := r.projectJobs(t)
-	job, ok := jobs[gcp.ProjectJobName("standard", "github", "team-a")]
-	if !ok {
-		t.Fatalf("the job set has no standard/github/team-a after the rotation: jobs = %v", slices.Sorted(maps.Keys(jobs)))
-	}
-	secret := config.ClaudeAccountSecret("team-a")
-	if got := job.SecretEnv[config.ReservedSecrets[config.ClaudeOAuthToken]]; got != secret {
-		t.Errorf("standard/github/team-a mounts %q as the Claude token, want %q", got, secret)
-	}
-	mounting := 0
-	for _, j := range jobs {
-		for _, mounted := range j.SecretEnv {
-			if mounted == secret {
-				mounting++
-			}
-		}
-	}
-	if mounting != 1 {
-		t.Errorf("%d jobs mount %s, want exactly one: one account, one job", mounting, secret)
+	if jobs := r.projectJobs(t); len(jobs) != 0 {
+		t.Errorf("the rotation composed jobs %v: the installation declares no project job", slices.Sorted(maps.Keys(jobs)))
 	}
 
 	lc := r.addLocal(t)
@@ -723,8 +669,8 @@ func TestAccountsAddDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	r := newAddRig(t)
 	r.add(t, "team-a", "--repos", "owner/repo-a")
 	deployed := r.projectJobs(t)
-	if len(deployed) == 0 {
-		t.Fatalf("the first run deployed no job at all, so this test has no record to hold")
+	if len(deployed) != 0 {
+		t.Fatalf("the first run composed jobs %v: the installation declares no project job", slices.Sorted(maps.Keys(deployed)))
 	}
 
 	secondAppRepoInConfig(t, r.cfg)
@@ -772,8 +718,8 @@ func TestAccountsAddKeepsTheNewSharedJobsRow(t *testing.T) {
 	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
 
 	shared := credentialsTable(t, r, "shared_job_accounts")
-	if !credentialRow(shared, "team-a") {
-		t.Errorf("the shared job table has no row for team-a, the account this command just declared: %v\n%s%s", shared, out, errOut)
+	if credentialRow(shared, "team-a") {
+		t.Errorf("the shared job table has a row for team-a: no job is composed for it any more (J5d-b15): %v\n%s%s", shared, out, errOut)
 	}
 	if strings.Contains(out+errOut, "of retired jobs:") {
 		t.Errorf("the add reported a forgotten row: nothing on this door retires a job\n%s%s", out, errOut)
