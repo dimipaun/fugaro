@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-15 (US Eastern), read from `main` at `a21fc23731`.
+As of 2026-12-15 (US Eastern), read from `main` at `a23dc32658`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -42,8 +42,10 @@ As of 2026-12-15 (US Eastern), read from `main` at `a21fc23731`.
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
+| engines | 20/20 | owner Check 1180 (docs/engines); `TestNoMessageHandsOverAFollowedUpCommand` is red on `main`: `engines set` and `engines use` end with "next: fugaro update", so the fix is those commands' own chain, not an allowlist line; decisions D4120–D4139 |
 | failure-classes | not counted | owner Check 350 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
+| fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | forge-authorship-images | 23/23 | `checkout: shared` stays refused; owner-run A5 (Check 230, text only, not run); owner Checks 232, 234 and 235 text only, not run; B2 closed by the owner 2026-11-21 as superseded by the orchestrator's E8, not counted in the 23; the plan's State lines date from 2026-11-10; the image-setup overlap is C6 and C8's C8c — [reconciliation-image-setup.md](forge-authorship-images/reconciliation-image-setup.md) |
 | git-credentials-through-service | 38/38 | release 1 (G1 to G16b, G20, G20d, G25) shipped in 0.39.0; release 2 complete on `main`; follow-ups (not plan tasks): the G23 fix (#5354) and G23b (#5355), merged; owner-run Checks 1100, 1101 and 1102, not run; D3900 to D3910 answered; every task was a security path |
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 (run 2026-12-03: the estimate and the recorded figure disagree 2.9x; its section holds the reading) |
@@ -102,27 +104,26 @@ As of 2026-12-15 (US Eastern), read from `main` at `a21fc23731`.
 | Spec | Merged | Left |
 | --- | --- | --- |
 | credsrv-on-exhausted | 10/12 | plan merged (#5090); T3a, T3b and T3c merged (#5160, #5162, #5163); I1 not launched; D3850 to D3853 answered 2026-12-09; T6 (slice 2, `continue:<token>`) is deferred to 0.39.0 and waits on owner Check 1040 and open items O1, O2; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
-| engines | 17/20 | T9, T12 and E1 by plan edges, none live; a named set of models per craft, chosen per project, area, repository or `fugaro run --engine`, recorded and reported by engine; no escalation yet (D4121, not the recommendation); decisions D4120–D4139; all 20 approved by the owner 2026-12-12; owner Check 1180; docs/engines |
-| job-model | 54/68 | J5d-b (every caller moves off the four old job names; 21 tasks, b1 to b21, all approved by the owner 2026-12-12): b14a3 (b14a2 and b15 merged) and b16 by plan edges, b14b after b14a3, b17 to b21 after them; P3 waits on J5d-b21 and a release, P4 on P3 (approved 2026-12-07, a profile loses its provider, F31); J6b waits on edges; R-RS-claims, R-JOBNAME-default, R-RS-review-names and R-JOBNAME-old-names are conditional; owner-run Checks 980 and 981 (scripts merged, #4517); the switch waits on launcher-does-not-mint LM18, secrets-brokering's switch and model-credentials-routing release 2; it also carries repo-image-removal's R2 to R9 and model-credentials-routing's X6, X7 and X9; docs/job-model |
+| enrolment-after-0-41-0 | 6/7 | T8 (the credentials service's shared rows stop carrying the profile's list) not on `main`; all approved by the owner 2026-12-15; docs/enrolment-after-0-41-0 |
+| job-model | 57/68 | J5d-b (every caller moves off the four old job names; 21 tasks, b1 to b21, all approved by the owner 2026-12-12): b17 to b19 need no work (not counted); b20 (waits, owner 2026-12-15) and b21 after it; P3 waits on J5d-b21 and a release, P4 on P3 (approved 2026-12-07, a profile loses its provider, F31); J6b waits on edges; R-RS-claims, R-JOBNAME-default, R-RS-review-names and R-JOBNAME-old-names are conditional; owner-run Checks 980 and 981 (scripts merged, #4517); the switch waits on launcher-does-not-mint LM18, secrets-brokering's switch and model-credentials-routing release 2; it also carries repo-image-removal's R2 to R9 and model-credentials-routing's X6, X7 and X9; docs/job-model |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
+| retire-allow-data-to | 15/17 | M1a (the commands and flags that wrote the lists) not on `main`; S1 and S2 (docs, skills) after it; all approved by the owner 2026-12-15; docs/retire-allow-data-to |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| cache-fallback-warm | 0/11 | T1 (#5552), T2 (#5550) and T3 (#5551) in runs, T4 and T8 after T1, the rest by plan edges; a miss restores the entry's latest archive within a monthly (default) rollover period, and an optional `warm` seeds a miss and writes at once (amended by docs/fence-egress); decisions D3970–D3980; all 11 approved by the owner; docs/cache-fallback-warm |
-| catalog-downloads-mirror | 0/11 | T1 (#5556) and T2 (#5560) in runs, T3, T4, T7 and T11 after them, the rest by plan edges; a catalog entry's pinned downloads are copied once to `mirror/<alg>/<hex>` and reach the Dockerfile as the local image `fugaro-downloads`; decisions D4070–D4077; all 11 approved by the owner 2026-12-12; docs/catalog-downloads-mirror |
-| enrolment-after-0-41-0 | 0/7 | T1, T2 (#5563), T3 (#5565), T5 (#5562), T6 (#5566) and T8 in runs, T7 after T5 (there is no T4); spec #5557 merged; all approved by the owner 2026-12-15; docs/enrolment-after-0-41-0 |
-| fixes-after-0-41-0 | 8/10 | T3 and T9 by plan edges (T4 and T10 merged), none live; all 10 approved by the owner 2026-12-14; D4180–D4185 answered; owner Checks 1210 to 1212 (merged); docs/fixes-after-0-41-0 |
-| project-config-publishing | 0/25 | M0 (#5555), B1 (#5554) and M1 (#5553) in runs, M2, M3 and UL1 after them, the rest by plan edges; the whole project config is one bucket document, published by a key-level three-way merge, with a fail-fast update lease, `config history` and `rollback`; decisions D4090–D4105; all 25 approved by the owner 2026-12-12; owner Checks 1180 and 1181; docs/project-config-publishing |
+| cache-fallback-warm | 3/11 | T4 and T8 and the rest by plan edges; a miss restores the entry's latest archive within a monthly (default) rollover period, and an optional `warm` seeds a miss and writes at once (amended by docs/fence-egress); decisions D3970–D3980; all 11 approved by the owner; docs/cache-fallback-warm |
+| catalog-downloads-mirror | 2/11 | T3, T4, T7 and T11 and the rest by plan edges; a catalog entry's pinned downloads are copied once to `mirror/<alg>/<hex>` and reach the Dockerfile as the local image `fugaro-downloads`; decisions D4070–D4077; all 11 approved by the owner 2026-12-12; docs/catalog-downloads-mirror |
+| project-config-publishing | 17/25 | M5b, UL4, GM4 and K1 and the credentials read grant in a local agent; M5c, M5d, M6 and GM5 by plan edges; the whole project config is one bucket document, published by a key-level three-way merge, with a fail-fast update lease, `config history` and `rollback`; decisions D4090–D4105; all 25 approved by the owner 2026-12-12; owner Checks 1180 and 1181 (K1) and Check 1182 (the mirror); docs/project-config-publishing |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| retire-allow-data-to | reconciled and planned 2026-12-15 (#5567): accounts, providers and key credentials lose `allow_data_to` and serve every admitted repository; 11 tasks (A1, A2, A3, A5, A6, P1, D1, M2, M3, S1, S2), all approved by the owner 2026-12-15, not launched; docs/retire-allow-data-to |
+| repos-status-profile-jobs | reconciled and planned 2026-12-15 (#5623): the `repos status` row checks the profile jobs a launch would land on; 1 task (T1), approved by the owner 2026-12-15; docs/repos-status-profile-jobs |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
