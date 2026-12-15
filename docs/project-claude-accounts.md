@@ -212,9 +212,11 @@ narrows it (§4), and there is no `repos.<owner/name>.claude_accounts` key — a
 per-repository job is served by the same call-time rule as a shared one, so a repository that keeps
 its own job needs no entry to be admitted to an account.
 
-**The call-time rule (R1).** The credentials service decides a call from one published fact and
-reads no per-repository record: for a call about a repository, **an account is a candidate when
-the project's `allow_repos` admits the repository**. That closes the `fugaro project repos rm` gap —
+**The call-time rule (R1).** The credentials service decides a call from two published facts —
+the project's `allow_repos` and the account's derived list — and reads no per-repository record: for a
+call about a repository, **an account is a candidate when
+the project's `allow_repos` admits the repository**, and it serves every repository the project admits
+except one the derived list leaves out (a bare `*`, a wildcard provider or owner, or a concrete name nobody enrolled). That closes the `fugaro project repos rm` gap —
 a repository dropped there stops at once with no account edit. Pools and cascades filter their
 members by that predicate, and a call no account may serve halts `no_candidate_credentials`,
 naming the repository and the project's `allow_repos` that does not admit it.

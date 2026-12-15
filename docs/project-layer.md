@@ -38,7 +38,7 @@ the release a refusal for a node *ahead* of the binary quotes, never 0.8.0, the 
 ships in).
 Version 15 drops the account's `allow_repos` mirror: the account record states `allow_data_to`
 alone, and an account's reach is that member and nothing else ([no-repo-credential-tie/](no-repo-credential-tie/spec.md),
-D3800, R1). Since the account list was retired the member is derived at publish and lists the enrolled repositories and the qualifying `allow_repos` patterns, which is every repository the project admits except one an entry with a wildcard provider or owner names, with no version bump ([retire-allow-data-to/](retire-allow-data-to/spec.md), D4206). A node of the release behind still reads, because this release's decoder folds the
+D3800, R1). Since the account list was retired the member is derived at publish and lists the enrolled repositories and the qualifying `allow_repos` patterns, which is every repository the project admits except one named only by a bare `*`, an entry with a wildcard provider or owner, or a concrete name nobody enrolled, with no version bump ([retire-allow-data-to/](retire-allow-data-to/spec.md), D4206). A node of the release behind still reads, because this release's decoder folds the
 retired spelling into `allow_data_to` — an account's reach is not something a release may silently
 lose — and a credentials service of the release behind refuses a version 15 node by version, which
 is the lockstep `fugaro update` — the one command the upgrade is — closes in the same run.
