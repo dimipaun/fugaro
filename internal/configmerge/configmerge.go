@@ -54,8 +54,8 @@ type Conflict struct {
 	Base, Ours, Theirs string
 }
 
-// Key is the conflict's dotted path, the spelling a --ours=KEY flag uses.
-func (c Conflict) Key() string { return strings.Join(c.Path, ".") }
+// Key is the conflict's path in the spelling a --ours=KEY flag uses.
+func (c Conflict) Key() string { return keyString(c.Path) }
 
 // Result is a three-way merge's outcome: the merged document, and the
 // conflicts that keep it from being written as is.
@@ -86,8 +86,8 @@ type Change struct {
 	Base, Ours string
 }
 
-// Key is the change's dotted path.
-func (c Change) Key() string { return strings.Join(c.Path, ".") }
+// Key is the change's path, as Conflict.Key spells it.
+func (c Change) Key() string { return keyString(c.Path) }
 
 // Merge3 merges ours and theirs against base. All three documents are
 // required: a nil one is refused, never read as an absent side. A key changed
