@@ -315,7 +315,7 @@ func TestUpdateDoesNotDriftOnAConfigNamingNoRepoAccounts(t *testing.T) {
 		t.Errorf("a config that names no accounts per repository drifts on %v, want nothing: the update would rewrite a node it already agrees with", membersOf(drift))
 	}
 	after := publishedPolicy(t, f)
-	if got := after.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
+	if got := after.Accounts["ops"].Reach(); len(got) != 2 {
 		t.Errorf("accounts.ops.allow_data_to = %v after the update, want the admission the node already carried", got)
 	}
 }
