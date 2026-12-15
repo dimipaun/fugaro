@@ -394,6 +394,7 @@ flag	apply	bool		--theirs
 flag	apply	bool	-h	--help
 flag	apply	value		--config
 flag	apply	value		--project
+flag	apply	value	-m	--message
 flag	artifacts	bool	-h	--help
 flag	artifacts	bool	-v	--verbose
 flag	artifacts get	bool		--force
@@ -560,6 +561,7 @@ flag	config publish	value		--config
 flag	config publish	value		--gcp-project
 flag	config publish	value		--project
 flag	config publish	value		--region
+flag	config publish	value	-m	--message
 flag	config show	bool		--json
 flag	config show	bool		--offline
 flag	config show	bool	-h	--help

@@ -1,13 +1,19 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/configmerge"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // mergeAll is what a bare --ours or --theirs stores: no config key is spelled
@@ -37,12 +43,85 @@ func (s *mergeSide) Set(v string) error {
 	return nil
 }
 
-// mergeFlags are the publish commands' --ours and --theirs.
-type mergeFlags struct{ ours, theirs mergeSide }
+// mergeFlags are the publish commands' --ours and --theirs and --message.
+type mergeFlags struct {
+	ours, theirs mergeSide
+	message      string
+}
 
-// addMergeFlags registers --ours and --theirs on a command that publishes a
-// layer by merge.
+const publishMessageMax = 200
+
+type publishMessageKey struct{}
+
+// withPublishMessage carries a publish's --message to the writes that record
+// it as metadata.
+func withPublishMessage(ctx context.Context, msg string) context.Context {
+	return context.WithValue(ctx, publishMessageKey{}, msg)
+}
+
+// plainText reports a rune that must not reach another operator's terminal:
+// a control character or a Unicode line or paragraph separator.
+func plainText(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }
+
+// metadataValue is v, or "" when it is not printable UTF-8: an odd $USER or
+// hostname drops its own key rather than failing every publish.
+func metadataValue(v string) string {
+	if !utf8.ValidString(v) || strings.IndexFunc(v, plainText) >= 0 {
+		return ""
+	}
+	return v
+}
+
+// cleanPublishMessage is --message: one line of at most 200 characters.
+func cleanPublishMessage(m string) (string, error) {
+	m = strings.TrimSpace(m)
+	if strings.ContainsAny(m, "\r\n") {
+		return "", errors.New("--message is one line")
+	}
+	if !utf8.ValidString(m) || strings.IndexFunc(m, plainText) >= 0 {
+		return "", errors.New("--message is one line of printable text")
+	}
+	if utf8.RuneCountInString(m) > publishMessageMax {
+		return "", fmt.Errorf("--message is at most %d characters", publishMessageMax)
+	}
+	return m, nil
+}
+
+// publishContext is ctx with the metadata a publish records on the generation
+// it writes: who, from where, with which release, and why when given.
+func publishContext(ctx context.Context, lc *localcfg.Config) context.Context {
+	user := ""
+	if lc != nil {
+		user = lc.User
+	}
+	if user == "" {
+		user = os.Getenv("USER")
+	}
+	md := map[string]string{"fugaro-user": metadataValue(user), "fugaro-host": metadataValue(hostName()), "fugaro-version": metadataValue(Version)}
+	if m, _ := ctx.Value(publishMessageKey{}).(string); m != "" {
+		md["fugaro-message"] = m
+	}
+	for k, v := range md {
+		if v == "" {
+			delete(md, k)
+		}
+	}
+	return blobx.WithMetadata(ctx, md)
+}
+
+// context is ctx carrying --message, refused when it is not one bounded line.
+func (f *mergeFlags) context(ctx context.Context) (context.Context, error) {
+	m, err := cleanPublishMessage(f.message)
+	if err != nil {
+		return ctx, userErr("nothing was published: %v", err)
+	}
+	return withPublishMessage(ctx, m), nil
+}
+
+// addMergeFlags registers --ours, --theirs and --message on a command that
+// publishes a layer by merge.
 func addMergeFlags(cmd *cobra.Command, f *mergeFlags) {
+	cmd.Flags().StringVarP(&f.message, "message", "m", "", "a line saying why, kept with the published generation (at most 200 characters)")
 	for _, s := range []struct {
 		side  *mergeSide
 		name  string
