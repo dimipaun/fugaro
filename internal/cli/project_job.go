@@ -25,7 +25,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
-	"github.com/dimipaun/fugaro/internal/sharedjob"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/watch"
 )
@@ -359,61 +358,13 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	if !found || p == nil {
 		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
 	}
-	// The repository's provider, first, because it decides more than the job's
-	// provider axis now: a workflow that names no job profile runs on the
-	// default profile of its repository's provider (D2310, R8). That is the
-	// rule the runner's candidate logic answers with the same function
-	// (internal/runner's ProjectJobDefaultProfile), so the two cannot resolve
-	// one repository's workflow onto two profiles. A resolution of no profile
-	// — the policy defines no profile for this provider — is the choice of the
-	// per-repository job, which is what a project that has published none for
-	// its provider keeps giving, down to the request body (contract.md).
 	provider := e.repoProvider(spec.Repo, co)
-	profile := w.JobProfile
-	if profile == "" {
-		profile = runner.ProjectJobDefaultProfile(p, provider)
-	}
-	if profile == "" {
-		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
+	profile, entry, err := resolveProfileJob(e.lc, p, spec.Workflow, w, provider, spec.Repo)
+	if err != nil {
+		return nil, err
 	}
 	pr, err := p.ProfileFor(profile)
 	if err != nil {
-		// A profile the policy does not define is refused here, at the job
-		// decision, with the same words a workflow no profile names gets: an
-		// explicit selection the policy does not define would otherwise halt
-		// the run at the runner's own check (internal/runner's
-		// checkJobProfile, task 3.1), past the claim and the budget token.
-		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
-	}
-	// A project job serves exactly its profile's provider: the provider is an
-	// axis of the job's name, and the runner binds the run's slug — computed
-	// with the repository's own provider — against the job it runs on. A
-	// repository on another provider stays on its per-repository job, decided
-	// here before any claim is taken or budget token minted.
-	//
-	// And a profile of a provider no shared job serves is no job at all, so a
-	// repository that selects one — its provider agrees with the profile's, and
-	// the runner is content because the policy defines the profile — stays on
-	// its per-repository job too. internal/infra's ProjectJobs skips such a
-	// profile (a Bitbucket credential cannot be scoped to one project's
-	// repositories, the owner's ruling of 2026-10-15, so no shared job holds
-	// one), and sharedJobProvider is the one place both sides read that fact.
-	// Without it this launch computed the name of a job no installation has,
-	// spent the claim and the budget token, and had Cloud Run answer 404 — the
-	// backend's missing job — for a repository that is supposed to keep the job
-	// it has always had (design §4.5, D5 as amended; docs/project-layer.md).
-	if provider != pr.Provider || !sharedJobProvider(pr.Provider) {
-		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
-	}
-	// The repository must be admitted to the profile, not only to the
-	// project's allow_repos the launch gate checked (run_allowlist.go's
-	// profileAdmissionRefusal, the launcher's half of the profile admission
-	// the runner makes at run start). This is the first point at which the
-	// launcher knows which profile that is, and the profile's list can be the
-	// narrower of the two, so a repository whose own fugaro.yaml selects a
-	// profile it is not admitted to would otherwise reach Cloud Run, take the
-	// claim and mint the token, and stop only in the runner.
-	if err := profileAdmissionRefusal(p, profile, provider, spec.Repo); err != nil {
 		return nil, err
 	}
 	// The run's own credential, re-resolved over the layer the run itself
@@ -435,17 +386,93 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	if err != nil {
 		return nil, err
 	}
-	// The choice this launch is, spelled as the contract spells it: the
-	// repository as the project's own canonical name (never the slug, which
-	// names no provider), the workflow as fugaro.yaml writes it, and the
-	// profile the launch resolved. It is built where the launch has decided and
-	// not where it read the workflow, because a choice is the profile a launch
-	// landed on.
-	canonical, err := launchCanonical(provider, spec.Repo)
-	if err != nil {
-		return nil, err
+	// The job a switched installation deployed for this pair (J2b, F13), on
+	// Cloud Run's maximum timeout — so the run's own clock is its bound and the
+	// profile's class is no ceiling any run has to fit into (F7, F24). The name
+	// is the one derivation the installer deploys and the runner places a run
+	// with, and no side holds a second answer (TestLauncherRunnerInfraAgree). A
+	// workflow's total is never zero: a document that writes none is given the
+	// default three hours by config's own defaults, so no launch can bound an
+	// execution by the slack alone.
+	total := w.Timeouts.Total.Duration
+	return &launchProjectJob{
+		Name:       gcp.ProfileJobName(profile, entry),
+		ProfileJob: true,
+		Profile:    profile,
+		Entry:      entry,
+		Provider:   pr.Provider,
+		Account:    account,
+		Timeout:    total + backend.TaskTimeoutSlack,
+		RunTimeout: total,
+	}, nil
+}
+
+// resolveProfileJob is the pure half of the job decision: the profile a
+// workflow runs on, the catalog entry it runs there, and every refusal that
+// placement makes, with no credential read and no write. The launch and the
+// status row's job check both call it, so the row names the job a launch would
+// land on; gcp.ProfileJobName of the two results is that job's name.
+func resolveProfileJob(lc *localcfg.Config, p *projectpolicy.Policy, workflow string, w config.Workflow, provider, repo string) (profile, entry string, err error) {
+	// The repository's provider, first, because it decides more than the job's
+	// provider axis now: a workflow that names no job profile runs on the
+	// default profile of its repository's provider (D2310, R8). That is the
+	// rule the runner's candidate logic answers with the same function
+	// (internal/runner's ProjectJobDefaultProfile), so the two cannot resolve
+	// one repository's workflow onto two profiles. A resolution of no profile
+	// — the policy defines no profile for this provider — is the choice of the
+	// per-repository job, which is what a project that has published none for
+	// its provider keeps giving, down to the request body (contract.md).
+	profile = w.JobProfile
+	if profile == "" {
+		profile = runner.ProjectJobDefaultProfile(p, provider)
 	}
-	choice := sharedjob.JobChoice{Repo: canonical, Workflow: spec.Workflow, Profile: profile}
+	if profile == "" {
+		return "", "", noProfileJobRefusal(repo, workflow)
+	}
+	pr, err := p.ProfileFor(profile)
+	if err != nil {
+		// A profile the policy does not define is refused here, at the job
+		// decision, with the same words a workflow no profile names gets: an
+		// explicit selection the policy does not define would otherwise halt
+		// the run at the runner's own check (internal/runner's
+		// checkJobProfile, task 3.1), past the claim and the budget token.
+		return "", "", noProfileJobRefusal(repo, workflow)
+	}
+	// A project job serves exactly its profile's provider: the provider is an
+	// axis of the job's name, and the runner binds the run's slug — computed
+	// with the repository's own provider — against the job it runs on. A
+	// repository on another provider stays on its per-repository job, decided
+	// here before any claim is taken or budget token minted.
+	//
+	// And a profile of a provider no shared job serves is no job at all, so a
+	// repository that selects one — its provider agrees with the profile's, and
+	// the runner is content because the policy defines the profile — stays on
+	// its per-repository job too. internal/infra's ProjectJobs skips such a
+	// profile (a Bitbucket credential cannot be scoped to one project's
+	// repositories, the owner's ruling of 2026-10-15, so no shared job holds
+	// one), and sharedJobProvider is the one place both sides read that fact.
+	// Without it this launch computed the name of a job no installation has,
+	// spent the claim and the budget token, and had Cloud Run answer 404 — the
+	// backend's missing job — for a repository that is supposed to keep the job
+	// it has always had (design §4.5, D5 as amended; docs/project-layer.md).
+	if provider != pr.Provider || !sharedJobProvider(pr.Provider) {
+		return "", "", noProfileJobRefusal(repo, workflow)
+	}
+	// The repository must be admitted to the profile, not only to the
+	// project's allow_repos the launch gate checked (run_allowlist.go's
+	// profileAdmissionRefusal, the launcher's half of the profile admission
+	// the runner makes at run start). This is the first point at which the
+	// launcher knows which profile that is, and the profile's list can be the
+	// narrower of the two, so a repository whose own fugaro.yaml selects a
+	// profile it is not admitted to would otherwise reach Cloud Run, take the
+	// claim and mint the token, and stop only in the runner.
+	if err := profileAdmissionRefusal(p, profile, provider, repo); err != nil {
+		return "", "", err
+	}
+	canonical, err := launchCanonical(provider, repo)
+	if err != nil {
+		return "", "", err
+	}
 	// The catalog entry this launch's workflow runs, where the project's own
 	// mapping names one (IM7, F29). The mapping is what says the installation
 	// switched for THIS workflow: `fugaro update` records a workflow's entry
@@ -456,7 +483,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	// (projectpolicy), so a reader and a writer cannot disagree about which
 	// workflow a mapping belongs to; its only failure is the repository name
 	// launchCanonical just refused, so no refusal is owed here.
-	key, _ := projectpolicy.WorkflowImageKey(provider, spec.Repo, spec.Workflow)
+	key, _ := projectpolicy.WorkflowImageKey(provider, repo, workflow)
 	entry, switched := p.WorkflowImages[key]
 	if !switched {
 		// A workflow the mapping does not name is resolved here, the way the
@@ -476,34 +503,16 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		// (F9), so that one is named first — as the allow-list spells a
 		// repository, which is the canonical name.
 		if jobModelWorkflow(w) {
-			return nil, ownImageWorkflowRefusal(spec.Repo, spec.Workflow, canonical, namedInAllowRepos(p, canonical))
+			return "", "", ownImageWorkflowRefusal(repo, workflow, canonical, namedInAllowRepos(p, canonical))
 		}
-		req := jobImageRequest(e.lc, p, w, provider, spec.Repo)
+		req := jobImageRequest(lc, p, w, provider, repo)
 		resolved, _, err := jobImageEntry(req, jobImageDefaultEntry(req.Catalog, req.Backend))
 		if err != nil {
-			return nil, err
+			return "", "", err
 		}
 		entry = resolved
 	}
-	// The job a switched installation deployed for this pair (J2b, F13), on
-	// Cloud Run's maximum timeout — so the run's own clock is its bound and the
-	// profile's class is no ceiling any run has to fit into (F7, F24). The name
-	// is the one derivation the installer deploys and the runner places a run
-	// with, and no side holds a second answer (TestLauncherRunnerInfraAgree). A
-	// workflow's total is never zero: a document that writes none is given the
-	// default three hours by config's own defaults, so no launch can bound an
-	// execution by the slack alone.
-	total := w.Timeouts.Total.Duration
-	return &launchProjectJob{
-		Name:       gcp.ProfileJobName(choice.Profile, entry),
-		ProfileJob: true,
-		Profile:    choice.Profile,
-		Entry:      entry,
-		Provider:   pr.Provider,
-		Account:    account,
-		Timeout:    total + backend.TaskTimeoutSlack,
-		RunTimeout: total,
-	}, nil
+	return profile, entry, nil
 }
 
 // noProfileJobRefusal refuses a launch whose workflow this project's published
