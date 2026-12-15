@@ -1,0 +1,58 @@
+package creds
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func exhaustedBy(t *testing.T, st *fakeStore, cs ...Credential) *ExhaustedUntil {
+	t.Helper()
+	_, _, err := selector(st, noWindow()).Select(ctx, run, cs)
+	var eu *ExhaustedUntil
+	if !errors.As(err, &eu) {
+		t.Fatalf("selection = %v; want an ExhaustedUntil", err)
+	}
+	return eu
+}
+
+func TestLeaseOnlyWaitIsReported(t *testing.T) {
+	st := newFakeStore()
+	st.setLease(Run{Slug: run.Slug, ID: "other"}, Lease{Credential: a1.Name, Until: now.Add(10 * time.Minute)})
+	eu := exhaustedBy(t, st, a1)
+	if !eu.LeaseOnly {
+		t.Fatal("a credential held by a lease alone is not reported LeaseOnly")
+	}
+
+	// A usage-limit wait is not a lease wait, and carries no holders.
+	st = newFakeStore()
+	st.setMark(a1.Name, Mark{State: StateExhausted, Since: now, Until: now.Add(time.Hour)})
+	eu = exhaustedBy(t, st, a1)
+	if eu.LeaseOnly || eu.Holders != nil {
+		t.Fatalf("a mark-only wait = LeaseOnly %v, Holders %v; want the zero values", eu.LeaseOnly, eu.Holders)
+	}
+}
+
+func TestMarkAndLeaseIsNotLeaseOnly(t *testing.T) {
+	st := newFakeStore()
+	st.setMark(a1.Name, Mark{State: StateExhausted, Since: now, Until: now.Add(time.Hour)})
+	st.setLease(Run{Slug: run.Slug, ID: "other"}, Lease{Credential: a1.Name, Until: now.Add(10 * time.Minute)})
+	eu := exhaustedBy(t, st, a1)
+	if eu.LeaseOnly || eu.Holders != nil {
+		t.Fatalf("a mark and a lease = LeaseOnly %v, Holders %v; want the zero values", eu.LeaseOnly, eu.Holders)
+	}
+}
+
+func TestHoldersNamedForTheEarliestCredential(t *testing.T) {
+	st := newFakeStore()
+	st.setLease(Run{Slug: run.Slug, ID: "late"}, Lease{Credential: a2.Name, Until: now.Add(30 * time.Minute)})
+	st.setLease(Run{Slug: run.Slug, ID: "soon"}, Lease{Credential: a1.Name, Until: now.Add(5 * time.Minute)})
+	st.setLease(run, Lease{Credential: a1.Name, Until: now.Add(time.Minute)})
+	eu := exhaustedBy(t, st, a1, a2)
+	if !eu.LeaseOnly || eu.Earliest != a1.Name {
+		t.Fatalf("answer = %+v; want LeaseOnly on %s", eu, a1.Name)
+	}
+	if len(eu.Holders) != 1 || eu.Holders[0].Run != "soon" || eu.Holders[0].Slug != run.Slug {
+		t.Fatalf("Holders = %+v; want only run soon's lease on %s", eu.Holders, a1.Name)
+	}
+}
