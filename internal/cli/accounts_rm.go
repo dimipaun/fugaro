@@ -153,7 +153,6 @@ type accountsRmPlan struct {
 	// which is the state add's own --type refusal exists to keep out of the
 	// file (accounts_add.go).
 	typed bool
-	allow []string
 	// secretName is the secret this removal deletes, and secretID its full ID:
 	// the account's own claude-oauth-token-<name> for an account whose value is
 	// a Claude token, and the credential's derived credential-<name>-key for a
@@ -372,7 +371,6 @@ func accountsRmResolve(path string, lc *localcfg.Config, name, want string, old 
 		profile:    want,
 		entry:      want != "",
 		typed:      accountsRmTyped(lc, name),
-		allow:      slices.Clone(lc.ClaudeAccounts[name].AllowDataTo),
 		secretName: valueSecret,
 		secretID:   gcp.ProjectSecretID(lc.Name, valueSecret),
 	}
@@ -1112,8 +1110,8 @@ func accountsRmWhat(plan accountsRmPlan) string {
 				pluginwire.Printable(plan.profile), pluginwire.Printable(plan.name)))
 		return strings.Join(parts, "; ")
 	}
-	parts = append(parts, fmt.Sprintf("remove claude_accounts.%s (its allow_data_to was [%s])",
-		pluginwire.Printable(plan.name), strings.Join(plan.allow, ", ")))
+	parts = append(parts, fmt.Sprintf("remove claude_accounts.%s",
+		pluginwire.Printable(plan.name)))
 	if plan.typed {
 		parts = append(parts, fmt.Sprintf("remove credentials.%s (the typed entry the account was declared with)",
 			pluginwire.Printable(plan.name)))
@@ -1267,8 +1265,8 @@ func accountsRmConverge(ctx context.Context, cmd *cobra.Command, lc *localcfg.Co
 	// write announced: the derivation is what the publish would write, and a
 	// block that claimed the node had dropped the account without reading it
 	// would be the one sentence this command may not print.
-	allow, carried, why := accountsRmNode(ctx, lc, plan.name)
-	accountsRmReport(cmd, stages, plan, secret, allow, carried, why)
+	carried, why := accountsRmNode(ctx, lc, plan.name)
+	accountsRmReport(cmd, stages, plan, secret, carried, why)
 	return chainSettle(cmd, lc, path, queued, names, stages)
 }
 
@@ -1283,32 +1281,27 @@ func accountsRmChanges() []apply.Change {
 }
 
 // accountsRmNode reads accounts.<name> back off the published node. It is
-// add's reader's twin and not add's own (accountsAddNodeAccount): add asks what
-// the node carries, while a removal needs the fact that the node no longer
-// carries the account, which an empty list cannot say — so carried is answered
-// beside the list. why says why the node could not be read, and is "" when it
-// was.
-func accountsRmNode(ctx context.Context, lc *localcfg.Config, name string) (allow []string, carried bool, why string) {
+// add's reader's twin and not add's own (accountsAddNodeAccount): a removal
+// needs the fact that the node no longer carries the account. why says why the
+// node could not be read, and is "" when it was.
+func accountsRmNode(ctx context.Context, lc *localcfg.Config, name string) (carried bool, why string) {
 	_, db, err := budgetDBFor(ctx, lc)
 	if err != nil {
-		return nil, false, oneLine(err.Error())
+		return false, oneLine(err.Error())
 	}
 	_, found, raw, err := readPolicyNode(ctx, db, lc)
 	switch {
 	case err != nil:
-		return nil, false, oneLine(err.Error())
+		return false, oneLine(err.Error())
 	case !found:
-		return nil, false, "nothing is published at " + projectpolicy.PathShared()
+		return false, "nothing is published at " + projectpolicy.PathShared()
 	}
 	p, err := publishedPolicyOf(raw, found)
 	if err != nil {
-		return nil, false, oneLine(err.Error())
+		return false, oneLine(err.Error())
 	}
-	acc, ok := p.Accounts[name]
-	if !ok {
-		return nil, false, ""
-	}
-	return acc.Reach(), true, ""
+	_, ok := p.Accounts[name]
+	return ok, ""
 }
 
 // accountsRmReport is the command's answer: one block naming what each step
@@ -1319,7 +1312,7 @@ func accountsRmNode(ctx context.Context, lc *localcfg.Config, name string) (allo
 // rather than a silent "gone" — and the two states that would mean the removal
 // did not reach the installation (a node that still carries the account, a node
 // the reader could not reach) are named as what they are.
-func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult, plan accountsRmPlan, secret string, allow []string, carried bool, why string) {
+func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult, plan accountsRmPlan, secret string, carried bool, why string) {
 	w := cmd.OutOrStdout()
 	row := func(label, value, rest string) {
 		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
@@ -1328,7 +1321,7 @@ func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult
 		row("profile", plan.profile, "profiles."+pluginwire.Printable(plan.profile)+".claude_accounts -= "+pluginwire.Printable(plan.name))
 	}
 	if plan.drop {
-		gone := "claude_accounts." + pluginwire.Printable(plan.name) + " removed, its allow_data_to was [" + strings.Join(plan.allow, ", ") + "]"
+		gone := "claude_accounts." + pluginwire.Printable(plan.name) + " removed"
 		if plan.typed {
 			gone += ", and credentials." + pluginwire.Printable(plan.name) + " with it"
 		}
@@ -1345,7 +1338,7 @@ func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult
 		// is the one row a reader checks for whether the credential is gone.
 		row("secret", plan.name, plan.secretName+" kept, not deleted: "+accountsAddProfiles(plan.rest)+" still serves the account, so its value is untouched")
 	}
-	row("publish", "policy node", accountsRmPublishLine(plan, stages[initflow.Policy], allow, carried, why))
+	row("publish", "policy node", accountsRmPublishLine(plan, stages[initflow.Policy], carried, why))
 	fmt.Fprintln(w, accountsRmLastLine(plan))
 }
 
@@ -1353,7 +1346,7 @@ func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult
 // account, read back from the node: gone, still carried (which no publish of
 // the config this command wrote should have left), or unread in the reader's
 // own words.
-func accountsRmPublishLine(plan accountsRmPlan, st initflow.StageResult, allow []string, carried bool, why string) string {
+func accountsRmPublishLine(plan accountsRmPlan, st initflow.StageResult, carried bool, why string) string {
 	if st.State == initflow.Skipped {
 		return "skipped: " + oneLine(st.Detail)
 	}
@@ -1361,11 +1354,11 @@ func accountsRmPublishLine(plan accountsRmPlan, st initflow.StageResult, allow [
 	case why != "":
 		return "not read: " + why
 	case plan.drop && carried:
-		return "the node still carries accounts." + pluginwire.Printable(plan.name) + ".allow_data_to = [" + strings.Join(allow, ", ") + "], and a publish of the config this wrote should have dropped it: run `fugaro update`"
+		return "the node still carries accounts." + pluginwire.Printable(plan.name) + ", and a publish of the config this wrote should have dropped it: run `fugaro update`"
 	case plan.drop:
 		return "accounts." + pluginwire.Printable(plan.name) + " is gone from " + projectpolicy.PathShared()
 	case carried:
-		return "accounts." + pluginwire.Printable(plan.name) + ".allow_data_to = [" + strings.Join(allow, ", ") + "] (still served by " + accountsAddProfiles(plan.rest) + ")"
+		return "accounts." + pluginwire.Printable(plan.name) + " stays (still served by " + accountsAddProfiles(plan.rest) + ")"
 	}
 	return "accounts." + pluginwire.Printable(plan.name) + " is gone from the node while " + accountsAddProfiles(plan.rest) + " still lists it: run `fugaro update`"
 }
@@ -1377,7 +1370,7 @@ func accountsRmPublishLine(plan accountsRmPlan, st initflow.StageResult, allow [
 // until the token expires or they revoke it there.
 func accountsRmLastLine(plan accountsRmPlan) string {
 	if !plan.drop {
-		return fmt.Sprintf("Nothing else to run: %s no longer serves %s; %s still does, and the account's secret and its allow_data_to are untouched.\n",
+		return fmt.Sprintf("Nothing else to run: %s no longer serves %s; %s still does, and the account's secret is untouched.\n",
 			pluginwire.Printable(plan.profile), pluginwire.Printable(plan.name), accountsAddProfiles(plan.rest))
 	}
 	return fmt.Sprintf("Nothing else to run: %s is gone from this installation (the token is not revoked at the provider).\n",

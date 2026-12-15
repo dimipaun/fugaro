@@ -25,6 +25,7 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -444,6 +445,27 @@ func credentialsDatabase(ctx context.Context, url string, ts oauth2.TokenSource)
 	return rtdb.New(url, rtdb.Auth{Source: ts})
 }
 
+// openConfigObjectsFn is a seam: the default opens the runs bucket with the
+// service's own credentials, which a hermetic test has none of.
+var openConfigObjectsFn = func(ctx context.Context, bucket string) (credsvc.ConfigObjectReader, error) {
+	return blobx.Open(ctx, "gs://"+bucket)
+}
+
+func openConfigObjects(ctx context.Context, bucket string, errw io.Writer) credsvc.ConfigObjectReader {
+	if !gcp.ValidBucketName(bucket) {
+		if bucket != "" {
+			fmt.Fprintln(errw, "config-mirror: the runs bucket name is not a bucket name, so the act answers 503")
+		}
+		return nil
+	}
+	r, err := openConfigObjectsFn(ctx, bucket)
+	if err != nil {
+		fmt.Fprintln(errw, "config-mirror: the runs bucket did not open, so the act answers 503:", err)
+		return nil
+	}
+	return r
+}
+
 // credentialsServiceConfig builds the service's configuration out of the
 // deployment's environment, and it is the whole of this task's wiring.
 //
@@ -850,6 +872,9 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// own account's, read from the metadata server on each call
 		// (Server.storageRoot), and it never leaves the process.
 		RunsBucket: runsBucket,
+		// Unset bucket, or one that does not open: nil, so the config-mirror
+		// act answers 503 and nothing is read.
+		ConfigObjects: openConfigObjects(ctx, runsBucket, errw),
 		// Every audited act goes to the process's log, which is the stream
 		// Cloud Logging reads; the one auditor that redacts is built inside
 		// NewServer (NewProbeAuditor arms it with this service's loader).

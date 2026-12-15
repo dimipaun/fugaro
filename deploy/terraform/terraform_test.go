@@ -5836,12 +5836,12 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 			continue
 		}
 		conditioned++
-		if blk.name != "google_project_iam_member.credentials_prefix_accessor" && blk.name != runRootsGrant {
+		if blk.name != "google_project_iam_member.credentials_prefix_accessor" && blk.name != runRootsGrant && blk.name != "google_storage_bucket_iam_member.credentials_config" {
 			t.Errorf("%s: %s carries a condition block. The two this file is allowed are the dynamic class's prefix accessor (D1931) and the storage token route's runs bucket grant (RS3, D3613); Q6's bundle grant holds one unconditioned accessor on one container, and the account's precondition is a lifecycle block rather than an IAM condition:\n%s", path, blk.name, squash(blk.body))
 		}
 	}
-	if conditioned != 2 {
-		t.Errorf("%s: %d resources carry a condition block, want exactly two — credentials_prefix_accessor, the fence's reader half (D1931), and credentials_runs, the storage token route's four run roots (RS3, D3613)", path, conditioned)
+	if conditioned != 3 {
+		t.Errorf("%s: %d resources carry a condition block, want exactly three — credentials_prefix_accessor (D1931), credentials_runs (RS3, D3613) and credentials_config, the read-only config documents grant (TestCredentialsServiceConfigReadIsTwoObjectsReadOnly)", path, conditioned)
 	}
 
 	// Every resource in the file is gated on the one boolean, which is what the
@@ -6378,6 +6378,47 @@ func TestCredentialsServiceRunsGrantIsTheFourRoots(t *testing.T) {
 	// a run's records and cannot write them.
 	if !strings.Contains(g[1], `role   = "roles/storage.objectAdmin"`) {
 		t.Errorf("%s: credentials_runs is not roles/storage.objectAdmin, and a boundary token can reach no further than its subject (D3613):\n%s", path, squash(g[1]))
+	}
+}
+
+// TestCredentialsServiceConfigReadIsTwoObjectsReadOnly pins the account's second
+// runs-bucket grant: objectViewer under exactly two object names of fugaro/, by
+// equality, so no prefix, no list half, no write and no sibling (managed.json
+// and the delete list live beside them).
+func TestCredentialsServiceConfigReadIsTwoObjectsReadOnly(t *testing.T) {
+	b, err := os.ReadFile("gcp/modules/installation/credentials.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := stripComments(string(b))
+	m := regexp.MustCompile(`(?m)^\s*credentials_config_condition\s*=\s*"(.*)"\s*$`).FindStringSubmatch(code)
+	if m == nil {
+		t.Fatal("credentials.tf no longer declares the local credentials_config_condition")
+	}
+	pre := `resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/`
+	want := pre + `project-layer.yaml\" || ` + pre + `project-config.yaml\"`
+	// Go's builder is what the cover check compares a plan against: the two must be one string.
+	hcl := strings.NewReplacer(`\"`, `"`, "${var.runs_bucket}", "B").Replace(m[1])
+	if got := tf.CredentialsConfigCondition("B"); got != hcl {
+		t.Errorf("tf.CredentialsConfigCondition = %s, credentials.tf says %s", got, hcl)
+	}
+	if m[1] != want {
+		t.Errorf("credentials_config_condition = %s\nwant exactly the two config documents by name:\n%s", m[1], want)
+	}
+	g := regexp.MustCompile(`(?s)resource\s+"google_storage_bucket_iam_member"\s+"credentials_config"\s*\{(.*?)\n\}`).FindStringSubmatch(code)
+	if g == nil {
+		t.Fatal("credentials.tf no longer declares google_storage_bucket_iam_member.credentials_config")
+	}
+	body := squash(g[1])
+	for _, need := range []string{`role = "roles/storage.objectViewer"`, `member = google_service_account.credentials[0].member`, `expression = local.credentials_config_condition`} {
+		if !strings.Contains(body, need) {
+			t.Errorf("credentials_config lacks %q, so it is not the read-only grant this test pins:\n%s", need, body)
+		}
+	}
+	for _, bad := range []string{"objectAdmin", "objectUser", "objectCreator", "startsWith", "objectListPrefix"} {
+		if strings.Contains(body, bad) || strings.Contains(m[1], bad) {
+			t.Errorf("the config read names %q: it is get on two objects and never a write, a prefix or a listing", bad)
+		}
 	}
 }
 

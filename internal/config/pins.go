@@ -406,7 +406,7 @@ func craftRouteProblems(crafts []CraftModel, rt *Routing, providers map[string]M
 				continue
 			}
 			if route, sent, ok := RoutingClaudeFor(sw, c.Model, providers); !ok || route == RouteDirect || sent == c.Model {
-				ps = append(ps, Problem{Path: c.craftPath(), Message: fmt.Sprintf("%s is named by the routing switch and this configuration cannot resolve its route: the switch routes nothing rather than sending the call direct, so a run on it halts in bootstrap — name a route entry that claims the model with allow_data_to written, or remove the ID from the switch's list (D1b)", CodeSpan(c.Model))})
+				ps = append(ps, Problem{Path: c.craftPath(), Message: fmt.Sprintf("%s is named by the routing switch and this configuration cannot resolve its route: the switch routes nothing rather than sending the call direct, so a run on it halts in bootstrap — name a route entry that claims the model, or remove the ID from the switch's list (D1b)", CodeSpan(c.Model))})
 			}
 			continue
 		}

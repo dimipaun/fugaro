@@ -7,14 +7,12 @@ cmd	accounts add
 cmd	accounts alias
 cmd	accounts alias rm
 cmd	accounts alias set
-cmd	accounts allow
 cmd	accounts cascade
 cmd	accounts cascade set
 cmd	accounts clear
 cmd	accounts craft
 cmd	accounts craft rm
 cmd	accounts craft set
-cmd	accounts deny
 cmd	accounts grade
 cmd	accounts grade set
 cmd	accounts ls
@@ -300,13 +298,11 @@ flag	accounts add	bool		--personal
 flag	accounts add	bool	-h	--help
 flag	accounts add	value		--pool
 flag	accounts add	value		--profile
-flag	accounts add	value		--repos
 flag	accounts add	value		--type
 flag	accounts alias	bool	-h	--help
 flag	accounts alias	bool	-v	--verbose
 flag	accounts alias rm	bool	-h	--help
 flag	accounts alias set	bool	-h	--help
-flag	accounts allow	bool	-h	--help
 flag	accounts cascade	bool	-h	--help
 flag	accounts cascade	bool	-v	--verbose
 flag	accounts cascade set	bool		--stop-after-exhaustion-per-window
@@ -327,7 +323,6 @@ flag	accounts craft rm	value		--layer
 flag	accounts craft set	bool	-h	--help
 flag	accounts craft set	value		--access
 flag	accounts craft set	value		--layer
-flag	accounts deny	bool	-h	--help
 flag	accounts grade	bool	-h	--help
 flag	accounts grade	bool	-v	--verbose
 flag	accounts grade set	bool	-h	--help
@@ -370,7 +365,6 @@ flag	accounts pool ls	value		--config
 flag	accounts pool ls	value		--gcp-project
 flag	accounts pool ls	value		--project
 flag	accounts pool ls	value		--region
-flag	accounts pool ls	value		--repo
 flag	accounts pool rm	bool	-h	--help
 flag	accounts pool rm	value		--layer
 flag	accounts pool rm-member	bool		--json
@@ -916,7 +910,6 @@ flag	models provider rm	bool	-h	--help
 flag	models provider rm	value		--layer
 flag	models provider set	bool		--require-zdr
 flag	models provider set	bool	-h	--help
-flag	models provider set	value		--allow-data-to
 flag	models provider set	value		--auth
 flag	models provider set	value		--base-url
 flag	models provider set	value		--kind
