@@ -125,12 +125,7 @@ func (r *run) verifiedHead(ctx context.Context) (string, bool) {
 		r.d.Log.Warn("reading HEAD for the early pull request failed", "err", r.redact(err.Error()))
 		return "", false
 	}
-	records, err := verify.Records(r.d.StateDir)
-	if err != nil {
-		r.d.Log.Warn("reading verify records for the early pull request failed", "err", r.redact(err.Error()))
-		return "", false
-	}
-	if t := latestVerifiedTest(records, sha); t != nil && t.Passed {
+	if t := latestVerifiedTest(r.runnerVerifyRecords(), sha, r.frozenBase()); t != nil && t.Passed {
 		return sha, true
 	}
 	return sha, false
@@ -1246,7 +1241,7 @@ func (r *run) runningSection(stage string, during bool) string {
 		head = "**Halted**"
 	case r.follow != nil:
 		head = "**Follow-up running**"
-	case r.rec.PushedHead != "" && !pushedVerified(records, r.rec.PushedHead):
+	case r.rec.PushedHead != "" && !pushedVerified(records, r.rec.PushedHead, r.frozenBase()):
 		head = "**Running: work in progress, not verified**"
 	}
 	what := fmt.Sprintf("after stage `%s`", inlineText(stage))
@@ -1264,8 +1259,8 @@ func (r *run) runningSection(stage string, during bool) string {
 }
 
 // pushedVerified reports whether sha has a passing test on a clean tree.
-func pushedVerified(records []verify.Record, sha string) bool {
-	t := runnerVerifiedTest(records, sha)
+func pushedVerified(records []verify.Record, sha, base string) bool {
+	t := runnerVerifiedTest(records, sha, base)
 	return t != nil && t.Passed
 }
 
@@ -1276,7 +1271,7 @@ func (r *run) pushedPart(records []verify.Record) string {
 	if sha == "" || r.follow != nil {
 		return ""
 	}
-	if pushedVerified(records, sha) {
+	if pushedVerified(records, sha, r.frozenBase()) {
 		return fmt.Sprintf("branch at `%s`: verified", shortGitHead(sha))
 	}
 	return fmt.Sprintf("branch at `%s`: not verified", shortGitHead(sha))

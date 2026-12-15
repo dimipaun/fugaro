@@ -15,8 +15,6 @@ package infra
 // owner's to change (O7: retiring the flip list is not this release's).
 
 import (
-	"slices"
-
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/routing"
@@ -196,22 +194,17 @@ func (c *repoCtx) reachesVertex() bool {
 	return true
 }
 
-// ChainSourceServes reports whether a source may serve repo: its own admit list
-// for the kinds that carry one, and true for the two pool kinds, whose
-// admissions are walked at the call (ChainPlanFor).
+// ChainSourceServes reports whether a source may serve repo. Every source does:
+// the project's allow_repos gates a repository in the credentials service and
+// at launch, and a source's own admit list is ignored (D4209).
 //
 // It is exported because the launch reads it too: the sources a run's grant
 // asks for are the ones that may serve its repository (internal/cli's
 // chainGrantSources), and a second spelling of the admission rule there would
 // be a grant that asked for a source the plan itself refuses — or, drifting the
 // other way, one that left out a source the container is told about.
-func ChainSourceServes(s routing.Source, repo string) bool {
-	switch s.Kind {
-	case routing.KindLauncherPool, routing.KindPool:
-		return true
-	default:
-		return slices.Contains(s.Admit, repo)
-	}
+func ChainSourceServes(_ routing.Source, _ string) bool {
+	return true
 }
 
 // chainSourceReachesVertex reports whether a source of the chain is Vertex: the

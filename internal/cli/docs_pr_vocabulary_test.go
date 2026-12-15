@@ -86,7 +86,7 @@ var prVocabularyCopies = []struct {
 		"never on a security path without the person's explicit word (the `landing` skill)",
 	}},
 	{"plugin/skills/working/SKILL.md", []string{
-		"**The state of a pull request.**",
+		"**The state of an open pull request.**",
 		"Five words name it, and use them when you report on a pull request",
 		"**live** when a run is going on it",
 		"**paused** when a run suspended itself on it and the orchestrator will resume it at a named time",
@@ -195,7 +195,7 @@ func TestDocsPullRequestVocabularyIsOneVocabulary(t *testing.T) {
 	// at working's paragraph for the definitions: a pointer to a paragraph
 	// nobody wrote is worse than no pointer, so both ends are pinned.
 	if p := flattenDoc(readDoc(t, "plugin/skills/parallelism/SKILL.md")); strings.Contains(p, "that skill's own paragraph defines") {
-		if !strings.Contains(flattenDoc(readDoc(t, "plugin/skills/working/SKILL.md")), "**The state of a pull request.**") {
+		if !strings.Contains(flattenDoc(readDoc(t, "plugin/skills/working/SKILL.md")), "**The state of an open pull request.**") {
 			t.Error("plugin/skills/parallelism/SKILL.md points a planner at the working skill's own paragraph for the five words, and plugin/skills/working/SKILL.md has no such paragraph: the one sentence a batch planner reads for them is a dead end")
 		}
 	}
