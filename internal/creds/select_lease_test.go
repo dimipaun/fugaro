@@ -48,6 +48,7 @@ func TestHoldersNamedForTheEarliestCredential(t *testing.T) {
 	st.setLease(Run{Slug: run.Slug, ID: "late"}, Lease{Credential: a2.Name, Until: now.Add(30 * time.Minute)})
 	st.setLease(Run{Slug: run.Slug, ID: "soon"}, Lease{Credential: a1.Name, Until: now.Add(5 * time.Minute)})
 	st.setLease(run, Lease{Credential: a1.Name, Until: now.Add(time.Minute)})
+	st.setLease(Run{Slug: run.Slug, ID: "lapsed"}, Lease{Credential: a1.Name, Until: now.Add(-time.Minute)})
 	eu := exhaustedBy(t, st, a1, a2)
 	if !eu.LeaseOnly || eu.Earliest != a1.Name {
 		t.Fatalf("answer = %+v; want LeaseOnly on %s", eu, a1.Name)
