@@ -127,6 +127,11 @@ type Config struct {
 	// record, beside the policy stage's PolicyGeneration: one record per
 	// stage that publishes, and neither is wire.
 	LayerGeneration string `yaml:"layer_generation,omitempty"`
+	// ProjectConfigGeneration is the generation of the project document
+	// (fugaro/project-config.yaml) this machine last published or pulled: the
+	// base a publish merges against (R1). It is personal, a key this binary
+	// writes and reads.
+	ProjectConfigGeneration string `yaml:"project_config_generation,omitempty"`
 	// RigorPending is the wizard's rigor answer (task W of
 	// docs/rigor-command/implementation-plan.md; D900) while it is still to be
 	// written into the project layer: the mode a person typed at the question

@@ -257,6 +257,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"layer.project", labelFile, "the project layer file's project name: the layer is published from a file a person writes, and no command sets it"},
 	{"layer.version", labelFile, "the project layer file's own version: the layer is published from a file a person writes, and no command sets it"},
 	{"layer_generation", labelPlumbing, "the layer stage writes it as it publishes: how many times the project layer file has been published (`fugaro update`, `fugaro config publish`)"},
+	{"project_config_generation", labelPlumbing, "the project config publish writes it: the generation of the project document this machine last published or pulled (`fugaro apply`, `fugaro update`)"},
 	{"policy_generation", labelPlumbing, "the policy stage writes it as it publishes: the generation of the policy node the installation has published (`fugaro update`)"},
 }
 

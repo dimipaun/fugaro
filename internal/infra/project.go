@@ -28,6 +28,10 @@ const ProjectMarkerObject = "fugaro/project.json"
 // users.
 const SharedConfigObject = "fugaro/config.yaml"
 
+// ProjectConfigObject is the project document in the runs bucket: every key of
+// <project>.yaml that is the project's and not one machine's (D4101).
+const ProjectConfigObject = "fugaro/project-config.yaml"
+
 // ProjectMarker is ProjectMarkerObject's content.
 type ProjectMarker struct {
 	Version    int    `json:"version"`
