@@ -148,6 +148,12 @@ type reposView struct {
 	// Named is the answer for the one repository a caller named, and nil when
 	// it named none.
 	Named *reposViewNamed `json:"named,omitempty"`
+
+	// cat is the effective catalog the rows were resolved against, kept off the
+	// document: a reader has the rows, and this is what a later row computes the
+	// launcher's own answer with where the resolver named no entry
+	// (jobImageDefaultEntry, D4193).
+	cat *config.Catalog
 }
 
 // reposViewRepo is one repository: what it is made of, and both halves of its
@@ -390,7 +396,7 @@ func newReposView(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, can
 	}
 	local, keys := reposViewLocalOf(lc)
 
-	v := &reposView{Project: lc.Name, Allow: allow, Local: local}
+	v := &reposView{Project: lc.Name, Allow: allow, Local: local, cat: cat}
 	for _, name := range reposViewRowNames(allow, keys) {
 		v.Repos = append(v.Repos, reposViewRowOf(ctx, lc, cat, imap, projectBase, name, keys[name], allow))
 	}
