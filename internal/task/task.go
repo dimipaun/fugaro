@@ -195,9 +195,10 @@ type Spec struct {
 	// one — and Validate holds the two together: the chain link is what
 	// carries the chain's remaining budget into the resumed run (D1045 to
 	// D1047, internal/runner/policy.go), and a task whose two members named
-	// different runs would continue one chain and read another run's pause. The member itself is what says a run resumes
-	// rather than works: a follow-up carries none and starts its own work,
-	// exactly as it always has.
+	// different runs would continue one chain and read another run's pause.
+	// The member itself is what says a run resumes rather than works: a
+	// follow-up carries none and starts its own work, exactly as it always
+	// has.
 	//
 	// The orchestrator's launcher is its only writer, and only for a run the
 	// credentials service recorded as paused: nothing else may ask to resume

@@ -115,3 +115,45 @@ func TestDiagnoseNamesAResumeWithNoPR(t *testing.T) {
 		t.Errorf("line = %q; want a resume with no pull request yet", line)
 	}
 }
+
+// TestOrchestratorResumeRefusesATaskNamingNobody: with no configured user and
+// no requester on the task the resume cannot mint an identity, and it leaves no
+// task and no execution behind.
+func TestOrchestratorResumeRefusesATaskNamingNobody(t *testing.T) {
+	f := newDaemonFixture(t)
+	d, _ := f.daemon(t, "")
+	ctx := context.Background()
+	p := f.seedPausedRun(t, "20261109-101500-abcd", 9, time.Now().Add(-time.Hour))
+	s := f.runStore(t, p.run)
+	spec, err := s.ReadTask(ctx)
+	if err != nil || spec == nil {
+		t.Fatalf("reading the paused task: %v", err)
+	}
+	spec.RequestedBy = ""
+	if err := s.WriteTask(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	d.env.lc.User = ""
+	tick := f.tickFor(t, d)
+	execs := len(f.run.Executions())
+
+	out, err := orchestrator.ResumePauses(ctx, f.pauses(t, d, nil), tick.Resume, tick.Caps, false, time.Now())
+	if err != nil || out.Resumed != 0 || len(out.Refused) != 1 || !strings.Contains(out.Refused[0].Error(), "names nobody who asked") {
+		t.Fatalf("resumed %d, err %v, refusals %v; want one refusal naming nobody who asked", out.Resumed, err, out.Refused)
+	}
+	if by := f.resumedRun(t, p.run); by != "" {
+		t.Errorf("run %s stored a task for the refused resume", by)
+	}
+	if n := len(f.run.Executions()); n != execs {
+		t.Errorf("%d executions, want %d", n, execs)
+	}
+}
+
+// TestResumeTaskFallsBackToThePausedRunsBranch: no branch on the record or the
+// task means the paused run's own default, never the new run's.
+func TestResumeTaskFallsBackToThePausedRunsBranch(t *testing.T) {
+	next := resumeTask(&task.Spec{Version: 1}, &runstore.Record{}, "20261206-000100-abcd", "20261206-000200-abcd")
+	if next.Branch != "fugaro/20261206-000100-abcd" {
+		t.Errorf("branch = %q, want fugaro/<paused run>", next.Branch)
+	}
+}

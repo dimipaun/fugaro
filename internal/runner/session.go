@@ -426,7 +426,7 @@ func (r *run) prepareResume(ctx context.Context) error {
 	}
 	// A task that drops the pull request the paused run had would open a second
 	// one for the same branch.
-	if r.spec.PR == 0 && prevRec != nil && prevRec.PR != nil {
+	if r.spec.PR == 0 && prevRec != nil && prevRec.PR != nil && prevRec.PR.Number > 0 {
 		return fmt.Errorf("resuming run %s: the task has no pr but the paused run opened PR #%d; launch the resume with fugaro resume", pausedID, prevRec.PR.Number)
 	}
 	r.inheritRulings(prevRec, pausedID)
