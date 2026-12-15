@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,7 +29,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/identitywire"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -1182,16 +1180,7 @@ func newProjectJobSentinelFixtureMode(t *testing.T, mode string) *projectJobFixt
 // segment is not the sentinel: the runner refuses the pairing and the run halts
 // inside Cloud Run, past the claim and the budget token.
 func TestProjectJobSentinelResolvesToTheJobItDeploys(t *testing.T) {
-	f := newProjectJobSentinelFixture(t)
-	addRepoAppIDToFixture(t, f.cloudFixture)
-	lc, err := localcfg.Parse([]byte(readFileString(t, os.Getenv("FUGARO_CONFIG"))))
-	if err != nil {
-		t.Fatalf("the fixture's local config does not parse: %v", err)
-	}
-	coding, err := infra.ProjectJobs(lc, lc.RunsBucket, false)
-	if err != nil {
-		t.Fatalf("the installation's coding jobs: %v", err)
-	}
+	newProjectJobSentinelFixture(t)
 	p, found, err := projectpolicy.Decode([]byte(projectJobSentinelPolicy))
 	if err != nil || !found {
 		t.Fatalf("the test's own policy document is not one Decode accepts: %v", err)
@@ -1204,14 +1193,6 @@ func TestProjectJobSentinelResolvesToTheJobItDeploys(t *testing.T) {
 	}
 	if account != config.AnthropicKeyAccount {
 		t.Fatalf("the launch's account axis = %q, want %q: the sentinel is a job's own account segment and not a name that resolves to the profile's no-account job", account, config.AnthropicKeyAccount)
-	}
-	job := gcp.ProjectJobName("standard", "github", account)
-	c, ok := coding[job]
-	if !ok {
-		t.Fatalf("the installation deploys no job %s for the account %q (%v)", job, account, slices.Sorted(maps.Keys(coding)))
-	}
-	if c.Account != config.AnthropicKeyAccount {
-		t.Errorf("the deployed job %s carries the account %q, want %q", job, c.Account, config.AnthropicKeyAccount)
 	}
 	if tokenAccount, serves := config.ProjectJobTokenAccount(pr.JobProfile, account); serves || tokenAccount != "" {
 		t.Errorf("the sentinel's job holds the token of %q (%v): the key's job holds no Claude token at all, and a job that did would be one an OAuth run could be placed on", tokenAccount, serves)
@@ -1314,22 +1295,6 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 	// ride the Anthropic one would answer neither lookup for the provider key.
 	if _, own := accounts[config.AnthropicKeyAccount]; !own {
 		t.Errorf("the derived block = %v, want an entry keyed by %s beside %s: the axis's two non-account values are two credentials, each published under its own name (D3804)", accounts, config.AnthropicKeyAccount, config.ProviderKeyAccount)
-	}
-
-	coding, err := infra.ProjectJobs(lc, lc.RunsBucket, false)
-	if err != nil {
-		t.Fatalf("the installation's coding jobs: %v", err)
-	}
-	job := gcp.ProjectJobName("standard", "github", config.ProviderKeyAccount)
-	c, ok := coding[job]
-	if !ok {
-		t.Fatalf("the installation deploys no job %s (%v): the launcher would ask Cloud Run for a name nothing deployed", job, slices.Sorted(maps.Keys(coding)))
-	}
-	if c.Account != config.ProviderKeyAccount {
-		t.Errorf("the deployed job %s carries the account %q, want %q", job, c.Account, config.ProviderKeyAccount)
-	}
-	if _, mounted := c.SecretEnv[config.ReservedSecrets[config.ClaudeOAuthToken]]; mounted {
-		t.Errorf("the provider key's job mounts %s: the value names a credential of the credentials service's, so there is no token of its own to mount", config.ReservedSecrets[config.ClaudeOAuthToken])
 	}
 
 	// The launcher: the value is placed on the job the deployer built for it.

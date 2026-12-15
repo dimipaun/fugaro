@@ -1,4 +1,5 @@
 JobName internal/backend/gcp/names.go
 ProjectJobName internal/backend/gcp/names.go
+ProjectJobName internal/infra/jobsurvivors.go
 ProjectServiceAccountID internal/backend/gcp/names.go
 ServiceAccountID internal/backend/gcp/names.go

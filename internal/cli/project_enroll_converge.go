@@ -1202,7 +1202,7 @@ func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepR
 	// `fugaro update` does, so a config that can no longer compose the job of a
 	// default profile this installation holds must not stop it.
 	r.settlePublishedCatalog(ctx, lc)
-	spec, err := installSpec(o, lc, r.withheld)
+	spec, err := installOptions(o, lc)
 	if err != nil {
 		return nil, err
 	}

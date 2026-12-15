@@ -1049,11 +1049,9 @@ func TestRunAccountsHaveNoWritePathToTheMarker(t *testing.T) {
 		}
 	}
 	// Each of the condition variables below is the one the Go side builds
-	// (internal/infra/projectjobs.go sets the job one from
-	// gcp.BucketCondition, installation/iam.tf's precondition pins the
-	// launcher's): one that stops being used is a diff here, not a silent
+	// (installation/iam.tf's precondition pins the launcher's): one that stops being used is a diff here, not a silent
 	// narrowing of this assertion.
-	for _, v := range []string{"var.launcher_bucket_condition.expression", "var.job.bucket_condition.expression"} {
+	for _, v := range []string{"var.launcher_bucket_condition.expression"} {
 		if scan.conditions[v] == 0 {
 			t.Errorf("no write grant on the runs bucket carries %s: the scan accepted a condition variable nothing uses", v)
 		}
@@ -1174,18 +1172,6 @@ resource "google_storage_bucket_iam_member" "job_mixed" {
 				"resource \"google_storage_bucket_iam_member\" \"runs\" {\n  for_each = toset(var.operators)",
 				"resource \"google_storage_bucket_iam_member\" \"runs\" {\n  for_each = toset(concat(var.operators, var.viewers))", 1)
 		},
-		// A condition that is not narrowing: "true" is a condition and
-		// narrows nothing, and a variable this test does not recognise is no
-		// better — the job grant's own two are the ones the Go side builds.
-		"a condition that is true": func(f map[string]string) {
-			f["modules/project/sa.tf"] = strings.Replace(f["modules/project/sa.tf"],
-				"expression = var.job.bucket_condition.expression", `expression = "true"`, 1)
-		},
-		"a condition this test does not recognise": func(f map[string]string) {
-			f["modules/project/sa.tf"] = strings.Replace(f["modules/project/sa.tf"],
-				"expression = var.job.bucket_condition.expression", "expression = var.wider_bucket_condition.expression", 1)
-		},
-
 		// The second review's mutations: roles that are not storage roles
 		// but give the job account a way to one. The scan used to read any
 		// role it did not recognise as harmless; a run account's roles are
@@ -2022,15 +2008,6 @@ var runAccountGrants = setOf(
 	// TestFrontDoorStateRoleHoldsNoDatabaseWrite.
 	`google_project_iam_member | "projects/${local.state_read_firebase_project}/roles/fugaroStateRead" | project=local.state_read_firebase_project | google_service_account.mcp_server[0].member | for_each= | perms=firebasedatabase.instances.get`,
 	`google_project_iam_member | "projects/${local.state_read_firebase_project}/roles/fugaroStateRead" | project=local.state_read_firebase_project | google_service_account.voice[0].member | for_each= | perms=firebasedatabase.instances.get`,
-	// ... and the same grant in the project module's own terms (B5.2): a shared
-	// project job's account invokes the credentials service its profile is
-	// served by (modules/project/sa.tf), on the profile's own switch. It is the
-	// row above in every respect — the right to send a request to that one
-	// Cloud Run service, no storage permission, nothing that grants itself a
-	// role and no actAs or token minting — to an account THIS module creates,
-	// and its target is the service and not the runs bucket. The service's own
-	// class check is what decides what the account is served (B5.1, G21).
-	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=local.credentials_grant.name | google_service_account.job.member | for_each= | perms=`,
 	// Reviewed for CSR14 (the verifier account, D1068): the account's whole
 	// reach, and it is these two rows. The first is the job's row above again —
 	// the same role on the same service, to an account THIS module creates on
@@ -2309,23 +2286,6 @@ var runAccountGrants = setOf(
 	// The same account's config read: objectViewer under a condition naming two
 	// objects by exact name, so it is read-only and has no write path to the marker.
 	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | google_service_account.credentials[0].member | for_each= | perms=`,
-	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=var.runs_bucket | google_service_account.job.member | for_each= | perms=`,
-	// The same account's read-only grant on the budget token objects, in the
-	// workflow module (tokens/<slug>/, one repository) and in the project
-	// module (the whole of tokens/, a shared job; phase 3, modules/project/
-	// sa.tf). objectViewer carries no create, no delete and no update, so
-	// neither can write, replace or remove a token object — and what the
-	// shared job reads is sealed ciphertext (budget-token-channel.md §7.2).
-	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=var.runs_bucket | google_service_account.job.member | for_each= | perms=`,
-	// A project job account's (phase 3, modules/project/sa.tf): the same
-	// shape, its secrets keyed by the profile's mounts — less the model
-	// credentials a profile the credentials service serves gives up, which is
-	// the comprehension local.job_secret_names holds since B5.7's flip (the
-	// class list and the two clauses that read it are pinned by
-	// deploy/terraform's TestSharedJobServedClassesMatchTheModule) — and its
-	// bucket grant is the workflow job's key above, under the widened
-	// condition.
-	`google_secret_manager_secret_iam_member | "roles/secretmanager.secretAccessor" | secret_id=var.secrets[each.value] | google_service_account.job.member | for_each=local.job_secret_names [local.job_secret_names=toset([ for env, logical in var.job.secret_env : logical if !local.is_shared_job_served_model[env] && !contains(local.service_held_secret_names, logical) ])] | perms=`,
 
 	// The project's catalog check job and its own account (D1148, task (ii);
 	// PIC4). Reviewed whole, because it is the one account in the installation
@@ -2832,7 +2792,6 @@ var runAccountGrants = setOf(
 	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=google_storage_bucket.runs.name | "serviceAccount:${var.orchestrator.account_id}@${var.project}.iam.gserviceaccount.com" | for_each= | perms=`,
 	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | "serviceAccount:${var.orchestrator.account_id}@${var.project}.iam.gserviceaccount.com" | for_each= | perms=`,
 	`google_service_account_iam_member | "projects/${var.orchestrator.firebase_project}/roles/fugaroTokenMinter" | service_account_id="projects/${var.orchestrator.firebase_project}/serviceAccounts/${var.orchestrator.signer_account_id}@${var.orchestrator.firebase_project}.iam.gserviceaccount.com" | "serviceAccount:${var.orchestrator.account_id}@${var.project}.iam.gserviceaccount.com" | for_each= | perms=?`,
-	`google_cloud_run_v2_job_iam_member | "projects/${var.project}/roles/fugaroJobRunner" | name=module.project[each.key].job | "serviceAccount:${var.orchestrator.account_id}@${var.project}.iam.gserviceaccount.com" | for_each=var.orchestrator == null ? {} : var.project_jobs | perms=?`,
 	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.credentials_service.service | "serviceAccount:${var.orchestrator.account_id}@${var.project}.iam.gserviceaccount.com" | for_each= | perms=`,
 	// Reviewed for P5.1c (the resident orchestrator's service and the tick that
 	// wakes it, the mobile design's section 4.1). This row is the one of the

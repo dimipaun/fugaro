@@ -1126,7 +1126,6 @@ func TestDocsInJobReviewCitationsExist(t *testing.T) {
 		"internal/runner/followup.go",
 		"internal/cli/followup.go",
 		"internal/followup",
-		"deploy/terraform/gcp/modules/project/job.tf",
 		// What a reviewer is, and what it is not.
 		"internal/agent/agent.go",
 		"internal/agent/settings.go",

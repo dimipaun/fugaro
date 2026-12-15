@@ -615,7 +615,7 @@ func userOutputs(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config) (
 	// operator would have to fix first (`fugaro update`) converges in that same
 	// state, by the carry heldDefaultProfiles answers it.
 	r := &initRun{cmd: cmd, o: &initOptions{door: "user"}, w: cmd.ErrOrStderr()}
-	spec, err := installSpec(r.o, lc, r.withheld)
+	spec, err := installOptions(r.o, lc)
 	if err != nil {
 		return infra.InstallationOutputs{}, initErr(err)
 	}

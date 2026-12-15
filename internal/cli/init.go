@@ -1806,7 +1806,7 @@ func runInit(r *initRun) error {
 			return err
 		}
 	}
-	spec, err := installSpec(o, lc, r.withheld)
+	spec, err := installOptions(o, lc)
 	if err != nil {
 		return err
 	}
@@ -1847,31 +1847,6 @@ func runInit(r *initRun) error {
 				}
 				if data, err = infra.CarriedManagedDeployerScoped(data, prev); err != nil {
 					return err
-				}
-				// The implicit default review job, for the same reason and off
-				// the same record: the print is a reading of the installation,
-				// and one that shows the job the next plan keeps missing would
-				// be a reading the owner cannot trust.
-				if data, err = infra.CarriedProjectReviewJobs(data, prev); err != nil {
-					return err
-				}
-				// And the shared jobs of the default profiles this config can
-				// no longer compose, which installSpec decided from this same
-				// record and for the same reason.
-				if len(spec.CarriedProjectJobs) > 0 {
-					if data, err = infra.CarriedProjectJobs(data, prev, spec.CarriedProjectJobs); err != nil {
-						return err
-					}
-				}
-				// And the jobs of the accounts this config declares a KEY
-				// credential under, which this release composes none for: it is
-				// the same record and the same reason, and a print that left
-				// out the job the next plan keeps would be a reading the owner
-				// cannot trust.
-				if len(spec.CarriedProjectJobAccounts) > 0 {
-					if data, err = infra.CarriedProjectJobAccounts(data, prev, spec.CarriedProjectJobAccounts); err != nil {
-						return err
-					}
 				}
 			}
 		}
@@ -3097,21 +3072,11 @@ func newProjectConfig(name, gcpProject, region string) (*localcfg.Config, error)
 // installOptions is the installation's spec from the local config and the
 // flags. Discovery sets whether the legacy registry is adopted.
 func installOptions(o *initOptions, lc *localcfg.Config) (infra.InstallationSpec, error) {
-	return installOptionsCarrying(o, lc, nil)
-}
-
-// installOptionsCarrying is installOptions with the named profiles' shared jobs
-// left to the installation's own document: the spec composes no job for them
-// (infra.InstallOptions.CarriedJobProfiles), and the carry puts the deployed job
-// back into the document the plan is made from. installSpec is the one caller
-// that passes any.
-func installOptionsCarrying(o *initOptions, lc *localcfg.Config, carried []string) (infra.InstallationSpec, error) {
 	opts := infra.InstallOptions{
-		CarriedJobProfiles: carried,
-		StateBucket:        o.stateBucket,
-		AlertEmail:         o.alertEmail,
-		RegistryCleanup:    cmp.Or(o.registryCleanup, lc.Terraform.RegistryCleanup),
-		NoLogIsolation:     o.noLogIsolation || lc.Terraform.NoLogIsolation,
+		StateBucket:     o.stateBucket,
+		AlertEmail:      o.alertEmail,
+		RegistryCleanup: cmp.Or(o.registryCleanup, lc.Terraform.RegistryCleanup),
+		NoLogIsolation:  o.noLogIsolation || lc.Terraform.NoLogIsolation,
 		// The node the run read, when it read one (settlePublishedCatalog):
 		// the profile jobs are composed from the effective catalog, so the job
 		// set this spec declares is the one the launcher places runs on (F13).
@@ -4346,54 +4311,6 @@ func prepare(wd *infra.Workdir, spec infra.InstallationSpec, im infra.Imports, v
 	for _, prev := range documents {
 		if vars, err = infra.CarriedVoiceService(vars, prev); err != nil {
 			return nil, userErr("reading the installation's tfvars: %v", err)
-		}
-	}
-	// And the implicit default review job, on the same documents: the spec
-	// composes it only while the config records one GitHub App ID, so an
-	// installation that has the job and then records two — or none, its last
-	// github repository gone — plans the job's deletion on every later run, and
-	// RefuseProjectJobDeletes stops the whole update on that plan with "restore
-	// the profile as it was" as its only remedy: a profile an installation that
-	// declares none does not have. CarriedProjectReviewJobs keeps it, from the
-	// record the run that deployed it left.
-	for _, prev := range documents {
-		if vars, err = infra.CarriedProjectReviewJobs(vars, prev); err != nil {
-			return nil, userErr("reading the installation's tfvars: %v", err)
-		}
-	}
-	// And the shared job of a default profile this run could not compose,
-	// which is the same case one step further on: the profile is one the
-	// update itself wrote into the local config (createDefaultProfiles, S5 of
-	// docs/shared-jobs-default), and the fact that composed its job — the one
-	// GitHub App ID the github repositories record — is one that config can
-	// lose afterwards. CarriedProjectJobs keeps the job, whole, from the
-	// record the run that deployed it left, so that a project whose last
-	// github repository moves to Bitbucket, or that adds a repository on a
-	// second App, keeps converging instead of stopping on a job's deletion.
-	// The names are the ones heldDefaultProfiles
-	// decided from the same documents, and they are empty on every run that
-	// composes its jobs itself.
-	if len(spec.CarriedProjectJobs) > 0 {
-		for _, prev := range documents {
-			if vars, err = infra.CarriedProjectJobs(vars, prev, spec.CarriedProjectJobs); err != nil {
-				return nil, userErr("reading the installation's tfvars: %v", err)
-			}
-		}
-	}
-	// And the jobs of the accounts the config declares a KEY credential under,
-	// on the same records: a name such a credential is declared for gets no job
-	// at all from this release's composer (D1670, the filter ProjectJobs
-	// applies), so a document without the job the state holds is the plan of
-	// that job's destruction — refused by RefuseProjectJobDeletes, whose
-	// remedy (restore the profile as it was) is here putting back the very
-	// name the filter drops the job for.
-	// CarriedProjectJobAccounts keeps each of them, whole, from the record the
-	// release behind deployed them in.
-	if len(spec.CarriedProjectJobAccounts) > 0 {
-		for _, prev := range documents {
-			if vars, err = infra.CarriedProjectJobAccounts(vars, prev, spec.CarriedProjectJobAccounts); err != nil {
-				return nil, userErr("reading the installation's tfvars: %v", err)
-			}
 		}
 	}
 	// The other key this spec never carries, and for a sharper reason than the
@@ -6782,7 +6699,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// added on a second App — is refused by that function, and the repository
 	// stage is where every later update of such an installation would stop
 	// (installSpec).
-	inst, err := installSpec(o, lc, r.withheld)
+	inst, err := installOptions(o, lc)
 	if err != nil {
 		return err
 	}

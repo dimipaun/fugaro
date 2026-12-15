@@ -19,18 +19,12 @@ import (
 // scripts/gen-golden-plans.sh plans): the local config's profiles, and
 // nothing of any repository — the installation root never sees one.
 type installationFixture struct {
-	RunsBucket     string                       `json:"runs_bucket"`
-	Project        string                       `json:"project"`
-	ProjectSecrets map[string]string            `json:"project_secrets"`
-	ProjectJobs    map[string]projectJobFixture `json:"project_jobs"`
+	RunsBucket     string            `json:"runs_bucket"`
+	Project        string            `json:"project"`
+	ProjectSecrets map[string]string `json:"project_secrets"`
 	// ProfileJobs are the job model's own jobs (module.profile_job, J2b), one
-	// per (profile, catalog entry): the family the switch in J4 moves launches
-	// onto, standing beside the per-account jobs above until J5 retires them.
+	// per (profile, catalog entry).
 	ProfileJobs map[string]profileJobFixture `json:"profile_jobs"`
-	// ProjectReviewJobs are the review-only variants (module.project_review):
-	// the implicit default job of an installation that declares no profile is
-	// the only entry the review golden's fixture has.
-	ProjectReviewJobs map[string]projectJobFixture `json:"project_review_jobs"`
 	// Credentials is the service whose address a review job's calls go to; the
 	// zero value in every fixture that has none.
 	Credentials struct {
@@ -51,30 +45,6 @@ type profileJobFixture struct {
 	Memory       string            `json:"memory"`
 	TaskTimeoutS int               `json:"task_timeout_s"`
 	Env          map[string]string `json:"env"`
-}
-
-// projectJobFixture is one project_jobs entry, as the fixture writes it.
-type projectJobFixture struct {
-	Profile        string `json:"profile"`
-	Provider       string `json:"provider"`
-	Account        string `json:"account"`
-	Job            string `json:"job"`
-	ServiceAccount struct {
-		AccountID string `json:"account_id"`
-	} `json:"service_account"`
-	BucketCondition struct {
-		Title      string `json:"title"`
-		Expression string `json:"expression"`
-	} `json:"bucket_condition"`
-	TokenCondition struct {
-		Title      string `json:"title"`
-		Expression string `json:"expression"`
-	} `json:"token_condition"`
-	Env map[string]string `json:"env"`
-	// SecretEnv is the profile's mounts, by variable name, plus the account's
-	// token on the job that serves it: the logical secret name, which
-	// project_secrets resolves to the container Terraform deploys.
-	SecretEnv map[string]string `json:"secret_env"`
 }
 
 func installationGoldenFixture(t *testing.T) installationFixture {

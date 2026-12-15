@@ -358,7 +358,7 @@ func accountsAddRunStages(ctx context.Context, cmd *cobra.Command, run *stepRun,
 	// door). A refusal here would leave the operator unable to add or remove an
 	// account of a project their own `fugaro update` converges.
 	r.settlePublishedCatalog(ctx, lc)
-	spec, err := installSpec(o, lc, r.withheld)
+	spec, err := installOptions(o, lc)
 	if err != nil {
 		return nil, err
 	}

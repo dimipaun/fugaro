@@ -183,16 +183,6 @@ func projectAccountJobSpec(t *testing.T) InstallationSpec {
 	return s
 }
 
-func projectJobsFor(t *testing.T, lc string) map[string]ProjectJob {
-	t.Helper()
-	c := parseLC(t, lc)
-	jobs, err := ProjectJobs(c, "fugaro-runs-proj-1234", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return jobs
-}
-
 // projectAccountLCBlock is the local config block the recomputation test is
 // built with: a profile serving no Claude account (an api-key profile, whose
 // job's account segment is empty) and one serving a named account and the
@@ -279,3 +269,50 @@ project_secrets:
 profiles:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal, default], secrets: [github-app-key] }
 `
+
+// credentialsFixtureImage is the image the fixtures below give the credentials
+// service: a release pinned by digest, as Credentials insists (a tag is
+// mutable), and a digest of no release at all.
+const credentialsFixtureImage = "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/dimipaun/fugaro-credentials:1.2.3@sha256:9f2c7b1e4d6a8305c1b7e9f2a4d6c8b0e3f5a7c9d1b3e5f7a9c1e3d5b7f9a1c3"
+
+// TestInstallationReviewTfvarsGolden writes the tfvars
+// internal/infra/testdata/installation-review.tfvars.json and the golden plan
+// scripts/gen-golden-plans.sh makes of it: the installation the implicit
+// default review jobs are deployed into — the credentials service ON, no
+// profiles block at all, so no shared coding job and nothing for
+// `fugaro review --pr N` to have run on — and one review job per provider it
+// records a repository of (the fixture's acme/webapp is the github one and
+// acme/sandbox the Bitbucket one), carrying no mount and their own service
+// accounts.
+//
+// It is built the way `fugaro update` builds it and not by hand: the
+// installation stage's own document (InstallationVars over Installation), with
+// the credentials service written into it by the read-modify-write that turns
+// the service on (SetCredentialsService) — the block is the deploy's own and
+// Installation() deliberately leaves it out. So the fixture cannot claim
+// something the deployment would not write, and the golden plan of the
+// installation root is planned over exactly the document a run hands Terraform.
+//
+// Run with -update to rewrite; a change here is a change to what Terraform is
+// given.
+func TestInstallationReviewTfvarsGolden(t *testing.T) {
+	lc := parseLC(t, implicitReviewLC())
+	spec, err := Installation(lc, InstallOptions{BudgetBackend: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := Credentials(lc, credentialsFixtureImage, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.URL = lc.CredentialsService.URL
+	vars, err := InstallationVars(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars, err = SetCredentialsService(vars, svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "installation-review.tfvars.json", vars)
+}
