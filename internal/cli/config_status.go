@@ -73,7 +73,7 @@ func openCfgSession(ctx context.Context, only string) (*cfgSession, error) {
 	}
 	lc := selectedProjectConfigReadOnly(ctx)
 	if lc == nil {
-		return nil, userErr("no project selected: run this in a checkout of a project, or pass --project")
+		return nil, userErr("no project selected: run this in a checkout of a project")
 	}
 	bucket := "fugaro-runs-" + lc.GCPProject
 	if fakeEndpointsOnGS(lc, lc.BucketURL()) {
@@ -265,6 +265,11 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 		if err := s.read(ctx, d); err != nil {
 			return st, err
 		}
+		if d.exists {
+			if err := s.check(d, d.theirs); err != nil {
+				return st, err
+			}
+		}
 		base = d.theirs
 	}
 	if !d.hasOurs && d.name == docLayer {
@@ -304,6 +309,11 @@ func newConfigDiffCmd() *cobra.Command {
 				if err := s.read(ctx, d); err != nil {
 					return err
 				}
+				if d.exists {
+					if err := s.check(d, d.theirs); err != nil {
+						return err
+					}
+				}
 				base, known := s.base(ctx, d)
 				if !known {
 					base = d.theirs
@@ -333,9 +343,9 @@ func newConfigDiffCmd() *cobra.Command {
 	return cmd
 }
 
-// diffValues is a change's values as one line. The base is the published
-// object's, so it prints only after the document passed the read's checks: the
-// caller reads a base this machine recorded, which a valid publish wrote.
+// diffValues is a change's values as one line. A base without a recorded
+// generation is the published object, so the caller checks it first; a recorded
+// one is a document this machine published or pulled after the same checks.
 func diffValues(c configmerge.Change) string {
 	switch c.Kind {
 	case configmerge.ChangeAdded:
@@ -429,7 +439,7 @@ func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerg
 	merged, err := mergeProject(base, ours, d.theirs, resolve, out, false)
 	var ce *projectConflictError
 	if errors.As(err, &ce) {
-		return nil, userErr("nothing was pulled: %s changed here and in the bucket (%s); settle with --ours or --theirs", d.name, strings.Join(ce.keys, ", "))
+		return nil, userErr("nothing was pulled: %s changed here and in the bucket (%s); settle with --ours or --theirs", d.name, conflictKeys(ce.keys))
 	}
 	if err != nil {
 		return nil, userErr("nothing was pulled: %s", strings.TrimPrefix(err.Error(), "nothing was published: "))
@@ -458,4 +468,12 @@ func (s *cfgSession) applyPull(p *pullPlan, w io.Writer) error {
 		return userErr("writing the published layer to %s: %v", file, err)
 	}
 	return layerGenerationRecord(w, policyConfigPath(s.lc), s.lc, p.d.gen)
+}
+
+// conflictKeys names at most five keys, so the refusal stays one short line.
+func conflictKeys(keys []string) string {
+	if len(keys) <= 5 {
+		return strings.Join(keys, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(keys[:5], ", "), len(keys)-5)
 }

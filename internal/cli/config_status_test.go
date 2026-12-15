@@ -360,3 +360,40 @@ func (m *cfgMachine) mustPublish()         { m.use(); m.r.mustPublish() }
 func belongOf(s string) string {
 	return strings.NewReplacer("aurora", "belong", "proj-1234", "fugaro-belong").Replace(s)
 }
+
+func TestDiffAndStatusRefuseAnInvalidPublishedDocumentWithoutEchoingIt(t *testing.T) {
+	_, b := newCfgMachines(t)
+	// A fresh machine has no recorded base, so the published bytes are the base.
+	b.edit("project_config_generation:", "# was project_config_generation:")
+	b.r.put("version: 3\nname: belong\ngcp_project: elsewhere\nscheduler_region: shh-not-a-value\n")
+	for _, args := range [][]string{{"config", "diff", "--document", "project"}, {"config", "status"}} {
+		out, err := b.run(args...)
+		if err == nil || strings.Contains(err.Error()+out, "shh-not-a-value") || strings.Contains(err.Error()+out, "elsewhere") {
+			t.Errorf("%v = %v\n%s, want a refusal that quotes nothing of the document", args, err, out)
+		}
+	}
+}
+
+func TestPullWritesNeitherDocumentIfOneConflicts(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20", "max_parallel: 40")
+	a.mustPublish()
+	a.writeLayer(belongOf(layerWithRounds("4")))
+	if err := a.publishLayerFile(); err != nil {
+		t.Fatal(err)
+	}
+	b.edit("max_parallel: 20", "max_parallel: 25")
+	cfg, layer := b.fileText(), b.layerText()
+	if out, err := b.run("config", "pull"); err == nil {
+		t.Fatalf("a project conflict was pulled:\n%s", out)
+	}
+	if b.fileText() != cfg || b.layerText() != layer {
+		t.Error("a conflict in one document wrote the other")
+	}
+}
+
+func TestConflictKeysAreCapped(t *testing.T) {
+	if got := conflictKeys([]string{"a", "b", "c", "d", "e", "f", "g"}); got != "a, b, c, d, e and 2 more" {
+		t.Errorf("conflictKeys = %q", got)
+	}
+}
