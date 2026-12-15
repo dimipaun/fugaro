@@ -43,6 +43,7 @@ As of 2026-12-15 (US Eastern), read from `main` at `a23dc32658`.
 | console-windows | not counted | owner Check 119 |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | engines | 20/20 | owner Check 1180 (docs/engines); `TestNoMessageHandsOverAFollowedUpCommand` is red on `main`: `engines set` and `engines use` end with "next: fugaro update", so the fix is those commands' own chain, not an allowlist line; decisions D4120–D4139 |
+| enrolment-after-0-41-0 | 7/7 | T8 is absorbed by job-model J5d-b14a2 and b14b (#5564, #5592): no shared rows remain; no owner step; docs/enrolment-after-0-41-0 |
 | failure-classes | not counted | owner Check 350 |
 | fence-egress | 11/11 | owner Checks 1160 and 1162; decisions D4050–D4067 answered; docs/fence-egress |
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
@@ -104,11 +105,10 @@ As of 2026-12-15 (US Eastern), read from `main` at `a23dc32658`.
 | Spec | Merged | Left |
 | --- | --- | --- |
 | credsrv-on-exhausted | 10/12 | plan merged (#5090); T3a, T3b and T3c merged (#5160, #5162, #5163); I1 not launched; D3850 to D3853 answered 2026-12-09; T6 (slice 2, `continue:<token>`) is deferred to 0.39.0 and waits on owner Check 1040 and open items O1, O2; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
-| enrolment-after-0-41-0 | 6/7 | T8 (the credentials service's shared rows stop carrying the profile's list) not on `main`; all approved by the owner 2026-12-15; docs/enrolment-after-0-41-0 |
 | job-model | 57/68 | J5d-b (every caller moves off the four old job names; 21 tasks, b1 to b21, all approved by the owner 2026-12-12): b17 to b19 need no work (not counted); b20 (waits, owner 2026-12-15) and b21 after it; P3 waits on J5d-b21 and a release, P4 on P3 (approved 2026-12-07, a profile loses its provider, F31); J6b waits on edges; R-RS-claims, R-JOBNAME-default, R-RS-review-names and R-JOBNAME-old-names are conditional; owner-run Checks 980 and 981 (scripts merged, #4517); the switch waits on launcher-does-not-mint LM18, secrets-brokering's switch and model-credentials-routing release 2; it also carries repo-image-removal's R2 to R9 and model-credentials-routing's X6, X7 and X9; docs/job-model |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
-| retire-allow-data-to | 15/17 | M1a (the commands and flags that wrote the lists) not on `main`; S1 and S2 (docs, skills) after it; all approved by the owner 2026-12-15; docs/retire-allow-data-to |
+| retire-allow-data-to | 16/17 | S1 and S2 (docs, skills) next, in local agents; all approved by the owner 2026-12-15; docs/retire-allow-data-to |
 
 ## Work in progress (WIP)
 
