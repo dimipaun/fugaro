@@ -1219,7 +1219,8 @@ var localRows = []Row{
 	loc("providers.*.require_zdr", "false", "models", docModels),
 	loc("providers.*.price_policy", "the provider kind's own policy", "models", docModels),
 	loc("providers.*.models", "none", "models", docModels),
-	loc("providers.*.allow_data_to", "nobody", "models", docModels),
+	retiredLoc("providers.*.allow_data_to", "nobody", "models", docModels,
+		"every account and provider serves every admitted repository; `fugaro update` removes the list, see docs/retire-allow-data-to/spec.md"),
 
 	// The routing table replaces `via` (D3173, RT2): the entry a person writes
 	// in the table says which source reaches which model, and `via` is the key
@@ -1231,7 +1232,8 @@ var localRows = []Row{
 			" `fugaro update` writes the Claude entry from this value and offers its removal, see"+
 			" docs/model-credentials-routing/spec.md"),
 	loc("routing.claude.models", "none", "models", docModels),
-	loc("claude_accounts.*.allow_data_to", "nobody", "accounts", docModels),
+	retiredLoc("claude_accounts.*.allow_data_to", "nobody", "accounts", docModels,
+		"every account and provider serves every admitted repository; `fugaro update` removes the list, see docs/retire-allow-data-to/spec.md"),
 	// The account choice: which account a run uses, and whether Fugaro may
 	// pick one. The local config is their only store — neither a reviewed
 	// repository nor a published layer may name an account, and a key that
