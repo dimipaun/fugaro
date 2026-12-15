@@ -24,7 +24,7 @@
 # one line naming `fugaro update`.
 #
 # Nothing here costs anything while it is idle, mounts no secret and carries no
-# git, model or API credential: the account's whole reach is the three-object
+# git, model or API credential: the account's whole reach is the four-object
 # read, the one-object write and the four Secret Manager calls below.
 
 locals {
@@ -153,11 +153,11 @@ resource "google_secret_manager_secret_iam_member" "licence_renewal" {
   ]
 }
 
-# The job's read: THREE objects of the runs bucket, by name, joined by " || " in
+# The job's read: FOUR objects of the runs bucket, by name, joined by " || " in
 # the input's own bytes (gcp.LicenceReadCondition) — the project marker, the
-# published config and the licence.
+# published config, the licence and the project document.
 #
-# It is three and not one because the job runs in a container: it has no
+# It is four and not one because the job runs in a container: it has no
 # checkout and no config file, so the marker and the published config are how it
 # learns WHICH installation it renews for, the same two reads every unconfigured
 # machine makes (internal/cli's selectWith). A grant naming the licence object

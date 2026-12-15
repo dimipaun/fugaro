@@ -64,7 +64,7 @@ variables {
     }
     read_condition = {
       title      = "fugaro-licence-read-fugaro-licence"
-      expression = "resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/project.json\" || resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/config.yaml\" || resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/licence.json\""
+      expression = "resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/project.json\" || resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/config.yaml\" || resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/licence.json\" || resource.name == \"projects/_/buckets/fugaro-runs-proj-1234/objects/fugaro/project-config.yaml\""
     }
     write_condition = {
       title      = "fugaro-licence-write-fugaro-licence"

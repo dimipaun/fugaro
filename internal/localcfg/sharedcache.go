@@ -27,6 +27,8 @@ type SharedCacheEntry struct {
 	Generation int64     `json:"generation"`
 	CheckedAt  time.Time `json:"checked_at"`
 	YAML       string    `json:"yaml"`
+	// Project says YAML is the project document, not the legacy copy.
+	Project bool `json:"project,omitempty"`
 }
 
 // Fresh reports whether the entry was checked less than SharedFreshFor

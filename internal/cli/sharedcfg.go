@@ -108,6 +108,21 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 		warn(projectAgentLine(pub.AgentMarker))
 		return false, "", nil
 	}
+	// With no document to follow (this machine's own keys failed the project
+	// document's checks) the copy is this machine's view, whose own checks
+	// below say why it is not written.
+	var doc *localcfg.Config
+	if !pub.Skipped && pub.Merged != nil {
+		if doc, err = parseProjectDoc(pub.Merged, anchor); err != nil {
+			return false, "", err
+		}
+	}
+	legacy := func(published *localcfg.Config) *localcfg.Config {
+		if doc == nil {
+			return localcfg.MergeSharedOptIn(published, src, optIn)
+		}
+		return localcfg.LegacyShared(published, doc, optIn)
+	}
 	b, err := sharedBucketOpener(ctx, lc.BucketURL())
 	if err != nil {
 		return false, "", err
@@ -120,7 +135,7 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 	if refused != "" {
 		warn(fmt.Sprintf("the published shared config was refused (%s); replacing it", refused))
 	}
-	merged := localcfg.MergeSharedOptIn(published, src, optIn)
+	merged := legacy(published)
 	data, err := merged.Marshal()
 	if err != nil {
 		return false, "", err
@@ -944,7 +959,7 @@ func fetchSharedConfig(ctx context.Context, getenv func(string) string, now time
 	cached, ok := localcfg.LoadSharedCache(getenv, name)
 	ours := ok && cached.GCPProject == gcp && cached.Bucket == bucket
 	if ours {
-		c, err := ParseShared([]byte(cached.YAML), anchor)
+		c, err := parseFetched([]byte(cached.YAML), anchor, cached.Project)
 		switch {
 		case err != nil:
 			// A cache that fails validation is never used again.
@@ -954,14 +969,14 @@ func fetchSharedConfig(ctx context.Context, getenv func(string) string, now time
 			return c, "", nil
 		}
 	}
-	c, gen, data, err := readSharedFromBucket(ctx, anchor)
+	c, gen, data, fromDoc, err := readBootstrap(ctx, anchor, true)
 	if err == nil {
 		// Best effort: the next command reads the bucket again.
-		_ = localcfg.SaveSharedCache(getenv, name, localcfg.SharedCacheEntry{GCPProject: gcp, Bucket: bucket, Generation: gen, CheckedAt: now, YAML: string(data)})
+		_ = localcfg.SaveSharedCache(getenv, name, localcfg.SharedCacheEntry{GCPProject: gcp, Bucket: bucket, Generation: gen, CheckedAt: now, YAML: string(data), Project: fromDoc})
 		return c, "", nil
 	}
 	if isUnreachable(err) && ours && cached.UsableOffline(now) {
-		if c, perr := ParseShared([]byte(cached.YAML), anchor); perr == nil {
+		if c, perr := parseFetched([]byte(cached.YAML), anchor, cached.Project); perr == nil {
 			return c, fmt.Sprintf("using the cached shared config of project %s, %s old: gs://%s is unreachable", name, ageDays(now.Sub(cached.CheckedAt)), bucket), nil
 		}
 	}
@@ -974,6 +989,14 @@ func fetchSharedConfig(ctx context.Context, getenv func(string) string, now time
 		_ = localcfg.DropSharedCache(getenv, name)
 	}
 	return nil, "", err
+}
+
+// parseFetched reads a cached object as the object it was read from.
+func parseFetched(data []byte, a SharedAnchor, project bool) (*localcfg.Config, error) {
+	if project {
+		return parseProjectDoc(data, a)
+	}
+	return ParseShared(data, a)
 }
 
 // sharedGone marks a fetch failure that invalidates the cached shared
@@ -1004,45 +1027,111 @@ func ageDays(d time.Duration) string {
 // ParseShared. It returns the config, the object's generation and its
 // bytes.
 func readSharedFromBucket(ctx context.Context, a SharedAnchor) (*localcfg.Config, int64, []byte, error) {
+	c, gen, data, _, err := readBootstrap(ctx, a, false)
+	return c, gen, data, err
+}
+
+// readBootstrap is readSharedFromBucket that, with project set, reads the
+// project document first (R13) and falls back to the legacy copy only when
+// there is none: a document that is there and refused is refused, never
+// papered over by an older copy. fromDoc says which object the config is.
+func readBootstrap(ctx context.Context, a SharedAnchor, project bool) (c *localcfg.Config, gen int64, data []byte, fromDoc bool, err error) {
 	url := "gs://" + a.Bucket
 	b, err := sharedBucketOpener(ctx, url)
 	if err != nil {
-		return nil, 0, nil, bucketErr(url, "opening the bucket", err)
+		return nil, 0, nil, false, bucketErr(url, "opening the bucket", err)
 	}
 	defer b.Close()
+	if err := checkMarker(ctx, b, url, a); err != nil {
+		return nil, 0, nil, false, err
+	}
+	if project {
+		data, gen, err := b.ReadMaxStrict(ctx, infra.ProjectConfigObject, projectConfigMaxBytes)
+		switch {
+		case errors.Is(err, blobx.ErrNotExist):
+		case errors.Is(err, blobx.ErrTooLarge):
+			return nil, 0, nil, false, gone(userErr("%s in %s is over %d KiB; ask an operator to run fugaro config rollback", infra.ProjectConfigObject, url, projectConfigMaxBytes>>10))
+		case errors.Is(err, blobx.ErrForbidden) && jobBootstrap(ctx):
+			// A job's read grant names its objects, so one it was given before
+			// its installation's update answers 403 for this name, present or not.
+		case err != nil:
+			return nil, 0, nil, false, bucketErr(url, "reading "+infra.ProjectConfigObject, err)
+		default:
+			c, err := parseProjectDoc(data, a)
+			if err != nil {
+				return nil, 0, nil, false, gone(userErr("%s in %s: %w", infra.ProjectConfigObject, url, err))
+			}
+			return c, gen, data, true, nil
+		}
+	}
+	data, gen, err = b.ReadMaxStrict(ctx, infra.SharedConfigObject, localcfg.SharedMaxBytes)
+	switch {
+	case errors.Is(err, blobx.ErrNotExist):
+		return nil, 0, nil, false, gone(userErr("project %s has not published a shared config; ask an operator to run fugaro update (it writes %s to %s)", a.Name, infra.SharedConfigObject, url))
+	case errors.Is(err, blobx.ErrTooLarge):
+		return nil, 0, nil, false, gone(userErr("%s in %s is over the 64 KiB limit; ask an operator to run fugaro update again", infra.SharedConfigObject, url))
+	case err != nil:
+		return nil, 0, nil, false, bucketErr(url, "reading "+infra.SharedConfigObject, err)
+	}
+	c, err = ParseShared(data, a)
+	if err != nil {
+		return nil, 0, nil, false, gone(userErr("%s in %s: %w", infra.SharedConfigObject, url, err))
+	}
+	return c, gen, data, false, nil
+}
+
+type jobBootstrapKey struct{}
+
+// withJobBootstrap marks a bootstrap read made by a job: a container with no
+// checkout and no flag, whose project is $FUGARO_GCP_PROJECT alone.
+func withJobBootstrap(ctx context.Context) context.Context {
+	return context.WithValue(ctx, jobBootstrapKey{}, true)
+}
+
+// jobBootstrap is whether the read is a job's. Only a job reads the legacy copy
+// past a 403 on the project document, until `fugaro update` widens its grant; every
+// other reader refuses, because a 403 there is a real refusal of access.
+func jobBootstrap(ctx context.Context) bool { v, _ := ctx.Value(jobBootstrapKey{}).(bool); return v }
+
+// parseProjectDoc is the read of a project document a teammate bootstraps from.
+func parseProjectDoc(data []byte, a SharedAnchor) (*localcfg.Config, error) {
+	if err := checkProjectDocument(data, a); err != nil {
+		return nil, err
+	}
+	c, err := parseSharedDoc(withoutUnknownKeys(data), a, true)
+	if err != nil {
+		return nil, err
+	}
+	// Defense in depth: fugaro/ is operator-only (docs/bucket-iam/spec.md §3), but
+	// a personal key (endpoints, user, bucket_url) must never reach a teammate's
+	// or a job's config from a document.
+	return c.ProjectPart(), nil
+}
+
+// checkMarker reads the project marker the way checkCloudName does (at most
+// markerMaxBytes, version 1, a project name, and name and GCP project equal
+// to the anchor's).
+func checkMarker(ctx context.Context, b *blobx.Bucket, url string, a SharedAnchor) error {
 	data, _, err := b.ReadMaxStrict(ctx, infra.ProjectMarkerObject, markerMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
-		return nil, 0, nil, gone(userErr("no Fugaro installation at %s (it has no %s): check gcp_project in the checkout's fugaro.yaml", url, infra.ProjectMarkerObject))
+		return gone(userErr("no Fugaro installation at %s (it has no %s): check gcp_project in the checkout's fugaro.yaml", url, infra.ProjectMarkerObject))
 	case errors.Is(err, blobx.ErrTooLarge):
 		data = nil // not a marker
 	case err != nil:
-		return nil, 0, nil, bucketErr(url, "reading "+infra.ProjectMarkerObject, err)
+		return bucketErr(url, "reading "+infra.ProjectMarkerObject, err)
 	}
 	var m infra.ProjectMarker
 	if data == nil || json.Unmarshal(data, &m) != nil || m.Version != 1 || !config.ProjectNameRE.MatchString(m.Name) {
-		return nil, 0, nil, gone(userErr("%s in %s is not a version 1 project marker; ask an operator to run fugaro update", infra.ProjectMarkerObject, url))
+		return gone(userErr("%s in %s is not a version 1 project marker; ask an operator to run fugaro update", infra.ProjectMarkerObject, url))
 	}
 	switch {
 	case m.Name != a.Name:
-		return nil, 0, nil, gone(userErr("the installation at %s is project %s, not %s (%s says so): check project and gcp_project in the checkout's fugaro.yaml", url, m.Name, a.Name, infra.ProjectMarkerObject))
+		return gone(userErr("the installation at %s is project %s, not %s (%s says so): check project and gcp_project in the checkout's fugaro.yaml", url, m.Name, a.Name, infra.ProjectMarkerObject))
 	case m.GCPProject != a.GCPProject:
-		return nil, 0, nil, gone(userErr("%s in %s says gcp_project %q, not %s; ask an operator to run fugaro update", infra.ProjectMarkerObject, url, m.GCPProject, a.GCPProject))
+		return gone(userErr("%s in %s says gcp_project %q, not %s; ask an operator to run fugaro update", infra.ProjectMarkerObject, url, m.GCPProject, a.GCPProject))
 	}
-	data, gen, err := b.ReadMaxStrict(ctx, infra.SharedConfigObject, localcfg.SharedMaxBytes)
-	switch {
-	case errors.Is(err, blobx.ErrNotExist):
-		return nil, 0, nil, gone(userErr("project %s has not published a shared config; ask an operator to run fugaro update (it writes %s to %s)", a.Name, infra.SharedConfigObject, url))
-	case errors.Is(err, blobx.ErrTooLarge):
-		return nil, 0, nil, gone(userErr("%s in %s is over the 64 KiB limit; ask an operator to run fugaro update again", infra.SharedConfigObject, url))
-	case err != nil:
-		return nil, 0, nil, bucketErr(url, "reading "+infra.SharedConfigObject, err)
-	}
-	c, err := ParseShared(data, a)
-	if err != nil {
-		return nil, 0, nil, gone(userErr("%s in %s: %w", infra.SharedConfigObject, url, err))
-	}
-	return c, gen, data, nil
+	return nil
 }
 
 // bucketErr is a failed read of the runs bucket: a refusal names access

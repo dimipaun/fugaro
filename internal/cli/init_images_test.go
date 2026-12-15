@@ -868,8 +868,10 @@ func TestInitBaseRepublishesSharedConfig(t *testing.T) {
 	newImagesRig(t, "v1.2.3")
 	dir := sharedRuns(t)
 	open := sharedBucketOpener
-	publishes := 0
-	sharedBucketOpener = func(ctx context.Context, u string) (*blobx.Bucket, error) { publishes++; return open(ctx, u) }
+	opens := 0
+	// Each publish opens the bucket twice: for the project document, then for
+	// the legacy copy beside it.
+	sharedBucketOpener = func(ctx context.Context, u string) (*blobx.Bucket, error) { opens++; return open(ctx, u) }
 	t.Cleanup(func() { sharedBucketOpener = open })
 	if _, _, err := executeStdin(t, "", "setup", "--plan-only", "--base", "base"); err != nil {
 		t.Fatal(err)
@@ -877,8 +879,8 @@ func TestInitBaseRepublishesSharedConfig(t *testing.T) {
 	if _, err := os.Stat(sharedObjectPath(dir)); !os.IsNotExist(err) {
 		t.Fatalf("--plan-only published: %v", err)
 	}
-	if publishes != 0 {
-		t.Fatalf("--plan-only published %d times", publishes)
+	if opens != 0 {
+		t.Fatalf("--plan-only published %d times", opens/2)
 	}
 	// The --plan-only run above asks nothing (it plans and returns); only the
 	// run that really writes the config needs the terminal.
@@ -890,8 +892,8 @@ func TestInitBaseRepublishesSharedConfig(t *testing.T) {
 	// One publish from the installation stage's config write (before the
 	// images exist) and exactly one from the images stage's record of them:
 	// the base-image write adds one republish, not a second.
-	if publishes != 2 {
-		t.Errorf("update --base published %d times, want 2 (installation stage, then images stage)", publishes)
+	if opens != 4 {
+		t.Errorf("update --base published %d times, want 2 (installation stage, then images stage)", opens/2)
 	}
 	data, err := os.ReadFile(sharedObjectPath(dir))
 	if err != nil {
