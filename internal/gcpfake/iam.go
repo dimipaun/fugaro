@@ -77,6 +77,7 @@ type IAM struct {
 	hidden   map[string]bool              // accounts whose policy answers PERMISSION_DENIED
 	disabled map[string]bool              // accounts served with disabled: true
 	userKeys map[string]int               // accounts → how many user-managed keys they have
+	deleted  []string                     // emails serviceAccounts.delete removed, in order
 	// PageSize, when set, is the most accounts one list page holds, whatever
 	// the request asks for, so a caller's paging is exercised.
 	PageSize int
@@ -156,6 +157,20 @@ func (f *IAM) AddServiceAccountFull(project, email, displayName, description str
 		"description": description,
 		"uniqueId":    strconv.Itoa(100000 + len(f.accounts)),
 	}
+}
+
+// DeletedAccounts is the emails of the accounts serviceAccounts.delete removed.
+func (f *IAM) DeletedAccounts() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.deleted)
+}
+
+// HasServiceAccount is whether the account email of project exists.
+func (f *IAM) HasServiceAccount(project, email string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.accounts["projects/"+project+"/serviceAccounts/"+email] != nil
 }
 
 // AddUserKey gives the account email of project one more user-managed key.
@@ -258,6 +273,16 @@ func (f *IAM) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		return
 	}
 	m := serviceAccountRE.FindStringSubmatch(r.URL.Path)
+	if r.Method == http.MethodDelete && m != nil {
+		if f.accounts[m[1]] == nil {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "Unknown service account")
+			return
+		}
+		f.deleted = append(f.deleted, f.accounts[m[1]]["email"])
+		delete(f.accounts, m[1])
+		writeJSON(w, http.StatusOK, map[string]any{})
+		return
+	}
 	if r.Method != http.MethodGet || m == nil {
 		f.unhandled(w, r)
 		return

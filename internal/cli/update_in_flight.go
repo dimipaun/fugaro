@@ -488,7 +488,7 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 	}
 	if e.projectJobRetires(ctx) {
 		steps = append(steps, inFlightStep{
-			line: "shared jobs: the switch's jobs and undeclared ones are deleted; a run's job is kept"})
+			line: "shared jobs: the switch's jobs, undeclared ones and accounts go; a run's job is kept"})
 	}
 	return steps
 }

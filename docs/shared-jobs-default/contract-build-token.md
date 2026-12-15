@@ -43,13 +43,13 @@ wider.
   several repositories is one token covering exactly those, and it is the narrowing — not the token's kind — that
   bounds it, the same way a run's token is bounded (spec decision 4).
 - **Bitbucket: a proxy grant, no token.** The build holds no token at all (D2302, R6): the service pairs the
-  build's identity to the entry's repositories **for this build** — the pairing is keyed on the identity *and* the
+  build's identity to the repositories the request named, a subset of the entry's, **for this build** — the pairing is keyed on the identity *and* the
   build the request names (rule 2) — and the build's git talks to the credentials service's proxy, as a job's does,
   on the proxy route the service already serves (rule 9). The grant is not a secret: what every call presents is
   the build identity's own ID token, which the generated clone step fetches for itself and which reaches **that
   step alone** — never the entry's build, which is built where that identity is not obtainable (rule 4). It
   carries an expiry all the same, on the service's own instant: the pairing is what stands between the build's git
-  and the entry's repositories, so it is bounded by its build instead of left standing for the next one. Two
+  and the paired repositories, so it is bounded by its build instead of left standing for the next one. Two
   builds of one project at once are not isolated from each other, and this contract does not say they are
   ([below](#what-this-contract-cannot-promise)).
   **How the build spends it (the narrowest reading).** The credential step writes the grant as one git config

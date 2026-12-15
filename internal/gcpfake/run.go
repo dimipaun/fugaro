@@ -199,6 +199,8 @@ type runJob struct {
 	secretRefs map[string]string
 	n          int
 	etag       int
+	// account is the template's service account email, when set.
+	account string
 	// raw, when set, is the whole job as jobs get returns it (etag aside):
 	// what SetJobJSON stored or a patch sent. It wins over the fields above
 	// for jobs get.
@@ -327,6 +329,15 @@ func (f *Run) SetJob(name string, labels map[string]string, image string) {
 		f.jobs[name] = j
 	}
 	j.labels, j.image, j.raw = maps.Clone(labels), image, nil
+}
+
+// SetJobAccount sets the service account email job name's template runs as.
+func (f *Run) SetJobAccount(name, email string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if j := f.jobs[name]; j != nil {
+		j.account = email
+	}
 }
 
 // SetJobJSON creates job name, or replaces it, with body as the whole job
@@ -882,6 +893,9 @@ func (f *Run) jobBody(project, region, name string) map[string]any {
 		container["env"] = env
 	}
 	task := map[string]any{"containers": []any{container}, "maxRetries": 0}
+	if j.account != "" {
+		task["serviceAccount"] = j.account
+	}
 	if j.timeout > 0 {
 		task["timeout"] = fmt.Sprintf("%ds", int(j.timeout/time.Second))
 	}

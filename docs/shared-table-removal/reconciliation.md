@@ -13,7 +13,7 @@ Checked against `origin/main` at `31146c3ab` on 2026-12-05, amended after review
 | --- | --- |
 | Removing a row when its job is gone | The declared-jobs filter in `infra.RefreshCredentialsServiceJobAccounts` (J5b), for the shared and review tables. It runs only when `infra.ProjectJobModelSwitchOn` is true |
 | Retiring a dropped profile's job | `internal/cli/update_retire_jobs.go` (issue #3686). On the update and account-switch doors it retires every shared job the document no longer declares, **with or without the switch**, except under `--plan-only` or a gated agent session |
-| Keeping a job a run is on | The retirement's in-flight check and carry (`carryKeptProjectJobs`): a kept job is written back into the document, so it stays declared |
+| Keeping a job a run is on | The retirement's in-flight check: a kept project job leaves the state whole and keeps running unmanaged until a later update deletes it (a kept profile job is still carried back, `carryKeptProfileJobs`) |
 | The live check | `credsvc.(*Server).pairShared` reads `projectpolicy.Admits` for every shared-class route on the installation scope: git, secrets, storage and model. The ticket route does not (F9) |
 
 ## Findings

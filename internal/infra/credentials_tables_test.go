@@ -364,3 +364,24 @@ func TestRefreshCredentialsServiceGitHubAppIDsKeepsTheDeploymentsRows(t *testing
 		t.Errorf("an empty table was written rather than dropped:\n%s", got)
 	}
 }
+
+// TestForgetUndeclaredJobRowsKeepsAKeptJobsRow: a job a run in flight keeps is
+// declared by nothing in the document, and its row has to stay or the service
+// refuses the run on it; a kept job whose triple is unknown drops nothing.
+func TestForgetUndeclaredJobRowsKeepsAKeptJobsRow(t *testing.T) {
+	busy := CredentialsSharedJob{Profile: "standard", Provider: "github", Account: "acme", Repos: []string{"github/acme/webapp"}}
+	gone := CredentialsSharedJob{Profile: "gone", Provider: "github", Account: "acme", Repos: []string{"github/acme/old"}}
+	vars := undeclaredRowsDoc(t, []CredentialsSharedJob{busy, gone}, nil, nil, nil)
+
+	_, droppedShared, _, err := ForgetUndeclaredJobRows(vars, LiveProjectJob{Name: "j", Profile: "standard", Provider: "github", Account: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []CredentialsSharedJob{gone}; !reflect.DeepEqual(droppedShared, want) {
+		t.Errorf("dropped %+v, want only %+v: the kept job's row stays", droppedShared, want)
+	}
+	out, droppedShared, _, err := ForgetUndeclaredJobRows(vars, LiveProjectJob{Name: "j", Profile: "standard"})
+	if err != nil || len(droppedShared) != 0 || string(out) != string(vars) {
+		t.Errorf("a kept job with an unknown triple must drop nothing: %v %+v", err, droppedShared)
+	}
+}

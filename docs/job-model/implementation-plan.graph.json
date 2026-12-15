@@ -1068,7 +1068,25 @@
    }
   },
   {
-   "id": "J5d-b20",
+   "id": "J5d-b20a",
+   "title": "the carry goes; a job with a run on it is retired by a later update",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_retire_jobs.go",
+     "internal/cli/update_retire_jobs_test.go",
+     "internal/infra/retirejobs.go",
+     "internal/infra/retirejobs_test.go",
+     "internal/infra/tfvars.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b20b",
    "title": "the project job deployer and modules/project are deleted",
    "run": null,
    "version": null,
@@ -1812,33 +1830,33 @@
    "reason": "behaviour: each task moves its own tests first"
   },
   {
-   "task": "J5d-b20",
+   "task": "J5d-b20a",
    "needs": "J5d-b15",
    "reason": "behaviour: nothing reads the deployer or the module"
   },
   {
-   "task": "J5d-b20",
+   "task": "J5d-b20a",
    "needs": "J5d-b16",
    "reason": "behaviour: nothing reads the deployer or the module"
   },
   {
-   "task": "J5d-b20",
+   "task": "J5d-b20b",
    "needs": "J5d-b17",
    "reason": "behaviour: nothing reads the deployer or the module"
   },
   {
-   "task": "J5d-b20",
+   "task": "J5d-b20b",
    "needs": "J5d-b18",
    "reason": "behaviour: nothing reads the deployer or the module"
   },
   {
-   "task": "J5d-b20",
+   "task": "J5d-b20b",
    "needs": "J5d-b19",
    "reason": "behaviour: nothing reads the deployer or the module"
   },
   {
    "task": "J5d-b21",
-   "needs": "J5d-b20",
+   "needs": "J5d-b20b",
    "reason": "behaviour: the last caller is gone"
   },
   {
@@ -1865,6 +1883,16 @@
    "task": "R-JOBNAME-old-names",
    "needs": "C-JOBNAME",
    "reason": "amends a file C-JOBNAME creates"
+  },
+  {
+   "task": "J5d-b20a",
+   "needs": "J5d-b14b",
+   "reason": "one file: tfvars.go"
+  },
+  {
+   "task": "J5d-b20b",
+   "needs": "J5d-b20a",
+   "reason": "behaviour: no job is kept by the module blocks any more"
   }
  ],
  "decoupling": [
