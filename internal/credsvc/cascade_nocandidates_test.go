@@ -95,7 +95,7 @@ func TestCascadeNoCandidateCredentialsIsItsOwnRefusal(t *testing.T) {
 			name: "the account's own record does not offer it to this repository",
 			what: "the account's own allow_data_to",
 			doc:  testPolicyDocAccounts("auto", ownerAccounts(testOtherRepo)),
-			want: "fugaro accounts allow <account> " + testRepoPath,
+			want: "fugaro update",
 		},
 		{
 			name: "the project's allow-list does not name the repository",

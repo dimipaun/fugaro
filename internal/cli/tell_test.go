@@ -628,18 +628,6 @@ func TestTellSendsForAProfileJob(t *testing.T) {
 	}
 }
 
-// A run recorded on a retired per-account job is refused and nothing is written.
-func TestTellRefusesARunOnARetiredJob(t *testing.T) {
-	f := tellJobRig(t, gcp.ProjectJobName("standard", "github", ""), tellInstallationPolicy()...)
-	_, _, err := execute(t, "tell", tellRef(tellRunID), "carry on")
-	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "this run was on a retired job") {
-		t.Fatalf("err = %v (exit %d), want the retired-job refusal", err, ExitCode(err))
-	}
-	if keys := tellPrefixKeys(t, f, tellRunID); len(keys) != 0 {
-		t.Errorf("a message was written: %v", keys)
-	}
-}
-
 func TestTellPolicyUnreadableSends(t *testing.T) {
 	g := gcpfake.NewGCS(t)
 	g.AddBucket(tellRunsBucket, 123456789012, map[string]string{"fugaro": "managed"})

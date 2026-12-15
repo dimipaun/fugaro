@@ -509,8 +509,8 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 - Depends on: J5d-b14a3. Reviewer tier: opus, independent review (it feeds the credentials service its configuration).
 
 ##### J5d-b15: the installation root declares no project job
-- Acceptance: `roots/installation/main.tf` stops calling `modules/project` (`project` and `project_review`); `tfvars.go` stops writing `project_jobs` and the three credentials tables; `fugaro update` of an installation at the previous release retires every instance (`retirejobs.go`, `RefuseProjectJobDeletes` defers one with a run on it) and converges, with a test; a run in flight keeps its job.
-- Files: `internal/infra/tfvars.go`, `internal/infra/retirejobs.go`, `deploy/terraform/gcp/roots/installation/main.tf`, `deploy/terraform/gcp/roots/installation/tests/project_job.tftest.hcl`, `internal/cli/update_retire_jobs_test.go`. Entries removed: 3 (tfvars S1 P1 A1).
+- Acceptance: `tfvars.go` composes no per-account job and writes no shared or review credentials table (`job_accounts` keeps its repository rows); `roots/installation/main.tf` KEEPS `module "project"`, `module "project_review"` and their variables until J5d-b20, fed only by the carry of a job a run is on: without the module a kept instance's rows stay in state and the plan destroys it, which refuses a managed update and defers an unmanaged one; `fugaro update` of an installation at the previous release retires every instance (`retirejobs.go`, `RefuseProjectJobDeletes` defers one with a run on it) and converges, with a test; a run in flight keeps its job.
+- Files: `internal/infra/tfvars.go`, `internal/infra/retirejobs.go` (no change needed), `deploy/terraform/gcp/roots/installation/tests/project_job.tftest.hcl` (no change needed; it tests the module), `internal/cli/update_retire_jobs_test.go`. Entries removed: 3 (tfvars S1 P1 A1).
 - Verification: `terraform fmt -check -recursive deploy/terraform && go test ./internal/infra/ -run 'TestProjectJobRetirement|TestWithoutOldProjectJobs' -count=1 && go test ./internal/cli/ -run 'TestUpdateRetiresOldJobs|TestRetireSkipsJobInFlight|TestConvergesFromReleaseN|TestUpdateLeavesARunInFlightRunning' -count=1`. Ratchet if merged alone in the order above: 8.
 - Depends on: J5d-b8, J5d-b10, J5d-b11. Reviewer tier: opus, independent review.
 
@@ -527,8 +527,8 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 - Depends on: J5d-b2 to J5d-b15 (each moves its own tests first); each skips the test files J5d-b16 names. Reviewer tier: standard (trivial).
 
 ##### J5d-b20: the project job deployer and `modules/project` are deleted
-- Acceptance: `internal/infra/projectjobs.go` and its tests, `deploy/terraform/gcp/modules/project/` and the module's golden and cover code in `internal/infra/tf/` are deleted; the survivors are in `jobsurvivors.go` (J5d-b8).
-- Files: `internal/infra/projectjobs.go` (deleted), `internal/infra/tf/cover.go`, `internal/infra/tf/project_golden_test.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted), `deploy/terraform/terraform_test.go`. Entries removed: 4 (projectjobs P1 A1, cover S1 A1).
+- Acceptance: `roots/installation/main.tf` stops calling `modules/project` (`project`, `project_review`, the orchestrator grant over them) and drops `project_jobs` and `project_review_jobs` from `variables.tf`, once no update can leave an instance in state (the module blocks stay until here, J5d-b15); `internal/infra/projectjobs.go` and its tests, `deploy/terraform/gcp/modules/project/` and the module's golden and cover code in `internal/infra/tf/` are deleted; the survivors are in `jobsurvivors.go` (J5d-b8).
+- Files: `internal/infra/projectjobs.go` (deleted), `internal/infra/tf/cover.go`, `internal/infra/tf/project_golden_test.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted), `deploy/terraform/gcp/roots/installation/main.tf`, `deploy/terraform/gcp/roots/installation/variables.tf`, `deploy/terraform/terraform_test.go`. Entries removed: 4 (projectjobs P1 A1, cover S1 A1).
 - Verification: `go build ./... && terraform fmt -check -recursive deploy/terraform && go test ./internal/infra/tf/ ./deploy/terraform/ -run 'Cover|Golden|Secret' -count=1`. Ratchet if merged alone in the order above: 4.
 - Depends on: J5d-b15, J5d-b16, J5d-b17, J5d-b18, J5d-b19. Reviewer tier: opus, independent review.
 
@@ -636,7 +636,7 @@ J5d-b's own contract, J5d-b10, breaks one edge: J5d-b15 (the writer of the crede
 | `internal/cli/credentials_serve.go` | J5b (N+1 step 2), JX9 (N+1 step 4), J5d-b14b (level 6) |
 | `internal/infra/spec.go` | J2a (3), JX7 (N+1 step 3), IM3 (N+1 step 4) |
 | `internal/infra/tfvars.go` | J2b (4), JX7 (N+1 step 3), J5d-a (N+1 step 5), J5d-b15 (level 3), J5d-b14a3 (level 5) |
-| `deploy/terraform/gcp/roots/installation/main.tf` | J2a (3), J2b (4), J5a (N+1 step 1) |
+| `deploy/terraform/gcp/roots/installation/main.tf` | J2a (3), J2b (4), J5a (N+1 step 1), J5d-b20 (level 5) |
 | `internal/runner/projectjob.go` | J1 (3), I-JOBNAME (5), JX9 (N+1 step 4), J5d-a (N+1 step 5), J5d-b13 (level 3), P3 (N+1 step 7) |
 | `internal/runner/runner.go` | RS4 (1), J1 (3) |
 | `internal/cli/project_job.go` | J3 (2), I-JOBNAME (5), JX6 (N+1 step 2), J5d-a (N+1 step 5), J5d-b11 (level 2) |

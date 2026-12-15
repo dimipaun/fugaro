@@ -3,11 +3,13 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -125,6 +127,21 @@ type Entry struct {
 	// image_egress key, which every older reader lists in UnknownKeys and
 	// tolerates (P8).
 	Egress []string `yaml:"egress,omitempty" json:"-"`
+	// Downloads are the external files an image built from this entry reads
+	// (spec.md §Proposed behaviour, R8): each names the URL it comes from and
+	// the checksum that pins it, and a build keeps a copy of each in the
+	// project's bucket so a rebuild reads the copy rather than the upstream
+	// server (R2). It is only meaningful on an entry that builds something, so
+	// an image-kind entry refuses it.
+	//
+	// It is a key of the CONFIG and never of the node's image_catalog block,
+	// which is what `json:"-"` holds (R1): that block decodes strictly
+	// (projectpolicy's catalogEntryMembers, DisallowUnknownFields), so an entry
+	// member a release does not know makes that reader refuse the WHOLE policy
+	// — and a published node is re-read while runs are in flight. The published
+	// node carries the same fact as the top-level image_downloads key, which
+	// every older reader lists in UnknownKeys and tolerates (P8).
+	Downloads []Download `yaml:"downloads,omitempty" json:"-"`
 	// Description is for a person reading `fugaro image ls`; optional, and
 	// nothing reads it to decide anything.
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
@@ -132,6 +149,54 @@ type Entry struct {
 	// (spec.md §Repo configuration item 1, reconciliation §3.1 step 3). One
 	// entry, or none.
 	Default bool `yaml:"default,omitempty" json:"default,omitempty"`
+}
+
+// MirrorPrefix is where the project's bucket keeps the copy of each external
+// file a catalog entry downloads (R2, D4072): mirror/<alg>/<hex>, named by the
+// checksum rather than by the URL, so the URL is only where the file came
+// from. It is the prefix the build identity's bucket grants are conditioned on
+// and the one `fugaro image prune` lists.
+const MirrorPrefix = "mirror/"
+
+// Download is one external file a catalog entry's Dockerfile reads (spec.md
+// §Proposed behaviour, R8): the URL it comes from and the checksum that pins
+// it. A build reads the copy under MirrorPrefix on a hit and fetches the URL
+// on a miss, and every byte that enters the build is checked against the pin
+// first (R4). It is a member of the CONFIG and never of the node's
+// image_catalog block, for the reason Entry.Downloads gives.
+type Download struct {
+	// URL is where the file is fetched from on a miss. It is https, with no
+	// userinfo and no query (R8): the fetch carries no credential, so the URL
+	// is the whole of what a build is told, and a query would make the file
+	// name — the URL's last path segment — carry one too.
+	URL string `yaml:"url" json:"url"`
+	// SHA256 and SHA512 pin the file, exactly one of the two set (R8) and the
+	// other empty. The checksum comes from the published policy, which is
+	// operator-written, and never from the build (R4).
+	SHA256 string `yaml:"sha256,omitempty" json:"sha256,omitempty"`
+	SHA512 string `yaml:"sha512,omitempty" json:"sha512,omitempty"`
+}
+
+// Key is where this download's copy lives in the project's bucket:
+// mirror/<alg>/<hex>, the content address a build reads and creates (R2,
+// D4072). The algorithm is the one the download is pinned by, and validation
+// leaves exactly one of the two set.
+func (d Download) Key() string {
+	if d.SHA256 != "" {
+		return MirrorPrefix + "sha256/" + d.SHA256
+	}
+	return MirrorPrefix + "sha512/" + d.SHA512
+}
+
+// FileName is the name the file is placed under: the URL's last path segment
+// (R8). The build packs each file into the local image fugaro-downloads at
+// /<FileName>, which is where a Dockerfile reads it from the mounted context.
+func (d Download) FileName() string {
+	u, err := url.Parse(d.URL)
+	if err != nil {
+		return ""
+	}
+	return path.Base(u.Path)
 }
 
 // SourceKind is which of the three sources an entry has (spec.md §Catalog
@@ -227,6 +292,10 @@ const (
 	// be, so neither is unbounded.
 	maxCatalogEgress        = 64
 	maxCatalogEgressHostLen = 253
+	// maxCatalogDownloads bounds an entry's downloads list. Each one is a file
+	// a build fetches and packs, and the list reaches the published node's
+	// image_downloads key, so it is not unbounded (R8).
+	maxCatalogDownloads = 32
 )
 
 // scanAllowRuleRE is the shape an allowance's rule id must have: the ids the
@@ -379,6 +448,19 @@ var (
 	// one no resolver reads as the name the owner meant, so it is refused where
 	// the owner wrote it.
 	egressHostRE = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	// sha256HexRE and sha512HexRE are the shapes a download's pin must have
+	// (R8): 64 and 128 lower-case hex characters. Lower-case only, because the
+	// value is the object's name under MirrorPrefix and the digest a build
+	// compares its own lower-case hash against, so an upper-case spelling would
+	// name a second copy of one file that no build ever reads.
+	sha256HexRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	sha512HexRE = regexp.MustCompile(`^[0-9a-f]{128}$`)
+	// downloadFileNameRE is the shape a download's file name — the URL's last
+	// path segment — must have (R8). It is an allowlist because the name
+	// reaches a build script and a path inside the fugaro-downloads image: a
+	// name carrying a `/`, a `..` segment or a control character is one that
+	// would place the file outside the image's root.
+	downloadFileNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
 )
 
 // ServiceNames are the services a catalog entry may declare, in the order a
@@ -444,6 +526,7 @@ func ValidateCatalog(p string, c Catalog) []Problem {
 		validateCatalogServices(ep+".services", e.Services, add)
 		validateCatalogEgress(ep+".egress", e.Egress, add)
 		validateCatalogSource(ep+".source", e.Source, add)
+		validateCatalogDownloads(ep+".downloads", e, add)
 		// A listing prints a description on one line, so it holds no tab and
 		// no newline either: badKeyRune is that rule, and it is the same one
 		// every value a person reads a line at a time is held to.
@@ -592,6 +675,91 @@ func validateCatalogServices(path string, services []string, add func(path, form
 		}
 		seen[s] = i
 	}
+}
+
+// validateCatalogDownloads checks one entry's downloads against R8: each is
+// pinned by exactly one of sha256 or sha512, its URL is https with no userinfo,
+// no query and no shell-significant character, and its file name — the URL's
+// last path segment — is one the build may place in the fugaro-downloads image
+// and is unique in the entry. A download is a build input, so an image-kind
+// entry, which builds nothing, refuses the list outright.
+//
+// The URL's own rules are checked before the file name is read off it, so a URL
+// that is empty, not https or unparseable gets one refusal and not two: the
+// file name of a URL a build cannot fetch is not the operator's mistake.
+func validateCatalogDownloads(path string, e Entry, add func(path, format string, args ...any)) {
+	if e.Source.Kind == SourceImage {
+		if len(e.Downloads) > 0 {
+			add(path, "belongs to a dockerfile or inline entry; this entry's source is image")
+		}
+		return
+	}
+	if len(e.Downloads) > maxCatalogDownloads {
+		add(path, "must have at most %d entries", maxCatalogDownloads)
+	}
+	seen := make(map[string]int, len(e.Downloads))
+	for i, d := range e.Downloads {
+		dp := fmt.Sprintf("%s[%d]", path, i)
+		urlOK := true
+		if msg := downloadURLMessage(d.URL); msg != "" {
+			add(dp+".url", "%s", msg)
+			urlOK = false
+		}
+		switch {
+		case d.SHA256 == "" && d.SHA512 == "":
+			add(dp, "must pin the file with exactly one of sha256 or sha512")
+		case d.SHA256 != "" && d.SHA512 != "":
+			add(dp, "must pin the file with exactly one of sha256 or sha512, not both")
+		case d.SHA256 != "" && !sha256HexRE.MatchString(d.SHA256):
+			add(dp+".sha256", "must be 64 hex characters")
+		case d.SHA512 != "" && !sha512HexRE.MatchString(d.SHA512):
+			add(dp+".sha512", "must be 128 hex characters")
+		}
+		if !urlOK {
+			continue
+		}
+		name := d.FileName()
+		if name == "Dockerfile" || !downloadFileNameRE.MatchString(name) {
+			add(dp+".url", "the URL's last path segment must be a file name of a-z, A-Z, 0-9, '.', '_', '+', '-', not Dockerfile")
+			continue
+		}
+		if j, dup := seen[name]; dup {
+			add(dp, "duplicates downloads[%d]: an entry's downloads have distinct file names", j)
+			continue
+		}
+		seen[name] = i
+	}
+}
+
+// downloadURLMessage names what is wrong with a download's URL, "" when nothing
+// is (R8). The shell-significant characters are refused before the URL is
+// parsed, so a space is reported as the character the owner wrote rather than
+// as a URL that does not parse.
+func downloadURLMessage(raw string) string {
+	switch {
+	case raw == "":
+		return "must name the https URL the file is fetched from"
+	case strings.ContainsFunc(raw, downloadURLBadRune):
+		return "must hold no whitespace, quote or '$'"
+	}
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil || u.Scheme != "https":
+		return "must be an https URL"
+	case u.User != nil:
+		return "must not carry userinfo"
+	case u.RawQuery != "":
+		return "must not carry a query: the file name is the URL's last path segment"
+	}
+	return ""
+}
+
+// downloadURLBadRune reports the characters R8 refuses in a download URL:
+// whitespace, a quote or '$'. The URL reaches a build script (F21), so the
+// characters a shell would read as syntax are refused where the owner writes
+// it.
+func downloadURLBadRune(r rune) bool {
+	return unicode.IsSpace(r) || r == '"' || r == '\'' || r == '$'
 }
 
 // validateCatalogEgress checks one entry's egress list (R1): every target is a

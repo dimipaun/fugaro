@@ -327,9 +327,9 @@ func startE2EPersonalWorkspaceService(t *testing.T, s *e2eService, st *e2ePerson
 	cfg.Bundles = &credsvc.BundleLoader{Source: st.secrets}
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project: e2eWorkspace, Audience: s.address(), FirebaseProject: e2eWorkspace,
-		JobAccounts: []string{st.bb.account, st.gh.account},
-		Outcomes:    credsvc.RTDBOutcomes{DB: st.ws},
-		Keys:        st.google.runs, JobKeys: st.google.jobs,
+		MemberAccounts: []string{st.bb.account, st.gh.account},
+		Outcomes:       credsvc.RTDBOutcomes{DB: st.ws},
+		Keys:           st.google.runs, JobKeys: st.google.jobs,
 	})
 	if err != nil {
 		t.Fatalf("the workspace's service's front door could not be built: %v", err)

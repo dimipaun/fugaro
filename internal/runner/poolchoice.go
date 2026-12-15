@@ -97,7 +97,7 @@ const (
 	// because a member is a credential of either kind and the rule is one
 	// rule: a provider's allow_data_to and a Claude account's allow_repos are
 	// the same "which repositories may this credential be given".
-	poolSkipNotAdmitted = "this repository is not one the member may be given this repository's code for (allow_data_to for a provider, allow_repos for a Claude account)"
+	poolSkipNotAdmitted = "the project's allow_repos does not admit this repository"
 	// poolSkipSubscription is D1626's inert member: the switch that spreads a
 	// run across subscriptions is off, so a subscription inside a pool that
 	// also holds another kind is stepped over.

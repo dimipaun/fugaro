@@ -170,13 +170,10 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 		envRTDBURL:               "https://aurora-fp-default-rtdb.firebaseio.com",
 		envFirebaseFP:            "aurora-fp",
 		envCredentialsServiceURL: svc.url(),
-		// The repository the fixture's installation has a job for, which is what
-		// derives both the account its runs go out as and its slug
-		// (credsvc.JobAccountsFor).
-		envJobAccounts:      `[{"provider":"github","repo":"acme/app","workflow":"web"}]`,
-		envSignerAccount:    issuerSigner,
-		envLauncherAccounts: `["` + issuerPerson + `"]`,
-		envPersonAccounts:   `["` + issuerPerson + `"]`,
+		envJobAccounts:           `[{"provider":"github","repo":"acme/app","workflow":"web"}]`,
+		envSignerAccount:         issuerSigner,
+		envLauncherAccounts:      `["` + issuerPerson + `"]`,
+		envPersonAccounts:        `["` + issuerPerson + `"]`,
 	}
 	credentialsTest = &credentialsWiring{
 		tokens: func(context.Context) (oauth2.TokenSource, error) {
@@ -191,18 +188,10 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the configuration a deployment of this installation builds: %v", err)
 	}
-	// The one account the installation's job document derives, which is the
-	// account the service holds a claim to (R4) and the one this launch asks as:
-	// it is read off the configuration the builder made rather than spelled here,
-	// so a row that derivation lost fails the claim below rather than this line.
-	if len(cfg.JobAccounts) != 1 {
-		t.Fatalf("the installation's job document derived %d accounts, want the one repository's", len(cfg.JobAccounts))
-	}
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:          "aurora",
 		FirebaseProject:  "aurora-fp",
 		Audience:         svc.url(),
-		JobAccounts:      []string{cfg.JobAccounts[0].Email},
 		GCPProject:       "proj-1234",
 		LauncherAccounts: []string{issuerPerson},
 		Keys:             key,

@@ -54,6 +54,88 @@ func TestKeyOf(t *testing.T) {
 	}
 }
 
+func TestPeriod(t *testing.T) {
+	for _, c := range []struct {
+		rollover string
+		now      string
+		want     string
+	}{
+		{"week", "2026-12-10T12:00:00Z", "2026-W50"},
+		{"week", "2027-01-01T00:00:00Z", "2026-W53"},
+		{"month", "2026-12-31T23:59:59Z", "2026-12"},
+		{"", "2026-12-01T00:00:00Z", "2026-12"},
+		{"none", "2026-12-01T00:00:00Z", ""},
+	} {
+		now, err := time.Parse(time.RFC3339, c.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Period(c.rollover, now); got != c.want {
+			t.Errorf("Period(%q, %s) = %q, want %q", c.rollover, c.now, got, c.want)
+		}
+	}
+	// All in UTC: a local midnight that is still the previous month in UTC
+	// answers the UTC month, not the local one.
+	loc := time.FixedZone("UTC+13", 13*3600)
+	late := time.Date(2027, 1, 1, 5, 0, 0, 0, loc)
+	if got := Period("month", late); got != "2026-12" {
+		t.Errorf("Period in a non-UTC location = %q, want the UTC month 2026-12", got)
+	}
+}
+
+func TestEntryOfIgnoresKeyFiles(t *testing.T) {
+	e := config.CacheEntry{Key: []string{"yarn.lock"}, Paths: []string{"~/.yarn/berry/cache"}}
+	base := EntryOf(e, "base@sha256:1", "tc1", "2026-12")
+	if got := EntryOf(e, "base@sha256:1", "tc1", "2026-12"); got != base {
+		t.Fatalf("EntryOf is not deterministic: %q vs %q", base, got)
+	}
+	// The key files' contents are not an input (F20): EntryOf reads no
+	// checkout, so a changed yarn.lock answers the same entry ID.
+	root := t.TempDir()
+	write(t, root, map[string]string{"yarn.lock": "v1"})
+	if got := EntryOf(e, "base@sha256:1", "tc1", "2026-12"); got != base {
+		t.Fatalf("EntryOf changed with the checkout: %q vs %q", base, got)
+	}
+	for _, c := range []struct {
+		name string
+		got  string
+	}{
+		{"the base image", EntryOf(e, "base@sha256:2", "tc1", "2026-12")},
+		{"the toolchain", EntryOf(e, "base@sha256:1", "tc2", "2026-12")},
+		{"the period", EntryOf(e, "base@sha256:1", "tc1", "2026-W50")},
+		{"the paths", EntryOf(config.CacheEntry{Key: e.Key, Paths: []string{"~/.other"}}, "base@sha256:1", "tc1", "2026-12")},
+		{"the key patterns", EntryOf(config.CacheEntry{Key: []string{"package-lock.json"}, Paths: e.Paths}, "base@sha256:1", "tc1", "2026-12")},
+	} {
+		if c.got == base {
+			t.Errorf("EntryOf ignores %s", c.name)
+		}
+	}
+}
+
+func TestKeyOfPeriod(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	write(t, root, map[string]string{"yarn.lock": "v1"})
+	e := config.CacheEntry{Key: []string{"yarn.lock"}, Paths: []string{"~/.yarn/berry/cache"}}
+	plain, ok, err := KeyOf(ctx, root, e, "base@sha256:1", "tc1", nil)
+	if err != nil || !ok {
+		t.Fatalf("KeyOf = %q %v %v", plain, ok, err)
+	}
+	if same, ok, err := KeyOfPeriod(ctx, root, e, "base@sha256:1", "tc1", "", nil); err != nil || !ok || same != plain {
+		t.Fatalf("KeyOfPeriod with no period = %q %v %v, want KeyOf's %q", same, ok, err, plain)
+	}
+	dec, _, _ := KeyOfPeriod(ctx, root, e, "base@sha256:1", "tc1", "2026-12", nil)
+	jan, _, _ := KeyOfPeriod(ctx, root, e, "base@sha256:1", "tc1", "2027-01", nil)
+	if dec == plain || jan == plain || dec == jan {
+		t.Fatalf("the period does not change the key: plain %q dec %q jan %q", plain, dec, jan)
+	}
+	// The key files still count inside a period.
+	write(t, root, map[string]string{"yarn.lock": "v2"})
+	if changed, _, _ := KeyOfPeriod(ctx, root, e, "base@sha256:1", "tc1", "2026-12", nil); changed == dec {
+		t.Fatal("the key file's content does not change the period key")
+	}
+}
+
 func TestResolve(t *testing.T) {
 	got, err := Resolve([]string{"~/.cache/yarn", "node_modules/.cache"}, "/work/repo", "/home/fugaro")
 	if err != nil || got[0] != "/home/fugaro/.cache/yarn" || got[1] != "/work/repo/node_modules/.cache" {

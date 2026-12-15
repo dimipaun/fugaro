@@ -34,7 +34,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -142,68 +141,6 @@ func deployedSharedJobAccounts(t *testing.T) []string {
 			t.Fatalf("the deployed job %q runs as no service account", j.Job)
 		}
 		out = append(out, j.ServiceAccount.AccountID+"@"+sharedJobsGCPProject+".iam.gserviceaccount.com")
-	}
-	slices.Sort(out)
-	return out
-}
-
-// TestSharedJobAccountsAreTheNamesProjectJobsDeploys is the claim C1.11's
-// Interfaces paragraph makes, checked against the deployer itself rather than
-// against a second copy of the naming rule.
-//
-// Mutation (run, restore): derive the account from anything but the profile's
-// own triple — the Fugaro project name, the provider alone, or the profile
-// without its account axis — and the service's set is no longer the deployed
-// one. It also holds the two members the class's binding is made of: the
-// profile every row names, and the repositories that profile is bound to, which
-// are the published profile's own allow_repos (G21).
-func TestSharedJobAccountsAreTheNamesProjectJobsDeploys(t *testing.T) {
-	deployed := deployedSharedJobAccounts(t)
-	p, found, err := projectpolicy.Decode([]byte(sharedJobsPolicyDoc()))
-	if err != nil {
-		t.Fatalf("the test's own policy document is not one Decode accepts: %v", err)
-	}
-	if !found {
-		t.Fatal("the test's own policy document decoded as absent")
-	}
-	got := credsvc.SharedJobAccountsFor(p, sharedJobsGCPProject)
-	if emails := sharedJobEmails(got); !slices.Equal(emails, deployed) {
-		t.Fatalf("SharedJobAccountsFor = %v, want the accounts the deployer created, %v", emails, deployed)
-	}
-	// Every row is bound to the one profile the fixture publishes and to that
-	// profile's own repositories: an installation whose profiles block names
-	// one, and a row that carried another profile — or none, or the project's
-	// list rather than the profile's — would serve a caller the wrong way.
-	for _, row := range got {
-		if row.Profile != "standard" {
-			t.Errorf("the row for %q names the profile %q, want the one profile the fixture publishes", row.Email, row.Profile)
-		}
-		if !slices.Equal(row.Repos, []string{"github/acme/webapp"}) {
-			t.Errorf("the row for %q is bound to %v, want the profile's own allow_repos", row.Email, row.Repos)
-		}
-	}
-	// The fixture is only a test of anything if the axis it covers is more
-	// than one account: one profile serving two Claude accounts and the axis's
-	// two non-account values beside its no-account job.
-	want := []string{
-		serviceAccountEmailForTest(gcp.ProjectServiceAccountID("standard", "github", "")),
-		serviceAccountEmailForTest(gcp.ProjectServiceAccountID("standard", "github", "acme-personal")),
-		serviceAccountEmailForTest(gcp.ProjectServiceAccountID("standard", "github", "acme-shared")),
-		serviceAccountEmailForTest(gcp.ProjectServiceAccountID("standard", "github", config.AnthropicKeyAccount)),
-		serviceAccountEmailForTest(gcp.ProjectServiceAccountID("standard", "github", config.ProviderKeyAccount)),
-	}
-	slices.Sort(want)
-	if emails := sharedJobEmails(got); !slices.Equal(emails, want) {
-		t.Fatalf("the fixture's own axis is not the one it means to test: got %v, want %v", emails, want)
-	}
-}
-
-// sharedJobEmails is the service's own answer as plain emails, which is what
-// the deployer's side of these tests speaks.
-func sharedJobEmails(accounts []credsvc.SharedJobAccount) []string {
-	out := make([]string, 0, len(accounts))
-	for _, sa := range accounts {
-		out = append(out, sa.Email)
 	}
 	slices.Sort(out)
 	return out
@@ -360,27 +297,6 @@ func TestReviewAccountsAreTheNamesProjectJobsDeploys(t *testing.T) {
 	}
 	if got := credsvc.ReviewJobAccountsFor(none, sharedJobsGCPProject); len(got) != 0 {
 		t.Errorf("ReviewJobAccountsFor = %v, want none: the policy publishes no profile", got)
-	}
-}
-
-// TestSharedAndReviewSetsAreDisjoint: an account in both sets is refused
-// everywhere (verifyJob), so neither class could serve a call at all. The two
-// sets are disjoint by construction — the variant's ID is derived over a
-// different account segment — and this is what holds that.
-func TestSharedAndReviewSetsAreDisjoint(t *testing.T) {
-	p, found, err := projectpolicy.Decode([]byte(sharedJobsPolicyDoc()))
-	if err != nil || !found {
-		t.Fatalf("the test's own policy document is not one Decode accepts: %v", err)
-	}
-	shared := sharedJobEmails(credsvc.SharedJobAccountsFor(p, sharedJobsGCPProject))
-	review := reviewJobEmails(credsvc.ReviewJobAccountsFor(p, sharedJobsGCPProject))
-	if len(shared) == 0 || len(review) == 0 {
-		t.Fatalf("the fixture admits nobody to one of the two classes: shared %v, review %v", shared, review)
-	}
-	for _, email := range review {
-		if slices.Contains(shared, email) {
-			t.Errorf("the account %q is in both the shared and the review set, and a caller in both is refused everywhere", email)
-		}
 	}
 }
 

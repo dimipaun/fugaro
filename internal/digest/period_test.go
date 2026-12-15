@@ -21,7 +21,7 @@ func TestParseDimAcceptsTheVocabulary(t *testing.T) {
 	if err == nil {
 		t.Fatal("ParseDim accepted a word outside the vocabulary")
 	}
-	const want = `--by "weekly": use day, week, month, year, repo, model, person or mode`
+	const want = `--by "weekly": use day, week, month, year, repo, model, person, mode or engine`
 	if err.Error() != want {
 		t.Errorf("the refusal = %q, want %q", err.Error(), want)
 	}

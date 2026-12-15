@@ -182,7 +182,7 @@ func vertexBodyDoc(marker string) string {
 func vertexIdentity(s *svc, project string) Identity {
 	return Identity{
 		Slug: s.slug, Repo: testRepo, Run: s.run, Job: s.job,
-		JobAccount: testJobSA, JobClass: ClassRepository, Project: project,
+		JobAccount: testJobSA, JobClass: ClassProfileJob, Project: project,
 	}
 }
 

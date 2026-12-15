@@ -219,7 +219,7 @@ func newClaimFixture(t *testing.T, operators ...string) *claimFixture {
 			Project:          testProject,
 			FirebaseProject:  testFirebase,
 			Audience:         testAudience,
-			JobAccounts:      []string{testJobSA, testOtherSA},
+			GCPProject:       testFirebase,
 			Keys:             s.keys,
 			JobKeys:          s.jobKeys,
 			Outcomes:         RTDBOutcomes{DB: s.db},
@@ -948,26 +948,6 @@ func TestClaimNeverLogsTheNonce(t *testing.T) {
 	if !strings.Contains(f.logs.String(), f.run) {
 		t.Error("the service's own line does not name the run it claimed, so this test would pass on a service that logged nothing")
 	}
-}
-
-// TestClaimRefusesAnotherJobAccount: R4's account rule. The caller IS one of the
-// installation's job accounts — the other repository's — so it is verified and
-// its refusal is audited, and it is not the account the launch named, so it is
-// refused: a run may not claim another job's identity (F12).
-func TestClaimRefusesAnotherJobAccount(t *testing.T) {
-	f := newClaimFixture(t)
-	ticket, _ := f.issued(t)
-
-	resp, body := f.claimCall(t, identityClaimBody(t, ticket, testNonce), f.jobBearer(testOtherSA))
-	wantRefusal(t, resp, body, StatusUnverified, identitywire.RefusalIdentityRefused)
-
-	lines := f.identityLines(t)
-	if len(lines) != 1 {
-		t.Fatalf("the refusal wrote %d audit lines, want exactly one", len(lines))
-	}
-	wantIdentityLine(t, lines[0], f.run, f.slug, ErrorUnverifiedRunIdentity)
-	f.wantNothingSigned(t)
-	f.wantUnclaimed(t)
 }
 
 // TestClaimRefusesAForgedTicket: R5's fence at its narrowest, and the one thing

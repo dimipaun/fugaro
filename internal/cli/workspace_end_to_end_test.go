@@ -52,6 +52,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -677,6 +678,11 @@ type e2eMemberRun struct {
 	// whose outcome the service looks for to decide the run is still live.
 	run string
 
+	// projectAudience is the project service's address: the run's calls to it
+	// are made as the project's profile job, and its calls to the workspace's
+	// service as the member job account the node's row names.
+	projectAudience string
+
 	google *e2eGoogle
 }
 
@@ -693,7 +699,7 @@ func (r *e2eMemberRun) branch() string { return "fugaro/" + r.run }
 func (r *e2eMemberRun) runToken(t *testing.T, now time.Time) string {
 	t.Helper()
 	uid := "r~" + r.slug + "~" + r.run
-	return r.google.runs.sign(t, map[string]any{
+	claims := map[string]any{
 		"aud":     r.firebase,
 		"iss":     "https://securetoken.google.com/" + r.firebase,
 		"sub":     uid,
@@ -706,7 +712,9 @@ func (r *e2eMemberRun) runToken(t *testing.T, now time.Time) string {
 		"iat":     now.Unix(),
 		"exp":     now.Add(time.Hour).Unix(),
 		"fx":      now.Add(time.Hour).UnixMilli(),
-	})
+	}
+	maps.Copy(claims, pjClaims("web", r.canonical))
+	return r.google.runs.sign(t, claims)
 }
 
 // jobToken mints the job service account's Google ID token for one service's
@@ -716,11 +724,15 @@ func (r *e2eMemberRun) runToken(t *testing.T, now time.Time) string {
 // addresses, and a token minted for one is refused by the other.
 func (r *e2eMemberRun) jobToken(t *testing.T, audience string, now time.Time) string {
 	t.Helper()
+	account := r.account
+	if audience == r.projectAudience {
+		account = credsvc.ProfileJobAccount(r.firebase)
+	}
 	return r.google.jobs.sign(t, map[string]any{
 		"iss":            "https://accounts.google.com",
 		"aud":            audience,
-		"sub":            r.account,
-		"email":          r.account,
+		"sub":            account,
+		"email":          account,
 		"email_verified": true,
 		"iat":            now.Unix(),
 		"nbf":            now.Unix(),
@@ -894,22 +906,20 @@ func e2eBaseConfig(s *e2eService, side *e2eSide, db *rtdb.Client) credsvc.Config
 // installation mode, which is what an ordinary Fugaro project deploys and what a
 // member's run is served by for every kind its own project holds.
 //
-// Its caller table is the job document's (Config.JobAccounts, one row per
-// repository), which is the one thing a workspace's deployment has none of
-// (credentialsServiceWorkspaceEnvNames): an installation binds a caller by the
-// table, a workspace by the node.
+// Its caller is the project's profile job, which a workspace's deployment has
+// none of (credentialsServiceWorkspaceEnvNames): an installation admits a run by
+// its claim set, a workspace by the node.
 func startE2EProjectService(t *testing.T, s *e2eService, st *e2eStand, side *e2eSide, db *rtdb.Client) {
 	t.Helper()
 	cfg := e2eBaseConfig(s, side, db)
-	cfg.JobAccounts = []credsvc.JobAccount{
-		{Email: st.bb.account, Slug: st.bb.slug, Repo: st.bb.canonical},
-		{Email: st.gh.account, Slug: st.gh.slug, Repo: st.gh.canonical},
-	}
+	cfg.GCPProject = st.bb.firebase
+	cfg.Policy = pjPolicy{inner: cfg.Policy, repos: []string{st.bb.canonical, st.gh.canonical}}
+	st.bb.projectAudience, st.gh.projectAudience = s.address(), s.address()
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         st.bb.member,
 		FirebaseProject: st.bb.firebase,
 		Audience:        s.address(),
-		JobAccounts:     []string{st.bb.account, st.gh.account},
+		GCPProject:      st.bb.firebase,
 		Outcomes:        credsvc.RTDBOutcomes{DB: db},
 		Keys:            st.google.runs,
 		JobKeys:         st.google.jobs,
@@ -945,7 +955,7 @@ func startE2EWorkspaceService(t *testing.T, s *e2eService, st *e2eStand, side *e
 		// the members' identities are verified by the member verifier
 		// NewWorkspace builds from each row — never by this one.
 		FirebaseProject: e2eWorkspace,
-		JobAccounts:     []string{st.bb.account, st.gh.account},
+		MemberAccounts:  []string{st.bb.account, st.gh.account},
 		Outcomes:        credsvc.RTDBOutcomes{DB: st.ws},
 		Keys:            st.google.runs,
 		JobKeys:         st.google.jobs,

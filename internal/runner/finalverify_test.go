@@ -51,21 +51,10 @@ func TestARunEndsWithAFinalVerifyOfTheWholeRun(t *testing.T) {
 	}
 }
 
-// TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify is TV6 of
-// docs/in-run-targeted-verify at the run level (D3503): the check gate's
-// autofix commits and verifies that commit, so the commit the run ships already
-// has a passing record that measured the whole change against the base branch —
-// nothing had passed before it, so the record's base is empty and its command
-// was handed the commit bootstrap froze, which no ref the agent moves carries
-// (test-shards F14). The run's last verify has nothing left to run and is
-// skipped, and the log names the record it trusted. The run still ends ready:
-// readiness reads the record the chain ends at, not a final verify
-// (latestVerifiedTest).
-//
-// The record read here is the run's own (R8, D3980): a record the agent's own
-// `fugaro verify` wrote is never what such a chain runs through. The commands
-// below refuse an empty base, because a command handed none answers with a ref
-// the agent writes.
+// TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify is TV6's skip at the
+// run level (D3503). Since T4 the autofix's since record names the frozen base
+// rather than "", so TV6's chain no longer ends at it and the final verify runs
+// until T9 ends a chain at the frozen base; the test says so.
 func TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify(t *testing.T) {
 	cfg := gateCfg(t, "lint-fix", 1, `test -n "$FUGARO_VERIFY_BASE"`, "test -f fixed", "touch fixed")
 	h := newHarnessFiles(t, cfg, nil, gateFiles("lint-fix", lintFixRecipe))
@@ -82,22 +71,20 @@ func TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	verified := false
+	// A since record now names the frozen base, so it ends no chain until T9
+	// accepts a chain that ends at the frozen base: the final verify runs.
+	ranFinal, sinceBased := false, false
 	for _, r := range records {
 		if r.Kind != verify.KindTest {
 			continue
 		}
-		if r.Scope == verify.ScopeRun {
-			t.Fatalf("record #%d is a whole-run verify, want none: this run's own records already verify the commit", r.N)
-		}
-		if r.CleanTree && r.Passed && r.HeadSHA == rec.HeadSHA && r.BaseSHA != nil && *r.BaseSHA == "" {
-			verified = true
-		}
+		ranFinal = ranFinal || r.Scope == verify.ScopeRun
+		sinceBased = sinceBased || (r.Scope == verify.ScopeSince && r.BaseSHA != nil && *r.BaseSHA != "")
 	}
-	if !verified {
-		t.Fatalf("no passing record of the whole change on %s among the records, want the autofix's own verify", rec.HeadSHA)
+	if !ranFinal || !sinceBased {
+		t.Fatalf("final verify ran = %v, since record names the frozen base = %v, want both", ranFinal, sinceBased)
 	}
-	if out := logs.String(); !strings.Contains(out, "skipping the run's last verify") {
-		t.Fatalf("the log does not name the skip:\n%s", out)
+	if out := logs.String(); strings.Contains(out, "skipping the run's last verify") {
+		t.Fatalf("the log names a skip before T9:\n%s", out)
 	}
 }

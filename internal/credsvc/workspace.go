@@ -429,9 +429,9 @@ func NewWorkspace(cfg WorkspaceConfig) (*Workspace, error) {
 	// it resolves which member a caller is, and the member's verifier is what
 	// reads that member's database.
 	front := &Authenticator{
-		cfg:         AuthConfig{Audience: cfg.Audience, JobKeys: cfg.JobKeys},
-		jobAccounts: make(map[string]string, len(cfg.Members)),
-		now:         now,
+		cfg:            AuthConfig{Audience: cfg.Audience, JobKeys: cfg.JobKeys},
+		memberAccounts: make(map[string]string, len(cfg.Members)),
+		now:            now,
 	}
 	w := &Workspace{
 		project:     cfg.Project,
@@ -521,7 +521,7 @@ func (w *Workspace) readMembers(cfg WorkspaceConfig) error {
 			Project:         m.FP,
 			FirebaseProject: m.FirebaseProject,
 			Audience:        w.audience,
-			JobAccounts:     m.JobAccounts,
+			MemberAccounts:  m.JobAccounts,
 			Keys:            cfg.Keys,
 			JobKeys:         cfg.JobKeys,
 			Outcomes:        RTDBOutcomes{DB: db},
@@ -542,7 +542,7 @@ func (w *Workspace) readMembers(cfg WorkspaceConfig) error {
 			// The front door's own table answers the configured spelling, for
 			// verifyJob's reason: the "who" a refusal's audit line carries is
 			// the one an operator configured and can search for.
-			w.front.jobAccounts[folded] = account
+			w.front.memberAccounts[folded] = account
 		}
 		w.byProject[m.Project] = m
 		w.auths[m.Project] = auth
@@ -638,7 +638,7 @@ func (w *Workspace) Caller(ctx context.Context, jobToken string) (WorkspaceCalle
 	}
 	return WorkspaceCaller{
 		Class:    ClassWorkspaceMember,
-		Account:  w.front.jobAccounts[folded],
+		Account:  w.front.memberAccounts[folded],
 		Member:   member,
 		Database: url,
 	}, nil

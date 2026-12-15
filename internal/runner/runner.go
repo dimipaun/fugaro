@@ -416,11 +416,9 @@ type run struct {
 	routedClaude *config.RoutingClaude
 	// job is the identity this run adopted from the Cloud Run job it is in,
 	// computed and matched in admissionCheck (projectjob.go, plan task 3.3):
-	// the (profile, provider, account) a per-account job's own name was computed
-	// from, or the (profile, catalog entry) of a profile job (J1) — a job whose
-	// name holds no provider, no account and no review twin, and whose readers
-	// therefore ask for those through the functions that know which kind it is
-	// (runKind, checkJobClass, reviewClassRun).
+	// the (profile, catalog entry) of a profile job (J1) — a job whose name
+	// holds no provider, no account and no review twin, so its readers ask for
+	// those through the functions that know them (runKind, reviewClassRun).
 	// A zero value means the run is in a per-repository job — or is not on
 	// Cloud Run at all — and r.job.Profile == "" is how every reader tells
 	// them apart (projectJob). It is written once, before any git credential
@@ -3909,9 +3907,8 @@ func (r *run) bootstrap(ctx context.Context) error {
 	switch job, project := r.projectJob(); {
 	case project:
 		// On a project job the provider is the one admissionCheck resolved and
-		// matched (runKind, projectjob.go): the job's own name's on a
-		// per-account job and the run's identity's on a profile one, whose name
-		// carries no forge. FUGARO_GIT_PROVIDER is not consulted here even as a
+		// matched (runKind, projectjob.go): the run's identity's, a
+		// profile job's name carrying no forge. FUGARO_GIT_PROVIDER is not consulted here even as a
 		// default: a run that got this far has already refused if the variable
 		// disagreed (admissionCheck).
 		kind, ok := r.runKind()
@@ -4070,14 +4067,6 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := r.checkProjectJobAccount(ctx); err != nil {
 		return err
 	}
-	// The shared job's own task timeout is the run's ceiling (clampTotalToJob):
-	// applied here, to the workflow every later reader takes its timeouts from
-	// and after the overrides above, so a run launched onto a job shorter than
-	// its total still finalizes and opens its pull request instead of being
-	// killed with neither.
-	if err := r.clampTotalToJob(ctx, &wf); err != nil {
-		return err
-	}
 	rcp, rrec, err := r.resolveRecipe(ctx, cfg)
 	if err != nil {
 		// The refusals about the recipe itself carry config_invalid already
@@ -4214,7 +4203,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 		return fmt.Errorf("recipe %s is mode: review, but the task names no pull request to review", rrec.Name)
 	// The review-class marker is the diagnosis's, and a diagnosis is the one
 	// run the review-only variant carries without being a review (docs/
-	// troubleshoot-cloud D2411): task.Spec.ReviewClass is what checkJobClass
+	// troubleshoot-cloud D2411): task.Spec.ReviewClass is what runClass
 	// and checkProjectReviewJobAccount read, so a task carrying it is admitted
 	// to that container and its model calls take the credentials service's
 	// review class (reviewClassRun, gateway.go). The step that makes a run a

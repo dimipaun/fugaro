@@ -204,10 +204,10 @@ type Record struct {
 	// BaseSHA is the commit this verify measured its change against: the base
 	// branch commit for the run's last verify, the last passing head for a
 	// `since` one, and whatever the record it clears the failures of was handed
-	// for a rerun. Empty is an answer — a `since` verify with no passing head to
-	// measure from was handed none, which the command reads as the whole change
-	// — so the field is a pointer: absent means the record was written before it
-	// existed and says nothing about what it measured, which breaks the chain of
+	// for a rerun. A `since` verify with no passing head is handed the frozen
+	// base, and a record from before that says empty, which the command read as
+	// the whole change — so the field is a pointer: absent means
+	// the record was written before it existed and says nothing about what it measured, which breaks the chain of
 	// passing records a commit's verification is read from (D3503,
 	// latestVerifiedTest, internal/runner). Nil on a build and a lint, which
 	// select nothing.
@@ -342,6 +342,10 @@ type Options struct {
 	// memory, so a record file the agent wrote cannot decide what is re-run
 	// (R8). nil reads the newest test record as before.
 	Prev *Record
+	// Held is the runner's own records. With Runner set, a verify reads its
+	// previous record and its last passing head from Held, even when it is
+	// empty, and never from the record files the agent can write (F19).
+	Held []Record
 	// Runner marks the record as the runner's own verify (R8). The agent's
 	// `fugaro verify` never sets it, so a record it wrote to the state
 	// directory can never stand in for the runner's (F26): the report's
@@ -412,6 +416,9 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	var command string
 	var prev *Record
 	var retried []string
+	// recBase is what the record says it measured: the commit its command was
+	// handed, or for a rerun the base of the record it clears the failures of.
+	var recBase *string
 	switch o.Kind {
 	case KindBuild:
 		if o.Rerun {
@@ -427,6 +434,8 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				return Record{}, err
 			}
 			scope, base, retried, selection = ScopeRetry, prev.HeadSHA, prev.Failed, selectionFailed
+			b := baseOf(prev)
+			recBase = &b
 			// A retry stands for the whole change only when the verify whose
 			// failures it clears does: re-running a `failed` or `since`
 			// record's failures leaves the rest of the change unaccounted
@@ -466,7 +475,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				selection = selectionFailed
 			default:
 				scope = ScopeSince
-				if base, err = lastPassingHead(ctx, repo, o.StateDir, sha); err != nil {
+				if base, err = lastPassingHead(ctx, repo, o, sha); err != nil {
 					return Record{}, err
 				}
 				selection = sinceSelection(base)
@@ -516,7 +525,11 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 	if o.Kind == KindTest {
 		rec.ScopeFilter = scopeFilterText(s.VerifyRun, s.VerifyPackages)
-		rec.BaseSHA = &base
+		if recBase == nil {
+			b := commandBase(base, s.BaseSHA)
+			recBase = &b
+		}
+		rec.BaseSHA = recBase
 		cases, err := ReadCases(s.RepoDir, s.Reports, start.Add(-mtimeSlack))
 		if err != nil {
 			return Record{}, err
@@ -845,8 +858,8 @@ func Records(stateDir string) ([]Record, error) {
 // left out would be skipped from every later verify that measured from it. No
 // such record yields "", which the command reads the way it reads an unset
 // variable.
-func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head string) (string, error) {
-	recs, err := Records(stateDir)
+func lastPassingHead(ctx context.Context, repo *gitops.Repo, o Options, head string) (string, error) {
+	recs, err := o.records()
 	if err != nil {
 		return "", err
 	}
@@ -910,8 +923,13 @@ func withoutSelection(env []string) []string {
 	return out
 }
 
-func lastTest(stateDir string) (*Record, error) {
-	recs, err := Records(stateDir)
+// previousTest is the newest test record a verify follows: Options.Prev when
+// the runner hands it from memory (R8), the state directory's newest otherwise.
+func previousTest(o Options) (*Record, error) {
+	if o.Prev != nil {
+		return o.Prev, nil
+	}
+	recs, err := o.records()
 	if err != nil {
 		return nil, err
 	}
@@ -923,11 +941,11 @@ func lastTest(stateDir string) (*Record, error) {
 	return nil, nil
 }
 
-// previousTest is the newest test record a verify follows: Options.Prev when
-// the runner hands it from memory (R8), the state directory's newest otherwise.
-func previousTest(o Options) (*Record, error) {
-	if o.Prev != nil {
-		return o.Prev, nil
+// records is the records a verify follows: the runner's own when it is the
+// runner's verify, the state directory's otherwise.
+func (o Options) records() ([]Record, error) {
+	if o.Runner {
+		return o.Held, nil
 	}
-	return lastTest(o.StateDir)
+	return Records(o.StateDir)
 }

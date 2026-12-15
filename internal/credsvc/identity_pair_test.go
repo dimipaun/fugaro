@@ -77,7 +77,7 @@ func newPairRoutes(t *testing.T, launchers ...string) *pairRoutes {
 			Project:          testProject,
 			FirebaseProject:  testFirebase,
 			Audience:         testAudience,
-			JobAccounts:      []string{testJobSA},
+			GCPProject:       testFirebase,
 			Keys:             s.keys,
 			JobKeys:          s.jobKeys,
 			Outcomes:         RTDBOutcomes{DB: s.db},

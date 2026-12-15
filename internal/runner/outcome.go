@@ -72,8 +72,8 @@ func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
 //
 // The chain ends at a record that measured the whole change — scope `run`,
 // scope `retry` (a rerun of a whole-change verify's failures), one written
-// before the scopes existed, or a `since` record handed no base, which the
-// command reads as the whole change. A `since` record whose base_sha is absent
+// before the scopes existed, or a `since` record with an empty base_sha, which
+// the command reads as the whole change. A `since` record whose base_sha is absent
 // was written before the field existed and says nothing about what it measured,
 // so it breaks the chain and the run's last verify runs (TV6).
 func recordChain(records []verify.Record, r *verify.Record) []verify.Record {
@@ -126,7 +126,7 @@ func wholeChangeRecord(r verify.Record) bool {
 		return true
 	}
 	// A `since` verify measured the change since the commit it was handed, and
-	// the whole change only when it was handed none. An absent base says
+	// the whole change only when its base is empty. An absent base says
 	// nothing about which it was (TV6).
 	return r.BaseSHA != nil && *r.BaseSHA == ""
 }

@@ -307,6 +307,33 @@ func TestRetireSkipsJobInFlight(t *testing.T) {
 	}
 }
 
+// TestManagedAgentSessionCarriesEveryProjectJob: a coding agent's session on a
+// managed project retires nothing, and the root still declares the project
+// modules, so each instance the state holds must go back into the document or
+// the plan destroys it and the gate refuses the agent's update. Red before
+// carryEveryProjectJob: project_jobs is absent from the planned document.
+func TestManagedAgentSessionCarriesEveryProjectJob(t *testing.T) {
+	j := switchedJobsRig(t)
+	r := j.rig
+	r.managedRuns(t, initProjectName, initProject)
+	t.Setenv("CLAUDECODE", "1")
+	isolateGateCredentials(t)
+
+	if _, err := updateRun(t, r.initRig, "update"); err != nil {
+		t.Logf("the update stopped: %v", err)
+	}
+
+	jobs, _ := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)
+	for _, name := range []string{j.gone, j.kept} {
+		if _, ok := jobs[name]; !ok {
+			t.Errorf("the document the session planned does not carry %s: %v", name, jobs)
+		}
+	}
+	if d := r.run.JobDeletes(); len(d) != 0 {
+		t.Errorf("deleted jobs = %v; a session retires nothing", d)
+	}
+}
+
 // TestConvergesFromReleaseN: the whole-upgrade rule (CLAUDE.md), asked of the
 // installation the switch has reached. One `fugaro update` at this release ends
 // with doctor clean — no second command, no leftover step — and retires the old

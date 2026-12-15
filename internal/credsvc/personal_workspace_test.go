@@ -119,7 +119,7 @@ func personalCall(t *testing.T, s *personalSvc) context.Context {
 	return withScope(context.Background(), personalScope{
 		installationScope: installationScope{s: s.server, id: Identity{
 			Slug: s.slug, Run: s.run, Project: testProject,
-			Job: s.job, JobAccount: testJobSA, JobClass: ClassRepository,
+			Job: s.job, JobAccount: testJobSA, JobClass: ClassProfileJob,
 		}},
 		personal: personalReaderOf(t),
 	})
@@ -213,7 +213,7 @@ func newPersonalSvc(t *testing.T, metered bool, mutate func(*svc, *Config)) *per
 			Project:          testProject,
 			FirebaseProject:  testFirebase,
 			Audience:         testAudience,
-			JobAccounts:      []string{testJobSA, testSiblingSA},
+			GCPProject:       testFirebase,
 			Keys:             sv.keys,
 			JobKeys:          sv.jobKeys,
 			Outcomes:         RTDBOutcomes{DB: sv.db},
@@ -878,7 +878,7 @@ func TestAnInstallationStillFallsToTheBundle(t *testing.T) {
 			Now:      func() time.Time { return s.now },
 		}
 		s.server.forward(ctx, rec, providerCall(t, MessagesPath), sel,
-			Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassRepository},
+			Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassProfileJob},
 			b, []creds.Credential{{Name: rotated, Tier: creds.TierA}}, nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("the call is answered %d, want the bundle's 200: %s", rec.Code, rec.Body)

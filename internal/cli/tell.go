@@ -289,9 +289,6 @@ func tellTokenGrant(ctx context.Context, env *cloudEnv, s *runstore.Store, slug,
 			task.ShortRun(runRef), oneLineCLI(err.Error()), runmsg.Prefix("<repo-slug>", "<run-id>"), bucket)
 	}
 	want, err := tellTokenReadFor(ctx, env, s, slug, bucket)
-	if errors.Is(err, errTellRetiredJob) {
-		return userErr("nothing was sent: %s", err)
-	}
 	if err != nil {
 		unchecked(err)
 		return nil
@@ -335,8 +332,6 @@ type tellTokenRead struct {
 	fix        string
 }
 
-var errTellRetiredJob = errors.New("this run was on a retired job")
-
 // tellTokenReadFor is that read, worked out from the job the run's launch
 // recorded. A launch nothing records — a run that never launched, or a
 // launch.json no reader can hold — leaves the job unknown, and with it the read:
@@ -362,9 +357,6 @@ func tellTokenReadFor(ctx context.Context, env *cloudEnv, s *runstore.Store, slu
 	if found && pol != nil {
 		if _, _, ok := runner.ProfileJobOfPolicy(pol, job); ok {
 			return tellTokenRead{profileJob: true}, nil
-		}
-		if _, _, _, ok := runner.ProjectJobOfPolicy(pol, job); ok {
-			return tellTokenRead{}, errTellRetiredJob
 		}
 	}
 	return tellTokenRead{
