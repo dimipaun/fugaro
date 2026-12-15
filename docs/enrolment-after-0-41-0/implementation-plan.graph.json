@@ -1,0 +1,147 @@
+{
+ "schema_version": 3,
+ "plan": "docs/enrolment-after-0-41-0/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "admission ignores a profile's allow_repos",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/profiles.go",
+     "internal/config/config.go",
+     "internal/projectpolicy/profiles_admission_test.go",
+     "internal/cli/update_unserved_note_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "the retired allow_repos is said, not written",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_repos_set.go",
+     "internal/cli/update_profile_keys.go",
+     "internal/cli/project_repos_set_test.go",
+     "internal/cli/update_profile_keys_test.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "the write-side subset rule goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/projectpolicy/accounts.go",
+     "internal/projectpolicy/accounts_test.go",
+     "internal/localcfg/gate_accounts_test.go",
+     "internal/cli/publish_pattern_reach_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the account a new repository is missing from is named",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_status.go",
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/init_retire.go",
+     "internal/cli/enrol_account_reach_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "a job for every entry a launch can resolve, and no base beside a default",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/workflowimages.go",
+     "internal/infra/profilejobs.go",
+     "internal/projectpolicy/workflowimages_entries_test.go",
+     "internal/infra/profilejobs_entries_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "the launch resolves an unmapped workflow, and every surface says the same",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_job.go",
+     "internal/cli/project_status.go",
+     "internal/cli/image_map.go",
+     "internal/cli/launch_unmapped_entry_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "update retires the old base job",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/profilejobs.go",
+     "internal/infra/profilejobs_retire_test.go",
+     "internal/cli/update_base_job_test.go",
+     "docs/releases/*.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T6",
+   "needs": "T5",
+   "reason": "T6 reads ProfileJobEntries' new answer at test time; a contract adds two tasks to a two-level path"
+  },
+  {
+   "task": "T6",
+   "needs": "T4",
+   "reason": "both write internal/cli/project_status.go"
+  },
+  {
+   "task": "T7",
+   "needs": "T5",
+   "reason": "both write internal/infra/profilejobs.go, and the retirement reads T5's entry set"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
