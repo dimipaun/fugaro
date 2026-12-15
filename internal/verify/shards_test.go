@@ -623,3 +623,33 @@ func TestShardedContextEndsBetweenShards(t *testing.T) {
 		})
 	}
 }
+
+func TestAShardedRecordCarriesItsBase(t *testing.T) {
+	f := setup(t)
+	base := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	writeShards(t, f, shardedSettings(f, []Shard{togglingShard(t, "cli", ShardWhen{}, never(t))}, base, nil))
+	rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
+	if rec.BaseSHA == nil || *rec.BaseSHA != base {
+		t.Fatalf("base_sha = %v, want the frozen base %q", rec.BaseSHA, base)
+	}
+}
+
+func TestAShardedRerunCarriesItsPreviousBase(t *testing.T) {
+	f := setup(t)
+	base := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	failFile := filepath.Join(t.TempDir(), "fail")
+	if err := os.WriteFile(failFile, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeShards(t, f, shardedSettings(f, []Shard{togglingShard(t, "cli", ShardWhen{}, failFile)}, base, nil))
+	failed := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
+	if failed.Passed {
+		t.Fatalf("record = %+v, want a failing verify to re-run", failed)
+	}
+	other := "0123456789abcdef"
+	failed.Scope, failed.BaseSHA = ScopeRun, &other
+	rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Rerun: true, Prev: &failed})
+	if rec.BaseSHA == nil || *rec.BaseSHA != other {
+		t.Fatalf("rerun base = %v, want the previous record's %q", rec.BaseSHA, other)
+	}
+}

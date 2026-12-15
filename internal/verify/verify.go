@@ -204,10 +204,10 @@ type Record struct {
 	// BaseSHA is the commit this verify measured its change against: the base
 	// branch commit for the run's last verify, the last passing head for a
 	// `since` one, and whatever the record it clears the failures of was handed
-	// for a rerun. Empty is an answer — a `since` verify with no passing head to
-	// measure from was handed none, which the command reads as the whole change
-	// — so the field is a pointer: absent means the record was written before it
-	// existed and says nothing about what it measured, which breaks the chain of
+	// for a rerun. A `since` verify with no passing head is handed the frozen
+	// base, and a record from before that says empty, which the command read as
+	// the whole change — so the field is a pointer: absent means
+	// the record was written before it existed and says nothing about what it measured, which breaks the chain of
 	// passing records a commit's verification is read from (D3503,
 	// latestVerifiedTest, internal/runner). Nil on a build and a lint, which
 	// select nothing.
