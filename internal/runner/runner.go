@@ -718,6 +718,8 @@ type run struct {
 	// stay there for the report and `runs show`, and a record the agent wrote
 	// never decides the outcome.
 	runnerVerifies []verify.Record
+	// freezeFn is the seam a test replaces; nil is freezeFence.
+	freezeFn func(pid int) (func() error, error)
 	// finalVerifyRan is whether the run's own final test verify returned a
 	// record at all. A run whose budget left only the finalize reserve makes
 	// none, and its readiness reason says so (ReasonNoFinalVerify, R8).
@@ -7131,7 +7133,10 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	} else {
 		r.warnAgentUnfenced(name)
 	}
+	stopVerify := r.serveVerify(stageCtx, name, &req)
+	defer stopVerify()
 	res, err := r.d.Agent.Run(stageCtx, req)
+	stopVerify()
 	// What ended the stage is what was already true when the agent returned:
 	// the stage's own deadline is the one that fired, and not the run's own
 	// bound — or the finalize reserve under it — whose context is the parent
