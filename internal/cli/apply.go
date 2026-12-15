@@ -265,7 +265,9 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 	// The workdirs are the converge's, whichever door converged them, and the
 	// redeploy is one of the stages that takes them: this door takes the lock
 	// too, where the project is known and before the loop prepares anything.
-	unlock, err := r.lockWorkdirs(lc.GCPProject)
+	// Read first and judged below: the lease is taken only for a record with a
+	// step off R14's list, and a run that owes nothing takes none.
+	unlock, err := r.lockApply(cmd.Context(), lc)
 	if err != nil {
 		return err
 	}
@@ -837,4 +839,12 @@ func applyDocJSON(lc *localcfg.Config, p *apply.Pending, recorded, current bool,
 		return []byte("{}")
 	}
 	return b
+}
+
+// lockApply takes this door's locks: the workdirs always and the update lease
+// only when the record owes a step off the lease-free list (R14). A record that
+// cannot be read takes it, the conservative side.
+func (r *initRun) lockApply(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	p, _, err := loadPendingSteps(lc)
+	return r.lockDoor(ctx, lc, err != nil || stepsNeedLease(p.Names()))
 }
