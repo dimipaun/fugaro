@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -200,7 +201,8 @@ func (e *initEngine) moveRepoJobImages(ctx context.Context, c *infra.Clients, po
 	if infra.SharedRepo(policy, provider, repo.Repo) {
 		return 0, nil
 	}
-	spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo.Repo, Cfg: cfg, Installation: *e.r.res.Outputs, Policy: policy})
+	sets := config.SetsGitBaseBranch(repo.YAML)
+	spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo.Repo, Cfg: cfg, FileSetsBaseBranch: &sets, Installation: *e.r.res.Outputs, Policy: policy})
 	if err != nil {
 		return 0, err
 	}
