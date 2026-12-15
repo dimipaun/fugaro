@@ -569,3 +569,16 @@ func unreadKeyEngine(t *testing.T, extra map[string]string) *initEngine {
 	recordJobModelBuilds(t)
 	return e
 }
+
+// This run's entry for a workflow wins over the one the node holds for it.
+//
+// Mutation (run, restore): write a mapping only when its key is absent.
+func TestUpdateMappingOverridesAStalePublishedWorkflowImage(t *testing.T) {
+	const key = "bitbucket/acme/app/web"
+	e := unreadKeyEngine(t, map[string]string{key: "stale"})
+	e.migrateJobModelImages(t.Context())
+	got := workflowImagesForPublish(e.lc, e.r.policy.p.WorkflowImages)
+	if got[key] == "" || got[key] == "stale" {
+		t.Errorf("the publisher would write %v: want this run's entry for %s, not the node's", got, key)
+	}
+}
