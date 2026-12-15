@@ -80,14 +80,12 @@ type initOptions struct {
 	// filled with what this run did, for the caller to check.
 	strictCreate bool
 	created      *initCreation
-	// publishedCatalog is the project's published image catalog, settled once
-	// by the converge (settlePublishedCatalog) before the first stage plans and
-	// read by every spec this run composes: the installation's profile jobs are
-	// built from the effective catalog, and a run that settled none would
-	// deploy a job set the launcher does not resolve a launch against (F13).
-	// nil is the run that read no node — --print-vars, and every door that
-	// composes a spec without converging.
-	publishedCatalog                *config.Catalog
+	// publishedPolicy is the project's published policy node, settled by
+	// settlePublishedCatalog before a spec is built: the installation's profile
+	// jobs are composed from the effective catalog and repo_images, and a spec
+	// built without it would deploy a job set the launcher does not resolve a
+	// launch against (F13). nil: the node was not read or its read failed.
+	publishedPolicy                 *projectpolicy.Policy
 	cloud                           cloudOptions
 	schedulerRegion                 string
 	runsBucket, stateBucket         string
@@ -2952,12 +2950,10 @@ func installOptionsCarrying(o *initOptions, lc *localcfg.Config, carried []strin
 		AlertEmail:         o.alertEmail,
 		RegistryCleanup:    cmp.Or(o.registryCleanup, lc.Terraform.RegistryCleanup),
 		NoLogIsolation:     o.noLogIsolation || lc.Terraform.NoLogIsolation,
-		// The catalog the converge read, when it read one: the installation's
-		// profile jobs are composed from the effective catalog, so the job set
-		// this spec declares is the one the launcher places runs on (F13).
-		// nil on the doors that compose a spec without converging, which is
-		// what they have always done.
-		PublishedCatalog: o.publishedCatalog,
+		// The node the run read, when it read one (settlePublishedCatalog):
+		// the profile jobs are composed from the effective catalog, so the job
+		// set this spec declares is the one the launcher places runs on (F13).
+		PublishedPolicy: o.publishedPolicy,
 	}
 	if o.operatorsChanged {
 		opts.Launchers = append([]string{}, o.operators...)

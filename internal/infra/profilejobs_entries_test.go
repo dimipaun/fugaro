@@ -7,6 +7,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // profileJobsTeamDefaultCatalog is a catalog whose marked default is the team
@@ -44,14 +45,14 @@ func TestProfileJobsBuildFromTheEffectiveCatalog(t *testing.T) {
 	const local = m4LocalConfig + projectJobRepoLC + m5Additions + profileJobsProfilesLCBlock
 	// The node's catalog, decoded by the same parser the file's goes through,
 	// so the two rows are one spelling of one catalog.
-	published := parseLC(t, local+profileJobsTeamDefaultCatalog).ImageCatalog
-	if published == nil {
+	published := &projectpolicy.Policy{ImageCatalog: parseLC(t, local+profileJobsTeamDefaultCatalog).ImageCatalog}
+	if published.ImageCatalog == nil {
 		t.Fatal("the fixture no longer states the team-default catalog")
 	}
 	for _, tc := range []struct {
 		name      string
 		lc        string
-		published *config.Catalog
+		published *projectpolicy.Policy
 	}{
 		{"the config states the catalog", local + profileJobsTeamDefaultCatalog, nil},
 		{"the config states none and the node does", local, published},
@@ -105,5 +106,52 @@ func TestProfileJobsNoCatalogKeepsBase(t *testing.T) {
 		if job.Entry != config.DefaultCatalogEntry || job.Image != base {
 			t.Errorf("the base job of %s is entry %q on %q, want the base entry on the installation's base image %q", profile, job.Entry, job.Image, base)
 		}
+	}
+}
+
+// TestProfileJobsSourceBuiltDefaultFromTheNodeRunsItsOwnImage: a marked default
+// built from a source has no prebuilt reference, so its job takes the project's
+// own answer for a job that names no entry; that answer has to be read from the
+// effective catalog too, or a catalog only the node holds deploys the `team`
+// job on the installation's base image.
+//
+// Mutation (run, restore): projectJobImage(lc) in profileJobImages instead of
+// the effective copy — the job runs the base image and this fails.
+func TestProfileJobsSourceBuiltDefaultFromTheNodeRunsItsOwnImage(t *testing.T) {
+	const local = m4LocalConfig + projectJobRepoLC + m5Additions + profileJobsProfilesLCBlock
+	node := parseLC(t, local+"image_catalog:\n  entries:\n    - name: team\n      default: true\n      source: { kind: inline, inline: \"FROM scratch\\n\" }\n").ImageCatalog
+	lc := parseLC(t, local)
+	jobs, err := ProfileJobs(lc, &projectpolicy.Policy{ImageCatalog: node}, "fugaro-runs-proj-1234", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := lc.BaseImage(config.BaseKind)
+	for _, j := range jobs {
+		if j.Entry != "team" || j.Image == base {
+			t.Errorf("job %s is entry %q on %q, want team on its own built image, not the base image", j.Job, j.Entry, j.Image)
+		}
+	}
+	if len(jobs) == 0 {
+		t.Fatal("no jobs")
+	}
+}
+
+// TestProfileJobsRepoImagesFromTheNode: a config that states no repo_images
+// falls back to the node's map, as the launcher and the runner do, so the
+// entry the node maps a repository to has its job.
+//
+// Mutation (run, restore): read only lc.RepoImages — the `team` job is missing.
+func TestProfileJobsRepoImagesFromTheNode(t *testing.T) {
+	const local = m4LocalConfig + projectJobRepoLC + m5Additions + profileJobsProfilesLCBlock
+	lc := parseLC(t, local+profileJobsTeamDefaultCatalog)
+	lc.RepoImages = nil
+	node := &projectpolicy.Policy{RepoImages: projectpolicy.RepoImages{"github/acme/app": config.DefaultCatalogEntry}}
+	jobs, err := ProfileJobs(lc, node, "fugaro-runs-proj-1234", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := slices.Sorted(maps.Keys(lc.Profiles))[0]
+	if _, ok := jobs[gcp.ProfileJobName(profile, config.DefaultCatalogEntry)]; !ok {
+		t.Errorf("no base job for the entry the node maps a repository to: the set is %v", slices.Sorted(maps.Keys(jobs)))
 	}
 }

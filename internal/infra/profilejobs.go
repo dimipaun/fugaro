@@ -71,16 +71,16 @@ type ProfileJob struct {
 // here reads a repository, and nothing here reads a secret: the set is a
 // function of the profiles, the maps and the catalog.
 //
-// published is the project's published image catalog, which the caller reads
-// from the policy node and hands in (F13): internal/infra holds no client that
-// could read it, exactly as it holds none for a repository's spec
-// (Inputs.Policy). The effective catalog is then this machine's when it states
-// one and the node's otherwise, which is the answer the launcher resolves a
-// launch against — the deployer and the launcher name one job set, and neither
-// retires the other's jobs. nil is the caller that read no node, which is
-// --print-vars and nothing else: an installation's own config is then the whole
-// of what this run knows, and the set is the one it has today.
-func ProfileJobs(lc *localcfg.Config, published *config.Catalog, bucket string, vertex bool) (map[string]ProfileJob, error) {
+// published is the project's published policy node, which the caller reads and
+// hands in (F13): internal/infra holds no client that could read it, exactly as
+// it holds none for a repository's spec (Inputs.Policy). The effective catalog
+// and repo_images are then this machine's when it states them and the node's
+// otherwise, which is the answer the launcher and the runner resolve a launch
+// against, so the deployer and the launcher name one job set and neither
+// retires the other's jobs. nil is a caller that read no node (--print-vars, or
+// a read that failed): the installation's own config is then the whole of what
+// this run knows.
+func ProfileJobs(lc *localcfg.Config, published *projectpolicy.Policy, bucket string, vertex bool) (map[string]ProfileJob, error) {
 	if lc == nil || len(lc.Profiles) == 0 {
 		return nil, nil
 	}
@@ -90,9 +90,13 @@ func ProfileJobs(lc *localcfg.Config, published *config.Catalog, bucket string, 
 	// workflow_images entry is beside it (F12, F13). A name the deployer
 	// computed and the runner did not (or the other way round) would be a job
 	// nobody places, or a placement onto a job that was never deployed.
+	repoImages := projectpolicy.RepoImages(lc.RepoImages)
+	if lc.RepoImages == nil && published != nil {
+		repoImages = published.RepoImages
+	}
 	entries := (&projectpolicy.Policy{
-		ImageCatalog:   lc.ImageCatalogEffective(published),
-		RepoImages:     projectpolicy.RepoImages(lc.RepoImages),
+		ImageCatalog:   lc.ImageCatalogEffective(publishedCatalog(published)),
+		RepoImages:     repoImages,
 		WorkflowImages: projectpolicy.WorkflowImages(lc.WorkflowImages),
 	}).ProfileJobEntries()
 	images, err := profileJobImages(lc, published, entries)
@@ -168,13 +172,15 @@ func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 // inert until the switch (J4), which is the release that requires every mapped
 // entry's image to be built, and a refusal here would stop an installation
 // that converges today.
-func profileJobImages(lc *localcfg.Config, published *config.Catalog, entries []string) (map[string]string, error) {
-	cat := lc.ImageCatalogEffective(published)
+func profileJobImages(lc *localcfg.Config, published *projectpolicy.Policy, entries []string) (map[string]string, error) {
+	cat := lc.ImageCatalogEffective(publishedCatalog(published))
+	eff := *lc
+	eff.ImageCatalog = cat
 	out := make(map[string]string, len(entries))
 	for _, entry := range entries {
 		e, ok := catalogEntryNamed(cat, entry)
 		if !ok || e.Source.Kind != config.SourceImage {
-			image, err := projectJobImage(lc)
+			image, err := projectJobImage(&eff)
 			if err != nil {
 				return nil, err
 			}
@@ -188,6 +194,13 @@ func profileJobImages(lc *localcfg.Config, published *config.Catalog, entries []
 		out[entry] = catalogEntryImage(host, gcp.SharedRegistryRepoID(), e)
 	}
 	return out, nil
+}
+
+func publishedCatalog(p *projectpolicy.Policy) *config.Catalog {
+	if p == nil {
+		return nil
+	}
+	return p.ImageCatalog
 }
 
 // catalogEntryNamed is the catalog's entry with this name, and whether it has

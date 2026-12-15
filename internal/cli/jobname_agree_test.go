@@ -63,7 +63,7 @@ func TestLauncherRunnerInfraAgree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the fixture's local config does not parse: %v", err)
 	}
-	jobs, err := infra.ProfileJobs(lc, p.ImageCatalog, lc.RunsBucket, false)
+	jobs, err := infra.ProfileJobs(lc, p, lc.RunsBucket, false)
 	if err != nil {
 		t.Fatalf("the installation's profile jobs: %v", err)
 	}

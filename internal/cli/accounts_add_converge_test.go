@@ -828,3 +828,42 @@ func seedAddSharedRows(t *testing.T, r *addRig) {
 	})}
 	r.save(t)
 }
+
+// TestAccountsAddDeploysTheDefaultEntryOfTheNodesCatalog: this door builds the
+// installation's spec too, so on a machine whose config states no catalog it
+// has to read the one the node publishes (F13). A spec built without it
+// declares the `base` job, and the apply retires the marked default's job.
+//
+// Mutation (run, restore): drop settlePublishedCatalog from accountsAddConverge
+// — the `base` job is declared and `team` is not.
+func TestAccountsAddDeploysTheDefaultEntryOfTheNodesCatalog(t *testing.T) {
+	r := newAddRig(t)
+	node := addPolicyNode()
+	node["image_catalog"] = map[string]any{"entries": []any{
+		map[string]any{"name": "base", "source": map[string]any{"kind": "image", "image": "ghcr.io/acme/base:1"}},
+		map[string]any{"name": "team", "default": true, "source": map[string]any{"kind": "image", "image": "ghcr.io/acme/team:2"}},
+	}}
+	r.db.Set(projectpolicy.PathShared(), node)
+	r.add(t, "team-a", "--repos", "owner/repo-a")
+
+	dir, err := infra.InstallationWorkdir(os.Getenv, initProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := infra.ReadWorkdirVars(dir, "installation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		ProfileJobs map[string]infra.ProfileJob `json:"profile_jobs"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.ProfileJobs[gcp.ProfileJobName("standard", config.DefaultCatalogEntry)]; ok {
+		t.Errorf("the spec declares a base job beside the node's marked default: the apply would retire team's job: %v", slices.Sorted(maps.Keys(doc.ProfileJobs)))
+	}
+	if _, ok := doc.ProfileJobs[gcp.ProfileJobName("standard", "team")]; !ok {
+		t.Errorf("the spec declares no team job: %v", slices.Sorted(maps.Keys(doc.ProfileJobs)))
+	}
+}
