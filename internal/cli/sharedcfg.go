@@ -98,6 +98,16 @@ func publishSharedValue(ctx context.Context, lc *localcfg.Config, optIn string, 
 		// the real network with the developer's credentials.
 		return false, "", nil
 	}
+	// The project document goes first and from a coding agent's session never
+	// goes at all, nor does the legacy copy beside it (R10, D4103).
+	pub, err := publishProjectConfig(ctx, lc, projectPublishOptions{OptIn: optIn})
+	if err != nil {
+		return false, "", err
+	}
+	if pub.AgentMarker != "" {
+		warn(projectAgentLine(pub.AgentMarker))
+		return false, "", nil
+	}
 	b, err := sharedBucketOpener(ctx, lc.BucketURL())
 	if err != nil {
 		return false, "", err
@@ -458,14 +468,28 @@ var sharedForbidden = []string{"terraform", "backend", "user", "commit_name", "c
 // localcfg.SharedMaxBytes. Every refusal names the field and says to have
 // fugaro update run again.
 func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
+	return parseSharedDoc(data, a, false)
+}
+
+// parseSharedDoc is ParseShared, and with project set the read of the project
+// document (fugaro/project-config.yaml, R13): every check of the anchor and
+// every value binding stays, and only what that document is allowed to carry
+// is let through (the keys sharedForbidden names, base_branch and
+// repos.*.base_branch), because its writers are operators and the shared
+// file's are any launcher (D4101).
+func parseSharedDoc(data []byte, a SharedAnchor, project bool) (*localcfg.Config, error) {
+	what, tail, limit := "the shared config", "; ask an operator to run fugaro update again", localcfg.SharedMaxBytes
+	if project {
+		what, tail, limit = "the project config", "", projectConfigMaxBytes
+	}
 	refuse := func(format string, args ...any) (*localcfg.Config, error) {
-		return nil, fmt.Errorf("the shared config "+format+"; ask an operator to run fugaro update again", args...)
+		return nil, fmt.Errorf(what+" "+format+tail, args...)
 	}
 	bad := func(field, why string, args ...any) (*localcfg.Config, error) {
 		return refuse("has a bad "+field+": "+why, args...)
 	}
-	if len(data) > localcfg.SharedMaxBytes {
-		return refuse("is %d bytes, over the 64 KiB limit", len(data))
+	if len(data) > limit {
+		return refuse("is %d bytes, over the %d KiB limit", len(data), limit>>10)
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
 		return refuse("is empty")
@@ -477,7 +501,7 @@ func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	// Forbidden sections are refused by key, before Parse, so a section
 	// that decodes to its zero value cannot hide.
 	for _, k := range sharedForbidden {
-		if _, ok := top[k]; ok {
+		if _, ok := top[k]; ok && !project {
 			return refuse("carries %s:, which is never published; it was not written by the converge", k)
 		}
 	}
@@ -509,7 +533,7 @@ func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 		return bad("gcp_project", "%q is not %s", c.GCPProject, a.GCPProject)
 	case c.RunsBucket != a.Bucket || c.RunsBucketName() != a.Bucket:
 		return bad("runs_bucket", "%q is not the bucket it was read from, %s", c.RunsBucket, a.Bucket)
-	case sharedNeverPublished(c):
+	case !project && sharedNeverPublished(c):
 		return refuse("carries a section that is never published (%s)", strings.Join(sharedForbidden, ", "))
 	case c.RegistryHost != c.Region+"-docker.pkg.dev/"+a.GCPProject:
 		return bad("registry_host", "%q is not this project's registry, %s-docker.pkg.dev/%s", c.RegistryHost, c.Region, a.GCPProject)
@@ -548,7 +572,7 @@ func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	if c.Build.ServiceAccount != "" {
 		return bad("build.service_account", "%q is set; it is deprecated and never published", c.Build.ServiceAccount)
 	}
-	if c.BaseBranch != "" {
+	if c.BaseBranch != "" && !project {
 		// The project's default base branch is published, but not here: it
 		// goes to the policy node (`fugaro project policy publish`), which
 		// only the owner writes and the runner fails closed on. The shared
@@ -557,7 +581,7 @@ func ParseShared(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 		return bad("base_branch", "%q is set; the shared config never carries a base branch (the project default is published to the policy node by fugaro project policy publish)", c.BaseBranch)
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Repos)) {
-		if c.Repos[name].BaseBranch != "" {
+		if c.Repos[name].BaseBranch != "" && !project {
 			return bad("repos."+name+".base_branch", "%q is set; it is never published: the base branch comes from the checkout's reviewed fugaro.yaml", c.Repos[name].BaseBranch)
 		}
 	}

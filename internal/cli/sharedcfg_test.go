@@ -816,10 +816,12 @@ func TestPublishSharedOversizeReplacementKeepsTheWritersValue(t *testing.T) {
 	ctx := context.Background()
 	// This machine's own block states the other value, so a fact that reads
 	// `in` in the object can only be the writer's.
-	setLocalBatch(t, os.Getenv("FUGARO_CONFIG"), &localcfg.Batch{
-		Image: "us-east5-docker.pkg.dev/proj-1234/fugaro/acme-web:1",
-		OptIn: localcfg.BatchOptInWithdrawn,
-	})
+	// The project document exists before the bloated legacy copy is written: a
+	// first publish unions that copy into the document and this machine's file
+	// (R7), which is not what this test is about.
+	if _, err := publishProjectConfig(ctx, publishable(t), projectPublishOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name string
 		pub  func(*localcfg.Config, func(string)) (bool, string, error)
@@ -833,6 +835,12 @@ func TestPublishSharedOversizeReplacementKeepsTheWritersValue(t *testing.T) {
 		}, localcfg.BatchOptInWithdrawn},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// The first writer's value was pulled back into the file: each case
+			// starts from this machine's own.
+			setLocalBatch(t, os.Getenv("FUGARO_CONFIG"), &localcfg.Batch{
+				Image: "us-east5-docker.pkg.dev/proj-1234/fugaro/acme-web:1",
+				OptIn: localcfg.BatchOptInWithdrawn,
+			})
 			writePublished(t, dir, string(oversize))
 			var warned []string
 			written, fact, err := tc.pub(publishable(t), func(m string) { warned = append(warned, m) })
@@ -891,13 +899,10 @@ func TestFakeEndpointsNeverOpenARealBucket(t *testing.T) {
 	}
 }
 
-// The explicit publish is admitted to a coding agent's session since AG2a
-// (D3425): a run that names --publish-config converges and publishes, and what
-// it writes is the installation's own object, merged with what is there
-// already (the same lift AG4b makes for `config publish`). The publish a
-// converge does on its own is a different thing and stays skipped under a
-// marker, with the note that names the marker — and, for the IDE extension's,
-// says how to unset it.
+// The flag is admitted to a coding agent's session since AG2a (D3425), but the
+// project config it publishes is not (D4103): it refuses with one line. The
+// publish a converge does on its own stays skipped under a marker, with the
+// note that names the marker.
 func TestInitPublishFromACodingAgentSession(t *testing.T) {
 	for _, marker := range []string{"CLAUDECODE", initflow.IDEMarker} {
 		t.Run(marker, func(t *testing.T) {
@@ -906,11 +911,15 @@ func TestInitPublishFromACodingAgentSession(t *testing.T) {
 			dir := sharedRuns(t)
 			t.Setenv(marker, "1")
 			refusal := initflow.AgentRefusal(marker)
-			if _, _, err := executeStdin(t, "", "setup", "--publish-config"); err != nil {
-				t.Fatalf("--publish-config: exit %d, err %v; the flag is admitted in a coding agent's session (D3425)", ExitCode(err), err)
+			// The project config is never published from a session (D4103): the
+			// flag refuses with one line, and the legacy copy beside it is not
+			// written either.
+			_, _, err := executeStdin(t, "", "setup", "--publish-config")
+			if err == nil || !strings.Contains(err.Error(), "in your own terminal") {
+				t.Fatalf("--publish-config in an agent session = %v, want the refusal naming the owner's terminal", err)
 			}
-			if _, err := os.Stat(sharedObjectPath(dir)); err != nil {
-				t.Errorf("--publish-config published nothing: %v", err)
+			if _, err := os.Stat(sharedObjectPath(dir)); err == nil {
+				t.Error("--publish-config wrote the shared config from an agent session")
 			}
 			// The note is printed by a run of one of the two doors, and it
 			// names the door the reader is at: --publish-config is neither

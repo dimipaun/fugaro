@@ -1036,7 +1036,7 @@ var initFlagCases = map[string]string{
 	"forget":           "its state removals confirm through ask (covered)",
 	"config-only":      "writes the local config; any confirmation is ask's (covered)",
 	"onboard-repo":     "an opt-in in place of the typed owner/name: the flag itself is admitted in a coding agent's session since AG2a (D3425) — what it validates is the value, not the session — while whether the run may onboard at all is authState's answer and stays an inline site (covered); for a non-managed project without a marker it opts in without typing, which is NOT in the table",
-	"publish-config":   "admitted in a coding agent's session since AG2a (D3425): the publish itself is init.go publishSharedConfig, which skips with a note under a marker (an outside site), and the flag takes no confirmation of its own",
+	"publish-config":   "admitted in a coding agent's session since AG2a (D3425) for the layer, and never for the project config (D4103): projectcfg_publish.go publishProjectConfig skips under a marker and the flag then refuses with one line, and the flag takes no confirmation of its own",
 	"check-github-app": "OUTSIDE the property: a secret read, refused under a marker (githubapp.go); no confirmation",
 	// --allow-delete was one of these until DG2 took it away (D3431): a
 	// removal is judged by what it deletes (D3430), so no argument feeds the
