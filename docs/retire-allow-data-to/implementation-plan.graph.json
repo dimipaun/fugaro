@@ -4,26 +4,8 @@
  "stream": "cli",
  "nodes": [
   {
-   "id": "C1",
-   "title": "the v16 account marker",
-   "run": null,
-   "version": null,
-   "tier": "small",
-   "size": 1,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/projectpolicy/version.go",
-     "internal/projectpolicy/migrate.go",
-     "internal/projectpolicy/accounts.go",
-     "internal/projectpolicy/account_marker_test.go",
-     "docs/release.md"
-    ]
-   }
-  },
-  {
    "id": "A1",
-   "title": "publish every account with the marker",
+   "title": "publish every account as serving every admitted repository",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -32,45 +14,43 @@
     "prediction": true,
     "paths": [
      "internal/projectpolicy/accounts_own.go",
+     "internal/projectpolicy/accounts.go",
      "internal/localcfg/localcfg.go",
      "internal/cli/project_policy_managed.go",
-     "internal/projectpolicy/accounts_own_marker_test.go",
-     "internal/cli/publish_marker_test.go"
+     "internal/projectpolicy/accounts_every_repo_test.go",
+     "internal/cli/publish_every_repo_test.go"
     ]
    }
   },
   {
    "id": "A2",
-   "title": "the runner reads the marker",
+   "title": "the runner's messages stop naming an account's list",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 2,
+   "tier": "small",
+   "size": 1,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/runner/projectjob.go",
+     "internal/runner/creds_wait.go",
      "internal/runner/poolchoice.go",
-     "internal/runner/accountchoice.go",
-     "internal/runner/agentenv.go",
-     "internal/runner/account_marker_test.go"
+     "internal/runner/account_messages_test.go"
     ]
    }
   },
   {
    "id": "A3",
-   "title": "the credentials service reads the marker",
+   "title": "the credentials service's message, and U1",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 2,
+   "tier": "small",
+   "size": 1,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/credsvc/cascade.go",
-     "internal/credsvc/review.go",
-     "internal/credsvc/workspace.go",
-     "internal/credsvc/account_marker_test.go"
+     "internal/credsvc/account_message_test.go"
     ]
    }
   },
@@ -93,7 +73,7 @@
   },
   {
    "id": "A4b",
-   "title": "the CLI's launch gates follow",
+   "title": "the CLI's messages stop naming the removed commands",
    "run": null,
    "version": null,
    "tier": "small",
@@ -101,9 +81,9 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/project_job.go",
+     "internal/cli/workspace.go",
      "internal/cli/settings_set.go",
-     "internal/cli/launch_account_marker_test.go"
+     "internal/cli/account_messages_test.go"
     ]
    }
   },
@@ -163,8 +143,27 @@
    }
   },
   {
-   "id": "P3",
-   "title": "chain sources' admit lists go",
+   "id": "P3a",
+   "title": "a chain source is gated by the project's allow_repos",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/chain.go",
+     "internal/credsvc/vertex.go",
+     "internal/infra/chain_spec.go",
+     "internal/diagnoseagent/creds.go",
+     "internal/localcfg/routing.go",
+     "internal/credsvc/chain_admission_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P3b",
+   "title": "chain sources are written for older readers",
    "run": null,
    "version": null,
    "tier": "small",
@@ -172,11 +171,10 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/infra/chain_spec.go",
-     "internal/diagnoseagent/creds.go",
      "internal/cli/models_add.go",
-     "internal/infra/chain_admit_test.go",
-     "internal/cli/models_add_test.go"
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/models_add_test.go",
+     "internal/cli/chain_publish_test.go"
     ]
    }
   },
@@ -196,6 +194,7 @@
      "internal/cli/validate.go",
      "internal/cli/project_status.go",
      "internal/cli/models_ls.go",
+     "internal/cli/project_cmd.go",
      "internal/config/providers.go",
      "internal/cli/list_warnings_gone_test.go"
     ]
@@ -267,6 +266,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/secrets_allow.go",
+     "internal/cli/secrets.go",
      "internal/settings/registry.go",
      "schemas/settings.schema.json",
      "internal/cli/secrets_allow_test.go",
@@ -276,7 +276,7 @@
   },
   {
    "id": "S1",
-   "title": "docs",
+   "title": "docs and the subscription terms",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -293,9 +293,8 @@
      "docs/troubleshooting-for-agents.md",
      "docs/dogfooding.md",
      "internal/diagnoseagent/guide.md",
-     "website/content/security.md",
-     "internal/cli/docs_*_test.go",
      "docs/licensing/subscription-terms.md",
+     "website/content/security.md",
      "website/content/subscription-terms.md"
     ]
    }
@@ -319,34 +318,9 @@
  ],
  "edges": [
   {
-   "task": "A1",
-   "needs": "C1",
-   "reason": "A1 writes the marker C1 defines"
-  },
-  {
-   "task": "A2",
-   "needs": "C1",
-   "reason": "interface: Account.Admits"
-  },
-  {
-   "task": "A3",
-   "needs": "C1",
-   "reason": "interface: Account.Admits"
-  },
-  {
-   "task": "A4b",
-   "needs": "C1",
-   "reason": "interface: Account.Admits"
-  },
-  {
-   "task": "A4b",
-   "needs": "A4a",
-   "reason": "behaviour: AllowedClaudeAccounts returns every account"
-  },
-  {
    "task": "D1",
    "needs": "P1",
-   "reason": "both write internal/config/providers.go"
+   "reason": "both write internal/config/providers.go and internal/cli/project_cmd.go"
   },
   {
    "task": "D1",
@@ -365,13 +339,23 @@
   },
   {
    "task": "M3",
-   "needs": "P3",
+   "needs": "P3a",
    "reason": "same"
   },
   {
    "task": "M3",
    "needs": "A6",
    "reason": "same"
+  },
+  {
+   "task": "M3",
+   "needs": "A1",
+   "reason": "the publish's drift check republishes A1's derived reach"
+  },
+  {
+   "task": "M3",
+   "needs": "P3b",
+   "reason": "the publish writes P3b's chain admit"
   },
   {
    "task": "M1a",
@@ -386,7 +370,7 @@
   {
    "task": "M1b",
    "needs": "A5",
-   "reason": "relies on secrets.go's rules from A5"
+   "reason": "both write internal/cli/secrets.go"
   },
   {
    "task": "S1",

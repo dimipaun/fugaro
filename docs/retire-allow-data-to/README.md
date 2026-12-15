@@ -7,14 +7,14 @@ Owner: Dimi Paun. `spec.md` holds the owner's words and answers from reconciling
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | The capability map, findings F1–F17 and decisions D4200–D4212 with the owner's answers. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | The capability map, findings F1–F21 and decisions D4200–D4212 with the owner's answers. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 17 tasks in four levels. Nothing is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
 Numbers taken: decisions D4200–D4219 (D4200–D4212 used), Checks 1230–1239 (1230 used).
 
-D4206 and D4207 are not the recommendation: the policy goes to v16 in one release, and runs in flight on older job images stop. That amends CLAUDE.md's in-flight rule for this release only.
+D4206 was first answered as a v16 marker (not the recommendation). Round 1 showed that the break was wider than runs in flight, and the owner amended it to the derived list, with no version bump. D4207 is moot.
 
-C1, A1 and A5 start after #5557's T3 and T8 merge.
+A1 and A5 start after #5557's T3 and T8 merge.
 
 No typo was fixed in `spec.md`.
