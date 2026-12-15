@@ -466,3 +466,51 @@ func TestDoctorImageEnvReadsTheLegacyName(t *testing.T) {
 		t.Errorf("a legacy-stamped job is not read as stamped: %s", c.Problem)
 	}
 }
+
+func (r *doctorRig) profileEntryJob(t *testing.T, name string, env map[string]string) {
+	t.Helper()
+	r.labelledEnvJob(t, name, map[string]string{
+		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: "p", gcp.LabelEntry: "acme-base",
+	}, env)
+}
+
+// Mutation (verified, run and restored): drop the no-keys branch in doctorImageEnvCheck.
+func TestDoctorImageEnvWarnsOnAnUnstampedProfileJob(t *testing.T) {
+	r := newDoctorRig(t)
+	r.profileEntryJob(t, "fugaro-p-acme", map[string]string{"NEXUS_BASEURL": "https://example.invalid/"})
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "image-env-fugaro-p-acme")
+	if !found {
+		t.Fatal("no report for the job")
+	}
+	if c.Severity != "warning" || c.OK || !strings.Contains(c.Problem, "drops its image's variables") || !strings.Contains(c.Fix, "fugaro update") {
+		t.Errorf("not a warning naming the fix: %+v", c)
+	}
+}
+
+func TestDoctorImageEnvStampedProfileJob(t *testing.T) {
+	r := newDoctorRig(t)
+	r.profileEntryJob(t, "fugaro-p-acme", map[string]string{"FUGARO_IMAGE_NAME": "acme-base"})
+	c, _ := doctorCheckByID(r.runDoctorJSON(t).Checks, "image-env-fugaro-p-acme")
+	if c.Severity != "info" || !strings.Contains(c.Problem, "catalog entry acme-base") {
+		t.Errorf("a stamped profile job does not read as stamped: %+v", c)
+	}
+}
+
+// Mutation (verified, run and restored): test only the new key, not presence.
+func TestDoctorImageEnvBaseImageProfileJobIsInfo(t *testing.T) {
+	r := newDoctorRig(t)
+	r.profileEntryJob(t, "fugaro-p-acme", map[string]string{"FUGARO_IMAGE_NAME": ""})
+	c, _ := doctorCheckByID(r.runDoctorJSON(t).Checks, "image-env-fugaro-p-acme")
+	if c.Severity != "info" || !c.OK || !strings.Contains(c.Problem, "base image") {
+		t.Errorf("not an info line about the base image: %+v", c)
+	}
+}
+
+func TestDoctorImageEnvBaseImageSentenceUnchanged(t *testing.T) {
+	r := newDoctorRig(t)
+	r.labelledEnvJob(t, "fugaro-p-plain", map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: "p"}, map[string]string{})
+	c, _ := doctorCheckByID(r.runDoctorJSON(t).Checks, "image-env-fugaro-p-plain")
+	if c.Severity != "info" || !strings.Contains(c.Problem, "a project job, which runs the installation's base image") {
+		t.Errorf("sentence changed: %+v", c)
+	}
+}

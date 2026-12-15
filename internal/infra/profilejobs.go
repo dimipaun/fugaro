@@ -106,13 +106,18 @@ func ProfileJobs(lc *localcfg.Config, published *projectpolicy.Policy, bucket st
 	// One environment for every job of the installation: projectJobEnv is a
 	// function of the installation alone — no profile, provider or account
 	// enters it — and no job changes the map it is handed.
-	env := projectJobEnv(lc, bucket, vertex)
+	base := projectJobEnv(lc, bucket, vertex)
 	names := slices.Sorted(maps.Keys(lc.Profiles))
 	out := make(map[string]ProfileJob, len(names)*len(entries))
 	for _, profile := range names {
 		pr := lc.Profiles[profile]
 		for _, entry := range entries {
 			job := gcp.ProfileJobName(profile, entry)
+			// The stamp is the entry whose image the job runs, under both names
+			// for one release (D4067); each job owns its map.
+			env := maps.Clone(base)
+			env[ImageNameEnv] = images[entry].entry
+			env[LegacyImageEntryEnv] = images[entry].entry
 			// addProfileJob rather than an assignment: two (profile, entry)
 			// pairs whose names derive to the same Cloud Run name would
 			// otherwise deploy one job of the two, silently — the plan would
@@ -122,7 +127,7 @@ func ProfileJobs(lc *localcfg.Config, published *projectpolicy.Policy, bucket st
 				Profile:      profile,
 				Entry:        entry,
 				Job:          job,
-				Image:        images[entry],
+				Image:        images[entry].image,
 				CPU:          strconv.Itoa(pr.CPU),
 				Memory:       pr.Memory,
 				TaskTimeoutS: int(gcp.MaxTaskTimeout / time.Second),
@@ -150,7 +155,8 @@ func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 	return nil
 }
 
-// profileJobImages is the image of every entry of the set, by entry name.
+// profileJobImages is the image of every entry of the set, by entry name,
+// with the entry each runs.
 //
 // An entry the project's effective catalog holds runs its own reference
 // (catalogEntryImage, the same function a repository's job and a per-account
@@ -172,26 +178,30 @@ func addProfileJob(out map[string]ProfileJob, j ProfileJob) error {
 // inert until the switch (J4), which is the release that requires every mapped
 // entry's image to be built, and a refusal here would stop an installation
 // that converges today.
-func profileJobImages(lc *localcfg.Config, published *projectpolicy.Policy, entries []string) (map[string]string, error) {
+// profileJobImage is one entry's image and the catalog entry that image is,
+// empty only for the base image.
+type profileJobImage struct{ image, entry string }
+
+func profileJobImages(lc *localcfg.Config, published *projectpolicy.Policy, entries []string) (map[string]profileJobImage, error) {
 	cat := lc.ImageCatalogEffective(publishedCatalog(published))
 	eff := *lc
 	eff.ImageCatalog = cat
-	out := make(map[string]string, len(entries))
+	out := make(map[string]profileJobImage, len(entries))
 	for _, entry := range entries {
 		e, ok := catalogEntryNamed(cat, entry)
 		if !ok || e.Source.Kind != config.SourceImage {
-			image, err := projectJobImage(&eff)
+			image, chosen, err := projectJobSelection(&eff)
 			if err != nil {
 				return nil, err
 			}
-			out[entry] = image
+			out[entry] = profileJobImage{image, chosen}
 			continue
 		}
 		host, err := RegistryHost(lc)
 		if err != nil {
 			return nil, err
 		}
-		out[entry] = catalogEntryImage(host, gcp.SharedRegistryRepoID(), e)
+		out[entry] = profileJobImage{catalogEntryImage(host, gcp.SharedRegistryRepoID(), e), e.Name}
 	}
 	return out, nil
 }

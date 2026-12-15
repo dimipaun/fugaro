@@ -412,7 +412,7 @@ func (s *Selector) judge(ctx context.Context, run Run, c Credential, now time.Ti
 	if !free(c, marks, leases, run, now, set) {
 		if at, held, about, probe, ok := earliest([]Credential{c}, marks, leases, run, now, set); ok {
 			wait := waitUntil(now, at)
-			return wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held, Earliest: about}
+			return wait, exhausted(at, wait, probe, held, about, marks, leases, run, now)
 		}
 		return 0, ErrNoCredential
 	}
@@ -554,7 +554,7 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 		// — B — is one a cascade call is never served by.
 		if at, held, about, probe, ok := earliest(group, marks, leases, run, now, set); ok {
 			wait := waitUntil(now, at)
-			return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held, Earliest: about}
+			return Credential{}, wait, exhausted(at, wait, probe, held, about, marks, leases, run, now)
 		}
 	}
 
@@ -566,7 +566,7 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 	allowed := reachableOnly(cs)
 	if at, held, about, probe, ok := earliest(allowed, marks, leases, run, now, set); ok {
 		wait := waitUntil(now, at)
-		return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held, Earliest: about}
+		return Credential{}, wait, exhausted(at, wait, probe, held, about, marks, leases, run, now)
 	}
 	if len(allowed) < len(cs) {
 		// Nothing this selection serves can serve the call — every one of them is
@@ -970,6 +970,22 @@ func earliest(cs []Credential, marks map[string]Mark, leases []Lease, run Run, n
 		held = append(held, c)
 	}
 	return best, held, about, probe, found
+}
+
+// exhausted builds the answer and, when no mark stands on the earliest
+// credential and leases alone hold it, says so and whose they are.
+func exhausted(at time.Time, wait time.Duration, probe bool, held []Credential, about string, marks map[string]Mark, leases []Lease, run Run, now time.Time) *ExhaustedUntil {
+	e := &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held, Earliest: about}
+	if !marks[about].Available() {
+		return e
+	}
+	for _, l := range leases {
+		if l.Credential == about && l.Live(now) && !l.belongsTo(run) {
+			e.Holders = append(e.Holders, l)
+		}
+	}
+	e.LeaseOnly = len(e.Holders) > 0
+	return e
 }
 
 // waitUntil is at minus now, never negative: a time in the past is a wait of
