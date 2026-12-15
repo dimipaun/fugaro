@@ -544,32 +544,6 @@ func TestSecretsSetAcceptsAllowedNamedAccount(t *testing.T) {
 	}
 }
 
-// TestSecretsSetRefusesDisallowedNamedAccount: a configured named account
-// whose allow_data_to does not list this repository is refused before
-// stdin is ever read, and nothing is stored.
-func TestSecretsSetRefusesDisallowedNamedAccount(t *testing.T) {
-	sm := secretsFixture(t)
-	claudeAccountFixture(t, "claude_accounts:\n  acme-personal: { allow_data_to: [acme/other] }\n")
-	spy := &readerSpy{Reader: strings.NewReader(tokenValue)}
-	cmd := NewRootCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetIn(spy)
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs([]string{"secrets", "set", "claude-oauth-token-acme-personal", "--repo", "acme/app"})
-	err := cmd.Execute()
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "not a configured claude_accounts name") ||
-		strings.Contains(out.String()+errOut.String()+err.Error(), tokenValue) {
-		t.Fatalf("err = %v", err)
-	}
-	if spy.read {
-		t.Fatal("the value was read before the refusal")
-	}
-	if sm.Latest(gcp.SecretID(appSlug, "claude-oauth-token-acme-personal")) != nil {
-		t.Fatal("a refused value was stored")
-	}
-}
-
 // TestSecretsSetRefusesUnconfiguredClaudeOAuthName: a name shaped
 // claude-oauth-token-<x> whose <x> is not a claude_accounts key at all
 // (never configured, not merely disallowed) is refused with the same
@@ -618,10 +592,10 @@ func TestClaudeOAuthAccountAllowed(t *testing.T) {
 		want       bool
 	}{
 		{"claude-oauth-token-acme-personal", "acme/app", true},
-		{"claude-oauth-token-acme-personal", "acme/unrelated", false},
-		{"claude-oauth-token-other-team", "acme/app", false}, // configured, not allowed here
-		{"claude-oauth-token-nobody", "acme/app", false},     // not configured at all
-		{"claude-oauth-token-", "acme/app", false},           // the empty suffix names nothing
+		{"claude-oauth-token-acme-personal", "acme/unrelated", true}, // no list bounds an account (D4203)
+		{"claude-oauth-token-other-team", "acme/app", true},
+		{"claude-oauth-token-nobody", "acme/app", false}, // not configured at all
+		{"claude-oauth-token-", "acme/app", false},       // the empty suffix names nothing
 	} {
 		if got := claudeOAuthAccountAllowed(accounts, tc.name, tc.repo); got != tc.want {
 			t.Errorf("claudeOAuthAccountAllowed(%q, %q) = %v, want %v", tc.name, tc.repo, got, tc.want)
@@ -1054,24 +1028,6 @@ func TestSecretsSetProjectWideRefusesEmptyAllowList(t *testing.T) {
 		t.Fatal("a refused value was stored")
 	}
 
-	// A named Claude account whose own allow_data_to is empty is refused the
-	// same way.
-	secretsFixture(t)
-	claudeAccountFixture(t, "claude_accounts:\n  acme-personal: { allow_data_to: [] }\n")
-	spy = &readerSpy{Reader: strings.NewReader(tokenValue)}
-	cmd = NewRootCmd()
-	out.Reset()
-	errOut.Reset()
-	cmd.SetIn(spy)
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs([]string{"secrets", "set", "claude-oauth-token-acme-personal", "--project-wide"})
-	if err := cmd.Execute(); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "claude_accounts") {
-		t.Fatalf("err = %v", err)
-	}
-	if spy.read {
-		t.Fatal("the value was read before the refusal")
-	}
 }
 
 // TestSecretsSetProjectWideAcceptsProviderSecret: a provider's key stored

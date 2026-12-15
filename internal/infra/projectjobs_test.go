@@ -1481,51 +1481,20 @@ profiles:
 // Mutation (run, restore): drop the container check, which mounts a token the
 // root creates no container for.
 func TestAccountJobRefusedWithoutContainer(t *testing.T) {
-	for _, c := range []struct {
-		name, lc, account, block string
-		// drop is the project-wide entry taken back out of the parsed config
-		// after it validated, for the case whose config the local config's own
-		// rules refuse to read at all (a profile listing the default account
-		// with no project-wide copy of its token): the drift this backstop
-		// catches is an entry that existed when the profile was written and is
-		// gone by the time the jobs are built, which is a config no reader
-		// sees whole.
-		drop string
-	}{
-		{
-			"a named account nobody may use",
-			`claude_accounts:
+	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+`claude_accounts:
   acme-personal: {}
 profiles:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal] }
-`,
-			"acme-personal", "claude_accounts.acme-personal.allow_data_to", "",
-		},
-		{
-			"the default account whose project-wide copy is gone",
-			`project_secrets:
-  claude-oauth-token: { allow_data_to: [acme/webapp] }
-profiles:
-  standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [default] }
-`,
-			"", "project_secrets.claude-oauth-token.allow_data_to", config.ClaudeOAuthToken,
-		},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+c.lc)
-			if c.drop != "" {
-				delete(lc.ProjectSecrets, c.drop)
-			}
-			err := projectAccountMount(lc, "standard", lc.Profiles["standard"], c.account, map[string]string{}, map[string]string{}, false)
-			if err == nil {
-				t.Fatalf("the account %q was mounted with no project-wide copy to mount", c.account)
-			}
-			for _, want := range []string{c.block, config.ClaudeAccountSecret(c.account)} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("err = %v, want it to name %q", err, want)
-				}
-			}
-		})
+`)
+	// The drift the backstop catches: the account was declared when the profile
+	// was written and is gone by the time the jobs are built.
+	delete(lc.ClaudeAccounts, "acme-personal")
+	err := projectAccountMount(lc, "standard", lc.Profiles["standard"], "acme-personal", map[string]string{}, map[string]string{}, false)
+	if err == nil {
+		t.Fatal("an undeclared account was mounted with no project-wide copy to mount")
+	}
+	if !strings.Contains(err.Error(), "acme-personal") {
+		t.Errorf("err = %v, want it to name the account", err)
 	}
 }
 
