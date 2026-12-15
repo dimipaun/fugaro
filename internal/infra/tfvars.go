@@ -2198,14 +2198,14 @@ func CarriedVoiceService(vars, prev []byte) ([]byte, error) {
 	return sortedJSON(doc)
 }
 
-// ProjectReviewJobsKey is the module's own variable name for the installation's
-// review-only job variants, which is the key CarriedProjectReviewJobs reads and
-// writes (InstallationSpec's field spells it in its own tag).
+// ProjectReviewJobsKey is the variable name modules/project's review twins were
+// keyed under: no root declares it any more, and the retirement reads it in an
+// older release's document.
 const ProjectReviewJobsKey = "project_review_jobs"
 
-// ProjectJobsKey is the module's own variable name for the installation's
-// shared project jobs, the key CarriedProjectJobs reads and writes
-// (InstallationSpec's field spells it in its own tag).
+// ProjectJobsKey is the variable name the per-account project jobs were keyed
+// under: no root declares it any more, and the retirement reads it in an older
+// release's document.
 const ProjectJobsKey = "project_jobs"
 
 // ProfileJobsKey is the same for the job model's own jobs (J2b): the key
@@ -2218,10 +2218,8 @@ const ProjectJobsKey = "project_jobs"
 const ProfileJobsKey = "profile_jobs"
 
 // CarriedProjectJobNames returns vars with the named jobs that the document
-// prev carries and vars lack, taken whole from prev — the coding job of each
-// name (ProjectJobsKey), its review-only variant (ProjectReviewJobsKey), and a
-// job of the job model (ProfileJobsKey, J2b) — and the names it took, in
-// order.
+// prev carries and vars lack, taken whole from prev — a job of the job model
+// (ProfileJobsKey, J2b) — and the names it took, in order.
 //
 // It is the carry for the instances a retirement KEEPS because a run is on them
 // or because whether one is could not be read (internal/cli's retireProjectJobs,
@@ -2258,13 +2256,13 @@ func CarriedProjectJobNames(vars, prev []byte, names []string) ([]byte, []string
 		func(name string, _ map[string]any) bool { return want[name] })
 }
 
-// carriedProjectJobs is the walk the three carries above share: every entry of
+// carriedProjectJobs is the walk CarriedProjectJobNames runs: every entry of
 // the document prev that want accepts, and that vars lack, taken whole from
 // prev — over the document keys the caller names, by job name — and the names
 // it took, sorted.
 //
 // want reads a carried entry as the record states it, never as this release
-// would compose it: what the carries answer for is a job an installation
+// would compose it: what the carry answers for is a job an installation
 // holds, and the record is the only thing that says which jobs those are. The
 // name it is handed is the entry's key in the document, which is the module's
 // for_each key and therefore the job's Cloud Run name.
