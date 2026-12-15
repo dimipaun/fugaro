@@ -55,7 +55,7 @@ func Validate(o Options) error {
 }
 
 // RunRemote sends req to the runner's socket and waits for the answer. A
-// cancelled ctx closes the connection, which is all the runner needs to know.
+// cancelled ctx only closes the connection: the runner runs the verify to its end.
 func RunRemote(ctx context.Context, socket string, req Request) (Response, error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", socket)

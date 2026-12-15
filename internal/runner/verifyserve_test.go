@@ -21,13 +21,14 @@ import (
 // servedFixture is a run with a real checkout and a verify server whose freezer
 // is a fake, so the tests run on every OS.
 type servedFixture struct {
-	r      *run
-	repo   string
-	socket string
-	mu     sync.Mutex
-	events []string
-	freeze func() error // runs inside the fake freeze, after it is logged
-	stop   func()
+	r         *run
+	repo      string
+	socket    string
+	mu        sync.Mutex
+	events    []string
+	freeze    func() error // runs inside the fake freeze, after it is logged
+	resumeErr error        // what the fake resume reports
+	stop      func()
 }
 
 func (f *servedFixture) log(e string) {
@@ -78,7 +79,7 @@ func newServed(t *testing.T, test string, shards ...verify.Shard) *servedFixture
 					return nil, err
 				}
 			}
-			return func() error { f.log("resume"); return nil }, nil
+			return func() error { f.log("resume"); return f.resumeErr }, nil
 		},
 	}
 	var req agent.Request
@@ -256,4 +257,15 @@ func waitFor(t *testing.T, ok func() bool) {
 		}
 	}
 	t.Fatal("timed out")
+}
+
+func TestServedVerifyMarksAFreezeThatDidNotHold(t *testing.T) {
+	f := newServed(t, "true")
+	f.resumeErr = errors.New("the agent's processes ran during the freeze")
+	if _, err := f.ask(verify.Request{Kind: verify.KindTest}); err != nil {
+		t.Fatal(err)
+	}
+	if recs := f.r.runnerVerifyRecords(); len(recs) != 1 || recs[0].CleanTree {
+		t.Fatalf("a freeze that did not hold is stored clean: %+v", recs)
+	}
 }
