@@ -930,6 +930,7 @@ var propertyAgentSites = map[string]string{
 	// too, where the stage is needs-you and leaves its commands, so the skip is
 	// the marker's and not a stage that never stops.
 	"initsecrets.go checkList": "TestUpdateNeverAsksAnAgentOrJSON",
+	"initsecrets.go take":      "TestAgentSessionCannotStoreAnAccountToken (a coding agent's session on a managed project stores no account token: accountTokenFence refuses before any value is read)",
 	// The history image's copy before the installation apply writes a registry,
 	// so a coding agent's session never reaches it: the images stage asks or
 	// refuses there, and this site only leaves what that stage would.
@@ -1042,6 +1043,7 @@ var initFlagCases = map[string]string{
 	// removal is judged by what it deletes (D3430), so no argument feeds the
 	// guard and the flag is gone from the command.
 	"check":           "OUTSIDE the property: the read-only mode, which runs no step of any stage, so nothing is confirmed and --yes is refused beside it (refuseConvergeFlags, update_check.go). It is `fugaro update`'s alone (D948, U4 of docs/plugin-user-scope/implementation-plan.md) and `fugaro setup` declares it hidden and refuses it by name (setupDoor.foreign), the shape --forget has on that door",
+	"wait":            "OUTSIDE the property: it waits for another update of the project and confirms nothing. It is `fugaro update`'s alone and `fugaro setup` declares it hidden and refuses it by name (setupDoor.foreign), the shape --check has on that door",
 	"print-vars":      "no cloud call and no confirmation (canAsk is false under it)",
 	"events":          "OUTSIDE the property: it chooses the shape of the run's output (setup_events.go, ST2/D2904 of docs/console-improvements) and changes no step. It is only ever a --json run's flag — without --json it is refused by name before any stage — and a --json run confirms nothing in the first place (unconfirmedWhy), so every step that needs a person still arrives as left_for_you: the flag adds no confirmation and takes none away",
 	"provision-batch": "main's compute stage (0.9.5, init_compute.go): registered noYes, its confirmation is the person's own (no answer a run carries reaches it), so --yes never covers it; added on the merge of main into next-0.8.5, the confirm table does not drive this stage itself",
