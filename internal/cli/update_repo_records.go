@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -84,7 +85,8 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 		// record is what says whether this repository's jobs mount the
 		// provider keys or take them from the service, and the spec reads that
 		// out of the entry (repoEngine's own order, init.go).
-		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
+		sets := config.SetsGitBaseBranch(s.view.YAML)
+		spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: repo, Cfg: cfg, FileSetsBaseBranch: &sets, Policy: policy, Installation: outs, GitHubAppID: r.o.githubAppID})
 		if err != nil {
 			r.warn(fmt.Sprintf("note: %s was not enrolled here: its spec could not be composed from its default branch (%v)", oneLineCLI(repo), oneLineCLI(err.Error())))
 			continue
@@ -104,9 +106,7 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 			// this pass's own last write, so its bytes are the state the next
 			// write must carry forward. A file it cannot parse keeps the
 			// config; the write below reports that failure itself.
-			if cur, err := localcfg.Parse(b); err == nil {
-				lc = cur
-			}
+			lc = r.reloadWritten(b, lc)
 		}
 	}
 }

@@ -1141,6 +1141,9 @@ func refuseFollowUpRigor(req, recorded rigor.Rigor, recordedBy string, pr int, s
 // with the run itself left out, and refuses it when another run has
 // updated the PR since it was made: it would act on stale context.
 func recheckFollowUp(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec, warn io.Writer) error {
+	if spec.PR == 0 {
+		return nil // a resume with no pull request: there is no chain on a pull request to re-read
+	}
 	c, err := resolvePR(ctx, env, spec.Repo, slug, spec.PR, spec.RunID, spec.OwnerRuled != "", warn)
 	if err != nil {
 		return err

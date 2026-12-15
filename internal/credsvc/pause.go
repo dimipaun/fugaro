@@ -374,7 +374,7 @@ func (b *pauseBook) forget(slug, run string) {
 // tried is every credential the selection considered with the reason each was
 // dropped. Both reach the decision's own log line, which is the line an
 // operator reads to see which account ran out and what else the chain tried.
-func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, stage, why string, tried []Tried, now, reset time.Time) (runstore.PauseAction, time.Time) {
+func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, stage, why string, tried []Tried, now, reset time.Time, leaseOnly bool) (runstore.PauseAction, time.Time) {
 	set, err := s.pauseSettingsOf(ctx)
 	if err != nil {
 		// The settings could not be read, which is this service's own state:
@@ -389,7 +389,15 @@ func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string,
 		s.log.Error("credsvc: the chain of a paused run could not be read", "repository", slug, "run", run, "error", err)
 		return "", time.Time{}
 	}
-	dec := s.pauseAction(now, reset, d, set, launcher)
+	// A wait only other runs' leases cause, no longer than a lease lasts, is
+	// waited out in the job whatever wait_in_job says: once per run and stage,
+	// so a holder that keeps renewing cannot hold the run for ever.
+	var dec pauseDecision
+	if leaseOnly && reset.Sub(now) <= creds.DefaultLeaseTTL && s.leaseWaits.first(slug, run, stage) {
+		dec = pauseDecision{action: runstore.ActionWait, chain: d}
+	} else {
+		dec = s.pauseAction(now, reset, d, set, launcher)
+	}
 	// The decision's own line (the owner's ruling of 2026-12-04): every input
 	// that chose it, and the action it chose, so a run that was suspended,
 	// waited or halted can be read back afterwards. resume_at is the pause's
@@ -620,6 +628,7 @@ func (s *Server) pauseRoute(ctx context.Context, w http.ResponseWriter, r *http.
 			s.log.Error("credsvc: the pause request of a run could not be dropped", "repository", id.Slug, "run", id.Run, "error", err)
 		}
 	}
+	s.releaseOwnLease(ctx, creds.Run{Slug: id.Slug, ID: id.Run})
 	w.WriteHeader(http.StatusOK)
 }
 

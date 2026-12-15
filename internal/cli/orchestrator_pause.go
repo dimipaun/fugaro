@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -452,6 +453,17 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 	if err != nil {
 		return "", err
 	}
+	// A service has no git config for Me to read, so the launch is made as the
+	// person the task names; on a copy, as one tick's env serves every resume.
+	lc := l.env.lc
+	if lc.User == "" {
+		if ts.RequestedBy == "" {
+			return "", userErr("run %s/%s names nobody who asked for it, so a resume cannot mint its identity; resume it with fugaro resume %s/%s", safetext.Field(slug), task.ShortRun(req.Run), safetext.Field(slug), task.ShortRun(req.Run))
+		}
+		c := *lc
+		c.User = ts.RequestedBy
+		lc = &c
+	}
 	rec, err := runstore.Open(l.env.bucket.Bucket, slug, req.Run).ReadRecord(ctx)
 	if err != nil {
 		return "", remote(fmt.Errorf("reading runs/%s/%s/result.json: %w", safetext.Field(slug), safetext.Field(req.Run), err))
@@ -486,7 +498,7 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 	// it carries is the one field that must NOT be copied — a resume is admitted
 	// against the policy as it stands at its own launch, read once for this launch
 	// and kept nowhere (policyReadOnce.read's own rule: one launch, one policy).
-	res, err := launchRun(ctx, l.resumeEnv(), slug, &next, l.now())
+	res, err := launchRun(ctx, l.resumeEnv(lc), slug, &next, l.now())
 	if err != nil {
 		return "", err
 	}
@@ -520,10 +532,10 @@ func (l *orchestratorPauseLauncher) Resume(ctx context.Context, req orchestrator
 // and vet refuses it, and a resume's policy read is its own. Every other field
 // is the daemon's, because the bucket, the backend and the config are the
 // installation's one of each and not this launch's.
-func (l *orchestratorPauseLauncher) resumeEnv() *cloudEnv {
+func (l *orchestratorPauseLauncher) resumeEnv(lc *localcfg.Config) *cloudEnv {
 	e := l.env
 	return &cloudEnv{
-		lc: e.lc, bucket: e.bucket, be: e.be, gcp: e.gcp, records: e.records,
+		lc: lc, bucket: e.bucket, be: e.be, gcp: e.gcp, records: e.records,
 		noBudgetCheck: e.noBudgetCheck, noPersonalToken: e.noPersonalToken,
 		runPool: e.runPool, stageAccountNote: e.stageAccountNote,
 		launchService: e.launchService, identity: l.identity,

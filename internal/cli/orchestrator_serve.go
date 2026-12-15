@@ -342,7 +342,9 @@ type orchestratorConfig struct {
 	// configuration, and the tick says so in one line rather than consuming an
 	// inbox it cannot reach (orchestratorNoConsumer).
 	consumer *orchestratorConsumer
-	log      *slog.Logger
+	// resume opens the tick's pause seams; nil resumes nothing.
+	resume residentResumeOpen
+	log    *slog.Logger
 }
 
 // orchestratorConsumer is the mailbox half of a tick as a deployment holds it:
@@ -614,6 +616,7 @@ func orchestratorServiceConfig(ctx context.Context, getenv func(string) string, 
 		open = orchestratorTest.open
 	}
 	launch := &residentLauncher{open: open}
+	resume := residentResumeSeams(db, open, errw)
 	// No consumer, and it is the environment that says so rather than this
 	// line's taste: none of the six names is a pairing key, a Firebase web API
 	// key or anything a database read could be taken with, so there is nothing
@@ -621,7 +624,7 @@ func orchestratorServiceConfig(ctx context.Context, getenv func(string) string, 
 	// left at its zero value and the tick reports it — a builder that filled it
 	// with a consumer reading a key nobody loaded would be the same deployment
 	// with a line that could not say why nothing was read.
-	return orchestratorConfig{id: id, db: db, launch: launch, log: runner.NewLogger(errw)}, nil
+	return orchestratorConfig{id: id, db: db, launch: launch, resume: resume, log: runner.NewLogger(errw)}, nil
 }
 
 // orchestratorProductionTokens is the one thing the builder needs that reaches
@@ -709,6 +712,7 @@ type residentOrchestrator struct {
 	// consumer is the tick's mailbox half, nil when this deployment has none
 	// (orchestratorConfig says why that is a deployment and not a mistake).
 	consumer *orchestratorConsumer
+	resume   residentResumeOpen
 	log      *slog.Logger
 }
 
@@ -740,7 +744,7 @@ func newResidentOrchestrator(cfg orchestratorConfig) (*residentOrchestrator, err
 	if cfg.consumer != nil && (cfg.consumer.reader == nil || cfg.consumer.holder == "") {
 		return nil, fmt.Errorf("a mailbox consumer with no holder or no reader: a deployment either has a consumer it can run or none at all")
 	}
-	return &residentOrchestrator{id: cfg.id, db: cfg.db, launch: cfg.launch, consumer: cfg.consumer, log: cfg.log}, nil
+	return &residentOrchestrator{id: cfg.id, db: cfg.db, launch: cfg.launch, consumer: cfg.consumer, resume: cfg.resume, log: cfg.log}, nil
 }
 
 // ServeHTTP is the whole of what this service answers.
@@ -778,6 +782,7 @@ func (s *residentOrchestrator) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		"rev", pass.Rev, "items", pass.Items, "intents", pass.Intents,
 		"lease_holder", pass.LeaseHolder, "lease_at", pass.LeaseAt,
 		"unreported", pass.Unreported, "carried", pass.Carried, "left", pass.Left,
+		"resumed", pass.Resumed,
 	}
 	// The mailbox half's counts ride this same line when the deployment has one:
 	// an operator reading a tick wants one line per tick and not two, and the
@@ -859,6 +864,8 @@ type orchestratorPass struct {
 	Unreported int `json:"unreported"`
 	Carried    int `json:"carried"`
 	Left       int `json:"left"`
+	// Resumed is the due pauses this pass started or closed.
+	Resumed int `json:"resumed"`
 	// Mailbox is the tick's other half (P5.1f): what the pass over this
 	// installation's paired phones came to, and nil when this deployment was
 	// wired with no consumer at all. It is a pointer for exactly that
@@ -1161,4 +1168,5 @@ func (s *residentOrchestrator) carry(ctx context.Context, state orchestrator.Sta
 		s.log.Warn("the tick could not start an attempt the node records",
 			"process", orchestratorProcessName, "orchestrator", s.id, "error", oneLine(err.Error()))
 	}
+	s.resumeDue(ctx, caps, now, pass)
 }
