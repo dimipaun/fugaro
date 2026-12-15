@@ -451,7 +451,11 @@ func TestCatalogCheckGrantSurvivesRetiringARepoRoot(t *testing.T) {
 // credential of one repository each, which the build's own pin, record and
 // clone steps make as the account it runs as (a code review of this diff
 // found those three missing: a catalog build whose identity holds none of the
-// runs bucket or Secret Manager fails on the first of them it reaches); and
+// runs bucket or Secret Manager fails on the first of them it reaches); the
+// mirror pair, which is the read and the create of the copy a catalog build
+// puts at mirror/<alg>/<hex> of the runs bucket, and never objectUser or
+// objectAdmin, because R3 trusts a copy only while the account that wrote it
+// cannot overwrite one (D4072, D4077); and
 // the ONE project-level role it holds, roles/logging.logWriter, without which
 // a build that names a user-specified service account is refused or loses
 // every step log (the per-repository build account held it too).
@@ -485,6 +489,9 @@ func TestBuildIdentityHoldsOnlyTheRegistryRoles(t *testing.T) {
 		logWriter  = "module.installation.google_project_iam_member.build_identity_log_writer[0]"
 		openID     = "module.installation.google_service_account_iam_member.build_identity_openid_token[0]"
 		recordsRow = "module.installation.google_storage_bucket_iam_member.build_identity_records[0]"
+
+		mirrorRead   = "module.installation.google_storage_bucket_iam_member.build_identity_mirror_read[0]"
+		mirrorCreate = "module.installation.google_storage_bucket_iam_member.build_identity_mirror_create[0]"
 	)
 	got := map[string]string{}
 	for addr, row := range p.rows {
@@ -501,18 +508,20 @@ func TestBuildIdentityHoldsOnlyTheRegistryRoles(t *testing.T) {
 		got[addr] = role
 	}
 	want := map[string]string{
-		invoker:    "roles/run.invoker",
-		writer:     "roles/artifactregistry.writer",
-		tagMover:   "projects/" + p.project + "/roles/" + RoleTagMover,
-		baseReader: "roles/artifactregistry.reader",
-		ghcrReader: "roles/artifactregistry.reader",
-		defsRead:   "roles/storage.objectViewer",
-		recordsRow: "roles/storage.objectUser",
-		logWriter:  "roles/logging.logWriter",
-		openID:     "roles/iam.serviceAccountOpenIdTokenCreator",
+		invoker:      "roles/run.invoker",
+		writer:       "roles/artifactregistry.writer",
+		tagMover:     "projects/" + p.project + "/roles/" + RoleTagMover,
+		baseReader:   "roles/artifactregistry.reader",
+		ghcrReader:   "roles/artifactregistry.reader",
+		defsRead:     "roles/storage.objectViewer",
+		recordsRow:   "roles/storage.objectUser",
+		mirrorRead:   "roles/storage.objectViewer",
+		mirrorCreate: "roles/storage.objectCreator",
+		logWriter:    "roles/logging.logWriter",
+		openID:       "roles/iam.serviceAccountOpenIdTokenCreator",
 	}
 	if !maps.Equal(got, want) {
-		t.Errorf("the plan grants the build identity %v, want exactly %v: the writer and the tag mover are the two roles the per-repository build account held on the shared registry, the invoker bit is the build route's class, the two readers are the registries a build's own steps pull from, the definitions read and the records write are what a catalog build's own steps make as the account it runs as, and logging.logWriter is the one project-level role its own step logs need — a further grant here would be a reach this task did not carry over, and a secretAccessor would be the mount this task took away (IS8, D3330)", got, want)
+		t.Errorf("the plan grants the build identity %v, want exactly %v: the writer and the tag mover are the two roles the per-repository build account held on the shared registry, the invoker bit is the build route's class, the two readers are the registries a build's own steps pull from, the definitions read and the records write are what a catalog build's own steps make as the account it runs as, the mirror read and create are the copy of a download (R3) and objectCreator rather than objectUser because a copy is trusted only while its writer cannot overwrite one (D4077), and logging.logWriter is the one project-level role its own step logs need — a further grant here would be a reach this task did not carry over, and a secretAccessor would be the mount this task took away (IS8, D3330)", got, want)
 	}
 	for _, addr := range []string{writer, tagMover} {
 		row, ok := p.rows[addr]
@@ -612,6 +621,39 @@ func TestBuildIdentityBucketGrantsAreTheConditions(t *testing.T) {
 	}
 	if got, want := defsCond["expression"], gcp.CatalogReadCondition(bucket); got != want {
 		t.Errorf("%s conditions on %q, want %q: the copied catalog definitions (gcp.CatalogBucketPrefix) and nothing else, byte for byte what the input carries", defs.Address, got, want)
+	}
+
+	// The mirror pair (R3, D4072): a catalog build copies every download to
+	// mirror/<alg>/<hex> of the runs bucket, and these two rows are the whole
+	// of the reach that makes — the read of a copy already there and the
+	// create of one that is not. Both carry the identity's own mirror title
+	// and the mirror/ prefix of this bucket; the create bit is objectCreator
+	// and never objectUser or objectAdmin, because R3 trusts a copy only
+	// while the account that wrote it cannot overwrite one (D4077).
+	for _, w := range []struct{ addr, role string }{
+		{"module.installation.google_storage_bucket_iam_member.build_identity_mirror_read[0]", "roles/storage.objectViewer"},
+		{"module.installation.google_storage_bucket_iam_member.build_identity_mirror_create[0]", "roles/storage.objectCreator"},
+	} {
+		row, ok := p.rows[w.addr]
+		if !ok {
+			t.Fatalf("the plan carries no %s: a catalog build reads no mirror copy and writes none", w.addr)
+		}
+		if role, _ := row.After["role"].(string); role != w.role {
+			t.Errorf("%s grants %q, want %q: the read and the create are the whole of what a mirror copy needs, and a delete or an overwrite beside them is what R3 trusts this identity not to hold (D4077)", w.addr, role, w.role)
+		}
+		if got, _ := row.After["member"].(string); got != p.identityMember {
+			t.Errorf("%s grants to %q, want %q", w.addr, got, p.identityMember)
+		}
+		if got, _ := row.After["bucket"].(string); got != bucket {
+			t.Errorf("%s grants on bucket %q, want the runs bucket %q", w.addr, got, bucket)
+		}
+		cond := oneCondition(t, row)
+		if got, want := cond["title"], gcp.MirrorConditionTitle(BuildIdentityAccountID); got != want {
+			t.Errorf("%s titles its condition %q, want %q: the identity's own mirror title, so the grant says whose it is", w.addr, got, want)
+		}
+		if got, want := cond["expression"], gcp.MirrorCondition(bucket); got != want {
+			t.Errorf("%s conditions on %q, want %q: this installation's runs bucket's mirror/ prefix (gcp.MirrorBucketPrefix) and nothing else", w.addr, got, want)
+		}
 	}
 
 	// ONE records grant, at the project's own key and with no repository in it

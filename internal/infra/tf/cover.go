@@ -503,6 +503,20 @@ var grantRules = map[string]map[string]who{
 		// catalogReadGrant reads. A repository's build could not rewrite a
 		// definition before this bit existed, and the identity cannot either.
 		"roles/storage.objectViewer": toPeople | toAccounts | toCoordinator | toIntake | toReports | toLicence | toOrchestrator | toBuildIdentity,
+		// objectCreator's toBuildIdentity is the downloads mirror a catalog
+		// build writes (R3, D4072): the build identity creates the copy of a
+		// pinned download it did not find at mirror/<alg>/<hex>, and reads it
+		// back on the next build. The role is objectCreator and never
+		// objectUser or objectAdmin, and that is the property the whole
+		// feature rests on: the identity has no delete under mirror/, so a
+		// copy it writes cannot overwrite the one another build is reading
+		// (D4077). Like the catalog rows, what makes the grant the modules'
+		// own is the condition and not the member: one whole-mirror/ clause
+		// of one of this run's buckets (gcp.MirrorCondition), under the title
+		// built from that account (mirrorGrant). Without the check the bit
+		// would let a plan hand this account an unconditioned write on the
+		// bucket, the marker's root included.
+		"roles/storage.objectCreator": toBuildIdentity,
 	},
 	"google_artifact_registry_repository_iam_member": {
 		// toBuildIdentity carries the three roles a catalog build needs:
@@ -4172,7 +4186,11 @@ func IntakeAdminListCondition(bucket string) string {
 // (jobAccountGrant) — or exactly one whole-builds/catalog/ clause
 // (gcp.CatalogReadCondition, the project's build identity's read of the copied
 // catalog definitions, PIC4), under the title built from that account and that
-// account alone (catalogReadGrant, buildIdentityGrantAccount) — or, in the
+// account alone (catalogReadGrant, buildIdentityGrantAccount) — or exactly one
+// whole-mirror/ clause (gcp.MirrorCondition, the same identity's read of the
+// downloads mirror a build mounts and its create of the copy it did not find,
+// R3, D4072), under that condition's own title and that account alone
+// (mirrorGrant) — or, in the
 // project module and for an account that module creates, exactly one
 // whole-tokens/ clause (gcp.ProjectTokenBucketCondition, the shared job's
 // read of every repository's sealed token, plan task 3.2 step 2); a person's
@@ -4194,8 +4212,12 @@ func IntakeAdminListCondition(bucket string) string {
 // (gcp.ReportsReadCondition, the records its reports summarise) and the
 // reports/ one under objectUser (gcp.ReportsWriteCondition, the one write that
 // prefix has), each under its own condition title and that account alone
-// (reportsReadGrant, reportsWriteGrant). The modules never set a description,
-// and a condition known only after apply is not covered.
+// (reportsReadGrant, reportsWriteGrant) — and the build identity's
+// objectCreator is the mirror's own row: one whole-mirror/ clause of one of
+// this run's buckets (gcp.MirrorCondition), under the title built from that
+// account and that account alone, which is the create-without-delete R3
+// trusts the mirror to. The modules never set a description, and a condition
+// known only after apply is not covered.
 //
 // What a tokens/<slug>/ clause is *not* checked against is the grant's own
 // repository. A job account's ID is derived and does not read back: a project
@@ -4244,6 +4266,9 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 			if c.catalogReadGrant(rc, createdSAIDs, heldSAIDs, title, expr) {
 				return ""
 			}
+			if c.mirrorGrant(rc, createdSAIDs, heldSAIDs, title, expr) {
+				return ""
+			}
 			if ok, why := c.reportsReadGrant(rc, createdSAIDs, title, expr); ok {
 				return ""
 			} else if why != "" {
@@ -4260,6 +4285,16 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 			if strings.HasPrefix(title, gcp.CatalogReadConditionTitlePrefix) {
 				return "grants objectViewer on the bucket under the builds/catalog/ condition to a member that is not the project's build identity, which the modules never do"
 			}
+			// The mirror's title is read the same way, and for the same
+			// reason: the expression alone does not say whose grant this is,
+			// so the grant that carries the identity's own mirror title is
+			// refused here with the grant named rather than as an
+			// unrecognised clause — and only when the member is somebody
+			// else, because an identity whose expression is not the mirror's
+			// is the clause's own refusal below and not this one.
+			if title == gcp.MirrorConditionTitle(BuildIdentityAccountID) && !c.isBuildIdentityMember(str(ch.After["member"])) && !unknown(ch, "member") {
+				return "grants objectViewer on the bucket under the mirror/ condition to a member that is not the project's build identity, which the modules never do"
+			}
 			// The reports job's account is admitted by this branch's row for
 			// its runs/ read and for nothing else, so its name under any other
 			// condition is refused HERE, with the grant named: the account
@@ -4274,7 +4309,7 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 			if c.isLicenceMember(str(ch.After["member"])) {
 				return "grants objectViewer on the bucket to the installation's licence renewal job under a condition that is not its three-object read of this run's bucket (gcp.LicenceReadCondition), which is the only objectViewer the module gives it (plan K4.2)"
 			}
-			return "grants objectViewer on the bucket to an account under a condition that is not one repository's tokens/ condition of this run's bucket, a project job's whole-tokens/ one, nor the build identity's builds/catalog/ one"
+			return "grants objectViewer on the bucket to an account under a condition that is not one repository's tokens/ condition of this run's bucket, a project job's whole-tokens/ one, nor the build identity's builds/catalog/ or mirror/ one"
 		}
 		// A per-repository job's read of its own repository's tokens/
 		// (gcp.TokenBucketCondition): the expression alone is not that grant.
@@ -4289,6 +4324,27 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 		if _, ok := c.jobAccountGrant(rc, createdSAIDs, heldSAIDs, title, gcp.TokenBucketConditionTitlePrefix); !ok {
 			return "grants objectViewer on the bucket under one repository's tokens/<slug>/ condition to a member that is not the job account its title names, which the modules never do"
 		}
+	case role == "roles/storage.objectCreator":
+		// The downloads mirror's create (R3, D4072): the one role the build
+		// identity holds that writes without deleting, under one whole-mirror/
+		// clause of one of this run's buckets. The row's bit is the identity's
+		// alone, so this case sees no other member; what it holds to is the
+		// condition, because that is the whole of what keeps a create off the
+		// rest of the bucket — an unconditioned objectCreator reaches every
+		// object of the runs bucket, the managed marker's root included.
+		if len(conds) == 0 {
+			return "grants objectCreator on the bucket with no condition: the modules give the project's build identity one create under the mirror/ condition of this run's bucket, and an unconditioned write reaches the whole bucket"
+		}
+		if c.mirrorGrant(rc, createdSAIDs, heldSAIDs, title, expr) {
+			return ""
+		}
+		// The title says whose grant this claims to be, and only the member
+		// can contradict it: an identity whose expression is not the mirror's
+		// is the row's own refusal below.
+		if title == gcp.MirrorConditionTitle(BuildIdentityAccountID) && !c.isBuildIdentityMember(str(ch.After["member"])) && !unknown(ch, "member") {
+			return "grants objectCreator on the bucket under the mirror/ condition to a member that is not the project's build identity, which the modules never do"
+		}
+		return "grants objectCreator on the bucket to an account under a condition that is not the project's build identity's whole-mirror/ one of this run's bucket (gcp.MirrorCondition), which is the only objectCreator the modules give it (R3)"
 	case role == "roles/storage.objectAdmin" || role == "roles/storage.objectViewer":
 		if len(conds) != 0 {
 			return "grants " + role + " on the bucket under a condition, which the modules never do"
@@ -4493,6 +4549,36 @@ func (c Cover) catalogReadGrant(rc ResourceChange, createdSAIDs, heldSAIDs map[s
 			continue
 		}
 		if expr == gcp.CatalogReadCondition(b) {
+			return true
+		}
+	}
+	return false
+}
+
+// mirrorGrant reports whether a bucket grant is the project's build identity
+// reaching the downloads mirror (gcp.MirrorCondition, R3, D4072): objectViewer
+// or objectCreator — which the branch this is called from has already
+// established — on exactly mirror/ of one of this run's buckets, with the
+// condition title built from that account (buildIdentityGrantAccount). The
+// expression is one builder's bytes for the whole string: any other clause
+// under objects/ — or the same clause on no run bucket — is not accepted.
+//
+// One helper for the two roles, and not one per role: the condition is the
+// same reach for the read and the create (the mirror and nothing beside it),
+// and what keeps the two apart is the row's own role, which the caller has
+// already read. Neither role carries a delete, which is R3's other half: the
+// roles themselves are what say the identity cannot overwrite a copy, and
+// this function has nothing to add to that.
+func (c Cover) mirrorGrant(rc ResourceChange, createdSAIDs, heldSAIDs map[string]bool, title, expr string) bool {
+	if !c.buildIdentityGrantAccount(rc, createdSAIDs, heldSAIDs, title, gcp.MirrorConditionTitlePrefix) {
+		return false
+	}
+	bucket := str(rc.Change.After["bucket"])
+	for _, b := range c.Buckets {
+		if !gcp.ValidBucketName(b) || (bucket != "" && bucket != b) {
+			continue
+		}
+		if expr == gcp.MirrorCondition(b) {
 			return true
 		}
 	}

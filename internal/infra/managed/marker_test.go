@@ -973,6 +973,12 @@ func TestRunAccountsHaveNoWritePathToTheMarker(t *testing.T) {
 	if got := startsWithPrefixes(gcp.CatalogRecordsCondition(testBucket), testBucket); !slices.Equal(got, []string{gcp.CatalogBucketPrefix + "/"}) {
 		t.Errorf("the catalog records condition grants %v", got)
 	}
+	// ... and the downloads mirror's (R3, D4072), which the same input carries
+	// and the identity's objectCreator is bound under: the ONE prefix mirror/,
+	// so the write the account holds reaches no object beside the copies.
+	if got := startsWithPrefixes(gcp.MirrorCondition(testBucket), testBucket); !slices.Equal(got, []string{gcp.MirrorBucketPrefix + "/"}) {
+		t.Errorf("the downloads mirror condition grants %v", got)
+	}
 
 	scan := scanModuleIAM(moduleFiles(t))
 	// The compute module's grants are refused, and that refusal is expected
@@ -2125,6 +2131,20 @@ var runAccountGrants = setOf(
 	// a storage write of the managed configuration's own object path.
 	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | google_service_account.build_identity[0].member | for_each= | perms=`,
 	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=google_storage_bucket.runs.name | google_service_account.build_identity[0].member | for_each= | perms=`,
+	// Reviewed for R3 (the downloads mirror, D4072): the same account's second
+	// reach on the runs bucket, and the one WRITE grant of the tree that deletes
+	// nothing — roles/storage.objectCreator carries create and nothing else (no
+	// delete, no overwrite, no read), which is what lets a catalog build keep the
+	// copies of a Dockerfile's pinned downloads at mirror/<alg>/<hex> and reuse
+	// one instead of fetching it again. What keeps it off the bucket's root is
+	// the condition, and the scan reads it as the narrowing input below
+	// (var.catalog_check.mirror_condition.expression): mirror/ of the runs
+	// bucket and nothing else, so no definition, record, run object or the
+	// creation fact at the root is reachable. Its objectViewer half shares this
+	// key with the definitions read above — grantKey carries no condition — and
+	// is admitted by that row's review for the same reason: the role reads and
+	// cannot write, and the input's expression is one prefix of the runs bucket.
+	`google_storage_bucket_iam_member | "roles/storage.objectCreator" | bucket=google_storage_bucket.runs.name | google_service_account.build_identity[0].member | for_each= | perms=`,
 	// Reviewed for B6's other half: the project's catalog check job may act as
 	// that identity, which is what makes every build it submits run as the
 	// project's one build account rather than a repository's. actAs on ONE
@@ -3990,6 +4010,14 @@ var narrowingConditions = map[string]bool{
 	// builds/catalog/, no slug anywhere in it (D3812). That the bytes this
 	// names are the narrow ones is asserted above, on the builder itself.
 	"var.catalog_check.records_condition.expression": true,
+	// The downloads mirror's condition (R3, D4072), the input's third and the
+	// one the identity's objectCreator is bound under: mirror/ of the runs
+	// bucket, built by internal/infra from gcp.MirrorCondition and asserted
+	// above on the builder itself. It is the only WRITE grant of the tree whose
+	// condition is admitted here that no repository appears in, and the reason
+	// the grant is safe: a create cannot delete or overwrite the copy it finds,
+	// and the prefix is nowhere near the bucket's root.
+	"var.catalog_check.mirror_condition.expression": true,
 	// The catalog check job's own records condition, the second grant of the
 	// same change and the reason it is a local rather than an input: the two
 	// reaches differ (this one carries the check state the job writes beside
