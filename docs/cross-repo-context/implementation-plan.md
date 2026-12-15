@@ -1,6 +1,6 @@
 # Cross-repository context: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only; nothing is implemented; no task is approved.** Each task needs the owner's own explicit go. Answers that shaped it: D4250 (`@<sha>` inside `context_repos`, not the recommendation), D4251 (pinned at launch), D4252 (Bitbucket through the proxy), D4253 (fan-out in core), D4254 (loud refusal on an old runner), D4255 (`--repo` plus `--repo-glob`, refuse above the parallel limit), D4256 (report only), D4257 (a pinned run still ends `ready`, not the recommendation).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Status: plan only; nothing is implemented; no task is approved.** Each task needs the owner's own explicit go. Answers that shaped it: D4250 (`@<sha>` inside `context_repos`, not the recommendation), D4251 (pinned at launch), D4252 (Bitbucket through the proxy), D4253 (fan-out in core), D4254 (loud refusal on an old runner), D4255 (`--repo` plus `--repo-glob`, refuse above the parallel limit), D4256 (report only), D4257 (a pinned run still ends `ready`, not the recommendation), D4258 (the runner's `Context:` footer line).
 
 ## Conventions
 
@@ -41,7 +41,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus, independent review and the owner's word (a wire format over a security list).
 
 ### A1: the runner clones the pinned commit
-- Acceptance: first, the verify fence's rule for commands run in and against `context/<owner>/<name>` is read and written to `docs/cross-repo-context/fence-note.md` (U1); if the fence refuses them, stop and raise it. Then a run whose task holds `owner/name@<sha>` has `context/<owner>/<name>` checked out at that commit with push still disabled; an unreachable commit stops the run naming the entry and the cause; the system prompt names the commit; the mint request to the service and `contextClonePlan` use the bare name, tested through `cloneContextRepos`; the runner appends one footer line `Context: owner/name@<sha>` per pinned entry to the pull-request body (D4257, O1).
+- Acceptance: first, the verify fence's rule for commands run in and against `context/<owner>/<name>` is read and written to `docs/cross-repo-context/fence-note.md` (U1); if the fence refuses them, stop and raise it. Then a run whose task holds `owner/name@<sha>` has `context/<owner>/<name>` checked out at that commit with push still disabled; an unreachable commit stops the run naming the entry and the cause; the system prompt names the commit; the mint request to the service and `contextClonePlan` use the bare name, tested through `cloneContextRepos`; the runner appends one footer line `Context: owner/name@<sha>` per pinned entry to the pull-request body (D4257, D4258).
 - Files: `internal/runner/context_repos.go`, `internal/runner/context_repos_test.go`, `internal/runner/prompts.go`, `internal/runner/prflow.go`, `docs/cross-repo-context/fence-note.md` (new).
 - Interfaces: consumes `SplitContextEntry`.
 - Tests: `TestCloneContexts*Pinned*`, `TestContextRepoLines*`, `TestPRBodyNamesPinnedContext`.
@@ -52,7 +52,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### A2: the launcher resolves and records the ref
-- Acceptance: `--context owner/name@ref` resolves `ref` with `git ls-remote` through `repourl.CloneURL` to a commit: the exact `refs/heads/<ref>`, else a peeled `refs/tags/<ref>`, and a name matching both or neither is refused naming the cause; a raw or abbreviated SHA is refused (only a branch or tag resolves, U2). It stores `owner/name@<sha>`, prints `ref -> sha` in one info line, and the claim, the policy admission and `run_allowlist.go`'s canonicalisation use the bare name; an unresolvable ref refuses at launch naming the ref and the repository. `ls-remote` runs with `GIT_TERMINAL_PROMPT=0` and `--` before the URL, and the ref text must pass `git check-ref-format` (no glob character, no leading `-`). `--retry` of a pinned task replays the stored commit (`run.go`'s stored-list path accepts `@`); a repeated `--run-id` after the branch moved resolves a new commit and is refused as a different task. The flag help (`run.go`, which says Bitbucket is refused) and `docs/` name the `@`.
+- Acceptance: `--context owner/name@ref` resolves `ref` with `git ls-remote` through `repourl.CloneURL` to a commit: the exact `refs/heads/<ref>`, else a peeled `refs/tags/<ref>`, and a name matching both or neither is refused naming the cause; a raw or abbreviated SHA is refused (only a branch or tag resolves, U2). It stores `owner/name@<sha>`, prints `ref -> sha` in one info line, and the claim, the policy admission and `run_allowlist.go`'s canonicalisation use the bare name; an unresolvable ref refuses at launch naming the ref and the repository. `ls-remote` runs with `GIT_TERMINAL_PROMPT=0`, a time limit (so a rewritten ssh URL or a credential helper cannot hang the launch) and `--` before the URL, and the ref text must pass `git check-ref-format` (no glob character, no leading `-`). `--retry` of a pinned task replays the stored commit (`run.go`'s stored-list path accepts `@`); a repeated `--run-id` after the branch moved resolves a new commit and is refused as a different task. The flag help (`run.go`, which says Bitbucket is refused) and `docs/` name the `@`.
 - Files: `internal/cli/run.go`, `internal/cli/launch_identity.go`, `internal/cli/run_allowlist.go`, `internal/cli/run_context_ref_test.go` (new), `internal/cli/docs_context_test.go` (new), `plugin/skills/working/SKILL.md`.
 - Interfaces: consumes `SplitContextEntry`; the resolver is an injectable function so tests point it at a `testutil` remote.
 - Tests: `TestRunContextRef*` (resolve, ambiguity, retry), `go test ./internal/cli/ -run Docs`, the plugin flag test. New test files carry `//fugaro:labels`.
@@ -74,11 +74,11 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### I-ref: end to end
-- Acceptance: two tests, because a fake-provider run never clones a context repository (`cloneContextRepos` is GitHub-only): the launcher test resolves a branch on a `testutil` remote and stores the pinned entry after the branch moves; the runner test drives `cloneContextRepos` with a fake `ServiceTokens` of the GitHub kind against the same remote and finds the checkout at the pinned commit; the pull-request body names the commit; `ContextReposProblem` still refuses an `@` entry, which is what an older reader does (pinned by A0's test, so no old runner is built here).
-- Files: `internal/cli/run_context_ref_e2e_test.go` (new), `internal/runner/context_ref_e2e_test.go` (new).
+- Acceptance: two tests, because a fake-provider run never clones a context repository (`cloneContextRepos` is GitHub-only): the launcher test resolves a branch on a `testutil` remote and stores the pinned entry after the branch moves; the runner test drives `cloneContextRepos` with a fake `ServiceTokens` of the GitHub kind against the same remote and finds the checkout at the pinned commit; the pull-request body names the commit; `SECURITY.md` says a pinned context checkout's code may be run by the repository's own commands (the checkout is `../context/<owner>/<name>`, `ContextRepoDir`), the website page regenerated with `go run ./internal/clidoc`; `ContextReposProblem` still refuses an `@` entry, which is what an older reader does (pinned by A0's test, so no old runner is built here).
+- Files: `internal/cli/run_context_ref_e2e_test.go` (new), `internal/runner/context_ref_e2e_test.go` (new), `SECURITY.md`, `website/content/security.md`.
 - Interfaces: consumes A1, A2, A3.
-- Tests: `TestContextRefEndToEnd`. New test files carry `//fugaro:labels`.
-- Command: `go test ./internal/cli/ ./internal/runner/ -run ContextRefEndToEnd -count=1`.
+- Tests: `TestContextRefEndToEnd`, the security docs tests. New test files carry `//fugaro:labels`.
+- Command: `go test ./internal/cli/ ./internal/runner/ -run 'ContextRefEndToEnd|DocsWebsiteSecurity' -count=1`.
 - Red step: without A1's pinned checkout the test reads the default-branch tip.
 - Depends on: A1, A2, A3.
 - Commit: `test(context-ref): launch to clone at a pinned commit`.
@@ -142,7 +142,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus.
 
 ### I-bb: end to end, and the live check
-- Acceptance: a Bitbucket fake run reads a context repository at a pinned commit through the proxy, a push attempt to it is refused, and each read and each refusal writes one audit line naming the context repository; `SECURITY.md` says a pinned context checkout's code may be run by the repository's own commands (the checkout is `../context/<owner>/<name>`, `ContextRepoDir`), and says Bitbucket context is proxy-enforced read-only, `website/content/security.md` regenerated; 
+- Acceptance: a Bitbucket fake run reads a context repository at a pinned commit through the proxy, a push attempt to it is refused, and each read and each refusal writes one audit line naming the context repository; `SECURITY.md` says Bitbucket context is proxy-enforced read-only, `website/content/security.md` regenerated; 
 - Files: `internal/cli/run_context_bitbucket_e2e_test.go` (new), `SECURITY.md`, `website/content/security.md`, `docs/gcp-live-checklist.md`.
 - Interfaces: consumes B1 to B4.
 - Tests: `TestBitbucketContextEndToEnd`, the security docs tests. New test files carry `//fugaro:labels`.
@@ -167,13 +167,13 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: standard.
 
 ### F2: the launch
-- Acceptance: `fugaro run --fan-out --repo-glob 'x/*' --context a/b@ref <brief>` plans every member, refuses above the project's parallel limit naming it, checks every budget, then launches one independent run per repository under one batch label with no link between them; any refused member stops the launch before the first run; each `--context` ref is resolved once, so every consumer gets the same commit; every member passes each per-repository gate a single launch passes (access, `allow_repos`, image, duplicate); a failure after the first run started names what launched and cancels nothing (as `--change-set` does); the flag refuses with `--change-set`, `--pr`, `--attempts`, `--run-id`, `--retry`, `--continues` and `--plan-task`; the launch prints the label.
+- Acceptance: `fugaro run --fan-out --repo-glob 'x/*' --context a/b@ref <brief>` plans every member, refuses above the project's parallel limit naming it, checks every budget, then launches one independent run per repository under one batch label with no link between them; any refused member stops the launch before the first run; each `--context` ref is resolved once with A2's resolver, a user `--batch` is honoured as the label (else one is minted), a consumer equal to a `--context` repository is refused, and `--repo` takes the same forms as a single launch (F1 normalises them); so every consumer gets the same commit; every member passes each per-repository gate a single launch passes (access, `allow_repos`, image, duplicate); a failure after the first run started names what launched and cancels nothing (as `--change-set` does); the flag refuses with `--change-set`, `--pr`, `--attempts`, `--run-id`, `--retry`, `--continues` and `--plan-task`; the launch prints the label.
 - Files: `internal/cli/run.go`, `internal/cli/run_fanout.go` (new), `internal/cli/run_fanout_test.go` (new), `plugin/skills/parallelism/SKILL.md`, `internal/cli/docs_run_fanout_test.go` (new).
 - Interfaces: consumes `selectFanOut`; reuses `checkMaxParallelFor` and `budgetPrecheck`.
 - Tests: `TestFanOut*`, the plugin flag test, `go test ./internal/cli/ -run Docs`. New test files carry `//fugaro:labels`.
 - Command: `go test ./internal/cli/ -run 'FanOut|Docs' -count=1 && go test ./plugin/... -count=1`.
 - Red step: `--fan-out` is an unknown flag.
-- Depends on: F1 (behaviour), A2 (same file, `run.go`).
+- Depends on: F1 (behaviour), A2 (behaviour: it reuses the ref resolver; and the same file, `run.go`).
 - Commit: `feat(cli): fugaro run --fan-out`.
 - Reviewer tier: standard; every stored task asserts a title (CLAUDE.md "every run has a title").
 
@@ -190,7 +190,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 
 ### D1: usage doc for all three slices
 - Acceptance: one short doc page names the fan-out, the pinned context ref (and that a follow-up passes `--context` again, F11) and the report in one line each, with no build tool named; `go test ./internal/cli/ -run Docs` passes. The release note and its website line are the release cut's (`docs/releases/README.md`).
-- Files: `docs/cross-repo-context/usage.md` (new).
+- Files: `docs/cross-repo-context/usage.md` (new), `docs/cross-repo-context/README.md`.
 - Interfaces: none.
 - Tests: the Docs filter.
 - Command: `go test ./internal/cli/ -run Docs -count=1`.
@@ -222,6 +222,8 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | `plugin/skills/working/SKILL.md` | A2 (L1), F3 (L3) |
 | `internal/cli/docs_context_test.go` | A2 (L1), B4 (L3) |
 | `internal/gitproxy/rules.go` | B0 (L0), B1 (L1) |
+| `SECURITY.md`, `website/content/security.md` | I-ref (L2), I-bb (L4) |
+| `docs/cross-repo-context/README.md` | D1 (L5) |
 
 No level holds two writers of one file.
 

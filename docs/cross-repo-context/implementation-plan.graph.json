@@ -87,7 +87,9 @@
     "prediction": true,
     "paths": [
      "internal/cli/run_context_ref_e2e_test.go",
-     "internal/runner/context_ref_e2e_test.go"
+     "internal/runner/context_ref_e2e_test.go",
+     "SECURITY.md",
+     "website/content/security.md"
     ]
    },
    "kind": "integration"
@@ -251,7 +253,8 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "docs/cross-repo-context/usage.md"
+     "docs/cross-repo-context/usage.md",
+     "docs/cross-repo-context/README.md"
     ]
    }
   }
