@@ -2439,6 +2439,7 @@ Subcommands:
 
 - `fugaro config diff` -- Print the key-level changes of the working copy against the generation it was published from
 - `fugaro config example` -- Print an annotated fugaro.yaml template
+- `fugaro config history` -- List the published generations of the project layer and project config, newest first
 - `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a project layer
 - `fugaro config layer` -- Print the project layer published for this checkout's project
 - `fugaro config list` -- List the Fugaro installations this machine has
@@ -2475,6 +2476,27 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for example |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config history`
+
+List the published generations of the project layer and project config, newest first
+
+List each published generation with its time, the user, host and Fugaro version the publisher recorded, its message, and the keys it changed. User and host are the publishing machine's claims, not an audit trail. Nothing is written.
+
+Usage: `fugaro config history`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--document` | string | "" | no | only this document: layer or project |
+| `-h`, `--help` | bool | `false` | no | help for history |
+| `--json` | bool | `false` | no | print the answer as a JSON document |
+| `--limit` | int | `20` | no | show at most this many generations |
 
 Subcommands:
 
