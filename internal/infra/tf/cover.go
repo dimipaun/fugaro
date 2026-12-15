@@ -2725,8 +2725,8 @@ func creates(p *Plan) map[string]bool {
 // computed belongs to one of them, and its condition is accepted only against
 // the account the title names, bucketCondition), and held, the accounts each
 // module holds after this plan — created, updated or unchanged, never deleted
-// (a bucket grant that names its member is a project job's widened one only
-// for the account its own module holds, projectJobCondition).
+// (a widened bucket grant that names its member is accepted only for the
+// account its own module holds, jobAccountGrant).
 func planAccounts(p *Plan) (created, held map[string]bool) {
 	created, held = map[string]bool{}, map[string]bool{}
 	for _, rc := range p.ResourceChanges {
@@ -2972,9 +2972,8 @@ func planDeployer(p *Plan) deployerPlan {
 // the type's grant rules, then a bucket grant's or a Batch Job Editor
 // grant's condition, then the deployer's own grants (deployerGrant).
 //
-// createdSAIDs and heldSAIDs are planAccounts': a project job's widened bucket
-// condition is accepted only for the project module's own account
-// (projectJobCondition). dep is planDeployer's. A member the module computes
+// createdSAIDs and heldSAIDs are planAccounts': a widened bucket condition is
+// accepted only for the module's own account (jobAccountGrant). dep is planDeployer's. A member the module computes
 // from a service account is the module's own whether the plan creates that
 // account or finds it already there (holdsAccount): an update's incremental
 // plan writes the member of an account that is a no-op.
@@ -4269,13 +4268,10 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 	case role == "roles/storage.objectViewer" && len(conds) != 0 && !person:
 		m := tokenClause.FindStringSubmatch(expr)
 		if m == nil || !slices.Contains(c.Buckets, m[1]) || (bucket != "" && bucket != m[1]) {
-			// Not a per-repository job's tokens/<slug>/: it may still be a
-			// project job's, or the build identity's read of the copied catalog
-			// definitions, each of which is a widening of its own and is
-			// accepted only for the accounts its own builder's title names.
-			if c.projectJobTokenCondition(rc, createdSAIDs, heldSAIDs, title, expr) {
-				return ""
-			}
+			// Not a per-repository job's tokens/<slug>/: it may still be the
+			// build identity's read of the copied catalog definitions, a
+			// widening of its own accepted only for the account its builder's
+			// title names.
 			if c.catalogReadGrant(rc, createdSAIDs, heldSAIDs, title, expr) {
 				return ""
 			}
@@ -4329,8 +4325,7 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 		// The title must be the one built from the account
 		// (gcp.TokenBucketConditionTitle) and the member a Fugaro job account
 		// of this run that the grant's own module holds or creates — the same
-		// account rule a project job's tokens/ grant passes
-		// (projectJobTokenCondition), without the project module. Without it,
+		// account rule every widened grant passes. Without it,
 		// any member holding this expression would be covered as the module's
 		// grant, and a job account's binding retitled for another account
 		// would be too.
@@ -4418,9 +4413,6 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 		if len(conds) == 0 {
 			return "grants objectUser on the bucket to an account with no condition"
 		}
-		if c.projectJobCondition(rc, createdSAIDs, heldSAIDs, title, expr) {
-			return ""
-		}
 		if c.catalogRecordsGrant(rc, createdSAIDs, heldSAIDs, title, expr) {
 			return ""
 		}
@@ -4467,82 +4459,6 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 		}
 	}
 	return ""
-}
-
-// projectModule is the module path of a project job's resources: the
-// installation root calls deploy/terraform/gcp/modules/project as the module
-// "project", once per (profile, provider, account)
-// (roots/installation/main.tf). The path is what says a grant belongs to that
-// module — the account IDs cannot: a per-repository job account matches
-// jobAccount's shape too (fugaro-<readable slug>-<workflow>-<8 hex>), so a
-// repository whose slug begins with "p" gets an ID of the project job's own
-// shape, and the widened condition would then be accepted for it.
-//
-// The review-only variants (design docs/cloud-senior-review, CSR7) are a
-// second instance of the same module, "project_review"
-// (roots/installation/main.tf), and their grants are these same two widened
-// conditions for the account their own instance creates: reading them here is
-// what lets the one plan fugaro update writes be covered at all, and it widens
-// nothing — the second instance is the same module source, with its own
-// accounts, so the account rule below still binds every grant to the account
-// its own instance holds or creates. What the variant is NOT covered for is
-// anything a job account may not have: it holds no secret accessor, because
-// the root hands that instance no secret container.
-var projectModule = regexp.MustCompile(`^module\.project(?:_review)?\["[^"]+"\]$`)
-
-// projectJobCondition reports whether a bucket grant is a project job's
-// widened one (plan task 3.2 step 2, gcp.ProjectBucketCondition), for the
-// account the grant is written for: the grant lives in the project module, the
-// expression is that builder's bytes for one of this run's buckets — no slug,
-// and no other expression can pass, since this compares the whole string — the
-// bucket is that one, and the title is the condition title of the module's
-// own account: the one the member names, which the same module must hold in
-// this plan (an update plan lists it as a no-op), or, when the member is
-// computed as the module writes it, one this plan creates in the same module.
-//
-// Both parts are what keep the widening bounded: the widened condition is the
-// project module's own, for the accounts that module creates, so widening a
-// per-repository job's grant — in its workflow module, where the account is
-// created just the same — or granting it to an account of another module, is
-// still a plan the review screen stops.
-func (c Cover) projectJobCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[string]bool, title, expr string) bool {
-	if _, ok := c.projectJobGrantAccount(rc, createdSAIDs, heldSAIDs, title, gcp.BucketConditionTitlePrefix); !ok {
-		return false
-	}
-	bucket := str(rc.Change.After["bucket"])
-	for _, b := range c.Buckets {
-		if !gcp.ValidBucketName(b) || (bucket != "" && bucket != b) {
-			continue
-		}
-		if expr == gcp.ProjectBucketCondition(b, gcp.JobBucketPrefixes) {
-			return true
-		}
-	}
-	return false
-}
-
-// projectJobTokenCondition reports whether a bucket grant is a project job's
-// read-only grant on the bucket's budget token objects
-// (gcp.ProjectTokenBucketCondition, plan task 3.2 step 2), for the account
-// the grant is written for. It is projectJobCondition's own account rule —
-// the project module, an account that module creates or holds, the title
-// built from that account — with the tokens/ builder's title and expression,
-// so the same plan a per-repository job's token grant comes from cannot be
-// read as this one.
-func (c Cover) projectJobTokenCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[string]bool, title, expr string) bool {
-	if _, ok := c.projectJobGrantAccount(rc, createdSAIDs, heldSAIDs, title, gcp.ProjectTokenBucketConditionTitlePrefix); !ok {
-		return false
-	}
-	bucket := str(rc.Change.After["bucket"])
-	for _, b := range c.Buckets {
-		if !gcp.ValidBucketName(b) || (bucket != "" && bucket != b) {
-			continue
-		}
-		if expr == gcp.ProjectTokenBucketCondition(b) {
-			return true
-		}
-	}
-	return false
 }
 
 // catalogReadGrant reports whether a bucket grant is the project's build identity
@@ -4839,19 +4755,6 @@ func (c Cover) catalogRecordsGrant(rc ResourceChange, createdSAIDs, heldSAIDs ma
 // added to or removed from the catalog is never a Terraform change.
 func CatalogCheckRecordsCondition(bucket string) string {
 	return `resource.name.startsWith("projects/_/buckets/` + bucket + `/objects/builds/") && (resource.name.extract("/catalog/{rest}").endsWith("/check.json") || resource.name.extract("/catalog/{rest}").endsWith("/image.json"))`
-}
-
-// projectJobGrantAccount is jobAccountGrant for the project module: the
-// widened conditions are the project module's own, so a grant a repository's
-// workflow module writes is never read as one.
-//
-// The module path is what says a grant belongs to the project module — the
-// account IDs cannot (see projectModule).
-func (c Cover) projectJobGrantAccount(rc ResourceChange, createdSAIDs, heldSAIDs map[string]bool, title, titlePrefix string) (string, bool) {
-	if !projectModule.MatchString(modulePrefix(rc)) {
-		return "", false
-	}
-	return c.jobAccountGrant(rc, createdSAIDs, heldSAIDs, title, titlePrefix)
 }
 
 // jobAccountGrant is the account rule the project module's two conditions and

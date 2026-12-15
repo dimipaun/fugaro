@@ -166,8 +166,9 @@ for pair in installation:installation installation-accounts:installation install
   )
 done
 
-# repo-scope-move.plan.json is the one golden that needs a PRIOR state. It is
-# design docs/project-secrets/spec.md §6 step 4: a secret name that stops
+# repo-scope-move.plan.json (not made here any more: the repo root is gone,
+# ground-rules UO6, and the committed golden stands) was design
+# docs/project-secrets/spec.md §6 step 4: a secret name that stops
 # being repo-only and becomes project-shared (the repo copy has no version,
 # the project copy is resolved), so its grants move to the project's container
 # while the repository's own container is kept. Only a plan with a state to
@@ -275,19 +276,6 @@ def sapfix($res):
       | sapfix(.)
   }
 JQ
-(
-  cd "$tmp/gcp/roots/repo"
-  cp "$repo/deploy/terraform/gcp/roots/repo/tests/testdata/bitbucket-oauth.tfvars.json" terraform.tfvars.json
-  "${tfenv[@]}" terraform init -backend=false >/dev/null
-  "${tfenv[@]}" terraform plan -out=scope1.bin >/dev/null
-  "${tfenv[@]}" terraform show -json scope1.bin > "$tmp/scope1.json"
-  "${tfenv[@]}" terraform providers schema -json > "$tmp/schema.json"
-  jq -c --slurpfile schema "$tmp/schema.json" -f "$tmp/state_from_plan.jq" "$tmp/scope1.json" > "$tmp/scope1.state.json"
-  cp "$repo/deploy/terraform/gcp/roots/repo/tests/testdata/project-secrets.tfvars.json" terraform.tfvars.json
-  "${tfenv[@]}" terraform plan -refresh=false -state="$tmp/scope1.state.json" -out=scope2.bin >/dev/null
-  "${tfenv[@]}" terraform show -json scope2.bin | jq -c '{format_version,terraform_version,resource_changes}' > "$golden/repo-scope-move.plan.json"
-)
-
 # installation-catalog-add-repo.plan.json is the other golden that needs a
 # PRIOR state, and the plan the managed gate's cover was missing (CV1): the
 # installation root of a project that already has the catalog check job

@@ -1174,15 +1174,19 @@ var coordinatorRootFiles = map[string]bool{"SECURITY.md": true, "README.md": tru
 // entry here goes unused: an exception that outlives the sentence it was
 // written for is a hole in the check.
 var coordinatorCitationExceptions = map[string]string{
-	"CLAUDE.md":                             "§0 records that there is NO root CLAUDE.md; naming the absent file is the point of the sentence",
-	"docs/design/always-on-orchestrator.md": "the always-on orchestrator design, in open PR #632 and not on main; §2 #29 says so",
-	"docs/console-styling/spec.md":          "the console styling design, in open PR #634 and not on main; U7 says so",
-	"docs/design/credentials-service*.md":   "§0.3 quotes the brief's own glob, which names no file: the documents are at docs/credentials-service/, and the point of the sentence is that docs/design/ has no such subdirectory",
-	"docs/releases/vX.Y.Z.md":               "the naming pattern of the release notes, not one file",
-	"internal/cli/report.go":                "the report command moved to ee/report/cli/report.go in E2.2b (D444); this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
-	"internal/cli/docs_*_test.go":           "§0.4 names the pattern of the docs packages' pinning tests -- `*.go` is not a filename -- as the shape this file's tests were written from",
-	"modules/workflow/job.tf":               "G20b deleted modules/workflow, which no root instantiated; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
-	"modules/repo/check.tf":                 "ground-rules UO6 (D3451) deleted the per-repository Terraform; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
+	"CLAUDE.md":                                   "§0 records that there is NO root CLAUDE.md; naming the absent file is the point of the sentence",
+	"docs/design/always-on-orchestrator.md":       "the always-on orchestrator design, in open PR #632 and not on main; §2 #29 says so",
+	"docs/console-styling/spec.md":                "the console styling design, in open PR #634 and not on main; U7 says so",
+	"docs/design/credentials-service*.md":         "§0.3 quotes the brief's own glob, which names no file: the documents are at docs/credentials-service/, and the point of the sentence is that docs/design/ has no such subdirectory",
+	"docs/releases/vX.Y.Z.md":                     "the naming pattern of the release notes, not one file",
+	"internal/cli/report.go":                      "the report command moved to ee/report/cli/report.go in E2.2b (D444); this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
+	"internal/cli/docs_*_test.go":                 "§0.4 names the pattern of the docs packages' pinning tests -- `*.go` is not a filename -- as the shape this file's tests were written from",
+	"modules/workflow/job.tf":                     "G20b deleted modules/workflow, which no root instantiated; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
+	"modules/project/job.tf":                      "J5d-b20 deleted modules/project; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
+	"modules/project/iam.tf":                      "J5d-b20 deleted modules/project; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
+	"modules/project/sa.tf":                       "J5d-b20 deleted modules/project; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
+	"deploy/terraform/gcp/modules/project/job.tf": "J5d-b20 deleted modules/project; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
+	"modules/repo/check.tf":                       "ground-rules UO6 (D3451) deleted the per-repository Terraform; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
 }
 
 // TestDocsCoordinatorCitationsExist: every repository path reconciliation.md
@@ -2858,6 +2862,9 @@ func TestDocsCoordinatorPlanCitationsExist(t *testing.T) {
 		if eeCitationWithoutEE(t, path) {
 			continue
 		}
+		if _, gone := uo6DeletedPaths[path]; gone {
+			continue
+		}
 		if _, err := os.Stat("../../" + path); err != nil {
 			if first {
 				t.Errorf("%s cites %q, which does not exist: a plan whose citations have moved is a plan nobody can check (%v)", coordinatorPlan, path, err)
@@ -3022,6 +3029,9 @@ func coordinatorCheckPlanSymbols(t *testing.T, plan string) int {
 	for _, m := range matches {
 		path, symbol := m[1], strings.Join(strings.Fields(m[2]), " ")
 		if _, ok := coordinatorPlanNewPaths[path]; ok || eeCitationWithoutEE(t, path) {
+			continue
+		}
+		if _, gone := uo6DeletedPaths[path]; gone {
 			continue
 		}
 		src, err := os.ReadFile("../../" + path)

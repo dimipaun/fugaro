@@ -37,13 +37,6 @@ var secretReaderExceptions = []struct {
 	keys []string
 }{
 	{
-		id: "E2",
-		keys: []string{
-			"deploy/terraform/gcp/modules/project/sa.tf google_secret_manager_secret_iam_member.job",
-			"deploy/terraform/gcp/modules/project/job.tf google_cloud_run_v2_job.this",
-		},
-	},
-	{
 		id: "E3",
 		keys: []string{
 			// B6 moved the catalog build onto the project's build identity,
@@ -1049,9 +1042,7 @@ func scanGoFile(rel, src string) []string {
 // classes it reads are its own rows in secret-readers.md. The repository's own
 // build and check jobs were the third entry until ground-rules UO6 deleted
 // modules/repo with the repository root that defined them.
-var runJobModules = []string{
-	"deploy/terraform/gcp/modules/project",
-}
+var runJobModules = []string{}
 
 // runJobWorkflowModule is the path the scanner fixtures give the module the flip
 // emptied (the tree no longer ships it): its job's mounts were
@@ -1085,21 +1076,13 @@ var runJobMountClassTokens = []string{"vault_secret_names", "build_secrets"}
 // provider's key to a profile's shared job there, so a switched job mounts none
 // of them and the FUGARO_PROVIDER_KEY_* class is a hit like any other — the
 // guard's own scan is what would catch such a mount now
-// (TestRunJobsMountNoWorkflowSecret's Go half reads internal/infra's
-// projectjobs.go, whose drop reads config.IsSharedJobServedModelEnv).
+// (TestRunJobsMountNoWorkflowSecret's Go half).
 var runJobMountUntilRows = []struct {
 	id    string
 	class string
 	key   string
 	task  string
-}{
-	{
-		id:    "U1",
-		class: "the shared jobs' GitHub App key",
-		key:   "deploy/terraform/gcp/modules/project/job.tf google_cloud_run_v2_job.this",
-		task:  "C2.3",
-	},
-}
+}{}
 
 // goRunJobBuilders are the Go files that write a run job's or a build's spec —
 // the per-repository job and its build request, the shared project job, and the
@@ -1176,8 +1159,8 @@ func TestRunJobsMountNoWorkflowSecret(t *testing.T) {
 	// jobs really mount and the task whose pull request deletes it. A row
 	// beyond them is the widening T1 refuses, and a row whose class this rule
 	// claims is the contradiction T3 refuses.
-	if len(runJobMountUntilRows) != 1 {
-		t.Fatalf("the guard allows one until-row after KS16 deleted U2 (T1), and this table has %d", len(runJobMountUntilRows))
+	if len(runJobMountUntilRows) != 0 {
+		t.Fatalf("the guard allows no until-row once modules/project is gone (U1 left with it), and this table has %d", len(runJobMountUntilRows))
 	}
 	var files []tfFile
 	for _, dir := range runJobModules {
