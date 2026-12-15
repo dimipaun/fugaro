@@ -3,9 +3,10 @@
 This plan builds `spec.md` as amended by `reconciliation.md`. Nothing is implemented, and **no task is approved**: each needs the owner's explicit go.
 
 The answers it builds on (owner, 2026-12-15):
-- `warm` on an entry with `shards` runs in the lazy step, on a miss, in coding runs only (D4300, R8).
-- A lazy restore has its own bound; the verify's clocks start after it (D4301, R4).
-- T4 starts only after cache-fallback-warm T4 and T5 have merged, and uses their one `restoreEntry` (D4302). The graph cannot hold a cross-plan edge, so whoever launches T4 checks it.
+- `warm` on an entry with `shards` runs in the lazy step, on a miss, in coding runs only, and only on a clean tree with an unchanged key (D4300, D4304, R8).
+- A lazy restore has its own bound, shared by one hook call; the verify's clocks do not count it (D4301, R4).
+- A `shards` name is checked for shape only; an unmatched one is a run-time warning (D4303, R6).
+- T4 starts only after cache-fallback-warm T4 and T5 have merged, and extracts the shared `restoreEntry` from their code (D4302). The graph cannot hold a cross-plan edge, so whoever launches T4 checks it.
 
 ## Conventions
 
@@ -14,9 +15,9 @@ The answers it builds on (owner, 2026-12-15):
 - Always:
   - A schema or a doc changes with the code that needs it.
   - A review run never restores, falls back, warms or writes (A3).
-  - Every lazy restore re-checks links first (R3).
+  - Every lazy restore re-checks links first and opens its root without following one (R3, T9).
 - Ask first before: a key beyond `shards`; a run-record field or stage (R10 says none); a launch gate on the installation's release (R7 says none); any Terraform change.
-- Never: edit `.github/workflows/`; let a failed or slow restore fail the run; read the key from the tree the agent has changed (R2).
+- Never: edit `.github/workflows/`; let a failed or slow restore fail the run; read the key from the tree the agent has changed (R2); run a lazy `warm` on a dirty tree (R8).
 
 ## Global constraints and review focus
 
@@ -25,14 +26,15 @@ The answers it builds on (owner, 2026-12-15):
 - An entry no shard ran is never written back (R5). Pinned by T4's `TestUnrunLazyEntryNotWritten`.
 - The key is the start key, whatever the agent does to a lockfile (R2). Pinned by T4's `TestLazyKeyIsTheStartKey`.
 - A planted link refuses the restore (R3). Pinned by T4's `TestLazyRestoreRefusesAgentLink`.
-- Restore time is on neither verify clock (R4). Pinned by T3's `TestBeforeShardsRunsBeforeTheClock` and T5's `TestLazyRestoreNotChargedToVerify`.
+- Restore time is on neither verify clock, a timeout still reads as a timeout, and one hook call has one bound (R4). Pinned by T3's `TestBeforeShardsRunsBeforeTheClock`, T5's `TestLazyRestoreNotChargedToVerify`, `TestFinalVerifyTimeoutStillRetries` and T4's `TestOneBoundPerHookCall`.
 - Every `verify.Run` the runner makes restores lazily: the agent's, the final verify, the gates and a rebase (R1). Pinned by T5's `TestEveryRunnerVerifyCallsTheHook`.
 - A review run never restores (A3). Pinned by T4's `TestReviewRunNeverRestoresLazily`.
-- `warm` on a lazy entry runs only on a miss, only in a coding run, and never at bootstrap (R8). Pinned by T4's `TestLazyWarmOnAMissOnly` and `TestLazyWarmNeverAtBootstrap`.
+- `warm` on a lazy entry runs only on a miss, only in a coding run, never at bootstrap, and only on a clean tree with the start key (R8). Pinned by T4's `TestLazyWarmOnAMissOnly`, `TestLazyWarmNeverAtBootstrap`, `TestLazyWarmSkippedOnADirtyTree`, `TestLazyWarmSkippedWhenTheKeyChanged` and `TestLazyWarmNeverDeletesCommittedAgentWork`.
+- An extraction never follows a link above or at a root, even when the link appears after the check (R3). Pinned by T9's `TestExtractRefusesALinkPlantedAfterTheCheck`.
 
 ## Slice
 
-One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert; T3 adds an unused hook; T4 and T5 turn it on.
+One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert; T3 adds an unused hook and T9 hardens extraction; T4 and T5 turn it on.
 
 ## Tasks
 
@@ -40,13 +42,13 @@ One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert;
 
 - Acceptance:
   - `config.CacheEntry` gains `Shards []string` (`yaml:"shards"`).
-  - `validateCacheEntry` takes the document's shard names, at both call sites (`validate.go`, `layer.go`). `shards` must be a non-empty list, each name unique and one of the document's shards. When `commands.test` is not a shard list, any `shards` is refused naming `commands.test` (R6).
+  - `validateCacheEntry` checks `shards` by shape: a non-empty list, each name matching `shardNameRE`, none twice. It does not check the names against any shard list (D4303, R6).
   - The settings registry has a row, a meta entry, a schema default and a write allow-list entry for `layer.profiles.*.cache.*.shards` (F8).
-  - T1 reads how a profile's cache merges into a workflow and settles U1 in one line of its pull request body.
-- Files: `internal/config/config.go`, `internal/config/validate.go`, `internal/config/layer.go`, `internal/config/cache_shards_test.go` (new), `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/settings.schema.json`, `internal/cli/settings_set.go`. Eight, because `TestRegistryCoversEveryConfigField` pins the registry to every yaml leaf: split, the level would be red.
+  - The counts other docs pin move with it: `internal/cli/testdata/writer_gaps.golden`, the constants in `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md`, and the `settings_set.go` line citation in `docs/desktop-console/spec.md`.
+- Files: `internal/config/config.go`, `internal/config/validate.go`, `internal/config/layer.go`, `internal/config/cache_shards_test.go` (new), `internal/settings/registry.go`, `internal/settings/meta_layer.go`, `schemas/settings.schema.json`, `internal/cli/settings_set.go`, and the four pinned files above. Twelve, because `TestRegistryCoversEveryConfigField` and the docs tests pin the registry and its counts to every yaml leaf: split, the level would be red.
 - Interfaces: produces `CacheEntry.Shards`.
-- Tests: `TestCacheEntryShards`, `TestCacheEntryShardsNeedAShardList`, `TestProfileCacheShards`, and the existing `TestRegistryCoversEveryConfigField`.
-- Command: `go test ./internal/config/ -run 'TestCacheEntry|TestProfileCache' -count=1 && go test ./internal/settings/ -run TestRegistry -count=1`
+- Tests: `TestCacheEntryShards`, `TestCacheEntryShardsShape`, `TestProfileCacheShards`, `TestMergedProfileCacheShardsNeverRefused`, and the existing `TestRegistryCoversEveryConfigField`.
+- Command: `go test ./internal/config/ -run 'TestCacheEntry|TestProfileCache|TestMergedProfileCache' -count=1 && go test ./internal/settings/ -run TestRegistry -count=1 && go test ./internal/cli/ -run 'Docs|Writer' -count=1`
 - Red step: `TestCacheEntryShards` fails because `shards:` is refused as an unknown key.
 - Depends on: none.
 - Commit: `config: a cache entry names the shards that use it`
@@ -54,7 +56,7 @@ One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert;
 
 ### T2: the schemas
 
-- Acceptance: `cache` items in `schemas/fugaro.schema.json` and in the profiles of `schemas/project-layer.schema.json` accept `shards` (a non-empty array of unique strings) and still refuse any other key.
+- Acceptance: `cache` items in `schemas/fugaro.schema.json` and in the profiles of `schemas/project-layer.schema.json` accept `shards` (a non-empty array of unique strings) and still refuse any other key. The `warm` description in both stops saying it runs at the end of bootstrap: for an entry with `shards` it runs in the lazy step.
 - Files: `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`.
 - Tests: `TestFugaroSchemaCacheShards`.
 - Command: `go test ./schemas/ -run TestFugaroSchemaCacheShards -count=1`
@@ -78,33 +80,35 @@ One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert;
 - Commit: `verify: a hook before the selected shards run`
 - Reviewer tier: standard.
 
-### T4: the lazy step
+### T4: the lazy step (and the shared restoreEntry)
 
 - Acceptance:
   - Bootstrap (`restoreCaches`) keeps an entry with `Shards` out of its loop's restore but still resolves its roots and reads its start key then (R2), so a lazy slot holds roots, key, entry ID and period. An entry whose `shards` name none of the run's shards logs one warning and is never restored (R6).
-  - `r.lazyRestore(ctx, names []string)` restores each not-yet-attempted lazy entry that names one of `names`, through the shared `restoreEntry` (restore, fallback, and `warm` on a miss in a coding run: R8), once per entry (R5). Before each, it re-runs `cache.CheckLinks` and `cache.Resolve` (R3). Each entry has its own `restoreBound`, on a context derived from the run's, not from the verify's (R4). A failure or timeout logs and carries on cold.
+  - It extracts `restoreEntry` (restore, fallback, `warm` on a miss) out of cache-fallback-warm's bootstrap code, so bootstrap and the lazy step call one function (D4302).
+  - `r.lazyRestore(ctx, names []string)` restores each not-yet-attempted lazy entry that names one of `names`, through `restoreEntry`, once per entry (R5). Before each, it re-runs `cache.CheckLinks` (R3). The whole call has one `restoreBound`, capped by the finalize deadline, on a context derived from the run's, not from the verify's (R4). A failure or timeout logs and carries on cold.
+  - A lazy `warm` runs only in a coding run, on a miss, on a clean tree, with the recomputed key equal to the start key (R8); otherwise it logs one line and the entry is written at the end as an entry without `warm` is.
   - The entry joins `r.caches` when its attempt starts, and not before, so `writeback` writes only entries a shard ran (R5). An entry with `warm` is skipped by `writeback` as cache-fallback-warm D3975 says.
   - It logs entry, triggering shards and outcome (R10); a review run restores nothing (A3).
   - A mutex guards the slots (an agent verify and a runner verify never overlap by design, but the state is shared).
-- Files: `internal/runner/cachelazy.go` (new), `internal/runner/cachelazy_test.go` (new), `internal/runner/lockcache.go`, `internal/runner/export_test.go`.
+- Files: `internal/runner/cachelazy.go` (new), `internal/runner/cachelazy_test.go` (new), `internal/runner/lockcache.go`, `internal/runner/cachewarm.go`, `internal/runner/export_test.go`.
 - Interfaces: consumes T1's `CacheEntry.Shards` and cache-fallback-warm's `restoreEntry`; produces `(*run).lazyRestore(ctx, names)`.
-- Tests: `TestEntriesWithoutShardsRestoreAtBootstrap`, `TestLazyEntryRestoredOnce`, `TestLazyEntryNotRestoredWhenNoShardRuns`, `TestUnrunLazyEntryNotWritten`, `TestLazyKeyIsTheStartKey`, `TestLazyRestoreRefusesAgentLink`, `TestLazyRestoreHasItsOwnBound`, `TestLazyFailureRunsCold`, `TestUnmatchedShardsEntryWarnsAndSkips`, `TestReviewRunNeverRestoresLazily`, `TestLazyWarmOnAMissOnly`, `TestLazyWarmNeverAtBootstrap`, `TestLazyWarmEntryNotWrittenAtEnd`, and the existing restore and write-back tests `lockcache.go` reaches.
-- Command: `go test ./internal/runner/ -run 'TestLazy|TestEntriesWithoutShards|TestUnrunLazy|TestUnmatchedShards|TestReviewRunNeverRestoresLazily|TestCachesRestoredAndWrittenBack|TestWriteback|TestRestoreCaches' -count=1`
+- Tests: `TestEntriesWithoutShardsRestoreAtBootstrap`, `TestLazyEntryRestoredOnce`, `TestLazyEntryNotRestoredWhenNoShardRuns`, `TestUnrunLazyEntryNotWritten`, `TestLazyKeyIsTheStartKey`, `TestLazyRestoreRefusesAgentLink`, `TestLazyRestoreHasItsOwnBound`, `TestOneBoundPerHookCall`, `TestLazyFailureRunsCold`, `TestUnmatchedShardsEntryWarnsAndSkips`, `TestReviewRunNeverRestoresLazily`, `TestLazyWarmOnAMissOnly`, `TestLazyWarmNeverAtBootstrap`, `TestLazyWarmSkippedOnADirtyTree`, `TestLazyWarmSkippedWhenTheKeyChanged`, `TestLazyWarmNeverDeletesCommittedAgentWork`, `TestLazyWarmEntryNotWrittenAtEnd`, and the existing restore and write-back tests `lockcache.go` reaches (see the command).
+- Command: `go test ./internal/runner/ -run 'TestLazy|TestEntriesWithoutShards|TestUnrunLazy|TestUnmatchedShards|TestReviewRunNeverRestoresLazily|TestOneBoundPerHookCall|TestCachesRestoredAndWrittenBack|TestWriteback|TestRestoreCaches|TestCorruptCache|TestDefaultCache|TestRestoreTimeout|TestAgentLinkedCacheRoot|TestCommittedLinkAboveCacheRoot|TestReview.*Cache' -count=1`
 - Red step: `TestLazyEntryNotRestoredWhenNoShardRuns` fails because bootstrap restores every entry.
-- Depends on: T1 (interface: the field; a contract would be T1 itself, F8's registry test); cache-fallback-warm T4 and T5 (external, D4302).
+- Depends on: T1 (interface: the field; a contract would be T1 itself, F8's registry test); T9 (behaviour: the restore it calls extracts without following a link); cache-fallback-warm T4 and T5 (external, D4302).
 - Commit: `runner: restore a cache entry when its shard runs`
 - Reviewer tier: opus with an independent review: it extracts an archive into a tree the agent has changed (F3).
 
 ### T5: every runner verify calls the hook
 
 - Acceptance:
-  - `verifyServer.serve` sets `Options.BeforeShards` to the run's `lazyRestore`, and arranges that its deadline starts after the hook returns, as the hook's elapsed time is added back, capped by the run's own budget (R4). The mechanism is T5's to choose; its test pins it.
-  - The runner's own calls (`verifyRecord`, `gate.go`, `rebase.go`) set the same hook.
-  - A test lists every `verify.Run` call in `internal/runner` and fails on one that sets no hook, so a new call path cannot skip it.
+  - `verifyServer.serve` sets `Options.BeforeShards` to the run's `lazyRestore`, and widens its outer deadline by the lazy step's cap (limited by the finalize deadline), never cancelling and resetting it: a cancel reads as `Canceled`, and the final verify's retry after a timeout reads `rec.TimedOut` (R4). `executeShards`' own clock, which starts after the hook, bounds the shards.
+  - The runner's own calls set the same hook and widen the same way: `verifyAttempt` (`gate.go`, which sets its own `StepDeadline` before `verify.Run`), `verifyRecord`, the gate's `verify.Run` and `rebase.go`.
+  - A test lists every `verify.Run` call in `internal/runner` (not `runnertest`) and fails on one that sets no hook, so a new call path cannot skip it.
 - Files: `internal/runner/verifyserve.go`, `internal/runner/gate.go`, `internal/runner/rebase.go`, `internal/runner/verifyhook_test.go` (new).
 - Interfaces: consumes T3's `Options.BeforeShards` and T4's `lazyRestore`.
-- Tests: `TestEveryRunnerVerifyCallsTheHook`, `TestLazyRestoreNotChargedToVerify`, `TestServedVerifyRestoresLazily`, `TestFinalVerifyRestoresLazily`.
-- Command: `go test ./internal/runner/ -run 'TestEveryRunnerVerify|TestLazyRestoreNotCharged|TestServedVerifyRestores|TestFinalVerifyRestores' -count=1`
+- Tests: `TestEveryRunnerVerifyCallsTheHook`, `TestLazyRestoreNotChargedToVerify`, `TestFinalVerifyTimeoutStillRetries`, `TestServedVerifyRestoresLazily`, `TestFinalVerifyRestoresLazily`, and the existing `TestServedVerify*`, `TestServedFinal*` and `TestFinalVerify*`.
+- Command: `go test ./internal/runner/ -run 'TestEveryRunnerVerify|TestLazyRestoreNotCharged|TestServedVerify|TestServedFinal|TestFinalVerify' -count=1`
 - Red step: `TestServedVerifyRestoresLazily` fails because no lazy entry is restored by a served verify.
 - Depends on: T3 and T4 (T4's behaviour: the method it calls; T3's interface, no gain from a contract since T4 already holds T5 later).
 - Commit: `runner: every verify the runner makes restores lazily`
@@ -126,7 +130,7 @@ One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert;
 ### T7: SECURITY.md
 
 - Acceptance:
-  - `SECURITY.md` states that a lazy entry is restored after the agent has had the checkout, so links are re-checked and the key is the start key, and that this changes no archive's reach (the writer is as today).
+  - `SECURITY.md` states that a lazy entry is restored after the agent has had the checkout, so links are re-checked, extraction never follows one and the key is the start key; and that a lazy `warm` runs only on a clean tree with an unchanged key, because it would otherwise run agent-written build files with the job's network and secrets and save an archive the agent shaped (D4304).
   - `website/content/security.md` is regenerated with `go run ./internal/clidoc`.
 - Files: `SECURITY.md`, `website/content/security.md`.
 - Command: `go test ./internal/cli/ -run Docs -count=1`, then `npm run check` in `website/`.
@@ -148,18 +152,31 @@ One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert;
 - Reviewer tier: standard.
 - Owner-run: the check itself, below.
 
+### T9: link-safe extraction
+
+- Acceptance: `cache.extract` opens each root by walking from its base without following a link, creating missing directories inside that handle, and extracts inside it; a link above or at a root, planted at any moment before extraction ends, is refused and nothing lands outside the root. Bootstrap restore behaves as before when no link is present (R3).
+- Files: `internal/cache/archive.go`, `internal/cache/archive_test.go`.
+- Interfaces: produces the same `Restore` and `RestoreNewest` API, now fail-closed.
+- Tests: `TestExtractRefusesALinkPlantedAfterTheCheck`, `TestExtractNeverLeavesItsRoot`, and the package's existing extract and restore tests.
+- Command: `go test ./internal/cache/ -run 'TestExtract|TestRestore' -count=1`
+- Red step: `TestExtractRefusesALinkPlantedAfterTheCheck` fails because `MkdirAll` follows the link.
+- Depends on: none.
+- Commit: `cache: extract without following a link`
+- Reviewer tier: opus with an independent review (a write guard on an archive extraction).
+
 ## Parallel execution
 
 | Level | Tasks |
 | --- | --- |
-| 0 | T1, T2, T3 |
+| 0 | T1, T2, T3, T9 |
 | 1 | T4 (after cache-fallback-warm T4 and T5) |
 | 2 | T5, T6, T7 |
 | 3 | T8 |
 
-Critical path: T1 → T4 → T5 → T8, four levels.
+Critical path: T1 → T4 → T5 → T8 (T9 sits beside T1 at level 0), four levels.
 
 Edges kept, each with its reason:
+- T4 → T9: behaviour; the lazy restore calls the link-safe extraction.
 - T4 → T1: interface only (the field), but a contract holding the field would be T1, since the registry test pins it (F8).
 - T5 → T3: interface only (the hook's type), but T4 already holds T5 at level 2 and a contract would cost a run for ten lines.
 - T5 → T4: behaviour; it calls `lazyRestore`.
@@ -177,6 +194,9 @@ Edges broken: none. The decoupling pass is on (`planning.decoupling` is `true`, 
 | `schemas/*.schema.json` | T2; command-lists T3 | whichever merges second rebases |
 | `docs/design/v1.md`, `docs/project-layer.md` | T6; cache-fallback-warm T6 | whichever merges second rebases |
 | `SECURITY.md`, `website/content/security.md` | T7; cache-fallback-warm T11 | whichever merges second rebases |
+| `internal/cache/archive.go` | T9 | 0 |
+| `internal/runner/cachewarm.go`, `lockcache.go` | T4; cache-fallback-warm T4, T5 | after both, as D4302 says |
+| `docs/config-management/README.md`, `docs/desktop-console/spec.md`, `internal/cli/testdata/writer_gaps.golden` | T1 | 0 |
 | `docs/gcp-live-checklist.md` | T8 | 3 |
 
 No level holds two writers of one file.

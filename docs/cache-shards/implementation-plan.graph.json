@@ -20,7 +20,11 @@
           "internal/settings/registry.go",
           "internal/settings/meta_layer.go",
           "schemas/settings.schema.json",
-          "internal/cli/settings_set.go"
+          "internal/cli/settings_set.go",
+          "internal/cli/testdata/writer_gaps.golden",
+          "internal/cli/docs_config_management_test.go",
+          "docs/config-management/README.md",
+          "docs/desktop-console/spec.md"
         ]
       }
     },
@@ -69,6 +73,7 @@
           "internal/runner/cachelazy.go",
           "internal/runner/cachelazy_test.go",
           "internal/runner/lockcache.go",
+          "internal/runner/cachewarm.go",
           "internal/runner/export_test.go"
         ]
       }
@@ -136,9 +141,29 @@
           "docs/gcp-live-checklist.md"
         ]
       }
+    },
+    {
+      "id": "T9",
+      "title": "link-safe extraction",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cache/archive.go",
+          "internal/cache/archive_test.go"
+        ]
+      }
     }
   ],
   "edges": [
+    {
+      "task": "T4",
+      "needs": "T9",
+      "reason": "kept: behaviour; the lazy restore calls the link-safe extraction"
+    },
     {
       "task": "T4",
       "needs": "T1",
