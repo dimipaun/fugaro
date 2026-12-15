@@ -31,9 +31,9 @@ import (
 // resumable uploads (with ifGenerationMatch), metadata and media reads,
 // conditional deletes, customTime patches and prefix listings.
 //
-// Only ifGenerationMatch is implemented as a precondition. Any other if*
-// parameter (ifGenerationNotMatch, ifMetagenerationMatch,
-// ifMetagenerationNotMatch) is refused with a failed test, so a caller that
+// Only ifGenerationMatch is implemented as a precondition, and
+// ifMetagenerationMatch on a multipart upload. Any other if* parameter
+// (ifGenerationNotMatch, ifMetagenerationNotMatch) is refused with a failed test, so a caller that
 // starts sending one is noticed instead of passing unchecked.
 //
 // Buckets can also be created (insert, which gives the new bucket the
@@ -509,7 +509,7 @@ func (g *GCS) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	w.Header().Set("Date", g.now().Format(http.TimeFormat))
 	q := r.URL.Query()
 	for k := range q {
-		if strings.HasPrefix(k, "if") && k != "ifGenerationMatch" {
+		if strings.HasPrefix(k, "if") && k != "ifGenerationMatch" && k != "ifMetagenerationMatch" {
 			g.unhandled(w, r) // a precondition the fake would silently ignore
 			return
 		}
@@ -757,6 +757,17 @@ func (g *GCS) multipart(w http.ResponseWriter, r *http.Request, bucket string, b
 	}
 	if meta.Name == "" {
 		meta.Name = r.URL.Query().Get("name")
+	}
+	if mg := r.URL.Query().Get("ifMetagenerationMatch"); mg != "" {
+		n, err := strconv.ParseInt(mg, 10, 64)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+			return
+		}
+		if o := g.buckets[bucket][meta.Name]; o == nil || o.metagen != n {
+			writeError(w, http.StatusPreconditionFailed, "FAILED_PRECONDITION", "At least one of the pre-conditions you specified did not hold.")
+			return
+		}
 	}
 	g.store(w, bucket, meta.Name, meta.ContentType, cond, media, meta.Metadata)
 }

@@ -126,7 +126,7 @@ func TestGCSFakeRefusesUnimplementedPreconditions(t *testing.T) {
 	mg := w.Attrs().Metageneration
 	calls := map[string]func() error{
 		"upload": func() error {
-			w := obj.If(storage.Conditions{MetagenerationMatch: mg}).NewWriter(ctx)
+			w := obj.If(storage.Conditions{MetagenerationNotMatch: mg + 1}).NewWriter(ctx)
 			_, _ = w.Write([]byte("v2"))
 			return w.Close()
 		},

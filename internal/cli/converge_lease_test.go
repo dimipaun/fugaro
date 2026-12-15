@@ -1,0 +1,166 @@
+package cli
+
+//fugaro:labels update,apply
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/apply"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/settings"
+)
+
+var heldBy = infra.UpdateLeaseHolder{Host: "builder-7", PID: 4211, Command: "fugaro update"}
+
+// TestEveryConvergingDoorRefusesAHeldLease: a door that converges is refused at
+// once, in one line without --wait, while another machine's update holds the
+// lease, and nothing runs (R22).
+func TestEveryConvergingDoorRefusesAHeldLease(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	otherMachine(t, r, heldBy)
+
+	t.Run("apply", func(t *testing.T) {
+		owed(t, initflow.Rules, apply.Change{Kind: apply.Resource, Key: apply.ResourceRepo})
+		before := len(r.calls(t))
+		out, errOut, err := executeStdin(t, "", "apply", "--json")
+		if err == nil {
+			t.Fatalf("apply ran beside another machine's update:\n%s%s", out, errOut)
+		}
+		if got := ErrorText(err); !strings.Contains(got, "builder-7 (pid 4211) is updating project") || strings.Contains(got, "--wait") {
+			t.Errorf("the refusal is %q", got)
+		}
+		if got := len(r.calls(t)); got != before {
+			t.Errorf("the refused apply ran terraform: %q", r.calls(t)[before:])
+		}
+	})
+	for _, door := range []string{"setup", updateDoor.name, "accounts add"} {
+		t.Run(door, func(t *testing.T) {
+			e := rigEngine(t, r, &initOptions{yes: true, door: door})
+			unlock, err := e.r.lockTheDoor(t.Context(), e.lc)
+			if err == nil {
+				unlock()
+				t.Fatal("the door took its locks beside another machine's update")
+			}
+			if got := ErrorText(err); !strings.Contains(got, "is updating project") {
+				t.Errorf("the refusal is %q", got)
+			}
+			if _, _, ok := leaseOf(t, r); !ok {
+				t.Error("the refused door left no lease behind it: it deleted the holder's")
+			}
+		})
+	}
+}
+
+// TestPublishOnlyApplyTakesNoLease: an apply that owes only the layer and the
+// policy step is a publish; it runs beside an update and leaves the holder's
+// lease alone (R14).
+func TestPublishOnlyApplyTakesNoLease(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	otherMachine(t, r, heldBy)
+	owed(t, initflow.Policy, apply.Change{Kind: apply.Setting, Key: "orchestrator.max_running"})
+
+	out, errOut, err := executeStdin(t, "", "apply", "--json")
+	if err != nil {
+		t.Fatalf("a publish-only apply was refused: %v\n%s%s", err, out, errOut)
+	}
+	if holder, _, ok := leaseOf(t, r); !ok || holder != heldBy {
+		t.Errorf("the lease is %+v (there=%v), want the update's own", holder, ok)
+	}
+	if !strings.Contains(errOut, "this change applies at its next update") {
+		t.Errorf("no line says an update is running:\n%s", errOut)
+	}
+}
+
+// TestUnknownStepTakesTheLease: R14's list is an allowlist, so a step it does
+// not name takes the lease.
+func TestUnknownStepTakesTheLease(t *testing.T) {
+	for _, n := range []string{"no-such-step", initflow.Rules, initflow.Workspace} {
+		if !stepsNeedLease([]string{initflow.Policy, n}) {
+			t.Errorf("%q beside the policy step took no lease", n)
+		}
+	}
+	for _, n := range []string{initflow.Layer, initflow.Policy, "config-mirror"} {
+		if stepsNeedLease([]string{n}) {
+			t.Errorf("%q is on the list and took the lease", n)
+		}
+	}
+}
+
+// TestSettingsSetDuringUpdateOwesTheSteps: a write whose steps converge saves
+// the change and leaves the steps owed, ending on the one line naming apply
+// (R11).
+func TestSettingsSetDuringUpdateOwesTheSteps(t *testing.T) {
+	r, _ := afterWriteFixture(t)
+	fakeTerminal(t)
+	otherMachine(t, r, heldBy)
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "workspace_cap.web", Store: settings.StoreLocal}
+	before := len(r.calls(t))
+	err := publishAfterWrite(t.Context(), cmd, change)
+	if err == nil {
+		t.Fatalf("the write went live beside another machine's update:\n%s", out.String())
+	}
+	if got, want := ErrorText(err), ErrorText(afterWriteNotLive(change)); got != want {
+		t.Errorf("the write ends on %q, want %q", got, want)
+	}
+	if got := len(r.calls(t)); got != before {
+		t.Errorf("the write ran terraform: %q", r.calls(t)[before:])
+	}
+	if p := record(t); len(p.Steps) == 0 {
+		t.Error("the steps the write owes were not recorded")
+	}
+}
+
+// TestPublishDuringUpdateSaysSo: a publish while the lease is held goes live
+// and says in one line that it applies at the update's next run (R18).
+func TestPublishDuringUpdateSaysSo(t *testing.T) {
+	r, db := afterWriteFixture(t)
+	fakeTerminal(t)
+	otherMachine(t, r, heldBy)
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	if err := publishAfterWrite(t.Context(), cmd, change); err != nil {
+		t.Fatalf("the publish was refused: %v\n%s", err, out.String())
+	}
+	if v := nodeVersionOn(t, db); v == 3 {
+		t.Error("the publish did not reach the node")
+	}
+	if want := "another fugaro update on builder-7 (pid 4211) is updating project " + initProject + "; this change applies at its next update"; !strings.Contains(out.String(), want) {
+		t.Errorf("the output lacks %q:\n%s", want, out.String())
+	}
+}
+
+// TestConvergingDoorsUnderTheManagedGate: an agent's session takes the lease
+// only under the managed gate, for every door, as the update's does.
+func TestConvergingDoorsUnderTheManagedGate(t *testing.T) {
+	r, _ := applyWorld(t)
+	for _, door := range []string{"setup", applyName} {
+		for _, tc := range []struct {
+			name         string
+			marker, gate bool
+			want         bool
+		}{{"terminal", false, false, true}, {"agent", true, false, false}, {"agent under the gate", true, true, true}} {
+			t.Run(door+" "+tc.name, func(t *testing.T) {
+				noAgentSession(t)
+				if tc.marker {
+					t.Setenv("CLAUDECODE", "1")
+				}
+				e := rigEngine(t, r, &initOptions{yes: true, door: door})
+				if tc.gate {
+					e.r.gate = &initGate{managed: true}
+				}
+				if err := e.r.holdUpdateLease(t.Context(), e.lc); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, ok := leaseOf(t, r); ok != tc.want {
+					t.Errorf("lease held = %v, want %v", ok, tc.want)
+				}
+				e.r.releaseUpdateLease(t.Context())
+			})
+		}
+	}
+}
