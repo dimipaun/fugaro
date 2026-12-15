@@ -463,8 +463,7 @@ func NewWorkspace(cfg WorkspaceConfig) (*Workspace, error) {
 // **The verifier is built from the OWNER's table alone, so two account classes
 // the installing member decides from its own published policy are not asked.**
 // The member's own service answers a shared project job for the repositories
-// its profile is bound to (verifyJob, C3.9's coding half) and admits a review
-// job for its own account's pairing alone (pairReview, offeredToReview); an
+// its profile is bound to (verifyJob, C3.9's coding half); an
 // account this table names is a per-repository job here whatever the member's
 // own service would call it, and it is served the pool on every repository the
 // member's own lists name. That is stated beside the repository pairing in

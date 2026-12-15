@@ -643,8 +643,7 @@ func noPublishedPolicyForName() error {
 // repository's launch runs as (R4, F12): the repository's own job account, one
 // of a shared project job's — whose account spans the profile's repositories, so
 // a ticket for it is bound to the profile and not to the repository, which is
-// what F12 states — one of the installation's review jobs, whose accounts name
-// no repository at all (review.go), or the profile-job class's one account, for
+// what F12 states — or the profile-job class's one account, for
 // a repository the published policy gives a profile job (F4, spec items 2, 5).
 //
 // The account is the JOB and not the execution (F11): a ticket bound to another
@@ -725,7 +724,7 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 		return false, nil
 	}
 	if local != ProfileJobAccountID {
-		// Another account of this project — a shared or a review job's, or one
+		// Another account of this project — a shared job's, or one
 		// of no class of this installation's at all: no profile job is called
 		// by it, and it is answered without reading the node, exactly as the
 		// three older arms are.

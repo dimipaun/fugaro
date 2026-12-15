@@ -124,10 +124,8 @@ func ReadOnlyRunOf(id Identity) error {
 //
 // The class answers the other direction, and it answers two things: a class this
 // service mints no installation token for is refused rather than served the
-// run's set by falling through, and a REVIEW-class account whose claim set says
-// `code` is refused with it, because a coding run is not launched into the
-// review job and the one variant that exists to hold no write reach (O1) is
-// never handed the write set by a claim of its own.
+// run's set by falling through, and a claim set that says `review` is never handed the
+// write set, whatever the identity's shape.
 //
 // The profile-job class mints the run's own set (I-RS, F5): its account carries
 // no repository, so the reach is the claim set's — a token scoped to the scope's

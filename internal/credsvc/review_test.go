@@ -1,9 +1,8 @@
 package credsvc
 
-// The review class's own tests (C3.9a): the third account class, the
-// repository table that resolves a run identity's slug to the canonical
-// repository a review call is about, and the claim rule that makes a run
-// identity a review one (docs/c39-review-identity/spec.md §2, §3).
+// The review claim rule's tests (docs/c39-review-identity/spec.md §3): a
+// review run is a profile job's run whose claim set says review, and the rule
+// makes a run identity a review one.
 //
 // Everything here is hermetic (Convention 9): the upstream is
 // internal/gateway/anthropicfake on loopback, the policy is a decoded
@@ -792,5 +791,19 @@ func TestSharedCodingCallerServedTheAccountTheRepositoryAdmits(t *testing.T) {
 	}
 	if got := req.Header.Get("x-api-key"); got != "" {
 		t.Errorf("the call carried the project's key %q, want none: this repository admits no such credential", got)
+	}
+}
+
+// TestPairReviewRunResolvesTheSignedRepositoryClaim: a profile-job run's
+// repository is its run identity's own signed name, and an identity that
+// carries none resolves to nothing.
+func TestPairReviewRunResolvesTheSignedRepositoryClaim(t *testing.T) {
+	s := newReviewSvc(t)
+	got, err := s.server.pairProfileJob(Identity{Slug: s.slug, Repo: testRepo})
+	if err != nil || got != testRepo {
+		t.Fatalf("pairProfileJob = %q, %v, want %q", got, err, testRepo)
+	}
+	if got, err := s.server.pairProfileJob(Identity{Slug: s.slug}); !errors.Is(err, ErrUnverified) {
+		t.Fatalf("pairProfileJob with no repository claim = %q, %v, want ErrUnverified", got, err)
 	}
 }

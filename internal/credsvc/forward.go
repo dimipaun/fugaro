@@ -1679,12 +1679,6 @@ func providerServedEntry(b *Bundle, slug, name string) (Entry, creds.Credential,
 //
 // What it does, in order, and why each step is where it is:
 //
-//   - the CALLER'S CLASS, before anything at all. A review caller is refused the
-//     route whole (spec §2.3, C3.9's variant): a repository's own named provider
-//     entry — the one credential this route exists to attach — is never a review
-//     call's to be served by. Nothing is read for it, not even the header below: a class the
-//     route does not serve must not reach the policy or the bundle at all, which
-//     is the shape the sign route refuses the other classes with.
 //   - the provider's name, off the call's own header and held to the wire's
 //     shape rule. Nothing is read before it: a call that names no provider is
 //     not a call this route can answer anything about, and the sentence is about

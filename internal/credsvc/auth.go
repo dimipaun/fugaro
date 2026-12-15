@@ -370,10 +370,7 @@ type AuthConfig struct {
 	// project, and a service that read the rows alone would refuse to start the
 	// one class that serves its runs.
 	//
-	// Empty leaves the derivation to the rows below, which is what a deployment
-	// that names no project gets: the profile-job account is then built at the
-	// project those rows agree on, and where they agree on none the class has
-	// no account.
+	// Empty leaves the class with no account: nothing is derived from any row.
 	GCPProject string
 	// Audience is the audience every caller's Google ID token must carry —
 	// the service's own URL, which is what Cloud Run IAM checked it against.
@@ -437,7 +434,7 @@ type AuthConfig struct {
 	//
 	// A person is a class of its own and this list may not overlap another
 	// one: NewAuthenticator refuses a person that is also a job, a shared job,
-	// a review job, a verifier or the coordinator, and a person whose address
+	// a verifier or the coordinator, and a person whose address
 	// is a *.gserviceaccount.com one. A service account is not a human
 	// operator, and an address two lists admit would be a caller whose class
 	// depends on which route it reached.
@@ -620,9 +617,8 @@ type Authenticator struct {
 	// identity's claim set.
 	profileJobAccount string
 	// jobProject is the GCP project every job account of this installation
-	// lives in: the deployment's own spelling (AuthConfig.GCPProject) where it
-	// names one, and the project the account rows agree on otherwise, or ""
-	// where they agree on none. It is the project profileJobAccount is built at
+	// lives in: the deployment's own spelling (AuthConfig.GCPProject), or ""
+	// where it names none. It is the project profileJobAccount is built at
 	// and the one the ticket route holds an ask's account to, so a converged
 	// installation whose job tables are gone still answers it.
 	jobProject string
@@ -943,10 +939,8 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// the ticket route derives the account it admits an ask by (R4, F12), so a
 	// deployment cannot admit an account nobody deployed or refuse the one that
 	// exists. The project is the one read above the guard: the deployment's own
-	// spelling (GCPProject) where it names one, and the project every row class
-	// this configuration holds agrees on otherwise — which a converged
-	// installation (J5c), holding no such row, spells on its own. A project
-	// neither source names leaves it "", and no caller is then of the class.
+	// spelling (GCPProject). A deployment that names none leaves it "", and no
+	// caller is then of the class.
 	profileJobAccount := ""
 	if profileJobProject != "" {
 		profileJobAccount = ProfileJobAccount(profileJobProject)
@@ -1102,8 +1096,7 @@ func (a *Authenticator) verifyJob(ctx context.Context, tok string, now time.Time
 // WHOLE of what every class of caller shares: the signature against Google's own
 // certificates, Google as the issuer, and an email claim that is one an account
 // of this installation could be spelled with. Which set that folded address is
-// then looked up in — the job accounts, the review jobs, the shared jobs, the
-// verifier list or the people — is the caller's class's own answer, and it is
+// then looked up in — the job accounts, the verifier list or the people — is the caller's class's own answer, and it is
 // the only place the classes differ.
 //
 // The audience is the one check that is NOT here, and it is out for the reason

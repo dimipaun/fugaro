@@ -489,7 +489,7 @@ type Config struct {
 	// carries). It is what the ticket route holds an ask's account domain to
 	// (installationAccountDomain), so an installation whose job tables the job
 	// model's switch has retired (J5c) still answers the one domain its
-	// accounts live in. Empty derives it from the workspace member rows.
+	// accounts live in. Empty means no domain is derived and the ticket route admits no profile-job ask.
 	GCPProject string
 	// RepoAppIDs is the GitHub App ID the project records for each repository,
 	// keyed by the run identity's slug (the installation publishes it in
@@ -1411,13 +1411,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// reads no policy here because the gate belongs to the class's binding
 		// rather than to the route.
 		//
-		// The review class reaches this endpoint too, and what it is served
-		// here is the run's own claim set's decision (mintPermissions, D1065 as
-		// F6 amends it): CSR1's read-only set for a claim set whose purpose is
+		// A review run reaches this endpoint too, and what it is served here is
+		// the run's own claim set's decision (mintPermissions, D1065 as F6
+		// amends it): CSR1's read-only set for a claim set whose purpose is
 		// `review`, never the run's write set over the repository the review is
-		// about. The pairing above already refused a review identity of any
-		// other shape, so a coding run launched into the review job never
-		// reaches a mint at all.
+		// about.
 		s.mint(ctx, w, r, id)
 		return
 	}
