@@ -1,0 +1,408 @@
+{
+ "schema_version": 3,
+ "plan": "docs/retire-allow-data-to/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "A1",
+   "title": "publish every account as serving every admitted repository",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/accounts_own.go",
+     "internal/projectpolicy/accounts.go",
+     "internal/localcfg/localcfg.go",
+     "internal/cli/project_policy_managed.go",
+     "internal/projectpolicy/accounts_every_repo_test.go",
+     "internal/cli/publish_every_repo_test.go"
+    ]
+   }
+  },
+  {
+   "id": "A2",
+   "title": "the runner's messages stop naming an account's list",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/projectjob.go",
+     "internal/runner/creds_wait.go",
+     "internal/runner/poolchoice.go",
+     "internal/runner/account_messages_test.go",
+     "internal/runner/agentenv.go",
+     "internal/runner/accountchoice.go"
+    ]
+   }
+  },
+  {
+   "id": "A3",
+   "title": "the credentials service's message, and U1",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/cascade.go",
+     "internal/credsvc/account_message_test.go",
+     "internal/credsvc/pool.go"
+    ]
+   }
+  },
+  {
+   "id": "A4a",
+   "title": "the local account gates open",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/claude_accounts.go",
+     "internal/config/project_secrets.go",
+     "internal/config/pins.go",
+     "internal/config/account_open_test.go"
+    ]
+   }
+  },
+  {
+   "id": "A4b",
+   "title": "the CLI's messages stop naming the removed commands",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/workspace.go",
+     "internal/cli/settings_set.go",
+     "internal/cli/account_messages_test.go",
+     "internal/cli/project_job.go"
+    ]
+   }
+  },
+  {
+   "id": "A5",
+   "title": "token copies and key credentials need no list",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/tfvars.go",
+     "internal/infra/projectjobs.go",
+     "internal/cli/secrets.go",
+     "internal/cli/creds.go",
+     "internal/cli/accounts_add.go",
+     "internal/cli/token_copies_test.go",
+     "internal/infra/spec.go"
+    ]
+   }
+  },
+  {
+   "id": "A6",
+   "title": "the routing migration needs no list",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/routing/migrate.go",
+     "internal/cli/update_routing_migrate.go",
+     "internal/routing/migrate_open_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "every provider serves every admitted repository",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/providers.go",
+     "internal/config/routing.go",
+     "internal/projectpolicy/policy.go",
+     "internal/credsvc/forward.go",
+     "internal/runner/providers.go",
+     "internal/cli/project_cmd.go",
+     "internal/config/provider_open_test.go",
+     "internal/credsvc/forward_allow_repos_test.go",
+     "internal/projectpolicy/provider_release_behind_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P3a",
+   "title": "a chain source is gated by the project's allow_repos",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/chain.go",
+     "internal/credsvc/vertex.go",
+     "internal/infra/chain_spec.go",
+     "internal/diagnoseagent/creds.go",
+     "internal/localcfg/routing.go",
+     "internal/credsvc/chain_admission_test.go",
+     "internal/infra/chain_spec_admit_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P3b",
+   "title": "chain sources are written for older readers",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/models_add.go",
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/models_add_test.go",
+     "internal/cli/chain_publish_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D1",
+   "title": "the warnings and checks that named a list go",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/doctor.go",
+     "internal/cli/doctor_render.go",
+     "internal/cli/init.go",
+     "internal/cli/validate.go",
+     "internal/cli/project_status.go",
+     "internal/cli/models_ls.go",
+     "internal/cli/project_cmd.go",
+     "internal/config/providers.go",
+     "internal/cli/list_warnings_gone_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M2",
+   "title": "only the owner's terminal declares an account on a managed project",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_managed.go",
+     "internal/cli/accounts_managed_owner_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M3",
+   "title": "update strips the lists, and the release says what breaks",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_strip_lists.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/update_strip_lists_test.go",
+     "docs/releases/*.md"
+    ]
+   }
+  },
+  {
+   "id": "M1a",
+   "title": "the commands and flags that wrote the lists go",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts.go",
+     "internal/cli/accounts_allow.go",
+     "internal/cli/accounts_add.go",
+     "internal/cli/accounts_add_converge.go",
+     "internal/cli/accounts_rm.go",
+     "internal/cli/accounts_pool.go",
+     "internal/cli/models_provider.go",
+     "internal/cli/root.go",
+     "internal/cli/report_exempt.go",
+     "scripts/live-checks/lib/fugaro-surface.tsv",
+     "internal/cli/accounts_switch.go"
+    ]
+   }
+  },
+  {
+   "id": "M1b",
+   "title": "secrets and settings stop writing a credential's list",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/secrets_allow.go",
+     "internal/cli/secrets.go",
+     "internal/settings/registry.go",
+     "schemas/settings.schema.json",
+     "internal/cli/secrets_allow_test.go",
+     "internal/settings/registry_test.go",
+     "internal/cli/initsecrets.go"
+    ]
+   }
+  },
+  {
+   "id": "S1",
+   "title": "docs and the subscription terms",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "README.md",
+     "docs/project-claude-accounts.md",
+     "docs/multi-model.md",
+     "docs/project-layer.md",
+     "docs/gcp-live-checklist.md",
+     "docs/troubleshooting-for-agents.md",
+     "docs/dogfooding.md",
+     "internal/diagnoseagent/guide.md",
+     "docs/licensing/subscription-terms.md",
+     "website/content/security.md",
+     "website/content/subscription-terms.md"
+    ]
+   }
+  },
+  {
+   "id": "S2",
+   "title": "skills and the command reference",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "plugin/skills/**",
+     "plugin/setup_skill_test.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "D1",
+   "needs": "P1",
+   "reason": "both write internal/config/providers.go and internal/cli/project_cmd.go"
+  },
+  {
+   "task": "D1",
+   "needs": "A4a",
+   "reason": "the checks it removes read the account gates"
+  },
+  {
+   "task": "M3",
+   "needs": "A4a",
+   "reason": "behaviour: local readers ignore a list before update removes it"
+  },
+  {
+   "task": "M3",
+   "needs": "P1",
+   "reason": "same"
+  },
+  {
+   "task": "M3",
+   "needs": "P3a",
+   "reason": "same"
+  },
+  {
+   "task": "M3",
+   "needs": "A6",
+   "reason": "same"
+  },
+  {
+   "task": "M3",
+   "needs": "A1",
+   "reason": "the publish's drift check republishes A1's derived reach"
+  },
+  {
+   "task": "M3",
+   "needs": "P3b",
+   "reason": "the publish writes P3b's chain admit"
+  },
+  {
+   "task": "M1a",
+   "needs": "A5",
+   "reason": "both write internal/cli/accounts_add.go"
+  },
+  {
+   "task": "M1a",
+   "needs": "D1",
+   "reason": "doctor's checks used accountsAllowCommand"
+  },
+  {
+   "task": "M1b",
+   "needs": "A5",
+   "reason": "both write internal/cli/secrets.go"
+  },
+  {
+   "task": "S1",
+   "needs": "M1a",
+   "reason": "the docs name what M1a removed"
+  },
+  {
+   "task": "S1",
+   "needs": "M3",
+   "reason": "the docs name M3's step"
+  },
+  {
+   "task": "S2",
+   "needs": "M1a",
+   "reason": "the skills name what M1a removed"
+  },
+  {
+   "task": "M3",
+   "needs": "A5",
+   "reason": "the token copies must need no list before update strips it"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
