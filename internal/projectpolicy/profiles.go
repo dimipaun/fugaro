@@ -42,37 +42,6 @@ func IsDefaultProfileName(name, provider string) bool {
 	return name == DefaultProfileName || (provider != "" && name == DefaultProfileName+"-"+provider)
 }
 
-// DerivedProfileScope reports whether this profile's own allow_repos is a list
-// the writer derived rather than a scope the operator wrote: a default profile
-// name, holding a list, whose list no rule of the node requires.
-//
-// UO2 (D3421) reads such a list as a record and not as a gate. The project's
-// default profile of each provider is written with the repositories the config
-// listed the day it was written, and it is never rewritten (an existing
-// profile is the operator's, R1), so reading it as a gate keeps every
-// repository enrolled since on a per-repository job for ever — the state
-// `fugaro update` is not allowed to leave a project in. What decides is the
-// project's own allow_repos, the enrolment of record (publishAllowRepos keeps
-// it, and `fugaro project repos add` publishes it): one list serves every
-// shared job of the project. It is read where the verdict is — Admits, and
-// ProfileAllowRepos for the callers that derive from it (credsvc's shared-job
-// rows) — and never written into a node, so the published document still says
-// what the operator's file says and the managed scope guardrail still reads
-// it.
-//
-// A profile naming claude_accounts keeps gating on its own list, and so does a
-// profile mounting the Bitbucket credential (which writes its repositories
-// exactly, and the token's own block must cover them, validBitbucketProfile):
-// each list bounds where a job holding that profile's credential serves, so
-// reading it as derived would land a repository the operator did not write
-// there on that job.
-func DerivedProfileScope(name string, pr Profile) bool {
-	if len(pr.AllowRepos) == 0 || !IsDefaultProfileName(name, pr.Provider) {
-		return false
-	}
-	return len(pr.ClaudeAccounts) == 0 && !slices.Contains(pr.Secrets, config.BitbucketSecret)
-}
-
 // ProfileToAdd is the default profile a project that serves nothing to a
 // repository's provider has yet to define: DefaultProfileName when the
 // project defines no default profile at all, and otherwise the provider's own
@@ -165,96 +134,27 @@ func (p *Policy) ProfileFor(name string) (Profile, error) {
 		name, strings.Join(defined, ", "), DefaultProfileName)
 }
 
-// ProfileAllowRepos is the profile's own allow_repos — the project's when the
-// profile names none — and **it is not a gate on its own**. A profile's list
-// may be wider than the project's spell for spell (the owner writes a `*` on
-// one profile and enrolls three repositories in the project), and the design's
-// rule is that such a list "enrolls nothing extra": the run is held to the
-// project's allow_repos *and* the profile's (§4.3, §4.1). Only Admits holds
-// both gates, and it is the only thing a caller deciding whether a repository
-// may run may use — reading this list alone would admit every repository the
-// project denies while the profile's own list is the wider of the two.
-//
-// The name says what it returns for that reason: it used to be called
-// Admission, which read like "the admission this profile has" and was the
-// fail-open a review of this block found (Admits was right, the accessor under
-// that name was a trap for the next caller). An empty result admits nothing —
-// never everything — so a profile that lists no repository and a project that
-// lists none are both deny-all (design §4.3).
-//
-// It answers one question a caller may legitimately ask: what does this
-// profile name, for a message or a listing. Whether a repository is admitted
-// is Admits'.
-// A derived list is not one of those answers: for the project's default
-// profile, what the profile admits through is the project's enrolment
-// (DerivedProfileScope, UO2/D3421), and the list the writer left there is a
-// record of the day it was written.
+// ProfileAllowRepos is the list that admits repositories on a profile: the
+// project's allow_repos, whatever profiles.<p>.allow_repos holds (D4190). It is
+// no verdict on its own; Admits adds the provider gate.
 func (p *Policy) ProfileAllowRepos(profile string) ([]string, error) {
-	pr, err := p.ProfileFor(profile)
-	if err != nil {
+	if _, err := p.ProfileFor(profile); err != nil {
 		return nil, err
-	}
-	if len(pr.AllowRepos) > 0 && !DerivedProfileScope(profile, pr) {
-		return pr.AllowRepos, nil
 	}
 	return p.AllowRepos, nil
 }
 
 // Admits reports whether a canonical repository (Canonical) may run on that
-// profile, and is the check a runner makes before it clones or mints a token
-// (design §4.1). Three gates, all of which must open:
+// profile: the repository is of the profile's provider (one job serves one
+// provider, so a "*/acme/*" pattern never lets a github job clone a bitbucket
+// repository) and the project's allow_repos admits it. The profile's own
+// allow_repos is not read (D4190); the writer still writes it for the release
+// behind.
 //
-//   - the profile's provider: one job serves one provider (the provider is part
-//     of the job's slug and the git credential it holds), so a repository of
-//     another provider is never admitted to it, however the lists below are
-//     spelled. Without this gate a "*/acme/*" pattern — which admits every
-//     provider's repositories by design — or a project allow_repos that
-//     enrolled a repository of another provider would let a github job clone a
-//     bitbucket repository;
-//   - the project's allow_repos: "there is never a state in which a shared job
-//     serves a repository that has not been allowed" (§4.3). A profile's list
-//     can only narrow the enrollment, never widen it, however it is spelled;
-//   - the profile's own allow_repos, when it names one (§4.1) and it is the
-//     operator's: a secret that must stay away from some repositories lives on
-//     a profile they are not allowed on, which is the whole meaning of a
-//     profile's list. A list the writer derived — the project's default profile
-//     of a provider, holding no account and no Bitbucket credential — is not
-//     this gate: it is the day the profile was written, and the project's own
-//     allow_repos is the list that decides (UO2, D3421; DerivedProfileScope).
-//
-// An undefined profile is an error, not a refusal: the caller reports it as
-// the fail-closed halt it is (ProfileFor), rather than as an unenrolled
-// repository. A repository of another provider is a refusal, not an error: it
-// is not admitted to this profile, and a profile is one of several the same
-// repository may be run on.
-//
-// Admits is the only gate: ProfileAllowRepos answers "what does this profile
-// name", and reading it as the verdict admits every repository the project's
-// list denies while the profile's list is the wider one.
-//
-// Admits has two callers outside tests, and the first is the one that counts:
-// AdmissionRefusal, which the run's own admission check makes on a project job
-// — internal/runner's admissionCheck, before any git credential exists and
-// before the lock — so a repository this profile does not admit never runs on
-// its job. A run in a per-repository job is held to the project's allow_repos
-// alone, because the job it is in carries no selected profile: that is a baked
-// workflow, or a policy that defines no profiles, and internal/cli's
-// run_allowlist.go is the launcher's advisory twin of that one gate — while
-// the launcher's twin of *this* gate is profileAdmissionRefusal in the same
-// file, called where the launcher decides which job a launch runs on
-// (launchProjectJobFor), which is where a launch's profile is known.
-//
-// The second is the credentials service's shared class (internal/credsvc's
-// pairShared), and it is the same gate read on the serving side: a shared
-// project job serves several repositories, and the profile its row carries is
-// held to the project's enrollment here as well, so a repository the project
-// never allowed is never handed the job's GitHub write token or its model
-// credential. It is read live, per call, because the node is the one the
-// service already serves calls from.
-// ProfileAllowRepos answers the narrower question a message or a listing asks
-// ("what does this profile name"), never the verdict. A profile's list is
-// validated strictly where it is published (validProfiles) because this is the
-// gate it becomes.
+// An undefined profile is an error, not a refusal: the caller reports it as the
+// fail-closed halt it is (ProfileFor). The callers are the run's admission check
+// (via AdmissionRefusal), the launcher's twin and the credentials service's
+// pairShared.
 func (p *Policy) Admits(profile, canonical string) (bool, error) {
 	pr, err := p.ProfileFor(profile)
 	if err != nil {
@@ -263,11 +163,7 @@ func (p *Policy) Admits(profile, canonical string) (bool, error) {
 	if providerOf(canonical) != pr.Provider {
 		return false, nil
 	}
-	list := p.AllowRepos
-	if len(pr.AllowRepos) > 0 && !DerivedProfileScope(profile, pr) {
-		list = pr.AllowRepos
-	}
-	return AdmitRepo(p.AllowRepos, canonical) && AdmitRepo(list, canonical), nil
+	return AdmitRepo(p.AllowRepos, canonical), nil
 }
 
 // AdmissionRefusal is the sentence refusing a repository on a profile, and ""
@@ -303,18 +199,7 @@ func (p *Policy) AdmissionRefusal(profile, canonical string) (string, error) {
 		return fmt.Sprintf("the job profile %q serves %s, and %s is a %s repository: one job serves one provider (the provider is part of the job's name and of the git credential the job holds), so this repository is not admitted to that profile however its allow_repos is spelled",
 			profile, pr.Provider, canonical, got), nil
 	}
-	if !AdmitRepo(p.AllowRepos, canonical) {
-		return NotAdmitted(p.AllowRepos, canonical), nil
-	}
-	list, err := p.ProfileAllowRepos(profile)
-	if err != nil {
-		return "", err
-	}
-	// The list is the profile's own here, and not empty: the project's list
-	// admitted this repository above, and a profile that names no list falls
-	// back to the project's (ProfileAllowRepos), which admits it.
-	return fmt.Sprintf("the job profile %q does not admit %s: its allow_repos is %s, and a profile's own list can only narrow the project's enrollment, never widen it. The project's owner adds the repository to the profile's list, or removes the profile's list so the project's applies, and publishes the policy again",
-		profile, canonical, strings.Join(list, ", ")), nil
+	return NotAdmitted(p.AllowRepos, canonical), nil
 }
 
 // providerOf is the provider a canonical repository names: Canonical spells one
