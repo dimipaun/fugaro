@@ -266,7 +266,7 @@ func TestProxyFieldLoadsAndIsIgnored(t *testing.T) {
 
 // TestProjectSecretReaches: the eligibility half of the deployer's rule
 // (infra.ProjectSecretCandidate's first two legs), read by the one other
-// caller that needs the same answer — projectpolicy's DeriveAccounts, which
+// caller that needs the same answer — projectpolicy's DeriveOwnAccounts, which
 // decides which repositories the project's own Anthropic API key may serve on
 // the review path. It must be the deployer's answer and not a second rule:
 // that path mounts nothing (the review-only variant holds no credential, O1),
@@ -304,11 +304,11 @@ func TestProjectSecretReaches(t *testing.T) {
 	// ReservedSecrets' names and it deliberately not being one of them
 	// (ProviderKeySecret's comment). A name that answered false here would
 	// refuse the one shape the value exists for, and the reach
-	// projectpolicy.DeriveAccounts derives for its axis value is bounded by the
-	// naming profiles' allow_repos and by nothing else.
+	// projectpolicy.DeriveOwnAccounts derives for its axis value is every
+	// repository the project enrolls, and nothing narrows it.
 	for _, secrets := range []map[string]ProjectSecret{nil, listed} {
 		if !ProjectSecretReaches(secrets, ProviderKeySecret, "acme/app") {
-			t.Errorf("ProjectSecretReaches(%v, %q, \"acme/app\") = false, want every repository: the provider key is held for the whole project, and the profiles that name its axis value are the whole of its bound", secrets, ProviderKeySecret)
+			t.Errorf("ProjectSecretReaches(%v, %q, \"acme/app\") = false, want every repository: the provider key is held for the whole project, and every enrolled repository is the whole of its bound", secrets, ProviderKeySecret)
 		}
 	}
 }

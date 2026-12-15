@@ -223,7 +223,7 @@ type Policy struct {
 	// to it, and the account's list is the per-repository decision.
 	//
 	// It is derived, never hand-written: publish computes it from the
-	// project's local config (DeriveAccounts), and `fugaro update` validates the
+	// project's local config (DeriveOwnAccounts), and `fugaro update` validates the
 	// profiles it deploys against the same block.
 	Accounts map[string]Account `json:"accounts,omitempty"`
 
@@ -2104,13 +2104,13 @@ func Decode(raw []byte) (*Policy, bool, error) {
 // than by the run that cannot start (checkPolicyBytes, the publisher's own
 // gate).
 //
-// The two answers differ in four places: `model_routing` and `pause`, whose
-// members are read strictly, with a routing table held to RT3's checks; the
-// profile subset rule, which the writer still applies and the reader has dropped
-// (validProfileAccounts, D3805); and an account's empty list, which the reader
-// takes (D3807) and the writer still refuses (validAccounts) — both kept on the
-// write path one more release so that a node the writer would refuse to land is
-// never one the release behind must read. Everything else is Decode, and the
+// The two answers differ in three places: `model_routing` and `pause`, whose
+// members are read strictly, with a routing table held to RT3's checks; and an
+// account's empty list, which the reader takes (D3807) and the writer still
+// refuses (validAccounts) — kept on the write path one more release so that a
+// node the writer would refuse to land is never one the release behind must
+// read. The profile subset rule, which the writer once applied here too, is gone
+// from both paths (D4191). Everything else is Decode, and the
 // rule the pair states is the one every wire this tree writes is held to — a
 // reader tolerates what it does not know, a writer lands only what it does.
 func DecodeStrict(raw []byte) (*Policy, bool, error) {
@@ -2132,9 +2132,8 @@ func decodeWithKeys(raw []byte, keys map[string]bool) (*Policy, bool, error) {
 // the reader being modelled knows, and strict is whether it is the writer
 // reading — the answer differs in `model_routing` and `pause`, whose members
 // only a writer refuses when this release does not model them, and a routing
-// table only a writer is held to RT3's checks about, and in the profile subset
-// rule (validProfileAccounts) and an account's empty list (validAccounts), both
-// kept on the write path one more release (D3805, D3807).
+// table only a writer is held to RT3's checks about, and in an account's empty
+// list (validAccounts), kept on the write path one more release (D3807).
 func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool, error) {
 	if IsNull(raw) {
 		return nil, false, nil
@@ -2632,7 +2631,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.Profiles = ps
-		if err := validProfiles(p.Profiles, p.Accounts, strict); err != nil {
+		if err := validProfiles(p.Profiles, p.Accounts); err != nil {
 			return nil, true, err
 		}
 	}

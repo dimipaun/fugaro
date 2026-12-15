@@ -655,7 +655,7 @@ func validExchangeURL(raw string) error {
 // **It is the member's existing vocabulary and not a second one.** A credential
 // is admitted the way every other credential of the member's installation is:
 // the member's own `claude_accounts` names it, which is the block `fugaro
-// project policy publish` derives into the node's `accounts` (DeriveAccounts).
+// project policy publish` derives into the node's `accounts` (DeriveOwnAccounts).
 // The workspace's pool therefore adds credentials to a member without inventing
 // a key a member has to learn: an administrator who wants a shared credential
 // used here writes the same declaration they write for a credential of their
@@ -665,7 +665,7 @@ func validExchangeURL(raw string) error {
 // translates a pool credential into it: the pool's one tier-B credential is the
 // project's own Anthropic API key, which the bundle holds as
 // config.AnthropicSecret and this block files under config.AnthropicKeyAccount
-// (the sentinel DeriveAccounts derives an entry for). That pairing is the
+// (the sentinel DeriveOwnAccounts derives an entry for). That pairing is the
 // pool's own rule and it lives with the tier that makes it (internal/creds'
 // policyKey), so a reader comparing the two spellings finds them paired in one
 // place — the same pairing the installation's own cascade makes.

@@ -59,7 +59,7 @@ func SharedBitbucketProfile(p config.JobProfile) bool {
 }
 
 // DeriveBitbucketTokenFor is the policy's bitbucket_token block, derived from the
-// operator's local config: the one anchor, one edit rule, as DeriveAccounts is
+// operator's local config: the one anchor, one edit rule, as DeriveOwnAccounts is
 // for the accounts block.
 //
 // The translation is spelled out because the two documents spell a repository

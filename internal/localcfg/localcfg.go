@@ -2487,65 +2487,118 @@ func (c *Config) PolicyRepos() map[string]projectpolicy.RepoAccount {
 }
 
 // GateAccounts is the accounts block the policy's profile rules are judged
-// against, at publish and at `fugaro update`: the account's own record
-// (projectpolicy.DeriveOwnAccounts), widened by the profile union the retained
-// subset rule (D3805) still reads. No repos entry widens it any more: a
-// repository names no account of its own (D3806), so the union the derivation
-// takes is the profiles' alone.
+// against, at publish and at `fugaro update`: the account's own record alone
+// (projectpolicy.DeriveOwnAccountsAdmitting, D3800/D3805). No profile widens it
+// any more — the union the retired subset rule (D3805) read is gone with the
+// rule (D4191) — and no repos entry widens it either: a repository names no
+// account of its own (D3806).
 //
 // The record carries a repository only while the config enrolls one — the
 // provider is read off the repos entry, the only place the local config says
-// which provider a repository is on — and `fugaro project repos rm` drops the
-// enrollment and touches nothing else: the profile that admitted the repository
-// still names it, and the account's own allow_data_to still reaches it (T6
-// narrows the profile's list; until then both stand). The subset rule, kept one
-// more release, would then refuse a repository no account's own record can
-// carry, and `fugaro update` would stall on a config it must converge.
+// which provider a repository is on — so an account whose allow_data_to names
+// only repositories the config no longer enrolls comes out with no reach and is
+// left off the block. The writer leaves that account off every profile that
+// names it, in the same sweep (DropUnservedProfileAccounts), so the membership
+// rule never meets a name the block cannot answer for.
 //
-// So a repository the config no longer enrolls keeps the spelling the union
-// projectpolicy.DeriveAccounts still writes — the naming profile's provider,
-// which is the mirror the node publishes until N+1 — and the rule is judged
-// against that beside the record, so a repository the removal dropped cannot
-// stall update. A repository the config does enroll stays the record's alone:
-// its provider is the repos entry's, so a profile of another provider admitting
-// the same owner/name is still refused — the refusal the deploy moved to the
-// record for. T6 ends the first half, and N+1 drops the rule with it.
+// The project's allow_repos is not known here: it lives in the published node,
+// where a `fugaro project repos add` pattern may sit, and this file's own repos
+// are all concrete — which patternProviderOwner reads as no qualifier at all
+// (F19). Handing the derivation that half would leave a workspace-pattern
+// account (D3937) out of the gate's block while the publish keeps it, and the
+// deploy would then build no job for an account the node's profile still names.
+// With no allow-list the pattern is carried as the concrete enrolled
+// repositories its own matcher admits, the account stays in the block, and the
+// membership rule — the only rule the gate applies to a profile's accounts
+// (D4191) — answers the same either way.
+//
+// This block is the one both doors build a profile's account list from: the
+// deploy gate filters the profiles it deploys with it (infra.projectJobs), and
+// so does the publish, which drops against THIS block and not against the
+// accounts block it writes — that one is derived with the allow-list, so it can
+// carry an account no enrolled repository reaches, and a profile naming one
+// would be a job no installation has (DropUnservedProfileAccounts).
 //
 // Both the write guard (`project profile`) and the deploy gate (`fugaro update`)
 // read it here rather than each deriving its own, so the two cannot disagree
 // about one config.
 func (c *Config) GateAccounts() (map[string]projectpolicy.Account, error) {
-	profiles := make(map[string]projectpolicy.Profile, len(c.Profiles))
-	for name, pr := range c.Profiles {
-		profiles[name] = projectpolicy.Profile{JobProfile: pr}
+	accounts, _, err := projectpolicy.DeriveOwnAccountsAdmitting(c.ClaudeAccounts, c.ProjectSecrets, c.PolicyRepos(), nil)
+	return accounts, err
+}
+
+// DropUnservedProfileAccounts returns profiles with every account whose own
+// reach came out empty left off each profile's claude_accounts, and one line per
+// account left off (F21, D4191). An account the config defines but the derived
+// block does not carry is one whose allow_data_to reaches no enrolled repository
+// — every repository removed, or a workspace pattern no allow_repos entry
+// qualifies — and the block cannot state it (a policy's accounts entry may not
+// be empty). The profile must not name it either: one job is deployed per
+// (profile, provider, account), and a job whose account nothing describes is
+// what the membership rule refuses. So the writer takes the name off the profile
+// rather than land a node the release behind refuses whole.
+//
+// An account ref the config defines nowhere is left in the list: it is the typo
+// the membership rule refuses, and dropping it here would hide it.
+func (c *Config) DropUnservedProfileAccounts(profiles map[string]projectpolicy.Profile, accounts map[string]projectpolicy.Account) (map[string]projectpolicy.Profile, []string) {
+	if len(profiles) == 0 {
+		return profiles, nil
 	}
-	own, err := projectpolicy.DeriveOwnAccounts(c.ClaudeAccounts, c.ProjectSecrets, c.PolicyRepos())
-	if err != nil {
-		return nil, err
-	}
-	union, err := projectpolicy.DeriveAccounts(profiles, c.ClaudeAccounts, c.ProjectSecrets, nil)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]projectpolicy.Account, len(own)+len(union))
-	for ref, a := range own {
-		out[ref] = a
-	}
-	for _, ref := range slices.Sorted(maps.Keys(union)) {
-		list := slices.Clone(own[ref].Reach())
-		for _, canonical := range union[ref].Reach() {
-			if _, enrolled := c.Repos[projectpolicy.RepoName(canonical)]; enrolled {
+	known := c.knownAccountRefs()
+	out := make(map[string]projectpolicy.Profile, len(profiles))
+	var warns []string
+	for name, pr := range profiles {
+		kept := make([]string, 0, len(pr.ClaudeAccounts))
+		for _, ref := range pr.ClaudeAccounts {
+			if _, served := accounts[ref]; served || !known[ref] {
+				kept = append(kept, ref)
 				continue
 			}
-			list = append(list, canonical)
+			warns = append(warns, fmt.Sprintf("account %s serves no repository: %s", ref, unservedFix(ref)))
 		}
-		slices.Sort(list)
-		if list = slices.Compact(list); len(list) == 0 {
-			continue
-		}
-		out[ref] = projectpolicy.NewAccount(list)
+		pr.ClaudeAccounts = kept
+		out[name] = pr
 	}
-	return out, nil
+	slices.Sort(warns)
+	return out, slices.Compact(warns)
+}
+
+// unservedFix is where the list a dropped account's reach comes from lives, as
+// the one edit that would serve it. A named account's list is its own
+// claude_accounts entry, which `fugaro accounts allow` writes. The default
+// account and the project's own Anthropic API key have no claude_accounts entry
+// at all — "default" is reserved there, and the sentinel is no definition — so
+// their reach is the project_secrets entry the same name resolves to, and
+// naming the accounts command for one of them would print a command the CLI
+// refuses at once. The provider key is the one name with no entry to name: its
+// reach is the whole enrolment and no project_secrets entry may be written for
+// it (config.ReservedSecrets), so its line names the enrolment instead.
+func unservedFix(ref string) string {
+	switch ref {
+	case config.DefaultClaudeAccount:
+		return "set project_secrets." + config.ClaudeAccountSecret(ref) + ".allow_data_to"
+	case config.AnthropicKeyAccount:
+		return "set project_secrets." + config.AnthropicSecret + ".allow_data_to"
+	case config.ProviderKeyAccount:
+		return "run fugaro project repos add <repo>"
+	}
+	return "run fugaro accounts allow " + ref + " <repo>"
+}
+
+// knownAccountRefs is the account refs this config can publish: every
+// claude_accounts key, plus the axis's two non-account values and the default
+// account, whose reach comes from project_secrets and not from a claude_accounts
+// entry (D3804, D5).
+func (c *Config) knownAccountRefs() map[string]bool {
+	out := map[string]bool{
+		config.DefaultClaudeAccount: true,
+		config.AnthropicKeyAccount:  true,
+		config.ProviderKeyAccount:   true,
+	}
+	for name := range c.ClaudeAccounts {
+		out[name] = true
+	}
+	return out
 }
 
 // UsesVertex reports whether any repository the config records uses
