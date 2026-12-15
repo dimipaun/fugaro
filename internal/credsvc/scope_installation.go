@@ -89,12 +89,10 @@ func (res installationResolver) Resolve(ctx context.Context, r *http.Request) (S
 	// A per-repository job's account names a repository, so the pairing is one
 	// comparison: a run identity is honoured only by the job whose repository it
 	// belongs to, which is what stops an admitted job account from presenting a
-	// run token of another repository (review finding N1). A review job's
-	// account names none, so that comparison cannot be made and must not be
-	// replaced by "trust the run token": the repository is the run identity's
-	// own signed name, and the calling account is admitted to it (pairReview).
-	// Either way the call reads the repository from the pairing and not from the
-	// job account, because a review caller has no job account to read it from.
+	// run token of another repository (review finding N1). A profile
+	// job's account names none, so that comparison cannot be made and must not
+	// be replaced by "trust the run token": the repository is the run identity's
+	// own signed name.
 	switch id.JobClass {
 	case ClassProfileJob:
 		// The profile-job class's pairing (spec item 5, F4, F25): its one
@@ -105,12 +103,6 @@ func (res installationResolver) Resolve(ctx context.Context, r *http.Request) (S
 		// claim set is what a profile job's account cannot say and what the
 		// service therefore refuses to serve it without.
 		if _, err := s.pairProfileJob(id); err != nil {
-			return nil, refuseCaller(err.Error(), func(ctx context.Context, w http.ResponseWriter, _ *http.Request) {
-				s.refusePairing(ctx, w, id, purpose, credential, err)
-			})
-		}
-	case ClassReview:
-		if _, err := s.pairReview(ctx, id); err != nil {
 			return nil, refuseCaller(err.Error(), func(ctx context.Context, w http.ResponseWriter, _ *http.Request) {
 				s.refusePairing(ctx, w, id, purpose, credential, err)
 			})

@@ -67,6 +67,8 @@ cmd	creds ls
 cmd	creds set
 cmd	diagnose
 cmd	doctor
+cmd	engines
+cmd	engines list
 cmd	escalation
 cmd	escalation ls
 cmd	escalation show
@@ -603,6 +605,14 @@ flag	doctor	value		--dir
 flag	doctor	value		--gcp-project
 flag	doctor	value		--project
 flag	doctor	value		--region
+flag	engines	bool	-h	--help
+flag	engines	bool	-v	--verbose
+flag	engines list	bool		--json
+flag	engines list	bool	-h	--help
+flag	engines list	value		--config
+flag	engines list	value		--gcp-project
+flag	engines list	value		--project
+flag	engines list	value		--region
 flag	escalation	bool	-h	--help
 flag	escalation	bool	-v	--verbose
 flag	escalation ls	bool		--json

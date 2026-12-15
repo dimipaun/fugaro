@@ -367,57 +367,6 @@ func TestExhaustedMemberBackedOffAndProbed(t *testing.T) {
 	}
 }
 
-// TestReviewCraftPoolOnlyReviewClass is F21: a review caller's list is the ONE
-// credential its pairing resolved, and never an entry the cascade could fall to
-// — whatever pools the project's crafts name. The node here lists a review
-// pool holding the pairing's own account and another subscription, so a service
-// that read the review crafts' pools into the caller's list would serve the
-// second call from bob, and the review class would have gained the fallback
-// F13 exists to refuse it.
-func TestReviewCraftPoolOnlyReviewClass(t *testing.T) {
-	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(s *svc, _ *Config) {
-		s.src.docs = [][]byte{poolBundleDoc(t)}
-		s.policy.shared = decodeTestPolicy(t, poolNode(`"credentials": {"fallback": "auto"},
-			"craft_credentials": [
-				{"name": "`+testAccount+`", "type": "claude-oauth"},
-				{"name": "`+testPoolAccount+`", "type": "claude-oauth"}
-			],
-			"craft_pools": [{"name": "`+testPoolName+`", "owner": "`+testPoolOwner+`", "members": ["`+testAccount+`", "`+testPoolAccount+`"]}],
-			"crafts": {"senior-review": {"access": "`+testPoolName+`"}, "security-review": {"access": "`+testPoolName+`"}},
-			"subscription_spread": true`))
-		admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
-	})
-
-	resp, body := s.callTokens(t, callBody("review-class-pool"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the review call is %d, want the credential its pairing resolved: %s", resp.StatusCode, body)
-	}
-	if got := resp.Header.Get(HeaderCredential); got != testAccount {
-		t.Errorf("%s = %q, want %q: the review class is served by the pairing and never by a craft's pool", HeaderCredential, got, testAccount)
-	}
-
-	// The pairing's credential held, with the pool's other member free: the
-	// review call waits for it and is never handed the pool member instead.
-	s.hold(testAccount, s.now, s.now.Add(time.Hour))
-	resp, body = s.callTokens(t, callBody("review-class-held"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-	if resp.StatusCode == http.StatusOK {
-		t.Fatalf("the review call was served with its pairing's credential held: %d %s", resp.StatusCode, body)
-	}
-	if resp.StatusCode != StatusExhaustedUntil {
-		t.Fatalf("the answer is %d, want the typed wait (%d): a review caller paired with one credential has nothing to fall to: %s",
-			resp.StatusCode, StatusExhaustedUntil, body)
-	}
-	if n := s.up.Count(); n != 1 {
-		t.Errorf("the upstream saw %d requests, want only the first call's: a held review credential is waited for and never stepped over", n)
-	}
-	for _, tr := range refusal(t, resp.StatusCode, body).Tried {
-		if tr.Reason != ReasonNotAdmitted {
-			t.Errorf("the credential %q is reported as %q: the cascade never fell to another credential, so none was %s or %s",
-				tr.Name, tr.Reason, ReasonExhausted, ReasonBroken)
-		}
-	}
-}
-
 // TestSubscriptionPoolInertInCredsvc is F22's pin on this path: a pool of two
 // Claude OAuth subscriptions serves nothing while the project's
 // subscription_spread switch is off (D1622), so a call it is the only access

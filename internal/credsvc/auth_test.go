@@ -28,7 +28,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -881,56 +880,29 @@ func TestVerifyRefusesAForgedSignature(t *testing.T) {
 // directions are pinned: the header is recorded on the identity and decides
 // nothing, whichever class presents whichever job name.
 func TestClassIsDecidedFromTheVerifiedEmailNotTheHeader(t *testing.T) {
-	review := func(c *AuthConfig) {
-		c.ReviewJobAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testAccount}}
-	}
-	reviewer := func(c map[string]any) { c["email"] = testReviewSA }
-	reviewRun := func(c map[string]any) { c["fpr"] = []any{7} }
-	repoJobName := "fugaro-aurora-app-web"
-	reviewJobName := ReviewJobName("standard", "github", testAccount)
-
-	// The review job's account, reporting a per-repository job's name: the
-	// class is still the review one.
-	f := newFixtureWith(t, review)
-	id, err := f.verify(f.runToken(reviewRun), f.jobToken(reviewer), repoJobName)
+	// The profile job's account, reporting another job's name: the class is
+	// still the profile-job one, and the name is recorded and decides nothing.
+	f := newFixture(t)
+	const reported = "fugaro-aurora-app-web"
+	id, err := f.verify(f.runToken(), f.jobToken(), reported)
 	if err != nil {
-		t.Fatalf("Verify refused a review caller reporting another job's name: %v", err)
-	}
-	if id.JobClass != ClassReview {
-		t.Errorf("class = %q, want %q: the header is not the class", id.JobClass, ClassReview)
-	}
-	if id.Job != repoJobName {
-		t.Errorf("job = %q, want the name the caller reported: it is recorded and not decided from", id.Job)
-	}
-	if id.JobAccount != testReviewSA {
-		t.Errorf("job account = %q, want the verified account %q", id.JobAccount, testReviewSA)
-	}
-
-	// And the other way: the profile job's account reporting the review job's
-	// own name is still the profile-job class, and is not held to the review
-	// claim rule.
-	g := newFixtureWith(t, review)
-	id, err = g.verify(g.runToken(), g.jobToken(), reviewJobName)
-	if err != nil {
-		t.Fatalf("Verify refused a profile-job caller reporting the review job's name: %v", err)
+		t.Fatalf("Verify refused a profile-job caller reporting another job's name: %v", err)
 	}
 	if id.JobClass != ClassProfileJob {
 		t.Errorf("class = %q, want %q: the header is not the class", id.JobClass, ClassProfileJob)
 	}
+	if id.Job != reported {
+		t.Errorf("job = %q, want the name the caller reported: it is recorded and not decided from", id.Job)
+	}
 
-	// A deployment whose input puts one account in two classes is refused at
-	// construction: the two classes do not have the same routes.
-	t.Run("an account in both sets", func(t *testing.T) {
-		cfg := AuthConfig{
-			Project: testProject, FirebaseProject: testFirebase, Audience: testAudience,
-			GCPProject: testFirebase, Keys: g.keys, JobKeys: g.jobKeys, Outcomes: RTDBOutcomes{DB: g.db},
-			ReviewJobAccounts: []ReviewJobAccount{{Email: testJobSA, Account: testAccount}},
-		}
-		_, err := NewAuthenticator(cfg)
-		if err == nil || !strings.Contains(err.Error(), "two classes") {
-			t.Fatalf("err = %v, want the construction refused as two classes", err)
-		}
-	})
+	// A review-only variant's account is no class any more: whatever job name
+	// it reports, it is not one of the installation's job accounts.
+	reviewer := func(c map[string]any) {
+		c["email"] = "fugaro-r-standard-github@" + testFirebase + serviceAccountDomainSuffix
+	}
+	if _, err := f.verify(f.runToken(), f.jobToken(reviewer), f.job); !errors.Is(err, ErrUnverifiedJob) {
+		t.Fatalf("err = %v, want a retired review account refused as ErrUnverifiedJob", err)
+	}
 }
 
 // The owner's answer of 2026-10-19: the IAM bit says an authorised identity
@@ -976,12 +948,7 @@ func TestVerifyRefusesForeignIDTokenEmail(t *testing.T) {
 		config func(*AuthConfig)
 	}{
 		"a per-repository job's account": {email: testJobSA},
-		"a review job's account": {
-			email: testReviewSA,
-			config: func(c *AuthConfig) {
-				c.ReviewJobAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testAccount}}
-			},
-		},
+		"the profile job's account":      {email: testReviewSA},
 	}
 	for class, cc := range classes {
 		t.Run(class, func(t *testing.T) {
@@ -1296,7 +1263,7 @@ func TestVerifyRefusesAnIDTokenThatIsNotValidYet(t *testing.T) {
 func TestVerifyCarriesTheConfiguredAccountSpelling(t *testing.T) {
 	const configured = "Fugaro-Review@Aurora-Dev.iam.gserviceaccount.com"
 	f := newFixtureWith(t, func(c *AuthConfig) {
-		c.ReviewJobAccounts = []ReviewJobAccount{{Email: configured, Account: testAccount}}
+		c.MemberAccounts = []string{configured}
 	})
 	id, err := f.verify(f.runToken(), f.jobToken(func(c map[string]any) { c["email"] = strings.ToLower(configured) }), f.job)
 	if err != nil {
@@ -1315,7 +1282,7 @@ func TestVerifyCarriesTheConfiguredAccountSpelling(t *testing.T) {
 func TestVerifyRefusesANonASCIIEmail(t *testing.T) {
 	const ascii = "kjob@aurora-dev.iam.gserviceaccount.com"
 	f := newFixtureWith(t, func(c *AuthConfig) {
-		c.ReviewJobAccounts = []ReviewJobAccount{{Email: ascii, Account: testAccount}}
+		c.MemberAccounts = []string{ascii}
 	})
 	_, err := f.verify(f.runToken(), f.jobToken(func(c map[string]any) {
 		c["email"] = "Kjob@aurora-dev.iam.gserviceaccount.com"
@@ -1492,114 +1459,6 @@ func TestVerifyBoundsTheLaunchDayScan(t *testing.T) {
 	})
 }
 
-// The construction refuses a service that cannot check what it must check.
-// TestReviewAccountRefusalsNameTheAxisAndNotAnAccount is AK9's (SEC): four
-// sentences refuse a review job account this service cannot serve a call by,
-// and each of them says ACCOUNT AXIS and never "a Claude account". The
-// distinction is not a preference: since AK4 the axis's values include
-// config.AnthropicKeyAccount — the project's own Anthropic API key, which is
-// not an account — so a refusal telling an operator that what serves a review
-// call is a Claude account sends them to the accounts list for a fault that is
-// in the axis, and the refusal is what they have to act on.
-//
-// The four are the two AuthConfig refusals and the two the service makes with
-// the same table (NewServer): the same rows are configured twice in a deployment
-// — the verifier's own set and the service's — so the two files must refuse in
-// the same words and cannot be fixed one at a time.
-func TestReviewAccountRefusalsNameTheAxisAndNotAnAccount(t *testing.T) {
-	base := AuthConfig{
-		Project:         testProject,
-		FirebaseProject: testFirebase,
-		Audience:        testAudience,
-		GCPProject:      testFirebase,
-		Keys:            staticKeys{testKid: &testKey().PublicKey},
-		JobKeys:         staticKeys{testJobKid: &testKey().PublicKey},
-		Outcomes:        RTDBOutcomes{DB: &fakeDB{}},
-	}
-	for _, tc := range []struct {
-		name  string
-		rows  []ReviewJobAccount
-		wants string
-	}{
-		{
-			name:  "a review job account that names nothing",
-			rows:  []ReviewJobAccount{{Email: testReviewSA, Account: ""}},
-			wants: "no value on the account axis",
-		},
-		{
-			name: "one review job account bound to two values",
-			rows: []ReviewJobAccount{
-				{Email: testReviewSA, Account: testReviewAccount},
-				{Email: testReviewSA, Account: config.AnthropicKeyAccount},
-			},
-			wants: "bound to two values of the account axis",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			auth := base
-			auth.ReviewJobAccounts = tc.rows
-			_, err := NewAuthenticator(auth)
-			if err == nil {
-				t.Fatal("NewAuthenticator accepted a review job account it cannot serve a call by")
-			}
-			assertAxisSentence(t, "internal/credsvc/auth.go", err.Error(), tc.wants)
-		})
-	}
-
-	// The service's configuration is read back so the review rows can be
-	// varied against a configuration NewServer already accepted.
-	var captured *Config
-	newSvcWith(t, func(_ *svc, cfg *Config) {
-		captured = cfg
-	})
-	if captured == nil {
-		t.Fatal("the fixture handed the test no configuration")
-	}
-	for _, tc := range []struct {
-		name  string
-		rows  []ReviewJobAccount
-		wants string
-	}{
-		{
-			name:  "a review job account that names nothing",
-			rows:  []ReviewJobAccount{{Email: testReviewSA, Account: ""}},
-			wants: "no value on the account axis",
-		},
-		{
-			name: "one review job account bound to two values",
-			rows: []ReviewJobAccount{
-				{Email: testReviewSA, Account: testReviewAccount},
-				{Email: testReviewSA, Account: config.AnthropicKeyAccount},
-			},
-			wants: "bound to two values of the account axis",
-		},
-	} {
-		t.Run("NewServer: "+tc.name, func(t *testing.T) {
-			c := *captured
-			c.ReviewAccounts = tc.rows
-			_, err := NewServer(c)
-			if err == nil {
-				t.Fatal("NewServer accepted a review job account it cannot serve a call by")
-			}
-			assertAxisSentence(t, "internal/credsvc/server.go", err.Error(), tc.wants)
-		})
-	}
-}
-
-// assertAxisSentence holds one refusal sentence to AK9's rule: it names the
-// axis, and it does not say that what serves a review call is a Claude account.
-// The second half is the one that catches a copy left behind, which is the
-// mutation this task's own plan names.
-func assertAxisSentence(t *testing.T, file, sentence, wants string) {
-	t.Helper()
-	if !strings.Contains(sentence, wants) {
-		t.Errorf("%s's refusal does not name the axis: %q", file, sentence)
-	}
-	if strings.Contains(sentence, "Claude account") {
-		t.Errorf("%s's refusal says a review call is served by a Claude account: %q", file, sentence)
-	}
-}
-
 func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	base := AuthConfig{
 		Project:         testProject,
@@ -1631,20 +1490,6 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 		"a job account with a space in it": func(c *AuthConfig) {
 			c.MemberAccounts = []string{"fugaro job@aurora-dev.iam.gserviceaccount.com"}
 		},
-		// A review job account names a value on the account axis, and the
-		// branch that refuses an empty one had no case until the axis grew its
-		// second value (AK4's config.AnthropicKeyAccount, which is not an
-		// account): the empty string is a credential no bundle holds, so a
-		// pairing that carried it could only refuse.
-		"a review job account that names nothing on the axis": func(c *AuthConfig) {
-			c.ReviewJobAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: ""}}
-		},
-		"one review job account bound to two values of the axis": func(c *AuthConfig) {
-			c.ReviewJobAccounts = []ReviewJobAccount{
-				{Email: testReviewSA, Account: testReviewAccount},
-				{Email: testReviewSA, Account: config.AnthropicKeyAccount},
-			}
-		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1665,7 +1510,6 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	// serves a switched installation's runs: a service that could not derive it
 	// would refuse to start the installation the switch exists for.
 	converged := base
-	converged.ReviewJobAccounts = nil
 	converged.GCPProject = testFirebase
 	auth, err := NewAuthenticator(converged)
 	if err != nil {

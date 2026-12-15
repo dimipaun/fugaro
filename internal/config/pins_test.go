@@ -364,7 +364,7 @@ func craftFixture() CraftAccess {
 	return CraftAccess{
 		Repo:        "acme/app",
 		Credentials: []Credential{{Name: "bmb", Type: CredentialTypeClaudeOAuth}, {Name: "acme", Type: CredentialTypeOpenRouter}},
-		Pools:       []Pool{{Name: "shared", Members: []string{"bmb", "acme"}}},
+		Pools:       []Pool{{Name: "shared", Members: []string{"acme"}}},
 		Accounts:    map[string]ClaudeAccount{"bmb": {AllowDataTo: []string{"other/repo"}}},
 		Providers:   map[string]ModelProvider{"acme": {Kind: ModelProviderKind, BaseURL: "https://acme.example/api", Auth: "bearer", Secret: "acme-api-key", Models: []string{"acme/*"}, AllowDataTo: []string{"other/repo"}}},
 	}
@@ -480,7 +480,7 @@ func TestCraftModelOnAnAccessThatDoesNotAdmitTheRepoRefused(t *testing.T) {
 	}
 	// A credential of its own that does not admit it: the same verdict, in the
 	// sentence that names the fix that applies to one credential.
-	ps = CheckCraftAccess(craft("bmb"), docs)
+	ps = CheckCraftAccess(craft("acme"), docs)
 	if paths(ps) != "agent.crafts.coder.model" || !strings.Contains(ps[0].Message, "the credential") {
 		t.Fatalf("a credential that does not admit the repository: %v", ps)
 	}
@@ -488,7 +488,7 @@ func TestCraftModelOnAnAccessThatDoesNotAdmitTheRepoRefused(t *testing.T) {
 	// the built-in vertex admits every repository because there is no provider
 	// to be admitted to (D1624).
 	admitting := craftFixture()
-	admitting.Accounts["bmb"] = ClaudeAccount{AllowDataTo: []string{"acme/app"}}
+	admitting.Providers["acme"] = ModelProvider{Kind: ModelProviderKind, BaseURL: "https://acme.example/api", Auth: "bearer", Secret: "acme-api-key", Models: []string{"acme/*"}, AllowDataTo: []string{"acme/app"}}
 	if ps := CheckCraftAccess(craft("shared"), admitting); len(ps) != 0 {
 		t.Fatalf("a pool with one admitting member: %v", ps)
 	}
@@ -498,7 +498,6 @@ func TestCraftModelOnAnAccessThatDoesNotAdmitTheRepoRefused(t *testing.T) {
 	// A provider entry that admits the repository, and one the document does
 	// not carry at all: the second is refused, which is the run's own
 	// fail-closed answer for a member whose provider it does not have.
-	admitting.Providers["acme"] = ModelProvider{Kind: ModelProviderKind, BaseURL: "https://acme.example/api", Auth: "bearer", Secret: "acme-api-key", Models: []string{"acme/*"}, AllowDataTo: []string{"acme/app"}}
 	if ps := CheckCraftAccess(craft("acme"), admitting); len(ps) != 0 {
 		t.Fatalf("an admitting provider: %v", ps)
 	}

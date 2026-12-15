@@ -707,6 +707,74 @@ func TestCatalogCheckSpecCarriesPausedFalse(t *testing.T) {
 	}
 }
 
+// TestCatalogCheckVarsCarryMirrorCondition: the installation's input carries
+// the downloads mirror's condition and its title (R3, D4072), which are the
+// bytes the two grants the project's build identity holds on the runs bucket
+// are bound under — objectViewer and objectCreator on mirror/<alg>/<hex>, and
+// no role that deletes. The condition is internal/infra's to build
+// (gcp.MirrorCondition) and the plan review's to read byte for byte, which is
+// why it travels here beside the definitions and records conditions rather
+// than being spelled again in the module, and why the title names the account
+// the grants are written for: the expression names no account, so the title is
+// what says whose grant a mirror condition is.
+func TestCatalogCheckVarsCarryMirrorCondition(t *testing.T) {
+	const bucket = "fugaro-runs-proj-1234"
+	lc := parseLC(t, catalogCheckLocal)
+	spec, err := Installation(lc, InstallOptions{})
+	if err != nil {
+		t.Fatalf("Installation: %v", err)
+	}
+	if spec.CatalogCheck == nil {
+		t.Fatal("the fixture plans no catalog check, so it is not the subject")
+	}
+	if got, want := spec.CatalogCheck.MirrorCondition.Expression, gcp.MirrorCondition(bucket); got != want {
+		t.Errorf("the spec's mirror condition is %q, want %q", got, want)
+	}
+	if got, want := spec.CatalogCheck.MirrorCondition.Title, gcp.MirrorConditionTitle(BuildIdentityAccountID); got != want {
+		t.Errorf("the spec's mirror title is %q, want %q: the account the two grants are written for", got, want)
+	}
+	// The three conditions the identity's grants are bound under are three
+	// different reaches of the bucket, and the mirror's is not one of the other
+	// two: a copy pasted condition would bind a grant to a prefix its role was
+	// never reviewed for.
+	for name, other := range map[string]string{
+		"the copied definitions": gcp.CatalogReadCondition(bucket),
+		"a build record":         gcp.CatalogRecordsCondition(bucket),
+	} {
+		if spec.CatalogCheck.MirrorCondition.Expression == other {
+			t.Errorf("the mirror condition is %s's condition: %q", name, other)
+		}
+	}
+	if !strings.Contains(spec.CatalogCheck.MirrorCondition.Expression, "/objects/"+gcp.MirrorBucketPrefix+"/") {
+		t.Errorf("the mirror condition is %q, want the objects under %s/ of the runs bucket", spec.CatalogCheck.MirrorCondition.Expression, gcp.MirrorBucketPrefix)
+	}
+
+	// ... and the tfvars the module is applied with carry both keys, which is
+	// the whole carrier: a plan that carried neither would bind the two roles
+	// the module plans only when the key is there.
+	vars, err := InstallationVars(spec)
+	if err != nil {
+		t.Fatalf("InstallationVars: %v", err)
+	}
+	var doc struct {
+		CatalogCheck struct {
+			Mirror struct {
+				Title      string `json:"title"`
+				Expression string `json:"expression"`
+			} `json:"mirror_condition"`
+		} `json:"catalog_check"`
+	}
+	if err := json.Unmarshal(vars, &doc); err != nil {
+		t.Fatalf("the installation tfvars: %v", err)
+	}
+	if got, want := doc.CatalogCheck.Mirror.Expression, gcp.MirrorCondition(bucket); got != want {
+		t.Errorf("the tfvars carry the mirror condition %q, want %q", got, want)
+	}
+	if got, want := doc.CatalogCheck.Mirror.Title, gcp.MirrorConditionTitle(BuildIdentityAccountID); got != want {
+		t.Errorf("the tfvars carry the mirror title %q, want %q", got, want)
+	}
+}
+
 // TestCatalogCheckFollowsTheOwnCopyThatHoldsTheToken: a repository whose own
 // credential container holds a live version is the one every build resolves,
 // so it is the one the build identity is granted even when the project's copy

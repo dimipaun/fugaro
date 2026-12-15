@@ -109,6 +109,16 @@ type CatalogCheckSpec struct {
 	// repository added to or removed from the catalog is a tfvars change of the
 	// job's assignment alone and never of a grant.
 	RecordsCondition Condition `json:"records_condition"`
+	// MirrorCondition is the downloads mirror the project's build identity
+	// reads and copies into (R3, D4072): one whole-mirror/ prefix of the runs
+	// bucket, byte for byte gcp.MirrorCondition, whose title names the account
+	// both grants are written for (gcp.MirrorConditionTitle) — the title is
+	// what says whose grant a mirror condition is, the expression naming no
+	// account. A build keeps the copy of a pinned download it already fetched
+	// at mirror/<alg>/<hex> and writes the one it did not find, so the same pin
+	// is not downloaded twice; the role it writes with creates and never
+	// deletes or overwrites, which is what makes the copy immutable (D4077).
+	MirrorCondition Condition `json:"mirror_condition"`
 	// Repositories is one entry per repository whose entries the catalog
 	// builds: the slug the job's own check state of those entries lives under,
 	// and the provider credential a build of one of them clones with.
@@ -355,6 +365,10 @@ func catalogCheckSpec(lc *localcfg.Config, bucket string, paused bool, container
 		RecordsCondition: Condition{
 			Title:      buildIdentityRecordsConditionTitle,
 			Expression: gcp.CatalogRecordsCondition(bucket),
+		},
+		MirrorCondition: Condition{
+			Title:      gcp.MirrorConditionTitle(BuildIdentityAccountID),
+			Expression: gcp.MirrorCondition(bucket),
 		},
 		Repositories: make([]CatalogCheckRepository, 0, len(repos)),
 	}

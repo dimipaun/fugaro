@@ -1945,6 +1945,14 @@ func (r *run) noteRunnerVerify(rec verify.Record, final bool) {
 	}
 }
 
+// frozenBase is the base branch commit bootstrap froze, "" before it did.
+func (r *run) frozenBase() string {
+	if r.verifySettings == nil {
+		return ""
+	}
+	return r.verifySettings.BaseSHA
+}
+
 // runnerVerifyRecords is what readiness is given: the records this run's own
 // verifies returned, marked as the runner's (R8, D3980). The mark is the
 // runner's to set, so a file claiming it decides nothing.
@@ -8265,7 +8273,7 @@ func (r *run) finalize(ctx context.Context) error {
 	// pushes to the member's branch and answers on the member's record, so the
 	// head it pushed is the one the set's step must compare the pull request
 	// against (D3).
-	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(records, sha))
+	r.recordChangeSetVerdict(ctx, pr, verdict, sha, pushedVerified(records, sha, r.frozenBase()))
 	r.updateCost()
 	r.narrowText = r.narrowSummary(ctx)
 	notes, gone := r.settlePR(ctx, pr, ready, reason, records)

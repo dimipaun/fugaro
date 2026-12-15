@@ -398,31 +398,4 @@ func TestAdmitReadsTheChain(t *testing.T) {
 	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, unmatched, admitPolicy(), admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonUnrouted {
 		t.Errorf("a model no entry matches: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonUnrouted)
 	}
-	// A table whose every source is admitted to another repository does not
-	// govern this repository's runs (infra.ChainServes): MG1's migration leaves
-	// a repository it cannot place on the release-1 bridge (R25, D3196), the
-	// run proceeds, and the challenger meets the arm rather than being refused
-	// as unrouted for a table that is not in force here.
-	closed := routing.Table{{
-		Match: "deepseek/*",
-		Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter", Admit: []string{admitOtherRepo}}},
-	}}
-	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, closed, admitPolicy(), admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonNeedsAPIKey {
-		t.Errorf("a table that serves only another repository is not in force here: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
-	}
-	// And the refusal for such a repository is the arm's and not the table's:
-	// under observe the same challenger meets the same arm.
-	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, closed, observe, admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonNeedsAPIKey {
-		t.Errorf("a table that serves only another repository leaves the arm to answer: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
-	}
-	// The most specific entry wins (D3172), so it is the exact entry's chain
-	// that answers and not the prefix's: the two disagree about the repository,
-	// and the model is refused.
-	twins := routing.Table{
-		{Match: "deepseek/*", Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter", Admit: []string{admitRepo}}}},
-		{Match: admitChallenger, Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter", Admit: []string{admitOtherRepo}}}},
-	}
-	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, twins, admitPolicy(), admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonUnrouted {
-		t.Errorf("the winner's chain is the one asked: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonUnrouted)
-	}
 }

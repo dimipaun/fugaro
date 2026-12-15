@@ -237,19 +237,17 @@ func TestAccountsAddRotationRerunAsksNothing(t *testing.T) {
 // TestAccountsAddManagedRefusesAWideningInAnAgentSession's; this is the
 // sentence a session reads, against the same command that is admitted.
 func TestAccountsAddWideningAllowDataToIsRefusedInASession(t *testing.T) {
-	t.Run("the bounded declaration is admitted", func(t *testing.T) {
+	t.Run("the bounded declaration is refused too", func(t *testing.T) {
 		r := newManagedAddRig(t, addRigLocal, addMarksManaged)
+		before := readFileString(t, r.cfg)
 		t.Setenv(accountsAddAgent, "1")
 
 		out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
-		if lc := r.addLocal(t); !slices.Equal(lc.ClaudeAccounts["team-a"].AllowDataTo, []string{"owner/repo-a"}) {
-			t.Errorf("claude_accounts.team-a.allow_data_to = %v, want the bounded list this checkout's origin names: %v\n%s", lc.ClaudeAccounts["team-a"].AllowDataTo, err, out)
+		if err == nil || err.Error() != accountsAddRefusalAgent {
+			t.Errorf("the bounded declaration ended %v, want the agent refusal\n%s", err, out)
 		}
-		// The session's run ends at the one step no gate admits — the token —
-		// and that is the admitted declaration's cost, not this test's subject:
-		// what it is here for is the file, which a widening never writes.
-		if err == nil || err.Error() != accountsAddRefusalToken {
-			t.Errorf("the admitted declaration did not end at the token step: %v\n%s", err, out)
+		if after := readFileString(t, r.cfg); after != before {
+			t.Errorf("the refused declaration wrote %s:\n%s", r.cfg, after)
 		}
 	})
 
@@ -262,8 +260,8 @@ func TestAccountsAddWideningAllowDataToIsRefusedInASession(t *testing.T) {
 		if err == nil {
 			t.Fatalf("a session widened allow_data_to beyond the checkout it runs in:\n%s", out)
 		}
-		if err.Error() != accountsAddRefusalWidening {
-			t.Errorf("the widening's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalWidening)
+		if err.Error() != accountsAddRefusalAgent {
+			t.Errorf("the widening's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalAgent)
 		}
 		if after := readFileString(t, r.cfg); after != before {
 			t.Errorf("the refused widening wrote %s:\n%s", r.cfg, after)

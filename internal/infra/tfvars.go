@@ -391,17 +391,12 @@ type CredentialsServiceSpec struct {
 	// state and keeps the block of an installation that has none what it was.
 	GitHubAppIDs []CredentialsGitHubApp `json:"github_app_ids,omitempty"`
 	// ReviewJobAccounts are the installation's REVIEW-ONLY job variants
-	// (CredentialsReviewJob): the review class's admitted set, which is a set
-	// of its own and not a row of JobAccounts above — a review caller is
-	// admitted to one account's model credential and to nothing else
-	// (credsvc's ClassReview), so a deployment that named only the coding
-	// table would refuse every review launch with the fail-closed sentence
-	// internal/cli's credentialsServiceConfig writes for an empty set.
+	// (CredentialsReviewJob): a set of its own and not a row of JobAccounts above.
 	//
 	// The rows carry the triple and never the account's email, for the reason
 	// JobAccounts carries its own three fields: a review job's service account
 	// is a hash of (profile, provider, account)
-	// (credsvc.ReviewServiceAccountID), so a list of addresses here would be a
+	// (reviewServiceAccountID), so a list of addresses here would be a
 	// second derivation that can drift from the accounts the deployer creates.
 	// Account is the value of the account axis the variant's calls are served
 	// by, which the service cannot derive from the triple alone: it is the published
@@ -654,12 +649,12 @@ type CredentialsGitHubApp struct {
 // CredentialsReviewJob is one review-only variant of the installation's
 // project jobs as the credentials service's environment carries it: the
 // (profile, provider, account) triple the variant's job and service account
-// are derived from (credsvc.ReviewJobName, credsvc.ReviewServiceAccountID),
+// are derived from (reviewJobName, reviewServiceAccountID),
 // where account is the value of the account axis the policy's admissions
 // spell — never empty, because the axis spells the profile's no-account job as
 // the empty string and the admissions spell it config.DefaultClaudeAccount
-// (config.ReviewVariantAccount), which is the value the service's own
-// ReviewJobAccount.Account holds and the pairing resolves a call by. It is an
+// (config.ReviewVariantAccount), which is the value the policy's admissions
+// key a review by. It is an
 // account's name or, since AK4, config.AnthropicKeyAccount, the sentinel that
 // names the project's own Anthropic API key and is not an account.
 //

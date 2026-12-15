@@ -564,9 +564,11 @@ func (r *run) finalVerify(ctx context.Context) {
 	// same 40,645 tests it had just passed. Which records it trusted goes in
 	// the log, so a reader can see what stood in for the verify.
 	if head, err := r.repo.HeadSHA(ctx); err == nil {
-		if chain := verifiedChainOn(r.runnerVerifyRecords(), head); chain != nil {
+		if chain := verifiedChainOn(r.runnerVerifyRecords(), head, r.frozenBase()); chain != nil {
 			r.d.Log.Info("skipping the run's last verify: this run's own records already verify the commit",
 				"records", chainText(chain))
+			r.rec.FinalVerifyReused = chain[0].N
+			r.finalVerifyRan = true
 			return
 		}
 	}

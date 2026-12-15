@@ -207,6 +207,7 @@ const (
 		"Name only this checkout's repository, or run without --repos."
 	// accountsAddRefusalToken is the step no gate admits, reached by a session
 	// the gate admitted the declaration to.
+	accountsAddRefusalAgent = "an agent session can't add a Claude account here: run fugaro accounts add team-a in your own terminal"
 	accountsAddRefusalToken = "No token was stored for Claude account team-a: a session may write the declaration, and never the token.\n" +
 		"Run this in your own terminal, not in an agent session."
 	// accountsAddRefusalKey is the same step for a name the config already
@@ -280,122 +281,6 @@ func actingAccount(t *testing.T) {
 // what a run at the owner's own terminal delivers.
 func ownerAddStdin() string { return addToken() + "\n" }
 
-// The red step: in a managed project's coding agent session, the declaration
-// is written and its admission is recorded, where every refusal this command
-// made before the gate existed refused to write the file at all. The run
-// carries no token — nothing declares one, and no gate admits one — so what it
-// leaves behind is the declaration, the record of the gate's verdict, and the
-// two lines naming the one step left for the owner's own terminal.
-func TestAccountsAddManagedAdmitsTheDeclarationInAnAgentSession(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	writes := r.secretWrites(t)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a")
-	after := readFileString(t, r.cfg)
-	if after == before {
-		t.Fatalf("the declaration was not written in a managed project's coding agent session: %v\nstdout:\n%s", err, out)
-	}
-	lc := r.addLocal(t)
-	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"owner/repo-a"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want [owner/repo-a]", got)
-	}
-	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-a") {
-		t.Errorf("the profile does not serve the new account: %v", lc.Profiles["standard"].ClaudeAccounts)
-	}
-
-	// The record is the gate's, it is written after the write, and the digest
-	// is of the bytes the command applied — the same artifact, provably.
-	recs := r.audits(t)
-	if len(recs) != 1 {
-		t.Fatalf("%d gate records, want the one admission of this write: %+v", len(recs), recs)
-	}
-	rec := recs[0]
-	if !strings.HasSuffix(rec.Command, " accounts add") {
-		t.Errorf("the record names %q, want the command a person types", rec.Command)
-	}
-	if rec.Verdict != managedmode.AuditAdmitted {
-		t.Errorf("the record's verdict is %q, want %q: the step was applied", rec.Verdict, managedmode.AuditAdmitted)
-	}
-	if want := gateDigest([]byte(after)); rec.PlanDigest != want {
-		t.Errorf("the record's plan_digest is %q and the bytes written hash to %q: the record does not name the document that was applied", rec.PlanDigest, want)
-	}
-	if rec.AgentMarker != accountsAddAgent {
-		t.Errorf("the record's agent_marker is %q, want the session's own marker", rec.AgentMarker)
-	}
-	if rec.Identity != "user:"+managedGateUser {
-		t.Errorf("the record names identity %q, want the credentials in force", rec.Identity)
-	}
-	if rec.MarkerVersion != 1 {
-		t.Errorf("the record names creation fact version %d, want the one in force", rec.MarkerVersion)
-	}
-	for _, want := range []string{"reserved", "widens no repository", "no token entry"} {
-		if !slices.ContainsFunc(rec.Rules, func(rule string) bool { return strings.Contains(rule, want) }) {
-			t.Errorf("the record's rules (%v) do not name the rule %q: the record is what an owner reads to see what was judged", rec.Rules, want)
-		}
-	}
-
-	// The token is the one step no gate admits, so the run ends there: no value
-	// was read off stdin and none was stored, and the command says so in the
-	// same two lines every other refusal of this file uses.
-	if len(writes.created) != 0 || len(writes.added) != 0 {
-		t.Errorf("a token was stored in a coding agent's session: created %v, added %v", writes.created, writes.added)
-	}
-	if err == nil {
-		t.Fatalf("the command reported success after declaring an account it cannot finish:\n%s", out)
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-	}
-	if err.Error() != accountsAddRefusalToken {
-		t.Errorf("the session's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalToken)
-	}
-	if strings.Contains(out, "Nothing else to run") {
-		t.Errorf("the command ended on its ready line, which is only true of a converged installation:\n%s", out)
-	}
-}
-
-// The record follows the write and never precedes it: the gate admits the
-// document, files nothing at all while the command has written nothing, and
-// files the one admission when — and only when — the command asks it to, after
-// its own write (D1014, spec §6, M6's helper). The other half of that rule is
-// the no-change re-run below, which records nothing because it wrote nothing.
-func TestAccountsAddManagedFilesTheAdmissionOnlyAfterTheWrite(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	lc := r.addLocal(t)
-	doc := []byte("version: 1\n")
-	t.Setenv(accountsAddAgent, "1")
-
-	m, gate, err := accountsAddGate(t.Context(), gateCmd(), lc, accountsAddOptions{yes: true}, "team-a", nil, nil, doc)
-	if err != nil {
-		t.Fatalf("a bounded declaration was refused: %v", err)
-	}
-	if !m.Managed || !m.Admitted || m.Fallback {
-		t.Fatalf("the gate answered %+v, want an admitted document in a managed project", m)
-	}
-	if recs := r.audits(t); len(recs) != 0 {
-		t.Fatalf("the admission was filed before the command wrote anything: %+v", recs)
-	}
-	if err := gate.recorded(t.Context()); err != nil {
-		t.Fatalf("recording the admission: %v", err)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 {
-		t.Fatalf("after the write the day holds %d records, want exactly one", len(recs))
-	}
-	if recs[0].PlanDigest != gateDigest(doc) {
-		t.Errorf("the record's digest is %q, want the sha256 of the document the gate judged", recs[0].PlanDigest)
-	}
-	// One admission is one record, however many times the caller asks.
-	if err := gate.recorded(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(r.audits(t)); n != 1 {
-		t.Errorf("the day holds %d records after the admission was recorded twice, want 1", n)
-	}
-}
-
 // The widening: a declaration whose allow_data_to names a repository beyond the
 // checkout the command runs in is refused in a coding agent's session, before
 // anything is written, and the refusal is recorded. This is D868's widening —
@@ -414,8 +299,8 @@ func TestAccountsAddManagedRefusesAWideningInAnAgentSession(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
 	}
-	if err.Error() != accountsAddRefusalWidening {
-		t.Errorf("the widening's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalWidening)
+	if err.Error() != accountsAddRefusalAgent {
+		t.Errorf("the widening's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalAgent)
 	}
 	// No rule number reaches the person reading it: the design's vocabulary is
 	// the record's and the code's, and the two lines are what to do next.
@@ -437,7 +322,7 @@ func TestAccountsAddManagedRefusesAWideningInAnAgentSession(t *testing.T) {
 	if recs[0].AgentMarker != accountsAddAgent {
 		t.Errorf("the refused record's agent_marker is %q, want the session's own marker", recs[0].AgentMarker)
 	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "acme/other") }) {
+	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "agent session") }) {
 		t.Errorf("the refused record's rules (%v) do not name what refused: %v", recs[0].Rules, err)
 	}
 }
@@ -455,8 +340,8 @@ func TestAccountsAddManagedRefusesClaudeInAnAgentSession(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a run carrying a token entry was admitted:\n%s", out)
 	}
-	if err.Error() != accountsAddRefusalSession {
-		t.Errorf("the token entry's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalSession)
+	if err.Error() != accountsAddRefusalAgent {
+		t.Errorf("the token entry's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalAgent)
 	}
 	if after := readFileString(t, r.cfg); after != before {
 		t.Errorf("the file changed under a refused token entry:\n%s", after)
@@ -468,7 +353,7 @@ func TestAccountsAddManagedRefusesClaudeInAnAgentSession(t *testing.T) {
 	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
 		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
 	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "no plan is a token") }) {
+	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "agent session") }) {
 		t.Errorf("the refused record's rules (%v) do not name the rule that refused", recs[0].Rules)
 	}
 }
@@ -490,8 +375,8 @@ func TestAccountsAddManagedRefusesACredentialInAnAgentSession(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a coding agent's session declared a credential:\n%s", out)
 	}
-	if err.Error() != accountsAddRefusalCredential {
-		t.Errorf("the credential entry's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalCredential)
+	if err.Error() != accountsAddRefusalAgent {
+		t.Errorf("the credential entry's refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalAgent)
 	}
 	if after := readFileString(t, r.cfg); after != before {
 		t.Errorf("the file changed under a refused credential entry:\n%s", after)
@@ -500,7 +385,7 @@ func TestAccountsAddManagedRefusesACredentialInAnAgentSession(t *testing.T) {
 	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
 		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
 	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "credentials.team-a") }) {
+	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "agent session") }) {
 		t.Errorf("the refused record's rules (%v) do not name the entry that refused", recs[0].Rules)
 	}
 }
@@ -521,41 +406,14 @@ func TestAccountsAddManagedDoesNotReadAPastedToken(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
 	}
-	if err.Error() != accountsAddRefusalToken {
-		t.Errorf("the refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalToken)
+	if err.Error() != accountsAddRefusalAgent {
+		t.Errorf("the refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalAgent)
 	}
 	if len(writes.created) != 0 || len(writes.added) != 0 {
 		t.Errorf("the piped value was stored: created %v, added %v", writes.created, writes.added)
 	}
-	// The declaration is the whole of what the gate admitted, and it stands.
-	lc := r.addLocal(t)
-	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"owner/repo-a"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want the admitted declaration", got)
-	}
-	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditAdmitted {
-		t.Errorf("the admitted declaration left %+v, want exactly one admitted record", recs)
-	}
-}
-
-// A command that applied nothing records nothing: a rotation re-run — the
-// account already declared and the profile already serving it — makes both
-// edits no-ops, so applySettingsEdit returns before it writes a byte. The gate
-// still admitted the step, and a record saying "admitted" about a write that
-// never happened is worse than no record at all (D1014).
-func TestAccountsAddManagedRecordsNothingWhenThereIsNoWrite(t *testing.T) {
-	r := newManagedAddRig(t, rotationLocal(t), addMarksManaged)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "add", "team-a", "--repos", "owner/repo-a")
-	if err == nil {
-		t.Fatalf("a rotation re-run in a coding agent's session reported success:\n%s", out)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed on a re-run that had nothing to write:\n%s", after)
-	}
-	if recs := r.audits(t); len(recs) != 0 {
-		t.Errorf("the command filed %+v for a write it never made", recs)
+	if got := r.addLocal(t).ClaudeAccounts["team-a"].AllowDataTo; got != nil {
+		t.Errorf("a declaration was written: %v", got)
 	}
 }
 
@@ -794,11 +652,10 @@ func TestAccountsAddManagedAdmitsOnlyTheOwnerAtTheirOwnTerminal(t *testing.T) {
 		declared bool
 	}{
 		{
-			what:     "a coding agent's marker at a real terminal",
-			mutate:   "accountsAddOwnTerminal without its marker term",
-			setup:    func(t *testing.T) { ownerAtTheTerminal(t); t.Setenv(accountsAddAgent, "1") },
-			want:     accountsAddRefusalToken,
-			declared: true,
+			what:   "a coding agent's marker at a real terminal",
+			mutate: "accountsAddOwnTerminal without its marker term",
+			setup:  func(t *testing.T) { ownerAtTheTerminal(t); t.Setenv(accountsAddAgent, "1") },
+			want:   accountsAddRefusalAgent,
 		},
 		{
 			what:   "a terminal on the run's input only",
@@ -1015,7 +872,7 @@ func TestAccountsAddManagedOwnerTerminalRunsTheClaudeLogin(t *testing.T) {
 	t.Setenv(accountsAddAgent, "1")
 	_, _, err = accountsAddGate(t.Context(), gateCmd(), lc,
 		accountsAddOptions{claude: true}, "team-a", nil, nil, []byte("version: 1\n"))
-	if err == nil || err.Error() != accountsAddRefusalSession {
+	if err == nil || err.Error() != accountsAddRefusalAgent {
 		t.Fatalf("--claude in a coding agent's session was not refused in this command's own two lines: %v", err)
 	}
 	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
@@ -1051,7 +908,7 @@ func TestAccountsAddManagedOwnerTerminalDeclaresTheCredential(t *testing.T) {
 	t.Setenv(accountsAddAgent, "1")
 	_, _, err = accountsAddGate(t.Context(), gateCmd(), lc,
 		accountsAddOptions{typ: "claude-oauth"}, "team-a", nil, nil, []byte("version: 1\n"))
-	if err == nil || err.Error() != accountsAddRefusalCredential {
+	if err == nil || err.Error() != accountsAddRefusalAgent {
 		t.Fatalf("--type in a coding agent's session was not refused in this command's own two lines: %v", err)
 	}
 	if recs := r.audits(t); len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {

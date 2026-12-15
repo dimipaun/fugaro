@@ -12,6 +12,29 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
+// identityPlan is the plan a build-identity grant is written in: the module
+// holds or creates the account the grant names (buildIdentityGrantAccount), so
+// a cell whose grant is the identity's own carries the google_service_account
+// the module creates beside it. The rows below need it for the one role whose
+// grant is read whole and not through the loose path its siblings take: an
+// objectCreator cell is the identity's or nobody's, and mirrorGrant — the only
+// thing that accepts it — reads the account out of the plan (R3, D4072). Every
+// other cell is decided by checkGrant and the condition alone, so the account
+// is added for that one role and no other, and no cell this test was written
+// for changes shape.
+func identityPlan(ch ResourceChange) *Plan {
+	p := &Plan{ResourceChanges: []ResourceChange{ch}}
+	if ch.Change.After["role"] != "roles/storage.objectCreator" {
+		return p
+	}
+	p.ResourceChanges = append(p.ResourceChanges, ResourceChange{
+		Address: "module.m.google_service_account.build_identity",
+		Type:    "google_service_account",
+		Change:  Change{Actions: []string{"create"}, After: map[string]any{"account_id": BuildIdentityAccountID}},
+	})
+	return p
+}
+
 func grantRoleString(key string) string {
 	if id, ok := strings.CutPrefix(key, customKey); ok {
 		return "projects/proj-1/roles/" + id
@@ -24,8 +47,10 @@ func grantRoleString(key string) string {
 // cells) never flip a cell these matrices test only at the table level: for a
 // bucket objectUser, the launchers' exact condition for a person and a Fugaro
 // prefix condition for an account; for the project's batch.jobsEditor, the
-// compute module's job-name condition on proj-1. Every other role or type
-// needs none, since neither function checks them.
+// compute module's job-name condition on proj-1; for the build identity's
+// bucket objectCreator, the whole-mirror/ condition of its own row
+// (mirrorGrant, R3). Every other role or type needs none, since neither
+// function checks them.
 func withCondFor(after map[string]any, typ, role string, person bool) {
 	switch {
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectUser" && person:
@@ -56,6 +81,13 @@ func withCondFor(after map[string]any, typ, role string, person bool) {
 		// list's single object, under DS2.0's condition — the object, byte for
 		// byte, from the builder the check reads (intakeAdminListGrant).
 		after["condition"] = []any{map[string]any{"title": gcp.IntakeAdminListConditionTitle, "expression": IntakeAdminListCondition("fugaro-runs-proj-1"), "description": nil}}
+	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectCreator" && strings.HasPrefix(str(after["member"]), "serviceAccount:"+BuildIdentityAccountID+"@"):
+		// The downloads mirror's one create (R3, D4072): objectCreator is the
+		// identity's alone, and the whole of what keeps it off the rest of the
+		// bucket is the condition — one whole-mirror/ clause under the title
+		// gcp builds for that account (mirrorGrant). Without it the cell below
+		// reads as a refusal the table never predicted.
+		after["condition"] = []any{map[string]any{"title": gcp.MirrorConditionTitle(BuildIdentityAccountID), "expression": gcp.MirrorCondition("fugaro-runs-proj-1"), "description": nil}}
 	case typ == "google_storage_bucket_iam_member" && role == "roles/storage.objectAdmin" && strings.HasPrefix(str(after["member"]), "serviceAccount:"+CredentialsAccountID+"@"):
 		// The credentials service's account and D3613's grant (RS3): the four
 		// run roots of this run's bucket, no repository, from the builder the
@@ -184,7 +216,7 @@ func TestGrantRulesMatrix(t *testing.T) {
 					after["condition"] = cond
 				}
 				ch := rc(typ, after, map[string]any{}, "create")
-				got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil)
+				got := testCover.NotCovered(identityPlan(ch), nil)
 				if (len(got) == 0) != want {
 					t.Errorf("%s: %s to %s: NotCovered = %q, covered want %v", typ, role, member, got, want)
 				}
@@ -473,6 +505,18 @@ func TestGrantRulesPinnedCells(t *testing.T) {
 		// the plan writes them.
 		{bkt, "roles/storage.objectViewer", buildIdentity, true},
 		{bkt, "roles/storage.objectUser", buildIdentity, true},
+		// The downloads mirror (R3, D4072): the identity's one create, under
+		// the whole-mirror/ condition of its own row and nothing wider — the
+		// role that writes without deleting, which is the whole of what a copy
+		// already in the mirror needs. The read of the same prefix is the
+		// objectViewer cell above; both are the same account's.
+		{bkt, "roles/storage.objectCreator", buildIdentity, true},
+		// ... and the same role to anybody else, or to the identity without a
+		// condition, is the write path this row exists to keep off the rest of
+		// the bucket: an unconditioned objectCreator reaches every object of the
+		// runs bucket, the managed marker's root included.
+		{bkt, "roles/storage.objectCreator", account, false},
+		{bkt, "roles/storage.objectCreator", person, false},
 		{secret, "roles/secretmanager.secretAccessor", buildIdentity, true},
 		// The one project-level role the identity holds, and the one cell of
 		// that row it shares with an account of Fugaro's own beside the
@@ -551,7 +595,7 @@ func TestGrantRulesPinnedCells(t *testing.T) {
 		after := map[string]any{"member": c.member, "role": c.role, "bucket": "fugaro-runs-proj-1"}
 		withCondFor(after, c.typ, c.role, c.member == person)
 		ch := rc(c.typ, after, map[string]any{}, "create")
-		got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil)
+		got := testCover.NotCovered(identityPlan(ch), nil)
 		if (len(got) == 0) != c.covered {
 			t.Errorf("%s: %s to %s: NotCovered = %q, covered want %v", c.typ, c.role, c.member, got, c.covered)
 		}
@@ -1161,7 +1205,8 @@ func TestCoordinatorAccountIsItsOwnPrincipalKind(t *testing.T) {
 // whole reach is the cells `allowed` names — roles/run.invoker on the
 // credentials service, the class the service answers the build route for, and
 // the writer and tag-mover pair on the ONE shared registry every catalog image
-// is pushed into.
+// is pushed into, plus the runs bucket's three and the downloads mirror's one
+// (R3, D4072).
 //
 // The table alone does not hold that: TestGrantRulesMatrix computes its
 // expectation from the table under test, so it follows a row that gains the
@@ -1209,9 +1254,17 @@ func TestBuildIdentityIsItsOwnPrincipalKind(t *testing.T) {
 		// and catalogReadGrant and catalogRecordsGrant are what pin them, one
 		// repository's records area at a time (see
 		// TestBuildIdentityBucketGrantsAreTheConditions).
+		//
+		// objectCreator is the fourth, and the only WRITE the identity holds
+		// that deletes nothing (R3, D4072): the downloads mirror a catalog build
+		// copies a pinned download into, so that a build behind a mirror does
+		// not fetch the same bytes again. It is mirrorGrant's row, one
+		// whole-mirror/ clause of the runs bucket, and the objectViewer cell
+		// above is the read of the same prefix.
 		"google_storage_bucket_iam_member": {
-			"roles/storage.objectUser":   true,
-			"roles/storage.objectViewer": true,
+			"roles/storage.objectUser":    true,
+			"roles/storage.objectViewer":  true,
+			"roles/storage.objectCreator": true,
 		},
 		"google_secret_manager_secret_iam_member": {"roles/secretmanager.secretAccessor": true},
 		// The OpenID token of the account itself (buildIdentityOpenIDGrant holds it to
@@ -1254,7 +1307,7 @@ func TestBuildIdentityIsItsOwnPrincipalKind(t *testing.T) {
 			}
 			withCondFor(after, typ, role, false)
 			ch := rc(typ, after, map[string]any{}, "create")
-			got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil)
+			got := testCover.NotCovered(identityPlan(ch), nil)
 			want := allowed[typ][mustRoleKey(t, role)]
 			if (len(got) == 0) != want {
 				t.Errorf("%s: %s to the build identity: NotCovered = %q, covered want %v", typ, role, got, want)
@@ -1270,6 +1323,114 @@ func TestBuildIdentityIsItsOwnPrincipalKind(t *testing.T) {
 	ch := rc("google_cloud_run_v2_service_iam_member", map[string]any{"member": "serviceAccount:" + BuildIdentityAccountID + "@fp-2.iam.gserviceaccount.com", "role": "roles/run.invoker"}, map[string]any{}, "create")
 	if got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{ch}}, nil); len(got) == 0 {
 		t.Errorf("the build identity of another project: roles/run.invoker is covered, and the module creates %s@proj-1 alone", BuildIdentityAccountID)
+	}
+}
+
+// The downloads mirror's two grants (R3, D4072): the project's build identity
+// reads and writes the copies under mirror/ of the runs bucket, under the ONE
+// condition gcp.MirrorCondition builds for that bucket, and under nothing
+// else. The role is objectViewer for the read and objectCreator for the write,
+// and the second is the account's ONLY write that deletes nothing: a copy the
+// build finds is left alone, and a copy it does not find is written once — so
+// what keeps either off the rest of the bucket, the managed marker's root
+// included, is the condition and not the role.
+//
+// What this test is for, one case each: the condition's title is the one
+// gcp builds for THAT account (gcp.MirrorConditionTitle), so a grant titled
+// for another account is not the module's own; the expression is that bucket's
+// whole mirror/ and nothing else — not another bucket's, not builds/catalog/,
+// not the bucket's root; the member is the identity itself, in the plan that
+// holds or creates it; and objectCreator carries a condition at all, because
+// an unconditioned objectCreator is a write over every object of the runs
+// bucket.
+//
+// Every member here is one the plan names, which is the shape the modules
+// write: a plan resolves google_service_account.build_identity[0].member to the
+// account's address (the golden plans read it back as a string), and the
+// account is the one every grant to it is bound to.
+//
+// objectCreator's row is the identity's alone, so a grant of it to anybody else
+// is refused by that bit before its condition is read — which is why that one
+// case names the kind refusal and not the title's. The read's row is wider (a
+// job account and a person hold objectViewer of their own), so the mirror title
+// over somebody else's member is refused by the title instead.
+func TestCoverBuildIdentityMirrorGrant(t *testing.T) {
+	c := Cover{Projects: []string{"proj-1234"}, Buckets: []string{cbBucket}, Listed: []string{cbPerson}}
+	mirror := cond(gcp.MirrorConditionTitle(BuildIdentityAccountID), gcp.MirrorCondition(cbBucket))
+	// The condition the modules never write for this grant: the catalog read
+	// one, which is the identity's OTHER reach on the same bucket and the
+	// shape a copy-paste of that grant would carry.
+	defs := cond(gcp.CatalogReadConditionTitle(BuildIdentityAccountID), gcp.CatalogReadCondition(cbBucket))
+	for name, tc := range map[string]struct {
+		member  string
+		role    string
+		cond    map[string]any
+		sa      string // the account the grant's module creates, "" for none
+		held    string // the account the plan finds applied, "" for none
+		covered bool
+		want    string
+	}{
+		"the identity reads the mirror": {cbIdentitySA, "roles/storage.objectViewer", mirror, BuildIdentityAccountID, "", true, ""},
+		"the identity writes the mirror": {
+			cbIdentitySA, "roles/storage.objectCreator", mirror, BuildIdentityAccountID, "", true, ""},
+		// The update's shape: the plan carries the account as a no-op, the way
+		// a grant added to an installation already applied is planned.
+		"the account the plan finds applied, write": {
+			cbIdentitySA, "roles/storage.objectCreator", mirror, "", BuildIdentityAccountID, true, ""},
+		"objectCreator with no condition": {
+			cbIdentitySA, "roles/storage.objectCreator", nil, BuildIdentityAccountID, "", false, "no condition"},
+		"objectCreator under the catalog read condition": {
+			cbIdentitySA, "roles/storage.objectCreator", defs, BuildIdentityAccountID, "", false, "condition"},
+		"objectCreator under a title that is not the identity's": {
+			cbIdentitySA, "roles/storage.objectCreator",
+			cond(gcp.MirrorConditionTitle("fugaro-b-other-web-1a2b3c4d"), gcp.MirrorCondition(cbBucket)),
+			BuildIdentityAccountID, "", false, "condition"},
+		"objectCreator under the identity's title to another account": {
+			cbBuildSA, "roles/storage.objectCreator", mirror, cbBuildID, "", false, "do not grant it to"},
+		"objectCreator on another bucket's mirror": {
+			cbIdentitySA, "roles/storage.objectCreator",
+			cond(gcp.MirrorConditionTitle(BuildIdentityAccountID), gcp.MirrorCondition("fugaro-runs-other")),
+			BuildIdentityAccountID, "", false, "condition"},
+		"objectCreator widened past mirror/": {
+			cbIdentitySA, "roles/storage.objectCreator",
+			cond(gcp.MirrorConditionTitle(BuildIdentityAccountID),
+				`resource.name.startsWith("projects/_/buckets/`+cbBucket+`/objects/")`),
+			BuildIdentityAccountID, "", false, "condition"},
+		"the read under the catalog read condition, retitled": {
+			cbIdentitySA, "roles/storage.objectViewer",
+			cond(gcp.MirrorConditionTitle(BuildIdentityAccountID), gcp.CatalogReadCondition(cbBucket)),
+			BuildIdentityAccountID, "", false, "condition"},
+		"the read under the identity's title to another account": {
+			cbBuildSA, "roles/storage.objectViewer", mirror, cbBuildID, "", false, "not the project's build identity"},
+		"the read under a title that is not the identity's": {
+			cbIdentitySA, "roles/storage.objectViewer",
+			cond(gcp.MirrorConditionTitle("fugaro-b-other-web-1a2b3c4d"), gcp.MirrorCondition(cbBucket)),
+			BuildIdentityAccountID, "", false, "condition"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var p *Plan
+			switch {
+			case tc.held != "":
+				p = bucketGrantHeld(tc.member, tc.role, tc.cond, tc.held)
+				// The account is the plan's already: the module lists it as a
+				// no-op, which is what holdsSAIDs is built from.
+				p.ResourceChanges[1].Change.Actions = []string{"no-op"}
+			case tc.sa != "":
+				p = bucketGrantHeld(tc.member, tc.role, tc.cond, tc.sa)
+			default:
+				p = bucketGrant(tc.member, tc.role, tc.cond)
+			}
+			got := c.NotCovered(p, nil)
+			if tc.covered {
+				if len(got) != 0 {
+					t.Fatalf("not covered: %v", got)
+				}
+				return
+			}
+			if len(got) != 1 || !strings.Contains(got[0], tc.want) {
+				t.Fatalf("got %v, want one problem naming %q", got, tc.want)
+			}
+		})
 	}
 }
 

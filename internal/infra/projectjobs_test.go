@@ -22,7 +22,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -1637,39 +1636,12 @@ profiles:
 				t.Errorf("the sentinel's review variant carries %s with no mount to name", runner.SecretEnvsVar)
 			}
 			if got, want := variant.ServiceAccount.AccountID, reviewServiceAccountID("standard", "github", config.AnthropicKeyAccount); got != want {
-				t.Errorf("the sentinel's review variant runs as %s, want %s — the name credsvc.ReviewJobAccountsFor derives the admitted account from", got, want)
+				t.Errorf("the sentinel's review variant runs as %s, want %s", got, want)
 			}
-			// The service's half, over the same installation: the policy node
-			// publish derives from this local config, judged by the one function
-			// that turns the axis into admitted accounts.
+			// The policy node publish derives from this local config.
 			accounts, err := projectpolicy.DeriveAccounts(profilesAsPolicy(lc.Profiles), lc.ClaudeAccounts, lc.ProjectSecrets, nil)
 			if err != nil {
 				t.Fatalf("DeriveAccounts over the test's own config: %v", err)
-			}
-			p := &projectpolicy.Policy{Version: projectpolicy.Version, Profiles: profilesAsPolicy(lc.Profiles), Accounts: accounts}
-			admitted := credsvc.ReviewJobAccountsFor(p, "proj-1234")
-			var want []credsvc.ReviewJobAccount
-			for _, a := range config.ProjectJobAccounts(lc.Profiles["standard"]) {
-				account := infraReviewAccount(a)
-				want = append(want, credsvc.ReviewJobAccount{
-					Email:   reviewServiceAccountID("standard", "github", account) + "@proj-1234.iam.gserviceaccount.com",
-					Account: account,
-				})
-			}
-			if !reflect.DeepEqual(admitted, want) {
-				t.Fatalf("ReviewJobAccountsFor = %v, want the variants the deployer built, %v", admitted, want)
-			}
-			// The sentinel's own entry, said by name: the key is served only where
-			// the service admits the caller, and this is the row that admits the
-			// sentinel's variant.
-			var found bool
-			for _, a := range admitted {
-				if a.Account == config.AnthropicKeyAccount {
-					found = true
-				}
-			}
-			if !found {
-				t.Errorf("the service admits no account for the project's own key: %v", admitted)
 			}
 			if _, ok := accounts[config.AnthropicKeyAccount]; !ok {
 				t.Errorf("the derived accounts block has no %s entry: the sentinel's list is what bounds which repositories the key may serve", config.AnthropicKeyAccount)
@@ -2414,14 +2386,14 @@ func TestProjectJobAccountsKnowsTheVariant(t *testing.T) {
 		wantSA := reviewServiceAccountID(j.Profile, j.Provider, reviewAccount(j.Account))
 		v, ok := review[wantName]
 		if !ok {
-			t.Errorf("the coding job %s has no review variant: the review set is %v, want %s among them (credsvc.ReviewJobName over the same triple)", name, sortedJobNames(review), wantName)
+			t.Errorf("the coding job %s has no review variant: the review set is %v, want %s among them", name, sortedJobNames(review), wantName)
 			continue
 		}
 		if v.Job != wantName || v.Profile != j.Profile || v.Provider != j.Provider || reviewAccount(v.Account) != reviewAccount(j.Account) {
 			t.Errorf("the review variant %s = %+v, want the coding job %s's own triple under the review suffix", wantName, v, name)
 		}
 		if v.ServiceAccount.AccountID != wantSA {
-			t.Errorf("the review variant %s runs as %s, want %s (credsvc.ReviewServiceAccountID)", wantName, v.ServiceAccount.AccountID, wantSA)
+			t.Errorf("the review variant %s runs as %s, want %s", wantName, v.ServiceAccount.AccountID, wantSA)
 		}
 		if prev, dup := seen[wantName]; dup {
 			t.Errorf("the review variants of %s and %s are one job: %s", prev, name, wantName)

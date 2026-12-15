@@ -98,6 +98,28 @@ func TestTheVerifyTableSaysWhatAReRunRan(t *testing.T) {
 	}
 }
 
+// TestTheVerifyTableSaysWhichVerifyWasReused: a run that made no final verify
+// ends its table with the verify it reused, and its tests line reads that one.
+func TestTheVerifyTableSaysWhichVerifyWasReused(t *testing.T) {
+	rec := verifyRec()
+	for i := range rec.Verify {
+		rec.Verify[i].Runner, rec.Verify[i].N = true, i+1
+	}
+	rec.FinalVerifyReused = 3
+
+	got := Report(rec, "runs/acme-app/20261117-120000-abcd/", nil)
+	if !strings.Contains(got, "| final | `abc1234` | reused verify 3 | | |") {
+		t.Errorf("the table does not say which verify was reused:\n%s", got)
+	}
+	if !strings.Contains(got, "**Tests:** passed on abc1234") {
+		t.Errorf("the tests line does not read the reused verify:\n%s", got)
+	}
+	rec.FinalVerifyReused = 0
+	if strings.Contains(Report(rec, "runs/acme-app/20261117-120000-abcd/", nil), "reused verify") {
+		t.Error("a run that reused nothing names a reused verify")
+	}
+}
+
 // TestReportVerifyShareUsesTheRunsOwnClock: a record that states both ends of
 // the run is read against what they span, not against the stages, so a report
 // rendered from a finished record gives the share of the run's own wall clock.
