@@ -16,7 +16,7 @@ The spec's Ask 1 is in; its Ask 2 (one run writing several repositories) stays d
 
 ## Assumptions
 
-- "Unmerged branch" means any ref the launcher can read: a branch, a tag or a commit.
+- "Unmerged branch" means a branch or tag the launcher can read; a raw SHA is refused (A2, U2).
 - A consumer's pull request is not held as a draft because it names an unreleased upstream: a run whose verify passes ends `ready` (D4257).
 - The launcher's terminal can read the context repository (it holds the user's own git credentials); an agent session on a managed project is the same.
 
@@ -35,8 +35,8 @@ The spec's Ask 1 is in; its Ask 2 (one run writing several repositories) stays d
 | F9 | Overlap | `--change-set` (`ee/`, Subscription Edition, 2 to `MaxChangeSetMembers` = 5, linked pull requests, `coordinator settle` GitHub-only) launches runs per repository, but links them. `--batch` is a label only. | The fan-out is independent runs, so it is core, with no link and no settle. It reuses the change set's launch shape (plan every member, `checkMaxParallelFor`, `budgetPrecheck`, then launch). |
 | F10 | Existing | `runs ls --batch <label>` filters runs by a batch label (`internal/cli/runs.go:399`); `watch` has the same flag. Neither groups by outcome. | The fan-out sets a batch label; the report is a new grouped view over it, not a new store. |
 | F11 | Constraint | A launcher-resolved SHA, not a moving branch, is what makes a retry of the stored task see the same upstream. A follow-up run does not carry `ContextRepos` at all (`internal/cli/followup.go`), so a follow-up passes `--context` again. | D4251. The task holds the 40-hex commit; the launch line prints `ref -> sha`. Carrying context into follow-ups is not planned. |
-| F12 | Constraint | Plugin tests check every command and flag a skill names against the CLI; docs are pinned. | Each CLI change carries its skill and doc change (task D1). |
-| F14 | Gap | The same function readers share spells the entry: `internal/cli/run_allowlist.go` (`projectpolicy.Canonical`), `run.go` canonicalisation, `internal/runner/budget_session.go`, and `runview`/`watch` (`all_repos`, a field the console reads as repository names). | A strict reader or a name field must see the bare name. Task A2 and the new A3 strip the ref there; `Validate` de-duplicates on the bare name. |
+| F12 | Constraint | Plugin tests check every command and flag a skill names against the CLI; docs are pinned. | Each CLI change carries its skill and doc change (tasks A2, F2 and F3). |
+| F14 | Gap | The same function readers share spells the entry: `internal/cli/run_allowlist.go` (`projectpolicy.Canonical`), `run.go` canonicalisation, `internal/runner/budget_session.go`, and `runview`/`watch` (`all_repos`, a field the console reads as repository names). | A strict reader or a name field must see the bare name. Task A1 (mint request and clone plan), A2 and the new A3 strip the ref there; `Validate` de-duplicates on the bare name. |
 | F15 | Gap | The GitHub context route (`admitContextRepos`, `internal/credsvc/github.go:1032`) checks the claim's names but not its forge. Once Bitbucket names ride the `fcr` claim, a Bitbucket name must not mint a GitHub token. | Slice B: each route refuses the other forge's claim. |
 | F16 | Gap | A proxy `Decide` that took a context repository as the run's repository would admit today's push rule for it. | B1 refuses every write to a context repository; B2 waits on B1. |
 | F13 | Constraint | A context checkout is a normal directory on disk, read-only in the sense that no push can target it. Whether a run's fenced commands may run inside it is the fence's rule, not checked here. | U1. |
@@ -62,7 +62,9 @@ The spec's Ask 1 is in; its Ask 2 (one run writing several repositories) stays d
 
 ## Open items
 
-None.
+| # | Item |
+| --- | --- |
+| **O1** | The agent's prompt says the pull request "must not mention" context repositories (`internal/runner/prompts.go`), while D4257 has the runner name each pinned commit in the body. Proposed: the **runner** (not the agent) appends one footer line `Context: owner/name@<sha>` per entry, and the prompt keeps its rule for the agent's own text; note a private repository's name then shows in that pull request. Confirm. |
 
 ## UNVERIFIED
 
@@ -71,4 +73,5 @@ None.
 | U1 | Whether the verify stage's command fence allows a command to run in a context checkout and to write build output there. It is the core of the ask, so task A1 reads the fence first and stops if the answer is no. |
 | U2 | That `git ls-remote` with the launcher's credentials reaches both forges for a private repository (an agent session's in particular), and that fetching a branch-tip commit by SHA works on both. A raw SHA as the ref is refused (A2): only a branch or tag resolves. Check 1250 covers both. |
 | U3 | The exact Bitbucket proxy path and rule shape for a second repository's read: settled by contract task C-bb against `gitproxy.Classify`, not here. |
+| U5 | Where the project's repository list for a fan-out glob comes from (`newReposView`, `internal/cli/repos_view.go`) and that it is the right set when `allow_repos` is `*`. F1 reads it first. |
 | U4 | Whether the policy's admission (`runRepoAdmission`) already covers a context repository on Bitbucket or only the run's own repository. |

@@ -201,8 +201,8 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/fanout_select.go",
-     "internal/cli/fanout_select_test.go"
+     "internal/cli/run_fanout_select.go",
+     "internal/cli/run_fanout_select_test.go"
     ]
    }
   },
@@ -217,10 +217,10 @@
     "prediction": true,
     "paths": [
      "internal/cli/run.go",
-     "internal/cli/fanout.go",
-     "internal/cli/fanout_test.go",
+     "internal/cli/run_fanout.go",
+     "internal/cli/run_fanout_test.go",
      "plugin/skills/parallelism/SKILL.md",
-     "internal/cli/docs_fanout_test.go"
+     "internal/cli/docs_run_fanout_test.go"
     ]
    }
   },
