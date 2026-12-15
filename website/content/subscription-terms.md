@@ -282,8 +282,8 @@ repository contents, credentials or task text.
 prompts to the AI model providers, code hosts and cloud providers that the Customer configures,
 under the Customer's own accounts and subject to those providers' terms. The Licensor is not a
 party to those terms and does not process that data. The Customer is solely responsible for
-deciding which providers may access which repositories, for example through the Core's
-`allow_data_to` setting.
+deciding which providers it configures and which repositories may use them, for example through
+the Core's `allow_repos` setting.
 
 7.5 **Information the Licensor handles.** The Licensor collects and processes: (a) the business
 contact, billing and order information it needs to sell and support the Subscription, such as

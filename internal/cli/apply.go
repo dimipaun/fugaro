@@ -287,6 +287,14 @@ func applyRunSteps(cmd *cobra.Command, lc *localcfg.Config, path string, o apply
 	if err != nil {
 		return err
 	}
+	// The door judged the lease from its own read; this is the run's, and a
+	// step that landed between the two reads is owed under the lease too. The
+	// workdir lock's release gives it back.
+	if stepsNeedLease(pending.Names()) {
+		if err := r.holdUpdateLease(cmd.Context(), lc); err != nil {
+			return err
+		}
+	}
 	if len(pending.Names()) == 0 {
 		return applyNothing(cmd, lc, path, pending, recorded, o)
 	}

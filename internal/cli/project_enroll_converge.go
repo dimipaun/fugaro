@@ -1190,7 +1190,7 @@ func reposEnrolmentRunStages(ctx context.Context, cmd *cobra.Command, run *stepR
 	// stage the checkout's, which is the pair `fugaro update` takes the lock
 	// for. So this door takes it too — here, where the project is known and
 	// before the loop prepares anything.
-	unlock, err := r.lockWorkdirs(lc.GCPProject)
+	unlock, err := r.lockDoor(ctx, lc, true)
 	if err != nil {
 		return nil, err
 	}

@@ -16,6 +16,7 @@ package cli
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,26 +65,27 @@ func TestNoTiePublishPrintsNoPairOverTheRetiredList(t *testing.T) {
 			t.Errorf("the publish prints a repository beside an account: %q\n%s", line, out)
 		}
 	}
-	if n := strings.Count(out, "account ops: 1 repositories"); n != 1 {
-		t.Errorf("the publish prints the account's count %d times, want exactly once: the account's own record reaches acme/app, and the retired list adds nothing:\n%s", n, out)
+	// An account needs no list (retire-allow-data-to A1, D4206): its reach is
+	// every enrolled repository, whatever its own record or a repository's
+	// claude_accounts says, so the retired list adds nothing to it.
+	if n := strings.Count(out, "account ops: 2 repositories"); n != 1 {
+		t.Errorf("the publish prints the account's count %d times, want exactly once: the account reaches every enrolled repository:\n%s", n, out)
 	}
-	// The reach is the account's own record's: the repository that named it does
-	// not widen it, which is the half of the tie the publish must not carry into
-	// the node.
 	p := publishedPolicy(t, f)
-	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
-		t.Errorf("accounts.ops reads as %v, want the account's own repository alone: the repository's claude_accounts list must add nothing to it", got)
+	got := slices.Clone(p.Accounts["ops"].Reach())
+	slices.Sort(got)
+	if want := []string{"bitbucket/acme/other", "github/acme/app"}; !slices.Equal(got, want) {
+		t.Errorf("accounts.ops reads as %v, want %v: every enrolled repository, and nothing the repository's claude_accounts list names", got, want)
 	}
 }
 
 // TestNoTiePublishDropsTheRetiredListIntoNoReach: the same project with the
-// account's own record EMPTY, which is the state the tie existed to hide — the
-// account's whole reach was the repository that named it.
+// account's own record EMPTY, which is the state the tie existed to hide.
 //
-// Publishing it prints no pair and no count line at all: the account reaches
-// nothing, and R4b leaves it out of the node rather than publishing an empty
-// list the release behind refuses whole. What the repository's list must not do
-// is put the account back on the node.
+// Since retire-allow-data-to A1 (D4206) the record's list is ignored and the
+// account reaches every enrolled repository, so it is published with that
+// reach. What the repository's claude_accounts list must still not do is
+// author an admission: the child names no account.
 func TestNoTiePublishDropsTheRetiredListIntoNoReach(t *testing.T) {
 	const emptyAccountYAML = "claude_accounts:\n" +
 		"  ops: { allow_data_to: [] }\n"
@@ -94,15 +96,8 @@ func TestNoTiePublishDropsTheRetiredListIntoNoReach(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publish: %v\n%s", err, out)
 	}
-	if strings.Contains(out, "account ops") {
-		t.Errorf("the publish prints a line for an account that reaches nothing: the tie's repository list used to give it a reach, and it is dropped:\n%s", out)
-	}
-	raw, err := json.Marshal(f.db.Value(projectpolicy.PathShared()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), `"ops"`) {
-		t.Errorf("the node carries the account the tie gave a reach to: the repository's own list puts no account back on the node:\n%s", raw)
+	if !strings.Contains(out, "account ops: 2 repositories") {
+		t.Errorf("the publish prints no count for the account, which reaches every enrolled repository:\n%s", out)
 	}
 	slug, err := task.Slug("github", "acme/app")
 	if err != nil {

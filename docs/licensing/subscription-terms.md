@@ -5,7 +5,7 @@ counsel returned, which carries no date or version number in its own text). It r
 of 2026-10-27 that followed the owner's answers, and reorganises the agreement by plan: Parts A to
 G, sections 1 to 34. Counsel has approved the text, including section 7.3 (Crash reports and
 diagnostics) as revised on 2026-10-31 to the owner's ruling that crash reporting is opt-in
-and off by default. It binds a Customer only once that Customer accepts it under section 1.2. The Licensor's name, jurisdiction, address, privacy notice URL
+and off by default, and section 7.4 (Third parties the Customer chooses) as revised on 2026-12-15 to name the `allow_repos` setting, after `allow_data_to` was retired. It binds a Customer only once that Customer accepts it under section 1.2. The Licensor's name, jurisdiction, address, privacy notice URL
 and notice address were filled in by the owner on 2026-10-30. These are the "Fugaro Subscription Terms" that the
 business licence in [`ee/LICENSE`](../../ee/LICENSE), [`console/LICENSE.md`](../../console/LICENSE.md)
 and [`mobile/LICENSE.md`](../../mobile/LICENSE.md) refers to as published "at https://fugaro.dev/legal/subscription-terms";
@@ -312,8 +312,8 @@ repository contents, credentials or task text.
 prompts to the AI model providers, code hosts and cloud providers that the Customer configures,
 under the Customer's own accounts and subject to those providers' terms. The Licensor is not a
 party to those terms and does not process that data. The Customer is solely responsible for
-deciding which providers may access which repositories, for example through the Core's
-`allow_data_to` setting.
+deciding which providers it configures and which repositories may use them, for example through
+the Core's `allow_repos` setting.
 
 7.5 **Information the Licensor handles.** The Licensor collects and processes: (a) the business
 contact, billing and order information it needs to sell and support the Subscription, such as
