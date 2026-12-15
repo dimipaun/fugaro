@@ -76,8 +76,10 @@ func projectReposConfig(t *testing.T) (string, *localcfg.Config) {
 
 // TestProjectReposSetWritesAJobProfileBlock is the plan's red step: the
 // subcommand does not exist before it. The block is created under the name
-// --job-profile addresses, with the seven keys the flags name, and both the
-// profile and the repository the file already held are left alone.
+// --job-profile addresses, with the keys the flags name, and both the profile
+// and the repository the file already held are left alone. A profile's
+// allow_repos is retired (D4190), so the write carries none and the block
+// states none.
 //
 // --no-apply, because this test's subject is the write and not the chain (AP9,
 // D1565): the keys are `job_profiles.*` ones, so the write owes the policy
@@ -91,7 +93,7 @@ func TestProjectReposSetWritesAJobProfileBlock(t *testing.T) {
 
 	out, _, err := execute(t, "project", "repos", "set", "--job-profile", "gpu",
 		"--provider", "github", "--cpu", "4", "--memory", "8Gi", "--timeout-class", "12h",
-		"--secrets", "acme-db,acme-queue", "--allow-repos", "acme/app", "--claude-accounts", "team-a",
+		"--secrets", "acme-db,acme-queue", "--claude-accounts", "team-a",
 		"--no-apply")
 	if err != nil {
 		t.Fatalf("project repos set --job-profile: %v\n%s", err, out)
@@ -122,8 +124,8 @@ func TestProjectReposSetWritesAJobProfileBlock(t *testing.T) {
 	if want := []string{"acme-db", "acme-queue"}; !slices.Equal(pr.Secrets, want) {
 		t.Errorf("profiles.gpu.secrets = %v, want %v", pr.Secrets, want)
 	}
-	if want := []string{"acme/app"}; !slices.Equal(pr.AllowRepos, want) || !pr.AllowReposWritten() {
-		t.Errorf("profiles.gpu.allow_repos = %v (written %v), want %v written", pr.AllowRepos, pr.AllowReposWritten(), want)
+	if pr.AllowReposWritten() {
+		t.Errorf("profiles.gpu.allow_repos = %v: the key is retired, so the write states none (D4190)", pr.AllowRepos)
 	}
 	if want := []string{"team-a"}; !slices.Equal(pr.ClaudeAccounts, want) {
 		t.Errorf("profiles.gpu.claude_accounts = %v, want %v", pr.ClaudeAccounts, want)
@@ -250,6 +252,62 @@ func TestProjectReposSetRefusesAnUnknownProfile(t *testing.T) {
 	}
 }
 
+// projectReposBitbucketConfig is a project config whose one profile mounts the
+// Bitbucket token: the shape the decoder still requires to write its own exact
+// allow_repos (F16), so it is the one profile a retired --allow-repos is kept
+// for.
+const projectReposBitbucketConfig = `project_secrets:
+  bitbucket-token: { allow_data_to: [workspace-a/repo-a] }
+profiles:
+  standard:
+    provider: bitbucket
+    cpu: 1
+    memory: 2Gi
+    timeout_class: 6h
+    secrets:
+      - bitbucket-token
+    allow_repos:
+      - bitbucket/workspace-a/repo-a
+`
+
+// TestProjectReposSetRefusesProfileAllowRepos is T2's red step (D4190, F6): a
+// profile's allow_repos is retired, so --allow-repos is refused before anything
+// is written and the file is left byte for byte as it was. A profile that
+// mounts bitbucket-token is the one exception — the decoder still requires its
+// own exact list (F16) — and that write still lands.
+func TestProjectReposSetRefusesProfileAllowRepos(t *testing.T) {
+	t.Run("a plain profile is refused", func(t *testing.T) {
+		settingsWriteHomeWith(t, projectReposListConfig)
+		path := os.Getenv("FUGARO_CONFIG")
+		before := readFileString(t, path)
+
+		out, _, err := execute(t, "project", "repos", "set", "--job-profile", "standard", "--allow-repos", "acme/other", "--no-apply")
+		if err == nil {
+			t.Fatalf("a profile's retired allow_repos was written:\n%s", out)
+		}
+		if !strings.Contains(err.Error(), "a profile's allow_repos is retired: admit repositories with fugaro project repos add") {
+			t.Errorf("the refusal does not say the key is retired and name the command that admits a repository: %v", err)
+		}
+		if readFileString(t, path) != before {
+			t.Errorf("a refused write left the file changed:\n%s", readFileString(t, path))
+		}
+	})
+	t.Run("a bitbucket-token profile still writes it", func(t *testing.T) {
+		settingsWriteHomeWith(t, projectReposBitbucketConfig)
+
+		out, _, err := execute(t, "project", "repos", "set", "--job-profile", "standard",
+			"--allow-repos", "bitbucket/workspace-a/repo-a,bitbucket/workspace-a/repo-b", "--no-apply")
+		if err != nil {
+			t.Fatalf("a Bitbucket-token profile's own exact list is what the decoder requires, and the write was refused: %v\n%s", err, out)
+		}
+		_, lc := projectReposConfig(t)
+		pr := lc.Profiles["standard"]
+		if want := []string{"bitbucket/workspace-a/repo-a", "bitbucket/workspace-a/repo-b"}; !slices.Equal(pr.AllowRepos, want) || !pr.AllowReposWritten() {
+			t.Errorf("profiles.standard.allow_repos = %v (written %v), want %v written", pr.AllowRepos, pr.AllowReposWritten(), want)
+		}
+	})
+}
+
 // TestSettingsSetReposScalarWritesTheReposBlock is D1173's other half: a
 // repos.* scalar and a repos.* list are the GENERIC writer's, so a person edits
 // one with the command the read's OWNER column names rather than through the
@@ -313,15 +371,14 @@ repos:
 
 // TestProjectReposSetRefusesAnEmptyListFlag: a list flag given nothing is
 // refused, and nothing is written. The write is whole-list, so an empty one
-// leaves the key out of the file — and the absent key is not an empty list:
-// localcfg's own comment on profiles.NAME.allow_repos says an absent one is the
-// PROJECT's allow_repos, "the one direction admission must never move", and the
-// written-empty spelling is refused outright. Nothing else in the CLI writes a
-// profile at all (profiles.* is in neither the generic allowlist nor its
-// prefixes), so this flag is the only way the key could be taken away, and it
-// must not be.
+// leaves the key out of the file — and an absent key is not an empty list.
+// Nothing else in the CLI writes a profile at all (profiles.* is in neither the
+// generic allowlist nor its prefixes), so this flag is the only way the key
+// could be taken away, and it must not be. A profile's allow_repos is not one
+// of the lists here: the flag is retired (D4190) and refused for a profile that
+// does not mount the Bitbucket token.
 func TestProjectReposSetRefusesAnEmptyListFlag(t *testing.T) {
-	for _, flag := range []string{"secrets", "allow-repos", "claude-accounts"} {
+	for _, flag := range []string{"secrets", "claude-accounts"} {
 		t.Run(flag, func(t *testing.T) {
 			settingsWriteHomeWith(t, projectReposListConfig)
 			path := os.Getenv("FUGARO_CONFIG")
