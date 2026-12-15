@@ -179,6 +179,11 @@ func RenderPlain(w io.Writer, project string, v View, ready []ReadyRow, o PlainO
 			fmt.Fprintf(ftw, "  %s\t%s\t%s\t%s\t%s\t%s\n", table.ending(f.Slug, f.Run), reposCell(f, names[f.Slug]), finishedOutcomeText(f), ageText(f), launcherText(f), dashIfEmpty(f.PRURL))
 		}
 		ftw.Flush()
+		for _, f := range finished {
+			if l := overdueLine(f, v.Now, table.ending(f.Slug, f.Run), warn); l != "" {
+				b.WriteString(l + "\n")
+			}
+		}
 	}
 	if len(v.Repos) == 0 {
 		b.WriteString("\nno repository has spend, runs or a kill switch today\n")
