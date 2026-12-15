@@ -123,6 +123,20 @@ func (e *UpdateLeaseLostError) Unwrap() error { return e.Cause }
 // attempts no write in a bucket fugaro has not made.
 var ErrNoUpdateLease = errors.New("the project has no state bucket, so there is no update lease")
 
+// Live reports the holder of a lease whose last renewal is within ttl of the
+// server's own clock, without taking or touching it. A lease it cannot age is
+// live, as in acquireOnce: unknown is not older.
+func (s *UpdateLeaseStore) Live(ctx context.Context, ttl time.Duration) (UpdateLeaseHolder, bool, error) {
+	o, err := s.read(ctx)
+	if o == nil {
+		return UpdateLeaseHolder{}, false, err
+	}
+	if age, ok := serverAge(o); ok && age > ttl {
+		return UpdateLeaseHolder{}, false, nil
+	}
+	return s.holder(ctx), true, nil
+}
+
 // UpdateLeaseStore is the lease as the state bucket holds it. Everything a
 // holder and a waiter do to the lease goes through the object's generation:
 // the holder renews by moving it, a waiter takes over by naming the one it
@@ -234,15 +248,21 @@ func (s *UpdateLeaseStore) holder(ctx context.Context) UpdateLeaseHolder {
 // watched expire without two waiters both taking it. It returns the
 // generation of the lease it took, which is what the holder renews and
 // releases by.
-func (s *UpdateLeaseStore) take(ctx context.Context, holder UpdateLeaseHolder, gen int64) (leaseState, error) {
+func (s *UpdateLeaseStore) take(ctx context.Context, holder UpdateLeaseHolder, seen leaseState) (leaseState, error) {
 	body, err := json.Marshal(struct {
 		Holder UpdateLeaseHolder `json:"holder"`
 	}{Holder: holder})
 	if err != nil {
 		return leaseState{}, fmt.Errorf("encoding the update lease: %w", err)
 	}
-	o, err := s.storage.Objects.Insert(s.bucket, &storage.Object{Name: UpdateLeaseObject, ContentType: "application/json"}).
-		IfGenerationMatch(gen).Media(bytes.NewReader(body)).Context(ctx).Do()
+	call := s.storage.Objects.Insert(s.bucket, &storage.Object{Name: UpdateLeaseObject, ContentType: "application/json"}).
+		IfGenerationMatch(seen.gen)
+	if seen.gen != 0 {
+		// A renewal landing after the read moves only the metageneration; naming
+		// it too is what keeps a takeover from replacing a lease that was just renewed.
+		call = call.IfMetagenerationMatch(seen.metagen)
+	}
+	o, err := call.Media(bytes.NewReader(body)).Context(ctx).Do()
 	if err != nil {
 		return leaseState{}, err
 	}
@@ -412,7 +432,7 @@ func AcquireUpdateLease(ctx context.Context, s *UpdateLeaseStore, project string
 			seen, observed = cur, time.Now()
 		}
 		if !there || time.Since(observed) >= wait.TTL {
-			taken, err := s.take(ctx, holder, seen.gen)
+			taken, err := s.take(ctx, holder, seen)
 			if err == nil {
 				return s.hold(ctx, project, holder, wait, taken), nil
 			}
@@ -447,14 +467,14 @@ func acquireOnce(ctx context.Context, s *UpdateLeaseStore, project string, holde
 	if err != nil {
 		return nil, err
 	}
-	var gen int64
+	var seen leaseState
 	if o != nil {
 		if age, ok := serverAge(o); !ok || age <= wait.TTL {
 			return nil, &UpdateLeaseBusyError{Project: project, Holder: s.holder(ctx)}
 		}
-		gen = o.Generation
+		seen = leaseState{gen: o.Generation, metagen: o.Metageneration}
 	}
-	taken, err := s.take(ctx, holder, gen)
+	taken, err := s.take(ctx, holder, seen)
 	switch {
 	case err == nil:
 		return s.hold(ctx, project, holder, wait, taken), nil
@@ -544,6 +564,9 @@ func (l *UpdateLease) Held(ctx context.Context) error {
 func (l *UpdateLease) Pin(ctx context.Context, pins map[string]int64) error {
 	if l == nil || len(pins) == 0 {
 		return nil
+	}
+	if lost := l.lostErr(); lost != nil {
+		return lost
 	}
 	meta := make(map[string]string, len(pins))
 	for doc, gen := range pins {

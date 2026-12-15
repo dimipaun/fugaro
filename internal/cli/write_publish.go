@@ -129,7 +129,7 @@ func publishAfterWrite(ctx context.Context, cmd *cobra.Command, change afterWrit
 	// The stages of a subset are a slice of an update (stagesNamed), and the
 	// slice `fugaro update` runs them in takes the workdir lock: the layer stage
 	// writes the machine's own layer file.
-	unlock, err := r.lockWorkdirs(lc.GCPProject)
+	unlock, err := r.lockDoor(ctx, lc, stepsNeedLease(names))
 	if err != nil {
 		return afterWriteOwed(lc, change, names)
 	}
