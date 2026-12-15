@@ -141,26 +141,11 @@ func resumeRun(ctx context.Context, env *cloudEnv, o *resumeOptions, arg string,
 	if ts == nil {
 		return userErr("run %s/%s has no stored task, so there is nothing to continue", safetext.Field(slug), task.ShortRun(id))
 	}
-	branch := rec.Branch
-	if branch == "" {
-		branch = ts.Branch
-	}
-	if branch == "" {
-		branch = "fugaro/" + id
-	}
-	if rec.PR == nil || rec.PR.Number <= 0 {
-		return userErr("run %s/%s paused with no pull request, so there is no chain for a resume to continue; the pause is left standing", safetext.Field(slug), task.ShortRun(id))
-	}
 	runID, err := task.NewRunID(time.Now(), rand.Reader)
 	if err != nil {
 		return err
 	}
-	next := *ts
-	next.RunID = runID
-	next.Branch = branch
-	next.PR = rec.PR.Number
-	next.PreviousRun = id
-	next.Resumes = id
+	next := resumeTask(ts, rec, id, runID)
 	if err := createTask(ctx, env, runstore.Open(env.bucket.Bucket, slug, runID), &next, errOut); err != nil {
 		return err
 	}

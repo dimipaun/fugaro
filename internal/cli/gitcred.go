@@ -36,7 +36,7 @@ type gitCredentialOptions struct {
 // route (internal/buildtoken's Client), and what ships is the call itself
 // (gitcred_build.go, I2). The entry mode refuses when the seam is nil rather
 // than falling back to anything: the credential a bake clones with is the
-// project's build identity's and it reaches exactly the entry's repositories,
+// project's build identity's and it reaches exactly the requested repositories,
 // which is not something this process can mint for itself.
 //
 // A test installs a client that records the request here, so what the build asks

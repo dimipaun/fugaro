@@ -123,7 +123,7 @@ type Token struct {
 // built where that identity is not obtainable (rule 4 of
 // docs/shared-jobs-default/contract-build-token.md) — but the pairing it
 // describes is not nothing: it is what stands between the build's git and the
-// entry's repositories, so it is bounded by the build rather than left standing.
+// repositories it asked for, so it is bounded by the build rather than left standing.
 type ProxyGrant struct {
 	// URL is the proxy endpoint a baked repository's clone, fetch, push and LFS
 	// URLs are rewritten to, as a job's forwarder rewrites its own (insteadOf).
@@ -135,7 +135,7 @@ type ProxyGrant struct {
 	// ExpiresAt is when the pairing ends at the latest. It is the service's own
 	// instant, as Token.ExpiresAt is, and the request's TTLSeconds is the need it
 	// is computed from and capped against. A pairing that outlived its build
-	// would be a standing grant to the entry's repositories for whoever runs as
+	// would be a standing grant to the paired repositories for whoever runs as
 	// the project's build identity next.
 	ExpiresAt time.Time `json:"expires_at"`
 }
