@@ -70,11 +70,14 @@ func TestEveryConfigKeyIsClassified(t *testing.T) {
 	}
 }
 
-// namedPersonal are the keys D4101 names as personal or derived.
+// namedPersonal are the keys D4101 names as personal or derived, and intake,
+// which is never published from its first release (R9): its address is where a
+// person's token is sent, so a launcher naming a host of its own there would
+// collect the token (F7).
 var namedPersonal = []string{
 	"user", "commit_name", "commit_email", "endpoints", "bucket_url", "registry",
 	"orchestrator_daemon", "update_check", "rigor_pending", "layer_generation",
-	"policy_generation", "project_config_generation",
+	"policy_generation", "project_config_generation", "intake",
 }
 
 // TestProjectPartDropsPersonalKeys pins that nothing one machine's own reaches
