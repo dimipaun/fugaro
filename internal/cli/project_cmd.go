@@ -1126,6 +1126,14 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 			return nil, nil, false, userErr("this project's config sets profiles: and does not define %q, the profile every workflow that names none runs on: a repository selecting it would have every run refused; define it in %s, or remove the profiles: block (a policy with no profiles block sets no profile at all)",
 				projectpolicy.DefaultProfileName, lc.Name)
 		}
+		// Readers accept a profile with no provider, but the release behind
+		// refuses the whole node over one, so every profile is still written
+		// with it (P3; the requirement leaves with P4).
+		for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
+			if lc.Profiles[name].Provider == "" {
+				return nil, nil, false, userErr("profiles.%s: name a provider (%s): the release behind needs one", name, strings.Join(config.Providers, ", "))
+			}
+		}
 		for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
 			// A profile's allow_repos is either written or not, and the node
 			// could not tell the two apart: the carrier's json omitempty drops

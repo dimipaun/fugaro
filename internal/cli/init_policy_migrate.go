@@ -2338,11 +2338,8 @@ func servedProviders(lc *localcfg.Config) []string {
 // for, in config.Providers order: the ones the project's repositories use (R1)
 // and the ones the block already serves.
 //
-// The second half is what keeps the update converging. The publisher requires a
-// default for every provider the block serves, so a config that pins, say, a
-// Bitbucket profile with no Bitbucket repository enrolled would be refused —
-// and refused by the policy stage of this very `fugaro update`, which is the
-// one thing an update must never do (CLAUDE.md). Its default is written with
+// The second half keeps a provider the block serves with its default (the
+// publisher no longer requires one). Its default is written with
 // no allow_repos at all: a provider with no repository of its own in this
 // project falls back to the project's own list, which is the only list that
 // could admit anything.
@@ -2372,8 +2369,8 @@ func defaultProfileProviders(used, served []string) []string {
 // default written beside it as standard-github and never on top of it, and an
 // operator's own standard profile is never the name a fresh default lands on.
 // A standard profile that names no provider states nothing this can read: the
-// publisher's own refusal for that profile is the one to read, and the name it
-// holds is left alone (writtenDefaultProfiles only ever adds names the block
+// publisher's refusal of a profile with no provider is the one to read, and the
+// name it holds is left alone (writtenDefaultProfiles only ever adds names the block
 // does not define).
 func firstDefaultProvider(lc *localcfg.Config, providers []string) string {
 	if pr, ok := lc.Profiles[projectpolicy.DefaultProfileName]; ok && pr.Provider != "" {

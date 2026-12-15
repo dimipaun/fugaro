@@ -185,9 +185,9 @@ func TestDecodeRefusesProfilesWithoutTheDefault(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusesAProfileWithoutAProvider: a provider a profile names must be
+// TestDecodeRefusesAnUnknownProvider: a provider a profile names must be
 // a kind Fugaro has a git path for (P3 made naming one optional).
-func TestDecodeRefusesAProfileWithoutAProvider(t *testing.T) {
+func TestDecodeRefusesAnUnknownProvider(t *testing.T) {
 	for _, doc := range []string{
 		`{"standard":{"provider":"gitlab","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`,
 		`{"standard":{"provider":"GITHUB","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`,
