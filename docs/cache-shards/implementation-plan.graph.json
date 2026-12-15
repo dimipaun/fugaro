@@ -93,6 +93,7 @@
           "internal/runner/gate.go",
           "internal/runner/rebase.go",
           "internal/runner/runner.go",
+          "internal/runner/runner_test.go",
           "internal/runner/verifyhook_test.go"
         ]
       }
@@ -109,7 +110,6 @@
         "paths": [
           "docs/design/v1.md",
           "docs/project-layer.md",
-          "docs/releases/*.md",
           "schemas/fugaro.schema.json",
           "schemas/project-layer.schema.json"
         ]
@@ -160,6 +160,9 @@
           "internal/cache/cache.go",
           "internal/cache/key.go",
           "internal/cache/archive_test.go",
+          "internal/cache/cache_test.go",
+          "internal/cache/linkroot_test.go",
+          "internal/cache/key_test.go",
           "internal/runner/lockcache.go"
         ]
       }
