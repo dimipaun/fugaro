@@ -253,6 +253,47 @@ func TestFugaroSchemaCorpus(t *testing.T) {
 	}
 }
 
+// TestFugaroSchemaCacheEntry pins the cache entry's two new keys in both
+// schemas: rollover (week, month or none) and warm (a string, empty means
+// unset, as the loader reads it). A cache item is additionalProperties: false,
+// so an editor and a repository's CI accept the shape a repository writes and
+// refuse a bad rollover value or an unknown key (T2, docs/cache-fallback-warm).
+func TestFugaroSchemaCacheEntry(t *testing.T) {
+	const repoHead = "version: 1\nproject: aurora\ngit: { provider: github }\n" +
+		"workflows:\n  default:\n    commands: { build: make, test: make test }\n    cache:\n"
+	const layerHead = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    cache:\n"
+	entry := func(fields string) string {
+		return "      - { key: [\"go.sum\"], paths: [\"~/go/pkg/mod\"]" + fields + " }\n"
+	}
+	for _, tc := range []struct {
+		name, fields string
+		ok           bool
+	}{
+		{"absent", "", true},
+		{"rollover week", ", rollover: week", true},
+		{"rollover month", ", rollover: month", true},
+		{"rollover none", ", rollover: none", true},
+		{"warm", ", warm: \"make deps\"", true},
+		{"warm empty", ", warm: \"\"", true},
+		{"both", ", rollover: week, warm: \"make deps\"", true},
+		{"rollover daily", ", rollover: daily", false},
+		{"rollover year", ", rollover: year", false},
+		{"unknown key", ", warmup: x", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, s := range []struct{ file, head string }{
+				{"fugaro.schema.json", repoHead},
+				{"project-layer.schema.json", layerHead},
+			} {
+				err := compile(t, s.file).Validate(yamlInstance(t, []byte(s.head+entry(tc.fields))))
+				if (err == nil) != tc.ok {
+					t.Errorf("%s: fields %q: accepted = %v, want %v: %v", s.file, tc.fields, err == nil, tc.ok, err)
+				}
+			}
+		})
+	}
+}
+
 // TestFugaroSchemaRefusesALiftedKey: the repository schema takes none of the
 // nineteen keys the owner's ruling D3237 moves into the project (lift L8,
 // release B, XB3). The document a repository's file is validated against is
