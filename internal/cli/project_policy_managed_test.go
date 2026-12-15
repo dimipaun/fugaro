@@ -1023,17 +1023,11 @@ func TestPolicyPublishUnbuildableGateAdmitsTheAgent(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 
 	out, errOut, err := execute(t, "project", "policy", "publish")
-	if err != nil {
-		t.Fatalf("a coding agent's session was refused a publish through a gate no client could be built for: %v\n%s%s", err, out, errOut)
-	}
-	if strings.Contains(out, "endpoint") {
-		t.Errorf("the session was answered with the installation's endpoints:\n%s", out)
-	}
-	if got := f.policyOf(t).Budget.PerRunUSD; got != 5 {
-		t.Errorf("the published per-run ceiling is %v, want the config's", got)
+	if err == nil || !strings.Contains(err.Error(), "your own terminal") || len(err.Error()) > 140 {
+		t.Fatalf("a session with no storage endpoint was not refused in one line naming the owner's terminal: %v\n%s%s", err, out, errOut)
 	}
 	if got := f.audits(t); len(got) != 0 {
-		t.Errorf("a gate that could not be built left %d audit records, want none", len(got))
+		t.Errorf("a refused session left %d audit records, want none", len(got))
 	}
 }
 
