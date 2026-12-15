@@ -15,10 +15,8 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gateway"
-	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -550,11 +548,10 @@ func reviewClassRun(t *testing.T, auth, mode string) *run {
 	r.d.Env = append(r.d.Env, credentialsServiceURLEnv+"="+reviewClassServiceURL)
 	r.spec = &task.Spec{Version: 1, RunID: "20261106-042141-abcd", Repo: "acme/app", Ref: "main",
 		Workflow: "app", Task: "Review the pull request", Mode: recipe.ModeReview}
-	r.job = jobTriple{Profile: "standard", Provider: "github",
-		Account: config.ReviewVariantAccount("acme-personal") + config.ReviewVariantSuffix, Class: classReview}
+	r.job = jobTriple{Profile: "standard", Entry: config.DefaultCatalogEntry}
 	// The platform's own report of the execution, for the variant's job: what
 	// jobName reads, and never an environment a launcher can write.
-	r.d.Execution = identityExecution(gcp.ProjectJobName(r.job.Profile, r.job.Provider, r.job.Account))
+	r.d.Execution = identityExecution(r.job.name())
 	r.spend = Spend{Mode: mode}
 	r.projPolicy = policyRead{done: true, found: true, policy: &projectpolicy.Policy{
 		Version: projectpolicy.Version,
@@ -624,231 +621,6 @@ func TestReviewRunIsGatewayOnWhateverItsAuth(t *testing.T) {
 				t.Errorf("a review class run's agent carries CLAUDE_CODE_OAUTH_TOKEN (%q): the variant mounts no token of its own", v)
 			}
 		})
-	}
-}
-
-// TestReviewRunIsServedByTheProjectsAnthropicKey (AK5, D1417): the class's
-// second credential. A review run the launcher admitted to the review variant
-// of the account the sentinel names (config.AnthropicKeyAccount) is served by
-// the project's own Anthropic API key: the class is the run's model path
-// whatever the repository's file says its own calls are — which is what such
-// a repository writes, because its calls are a key's and the key is the
-// project's own — the gateway's upstream is the credentials service's,
-// and the environment the agent is built with carries the gateway's per-run
-// token and no credential of the job's.
-//
-// The pairing is what serves it, never the file: the runner's own door on an
-// api-key repository's review is gone (RA10, see
-// TestReviewClassTakesTheServiceUpstream), so the job the run was admitted to
-// — the pairing — is the whole of what tells this run from one the launch
-// never put on a project key's variant (RA4's gate).
-//
-// Mutation (run, restored): admit the repository's own auth as the
-// class's credential — every api-key repository's review would take the file's
-// key as its own, and this test's upstream assertions go red. Drop the pairing
-// half of providerServedReview (return r.reviewClassRun()) — every OAuth-served
-// review is launched as a provider's, and this test's pins and effort
-// assertions go red: the class alone is not the fact.
-func TestReviewRunIsServedByTheProjectsAnthropicKey(t *testing.T) {
-	for _, mode := range []string{policy.ModeEnforce, policy.ModeObserve} {
-		t.Run(mode, func(t *testing.T) {
-			r := reviewClassRun(t, "api-key", mode)
-			r.job.Account = reviewVariantAccount(config.AnthropicKeyAccount)
-			r.spec.OAuthToken = config.AnthropicKeyAccount
-			r.d.Execution = identityExecution(gcp.ProjectJobName(r.job.Profile, r.job.Provider, r.job.Account))
-			if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
-				t.Fatalf("a review whose pairing names the project's own Anthropic API key was refused: %v", err)
-			}
-			// The pairing is the project's Anthropic key, so this stage's calls
-			// are Claude's however the class is served: no model of its is on a
-			// route of this run's (it has none), so the pins carry none of a
-			// provider route's variables — and the level's effort, which is the
-			// one thing those variables would make a no-op, reaches the stage.
-			pins := r.stagePins("review")
-			if pins == nil {
-				t.Fatal("a review class run's stage has no pins: the gateway is what the class's calls go through")
-			}
-			for k := range agent.ProviderRouteVars() {
-				if got, ok := pins[k]; ok {
-					t.Errorf("stagePins(review)[%s] = %q: the project's Anthropic key serves this review, whose calls are Claude's, so a provider route's variable does not belong in its pins", k, got)
-				}
-			}
-			const effort = "high"
-			r.levels.L3.Effort = effort
-			levelEffort, vars, err := r.reviewEffort(stageAdversarial)
-			if err != nil {
-				t.Fatalf("the adversarial stage's effort on a review the project's Anthropic key serves: %v", err)
-			}
-			if levelEffort != effort || vars["CLAUDE_CODE_EFFORT_LEVEL"] != effort {
-				t.Errorf("reviewEffort(%s) = %q, %v, want the level's own %q: this stage is Claude's, and a route's variables are not what drops an effort", stageAdversarial, levelEffort, vars, effort)
-			}
-			r.sess = svcSession(t)
-			up, err := r.gatewayUpstream(context.Background())
-			if err != nil {
-				t.Fatalf("the upstream of a review the project's key serves: %v", err)
-			}
-			if up.Kind != gateway.KindService || up.BaseURL != reviewClassServiceURL {
-				t.Errorf("upstream = %+v, want the credentials service's kind and URL: the class's calls are the service's, and the key is the bundle's tier-B entry", up)
-			}
-			// No credential of the job's reaches the agent: the gateway holds
-			// the credential and presents its own per-run token.
-			env, _, err := agent.BuildEnv(r.d.Env, agent.EnvSpec{
-				Auth: r.modelAuth(), Gateway: &agent.Gateway{BaseURL: "http://127.0.0.1:1", Token: reviewClassToken},
-			})
-			if err != nil {
-				t.Fatalf("building the agent's environment for a review the project's key serves: %v", err)
-			}
-			got := map[string]string{}
-			for _, kv := range env {
-				if k, v, ok := strings.Cut(kv, "="); ok {
-					got[k] = v
-				}
-			}
-			if got["ANTHROPIC_BASE_URL"] != "http://127.0.0.1:1" || got["ANTHROPIC_API_KEY"] != reviewClassToken {
-				t.Errorf("the agent's environment routes to %q with %q, want the gateway's URL and its per-run token", got["ANTHROPIC_BASE_URL"], got["ANTHROPIC_API_KEY"])
-			}
-			if v, ok := got["CLAUDE_CODE_OAUTH_TOKEN"]; ok {
-				t.Errorf("the agent carries CLAUDE_CODE_OAUTH_TOKEN (%q): the variant mounts no token of its own", v)
-			}
-		})
-	}
-}
-
-// TestReviewRunOnAProviderKeyReachesTheProvider (AK7, D1418): the class's
-// third pairing, and the one that names no host. A review run the launcher
-// admitted to the review variant of the account the project's provider key is
-// spelled as (config.ProviderKeyAccount) is served by that key: the class is
-// the run's model path whatever the repository's own file says — auth:
-// api-key is what such a repository writes, because its coder's calls are the
-// provider's — the gateway's upstream is the credentials service's, and the
-// service is what holds the provider's key *and* the provider's own endpoint
-// and auth shape, in the document it carries (D1418). So the call the service
-// forwards reaches the provider's host with the provider's auth shape, and
-// this run names no part of either: none of the environments it writes carries
-// a provider host at all.
-//
-// The stage's model list is a provider's, so the stage is launched with
-// agent.ProviderRouteVars: the safeguards and thinking additions Claude Code
-// makes are fields a provider does not take. The run cannot read that off its
-// own routes — a review class run is in a shared project job, whose
-// environment carries no FUGARO_MODEL_PROVIDERS, and the class's credential is
-// the pairing's and not the job's — so the pairing is what says it.
-//
-// The pairing is what serves the run, never the file: the launch's gate is what
-// keeps a review on a pairing the class is served from (RA4), and the file's
-// own credential is not read for it (RA10).
-//
-// Mutation (run, restored): carry the provider's base URL into the agent's
-// environment, so the runner picks the endpoint instead of the service's
-// document — the assertions that no environment this run writes names the
-// provider's host go red, and the installation would have two places deciding
-// where a review's prompt goes (D1418, §7's third attack question). Ask only
-// the stage's own route in reviewEffort (what it did before this task) — the
-// effort assertion goes red, and the stage carries a reasoning level beside the
-// switch that turns its thinking off.
-func TestReviewRunOnAProviderKeyReachesTheProvider(t *testing.T) {
-	// The provider's own endpoint as the installation's config spells it: a
-	// host that resolves nowhere (nothing here dials it) and the one string no
-	// environment this run writes may carry.
-	const providerBaseURL = "https://openrouter.example.invalid/api"
-	const providerHost = "openrouter.example.invalid"
-
-	r := reviewClassRun(t, "api-key", policy.ModeEnforce)
-	r.cfg.Agent.Models = config.ModelRoles{Coder: "claude-sonnet-5-5", Reviewer: reviewClassModel}
-	r.job.Account = reviewVariantAccount(config.ProviderKeyAccount)
-	r.spec.OAuthToken = config.ProviderKeyAccount
-	r.d.Execution = identityExecution(gcp.ProjectJobName(r.job.Profile, r.job.Provider, r.job.Account))
-	// The provider table a repository whose coder is routed carries
-	// (FUGARO_MODEL_PROVIDERS). A review class run's own job holds none — which
-	// is half of why the class cannot read the provider's facts itself — and
-	// the table is here so that a change which copied a host out of one into an
-	// environment has one to copy. Its models claim none of this run's pins, so
-	// no route is built and no key of a provider's is mounted.
-	r.d.Providers = map[string]config.ModelProvider{
-		"openrouter": {
-			Kind: config.ModelProviderKind, BaseURL: providerBaseURL, Auth: "bearer",
-			Secret: "openrouter-api-key", Models: []string{"anthropic/claude-opus-4-5"},
-			AllowDataTo: []string{"acme/app"}, RouteFeePct: 5,
-		},
-	}
-
-	// The pairing is what serves this run: its file is an api-key file, and the
-	// class's credential is the variant's account's, never the file's (RA10).
-	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
-		t.Fatalf("a review whose pairing names the project's provider key was refused: %v", err)
-	}
-
-	// The one destination this run builds is the credentials service's: not
-	// the provider's, and not Anthropic's. Which provider endpoint the key
-	// belongs to is the service's document's to say (D1418).
-	r.sess = svcSession(t)
-	up, err := r.gatewayUpstream(context.Background())
-	if err != nil {
-		t.Fatalf("the upstream of a review the project's provider key serves: %v", err)
-	}
-	if up.Kind != gateway.KindService || up.BaseURL != reviewClassServiceURL {
-		t.Errorf("upstream = %+v, want the credentials service's kind and URL: the class's calls are the service's, which holds the provider's key and its endpoint", up)
-	}
-	if strings.Contains(up.BaseURL, providerHost) || strings.Contains(up.BaseURL, "api.anthropic.com") {
-		t.Errorf("the run's upstream is %q, want neither the provider's host nor Anthropic's: the class's destination is the service's", up.BaseURL)
-	}
-
-	// The stage's pins carry what a provider's model list needs, and no host.
-	pins := r.stagePins("review")
-	for k, want := range agent.ProviderRouteVars() {
-		if pins[k] != want {
-			t.Errorf("stagePins(review)[%s] = %q, want %q: the stage's model list is a provider's", k, pins[k], want)
-		}
-	}
-	if pins["ANTHROPIC_DEFAULT_SONNET_MODEL"] != reviewClassModel {
-		t.Errorf("the review stage's model pin = %q, want the reviewer's %q", pins["ANTHROPIC_DEFAULT_SONNET_MODEL"], reviewClassModel)
-	}
-
-	// And no reasoning effort beside them: the stage's thinking is off
-	// (MAX_THINKING_TOKENS=0 above), so an effort would look applied and do
-	// nothing (G5, D725). The question is the one stagePins asked
-	// (stageServedByProvider) and not the run's own routes, which claim nothing
-	// here — this run's provider table serves none of its pins.
-	const effort = "high"
-	r.levels.L3.Effort = effort
-	got, vars, err := r.reviewEffort(stageAdversarial)
-	if err != nil {
-		t.Fatalf("the adversarial stage's effort on a review the project's provider key serves: %v", err)
-	}
-	if got != "" || len(vars) != 0 {
-		t.Errorf("reviewEffort(%s) = %q, %v, want no effort and no variables: the service sends this stage's calls to a provider, which runs with thinking off", stageAdversarial, got, vars)
-	}
-
-	// No environment this run writes names the provider's host: the job's own,
-	// the stage's pins, the environment the agent is built with, the
-	// environment the stage's process runs in, and the managed settings.
-	namesHost := func(what string, kvs []string) {
-		t.Helper()
-		for _, kv := range kvs {
-			if strings.Contains(kv, providerHost) {
-				t.Errorf("%s names the provider's host: %s", what, kv)
-			}
-		}
-	}
-	namesHost("the job's environment", r.d.Env)
-	namesHost("the stage's pins", gitops.WithVars(nil, pins))
-	r.d.ManagedSettingsPath = filepath.Join(t.TempDir(), "managed-settings.json")
-	r.gwAgent = &agent.Gateway{BaseURL: "http://127.0.0.1:1", Token: reviewClassToken}
-	env, _, err := agent.BuildEnv(r.d.Env, agent.EnvSpec{Auth: r.modelAuth(), Gateway: r.gateway()})
-	if err != nil {
-		t.Fatalf("building the agent's environment for a review the project's provider key serves: %v", err)
-	}
-	namesHost("the agent's environment", env)
-	namesHost("the stage's environment", gitops.WithVars(env, pins))
-	if err := r.writeManagedSettings("review", pins); err != nil {
-		t.Fatalf("writing the managed settings: %v", err)
-	}
-	raw, err := os.ReadFile(r.managedPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), providerHost) {
-		t.Errorf("the managed settings name the provider's host: %s", raw)
 	}
 }
 
@@ -1000,8 +772,8 @@ func codingRun(t *testing.T, auth, mode string) *run {
 		"ANTHROPIC_VERTEX_PROJECT_ID=aurora-fp", "CLOUD_ML_REGION=europe-west1")
 	r.spec = &task.Spec{Version: 1, RunID: "20261106-042141-abcd", Repo: "acme/app", Ref: "main",
 		Workflow: "app", Task: "Add a feature"}
-	r.job = jobTriple{Profile: "standard", Provider: "github", Account: "acme-personal"}
-	r.d.Execution = identityExecution(gcp.ProjectJobName(r.job.Profile, r.job.Provider, r.job.Account))
+	r.job = jobTriple{Profile: "standard", Entry: config.DefaultCatalogEntry}
+	r.d.Execution = identityExecution(r.job.name())
 	r.spend = Spend{Mode: mode}
 	r.projPolicy = policyRead{done: true, found: true, policy: &projectpolicy.Policy{Version: projectpolicy.Version}}
 	if auth == "vertex" {
@@ -1164,9 +936,6 @@ func TestReviewJobModelPathIsKeyedOnTheRunClass(t *testing.T) {
 	// the fact this accessor is keyed on and the door it never gets past.
 	notReview.d.Execution = r.d.Execution
 	notReview.d.Env = append(notReview.d.Env, EnvReviewJob+"=1")
-	if err := notReview.checkJobClass(notReview.job); err == nil {
-		t.Fatal("a coding-mode run was admitted to the review variant's job")
-	}
 	if got := notReview.modelAuth(); got != "vertex" {
 		t.Errorf("a run the class check refuses: modelAuth() = %q, want the vertex arm %s", got, "vertex")
 	}
@@ -1226,9 +995,6 @@ func TestDiagnosisTakesTheReviewModelPath(t *testing.T) {
 	plain.spec.Mode, plain.spec.ReviewClass = recipe.ModeArtifact, false
 	if plain.reviewClassRun() {
 		t.Fatal("an artifact run with no class marker is of the review class")
-	}
-	if err := plain.checkJobClass(plain.job); err == nil {
-		t.Fatal("an artifact run with no class marker was admitted to the review variant's job")
 	}
 	if got := plain.modelAuth(); got != "vertex" {
 		t.Errorf("a run the class check refuses: modelAuth() = %q, want the vertex arm %s", got, "vertex")

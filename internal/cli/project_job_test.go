@@ -1188,7 +1188,7 @@ func newProjectJobSentinelFixtureMode(t *testing.T, mode string) *projectJobFixt
 //   - the deployer builds a coding job whose account segment is the sentinel,
 //     mounting nothing on it (internal/infra's ProjectJobs);
 //   - the runner resolves that job's name back to the sentinel
-//     (runner.ProjectJobOfPolicy), which is what its pairing test compares
+//     (the runner's job placement), which is what its pairing test compares
 //     spec.oauth_token against.
 //
 // Mutation (run, restore): place the sentinel on the profile's no-account job
@@ -1233,13 +1233,6 @@ func TestProjectJobSentinelResolvesToTheJobItDeploys(t *testing.T) {
 		t.Errorf("the sentinel's job holds the token of %q (%v): the key's job holds no Claude token at all, and a job that did would be one an OAuth run could be placed on", tokenAccount, serves)
 	}
 
-	// And the runner's half: the coding job's name resolves back to the sentinel
-	// over the published policy, which is the value its pairing test compares the
-	// task's own oauth_token against (internal/runner's pairingNamesTheProjectsKey).
-	profile, provider, back, ok := runner.ProjectJobOfPolicy(p, job)
-	if !ok || profile != "standard" || provider != "github" || back != config.AnthropicKeyAccount {
-		t.Errorf("ProjectJobOfPolicy(%s) = (%s, %s, %q, %v), want (standard, github, %q, true): the runner pairs no run onto this job otherwise", job, profile, provider, back, ok, config.AnthropicKeyAccount)
-	}
 }
 
 // projectJobSentinelMixConfig is the sentinel's fixture with a mix declared:
@@ -1362,13 +1355,6 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 		t.Fatalf("the launch's account axis = %q, want %q", account, config.ProviderKeyAccount)
 	}
 
-	// And the runner's half: the job's name resolves back to the value over the
-	// published policy, which is the name its pairing test compares the task's
-	// own oauth_token against.
-	profile, provider, back, ok := runner.ProjectJobOfPolicy(p, job)
-	if !ok || profile != "standard" || provider != "github" || back != config.ProviderKeyAccount {
-		t.Errorf("ProjectJobOfPolicy(%s) = (%s, %s, %q, %v), want (standard, github, %q, true)", job, profile, provider, back, ok, config.ProviderKeyAccount)
-	}
 }
 
 // projectJobReservedTokenPolicy is the node an owner can write by hand (the

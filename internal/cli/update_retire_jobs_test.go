@@ -25,7 +25,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -446,8 +445,8 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 	// The review twins of both, named the way the deployer derives them
 	// (infra.ProjectReviewJobs over the same axis): the job name carries the
 	// suffix, and the labels are their coding job's.
-	goneReview := credsvc.ReviewJobName("standard", "github", "team-a")
-	keptReview := credsvc.ReviewJobName("standard", "github", "team-b")
+	goneReview := reviewVariantJob("standard", "github", "team-a")
+	keptReview := reviewVariantJob("standard", "github", "team-b")
 	// The record this machine holds of the installation, which is what the
 	// carry of an instance a run is on writes back into the document the plan
 	// is made from: release N's own tfvars named both jobs, and the

@@ -346,7 +346,7 @@ func (r *run) modelAuth() string {
 // service's review class: the run is of that class (r.runClass — the task's
 // mode: review, or the review class a diagnosis's launch writes) and the job it
 // was admitted to is one a review may be served from (jobTriple.reviewClassJob:
-// the per-account review-only variant, whose Class was matched, or any profile
+// any profile
 // job, where a review is a run and not a job — spec item 7).
 //
 // Both halves are facts of the run and of the job the platform put it in, and

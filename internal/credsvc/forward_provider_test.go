@@ -204,7 +204,7 @@ func routedInstall(t *testing.T, s *svc, cfg *Config) {
 		Project:         testProject,
 		FirebaseProject: testFirebase,
 		Audience:        testAudience,
-		JobAccounts:     []string{testJobSA, testOtherSA},
+		GCPProject:      testFirebase,
 		Keys:            s.keys,
 		JobKeys:         s.jobKeys,
 		Outcomes:        RTDBOutcomes{DB: s.db},
@@ -261,8 +261,7 @@ func (s *svc) callAs(t *testing.T, repo, path, body string, mutate ...func(*http
 		c["sub"] = "r~" + slug + "~" + s.run
 		c["user_id"] = c["sub"]
 	})
-	job := s.jobToken(func(c map[string]any) { c["email"] = testOtherSA })
-	resp := s.postTokens(t, path, body, run, job, s.job, mutate...)
+	resp := s.postTokens(t, path, body, run, s.jobToken(), s.job, mutate...)
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -779,7 +778,7 @@ func routedReviewSvc(t *testing.T) (*svc, *logBuf) {
 			Project:           testProject,
 			FirebaseProject:   testFirebase,
 			Audience:          testAudience,
-			JobAccounts:       []string{testJobSA},
+			GCPProject:        testFirebase,
 			ReviewJobAccounts: []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			Keys:              s.keys,
 			JobKeys:           s.jobKeys,

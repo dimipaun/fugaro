@@ -44,7 +44,7 @@ import (
 // gcp.ProjectJobName computes for its no-account job, which is the name a
 // run's own CLOUD_RUN_JOB carries and the one S1's deployer deploys it under.
 func sharedBitbucketJob() string {
-	return gcp.ProjectJobName(projectpolicy.DefaultProfileName, gitprov.KindBitbucket, "")
+	return gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
 }
 
 // sharedBitbucketRunIn is a coding run in the Cloud Run job job, with the
@@ -401,22 +401,6 @@ func TestSharedBitbucketJobHaltsWhenTheProxyRefusesARepository(t *testing.T) {
 		}
 		if r.forward != nil {
 			t.Error("a per-repository run that is not proxied started a forwarder")
-		}
-	})
-	t.Run("a project job of another provider", func(t *testing.T) {
-		github := &projectpolicy.Policy{Version: projectpolicy.Version,
-			Profiles: map[string]projectpolicy.Profile{
-				projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{Provider: gitprov.KindGitHub}},
-			}}
-		r := sharedBitbucketRunIn(t, gcp.ProjectJobName(projectpolicy.DefaultProfileName, gitprov.KindGitHub, ""), github, true, nil)
-		if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
-			t.Fatalf("the fixture's own run was not admitted to its job: %v", err)
-		}
-		if err := r.startProxiedGit(context.Background()); err != nil {
-			t.Fatalf("a github project job refused to start over a Bitbucket block: %v", err)
-		}
-		if r.forward != nil {
-			t.Error("a github project job started the Bitbucket forwarder")
 		}
 	})
 }

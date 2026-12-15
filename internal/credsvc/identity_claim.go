@@ -150,7 +150,7 @@ func sameAccount(a, b string) bool {
 // header the caller writes would be text a caller could satisfy by writing it
 // (verifyJob's own reason for deciding the class from the verified email).
 type jobVerifier interface {
-	verifyJob(ctx context.Context, tok string, now time.Time) (string, string, JobClass, error)
+	verifyJob(ctx context.Context, tok string, now time.Time) (string, JobClass, error)
 }
 
 // errNoJobVerifier is the service's own configuration failure: the claim's
@@ -169,7 +169,7 @@ func (s *Server) verifyClaimCaller(ctx context.Context, tok string) (string, err
 	if !ok {
 		return "", errNoJobVerifier
 	}
-	account, _, _, err := v.verifyJob(ctx, tok, s.now())
+	account, _, err := v.verifyJob(ctx, tok, s.now())
 	if err != nil {
 		return "", err
 	}

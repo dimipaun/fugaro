@@ -115,31 +115,13 @@ func (res installationResolver) Resolve(ctx context.Context, r *http.Request) (S
 				s.refusePairing(ctx, w, id, purpose, credential, err)
 			})
 		}
-	case ClassShared:
-		// The shared class's pairing (G21, F40): the repository is the run
-		// identity's own slug and the job's row says which profile's
-		// repositories that may be, so the comparison the per-repository class
-		// makes against its one repository is made here against the profile's
-		// list.
-		if _, err := s.pairShared(ctx, id); err != nil {
-			return nil, refuseCaller(err.Error(), func(ctx context.Context, w http.ResponseWriter, _ *http.Request) {
-				s.refusePairing(ctx, w, id, purpose, credential, err)
-			})
-		}
 	default:
-		ja, bound := s.jobs[id.JobAccount]
-		if !bound || ja.Slug != id.Slug {
-			// The refusal is recorded like the ones below it: the identity
-			// Verify returned is whole, so the line names the run, the
-			// repository the run belongs to, the job and the account — and the
-			// route's credential and no other, which for a model call is none
-			// (the bundle has not been read) and for a mint is the App key's
-			// name.
-			const message = "the run identity is not a run of the calling job's repository"
-			return nil, refuseCaller(message, func(ctx context.Context, w http.ResponseWriter, _ *http.Request) {
-				s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity, message)
-			})
-		}
+		// Any other class is not a run of a profile job: no table binds its
+		// account to a repository, so the call is refused.
+		const message = "the run identity is not a run of the calling job's repository"
+		return nil, refuseCaller(message, func(ctx context.Context, w http.ResponseWriter, _ *http.Request) {
+			s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity, message)
+		})
 	}
 	return installationScope{s: s, id: id}, nil
 }

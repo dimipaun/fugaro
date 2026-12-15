@@ -91,7 +91,7 @@ func TestNoNetworkHintWithoutAnEntry(t *testing.T) {
 	IsolationOff = false
 	defer func() { IsolationOff = true }()
 	r := hintRun(t, "Could not resolve host: registry.test",
-		jobTriple{Profile: "standard", Provider: "github", Account: "acct"}, nil, nil)
+		jobTriple{Profile: "standard"}, nil, nil)
 
 	if tail := hintedTail(t, r); tail.Hint != hintNoEntry {
 		t.Fatalf("hint = %q, want %q", tail.Hint, hintNoEntry)

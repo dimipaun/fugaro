@@ -1,0 +1,149 @@
+{
+ "schema_version": 3,
+ "plan": "docs/enrolment-after-0-41-0/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "admission ignores a profile's allow_repos",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/profiles.go",
+     "internal/infra/jobsurvivors.go",
+     "internal/projectpolicy/profiles_admission_test.go",
+     "internal/cli/update_unserved_note_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "the retired allow_repos is said, not written",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_repos_set.go",
+     "internal/cli/update_profile_keys.go",
+     "internal/cli/project_repos_set_test.go",
+     "internal/cli/update_profile_keys_test.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "the write-side subset rule goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/projectpolicy/accounts.go",
+     "internal/projectpolicy/accounts_test.go",
+     "internal/localcfg/gate_accounts_test.go",
+     "internal/cli/publish_pattern_reach_test.go",
+     "internal/cli/project_cmd.go",
+     "internal/infra/projectjobs.go",
+     "internal/cli/docs_project_named_oauth_tokens_test.go",
+     "internal/cli/project_job_test.go",
+     "internal/credsvc/review_test.go",
+     "internal/infra/projectjobs_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "a job for the default entry and every repo_images entry",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/workflowimages.go",
+     "internal/infra/profilejobs.go",
+     "internal/projectpolicy/workflowimages_entries_test.go",
+     "internal/infra/profilejobs_entries_test.go",
+     "internal/runner/projectjob_entries_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "the launch resolves an unmapped workflow",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_job.go",
+     "internal/cli/project_status.go",
+     "internal/cli/image_map.go",
+     "internal/cli/update_job_model_migrate.go",
+     "internal/cli/project_job_default_test.go",
+     "internal/cli/launch_unmapped_entry_test.go",
+     "internal/backend/backend.go",
+     "internal/backend/gcp/*.go"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "the old base job is retired, and the release says what changed",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_base_job_test.go",
+     "docs/releases/*.md",
+     "docs/workspace-pattern-enrolment/reconciliation.md"
+    ]
+   }
+  },
+  {
+   "id": "T8",
+   "title": "the credentials service's shared rows become provider-wide",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/tfvars.go",
+     "internal/infra/tfvars_shared_rows_test.go",
+     "internal/credsvc/review_shared_admission_test.go",
+     "internal/infra/credentialsvars_test.go",
+     "internal/infra/credentials_tables_test.go",
+     "internal/infra/installation_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T7",
+   "needs": "T5",
+   "reason": "behaviour: base leaves the entry set only with T5"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

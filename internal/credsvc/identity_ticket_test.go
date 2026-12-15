@@ -94,7 +94,6 @@ func newTickets(t *testing.T, mutate ...func(*svc, *Config)) *tickets {
 		// as a job of its own, so an ask that names it is refused by the
 		// ACCOUNT check — which is what
 		// TestTicketRefusesAForeignAccount turns on.
-		cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{Email: testSiblingSA, Slug: s.slug, Repo: testRepo})
 		cfg.Identity = IdentityConfig{
 			Signer:     testIssuer,
 			MaxRuntime: testMaxRuntime,
@@ -745,43 +744,6 @@ func TestTicketRefusesWhenTheServiceItselfCannotAnswer(t *testing.T) {
 // deployment spells the row, and Google's token carries the address the way its
 // owner registered it.
 func TestTicketAdmitsTheInstallationsOtherJobAccounts(t *testing.T) {
-	t.Run("a shared project job's account", func(t *testing.T) {
-		f := newTickets(t, func(_ *svc, cfg *Config) {
-			cfg.SharedAccounts = []SharedJobAccount{{Email: testSharedSA, Profile: testSharedProfile, Repos: []string{testSharedRepo}}}
-		})
-		ask := f.goodAsk()
-		ask.Account = testSharedSA
-		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		f.issued(t, rec, body)
-	})
-
-	t.Run("a shared job's account whose profile admits the repository by a glob", func(t *testing.T) {
-		// T7/D3741: a shared row's Repos is an allow-list, and the glob
-		// spelling every other reader admits it by is admitted here too
-		// (AdmitRepo, not a byte comparison): a slices.Contains would refuse
-		// every repository a profile covers by a pattern.
-		f := newTickets(t, func(_ *svc, cfg *Config) {
-			cfg.SharedAccounts = []SharedJobAccount{{Email: testSharedSA, Profile: testSharedProfile, Repos: []string{"github/acme/*"}}}
-		})
-		ask := f.goodAsk()
-		ask.Account = testSharedSA
-		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		f.issued(t, rec, body)
-	})
-
-	t.Run("a shared job's account whose profile is another repository", func(t *testing.T) {
-		f := newTickets(t, func(_ *svc, cfg *Config) {
-			// The same account, with the profile bound to another repository:
-			// what F12 narrows is the profile's own set, so a run of this
-			// repository may not go out on it.
-			cfg.SharedAccounts = []SharedJobAccount{{Email: testSharedSA, Profile: testSharedProfile, Repos: []string{testOtherRepo}}}
-		})
-		ask := f.goodAsk()
-		ask.Account = testSharedSA
-		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
-	})
-
 	t.Run("a review job's account, in the configuration's other spelling", func(t *testing.T) {
 		f := newTickets(t, func(_ *svc, cfg *Config) {
 			// The row is spelled the way a deployer's console spells it, and the
@@ -816,8 +778,8 @@ const (
 // the published node spells a profile: the provider decides which repositories
 // it may serve (projectpolicy.Admits reads it first) and the list is what it is
 // bound to.
-func rs1ProfileDoc(provider, repo string) string {
-	return `{"provider": "` + provider + `", "cpu": 2, "memory": "8Gi", "timeout_class": "6h", "allow_repos": ["` + repo + `"]}`
+func rs1ProfileDoc(provider string, repos ...string) string {
+	return `{"provider": "` + provider + `", "cpu": 2, "memory": "8Gi", "timeout_class": "6h", "allow_repos": ["` + strings.Join(repos, `", "`) + `"]}`
 }
 
 // rs1Mapping is the fixture's repository mapped to an entry of the catalog, and
@@ -1016,8 +978,6 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 // "" and refuse every ask a run of that installation makes.
 func TestTicketAdmitsProfileJobAccountOnAConvergedInstallation(t *testing.T) {
 	f := newTickets(t, rs1Policy(t), func(s *svc, cfg *Config) {
-		cfg.JobAccounts = nil
-		cfg.SharedAccounts = nil
 		cfg.ReviewAccounts = nil
 		cfg.GCPProject = testFirebase
 	})
@@ -1096,25 +1056,6 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 		f.nothingWritten(t)
 	})
 
-	t.Run("an installation whose rows name two projects", func(t *testing.T) {
-		// A deployment that hands in accounts at two projects cannot place an
-		// address at either, so the arm admits none: one account ID is not the
-		// account, because the same ID at a foreign project is another
-		// installation's job.
-		f := newTickets(t, rs1Policy(t), func(_ *svc, cfg *Config) {
-			cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{
-				Email: "fugaro-job@another-project.iam.gserviceaccount.com",
-				Slug:  testSlug(t, testOtherRepoPath),
-				Repo:  testOtherRepo,
-			})
-		})
-		ask := f.goodAsk()
-		ask.Account = profileAccount()
-		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
-		f.nothingWritten(t)
-	})
-
 	t.Run("a policy the service cannot read", func(t *testing.T) {
 		f := newTickets(t, rs1Policy(t), func(s *svc, _ *Config) {
 			s.policy.sharedErr = errors.New("the database refused the read")
@@ -1128,6 +1069,12 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 		}
 		f.nothingWritten(t)
 	})
+}
+
+// reviewJobTicketAccount configures the installation's review job, the one
+// account the ticket route admits without reading the policy.
+func reviewJobTicketAccount(_ *svc, cfg *Config) {
+	cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
 }
 
 // TestOldAccountsUnchanged is release N's rule, and the reason the three older
@@ -1160,10 +1107,9 @@ func TestOldAccountsUnchanged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newTickets(t, tc.mutate, func(_ *svc, cfg *Config) {
-				cfg.SharedAccounts = []SharedJobAccount{sharedRow()}
 				cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
 			})
-			for i, account := range []string{testJobSA, testSiblingSA, testSharedSA, testReviewSA} {
+			for i, account := range []string{testReviewSA} {
 				run := profileRun(f, i)
 				ask := f.goodAsk()
 				ask.Run = run
@@ -1234,12 +1180,15 @@ func TestTicketRefusesARepositoryThePolicyDoesNotAdmit(t *testing.T) {
 		{"the resident orchestrator", IdentityCaller{Address: testOrchestratorSA, Class: identitywire.ClassOrchestrator}, "wi-1:1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newTickets(t)
+			f := newTickets(t, reviewJobTicketAccount)
 			// A published policy that admits another repository and not this
 			// one: the answer is the policy's own sentence, which names the
-			// repository and the command that adds it.
+			// repository and the command that adds it. The ask is made on a
+			// review job so that the account arm, which reads the same
+			// policy, is not what answers.
 			f.policy.shared.AllowRepos = []string{testOtherRepo}
 			ask := f.goodAsk()
+			ask.Account = testReviewSA
 			ask.Attempt = tc.attempt
 			ask.ContextRepos = nil
 			rec, body := f.ask(t, tc.caller, ask)
@@ -1276,8 +1225,10 @@ func TestTicketRefusesAnAskThatNamesNoRepository(t *testing.T) {
 // project with NO published policy is a different thing from one that published
 // an empty allow-list, but both sign nothing (T8).
 func TestTicketRefusesAnAskWithNoPublishedPolicy(t *testing.T) {
-	f := newTickets(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
-	rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
+	f := newTickets(t, reviewJobTicketAccount, func(s *svc, _ *Config) { s.policy.sharedFound = false })
+	ask := f.goodAsk()
+	ask.Account = testReviewSA
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 	f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
 	f.nothingWritten(t)
 }

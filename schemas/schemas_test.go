@@ -1146,7 +1146,8 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 			{From: "repo-shared-b", To: "api-key", Reason: "not_admitted", CacheMissUnmeasured: true},
 		},
 		StartedAt: at, Deadline: &deadline, FinishedAt: &finished,
-		FinalizeReserveS: 90,
+		FinalVerifyReused: 3,
+		FinalizeReserveS:  90,
 		// The artifact fields ride along on the fully-populated record so a
 		// new one that is not in the schema fails this test: that is what
 		// keeps runstore.Record and result.schema.json in step.

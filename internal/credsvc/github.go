@@ -569,7 +569,6 @@ func (s *Server) identityScope(id Identity) identitywire.RunScope {
 	return identitywire.RunScope{
 		Repo:         id.Slug,
 		Forge:        identitywire.ForgeGitHub,
-		Workflow:     s.jobs[id.JobAccount].Workflow,
 		ContextRepos: id.ContextRepos,
 		Purpose:      purpose,
 		Job:          id.Job,

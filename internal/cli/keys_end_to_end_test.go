@@ -49,6 +49,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -73,12 +74,13 @@ import (
 // The world's names. The repository is the fixture's own GitHub repository, its
 // slug is the one a verified run identity carries (the CLI's own derivation),
 // and the job account is a name and never a credential.
+var keyE2EAccount = credsvc.ProfileJobAccount(keyE2EFirebase)
+
 const (
 	keyE2EProvider  = "openrouter"
 	keyE2ERepo      = "acme/app"
 	keyE2EProv      = "github"
 	keyE2EJobName   = "fugaro-keys-job"
-	keyE2EAccount   = "fugaro-appjob-a1b2c3@proj-1234.iam.gserviceaccount.com"
 	keyE2EProject   = "aurora"
 	keyE2EFirebase  = "proj-1234"
 	keyE2EProviderH = "openrouter.ai"
@@ -316,7 +318,7 @@ func (w *keyE2EWorld) answers(bundle string) {
 		Project:         keyE2EProject,
 		FirebaseProject: keyE2EFirebase,
 		Audience:        w.svc.address(),
-		JobAccounts:     []string{keyE2EAccount},
+		GCPProject:      keyE2EFirebase,
 		Keys:            w.google.runs,
 		JobKeys:         w.google.jobs,
 		Outcomes:        credsvc.RTDBOutcomes{DB: w.db},
@@ -331,7 +333,7 @@ func (w *keyE2EWorld) answers(bundle string) {
 		AuditLog:        slog.NewTextHandler(w.svc.audit, nil),
 		Log:             slog.New(slog.NewTextHandler(w.svcLog, nil)),
 		Bundles:         &credsvc.BundleLoader{Source: e2eBundle{w.sm.Latest(bundle)}},
-		Policy:          credsvc.RTDBPolicy{DB: w.db},
+		Policy:          pjPolicy{inner: credsvc.RTDBPolicy{DB: w.db}, repos: []string{chainCanonical(t, keyE2EProv, keyE2ERepo)}},
 		State:           &creds.RTDBStore{DB: w.db},
 		Kills:           credsvc.RTDBKills{DB: w.db},
 		DB:              w.db,
@@ -341,10 +343,8 @@ func (w *keyE2EWorld) answers(bundle string) {
 		BuildPairs:      &creds.RTDBStore{DB: w.db},
 		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: w.db},
 		Client:          &http.Client{Transport: keyE2ETransport{t: t, prov: w.provSrv}},
-		JobAccounts: []credsvc.JobAccount{
-			{Email: keyE2EAccount, Slug: w.slug, Repo: chainCanonical(t, keyE2EProv, keyE2ERepo)},
-		},
-		Now: func() time.Time { return w.now },
+		GCPProject:      keyE2EFirebase,
+		Now:             func() time.Time { return w.now },
 	})
 	if err != nil {
 		t.Fatalf("the fixture's credentials service could not be built: %v", err)
@@ -357,7 +357,7 @@ func (w *keyE2EWorld) answers(bundle string) {
 // identity carries both (T8, R1) — and whose fr claim is the run's id.
 func (w *keyE2EWorld) runToken() string {
 	uid := "r~" + w.slug + "~" + keyE2ERun
-	return w.google.runs.sign(w.t, map[string]any{
+	claims := map[string]any{
 		"aud":     keyE2EFirebase,
 		"iss":     "https://securetoken.google.com/" + keyE2EFirebase,
 		"sub":     uid,
@@ -370,7 +370,9 @@ func (w *keyE2EWorld) runToken() string {
 		"iat":     w.now.Unix(),
 		"exp":     w.now.Add(time.Hour).Unix(),
 		"fx":      w.now.Add(time.Hour).UnixMilli(),
-	})
+	}
+	maps.Copy(claims, pjClaims("web", chainCanonical(w.t, keyE2EProv, keyE2ERepo)))
+	return w.google.runs.sign(w.t, claims)
 }
 
 // jobToken is the repository's job account's Google ID token for the service's

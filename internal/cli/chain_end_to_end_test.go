@@ -44,6 +44,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -131,15 +132,17 @@ const (
 	chainProviderB = "bitbucket"
 )
 
-// The fixture's two job service accounts and the launcher, one per run — a job
-// account is bound to the repository its job is a job of, so two repositories
-// are two accounts. They are names and never credentials.
+// The profile jobs' one service account, which both repositories' runs are
+// called from, and the launcher. They are names and never credentials.
+var (
+	chainAppAccount   = credsvc.ProfileJobAccount("proj-1234")
+	chainOtherAccount = chainAppAccount
+)
+
 const (
-	chainAppAccount   = "fugaro-appjob-a1b2c3@proj-1234.iam.gserviceaccount.com"
-	chainOtherAccount = "fugaro-otherjob-d4e5f6@proj-1234.iam.gserviceaccount.com"
-	chainLauncher     = "someone@example.invalid"
-	chainLauncherSub  = "104329501182774832335"
-	chainJobName      = "fugaro-chain-job"
+	chainLauncher    = "someone@example.invalid"
+	chainLauncherSub = "104329501182774832335"
+	chainJobName     = "fugaro-chain-job"
 )
 
 // chainInstallation is the fixture installation: the project fixture's own
@@ -336,7 +339,7 @@ func (w *chainWorld) answers() {
 		Project:          "aurora",
 		FirebaseProject:  "proj-1234",
 		Audience:         w.svc.address(),
-		JobAccounts:      []string{chainAppAccount, chainOtherAccount},
+		GCPProject:       "proj-1234",
 		Keys:             w.google.runs,
 		JobKeys:          w.google.jobs,
 		Outcomes:         credsvc.RTDBOutcomes{DB: w.db},
@@ -353,7 +356,7 @@ func (w *chainWorld) answers() {
 		Auth:            auth,
 		AuditLog:        slog.NewTextHandler(io.Discard, nil),
 		Bundles:         &credsvc.BundleLoader{Source: e2eBundle{chainBundleDoc(t)}},
-		Policy:          credsvc.RTDBPolicy{DB: w.db},
+		Policy:          pjPolicy{inner: credsvc.RTDBPolicy{DB: w.db}, repos: []string{chainCanonical(t, chainProviderA, chainAppRepo), chainCanonical(t, chainProviderB, chainOtherRepo)}},
 		State:           &creds.RTDBStore{DB: w.db},
 		Kills:           credsvc.RTDBKills{DB: w.db},
 		DB:              w.db,
@@ -363,10 +366,7 @@ func (w *chainWorld) answers() {
 		BuildPairs:      &creds.RTDBStore{DB: w.db},
 		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: w.db},
 		Client:          w.side.outside.client(),
-		JobAccounts: []credsvc.JobAccount{
-			{Email: chainAppAccount, Slug: chainSlug(t, chainProviderA, chainAppRepo), Repo: chainCanonical(t, chainProviderA, chainAppRepo)},
-			{Email: chainOtherAccount, Slug: chainSlug(t, chainProviderB, chainOtherRepo), Repo: chainCanonical(t, chainProviderB, chainOtherRepo)},
-		},
+		GCPProject:      "proj-1234",
 	})
 	if err != nil {
 		t.Fatalf("the fixture's credentials service could not be built: %v", err)
@@ -394,19 +394,26 @@ func (w *chainWorld) launcherToken() string {
 // whose fs and fr claims are the repository's slug and the run's id.
 func (w *chainWorld) runToken(slug, run string) string {
 	uid := "r~" + slug + "~" + run
-	return w.google.runs.sign(w.t, map[string]any{
+	canonical := chainCanonical(w.t, chainProviderA, chainAppRepo)
+	if slug == chainSlug(w.t, chainProviderB, chainOtherRepo) {
+		canonical = chainCanonical(w.t, chainProviderB, chainOtherRepo)
+	}
+	claims := map[string]any{
 		"aud":     "proj-1234",
 		"iss":     "https://securetoken.google.com/proj-1234",
 		"sub":     uid,
 		"user_id": uid,
 		"fs":      slug,
 		"fr":      run,
+		"frp":     canonical,
 		"fp":      "aurora",
 		"fb":      "fugaro/" + run,
 		"iat":     w.now.Unix(),
 		"exp":     w.now.Add(time.Hour).Unix(),
 		"fx":      w.now.Add(time.Hour).UnixMilli(),
-	})
+	}
+	maps.Copy(claims, pjClaims("web", canonical))
+	return w.google.runs.sign(w.t, claims)
 }
 
 // jobToken is one repository's job account's Google ID token for the service's
