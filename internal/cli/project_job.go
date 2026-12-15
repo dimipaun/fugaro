@@ -1474,23 +1474,16 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, to
 	if err != nil {
 		return err
 	}
-	secret := config.ClaudeAccountSecret(tokenAccount)
-	source := "claude_accounts." + tokenAccount + ".allow_data_to"
-	if tokenAccount == config.DefaultClaudeAccount {
-		source = "project_secrets." + secret + ".allow_data_to"
-	}
-	held := fmt.Sprintf("this launch would run %s as the Claude account %q: the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) is held by every run of the profile %q's job, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_data_to — the list of repositories the token may be used by — is what bounds them",
-		canonical, tokenAccount, secret, profile, tokenAccount)
 	acct, ok := p.Accounts[tokenAccount]
 	if !ok {
-		return userErr("%s. The published policy has no accounts.%s entry, so there is no such list and nothing bounds which repositories may use the token this job holds. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. The project's owner publishes the block with `fugaro project policy publish`, from a local config whose profiles.%s.claude_accounts names the account",
-			held, tokenAccount, profile)
+		return userErr("the published policy has no account %q for profile %q: the owner publishes it with `fugaro project policy publish`; nothing was launched",
+			tokenAccount, profile)
 	}
 	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 		return nil
 	}
-	return userErr("%s. This repository is not on the account's allow_data_to: accounts.%s.allow_data_to is %s, and %s is not one of them. The block is derived at publish from %s in the project's local config, so the fix is the project's owner's: add this repository there and publish the policy again, or run it on a profile whose account covers it. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
-		held, tokenAccount, strings.Join(acct.Reach(), ", "), canonical, source)
+	return userErr("%s is not reached by the account %q: enrol the repository, or add an allow_repos pattern with a literal owner, then publish; nothing was launched",
+		canonical, tokenAccount)
 }
 
 // projectJobAgentAuth resolved the credential a launch on a shared project job
