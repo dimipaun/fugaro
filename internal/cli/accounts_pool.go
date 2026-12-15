@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"maps"
 	"os"
-	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -42,7 +40,7 @@ import (
 // are the ones every other settings write has. The fence D2617 put in front of a
 // coding agent's session here (F22) is gone with AG3: a pool picks which
 // credential spends, which D3425 hands a session, and it names only accounts the
-// config already declares with their own allow_data_to.
+// config already declares.
 func newAccountsPoolCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pool",
@@ -71,9 +69,6 @@ type accountsPoolReadOptions struct {
 	// pools screen draws (VS2) and whose figures PL10 counts. It carries names
 	// and figures and never a value (F19).
 	json bool
-	// repo is --repo OWNER/NAME: the repository the admission column asks
-	// about. Without it the question is every repository this project enrols.
-	repo string
 }
 
 // accountsPoolWriteOptions are the flags the two pool writes take, registered
@@ -135,12 +130,6 @@ each craft's access name the one its stages need.
 The table is offline: it reads the selected project's config file and reaches no
 bucket, no database and no host.
 
-The NOT ADMITTED column names, per member, the repositories its own
-claude_accounts entry does not admit: a member is offered to a repository only
-where its allow_data_to lists it, whatever a profile's claude_accounts says, so a
-member listed here is one this project's runs are never served by. --repo
-OWNER/NAME asks about one repository instead of all of them.
-
 --json prints the document the console's pools screen reads
 (docs/model-credentials-routing/contract-pools.md): the project, its pools and
 each pool's members, with the state, the next reset, the usage and the headroom
@@ -159,7 +148,6 @@ never a value (F19).`,
 	}
 	addCloudFlags(cmd, &o.cloud)
 	cmd.Flags().BoolVar(&o.json, "json", false, "print the machine-readable document instead of the table: the project, its pools, and each pool's members with their state, next reset, usage and headroom (never a value)")
-	cmd.Flags().StringVar(&o.repo, "repo", "", "ask the admission question about one repository (OWNER/NAME) instead of every repository this project enrols")
 	return cmd
 }
 
@@ -178,13 +166,7 @@ func runAccountsPoolLs(cmd *cobra.Command, o accountsPoolReadOptions) error {
 		pools, credentials = lc.Pools, lc.Credentials
 	}
 	if !o.json {
-		return writeAccountsPoolLs(cmd.OutOrStdout(), lc, pools, credentials, o.repo)
-	}
-	if o.repo != "" {
-		// The document is C2's shape and carries no member for an admission:
-		// --repo answers the table's own question, and a flag the document has
-		// nowhere to put is refused rather than dropped in silence.
-		return userErr("--repo asks the table's admission question, and --json prints the contract's document, which carries no member for it: drop one of the two")
+		return writeAccountsPoolLs(cmd.OutOrStdout(), pools, credentials, lc)
 	}
 	figures, note, err := accountsPoolFiguresOf(cmd.Context(), lc, pools)
 	if err != nil {
@@ -465,86 +447,30 @@ func writeAccountsPoolLsJSON(w io.Writer, lc *localcfg.Config, pools []config.Po
 
 func writeAccountsPoolLs(w interface {
 	Write([]byte) (int, error)
-}, lc *localcfg.Config, pools []config.Pool, creds []config.Credential, repo string) error {
+}, pools []config.Pool, creds []config.Credential, lc *localcfg.Config) error {
 	if lc == nil {
 		fmt.Fprintln(w, "pools: no project config selected, so no pool is defined")
 		return nil
 	}
 	fmt.Fprintf(w, "pools for project %s (offline)\n", oneLine(lc.Name))
-	if repo != "" {
-		fmt.Fprintf(w, "admission asked for %s\n", oneLine(repo))
-	}
 	fmt.Fprintln(w)
 	if len(pools) == 0 {
 		fmt.Fprintln(w, "no pools are defined: a craft's access may name a credential on its own, or a pool you declare with fugaro accounts pool add")
 		return nil
 	}
-	repos := poolAdmissionRepos(lc, repo)
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tSTRATEGY\tMEMBERS\tSERVED BY\tNOT ADMITTED")
+	fmt.Fprintln(tw, "NAME\tSTRATEGY\tMEMBERS\tSERVED BY")
 	for _, p := range pools {
 		paths, unplaced := config.PoolServingPaths(p, creds)
 		served := accountsPoolServingText(paths)
 		if len(unplaced) > 0 {
 			served += fmt.Sprintf(" (no path serves %s)", strings.Join(unplaced, ", "))
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n",
 			cellOneLine(p.Name), cellOneLine(p.StrategyOrDefault()),
-			cellOneLine(strings.Join(p.Members, ", ")), served,
-			poolAdmissionText(lc, p, repos))
+			cellOneLine(strings.Join(p.Members, ", ")), served)
 	}
 	return tw.Flush()
-}
-
-// poolAdmissionRepos is the repositories the admission column asks about: the
-// one --repo names, or every repository this project enrols, sorted. It is read
-// off the config's own repos block, which is where a repository's enrolment
-// lives — the account's allow_data_to is the other half of the question.
-func poolAdmissionRepos(lc *localcfg.Config, repo string) []string {
-	if repo != "" {
-		return []string{repo}
-	}
-	return slices.Sorted(maps.Keys(lc.Repos))
-}
-
-// poolAdmissionText is the table's answer to the admission question for one
-// pool: per member, the repositories its own claude_accounts entry does not
-// admit, with the setting named.
-//
-// Admission is the account's own allow_data_to, whatever a profile's
-// claude_accounts says (D3; the profile's list is read and ignored), so this is
-// the column that tells a person why a pool member is never served — the line
-// the incident of 2026-12-06 needed, where `fugaro accounts pool ls` showed a
-// dropped member as `available` and nothing said it was not admitted to the
-// repository the run was for.
-//
-// A member this config defines no claude_accounts entry for is not named: an
-// API key, a provider route and the built-in vertex are admitted by their own
-// kind's rule and have no allow-list to read. A pool with nothing to report
-// says "-".
-func poolAdmissionText(lc *localcfg.Config, p config.Pool, repos []string) string {
-	var parts []string
-	for _, m := range p.Members {
-		acct, defined := lc.ClaudeAccounts[m]
-		if !defined {
-			continue
-		}
-		var missing []string
-		for _, repo := range repos {
-			if !acct.AllowsData(repo) {
-				missing = append(missing, repo)
-			}
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		parts = append(parts, fmt.Sprintf("%s: claude_accounts.%s.allow_data_to does not list %s",
-			cellOneLine(m), cellOneLine(m), strings.Join(missing, ", ")))
-	}
-	if len(parts) == 0 {
-		return "-"
-	}
-	return strings.Join(parts, "; ")
 }
 
 // accountsPoolServingText is the path a pool's members are served by, as a
@@ -627,9 +553,8 @@ migration marked legacy-open are all refused before the file is touched.
 installation's own config, so the only layer it has is local, and --layer with
 any other layer is refused naming the one it does have.
 
-A pool names only accounts this config already declares, each with its own
-allow_data_to bounding where its key may be sent, so a coding agent's session
-declares one like any other local-config write (D3425 as amended, AG3).`,
+A pool names only accounts this config already declares, so a coding agent's
+session declares one like any other local-config write (D3425 as amended, AG3).`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAccountsPoolAdd(cmd, args[0], args[1:], o)
@@ -972,10 +897,9 @@ func runAccountsPoolRm(cmd *cobra.Command, name string, o accountsPoolWriteOptio
 //
 // The pools' own unconditional fence is gone (D3425 as amended, AG3): §A's row
 // for `accounts pool` is "which credential spends", and D3425 keeps only a
-// budget raise and allow_data_to out of a session's reach. A pool names the
+// budget raise out of a session's reach. A pool names the
 // accounts a run may walk — every one of them is an account this config
-// already declares, with its own allow_data_to bounding where its key may be
-// sent — so a session writing one enters no value and raises no cap.
+// already declares — so a session writing one enters no value and raises no cap.
 func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, key string) error {
 	e.AgentWrite = true
 	// The aim is the accounts doors' own answer and not a reading of the path:

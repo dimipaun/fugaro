@@ -80,7 +80,6 @@ var modelsProviderWriterLeaves = []modelsWriterLeaf{
 	{leaf: "price_policy", flag: "price-policy"},
 	{leaf: "require_zdr", flag: "require-zdr", boolean: true},
 	{leaf: "route_fee_pct", flag: "route-fee-pct"},
-	{leaf: "allow_data_to", flag: "allow-data-to"},
 }
 
 // modelsPriceInputFlag and modelsPriceOutputFlag are the two leaves a

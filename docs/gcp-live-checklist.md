@@ -13561,7 +13561,7 @@ traffic, refused as an identity before any route — and so before this admissio
 row's remedy is to add the repository to the account's own list in the
 local config (`claude_accounts.<name>.allow_data_to`, or `project_secrets.claude-oauth-token.allow_data_to`
 for the default account), name that account in the profile the repository's workflow uses
-(`profiles.<profile>.claude_accounts` — `fugaro accounts add <name> --repos owner/name` writes both),
+(`profiles.<profile>.claude_accounts` — `fugaro accounts add <name>` writes both),
 and have the owner run `fugaro project policy publish`. A switch the reading cannot settle — and a
 service doctor reports as not there or as having nothing to serve a run's model credential out of,
 where every model call of a run is refused — is recorded as **unmeasured** (exit `2`, nothing

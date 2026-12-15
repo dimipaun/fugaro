@@ -1008,7 +1008,6 @@ test_happy_path() {
   expect_contains "$out" "the two records' cost.model_usd 0.42 (direct) and 0.61 (routed)" "the happy path: both cost figures are beside the number"
   expect_contains "$fugaro_calls" "fugaro project routing set claude --via openrouter --models claude-sonnet-5-5" "the happy path: the switch is written through the CLI"
   expect_absent "$fugaro_calls" "fugaro models add" "the happy path: no command claims a Claude ID on a route (D785)"
-  expect_contains "$fugaro_calls" "fugaro models provider set openrouter --allow-data-to edgeappinc/fugarosandbox" "the happy path: the safeguard is written through the CLI"
   expect_contains "$fugaro_calls" "fugaro project routing set claude --via direct" "the happy path: the direct half writes the inert switch"
   expect_contains "$fugaro_calls" "fugaro update --project fugaro" "the happy path: the job's environment is put back"
   # The premise this check was rewritten for: NO job mounts a model key any
