@@ -722,6 +722,8 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro plan graph":             "refuses with no graph artifact under docs/plans",
 	"fugaro plan status":            "reads the repository's plan and stream files and reports what is missing",
 	"fugaro project clone-url ls":   "reads the selected project's own config, which this world's gives no repository a URL in, and prints that it gives none",
+	"fugaro project lease":          "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
+	"fugaro project lease break":    "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
 	"fugaro project policy publish": "refuses before its ask: the deployed rules here carry no policy marker",
 	"fugaro project policy show":    "prints that this installation has published no policy",
 	"fugaro project profile ls":     "lists this world's config, which sets no profiles block, and says that it defines none",
