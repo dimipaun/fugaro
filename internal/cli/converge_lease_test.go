@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update,apply
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestEveryConvergingDoorRefusesAHeldLease(t *testing.T) {
 		if err == nil {
 			t.Fatalf("apply ran beside another machine's update:\n%s%s", out, errOut)
 		}
-		if got := ErrorText(err); !strings.Contains(got, "builder-7 (pid 4211) is updating project") || strings.Contains(got, "--wait") {
+		if got := ErrorText(err); !strings.Contains(got, "builder-7 (pid 4211) holds the update lease of project") || strings.Contains(got, "--wait") {
 			t.Errorf("the refusal is %q", got)
 		}
 		if got := len(r.calls(t)); got != before {
@@ -44,7 +45,7 @@ func TestEveryConvergingDoorRefusesAHeldLease(t *testing.T) {
 				unlock()
 				t.Fatal("the door took its locks beside another machine's update")
 			}
-			if got := ErrorText(err); !strings.Contains(got, "is updating project") {
+			if got := ErrorText(err); !strings.Contains(got, "builder-7 (pid 4211)") || (door != updateDoor.name && strings.Contains(got, "--wait")) {
 				t.Errorf("the refusal is %q", got)
 			}
 			if _, _, ok := leaseOf(t, r); !ok {
@@ -162,5 +163,54 @@ func TestConvergingDoorsUnderTheManagedGate(t *testing.T) {
 				e.r.releaseUpdateLease(t.Context())
 			})
 		}
+	}
+}
+
+// TestDoorsThatLockOnlyTheWorkdirsGiveTheLeaseBack: the loop takes the lease at
+// its head for a door that locked only the workdirs, and the door's unlock is
+// the one place that gives it back. Rigs with no state bucket take none and
+// cannot see a stranded lease, so each of these has one.
+func TestDoorsThatLockOnlyTheWorkdirsGiveTheLeaseBack(t *testing.T) {
+	t.Run("project repos add", func(t *testing.T) {
+		r := enrolRig(t)
+		if out, errOut, err := r.enrol(t, enrolRepo); err != nil {
+			t.Fatalf("repos add: %v\n%s%s", err, out, errOut)
+		}
+		if _, _, ok := leaseOf(t, r.initRig); ok {
+			t.Error("project repos add left the update lease behind")
+		}
+	})
+	t.Run("accounts add and rm", func(t *testing.T) {
+		r := newAddRig(t)
+		r.installationState(t)
+		r.save(t)
+		r.add(t, "team-a", "--repos", "owner/repo-a")
+		if _, _, ok := leaseOf(t, r.initRig); ok {
+			t.Error("accounts add left the update lease behind")
+		}
+		r.rm(t, "team-a", "--profile", "standard")
+		if _, _, ok := leaseOf(t, r.initRig); ok {
+			t.Error("accounts rm (chainApply) left the update lease behind")
+		}
+	})
+}
+
+// TestWorkdirLockFailureGivesTheLeaseBack: a door that took the lease and then
+// lost the workdir lock must not keep the lease.
+func TestWorkdirLockFailureGivesTheLeaseBack(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	lock, err := infra.LockWorkdirs(os.Getenv, initProject, "fugaro update")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Release() }()
+	e := rigEngine(t, r, &initOptions{yes: true, door: "setup"})
+	if unlock, err := e.r.lockTheDoor(t.Context(), e.lc); err == nil {
+		unlock()
+		t.Fatal("the door took the workdirs another run holds")
+	}
+	if _, _, ok := leaseOf(t, r); ok {
+		t.Error("the refused door kept the lease")
 	}
 }

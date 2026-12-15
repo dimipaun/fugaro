@@ -32,7 +32,7 @@ import (
 // conditional deletes, customTime patches and prefix listings.
 //
 // Only ifGenerationMatch is implemented as a precondition, and
-// ifMetagenerationMatch on a multipart upload. Any other if* parameter
+// ifMetagenerationMatch on a multipart upload only. Any other if* parameter
 // (ifGenerationNotMatch, ifMetagenerationNotMatch) is refused with a failed test, so a caller that
 // starts sending one is noticed instead of passing unchecked.
 //
@@ -500,6 +500,11 @@ const (
 	uploadPrefix = "/upload/storage/v1/b/"
 )
 
+// multipartInsert is the one route that checks ifMetagenerationMatch.
+func multipartInsert(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, uploadPrefix) && r.URL.Query().Get("uploadType") == "multipart"
+}
+
 func (g *GCS) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -509,7 +514,7 @@ func (g *GCS) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	w.Header().Set("Date", g.now().Format(http.TimeFormat))
 	q := r.URL.Query()
 	for k := range q {
-		if strings.HasPrefix(k, "if") && k != "ifGenerationMatch" && k != "ifMetagenerationMatch" {
+		if strings.HasPrefix(k, "if") && k != "ifGenerationMatch" && !(k == "ifMetagenerationMatch" && multipartInsert(r)) {
 			g.unhandled(w, r) // a precondition the fake would silently ignore
 			return
 		}

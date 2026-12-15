@@ -1449,7 +1449,9 @@ func (r *initRun) lockWorkdirs(project string) (func(), error) {
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
-	return func() { _ = lock.Release() }, nil
+	// The run's own stages may have taken the lease at the head of the loop
+	// (runStages), and a door that locks only here would strand it for five minutes.
+	return func() { _ = lock.Release(); r.releaseUpdateLease(context.Background()) }, nil
 }
 
 // updateRoots is the Terraform root of every workdir an update may enter: the
@@ -1536,7 +1538,7 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 	case err != nil:
 		if busy, ok := err.(*infra.UpdateLeaseBusyError); ok {
 			if r.o.doorName() != updateDoor.name {
-				return userErr("%s is updating project %s; rerun when it finishes", busy.Holder.Who(), busy.Project)
+				return userErr("%s holds the update lease of project %s; rerun when it finishes", busy.Holder.Who(), busy.Project)
 			}
 			return userErr("%v", err)
 		}
