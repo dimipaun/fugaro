@@ -179,7 +179,15 @@ func bitbucketRun(t *testing.T, early bool) {
 	apiSrv := httptest.NewServer(api)
 	defer apiSrv.Close()
 
-	implement := `{"shell":"echo v1 > feature.txt && git add -A && git commit -qm 'Add feature' && git push -q origin HEAD && echo v2 > feature.txt && git commit -qa --amend -m 'Add feature' && fugaro verify test --final; printf 'Add feature\\n\\nAdds feature.txt.\\n' > \"$FUGARO_STATE_DIR/pr.md\"","text":"pushed with ${FUGARO_GIT_TOKEN}","cost":1}`
+	// The harness is unfenced, so its agent's own verify record counts for
+	// nothing and no verified tip opens the draft: the early case opens it at
+	// the stage's checkpoint instead, which needs a fast-forward push, not the
+	// push-then-amend the finalize-only case uses.
+	commit := "echo v1 > feature.txt && git add -A && git commit -qm 'Add feature' && git push -q origin HEAD && echo v2 > feature.txt && git commit -qa --amend -m 'Add feature'"
+	if early {
+		commit = "echo v2 > feature.txt && git add -A && git commit -qm 'Add feature'"
+	}
+	implement := `{"shell":"` + commit + ` && fugaro verify test --final; printf 'Add feature\\n\\nAdds feature.txt.\\n' > \"$FUGARO_STATE_DIR/pr.md\"","text":"pushed with ${FUGARO_GIT_TOKEN}","cost":1}`
 	claude := testutil.FakeClaude(t, `{"calls":[`+implement+`,`+reviewShip+`]}`)
 	fugaro := testutil.BuildFugaro(t)
 	tmp := t.TempDir()
