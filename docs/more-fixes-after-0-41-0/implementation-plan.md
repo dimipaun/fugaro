@@ -33,20 +33,20 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### A1: a profile job whose image the catalog chose carries that entry's stamp, under both names
 - Acceptance: each job `ProfileJobs` returns has its own `Env` copy. It holds `FUGARO_IMAGE_NAME` and `FUGARO_IMAGE_ENTRY` set to the name of the catalog entry whose image the job runs, which is the entry the job image selection chose (a mapped entry missing from the catalog or built from source runs the catalog's default entry, and carries that name); both are written empty only where the job runs the base image, as spec.go does. The shared map is not mutated. The v0.42.0 notes' `### For operators` says "run `fugaro update`". The stale comment in `internal/runner/isolation.go` (`egressEntry`) is corrected.
-- Files: `internal/infra/profilejobs.go`, `internal/infra/profilejobs_test.go`, `internal/runner/isolation.go` (comment), `docs/releases/v0.42.0.md`, and the goldens `internal/infra/testdata/installation-{accounts,budget,budget-job,coordinator,eu,viewers}.tfvars.json` and `internal/infra/tf/testdata/golden/installation-{accounts,coordinator,eu,viewers}.plan.json`, regenerated with each test's `-update`; each differs in the stamp's key, so they are one change, not ten.
+- Files: `internal/infra/profilejobs.go`, `internal/infra/profilejobs_test.go`, `internal/runner/isolation.go` (comment), `docs/releases/v0.42.0.md`, and the goldens `internal/infra/testdata/installation-{accounts,budget,budget-job,coordinator,eu,viewers}.tfvars.json` and the seven plan goldens `internal/infra/tf/testdata/golden/installation{,-accounts,-adopt,-coordinator,-eu,-managed,-viewers}.plan.json`, regenerated with `scripts/gen-golden-plans.sh` (terraform, jq and the google provider in the plugin cache, per `.claude/rules/terraform.md`; the tfvars goldens with each test's `-update`); each differs in the stamp's key, so they are one change, not thirteen. `internal/infra/jobsurvivors.go` is in it too: `projectJobImage` returns the selection's entry beside the image.
 - Interfaces: consumes `ProfileJob.Entry` and what `profileJobImages` decided; produces the job `Env` the tfvars carry. `profileJobImages` returns, beside each image, the entry that selection chose (empty for the base image).
 - Tests: `TestProfileJobsCarryTheEntryStamp`, `TestProfileJobFallbackStampsTheDefaultEntry` (a mapped entry missing from the catalog or source-built, with a prebuilt default: the default's name), `TestProfileJobOnTheBaseImageCarriesNoStamp` (the `base` job with no catalog), `TestProfileJobsShareNoEnvMap`, and the golden tests that read the six fixtures (`firebase_test.go`, `projectjobs_test.go`) and the terraform-tagged ones.
-- Command: `go test ./internal/infra/ -run 'TestProfileJobs|Tfvars|TestInstallation|TestProjectJobs' -count=1` and `go test -tags terraform ./internal/infra/tf/ -run Golden -count=1`.
+- Command: `go test ./internal/infra/ -run 'TestProfileJob|Tfvars|TestInstallation|TestProjectJobs' -count=1` and `go test -tags terraform ./internal/infra/tf/ -run Golden -count=1`.
 - Red step: `TestProfileJobsCarryTheEntryStamp` fails today: the env holds neither name.
 - Depends on: none.
 - Commit: `infra: profile jobs carry their catalog entry's stamp (#5512)`
 - Reviewer tier: opus with an independent review (the agent's environment: F6).
 
 #### A2: doctor names a catalog-backed profile job with no stamp
-- Acceptance: a profile job (`LabelEntry`) whose stamp keys are **absent** (deployed before A1) gets a warning saying its image's variables are dropped and the fix (`fugaro update`); a job whose keys are present and empty reads as an info line saying it runs the default image; a stamped one reads as today; the base-image sentence is kept only for a job with no entry label.
+- Acceptance: a profile job (`LabelEntry`) whose stamp keys are **absent** (deployed before A1) gets a warning saying its image's variables are dropped and the fix (`fugaro update`); a job whose keys are present and empty reads as an info line saying it runs the installation's base image; a stamped one reads as today; the base-image sentence is kept only for a job with no entry label.
 - Files: `internal/cli/doctor_imageenv.go`, `internal/cli/doctor_imageenv_test.go`.
 - Interfaces: reads the job's labels and env as `doctorImageEnvCheck` does.
-- Tests: `TestDoctorImageEnvWarnsOnAnUnstampedProfileJob`, `TestDoctorImageEnvStampedProfileJob`, `TestDoctorImageEnvFallbackProfileJobIsInfo`, `TestDoctorImageEnvBaseImageSentenceUnchanged`.
+- Tests: `TestDoctorImageEnvWarnsOnAnUnstampedProfileJob`, `TestDoctorImageEnvStampedProfileJob`, `TestDoctorImageEnvBaseImageProfileJobIsInfo`, `TestDoctorImageEnvBaseImageSentenceUnchanged`.
 - Command: `go test ./internal/cli/ -run 'TestDoctorImageEnv' -count=1`
 - Red step: the first test fails today: the job is reported as an info line "runs the installation's base image".
 - Depends on: none (it reads the live job, not A1's code).
@@ -67,7 +67,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (credentials).
 
 #### B2: the service frees ended runs' leases, names a lease hold and waits it out in the job
-- Acceptance: (1) on an `ExhaustedUntil` with `LeaseOnly`, the service reads each holder's outcome, drops the lease of every ended one and selects once more; the second selection's answer is the call's. (2) `/pause` drops the pausing run's own lease. (3) A lease-only hold is not added to `considered` (the cause's "tried:" tail and the log), and the cause reads `<credential>: held by run <short id> until <time>`; the wire's `Tried` list is unchanged. (4) `pauseAction` waits in the job when the wait is lease-only and no longer than the lease TTL, whatever `wait_in_job` is, once per run and stage (an in-memory record like `pauseBook`); the second lease-only wait in that stage pauses as today. A usage-limit wait decides as before. (5) Only an "ended" answer drops a lease; a read error or a bad run id keeps it. The ended check is `Server.ticketRunEnded`, not a second scan. The stale comment in `internal/creds/leases.go` ("owed to C1.10") is corrected.
+- Acceptance: (1) on an `ExhaustedUntil` with `LeaseOnly`, the service reads each holder's outcome, drops the lease of every ended one and selects once more; the second selection's answer is the call's. (2) `/pause` drops the pausing run's own lease. (3) A lease-only hold is not added to `considered` (the cause's "tried:" tail and the log), and the cause reads `<credential>: held by run <short id> until <time>`; the wire's `Tried` list is unchanged. (4) `pauseAction` waits in the job when the wait is lease-only and no longer than the lease TTL, whatever `wait_in_job` is, once per run and stage (an in-memory record like `pauseBook`); the second lease-only wait in that stage is decided as today (pause, or the halts `pauseAction` already has). A usage-limit wait decides as before. (5) Only an "ended" answer drops a lease; a read error or a bad run id keeps it. The ended check is `Server.ticketRunEnded`, not a second scan. The stale comment in `internal/creds/leases.go` ("owed to C1.10") is corrected.
 - Files: `internal/credsvc/cascade.go`, `internal/credsvc/pause.go`, `internal/credsvc/why.go`, `internal/credsvc/leaserelease.go` (new), `internal/credsvc/cascade_lease_test.go` (new), `internal/credsvc/pause_lease_test.go` (new), `internal/creds/leases.go` (comment).
 - Interfaces: consumes B1's `LeaseOnly` and `Holders`, `Outcomes.OutcomeExists`, `forgetRun`'s lease path; produces the answer and the decision. Reads `scope_workspace.go` first (U4) and says in the PR whether a workspace scope needs the same.
 - Tests: `TestLeaseOfAFinishedRunDoesNotBlockTheNext`, `TestLeaseOfALiveRunIsKept`, `TestLeaseKeptWhenOutcomeUnreadable` (including a bad run id), `TestPauseRouteDropsTheRunsLease`, `TestHeldCauseNamesTheHolder`, `TestHeldCauseNamesNoValue`, `TestLeaseHoldNotInConsidered`, `TestLeaseWaitOncePerStage`, `TestLeaseWaitWithARenewingHolder`, `TestLeaseOnlyWaitUnderTheTTLWaitsInJob`, `TestLeaseOnlyWaitOverTheTTLPauses` (a hand-built lease: a real one is at most the TTL away), `TestUsageLimitWaitStillPauses`.
@@ -84,14 +84,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `internal/task/task.go`, `internal/task/resume_nopr_test.go` (new).
 - Interfaces: produces the task shape C2 runs and C3 writes.
 - Tests: `TestResumeTaskWithoutPR`, `TestResumeTaskStillNeedsBranchAndPrevious`, `TestNonResumeFollowUpStillNeedsPR`, `TestResumeTaskWithPRUnchanged`.
-- Command: `go test ./internal/task/ -run 'TestResumeTask' -count=1`
+- Command: `go test ./internal/task/ -run 'TestResumeTask|TestNonResumeFollowUp' -count=1`
 - Red step: `TestResumeTaskWithoutPR` fails today with "branch, pr and previous_run must be set together".
 - Depends on: none.
 - Commit: `task: a resumed run may have no pull request yet (#5519)`
 - Reviewer tier: standard.
 
 #### C2: a resumed run with no pull request continues from the branch and opens it
-- Acceptance: a run whose task has `resumes` and no `pr` restores the paused run's session, starts on the branch only when its head is the pause record's checkpoint (as `prepareResume` already requires), continues the resumed stage, and opens the pull request at its first push, as a first run does; checkpoints and the early draft stay off for it as they are for any follow-up unless the PR flow needs them. With a `pr` it behaves as today. The task first reads the forge proxy's rule for a resumed run's identity opening a pull request (U3) and raises a contract change request if it refuses. A resume that fails at bootstrap on an image that predates C1 leaves its grant spent (F23); the PR says so.
+- Acceptance: a run whose task has `resumes` and no `pr` restores the paused run's session, starts on the branch only when its head is the pause record's checkpoint (as `prepareResume` already requires), continues the resumed stage, and opens the pull request at its first push, as a first run does; checkpoints and the early draft stay off for it as they are for any follow-up. With a `pr` it behaves as today. The task first reads the forge proxy's rule for a resumed run's identity opening a pull request (U3) and raises a contract change request if it refuses. A resume that fails at bootstrap on an image that predates C1 leaves its grant spent (F23); the PR says so.
 - Files: `internal/runner/followup.go`, `internal/runner/runner.go`, `internal/runner/prflow.go`, `internal/runner/promote.go`, `internal/runner/resume_nopr_test.go` (new). `prepareResume` is in `session.go`; `r.follow` is read in about twenty runner files. A touch of `session.go`, `checkpoint.go`, `diffbase.go`, `handback_part.go`, `halt.go` or `refused.go` beyond a line each means the task is two: split it at that point.
 - Interfaces: consumes C1's task shape and the pause record's `Checkpoint`.
 - Tests: `TestResumeNoPROpensItAtFirstPush`, `TestResumeNoPRStartsOnTheCheckpoint`, `TestResumeNoPRKeepsCheckpointsOff`, `TestResumeWithPRUnchanged`. Runner tests need a longer timeout: name them, never the package.
@@ -152,7 +152,7 @@ The estimate: the installed `fugaro plan graph` (0.41.2) prints the graph and th
 
 | File | Writer |
 | --- | --- |
-| `internal/infra/profilejobs.go`, six `installation-*.tfvars.json` goldens | A1 |
+| `internal/infra/profilejobs.go`, `jobsurvivors.go`, six tfvars goldens, seven plan goldens | A1 |
 | `internal/runner/isolation.go` (comment) | A1 |
 | `docs/releases/v0.42.0.md` | A1 |
 | `internal/cli/doctor_imageenv.go` | A2 |

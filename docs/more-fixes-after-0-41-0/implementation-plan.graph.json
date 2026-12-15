@@ -9,7 +9,7 @@
    "run": null,
    "version": null,
    "tier": "small",
-   "size": 2,
+   "size": 2.5,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -23,9 +23,13 @@
      "internal/infra/testdata/installation-coordinator.tfvars.json",
      "internal/infra/testdata/installation-eu.tfvars.json",
      "internal/infra/testdata/installation-viewers.tfvars.json",
+     "internal/infra/jobsurvivors.go",
+     "internal/infra/tf/testdata/golden/installation.plan.json",
      "internal/infra/tf/testdata/golden/installation-accounts.plan.json",
+     "internal/infra/tf/testdata/golden/installation-adopt.plan.json",
      "internal/infra/tf/testdata/golden/installation-coordinator.plan.json",
      "internal/infra/tf/testdata/golden/installation-eu.plan.json",
+     "internal/infra/tf/testdata/golden/installation-managed.plan.json",
      "internal/infra/tf/testdata/golden/installation-viewers.plan.json"
     ]
    }
