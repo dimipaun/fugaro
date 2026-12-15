@@ -68,9 +68,7 @@ func (a accountCopy) key() keyCopy {
 // installation runs on it (R1, D4150).
 //
 // It is the account half's own source and not a third family of copySources
-// (F3): copySources is also what update_delete_keys.go retires containers from,
-// and an account's container is retired by the path that already exists once the
-// bundle holds its name (copiedModelNames, update_retire_copies.go).
+// (F3): copySources is also what update_delete_keys.go retires containers from.
 //
 // It is a variable for copySources' reason: the machinery the rest of this half
 // is — the read, the write and the warning — can be put in front of accounts a
