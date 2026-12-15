@@ -66,11 +66,11 @@ function declaredList(relative: string, name: string): string[] {
 }
 
 describe('the report --by vocabulary', () => {
-  it("is the CLI's own list of eight words", () => {
+  it("is the CLI's own list of nine words", () => {
     // The words the CLI's help prints, written out here so that a change to the
     // CLI's own list shows up as a diff in this file rather than passing
     // silently through a comparison against itself.
-    expect(cliDimensions()).toEqual(['day', 'week', 'month', 'year', 'repo', 'model', 'person', 'mode'])
+    expect(cliDimensions()).toEqual(['day', 'week', 'month', 'year', 'repo', 'model', 'person', 'mode', 'engine'])
   })
 
   it('is the same list in the Spend switch, the IPC allow-list and the redactor', () => {

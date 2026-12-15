@@ -974,6 +974,8 @@ var layerRows = []Row{
 	layerRow("profiles.*.secrets.*.file", "false", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.key", "none", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.paths", "none", "settings set", docLayer),
+	layerRow("profiles.*.cache.*.rollover", "month", "settings set", docLayer),
+	layerRow("profiles.*.cache.*.warm", "none", "settings set", docLayer),
 	layerRow("profiles.*.resources.cpu", "4", "settings set", docLayer),
 	layerRow("profiles.*.resources.memory", "8Gi", "settings set", docLayer),
 	layerRow("profiles.*.timeouts.total", "the workflow's own", "settings set", docLayer),
@@ -1496,6 +1498,15 @@ var localRows = []Row{
 	loc("image_catalog.entries.*.source.image", "none", "project", docImages),
 	loc("image_catalog.entries.*.description", "none", "project", docImages),
 	loc("image_catalog.entries.*.default", "false", "project", docImages),
+	// An entry's downloads are the external files its Dockerfile reads, each
+	// pinned by a checksum and mirrored into the project's bucket (R8 of
+	// docs/catalog-downloads-mirror). They are the image policy the services
+	// row below is, and the `project` family is their door: the leaf belongs to
+	// a catalog entry and its path carries a `*`, so the generic write refuses
+	// it and the family is the command that writes it.
+	loc("image_catalog.entries.*.downloads.*.url", "none", "project", docImages),
+	loc("image_catalog.entries.*.downloads.*.sha256", "none", "project", docImages),
+	loc("image_catalog.entries.*.downloads.*.sha512", "none", "project", docImages),
 	// The services an entry's image provides are the same image policy one
 	// step further (D1904): the run starts them before its tests, and the
 	// entry's own list is the only source, so a person reading the row learns

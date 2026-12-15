@@ -858,7 +858,7 @@ describe('the Spend screen constants', () => {
     expect(sourceConstant(go, 'ByPerson')).toBe('"person"')
     expect(sourceConstant(go, 'ByMode')).toBe('"mode"')
 
-    expect(SPEND_DIMENSIONS).toEqual(['day', 'week', 'month', 'year', 'repo', 'model', 'person', 'mode'])
+    expect(SPEND_DIMENSIONS).toEqual(['day', 'week', 'month', 'year', 'repo', 'model', 'person', 'mode', 'engine'])
   })
 
   it('bounds a day series at the CLI\'s own reportMaxDays, on both sides of it', () => {
@@ -2315,7 +2315,7 @@ describe('the caps panel', () => {
 // ---------------------------------------------------------------------------
 
 describe('the breakdown switch', () => {
-  it('draws the eight words and marks the document\'s own', () => {
+  it('draws the nine words and marks the document\'s own', () => {
     const tree = renderSpend(factory, modelOf(), 'light')
     const dims = all(tree, 'spend-dim')
     expect(dims.map((dim) => dim.textContent)).toEqual([
@@ -2327,6 +2327,7 @@ describe('the breakdown switch', () => {
       'model',
       'person',
       'mode',
+      'engine',
     ])
     expect(dims.filter((dim) => dim.getAttribute('data-current') === 'true').map((dim) => dim.textContent)).toEqual([
       'day',

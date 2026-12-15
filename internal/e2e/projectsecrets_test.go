@@ -352,13 +352,6 @@ func (r *psRig) serve(t *testing.T) {
 		ProjectSecrets:  credsvc.RTDBProjectSecrets{DB: client},
 		AuditLog:        slog.NewJSONHandler(io.Discard, nil),
 		Log:             slog.New(slog.NewTextHandler(io.Discard, nil)),
-		// The row's Repo is the CANONICAL repository (projectpolicy.Canonical),
-		// which is what the pairing hands the fence and what ownerName strips
-		// the provider segment off: a slug here is a repository the record's
-		// owner/name patterns can never match.
-		JobAccounts: []credsvc.JobAccount{{
-			Email: psAccount, Slug: psSlug, Repo: psCanonical, Workflow: psWorkflow,
-		}},
 	})
 	if err != nil {
 		t.Fatalf("the workflow-secrets route would not start: %v", err)
@@ -741,7 +734,8 @@ type psVerifier struct{}
 func (psVerifier) Verify(context.Context, credsvc.Request) (credsvc.Identity, error) {
 	return credsvc.Identity{
 		Slug: psSlug, Repo: psCanonical, Run: runID, Project: initRepoProjectName, Job: psJob(),
-		JobAccount: psAccount, JobClass: credsvc.ClassRepository,
+		JobAccount: psAccount, JobClass: credsvc.ClassProfileJob,
+		Workflow: psWorkflow, Purpose: string(identitywire.PurposeCode), ProfileJob: gcp.ProfileJobName("standard", "web-web"),
 	}, nil
 }
 
@@ -764,13 +758,18 @@ func (psVerifier) VerifyBuildCaller(context.Context, string) (string, error) {
 	return "", errPSNoClass
 }
 
-// psPolicy is the service's own reader of the published node, which the
-// workflow-secrets route never asks: its gate is the account's class, the
-// record and the container (workflowsecrets.go). The node the RUN reads is the
-// database's, seeded by seedBackend, and read by the runner's own policy read.
+// psPolicy is the service's own reader of the published node: the profile job
+// the run's claim set names must be one the node maps the repository to. The
+// node the RUN reads is the database's, seeded by seedBackend.
 type psPolicy struct{}
 
-func (psPolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) { return nil, false, nil }
+func (psPolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) {
+	p, found, err := projectpolicy.Decode([]byte(fmt.Sprintf(
+		`{"version":%d,"allow_repos":["*"],"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["bitbucket/acme/sandbox"]}},`+
+			`"image_catalog":{"entries":[{"name":"web-web","default":true,"source":{"kind":"dockerfile","repo":"acme/sandbox","path":".fugaro/web.Dockerfile"}}]}}`,
+		projectpolicy.Version)))
+	return p, found, err
+}
 
 // psKills is the operator's stop switches, both off.
 type psKills struct{}

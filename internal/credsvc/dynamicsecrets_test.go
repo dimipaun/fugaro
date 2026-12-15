@@ -131,7 +131,7 @@ func (f *perSecretSvc) serve(t *testing.T, cands ...creds.Credential) (*httptest
 		Now:      func() time.Time { return f.now },
 	}
 	f.server.forward(ctx, rec, providerCall(t, MessagesPath), sel,
-		Identity{Slug: f.slug, Run: f.run, Job: f.job, JobAccount: testJobSA, JobClass: ClassRepository},
+		Identity{Slug: f.slug, Run: f.run, Job: f.job, JobAccount: testJobSA, JobClass: ClassProfileJob},
 		b, cands, nil)
 	return rec, b
 }

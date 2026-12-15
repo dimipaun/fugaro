@@ -699,6 +699,9 @@ type Profile struct {
 // executableChanges key comparison in internal/cli/config_publish.go, not
 // through this method.
 func (p Profile) HasExecutable() bool {
+	if slices.ContainsFunc(p.Cache, func(c CacheEntry) bool { return c.Warm != "" }) {
+		return true
+	}
 	return p.Commands.Build != "" || p.Commands.Test != "" || p.Commands.Lint != "" || p.Commands.Fix != "" ||
 		p.Commands.Render != "" || p.Commands.Probe != "" ||
 		p.Commands.RerunFailed != nil || len(p.Image.Apt) > 0 || len(p.Image.Setup) > 0 || len(p.Image.Tools) > 0
@@ -1298,13 +1301,7 @@ func validateProfile(p string, pr Profile) []Problem {
 	// judging both.
 	ps = append(ps, validateShards(p+".commands.test", pr.Commands.Shards)...)
 	for i, ce := range pr.Cache {
-		cp := fmt.Sprintf("%s.cache[%d]", p, i)
-		if len(ce.Key) == 0 {
-			add(cp+".key", "must list at least one file")
-		}
-		if len(ce.Paths) == 0 {
-			add(cp+".paths", "must list at least one path")
-		}
+		ps = append(ps, validateCacheEntry(fmt.Sprintf("%s.cache[%d]", p, i), ce)...)
 	}
 	if pr.Resources.CPU < 0 {
 		add(p+".resources.cpu", "must not be negative (0 leaves it unset, filled in from the workflow's own default later)")

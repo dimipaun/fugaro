@@ -2,6 +2,7 @@ package localcfg
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -89,7 +90,9 @@ func TestGateDoesNotStallOnPatternAccount(t *testing.T) {
 // for it at once — and its list is the project_secrets entry the name resolves
 // to (config.ClaudeAccountSecret), which is the block the line has to name.
 func TestDropUnservedProfileAccountsNamesTheBlockPerRef(t *testing.T) {
-	lc, err := Parse([]byte(sample + `claude_accounts:
+	// An account serves every repository the project enrols (D4200), so it is
+	// unserved only while the config enrols none.
+	lc, err := Parse([]byte(strings.Replace(sample, "  acme/web: { provider: github, base_branch: main, workflows: [web] }\n", "", 1) + `claude_accounts:
   team-a: { allow_data_to: [gone/web] }
 project_secrets:
   claude-oauth-token: { allow_data_to: [gone/web] }

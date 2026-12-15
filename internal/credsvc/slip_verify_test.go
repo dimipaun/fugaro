@@ -678,7 +678,7 @@ func servedOwnerOf(t *testing.T, name string) (string, bool) {
 		Now:      func() time.Time { return s.now },
 	}
 	s.server.forward(ctx, rec, providerCall(t, MessagesPath), sel,
-		Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassRepository},
+		Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassProfileJob},
 		b, []creds.Credential{{Name: name, Tier: creds.TierA}}, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the call served the credential in position 1 is answered %d, want 200: %s", rec.Code, rec.Body)

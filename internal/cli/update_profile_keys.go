@@ -3,10 +3,14 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -34,7 +38,11 @@ const (
 	// profileKeysStep is the name the step's own line is reported under.
 	profileKeysStep = "Removing retired policy keys"
 	// profileKeysLine is what a run that removed some says.
-	profileKeysLine = "removed %s from every policy profile: no release reads them any more"
+	profileKeysLine = "removed %s from the published policy: no run reads them"
+	// profileAllowReposLine is what an update says about a profile's own
+	// allow_repos the local config still holds: the key is retired, admission is
+	// the project's allow_repos now, and no update refuses over it.
+	profileAllowReposLine = "profiles.%s.allow_repos no longer limits which repositories the profile serves"
 	// profileKeysWarn is the read's failure: the node still writes the keys.
 	profileKeysWarn = "the policy still writes %s: %s"
 	// profileKeysWriteWarn is the write's failure.
@@ -59,6 +67,10 @@ func (e *initEngine) removeRetiredProfileKeys(ctx context.Context) {
 	if o.doorName() != updateDoor.name || o.planOnly || o.forget || o.printVars {
 		return
 	}
+	// The note about the local config's own allow_repos comes first: it is a
+	// fact of this machine's file and not of the node, so it prints whether or
+	// not there is a node to rewrite, and the update never refuses over it.
+	e.noteProfileAllowRepos()
 	// A project with no shared budget backend has no published node to rewrite:
 	// the node is the database's, and doctor's policy-published check is where
 	// the missing backend is said.
@@ -119,4 +131,35 @@ func (e *initEngine) removeRetiredProfileKeys(ctx context.Context) {
 		return
 	}
 	fmt.Fprintf(r.w, profileKeysLine+"\n", names)
+}
+
+// noteProfileAllowRepos says what the local config's own profiles.<p>.allow_repos
+// is now: retired, because admission is the project's allow_repos and no reader
+// of this release narrows by the profile's list (D4190). It prints one line per
+// profile that still holds the key and never refuses over it — the writer is
+// unchanged, so the key is still what a release behind reads (F16).
+func (e *initEngine) noteProfileAllowRepos() {
+	for _, line := range profileAllowReposLines(e.lc) {
+		e.r.warn(line)
+	}
+}
+
+// profileAllowReposLines is the lines an update says about the local config's
+// own profiles.<p>.allow_repos: one per profile that still holds the key, by
+// name. A profile that mounts bitbucket-token is left out: the decoder still
+// requires its own exact list, so a line telling its operator the key no longer
+// matters would send them to remove a key the next publish refuses to lose.
+func profileAllowReposLines(lc *localcfg.Config) []string {
+	if lc == nil {
+		return nil
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
+		pr := lc.Profiles[name]
+		if !pr.AllowReposWritten() || slices.Contains(pr.Secrets, config.BitbucketSecret) {
+			continue
+		}
+		out = append(out, fmt.Sprintf(profileAllowReposLine, name))
+	}
+	return out
 }

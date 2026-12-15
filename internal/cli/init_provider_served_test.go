@@ -375,16 +375,6 @@ func TestTheRecordFollowsTheRoutingTableChain(t *testing.T) {
 	e2 := rigEngine(t, r2.initRig, &initOptions{yes: true})
 	e2.lc.ModelRouting = admitsAnother
 	assertNoServedFacts(t, "a table that admits no chain of the repository", providerServedDoor(t, e2, cfg, providerServedPolicy(), config.BudgetObserve))
-	// Arm 2b: the bundle's own readiness takes the chain's answer too — the same
-	// repository, whose bundle holds everything a run would ask for, is still
-	// not ready, because no chain of the table serves it.
-	readyNoChain, _, _ := e2.r.credentialsBundleServes(t.Context(),
-		credentialsServiceProbe(e2.lc, switchOutputs()), providerServedPolicy(),
-		providerServedRepo, "", nil, cfg.Git.Provider)
-	if readyNoChain {
-		t.Errorf("the reading answered ready for a repository no chain of the table admits: its served arm is the chain's (infra.CredentialsServiceServesChains), so a repository the table does not serve is never reported ready")
-	}
-
 	// Arm 3: the App key the readiness half needs is absent, so the reading is
 	// not ready and its third answer names what is missing.
 	r3 := providerServedRig(t, "", providerServedProviders,

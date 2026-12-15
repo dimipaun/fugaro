@@ -94,7 +94,7 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 			Project:                 testProject,
 			FirebaseProject:         testFirebase,
 			Audience:                testAudience,
-			JobAccounts:             []string{testJobSA, testOtherSA},
+			GCPProject:              testFirebase,
 			Keys:                    s.keys,
 			JobKeys:                 s.jobKeys,
 			Outcomes:                RTDBOutcomes{DB: s.db},
@@ -377,13 +377,6 @@ func TestIdentityEndToEnd(t *testing.T) {
 		t.Errorf("the line names caller %v, want none: the claim's caller is a job account with no job of its own to report", got)
 	}
 
-	// A copied ticket claimed by ANOTHER of the installation's job accounts is
-	// refused too: the ticket is bound to the account the launch named, and a
-	// job that copies it from the record or from a log proves the wrong job.
-	lines = len(e.lines(t))
-	resp, body = e.claim(t, ticket.Ticket, testOtherNonce, e.asAccount(testOtherSA, false))
-	e.refused(t, lines, resp, body, http.StatusForbidden, identitywire.RefusalIdentityRefused)
-
 	// Another person's ask for that run is refused (R5): the record is the
 	// caller's, and the class that admits the ask is the roster — so the
 	// refusal is the record's and not the roster's.
@@ -454,11 +447,11 @@ func TestIdentityEndToEnd(t *testing.T) {
 		t.Errorf("the device's answer is %+v, want a token and the device it names", device)
 	}
 
-	// Five refusals above owed a line and the issues owed none, so the whole
-	// test leaves exactly five: a path that wrote two or none is a defect here
+	// Four refusals above owed a line and the issues owed none, so the whole
+	// test leaves exactly four: a path that wrote two or none is a defect here
 	// rather than a line an operator reads later.
-	if got := len(e.lines(t)); got != 5 {
-		t.Errorf("the test wrote %d audit lines, want 5 — one per refusal of a verified caller and none for an issue: %v", got, e.lines(t))
+	if got := len(e.lines(t)); got != 4 {
+		t.Errorf("the test wrote %d audit lines, want 4 — one per refusal of a verified caller and none for an issue: %v", got, e.lines(t))
 	}
 }
 

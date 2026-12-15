@@ -4,15 +4,16 @@ package credsvc
 //
 // The three keys an installation's document carries -- job_accounts,
 // shared_job_accounts and review_job_accounts -- are optional from this tree
-// on. This file is the CONTRACT J5d-b14 (the reader,
+// on. This file is the CONTRACT J5d-b14b (the reader,
 // internal/cli/credentials_serve.go) and J5d-b15 (the writer,
 // internal/infra/tfvars.go) are developed against: it holds the service's OWN
-// boundary, where NewServer starts with the three tables empty and the only
-// class Verify then admits is the run identity's own, the profile-job class,
-// whose whole reach is the run's claim set.
+// boundary, where NewServer starts with the tables empty and the only class
+// Verify then admits is the run identity's own, the profile-job class, whose
+// whole reach is the run's claim set. The service holds no per-repository or
+// shared table any more (J5d-b14a2); the review table is b14a3's.
 //
 // The rest of the deployment path is NOT optional in this tree yet, and that is
-// the debt J5d-b14 and J5d-b15 pay rather than something this file pretends
+// the debt J5d-b14b and J5d-b15 pay rather than something this file pretends
 // away:
 //
 //   - deploy/terraform/gcp/roots/installation/variables.tf still declares
@@ -21,19 +22,17 @@ package credsvc
 //     unconditionally, so a document shaped like this fixture fails at plan;
 //   - internal/cli/credentials_serve.go still lists FUGARO_JOB_ACCOUNTS among
 //     its REQUIRED env names, so a deployment that reached the binary without it
-//     would be refused before the service started;
+//     would be refused before the service started (the service ignores its
+//     value);
 //   - internal/infra/tfvars.go still writes job_accounts on every install.
 //
 // J5d-b15's file list names internal/infra/tfvars.go but NOT
 // deploy/terraform/gcp/roots/installation/variables.tf, so whoever takes b15
-// must add variables.tf to it and make job_accounts optional there. An absent
-// key is NOT the empty table yet: FUGARO_JOB_ACCOUNTS is a required env name,
-// and credentialsServiceJobAccounts accepts only a JSON array -- an empty array
-// is the empty table, while an empty value is a decode error
-// (internal/cli/credentials_serve.go). So J5d-b14 must read an absent value as
-// the empty table, not only drop the required-name check. No version gate is
-// needed once it does: the module renders "[]" for an installation with no
-// jobs, which a service already reads as the empty table.
+// must add variables.tf to it and make job_accounts optional there. J5d-b14b
+// must read an absent value as the empty table, not only drop the
+// required-name check. No version gate is needed once it does: the module
+// renders "[]" for an installation with no jobs, which a service already reads
+// as the empty table.
 //
 // The fixture is a document, not a credential: every value in it is a name or
 // an address a deployment would hold, and nothing is secret-shaped.
@@ -122,9 +121,6 @@ func TestServiceStartsWithoutJobTables(t *testing.T) {
 		cfg.FirebaseProject = doc.Service.FirebaseProject
 		cfg.Audience = doc.Service.URL
 		cfg.GCPProject = doc.Project
-		cfg.JobAccounts = nil
-		cfg.SharedJobAccounts = nil
-		cfg.ReviewJobAccounts = nil
 	})
 	config := func() Config {
 		return Config{
@@ -140,20 +136,10 @@ func TestServiceStartsWithoutJobTables(t *testing.T) {
 			Now:      func() time.Time { return f.now },
 		}
 	}
-	srv, err := NewServer(config())
+	_, err = NewServer(config())
 	if err != nil {
 		t.Fatalf("NewServer refused a document that names no job table: %v", err)
 	}
-	if n := len(srv.jobs); n != 0 {
-		t.Errorf("the service holds %d per-repository job rows and the document named none", n)
-	}
-	if n := len(srv.shared); n != 0 {
-		t.Errorf("the service holds %d shared job rows and the document named none", n)
-	}
-	if n := len(srv.review); n != 0 {
-		t.Errorf("the service holds %d review job rows and the document named none", n)
-	}
-
 	// The run identity is admitted as the profile-job class, whose reach is the
 	// run's own claim set and nothing the account holds.
 	profileAccount := ProfileJobAccount(doc.Project)
@@ -173,8 +159,7 @@ func TestServiceStartsWithoutJobTables(t *testing.T) {
 		name    string
 		account string
 	}{
-		{"a per-repository job account", testJobSA},
-		{"a shared project job account", testSharedSA},
+		{"a per-repository job account", "fugaro-job@" + doc.Project + ".iam.gserviceaccount.com"},
 		{"a review job account", testReviewSA},
 	} {
 		t.Run(tc.name+" is refused", func(t *testing.T) {

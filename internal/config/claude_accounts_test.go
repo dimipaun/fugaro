@@ -65,27 +65,6 @@ func TestClaudeAccountBySecret(t *testing.T) {
 	}
 }
 
-func TestAllowedClaudeAccountsExcludesUnlistedRepo(t *testing.T) {
-	accounts := map[string]ClaudeAccount{
-		"acme-personal": {AllowDataTo: []string{"acme/app", "Acme/Sandbox"}}, // case folded
-		"other-team":    {AllowDataTo: []string{"other/repo"}},
-	}
-	got := AllowedClaudeAccounts(accounts, "acme/app")
-	want := []string{"acme-personal", "default"} // sorted, default always present
-	if !equalSorted(got, want) {
-		t.Fatalf("AllowedClaudeAccounts(acme/app) = %v, want %v", got, want)
-	}
-	if got := AllowedClaudeAccounts(accounts, "acme/sandbox"); !equalSorted(got, []string{"acme-personal", "default"}) {
-		t.Fatalf("case-insensitive repo match failed: %v", got)
-	}
-	if got := AllowedClaudeAccounts(accounts, "acme/unrelated"); !equalSorted(got, []string{"default"}) {
-		t.Fatalf("an unlisted repository got a named account: %v", got)
-	}
-	if got := AllowedClaudeAccounts(nil, "acme/app"); !equalSorted(got, []string{"default"}) {
-		t.Fatalf("no claude_accounts configured: %v", got)
-	}
-}
-
 func TestValidateClaudeAccounts(t *testing.T) {
 	bad := map[string]ClaudeAccount{
 		"default": {}, // reserved
@@ -104,24 +83,6 @@ func TestValidateClaudeAccounts(t *testing.T) {
 	}
 	if ps := ValidateClaudeAccounts(map[string]ClaudeAccount{"acme-personal": {AllowDataTo: []string{"acme/app"}}}); len(ps) != 0 {
 		t.Fatalf("a valid block was refused: %+v", ps)
-	}
-}
-
-// TestAllowedClaudeAccountsEmptyOrNullAllowListMeansNone: an account with
-// an empty or absent (null) allow_data_to allows no repository, not every
-// repository. Red if AllowsData/AllowedClaudeAccounts ever treated "no
-// entries" as "all": e.g. `len(a.AllowDataTo) == 0` meaning "unrestricted"
-// instead of "none".
-func TestAllowedClaudeAccountsEmptyOrNullAllowListMeansNone(t *testing.T) {
-	accounts := map[string]ClaudeAccount{
-		"empty-list": {AllowDataTo: []string{}},
-		"null-list":  {AllowDataTo: nil},
-	}
-	if got := AllowedClaudeAccounts(accounts, "acme/app"); !equalSorted(got, []string{"default"}) {
-		t.Fatalf("an empty or null allow_data_to let a repository in: %v", got)
-	}
-	if accounts["empty-list"].AllowsData("acme/app") || accounts["null-list"].AllowsData("acme/app") {
-		t.Fatal("AllowsData(repo) is true for an account with no allow_data_to entries")
 	}
 }
 

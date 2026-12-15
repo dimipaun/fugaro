@@ -341,7 +341,7 @@ func TestRefusalLogNamesTheSecretReadThatFailed(t *testing.T) {
 		Now:      func() time.Time { return s.now },
 	}
 	s.server.forward(ctx, rec, providerCall(t, MessagesPath), sel,
-		Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassRepository},
+		Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassProfileJob},
 		b, []creds.Credential{{Name: name, Tier: creds.TierA}}, nil)
 
 	if rec.Code != StatusUnavailable {

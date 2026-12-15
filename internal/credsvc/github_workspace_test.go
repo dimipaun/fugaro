@@ -34,7 +34,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -154,30 +153,6 @@ func ghWsMintSvc(t *testing.T, repos map[string]string, forge ForgeReader, polic
 func ghWsPolicy(t *testing.T, doc string) *fakePolicy {
 	t.Helper()
 	return &fakePolicy{shared: decodeTestPolicy(t, doc), sharedFound: true}
-}
-
-// twoMemberAuth is the fixture's authenticator with a SECOND member's job
-// service account admitted, which the fixture's own is not (newFixtureWith's
-// account list is one repository's job): a workspace's two members are two jobs
-// of two projects, and the account a call is verified as is what its scope is
-// resolved for.
-func twoMemberAuth(t *testing.T, s *svc) *Authenticator {
-	t.Helper()
-	auth, err := NewAuthenticator(AuthConfig{
-		Project:           testProject,
-		FirebaseProject:   testFirebase,
-		Audience:          testAudience,
-		JobAccounts:       []string{testJobSA, testOtherSA},
-		Keys:              s.keys,
-		JobKeys:           s.jobKeys,
-		Outcomes:          RTDBOutcomes{DB: s.db},
-		SharedJobAccounts: []SharedJobAccount{sharedRow()},
-		Now:               func() time.Time { return s.now },
-	})
-	if err != nil {
-		t.Fatalf("NewAuthenticator: %v", err)
-	}
-	return auth
 }
 
 // TestWorkspaceMintServesOnlyACoveredRepository is WS17's red step: a run of a
@@ -316,39 +291,6 @@ func TestAnotherMembersRepositoryIsRefusedAMint(t *testing.T) {
 		}
 		if n := gh.count(); n != 0 {
 			t.Errorf("GitHub saw %d requests, want none: another member's repository is not one this caller's coverage reaches", n)
-		}
-	})
-
-	t.Run("the other member's own call is served", func(t *testing.T) {
-		// The same workspace, and the call its OTHER member makes: the job
-		// account of that member's job, the run identity of that member's
-		// repository, and the scope a workspace's resolver builds for it — the
-		// table and the coverage that member's own declaration leaves behind.
-		otherSlug := testSlug(t, testOtherRepoPath)
-		s, gh := mintSvc(t, func(sv *svc, cfg *Config) { cfg.Auth = twoMemberAuth(t, sv) })
-		s.server.resolver = ghWsResolver{
-			inner:  installationResolver{s: s.server},
-			repos:  map[string]string{otherSlug: testOtherRepo},
-			forge:  ghWsCovering(testOtherRepo),
-			policy: ghWsPolicy(t, testPolicyDoc()),
-		}
-		other := s.runToken(func(c map[string]any) {
-			c["fs"] = otherSlug
-			c["frp"] = testOtherRepo
-			c["sub"] = "r~" + otherSlug + "~" + s.run
-			c["user_id"] = c["sub"]
-		})
-		otherJob := s.jobToken(func(c map[string]any) { c["email"] = testOtherSA })
-		resp, body := s.mintTokens(t, mintBody(testAppID), other, otherJob, s.job)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the answer is %d, want 200: the other member's own call is the one this workspace serves: %s", resp.StatusCode, body)
-		}
-		if ans := mintAnswer(t, body); ans.Repository != testOtherRepo {
-			t.Errorf("the answer's repository is %q, want the other member's own %q", ans.Repository, testOtherRepo)
-		}
-		lookup, _ := gh.both(t)
-		if want := "/repos/" + testOtherRepoPath + "/installation"; lookup.path != want {
-			t.Errorf("the installation lookup was %s, want %s", lookup.path, want)
 		}
 	})
 }

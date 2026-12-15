@@ -122,6 +122,7 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 	base := ""
 	selection := ""
 	var plans []shardPlan
+	var recBase *string
 
 	switch {
 	case o.Rerun:
@@ -134,6 +135,8 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		}
 		prev, retried = p, p.Failed
 		scope, base = ScopeRetry, p.HeadSHA
+		rb := baseOf(p)
+		recBase = &rb
 		// As in Run: a rerun keeps the scope and the base of the record whose
 		// failures it clears rather than claiming the commit it ran on as what
 		// it measured (D3503).
@@ -144,7 +147,7 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		plans = failedPlans(s, p)
 	case len(o.Pick) > 0:
 		scope = ScopeSince
-		b, err := lastPassingHead(ctx, repo, o.StateDir, sha)
+		b, err := lastPassingHead(ctx, repo, o, sha)
 		if err != nil {
 			return Record{}, err
 		}
@@ -172,7 +175,7 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 			plans = failedPlans(s, p)
 		} else {
 			scope = ScopeSince
-			b, err := lastPassingHead(ctx, repo, o.StateDir, sha)
+			b, err := lastPassingHead(ctx, repo, o, sha)
 			if err != nil {
 				return Record{}, err
 			}
@@ -186,7 +189,11 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		}
 	}
 
-	return executeShards(ctx, o, s, now, env, sha, clean, scope, base, commandBase(base, s.BaseSHA), selection, prev, retried, plans)
+	if recBase == nil {
+		b := commandBase(base, s.BaseSHA)
+		recBase = &b
+	}
+	return executeShards(ctx, o, s, now, env, sha, clean, scope, *recBase, commandBase(base, s.BaseSHA), selection, prev, retried, plans)
 }
 
 // retryAfterFailureSharded is retryAfterFailure for a sharded workflow: the
@@ -339,7 +346,7 @@ func prevShardResult(prev *Record, name string) *ShardResult {
 // A failing shard does not stop the next. A shard that cannot run because the
 // timeout has passed is recorded as skipped. selectBase is what each shard's
 // command is handed (commandBase), while the record keeps base, the base the
-// verify was handed, empty when it measured the whole change (D3503).
+// verify recorded as its own base (D3503).
 func executeShards(ctx context.Context, o Options, s Settings, now func() time.Time, env []string, sha string, clean bool, scope Scope, base, selectBase, selection string, prev *Record, retried []string, plans []shardPlan) (Record, error) {
 	start := now()
 	runCtx, cancel := ctx, context.CancelFunc(func() {})

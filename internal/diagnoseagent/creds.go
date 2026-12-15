@@ -475,21 +475,11 @@ func diagnosisSource(a Accounts) (routing.Source, bool, error) {
 		pluginwire.Printable(a.Model), pluginwire.Printable(entry.Match), chainPhrase(entry.Chain), pluginwire.Printable(a.Model), ownCredentialEnv[0], ownCredentialEnv[1])
 }
 
-// sourceAdmits is D3182's per-repository admission, read here for the one kind
-// a local diagnosis serves from a single credential of the project: the
-// Anthropic key. The comparison is config.ClaudeAccount.AllowsData's own —
-// case-folded over owner/name — and a list that names no repository admits
-// none, which is the fail-closed direction the contract states for an empty
-// admit list.
-//
-// A command with no repository in hand therefore admits nothing, which is the
-// same answer the account path's guard gives for the same reason: an admission
-// that is per repository cannot be checked against a repository there is not.
-func sourceAdmits(src routing.Source, repo string) bool {
-	if repo == "" {
-		return false
-	}
-	return slices.ContainsFunc(src.Admit, func(r string) bool { return strings.EqualFold(r, repo) })
+// sourceAdmits ignores the source's admit list (D4209): the project's
+// allow_repos gates the key in the service. With no repository in hand nothing
+// is admitted, as on the account path.
+func sourceAdmits(_ routing.Source, repo string) bool {
+	return repo != ""
 }
 
 // sourceName is the source as the answer carries it (routing.SourceName): the

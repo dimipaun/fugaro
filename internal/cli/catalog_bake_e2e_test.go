@@ -292,15 +292,14 @@ func newBuildRoute(t *testing.T, imageMap projectpolicy.ImageMap) *buildRoute {
 		// internal/creds' boundary test states: a store this package binds to a
 		// name is a store it can claim through, so a creds store is admitted
 		// here only where it leaves the file, handed to the service.
-		State:       &creds.RTDBStore{DB: client},
-		Kills:       buildRouteKills{},
-		JobAccounts: []credsvc.JobAccount{{Email: buildE2EIdentity, Slug: mustSlug(gitprov.KindGitHub, "acme/app"), Repo: "acme/app"}},
-		Client:      &http.Client{Transport: mintFixtureTransport{base: gh}},
-		Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
-		DB:          client,
-		Probes:      client,
-		Slips:       &creds.RTDBStore{DB: client},
-		AuditLog:    slog.NewJSONHandler(r.audit, nil),
+		State:    &creds.RTDBStore{DB: client},
+		Kills:    buildRouteKills{},
+		Client:   &http.Client{Transport: mintFixtureTransport{base: gh}},
+		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		DB:       client,
+		Probes:   client,
+		Slips:    &creds.RTDBStore{DB: client},
+		AuditLog: slog.NewJSONHandler(r.audit, nil),
 		// BaseURL is the Bitbucket half's — the address a grant points the
 		// build's git at — and this entry's repositories are GitHub's.
 	})

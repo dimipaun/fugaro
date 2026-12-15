@@ -994,7 +994,6 @@
     "paths": [
      "internal/infra/tfvars.go",
      "internal/infra/retirejobs.go",
-     "deploy/terraform/gcp/roots/installation/main.tf",
      "deploy/terraform/gcp/roots/installation/tests/project_job.tftest.hcl"
     ]
    }
@@ -1081,6 +1080,8 @@
      "internal/infra/projectjobs.go",
      "internal/infra/tf/cover.go",
      "deploy/terraform/gcp/modules/project/**",
+     "deploy/terraform/gcp/roots/installation/main.tf",
+     "deploy/terraform/gcp/roots/installation/variables.tf",
      "deploy/terraform/terraform_test.go"
     ]
    }

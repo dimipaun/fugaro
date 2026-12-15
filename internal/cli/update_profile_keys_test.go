@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -205,7 +206,7 @@ func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
 	first := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 	// The precondition: the first update really did publish the key and take it
 	// out, so the node the second update reads is one the retired key has left.
-	if !strings.Contains(first, "from every policy profile") {
+	if !strings.Contains(first, "from the published policy") {
 		t.Fatalf("the first update removed no retired key, so this test may not have run the step it is about:\n%s", first)
 	}
 
@@ -223,7 +224,7 @@ func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
 	if strings.Contains(s, "profiles."+projectpolicy.DefaultProfileName+".claude_accounts") {
 		t.Errorf("the second update plans a policy publish for claude_accounts, a retired key the node is correctly missing, so the run never settles:\n%s", s)
 	}
-	if strings.Contains(s, "from every policy profile") {
+	if strings.Contains(s, "from the published policy") {
 		t.Errorf("the second update removes a retired key the first already took out, so the run did not converge:\n%s", s)
 	}
 }
@@ -252,4 +253,52 @@ func releaseNNodeWithoutProvider(t *testing.T) json.RawMessage {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// profileAllowReposYAML is a local config whose standard profile still writes
+// allow_repos — the state the file of an installation of the release behind is
+// in, and the key D4190 retires.
+const profileAllowReposYAML = "profiles:\n" +
+	"  standard: { provider: github, cpu: 1, memory: 2Gi, timeout_class: 6h, allow_repos: [github/acme/app] }\n"
+
+// TestUpdateSaysProfileAllowReposNoLongerLimits is T2's update half (D4190): a
+// local config that still holds profiles.<p>.allow_repos gets one line saying
+// the key no longer limits which repositories the profile serves, and the
+// update never refuses over it — the key is retired for the reader, and the
+// writer is unchanged so a release behind still reads it (F16).
+func TestUpdateSaysProfileAllowReposNoLongerLimits(t *testing.T) {
+	r := newConvergeRig(t, currentNode())
+	r.appendConfig(t, profileAllowReposYAML)
+	registerInstallation(t, r.initRig)
+	out := convergeOn(t, r, []string{"policy-vs-jobs"})
+
+	if !strings.Contains(out, "profiles.standard.allow_repos no longer limits which repositories the profile serves") {
+		t.Errorf("the update does not say the profile's allow_repos no longer limits what it serves:\n%s", out)
+	}
+}
+
+// TestProfileAllowReposNoteExemptsABitbucketTokenProfile: the one profile whose
+// own exact allow_repos the decoder still requires (F16) gets no line, because
+// it would send its operator to remove a key the next publish refuses to lose.
+func TestProfileAllowReposNoteExemptsABitbucketTokenProfile(t *testing.T) {
+	const head = "version: 1\nname: aurora\ngcp_project: my-project\nregion: us-central1\nruns_bucket: my-runs\n"
+	line := "profiles.standard.allow_repos no longer limits which repositories the profile serves"
+
+	plain, err := localcfg.Parse([]byte(head + profileAllowReposYAML))
+	if err != nil {
+		t.Fatalf("the fixture a profile writes allow_repos in: %v", err)
+	}
+	if got := profileAllowReposLines(plain); !slices.Equal(got, []string{line}) {
+		t.Errorf("profileAllowReposLines = %v, want the one line %q", got, line)
+	}
+
+	bitbucket := head + "profiles:\n" +
+		"  standard: { provider: bitbucket, cpu: 1, memory: 2Gi, timeout_class: 6h, secrets: [bitbucket-token], allow_repos: [bitbucket/workspace-a/repo-a] }\n"
+	lc, err := localcfg.Parse([]byte(bitbucket))
+	if err != nil {
+		t.Fatalf("the fixture a profile mounts the Bitbucket token in: %v", err)
+	}
+	if got := profileAllowReposLines(lc); len(got) != 0 {
+		t.Errorf("profileAllowReposLines = %v, want none: a profile that mounts bitbucket-token must keep its own exact list, so the update says nothing about it", got)
+	}
 }

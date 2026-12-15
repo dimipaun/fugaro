@@ -339,9 +339,7 @@ func mintAnswer(t *testing.T, body []byte) MintResponse {
 // repository, which the caller did not name and could not):
 //
 //   - a run of the repository its job account is bound to mints for it, and
-//     GitHub is asked for exactly that repository;
-//   - a run identity of ANOTHER repository, presented with a job token the
-//     service admits, is refused before GitHub is reached at all.
+//     GitHub is asked for exactly that repository.
 func TestMintForOwnRepositoryOnly(t *testing.T) {
 	t.Run("the run's own repository", func(t *testing.T) {
 		s, gh := mintSvc(t, nil)
@@ -425,59 +423,6 @@ func TestMintForOwnRepositoryOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("another repository's run is refused", func(t *testing.T) {
-		s, gh := mintSvc(t, nil)
-		// The fixture's job account is bound to testRepo; this run identity is
-		// a well-formed run of the other repository — its uid spells its own
-		// slug, so the run token verifies — and the pairing of the two
-		// identities is what refuses it (review finding N1).
-		otherSlug := testSlug(t, testOtherRepoPath)
-		other := s.runToken(func(c map[string]any) {
-			c["fs"] = otherSlug
-			c["frp"] = testOtherRepo
-			c["sub"] = "r~" + otherSlug + "~" + s.run
-			c["user_id"] = c["sub"]
-		})
-		resp, body := s.mintTokens(t, mintBody(testAppID), other, s.jobToken(), s.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: the run is not a run of the job's repository", resp.StatusCode, StatusUnverified)
-		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
-			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-		}
-		if n := gh.count(); n != 0 {
-			t.Errorf("GitHub saw %d requests for a run of another repository, want none", n)
-		}
-		// And the refusal is recorded (C1.13): the binding is asked after the
-		// identity is verified, so the whole identity is known when the call is
-		// refused — the run, the repository the RUN belongs to, the job and the
-		// account — and the line is the mint the run asked for, because that is
-		// the route it called. A mint's line always names the App key, which is
-		// the credential a mint issues from and the only one this endpoint has
-		// (auditMint), whether or not the bundle was read: the name is the
-		// endpoint's, not a value read out of anything.
-		lines := mintAuditLines(t, s)
-		if len(lines) != 1 {
-			t.Fatalf("the refused mint wrote %d audit lines, want exactly 1: %v", len(lines), lines)
-		}
-		line := lines[0]
-		checkAuditShape(t, line)
-		for field, want := range map[string]any{
-			"purpose":    PurposeMint,
-			"credential": config.GitHubAppKeySecret,
-			"status":     ErrorUnverifiedRunIdentity,
-			"run":        s.run,
-			"repository": otherSlug,
-			"job":        s.job,
-			"caller":     testJobSA,
-			"tier":       "",
-		} {
-			if got := line[field]; got != want {
-				t.Errorf("the refused mint's audit line %s = %v, want %q", field, got, want)
-			}
-		}
-	})
-
 }
 
 // TestRepositoryMintKeepsNamingTheAccountsRepository is F3's control, and it is
@@ -497,7 +442,6 @@ func TestMintForOwnRepositoryOnly(t *testing.T) {
 func TestRepositoryMintKeepsNamingTheAccountsRepository(t *testing.T) {
 	otherSlug := testSlug(t, testOtherRepoPath)
 	s, gh := mintSvc(t, func(_ *svc, cfg *Config) {
-		cfg.JobAccounts = []JobAccount{{Email: testJobSA, Slug: otherSlug, Repo: testOtherRepo}}
 	})
 	other := s.runToken(func(c map[string]any) {
 		c["fs"] = otherSlug
@@ -1328,7 +1272,6 @@ func TestMintRefusesARepositoryThatIsNotGitHubs(t *testing.T) {
 	slug := bitbucketSlug(t, testRepoPath)
 	const other = "bitbucket/" + testRepoPath
 	s, gh := mintSvc(t, func(s *svc, cfg *Config) {
-		cfg.JobAccounts = []JobAccount{{Email: testJobSA, Slug: slug, Repo: other}}
 		// The name is the project's own and its policy admits it, so what refuses
 		// the call is this route's forge rule and not the admission.
 		s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(other))
@@ -1393,7 +1336,7 @@ func TestTheAppKeyIsNeverACascadeCandidate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the test's own bundle document is not one the loader accepts: %v", err)
 	}
-	cands, _, _, _, err := s.server.candidates(context.Background(), Identity{Slug: s.slug, JobClass: ClassRepository}, testRepo, s.policy.shared, b)
+	cands, _, _, _, err := s.server.candidates(context.Background(), Identity{Slug: s.slug, JobClass: ClassProfileJob}, testRepo, s.policy.shared, b)
 	if err != nil {
 		t.Fatalf("candidates: %v", err)
 	}
@@ -1534,7 +1477,7 @@ func testClaimSet(repo string, mutate ...func(*identitywire.RunScope)) identityw
 		Forge:    identitywire.ForgeGitHub,
 		Workflow: testWorkflow,
 		Purpose:  identitywire.PurposeCode,
-		Job:      testProfileJob,
+		Job:      gcp.ProfileJobName("standard", testProfileEntry),
 	}
 	for _, m := range mutate {
 		m(&scope)
@@ -1625,7 +1568,6 @@ func TestGitTokenFromClaims(t *testing.T) {
 
 	t.Run("a signed name the project's policy does not admit is refused", func(t *testing.T) {
 		s, gh := mintSvc(t, func(s *svc, cfg *Config) {
-			cfg.JobAccounts = []JobAccount{{Email: testJobSA, Slug: otherSlug, Repo: testOtherRepo}}
 			s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(testRepo))
 		})
 		// A run of the installation's second repository whose project has since

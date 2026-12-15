@@ -52,7 +52,7 @@ import (
 // body.
 //
 // The job's name is computed from the *published policy* — the document the
-// runner matches CLOUD_RUN_JOB against (internal/runner's projectJobCandidates)
+// runner matches CLOUD_RUN_JOB against (internal/runner's profileJobCandidates)
 // — and never from the local config's profiles: a launcher that resolved the
 // profile from anywhere else could launch a job the runner would then refuse
 // to place, halting every run of it. The profile's own provider and the Claude
@@ -265,51 +265,12 @@ func (e *cloudEnv) continuedJob(ctx context.Context, slug string, spec *task.Spe
 }
 
 // projectJobOfRecord is a job name read out of a run's record as this launch's
-// job, when the name is one the published policy computes as a project job: the
-// name exactly as it stands, the profile it belongs to (for messages), and the
-// window that profile's own class gives the budget token.
-//
-// The profile is the published policy's answer (runner.ProjectJobOfPolicy, the
-// computation the runner matches CLOUD_RUN_JOB against), never a name parsed
-// back (R2-5), and the timeout is that profile's own — the same class the job
-// was deployed with (internal/infra's ProjectJobs).
-//
-// ok is false for a name the policy does not compute, and that is a decision,
-// not a fallback: the tuple (slug, workflow, account) of a per-repository job
-// is the backend's to derive from THIS launch's own spec, so a recorded name
-// that is not a project job is not this launch's job to reuse. Handing it to
-// the shared path would run it on a job this installation was never asked for
-// (a name the platform's list does not hold, or the previous account's job where
-// this launch names another): the token's window would be the platform's
-// default rather than the job's own class, and the account axis the launch
-// derives would be pinned to the run being continued. A profile job's name is
-// one of those, and deliberately so: what names it is the project's mapping of
-// a workflow to a catalog entry, which is the document's answer rather than
-// this record's, so a run continued onto one is decided from the document as a
-// first run is. A policy that is not
-// published, or cannot be read, leaves every name uncomputed, so a continuation
-// on such an installation decides from the document as main does — the shared
-// path is entered on a computed name, never on a guess (spec.md §8, §12).
+// job. No recorded name is one any more: the runner places a run on a profile
+// job only (J5d-b13), and what names a profile job is the project's mapping of
+// a workflow to a catalog entry, the document's answer rather than the
+// record's, so a continuation is decided from the document as a first run is.
 func (e *cloudEnv) projectJobOfRecord(ctx context.Context, job string) (*launchProjectJob, bool, error) {
-	p, found, err := e.policy.read(ctx, e.lc)
-	if err != nil {
-		return nil, false, policyReadErr(err)
-	}
-	if !found || p == nil {
-		return nil, false, nil
-	}
-	profile, provider, account, ok := runner.ProjectJobOfPolicy(p, job)
-	if !ok {
-		return nil, false, nil
-	}
-	// The class is read with the retired keys at their read defaults
-	// (config.JobProfile.WithRetiredDefaults, what ProfileFor applies to every
-	// profile it hands over): a node published once timeout_class leaves carries
-	// none here, and reading "" as the class would give the continuation's token
-	// the platform's default window instead of the job's own.
-	timeout, _ := config.ParseDuration(p.Profiles[profile].JobProfile.WithRetiredDefaults().TimeoutClass)
-	return &launchProjectJob{Name: job, Profile: profile, Provider: provider, Account: account,
-		Timeout: timeout + backend.TaskTimeoutSlack}, true, nil
+	return nil, false, nil
 }
 
 // launchProjectJobFor resolves the profile job spec runs on, or refuses the
@@ -696,7 +657,7 @@ func noDefaultJobImageRefusal(repo, workflow, canonical string, named bool) erro
 // job as a project job).
 //
 // The document it is computed from is the *published policy*, which is the one
-// internal/runner matches CLOUD_RUN_JOB against (runner.ProjectJobOfPolicy is
+// internal/runner matches CLOUD_RUN_JOB against (runner.ProfileJobOfPolicy is
 // that same function, so a reader and the runner cannot disagree), and not the
 // local config's profiles: a launcher's shared config drops them, and the jobs
 // were deployed from the policy in any case.
@@ -724,22 +685,10 @@ func newProjectJobIndex(ctx context.Context, db *rtdb.Client) *projectJobIndex {
 	return &projectJobIndex{p: p}
 }
 
-// ref is job as a watch row's job: the name, and the triple it was computed
-// from when the published policy defines it. A job the policy does not define
-// — a per-repository job, one of another installation, one a policy no longer
-// describes — keeps its name and nothing else, rather than a triple guessed
-// from its shape.
+// ref is job as a watch row's job: the name and nothing else, since a profile
+// job's name carries no provider and no account to put on the row.
 func (i *projectJobIndex) ref(job string) watch.JobRef {
-	ref := watch.JobRef{Job: job}
-	if i == nil || i.err != nil || i.p == nil {
-		return ref
-	}
-	profile, provider, account, ok := runner.ProjectJobOfPolicy(i.p, job)
-	if !ok {
-		return ref
-	}
-	ref.Profile, ref.Provider, ref.Account = profile, provider, account
-	return ref
+	return watch.JobRef{Job: job}
 }
 
 // repoProvider is repo's git provider kind as repoSlug resolves it: the local
@@ -1525,23 +1474,16 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, to
 	if err != nil {
 		return err
 	}
-	secret := config.ClaudeAccountSecret(tokenAccount)
-	source := "claude_accounts." + tokenAccount + ".allow_data_to"
-	if tokenAccount == config.DefaultClaudeAccount {
-		source = "project_secrets." + secret + ".allow_data_to"
-	}
-	held := fmt.Sprintf("this launch would run %s as the Claude account %q: the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) is held by every run of the profile %q's job, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_data_to — the list of repositories the token may be used by — is what bounds them",
-		canonical, tokenAccount, secret, profile, tokenAccount)
 	acct, ok := p.Accounts[tokenAccount]
 	if !ok {
-		return userErr("%s. The published policy has no accounts.%s entry, so there is no such list and nothing bounds which repositories may use the token this job holds. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. The project's owner publishes the block with `fugaro project policy publish`, from a local config whose profiles.%s.claude_accounts names the account",
-			held, tokenAccount, profile)
+		return userErr("profile %q: account %q is unpublished; run `fugaro project policy publish`; nothing was launched",
+			profile, tokenAccount)
 	}
 	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 		return nil
 	}
-	return userErr("%s. This repository is not on the account's allow_data_to: accounts.%s.allow_data_to is %s, and %s is not one of them. The block is derived at publish from %s in the project's local config, so the fix is the project's owner's: add this repository there and publish the policy again, or run it on a profile whose account covers it. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
-		held, tokenAccount, strings.Join(acct.Reach(), ", "), canonical, source)
+	return userErr("%s: not reached by %q; run `fugaro project repos add` or add a literal-owner allow_repos; nothing was launched",
+		canonical, tokenAccount)
 }
 
 // projectJobAgentAuth resolved the credential a launch on a shared project job

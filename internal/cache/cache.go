@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"cloud.google.com/go/storage"
@@ -19,6 +21,9 @@ import (
 type Store struct {
 	Bucket         *blobx.Bucket
 	Slug, Workflow string
+	// Entry is the entry ID the archives live under (T3, R1); empty keeps
+	// today's name, <root><slug>/<workflow>/<key>.tar.zst.
+	Entry string
 	// Root is the object root the archives live under; empty means "cache/".
 	// A run on its own storage token reaches only another root.
 	Root     string
@@ -30,12 +35,28 @@ type Store struct {
 	Warn func(msg string, args ...any)
 }
 
-// ObjectKey is where key's archive lives in this store.
+// Object is where key's archive lives in this store: with Entry set,
+// <root><slug>/<workflow>/<entry>/<key>.tar.zst; otherwise today's name.
+func (s *Store) Object(key string) string {
+	return s.prefix() + key + ".tar.zst"
+}
+
+// ObjectKey is Object with no entry, for callers that hold no entry ID.
 func (s *Store) ObjectKey(key string) string {
-	if s.Root == "" {
-		return ObjectKey(s.Slug, s.Workflow, key)
+	return s.Object(key)
+}
+
+// prefix is the object prefix this store's archives share, ending in "/".
+func (s *Store) prefix() string {
+	root := s.Root
+	if root == "" {
+		root = "cache/"
 	}
-	return s.Root + s.Slug + "/" + s.Workflow + "/" + key + ".tar.zst"
+	base := root + s.Slug + "/" + s.Workflow + "/"
+	if s.Entry != "" {
+		base += s.Entry + "/"
+	}
+	return base
 }
 
 func (s *Store) max() int64 {
@@ -65,7 +86,7 @@ func (s *Store) Restore(ctx context.Context, key string, roots []string) (bool, 
 			return false, err
 		}
 	}
-	obj := s.ObjectKey(key)
+	obj := s.Object(key)
 	r, err := s.Bucket.NewReader(ctx, obj, nil)
 	if gcerrors.Code(err) == gcerrors.NotFound {
 		return false, nil
@@ -85,6 +106,64 @@ func (s *Store) Restore(ctx context.Context, key string, roots []string) (bool, 
 	}
 	_ = s.Bucket.Touch(ctx, obj, nowFunc()) // best effort: keeps a used cache past the lifecycle rule
 	return true, nil
+}
+
+// RestoreNewest lists the entry's archives and restores the one created
+// last, returning its key (R1, D3972). An empty listing is a miss, and a
+// corrupt archive is discarded as Restore does today.
+//
+// The entry must be set: with none there is no prefix to list, and a
+// fallback across entries is what R1 forbids, so it is a miss.
+func (s *Store) RestoreNewest(ctx context.Context, roots []string) (string, bool, error) {
+	if s.Entry == "" {
+		return "", false, nil
+	}
+	for _, r := range roots {
+		if err := refuseLinkedRoot(r); err != nil {
+			return "", false, err
+		}
+	}
+	prefix := s.prefix()
+	var newest string
+	var newestAt time.Time
+	iter := s.Bucket.List(&blob.ListOptions{Prefix: prefix})
+	for {
+		o, err := iter.Next(ctx)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return "", false, err
+		}
+		if o.IsDir {
+			continue
+		}
+		if at := objectCreated(o); newest == "" || at.After(newestAt) {
+			newest, newestAt = o.Key, at
+		}
+	}
+	if newest == "" {
+		return "", false, nil
+	}
+	key := strings.TrimSuffix(strings.TrimPrefix(newest, prefix), ".tar.zst")
+	hit, err := s.Restore(ctx, key, roots)
+	if err != nil {
+		return "", false, err
+	}
+	return key, hit, nil
+}
+
+// objectCreated reads a listed archive's creation time. On GCS that is
+// storage.ObjectAttrs.Created, read through ListObject.As; ModTime would be
+// the time Touch last stamped it, so the archive restored last would win for
+// ever (F3). Off GCS there is no creation time and Touch is a no-op, so the
+// package's tests replace this through export_test.go.
+var objectCreated = func(o *blob.ListObject) time.Time {
+	var attrs storage.ObjectAttrs
+	if o.As(&attrs) {
+		return attrs.Created
+	}
+	return o.ModTime
 }
 
 // discard deletes obj if it is still the object r read. On GCS that is a
@@ -129,7 +208,7 @@ func (s *Store) Save(ctx context.Context, key string, roots []string) (bool, err
 			return false, err
 		}
 	}
-	obj := s.ObjectKey(key)
+	obj := s.Object(key)
 	if ok, err := s.Bucket.Exists(ctx, obj); err != nil || ok {
 		return false, err
 	}

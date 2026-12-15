@@ -348,6 +348,10 @@ func TestDisplayNamesAndConditions(t *testing.T) {
 		{CatalogRepositoryRecordsCondition("b", "acme-app-0123456789abcdef"),
 			`resource.name.startsWith("projects/_/buckets/b/objects/builds/acme-app-0123456789abcdef/catalog/")`},
 		{CatalogRepositoryRecordsConditionTitle("acme-app-0123456789abcdef"), "fugaro-catalog-records-acme-app-0123456789abcdef"},
+		// The downloads mirror's condition (R3, D4072): one prefix, the same
+		// builder as the definitions' read and the records' write.
+		{MirrorCondition("b"), `resource.name.startsWith("projects/_/buckets/b/objects/mirror/")`},
+		{MirrorConditionTitle("fugaro-build-identity"), "fugaro-mirror-fugaro-build-identity"},
 		// The title prefixes the plan reader matches on (internal/infra/tf) are
 		// these, and a project job's title must not read as a per-repository
 		// job's: the prefix of one is not a prefix of the other's titles.
@@ -356,6 +360,7 @@ func TestDisplayNamesAndConditions(t *testing.T) {
 		{ProjectTokenBucketConditionTitlePrefix, "fugaro-project-tokens-"},
 		{CatalogReadConditionTitlePrefix, "fugaro-catalog-read-"},
 		{CatalogRepositoryRecordsConditionTitlePrefix, "fugaro-catalog-records-"},
+		{MirrorConditionTitlePrefix, "fugaro-mirror-"},
 	} {
 		if c.got != c.want {
 			t.Errorf("got %q, want %q", c.got, c.want)
@@ -418,6 +423,57 @@ func TestCatalogRecordsConditionIsOnePrefix(t *testing.T) {
 		if strings.Contains(cond, def) {
 			t.Fatalf("CatalogRecordsCondition names the definition object %q: %q", def, cond)
 		}
+	}
+}
+
+// TestMirrorCondition: the downloads mirror's grant names exactly one prefix,
+// mirror/, with no slug and nothing wider — not the catalog's own area, which
+// holds the definitions and the records, and not the bucket (R3, D4072). One
+// clause rather than an OR, so nothing about the condition follows the entries
+// that name the copies: a copy is keyed by the digest of its own bytes.
+//
+// It is also the property R3 rests on: the bytes carry no objectUser and no
+// delete, and the two roles bound under it are objectViewer and objectCreator
+// — the create-without-delete pair the mirror is trusted to be, where a
+// write that could overwrite a copy another build is reading would need the
+// delete permission this condition's grants do not have.
+func TestMirrorCondition(t *testing.T) {
+	const bucket = "fugaro-runs-proj-1234"
+	cond := MirrorCondition(bucket)
+	want := projectBucketPrefixClause(bucket, MirrorBucketPrefix)
+	if cond != want {
+		t.Fatalf("MirrorCondition = %q, want %q", cond, want)
+	}
+	if n := strings.Count(cond, "resource.name.startsWith("); n != 1 {
+		t.Fatalf("MirrorCondition has %d startsWith clauses, want exactly one: %q", n, cond)
+	}
+	if !strings.Contains(cond, "/objects/"+MirrorBucketPrefix+"/") {
+		t.Fatalf("MirrorCondition does not name the mirror prefix %s/: %q", MirrorBucketPrefix, cond)
+	}
+	// The catalog's own area is a different condition, and neither is a prefix
+	// of the other: a grant under the wrong one is a different reach.
+	if cond == CatalogReadCondition(bucket) || cond == CatalogRecordsCondition(bucket) {
+		t.Fatalf("MirrorCondition is the catalog's own condition: %q", cond)
+	}
+	slug, err := task.Slug("github", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(cond, slug) {
+		t.Fatalf("MirrorCondition names the repository %s: %q", slug, cond)
+	}
+	for _, wider := range []string{"objects/builds/", `objects/")`, "builds/catalog"} {
+		if strings.Contains(cond, wider) {
+			t.Fatalf("MirrorCondition reaches %q, which is not the mirror: %q", wider, cond)
+		}
+	}
+	// The title is the one internal/infra/tf recognises, and a title built
+	// with it is not a title built with the catalog read's prefix: the plan
+	// reader tells the two grants apart by the prefix alone.
+	id := "fugaro-build-identity"
+	if got, other := MirrorConditionTitle(id), CatalogReadConditionTitle(id); got == other ||
+		strings.HasPrefix(got, CatalogReadConditionTitlePrefix) || strings.HasPrefix(other, MirrorConditionTitlePrefix) {
+		t.Errorf("the mirror and catalog-read titles are not told apart: %q vs %q", got, other)
 	}
 }
 

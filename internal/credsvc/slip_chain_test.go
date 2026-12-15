@@ -111,7 +111,7 @@ func slipChainSvc(t *testing.T, pools ...config.Pool) *slips {
 			Project:                 testProject,
 			FirebaseProject:         testFirebase,
 			Audience:                testAudience,
-			JobAccounts:             []string{testJobSA, testSiblingSA},
+			GCPProject:              testFirebase,
 			Keys:                    s.keys,
 			JobKeys:                 s.jobKeys,
 			Outcomes:                RTDBOutcomes{DB: s.db},
@@ -124,7 +124,6 @@ func slipChainSvc(t *testing.T, pools ...config.Pool) *slips {
 			t.Fatalf("the fixture's three classes cannot be configured: %v", err)
 		}
 		cfg.Auth, s.auth = auth, auth
-		cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{Email: testSiblingSA, Slug: s.slug, Repo: testRepo})
 		s.policy.shared = decodeTestPolicy(t, poolPolicyDoc(t, pools...))
 	})
 	return &slips{svc: s, db: db, store: store}

@@ -541,6 +541,11 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// the mode it sets ranks above what the file resolves to, so the fixture is the
 	// ordinary write and not the sensitive one, and the sentence naming the key is
 	// the proof the run got past the vocabulary and the file.
+	// The three engine writers go through rigor set's write path, so each is
+	// driven to its own write over a layer file that carries a catalog.
+	"fugaro engines set": {args: []string{"lean", "--craft", "coder=vendor/model-a"}, reaches: "set the engine", seed: closedStdinEnginesSeed},
+	"fugaro engines use": {args: []string{"fast"}, reaches: "the default in", seed: closedStdinEnginesSeed},
+	"fugaro engines rm":  {args: []string{"fast"}, reaches: "remove the engine", seed: closedStdinEnginesSeed},
 	"fugaro rigor set": {
 		args:    []string{"critical"},
 		reaches: "set defaults.rigor.default to critical in",
@@ -659,8 +664,8 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro credentials serve": "refuses without FUGARO_PROJECT in its own environment",
 	"fugaro creds":             "is a name for set and ls: a bare run prints its own usage and returns",
 	"fugaro creds ls":          "prints the no-project-config refusal",
+	"fugaro engines list":      "reads the published policy node, which this world has none of, and prints that no engines are defined",
 	"fugaro doctor":            "runs its whole check and reports what this world lacks",
-	"fugaro engines list":      "prints the no-project-config refusal",
 	"fugaro graph":             "refuses: the edition is not in this build",
 	"fugaro image allow ls":    "prints the no-project-config refusal",
 	"fugaro image build":       "refuses before the build: the budget database a build's lease is taken from is not in this world",
@@ -1106,6 +1111,13 @@ func closedStdinCraftSeed(t *testing.T, f *budgetFixture) {
 func closedStdinRigorLayerSeed(t *testing.T, _ *budgetFixture) {
 	t.Helper()
 	settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  rigor:\n    default: pro\n")
+}
+
+// closedStdinEnginesSeed gives the engine writers a layer file with one engine
+// and no pick, so the set adds one, the use picks one and the rm drops one.
+func closedStdinEnginesSeed(t *testing.T, _ *budgetFixture) {
+	t.Helper()
+	settingsManagedLayerFile(t, minimalAnchored+"defaults:\n  engines:\n    fast:\n      crafts:\n        coder:\n          model: vendor/model-a\n")
 }
 
 // closedStdinSecurityLayerSeed gives the world the file `fugaro rigor security`

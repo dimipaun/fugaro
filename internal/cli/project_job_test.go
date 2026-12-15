@@ -989,15 +989,7 @@ func TestProjectJobOAuthRefusedRepoNotAllowed(t *testing.T) {
 	if err == nil {
 		t.Fatal("a launch onto the job of an account whose list does not cover this repository was admitted")
 	}
-	for _, want := range []string{
-		"acme-personal",                        // the account whose token the job holds
-		"claude-oauth-token-acme-personal",     // the token itself
-		"accounts.acme-personal.allow_data_to", // the rule that refused it
-		"github/acme/other",                    // the list as published
-		"github/acme/app",                      // the repository that is not on it
-		"standard",                             // the profile, and so the job
-		"no claim was taken",                   // and that nothing was launched
-	} {
+	for _, want := range []string{"acme-personal", "github/acme/app", "repos add", "nothing was launched"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
@@ -1046,15 +1038,7 @@ func TestProjectJobNonOAuthRefusedWhereTheJobTokenIsNotAllowed(t *testing.T) {
 		if err == nil {
 			t.Fatalf("a launch whose agent.auth is %q was admitted as the account %q onto the no-account job, which holds the default account's token for a repository its list does not cover", auth, got)
 		}
-		for _, want := range []string{
-			config.DefaultClaudeAccount,                                  // the account whose token the job holds
-			config.ClaudeAccountSecret(config.DefaultClaudeAccount),      // the token itself
-			"accounts." + config.DefaultClaudeAccount + ".allow_data_to", // the rule that refused it
-			"github/acme/other",                                          // the list as published
-			"github/acme/app",                                            // the repository that is not on it
-			"project_secrets." + config.ClaudeAccountSecret(config.DefaultClaudeAccount) + ".allow_data_to", // where the default account's list is derived from
-			"no claim was taken", // and that nothing was launched
-		} {
+		for _, want := range []string{config.DefaultClaudeAccount, "github/acme/app", "repos add", "nothing was launched"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal of an agent.auth %q launch does not name %q: %v", auth, want, err)
 			}
@@ -1188,7 +1172,7 @@ func newProjectJobSentinelFixtureMode(t *testing.T, mode string) *projectJobFixt
 //   - the deployer builds a coding job whose account segment is the sentinel,
 //     mounting nothing on it (internal/infra's ProjectJobs);
 //   - the runner resolves that job's name back to the sentinel
-//     (runner.ProjectJobOfPolicy), which is what its pairing test compares
+//     (the runner's job placement), which is what its pairing test compares
 //     spec.oauth_token against.
 //
 // Mutation (run, restore): place the sentinel on the profile's no-account job
@@ -1233,13 +1217,6 @@ func TestProjectJobSentinelResolvesToTheJobItDeploys(t *testing.T) {
 		t.Errorf("the sentinel's job holds the token of %q (%v): the key's job holds no Claude token at all, and a job that did would be one an OAuth run could be placed on", tokenAccount, serves)
 	}
 
-	// And the runner's half: the coding job's name resolves back to the sentinel
-	// over the published policy, which is the value its pairing test compares the
-	// task's own oauth_token against (internal/runner's pairingNamesTheProjectsKey).
-	profile, provider, back, ok := runner.ProjectJobOfPolicy(p, job)
-	if !ok || profile != "standard" || provider != "github" || back != config.AnthropicKeyAccount {
-		t.Errorf("ProjectJobOfPolicy(%s) = (%s, %s, %q, %v), want (standard, github, %q, true): the runner pairs no run onto this job otherwise", job, profile, provider, back, ok, config.AnthropicKeyAccount)
-	}
 }
 
 // projectJobSentinelMixConfig is the sentinel's fixture with a mix declared:
@@ -1369,13 +1346,6 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 		t.Fatalf("the launch's account axis = %q, want %q", account, config.ProviderKeyAccount)
 	}
 
-	// And the runner's half: the job's name resolves back to the value over the
-	// published policy, which is the name its pairing test compares the task's
-	// own oauth_token against.
-	profile, provider, back, ok := runner.ProjectJobOfPolicy(p, job)
-	if !ok || profile != "standard" || provider != "github" || back != config.ProviderKeyAccount {
-		t.Errorf("ProjectJobOfPolicy(%s) = (%s, %s, %q, %v), want (standard, github, %q, true)", job, profile, provider, back, ok, config.ProviderKeyAccount)
-	}
 }
 
 // projectJobReservedTokenPolicy is the node an owner can write by hand (the

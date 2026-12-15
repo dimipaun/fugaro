@@ -580,8 +580,8 @@ func TestUpdatePublishesModelRouting(t *testing.T) {
 		entry.Chain[0].Kind != routing.KindPool || entry.Chain[0].Pool != "acme-pool" {
 		t.Errorf("the first entry = %+v, want the pool the config names", entry)
 	}
-	if got := p.ModelRouting.Entries[1].Chain[0].Admit; !slices.Equal(got, []string{"github/acme/app"}) {
-		t.Errorf("the second entry's admit list = %v, want the repositories the config admits: the admissions travel on the entry's own source (D3182)", got)
+	if got := p.ModelRouting.Entries[1].Chain[0].Admit; !slices.Equal(got, []string{"bitbucket/acme/other", "github/acme/app"}) {
+		t.Errorf("the second entry's admit list = %v, want the project's allow_repos, for readers that still gate on the entry", got)
 	}
 
 	if len(p.ModelRouting.Pools) != 1 {

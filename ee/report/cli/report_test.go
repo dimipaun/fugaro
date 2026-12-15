@@ -1102,3 +1102,40 @@ func shadowNote(t *testing.T, warnings []string) string {
 	t.Fatalf("the report carries no shadow-spend note (D568): %v", warnings)
 	return ""
 }
+
+// TestReportByEngineGroupsRuns: a run's engine is its record's engine block,
+// and a run without one is in the none row.
+func TestReportByEngineGroupsRuns(t *testing.T) {
+	f := newReportFixture(t)
+	seedModeRun(t, f.cloudFixture, appSlug, "20261015-120000-aaaa", "", runstore.NewCost(1.50, 0, runstore.BasisAPIList))
+	seedModeRun(t, f.cloudFixture, appSlug, "20261016-120000-bbbb", "", runstore.NewCost(2.00, 0, runstore.BasisAPIList))
+	seedEngine(t, f.cloudFixture, appSlug, "20261015-120000-aaaa", "alpha")
+
+	o := f.json(t, "--by", "engine", "--since", "2026-10-01")
+	by := modeRows(t, o)
+	if a := by["alpha"]; a.model != "1.500000" || a.runs != "1" {
+		t.Fatalf("alpha %+v", by)
+	}
+	if n := by["none"]; n.model != "2.000000" || n.runs != "1" {
+		t.Fatalf("none %+v", by)
+	}
+}
+
+func seedEngine(t *testing.T, f *cloudFixture, slug, id, name string) {
+	t.Helper()
+	ctx := context.Background()
+	b, err := blob.OpenBucket(ctx, f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	run := runstore.Open(b, slug, id)
+	rec, err := run.ReadRecord(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Engine = &runstore.EngineRecord{Name: name}
+	if err := run.WriteRecord(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+}

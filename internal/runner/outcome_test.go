@@ -1189,7 +1189,7 @@ func TestASinceRecordDoesNotMakeAPullRequestReady(t *testing.T) {
 		ready  bool
 		reason string
 	}{
-		{"a since record does not make the pull request ready", verify.ScopeSince, false, ReasonNoVerifiedTest},
+		{"a since record with no base_sha does not make the pull request ready", verify.ScopeSince, false, ReasonNoVerifiedTest},
 		{"the run's own final verify does", verify.ScopeRun, true, ""},
 		{"a retry stands for the whole change", verify.ScopeRetry, true, ""},
 		{"a record with no scope keeps today's meaning", "", true, ""},
@@ -1225,14 +1225,14 @@ func TestVerifyFailedRecordIsNotVerified(t *testing.T) {
 	if dec.Ready || dec.Reason != ReasonNoVerifiedTest {
 		t.Fatalf("Decide = ready %v, reason %q; want the draft a failed-scope record leaves", dec.Ready, dec.Reason)
 	}
-	if got := latestVerifiedTest([]verify.Record{failed}, "abc"); got != nil {
+	if got := latestVerifiedTest([]verify.Record{failed}, "abc", chainFrozen); got != nil {
 		t.Fatalf("latestVerifiedTest = %+v, want no verified test for a failed-scope record", got)
 	}
 	whole := verify.Record{
 		Kind: verify.KindTest, Scope: verify.ScopeRun, HeadSHA: "abc",
 		CleanTree: true, Passed: true, Tests: 3,
 	}
-	if got := latestVerifiedTest([]verify.Record{failed, whole}, "abc"); got == nil || got.Scope != verify.ScopeRun {
+	if got := latestVerifiedTest([]verify.Record{failed, whole}, "abc", chainFrozen); got == nil || got.Scope != verify.ScopeRun {
 		t.Fatalf("latestVerifiedTest = %+v, want the whole-run record beside the failed one", got)
 	}
 }
@@ -1240,8 +1240,9 @@ func TestVerifyFailedRecordIsNotVerified(t *testing.T) {
 // The two commits the chain cases read: the commit the whole change was
 // verified on, and the one the run ships, measured since it.
 const (
-	chainA = "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"
-	chainB = "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222"
+	chainA      = "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"
+	chainB      = "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222"
+	chainFrozen = "ffff0000ffff0000ffff0000ffff0000ffff0000"
 )
 
 // chainBase is a record's base_sha: the commit it measured from. nil is a
@@ -1267,18 +1268,18 @@ func chainRecord(n int, scope verify.Scope, head string, base *string, passed bo
 // because nothing had passed before it, which is the whole change; #2 kept that
 // base and its scope, so the pair is the chain's end.
 func TestAChainOfPassingRecordsVerifiesTheCommit(t *testing.T) {
-	rerun := chainRecord(2, verify.ScopeSince, chainA, chainBase(""), true)
+	rerun := chainRecord(2, verify.ScopeSince, chainA, chainBase(chainFrozen), true)
 	rerun.Rerun, rerun.Retried, rerun.Selection = true, []string{"pkg.Suite.beta"}, "the tests that failed"
 	records := []verify.Record{
-		chainRecord(1, verify.ScopeSince, chainA, chainBase(""), false),
+		chainRecord(1, verify.ScopeSince, chainA, chainBase(chainFrozen), false),
 		rerun,
 		chainRecord(3, verify.ScopeSince, chainB, chainBase(chainA), true),
 	}
 
-	if got := latestVerifiedTest(records, chainB); got == nil || got.N != 3 {
+	if got := latestVerifiedTest(records, chainB, chainFrozen); got == nil || got.N != 3 {
 		t.Fatalf("latestVerifiedTest = %+v, want #3, the chain's head on %s", got, chainB)
 	}
-	chain := verifiedChainOn(records, chainB)
+	chain := verifiedChainOn(records, chainB, chainFrozen)
 	if chain == nil {
 		t.Fatalf("the run's last verify would run: want the chain #3 (%s) → #2 (%s) to stand for it", chainB, chainA)
 	}
@@ -1286,7 +1287,7 @@ func TestAChainOfPassingRecordsVerifiesTheCommit(t *testing.T) {
 		t.Fatalf("the chain it trusted = %s, want #3 on %s and #2 on %s", chainText(chain), chainB, chainA)
 	}
 	ship := &runstore.ReviewSummary{Round: 1, Verdict: "ship"}
-	dec := Decide(records, chainB, ship, FindingsPolicy{}, nil, HandBack{}, false, false)
+	dec := Decide(records, chainB, ship, FindingsPolicy{FrozenBase: chainFrozen}, nil, HandBack{}, false, false)
 	if !dec.Ready || dec.Reason != "" {
 		t.Fatalf("Decide = ready %v, reason %q; want the ready a verified commit leaves", dec.Ready, dec.Reason)
 	}
@@ -1299,13 +1300,13 @@ func TestAChainOfPassingRecordsVerifiesTheCommit(t *testing.T) {
 // commit alone that would have been enough.
 func TestAChainWithAFailedLinkRunsTheFinalVerify(t *testing.T) {
 	records := []verify.Record{
-		chainRecord(1, verify.ScopeSince, chainA, chainBase(""), false),
+		chainRecord(1, verify.ScopeSince, chainA, chainBase(chainFrozen), false),
 		chainRecord(3, verify.ScopeSince, chainB, chainBase(chainA), true),
 	}
-	if got := latestVerifiedTest(records, chainB); got != nil {
+	if got := latestVerifiedTest(records, chainB, chainFrozen); got != nil {
 		t.Fatalf("latestVerifiedTest = %+v, want none: the record at %s did not pass", got, chainA)
 	}
-	if got := verifiedChainOn(records, chainB); got != nil {
+	if got := verifiedChainOn(records, chainB, chainFrozen); got != nil {
 		t.Fatalf("the chain = %s, want none: a failed link verifies nothing", chainText(got))
 	}
 }
@@ -1318,14 +1319,14 @@ func TestAChainWithAFailedLinkRunsTheFinalVerify(t *testing.T) {
 func TestAChainAcrossScopeFiltersRunsTheFinalVerify(t *testing.T) {
 	head := chainRecord(3, verify.ScopeSince, chainB, chainBase(chainA), true)
 	head.ScopeFilter = "-run 'TestCli' in ./internal/cli"
-	base := chainRecord(2, verify.ScopeSince, chainA, chainBase(""), true)
+	base := chainRecord(2, verify.ScopeSince, chainA, chainBase(chainFrozen), true)
 	records := []verify.Record{base, head}
 
-	if got := verifiedChainOn(records, chainB); got != nil {
+	if got := verifiedChainOn(records, chainB, chainFrozen); got != nil {
 		t.Fatalf("the chain = %s, want none: the two verifies were scoped differently", chainText(got))
 	}
 	records[1].ScopeFilter = records[0].ScopeFilter
-	if got := verifiedChainOn(records, chainB); got == nil {
+	if got := verifiedChainOn(records, chainB, chainFrozen); got == nil {
 		t.Fatal("the chain = none with one scope filter throughout, want the two records to chain")
 	}
 }
@@ -1333,7 +1334,7 @@ func TestAChainAcrossScopeFiltersRunsTheFinalVerify(t *testing.T) {
 // TestARecordWithoutBaseSHABreaksTheChain: a `since` record written before
 // base_sha existed says nothing about what it measured, so no chain runs
 // through it and the run's last verify runs. A present, empty base is the
-// opposite answer: that record measured the whole change, so the chain ends
+// opposite answer: that record measured from the frozen base, so the chain ends
 // there. Both cases are the same records with that one field changed, so what
 // decides is the field and not the shape of the fixture.
 func TestARecordWithoutBaseSHABreaksTheChain(t *testing.T) {
@@ -1341,18 +1342,125 @@ func TestARecordWithoutBaseSHABreaksTheChain(t *testing.T) {
 
 	legacyHead := head
 	legacyHead.BaseSHA = nil
-	if got := verifiedChainOn([]verify.Record{legacyHead}, chainB); got != nil {
+	if got := verifiedChainOn([]verify.Record{legacyHead}, chainB, chainFrozen); got != nil {
 		t.Fatalf("the head alone chained with no base_sha: %s, want the run's last verify to run", chainText(got))
 	}
 
 	legacyBase := chainRecord(2, verify.ScopeSince, chainA, nil, true)
 	records := []verify.Record{legacyBase, head}
-	if got := verifiedChainOn(records, chainB); got != nil {
+	if got := verifiedChainOn(records, chainB, chainFrozen); got != nil {
 		t.Fatalf("the chain = %s, want none: the record on %s was written before base_sha, so it is no link", chainText(got), chainA)
 	}
 
-	records[0].BaseSHA = chainBase("")
-	if got := verifiedChainOn(records, chainB); got == nil {
+	records[0].BaseSHA = chainBase(chainFrozen)
+	if got := verifiedChainOn(records, chainB, chainFrozen); got == nil {
 		t.Fatal("the chain = none with the record measuring the whole change, want the two records to chain")
+	}
+}
+
+func finalPolicy() FindingsPolicy { return FindingsPolicy{FrozenBase: chainFrozen} }
+
+// TestAChainEndingAtAnotherBaseRunsTheFinalVerify: a chain ends only at a record
+// measured from the frozen base. One measured from no base, from an empty one
+// or from a commit the base branch had since moved to trusts nothing (F7).
+func TestAChainEndingAtAnotherBaseRunsTheFinalVerify(t *testing.T) {
+	for name, base := range map[string]*string{
+		"no base_sha":      nil,
+		"an empty base":    chainBase(""),
+		"another base":     chainBase("cccc3333cccc3333cccc3333cccc3333cccc3333"),
+		"the moved branch": chainBase(chainB),
+	} {
+		t.Run(name, func(t *testing.T) {
+			records := []verify.Record{
+				chainRecord(1, verify.ScopeSince, chainA, base, true),
+				chainRecord(2, verify.ScopeSince, chainB, chainBase(chainA), true),
+			}
+			if got := verifiedChainOn(records, chainB, chainFrozen); got != nil {
+				t.Fatalf("the chain = %s, want none", chainText(got))
+			}
+		})
+	}
+}
+
+// TestASinceRecordFromTheFrozenBaseVerifiesTheCommit is the other side: the same
+// record measured from the frozen base is the chain's end, and Decide agrees.
+func TestASinceRecordFromTheFrozenBaseVerifiesTheCommit(t *testing.T) {
+	records := []verify.Record{chainRecord(1, verify.ScopeSince, chainB, chainBase(chainFrozen), true)}
+	if got := verifiedChainOn(records, chainB, chainFrozen); len(got) != 1 {
+		t.Fatalf("the chain = %v, want the one record", got)
+	}
+	ship := &runstore.ReviewSummary{Round: 1, Verdict: "ship"}
+	if dec := Decide(records, chainB, ship, finalPolicy(), nil, HandBack{}, false, false); !dec.Ready {
+		t.Fatalf("Decide = %+v, want ready", dec)
+	}
+}
+
+// TestASelfBasedRecordBreaksTheChain: a record measured from its own head
+// selected nothing, which is what a forged base buys (F19). The walk also
+// stops on a cycle.
+func TestASelfBasedRecordBreaksTheChain(t *testing.T) {
+	records := []verify.Record{chainRecord(1, verify.ScopeSince, chainB, chainBase(chainB), true)}
+	if got := verifiedChainOn(records, chainB, chainB); got != nil {
+		t.Fatalf("the chain = %s, want none even when the base is the head", chainText(got))
+	}
+	cycle := []verify.Record{
+		chainRecord(1, verify.ScopeSince, chainA, chainBase(chainB), true),
+		chainRecord(2, verify.ScopeSince, chainB, chainBase(chainA), true),
+	}
+	if got := verifiedChainOn(cycle, chainB, chainFrozen); got != nil {
+		t.Fatalf("the chain = %s, want none for a cycle", chainText(got))
+	}
+}
+
+// TestAReRunLinkKeepsTheChain: a re-run of a link's failures sits on the same
+// head and keeps that link's base, so the chain runs through it.
+func TestAReRunLinkKeepsTheChain(t *testing.T) {
+	rerun := chainRecord(2, verify.ScopeSince, chainA, chainBase(chainFrozen), true)
+	rerun.Rerun = true
+	records := []verify.Record{
+		chainRecord(1, verify.ScopeSince, chainA, chainBase(chainFrozen), false),
+		rerun,
+		chainRecord(3, verify.ScopeSince, chainB, chainBase(chainA), true),
+	}
+	got := verifiedChainOn(records, chainB, chainFrozen)
+	if len(got) != 2 || got[1].N != 2 {
+		t.Fatalf("the chain = %s, want #3 then the re-run #2", chainText(got))
+	}
+}
+
+// TestAFailedScopeRecordIsNeverALink: the failures-only record a fix round
+// leaves on a new head vouches for nothing but itself.
+func TestAFailedScopeRecordIsNeverALink(t *testing.T) {
+	records := []verify.Record{
+		chainRecord(1, verify.ScopeFailed, chainA, chainBase(chainFrozen), true),
+		chainRecord(2, verify.ScopeSince, chainB, chainBase(chainA), true),
+	}
+	if got := verifiedChainOn(records, chainB, chainFrozen); got != nil {
+		t.Fatalf("the chain = %s, want none through a failed-scope record", chainText(got))
+	}
+}
+
+// TestAnEmptyFrozenBaseEndsNoChain: with no base frozen, a base_sha of "" is
+// not the frozen base.
+func TestAnEmptyFrozenBaseEndsNoChain(t *testing.T) {
+	records := []verify.Record{chainRecord(1, verify.ScopeSince, chainB, chainBase(""), true)}
+	if got := verifiedChainOn(records, chainB, ""); got != nil {
+		t.Fatalf("the chain = %s, want none", chainText(got))
+	}
+}
+
+// TestAPickedRecordNeverVerifies: a record the agent narrowed is no link and no
+// head, whatever its base says.
+func TestAPickedRecordNeverVerifies(t *testing.T) {
+	picked := chainRecord(1, verify.ScopeSince, chainB, chainBase(chainFrozen), true)
+	picked.Picked = true
+	if got := verifiedChainOn([]verify.Record{picked}, chainB, chainFrozen); got != nil {
+		t.Fatalf("the chain = %s, want none", chainText(got))
+	}
+	head := chainRecord(2, verify.ScopeSince, chainB, chainBase(chainA), true)
+	link := chainRecord(1, verify.ScopeSince, chainA, chainBase(chainFrozen), true)
+	link.Picked = true
+	if got := verifiedChainOn([]verify.Record{link, head}, chainB, chainFrozen); got != nil {
+		t.Fatalf("the chain = %s, want none through a picked link", chainText(got))
 	}
 }

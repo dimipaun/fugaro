@@ -320,7 +320,6 @@ func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string
 	if !ok {
 		return nil
 	}
-	intro := fmt.Sprintf("the %s stage is %q in the published policy and this run was launched with %q: a repoint moves new launches only (D2094), so this run keeps the account its launch resolved, and it may keep it only where the node still admits this repository to that account", stage, node, own)
 	kind, _ := r.runKind()
 	canonical := ""
 	if kind != "" {
@@ -330,12 +329,12 @@ func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string
 		}
 	}
 	if canonical == "" {
-		return fmt.Errorf("%s, and this run's repository (%s) cannot be named the way the published policy writes repositories, so the node's accounts.%s.allow_data_to cannot be applied to it. The run stops here rather than keeping the stage on an account whose admission the node does state and this run cannot read — the halt checkProjectJobAccount makes when it cannot name a project job's repository either", intro, r.spec.Repo, own)
+		return fmt.Errorf("stage %s keeps account %q, but %s cannot be named for the project's allow_repos; the run stops", stage, own, r.spec.Repo)
 	}
 	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 		return nil
 	}
-	return fmt.Errorf("%s: accounts.%s.allow_data_to is %s, and %s is not one of them. The run stops rather than serving the stage as an account this run was not launched with (%q), whose token no job this run is in mounts, or with a token the node does not admit for this repository", intro, own, strings.Join(acct.Reach(), ", "), canonical, node)
+	return fmt.Errorf("stage %s keeps account %q, but the project's allow_repos does not admit %s; the run stops", stage, own, canonical)
 }
 
 // mixedDefaultAccount is rung 4's account for a stage: the project's
@@ -433,9 +432,7 @@ func (r *run) stageAgentEnv(stage string, pins map[string]string) ([]string, err
 // gateway there are none and a run sets no variable the budget-off runs never
 // set. When the stage's model or the background model is served by a provider
 // route, agent.ProviderRouteVars are added: a Claude stage is never touched by
-// them. So is a stage of a review the project's provider key serves
-// (providerServedReview), whose model reaches a provider whatever its ID says.
-// Both halves are the one question stageServedByProvider asks, and reviewEffort
+// them. That is the question stageServedByProvider asks, and reviewEffort
 // asks it too: a stage a provider serves carries no reasoning effort either.
 //
 // A stage the run's stage account serves has none either, whatever the
@@ -476,9 +473,7 @@ func (r *run) stageMaxOutput(stage string) int64 {
 
 // stageServedByProvider reports whether a stage whose model and background are
 // model and bg is served by a provider rather than by Anthropic: its own route
-// claims one of the two (stageOnProviderRoute), or the run is a review the
-// project's provider key serves (providerServedReview), whose model reaches a
-// provider whatever its ID says.
+// claims one of the two (stageOnProviderRoute).
 //
 // It is the one question the two places that care ask, and they have to ask it
 // alike: stagePins gives such a stage agent.ProviderRouteVars, whose
@@ -486,7 +481,7 @@ func (r *run) stageMaxOutput(stage string) int64 {
 // it no reasoning effort, which beside that switch would look applied and be a
 // no-op (G5, D725).
 func (r *run) stageServedByProvider(model, background string) bool {
-	return r.stageOnProviderRoute(model, background) || r.providerServedReview()
+	return r.stageOnProviderRoute(model, background)
 }
 
 // stageOnProviderRoute reports whether model or background is claimed by a
@@ -499,26 +494,6 @@ func (r *run) stageOnProviderRoute(model, background string) bool {
 		}
 	}
 	return false
-}
-
-// providerServedReview reports whether this run's stages are served by the
-// project's provider key rather than by Anthropic: the run is a review class
-// run (reviewClassRun) and the pairing it was admitted to is that key's
-// (pairingNamesTheProjectsProviderKey).
-//
-// Every call such a run makes is a provider's call whatever the stage's model
-// ID says: the credentials service attaches the project's provider key and
-// sends the call to the provider's own endpoint with the provider's auth shape,
-// both of them out of its own document (D1418), and the runner names neither.
-// So the stage's model list is a provider's and takes agent.ProviderRouteVars.
-//
-// The run cannot ask its own routes: a review class run is in a shared project
-// job, whose environment carries no FUGARO_MODEL_PROVIDERS
-// (internal/infra's projectJobEnv), and the class's credential is the pairing's
-// and not the job's. The pairing is the fact, and it is the one the class's own
-// admission reads (checkReviewClassModelPath).
-func (r *run) providerServedReview() bool {
-	return r.reviewClassRun() && r.pairingNamesTheProjectsProviderKey()
 }
 
 // denyBinaryReads reports whether stage's managed settings deny a Read of an
