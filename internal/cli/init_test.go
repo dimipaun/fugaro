@@ -353,6 +353,19 @@ func (r *initRig) dirs(t *testing.T) []string {
 	return out
 }
 
+// work is the terraform calls past the version probe the lease gate makes
+// before any cloud access.
+func (r *initRig) work(t *testing.T) [][]string {
+	t.Helper()
+	var out [][]string
+	for _, c := range r.calls(t) {
+		if c[0] != "version" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func (r *initRig) ran(t *testing.T, sub string) [][]string {
 	t.Helper()
 	var out [][]string
@@ -459,7 +472,7 @@ func TestInitAppliesSavedPlan(t *testing.T) {
 	for _, c := range r.calls(t) {
 		subs = append(subs, c[0])
 	}
-	if want := []string{"version", "version", "version", "init", "output", "plan", "show", "apply", "output"}; !slices.Equal(subs, want) {
+	if want := []string{"version", "version", "version", "version", "init", "output", "plan", "show", "apply", "output"}; !slices.Equal(subs, want) {
 		t.Fatalf("terraform calls = %q, want %q", subs, want)
 	}
 	plan := r.ran(t, "plan")[0]

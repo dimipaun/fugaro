@@ -124,8 +124,8 @@ func TestInitPublishConfigAlone(t *testing.T) {
 	if _, err := os.Stat(sharedObjectPath(dir)); err != nil {
 		t.Fatalf("not published: %v\n%s", err, out)
 	}
-	if len(r.calls(t)) != 0 {
-		t.Errorf("--publish-config ran terraform: %q", r.calls(t))
+	if len(r.work(t)) != 0 {
+		t.Errorf("--publish-config ran terraform: %q", r.work(t))
 	}
 }
 

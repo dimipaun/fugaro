@@ -25,7 +25,7 @@ func TestEveryConvergingDoorRefusesAHeldLease(t *testing.T) {
 
 	t.Run("apply", func(t *testing.T) {
 		owed(t, initflow.Rules, apply.Change{Kind: apply.Resource, Key: apply.ResourceRepo})
-		before := len(r.calls(t))
+		before := len(r.work(t))
 		out, errOut, err := executeStdin(t, "", "apply", "--json")
 		if err == nil {
 			t.Fatalf("apply ran beside another machine's update:\n%s%s", out, errOut)
@@ -33,8 +33,8 @@ func TestEveryConvergingDoorRefusesAHeldLease(t *testing.T) {
 		if got := ErrorText(err); !strings.Contains(got, "builder-7 (pid 4211) holds the update lease of project") || strings.Contains(got, "--wait") {
 			t.Errorf("the refusal is %q", got)
 		}
-		if got := len(r.calls(t)); got != before {
-			t.Errorf("the refused apply ran terraform: %q", r.calls(t)[before:])
+		if got := len(r.work(t)); got != before {
+			t.Errorf("the refused apply ran terraform: %q", r.work(t)[before:])
 		}
 	})
 	for _, door := range []string{"setup", updateDoor.name, "accounts add"} {
@@ -100,7 +100,7 @@ func TestSettingsSetDuringUpdateOwesTheSteps(t *testing.T) {
 	otherMachine(t, r, heldBy)
 	cmd, out := afterWriteCmd(t, "settings", "set")
 	change := afterWriteChange{Key: "workspace_cap.web", Store: settings.StoreLocal}
-	before := len(r.calls(t))
+	before := len(r.work(t))
 	err := publishAfterWrite(t.Context(), cmd, change)
 	if err == nil {
 		t.Fatalf("the write went live beside another machine's update:\n%s", out.String())
@@ -108,8 +108,8 @@ func TestSettingsSetDuringUpdateOwesTheSteps(t *testing.T) {
 	if got, want := ErrorText(err), ErrorText(afterWriteNotLive(change)); got != want {
 		t.Errorf("the write ends on %q, want %q", got, want)
 	}
-	if got := len(r.calls(t)); got != before {
-		t.Errorf("the write ran terraform: %q", r.calls(t)[before:])
+	if got := len(r.work(t)); got != before {
+		t.Errorf("the write ran terraform: %q", r.work(t)[before:])
 	}
 	if p := record(t); len(p.Steps) == 0 {
 		t.Error("the steps the write owes were not recorded")
@@ -212,5 +212,29 @@ func TestWorkdirLockFailureGivesTheLeaseBack(t *testing.T) {
 	}
 	if _, _, ok := leaseOf(t, r); ok {
 		t.Error("the refused door kept the lease")
+	}
+}
+
+// TestHostileEnvIsRefusedBeforeTheLease: the lease is a cloud write, so a
+// hostile environment is refused by update and apply before any lease object
+// is read or written.
+func TestHostileEnvIsRefusedBeforeTheLease(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	t.Setenv("GOOGLE_IMPERSONATE_SERVICE_ACCOUNT", "someone@proj-1234.iam.gserviceaccount.com")
+	owed(t, initflow.Rules, apply.Change{Kind: apply.Resource, Key: apply.ResourceRepo})
+	for _, args := range [][]string{{"apply", "--json"}, {updateDoor.name}} {
+		t.Run(args[0], func(t *testing.T) {
+			before := len(r.gcs.Requests())
+			_, _, err := executeStdin(t, "", args...)
+			if err == nil || !strings.Contains(ErrorText(err), "GOOGLE_IMPERSONATE_SERVICE_ACCOUNT") {
+				t.Fatalf("the run was not refused for the environment: %v", err)
+			}
+			for _, rq := range r.gcs.Requests()[before:] {
+				if strings.Contains(rq.Path, infra.UpdateLeaseObject) || strings.HasPrefix(rq.Path, "/upload/") {
+					t.Errorf("the lease was reached before the gate: %s %s", rq.Method, rq.Path)
+				}
+			}
+		})
 	}
 }
