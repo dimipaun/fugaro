@@ -815,7 +815,7 @@ func TestWaitCappedRefuses(t *testing.T) {
 	if elapsed := time.Since(start); elapsed < 2*time.Second {
 		t.Errorf("the door refused after %s, want it to wait its cap first", elapsed)
 	}
-	if got := r.calls(t); len(got) != 0 {
+	if got := r.work(t); len(got) != 0 {
 		t.Errorf("the refused update ran terraform: %q", got)
 	}
 }
@@ -1041,7 +1041,7 @@ func TestSecondUpdateFailsFast(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Errorf("the refusal took %s", elapsed)
 	}
-	if got := r.calls(t); len(got) != 0 {
+	if got := r.work(t); len(got) != 0 {
 		t.Errorf("the refused update ran terraform: %q", got)
 	}
 }
