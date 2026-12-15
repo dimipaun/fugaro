@@ -913,8 +913,8 @@ const ReportsWriteConditionTitlePrefix = "fugaro-reports-write-"
 // condition, as the installation module sets it.
 func ReportsWriteConditionTitle(saID string) string { return ReportsWriteConditionTitlePrefix + saID }
 
-// The licence renewal job's three objects (plan K4.2 of docs/licence-key-v2),
-// and the whole of what its account reads by name. The three are literals here
+// The licence renewal job's four objects (plan K4.2 of docs/licence-key-v2),
+// and the whole of what its account reads by name. The four are literals here
 // rather than read from the packages that write them — internal/infra owns the
 // marker's and the published config's names, ee/licence/project the key
 // object's, and this package may import neither — and each pair is pinned by a
@@ -933,11 +933,15 @@ const (
 	// project's licence, and the one object the renewal job writes
 	// (ee/licence/project's Object, internal/infra.LicenceObject).
 	LicenceKeyObject = "fugaro/licence.json"
+	// LicenceProjectConfigObject is the project document, which the bootstrap
+	// read tries before the published config: internal/infra.ProjectConfigObject.
+	LicenceProjectConfigObject = "fugaro/project-config.yaml"
 )
 
 // licenceReadObjects are the objects the renewal job reads, and the whole of
-// its read of the runs bucket. The key object is one of them; the other two
-// are how the job knows WHICH installation it is renewing for. It runs in a
+// its read of the runs bucket. The key object is one of them; the other three
+// are how the job knows WHICH installation it is renewing for (the project
+// document is read first, the published config is the one before it existed). It runs in a
 // Cloud Run container with no project config on disk and no checkout, so it
 // resolves its project the way a person's machine without a config does: from
 // the marker and the config published beside it, read out of the bucket its
@@ -946,8 +950,9 @@ const (
 // object it exists for and fail every night before it got there.
 //
 // The order is the read's own and is part of the bytes: the condition the plan
-// carries is compared with these, so reordering them is another condition.
-var licenceReadObjects = []string{LicenceMarkerObject, LicenceConfigObject, LicenceKeyObject}
+// carries is compared with these, so reordering them is another condition. The
+// project document is appended, so the first three clauses keep their bytes.
+var licenceReadObjects = []string{LicenceMarkerObject, LicenceConfigObject, LicenceKeyObject, LicenceProjectConfigObject}
 
 // licenceObjectCondition is the one definition of the renewal job's two
 // conditions: the bucket's objects whose NAME is one of objects, joined with
@@ -955,14 +960,14 @@ var licenceReadObjects = []string{LicenceMarkerObject, LicenceConfigObject, Lice
 //
 // resource.name and never resource.name.startsWith, which is what every other
 // bucket condition of this tree uses: a prefix clause grants a whole area, and
-// these are three names. A name is also what makes the grant readable in the
+// these are four names. A name is also what makes the grant readable in the
 // plan — `fugaro/licence.json` is the object ee/licence/project writes, and no
 // reordering of the runs bucket's layout can move what it names.
 //
 // There is no listing clause here and none is wanted: a List request names no
 // object, so no clause of this condition matches one (docs/bucket-iam/spec.md
 // §2.3, live check 7's 403 on listing runs/), which is exactly right for a job
-// that reads its three objects by name and never lists the bucket. A name
+// that reads its four objects by name and never lists the bucket. A name
 // condition cannot be widened into the listing half of the reports job's
 // conditions (reportsCondition), because that half names a PREFIX.
 func licenceObjectCondition(bucket string, objects []string) string {
@@ -974,7 +979,7 @@ func licenceObjectCondition(bucket string, objects []string) string {
 }
 
 // LicenceReadCondition is the condition of the read-only (objectViewer) grant
-// the installation's licence renewal job holds on the runs bucket: the three
+// the installation's licence renewal job holds on the runs bucket: the four
 // objects above, by name, and nothing else in the bucket.
 func LicenceReadCondition(bucket string) string {
 	return licenceObjectCondition(bucket, licenceReadObjects)
@@ -984,7 +989,7 @@ func LicenceReadCondition(bucket string) string {
 // the same account holds: ONE object, the licence itself. The job writes
 // nothing else anywhere (K4.1) — it writes the next key beside the old one in
 // that one object, and the renewal secret in Secret Manager is its other write
-// — so the object the read names three times is the only one the write names.
+// — so the object the read names is the only one the write names.
 //
 // objectUser and not objectCreator: the write is a compare-and-set that
 // REPLACES the object the job read (ee/licence/project's mutate), and the

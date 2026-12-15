@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -129,6 +131,9 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 	// The file is registered below, so the member is one `fugaro update` finds in
 	// the local config the way an installation of the release behind has it.
 	r.appendConfig(t, "image_map:\n  acme/app: app\n")
+	// The release behind's per-credential list: the update strips it from the
+	// file while the runs are in flight, and the run reads none of it.
+	r.appendConfig(t, "claude_accounts:\n  ada: { allow_data_to: [acme/app] }\n")
 	registerInstallation(t, r.initRig)
 	// registerInstallation has just copied the rig's own config over the file
 	// the run reads, so the two facts the anywhere fixture needs are written
@@ -162,6 +167,9 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 	stampReleaseAnswers(t, http.StatusOK)
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "policy-older-than-binary", "repo-plugin-pin"})
+	if lc, err := localcfg.Load(filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml")); err != nil || len(lc.ClaudeAccounts["ada"].AllowDataTo) != 0 {
+		t.Errorf("the update left the account's list in the config (err %v)", err)
+	}
 
 	// One note, one fact per line: the runs are in flight and the update leaves
 	// them running. No refusal, and never a request to wait — the owner's ruling

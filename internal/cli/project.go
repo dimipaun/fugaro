@@ -497,6 +497,9 @@ func selectWith(ctx context.Context, o cloudOptions, co *localcfg.Checkout, crea
 			if o.gcpProject != "" && fromCheckout != "" && o.gcpProject != fromCheckout {
 				return nil, "", userErr("--gcp-project %s contradicts this checkout's gcp_project %s in fugaro.yaml", o.gcpProject, fromCheckout)
 			}
+			if o.gcpProject == "" && fromCheckout == "" && gcpProject != "" {
+				ctx = withJobBootstrap(ctx)
+			}
 			return sharedFetch(ctx, os.Getenv, time.Now(), name, gcpProject)
 		}
 	}

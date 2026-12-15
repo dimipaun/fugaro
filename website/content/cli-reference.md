@@ -1312,6 +1312,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's own under $XDG_CONFIG_HOME/fugaro/projects) |
 | `-h`, `--help` | bool | `false` | no | help for apply |
 | `--json` | bool | `false` | no | print the answer as a JSON document |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 | `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--status` | bool | `false` | no | print the steps that are owed and change nothing |
@@ -2436,12 +2437,33 @@ Flags:
 
 Subcommands:
 
+- `fugaro config diff` -- Print the key-level changes of the working copy against the generation it was published from
 - `fugaro config example` -- Print an annotated fugaro.yaml template
+- `fugaro config history` -- List the published generations of the project layer and project config, newest first
 - `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a project layer
 - `fugaro config layer` -- Print the project layer published for this checkout's project
 - `fugaro config list` -- List the Fugaro installations this machine has
 - `fugaro config publish` -- Publish the project layer: defaults and profiles for every repository of the project (fugaro/project-layer.yaml in the runs bucket)
+- `fugaro config pull` -- Merge the published project layer and project config into this machine's files
 - `fugaro config show` -- Print the checkout's fugaro.yaml resolved over the project layer, with where each value comes from
+- `fugaro config status` -- Say whether each published config document has unpublished changes here, or moved in the bucket
+
+## `fugaro config diff`
+
+Print the key-level changes of the working copy against the generation it was published from
+
+Usage: `fugaro config diff`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--document` | string | "" | no | only this document: layer or project |
+| `-h`, `--help` | bool | `false` | no | help for diff |
+
+Subcommands:
+
+This command has no subcommands.
 
 ## `fugaro config example`
 
@@ -2454,6 +2476,27 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for example |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config history`
+
+List the published generations of the project layer and project config, newest first
+
+List each published generation with its time, the user, host and Fugaro version the publisher recorded, its message, and the keys it changed. User and host are the publishing machine's claims, not an audit trail. Nothing is written.
+
+Usage: `fugaro config history`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--document` | string | "" | no | only this document: layer or project |
+| `-h`, `--help` | bool | `false` | no | help for history |
+| `--json` | bool | `false` | no | print the answer as a JSON document |
+| `--limit` | int | `20` | no | show at most this many generations |
 
 Subcommands:
 
@@ -2560,9 +2603,31 @@ Flags:
 | `--executable-changes` | bool | `false` | no | allow a change to a profile's commands, image.apt or image.setup (they run as shell in every repository that takes the profile); a coding agent's session is refused it |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for publish |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
 | `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config pull`
+
+Merge the published project layer and project config into this machine's files
+
+Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A personal key of the local config is never touched.
+
+Usage: `fugaro config pull`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for pull |
+| `-m`, `--message` | string | "" | no | a line saying why, kept with the published generation (at most 200 characters) |
+| `--ours` | KEY | "" | no | on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable) |
 | `--theirs` | KEY | "" | no | on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable) |
 
 Subcommands:
@@ -2584,6 +2649,23 @@ Flags:
 | `--offline` | bool | `false` | no | never read the runs bucket: resolve against the cached project layer, if any |
 | `--project-layer` | string | "" | no | resolve against this project layer file instead of the published one |
 | `--workflow` | string | "" | no | show only this workflow's keys besides the top-level ones |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro config status`
+
+Say whether each published config document has unpublished changes here, or moved in the bucket
+
+Usage: `fugaro config status`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for status |
+| `--json` | bool | `false` | no | print the answer as a JSON document |
 
 Subcommands:
 

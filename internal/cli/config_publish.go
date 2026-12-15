@@ -47,6 +47,10 @@ func newConfigPublishCmd() *cobra.Command {
 			if err != nil {
 				return userErr("nothing was published: %v", err)
 			}
+			if ctx, err = merge.context(ctx); err != nil {
+				return err
+			}
+			cmd.SetContext(ctx)
 			// A coding agent's session may publish (D3425): what stands in its
 			// way is the fence at the door (D2217), the managed gate's judgement
 			// of the document where the project is managed (D1012), and
@@ -395,6 +399,7 @@ const layerPublishTries = 3
 // executable change this door may not publish) are decided before the question
 // rather than after it. The explicit door asks a person nothing and passes nil.
 func publishLayer(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.ProjectLayer, executable bool, at *layerAt, rec layerRecord, confirm func() error) (int64, error) {
+	ctx = publishContext(ctx, rec.lc)
 	old, gen, rerr := b.ReadMaxStrict(ctx, config.LayerKey, config.LayerMaxBytes)
 	if at != nil {
 		old, gen, rerr = at.old, at.gen, nil

@@ -286,7 +286,8 @@ func (e *initEngine) migrateRouting(res *initflow.Result) {
 		next.ModelRouting, next.Pools, next.Credentials = d.table, d.pools, d.creds
 	}
 	retired := next.RetireRelease2Members()
-	if d == nil && !retired {
+	stripped := next.StripCredentialLists()
+	if d == nil && !retired && stripped == 0 {
 		return
 	}
 	data, err := next.Marshal()
@@ -299,6 +300,10 @@ func (e *initEngine) migrateRouting(res *initflow.Result) {
 	}
 	if err := r.writeLocalConfig(&next, e.path, old, true); err != nil {
 		r.warn(fmt.Sprintf(routingWriteFailedWarn, e.path, safetext.FieldErr(err)))
+		return
+	}
+	if !r.o.asJSON && !r.o.printVars {
+		reportStrippedLists(loggedOut(r.w, r.repLog), stripped)
 	}
 }
 

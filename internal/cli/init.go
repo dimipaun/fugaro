@@ -755,7 +755,7 @@ func (r *initRun) runStages(ctx context.Context, stages []initflow.Stage, o init
 	// converge just before the loop runs (gateRun). Every other run took the
 	// lease at the door already, and for them this is a no-op
 	// (holdUpdateLease).
-	if r.lc != nil {
+	if r.lc != nil && stagesNeedLease(stages) {
 		if err := r.holdUpdateLease(ctx, r.lc); err != nil {
 			return nil, err
 		}
@@ -1345,6 +1345,44 @@ func (r *initRun) asking(f func() error) error {
 // preflight first, and the cause (a second converge) is then reported as that
 // stage's problem. Here it is one line and one exit code.
 func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	return r.lockDoor(ctx, lc, true)
+}
+
+// leaseFreeSteps are the steps that take no lease (R14): they write the layer
+// or the project's published documents and change no infrastructure, so they
+// may run beside an update, which pinned the generations it applies. A step
+// this table does not name takes the lease.
+var leaseFreeSteps = map[string]bool{initflow.Layer: true, initflow.Policy: true, "config-mirror": true}
+
+// stepsNeedLease reports whether any of names is off the lease-free list.
+func stepsNeedLease(names []string) bool {
+	for _, n := range names {
+		if !leaseFreeSteps[n] {
+			return true
+		}
+	}
+	return false
+}
+
+func stagesNeedLease(stages []initflow.Stage) bool {
+	names := make([]string, len(stages))
+	for i, st := range stages {
+		names[i] = st.Name()
+	}
+	return stepsNeedLease(names)
+}
+
+// lockDoor is lockTheDoor for a door that may owe only lease-free steps: with
+// lease false it takes the workdir locks alone and, when an update is running,
+// says once that the change applies at its next run (R18).
+func (r *initRun) lockDoor(ctx context.Context, lc *localcfg.Config, lease bool) (func(), error) {
+	if !lease {
+		unlock, err := r.lockRoots(ctx, lc.GCPProject)
+		if err == nil {
+			r.noteHeldLease(ctx, lc)
+		}
+		return unlock, err
+	}
 	if err := r.holdUpdateLease(ctx, lc); err != nil {
 		return nil, err
 	}
@@ -1354,6 +1392,23 @@ func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(),
 		return nil, err
 	}
 	return func() { unlock(); r.releaseUpdateLease(ctx) }, nil
+}
+
+// noteHeldLease says, when an update holds the project's lease, that a publish
+// made now applies at the update's next run. It waits for nothing and any
+// failure to look is silence: the line is a courtesy, not a gate.
+func (r *initRun) noteHeldLease(ctx context.Context, lc *localcfg.Config) {
+	if r.o.printVars {
+		return
+	}
+	c, err := newInitClients(ctx, lc)
+	if err != nil {
+		return
+	}
+	store := infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc))
+	if h, held, err := store.Live(ctx, updateLeaseWait.TTL); err == nil && held {
+		fmt.Fprintf(r.notes(), "%s is updating project %s; this change applies at its next update\n", h.Who(), lc.GCPProject)
+	}
 }
 
 // lockRoots takes the workdir locks of the roots this run will enter.
@@ -1390,7 +1445,9 @@ func (r *initRun) lockWorkdirs(project string) (func(), error) {
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
-	return func() { _ = lock.Release() }, nil
+	// The run's own stages may have taken the lease at the head of the loop
+	// (runStages), and a door that locks only here would strand it for five minutes.
+	return func() { _ = lock.Release(); r.releaseUpdateLease(context.Background()) }, nil
 }
 
 // updateRoots is the Terraform root of every workdir an update may enter: the
@@ -1440,9 +1497,8 @@ const updateLeaseStateLockTimeout = 15 * time.Minute
 //
 // Whether this run takes one at all is the door's and the session's:
 //
-//   - a door that is not `update` has no lease of its own to take — the lease
-//     is a repeated update's, and `setup`, the accounts converges and the
-//     repository door keep the workdir lock's refusal;
+//   - every converging door takes it, and only `update` waits (--wait): the
+//     others are refused at once while another run holds it (R22);
 //   - --print-vars touches no cloud and writes nothing, and a lease is a cloud
 //     write;
 //   - in a coding agent's session, only under the managed gate, like every
@@ -1457,7 +1513,7 @@ const updateLeaseStateLockTimeout = 15 * time.Minute
 // the workdir locks still hold on this machine, and the run's own steps report
 // what is really wrong with the bucket.
 func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) error {
-	if r.lease != nil || r.o.doorName() != updateDoor.name || r.o.printVars {
+	if r.lease != nil || r.o.printVars {
 		return nil
 	}
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
@@ -1476,7 +1532,10 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 	case errors.Is(err, infra.ErrNoUpdateLease), err == nil && lease == nil:
 		return nil
 	case err != nil:
-		if _, busy := err.(*infra.UpdateLeaseBusyError); busy {
+		if busy, ok := err.(*infra.UpdateLeaseBusyError); ok {
+			if r.o.doorName() != updateDoor.name {
+				return userErr("%s holds the update lease of project %s; rerun when it finishes", busy.Holder.Who(), busy.Project)
+			}
 			return userErr("%v", err)
 		}
 		r.warn(fmt.Sprintf("no update lease (%v); a second update of this project would not wait", err))
@@ -6498,7 +6557,7 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// already holds it. Only the door takes it, for the reason
 	// runInit.lockWorkdirs states.
 	if !embedded {
-		unlock, err := r.lockWorkdirs(lc.GCPProject)
+		unlock, err := r.lockTheDoor(ctx, lc)
 		if err != nil {
 			return err
 		}
