@@ -198,6 +198,10 @@ variable "catalog_check" {
       title      = string
       expression = string
     })
+    mirror_condition = optional(object({
+      title      = string
+      expression = string
+    }))
     repositories = list(object({
       slug              = string
       git_secret_id     = optional(string)

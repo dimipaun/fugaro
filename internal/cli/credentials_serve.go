@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,27 +58,20 @@ import (
 // on the service (credentials.tf), which is the whole of its configuration.
 // `fugaro --help` is where that is checked (TestCredentialsServeHidden).
 //
-// The environment is the seven names credentials.tf sets, and
+// The environment is the six names credentials.tf sets, and
 // credentialsServiceConfig below is the one place they are read:
 // FUGARO_PROJECT, FUGARO_GCP_PROJECT and FUGARO_REGION (the history job's own
 // three constants, history.go, read the same way), FUGARO_RTDB_URL and
 // FUGARO_FIREBASE_PROJECT (the installation's database and Firebase project,
 // which the history job reads too), FUGARO_CREDENTIALS_SERVICE_URL (the
 // audience its callers' ID tokens are minted for -- the service resource's own
-// uri) and FUGARO_JOB_ACCOUNTS (the installation's per-repository jobs as
-// {"provider","repo","workflow"} triples, from which the job service accounts
-// are derived). Eight more names are read beside those seven, each OPTIONAL
+// uri). Seven more names are read beside those six, each OPTIONAL
 // because the module renders it only where it applies: FUGARO_VERIFIER_ACCOUNTS
 // (C3.9g2), FUGARO_PERSON_ACCOUNTS and FUGARO_COORDINATOR_ACCOUNT (the read
-// mint's two classes, BB4 and BB5), FUGARO_REVIEW_JOB_ACCOUNTS (the
-// review-only project jobs, C3.9a's class: {"profile","provider","account"}
-// triples the service derives each review job's account from, the same document
-// kind FUGARO_JOB_ACCOUNTS is), FUGARO_LAUNCHER_ACCOUNTS (the launcher class
+// mint's two classes, BB4 and BB5), FUGARO_LAUNCHER_ACCOUNTS (the launcher class
 // of D1938: the addresses that may ask the service for a slip and
-// reach the intake, which is a class of those two routes and of none the seven
-// above serve), FUGARO_SHARED_JOB_ACCOUNTS (the shared project jobs the coding
-// half of the review class runs in, B5.1: the same document kind again, over
-// the coding axis), FUGARO_BUILD_ACCOUNTS (the build class,
+// reach the intake, which is a class of those two routes and of none the six
+// above serve), FUGARO_BUILD_ACCOUNTS (the build class,
 // B5: the addresses of the installation's build identities, one per project,
 // which are the one caller class of the build route and of nothing else) and
 // FUGARO_ORCHESTRATOR_ACCOUNTS (the resident daemon's own class,
@@ -198,60 +190,10 @@ const (
 	// service that guessed one would accept a token minted for another
 	// service (or refuse every caller).
 	envCredentialsServiceURL = "FUGARO_CREDENTIALS_SERVICE_URL"
-	// envJobAccounts is the installation's per-repository jobs: a JSON array
-	// of {"provider","repo","workflow"} objects, one per job whose service
-	// account may call the service. The accounts themselves are derived from
-	// the triples (credsvc.JobAccountsFor) rather than passed, because the
-	// account's name and the repository's slug are both hashes of them and a
-	// table of emails would be a second derivation that can drift from the
-	// accounts the deployer created.
-	//
-	// A row whose workflow is empty is the job model's own repository row
-	// (J5c): the switch retires every per-repository job, so the row names the
-	// repository and no job. It binds no caller (JobAccountsFor is given the
-	// job rows alone).
+	// envJobAccounts is the per-repository jobs' document, which the module
+	// still renders and this command no longer reads: the service has no
+	// per-repository class, and a value that is set is ignored.
 	envJobAccounts = "FUGARO_JOB_ACCOUNTS"
-	// envReviewJobAccounts is the installation's review-only project jobs --
-	// the variant a `fugaro review` runs on (CSR7) -- as
-	// {"profile","provider","account"} objects, one per job whose service
-	// account may call the service as a review caller (C3.9a's class,
-	// internal/credsvc's ClassReview). It is a document of the kind
-	// FUGARO_JOB_ACCOUNTS is -- rows the service derives each account from --
-	// over the variant's own axis: the accounts are DERIVED from the triples
-	// (credsvc.ReviewJobAccountFor), because the variant's service account is
-	// derived from the profile, the provider and the account by the same
-	// function the deployer used, and a table of emails here would be a second
-	// derivation that can drift from the accounts the deployer created
-	// (internal/infra/projectjobs.go's reviewVariant derives them with the same
-	// two functions).
-	//
-	// The three fields are the ones the variant's names are built from and not
-	// a repository: a review job names no repository (a profile serves every
-	// repository its policy admits), and the pairing takes the repository from
-	// the run identity's own claim (T8). "account" is the axis's own spelling, in which the
-	// empty string is the default account -- the mapping
-	// credsvc.ReviewJobAccountFor applies, which is config.ReviewVariantAccount's
-	// for the names the deployer spells.
-	//
-	// It is read as an OPTIONAL value, and the reason is the failure it would
-	// otherwise cost: this name arrives with the deployment of the variant's
-	// jobs, so an installation whose module does not render it yet -- every
-	// module of a release before the entry lands -- must start the same service
-	// it always did, with an empty review set, rather than refuse to bind a
-	// port. An empty set is the class's own fail-closed statement and not a
-	// gap: verifyJob answers no review class at all, every caller of it is
-	// refused, and a launch that reached such a service is refused before a job
-	// is started (checkReviewAdmission judges the release the installation's own
-	// tfvars state for its service, and warns and admits only where that record
-	// cannot be read). That is the same shape and the same reason
-	// FUGARO_VERIFIER_ACCOUNTS,
-	// FUGARO_PERSON_ACCOUNTS and FUGARO_COORDINATOR_ACCOUNT have, and it is why
-	// this name is read outside credentialsServiceEnvNames: a name inside that
-	// list is one a service REFUSES TO START without, which is the direction
-	// that halts every run of an installation whose module has not moved yet
-	// (D143). A value that is present and is not the document below is a
-	// deployment that is wrong, and is refused here rather than read as empty.
-	envReviewJobAccounts = "FUGARO_REVIEW_JOB_ACCOUNTS"
 	// envVerifierAccounts is the identities that may ask the verify route
 	// whether a verdict's signature is this service's: a JSON array of bare
 	// addresses (the coordinator's account, and the owner's for a manual
@@ -293,38 +235,14 @@ const (
 	// names none must still start, with a launcher class that admits nobody,
 	// rather than be a service that will not bind a port.
 	envLauncherAccounts = "FUGARO_LAUNCHER_ACCOUNTS"
-	// envSharedJobAccounts is the installation's shared project jobs -- the
-	// job a coding run of a profile's repositories runs in -- as
-	// {"profile","provider","account","repos"} objects, one per job whose
-	// service account may call the service as a shared caller (C3.9's coding
-	// half, internal/credsvc's ClassShared). It is the review document's own
-	// shape over the coding axis, and it differs from it in the one member
-	// the class's binding needs: the repositories the profile is bound to,
-	// which is what G21 holds a shared caller's identity to. They are the
-	// profile's own allow_repos, and they are the narrower of the binding's two
-	// gates: the pairing holds the caller to this list AND to the project's own
-	// answer for the profile (projectpolicy.Admits, read live, because a
-	// profile's list may be wider than the project's spell for spell and this
-	// list alone is not a gate).
-	//
-	// The accounts are DERIVED from the first three fields
-	// (credsvc.SharedJobAccountFor), for the reason the review document gives:
-	// the service account is a derivation of the profile, the provider and the
-	// account, so a table of emails would be a second spelling that can drift
-	// from the accounts the deployer created. "account" is the axis's own
-	// spelling, in which the empty string is the default account, and it is
-	// config.ReviewVariantAccount's mapping for the names the deployer spells.
-	//
-	// It is read as an OPTIONAL value by the rule envReviewJobAccounts states:
-	// the name arrives with the deployment of the shared jobs, so an
-	// installation whose module does not render it yet must start the service
-	// it always did, with an empty shared set, rather than refuse to bind a
-	// port. An empty set is this class's fail-closed statement: verifyJob
-	// answers no shared class at all and every caller of it is refused whole,
-	// which is exactly the state Global Constraint 6 held this class in before
-	// this task. A value that is present and is not the document below is a
-	// deployment that is wrong, and is refused here rather than read as empty.
+	// envSharedJobAccounts is the shared project jobs' document, which the
+	// module still renders and this command no longer reads: the service has no
+	// shared class, and a value that is set is ignored.
 	envSharedJobAccounts = "FUGARO_SHARED_JOB_ACCOUNTS"
+	// envReviewJobAccounts is the review-only jobs' document, which the module
+	// still renders and this command no longer reads: the service has no review
+	// class, and a value that is set is ignored.
+	envReviewJobAccounts = "FUGARO_REVIEW_JOB_ACCOUNTS"
 	// envBuildAccounts is the installation's build identities (B5, D2301): the
 	// service accounts a project's catalog builds run as, one per project, as a
 	// JSON array of bare addresses, which is what the module renders from the
@@ -433,15 +351,15 @@ const (
 )
 
 // credentialsServiceEnvNames is the whole of this command's REQUIRED
-// environment: the seven names credentials.tf sets on the service's container,
+// environment: the six names credentials.tf sets on the service's container,
 // the ones whose absence is a service that cannot say which installation it is
 // serving. The class-specific entries it reads beside them are OPTIONAL and
 // live outside this list, because the module renders each of those only where
-// it applies (envReviewJobAccounts, envSharedJobAccounts, envVerifierAccounts,
+// it applies (envVerifierAccounts,
 // envPersonAccounts, envCoordinatorAccount, envLauncherAccounts,
 // envBuildAccounts and envOrchestratorAccounts).
 // internal/infra/tf's credentialsServiceEnv is init's cover's allow-list, which
-// is these seven plus those seven: a name outside it is a container the cover
+// is these six plus those: a name outside it is a container the cover
 // refuses, which is what makes the module's list a boundary rather than a
 // convention. The lists are held together by tests
 // rather than by this comment: TestCredentialsServiceEnvIsTheDeploymentsOwn
@@ -453,34 +371,16 @@ const (
 var credentialsServiceEnvNames = []string{
 	envProject, envGCPProject, envRegion,
 	envRTDBURL, envFirebaseFP,
-	envCredentialsServiceURL, envJobAccounts,
-}
-
-// credentialsServiceWorkspaceEnvNames is the whole of what the WORKSPACE's
-// process requires: the six names the workspace root sets on the service it
-// deploys (deploy/terraform/gcp/roots/workspace/main.tf, planned against
-// internal/infra/tf's WorkspaceServiceEnv, WS6), which is that list less the
-// mode's own name (creds.WorkspaceModeEnv, read before this list). The six are
-// the installation's own first six because a workspace is a Fugaro project like
-// any other and this process reads the SAME things about it: its own database,
-// its own Firebase project, its own URL.
-//
-// **FUGARO_JOB_ACCOUNTS is deliberately not here**, and it is the one name the
-// two lists differ by: that document is an installation's per-repository jobs,
-// and a workspace's deployment has none — a member's job is admitted by the
-// published credentials node and the invoke grant, not by an environment
-// (WorkspaceServiceEnv's own comment). A process that required it would refuse
-// to start on the container the workspace root creates, which is the whole
-// deployment this list exists for.
-var credentialsServiceWorkspaceEnvNames = []string{
-	envProject, envGCPProject, envRegion,
-	envRTDBURL, envFirebaseFP,
 	envCredentialsServiceURL,
 }
 
+// credentialsServiceWorkspaceEnvNames is what the workspace's process
+// requires: the same six, now that no installation-only name is required.
+var credentialsServiceWorkspaceEnvNames = credentialsServiceEnvNames
+
 // credentialsServiceMissing is the refusal for a name the process needs and its
 // deployment did not set, and it says which deployment that is: the installation
-// module's service for the seven names, the workspace root's for the six a
+// module's service for the six names, the workspace root's for the six a
 // workspace's process needs. An operator reads this line with the root they
 // applied in hand, so the sentence names the variable, the deployment that sets
 // it and nothing that was in it.
@@ -549,7 +449,7 @@ func credentialsDatabase(ctx context.Context, url string, ts oauth2.TokenSource)
 //
 // WHAT IT READS, AND WHY EACH NAME IS THERE.
 //
-// The set is the seven names credentials.tf sets, and it is minimal in the
+// The set is the six names credentials.tf sets, and it is minimal in the
 // sense that matters: every one of them is a fact of the installation that
 // cannot be derived from the others, and none of them is a credential.
 //
@@ -573,16 +473,6 @@ func credentialsDatabase(ctx context.Context, url string, ts oauth2.TokenSource)
 //     audience a caller's Google ID token is minted for -- the one thing that
 //     binds such a token to *this* service. Cloud Run assigns it, so it is
 //     passed rather than derived.
-//   - FUGARO_JOB_ACCOUNTS is the installation's per-repository jobs as
-//     {"provider","repo","workflow"} triples. It is the only table here that
-//     is a list rather than a name, and it cannot be recovered from anything
-//     else: an account's ID is a hash of the slug and the workflow
-//     (gcp.ServiceAccountID) and the slug is a hash of the provider and the
-//     repository (task.Slug). A triple whose workflow is empty is the job
-//     model's repository row (J5c): it binds no caller, and it is the row the
-//     repository's own build is admitted by. An empty table is accepted since
-//     T8: the slug table is gone, so an installation with no enrolled
-//     repository is a service that admits nobody, which is fail-closed.
 //
 // WHAT IT BUILDS, AND WHAT IT REFUSES TO INVENT.
 //
@@ -594,35 +484,6 @@ func credentialsDatabase(ctx context.Context, url string, ts oauth2.TokenSource)
 // caller), the auditor armed with the loader's own redaction, and the
 // process's log handler. Nothing is guessed and nothing is defaulted: a
 // missing or malformed name is a refusal that names it.
-//
-// The shared project jobs' class (AuthConfig.SharedJobAccounts and
-// Config.SharedAccounts, which are the same rows) comes from the deployment
-// too: FUGARO_SHARED_JOB_ACCOUNTS, the coding half of the class the review
-// entry below carries, whose rows are the (profile, provider, account) triples
-// the shared jobs were deployed over plus the repositories each profile is
-// bound to — the member G21 needs and the policy read would have supplied
-// (credsvc.SharedJobAccountsFor derives the same rows from a published policy,
-// which is what a caller holding the document can compare against). An empty
-// set is this class's fail-closed statement: no shared caller is admitted at
-// all, which is the state of every installation whose module does not render
-// the entry yet.
-//
-// The review-only variant's accounts (AuthConfig.ReviewJobAccounts and
-// Config.ReviewAccounts, which are the same list) come from the deployment
-// instead: FUGARO_REVIEW_JOB_ACCOUNTS, the class's own variable beside the
-// seven, whose rows are the (profile, provider, account) triples the variant's
-// jobs were deployed over, and credsvc.ReviewJobAccountFor derives the one
-// service account each of them runs as — the same derivation the policy read
-// would make
-// (credsvc.ReviewJobAccountsFor), which is why this command still reads no
-// policy: it builds its configuration from its own environment and never
-// touches the database, the property that keeps the service's start-up
-// independent of the installation's state (D143, and the reason a policy read
-// here would make the configuration fail for a reason no operator could see in
-// it). An empty set — the value absent, or an empty document — is the
-// fail-closed statement it is for the shared set: this installation admits no
-// review job, and every caller of that class is refused, which is the state of
-// every installation whose module does not render the entry yet.
 //
 // A REFUSAL NAMES A VARIABLE, NEVER A VALUE.
 //
@@ -652,8 +513,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	// existed: same names, same tables, same Server, and no resolver of its
 	// own.
 	workspace := getenv(creds.WorkspaceModeEnv)
-	// The names this process requires: the installation's seven, or a
-	// workspace's six (credentialsServiceWorkspaceEnvNames). An empty variable
+	// The names this process requires: the six (credentialsServiceWorkspaceEnvNames). An empty variable
 	// is not a value either deployment can set: Terraform writes each of these
 	// from an input the root has, so an empty one is a deployment that is wrong
 	// rather than a deployment with a default. The names read outside this loop
@@ -713,18 +573,6 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	// on, and one that never opted in gets a route that admits no coordinator
 	// rather than a service that will not bind a port (F24).
 	coordinator, err := credentialsServiceCoordinator(getenv(envCoordinatorAccount))
-	if err != nil {
-		return credsvc.Config{}, userErr("%v", err)
-	}
-	// The review-only class (C3.9a), read the same way and for the same reason:
-	// the entry arrives with the deployment of the variant's jobs, so an
-	// installation whose module does not render it starts with an empty set and
-	// refuses every caller of the class rather than refusing to bind a port
-	// (`envReviewJobAccounts` states the direction and why it matters). The
-	// derived accounts are the rows the deployer created, and nothing here is
-	// invented: a row whose provider is not a provider kind is refused rather
-	// than derived into an account nobody deployed.
-	reviewAccounts, err := credentialsServiceReviewJobAccounts(getenv(envReviewJobAccounts), env[envGCPProject])
 	if err != nil {
 		return credsvc.Config{}, userErr("%v", err)
 	}
@@ -899,12 +747,6 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// account, which is the identity the scheduled sweep calls with. Empty
 		// is the state an installation that runs no coordinator starts in.
 		CoordinatorAccount: coordinator,
-		// The review-only class (C3.9a): the jobs `fugaro review` runs on, by
-		// the service account each one was deployed as, with the value of the
-		// account axis its calls are served by. Empty is the state an installation whose
-		// module renders no review-job document starts in, and a caller of the
-		// class is then no class at all rather than a class with no route.
-		ReviewJobAccounts: reviewAccounts,
 		// The build class (B1, B5): the project's build identity, which is the
 		// account a catalog build runs as and the one caller class of the build
 		// route. Empty is the state a service deployed before the module
@@ -953,7 +795,7 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// the one front door it always was — and the workspace's own for the
 		// mode above (WS5), which is the only deployment whose runs its
 		// configuration could otherwise not bind: a workspace's container
-		// carries no job document (credentialsServiceWorkspaceEnvNames), so
+		// carries no job document, so
 		// this table is empty there and the node the resolver re-reads is what
 		// binds a call.
 		Resolver: resolver,
@@ -1017,13 +859,6 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// ask's account domain to, where a converged installation's job tables
 		// spell it no more (J5c).
 		GCPProject: env[envGCPProject],
-		// The review class's own table (C3.9a): the same rows
-		// AuthConfig.ReviewJobAccounts holds, because the pairing needs the
-		// account NAME — the one the published admissions speak — where the
-		// verifier needs the class. Since T8 a review caller's repository is
-		// the run identity's own claim, so this table is no longer read
-		// against a slug table.
-		ReviewAccounts: reviewAccounts,
 		// The GitHub App the project records for each of those repositories
 		// (D3813), keyed by the same slug the table above is: what a read mint
 		// that names no App ID of its own is signed as. It is read from its own
@@ -1827,8 +1662,7 @@ func credentialsServiceCoordinator(raw string) (string, error) {
 // the repository table is keyed by (task.Slug over gitprov.KindGitHub), which
 // is the key the read route resolves a repository to before it mints.
 //
-// The two rules the class-specific entries are read by hold here
-// (`envReviewJobAccounts` states them): an absent or empty value is the EMPTY
+// The two rules the class-specific entries are read by hold here: an absent or empty value is the EMPTY
 // table — the fail-closed state of an installation whose module renders no entry
 // yet, where a read mint naming no App ID is refused by name
 // (credsvc.ErrGitHubReadNoAppID) — while a value that is present and is not this
@@ -1863,75 +1697,6 @@ func credentialsServiceGitHubAppIDs(raw string) (map[string]string, error) {
 		out[slug] = r.AppID
 	}
 	return out, nil
-}
-
-// credentialsServiceReviewJobAccounts turns FUGARO_REVIEW_JOB_ACCOUNTS into the
-// review-only class's table (C3.9a): one row per review job this installation
-// deployed, keyed by the service account the caller is verified as and carrying
-// the value of the account axis that call is served by.
-//
-// The document is a JSON array of {"profile": ..., "provider": ...,
-// "account": ...} objects — the variant's own axis, which is the axis
-// CSR7 deploys one review job over (config.ProjectJobAccounts over a profile's
-// job profile), and NOT FUGARO_JOB_ACCOUNTS' triple: a review job is not bound
-// to a repository (its account names none, spec §2.1), so the row names no
-// repository and no workflow, and the repository a call is about is the run
-// identity's own slug, resolved through the table FUGARO_JOB_ACCOUNTS builds.
-// The account may be absent, which is the axis's spelling of the default
-// account, and each row's service account is derived from the three fields by
-// credsvc.ReviewJobAccountFor — the same derivation the policy read makes, so
-// there is one spelling of these names and not two.
-//
-// The two rules the class-specific entries are read by hold here
-// (`envReviewJobAccounts` states them): an absent or empty value is the EMPTY
-// set, which is the fail-closed statement that this installation admits no
-// review job — every caller of the class is then refused, which is the state of
-// an installation whose module does not render the entry yet — while a value
-// that is present and is not this document is refused here, because it is a
-// deployment that is wrong and would otherwise be read as a service that admits
-// nobody.
-//
-// An empty array is the empty set and not a refusal: the module renders the
-// entry from the review jobs it deploys, and an installation with none is one
-// whose service must still start and refuse the class. That is the other
-// direction from FUGARO_JOB_ACCOUNTS, whose empty table is refused by name
-// because an empty one there is a service that binds no run at all.
-//
-// A REFUSAL NAMES A VARIABLE AND AN ENTRY, NEVER A VALUE.
-func credentialsServiceReviewJobAccounts(raw, gcpProject string) ([]credsvc.ReviewJobAccount, error) {
-	if raw == "" {
-		return nil, nil
-	}
-	var rows []struct {
-		Profile  string `json:"profile"`
-		Provider string `json:"provider"`
-		Account  string `json:"account"`
-	}
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&rows); err != nil {
-		return nil, fmt.Errorf("%s is not the installation's review job accounts: it must be a JSON array of {\"profile\": ..., \"provider\": ..., \"account\": ...} objects, one per review-only job this installation deployed. Nothing was started and no credential was issued", envReviewJobAccounts)
-	}
-	out := make([]credsvc.ReviewJobAccount, 0, len(rows))
-	for i, r := range rows {
-		if r.Profile == "" || r.Provider == "" {
-			// The index and the field names, not the entry: a row is a value
-			// of this environment, and the refusal has to be actionable
-			// without it.
-			return nil, fmt.Errorf("%s: entry %d has no profile or no provider (both are required: the review job's service account is derived from the profile, the provider and the account, and a row without them names an account nobody deployed)", envReviewJobAccounts, i)
-		}
-		if !task.ValidProvider(r.Provider) {
-			return nil, fmt.Errorf("%s: entry %d names a provider that is not a provider kind (lower case, starting with a letter), so the review job's service account cannot be derived from it and would be one this installation cannot have deployed", envReviewJobAccounts, i)
-		}
-		out = append(out, credsvc.ReviewJobAccountFor(r.Profile, r.Provider, r.Account, gcpProject))
-	}
-	// The same order and the same de-duplication the policy read makes
-	// (credsvc.ReviewJobAccountsFor): two rows that name one account are one
-	// row, and rows that name one account under two values of the account axis
-	// are left for credsvc.NewAuthenticator to refuse, which is the deployment that
-	// disagrees with itself rather than a document this function can repair.
-	slices.SortFunc(out, func(a, b credsvc.ReviewJobAccount) int { return cmp.Compare(a.Email, b.Email) })
-	return slices.Compact(out), nil
 }
 
 // The host's own bounds. A proxied model call is long-lived -- it streams a

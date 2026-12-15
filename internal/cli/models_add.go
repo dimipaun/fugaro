@@ -282,9 +282,8 @@ const (
 // modelsAddOpenRouterRoute writes providers.openrouter into next and returns
 // its name when the model is in the built-in catalog, no --route was given, no
 // route claims it and the project has no entry of that name; it returns "" and
-// writes nothing otherwise. The route is open to every repository (the owner's
-// answer of 2026-12-02), and the write is the owner's typed step like every
-// other widening of this command.
+// writes nothing otherwise. The route carries no list: every provider serves
+// every repository the project admits.
 func modelsAddOpenRouterRoute(path string, lc *localcfg.Config, id, flag string, next *[]byte) (string, error) {
 	if flag != "" {
 		return "", nil
@@ -313,9 +312,6 @@ func modelsAddOpenRouterRoute(path string, lc *localcfg.Config, id, flag string,
 		if out, err = modelsProviderSplice(path, modelsOpenRouterRoute, leaf.key, leaf.value, out, lc); err != nil {
 			return "", err
 		}
-	}
-	if out, err = modelsProviderSplice(path, modelsOpenRouterRoute, "allow_data_to", "*", out, lc); err != nil {
-		return "", err
 	}
 	*next = out
 	return modelsOpenRouterRoute, nil
@@ -590,11 +586,8 @@ func modelsAddAllow(path string, lc *localcfg.Config, id string, next *[]byte) (
 // and it leaves the project exactly as it was.
 //
 // The entry is the model's exact ID and the route's own source — the provider
-// key this model is claimed on — carrying the repositories that route already
-// admits (its `allow_data_to`). An entry naming a source admitted to nobody is
-// inert: nothing of it would ever serve a call (D3182), which would leave the
-// model as unroutable as it was, so the admission the route already declares is
-// written with it rather than left for a second hand edit.
+// key this model is claimed on — with no admit list: publish writes the
+// project's allow_repos into it for readers that still gate on one.
 //
 // An entry that already answers the model — an exact one, or a pattern, which is
 // how the migration's own tables spell many models — is left alone: the table is
@@ -610,7 +603,6 @@ func modelsAddRouting(cmd *cobra.Command, sel localcfg.Selection, next *[]byte, 
 	chain := []routing.Source{{
 		Kind:     routing.KindProvider,
 		Provider: route,
-		Admit:    lc.Providers[route].AllowDataTo,
 	}}
 	table, err := routingSetEdit(id, chain)(lc.ModelRouting)
 	if err != nil {

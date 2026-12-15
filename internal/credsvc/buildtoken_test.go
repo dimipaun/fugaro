@@ -190,7 +190,6 @@ func buildSvc(t *testing.T, mutate func(*svc, *Config)) (*svc, *ghFake) {
 			Keys:               s.keys,
 			JobKeys:            s.jobKeys,
 			Outcomes:           RTDBOutcomes{DB: s.db},
-			ReviewJobAccounts:  []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			VerifierAccounts:   []string{testVerifierSA},
 			PersonAccounts:     []string{testPersonAccount},
 			CoordinatorAccount: testCoordinatorAccount,

@@ -95,7 +95,7 @@ func TestMigrate(t *testing.T) {
 		},
 		want: Table{{
 			Match: "claude-haiku-4-5",
-			Chain: []Source{{Kind: KindAnthropic, Admit: []string{"acme/api"}}},
+			Chain: []Source{{Kind: KindAnthropic}},
 		}},
 	}, {
 		// The mix's account beside an api-key repository's key (D1848): the
@@ -119,7 +119,7 @@ func TestMigrate(t *testing.T) {
 			Match: "claude-haiku-4-5",
 			Chain: []Source{
 				{Kind: KindPool, Pool: SharedPool},
-				{Kind: KindAnthropic, Admit: []string{"acme/api"}},
+				{Kind: KindAnthropic},
 			},
 		}},
 		moves: []Move{{
@@ -129,14 +129,10 @@ func TestMigrate(t *testing.T) {
 			To:    SourceName{Kind: KindPool, Name: SharedPool},
 		}},
 	}, {
-		// The other side of the pair above, and the reason the key is what the
-		// migration reads for an api-key repository: an account the file names
-		// and that consents to nobody does not put the call on the pool — a pool
-		// reaches a repository through its members' own allow_data_to alone
-		// (D3182, R20) — so the call stays on the key and there is no move to
-		// report. Reading the account as the credential rather than the key would
-		// report one that does not happen.
-		name: "an account that consents to nobody leaves a key's call where it is",
+		// An account's own list is not read: every account serves every
+		// repository (D4200), so an api-key repository's call reaches the pool
+		// and the move from the key is reported.
+		name: "an account serves every repository, so a key's call moves onto the pool",
 		in: Installation{
 			Project:  "acme/widgets",
 			Accounts: []Account{{Name: "hopper"}},
@@ -151,8 +147,14 @@ func TestMigrate(t *testing.T) {
 			Match: "claude-haiku-4-5",
 			Chain: []Source{
 				{Kind: KindPool, Pool: SharedPool},
-				{Kind: KindAnthropic, Admit: []string{"acme/api"}},
+				{Kind: KindAnthropic},
 			},
+		}},
+		moves: []Move{{
+			Repo:  "acme/api",
+			Model: "claude-haiku-4-5",
+			From:  SourceName{Kind: KindAnthropic},
+			To:    SourceName{Kind: KindPool, Name: SharedPool},
 		}},
 	}, {
 		name: "cascade without fallback auto",
@@ -187,7 +189,7 @@ func TestMigrate(t *testing.T) {
 			Match: "claude-haiku-4-5",
 			Chain: []Source{
 				{Kind: KindPool, Pool: SharedPool},
-				{Kind: KindAnthropic, Admit: []string{"acme/batch"}},
+				{Kind: KindAnthropic},
 			},
 		}},
 	}, {
@@ -203,7 +205,7 @@ func TestMigrate(t *testing.T) {
 		},
 		want: Table{{
 			Match: "gemini-3-pro",
-			Chain: []Source{{Kind: KindVertex, Admit: []string{"acme/vertex"}}},
+			Chain: []Source{{Kind: KindVertex}},
 		}},
 	}, {
 		name: "an absent auth reaches nothing, never Vertex (F49)",
@@ -330,7 +332,7 @@ func TestMigrate(t *testing.T) {
 		},
 		want: Table{{
 			Match: "claude-haiku-4-5",
-			Chain: []Source{{Kind: KindAnthropic, Admit: []string{"acme/api"}}},
+			Chain: []Source{{Kind: KindAnthropic}},
 		}},
 	}, {
 		name: "a non-Claude model goes to the provider that claims it",
@@ -345,10 +347,10 @@ func TestMigrate(t *testing.T) {
 		},
 		want: Table{{
 			Match: "deepseek-v4-flash",
-			Chain: []Source{{Kind: KindProvider, Provider: "dashscope", Admit: []string{"acme/api"}}},
+			Chain: []Source{{Kind: KindProvider, Provider: "dashscope"}},
 		}},
 	}, {
-		name: "a provider that does not admit a repository reaches nothing there",
+		name: "a provider's own list is not read: it serves every repository",
 		in: Installation{
 			Project: "acme/widgets",
 			Providers: []Provider{{
@@ -362,6 +364,10 @@ func TestMigrate(t *testing.T) {
 				Models: []Model{{ID: "deepseek-v4-flash", Provider: "dashscope"}},
 			}},
 		},
+		want: Table{{
+			Match: "deepseek-v4-flash",
+			Chain: []Source{{Kind: KindProvider, Provider: "dashscope"}},
+		}},
 	}, {
 		// A pool the installation's own configuration holds is written back as
 		// that configuration holds it, with only its rule resolved: its name wins
@@ -465,11 +471,11 @@ func TestMigrate(t *testing.T) {
 			Match: "claude-haiku-4-5",
 			Chain: []Source{
 				{Kind: KindPool, Pool: SharedPool},
-				{Kind: KindAnthropic, Admit: []string{"acme/api"}},
+				{Kind: KindAnthropic},
 			},
 		}, {
 			Match: "deepseek-v4-flash",
-			Chain: []Source{{Kind: KindProvider, Provider: "dashscope", Admit: []string{"acme/api"}}},
+			Chain: []Source{{Kind: KindProvider, Provider: "dashscope"}},
 		}},
 		// acme/api calls its model on the key while ada, whose pool the entry
 		// names for acme/web, consents to acme/api too: the call reaches the pool
@@ -510,12 +516,11 @@ func TestMigrate(t *testing.T) {
 		}},
 	}, {
 		// The finding this case answers: an api-key repository that names no
-		// account but that an account consents to — its allow_data_to lists it —
-		// reaches the shared pool once the chain names it, because a pool's
-		// admission is its members' own (D3182, R20). Its own configuration
+		// account reaches the shared pool once the chain names it, because every
+		// account serves every repository (D4200). Its own configuration
 		// sends it to the paid key, so the migration reports the call rather
 		// than moving it quietly.
-		name: "an account's consent moves a key's call onto the pool, and is reported",
+		name: "an account serves a key repository, so its call moves onto the pool and is reported",
 		in: Installation{
 			Project: "acme/widgets",
 			Accounts: []Account{{
@@ -538,7 +543,7 @@ func TestMigrate(t *testing.T) {
 			Match: "claude-haiku-4-5",
 			Chain: []Source{
 				{Kind: KindPool, Pool: SharedPool},
-				{Kind: KindAnthropic, Admit: []string{"acme/api"}},
+				{Kind: KindAnthropic},
 			},
 		}},
 		moves: []Move{{
@@ -601,7 +606,7 @@ func TestMigrate(t *testing.T) {
 		},
 		want: Table{{
 			Match: "gemini-3-pro",
-			Chain: []Source{{Kind: KindVertex, Admit: []string{"acme/vertex"}}},
+			Chain: []Source{{Kind: KindVertex}},
 		}},
 	}, {
 		// A craft or a grade that goes out on a credential of its own (D3062)
@@ -651,7 +656,7 @@ func TestMigrate(t *testing.T) {
 		},
 		want: Table{{
 			Match: "claude-haiku-4-5",
-			Chain: []Source{{Kind: KindAnthropic, Admit: []string{"acme/api"}}},
+			Chain: []Source{{Kind: KindAnthropic}},
 		}},
 	}, {
 		// The rule above holds for a model a provider claims as well, and this is
@@ -697,7 +702,7 @@ func TestMigrate(t *testing.T) {
 			Match: "claude-haiku-4-5",
 			Chain: []Source{
 				{Kind: KindPool, Pool: SharedPool},
-				{Kind: KindAnthropic, Admit: []string{"acme/api"}},
+				{Kind: KindAnthropic},
 			},
 		}},
 		moves: []Move{{
@@ -893,29 +898,27 @@ func members(t *testing.T, m Migration, pool string) []string {
 	return nil
 }
 
-// TestMigrateMovesNoRepository runs the migration over a whole installation
+// TestMigrateReportsEveryMoveOntoThePool runs the migration over a whole installation
 // under testdata/migrate — an installation's own config and a repository file
 // each, one per retired auth setting and the shapes beside it — and checks the
-// claim the migration exists for: every repository still goes out on the
-// credential its own configuration gives it, and the calls an account's own
-// consent moves are reported rather than taken quietly.
-func TestMigrateMovesNoRepository(t *testing.T) {
+// claim the migration exists for: a call that reaches another source than its
+// own configuration gives it is reported rather than taken quietly. Every
+// account serves every repository (D4200), so a key repository's call moves
+// onto the pool.
+func TestMigrateReportsEveryMoveOntoThePool(t *testing.T) {
 	in := readFixture(t)
 	got := Migrate(in)
 
-	// What each repository goes out on, as its own configuration says today:
-	// the shared pool its accounts are members of, the Anthropic key, or the
-	// provider key that claims the model. Which member of the shared pool
-	// serves a repository is that member's own allow_data_to (R20), which the
-	// migration neither reads nor writes.
+	// What each repository goes out on through the table: the shared pool, or
+	// the provider key or Vertex source that claims the model.
 	want := map[string]Source{
-		"acme/api\x00claude-haiku-4-5":       {Kind: KindAnthropic, Admit: []string{"acme/api"}},
-		"acme/api\x00deepseek-v4-flash":      {Kind: KindProvider, Provider: "dashscope", Admit: []string{"acme/api"}},
+		"acme/api\x00claude-haiku-4-5":       {Kind: KindPool, Pool: SharedPool},
+		"acme/api\x00deepseek-v4-flash":      {Kind: KindProvider, Provider: "dashscope"},
 		"acme/web\x00claude-haiku-4-5":       {Kind: KindPool, Pool: SharedPool},
 		"acme/batch\x00claude-haiku-4-5":     {Kind: KindPool, Pool: SharedPool},
 		"acme/mixed\x00claude-haiku-4-5":     {Kind: KindPool, Pool: SharedPool},
 		"acme/mixed-key\x00claude-haiku-4-5": {Kind: KindPool, Pool: SharedPool},
-		"acme/vertex\x00gemini-3-pro":        {Kind: KindVertex, Admit: []string{"acme/vertex"}},
+		"acme/vertex\x00gemini-3-pro":        {Kind: KindVertex},
 	}
 	bridged := map[string]bool{
 		// The switch names it and a provider claims it: D3196 keeps it on the
@@ -959,15 +962,16 @@ func TestMigrateMovesNoRepository(t *testing.T) {
 		}
 	}
 
-	// And exactly one call moves, and it is reported: acme/mixed-key goes out on
-	// the key, and hopper — the mix's account beside it (D1848), which serves the
-	// senior review, the adversarial review and the triage alone — consents to
-	// acme/mixed-key, so folding hopper into the shared pool puts that whole call
-	// on the pool. The migration names the pair rather than taking the move
-	// quietly, and the consent is a person's to change (D3182, R20). Every other
-	// repository keeps the source its own configuration gives it, which the loop
-	// above has checked one by one.
+	// Two calls move, and both are reported: acme/api and acme/mixed-key go out
+	// on the key today, and every account serves them, so the pool takes the
+	// whole call. The migration names each pair rather than taking the move
+	// quietly (D3182, R20).
 	if want := []Move{{
+		Repo:  "acme/api",
+		Model: "claude-haiku-4-5",
+		From:  SourceName{Kind: KindAnthropic},
+		To:    SourceName{Kind: KindPool, Name: SharedPool},
+	}, {
 		Repo:  "acme/mixed-key",
 		Model: "claude-haiku-4-5",
 		From:  SourceName{Kind: KindAnthropic},
@@ -1013,11 +1017,8 @@ func pool(t *testing.T, m Migration, name string) PoolSpec {
 }
 
 // firstReaching is the first source of a chain a repository's runs reach, as
-// the contract decides it: a single-credential source admits a repository by
-// name (D3182), and a pool carries no admission of its own — its members'
-// allow_data_to decides (D3182, R20), so this test has to read the accounts to
-// see the move a pool makes. A pool whose members consent to the repository
-// takes it; a source nothing admits it to is skipped.
+// the contract decides it: a single-credential source serves every repository
+// (D4200), and a pool takes it when it has a member.
 func firstReaching(entry Entry, repo Repo, in Installation, pools []PoolSpec) (Source, bool) {
 	for _, s := range entry.Chain {
 		switch s.Kind {
@@ -1026,17 +1027,13 @@ func firstReaching(entry Entry, repo Repo, in Installation, pools []PoolSpec) (S
 				return s, true
 			}
 		case KindAnthropic, KindProvider, KindVertex:
-			if slices.Contains(s.Admit, repo.Name) {
-				return s, true
-			}
+			return s, true
 		}
 	}
 	return Source{}, false
 }
 
-// poolAdmitsRepo is the pool's admission: a member consents to a repository
-// through its own allow_data_to, and an account the installation's config does
-// not carry consents to nobody (config.ClaudeAccount.AllowsData).
+// poolAdmitsRepo is the pool's admission: a member serves every repository.
 func poolAdmitsRepo(pool, repo string, in Installation, pools []PoolSpec) bool {
 	for _, p := range pools {
 		if p.Name != pool {
@@ -1044,7 +1041,7 @@ func poolAdmitsRepo(pool, repo string, in Installation, pools []PoolSpec) bool {
 		}
 		for _, member := range p.Members {
 			for _, a := range in.Accounts {
-				if a.Name == member && a.allowsData(repo) {
+				if a.Name == member {
 					return true
 				}
 			}

@@ -1976,7 +1976,7 @@ func proxyReviewSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUp
 	up := newProxyUpstream(t)
 	doc, token := proxyBundleDoc(t)
 	slug := bitbucketSlug(t, testBitbucketRepo)
-	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(s *svc, cfg *Config) {
+	s := newReviewSvcWith(t, func(s *svc, cfg *Config) {
 		s.slug = slug
 		s.repo = testCanonical(t, testBitbucketRepo)
 		cfg.Client = up.client()
@@ -2347,73 +2347,6 @@ func TestReviewCallerIsRefusedAnotherRepositoryThroughTheBitbucketProxy(t *testi
 			line := s.onlyAuditLine(t)
 			if line["status"] != ErrorRequestRefused || auditField(line, "purpose") != tc.purpose {
 				t.Errorf("the audit line = %v, want the refusal under the purpose %q", line, tc.purpose)
-			}
-		})
-	}
-}
-
-// TestReviewCallerWithoutAPairedIdentityIsRefused: every call of this route is
-// made by a caller the pairing placed in one repository, and each way of not
-// being that caller is a refusal here — a run identity naming a repository the
-// project does not admit, one whose repository does not admit the review
-// account and one that carries a branch (the shape of a
-// coding run launched into the review job). All three are refused before the
-// route is reached, so bitbucket.org sees nothing and the one line each writes
-// is the audited refusal itself.
-//
-// The first was "a repository the installation's table does not hold" until T8:
-// the table answered which repository a slug was, and it is gone, so what holds
-// a run identity to a repository now is the project's own published admission
-// (R1, R3).
-func TestReviewCallerWithoutAPairedIdentityIsRefused(t *testing.T) {
-	fetch := proxyPath(proxyGitPath("info/refs") + "?service=git-upload-pack")
-	for _, tc := range []struct {
-		name   string
-		mutate func(*svc, *Config)
-		runTok func(*svc) string
-		jobTok func(*svc) string
-	}{
-		{
-			name:   "a repository the project's policy does not admit",
-			runTok: func(s *svc) string { return s.reviewRunTokenOf(t, testElsewhereRepo, 7) },
-			jobTok: func(s *svc) string { return s.reviewJobToken() },
-		},
-		{
-			name: "a repository whose admission does not name the review account",
-			mutate: func(s *svc, _ *Config) {
-				admitOnly(t, s, testCanonical(t, proxySiblingRepo), config.DefaultClaudeAccount)
-			},
-			runTok: func(s *svc) string { return s.reviewRunToken() },
-			jobTok: func(s *svc) string { return s.reviewJobToken() },
-		},
-		{
-			name:   "a run identity that carries a branch",
-			runTok: func(s *svc) string { return s.runToken(proxyClaims(s.proxyBranch())...) },
-			jobTok: func(s *svc) string { return s.reviewJobToken() },
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var extra []func(*svc, *Config)
-			if tc.mutate != nil {
-				extra = append(extra, tc.mutate)
-			}
-			s, up, _ := proxyReviewSvc(t, extra...)
-
-			resp, ans := s.proxyCallAs(t, http.MethodGet, fetch, nil, tc.runTok(s), tc.jobTok(s), s.job)
-			proxyRefused(t, resp, ans, http.StatusForbidden, ErrorUnverifiedRunIdentity, "")
-
-			if n := up.count(); n != 0 {
-				t.Fatalf("the upstream saw %d calls, and an unpaired caller forwards none: %+v", n, up.calls())
-			}
-			// A refusal taken above the classification names no purpose and no
-			// credential (routeAct's rule for this route): the service had not
-			// yet decided what the call was.
-			line := s.onlyAuditLine(t)
-			if line["status"] != ErrorUnverifiedRunIdentity {
-				t.Errorf("the audit line = %v, want the refusal's own wire type", line)
-			}
-			if auditField(line, "purpose") != "" || auditField(line, "credential") != "" {
-				t.Errorf("the audit line = %v, and a refusal taken above the classification names neither", line)
 			}
 		})
 	}

@@ -770,11 +770,6 @@ func TestWorkflowSecretsRefusesSharedReviewLauncherAndPersonCallers(t *testing.T
 	resp, body := fetchWorkflowSecrets(t, shared, testWorkflowEnv, shared.sharedRunToken(), shared.sharedJobToken(), shared.job)
 	assertRefused(t, "a shared project job", resp, body, shared, sharedReads, 1, ErrorUnverifiedRunIdentity)
 
-	reviewReads := newWorkflowReads(t)
-	review := newReviewSvcSpelled(t, testReviewSA, testReviewSA, reviewReads.wire)
-	resp, body = fetchWorkflowSecrets(t, review, testWorkflowEnv, review.reviewRunToken(), review.reviewJobToken(), review.job)
-	assertRefused(t, "a review job", resp, body, review, reviewReads, 1, ErrorUnverifiedRunIdentity)
-
 	// The two below are refused before the identity is verified, so they write
 	// NO line: a line states the identity the service verified, and there is
 	// none.
@@ -1327,12 +1322,6 @@ func TestWorkflowSecretsV2RefusesEachOtherClass(t *testing.T) {
 		shared := newSharedCodingSvc(t, reads.wire)
 		resp, body := fetchWorkflowSecretsBody(t, shared, workflowBodyV2(testSharedName), shared.sharedRunToken(), shared.sharedJobToken(), shared.job)
 		assertRefusedV2(t, "a shared project job", resp, body, shared, reads, StatusUnverified, 1, ErrorUnverifiedRunIdentity)
-	})
-	t.Run("a review job", func(t *testing.T) {
-		reads := newWorkflowReads(t)
-		review := newReviewSvcSpelled(t, testReviewSA, testReviewSA, reads.wire)
-		resp, body := fetchWorkflowSecretsBody(t, review, workflowBodyV2(testSharedName), review.reviewRunToken(), review.reviewJobToken(), review.job)
-		assertRefusedV2(t, "a review job", resp, body, review, reads, StatusUnverified, 1, ErrorUnverifiedRunIdentity)
 	})
 	t.Run("a repository's build account", func(t *testing.T) {
 		f := newWorkflowSvc(t)

@@ -194,19 +194,6 @@ func TestSpecFromTheTable(t *testing.T) {
 		}
 	}
 
-	// A table whose sources are admitted to another repository serves this one
-	// nothing: the plan is the bridge's, every mount the bridge keeps stays, and
-	// the two repositories of one table plan differently — which is the
-	// per-repository admission D3182 is about.
-	off := repoRootServed(t, chainPlainAgent, chainElsewhereLC, config.BudgetObserve)
-	bridge := repoRootServed(t, chainPlainAgent, repoRootAPIKeyLC, config.BudgetObserve)
-	if off.CredentialsServiceServed() != bridge.CredentialsServiceServed() {
-		t.Errorf("a table that admits this repository nowhere is served %t, and the same repository with no table at all %t: the bridge is what is left for a repository the table does not place", off.CredentialsServiceServed(), bridge.CredentialsServiceServed())
-	}
-	if got, want := modelMountsOf(off.Workflows["web"]), modelMountsOf(bridge.Workflows["web"]); !slices.Equal(got, want) {
-		t.Errorf("a table that admits this repository nowhere leaves it mounting %v, and the same repository with no table mounts %v: nothing about the job is planned from a chain that does not reach it", got, want)
-	}
-
 	// A `vertex` repository is the case the switch cannot serve at all: the
 	// service is not a credential Vertex is held in — the service calls Vertex
 	// on its own identity (D3174) — so the switch serves no vertex repository.
@@ -412,14 +399,14 @@ func TestServiceSwitchIsTheChainArm(t *testing.T) {
 	if served := spec(chainTableLC); !served.CredentialsServiceServed() {
 		t.Error("the table serves this repository and the spec does not say so")
 	}
-	// A repository the table places nowhere is not served.
-	if spec(chainElsewhereLC).CredentialsServiceServed() {
-		t.Error("a repository the table places nowhere is served")
+	// A source's admit list is ignored (D4209), so the same table still serves.
+	if !spec(chainElsewhereLC).CredentialsServiceServed() {
+		t.Error("a table whose source lists another repository does not serve this one: the admit list is ignored")
 	}
 	// The address is not the switch: the installation's block reaches a
 	// repository the service serves no credential of, and the fact travelling
 	// beside it is false (D3326, F17).
 	if spec(chainElsewhereLC).Installation.CredentialsService == nil {
-		t.Error("a repository the table places nowhere is handed no service block: the address is the installation's, and a run fetches its workflow secrets through it")
+		t.Error("the spec hands no service block: the address is the installation's")
 	}
 }

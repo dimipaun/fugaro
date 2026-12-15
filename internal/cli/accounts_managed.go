@@ -16,6 +16,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
+// D4205 supersedes the bounded-declaration door below: with no list to bound an
+// account, an agent session is refused outright and only the owner's terminal
+// declares or stores one.
+//
 // This file is `fugaro accounts add`'s call of the managed gate: M6's ONE
 // helper, read and called from here, with the rules this command's own document
 // is judged by (the managed plan's §2 accounts handoff row, D1012).
@@ -193,15 +197,6 @@ func accountsAddRefusal(marker, name string, beyond []string, claude bool, typ s
 func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, o accountsAddOptions, name string, beyond, allow []string, doc []byte) (initflow.Managed, managedGate, error) {
 	marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))
 	owner := accountsAddOwnTerminal(cmd, marker, o.yes)
-	// The rules this command's document is judged by, in the words the record
-	// and the gate's refusal carry. They are this command's own and they live
-	// here rather than in internal/managed, where the SHAPE of a verdict and the
-	// one narrowing rule are (D1021): a rule about account names and repositories is
-	// this command's to state, and the gate's job is to hold the verdict they
-	// reach. The two lists are the verdict and the record's rules as well, so
-	// the document judged and the record of it are one reading of one document.
-	applied, refused := accountsAddRules(name, beyond, o.claude, o.typ)
-
 	// The marks are read for every caller, because their answer is the
 	// question this command asks first: is this project one whose owner is
 	// owed the statement below? A read that does not answer leaves the zero
@@ -274,76 +269,20 @@ func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Confi
 		return initflow.Managed{}, managedGate{}, accountsAddRefusal(marker, name, beyond, o.claude, o.typ)
 	}
 
-	// A coding agent's session: the declaration is judged, and the gate's
-	// verdict is what decides it. A refused document is returned in this
-	// command's own two lines rather than in the gate's, and the record of the
-	// refusal was written by admit before it returned (D1014).
-	conv := managedmode.ConvergeAdmitted(doc, applied)
-	if len(refused) > 0 {
-		conv = managedmode.ConvergeRefused(doc, refused)
+	// A coding agent's session: with no list to bound an account, no declaration
+	// is admitted (D4205). The refusal is recorded, as every refused step is.
+	_, err = gate.admit(ctx, managedmode.ConvergeRefused(doc, []string{"an agent session may not declare or store a Claude account on a managed project (D4205)"}))
+	if err != nil && !errors.Is(err, managedmode.ErrNotConverged) {
+		// A mark that cannot be read is not a permission: the session keeps this
+		// command's own refusal.
+		return initflow.Managed{}, managedGate{}, nil
 	}
-	m, err := gate.admit(ctx, conv)
-	if err == nil {
-		return m, gate, nil
-	}
-	if errors.Is(err, managedmode.ErrNotConverged) {
-		// The gate's own sentence is replaced and never wrapped: a session acts
-		// on the two lines, and the rules that refused — which are what the
-		// record holds — are not what it needs to read. It is a user error and
-		// not a failure of this program: the session asked for a step the
-		// project's gate does not admit.
-		return m, gate, accountsAddRefusal(marker, name, beyond, o.claude, o.typ)
-	}
-	// The read did not answer, immediately before the write: a mark that cannot
-	// be read is not a permission, and the session keeps this command's own
-	// refusal.
-	return initflow.Managed{}, managedGate{}, nil
+	return initflow.Managed{}, managedGate{}, accountsAddAgentRefusal(name)
 }
 
-// accountsAddRules are the rules the gate judges this command's document by, in
-// the words the record carries: the rules that were applied and passed, and the
-// ones that refused. They are the record's vocabulary and never the refusal's —
-// the two lines a refused session reads are accountsAddRefusal's, and the rule
-// numbers below (D868's widening, D1026's token) live here and in this file's
-// comment, not in a message.
-//
-// The repository rule is the one accountsAddBeyond already decided, read back
-// rather than re-derived: beyond is the widening the sentence names. What the
-// gate adds is the answer a session needs — that this step's own rules are the
-// whole of what was judged — and a rule that passed is written into the record
-// beside the ones that did.
-func accountsAddRules(name string, beyond []string, claude bool, typ string) (applied, refused []string) {
-	// The name: config.ValidateClaudeAccounts refused a reserved one and
-	// "default" before this point, in the loader's own words, so a name that
-	// reaches the gate is one that passed that rule. It is named here because a
-	// record that says which rules were applied is what makes the admission
-	// checkable later.
-	applied = append(applied, "claude_accounts."+pluginwire.Printable(name)+" is not a reserved name and is not the name \"default\"")
-	if len(beyond) > 0 {
-		refused = append(refused, "the declaration names "+strings.Join(beyond, ", ")+" beyond the checkout this command runs in, so the token of "+pluginwire.Printable(name)+" may be sent by a job on a repository this run cannot see: a launcher that may start such a run can have it print that token, and only the owner can answer for that (D868)")
-	} else {
-		applied = append(applied, "claude_accounts."+pluginwire.Printable(name)+".allow_data_to widens no repository beyond this checkout")
-	}
-	if claude {
-		refused = append(refused, "--claude runs Anthropic's login and then reads a token: a secret entering the project is the class of step no plan gate admits (D1026), and no plan is a token")
-	} else {
-		applied = append(applied, "the step carries no token entry: --claude is absent, and the token this command reads is read at the owner's own terminal")
-	}
-	// A credential. --type writes credentials.<name> on the same bytes, and that
-	// entry is not a name: it is what a pool's members may list and a craft's
-	// access may name, so it decides where a run's calls are spent and which
-	// repositories the provider behind it is handed. Credentials are created at
-	// the project/local layer only, at the owner's own terminal (D1628, F12), and
-	// the gate's plan is the declaration the grant is for — no plan is a grant —
-	// so the entry is refused even though every other rule here passes. The
-	// declaration itself is still the session's to write, which is why this
-	// refuses the flag and not the account's own entry.
-	if typ != "" {
-		refused = append(refused, "--type "+pluginwire.Printable(typ)+" declares credentials."+pluginwire.Printable(name)+", the entry a pool's members may list and a craft's access may name: a credential is a spending and data-egress grant, and creating one is the project/local layer at the owner's own terminal, never a plan gate's step (D1628)")
-	} else {
-		applied = append(applied, "the step creates no credential: --type is absent, so nothing this write declares is an entry a pool may list")
-	}
-	return applied, refused
+// accountsAddAgentRefusal is what an agent session reads on a managed project.
+func accountsAddAgentRefusal(name string) error {
+	return userErr("an agent session can't add a Claude account here: run fugaro accounts add %s in your own terminal", pluginwire.Printable(name))
 }
 
 // accountsAddTokenStep is the one step of this command no gate admits: the

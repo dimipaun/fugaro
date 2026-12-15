@@ -246,42 +246,26 @@ const signUnauditedRefusal = "the service could not record the signature, so it 
 // one is where it is:
 //
 //   - the body, as the contract reads it, and the class. A caller that is not a
-//     review job's account is refused here rather than deeper in, because the
-//     key this route reads is the KEY OF THE CALLER'S ACCOUNT: a per-repository
-//     job has no review-signing entry, and a route that looked one up for it
-//     would be naming a credential the deployment never configured.
+//     profile job's account is refused here rather than deeper in, because the
+//     key this route reads is the default account's, which only a profile job's
+//     review is signed under.
 //   - the key, BEFORE anything is written, failing closed. Only a key in hand
 //     reaches the mark.
 //   - the mark, before the answer, which is what makes the signature the run's
 //     first and only one.
 func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity, req Request, purpose string) {
-	ra, account := s.reviewAccount(id.JobAccount)
+	// A profile job's one account is shared by its coding runs and its reviews,
+	// so the account says nothing about this run: the launcher-signed purpose
+	// does (signsAsProfileReview). The key is the project's default account's,
+	// the one account name every profile-job review is launched under. The
+	// credential every line below may name is derived from the verified identity
+	// and not from the request, so a body this contract refuses still records a
+	// sign an operator can account for; the fold reads the published policy and
+	// never the bundle, so it reads no credential. A caller of another class has
+	// no entry to name and its lines carry none.
+	signing, credential := "", ""
 	if id.JobClass == ClassProfileJob {
-		// A profile job's one account is shared by its coding runs and its
-		// reviews and has no row in the review table, so the account says nothing
-		// about this run: the launcher-signed purpose does (signsAsProfileReview).
-		// The key is the project's default account's, the one account name every
-		// profile-job review is launched under.
-		ra, account = ReviewJobAccount{Account: config.DefaultClaudeAccount}, true
-	}
-	// The credential every line below may name is derived from the VERIFIED
-	// identity and not from the request: it is the entry the account's key
-	// would be at, so a call whose body this contract refuses still records a
-	// sign an operator can account for — the shape a mint's lines already have,
-	// where the App key's name is known before the mint's body is looked at.
-	// A caller whose account is in no row of the review table has no entry to
-	// name, and its lines carry none.
-	//
-	// The fold is what keeps the signature and the round that verifies it on one
-	// name: the run is served as that account (candidatesFor) and its task
-	// carries that account's name (internal/cli's reviewAccount), so a key read
-	// under the row's own spelling would sign a verdict no fix round of this run
-	// ever asks the verify route about. It reads the published policy and never
-	// the bundle, so a body this contract refuses still reads no credential.
-	signing := ""
-	credential := ""
-	if account {
-		signing = s.reviewSigningAccount(ctx, ra.Account)
+		signing = s.reviewSigningAccount(ctx, config.DefaultClaudeAccount)
 		credential = config.ReviewSigningKeySecret(signing)
 	}
 	cl, err := readCall(r, []string{req.RunIDToken, req.JobIDToken})
@@ -297,16 +281,13 @@ func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		s.refuseCall(ctx, w, id, purpose, credential, "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
-	switch id.JobClass {
-	case ClassReview:
-	case ClassProfileJob:
-		if err := s.signsAsProfileReview(ctx, id); err != nil {
-			s.refuseClaims(ctx, w, id, r.URL.Path, err)
-			return
-		}
-	default:
+	if id.JobClass != ClassProfileJob {
 		s.refuseCall(ctx, w, id, purpose, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
-			"the sign route is served to a review job's account only")
+			"the sign route is served to a profile job's account only")
+		return
+	}
+	if err := s.signsAsProfileReview(ctx, id); err != nil {
+		s.refuseClaims(ctx, w, id, r.URL.Path, err)
 		return
 	}
 	if err := ReviewOf(id); err != nil {
@@ -314,15 +295,6 @@ func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		// only a review is signed for: the claim rule's pull-request half is
 		// asked here, where the signature is.
 		s.refuseCall(ctx, w, id, purpose, "", "", StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
-		return
-	}
-	if !account {
-		// Unreachable through ServeHTTP — pairReview refuses a caller whose
-		// account is in no row of the table — and kept because the account
-		// name is what the key's entry is derived from: an account guessed
-		// from the email would be a key nobody's.
-		s.refuseCall(ctx, w, id, purpose, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
-			"the calling account is not one of this service's review job accounts")
 		return
 	}
 	if s.cfg.Signs == nil {

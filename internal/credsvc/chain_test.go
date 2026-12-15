@@ -366,39 +366,6 @@ func TestChainOrderIsStrict(t *testing.T) {
 // 2. A source the repository is not admitted to is skipped
 // ---------------------------------------------------------------------------
 
-// TestChainSkipsAnUnadmittedSource: a key, a provider key or Vertex names the
-// repositories it may serve (D3182), and a repository that is not in the list is
-// skipped — the chain moves on to its next source, and the credential that was
-// dropped is named rather than vanishing.
-//
-// An EMPTY admit list is the fail-closed direction and admits nobody, so it is
-// the same answer as a list naming another repository: a project can publish
-// the shape of a table before it decides its admissions.
-func TestChainSkipsAnUnadmittedSource(t *testing.T) {
-	pool := teamPool("")
-	for _, tc := range []struct {
-		name string
-		key  routing.Source
-	}{
-		{"a list naming another repository", routing.Source{Kind: routing.KindAnthropic, Admit: []string{testOtherRepo}}},
-		{"no list at all", routing.Source{Kind: routing.KindAnthropic}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			table := routing.Table{{Match: testModel, Chain: []routing.Source{
-				tc.key, {Kind: routing.KindPool, Pool: pool.Name},
-			}}}
-			s := chainFixture(t, table, pool)
-			w := s.walk(t, callBody("unadmitted"), chainBinding(coverage(table[0].Chain...), ""))
-			got := w.picked(t)
-			if got.Tier != creds.TierA {
-				t.Errorf("the key is not admitted to %s and the call was served by %q (tier %s), want a pool member: "+
-					"an unadmitted source is skipped (D3182)", testRepo, got.Name, got.Tier)
-			}
-			wantChainSkipped(t, w.plan, ReasonNotAdmitted)
-		})
-	}
-}
-
 // wantSkipped holds a plan to having dropped exactly one credential, with this
 // reason, and to having named it.
 func wantChainSkipped(t *testing.T, plan *chainPlan, reason string) {
@@ -1073,74 +1040,6 @@ func TestAChainServesTheProjectsKeyOnlyWhereTheScopeOffersIt(t *testing.T) {
 // ---------------------------------------------------------------------------
 // 13. A review call is never served by the chain
 // ---------------------------------------------------------------------------
-
-// TestAReviewCallIsNeverServedByTheChain: the review class's candidate list is
-// not this service's to narrow — the pairing has already resolved the ONE
-// credential the call may be served by, and the class buys no other
-// (reviewCandidates) — so a chain, which is a list this service chooses from,
-// must never serve it. Those two answers cannot both be honoured: the chain's
-// own order replaces the fixed tier order (R4), so a class the table served would
-// be served by the chain's first usable source whatever the pairing resolved.
-//
-// The call is therefore answered by the path it is answered by today, and the
-// table's answer about the class is CS13's to make: with the table's entry naming
-// the repository's own paid key, a review call served by the chain would go out
-// on that key, and it goes out on the pairing's account instead.
-func TestAReviewCallIsNeverServedByTheChain(t *testing.T) {
-	// The bundle holds both: the repository's own key (which the table's entry
-	// names) and the account the pairing resolves.
-	docs := append([]byte(config.ClaudeOAuthTokenPrefix+testAccount+": "+fakeCred(t, testAccount)+"\n"), chainBundleDoc(t)...)
-	s := newReviewSvcSpelled(t, testReviewSA, testReviewSA, func(s *svc, _ *Config) {
-		s.src.docs = [][]byte{docs}
-	})
-	installTable(t, routing.Table{{Match: testModel, Chain: []routing.Source{chainKey()}}})
-
-	byChain := func(t *testing.T, class JobClass) (*chainPlan, bool) {
-		t.Helper()
-		ctx := context.Background()
-		b, err := s.server.cfg.Bundles.Load(ctx)
-		if err != nil {
-			t.Fatalf("loading the fixture's bundle: %v", err)
-		}
-		cl := &call{body: []byte(callBody("review-chain")), header: http.Header{}}
-		id := Identity{Slug: s.slug, Run: s.run, Project: testProject, JobAccount: testReviewSA, JobClass: class}
-		plan, served, err := s.server.chainFor(ctx, cl, id, testRepo, s.policy.shared, b, nil)
-		if err != nil {
-			t.Fatalf("resolving the fixture's chain as %q: %v", class, err)
-		}
-		return plan, served
-	}
-
-	t.Run("the walk answers not-by-chain for the class", func(t *testing.T) {
-		if plan, served := byChain(t, ClassReview); served || plan != nil {
-			t.Errorf("a review call is served by the chain (%v, plan %+v), want the path it is served by today: the "+
-				"class's candidate list is the pairing's one credential and a chain is a list this service chooses from",
-				served, plan)
-		}
-		// And the same identity, one class over, IS served by the chain — so the
-		// answer above is the class's and not the fixture's table being unreadable.
-		plan, served := byChain(t, ClassProfileJob)
-		if !served || plan == nil || len(plan.sources) != 1 {
-			t.Fatalf("a repository call is served by %v sources (byChain %v), want the table's one: the fixture must "+
-				"publish a table this call would be served by", len(plan.sources), served)
-		}
-	})
-
-	t.Run("the call goes out on the pairing's account", func(t *testing.T) {
-		resp, body := s.callTokens(t, callBody("review-chain"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the review call is %d, want 200: %s", resp.StatusCode, body)
-		}
-		got := auditField(s.onlyAuditLine(t), "credential")
-		if got != testReviewAccount {
-			t.Errorf("the review call was served by %q, want the pairing's account %q: the chain's entry names the "+
-				"repository's own key, and the class is never served by it", got, testReviewAccount)
-		}
-		if repoKey := repoEntryKeyFor(t, "github", testRepoPath, config.AnthropicKeyAccount); got == repoKey {
-			t.Errorf("the review call was served by the repository's own entry %q", repoKey)
-		}
-	})
-}
 
 // ---------------------------------------------------------------------------
 // 14. A run with no slip is served the project's sources and no launcher's pool
