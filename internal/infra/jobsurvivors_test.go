@@ -7,7 +7,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 )
 
@@ -76,7 +75,7 @@ func TestSharedJobProviderIsTheProvidersList(t *testing.T) {
 // pattern fails the profile branch the same way.
 func TestProjectJobDeletesThisRunDidNotRetireAreRefused(t *testing.T) {
 	coding := `module.project["` + gcp.ProjectJobName("standard", "github", "") + `"].google_cloud_run_v2_job.this`
-	variant := `module.project_review["` + credsvc.ReviewJobName("standard", "github", config.DefaultClaudeAccount) + `"].google_cloud_run_v2_job.this`
+	variant := `module.project_review["` + reviewJobName("standard", "github", config.DefaultClaudeAccount) + `"].google_cloud_run_v2_job.this`
 	profile := `module.profile_job["` + gcp.ProfileJobName("standard", "base") + `"].google_cloud_run_v2_job.this`
 	for _, job := range []string{coding, variant, profile} {
 		for _, acts := range [][]string{{"delete"}, {"delete", "create"}, {"create", "delete"}} {
@@ -100,7 +99,7 @@ func TestProjectJobDeletesThisRunDidNotRetireAreRefused(t *testing.T) {
 	// deletes no project job is untouched.
 	for _, addr := range []string{
 		`module.project["` + gcp.ProjectJobName("standard", "github", "") + `"].google_storage_bucket_iam_member.job`,
-		`module.project_review["` + credsvc.ReviewJobName("standard", "github", config.DefaultClaudeAccount) + `"].google_storage_bucket_iam_member.job`,
+		`module.project_review["` + reviewJobName("standard", "github", config.DefaultClaudeAccount) + `"].google_storage_bucket_iam_member.job`,
 		"module.installation.google_cloud_run_v2_job.history[0]",
 	} {
 		if err := RefuseProjectJobDeletes(planDeleting(addr)); err != nil {

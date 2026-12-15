@@ -347,7 +347,7 @@ func profileJobCandidates(p *projectpolicy.Policy) []jobTriple {
 // reader outside this package cannot disagree with the runner about which
 // profile job a name is, and never parses the name back (R2-5).
 //
-// It is a function of its own and not ProjectJobOfPolicy's answer: the two are
+// It is a function of its own and not a per-account answer: the two are
 // separate namespaces (C-JOBNAME — a profile job's name hashes the pair under
 // its own "profile\0" domain), and the readers that show a run's job put a
 // per-account triple on a row whose contract keeps profile and provider

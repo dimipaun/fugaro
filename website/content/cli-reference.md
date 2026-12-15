@@ -41,6 +41,7 @@ Subcommands:
 - `fugaro creds` -- Set and list the credentials service's one bundle secret (the owner)
 - `fugaro diagnose` -- Explain how a run went: status, tests, review findings, the agent's last word, logs
 - `fugaro doctor` -- Check that Fugaro is set up and ready, without changing anything
+- `fugaro engines` -- Show the project's engines: named lineups of craft models a run is started with
 - `fugaro escalation` -- Read what the escalation ladder has done to the project's pull requests
 - `fugaro estimate` -- Reprice one run's recorded tokens on another model
 - `fugaro followups` -- File the findings a merged run deferred as follow-up tasks
@@ -3752,6 +3753,51 @@ Flags:
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--security` | bool | `false` | no | also print the IAM and security sweep (who may read a credential, who may sign a budget token, what a launcher may start) |
 | `--strict` | bool | `false` | no | fail the command on a warning, not only an error: the plugin this machine does not have, a run that launched without the project layer (CI mode) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro engines`
+
+Show the project's engines: named lineups of craft models a run is started with
+
+Usage: `fugaro engines`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for engines |
+
+Subcommands:
+
+- `fugaro engines list` -- Show the published engines, the default and area picks, and the engine this checkout's repository runs
+
+## `fugaro engines list`
+
+Show the published engines, the default and area picks, and the engine this checkout's repository runs
+
+Show the engines the project published: each one's name, the engine it extends
+and each craft's model after inheritance, then the default, the repository
+entries and the areas in the order the first match wins, then the engine a run
+of this checkout's repository starts from and the rank that chose it.
+
+It reads the published policy node, the only place a run reads engines from,
+and asks nothing.
+
+Usage: `fugaro engines list`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for list |
+| `--json` | bool | `false` | no | print the versioned document |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 

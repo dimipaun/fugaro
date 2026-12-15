@@ -1188,7 +1188,7 @@ func newProjectJobSentinelFixtureMode(t *testing.T, mode string) *projectJobFixt
 //   - the deployer builds a coding job whose account segment is the sentinel,
 //     mounting nothing on it (internal/infra's ProjectJobs);
 //   - the runner resolves that job's name back to the sentinel
-//     (runner.ProjectJobOfPolicy), which is what its pairing test compares
+//     (the runner's job placement), which is what its pairing test compares
 //     spec.oauth_token against.
 //
 // Mutation (run, restore): place the sentinel on the profile's no-account job

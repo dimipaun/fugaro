@@ -457,15 +457,17 @@ func tellStorageRig(t *testing.T, policy ...gcpfake.Binding) *cloudFixture {
 // run is really on one.
 func tellProjectJobRig(t *testing.T, policy ...gcpfake.Binding) *cloudFixture {
 	t.Helper()
+	return tellJobRig(t, gcp.ProfileJobName("standard", projectJobMappedEntry), policy...)
+}
+
+func tellJobRig(t *testing.T, job string, policy ...gcpfake.Binding) *cloudFixture {
+	t.Helper()
 	g := gcpfake.NewGCS(t)
 	g.AddBucket(tellRunsBucket, 123456789012, map[string]string{"fugaro": "managed"})
 	g.SetBucketPolicy(tellRunsBucket, policy)
 	f := newLaunchBudget(t, "off")
 	rewriteConfig(t, "endpoints: { ", "endpoints: { storage: "+g.URL+"/storage/v1/, ")
 	publishPolicy(t, f, projectJobPolicy)
-	// The profile's no-account job: the name the published policy computes for
-	// standard/github, which is the one projectJobOfRecord places.
-	job := gcp.ProjectJobName("standard", "github", "")
 	f.run.AddProjectJob(job, "standard", "github", "", "2", "4Gi")
 	id := tellRunID
 	seedRun(t, f.cloudFixture, id, "", "someone@example.com", false)
@@ -529,8 +531,7 @@ func tellProjectJobRead(saID string) gcpfake.Binding {
 		Condition: &gcpfake.IAMCondition{Title: gcp.ProjectTokenBucketConditionTitle(saID), Expression: gcp.ProjectTokenBucketCondition(tellRunsBucket)}}
 }
 
-// tellProjectJobMember is the IAM member of the shared project job account
-// saID, spelled as the deployment writes it.
+// tellProjectJobMember is the IAM member of the project job account saID.
 func tellProjectJobMember(saID string) string {
 	return "serviceAccount:" + saID + "@proj-1234.iam.gserviceaccount.com"
 }
@@ -574,9 +575,9 @@ func TestTellRefusesNoTokenGrant(t *testing.T) {
 }
 
 // The same repository once its root has been re-applied: the read is there and
-// the message is sent. The other half of the pairing — a run that is on a shared
-// project job and reads through that job's account — is
-// TestTellSendsForASharedProjectJob.
+// the message is sent. The other half of the pairing — a run that is on a profile job and
+// reads through the credentials service — is
+// TestTellSendsForAProfileJob.
 func TestTellSendsWithTheTokenGrant(t *testing.T) {
 	tellStorageRig(t, tellInstallationPolicy(tellRepoTokenRead())...)
 	out, errOut, err := execute(t, "tell", tellRef(tellRunID), "carry on")
@@ -607,6 +608,23 @@ func TestTellRefusesAnotherJobsTokenRead(t *testing.T) {
 	}
 	if keys := tellPrefixKeys(t, f, tellRunID); len(keys) != 0 {
 		t.Errorf("a message nobody could read was written: %v", keys)
+	}
+}
+
+// A profile job's account holds no bucket grant by design (it reads through the
+// credentials service), so a run on one is sent under the installation's own
+// bindings with nothing to judge.
+func TestTellSendsForAProfileJob(t *testing.T) {
+	f := tellProjectJobRig(t, tellInstallationPolicy()...)
+	out, errOut, err := execute(t, "tell", tellRef(tellRunID), "carry on")
+	if err != nil {
+		t.Fatalf("tell for a run on a profile job: %v (%s)", err, errOut)
+	}
+	if !strings.Contains(out, "sent message 1") {
+		t.Errorf("tell printed %q, want the message's number", out)
+	}
+	if m := tellSent(t, f, tellRunID, 1); m.Text != "carry on" {
+		t.Errorf("message = %+v, want the text", m)
 	}
 }
 

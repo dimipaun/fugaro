@@ -58,7 +58,10 @@ type Request struct {
 	// tools above all — cannot reach the job's identity or read the
 	// runner's environment (internal/fence). nil runs nothing between this
 	// process and the session: what a run that is not isolated does.
-	Fence      []string
+	Fence []string
+	// OnStart receives the PID of the process the stage started (the fence's
+	// unshare, when Fence is set).
+	OnStart    func(pid int)
 	Transcript io.Writer // receives the raw stream-json lines
 	Stderr     io.Writer
 	// Yield, when non-nil, asks Run to stop this stage at its next quiet
@@ -257,7 +260,7 @@ func (c Claude) Run(ctx context.Context, req Request) (Result, error) {
 
 	code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
 		Name: bin, Args: Args(req), Fence: req.Fence, Dir: req.Dir, Env: fencedEnv(req.Env, req.Fence),
-		Stdin: strings.NewReader(req.Prompt), Stdout: stdout, Stderr: errW, Grace: c.Grace,
+		Stdin: strings.NewReader(req.Prompt), Stdout: stdout, Stderr: errW, Grace: c.Grace, OnStart: req.OnStart,
 	})
 	pw.Close()
 	errW.Close()

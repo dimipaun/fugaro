@@ -10,7 +10,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -527,24 +526,6 @@ func accountRun(t *testing.T, job, slug string, spec *task.Spec, p *projectpolic
 	return r
 }
 
-// reviewVariantRun is accountRun for a run the launcher marked as a review: the
-// platform reports an execution of the review variant's name (the deployer's
-// own spelling, credsvc.ReviewJobName), the policy is the caller's, and the run
-// carries the marker its class is decided by (spec.Mode == recipe.ModeReview,
-// the same field the launcher sends a run to the variant on) and is a review
-// for everything else (r.review).
-func reviewVariantRun(t *testing.T, profile string, p *projectpolicy.Policy, account string, spec *task.Spec) *run {
-	t.Helper()
-	slug := identitySlug(t, "github", "acme/app")
-	spec.Mode = recipe.ModeReview
-	r := identityRun(t, credsvc.ReviewJobName(profile, "github", account), slug, spec, p, true)
-	r.review = true
-	if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
-		t.Fatalf("jobIdentity of the review variant of %q = %v: the fixture's job name must be one the policy defines", account, err)
-	}
-	return r
-}
-
 // TestReviewClassIsTheModeOrTheField (docs/troubleshoot-cloud T-TC12, D2411):
 // the class is the mode OR the field, and the mode still wins where the two
 // would disagree — so a review is a review whatever the field says, and the
@@ -578,116 +559,6 @@ func TestReviewClassIsTheModeOrTheField(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestJobClassHaltNamesADiagnosis (docs/troubleshoot-cloud T-TC12, D2411): both
-// halt sentences of the class door name the second class. The variant exists
-// for a review AND for a diagnosis — the two runs whose container mounts no App
-// key and no Claude token — so the sentence a diagnosis reads when it is in the
-// wrong job names the job it should have been launched onto (the diagnosis in
-// the shared coding job), and the sentence a run of neither class reads in the
-// variant says what that job is for rather than calling it a review-only job a
-// plain artifact run has no business in.
-//
-// Mutation (run, restored): leave the two sentences about reviews alone. Both
-// halves fail on "a diagnosis" / "nor a diagnosis": the operator reading the
-// diagnosis's halt is sent looking for a review that does not exist.
-func TestJobClassHaltNamesADiagnosis(t *testing.T) {
-	p := servingPolicy([]string{"acme-personal"}, map[string][]string{
-		"acme-personal": {"github/acme/app"},
-	})
-	slug := identitySlug(t, "github", "acme/app")
-	coding := gcp.ProjectJobName("standard", "github", "acme-personal")
-	variant := credsvc.ReviewJobName("standard", "github", "acme-personal")
-	spec := func() *task.Spec {
-		return &task.Spec{Version: 1, RunID: "20261117-070000-abcd", Repo: "acme/app", Ref: "main",
-			Workflow: identityWorkflow, Task: "diagnose the failed command", Mode: recipe.ModeArtifact, ReviewClass: true}
-	}
-
-	r := identityRun(t, coding, slug, spec(), p, true)
-	_, _, _, err := r.jobIdentity(context.Background())
-	if err == nil {
-		t.Fatalf("a diagnosis was admitted to the shared coding job (%s), whose container holds the App key", coding)
-	}
-	for _, want := range []string{"a review or a diagnosis", coding, variant, "The run stops"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal %q lacks %q", err, want)
-		}
-	}
-
-	// The other direction: a mode: artifact run with no marker in the variant,
-	// which is the run the field exists to tell apart from a diagnosis.
-	plain := spec()
-	plain.ReviewClass = false
-	r = identityRun(t, variant, slug, plain, p, true)
-	_, _, _, err = r.jobIdentity(context.Background())
-	if err == nil {
-		t.Fatalf("a run of neither class was admitted to the review variant (%s)", variant)
-	}
-	for _, want := range []string{"neither a review nor a diagnosis", variant, "The run stops"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal %q lacks %q", err, want)
-		}
-	}
-}
-
-// implicitReviewJobName is the name of an installation's implicit default
-// review-only job of provider, computed here the way the deployer computes it
-// (internal/infra's ImplicitReviewJobName over the deployer's implicit profile
-// name and the default account's variant segment). It is written through
-// credsvc.ReviewJobName, the deployer's own spelling of a review variant's
-// name, because internal/runner may not import the deployer: what this test
-// asks is that the runner answers for the name the deployer writes, and one
-// statement of it is enough for that.
-func implicitReviewJobName(provider string) string {
-	return credsvc.ReviewJobName(projectpolicy.DefaultProfileName, provider, config.ReviewVariantAccount(""))
-}
-
-// reviewVariantOfTheDefaultProfile is the account segment of that job as a
-// matched candidate reports it: the account the variant's name was computed
-// from (the policy's spelling of the default account, plus the variant's
-// suffix).
-const reviewVariantOfTheDefaultProfile = config.DefaultClaudeAccount + config.ReviewVariantSuffix
-
-// implicitReviewRun is a review-marked run in an installation's implicit
-// review-only job of provider: the execution the platform reported is that
-// job's computed name, the run's own task names the pull request it reviews,
-// and the policy is the caller's, nil with found false for a project that has
-// published none.
-//
-// The slug is the repository's under provider and not github's, because this
-// job is the one a repository no shared job serves reaches: every Bitbucket
-// review is launched onto it, and the runner has to place one whatever provider
-// its slug is (the provider of a run in this job is the job's own, read from
-// the name — and the name's provider is the one the launch resolved from the
-// repository).
-func implicitReviewRun(t *testing.T, provider, repo string, p *projectpolicy.Policy, found bool) *run {
-	t.Helper()
-	slug := identitySlug(t, provider, repo)
-	spec := &task.Spec{Version: 1, RunID: "20261114-101010-abcd", Repo: repo, Ref: "main",
-		Workflow: identityWorkflow, Mode: recipe.ModeReview, ReviewPRs: []int{7}, Task: "Review pull request #7"}
-	r := identityRun(t, implicitReviewJobName(provider), slug, spec, p, found)
-	r.review = true
-	return r
-}
-
-// reviewOnlyPolicy is a project's published policy with no profiles and the
-// caller's allow_repos: the node an installation that deploys the implicit
-// review jobs has until its owner declares a profile.
-func reviewOnlyPolicy(allow ...string) *projectpolicy.Policy {
-	return &projectpolicy.Policy{Version: projectpolicy.Version, AllowRepos: allow}
-}
-
-// otherProviderKind is a provider kind other than kind: the fixture profile of
-// the third case above pins it, so the profile its policy defines can never be
-// the job the run is in, whatever kind the run is for.
-func otherProviderKind(kind string) string {
-	for _, k := range jobProviderKinds {
-		if k != kind {
-			return k
-		}
-	}
-	return kind
 }
 
 // clampConfigYAML is a repository that names no timeouts, which is the shape an

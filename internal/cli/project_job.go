@@ -657,7 +657,7 @@ func noDefaultJobImageRefusal(repo, workflow, canonical string, named bool) erro
 // job as a project job).
 //
 // The document it is computed from is the *published policy*, which is the one
-// internal/runner matches CLOUD_RUN_JOB against (runner.ProjectJobOfPolicy is
+// internal/runner matches CLOUD_RUN_JOB against (runner.ProfileJobOfPolicy is
 // that same function, so a reader and the runner cannot disagree), and not the
 // local config's profiles: a launcher's shared config drops them, and the jobs
 // were deployed from the policy in any case.

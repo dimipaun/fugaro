@@ -7671,7 +7671,7 @@ func TestDocsDesktopConsoleContractStatesTheAccountAxis(t *testing.T) {
 		"the profile's no-account job",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("%s's `account` row does not say %q: the axis is runner.ProjectJobOfPolicy's answer over config.ProjectJobAccounts, and the row is what a console reads to know whether to render one", path, want)
+			t.Errorf("%s's `account` row does not say %q: the axis is config.ProjectJobAccounts's, and the row is what a console reads to know whether to render one", path, want)
 		}
 	}
 }
