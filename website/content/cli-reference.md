@@ -295,9 +295,8 @@ keys may hold instead of an account.
 
 A key that names an alias — default_claude_account, and each
 stages.<stage>.claude_account — keeps the alias as written, and whoever reads it
-resolves the alias before it asks anything else, the account's own
-allow_data_to included. So moving every stage that names one is one edit here,
-and an alias never reaches the policy node, a task, a run record or a job
+resolves the alias before it asks anything else. So moving every stage that
+names one is one edit here, and an alias never reaches the policy node, a task, a run record or a job
 image under its own name.
 
 The block is the owner's own and is never published (D2090): it is stated in
@@ -6347,9 +6346,8 @@ serve, is written as provider=anthropic/<id> at --layer project alone.
 
 A switch is judged the way a launch judges it: where the project's routing table
 governs the repository it must route the model to a source the repository may
-use, a route of the project config must claim the model and its allow_data_to
-must name the repository (every repository the project onboards, for a
-project-layer write), the model must be priced, and budget.allowed_models must
+use, a route of the project config must claim the model, the model must be
+priced, and budget.allowed_models must
 admit it. A failure is a refusal with nothing written, and the message names
 the `fugaro routing set` or `fugaro models add` that would fix a missing entry,
 claim or price.
@@ -7863,10 +7861,7 @@ far as it can:
      in that repository's own checkout (a repository with none gets a pull
      request for the starter on a branch of its own; merge it, run again:
      until it is merged a second run finds that pull request, writes nothing)
-  2. this machine's project config: the repository's repos: entry (and, when
-     its fugaro.yaml names a Claude account by agent.oauth_token, the
-     repository in that one account's allow_data_to, which the next
-     update's publish requires; no other account's list is touched)
+  2. this machine's project config: the repository's repos: entry
   3. this machine's project config: its repo-to-image mapping
   4. the published policy's allow_repos
   5. the publish of the policy node (fugaro update's policy stage)
@@ -8185,8 +8180,8 @@ Show the Claude routing switch this project's own config carries.
 via: cascade keeps every call going to Anthropic under the ID a pin names and
 lets the credentials service decide which credential carries it; via:
 openrouter and via: auto send the Claude IDs the switch lists to the provider
-entry that claims them, and only that entry's allow_data_to decides which
-repositories' code may be sent there; via: direct, and no switch at all, route
+entry that claims them, and every repository the project admits may have
+its code sent there; via: direct, and no switch at all, route
 nothing and every call goes to Anthropic.
 
 The read is offline: it opens this machine's project config and nothing else.
@@ -10374,8 +10369,7 @@ Store the value of the repository's secret NAME as a new version in Secret
 Manager, creating the secret if it doesn't exist.
 
 NAME is one of anthropic-api-key, bitbucket-token, claude-oauth-token, github-app-key,
-the secret of a model provider in the local config's providers block (for a
-repository that provider's allow_data_to lists), or a secret some workflow
+the secret of a model provider in the local config's providers block or a secret some workflow
 declares under secrets: in the repository's fugaro.yaml (run it from a
 checkout of the repository for those).
 
@@ -10390,19 +10384,17 @@ whitespace (a copy-and-paste slip, so it is refused rather than stored). Ctrl-C 
 
 Scope: with neither flag, a NAME that has a project-wide meaning is stored
 once for the whole Fugaro project, in the project's own Secret Manager --
-the API key, the GitHub App key, a model provider's own key (any provider,
-allow_data_to or not), a reserved secret your local config's project_secrets
-block allow-lists, a named Claude account's token whose account
-allow-lists at least one repository, or a secret a workflow declares that
-your local config's workflow_secrets block lists at least one repository
-for. --project-wide is accepted as a synonym of that default, so existing
+the API key, the GitHub App key, a model provider's own key, a reserved secret
+your local config's project_secrets block allow-lists, a named Claude account's
+token, or a secret a workflow declares that your local config's
+workflow_secrets block lists at least one repository for. --project-wide is accepted as a synonym of that default, so existing
 scripts keep working. Inside a shared job there is no IAM boundary between
 repositories: the profile is the boundary. What the project copy reaches is
 the name's own entry, and the store says which: a reserved name with no
-project_secrets entry, and a model provider's key with no allow_data_to (or
-an explicit ["*"]), reach every enrolled repository, while an entry that
-names repositories -- project_secrets', workflow_secrets' or a named
-account's -- reaches exactly those. A workflow's own secret is stored once
+project_secrets entry, and a model provider's key, reach every
+enrolled repository, while an entry that
+names repositories -- project_secrets' or workflow_secrets' -- reaches
+exactly those. A workflow's own secret is stored once
 for the project only through such an entry: with no workflow_secrets entry
 it stays in the repository's own container as before, and an entry present
 with an empty allow_data_to is refused, since it would mount nowhere.
@@ -10972,7 +10964,7 @@ Three classes a coding agent's session may not write, and they are the whole of
 what is refused it: a key that raises a budget — a ceiling key (budget.*,
 governance.*, the agent caps agent.max_budget_usd and agent.max_run_tokens with
 the layer's own spellings) loosened, or one of them removed so the layer below
-decides again — a key that widens an account's allow_data_to, and a write that
+decides again — a key that widens a secret's allow_data_to, and a write that
 puts more of the project's runs into the A/B sampling (ab.rate and
 ab.max_pairs_per_day raised, a challenger added). The refusal names the key and
 nothing is written (D1552, D3425 as amended). Your own terminal writes any of

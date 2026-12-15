@@ -386,7 +386,7 @@ func Resolve(env []string, accounts Accounts, read SecretReader) (Handle, error)
 	// were stricter here than the launcher would refuse to explain a run whose
 	// own account is the one it cannot resolve.
 	if !slices.Contains(config.AllowedClaudeAccounts(accounts.Block, accounts.Repo), name) {
-		return Handle{}, fmt.Errorf("the Claude account %s may not be used for %s; choose another account, or set %s (or %s) to diagnose on your own credential",
+		return Handle{}, fmt.Errorf("the Claude account %s may not be used for %s: it is not declared in claude_accounts; choose another account, or set %s (or %s) to diagnose on your own credential",
 			pluginwire.Printable(name), pluginwire.Printable(accounts.Repo),
 			ownCredentialEnv[0], ownCredentialEnv[1])
 	}

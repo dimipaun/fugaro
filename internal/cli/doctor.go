@@ -2924,7 +2924,7 @@ const routingCacheMarkersUndetermined = "whether a routed Claude senior's cost i
 // repository, so with no repository named there is no set of routes to resolve over — and a resolution
 // doctor did not resolve is not printed as one, which is the resolver's own
 // rule (config.RoutingClaudeFor).
-const routingUnresolvedNoRepo = "this machine's project config names no repository, so no run can resolve the switch; run 'fugaro update' in its checkout"
+const routingUnresolvedNoRepo = "this machine's project config names no repository, so doctor cannot resolve the switch; run `fugaro update` in a repository's checkout"
 
 // doctorRoutingChecks are doctor's two routing checks (plan task 1b.3 step 2).
 //

@@ -394,10 +394,10 @@ whitespace (a copy-and-paste slip, so it is refused rather than stored). Ctrl-C 
 
 Scope: with neither flag, a NAME that has a project-wide meaning is stored
 once for the whole Fugaro project, in the project's own Secret Manager --
-the API key, the GitHub App key, a model provider's own key, a reserved secret your local config's project_secrets
-block allow-lists, a named Claude account's token, or a secret a workflow declares that
-your local config's workflow_secrets block lists at least one repository
-for. --project-wide is accepted as a synonym of that default, so existing
+the API key, the GitHub App key, a model provider's own key, a reserved secret
+your local config's project_secrets block allow-lists, a named Claude account's
+token, or a secret a workflow declares that your local config's
+workflow_secrets block lists at least one repository for. --project-wide is accepted as a synonym of that default, so existing
 scripts keep working. Inside a shared job there is no IAM boundary between
 repositories: the profile is the boundary. What the project copy reaches is
 the name's own entry, and the store says which: a reserved name with no

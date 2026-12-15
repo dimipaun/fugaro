@@ -598,3 +598,15 @@ func TestTheDiagnoseAgentGoesByTheTable(t *testing.T) {
 		}
 	})
 }
+
+func TestCredsResolveRefusesAnAccountNotDeclared(t *testing.T) {
+	var asked []string
+	reader := credsReader(credsValue(t, "undeclared"), &asked)
+	_, err := Resolve(nil, Accounts{Repo: "acme/app", Default: "ghost"}, reader)
+	if err == nil || !strings.Contains(err.Error(), "not declared in claude_accounts") {
+		t.Fatalf("err = %v, want the refusal naming an undeclared account", err)
+	}
+	if len(asked) != 0 {
+		t.Errorf("the secret was read for an undeclared account: %v", asked)
+	}
+}
