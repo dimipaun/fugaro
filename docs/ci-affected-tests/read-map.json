@@ -16237,6 +16237,7 @@
         "internal/localcfg/*",
         "internal/localcfg/**",
         "internal/localcfg/batch.go",
+        "internal/localcfg/localcfg.go",
         "internal/localcfg/testdata/**",
         "internal/lock/**",
         "internal/logtail/**",
