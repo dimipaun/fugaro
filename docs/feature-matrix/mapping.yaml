@@ -340,6 +340,18 @@ excluded:
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: test-shards
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
+  - spec: enrolment-after-0-41-0
+    reason: "Fixes to enrolment and fugaro update after 0.41.0, not a capability of their own."
+  - spec: fixes-after-0-41-0
+    reason: "Fixes to fugaro update and the resident orchestrator after 0.41.0, not a capability of their own."
+  - spec: more-fixes-after-0-41-0
+    reason: "Further fixes after 0.41.0, not a capability of their own."
+  - spec: retire-allow-data-to
+    reason: "Retires per-account repository lists; accounts and providers serve every admitted repository. A retirement, not a capability."
+  - spec: repos-status-profile-jobs
+    reason: "A check added to fugaro project repos status, not a capability of its own."
+  - spec: cross-repo-context
+    reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: command-lists
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: fence-egress
