@@ -433,7 +433,7 @@ func TestUpdatePlanOnlyConvergesWhereTheUpdateDoes(t *testing.T) {
 	if !strings.Contains(s, "No changes") {
 		t.Errorf("the run's account says no stage planned, so this test may not have planned what it is about:\n%s", s)
 	}
-	if !strings.Contains(s, "kept the shared job of profiles.standard") {
-		t.Errorf("the run planned without saying it keeps the job the installation holds, so this test may not have planned the update's own plan:\n%s", s)
+	if strings.Contains(s, "kept the shared job of") {
+		t.Errorf("the run says it kept a shared job although the spec composes none (J5d-b15):\n%s", s)
 	}
 }
