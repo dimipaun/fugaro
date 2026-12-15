@@ -11,6 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -33,8 +34,7 @@ func reposEnrolmentRemote(ctx context.Context, lc *localcfg.Config, db *rtdb.Cli
 			return nil, "", userErr("cannot tell which git provider %s is on: write it as provider/%s, or run this from its checkout", pluginwire.Printable(ownerName), ownerName)
 		}
 	}
-	needCheckout := userErr("%s keeps a root of its own, which is deployed from its checkout: run it from a checkout of %s, or write the allow-list entry alone with `fugaro project repos add %s --allow-list-only`",
-		pluginwire.Printable(ownerName), pluginwire.Printable(ownerName), ownerName)
+	needCheckout := userErr("no published profile serves %s: run `fugaro update`, or run this from a checkout of %s", pluginwire.Printable(ownerName), pluginwire.Printable(ownerName))
 	node, err := reposEnrolmentPolicyNode(ctx, lc, db)
 	if err != nil {
 		return nil, "", err
@@ -42,10 +42,13 @@ func reposEnrolmentRemote(ctx context.Context, lc *localcfg.Config, db *rtdb.Cli
 	if node == nil {
 		return nil, "", needCheckout
 	}
-	// The node as the enrolment will leave it: the repository admitted.
-	next := *node
-	next.AllowRepos = append(append([]string{}, node.AllowRepos...), provider+"/"+ownerName)
-	if !infra.SharedRepo(&next, provider, ownerName) {
+	canonical := provider + "/" + ownerName
+	// The read mint refuses a repository the published list does not admit, and
+	// this command publishes the entry only after the read.
+	if !projectpolicy.AdmitRepo(node.AllowRepos, canonical) {
+		return nil, "", userErr("%s is not on the allow-list: run `fugaro project repos add %s --allow-list-only`, then this again", pluginwire.Printable(canonical), pluginwire.Printable(canonical))
+	}
+	if !infra.SharedRepo(node, provider, ownerName) {
 		return nil, "", needCheckout
 	}
 	if err := refuseKeyReadInAgent(os.Getenv, "fugaro project repos add", enrolledReadWhat); err != nil {
@@ -58,7 +61,11 @@ func reposEnrolmentRemote(ctx context.Context, lc *localcfg.Config, db *rtdb.Cli
 	layer, layerErr := enrolledLayer(ctx, enrolledIn{LC: lc, PublishedLayer: true})
 	v := enrolledView(read[0], layerFor(read[0], lc, layer), layerErrFor(read[0], lc, layerErr))
 	if !v.Read() {
-		return nil, "", userErr("cannot read %s's fugaro.yaml from its remote (%s): merge one there, or run this from a checkout of it", pluginwire.Printable(ownerName), v.Unread)
+		why := cutRunes(v.Unread, 60)
+		if v.Unread == enrolledNoYAMLReason || strings.HasPrefix(v.Unread, enrolledInvalidYAML) {
+			return nil, "", userErr("cannot read %s's fugaro.yaml (%s): commit a valid one to its default branch", pluginwire.Printable(ownerName), why)
+		}
+		return nil, "", userErr("cannot read %s's fugaro.yaml from its remote: %s", pluginwire.Printable(ownerName), why)
 	}
 	return &v, provider, nil
 }
@@ -112,4 +119,18 @@ func (p reposEnrolment) jobLine() string {
 		return "job: none of its own: it runs on the project's shared jobs"
 	}
 	return "job: the repository's job set and its roles/run.invoker grant on the credentials service, from the checkout at " + safetext.Field(p.checkout)
+}
+
+func cutRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "..."
+	}
+	return s
+}
+
+func (p reposEnrolment) sourceWhere() string {
+	if p.remote != nil {
+		return "its remote"
+	}
+	return "the checkout at " + safetext.Field(p.checkout)
 }

@@ -338,9 +338,6 @@ func TestReposAddRefusesWithTheFixingCommand(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "--allow-list-only") {
 			t.Fatalf("project repos add %s without a checkout: err = %v, want the refusal that names --allow-list-only\nstdout:\n%s", enrolRepo, err, out)
 		}
-		if !strings.Contains(err.Error(), "from a checkout of "+enrolRepo) {
-			t.Errorf("the refusal does not name the checkout it needs: %v", err)
-		}
 		if strings.Contains(out, "⚠ CONFIRM") {
 			t.Errorf("the refused run asked the confirmation:\n%s", out)
 		}

@@ -3,6 +3,8 @@ package cli
 //fugaro:labels project
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -21,9 +23,23 @@ func remoteRig(t *testing.T, yaml string) *addRig {
 	r := enrolRig(t)
 	t.Chdir(t.TempDir())
 	ownerAtTheTerminal(t)
-	stubEnrolledRead(t, nil, enrolledFakeOpener(map[string]gitprov.Provider{
-		"github/" + enrolRepo: held(enrolRepo, nil, yaml),
-	}))
+	// The published list admits the repository, as the real mint requires.
+	r.db.Set(projectpolicy.PathShared()+"/allow_repos", []string{"github/owner/repo-a", enrolEntry})
+	stubEnrolledRead(t, nil, func(*cloudEnv) gitprov.Opener {
+		return func(_ context.Context, kind, repo string) (gitprov.Provider, []string, error) {
+			node, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
+			var admitted []string
+			if l, ok := node["allow_repos"].([]any); ok {
+				for _, e := range l {
+					admitted = append(admitted, e.(string))
+				}
+			}
+			if !projectpolicy.AdmitRepo(admitted, kind+"/"+repo) {
+				return nil, nil, fmt.Errorf("the service does not admit %s/%s", kind, repo)
+			}
+			return held(repo, nil, yaml), nil, nil
+		}
+	})
 	r.db.Set(projectpolicy.PathShared()+"/profiles", map[string]any{"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"}})
 	return r
 }
@@ -90,5 +106,21 @@ func TestReposAddWithoutCheckoutReadsNothingInAnAgentSession(t *testing.T) {
 	}
 	if got := readFileString(t, r.cfg); got != before {
 		t.Errorf("the refused run wrote the local config:\n%s", got)
+	}
+}
+
+func TestReposAddWithoutCheckoutRefusesARepositoryTheListDoesNotAdmit(t *testing.T) {
+	r := remoteRig(t, remoteYAML)
+	r.db.Set(projectpolicy.PathShared()+"/allow_repos", []string{"github/owner/repo-a"})
+	enrolledReadOpener = func(*cloudEnv) gitprov.Opener {
+		t.Error("the remote was read for a repository the published list does not admit")
+		return nil
+	}
+	_, _, err := r.enrolOwnerAt(t, enrolEntry)
+	if err == nil || !strings.Contains(err.Error(), "project repos add "+enrolEntry+" --allow-list-only") {
+		t.Fatalf("err = %v, want the one-line refusal naming --allow-list-only", err)
+	}
+	if len(err.Error()) > 140 {
+		t.Errorf("the refusal is %d characters", len(err.Error()))
 	}
 }
