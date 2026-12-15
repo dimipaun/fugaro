@@ -472,8 +472,15 @@ const (
 // keys, whose owner is the `project` family, the command that carries the block
 // onto the policy node a run reads it from (D4130), so the named half of the
 // allowlist does not move and the rows without a writer move by the thirteen.
+//
+// T1 of docs/catalog-downloads-mirror/ is the last mover, by three rows and by
+// none: an entry's downloads are the external files its Dockerfile reads, each
+// pinned by a checksum (R8), one row per member of a download —
+// `image_catalog.entries.*.downloads.*.url`, `.sha256` and `.sha512` — and
+// their owner is the `project` family, the catalog's own, so no name in the
+// allowlist and no prefix of it reaches the three.
 const (
-	cfmRegistryRows   = 576
+	cfmRegistryRows   = 579
 	cfmAllowlistNamed = 126
 )
 
