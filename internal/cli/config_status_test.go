@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -389,6 +391,51 @@ func TestPullWritesNeitherDocumentIfOneConflicts(t *testing.T) {
 	}
 	if b.fileText() != cfg || b.layerText() != layer {
 		t.Error("a conflict in one document wrote the other")
+	}
+}
+
+func TestPullWithAnUnreadableBaseWritesNothing(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20", "max_parallel: 40")
+	a.mustPublish()
+	b.edit("max_parallel: 20", "max_parallel: 25")
+	before := b.fileText()
+	cfgReadGeneration = func(context.Context, *blobx.Bucket, string, int64) ([]byte, error) {
+		return nil, errors.New("connection reset")
+	}
+	t.Cleanup(func() {
+		cfgReadGeneration = func(ctx context.Context, bk *blobx.Bucket, key string, gen int64) ([]byte, error) {
+			return bk.ReadGeneration(ctx, key, gen)
+		}
+	})
+	for _, args := range [][]string{{"config", "pull", "--theirs"}, {"config", "pull"}, {"config", "status"}, {"config", "diff"}} {
+		if out, err := b.run(args...); err == nil {
+			t.Errorf("%v with an unreadable base succeeded:\n%s", args, out)
+		}
+	}
+	if b.fileText() != before {
+		t.Error("a failed base read still wrote the working copy")
+	}
+}
+
+func TestPullWithAGoneBaseAdoptsTheirs(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.edit("max_parallel: 20", "max_parallel: 40")
+	a.mustPublish()
+	b.edit("max_parallel: 20", "max_parallel: 25")
+	cfgReadGeneration = func(context.Context, *blobx.Bucket, string, int64) ([]byte, error) {
+		return nil, blobx.ErrNotExist
+	}
+	t.Cleanup(func() {
+		cfgReadGeneration = func(ctx context.Context, bk *blobx.Bucket, key string, gen int64) ([]byte, error) {
+			return bk.ReadGeneration(ctx, key, gen)
+		}
+	})
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	if !strings.Contains(b.fileText(), "max_parallel: 40") {
+		t.Errorf("the published value was not adopted:\n%s", b.fileText())
 	}
 }
 

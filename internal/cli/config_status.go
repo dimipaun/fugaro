@@ -115,15 +115,28 @@ func (s *cfgSession) read(ctx context.Context, d *cfgDoc) error {
 	return nil
 }
 
+// cfgReadGeneration is a test seam over the bucket's read by generation.
+var cfgReadGeneration = func(ctx context.Context, b *blobx.Bucket, key string, gen int64) ([]byte, error) {
+	return b.ReadGeneration(ctx, key, gen)
+}
+
 // base is the object at the generation this machine recorded. known is false
-// when none is recorded or the bucket cannot give it.
-func (s *cfgSession) base(ctx context.Context, d *cfgDoc) (data []byte, known bool) {
-	gen, err := strconv.ParseInt(d.baseGen, 10, 64)
-	if err != nil {
-		return nil, false
+// when none is recorded or the bucket no longer holds it; any other failed read
+// is an error, never an absent base, so a pull cannot adopt the published keys
+// over a local change because of a network or permission error.
+func (s *cfgSession) base(ctx context.Context, d *cfgDoc) (data []byte, known bool, err error) {
+	gen, perr := strconv.ParseInt(d.baseGen, 10, 64)
+	if perr != nil {
+		return nil, false, nil
 	}
-	data, err = s.b.ReadGeneration(ctx, d.key, gen)
-	return data, err == nil
+	data, err = cfgReadGeneration(ctx, s.b, d.key, gen)
+	switch {
+	case err == nil:
+		return data, true, nil
+	case errors.Is(err, blobx.ErrNotExist), errors.Is(err, blobx.ErrNoGenerations):
+		return nil, false, nil
+	}
+	return nil, false, bucketErr("gs://"+s.anchor.Bucket, "reading "+d.key+" at generation "+d.baseGen, err)
 }
 
 // workingCopy is this machine's side of the merge: the layer file, or the
@@ -260,7 +273,10 @@ func (s *cfgSession) status(ctx context.Context, d *cfgDoc) (configDocStatus, er
 		}
 	}
 	st.Moved = st.Published && st.Generation != "" && d.baseGen != "" && st.Generation != d.baseGen
-	base, known := s.base(ctx, d)
+	base, known, err := s.base(ctx, d)
+	if err != nil {
+		return st, err
+	}
 	if !known {
 		if err := s.read(ctx, d); err != nil {
 			return st, err
@@ -314,7 +330,10 @@ func newConfigDiffCmd() *cobra.Command {
 						return err
 					}
 				}
-				base, known := s.base(ctx, d)
+				base, known, err := s.base(ctx, d)
+				if err != nil {
+					return err
+				}
 				if !known {
 					base = d.theirs
 				}
@@ -424,7 +443,10 @@ func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerg
 	if err := s.check(d, d.theirs); err != nil {
 		return nil, err
 	}
-	base, known := s.base(ctx, d)
+	base, known, err := s.base(ctx, d)
+	if err != nil {
+		return nil, err
+	}
 	if !known {
 		// No recorded base (R7): the published keys win.
 		base, resolve = []byte("{}\n"), configmerge.Resolution{All: configmerge.SideTheirs}
@@ -436,7 +458,7 @@ func (s *cfgSession) planPull(ctx context.Context, d *cfgDoc, resolve configmerg
 	if d.name == docLayer && !d.hasOurs {
 		return &pullPlan{d: d, merged: d.theirs}, nil
 	}
-	merged, err := mergeProject(base, ours, d.theirs, resolve, out, false)
+	merged, err := mergeProject(base, ours, d.theirs, resolve, out, known && s.check(d, base) != nil)
 	var ce *projectConflictError
 	if errors.As(err, &ce) {
 		return nil, userErr("nothing was pulled: %s changed here and in the bucket (%s); settle with --ours or --theirs", d.name, conflictKeys(ce.keys))
