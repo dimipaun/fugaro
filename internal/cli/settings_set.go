@@ -258,6 +258,8 @@ var settingsGenericKeys = map[string]bool{
 	"layer.profiles.*.commands.reports":              true,
 	"layer.profiles.*.cache.*.key":                   true,
 	"layer.profiles.*.cache.*.paths":                 true,
+	"layer.profiles.*.cache.*.rollover":              true,
+	"layer.profiles.*.cache.*.warm":                  true,
 	"layer.profiles.*.resources.cpu":                 true,
 	"layer.profiles.*.resources.memory":              true,
 	"layer.profiles.*.timeouts.total":                true,

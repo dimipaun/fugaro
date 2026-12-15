@@ -1355,6 +1355,12 @@
         "layer.profiles.*.cache.*.paths": {
           "default": "unset = none"
         },
+        "layer.profiles.*.cache.*.rollover": {
+          "default": "unset = month"
+        },
+        "layer.profiles.*.cache.*.warm": {
+          "default": "unset = none"
+        },
         "layer.profiles.*.checkout": {
           "default": "unset = baked"
         },

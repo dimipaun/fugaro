@@ -19,7 +19,7 @@ project config** — a sentence it prints and exits on — so the figures below
 are counted from the registry in this tree through the same predicate the write path uses, which is
 what the guard at the end of this section re-runs.
 
-- **F1 — the registry is 576 rows and the generic writer carries 251 of them.** 126 by name
+- **F1 — the registry is 578 rows and the generic writer carries 253 of them.** 128 by name
   (`internal/cli/settings_set.go:117`), made of the thirteen §4.4 names (the four budget scalars,
   `base_branch`, `max_parallel`, `update_check`, `commit_name`, `commit_email`, `layer.default_profile`,
   and D873's three account keys — `default_claude_account`, `claude_account_auto` and the wildcard
@@ -31,7 +31,7 @@ what the guard at the end of this section re-runs.
   and writes through this path), the pools' subscription switch (F22, D1636: `subscription_spread`,
   which the model-crafts work hands this path rather than a second command, so one write path stays
   one), and the wildcard blocks
-  D1161 gives it — a repository's 37 `workflows.*` rows and the project layer's 36 `profiles.*` ones;
+  D1161 gives it — a repository's 37 `workflows.*` rows and the project layer's 38 `profiles.*` ones;
   the layer's five `ab.*` rows are listed beside them, but the models family owns them, so this count
   does not carry them — and the four `repos.*` rows a person writes, which D1173 hands this path
   (`.provider`, `.base_branch`, `.workflows` and `.github_app_id`; the entry's `.vertex`,
@@ -41,9 +41,9 @@ what the guard at the end of this section re-runs.
   and 125 through the ten prefixes
   (`internal/cli/settings_set.go:315`: `agent.`, `git.`, `followup.`, `governance.`, `watch.`,
   `layer.defaults.`, `layer.governance.`, `credentials.`, `clone_urls.`, `escalation.`):
-  13 + 7 + 2 + 1 + 37 + 36 + 1 + 4 + 4 = 105, the last four being the ladder's per-mode override rows
-  below, and R1's thirteen named rows (F1's amendment below) bring it to 118, and W3's two named
-  wildcard rows to 120.
+  13 + 7 + 2 + 1 + 37 + 38 + 1 + 4 + 4 = 107, the last four being the ladder's per-mode override rows
+  below, and R1's thirteen named rows (F1's amendment below) bring it to 120, and W3's two named
+  wildcard rows to 122.
   **325 rows have no generic writer**, and the audit's whole subject is which of them are a defect and
   which are the installation's own plumbing (F13, D1182). The count moved from 390 by the image setup
   skill's two rows: the map (D1906) is the `image map` family's and one row, so it is not carried here,
@@ -165,8 +165,11 @@ what the guard at the end of this section re-runs.
   rows, each reached by the `layer.defaults.` prefix — and the local project config gains the same
   eleven under its own `engines` and `engine`, whose owner is the `project` family, whose command is
   the door that carries the block onto the policy node a run reads it from (D4130); the two block rows
-  themselves, `engines` and `engine`, name no family. So the registry is 576 rows, the generic writer
-  carries 251 of them, and the rows without one are 325.
+  themselves, `engines` and `engine`, name no family. T1 of docs/cache-fallback-warm/ moved both
+  figures once more, by two each: a cache entry gains `rollover` and `warm` (F22), and their project-layer
+  leaves (`layer.profiles.*.cache.*.rollover` and `.*.warm`) are the generic writer's own, so the registry
+  and the named half of the allowlist move by the same two. So the registry is 578 rows, the generic writer
+  carries 253 of them, and the rows without one are 325.
 - **F2 — `fugaro rigor` does not exist.** There is no `newRigorCmd` in `internal/cli`, no `rigor` cobra
   command and no `floor` subcommand, while the registry names `rigor` (`internal/settings/registry.go:278`)
   and `rigor floor` (`:701`) as the owners of keys. Two of the registry's owner strings name a command a
