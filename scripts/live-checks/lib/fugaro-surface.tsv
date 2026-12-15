@@ -55,6 +55,7 @@ cmd	cancel
 cmd	config
 cmd	config diff
 cmd	config example
+cmd	config history
 cmd	config init
 cmd	config layer
 cmd	config list
@@ -547,6 +548,10 @@ flag	config	bool	-v	--verbose
 flag	config diff	bool	-h	--help
 flag	config diff	value		--document
 flag	config example	bool	-h	--help
+flag	config history	bool		--json
+flag	config history	bool	-h	--help
+flag	config history	value		--document
+flag	config history	value		--limit
 flag	config init	bool	-h	--help
 flag	config init	value		--base-branch
 flag	config init	value		--config

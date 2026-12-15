@@ -658,6 +658,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro config layer":      "refuses with no checkout and no selected project config",
 	"fugaro config diff":       "refuses with no selected project config",
 	"fugaro config pull":       "refuses with no selected project config",
+	"fugaro config history":    "refuses with no selected project config",
 	"fugaro config status":     "refuses with no selected project config",
 	"fugaro config list":       "prints that this machine holds no installation",
 	"fugaro config publish":    "refuses with no fugaro.yaml to publish",
