@@ -17,55 +17,21 @@ func DeriveOwnAccounts(accounts map[string]config.ClaudeAccount, projectSecrets 
 	return out, err
 }
 
-// DeriveOwnAccountsAdmitting is the policy's accounts block, derived from each
-// account's OWN record and nothing else (docs/no-repo-credential-tie,
-// D3800/D3805): the repositories claude_accounts.<n>.allow_data_to names, plus
-// the entries project_secrets carries for the default account and the account
-// axis's two non-account values. It never reads a profile and never reads a
-// repos.<r>.claude_accounts list: the account's own allow_data_to is the whole
-// of its reach, and no repository or profile widens it.
+// DeriveOwnAccountsAdmitting is the policy's accounts block: every account the
+// config declares (named, and the default one its project_secrets entry stores)
+// serves every admitted repository (D4206), so each is published with
+// everyRepoReach's list and its own allow_data_to is never read. The list is a
+// derived one, not a wildcard, so every reader behind still decodes it.
 //
-// It replaces DeriveAccounts, which unioned the account's own list with the
-// profiles naming it and the repositories naming it. That union is the tie this
-// plan removes (spec §goal): a credential's reach is a property of the
-// credential, not of the jobs it is mounted on.
+// The axis's two non-account values keep their D3804 reach: the Anthropic key's
+// project_secrets entry, and every enrolled repository for the provider key.
 //
-// The local config spells a repository as owner/name, and a published entry is
-// provider-qualified (Canonical), because the run that reads it decides a
-// repository of one provider on a job that serves exactly one. The provider is
-// read off the repository's own repos entry (RepoAccount.Provider) — the only
-// place the local config says which provider a repository is on — and a
-// repository the config does not enroll is left off: it is not a repository
-// this project serves, so no account needs to reach it.
-//
-// An account whose allow_data_to is empty is left out of the block: the release
-// behind refuses an empty allow_repos node-wide, so publishing one would stall
-// every update and cost a run in flight the policy. The empty list the node may
-// state (D3807) waits for the release after, with the allow_data_to field.
-//
-// The two non-account values of the axis (config.AnthropicKeyAccount,
-// config.ProviderKeyAccount) are read per D3804: the project's own Anthropic API
-// key's reach is the project_secrets entry that already decides it
-// (config.ProjectSecretReaches), and the provider key's is every repository the
-// project enrolls, because its credential is the credentials service's own,
-// held once for the project, and no entry narrows it.
-//
-// With the project's allow_repos in hand (allowRepos non-nil) an allow_data_to
-// entry may be a workspace pattern (D3937): `ws/*` is a whole enrolment, and a
-// pattern-only repository has no repos entry to name its provider. Such an
-// entry is published as the provider-qualified pattern the allow-list qualifies
-// its owner with (D3934, R3): an allow_repos entry whose provider and owner
-// segments are literal and whose owner matches, compared case-folded. A
-// concrete entry whose repos entry names no provider takes the same
-// qualification. An owner nothing qualifies, or one two providers name (O4), is
-// left out and named in one warning line — never an error, which would stall
-// `fugaro update`. The warnings are returned for the caller to print, one line
-// each.
-//
-// allowRepos nil is the no-allow-list case, and the reason DeriveOwnAccounts can
-// delegate here: with no allow-list there is no provider to qualify a pattern
-// with, so a pattern is expressed the way it always was — the concrete enrolled
-// repositories the account's own matcher admits — and the warnings are empty.
+// With the project's allow_repos in hand (allowRepos non-nil) its qualifying
+// patterns join the enrolled repositories (R3), and an entry with a wildcard
+// provider or owner warns once that it qualifies none (F20). An account whose
+// reach is empty is left out of the block (an entry may not be empty). The
+// warnings are returned for the caller to print, never an error, which would
+// stall `fugaro update`.
 func DeriveOwnAccountsAdmitting(accounts map[string]config.ClaudeAccount, projectSecrets map[string]config.ProjectSecret, repos map[string]RepoAccount, allowRepos []string) (map[string]Account, []string, error) {
 	var q *reachQualifier
 	if allowRepos != nil {
@@ -77,10 +43,11 @@ func DeriveOwnAccountsAdmitting(accounts map[string]config.ClaudeAccount, projec
 		if msg := config.ValidClaudeAccountRef(ref); msg != "" {
 			return nil, nil, fmt.Errorf("projectpolicy: claude_accounts.%s: %s", ref, msg)
 		}
-		acct := accounts[ref]
-		list, w, err := sourceReach(repos, acct.AllowDataTo, acct.AllowsData, true, q, "claude_accounts."+ref+".allow_data_to")
+		// The account's own list is not read: every account serves every admitted
+		// repository (D4206), published as a derived list the readers behind decode.
+		list, w, err := everyRepoReach(repos, q, "claude_accounts."+ref)
 		if err != nil {
-			return nil, nil, fmt.Errorf("projectpolicy: claude_accounts.%s.allow_data_to: %w", ref, err)
+			return nil, nil, fmt.Errorf("projectpolicy: claude_accounts.%s: %w", ref, err)
 		}
 		warns = append(warns, w...)
 		if len(list) == 0 {
@@ -94,12 +61,10 @@ func DeriveOwnAccountsAdmitting(accounts map[string]config.ClaudeAccount, projec
 	// that says which repositories may use it. No entry, no project-wide copy,
 	// and no entry in the block.
 	defaultSecret := config.ClaudeAccountSecret(config.DefaultClaudeAccount)
-	if entry, ok := projectSecrets[defaultSecret]; ok {
-		list, w, err := sourceReach(repos, entry.AllowDataTo, func(repo string) bool {
-			return config.ProjectSecretReaches(projectSecrets, defaultSecret, repo)
-		}, false, q, "project_secrets."+defaultSecret+".allow_data_to")
+	if _, ok := projectSecrets[defaultSecret]; ok {
+		list, w, err := everyRepoReach(repos, q, "project_secrets."+defaultSecret)
 		if err != nil {
-			return nil, nil, fmt.Errorf("projectpolicy: project_secrets.%s.allow_data_to: %w", defaultSecret, err)
+			return nil, nil, fmt.Errorf("projectpolicy: project_secrets.%s: %w", defaultSecret, err)
 		}
 		warns = append(warns, w...)
 		if len(list) > 0 {
@@ -141,6 +106,9 @@ func DeriveOwnAccountsAdmitting(accounts map[string]config.ClaudeAccount, projec
 		}
 		out[ref] = NewAccount(list)
 	}
+	if q != nil && len(out) > 0 {
+		warns = append(warns, q.unqualified...)
+	}
 	slices.Sort(warns)
 	warns = slices.Compact(warns)
 	if len(out) == 0 {
@@ -162,6 +130,9 @@ type reachQualifier struct {
 	// what a value that reaches every enrolled repository publishes beside the
 	// enrolled repositories themselves.
 	patterns []string
+	// unqualified are the warnings for entries whose provider or owner is a
+	// wildcard: they reach nothing beyond the enrolled repositories (F20).
+	unqualified []string
 }
 
 func newReachQualifier(allowRepos []string) *reachQualifier {
@@ -170,6 +141,9 @@ func newReachQualifier(allowRepos []string) *reachQualifier {
 	for _, pattern := range allowRepos {
 		provider, owner, ok := patternProviderOwner(pattern)
 		if !ok {
+			if segs := strings.Split(pattern, "/"); len(segs) >= 3 && (strings.Contains(segs[0], "*") || strings.Contains(segs[1], "*")) {
+				q.unqualified = append(q.unqualified, fmt.Sprintf("allow_repos %q qualifies no account reach: name a literal provider and owner", pattern))
+			}
 			continue
 		}
 		if !slices.Contains(q.providers[owner], provider) {
@@ -318,7 +292,9 @@ func everyRepoReach(repos map[string]RepoAccount, q *reachQualifier, source stri
 	if err != nil {
 		return nil, nil, err
 	}
-	out = append(out, q.patterns...)
+	if q != nil {
+		out = append(out, q.patterns...)
+	}
 	slices.Sort(out)
 	return slices.Compact(out), warns, nil
 }

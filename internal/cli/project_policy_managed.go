@@ -209,10 +209,12 @@ func policyProfileRefusal(old, pol *projectpolicy.Policy) string {
 
 // policyAccountsRefusal is the same rule over the accounts block: it is what
 // bounds the token a run of that account's job holds, so one more repository
-// in an account's list is one more repository that token may be used by.
+// in an account's list is one more repository that token may be used by. An
+// entry the node's own allow_repos admits is no widening: every account serves
+// every admitted repository (D4206), and that list is judged by the repos rule.
 func policyAccountsRefusal(old, pol *projectpolicy.Policy) string {
 	for _, name := range slices.Sorted(maps.Keys(pol.Accounts)) {
-		if e := widenedAllowList(accountAllowRepos(old, name), pol.Accounts[name].Reach()); e != "" {
+		if e := widenedAllowList(append(slices.Clone(accountAllowRepos(old, name)), pol.AllowRepos...), pol.Accounts[name].Reach()); e != "" {
 			return ruleSaid(policyAccountsRule, fmt.Sprintf("accounts.%s admits %s, which the published block did not", name, e))
 		}
 	}

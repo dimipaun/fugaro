@@ -8,13 +8,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 )
 
-// TestDeriveOwnAccountsIgnoresProfilesAndRepos: the published block is each
-// account's OWN allow_data_to and nothing else (D3800/D3805). DeriveAccounts
-// unioned that list with the profiles naming the account and with the
-// repositories naming it, which is the tie this plan removes; here an account no
-// profile names is still published, and a repository's own claude_accounts entry
-// never widens an account. The mutation is reading either source: an account
-// would then reach a repository its own list does not name.
+// TestDeriveOwnAccountsIgnoresProfilesAndRepos: every account is published with
+// every enrolled repository (D4206), whatever a profile or a repos entry names.
 func TestDeriveOwnAccountsIgnoresProfilesAndRepos(t *testing.T) {
 	accounts := map[string]config.ClaudeAccount{
 		"ops":  {AllowDataTo: []string{"acme/app"}},
@@ -35,18 +30,9 @@ func TestDeriveOwnAccountsIgnoresProfilesAndRepos(t *testing.T) {
 		if !ok {
 			t.Fatalf("account %q was not published: %v", name, sortedStringKeys(got))
 		}
-		want := []string{"github/acme/app"}
+		want := []string{"github/acme/app", "github/acme/tools"}
 		if !slices.Equal(acct.Reach(), want) {
 			t.Errorf("accounts.%s reach = %v, want %v", name, acct.Reach(), want)
-		}
-	}
-	// The repos entry names "ops" for acme/tools, and ops' own allow_data_to
-	// does not: the repository must not appear in either account's reach. (The
-	// axis's two non-account values legitimately reach every enrolled
-	// repository, which is D3804 and a different question.)
-	for _, name := range []string{"ops", "solo"} {
-		if slices.Contains(got[name].Reach(), "github/acme/tools") {
-			t.Errorf("accounts.%s reach = %v, want no repository a repos entry alone names", name, got[name].Reach())
 		}
 	}
 	// And the derived shape is what the node's own rules accept.
@@ -85,11 +71,11 @@ func TestDeriveOwnAccountsPublishesTheAxisValues(t *testing.T) {
 		config.AnthropicKeyAccount:  {"github/acme/app"},
 		config.ProviderKeyAccount:   {"github/acme/app", "github/acme/other", "github/acme/tools"},
 	}
+	all := []string{"github/acme/app", "github/acme/other", "github/acme/tools"}
+	want["emptied"] = all
+	want[config.DefaultClaudeAccount] = all
 	if len(got) != len(want) {
 		t.Fatalf("derived %v, want the entries %v", sortedStringKeys(got), sortedStringKeys(want))
-	}
-	if _, ok := got["emptied"]; ok {
-		t.Errorf("accounts.emptied is published, want it left out")
 	}
 	for name, list := range want {
 		acct, ok := got[name]
@@ -145,7 +131,8 @@ func TestReachQualifiesPatternFromLiteralAllowRepos(t *testing.T) {
 // wildcard owner segment.
 func TestReachIgnoresWildcardAllowRepos(t *testing.T) {
 	for _, allow := range [][]string{{"*"}, {"bitbucket/*/*"}, {"*/ws/*"}} {
-		got, warns, err := DeriveOwnAccountsAdmitting(
+		wantWarn := allow[0] != "*"
+		got, _, err := DeriveOwnAccountsAdmitting(
 			map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"ws/*"}}}, nil,
 			map[string]RepoAccount{}, allow)
 		if err != nil {
@@ -154,20 +141,18 @@ func TestReachIgnoresWildcardAllowRepos(t *testing.T) {
 		if _, ok := got["ops"]; ok {
 			t.Errorf("allow_repos %v: accounts.ops reach = %v, want it left out", allow, got["ops"].Reach())
 		}
-		if len(warns) == 0 || !strings.Contains(warns[0], "ws") {
-			t.Errorf("allow_repos %v: warnings = %v, want one naming the owner", allow, warns)
-		}
 
-		every, _, err := DeriveOwnAccountsAdmitting(nil, nil, map[string]RepoAccount{}, allow)
+		every, warns, err := DeriveOwnAccountsAdmitting(nil, nil, map[string]RepoAccount{"acme/app": {Provider: "github"}}, allow)
 		if err != nil {
 			t.Fatalf("allow_repos %v: %v", allow, err)
 		}
+		if got := len(warns) == 1 && strings.Contains(warns[0], allow[0]); got != wantWarn {
+			t.Errorf("allow_repos %v: warnings = %v, want a warning: %v", allow, warns, wantWarn)
+		}
 		for _, ref := range []string{config.ProviderKeyAccount, config.AnthropicKeyAccount} {
-			acct, ok := every[ref]
-			if !ok {
-				continue
+			if got := every[ref].Reach(); !slices.Equal(got, []string{"github/acme/app"}) {
+				t.Errorf("allow_repos %v: accounts.%s reach = %v, want the enrolled repository only", allow, ref, got)
 			}
-			t.Errorf("allow_repos %v: accounts.%s reach = %v, want it left out", allow, ref, acct.Reach())
 		}
 		for _, ref := range sortedStringKeys(every) {
 			for _, entry := range every[ref].Reach() {
@@ -175,66 +160,6 @@ func TestReachIgnoresWildcardAllowRepos(t *testing.T) {
 					t.Errorf("allow_repos %v: accounts.%s reach carries %q, want no wildcard owner", allow, ref, entry)
 				}
 			}
-		}
-	}
-}
-
-// TestReachWarnsOnUnqualifiedOwner: a pattern whose owner nothing in allow_repos
-// names is left out and returned as a warning, never an error — a refusal would
-// stall `fugaro update`.
-func TestReachWarnsOnUnqualifiedOwner(t *testing.T) {
-	got, warns, err := DeriveOwnAccountsAdmitting(
-		map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"ws/*"}}}, nil,
-		map[string]RepoAccount{}, []string{"github/acme/*"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := got["ops"]; ok {
-		t.Errorf("accounts.ops reach = %v, want it left out", got["ops"].Reach())
-	}
-	if len(warns) == 0 || !strings.Contains(warns[0], "ws") || !strings.Contains(warns[0], "allow_repos") {
-		t.Errorf("warnings = %v, want one naming the unqualified owner", warns)
-	}
-}
-
-// TestReachLeavesOutOwnerOnTwoProviders: a local ws/* whose owner two providers
-// name in allow_repos is left out with one warning line, not guessed (O4).
-func TestReachLeavesOutOwnerOnTwoProviders(t *testing.T) {
-	got, warns, err := DeriveOwnAccountsAdmitting(
-		map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"ws/*"}}}, nil,
-		map[string]RepoAccount{}, []string{"bitbucket/ws/*", "github/ws/*"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := got["ops"]; ok {
-		t.Errorf("accounts.ops reach = %v, want it left out", got["ops"].Reach())
-	}
-	if len(warns) == 0 || !strings.Contains(warns[0], "bitbucket") || !strings.Contains(warns[0], "github") {
-		t.Errorf("warnings = %v, want one naming both providers", warns)
-	}
-}
-
-// TestPatternMatchedEntryTakesTheQualification: a concrete allow_data_to entry
-// whose repos entry names no provider takes the provider a qualifying allow_repos
-// pattern gives its owner (R3) — whether the repository is enrolled without one
-// or not enrolled at all, the pattern-only case.
-func TestPatternMatchedEntryTakesTheQualification(t *testing.T) {
-	for _, repos := range []map[string]RepoAccount{
-		{"ws/app": {}},
-		{},
-	} {
-		got, _, err := DeriveOwnAccountsAdmitting(
-			map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"ws/app"}}}, nil,
-			repos, []string{"bitbucket/ws/*"})
-		if err != nil {
-			t.Fatalf("repos %v: %v", repos, err)
-		}
-		acct, ok := got["ops"]
-		if !ok {
-			t.Fatalf("repos %v: account was not published", repos)
-		}
-		if want := []string{"bitbucket/ws/app"}; !slices.Equal(acct.Reach(), want) {
-			t.Errorf("repos %v: accounts.ops reach = %v, want %v", repos, acct.Reach(), want)
 		}
 	}
 }
@@ -254,8 +179,8 @@ func TestListedKeyReachNeverExceedsItsOwnAllowDataTo(t *testing.T) {
 		t.Errorf("accounts.%s reach = %v, want %v", config.AnthropicKeyAccount, got[config.AnthropicKeyAccount].Reach(), want)
 	}
 
-	// The default account's own pattern is qualified from allow_repos, and only
-	// that: its list is what bounds it.
+	// The default account serves every admitted repository, its entry's list
+	// notwithstanding (D4206).
 	defaultSecret := config.ClaudeAccountSecret(config.DefaultClaudeAccount)
 	got, _, err = DeriveOwnAccountsAdmitting(nil,
 		map[string]config.ProjectSecret{defaultSecret: {AllowDataTo: []string{"ws/*"}}},
@@ -263,7 +188,7 @@ func TestListedKeyReachNeverExceedsItsOwnAllowDataTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"bitbucket/ws/*"}; !slices.Equal(got[config.DefaultClaudeAccount].Reach(), want) {
+	if want := []string{"bitbucket/ws/*", "bitbucket/ws/app", "github/acme/app"}; !slices.Equal(got[config.DefaultClaudeAccount].Reach(), want) {
 		t.Errorf("accounts.%s reach = %v, want %v", config.DefaultClaudeAccount, got[config.DefaultClaudeAccount].Reach(), want)
 	}
 }
@@ -287,7 +212,7 @@ func TestProviderKeyReachTakesAllowReposPatterns(t *testing.T) {
 // TestUnlistedAnthropicKeyReachTakesAllowReposPatterns: an Anthropic key no
 // project_secrets entry narrows reaches every enrolled repository, so it takes
 // the allow-list's qualifying patterns exactly as the provider key does (R3,
-// F20) — while the default account, listed, does not.
+// F20), and so does the default account (D4206).
 func TestUnlistedAnthropicKeyReachTakesAllowReposPatterns(t *testing.T) {
 	defaultSecret := config.ClaudeAccountSecret(config.DefaultClaudeAccount)
 	secrets := map[string]config.ProjectSecret{defaultSecret: {AllowDataTo: []string{"acme/app"}}}
@@ -300,30 +225,24 @@ func TestUnlistedAnthropicKeyReachTakesAllowReposPatterns(t *testing.T) {
 	if !slices.Equal(got[config.AnthropicKeyAccount].Reach(), want) {
 		t.Errorf("accounts.%s reach = %v, want %v", config.AnthropicKeyAccount, got[config.AnthropicKeyAccount].Reach(), want)
 	}
-	if want := []string{"github/acme/app"}; !slices.Equal(got[config.DefaultClaudeAccount].Reach(), want) {
+	if !slices.Equal(got[config.DefaultClaudeAccount].Reach(), want) {
 		t.Errorf("accounts.%s reach = %v, want %v", config.DefaultClaudeAccount, got[config.DefaultClaudeAccount].Reach(), want)
 	}
 }
 
-// TestDeriveOwnAccountsRefusesAProviderlessRepository: a published entry is
-// provider-qualified, so a repository an account's allow_data_to names by hand
-// and whose repos entry names no provider is refused — guessing a provider
-// would publish an admission no run of that repository could read, and dropping
-// the name silently would narrow the reach the operator wrote.
-//
-// The axis sentinels reach every enrolled repository, so a providerless one is
-// a different case: they skip it and the derivation still lands, because a
+// TestDeriveOwnAccountsSkipsAProviderlessRepository: a published entry is
+// provider-qualified, and no account's list is read (D4206), so a repository
+// whose repos entry names no provider is skipped and the derivation still lands, because a
 // repos entry that names no provider is a config the read-only commands already
 // tolerate (TestReadOnlyCommandsSurviveARepoWithNoProvider) and no account
 // named it.
-func TestDeriveOwnAccountsRefusesAProviderlessRepository(t *testing.T) {
-	_, err := DeriveOwnAccounts(
+func TestDeriveOwnAccountsSkipsAProviderlessRepository(t *testing.T) {
+	if _, err := DeriveOwnAccounts(
 		map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"acme/app"}}},
 		nil,
 		map[string]RepoAccount{"acme/app": {}},
-	)
-	if err == nil || !strings.Contains(err.Error(), "acme/app") || !strings.Contains(err.Error(), "provider") {
-		t.Fatalf("a providerless repository an account names by hand: %v", err)
+	); err != nil {
+		t.Fatalf("an account's own list is not read, so a providerless repository is skipped: %v", err)
 	}
 
 	got, err := DeriveOwnAccounts(
