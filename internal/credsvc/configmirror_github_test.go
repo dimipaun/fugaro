@@ -31,19 +31,20 @@ type ghMirrorFake struct {
 	srv *httptest.Server
 	tok string
 
-	mu        sync.Mutex
-	installed bool
-	branches  map[string]string // branch -> head sha
-	files     map[string][]byte // "sha/path" -> bytes
-	seen      []ghSeen
-	blob      []byte
-	tree      map[string]any
-	commit    map[string]any
-	patched   map[string]any
+	mu            sync.Mutex
+	installed     bool
+	defaultBranch string
+	branches      map[string]string // branch -> head sha
+	files         map[string][]byte // "sha/path" -> bytes
+	seen          []ghSeen
+	blob          []byte
+	tree          map[string]any
+	commit        map[string]any
+	patched       map[string]any
 }
 
 func newGHMirrorFake(t *testing.T) *ghMirrorFake {
-	f := &ghMirrorFake{t: t, installed: true, tok: fakeCred(t, "mirror-token"),
+	f := &ghMirrorFake{t: t, installed: true, defaultBranch: "main", tok: fakeCred(t, "mirror-token"),
 		branches: map[string]string{"main": ghMirrorHead}, files: map[string][]byte{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -73,7 +74,7 @@ func (f *ghMirrorFake) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasSuffix(p, "/access_tokens"):
 		reply(201, map[string]any{"token": f.tok, "expires_at": ghExpiry.UTC().Format("2006-01-02T15:04:05Z")})
 	case r.Method == http.MethodGet && p == repo:
-		reply(200, map[string]any{"default_branch": "main"})
+		reply(200, map[string]any{"default_branch": f.defaultBranch})
 	case r.Method == http.MethodGet && strings.HasPrefix(p, repo+"/git/ref/heads/"):
 		if sha, ok := f.branches[strings.TrimPrefix(p, repo+"/git/ref/heads/")]; ok {
 			reply(200, map[string]any{"object": map[string]any{"sha": sha}})
@@ -151,7 +152,7 @@ func TestMirrorGitHubCommitsThePublishedBytes(t *testing.T) {
 	}
 	entries, _ := gh.tree["tree"].([]any)
 	e, _ := entries[0].(map[string]any)
-	if len(entries) != 1 || e["path"] != "ops/cfg/layer.yaml" || gh.tree["base_tree"] != "tree0" {
+	if len(entries) != 1 || e["path"] != "ops/cfg/layer.yaml" || e["mode"] != "100644" || e["type"] != "blob" || gh.tree["base_tree"] != "tree0" {
 		t.Errorf("the tree = %v", gh.tree)
 	}
 	if ps, _ := gh.commit["parents"].([]any); len(ps) != 1 || ps[0] != ghMirrorHead || gh.commit["message"] != "config: layer 7" {
@@ -196,7 +197,10 @@ func TestMirrorGitHubAppNotInstalled(t *testing.T) {
 	m, gh := mirrorGitHubSvc(t, "d", layerObjs())
 	gh.installed = false
 	resp, body := m.call(t, mirrorReq("layer", 7), m.personToken(testPersonAccount))
-	proxyRefused(t, resp, body, StatusRequestRefused, ErrorRequestRefused, "not installed")
+	e := proxyRefused(t, resp, body, StatusRequestRefused, ErrorRequestRefused, "not installed")
+	if len(e.Message) > 140 {
+		t.Errorf("the refusal is %d bytes, want at most 140", len(e.Message))
+	}
 	if n := gh.count(http.MethodPost, "/git/commits") + gh.count(http.MethodPost, "/git/refs"); n != 0 {
 		t.Errorf("%d writes without an installation", n)
 	}
@@ -238,5 +242,34 @@ func TestMirrorGitHubRefusesAWorkflowDirAndAnUnpublishedGeneration(t *testing.T)
 	proxyRefused(t, resp, body, StatusRequestRefused, ErrorRequestRefused, "published generation")
 	if len(gh.seen)+len(gh2.seen) != 0 {
 		t.Error("a refused act reached GitHub")
+	}
+}
+
+func TestMirrorGitHubRefusesADefaultBranchOfTheMirrorsName(t *testing.T) {
+	m, gh := mirrorGitHubSvc(t, "d", layerObjs())
+	gh.defaultBranch = configMirrorBranch
+	resp, body := m.call(t, mirrorReq("layer", 7), m.personToken(testPersonAccount))
+	e := proxyRefused(t, resp, body, StatusRequestRefused, ErrorRequestRefused, "default branch")
+	if strings.Contains(e.Message, "before any credential") {
+		t.Errorf("the refusal says no credential was read: %s", e.Message)
+	}
+	for _, s := range gh.seen {
+		if s.method != http.MethodGet && !strings.HasSuffix(s.path, "/access_tokens") {
+			t.Errorf("%s %s was a write", s.method, s.path)
+		}
+	}
+}
+
+// A recorded App for some other repository does not make this mirror a GitHub one.
+func TestMirrorGitHubIsNotChosenByAnotherRepositorysApp(t *testing.T) {
+	m := mirrorSvc(t, "d", layerObjs(), func(_ *svc, cfg *Config) {
+		cfg.RepoAppIDs = map[string]string{githubSlug(t, "acme/other"): testAppID}
+	})
+	resp, body := m.call(t, mirrorReq("layer", 7), m.personToken(testPersonAccount))
+	if resp.StatusCode != 200 {
+		t.Fatalf("answered %d: %s", resp.StatusCode, body)
+	}
+	if n := len(srcPosts(t, m.up)); n != 1 {
+		t.Errorf("%d Bitbucket commits, want 1", n)
 	}
 }

@@ -52,7 +52,7 @@ func (s *Server) mirrorGitHub(ctx context.Context, m mirrorJob) {
 		var se *httpjson.StatusError
 		if errors.As(err, &se) && se.Status == http.StatusNotFound {
 			ni := &github.NotInstalledError{AppID: m.appID, Repo: br.owner + "/" + br.name}
-			refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+ni.Error())
+			refuse(StatusRequestRefused, ErrorRequestRefused, ni.Problem()+": install it in Settings, GitHub Apps")
 			return
 		}
 		s.log.Warn("credsvc: the GitHub token of a config mirror could not be minted", "repository", br.slug)
@@ -68,7 +68,7 @@ func (s *Server) mirrorGitHub(ctx context.Context, m mirrorJob) {
 		return
 	}
 	if info.DefaultBranch == configMirrorBranch {
-		refuse(StatusRequestRefused, ErrorRequestRefused, requestRefused+"the repository's default branch is "+configMirrorBranch+", which this act never writes")
+		refuse(StatusRequestRefused, ErrorRequestRefused, "the repository's default branch is "+configMirrorBranch+", which this act never writes")
 		return
 	}
 	head, found, err := h.branchHead(ctx, configMirrorBranch)
