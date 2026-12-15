@@ -18,9 +18,9 @@ const enginesListDocVersion = 1
 func newEnginesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "engines",
-		Short: "Show the project's engines: named lineups of craft models a run is started with",
+		Short: "Show and edit the project's engines: named lineups of craft models a run is started with",
 	}
-	cmd.AddCommand(newEnginesListCmd())
+	cmd.AddCommand(newEnginesListCmd(), newEnginesSetCmd(), newEnginesRmCmd(), newEnginesUseCmd())
 	return cmd
 }
 
