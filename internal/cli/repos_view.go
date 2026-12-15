@@ -256,6 +256,9 @@ type reposViewAllow struct {
 	// against before it writes (D854), so a reader can tell a list that moved
 	// since it was printed.
 	Generation string `json:"generation"`
+	// policy is the decoded node the read answered with, kept for the one row
+	// that judges workflows against it so the node is read once per command.
+	policy *projectpolicy.Policy
 	// State is the sentence for a read that did not answer — no node
 	// published, a database that refused — and "" for one that did. Entries is
 	// empty in that case, and this member is the only thing that tells it apart
@@ -541,7 +544,7 @@ func reposViewAllowOf(ctx context.Context, lc *localcfg.Config, db *rtdb.Client)
 	if projectBase == "" {
 		projectBase = p.BaseBranch
 	}
-	return reposViewAllow{Entries: nonNil(p.AllowRepos), Generation: etag},
+	return reposViewAllow{Entries: nonNil(p.AllowRepos), Generation: etag, policy: p},
 		lc.ImageCatalogEffective(p.ImageCatalog), configImageMap(lc, p), projectBase, nil
 }
 

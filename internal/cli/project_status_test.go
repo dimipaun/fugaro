@@ -309,6 +309,47 @@ func TestReposStatusJobGrantUnreadIsWarning(t *testing.T) {
 	})
 }
 
+// TestReposStatusJobGrantNamesRefusedAndMissingTogether: a refused workflow and
+// an undeployed one are both named in the one line, the refusal in its own
+// words, and the line stays within 140 characters with ten workflows.
+func TestReposStatusJobGrantNamesRefusedAndMissingTogether(t *testing.T) {
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
+		"  web: { commands: { build: sh build.sh, test: sh test.sh } }\n" +
+		"  own: { dockerfile: Dockerfile, commands: { build: sh build.sh, test: sh test.sh } }\n"
+	jobGrantFixture(t, yaml, map[string]string{"Dockerfile": "FROM scratch\n"}, nil)
+	row := jobGrantRow(t)
+	if row.OK || !strings.Contains(row.Problem, "own") || !strings.Contains(row.Problem, "web") {
+		t.Fatalf("the job-and-grant row = %+v, want both workflows named", row)
+	}
+	if !strings.Contains(row.Fix, "update") {
+		t.Errorf("fix = %q, want the update fix for the undeployed job", row.Fix)
+	}
+
+	var many strings.Builder
+	many.WriteString("version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n")
+	for i := 0; i < 10; i++ {
+		many.WriteString("  workflow-number-" + string(rune('a'+i)) + ": { commands: { build: sh build.sh, test: sh test.sh } }\n")
+	}
+	jobGrantFixture(t, many.String(), nil, nil)
+	if row := jobGrantRow(t); row.OK || len([]rune(row.Problem)) > 140 {
+		t.Fatalf("the row = %+v (%d chars), want a failure within 140", row, len([]rune(row.Problem)))
+	}
+}
+
+// TestReposStatusJobGrantUnlistedJobsIsWarning: jobs that cannot be listed are
+// a warning, never a failure.
+func TestReposStatusJobGrantUnlistedJobsIsWarning(t *testing.T) {
+	f := jobGrantFixture(t, jobGrantWebYAML, nil, nil)
+	setConfig(t, f, func(s string) string {
+		i := strings.Index(s, "run: ")
+		j := strings.Index(s[i:], "/,") + i
+		return s[:i] + "run: http://127.0.0.1:1" + s[j:]
+	})
+	if row := jobGrantRow(t); row.OK || row.Severity != "warning" || !strings.Contains(row.Problem, "could not be listed") {
+		t.Fatalf("the job-and-grant row = %+v, want the unlisted-jobs warning", row)
+	}
+}
+
 // TestReposStatusEmptyContainerExitIsNonzero: the exit status of the empty
 // container is checksFail's own rule, not a flag — a row that blocks a launch
 // fails the command (D2412), and the warning rows around it never do.
