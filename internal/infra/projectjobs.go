@@ -1428,12 +1428,8 @@ func sharedJobServedEnv(env map[string]string, served bool) {
 // The mount is refused, rather than granted, when the installation creates no
 // container for it: a job whose secret_env names a container the root does not
 // create plans nothing, and the job then fails at run time, in the credential.
-// A config whose account reaches no repository is off the block the jobs are
-// built from and off every profile naming it before this is reached
-// (projectpolicy.DeriveOwnAccounts, localcfg.DropUnservedProfileAccounts), and
-// a non-empty list there is exactly what projectSecretContainers turns into a
-// container — so this is the backstop that keeps the two rules from drifting
-// apart, and the one that fires if either stops holding.
+// projectSecretContainers makes one for every declared account, so this is the
+// backstop for a profile naming an account the config does not declare.
 func projectAccountMount(lc *localcfg.Config, profile string, pr config.JobProfile, account string, secretEnv, env map[string]string, served bool) error {
 	// The axis's non-account values are the project's own Anthropic API key and
 	// the project's provider key (config.AnthropicKeyAccount,
@@ -1456,17 +1452,8 @@ func projectAccountMount(lc *localcfg.Config, profile string, pr config.JobProfi
 	}
 	logical := config.ClaudeAccountSecret(account)
 	if _, ok := projectSecretContainers(lc)[logical]; !ok {
-		// The block the operator edits differs by account: the default
-		// account is not definable in claude_accounts (its name is reserved
-		// there), so its list — and so its container — comes from the
-		// project_secrets entry that already decides whether a project-wide
-		// copy of claude-oauth-token exists at all (design §4.2, D6).
-		source, shown := "claude_accounts."+account+".allow_data_to", account
-		if account == "" {
-			source, shown = "project_secrets."+logical+".allow_data_to", config.DefaultClaudeAccount
-		}
-		return userErr("profiles.%s.claude_accounts: the account %q has no project-wide copy in this installation, so no shared job can mount its token: a job's secret_env names a container of the installation's project-wide secrets, and this installation creates none for %s. Give the account a non-empty list — %s, whose repositories are also what the account's policy list is derived from — and run fugaro update again",
-			profile, shown, logical, source)
+		return userErr("profiles.%s.claude_accounts: the account %q is not declared, so no shared job can mount its token: declare it under claude_accounts and run fugaro update again",
+			profile, firstOf(account, config.DefaultClaudeAccount))
 	}
 	v := config.ReservedSecrets[config.ClaudeOAuthToken]
 	if _, dup := env[v]; dup {
