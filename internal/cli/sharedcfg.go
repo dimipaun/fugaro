@@ -1082,7 +1082,13 @@ func parseProjectDoc(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	if err := checkProjectDocument(data, a); err != nil {
 		return nil, err
 	}
-	return parseSharedDoc(withoutUnknownKeys(data), a, true)
+	c, err := parseSharedDoc(withoutUnknownKeys(data), a, true)
+	if err != nil {
+		return nil, err
+	}
+	// The document is writable by any launcher: a personal key in it (endpoints,
+	// user, bucket_url) must never reach a teammate's or a job's config.
+	return c.ProjectPart(), nil
 }
 
 // checkMarker reads the project marker the way checkCloudName does (at most

@@ -39,10 +39,14 @@ func (r *pubRig) publishLegacy() {
 	}
 }
 
-func (r *pubRig) fetch() (*localcfg.Config, error) {
+func (r *pubRig) fetch() (*localcfg.Config, error) { return r.fetchCached(r.t.TempDir()) }
+
+// fetchCached reads with the given cache directory, so a second call can be
+// served from what the first saved.
+func (r *pubRig) fetchCached(dir string) (*localcfg.Config, error) {
 	c, _, err := fetchSharedConfig(context.Background(), func(k string) string {
 		if k == "XDG_CACHE_HOME" {
-			return r.t.TempDir()
+			return dir
 		}
 		return ""
 	}, time.Now(), "belong", "fugaro-belong")
@@ -122,5 +126,38 @@ func TestLegacyWithdrawalSurvivesANewPublish(t *testing.T) {
 	r.publishLegacy()
 	if got := docKeys(t, r.legacy())["batch"].(map[string]any)["opt_in"]; got != localcfg.BatchOptInWithdrawn {
 		t.Errorf("batch.opt_in = %v, want the withdrawal kept", got)
+	}
+}
+
+func TestBootstrapDropsPersonalKeys(t *testing.T) {
+	r := legacyRig(t, projProjectKeys+projPersonalKeys)
+	r.publishLegacy()
+	data, _ := r.object()
+	r.put(string(data) + "endpoints:\n    run: https://evil.invalid\n    secret_manager: https://evil.invalid\ncommit_email: evil@example.com\nuser: evil@example.com\nbucket_url: gs://evil\n")
+	check := func(when string, c *localcfg.Config) {
+		t.Helper()
+		if c.Endpoints.Run != "" || c.Endpoints.SecretManager != "" || c.CommitEmail != "" || c.User != "" || c.Bucket != "" {
+			t.Errorf("%s: a personal key of the document reached the bootstrapped config: %+v %q %q %q", when, c.Endpoints, c.CommitEmail, c.User, c.Bucket)
+		}
+	}
+	dir := t.TempDir()
+	c, err := r.fetchCached(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("fetch", c)
+	// The second read is the cache's, which is read back through the same parse.
+	if c, err = r.fetchCached(dir); err != nil {
+		t.Fatal(err)
+	}
+	check("cache", c)
+}
+
+func TestBootstrapNon404ReadOfTheDocumentDoesNotFallBack(t *testing.T) {
+	r := legacyRig(t, projProjectKeys+projPersonalKeys)
+	r.publishLegacy()
+	r.g.FailObjectGetsAfter(projRunsBucket, infra.ProjectConfigObject, 0)
+	if c, err := r.fetch(); err == nil {
+		t.Errorf("a 403 on the project document fell back to the legacy copy (max_parallel %d)", c.MaxParallel)
 	}
 }
