@@ -538,14 +538,18 @@ func layerToWrite(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.P
 		merged = res.Merged
 		if len(res.Conflicts) > 0 {
 			if unresolved := unresolvedConflicts(res.Conflicts, rec.resolve); len(unresolved) > 0 {
-				return nil, false, layerConflictsRefusal(w, unresolved)
+				// Either side is a published object nobody validated: a hand edit
+				// may hold a credential, so an invalid one is never echoed.
+				_, baseBad := config.ParseProjectLayer(base, config.LayerAnchor{})
+				_, theirsBad := config.ParseProjectLayer(old, config.LayerAnchor{})
+				return nil, false, layerConflictsRefusal(w, unresolved, len(baseBad) > 0, len(theirsBad) > 0)
 			}
 			if merged, err = configmerge.Resolve(res, rec.resolve); err != nil {
 				return nil, false, userErr("nothing was published: resolving the conflicts: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 			}
 		}
 	}
-	next, ps := config.ParseProjectLayer(merged, config.LayerAnchor{Project: rec.lc.Name, GCPProject: rec.lc.GCPProject})
+	next, ps := projectLayerProblems(merged, rec.lc)
 	if len(ps) > 0 {
 		return nil, false, userErr("nothing was published: the merged layer is invalid: %s", pluginwire.Printable(layerProblemsText(ps)))
 	}
@@ -565,19 +569,33 @@ func unresolvedConflicts(cs []configmerge.Conflict, res configmerge.Resolution) 
 // layerConflictsRefusal prints each key changed on both sides with its three
 // values and refuses. The values are the bucket's and a file's, so they are
 // printed as one capped, printable line.
-func layerConflictsRefusal(w io.Writer, cs []configmerge.Conflict) error {
-	show := func(v string) string {
-		if v == "" {
-			return "(none)"
-		}
-		if r := []rune(pluginwire.Printable(v)); len(r) > 80 {
-			return string(r[:80]) + "..."
-		} else {
-			return string(r)
-		}
-	}
+func layerConflictsRefusal(w io.Writer, cs []configmerge.Conflict, hideBase, hideTheirs bool) error {
+	const hidden = "(hidden: the published layer is invalid)"
 	for _, c := range cs {
-		fmt.Fprintf(w, "  %s: base %s, yours %s, published %s\n", pluginwire.Printable(c.Key()), show(c.Base), show(c.Ours), show(c.Theirs))
+		key := pluginwire.Printable(c.Key())
+		// The values that print share what the line keeps after its fixed words
+		// and the hidden ones.
+		shown, left := 3, 140-len(key)-len(":  base , yours , published ")-4
+		for _, h := range []bool{hideBase, hideTheirs} {
+			if h {
+				shown, left = shown-1, left-len(hidden)
+			}
+		}
+		room := max(8, left/shown)
+		show := func(v string, hide bool) string {
+			switch {
+			case hide:
+				return hidden
+			case v == "":
+				return "(none)"
+			}
+			if r := []rune(pluginwire.Printable(v)); len(r) > room {
+				return string(r[:room-3]) + "..."
+			} else {
+				return string(r)
+			}
+		}
+		fmt.Fprintf(w, "  %s: base %s, yours %s, published %s\n", key, show(c.Base, hideBase), show(c.Ours, false), show(c.Theirs, hideTheirs))
 	}
 	return userErr("nothing was published: another publisher changed %d key(s) you changed too (above); use --ours or --theirs", len(cs))
 }

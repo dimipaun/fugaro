@@ -381,3 +381,66 @@ func TestUpdateLayerStageReseedsWhenTheBackendKeepsNoGenerations(t *testing.T) {
 		t.Errorf("the local layer file was not re-seeded:\n%s", data)
 	}
 }
+
+func layerWithClaim(provider string) string {
+	return strings.Replace(testProjectLayer, testProjectLayerAgent, testProjectLayerAgent+"claude_models:\n  "+provider+": [anthropic/claude-x]\n", 1)
+}
+
+// Each side's claim is valid alone; together they overlap, which the plain
+// publish refuses and the merge must too.
+func TestLayerMergedClaimsAreJudgedLikeAPlainPublish(t *testing.T) {
+	r := newLayerMergeRig(t)
+	theirsText := layerWithClaim("pa")
+	r.moveBucket(t, theirsText)
+	r.lc.Providers = map[string]config.ModelProvider{
+		"pa": {Kind: "anthropic-compat", Models: []string{"anthropic/*"}},
+		"pb": {Kind: "anthropic-compat", Models: []string{"anthropic/*"}},
+	}
+	_, _, _, err := r.publish(t, layerWithClaim("pb"), configmerge.Resolution{}, false)
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "merged layer is invalid") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := r.bucketText(t); got != theirsText {
+		t.Errorf("a refused merge wrote:\n%s", got)
+	}
+}
+
+// A published layer that does not validate may hold a hand-edited credential,
+// so a conflict never prints its values.
+func TestLayerConflictHidesAnInvalidPublishedLayer(t *testing.T) {
+	r := newLayerMergeRig(t)
+	const marker = "PLACEHOLDER-VALUE-7"
+	r.moveBucket(t, strings.Replace(layerWithRigor("critical"), "default: critical", "default: "+marker, 1))
+	out, _, _, err := r.publish(t, layerWithRigor("startup"), configmerge.Resolution{}, false)
+	if err == nil {
+		t.Fatal("a conflict was published")
+	}
+	if strings.Contains(out+err.Error(), marker) {
+		t.Errorf("an invalid published layer's value was printed:\n%s", out)
+	}
+	if !strings.Contains(out, "(hidden: the published layer is invalid)") {
+		t.Errorf("the hidden value is not said:\n%s", out)
+	}
+}
+
+func TestLayerConflictLinesFitTheLimit(t *testing.T) {
+	long := strings.Repeat("x", 300)
+	var w bytes.Buffer
+	_ = layerConflictsRefusal(&w, []configmerge.Conflict{{Path: []string{"defaults", "rigor", "default"}, Base: long, Ours: long, Theirs: long}}, false, true)
+	for _, line := range strings.Split(strings.TrimSpace(w.String()), "\n") {
+		if len(line) > 140 {
+			t.Errorf("%d characters: %s", len(line), line)
+		}
+	}
+}
+
+func TestMergeFlagNamesItselfInItsError(t *testing.T) {
+	cmd := &cobra.Command{Use: "x", RunE: func(*cobra.Command, []string) error { return nil }}
+	var f mergeFlags
+	addMergeFlags(cmd, &f)
+	cmd.SetArgs([]string{"--theirs="})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--theirs=KEY") {
+		t.Errorf("err = %v", err)
+	}
+}

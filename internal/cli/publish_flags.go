@@ -17,6 +17,7 @@ const mergeAll = "*"
 // mergeSide is one of --ours and --theirs: bare, it settles every conflict of
 // a publish; with =KEY, one key, repeatable.
 type mergeSide struct {
+	name string
 	all  bool
 	keys []string
 }
@@ -30,7 +31,7 @@ func (s *mergeSide) Set(v string) error {
 		return nil
 	}
 	if v == "" {
-		return errors.New("needs a key: --ours=KEY")
+		return fmt.Errorf("needs a key: --%s=KEY", s.name)
 	}
 	s.keys = append(s.keys, v)
 	return nil
@@ -50,6 +51,7 @@ func addMergeFlags(cmd *cobra.Command, f *mergeFlags) {
 		{&f.ours, "ours", "on a conflict with another publisher, keep your value (bare: every conflict; =KEY: one key, repeatable)"},
 		{&f.theirs, "theirs", "on a conflict with another publisher, keep the published value (bare: every conflict; =KEY: one key, repeatable)"},
 	} {
+		s.side.name = s.name
 		cmd.Flags().Var(s.side, s.name, s.usage)
 		cmd.Flags().Lookup(s.name).NoOptDefVal = mergeAll
 	}
