@@ -23,12 +23,12 @@
 [secrets/github] command: run these in your own terminal window, one line at a time, in this order
     fugaro creds set github-app-key < PATH-TO-THE-KEY-FILE
     claude setup-token
-    fugaro secrets set claude-oauth-token --repo acme/app
+    fugaro secrets set claude-oauth-token
 [secrets/bitbucket] command: run these in your own terminal window, one line at a time, in this order
     fugaro creds set bitbucket-token
 [secrets/odd-repo] command: run these in your own terminal window, one line at a time, in this order
     claude setup-token
-    fugaro secrets set claude-oauth-token --repo 'ac me/ap'\''p'
+    fugaro secrets set claude-oauth-token
 [plugin/update] command: fugaro update-skills
 [repository] prompt: in your own terminal window, not through a coding agent or a pipe, in the checkout, run the command below: it asks you nothing and each apply goes ahead
     fugaro setup

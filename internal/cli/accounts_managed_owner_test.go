@@ -3,7 +3,6 @@ package cli
 //fugaro:labels accounts
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -52,8 +51,12 @@ func TestOwnerTerminalAddsAnAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the owner's own terminal was refused: %v\n%s", err, out)
 	}
-	if got := r.addLocal(t).ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"owner/repo-a"}) {
-		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want [owner/repo-a]", got)
+	acct, ok := r.addLocal(t).ClaudeAccounts["team-a"]
+	if !ok {
+		t.Errorf("claude_accounts.team-a was not declared")
+	}
+	if len(acct.AllowDataTo) != 0 {
+		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want none: an account carries no list", acct.AllowDataTo)
 	}
 	if len(writes.created)+len(writes.added) == 0 {
 		t.Errorf("the owner's token was not stored")

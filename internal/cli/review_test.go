@@ -374,40 +374,40 @@ func newImplicitReviewFixture(t *testing.T) *projectJobFixture {
 	return f
 }
 
-// TestReviewRefusesAProfileThatDoesNotAdmitTheRepository is the profile's half
-// of the admission, asked at the launch: the workflow resolves the standard
-// profile, and the run in that profile's job is admitted by the profile's list
-// rather than by the project's allow_repos — the runner's admissionCheck asks
-// the same two lists at run start. A repository the project enrolled but the
-// profile's own narrower list leaves out would otherwise reach Cloud Run, take
-// the claim and mint the token, and stop only in the runner, so the launcher
-// asks it too — the twin of the run's own check (profileAdmissionRefusal).
+// TestReviewIsAdmittedByTheProjectListAlone is the admission a review launch
+// asks since a profile's allow_repos stopped narrowing it (#5602, F16): the
+// project's allow_repos is the one list, so a profile whose own written list
+// names another repository no longer refuses acme/app, and a project list that
+// leaves acme/app out still refuses it before any execution exists.
 //
-// The two lists are the state this is about: the project admits github/acme/*,
-// and the profile's own list names one repository, which a profile's list can do
-// and can only narrow (projectpolicy.AdmissionRefusal words it).
-//
-// Mutation (run, restore): drop the profile half, and this launch starts the job
-// the run refuses the repository in.
-func TestReviewRefusesAProfileThatDoesNotAdmitTheRepository(t *testing.T) {
-	// The fixture's own policy with one field moved: the standard profile's list
-	// names acme/other rather than acme/app, and both accounts cover it, so the
-	// document is one publish could write (a profile's list is exact and every
-	// account has to cover it) and the project's own list still admits acme/app.
-	const narrowed = `{"version":9,"allow_repos":["github/acme/*"],` +
-		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
-		`"claude_accounts":["acme-personal","default"],"allow_repos":["github/acme/other"]}},` +
-		`"accounts":{"acme-personal":{"allow_repos":["github/acme/app","github/acme/other"]},` +
-		`"default":{"allow_repos":["github/acme/app","github/acme/other"]}}}`
+// Mutation (run, restore): make the launch ignore the project's list, and the
+// second case starts a review of a repository the project does not admit.
+func TestReviewIsAdmittedByTheProjectListAlone(t *testing.T) {
+	policy := func(project string) string {
+		return `{"version":9,"allow_repos":["` + project + `"],` +
+			`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+			`"claude_accounts":["acme-personal","default"],"allow_repos":["github/acme/other"]}},` +
+			`"accounts":{"acme-personal":{"allow_repos":["github/acme/app","github/acme/other"]},` +
+			`"default":{"allow_repos":["github/acme/app","github/acme/other"]}}}`
+	}
 
-	f := newImplicitReviewFixture(t)
-	publishPolicy(t, f.launchBudgetFixture, narrowed)
-	projectJobCheckoutYAML(t, bakedOAuthRepoYAML(t))
+	t.Run("a profile's own list narrows nothing", func(t *testing.T) {
+		f := newImplicitReviewFixture(t)
+		publishPolicy(t, f.launchBudgetFixture, policy("github/acme/*"))
+		projectJobCheckoutYAML(t, bakedOAuthRepoYAML(t))
+		if _, _, err := reviewCLI(t, "--pr", "7"); err != nil {
+			t.Fatalf("a review of acme/app, which the project admits: %v", err)
+		}
+	})
 
-	wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-		`the job profile "standard" does not admit github/acme/app`,
-		"its allow_repos is github/acme/other",
-		"The launch stops before any execution exists")
+	t.Run("a project list that leaves the repository out refuses", func(t *testing.T) {
+		f := newImplicitReviewFixture(t)
+		publishPolicy(t, f.launchBudgetFixture, policy("github/acme/other"))
+		projectJobCheckoutYAML(t, bakedOAuthRepoYAML(t))
+		wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
+			"the project's policy does not admit github/acme/app",
+			"The launch stops before any execution exists")
+	})
 }
 
 // TestReviewLaunchesOnTheProfileJobItsWorkflowResolved is J5d-b11's own point

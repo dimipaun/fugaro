@@ -105,7 +105,7 @@ type jobModelSkip struct {
 // a catalog build, and it runs before the installation stage that fills them in.
 func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	r, o := e.r, e.r.o
-	if e.lc == nil || o.doorName() != updateDoor.name || o.planOnly || o.forget || o.printVars {
+	if e.lc == nil || !o.runsUpdatePreamble() || o.planOnly || o.forget || o.printVars {
 		return
 	}
 	views := e.jobModelViews(ctx)
@@ -155,8 +155,12 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 	// spelling that takes a published one away (a project with no catalog maps
 	// every plain workflow without gaining an entry), and writeDefaultCatalogEntry's
 	// nil guard no longer holds for a catalog this step made non-nil.
+	// A config that states no map starts from the node's, so a key for a repository this run did not read is not lost on publish.
 	if e.lc.WorkflowImages == nil {
 		e.lc.WorkflowImages = map[string]string{}
+		if p != nil {
+			maps.Copy(e.lc.WorkflowImages, p.WorkflowImages)
+		}
 	}
 	added := 0
 	for _, en := range entries {
@@ -239,6 +243,12 @@ func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModel
 		}
 	}
 	if len(fresh) == 0 {
+		return
+	}
+	if o.noBuild {
+		for _, en := range fresh {
+			r.warn(fmt.Sprintf("the entry %s is not built: run %s image build %s", en.Name, selfCommand(), en.Name))
+		}
 		return
 	}
 	// Every nested command and its own flag set is built before the first
