@@ -125,8 +125,9 @@ func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
 	checkAllowlist(t, both, configWriteAllow)
 }
 
-// loaderReadAllow is every read of a project file that does not go through the
-// loader, with why it steers nothing an agent could reach (R28).
+// loaderReadAllow is every DIRECT localcfg read outside the loader, with why it
+// is not a converge's read: converges reach the view through setProject, and
+// indirect helpers (selectProject, loadRepoConfig) are not judged here (R28).
 var loaderReadAllow = map[string]string{
 	"accounts_add.go:runAccountsAdd":                      "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_alias.go:accountsAliasResolve":              "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
@@ -162,9 +163,9 @@ var loaderReadAllow = map[string]string{
 	"init_stages.go:writeRecordedLocations":               "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"models_add.go:runModelsAdd":                          "validates bytes it is about to write, or just wrote; steers nothing",
 	"models_write.go:modelsReparseLocal":                  "validates bytes it is about to write, or just wrote; steers nothing",
-	"orchestrator_all.go:cycle":                           "the person's own daemon, not an agent session",
+	"orchestrator_all.go:cycle":                           "applies launches, which an agent may make anyway; not a converge",
 	"project.go:recordCheckout":                           "reads personal or record keys only, or feeds no converge",
-	"project.go:selectWith":                               "door selection: every door reaches setProject or the loader before it applies",
+	"project.go:selectWith":                               "door selection under selectProject and loadRepoConfig: not a converge; policy merge only tightens",
 	"project_enroll_converge.go:reposEnrolmentApply":      "reads back its own write; reposEnrolmentRunStages calls setProject before any stage",
 	"project_enroll_converge.go:reposEnrolmentWriteLocal": "validates bytes it is about to write, or just wrote; steers nothing",
 	"project_repos_rm.go:reposRemovalWriteLocal":          "validates bytes it is about to write, or just wrote; steers nothing",

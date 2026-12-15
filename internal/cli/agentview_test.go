@@ -289,3 +289,41 @@ func TestAgentReposRemovalReadBackIsTheView(t *testing.T) {
 		t.Errorf("an unreadable document must refuse in one short line: %v", err)
 	}
 }
+
+// The second repository of an agent's enrolment pass is built from the file the
+// first one wrote, reloaded through the view: a workflow_secrets entry only the
+// owner published still admits its secret, so no "disabled" warning is printed.
+func TestAgentSecondEnrolmentReloadsThroughTheView(t *testing.T) {
+	config.RepoSecretsOff = true
+	t.Cleanup(func() { config.RepoSecretsOff = false })
+	yaml := enrolledRootsYAML + "    secrets:\n      - { name: tok, env: TOK }\n"
+	warned := func(publish bool) int {
+		r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{enrolledRootsSandbox, enrolledRootsSibling}, proxy: true, yaml: yaml})
+		file, err := localcfg.Load(r.cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pub := *file
+		if publish {
+			pub.WorkflowSecrets = map[string]config.ProjectSecret{"tok": {AllowDataTo: []string{enrolledRootsSandbox, enrolledRootsSibling}}}
+		}
+		old, oldTerm := agentViewRead, stdinIsTerminal
+		t.Cleanup(func() { agentViewRead, stdinIsTerminal = old, oldTerm })
+		agentViewRead = func(context.Context, *localcfg.Config) (*localcfg.Config, int64, []byte, bool, error) {
+			return &pub, 5, nil, true, nil
+		}
+		stdinIsTerminal = func(io.Reader) bool { return false }
+		t.Setenv("CLAUDECODE", "1")
+		out, err := r.update(t)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return strings.Count(out, "repository-level secrets (tok)")
+	}
+	if n := warned(false); n == 0 {
+		t.Fatal("the fixture is blind: no warning with nothing admitting the secret")
+	}
+	if n := warned(true); n != 0 {
+		t.Errorf("%d warnings: a repository was enrolled from the file's keys and not the published view", n)
+	}
+}
