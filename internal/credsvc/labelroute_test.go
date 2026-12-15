@@ -331,7 +331,7 @@ func labelRouteSvcWith(t *testing.T, mutate func(*svc, *Config)) (*svc, *labelFa
 			Project:              testProject,
 			FirebaseProject:      testFirebase,
 			Audience:             testAudience,
-			JobAccounts:          []string{testJobSA},
+			GCPProject:           testFirebase,
 			Keys:                 s.keys,
 			JobKeys:              s.jobKeys,
 			Outcomes:             RTDBOutcomes{DB: s.db},

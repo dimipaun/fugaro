@@ -686,6 +686,19 @@ func registerLayerMeta() {
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
+	each("layer.profiles.*.cache.*.rollover", Meta{
+		Label:       "Cache rollover",
+		Description: "How often the cache's key rolls over, so a stale archive is not restored for ever.",
+		Group:       GroupProfiles,
+		Type:        TypeEnum,
+		Enum:        []string{"week", "month", "none"},
+	})
+	each("layer.profiles.*.cache.*.warm", Meta{
+		Label:       "Cache warm command",
+		Description: "The command that fetches what the cache holds on a miss, run before the first stage.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
+	})
 	each("layer.profiles.*.resources.cpu", Meta{
 		Label:       "Profile CPU",
 		Description: "The number of CPUs a job of this profile's workflows runs with.",

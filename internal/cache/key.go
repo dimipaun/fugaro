@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
 
@@ -54,6 +55,13 @@ var errNotRegular = errors.New("not a regular file")
 // FIFO or a device is left out, with a warning through warn (which may be
 // nil). Reads stop when ctx ends, and past the size caps (ErrKeyTooLarge).
 func KeyOf(ctx context.Context, root string, e config.CacheEntry, baseImage, toolchain string, warn func(msg string, args ...any)) (string, bool, error) {
+	return KeyOfPeriod(ctx, root, e, baseImage, toolchain, "", warn)
+}
+
+// KeyOfPeriod is KeyOf with a rollover period mixed into the hash, so the
+// same key files answer a different key in the next period (R2). A period of
+// "" (an entry with no rollover) adds nothing and gives KeyOf's key.
+func KeyOfPeriod(ctx context.Context, root string, e config.CacheEntry, baseImage, toolchain, period string, warn func(msg string, args ...any)) (string, bool, error) {
 	var files []string
 	for _, pattern := range e.Key {
 		// WithNoFollow: the agent can plant directory links that loop, and
@@ -76,6 +84,9 @@ func KeyOf(ctx context.Context, root string, e config.CacheEntry, baseImage, too
 	defer rt.Close()
 	h := sha256.New()
 	fmt.Fprintf(h, "fugaro-cache-v1\nbase %s\ntoolchain %s\npaths %s\n", baseImage, toolchain, strings.Join(e.Paths, "\x00"))
+	if period != "" {
+		fmt.Fprintf(h, "rollover %s\n", period)
+	}
 	var total int64
 	hashed := 0
 	for _, f := range files {
@@ -100,6 +111,33 @@ func KeyOf(ctx context.Context, root string, e config.CacheEntry, baseImage, too
 		return "", false, nil
 	}
 	return hex.EncodeToString(h.Sum(nil)), true, nil
+}
+
+// Period is the rollover period a cache entry's key and entry ID carry, in
+// UTC: "week" is the ISO week (2027-01-01 answers 2026-W53), "month" the
+// calendar month, and "none" no period at all (R2). Any other value,
+// including "", is a month, the default RolloverOrDefault applies.
+func Period(rollover string, now time.Time) string {
+	switch rollover {
+	case "week":
+		y, w := now.UTC().ISOWeek()
+		return fmt.Sprintf("%d-W%02d", y, w)
+	case "none":
+		return ""
+	default:
+		return now.UTC().Format("2006-01")
+	}
+}
+
+// EntryOf is the entry ID in the archive's name (R1): a hash over the key
+// patterns, the base image, the toolchain, the paths and the period, never
+// the key files' contents, so two entries that differ only in their key
+// files share one entry and a fallback never crosses between them (F20).
+func EntryOf(e config.CacheEntry, baseImage, toolchain, period string) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "fugaro-cache-entry-v1\nbase %s\ntoolchain %s\npaths %s\nkey %s\nperiod %s\n",
+		baseImage, toolchain, strings.Join(e.Paths, "\x00"), strings.Join(e.Key, "\x00"), period)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // hashKeyFile hashes the key file name inside rt, reading at most

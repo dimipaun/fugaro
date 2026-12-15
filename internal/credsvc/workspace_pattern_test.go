@@ -75,7 +75,6 @@ func TestServiceAdmitsPatternOnlyRepo(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, cfg *Config) {
 		s.slug, s.repo = slug, patternCanonical
 		s.src.docs = [][]byte{reachBundle(t)}
-		cfg.JobAccounts = []JobAccount{{Email: testJobSA, Slug: slug, Repo: patternCanonical}}
 		s.policy.shared = decodeTestPolicy(t, patternNodeDoc("auto"))
 		// No child is written at all: the account's own record and the
 		// project's allow-list are the whole of this repository's admission

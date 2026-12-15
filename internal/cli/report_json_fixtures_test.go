@@ -206,6 +206,13 @@ var jsonCases = map[string]jsonCase{
 			return []string{"craft", "ls"}
 		},
 	},
+	"engines list": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			jsonCloud(t)
+			return []string{"engines", "list"}
+		},
+	},
 	"creds ls": {
 		reads: true,
 		run: func(t *testing.T) []string {

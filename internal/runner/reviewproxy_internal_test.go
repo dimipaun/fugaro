@@ -75,7 +75,7 @@ func reviewProxyPolicy() *projectpolicy.Policy {
 // today (this file's header), so the test names the job rather than deploying
 // it: what it pins is the runner's decision about a run that is in this job.
 func reviewProxyJob() string {
-	return gcp.ProjectJobName(projectpolicy.DefaultProfileName, gitprov.KindBitbucket, reviewVariantAccount(""))
+	return gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
 }
 
 // reviewProxyRun is a run in the review-only variant of the fixture profile's
@@ -124,13 +124,13 @@ func reviewProxyRun(t *testing.T, mode string, job string) *run {
 // account's job it was launched into.
 func admitProjectProxyRun(t *testing.T, r *run, wantAccount string) *run {
 	t.Helper()
-	profile, provider, account, err := r.jobIdentity(context.Background())
+	profile, _, _, err := r.jobIdentity(context.Background())
 	if err != nil {
 		t.Fatalf("the fixture's own run was not admitted to its job: %v", err)
 	}
-	if account != wantAccount || provider != gitprov.KindBitbucket || profile != projectpolicy.DefaultProfileName {
-		t.Fatalf("jobIdentity = (%q, %q, %q), want (%q, %q, %q)",
-			profile, provider, account, projectpolicy.DefaultProfileName, gitprov.KindBitbucket, wantAccount)
+	provider := gitprov.KindBitbucket
+	if profile != projectpolicy.DefaultProfileName {
+		t.Fatalf("jobIdentity profile = %q, want %q", profile, projectpolicy.DefaultProfileName)
 	}
 	p, found, err := r.projectPolicy(context.Background())
 	if err != nil {
@@ -216,7 +216,7 @@ func proxyEnvSet(env []string, key, value string) []string {
 // TestSharedBitbucketJobUsesTheForwarder (shared_bitbucket_test.go) fails: the
 // coding run of a shared Bitbucket job is left with a token it does not have.
 func TestReviewVariantOnAProjectJobBootstrapsTheBitbucketProxy(t *testing.T) {
-	r := admitProjectProxyRun(t, reviewProxyRun(t, recipe.ModeReview, reviewProxyJob()), reviewVariantAccount(""))
+	r := admitProjectProxyRun(t, reviewProxyRun(t, recipe.ModeReview, reviewProxyJob()), "")
 	if !r.proxied {
 		t.Fatal("a review run in the review-only variant of a project job was not proxied: its container holds no Bitbucket token, so it has nothing to clone with")
 	}
@@ -266,7 +266,7 @@ func TestReviewVariantOnAProjectJobBootstrapsTheBitbucketProxy(t *testing.T) {
 // this test fails: the coding run is left unproxied with no token to fall back
 // to.
 func TestSharedCodingJobIsProxiedForTheSamePolicy(t *testing.T) {
-	job := gcp.ProjectJobName(projectpolicy.DefaultProfileName, gitprov.KindBitbucket, "")
+	job := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
 	r := admitProjectProxyRun(t, reviewProxyRun(t, "", job), "")
 	if !r.proxied {
 		t.Fatal("a shared coding run on a Bitbucket project job was not proxied: the job mounts no Bitbucket token (D2302), so the service's proxy is the only thing it can clone with")
@@ -287,7 +287,7 @@ func TestSharedCodingJobIsProxiedForTheSamePolicy(t *testing.T) {
 // this test reads), and every assertion below fails.
 func TestReviewVariantProxyCarriesNoBitbucketToken(t *testing.T) {
 	var logs strings.Builder
-	r := admitProjectProxyRun(t, reviewProxyRun(t, recipe.ModeReview, reviewProxyJob()), reviewVariantAccount(""))
+	r := admitProjectProxyRun(t, reviewProxyRun(t, recipe.ModeReview, reviewProxyJob()), "")
 	r.d.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	// The agent's environment is the one the run builds for it, and a review
 	// run's is built with no git credentials at all (refreshGitAuth).
@@ -358,7 +358,7 @@ func TestReviewVariantProxyPushIsRefusedLocally(t *testing.T) {
 	t.Cleanup(meta.Close)
 	r := reviewProxyRun(t, recipe.ModeReview, reviewProxyJob())
 	r.d.Env = proxyEnvSet(r.d.Env, metadataHostEnv, strings.TrimPrefix(meta.URL, "http://"))
-	startReviewProxyRun(t, admitProjectProxyRun(t, r, reviewVariantAccount("")))
+	startReviewProxyRun(t, admitProjectProxyRun(t, r, ""))
 
 	work := filepath.Join(t.TempDir(), "work")
 	remote := testutil.NewRemote(t, map[string]string{"a.txt": "a\n"})

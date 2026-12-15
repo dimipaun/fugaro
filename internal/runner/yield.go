@@ -486,10 +486,7 @@ func (r *run) stageFlagUSD(stage string, o stageOpts) float64 {
 // Claude Code prices them as. A Claude stage of a run whose coder a provider
 // serves therefore keeps its figure, which is accurate for the model that stage
 // runs; the background pin beside it is a fact about the run's routing
-// (stagePins) and not this question. The one case where a stage's own model ID
-// is not what its calls run on is a review the project's provider key serves
-// (providerServedReview), whose every call is the provider's whatever the ID
-// says: those are the provider's dollars too.
+// (stagePins) and not this question.
 //
 // The two facts that make the gateway the one doing the pricing are asked
 // beside it: the gateway is on for this stage's credential (r.gatewayOn,
@@ -501,10 +498,8 @@ func (r *run) gatewayPricesStage(stage string) bool {
 	if !r.gatewayOn() || r.spend.Mode != policy.ModeEnforce || r.stageDirect(stage) {
 		return false
 	}
-	if _, _, routed := config.ProviderFor(r.modelProviders(), r.stageModel(stage)); routed {
-		return true
-	}
-	return r.providerServedReview()
+	_, _, routed := config.ProviderFor(r.modelProviders(), r.stageModel(stage))
+	return routed
 }
 
 // stageDeadline is the deadline an attempt runs under: the run's own bound and

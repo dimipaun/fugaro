@@ -410,21 +410,6 @@ func TestSignRefusalsNameTheCredentialTheAccountWouldSignWith(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("an account with no entry to name", func(t *testing.T) {
-		s := signSvc(t)
-		resp, body := s.signTokens(t, signBody("not-a-digest"), s.runToken(), s.jobToken(), s.job)
-		if resp.StatusCode != StatusRequestRefused {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusRequestRefused, body)
-		}
-		lines := parseAuditLines(t, s.audit.String())
-		if len(lines) != 1 {
-			t.Fatalf("the refusal wrote %d audit lines, want exactly one", len(lines))
-		}
-		if got := lines[0]["credential"]; got != "" {
-			t.Errorf("credential = %v, want no credential: this account is in no row of the review table", got)
-		}
-	})
 }
 
 // TestSignRouteRefusesARunThatHasEnded: signing is an end-of-run act (F11).
@@ -520,39 +505,6 @@ func TestSignRouteRefusesACodingCallerAndAnUnadmittedClass(t *testing.T) {
 		}
 		if marks := s.signMarks(t); len(marks) != 0 {
 			t.Errorf("a refused caller left %v behind, want no mark at all", marks)
-		}
-	})
-
-	t.Run("a shared project job's account", func(t *testing.T) {
-		// The service's own table holds the row, as the deployment's does: the
-		// verifier's list and this one are derived from one axis, so a fixture
-		// that spelled only the verifier's would be testing its own
-		// disagreement rather than the class. The published policy defines the
-		// row's profile for the same reason (B5.1's second gate, pairShared):
-		// the pairing must pass for the refusal below to be the class's, and a
-		// policy that defines no profile would refuse this caller itself rather
-		// than leave it to the route.
-		s := signSvc(t, func(s *svc, cfg *Config) {
-			cfg.SharedAccounts = []SharedJobAccount{sharedRow()}
-			s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, testAccount))
-		})
-		tok := s.jobToken(func(c map[string]any) { c["email"] = testSharedSA })
-		resp, body := s.signTokens(t, signBody(testDigest(t, "shared")), s.reviewRunToken(), tok, s.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
-		}
-		got := refusal(t, resp.StatusCode, body)
-		if got.Error != ErrorUnverifiedRunIdentity {
-			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
-		}
-		if !strings.Contains(got.Message, "review") {
-			t.Errorf("the refusal is %q, want it to name the class the route is served to", got.Message)
-		}
-		if marks := s.signMarks(t); len(marks) != 0 {
-			t.Errorf("a refused caller left %v behind, want no mark at all", marks)
-		}
-		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the class is refused before it", n)
 		}
 	})
 }
@@ -1048,11 +1000,10 @@ func verifySvc(t *testing.T, verifiers []string, extra ...func(*svc, *Config)) *
 			Project:           testProject,
 			FirebaseProject:   testFirebase,
 			Audience:          testAudience,
-			JobAccounts:       []string{testJobSA},
+			GCPProject:        testFirebase,
 			Keys:              s.keys,
 			JobKeys:           s.jobKeys,
 			Outcomes:          RTDBOutcomes{DB: s.db},
-			SharedJobAccounts: []SharedJobAccount{sharedRow()},
 			ReviewJobAccounts: []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			VerifierAccounts:  verifiers,
 			Now:               func() time.Time { return s.now },

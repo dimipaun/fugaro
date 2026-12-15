@@ -266,50 +266,37 @@ func rsE2EWorldUp(t *testing.T) *rsE2EWorld {
 // client every outbound call goes through, and the installation's own bucket.
 func (w *rsE2EWorld) answer() {
 	t := w.t
-	appAccount := "fugaro-appjob-a1b2c3@proj-1234.iam.gserviceaccount.com"
-	otherAccount := "fugaro-otherjob-d4e5f6@proj-1234.iam.gserviceaccount.com"
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         "aurora",
 		FirebaseProject: "proj-1234",
 		Audience:        w.svcAddress(),
-		// The installation's own job-account rows, which is where the
-		// profile-job class's one account is derived from: both rows live in
-		// proj-1234, so this deployment admits ProfileJobAccount("proj-1234")
-		// — the address the launcher's ticket mints and this test's job token
-		// presents, spelled by CALLING the contract rather than by a second
-		// copy of the rule.
-		JobAccounts: []string{appAccount, otherAccount},
-		Keys:        w.google.runs,
-		JobKeys:     w.google.jobs,
-		Outcomes:    credsvc.RTDBOutcomes{DB: w.db},
-		Now:         func() time.Time { return w.now },
+		// The profile-job class's one account is derived from the project:
+		// ProfileJobAccount("proj-1234"), the address the launcher's ticket mints
+		// and this test's job token presents.
+		GCPProject: "proj-1234",
+		Keys:       w.google.runs,
+		JobKeys:    w.google.jobs,
+		Outcomes:   credsvc.RTDBOutcomes{DB: w.db},
+		Now:        func() time.Time { return w.now },
 	})
 	if err != nil {
 		t.Fatalf("the fixture's credentials service's front door could not be built: %v", err)
 	}
 	srv, err := credsvc.NewServer(credsvc.Config{
-		Auth:     auth,
-		AuditLog: slog.NewTextHandler(io.Discard, nil),
-		Bundles:  &credsvc.BundleLoader{Source: rsE2EBundle{doc: w.side.bundle(), values: w.values}},
-		Policy:   credsvc.RTDBPolicy{DB: w.db},
-		State:    &creds.RTDBStore{DB: w.db},
-		Kills:    credsvc.RTDBKills{DB: w.db},
-		DB:       w.db,
-		Probes:   w.db,
-		Signs:    w.db,
-		Slips:    &creds.RTDBStore{DB: w.db},
-		// The two rows the PER-REPOSITORY class is paired by. The runs below
-		// are the profile class's and are paired by the table alone
-		// (pairProfileJob), but a deployment has both and a service built
-		// without the per-repository half would not be the deployment this
-		// test means to drive.
-		JobAccounts: []credsvc.JobAccount{
-			{Email: appAccount, Slug: w.appSlug(), Repo: w.appCanonical()},
-			{Email: otherAccount, Slug: w.slug(rsE2EOtherProv, rsE2EOtherRepo), Repo: w.canonical(rsE2EOtherProv, rsE2EOtherRepo)},
-		},
+		Auth:            auth,
+		AuditLog:        slog.NewTextHandler(io.Discard, nil),
+		Bundles:         &credsvc.BundleLoader{Source: rsE2EBundle{doc: w.side.bundle(), values: w.values}},
+		Policy:          credsvc.RTDBPolicy{DB: w.db},
+		State:           &creds.RTDBStore{DB: w.db},
+		Kills:           credsvc.RTDBKills{DB: w.db},
+		DB:              w.db,
+		Probes:          w.db,
+		Signs:           w.db,
+		Slips:           &creds.RTDBStore{DB: w.db},
 		BuildPairs:      &creds.RTDBStore{DB: w.db},
 		WorkflowSecrets: credsvc.RTDBWorkflowSecrets{DB: w.db},
 		Client:          w.side.outside.client(),
+		GCPProject:      "proj-1234",
 		RunsBucket:      rsE2EBucket,
 		StorageRoot: func(context.Context) (oauth2.TokenSource, error) {
 			return oauth2.StaticTokenSource(&oauth2.Token{

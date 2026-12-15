@@ -336,7 +336,7 @@ func newWSWorld(t *testing.T, cfg wsConfig, mutate ...func(*svc, *Config, *wsPro
 			Slug: bitbucketSlug(t, cfg.repo), Run: s.run, Project: testProject,
 			FX: testNow().Add(2 * time.Hour), Launcher: "operator@example.invalid",
 			Branch: "fugaro/" + s.run, Job: s.job, JobAccount: testJobSA,
-			JobClass: ClassRepository,
+			JobClass: ClassProfileJob,
 		}
 		c.Resolver = wsResolver{scopes: w.scopes}
 		c.Client = up.client()

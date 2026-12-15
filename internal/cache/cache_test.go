@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"gocloud.dev/blob"
 	"gocloud.dev/blob/memblob"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -35,6 +37,92 @@ func TestSaveRestore(t *testing.T) {
 	}
 	if hit, err := s.Restore(ctx, "missing", []string{dst}); err != nil || hit {
 		t.Fatalf("Restore miss = %v, %v", hit, err)
+	}
+}
+
+func TestRestoreNewestEmpty(t *testing.T) {
+	ctx := context.Background()
+	s := &Store{Bucket: blobx.Wrap(memblob.OpenBucket(nil)), Slug: "acme-app", Workflow: "web", Entry: "e1", MaxBytes: 1 << 20}
+	if key, hit, err := s.RestoreNewest(ctx, []string{t.TempDir()}); err != nil || hit || key != "" {
+		t.Fatalf("RestoreNewest on an empty entry = %q, %v, %v", key, hit, err)
+	}
+	// With no entry there is no prefix to list, and a fallback across
+	// entries is what R1 forbids, so it is a miss.
+	s.Entry = ""
+	src := t.TempDir()
+	write(t, src, map[string]string{"f": "x"})
+	if saved, err := s.Save(ctx, "k", []string{src}); err != nil || !saved {
+		t.Fatalf("Save = %v, %v", saved, err)
+	}
+	if key, hit, err := s.RestoreNewest(ctx, []string{t.TempDir()}); err != nil || hit || key != "" {
+		t.Fatalf("RestoreNewest with no entry = %q, %v, %v", key, hit, err)
+	}
+}
+
+func TestRestoreNewestByCreation(t *testing.T) {
+	ctx := context.Background()
+	b := blobx.Wrap(memblob.OpenBucket(nil))
+	s := &Store{Bucket: b, Slug: "acme-app", Workflow: "web", Entry: "e1", MaxBytes: 1 << 20}
+	src := t.TempDir()
+	write(t, src, map[string]string{"f": "a"})
+	if saved, err := s.Save(ctx, "a", []string{src}); err != nil || !saved {
+		t.Fatalf("Save a = %v, %v", saved, err)
+	}
+	write(t, src, map[string]string{"f": "b"})
+	if saved, err := s.Save(ctx, "b", []string{src}); err != nil || !saved {
+		t.Fatalf("Save b = %v, %v", saved, err)
+	}
+	// b was written (so touched) last, but a was created last: the creation
+	// time must decide, not the touched one (F3).
+	restore := SetObjectCreated(func(o *blob.ListObject) time.Time {
+		if o.Key == s.Object("a") {
+			return time.Unix(2000, 0)
+		}
+		return time.Unix(1000, 0)
+	})
+	defer restore()
+	dst := filepath.Join(t.TempDir(), "d")
+	key, hit, err := s.RestoreNewest(ctx, []string{dst})
+	if err != nil || !hit {
+		t.Fatalf("RestoreNewest = %q, %v, %v", key, hit, err)
+	}
+	if key != "a" {
+		t.Fatalf("RestoreNewest restored %q, want a, the archive created last", key)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dst, "f")); string(data) != "a" {
+		t.Fatalf("restored content = %q, want a", data)
+	}
+}
+
+func TestRestoreNewestStaysInItsEntry(t *testing.T) {
+	ctx := context.Background()
+	b := blobx.Wrap(memblob.OpenBucket(nil))
+	src := t.TempDir()
+	other := &Store{Bucket: b, Slug: "acme-app", Workflow: "web", Entry: "other-entry", MaxBytes: 1 << 20}
+	write(t, src, map[string]string{"f": "other"})
+	if saved, err := other.Save(ctx, "k", []string{src}); err != nil || !saved {
+		t.Fatalf("Save other entry = %v, %v", saved, err)
+	}
+	// Another entry's archive, created later, must not reach this one (R1).
+	restore := SetObjectCreated(func(o *blob.ListObject) time.Time {
+		if o.Key == other.Object("k") {
+			return time.Unix(2000, 0)
+		}
+		return time.Unix(1000, 0)
+	})
+	defer restore()
+	s := &Store{Bucket: b, Slug: "acme-app", Workflow: "web", Entry: "e1", MaxBytes: 1 << 20}
+	write(t, src, map[string]string{"f": "mine"})
+	if saved, err := s.Save(ctx, "k", []string{src}); err != nil || !saved {
+		t.Fatalf("Save = %v, %v", saved, err)
+	}
+	dst := filepath.Join(t.TempDir(), "d")
+	key, hit, err := s.RestoreNewest(ctx, []string{dst})
+	if err != nil || !hit || key != "k" {
+		t.Fatalf("RestoreNewest = %q, %v, %v", key, hit, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dst, "f")); string(data) != "mine" {
+		t.Fatalf("restored %q, want this entry's archive, not another's", data)
 	}
 }
 

@@ -15,8 +15,21 @@ import (
 // carry below reads and writes.
 func projectReviewJobsDocument(t *testing.T, lcJSON string) []byte {
 	t.Helper()
-	spec, err := Installation(parseLC(t, lcJSON), InstallOptions{BudgetBackend: true})
+	lc := parseLC(t, lcJSON)
+	spec, err := Installation(lc, InstallOptions{BudgetBackend: true})
 	if err != nil {
+		t.Fatal(err)
+	}
+	// Installation composes no per-account job any more (J5d-b15); these
+	// tests carry the record of the release behind, which did.
+	bucket, err := bucketName(lc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.ProjectJobs, err = projectJobs(lc, bucket, spec.EnableVertex && VertexGrantForJob(lc.BudgetMode()), nil); err != nil {
+		t.Fatal(err)
+	}
+	if spec.ProjectReviewJobs, err = projectReviewJobs(lc, bucket, spec.EnableVertex, nil); err != nil {
 		t.Fatal(err)
 	}
 	b, err := InstallationVars(spec)

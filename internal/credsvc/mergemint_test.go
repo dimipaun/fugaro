@@ -452,8 +452,7 @@ func TestMergeMintRefusesARunAccountAsItsDaemon(t *testing.T) {
 			Project:              testProject,
 			FirebaseProject:      testFirebase,
 			Audience:             testAudience,
-			JobAccounts:          []string{testJobSA},
-			SharedJobAccounts:    []SharedJobAccount{sharedRow()},
+			GCPProject:           testFirebase,
 			ReviewJobAccounts:    []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}},
 			VerifierAccounts:     []string{testVerifierSA},
 			PersonAccounts:       []string{testPersonAccount},
@@ -466,7 +465,6 @@ func TestMergeMintRefusesARunAccountAsItsDaemon(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, account string }{
 		{"a job of this installation", testJobSA},
-		{"a shared project job's account", testSharedSA},
 		{"a review job's account", testReviewSA},
 		{"a person of this installation", testPersonAccount},
 		{"a launcher", testLauncherAccount},

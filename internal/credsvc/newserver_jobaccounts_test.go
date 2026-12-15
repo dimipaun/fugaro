@@ -44,9 +44,6 @@ func TestServerStartsWithAnEmptyJobTable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServer refused a job table with no row and no resolver of its own: %v", err)
 	}
-	if len(srv.jobs) != 0 {
-		t.Errorf("the service holds %d job rows and the configuration named none", len(srv.jobs))
-	}
 
 	// A deployment that hands in a resolver of its own still starts, and keeps
 	// that resolver: the table the installation's scope would have read is one

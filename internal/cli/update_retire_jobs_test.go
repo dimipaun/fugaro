@@ -25,7 +25,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -308,6 +307,33 @@ func TestRetireSkipsJobInFlight(t *testing.T) {
 	}
 }
 
+// TestManagedAgentSessionCarriesEveryProjectJob: a coding agent's session on a
+// managed project retires nothing, and the root still declares the project
+// modules, so each instance the state holds must go back into the document or
+// the plan destroys it and the gate refuses the agent's update. Red before
+// carryEveryProjectJob: project_jobs is absent from the planned document.
+func TestManagedAgentSessionCarriesEveryProjectJob(t *testing.T) {
+	j := switchedJobsRig(t)
+	r := j.rig
+	r.managedRuns(t, initProjectName, initProject)
+	t.Setenv("CLAUDECODE", "1")
+	isolateGateCredentials(t)
+
+	if _, err := updateRun(t, r.initRig, "update"); err != nil {
+		t.Logf("the update stopped: %v", err)
+	}
+
+	jobs, _ := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)
+	for _, name := range []string{j.gone, j.kept} {
+		if _, ok := jobs[name]; !ok {
+			t.Errorf("the document the session planned does not carry %s: %v", name, jobs)
+		}
+	}
+	if d := r.run.JobDeletes(); len(d) != 0 {
+		t.Errorf("deleted jobs = %v; a session retires nothing", d)
+	}
+}
+
 // TestConvergesFromReleaseN: the whole-upgrade rule (CLAUDE.md), asked of the
 // installation the switch has reached. One `fugaro update` at this release ends
 // with doctor clean — no second command, no leftover step — and retires the old
@@ -419,8 +445,8 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 	// The review twins of both, named the way the deployer derives them
 	// (infra.ProjectReviewJobs over the same axis): the job name carries the
 	// suffix, and the labels are their coding job's.
-	goneReview := credsvc.ReviewJobName("standard", "github", "team-a")
-	keptReview := credsvc.ReviewJobName("standard", "github", "team-b")
+	goneReview := reviewVariantJob("standard", "github", "team-a")
+	keptReview := reviewVariantJob("standard", "github", "team-b")
 	// The record this machine holds of the installation, which is what the
 	// carry of an instance a run is on writes back into the document the plan
 	// is made from: release N's own tfvars named both jobs, and the

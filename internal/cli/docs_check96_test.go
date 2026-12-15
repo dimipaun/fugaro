@@ -122,10 +122,8 @@ var pipeIntoPythonHeredocRE = regexp.MustCompile(`\|\s*python3?\s[^\n]*<<`)
 // check did not notice); a repository field added to
 // credsvc.MintRequest → FAIL (the check's strongest claim is that the
 // repository is the service's to decide, and that is exactly this absent
-// field); the pairing clause in credsvc's admission changed from
-// `if !bound || ja.Slug != id.Slug` to `if !bound` → FAIL (the check states the
-// pairing refusal as the reason a run identity for X cannot mint for Y, and
-// that clause is the mechanism); the `# 0` read-back on the Restore's scratch
+// field); the default refusal in scope_installation.go removed → FAIL (the check
+// states the refusal as the reason a run identity for X cannot mint for Y); the `# 0` read-back on the Restore's scratch
 // line deleted → FAIL (the check's final assertion is that nothing survives
 // it); the per-job URL paragraph rewritten back to "nothing on this tree sets
 // it", the variable expected absent and the key still read in-job → FAIL, on
@@ -185,9 +183,9 @@ func TestDocsCheck96IsWrittenAndSaysWhatIsNotYetTrue(t *testing.T) {
 		"`credsvc.MintPath` = `POST /v1/github/installation-token`",
 		"there is no repository field to fill in",
 		"`github.RunTokenPermissions`",
-		"`JobAccount.Repo`",
+		"`profileJobScope`",
 		// The pairing refusal, which is what the third claim is.
-		"`ja, bound := s.jobs[id.JobAccount]; if !bound || ja.Slug != id.Slug`",
+		"`ja.Slug != id.Slug` was the per-repository pairing",
 		"the run identity is not a run of the calling job's repository",
 		"`unverified_job_identity`",
 		// Secret hygiene: a check that mints credentials has to say where they go.
@@ -283,9 +281,6 @@ func TestDocsCheck96IsWrittenAndSaysWhatIsNotYetTrue(t *testing.T) {
 	// two functions that order now runs through.
 	server := readDoc(t, "internal/credsvc/server.go")
 	pairing := readDoc(t, "internal/credsvc/scope_installation.go")
-	if !strings.Contains(pairing, "ja.Slug != id.Slug") {
-		t.Errorf("internal/credsvc/scope_installation.go no longer pairs the run identity with the calling job's account (`ja.Slug != id.Slug`): Check 96 states that pairing as the reason a run identity for X cannot mint for Y, and the check's step 4 is written against it")
-	}
 	if !strings.Contains(pairing, "the run identity is not a run of the calling job's repository") {
 		t.Errorf("internal/credsvc/scope_installation.go no longer answers `the run identity is not a run of the calling job's repository`: Check 96 records that sentence as the refusal's own body")
 	}

@@ -76,7 +76,7 @@ func TestDocsProjectPolicyPublishAfterDeleteReseedsTheList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(runner), "This project has published no policy, so it defines no project job at all") {
+	if !strings.Contains(string(runner), "the project has published no policy: run `fugaro project policy publish`") {
 		t.Error("the runner no longer refuses a run in a job its published policy does not define with that sentence: the pages' \"a shared job's runs halt in between\" is now wrong")
 	}
 
