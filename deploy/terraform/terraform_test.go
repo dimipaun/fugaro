@@ -5356,6 +5356,7 @@ func TestProjectJobAccountGetsTheInvokerGrant(t *testing.T) {
 		vars []string
 	}{
 		{"gcp/modules/project/variables.tf", []string{`variable "job"`}},
+		{"gcp/roots/installation/variables.tf", []string{`variable "project_jobs"`, `variable "project_review_jobs"`}},
 	} {
 		src, err := os.ReadFile(tc.file)
 		if err != nil {
@@ -8670,5 +8671,25 @@ func TestProjectModuleHeldNamesMatchConfig(t *testing.T) {
 	}
 	if n := strings.Count(src, "!contains(local.service_held_secret_names, logical)"); n != 2 {
 		t.Errorf("%s: %d clauses read the held names, want 2 (job_secret_names and job_mounts): a drop on one side is a job Cloud Run refuses or a grant nobody uses", path, n)
+	}
+}
+
+// TestInstallationRootKeepsTheProjectModules: a job a run is on keeps its
+// instance in state, and only a module still declared over the carried
+// project_jobs keeps it from being planned for destruction (J5d-b15); they go
+// with the module in J5d-b20.
+func TestInstallationRootKeepsTheProjectModules(t *testing.T) {
+	main, err := os.ReadFile("gcp/roots/installation/main.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := stripComments(string(main))
+	for _, want := range []string{
+		`module "project" {`, `for_each = var.project_jobs`,
+		`module "project_review" {`, `for_each = var.project_review_jobs`,
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("gcp/roots/installation/main.tf lost %q", want)
+		}
 	}
 }

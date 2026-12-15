@@ -308,6 +308,34 @@ func TestRetireSkipsJobInFlight(t *testing.T) {
 	}
 }
 
+// TestRetireKeepsAnInFlightJobWhenThePlanDeletesItsInstance: the plan holds the
+// job and service-account deletes of an instance a run is on, the shape real
+// Terraform gives a kept instance whose module is not declared. The update
+// still ends without a refusal and the run's job survives. The module stays
+// declared over the carried project_jobs until J5d-b20, so a real plan holds no
+// such deletes; TestRetireSkipsJobInFlight's own plan has no resource_changes
+// at all, and this is the one that reaches the guard.
+func TestRetireKeepsAnInFlightJobWhenThePlanDeletesItsInstance(t *testing.T) {
+	j := switchedJobsRig(t)
+	r := j.rig
+	r.run.Start(j.gone)
+	mod := `module.project["` + j.gone + `"]`
+	r.setPlanAt(t, "installation",
+		planChange{"address": mod + ".google_cloud_run_v2_job.this", "type": "google_cloud_run_v2_job",
+			"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{"name": j.gone}, "after": nil}},
+		planChange{"address": mod + ".google_service_account.job", "type": "google_service_account",
+			"change": map[string]any{"actions": []string{"delete"}, "before": map[string]any{"account_id": j.gone}, "after": nil}})
+
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if !r.run.HasJob(j.gone) {
+		t.Errorf("the %s job is gone; want the job a run is on left exactly as it is", j.gone)
+	}
+	if _, ok := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)[j.gone]; !ok {
+		t.Errorf("the document this run planned does not declare %s: the module keeps the instance only while the carry names it", j.gone)
+	}
+}
+
 // TestConvergesFromReleaseN: the whole-upgrade rule (CLAUDE.md), asked of the
 // installation the switch has reached. One `fugaro update` at this release ends
 // with doctor clean — no second command, no leftover step — and retires the old

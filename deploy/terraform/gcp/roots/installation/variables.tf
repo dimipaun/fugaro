@@ -446,6 +446,92 @@ variable "project_secrets" {
   nullable = false
 }
 
+variable "project_jobs" {
+  description = "The shared project jobs (design project-centric §4.1), by Cloud Run job name: one entry per (profile, provider, account), each the module's own object type. fugaro update writes it from the local config's profiles; empty for an installation that names none, which creates no project job at all."
+  type = map(object({
+    profile  = string
+    provider = string
+    account  = string
+    job      = string
+    service_account = object({
+      account_id   = string
+      display_name = string
+    })
+    image          = string
+    cpu            = string
+    memory         = string
+    task_timeout_s = number
+    env            = map(string)
+    secret_env     = map(string)
+    bucket_condition = object({
+      title      = string
+      expression = string
+    })
+    token_condition = object({
+      title      = string
+      expression = string
+    })
+    vertex = bool
+    # The installation's credentials service, or null for a profile it does
+    # not serve (B5.2): the module grants such a job's account
+    # roles/run.invoker on it, and changes nothing else about the job.
+    credentials_service = optional(object({
+      name   = string
+      region = string
+    }))
+    # Every shared job, switched or not: the invoker grant, no mount drop.
+    credentials_service_grant = optional(object({
+      name   = string
+      region = string
+    }))
+  }))
+  default  = {}
+  nullable = false
+}
+
+variable "project_review_jobs" {
+  description = "The review-only variants of those jobs (design docs/cloud-senior-review, CSR7), by Cloud Run job name: one entry per (profile, provider, account), the module's own object type, with an empty secret_env. Deployed as a module instance of its own, with no secret container handed in. fugaro update writes it from the same profiles; empty for an installation that names none."
+  type = map(object({
+    profile  = string
+    provider = string
+    account  = string
+    job      = string
+    service_account = object({
+      account_id   = string
+      display_name = string
+    })
+    image          = string
+    cpu            = string
+    memory         = string
+    task_timeout_s = number
+    env            = map(string)
+    secret_env     = map(string)
+    bucket_condition = object({
+      title      = string
+      expression = string
+    })
+    token_condition = object({
+      title      = string
+      expression = string
+    })
+    vertex = bool
+    # Null for every variant (B5.2): it drops no mount, so reviewVariant sets
+    # none; the grant is credentials_service_grant below.
+    credentials_service = optional(object({
+      name   = string
+      region = string
+    }))
+    # The invoker grant a variant's account holds on the service (it fetches
+    # the run's read-only token from it); no mount is dropped by it.
+    credentials_service_grant = optional(object({
+      name   = string
+      region = string
+    }))
+  }))
+  default  = {}
+  nullable = false
+}
+
 variable "profile_jobs" {
   description = "The job model's own jobs (design docs/job-model/spec.md items 2 and 5), by Cloud Run job name: one entry per (profile, catalog entry), each the profilejob module's own object type. fugaro update writes it from the local config's profiles and its workflow mapping; empty for an installation that names no profile, which creates no profile job at all."
   type = map(object({
