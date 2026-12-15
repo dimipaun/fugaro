@@ -10,7 +10,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -630,7 +629,7 @@ func reviewVariant(lc *localcfg.Config, j ProjectJob) ProjectJob {
 	// here for the variant's name — the same mapping, and the same account name,
 	// credsvc.ReviewJobAccountsFor computes the admitted set with.
 	account := ReviewVariantAccount(j.Account)
-	saID := credsvc.ReviewServiceAccountID(j.Profile, j.Provider, account)
+	saID := reviewServiceAccountID(j.Profile, j.Provider, account)
 	env := maps.Clone(j.Env)
 	delete(env, runner.SecretEnvsVar)
 	if cs := lc.CredentialsService; cs != nil && cs.URL != "" {
@@ -640,7 +639,7 @@ func reviewVariant(lc *localcfg.Config, j ProjectJob) ProjectJob {
 		Profile:        j.Profile,
 		Provider:       j.Provider,
 		Account:        account,
-		Job:            credsvc.ReviewJobName(j.Profile, j.Provider, account),
+		Job:            reviewJobName(j.Profile, j.Provider, account),
 		ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.ProjectSADisplayName(j.Profile, j.Provider, account+config.ReviewVariantSuffix)},
 		Image:          j.Image,
 		CPU:            j.CPU,
@@ -691,6 +690,17 @@ func reviewVariant(lc *localcfg.Config, j ProjectJob) ProjectJob {
 // no token at all serves a Bitbucket project exactly as it serves a github one.
 var ImplicitReviewProviders = []string{githubProvider, bitbucketProvider}
 
+// reviewJobName and reviewServiceAccountID spell the review variant's names over
+// config.ReviewVariantSuffix, the one suffix the credentials service derives its
+// own review rows from, so the two cannot differ.
+func reviewJobName(profile, provider, account string) string {
+	return gcp.ProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
+}
+
+func reviewServiceAccountID(profile, provider, account string) string {
+	return gcp.ProjectServiceAccountID(profile, provider, account+config.ReviewVariantSuffix)
+}
+
 // ImplicitReviewJobName is the name of the implicit default review-only job of
 // provider: the variant of the no-account job of ImplicitReviewProfile on it,
 // which is the name implicitReviewVariant deploys the job under — reviewVariant
@@ -703,7 +713,7 @@ var ImplicitReviewProviders = []string{githubProvider, bitbucketProvider}
 // implicitReviewJobFor resolves a review onto it, and it is the same name the
 // deployment derives rather than a second spelling of it.
 func ImplicitReviewJobName(provider string) string {
-	return credsvc.ReviewJobName(ImplicitReviewProfile, provider, config.ReviewVariantAccount(""))
+	return reviewJobName(ImplicitReviewProfile, provider, config.ReviewVariantAccount(""))
 }
 
 // implicitReviewJobTimeout is the task timeout of the implicit default review

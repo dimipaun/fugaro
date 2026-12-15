@@ -13,7 +13,6 @@ import (
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -520,11 +519,11 @@ func TestCredentialsReviewJobAccountsCarryTheImplicitJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, row := range want {
-		job, ok := jobs[credsvc.ReviewJobName(row.Profile, row.Provider, row.Account)]
+		job, ok := jobs[reviewJobName(row.Profile, row.Provider, row.Account)]
 		if !ok {
 			t.Fatalf("the deployment built %v, and the row %+v names a job nothing created: the service would admit an account no review ever runs as", sortedJobNames(jobs), row)
 		}
-		if got, want := job.ServiceAccount.AccountID, credsvc.ReviewServiceAccountID(row.Profile, row.Provider, row.Account); got != want {
+		if got, want := job.ServiceAccount.AccountID, reviewServiceAccountID(row.Profile, row.Provider, row.Account); got != want {
 			t.Errorf("the account %s runs the job the row %+v names, and the service admits %s: a review caller is admitted by the account its job runs as", got, row, want)
 		}
 	}

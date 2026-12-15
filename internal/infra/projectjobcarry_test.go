@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -165,7 +164,7 @@ func TestCarriedProjectJobAccountsKeepsTheKeyCredentialsJob(t *testing.T) {
 	deployed := projectReviewJobsDocument(t, before)
 	fresh := projectReviewJobsDocument(t, withKey)
 	key := gcp.ProjectJobName("standard", "github", "acme-key")
-	keyReview := credsvc.ReviewJobName("standard", "github", "acme-key")
+	keyReview := reviewJobName("standard", "github", "acme-key")
 	deployedCoding, deployedReview := projectJobsOf(t, deployed), reviewJobsOf(t, deployed)
 	if _, ok := deployedCoding[key]; !ok {
 		t.Fatalf("the fixture's record holds %v, want the job the deployer composed for acme-key", slices.Sorted(maps.Keys(deployedCoding)))
