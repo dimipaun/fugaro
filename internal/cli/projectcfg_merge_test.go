@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -244,7 +245,7 @@ func TestProjectConfigConflictWritesNothing(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "max_parallel too; settle with --ours or --theirs") {
 		t.Fatalf("a key changed on both sides = %v, want the conflict refusal", err)
 	}
-	for _, want := range []string{"conflict: max_parallel", "base:   20", "ours:   30", "theirs: 40"} {
+	for _, want := range []string{"max_parallel: base 20, yours 30, published 40"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the conflict listing lacks %q:\n%s", want, out.String())
 		}
@@ -635,4 +636,73 @@ func TestProjectConfigPublishRefusesOursQuietly(t *testing.T) {
 
 func configmergeOurs() configmerge.Resolution {
 	return configmerge.Resolution{All: configmerge.SideOurs}
+}
+
+func TestProjectConfigConflictNeverEchoesAnInvalidDocument(t *testing.T) {
+	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	r.mustPublish()
+	_, gen1 := r.object()
+	good := string(mustObject(r))
+
+	// A published document that is invalid is refused without its values.
+	r.put(strings.Replace(good, "scheduler_region: us-east5", "scheduler_region: LEAKEDVALUE", 1))
+	r.edit("max_parallel: 20", "max_parallel: 30")
+	_, err := r.publish(projectPublishOptions{})
+	if err == nil || strings.Contains(err.Error(), "LEAKEDVALUE") || !strings.Contains(err.Error(), "fugaro config rollback") {
+		t.Fatalf("an invalid published document = %v, want a refusal that hides its values", err)
+	}
+
+	// A base that is invalid has its values hidden in the conflict listing, and
+	// the other two stay.
+	_, badGen := r.object()
+	r.edit("project_config_generation: "+genStr(gen1), "project_config_generation: "+genStr(badGen))
+	r.put(strings.Replace(good, "max_parallel: 20", "max_parallel: 40", 1))
+	var out strings.Builder
+	_, err = r.publish(projectPublishOptions{Out: &out})
+	if err == nil {
+		t.Fatalf("a conflict was published")
+	}
+	if !strings.Contains(out.String(), "(hidden: the published document is invalid)") || strings.Contains(out.String(), "LEAKEDVALUE") {
+		t.Errorf("the invalid base is not hidden:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "yours 30") || !strings.Contains(out.String(), "published 40") {
+		t.Errorf("the valid sides are not shown:\n%s", out.String())
+	}
+}
+
+func genStr(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestProjectConfigConflictLinesFitTheBound(t *testing.T) {
+	url := func(c string) string { return "https://github.com/acme/" + strings.Repeat(c, 300) + ".git" }
+	line := projectConflictLine(configmerge.Conflict{Path: []string{"clone_urls", "acme/app"}, Base: url("b"), Ours: url("o"), Theirs: url("t")}, false)
+	if n := len([]rune(line)); n > 140 {
+		t.Errorf("a conflict line is %d characters: %s", n, line)
+	}
+	line = projectConflictLine(configmerge.Conflict{Path: []string{"clone_urls", "acme/app"}, Base: url("b"), Ours: url("o"), Theirs: url("t")}, true)
+	if n := len([]rune(line)); n > 140 || strings.Contains(line, "bbbb") {
+		t.Errorf("a line with a hidden base is %d characters or shows it: %s", n, line)
+	}
+}
+
+func TestProjectConfigMergedDocumentIsJudged(t *testing.T) {
+	entries := func(prefix string) string {
+		var b strings.Builder
+		b.WriteString("clone_urls:\n")
+		for i := 0; i < 3500; i++ {
+			b.WriteString("    acme/" + prefix + strconv.Itoa(i) + ": https://github.com/acme/" + prefix + strconv.Itoa(i) + ".git\n")
+		}
+		return b.String()
+	}
+	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	r.mustPublish()
+	r.put(string(mustObject(r)) + entries("t"))
+	r.edit("max_parallel: 20", "max_parallel: 20\n"+entries("o"))
+	_, gen := r.object()
+	_, err := r.publish(projectPublishOptions{})
+	if err == nil || !strings.Contains(err.Error(), "over the") {
+		t.Fatalf("two valid documents that merge past the cap = %v, want a refusal", err)
+	}
+	if _, g := r.object(); g != gen {
+		t.Error("the oversized merge was written")
+	}
 }

@@ -1800,7 +1800,7 @@ func (s *policyMigrateStage) documentPending(ctx context.Context) bool {
 // publishDocument publishes the project document ahead of the node (R14),
 // and says in one line when a coding agent's session cannot (D4103).
 func (s *policyMigrateStage) publishDocument(ctx context.Context) (bool, error) {
-	res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w})
+	res, err := publishProjectConfig(ctx, s.e.lc, projectPublishOptions{Warn: s.e.r.warn, Out: s.e.r.w, Resolve: s.e.r.o.layerMerge})
 	if err != nil {
 		return false, err
 	}

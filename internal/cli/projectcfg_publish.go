@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -136,13 +137,20 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	seen = gen
 	if exists {
 		if err := checkProjectDocument(theirs, a); err != nil {
-			return res, gen, false, userErr("nothing was published: the published project config is refused (%v); fugaro config rollback restores one that is not", err)
+			// What the published document says is unvalidated text: the reason
+			// is never echoed, except the one that carries no value of it.
+			why := "is invalid"
+			if errors.Is(err, errProjectNewer) {
+				why = err.Error()
+			}
+			return res, gen, false, userErr("nothing was published: the published project config %s; fugaro config rollback restores a valid one", why)
 		}
 	}
 
 	// base is what this machine last published or pulled; resolution is how a
 	// key that differs on both sides is settled when no flag did it.
 	var base []byte
+	baseBad := false
 	resolve := o.Resolve
 	switch {
 	case !exists:
@@ -170,18 +178,27 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		case err != nil:
 			return res, gen, false, bucketErr("gs://"+a.Bucket, "reading "+infra.ProjectConfigObject+" at generation "+lc.ProjectConfigGeneration, err)
 		}
+		baseBad = checkProjectDocument(base, a) != nil
 	}
 
 	ours, err := projectOurs(lc, o.OptIn, base)
 	if err != nil {
 		return res, gen, false, err
 	}
+	// What this machine would publish by itself is judged first: a document
+	// teammates would refuse is a warning and the converge goes on, as the
+	// shared config always did.
+	if err := checkProjectDocument(ours, a); err != nil {
+		warn("not publishing the project config: " + err.Error())
+		res.Skipped = true
+		return res, gen, false, nil
+	}
 	var merged []byte
 	if !exists {
 		if merged, err = projectFirstDocument(ctx, b, a, ours, o); err != nil {
 			return res, gen, false, err
 		}
-	} else if merged, err = mergeProject(base, ours, theirs, resolve, o.Out); err != nil {
+	} else if merged, err = mergeProject(base, ours, theirs, resolve, o.Out, baseBad); err != nil {
 		if o.DryRun && errors.As(err, new(*projectConflictError)) {
 			res.Pending = true
 			return res, gen, false, nil
@@ -191,12 +208,10 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	if len(merged) > projectConfigMaxBytes {
 		return res, gen, false, userErr("nothing was published: the project config is %d bytes, over the %d KiB limit", len(merged), projectConfigMaxBytes>>10)
 	}
+	// The merge result is judged like any publish: two documents that are each
+	// valid can merge into one that is not.
 	if err := checkProjectDocument(merged, a); err != nil {
-		// As the shared config always did: what this machine would publish and
-		// a teammate would refuse is a warning, and the converge goes on.
-		warn("not publishing the project config: " + err.Error())
-		res.Skipped = true
-		return res, gen, false, nil
+		return res, gen, false, userErr("nothing was published: the merged project config is invalid: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
 	same := false
 	if exists {
@@ -265,7 +280,7 @@ func projectFirstDocument(ctx context.Context, b *blobx.Bucket, a SharedAnchor, 
 	if o.OptIn == "" {
 		res.Keys = map[string]configmerge.Side{"batch.opt_in": configmerge.SideTheirs}
 	}
-	return mergeProject([]byte("{}\n"), ours, theirs, res, nil)
+	return mergeProject([]byte("{}\n"), ours, theirs, res, nil, false)
 }
 
 // projectConflictError is a merge that left keys unresolved.
@@ -277,11 +292,12 @@ func (e *projectConflictError) Error() string {
 
 // mergeProject merges and settles the conflicts as resolve says. Conflicts it
 // cannot settle are printed to out, key by key with base, ours and theirs, and
-// returned as an error: nothing is written on one.
-func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer) ([]byte, error) {
+// returned as an error: nothing is written on one. A base that is not a valid
+// document is unvalidated text, so its values are hidden.
+func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool) ([]byte, error) {
 	r, err := configmerge.Merge3(base, ours, theirs)
 	if err != nil {
-		return nil, userErr("nothing was published: %v", err)
+		return nil, userErr("nothing was published: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
 	if len(r.Conflicts) == 0 {
 		return r.Merged, nil
@@ -290,21 +306,56 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	if err == nil {
 		if out != nil && resolve.All == configmerge.SideTheirs {
 			for _, c := range r.Conflicts {
-				fmt.Fprintf(out, "kept the published %s (this machine had %s)\n", c.Key(), c.Ours)
+				fmt.Fprintf(out, "kept the published %s\n", cappedLine(pluginwire.Printable(c.Key())))
 			}
 		}
 		return merged, nil
 	}
+	left := unresolvedConflicts(r.Conflicts, resolve)
 	if out != nil {
-		for _, c := range r.Conflicts {
-			fmt.Fprintf(out, "conflict: %s\n  base:   %s\n  ours:   %s\n  theirs: %s\n", c.Key(), c.Base, c.Ours, c.Theirs)
+		for _, c := range left {
+			fmt.Fprintln(out, projectConflictLine(c, hideBase))
 		}
 	}
-	keys := make([]string, len(r.Conflicts))
-	for i, c := range r.Conflicts {
+	keys := make([]string, len(left))
+	for i, c := range left {
 		keys[i] = c.Key()
 	}
 	return nil, &projectConflictError{keys: keys}
+}
+
+func cappedLine(s string) string {
+	if r := []rune(s); len(r) > 140 {
+		return string(r[:137]) + "..."
+	}
+	return s
+}
+
+// projectConflictLine is one key changed on both sides, with its three values
+// on a line that fits 140 characters. The published value is a validated
+// document's, the base's only when it is valid too.
+func projectConflictLine(c configmerge.Conflict, hideBase bool) string {
+	const hidden = "(hidden: the published document is invalid)"
+	key := pluginwire.Printable(c.Key())
+	shown, left := 3, 140-len([]rune(key))-len(":  base , yours , published ")-4
+	if hideBase {
+		shown, left = shown-1, left-len(hidden)
+	}
+	room := max(8, left/shown)
+	show := func(v string) string {
+		if v == "" {
+			return "(none)"
+		}
+		if r := []rune(pluginwire.Printable(v)); len(r) > room {
+			return string(r[:room-3]) + "..."
+		}
+		return pluginwire.Printable(v)
+	}
+	base := hidden
+	if !hideBase {
+		base = show(c.Base)
+	}
+	return fmt.Sprintf("  %s: base %s, yours %s, published %s", key, base, show(c.Ours), show(c.Theirs))
 }
 
 // projectOurs is this machine's side of the merge: the project keys of its
@@ -344,6 +395,9 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 	return yaml.Marshal(&ours)
 }
 
+// errProjectNewer marks a document written by a newer release.
+var errProjectNewer = errors.New("is a newer version")
+
 // checkProjectDocument is the read of the project document (R13): the keys the
 // release does not know are set aside first (Parse decodes strictly, and a
 // newer release's key is not this one's to refuse), then every check the
@@ -354,7 +408,7 @@ func checkProjectDocument(data []byte, a SharedAnchor) error {
 	}
 	if top, err := sharedTopLevel(data); err == nil {
 		if v, err := strconv.Atoi(top["version"]); err == nil && v > localcfg.ConfigVersion {
-			return fmt.Errorf("its version %d is newer than this fugaro's: brew upgrade dimipaun/tap/fugaro", v)
+			return fmt.Errorf("%w (%d): brew upgrade dimipaun/tap/fugaro", errProjectNewer, v)
 		}
 	}
 	_, err := parseSharedDoc(withoutUnknownKeys(data), a, true)
