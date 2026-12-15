@@ -3557,6 +3557,43 @@ func (c *Config) RetireRelease2Members() bool {
 	return changed
 }
 
+// StripCredentialLists removes the per-credential repository lists from this
+// installation's own config and returns how many it removed: an account's, a
+// provider's, the OAuth token copy's and a chain source's admit. Reach is
+// allow_repos now, so a list left here is read by nothing. Every other
+// secret's allow_data_to is its own gate and stays.
+func (c *Config) StripCredentialLists() int {
+	n := 0
+	for k, a := range c.ClaudeAccounts {
+		if len(a.AllowDataTo) > 0 {
+			a.AllowDataTo = nil
+			c.ClaudeAccounts[k] = a
+			n++
+		}
+	}
+	for k, p := range c.Providers {
+		if len(p.AllowDataTo) > 0 {
+			p.AllowDataTo = nil
+			c.Providers[k] = p
+			n++
+		}
+	}
+	if s, ok := c.ProjectSecrets[config.ClaudeOAuthToken]; ok && len(s.AllowDataTo) > 0 {
+		s.AllowDataTo = nil
+		c.ProjectSecrets[config.ClaudeOAuthToken] = s
+		n++
+	}
+	for i := range c.ModelRouting {
+		for j := range c.ModelRouting[i].Chain {
+			if len(c.ModelRouting[i].Chain[j].Admit) > 0 {
+				c.ModelRouting[i].Chain[j].Admit = nil
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // cascadeStated reports whether the cascade block still states any member after
 // the two release 2 retires, the publisher's own question (project_cmd.go's
 // credentialsStated) asked of the block as it now stands.
