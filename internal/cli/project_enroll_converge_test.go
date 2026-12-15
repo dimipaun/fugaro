@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -34,6 +35,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/yamledit"
@@ -381,6 +383,7 @@ func TestReposAddRefusesWithTheFixingCommand(t *testing.T) {
 			`  owner/repo-a: { provider: bitbucket, workflows: [web] }`, 1)
 		local = strings.Replace(local, "- github/owner/repo-a", "- bitbucket/owner/repo-a", 1)
 		r := enrolRigOver(t, local)
+		enrolRecords(t, "base", "team")
 		out, _, err := r.enrol(t, enrolRepo)
 		if err == nil || !strings.Contains(err.Error(), "GitHub App ID") {
 			t.Fatalf("err = %v, want the refusal that names the App ID\nstdout:\n%s", err, out)
@@ -1035,4 +1038,47 @@ func (r *addRig) nodeText(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// TestReposAddPlansTheNodesDefaultJobWhenConfigStatesNoCatalog: the enrolment
+// builds the installation's spec too, so on a machine whose config states no
+// catalog it reads the node's. Without it the Installation stage declares the
+// base job and the apply retires the marked default's protected job.
+//
+// Mutation (run, restore): drop settlePublishedCatalog from
+// reposEnrolmentRunStages: base is declared and team is not.
+func TestReposAddPlansTheNodesDefaultJobWhenConfigStatesNoCatalog(t *testing.T) {
+	local := enrolRigLocal[:strings.Index(enrolRigLocal, "image_catalog:")]
+	r := enrolRigOver(t, local)
+	enrolRecords(t, "base", "team")
+	node := addPolicyNode()
+	node["image_catalog"] = map[string]any{"entries": []any{
+		map[string]any{"name": "base", "source": map[string]any{"kind": "image", "image": "ghcr.io/acme/base:1"}},
+		map[string]any{"name": "team", "default": true, "source": map[string]any{"kind": "image", "image": "ghcr.io/acme/team:2"}},
+	}}
+	r.db.Set(projectpolicy.PathShared(), node)
+	if _, errOut, err := r.enrol(t, enrolRepo); err != nil {
+		t.Logf("enrol: %v\n%s", err, errOut)
+	}
+
+	dir, err := infra.InstallationWorkdir(os.Getenv, initProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := infra.ReadWorkdirVars(dir, "installation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		ProfileJobs map[string]infra.ProfileJob `json:"profile_jobs"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.ProfileJobs[gcp.ProfileJobName("standard", "team")]; !ok {
+		t.Errorf("the installation spec declares %v, want the node's default team job", slices.Sorted(maps.Keys(doc.ProfileJobs)))
+	}
+	if _, ok := doc.ProfileJobs[gcp.ProfileJobName("standard", "base")]; ok {
+		t.Errorf("the spec declares a base job beside the node's marked default: the apply would retire team's")
+	}
 }

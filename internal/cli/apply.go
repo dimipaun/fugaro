@@ -19,6 +19,7 @@ package cli
 // outcome.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -308,6 +309,7 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 	// (ReportBorrowed below). A converge invoked here with a reporter of its
 	// own would file a log this command never names.
 	r.rep, r.repLog = run.rep, run.log
+	r.settlePublishedCatalog(context.Background(), lc)
 	spec, err := installOptions(io, lc)
 	if err != nil {
 		return err
