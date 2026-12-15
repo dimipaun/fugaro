@@ -53,12 +53,15 @@ cmd	budget set
 cmd	budget show
 cmd	cancel
 cmd	config
+cmd	config diff
 cmd	config example
 cmd	config init
 cmd	config layer
 cmd	config list
 cmd	config publish
+cmd	config pull
 cmd	config show
+cmd	config status
 cmd	coordinator
 cmd	craft
 cmd	craft ls
@@ -541,6 +544,8 @@ flag	cancel	value		--project
 flag	cancel	value		--region
 flag	config	bool	-h	--help
 flag	config	bool	-v	--verbose
+flag	config diff	bool	-h	--help
+flag	config diff	value		--document
 flag	config example	bool	-h	--help
 flag	config init	bool	-h	--help
 flag	config init	value		--base-branch
@@ -562,11 +567,17 @@ flag	config publish	value		--gcp-project
 flag	config publish	value		--project
 flag	config publish	value		--region
 flag	config publish	value	-m	--message
+flag	config pull	bool		--ours
+flag	config pull	bool		--theirs
+flag	config pull	bool	-h	--help
+flag	config pull	value	-m	--message
 flag	config show	bool		--json
 flag	config show	bool		--offline
 flag	config show	bool	-h	--help
 flag	config show	value		--project-layer
 flag	config show	value		--workflow
+flag	config status	bool		--json
+flag	config status	bool	-h	--help
 flag	coordinator	bool	-h	--help
 flag	craft	bool	-h	--help
 flag	craft	bool	-v	--verbose
