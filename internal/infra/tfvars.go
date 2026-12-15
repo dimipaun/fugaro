@@ -12,10 +12,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/place"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -373,7 +371,7 @@ type CredentialsServiceSpec struct {
 	RTDBURL         string `json:"rtdb_url"`
 	// JobAccounts are the installation's per-repository jobs (CredentialsJob),
 	// the triples the service derives the job service accounts it binds a run
-	// to from (credsvc.JobAccountsFor over task.Slug and gcp.ServiceAccountID).
+	// to from (credsvc.JobAccountsFor over task.Slug).
 	// Emails are deliberately not carried: an account's name and a
 	// repository's slug are both hashes of these three fields, so a list of
 	// emails here would be a second derivation that can drift from the
@@ -455,7 +453,7 @@ type CredentialsServiceSpec struct {
 	//
 	// The rows carry the triple and never the account's email, for the reason
 	// the two tables above do (credsvc.SharedJobAccountFor over
-	// gcp.ProjectServiceAccountID): a shared job's service account is a hash of
+	// the job model's retired shared-job account): a shared job's service account is a hash of
 	// (profile, provider, account), and a list of addresses here would be a
 	// second derivation that can drift from the accounts the deployer creates.
 	// Account is the axis's OWN spelling, in which the empty string is the
@@ -678,7 +676,7 @@ type CredentialsReviewJob struct {
 // CredentialsSharedJob is one SHARED project job of the installation as the
 // credentials service's environment carries it (B5.1): the
 // (profile, provider, account) triple the job and its service account are
-// derived from (gcp.ProjectServiceAccountID), plus the repositories that
+// derived from (the job model's retired shared-job account), plus the repositories that
 // profile serves.
 //
 // It is the review row's shape one axis over and it is not that row: Account
@@ -835,26 +833,16 @@ func Credentials(lc *localcfg.Config, image string, publishedVerifiers []string)
 	if err != nil {
 		return CredentialsServiceSpec{}, err
 	}
-	reviews, err := CredentialsReviewJobAccounts(lc)
-	if err != nil {
-		return CredentialsServiceSpec{}, err
-	}
-	shared, err := CredentialsSharedJobAccounts(lc)
-	if err != nil {
-		return CredentialsServiceSpec{}, err
-	}
 	signer, roster, admins := credentialsServiceIdentity(lc, b)
 	return CredentialsServiceSpec{
-		AccountID:         CredentialsAccountID,
-		Service:           CredentialsServiceName,
-		Image:             image,
-		BundleSecret:      gcp.ProjectSecretID(lc.Name, CredentialsBundleName),
-		FirebaseProject:   b.FirebaseProject,
-		RTDBURL:           b.RTDBURL,
-		JobAccounts:       jobs,
-		GitHubAppIDs:      CredentialsGitHubAppIDs(lc),
-		ReviewJobAccounts: reviews,
-		SharedJobAccounts: shared,
+		AccountID:       CredentialsAccountID,
+		Service:         CredentialsServiceName,
+		Image:           image,
+		BundleSecret:    gcp.ProjectSecretID(lc.Name, CredentialsBundleName),
+		FirebaseProject: b.FirebaseProject,
+		RTDBURL:         b.RTDBURL,
+		JobAccounts:     jobs,
+		GitHubAppIDs:    CredentialsGitHubAppIDs(lc),
 		// The one rule, applied here as the publisher applies it: the owner's
 		// list when the config states one — an explicit empty list included,
 		// which clears the route — and the node's otherwise. The pointer is
@@ -1232,137 +1220,10 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	}
 	slices.SortFunc(merged, func(a, b CredentialsJob) int { return strings.Compare(credentialsJobKey(a), credentialsJobKey(b)) })
 	svc["job_accounts"] = merged
-	// The review table, read and unioned by the same rules and with the same
-	// refusal for a document it cannot read: the two tables are the two members
-	// this side composes, and a run that refreshed one of them and dropped the
-	// other would leave the class the service admits behind the deployment that
-	// creates it.
-	var foundReview []CredentialsReviewJob
-	if raw, ok := svc["review_job_accounts"]; ok && raw != nil {
-		b, err := json.Marshal(raw)
-		if err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(b, &foundReview); err != nil {
-			return nil, fmt.Errorf("the installation's credentials_service.review_job_accounts is not a list of profile, provider and account rows: %w", err)
-		}
-	}
-	reviews, err := CredentialsReviewJobAccounts(lc)
-	if err != nil {
-		return nil, err
-	}
-	mergedReview := make([]CredentialsReviewJob, 0, len(foundReview)+len(reviews))
-	mergedReview = append(mergedReview, foundReview...)
-	seenReview := make(map[string]bool, len(foundReview)+len(reviews))
-	for _, r := range foundReview {
-		seenReview[credentialsReviewJobKey(r)] = true
-	}
-	for _, r := range reviews {
-		if seenReview[credentialsReviewJobKey(r)] {
-			continue
-		}
-		seenReview[credentialsReviewJobKey(r)] = true
-		mergedReview = append(mergedReview, r)
-	}
-	// An empty union leaves the member exactly as the document carried it,
-	// absent included: the module renders no entry for an empty list, so writing
-	// one would change a carried block — and the plan of an installation whose
-	// config names no profile — for no fact at all. A union with a row in it is
-	// always written, so the union drops nothing; the switch-on drop is
-	// ForgetUndeclaredJobRows, over the composed document at the end.
-	if len(mergedReview) > 0 {
-		slices.SortFunc(mergedReview, func(a, b CredentialsReviewJob) int {
-			return strings.Compare(credentialsReviewJobKey(a), credentialsReviewJobKey(b))
-		})
-		svc["review_job_accounts"] = mergedReview
-	}
-	// The shared table, read and unioned by the same rules, with the two
-	// differences its own row shape gives. The first is that the repositories a
-	// row carries are not part of its identity (credentialsSharedJobKey), so a
-	// row the config still derives has its repositories taken from the config:
-	// the profile's own allow_repos has moved where it moved, and a carried row
-	// kept verbatim would hold an admission the config no longer states (a
-	// repository switched off stays served, or one added stays refused and its
-	// runs die at their first git command). What that replacement may NOT do is
-	// narrow a row derived through sharedJobRepos' fallback, because the
-	// fallback is the UPDATING machine's own record and not the installation's:
-	// there the derived repositories are unioned with the carried ones
-	// (sharedRowReposComeFromTheMachine, unionSharedRepos). A row the config no
-	// longer derives is carried as it is, which is the direction every table
-	// here is unioned in: a row for a job the installation still holds is a job
-	// the service must keep admitting, and dropping it would refuse a caller
-	// the deployment runs.
-	var foundShared []CredentialsSharedJob
-	if raw, ok := svc["shared_job_accounts"]; ok && raw != nil {
-		b, err := json.Marshal(raw)
-		if err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(b, &foundShared); err != nil {
-			return nil, fmt.Errorf("the installation's credentials_service.shared_job_accounts is not a list of profile, provider, account and repos rows: %w", err)
-		}
-	}
-	shared, err := CredentialsSharedJobAccounts(lc)
-	if err != nil {
-		return nil, err
-	}
-	mergedShared := make([]CredentialsSharedJob, 0, len(foundShared)+len(shared))
-	mergedShared = append(mergedShared, foundShared...)
-	at := make(map[string]int, len(mergedShared))
-	for i, r := range mergedShared {
-		at[credentialsSharedJobKey(r)] = i
-	}
-	// The repositories the MERGED coding table above runs jobs for, by
-	// provider: the installation's own record of what it serves, every
-	// machine's entries in it, and the list a machine-fallback row is refreshed
-	// from.
-	providerRepos := map[string][]string{}
-	for _, j := range merged {
-		canonical, err := projectpolicy.Canonical(j.Provider, j.Repo)
-		if err != nil {
-			continue
-		}
-		if !slices.Contains(providerRepos[j.Provider], canonical) {
-			providerRepos[j.Provider] = append(providerRepos[j.Provider], canonical)
-		}
-	}
-	for _, r := range shared {
-		i, carried := at[credentialsSharedJobKey(r)]
-		r.Repos = slices.Clone(r.Repos)
-		// This machine's record is the fallback and never the whole of what
-		// the profile serves (sharedJobRepos), so a row derived through it is
-		// UNIONED with what the block carries and with the repositories the
-		// merged coding table runs jobs for, rather than written over them: an
-		// installation is updated from whichever machine runs the command, and
-		// a config that does not record a teammate's repository — while the
-		// coding table keeps that repository's job, unioned like every table
-		// here — would otherwise narrow the row and refuse the shared run of a
-		// repository the installation still runs jobs for. That is Check 580's
-		// 403 again, one axis over. The boundary is the published policy either
-		// way: projectpolicy.Admits is read by the service on every call
-		// (credsvc's pairShared), so a repository this installation no longer
-		// publishes is refused there whatever a row says.
-		pr, derived := lc.Profiles[r.Profile]
-		if derived && sharedRowReposComeFromTheMachine(pr) {
-			var held []string
-			if carried {
-				held = mergedShared[i].Repos
-			}
-			r.Repos = unionSharedRepos(r.Repos, slices.Concat(held, providerRepos[pr.Provider]))
-		}
-		if carried {
-			mergedShared[i] = r
-			continue
-		}
-		at[credentialsSharedJobKey(r)] = len(mergedShared)
-		mergedShared = append(mergedShared, r)
-	}
-	if len(mergedShared) > 0 {
-		slices.SortFunc(mergedShared, func(a, b CredentialsSharedJob) int {
-			return strings.Compare(credentialsSharedJobKey(a), credentialsSharedJobKey(b))
-		})
-		svc["shared_job_accounts"] = mergedShared
-	}
+	// The review and shared tables are no longer composed (J5d-b15): they stay
+	// as the block carries them, and only the retirement shrinks them
+	// (ForgetUndeclaredJobRows), so the account of a job a run in flight kept
+	// is still admitted.
 	doc["credentials_service"] = svc
 	out, err := sortedJSON(doc)
 	if err != nil {
@@ -1374,10 +1235,9 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 // ForgetUndeclaredJobRows returns vars with every row of the credentials
 // service's two legacy tables — shared_job_accounts and review_job_accounts —
 // whose job the document does not declare removed, and the rows it removed.
-// A row's job is the Cloud Run name the service derives it from: the coding
-// job's (gcp.ProjectJobName) for a shared row, the review variant's
-// (credsvc.ReviewJobName) for a review row, each held to its own axis of
-// DeclaredProjectJobs. The per-repository table is not touched: its rows are
+// A row's job is the entry of the document's own project_jobs (a shared row)
+// or project_review_jobs (a review row) that states the same profile, provider
+// and account. The per-repository table is not touched: its rows are
 // retired with a repository's own root (ForgetRetiredRepoJobAccounts).
 //
 // It is the rule the credentials refresh applies to the two tables once the job
@@ -1405,9 +1265,21 @@ func ForgetUndeclaredJobRows(vars []byte) ([]byte, []CredentialsSharedJob, []Cre
 	if svc == nil {
 		return vars, nil, nil, nil
 	}
-	declared, err := DeclaredProjectJobs(vars)
-	if err != nil {
-		return nil, nil, nil, err
+	// The jobs the document still declares, as (profile, provider, account):
+	// the entries state the triple themselves, so no name is derived. A job a
+	// run in flight kept is the only one left there.
+	type triple struct{ profile, provider, account string }
+	declared := map[string]map[triple]bool{}
+	for _, key := range []string{ProjectJobsKey, ProjectReviewJobsKey} {
+		declared[key] = map[triple]bool{}
+		jobs, _ := doc[key].(map[string]any)
+		for _, raw := range jobs {
+			j, _ := raw.(map[string]any)
+			p, _ := j["profile"].(string)
+			v, _ := j["provider"].(string)
+			a, _ := j["account"].(string)
+			declared[key][triple{p, v, a}] = true
+		}
 	}
 	var foundShared []CredentialsSharedJob
 	if raw, ok := svc["shared_job_accounts"]; ok && raw != nil {
@@ -1432,7 +1304,7 @@ func ForgetUndeclaredJobRows(vars []byte) ([]byte, []CredentialsSharedJob, []Cre
 	var droppedShared []CredentialsSharedJob
 	keptShared := make([]CredentialsSharedJob, 0, len(foundShared))
 	for _, r := range foundShared {
-		if declared[ProjectJobAxis][gcp.ProjectJobName(r.Profile, r.Provider, r.Account)] {
+		if declared[ProjectJobsKey][triple{r.Profile, r.Provider, r.Account}] {
 			keptShared = append(keptShared, r)
 			continue
 		}
@@ -1449,7 +1321,7 @@ func ForgetUndeclaredJobRows(vars []byte) ([]byte, []CredentialsSharedJob, []Cre
 	var droppedReview []CredentialsReviewJob
 	keptReview := make([]CredentialsReviewJob, 0, len(foundReview))
 	for _, r := range foundReview {
-		if declared[ProjectReviewJobAxis][credsvc.ReviewJobName(r.Profile, r.Provider, r.Account)] {
+		if declared[ProjectReviewJobsKey][triple{r.Profile, r.Provider, r.Account}] {
 			keptReview = append(keptReview, r)
 			continue
 		}
@@ -1704,191 +1576,6 @@ func RefreshCredentialsServiceGitHubAppIDs(vars []byte, lc *localcfg.Config) ([]
 	}
 	doc["credentials_service"] = svc
 	return sortedJSON(doc)
-}
-
-// CredentialsReviewJobAccounts is the installation's review-only job variants
-// as the module's var.credentials_service carries them: one row per variant
-// the deployer creates, read off the derivation that creates them rather than
-// spelled a second time (ProjectReviewJobs), so the accounts this service
-// admits are the accounts the deployment runs.
-//
-// It is the same axis as CredentialsJobAccounts and one step further along it:
-// the coding table is a row per repository job, this one a row per review
-// variant of the installation's project jobs. An installation that deploys no
-// variant at all gets an empty table and no error — an installation with no
-// profile and no credentials service, whose review class is inert, which is
-// the fail-closed state and not the refusal an empty coding table is. The
-// implicit default review job is one of those variants and reaches the table
-// the same way as every other (ProjectReviewJobs' implicitReviewVariant), so a
-// project with no profile gets its row here on the run that deploys its job.
-//
-// The rows are sorted (profile, provider, account) and carry no duplicates.
-func CredentialsReviewJobAccounts(lc *localcfg.Config) ([]CredentialsReviewJob, error) {
-	// Nothing can be derived, and nothing else about the installation is read:
-	// no profile deploys a coding job to derive a variant from, and with no
-	// credentials service there is no implicit one to deploy either — so not
-	// even the runs bucket, which only a job's own environment needs
-	// (ProjectReviewJobs' own two rules, read here where they save the read).
-	if len(lc.Profiles) == 0 && lc.CredentialsService == nil {
-		return nil, nil
-	}
-	b, err := bucketName(lc)
-	if err != nil {
-		return nil, userErr("%v", err)
-	}
-	jobs, err := ProjectReviewJobs(lc, b, lc.UsesVertex())
-	if err != nil {
-		return nil, err
-	}
-	out := make([]CredentialsReviewJob, 0, len(jobs))
-	for _, j := range jobs {
-		out = append(out, CredentialsReviewJob{Profile: j.Profile, Provider: j.Provider, Account: j.Account})
-	}
-	if len(out) == 0 {
-		// An empty table leaves the member exactly as the document carried it
-		// (RefreshCredentialsServiceJobAccounts' own rule for the union), and
-		// the module renders no entry for an empty list: a written `[]` would
-		// be a fact about the installation that is not one.
-		return nil, nil
-	}
-	slices.SortFunc(out, func(a, b CredentialsReviewJob) int {
-		if c := strings.Compare(a.Profile, b.Profile); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.Provider, b.Provider); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Account, b.Account)
-	})
-	return slices.Compact(out), nil
-}
-
-// CredentialsSharedJobAccounts is the installation's SHARED project jobs as
-// the module's var.credentials_service carries them: one row per
-// (profile, provider, account) the deployer creates a shared job for
-// (ProjectJobs' axis), with the repositories that profile serves.
-//
-// It is derived from the same two facts the deployer derives its jobs from and
-// from no third one: the profiles of the local config, held to SharedJobProvider
-// (the one predicate that says which providers a shared job serves) and to the
-// account axis with the names this installation declares a KEY credential left
-// out (config.ClaudeAccountTokenNames, which is the very filter projectJobs
-// applies when it composes the jobs) — so the accounts this service admits are
-// the accounts the deployment runs, which is the claim credsvc's
-// TestSharedJobAccountsAreTheNamesProjectJobsDeploys makes about the other
-// half. A profile is counted whatever its records say about the service
-// switch: the row is the class the service admits, and the switch is the
-// separate fact that decides whether a launch of that profile is handed this
-// service's address at all (CredentialsServiceServesProfile).
-//
-// An installation that deploys no shared job at all gets an empty table and no
-// error — the review table's own rule and for its own reason (the coding table
-// above is the exception, and the service refuses an empty version of it): a
-// service whose shared class is empty answers every caller of it with the
-// class's refusal, which is the fail-closed state and not a deployment that
-// cannot start.
-func CredentialsSharedJobAccounts(lc *localcfg.Config) ([]CredentialsSharedJob, error) {
-	var out []CredentialsSharedJob
-	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		pr := lc.Profiles[name]
-		if !SharedJobProvider(pr.Provider) {
-			continue
-		}
-		served := config.ClaudeAccountTokenNames(lc.Credentials, config.ProjectJobAccounts(pr))
-		repos := sharedJobRepos(lc, pr)
-		for _, account := range served {
-			out = append(out, CredentialsSharedJob{Profile: name, Provider: pr.Provider, Account: account, Repos: repos})
-		}
-	}
-	if len(out) == 0 {
-		return nil, nil
-	}
-	slices.SortFunc(out, func(a, b CredentialsSharedJob) int {
-		return strings.Compare(credentialsSharedJobKey(a), credentialsSharedJobKey(b))
-	})
-	return out, nil
-}
-
-// sharedJobRepos is the repositories a shared job's row carries: what its
-// profile serves, which is the profile's own allow_repos when it names one
-// (projectpolicy.ProfileAllowRepos' rule) and, when it names none, the
-// repositories this machine's config records for the profile's provider.
-//
-// The fallback is the installation's own record of its repositories and not
-// the published project list, which is the same list with every other
-// machine's shared entries in it (internal/cli's seedAllowRepos): reading it
-// here would be a database call the deploy path deliberately makes none of
-// (internal/cli's deployCredentialsService), and every entry the config does
-// not record is a repository whose shared caller this service then refuses —
-// which is the fail-closed direction for a value that is an admission, and
-// never a widening of one. What is written is always a subset of what the
-// project's own list admits, so the two gates the service reads a call
-// through (projectpolicy.Admits) are read here as they are read there.
-//
-// The value is never nil: the member is REQUIRED and an empty one is the
-// deny-all profile, while a missing one is a document the service refuses to
-// read at all.
-//
-// The fallback above is this machine's record and not the installation's, so a
-// refresh may not write a row over a carried one with it:
-// sharedRowReposComeFromTheMachine is the predicate the refresh asks, and the
-// union it makes there is why a machine whose config does not name a
-// teammate's repository cannot narrow a row.
-func sharedJobRepos(lc *localcfg.Config, pr config.JobProfile) []string {
-	if len(pr.AllowRepos) > 0 {
-		return slices.Clone(pr.AllowRepos)
-	}
-	out := []string{}
-	for _, key := range slices.Sorted(maps.Keys(lc.Repos)) {
-		entry := lc.Repos[key]
-		if entry.Provider != pr.Provider {
-			continue
-		}
-		canonical, err := projectpolicy.Canonical(entry.Provider, key)
-		if err != nil {
-			// A repository the config cannot canonicalise is one no admission
-			// of this service could ever match: it is dropped rather than
-			// written as a pattern that admits nothing.
-			continue
-		}
-		out = append(out, canonical)
-	}
-	return out
-}
-
-// sharedRowReposComeFromTheMachine reports whether a shared row's repositories
-// are the machine-recorded fallback rather than the profile's own allow_repos:
-// it is sharedJobRepos' two branches, asked by the refresh, which may replace a
-// carried row's repositories with the config's own when they are the profile's
-// own statement and never when they are this machine's fallback.
-//
-// It is asked only of a profile the config still names: a carried row whose
-// profile the config no longer derives is kept whole like every other table's,
-// which is why the caller asks lc.Profiles for the profile and not this
-// predicate alone (a missing profile is the zero JobProfile, which this would
-// read as the fallback branch).
-func sharedRowReposComeFromTheMachine(pr config.JobProfile) bool { return len(pr.AllowRepos) == 0 }
-
-// unionSharedRepos is derived's entries followed by carried's that derived does
-// not already hold, sorted: the row repositories a refresh writes when the
-// fallback branch above is what derived them. The result is a superset of what
-// the block carried, so a second refresh of the same document derives the same
-// list and converges on it.
-//
-// Sorted rather than in either list's own order because the two lists belong to
-// two machines: one that recorded a repository the other did not derives a
-// different order for the same set, and a row whose content is the same but
-// whose bytes differ plans a service update — a new revision — for a
-// reordering an owner cannot see.
-func unionSharedRepos(derived, carried []string) []string {
-	out := slices.Clone(derived)
-	for _, repo := range carried {
-		if !slices.Contains(out, repo) {
-			out = append(out, repo)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // CredentialsServiceURLOf returns the credentials_service.url the installation
@@ -3417,22 +3104,8 @@ func Installation(lc *localcfg.Config, o InstallOptions) (InstallationSpec, erro
 	// it reaches only their environment, where the two Vertex names are what an
 	// agent refuses to start without — and a variant that cannot start is not a
 	// narrower variant.
-	jobs, err := projectJobs(lc, bucket, s.EnableVertex && VertexGrantForJob(lc.BudgetMode()), o.CarriedJobProfiles)
-	if err != nil {
-		return InstallationSpec{}, err
-	}
-	s.ProjectJobs = jobs
-	// And the accounts that filter drops, named for the carry that keeps what
-	// the release behind deployed for them: a name the config declares a key
-	// credential under must not reach a job of this composition (D1670), and a
-	// job the installation already holds must not be planned away either (the
-	// field's own comment).
-	s.CarriedProjectJobAccounts = ProjectKeyAccountJobs(lc, o.CarriedJobProfiles)
-	review, err := projectReviewJobs(lc, bucket, s.EnableVertex, o.CarriedJobProfiles)
-	if err != nil {
-		return InstallationSpec{}, err
-	}
-	s.ProjectReviewJobs = review
+	// No per-account job is planned (J5d-b15): the root declares none, and the
+	// update retires every instance an earlier release made.
 	// The job model's own jobs (J2b), beside the per-account ones they are to
 	// replace in release N+1 (J5): one job per (profile, catalog entry), on the
 	// one account the root creates. Nothing about the installation is asked for

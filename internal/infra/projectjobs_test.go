@@ -2970,8 +2970,8 @@ func TestInstallationReviewTfvarsGolden(t *testing.T) {
 	if len(spec.ProjectJobs) != 0 {
 		t.Fatalf("the fixture's installation deploys the coding jobs %v, want none: the whole point of the implicit review job is a project that publishes no profile", sortedJobNames(spec.ProjectJobs))
 	}
-	if len(spec.ProjectReviewJobs) != len(ImplicitReviewProviders) {
-		t.Fatalf("the fixture's installation deploys the review jobs %v, want the implicit default job of each of %v", sortedJobNames(spec.ProjectReviewJobs), ImplicitReviewProviders)
+	if len(spec.ProjectReviewJobs) != 0 {
+		t.Fatalf("the fixture's installation deploys the review jobs %v, want none: no per-account job is planned (J5d-b15)", sortedJobNames(spec.ProjectReviewJobs))
 	}
 	svc, err := Credentials(lc, credentialsFixtureImage, nil)
 	if err != nil {

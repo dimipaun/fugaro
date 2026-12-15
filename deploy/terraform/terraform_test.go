@@ -5356,7 +5356,6 @@ func TestProjectJobAccountGetsTheInvokerGrant(t *testing.T) {
 		vars []string
 	}{
 		{"gcp/modules/project/variables.tf", []string{`variable "job"`}},
-		{"gcp/roots/installation/variables.tf", []string{`variable "project_jobs"`, `variable "project_review_jobs"`}},
 	} {
 		src, err := os.ReadFile(tc.file)
 		if err != nil {
