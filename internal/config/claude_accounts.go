@@ -253,7 +253,7 @@ func ClaudeAccountSecret(name string) string {
 // It is the ONE function the three sides of a project job compute a profile's
 // job set with (the plan's review focus 2): internal/infra deploys one job per
 // entry, internal/runner recomputes the names it matches CLOUD_RUN_JOB against
-// (projectJobCandidates), and internal/cli picks the entry a launch targets
+// (its retired per-account candidates), and internal/cli picks the entry a launch targets
 // (projectJobAccountFor). A second copy of this rule would let one side build
 // or launch a job another would not recompute, and the run would halt on the
 // name it is in (the runner's cannotPlaceJob).
@@ -505,7 +505,7 @@ func NonAccountChoiceMessage(name string) string {
 // axis a profile states to the account segment the variant's names carry. It
 // is defined here beside the axis and the suffix because a second spelling
 // would name a job nobody deployed: the runner recomputes the variant's name
-// to place a review run in it (internal/runner's projectJobCandidates), the
+// to place a review run in it (internal/runner's profile job placement), the
 // deployer builds the job with the same mapping (internal/infra's
 // ReviewVariantAccount is this function) and the credentials service admits
 // its account over the same axis (internal/credsvc's ReviewJobAccountsFor),

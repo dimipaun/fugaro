@@ -61,15 +61,14 @@ func fixtureProfileJob() string {
 //
 // Which name that is, is the entry: a profile job's name is written from its
 // profile and its catalog entry (gcp.ProfileJobName, J1) and a per-account
-// job's from its (profile, provider, account) triple (gcp.ProjectJobName, plan
-// task 3.2 step 1), and the empty entry is the per-account shape. A profile
+// job's from retired per-account triples, which no placement accepts. A profile
 // job's provider and account are the fixture's own spelling of "the name
 // carries neither" and reach no name: they are what the run must not read.
 type projectJob struct {
 	profile  string
 	provider string
 	account  string
-	entry    string // "" is a per-account job; a profile job's catalog entry otherwise
+	entry    string // the profile job's catalog entry; empty names a retired per-account job
 	slugRepo string
 	specRepo string // "" is the same repository as slugRepo (the bound case)
 }
@@ -446,7 +445,7 @@ func TestRunnerPlacesByProfileEntry(t *testing.T) {
 		rec, err := b.run(t)
 		refusedAdmission(t, b, rec, err,
 			gcp.ProfileJobName(projectpolicy.DefaultProfileName, "node"),
-			"not a profile job of this project's policy", "catalog entry")
+			"not a profile job of this policy")
 	})
 	t.Run("the launcher's provider claim may only refuse", func(t *testing.T) {
 		b := profileJobRun(t, projectpolicy.DefaultProfileName, config.DefaultCatalogEntry, gwConfig(t, ""), "off", "",
@@ -504,7 +503,7 @@ func classConfig(t *testing.T) string {
 // and the second finds none at the URL it then computes.
 func TestRemoteFromTaskAndPolicy(t *testing.T) {
 	t.Run("the task's own repository", func(t *testing.T) {
-		b := projectRun(t, projectJob{profile: "standard", provider: "github", slugRepo: "acme/other"},
+		b := projectRun(t, projectJob{profile: "standard", provider: "github", entry: config.DefaultCatalogEntry, slugRepo: "acme/other"},
 			"off", "", projectPolicyFor(`["github/acme/*"]`, ""))
 		cloneHost(t, b, "acme/other", providerCloneURL(t, "github", "acme/other"))
 		projectSucceeded(t, b)

@@ -116,7 +116,7 @@ func policyOf(profiles map[string]config.JobProfile) *projectpolicy.Policy {
 // builds "fugaro-p-<name>-<wf>", which is ProjectJobName's own prefix for a
 // profile named after the owner.
 //
-// Mutation (run, restored): replace the loop over projectJobCandidates with a
+// Mutation (run, restored): replace the loop over profileJobCandidates with a
 // parse of the stem (split on "-", take the second segment as the profile and
 // the third as the provider). The legit cases below fail, the repository owner
 // named "p" is adopted as a project job, and every case's second direction
@@ -206,7 +206,7 @@ func TestJobIdentityRefusesAnUnknownProjectJob(t *testing.T) {
 	if err == nil {
 		t.Fatalf("jobIdentity(%s) was accepted: a job the policy does not define must halt", job)
 	}
-	for _, want := range []string{job, "standard", "profiles"} {
+	for _, want := range []string{job, gcp.ProfileJobName("standard", config.DefaultCatalogEntry), "fugaro update"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal %q lacks %q", err, want)
 		}
@@ -308,11 +308,11 @@ func TestJobIdentityTellsAPolicyWithNoProfilesFromNoPolicy(t *testing.T) {
 		wantFix    string
 	}{
 		{"no policy published", nil, false,
-			"This project has published no policy", "fugaro project policy publish"},
+			"published no policy", "fugaro project policy publish"},
 		{"a policy with no profiles", &projectpolicy.Policy{Version: projectpolicy.Version}, true,
-			"This project's published policy defines no profiles", "fugaro project policy publish"},
+			"defines no profile job", "fugaro update"},
 		{"a policy with profiles", policyOf(map[string]config.JobProfile{"standard": profileOf("github")}), true,
-			"This project's published policy defines the profiles standard", "then `fugaro update` with the current Fugaro"},
+			gcp.ProfileJobName("standard", config.DefaultCatalogEntry), "fugaro update"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := identityRun(t, job, slug, nil, tc.p, tc.found)

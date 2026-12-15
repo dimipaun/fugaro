@@ -143,19 +143,15 @@ func (r *run) runKind() (string, bool) {
 // admissionCheck, which is the one place that runs for a run with a Cloud Run
 // execution and before any git credential exists.
 //
-// It returns the (profile, provider, account) of a matched per-account project
-// job — the provider and the account empty on a profile job, whose identity is
-// its profile and its catalog entry — or three empty strings and no error for a
-// run in a per-repository job (the phase-1 path) and for a run with no Cloud Run
-// execution at all. An error is a halt: a job the run cannot place is a job it
+// It returns the profile of the matched profile job (the provider and the
+// account are always empty: a profile job's name carries neither), or three
+// empty strings and no error for a run with no Cloud Run execution at all. An error is a halt: a job the run cannot place is a job it
 // may not adopt an identity from.
 //
 // The published policy is read here (memoized, so it is the same read the rest
 // of the run uses: one node, one decode, one token take) because the set of
 // names to compute *is* the policy: every profile it defines — with the
-// profile's own provider and the account its mounts name on the per-account
-// jobs, and with every catalog entry in use on the profile jobs (F13, J1's
-// half of the job model).
+// profile's catalog entries in use (F13, J1's half of the job model).
 func (r *run) jobIdentity(ctx context.Context) (profile, provider, account string, err error) {
 	job, err := r.jobName()
 	if err != nil {
@@ -321,8 +317,7 @@ func matchJobName(job string, p *projectpolicy.Policy, found bool) (jobTriple, b
 // twin to read one from.
 //
 // A policy of nil — a project that has published none — has no profile to
-// compute a name from and answers nothing here, which is the phase-2
-// installation the per-account and per-repository paths keep serving.
+// compute a name from and answers nothing here.
 func profileJobCandidates(p *projectpolicy.Policy) []jobTriple {
 	if p == nil {
 		return nil
@@ -388,7 +383,7 @@ func ProfileJobOfPolicy(p *projectpolicy.Policy, job string) (profile, entry str
 // answer `JobChoice` "name for name"). internal/cli's launchProjectJobFor
 // calls it for a workflow that names no profile and computes the job's name
 // from the profile it returns, and this package's candidate set
-// (projectJobCandidates) is the set of names that answer holds over, so the
+// (profileJobCandidates) is the set of names that answer holds over, so the
 // launcher can only compute a name the runner places. A return of "" is the
 // choice of no profile: the policy defines no profile for the repository's
 // provider at all, and the launch keeps the per-repository job it has always
@@ -412,27 +407,25 @@ func ProjectJobDefaultProfile(p *projectpolicy.Policy, provider string) string {
 
 // cannotPlaceJob is the halt for a non-empty CLOUD_RUN_JOB that is not a profile
 // job the published policy defines: another installation's job, a retired
-// per-account or per-repository job, a job of a module version the policy no
-// longer describes, or one created by hand. None of them is an identity the
-// run may adopt, so it stops, naming the job and the profile jobs this
-// project's policy does define.
-//
-// The fix is a command either way: publishing the policy where there is none,
-// and the plain `fugaro update` where there is one and the job is stale (no
-// flag: a run holds no config to read the project from).
+// per-account or per-repository job, or one made by hand. None is an identity
+// the run may adopt. The message is one short line: the job, the first profile
+// jobs the policy does define, and the command that deploys them.
 func cannotPlaceJob(job string, p *projectpolicy.Policy, found bool) error {
-	detail := "This project has published no policy, so it defines no profile job"
-	fix := "The fix is `fugaro doctor`, then `fugaro project policy publish` with the profiles this project's fugaro.yaml defines"
-	if found {
-		if names := p.ProfileNames(); len(names) > 0 {
-			detail = fmt.Sprintf("This project's published policy defines the profiles %s, and a project job is a profile job: gcp.ProfileJobName of one of them and a catalog entry of the project's image catalog", strings.Join(names, ", "))
-			fix = "The fix is `fugaro doctor`, then `fugaro update` with the current Fugaro, whose first apply is the one that deploys this project's jobs from that policy"
-		} else {
-			detail = "This project's published policy defines no profiles, so it defines no profile job"
-		}
+	if !found {
+		return fmt.Errorf("this run is in the Cloud Run job %s, and the project has published no policy: run `fugaro project policy publish`", job)
 	}
-	return fmt.Errorf("this run is in the Cloud Run job %s, and that is not a profile job of this project's policy: a job the run cannot place may be another installation's, a retired job, a job of a module version this policy no longer describes, or one created by hand, and the run adopts no identity from it. %s. %s",
-		job, detail, fix)
+	var names []string
+	for _, c := range profileJobCandidates(p) {
+		if len(names) == 3 {
+			names = append(names, "...")
+			break
+		}
+		names = append(names, gcp.ProfileJobName(c.Profile, c.Entry))
+	}
+	if len(names) == 0 {
+		return fmt.Errorf("this run is in the Cloud Run job %s, and the policy defines no profile job: run `fugaro update`", job)
+	}
+	return fmt.Errorf("this run is in the Cloud Run job %s, not a profile job of this policy (%s): run `fugaro update`", job, strings.Join(names, ", "))
 }
 
 // checkProjectCheckoutOrigin settles the checkout a project job works on when
@@ -468,8 +461,7 @@ func (r *run) checkProjectCheckoutOrigin(ctx context.Context, remote string) err
 	if !project {
 		return nil
 	}
-	// The provider this run may act as, which is the job's own on a per-account
-	// job and the run's identity's on a profile one (runKind).
+	// The provider this run may act as is the run's identity's (runKind).
 	kind, ok := r.runKind()
 	if !ok {
 		// Unreachable: admissionCheck refused a run whose slug and repository
@@ -751,9 +743,8 @@ func (r *run) bakedHooksDir() string {
 func (r *run) cloneURL(ctx context.Context) (string, error) {
 	job, project := r.projectJob()
 	if project {
-		// The kind is the run's own on a profile job and the job's own name's
-		// on a per-account one (runKind): task.json's repository, that
-		// kind and the policy's clone URL are the three inputs either way.
+		// The kind is the run's own (runKind): task.json's repository, that
+		// kind and the policy's clone URL are the three inputs.
 		kind, ok := r.runKind()
 		if !ok {
 			// Unreachable: admissionCheck refused a run whose slug and
@@ -818,8 +809,7 @@ func (r *run) checkProjectJobAccount(ctx context.Context) error {
 }
 
 // checkProjectJobServed is checkProjectJobAccount's arm for a job whose model
-// credentials the credentials service serves: a per-account job whose container
-// the service serves (projectJobServed), and every profile job — a profile job
+// credentials the credentials service serves: every profile job — a profile job
 // mounts no model credential and no Claude token at all (spec items 2 and 5),
 // so its run has nothing to authenticate a model call with either, every
 // credential of it is the service's, chosen per run from the run's own identity

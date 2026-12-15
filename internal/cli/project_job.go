@@ -52,7 +52,7 @@ import (
 // body.
 //
 // The job's name is computed from the *published policy* — the document the
-// runner matches CLOUD_RUN_JOB against (internal/runner's projectJobCandidates)
+// runner matches CLOUD_RUN_JOB against (internal/runner's profileJobCandidates)
 // — and never from the local config's profiles: a launcher that resolved the
 // profile from anywhere else could launch a job the runner would then refuse
 // to place, halting every run of it. The profile's own provider and the Claude

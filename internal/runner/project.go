@@ -183,8 +183,8 @@ func (r *run) checkJobProfile(ctx context.Context, workflow string, wf config.Wo
 		want := wf.JobProfile
 		if want == "" {
 			// The provider this resolution reads is the one the run may act as
-			// (runKind): the job's own name's on a per-account job, and the
-			// run's identity's on a profile one, whose name carries none.
+			// (runKind): the run's identity's, a profile job's name carrying
+			// no forge.
 			kind, _ := r.runKind()
 			want = ProjectJobDefaultProfile(p, kind)
 		}
