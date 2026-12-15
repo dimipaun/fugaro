@@ -93,7 +93,7 @@ func cloudRunJob(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gcp.JobName(slug, fixtureWorkflow)
+	return testutil.JobNamed(slug, fixtureWorkflow)
 }
 
 // setCloudRunEnv sets the environment a Cloud Run execution of the acme-app

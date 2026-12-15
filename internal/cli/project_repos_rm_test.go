@@ -50,6 +50,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 const (
@@ -246,7 +247,7 @@ func (r *rmRig) seed(t *testing.T, gone rmGone) {
 		specA := infra.RepoSpec{Name: rmRepoA, Slug: r.slugA, Label: r.labelA, GCPProject: initProject, Region: rmRegion}
 		webA := infra.OrphanLabels(specA)
 		webA[gcp.LabelWorkflow] = "web"
-		r.run.SetJob(gcp.JobName(r.slugA, "web"), webA, "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc")
+		r.run.SetJob(testutil.JobNamed(r.slugA, "web"), webA, "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc")
 		chkA := infra.OrphanLabels(specA)
 		chkA[gcp.LabelRole] = gcp.RoleCheck
 		r.run.SetJob(gcp.CheckJobName(r.slugA), chkA, "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc")
@@ -255,7 +256,7 @@ func (r *rmRig) seed(t *testing.T, gone rmGone) {
 	specB := infra.RepoSpec{Name: rmRepoB, Slug: r.slugB, Label: r.labelB, GCPProject: initProject, Region: rmRegion}
 	webB := infra.OrphanLabels(specB)
 	webB[gcp.LabelWorkflow] = "web"
-	r.run.SetJob(gcp.JobName(r.slugB, "web"), webB, "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc")
+	r.run.SetJob(testutil.JobNamed(r.slugB, "web"), webB, "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc")
 	// The other repository's Scheduler job, which no path here may touch: it is
 	// the second half of the same assertion the jobs above carry.
 	r.sched.SetJob(initProject, rmSchedulerRegion, gcp.SchedulerJobName(r.slugB), rmCheckURI(r.slugB), rmSchedulerEmail)
@@ -423,10 +424,10 @@ func TestReposRmRemovesTheSixAndNamesTheSixItLeaves(t *testing.T) {
 	if deletes := r.run.JobDeletes(); len(deletes) != 2 {
 		t.Errorf("job deletes = %v, want the repository's two", deletes)
 	}
-	if r.run.HasJob(gcp.JobName(r.slugA, "web")) || r.run.HasJob(gcp.CheckJobName(r.slugA)) {
+	if r.run.HasJob(testutil.JobNamed(r.slugA, "web")) || r.run.HasJob(gcp.CheckJobName(r.slugA)) {
 		t.Errorf("a job of %s survived", rmRepoA)
 	}
-	if !r.run.HasJob(gcp.JobName(r.slugB, "web")) {
+	if !r.run.HasJob(testutil.JobNamed(r.slugB, "web")) {
 		t.Errorf("the removal deleted %s's job", rmRepoB)
 	}
 	// 6. the state, which the removal does not touch at all: it is the one store
@@ -527,7 +528,7 @@ func TestReposRmLeavesASchedulerJobThatTargetsSomethingElse(t *testing.T) {
 	if allow := allowReposOf(t, r.db); len(allow) != 1 || allow[0] != rmEntryB {
 		t.Errorf("allow_repos = %v, want [%s]", allow, rmEntryB)
 	}
-	if r.run.HasJob(gcp.JobName(r.slugA, "web")) || r.run.HasJob(gcp.CheckJobName(r.slugA)) {
+	if r.run.HasJob(testutil.JobNamed(r.slugA, "web")) || r.run.HasJob(gcp.CheckJobName(r.slugA)) {
 		t.Errorf("a Cloud Run job of %s survived", rmRepoA)
 	}
 }
@@ -641,7 +642,7 @@ func TestReposRmIsStrictWhileARunIsGoing(t *testing.T) {
 	if r.db.Value(projectpolicy.PathRepo(r.slugA)) == nil {
 		t.Errorf("the admission of %s was removed after a refused confirmation", rmRepoA)
 	}
-	if !r.run.HasJob(gcp.JobName(r.slugA, "web")) || !r.run.HasJob(gcp.CheckJobName(r.slugA)) {
+	if !r.run.HasJob(testutil.JobNamed(r.slugA, "web")) || !r.run.HasJob(gcp.CheckJobName(r.slugA)) {
 		t.Errorf("a job was deleted after a refused confirmation")
 	}
 	if !rmHasObject(t, r.gcs, initStateBucket, infra.RepoStatePrefix(r.slugA)+"/default.tfstate") {
@@ -683,7 +684,7 @@ func TestReposRmIsStrictWhileARunIsGoing(t *testing.T) {
 	// no run executes it — so the removal still takes it, which is what makes
 	// this an assertion about the run's job rather than about the whole cloud
 	// step having been skipped.
-	if !r2.run.HasJob(gcp.JobName(r2.slugA, "web")) {
+	if !r2.run.HasJob(testutil.JobNamed(r2.slugA, "web")) {
 		t.Errorf("the removal deleted the job the in-flight run %s is executing", rmRunID)
 	}
 	if r2.run.HasJob(gcp.CheckJobName(r2.slugA)) {
@@ -722,7 +723,7 @@ func TestReposRmKeepsTheStateAndReadsNothingInTheBucket(t *testing.T) {
 	if allow := allowReposOf(t, r.db); len(allow) != 1 || allow[0] != rmEntryB {
 		t.Errorf("allow_repos = %v, want [%s]", allow, rmEntryB)
 	}
-	if r.run.HasJob(gcp.JobName(r.slugA, "web")) || r.run.HasJob(gcp.CheckJobName(r.slugA)) {
+	if r.run.HasJob(testutil.JobNamed(r.slugA, "web")) || r.run.HasJob(gcp.CheckJobName(r.slugA)) {
 		t.Errorf("a Cloud Run job of %s survived", rmRepoA)
 	}
 	for _, want := range []string{
@@ -800,7 +801,7 @@ func TestReposRmRefusesAProviderTheEntryDoesNotHave(t *testing.T) {
 	if r.db.Value(projectpolicy.PathRepo(r.slugA)) == nil {
 		t.Errorf("the admission of %s was removed after the refusal", rmRepoA)
 	}
-	if !r.run.HasJob(gcp.JobName(r.slugA, "web")) || !r.run.HasJob(gcp.CheckJobName(r.slugA)) {
+	if !r.run.HasJob(testutil.JobNamed(r.slugA, "web")) || !r.run.HasJob(gcp.CheckJobName(r.slugA)) {
 		t.Errorf("a Cloud Run job was deleted after the refusal")
 	}
 	if !r.sched.HasJob(infra.SchedulerJobName(initProject, rmSchedulerRegion, gcp.SchedulerJobName(r.slugA))) {
@@ -823,7 +824,7 @@ func TestReposRmKeepsAJobItCannotAttribute(t *testing.T) {
 		r.slugA: map[string]any{rmRunID: budget.AgentEntry{Repo: rmRepoA, Stage: "implement"}},
 	})
 	out, _ := r.rmOut(t, rmEntryA)
-	if !r.run.HasJob(gcp.JobName(r.slugA, "web")) {
+	if !r.run.HasJob(testutil.JobNamed(r.slugA, "web")) {
 		t.Errorf("the removal deleted a workflow job of %s while a run of it with no recorded workflow is in flight", rmRepoA)
 	}
 	if r.run.HasJob(gcp.CheckJobName(r.slugA)) {

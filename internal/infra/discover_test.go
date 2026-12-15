@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // testProjectNumber is proj-1234's number in the fakes.
@@ -121,10 +122,10 @@ func (f *cloud) bootstrap(t *testing.T, spec RepoSpec, display func(WorkflowSpec
 	accessors := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(spec.Workflows)) {
 		ws := spec.Workflows[name]
-		saID := gcp.ServiceAccountID(spec.Slug, name)
+		saID := testutil.ServiceAccountNamed(spec.Slug, name)
 		email := serviceAccountEmail(saID, spec.GCPProject)
 		f.iam.AddServiceAccount(spec.GCPProject, email, display(ws))
-		f.run.SetJob(gcp.JobName(spec.Slug, name), with(managed, gcp.LabelRepo, spec.Label, gcp.LabelWorkflow, name), ws.LegacyImage+":latest")
+		f.run.SetJob(testutil.JobNamed(spec.Slug, name), with(managed, gcp.LabelRepo, spec.Label, gcp.LabelWorkflow, name), ws.LegacyImage+":latest")
 		bucket = append(bucket, gcpfake.Binding{Role: "roles/storage.objectUser", Members: []string{saMember(email)},
 			Condition: &gcpfake.IAMCondition{
 				Title:      gcp.BucketConditionTitle(saID),
@@ -1677,7 +1678,7 @@ func TestDiscoverRepoImportsExtraSecretsAndNotesTheirGrant(t *testing.T) {
 	}
 	id := gcp.SecretID(spec.Slug, logical)
 	f.sm.Seed(id, with(managed, gcp.LabelRepo, spec.Label, gcp.LabelSecret, logical), []byte("v"))
-	member := saMember(serviceAccountEmail(gcp.ServiceAccountID(spec.Slug, "web"), spec.GCPProject))
+	member := saMember(serviceAccountEmail(testutil.ServiceAccountNamed(spec.Slug, "web"), spec.GCPProject))
 	f.sm.SetPolicy(id, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{member}}})
 	im, ex, err := DiscoverRepo(context.Background(), f.c, spec)
 	if err != nil {

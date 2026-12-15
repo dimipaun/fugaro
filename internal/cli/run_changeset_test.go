@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // changeSetRepos are the two repositories a change set launch names, in the
@@ -42,7 +42,7 @@ func changeSetFixture(t *testing.T) *launchBudgetFixture {
 	f := newLaunchBudget(t, "enforce")
 	enrollLaunchRepo(t, "acme/other")
 	slug := mustSlug("github", "acme/other")
-	f.run.AddJob(gcp.JobName(slug, "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(slug, "web"), "2", "4Gi")
 	// The second repository's image is a current release's, as the first
 	// repository's is (newLaunchBudget): the launch gates a member's task on the
 	// job image (changeSetSince), and an image older than this release would

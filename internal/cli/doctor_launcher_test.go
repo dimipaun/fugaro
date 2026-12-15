@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // jobRunnerRole is the installation's job runner role as a binding spells
@@ -47,7 +47,7 @@ func (r *doctorRig) withLaunchers(t *testing.T) {
 func TestDoctorReportsLauncherReach(t *testing.T) {
 	r := newDoctorRig(t)
 	r.withLaunchers(t)
-	perRepo, project := "fugaro-acme-app-web", gcp.ProjectJobName("standard", "github", "")
+	perRepo, project := "fugaro-acme-app-web", testutil.ProjectJobNamed("standard", "github", "")
 	for _, n := range []string{perRepo, project} {
 		r.run.AddJob(n, "2", "2Gi")
 	}
@@ -346,7 +346,7 @@ func TestDoctorLauncherReachUnreadPolicyWarns(t *testing.T) {
 func TestDoctorLauncherReachAsAPlainLauncher(t *testing.T) {
 	r := newDoctorRig(t)
 	r.withLaunchers(t)
-	project := gcp.ProjectJobName("standard", "github", "")
+	project := testutil.ProjectJobNamed("standard", "github", "")
 	r.run.AddJob(project, "2", "2Gi")
 	r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
 	r.run.FailPolicyOf = map[string]int{project: 403, "fugaro-acme-app-web": 403}
@@ -383,7 +383,7 @@ func TestDoctorLauncherReachAsAPlainLauncher(t *testing.T) {
 func TestDoctorLauncherReachWithNoPolicyRead(t *testing.T) {
 	r := newDoctorRig(t)
 	r.withLaunchers(t)
-	project := gcp.ProjectJobName("standard", "github", "")
+	project := testutil.ProjectJobNamed("standard", "github", "")
 	r.run.AddJob(project, "2", "2Gi")
 	r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
 	// 500, not 403: a refused read falls back to testIamPermissions, this one

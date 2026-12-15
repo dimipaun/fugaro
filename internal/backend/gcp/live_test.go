@@ -75,6 +75,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // The sandbox's provider and workflow, and the names these tests create.
@@ -361,7 +362,7 @@ func keysOf(m map[string]any) []string {
 // are within the spend caps. It logs the forms Cloud Run returns.
 func sandboxJob(t *testing.T, ctx context.Context, e *liveEnv, b *gcp.Backend) *run.GoogleCloudRunV2Job {
 	t.Helper()
-	path := b.LocationForLive() + "/jobs/" + gcp.JobName(e.slug, liveWorkflow)
+	path := b.LocationForLive() + "/jobs/" + testutil.JobNamed(e.slug, liveWorkflow)
 	j, err := b.RunForLive().Projects.Locations.Jobs.Get(path).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("reading the sandbox job %s: %v", path, err)
@@ -591,7 +592,7 @@ func TestLiveJobSADeniedOutsideItsPrefixes(t *testing.T) {
 	if sa == "" {
 		t.Skip("FUGARO_LIVE_JOB_SA is not set (the sandbox job's service account; needs roles/iam.serviceAccountTokenCreator)")
 	}
-	want := gcp.ServiceAccountID(e.slug, liveWorkflow) + "@" + liveProject + ".iam.gserviceaccount.com"
+	want := testutil.ServiceAccountNamed(e.slug, liveWorkflow) + "@" + liveProject + ".iam.gserviceaccount.com"
 	if sa != want {
 		t.Fatalf("FUGARO_LIVE_JOB_SA=%s is not the sandbox job's service account %s", sa, want)
 	}

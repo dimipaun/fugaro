@@ -194,7 +194,7 @@ func TestDoctorSecretReadersReportsAGrantToTheSharedJobAccount(t *testing.T) {
 // on the grant.
 func TestDoctorSecretReadersNamesARetiredJobAccountAndItsFix(t *testing.T) {
 	r := newSecretReadersRig(t)
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/app"), "app")
+	old := testutil.ServiceAccountNamed(mustSlug("github", "acme/app"), "app")
 	member := "serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"
 	r.sm.SetPolicy(r.secretID, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{member}}})
 

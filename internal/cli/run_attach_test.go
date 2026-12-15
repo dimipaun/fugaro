@@ -21,13 +21,13 @@ import (
 	"gocloud.dev/blob"
 	"gocloud.dev/blob/memblob"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // attachShot writes a file of hold bytes named name under a directory of the
@@ -569,7 +569,7 @@ func TestAttachRefusesARunThatAlreadyLaunched(t *testing.T) {
 	// CheckRunExecution refuses a launch record naming an execution that does
 	// not report this run (an execution of a shared job is told apart only by
 	// it), so the seeded launch must be this run's own.
-	exec := f.run.StartWithEnv(gcp.JobName(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/" + id})
+	exec := f.run.StartWithEnv(testutil.JobNamed(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/" + id})
 	if err := runstore.Open(b, appSlug, id).WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Execution: exec, LaunchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}

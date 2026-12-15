@@ -8,7 +8,7 @@ import (
 // The profile job's name (C-JOBNAME, F1 and F13) is
 // fugaro-p-<profile>-<entry>: fugaro-p-standard-base-cd48e4276865 for the
 // fixture policy's standard profile on the catalog's default entry. It has the
-// three properties TestProjectJobNameIsStableAndDistinct pins for the triple —
+// three properties of any job name —
 // stable, a Cloud Run name, and one whose readable part is a prefix of the
 // pair — and the one F13 adds: the entry is in the name, so two entries of one
 // profile are two jobs.
@@ -97,24 +97,4 @@ func TestProfileJobNameCarriesEntry(t *testing.T) {
 		})
 	}
 
-	// The two namespaces cannot collide: ProjectJobName's triple (F11's name,
-	// kept for the per-account jobs until J5 and for the Batch backend) never
-	// equals a pair's name, so a run that matched CLOUD_RUN_JOB against a
-	// computed profile name can never match a per-account job by accident.
-	// A triple whose bytes could be read as a pair ("standard"/"base" as
-	// profile and provider, an empty account) is the closest the two can be.
-	confusable := []struct{ profile, provider, account string }{
-		{"standard", "base", ""},
-		{"standard", "base", "default"},
-		{"standard", "", "base"},
-		{"", "standard", "base"},
-	}
-	for _, tr := range confusable {
-		project := ProjectJobName(tr.profile, tr.provider, tr.account)
-		for _, p := range []struct{ profile, entry string }{{"standard", "base"}, {"standard", "go"}, {"", "standard"}} {
-			if name := ProfileJobName(p.profile, p.entry); name == project {
-				t.Errorf("ProfileJobName(%q, %q) equals ProjectJobName(%q, %q, %q) = %q", p.profile, p.entry, tr.profile, tr.provider, tr.account, project)
-			}
-		}
-	}
 }

@@ -10,9 +10,9 @@ import (
 
 	"gocloud.dev/blob"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // TestRunRetryRefusesDisallowedStoredAccount is review finding A (round 2):
@@ -27,7 +27,7 @@ func TestRunRetryRefusesDisallowedStoredAccount(t *testing.T) {
 	// for acme/app. The variant job is deployed anyway, so the bug this
 	// pins would have let the retry actually launch.
 	const variant = "web_acme-personal"
-	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, variant), "4", "8Gi")
 	ctx := context.Background()
 	b, err := blob.OpenBucket(ctx, f.bucket)
 	if err != nil {
@@ -56,7 +56,7 @@ func TestFollowUpRepeatRunIDRefusesDisallowedStoredAccount(t *testing.T) {
 	f := newCloudFixture(t)
 	// No claude_accounts configured at all: acme-personal is not allowed.
 	const variant = "web_acme-personal"
-	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, variant), "4", "8Gi")
 	root := firstRunSpec(rootID)
 	seedSpec(t, f, root, false)
 	rec := prRecord(rootID, "", 7, 1)

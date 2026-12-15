@@ -743,7 +743,7 @@ resource "google_cloud_run_v2_service" "credentials" {
       }
       # The installation's per-repository jobs, as the triples the service
       # derives the job accounts from (credsvc.JobAccountsFor over
-      # task.Slug and gcp.ServiceAccountID): the emails themselves are derived
+      # task.Slug and the job service account ID): the emails themselves are derived
       # there rather than passed, because an account's name and the
       # repository's slug are both hashes of these three fields, and a list of
       # emails here would be a second derivation that can drift from the
@@ -793,7 +793,7 @@ resource "google_cloud_run_v2_service" "credentials" {
       # as the same kind of document one axis over — the
       # {profile, provider, account, repos} row each shared job's service
       # account is derived from (credsvc.SharedJobAccountFor over
-      # gcp.ProjectServiceAccountID) plus the repositories the profile serves,
+      # the shared job service account ID) plus the repositories the profile serves,
       # which is what a call of this class is admitted against
       # (projectpolicy.AdmitRepo on the canonical repository the run identity
       # resolves to). Emails are not carried, for the reason the review table

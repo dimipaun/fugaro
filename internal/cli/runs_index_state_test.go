@@ -29,11 +29,11 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 const (
@@ -159,7 +159,7 @@ func (r *stateIndexRig) seed(t *testing.T, at time.Time) {
 		// a real installation: its launch.json names the execution, and the
 		// execution is running.
 		if status == runstore.StatusRunning {
-			exec := startRunExecution(r.f, gcp.JobName(appSlug, "web"), appSlug, id)
+			exec := startRunExecution(r.f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 			if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Execution: exec, LaunchedAt: when}); err != nil {
 				t.Fatal(err)
 			}

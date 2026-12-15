@@ -31,6 +31,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // reviewCLI runs the review command through a real root, so the persistent
@@ -1199,5 +1200,5 @@ func TestReviewShowNoAgainstLineForAnOlderArtifact(t *testing.T) {
 }
 
 func reviewVariantJob(profile, provider, account string) string {
-	return gcp.ProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
+	return testutil.ProjectJobNamed(profile, provider, account+config.ReviewVariantSuffix)
 }

@@ -22,8 +22,6 @@ var (
 	// Cloud Run job: at most 49, lowercase letters, digits and hyphens,
 	// starting with a letter and not ending with a hyphen.
 	jobNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}[a-z0-9]$`)
-	// Service account ID: 6 to 30, same alphabet.
-	saIDRE = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 	// Secret Manager ID: at most 255 of [A-Za-z0-9_-].
 	secretIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,255}$`)
 	// An image repository path component.
@@ -32,13 +30,8 @@ var (
 
 func TestNames(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
-		{JobName("acme-app", "web"), "fugaro-acme-app-web-2dc53d2bf3a6"},
-		{ServiceAccountID("acme-app", "web"), "fugaro-acme-app-web-2dc53d2b"},
 		{SecretID("acme-app", "bitbucket-token"), "fugaro-acme-app-bitbucket-token-0efe1f9a3085f9af"},
 		{ImageName("us-east5-docker.pkg.dev/p/fugaro", "acme-my.app", "web"), "us-east5-docker.pkg.dev/p/fugaro/acme-my-app-web-1f52a58402ad0f07"},
-		// Storage slugs may hold '.' and '_'; Cloud Run names may not.
-		{JobName("acme-my.app_x", "web"), "fugaro-acme-my-app-x-web-63dbfb983390"},
-		{ServiceAccountID("acmecorp-fugarosandbox", "web"), "fugaro-acmecorp-fugar-b8404e39"},
 	} {
 		if c.got != c.want {
 			t.Errorf("got %q, want %q", c.got, c.want)
@@ -48,10 +41,8 @@ func TestNames(t *testing.T) {
 
 // namers are every derived name, as functions of the (slug, second) pair.
 var namers = map[string]func(slug, second string) string{
-	"JobName":          JobName,
-	"ServiceAccountID": ServiceAccountID,
-	"SecretID":         SecretID,
-	"ImageName":        func(s, w string) string { return ImageName("reg.example/p/fugaro", s, w) },
+	"SecretID":  SecretID,
+	"ImageName": func(s, w string) string { return ImageName("reg.example/p/fugaro", s, w) },
 }
 
 // Pairs whose readable forms coincide: the '-' join, sanitizing, case, and
@@ -124,12 +115,6 @@ func TestNamesFitEachResourcesLimits(t *testing.T) {
 	}
 	for _, in := range inputs {
 		s, w := in[0], in[1]
-		if j := JobName(s, w); len(j) > 49 || !jobNameRE.MatchString(j) {
-			t.Errorf("JobName(%q,%q) = %q (%d)", s, w, j, len(j))
-		}
-		if sa := ServiceAccountID(s, w); len(sa) < 6 || len(sa) > 30 || !saIDRE.MatchString(sa) {
-			t.Errorf("ServiceAccountID(%q,%q) = %q (%d)", s, w, sa, len(sa))
-		}
 		if id := SecretID(s, w); !secretIDRE.MatchString(id) {
 			t.Errorf("SecretID(%q,%q) = %q (%d)", s, w, id, len(id))
 		}
@@ -139,13 +124,6 @@ func TestNamesFitEachResourcesLimits(t *testing.T) {
 			t.Errorf("ImageName(%q,%q) = %q", s, w, img)
 		}
 	}
-	// Truncated names keep a readable prefix.
-	if sa := ServiceAccountID("acmecorp-fugarosandbox", "web"); !strings.HasPrefix(sa, "fugaro-acmecorp-") {
-		t.Errorf("ServiceAccountID lost its prefix: %q", sa)
-	}
-	if j := JobName(long, "web"); !strings.HasPrefix(j, "fugaro-someorganization-") {
-		t.Errorf("JobName lost its prefix: %q", j)
-	}
 }
 
 // Real slugs end in their own hash; names leave it out of the readable
@@ -154,8 +132,6 @@ func TestNamesOfRealSlugs(t *testing.T) {
 	// Pinned: these name live resources.
 	bb := realSlug(t, "bitbucket", "acme/app")
 	for _, c := range []struct{ got, want string }{
-		{JobName(bb, "web"), "fugaro-acme-app-web-d23e1b1855b7"},
-		{ServiceAccountID(bb, "web"), "fugaro-acme-app-web-d23e1b18"},
 		{SecretID(bb, "bitbucket-token"), "fugaro-acme-app-bitbucket-token-56bdbf4c11445b53"},
 	} {
 		if c.got != c.want {
@@ -164,20 +140,10 @@ func TestNamesOfRealSlugs(t *testing.T) {
 	}
 
 	a, b := realSlug(t, "github", "acme/app-web"), realSlug(t, "github", "acme-app/web")
-	if j := JobName(a, "x"); !strings.HasPrefix(j, "fugaro-acme-app-web-x-") || len(j) > 49 || !jobNameRE.MatchString(j) {
-		t.Errorf("JobName(%q) = %q", a, j)
-	}
 	for name, f := range namers {
 		if f(a, "x") == f(b, "x") {
 			t.Errorf("%s: acme/app-web and acme-app/web share %q", name, f(a, "x"))
 		}
-	}
-	long := realSlug(t, "github", strings.Repeat("organization", 6)+"/"+strings.Repeat("repository", 6))
-	if j := JobName(long, "web"); len(j) > 49 || !jobNameRE.MatchString(j) {
-		t.Errorf("JobName(long slug) = %q (%d)", j, len(j))
-	}
-	if sa := ServiceAccountID(long, "web"); len(sa) > 30 || !saIDRE.MatchString(sa) {
-		t.Errorf("ServiceAccountID(long slug) = %q", sa)
 	}
 }
 
@@ -674,76 +640,6 @@ func TestProjectSecretIDDistinctFromRepoSecretID(t *testing.T) {
 	// (the domain separation this function's own comment names).
 	if ProjectSecretID("acme/app", "x") == SecretID("acme/app", "x") {
 		t.Fatal("ProjectSecretID collided with SecretID for a slug-shaped project name")
-	}
-}
-
-// The project job's name (plan task 3.2 step 1) has three properties, and it
-// has no inverse: it is written from a (profile, provider, account) the
-// policy holds and matched by computing it, never parsed (R2-5).
-func TestProjectJobNameIsStableAndDistinct(t *testing.T) {
-	// Stable: the same triple is always the same name, and the name is one
-	// Cloud Run and IAM accept.
-	triples := []struct{ profile, provider, account string }{
-		{"standard", "github", "default"},
-		{"standard", "bitbucket", "default"},
-		{"heavy", "github", ""}, // an api-key job: no account segment
-		{"a-hyphenated-profile", "bitbucket", "alice"},
-		{strings.Repeat("p", 40), "bitbucket", "default"}, // truncated readable part
-		{"standard", "bitbucket", strings.Repeat("a", 31)},
-		{"p-standard", "bitbucket", "default"}, // confusable with the prefix
-		{"standard", "bitbucket", "default-default"},
-	}
-	seen := map[string]string{}
-	for _, tr := range triples {
-		name := ProjectJobName(tr.profile, tr.provider, tr.account)
-		if got := ProjectJobName(tr.profile, tr.provider, tr.account); got != name {
-			t.Errorf("ProjectJobName(%q, %q, %q) is not stable: %q then %q", tr.profile, tr.provider, tr.account, name, got)
-		}
-		if !jobNameRE.MatchString(name) {
-			t.Errorf("ProjectJobName(%q, %q, %q) = %q, which is not a Cloud Run job name", tr.profile, tr.provider, tr.account, name)
-		}
-		if !strings.HasPrefix(name, "fugaro-p-") {
-			t.Errorf("ProjectJobName(%q, %q, %q) = %q, which does not carry the project prefix", tr.profile, tr.provider, tr.account, name)
-		}
-		// The readable part is the triple, or as much of it as fits: it is a
-		// prefix of the whole thing (never a rewording), and a short triple
-		// is not truncated at all.
-		want := "fugaro-p-" + tr.profile + "-" + tr.provider
-		if tr.account != "" {
-			want += "-" + tr.account
-		}
-		stem := strings.TrimSuffix(name, name[len(name)-1-jobHashHex:])
-		if !strings.HasPrefix(want, stem) || stem == "fugaro-p-" {
-			t.Errorf("ProjectJobName(%q, %q, %q) = %q: the readable part %q is not a prefix of %q", tr.profile, tr.provider, tr.account, name, stem, want)
-		}
-		if len(want) <= maxJobName-1-jobHashHex && stem != want {
-			t.Errorf("ProjectJobName(%q, %q, %q) = %q: %q fits, so nothing should be truncated", tr.profile, tr.provider, tr.account, name, want)
-		}
-		if strings.Contains(name, "--") {
-			t.Errorf("ProjectJobName(%q, %q, %q) = %q, which has an empty segment", tr.profile, tr.provider, tr.account, name)
-		}
-		saID := ProjectServiceAccountID(tr.profile, tr.provider, tr.account)
-		if !saIDRE.MatchString(saID) {
-			t.Errorf("ProjectServiceAccountID(%q, %q, %q) = %q, which is not a service account ID", tr.profile, tr.provider, tr.account, saID)
-		}
-		for _, k := range []string{name, saID} {
-			if prev, dup := seen[k]; dup {
-				t.Errorf("%q is the name of two triples: %v", k, prev)
-			}
-			seen[k] = tr.profile + "/" + tr.provider + "/" + tr.account
-		}
-	}
-	// A legacy per-repository name is never a project name for the fixture
-	// policy: the two namespaces cannot collide, so a run that matched
-	// CLOUD_RUN_JOB against a computed project name can never match a
-	// repository's job by accident.
-	slug := realSlug(t, "bitbucket", "acme/sandbox")
-	for _, tr := range triples {
-		for _, wf := range []string{"web", "api", "standard", "default"} {
-			if legacy := JobName(slug, wf); legacy == ProjectJobName(tr.profile, tr.provider, tr.account) {
-				t.Errorf("ProjectJobName(%q, %q, %q) equals the legacy job name %q", tr.profile, tr.provider, tr.account, legacy)
-			}
-		}
 	}
 }
 

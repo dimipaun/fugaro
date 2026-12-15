@@ -33,6 +33,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/versionstamp"
 	"github.com/dimipaun/fugaro/internal/workspace"
 )
@@ -789,7 +790,7 @@ func liveProjectJobs(t *testing.T, jobs ...liveProjectJob) *gcpfake.Run {
 	run := gcpfake.NewRun(t)
 	run.Project, run.Region = "proj-1234", "us-east5"
 	for _, j := range jobs {
-		name := gcp.ProjectJobName(j.profile, j.provider, j.account)
+		name := testutil.ProjectJobNamed(j.profile, j.provider, j.account)
 		run.AddProjectJob(name, j.profile, j.provider, j.account, "2", "8Gi")
 		run.SetJob(name, map[string]string{
 			gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: j.profile,

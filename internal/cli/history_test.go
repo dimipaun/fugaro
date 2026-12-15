@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 type historyFixture struct {
@@ -27,7 +27,7 @@ func newHistoryFixture(t *testing.T) *historyFixture {
 	f := &historyFixture{db: gcpfake.NewRTDB(t), run: gcpfake.NewRun(t)}
 	f.run.Project, f.run.Region = "proj-1234", "us-east5"
 	f.idt = gcpfake.NewIdentityToolkit(t, gcpfake.NewIAMCredentials(t), "key", "aurora-fp")
-	f.job = gcp.JobName(appSlug, "web")
+	f.job = testutil.JobNamed(appSlug, "web")
 	f.run.AddJob(f.job, "1", "2Gi")
 	f.db.Set("fugaro/project", "aurora")
 	// The installation's own mark, as init writes it: the rollover moves days
@@ -119,7 +119,7 @@ func TestHistorySweepKeepsARunTheExecutionListingDoesNotName(t *testing.T) {
 // month and makes the pass scale with the history it is there to forget.
 func TestHistorySetsTheSweepBound(t *testing.T) {
 	f := newHistoryFixture(t)
-	job := gcp.JobName(appSlug, "web")
+	job := testutil.JobNamed(appSlug, "web")
 	// A month of terminal executions the sweep has no business reading,
 	// started before the run that is going so the fake's newest-first order
 	// still puts the live one on the first page.

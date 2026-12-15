@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runmsg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // tell_test.go is RM1: `fugaro tell` writes one message under the run's own
@@ -498,7 +499,7 @@ const tellRunsBucket = "unused-bucket"
 
 // tellJobSA is the account a run of the fixture's workflow runs as
 // (gcp.ServiceAccountID, design §6.1), and tellJobMember is its IAM member.
-func tellJobSA() string { return gcp.ServiceAccountID(appSlug, "web") }
+func tellJobSA() string { return testutil.ServiceAccountNamed(appSlug, "web") }
 
 func tellJobMember() string {
 	return "serviceAccount:" + tellJobSA() + "@proj-1234.iam.gserviceaccount.com"
@@ -596,7 +597,7 @@ func TestTellSendsWithTheTokenGrant(t *testing.T) {
 // reads nothing, would find the message missing.
 func TestTellRefusesAnotherJobsTokenRead(t *testing.T) {
 	f := tellStorageRig(t, tellInstallationPolicy(
-		tellProjectJobRead(gcp.ProjectServiceAccountID("standard", "github", "team-a")))...)
+		tellProjectJobRead(testutil.ProjectServiceAccountNamed("standard", "github", "team-a")))...)
 	_, _, err := execute(t, "tell", tellRef(tellRunID), "carry on")
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v (exit %d), want a refusal", err, ExitCode(err))

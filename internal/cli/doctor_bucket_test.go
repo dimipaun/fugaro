@@ -10,6 +10,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 const dbBucket = "fugaro-runs-proj-1234"
@@ -317,7 +318,7 @@ func projectJobTokenBinding(saID string) gcpfake.Binding {
 // repository's fugaro update --repo: the account is created by the installation
 // root, and nothing in a repository's checkout can re-apply it.
 func TestDoctorJobTokenGrantProjectJob(t *testing.T) {
-	sa := gcp.ProjectServiceAccountID("standard", "github", "")
+	sa := testutil.ProjectServiceAccountNamed("standard", "github", "")
 	finding := func(t *testing.T, o doctorOutput) (doctorCheck, bool) {
 		t.Helper()
 		for _, c := range o.Checks {
