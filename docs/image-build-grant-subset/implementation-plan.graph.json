@@ -15,8 +15,10 @@
     "paths": [
      "internal/credsvc/buildtoken.go",
      "internal/credsvc/buildtoken_test.go",
+     "internal/creds/buildpairs.go",
+     "internal/buildtoken/buildtoken.go",
      "docs/shared-jobs-default/contract-build-token.md",
-     "docs/releases/*.md"
+     "docs/releases/v0.42.0.md"
     ]
    }
   }

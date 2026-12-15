@@ -1,6 +1,6 @@
 # Reconciliation: Bitbucket build grant, request's subset
 
-Checked against `origin/main` at a3e1bc4f10's parent (fetched 2026-12-15). Where this disagrees with `spec.md`, this wins.
+Checked against `origin/main` at ffd3c7d551 (fetched 2026-12-15). Where this disagrees with `spec.md`, this wins.
 
 ## Assumptions
 
@@ -15,7 +15,9 @@ Checked against `origin/main` at a3e1bc4f10's parent (fetched 2026-12-15). Where
 - F3 (Exists). The service already holds the request to the entry's set (`buildEntryRepos`: a repository outside the entry is refused by name), so pairing the request's subset needs no new check. `readBuildRequest` guarantees a non-empty request.
 - F4 (Gap, consequence). The pairing record (`creds.BuildPair`, written by `PutBuildPair`) is what the proxy's admission reads (`bitbucketproxy.go`, `id.BuildRepositories = pair.Repositories`). A subset pairing therefore also narrows what the build's git can reach through the proxy: a build of A cannot clone B.
 - F5 (Gap, tests). `TestBitbucketBuildGetsAProxyGrantAndNoToken` (`internal/credsvc/buildtoken_test.go`) asserts the pairing equals the entry's repositories, but only for a one-repository entry, so it cannot tell "entry" from "request". The step's `a wider repository set` case (`internal/cli/gitcred_test.go`) pins the strict equality and stays.
-- F6 (Exists). No doc outside the contract pins the "entry's repositories" sentence (`git grep` over `docs`, `SECURITY.md`, `website/content`).
+- F6 (Gap, docs). No test pins the contract sentence, but older docs repeat it: `docs/shared-jobs-default/implementation-plan.md` and its `reconciliation.md` (R6) say "the entry's repositories paired". They are history and stay; the contract is the live text.
+- F7 (Gap, comments). After the fix these comments say the opposite of the code: `internal/credsvc/buildtoken.go` ("the grant names the whole set"), `internal/creds/buildpairs.go` (`Repositories` "are the entry's repositories"), `internal/buildtoken/buildtoken.go` (the grant described as the entry's repositories).
+- F8 (Gap, out of scope). `buildEntryRepos` still checks every repository of the entry against the policy, so a build of A can fail while B is not admitted. Unchanged by this fix.
 
 ## Decisions
 

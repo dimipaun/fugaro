@@ -18,9 +18,9 @@ Builds `spec.md` as amended by `reconciliation.md` (D4260). **Nothing is impleme
 
 ### T1: the grant pairs what the build asked for
 - Acceptance: for an entry mapped onto A and B, a Bitbucket build asking for A is answered a grant pairing A alone, the recorded `BuildPair` holds A alone, and `writeBuildGrant` accepts it; a call through the proxy to B for that build is refused.
-- Files: `internal/credsvc/buildtoken.go`, `internal/credsvc/buildtoken_test.go`, `docs/shared-jobs-default/contract-build-token.md`, `docs/releases/` (the unreleased notes file, per `docs/releases/README.md`).
+- Files: `internal/credsvc/buildtoken.go`, `internal/credsvc/buildtoken_test.go`, `internal/creds/buildpairs.go` and `internal/buildtoken/buildtoken.go` (comments, F7), `docs/shared-jobs-default/contract-build-token.md`, `docs/releases/v0.42.0.md`.
 - Interfaces: consumes `BuildTokenRequest.Repositories` (already validated against the entry by `buildEntryRepos`); produces `ProxyGrant.Repositories` and `creds.BuildPair.Repositories` as the request's repositories. No signature changes.
-- Tests: `TestBitbucketBuildGetsAProxyGrantAndNoToken` extended with a two-repository entry; a new test for the proxy refusing B; `TestTheBuildCallRefusesAnAnswerTheContractDoesNotHave`'s grant cases stay green.
+- Tests: `TestBitbucketBuildGetsAProxyGrantAndNoToken` extended with a two-repository entry; a new `TestBuildProxyRefusesARepositoryTheBuildDidNotAsk` for the proxy refusing B; `TestTheBuildCallRefusesAnAnswerTheContractDoesNotHave`'s grant cases stay green.
 - Command: `go test ./internal/credsvc/ -run 'BuildGrant|BitbucketBuild|BuildProxy' -count=1 && go test ./internal/cli/ -run 'TheBuildCall|GitCredential|Docs' -count=1`
 - Red step: the two-repository test fails today with the grant pairing A and B.
 - Depends on: none.
