@@ -1237,8 +1237,8 @@ func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 		if err == nil {
 			t.Fatalf("a session declared credentials.team-a:\n%s", out)
 		}
-		if err.Error() != accountsAddRefusalCredential {
-			t.Errorf("the refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalCredential)
+		if err.Error() != accountsAddRefusalAgent {
+			t.Errorf("the refusal is:\n%q\nwant:\n%q", err.Error(), accountsAddRefusalAgent)
 		}
 		if len(writes.created) != 0 || len(writes.added) != 0 {
 			t.Errorf("the refusal stored %v (created) and %v (versions), want nothing", writes.created, writes.added)
@@ -1265,19 +1265,14 @@ func TestKeyCredentialWritesRefuseInAgentSession(t *testing.T) {
 		}
 	})
 
-	t.Run("the declaration is admitted and the value is not", func(t *testing.T) {
+	t.Run("a declared key credential's re-run is refused too", func(t *testing.T) {
 		r := newManagedAddRig(t, accountsAddKeyCredentialDeclaredLocal, addMarksManaged)
 		writes := r.secretWrites(t)
 		t.Setenv(accountsAddAgent, "1")
 
 		_, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
-		if err == nil || err.Error() != accountsAddRefusalKey {
-			t.Fatalf("a session's re-run of a declared key credential ended %v, want the key step's refusal:\n%q", err, accountsAddRefusalKey)
-		}
-		// The declaration is the session's to write: what it may not do is make
-		// the name spendable, and the two halves are one run apart.
-		if lc := r.addLocal(t); !slices.Equal(lc.ClaudeAccounts["team-a"].AllowDataTo, []string{"owner/repo-a"}) {
-			t.Errorf("claude_accounts.team-a.allow_data_to = %v, want the declared list: the session writes the declaration", lc.ClaudeAccounts["team-a"].AllowDataTo)
+		if err == nil || err.Error() != accountsAddRefusalAgent {
+			t.Fatalf("a session's re-run of a declared key credential ended %v, want %q", err, accountsAddRefusalAgent)
 		}
 		if len(writes.created) != 0 || len(writes.added) != 0 {
 			t.Errorf("the session stored the key: created %v, added %v", writes.created, writes.added)
@@ -1810,7 +1805,7 @@ func TestOnlyAProjectOwnerWritesAProviderKey(t *testing.T) {
 				// other two writers, which reach it.
 				want := []string{"(CLAUDECODE is set)", "own terminal"}
 				if tc.what == "accounts add" {
-					want = []string{"beyond this checkout", "Name only this checkout's repository"}
+					want = []string{"an agent session can't add a Claude account here", "own terminal"}
 				}
 				for _, want := range want {
 					if !strings.Contains(err.Error(), want) {
