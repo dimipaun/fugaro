@@ -714,6 +714,7 @@ func (r *initRun) lockRefreshDoor(ctx context.Context, lc *localcfg.Config, o re
 	if o.out != nil {
 		return func() {}, nil
 	}
+	r.leaseCommand = "fugaro image refresh"
 	return r.lockTheDoor(ctx, lc)
 }
 

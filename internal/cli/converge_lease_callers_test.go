@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 
@@ -61,6 +62,16 @@ func TestChainApplyTakesTheLeaseByItsSteps(t *testing.T) {
 	err = chainApply(t.Context(), cmd, lc, sel, "settings set", rules, false)
 	if err == nil || !strings.Contains(ErrorText(err), "builder-7 (pid 4211) holds the update lease") {
 		t.Errorf("a chain owing a converge step beside an update ended %v", err)
+	}
+	// The catalog build runs ahead of the stage loop, so only the door's own
+	// lease keeps it from running beside the update: its step stays owed.
+	catalog := []apply.Change{{Kind: apply.Resource, Key: apply.ResourceImage}}
+	err = chainApply(t.Context(), cmd, lc, sel, "settings set", catalog, false)
+	if err == nil || !strings.Contains(ErrorText(err), "builder-7 (pid 4211) holds the update lease") {
+		t.Errorf("a chain owing a catalog build beside an update ended %v", err)
+	}
+	if !slices.Contains(record(t).Names(), apply.CatalogBuild) {
+		t.Errorf("the catalog build left the record: %v", record(t).Names())
 	}
 	policy := []apply.Change{{Kind: apply.Setting, Key: "orchestrator.max_running"}}
 	if err := chainApply(t.Context(), cmd, lc, sel, "settings set", policy, false); err != nil {
@@ -121,5 +132,35 @@ func TestApplyTakesTheLeaseForAStepTheRunReadsLate(t *testing.T) {
 	_, errOut, err := executeStdin(t, "", "apply", "--json")
 	if err == nil || !strings.Contains(ErrorText(err), "builder-7 (pid 4211) holds the update lease") {
 		t.Fatalf("apply ran a late converge step beside an update: %v\n%s", err, errOut)
+	}
+}
+
+// TestAnAgentsManagedRefreshTakesTheLease: an agent's refresh is gated by the
+// refresh's own read, so it takes the lease at the door like a person's.
+func TestAnAgentsManagedRefreshTakesTheLease(t *testing.T) {
+	r, _ := applyWorld(t)
+	t.Setenv(agentMarkers[0], "1")
+	otherMachine(t, r, heldBy)
+	e := rigEngine(t, r, &initOptions{yes: true})
+	e.r.refresh = &refreshManaged{}
+	if unlock, err := e.r.lockRefreshDoor(t.Context(), e.lc, refreshOptions{}); err == nil {
+		unlock()
+		t.Fatal("an agent's managed refresh took its locks beside another machine's update")
+	}
+}
+
+// TestImageRefreshNamesItselfAsTheLeaseHolder: `project lease` shows the
+// command that holds the lease, not the door's default name.
+func TestImageRefreshNamesItselfAsTheLeaseHolder(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	e := rigEngine(t, r, &initOptions{yes: true})
+	unlock, err := e.r.lockRefreshDoor(t.Context(), e.lc, refreshOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	if h, _, ok := leaseOf(t, r); !ok || h.Command != "fugaro image refresh" {
+		t.Errorf("the lease holder is %+v (there=%v)", h, ok)
 	}
 }

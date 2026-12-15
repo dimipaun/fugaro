@@ -838,6 +838,9 @@ type initRun struct {
 	// and a coding agent's session whose managed gate is shut — and a nil
 	// lease is what tells the guard (leaseHeld) that it has nothing to check.
 	lease *infra.UpdateLease
+	// leaseCommand names the lease's holder where the door's own name is not the
+	// command (image refresh runs as no door of its own).
+	leaseCommand string
 	// gcpProject is the GCP project ID every Google call uses;
 	// projectName is the project's name, shown and typed to confirm; region is
 	// the region its Cloud Run jobs live in, which is what the in-flight read
@@ -1520,7 +1523,9 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 	if r.lease != nil || r.o.printVars {
 		return nil
 	}
-	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
+	// An agent's refresh has no stage loop to ask again, and its gate is the
+	// refresh's own (r.refresh), so it takes the lease at the door or never.
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() && r.refresh == nil {
 		return nil
 	}
 	c, err := newInitClients(ctx, lc)
@@ -1528,7 +1533,7 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 		r.warn(fmt.Sprintf("no update lease (%v); a second update of this project would not wait", err))
 		return nil
 	}
-	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: r.o.doorProgram()}
+	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: cmp.Or(r.leaseCommand, r.o.doorProgram())}
 	wait := updateLeaseWait
 	wait.Wait = r.o.wait
 	lease, err := infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc)), lc.GCPProject, holder, wait, r.updateWaitLine)
