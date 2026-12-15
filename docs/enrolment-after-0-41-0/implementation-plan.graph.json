@@ -57,24 +57,6 @@
    }
   },
   {
-   "id": "T4",
-   "title": "every Claude account serves every repository the project admits",
-   "run": null,
-   "version": null,
-   "tier": "medium",
-   "size": 2,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/config/claude_accounts.go",
-     "internal/projectpolicy/accounts_own.go",
-     "internal/cli/project_status.go",
-     "internal/projectpolicy/accounts_open_test.go",
-     "internal/cli/accounts_open_test.go"
-    ]
-   }
-  },
-  {
    "id": "T5",
    "title": "a job for the default entry and every repo_images entry",
    "run": null,
@@ -127,7 +109,7 @@
   },
   {
    "id": "T8",
-   "title": "the credentials service's shared rows stop carrying the profile's list",
+   "title": "the credentials service's shared rows become provider-wide",
    "run": null,
    "version": null,
    "tier": "small",
@@ -140,48 +122,9 @@
      "internal/credsvc/review_shared_admission_test.go"
     ]
    }
-  },
-  {
-   "id": "T9",
-   "title": "account lists leave the commands and the config",
-   "run": null,
-   "version": null,
-   "tier": "medium",
-   "size": 2,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/cli/accounts_allow.go",
-     "internal/cli/accounts_add.go",
-     "internal/cli/update_*.go",
-     "internal/cli/accounts_lists_gone_test.go",
-     "docs/project-claude-accounts.md",
-     "website/content/cli-reference.md"
-    ]
-   }
   }
  ],
  "edges": [
-  {
-   "task": "T3",
-   "needs": "T4",
-   "reason": "behaviour: without T4 an account with an empty list drops out of the block and update stalls"
-  },
-  {
-   "task": "T9",
-   "needs": "T4",
-   "reason": "behaviour: the list must already be ignored before update removes it"
-  },
-  {
-   "task": "T9",
-   "needs": "T2",
-   "reason": "both write website/content/cli-reference.md"
-  },
-  {
-   "task": "T6",
-   "needs": "T4",
-   "reason": "both write internal/cli/project_status.go"
-  },
   {
    "task": "T7",
    "needs": "T5",
