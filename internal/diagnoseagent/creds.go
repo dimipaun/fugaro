@@ -156,8 +156,8 @@ func (h Handle) Account() string { return h.account }
 // still works when the cloud is what is broken — rather than the project's
 // account read out of Secret Manager. The two are sent to a provider under
 // different terms (F6): the person's own credential is theirs, while the
-// project's account is used only because its allow_data_to covers this
-// repository (D1601).
+// project's account is used only because the project's allow_repos admits this
+// repository.
 func (h Handle) Own() bool { return h.own }
 
 // Local reports whether the credential is the machine's own claude login
@@ -207,11 +207,11 @@ func LocalHandle() Handle { return Handle{own: true, local: true} }
 type Accounts struct {
 	// Repo is this checkout's repository, owner/name. It is empty outside a
 	// checkout, and the project's account is then refused rather than read:
-	// allow_data_to is a per-repository list, and a command that has no
-	// repository has nothing to check the project's token against (F22).
+	// A command that has no repository has nothing to check the project's
+	// token against (F22).
 	Repo string
-	// Block is claude_accounts: each name's own allow_data_to decides which
-	// repositories may use its token (config.AllowedClaudeAccounts).
+	// Block is claude_accounts, the accounts the project declares
+	// (config.AllowedClaudeAccounts).
 	Block map[string]config.ClaudeAccount
 	// Default is default_claude_account: the account every stage of a run uses
 	// when its own choice names none.
@@ -343,8 +343,7 @@ func Resolve(env []string, accounts Accounts, read SecretReader) (Handle, error)
 		// The project's own Anthropic key is one credential of the project and
 		// belongs to no account of the configuration, which is why nothing
 		// below this line is read on this path: the account choice, the
-		// repository guard and the account's own allow_data_to are all about
-		// an account. Which repositories the key may serve is the source's own
+		// repository guard are all about an account. Which repositories the key may serve is the source's own
 		// admit list, and it is read where the source is chosen: a key that
 		// does not admit this repository is skipped by diagnosisSource, exactly
 		// as the service's walk skips it (D3182), so a source that reaches this
@@ -357,8 +356,7 @@ func Resolve(env []string, accounts Accounts, read SecretReader) (Handle, error)
 	name, key := accounts.choice()
 	secret := config.ClaudeAccountSecret(name)
 	// F22: the gate below is per repository, and a failed command may have run
-	// outside one. There is then nothing to check the account's allow_data_to
-	// against, and a token with no repository in hand is refused rather than
+	// outside one. There is then nothing to check the account against, and a token with no repository in hand is refused rather than
 	// read — the refusal naming the account the command would have used and
 	// the key that chose it, so the person can tell what is being held back.
 	//
@@ -370,7 +368,7 @@ func Resolve(env []string, accounts Accounts, read SecretReader) (Handle, error)
 	// closed as a whole, and the test's third case is the one that catches its
 	// removal.
 	if accounts.Repo == "" {
-		return Handle{}, fmt.Errorf("the project's Claude account cannot be used here: it would be %s, and this command is not running in a repository — an account's allow_data_to is a per-repository list, and with no repository in hand there is nothing to check the project's token against, so it is refused rather than guessed. Run this from a checkout of the repository, or set %s (or %s) in this environment to diagnose on your own credential, which needs no repository",
+		return Handle{}, fmt.Errorf("the project's Claude account cannot be used here: it would be %s, and this command is not running in a repository — with no repository in hand there is nothing to check the project's token against. Run this from a checkout, or set %s (or %s) to diagnose on your own credential",
 			accountPhrase(name, key), ownCredentialEnv[0], ownCredentialEnv[1])
 	}
 	// D1601's gate, and the ordering is the point: it is asked before the
@@ -383,15 +381,14 @@ func Resolve(env []string, accounts Accounts, read SecretReader) (Handle, error)
 	// That list admits "default" for every repository, and it is right to: the
 	// unsuffixed claude-oauth-token is the repository's own credential, which is
 	// what config.DefaultClaudeAccount means, and a run chooses it without an
-	// allow_data_to entry existing for it (the guard above is what keeps this
+	// list entry existing for it (the guard above is what keeps this
 	// account out of a command that has no repository at all). A diagnosis that
 	// were stricter here than the launcher would refuse to explain a run whose
 	// own account is the one it cannot resolve.
 	if !slices.Contains(config.AllowedClaudeAccounts(accounts.Block, accounts.Repo), name) {
-		return Handle{}, fmt.Errorf("the Claude account %s may not be used for %s: claude_accounts.%s.allow_data_to %s, and that list decides which repositories may have their code, logs and configuration sent to the account's token. Add %s to it in the project config, choose an account that lists it, or set %s (or %s) in this environment to diagnose on your own credential",
+		return Handle{}, fmt.Errorf("the Claude account %s may not be used for %s: it is not declared in claude_accounts; choose another account, or set %s (or %s) to diagnose on your own credential",
 			pluginwire.Printable(name), pluginwire.Printable(accounts.Repo),
-			pluginwire.Printable(name), allowPhrase(accounts.Block[name]),
-			pluginwire.Printable(accounts.Repo), ownCredentialEnv[0], ownCredentialEnv[1])
+			ownCredentialEnv[0], ownCredentialEnv[1])
 	}
 	if read == nil {
 		return Handle{}, noCredentials(name, secret, fmt.Sprintf("this command has no project config selected, so there is no project's %s to read", secret))
@@ -596,18 +593,4 @@ func accountPhrase(name, key string) string {
 		return fmt.Sprintf("%s, the account a run uses when no key chooses one", pluginwire.Printable(name))
 	}
 	return fmt.Sprintf("%s, the account %s chooses", pluginwire.Printable(name), pluginwire.Printable(key))
-}
-
-// allowPhrase is an account's allow_data_to as a refusal names it, so the
-// person can see which repositories the account was configured for rather than
-// only that this one was not among them.
-func allowPhrase(a config.ClaudeAccount) string {
-	if len(a.AllowDataTo) == 0 {
-		return "is empty, so the account may be used for no repository at all"
-	}
-	printed := make([]string, 0, len(a.AllowDataTo))
-	for _, repo := range a.AllowDataTo {
-		printed = append(printed, pluginwire.Printable(repo))
-	}
-	return "lists " + strings.Join(printed, ", ")
 }

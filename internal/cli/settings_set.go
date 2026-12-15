@@ -563,7 +563,7 @@ Three classes a coding agent's session may not write, and they are the whole of
 what is refused it: a key that raises a budget — a ceiling key (budget.*,
 governance.*, the agent caps agent.max_budget_usd and agent.max_run_tokens with
 the layer's own spellings) loosened, or one of them removed so the layer below
-decides again — a key that widens an account's allow_data_to, and a write that
+decides again — a key that widens a secret's allow_data_to, and a write that
 puts more of the project's runs into the A/B sampling (ab.rate and
 ab.max_pairs_per_day raised, a challenger added). The refusal names the key and
 nothing is written (D1552, D3425 as amended). Your own terminal writes any of
@@ -2680,7 +2680,7 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 //
 // Two directions here, and a third beside them: it RAISES A BUDGET, or it
 // WIDENS allow_data_to. A budget is what stops a run, and allow_data_to is which
-// repository's prompt an account's credential may be sent with — a session that
+// repositories a secret may reach — a session that
 // moves either spends or discloses on the owner's behalf. The third is a
 // follow-up trust widening at the local or repo layer (D4031), which needs the
 // document and the published node and so is settingsFollowupAgentRefusal's,
@@ -2710,7 +2710,7 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 // where the key is what an owner months later is looking for.
 func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) string {
 	if settingsAllowDataToKey(key) {
-		return fmt.Sprintf("refusing %s: this widens allow_data_to, which decides the repositories an account's credential may reach", safetext.Field(key))
+		return fmt.Sprintf("refusing %s: this widens allow_data_to, which decides the repositories a secret may reach", safetext.Field(key))
 	}
 	if !settingsCeilingKey(key) && !settingsEscalationCostKey(key) {
 		return ""

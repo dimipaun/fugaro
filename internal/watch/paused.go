@@ -1,6 +1,9 @@
 package watch
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // The pause a suspended run is in (contract-pause, R15): the instant its
 // resume is due at, and the run that resumed it.
@@ -124,4 +127,13 @@ func MergePaused(v View, p Pauses) View {
 		}
 	}
 	return v
+}
+
+// overdueLine names a paused row whose resume is due and that nothing resumed,
+// with the command that resumes it; "" for any other row. watch only reads.
+func overdueLine(f RunRow, now time.Time, ending, warn string) string {
+	if !f.Paused || f.ResumedBy != "" || f.ResumeAt <= 0 || now.IsZero() || now.UnixMilli() < f.ResumeAt {
+		return ""
+	}
+	return fmt.Sprintf("%s %s is past its resume time: run `fugaro resume %s`", warn, ending, ending)
 }

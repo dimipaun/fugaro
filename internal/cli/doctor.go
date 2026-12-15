@@ -1831,8 +1831,8 @@ func doctorSecretScopeChecks(facts doctorRepoSecrets, listed []secretEntry, proj
 // rule no longer lists could read through it. Terraform gives that account no
 // secret grant (roots/installation/main.tf, TestSharedAccountHasNoGrants), so a
 // grant on it is one Fugaro never creates, and every run of every repository
-// goes out on it: removing a repository from project_secrets, from a
-// provider's allow_data_to or from an account's leaves it able to read the
+// goes out on it: removing a repository from project_secrets or from
+// the project's allow_repos leaves it able to read the
 // container through that one account.
 //
 // A warning, never red (SF9): the repositories named are the exposure, and the
@@ -1946,16 +1946,15 @@ func doctorAccountsAdd(account, profile string) string {
 //
 // Both listings are read because D2 (plan Task 2.1) made the project copy
 // the default store for exactly these names: a named account's token is
-// project-wide-eligible when its own allow_data_to lists repositories, which
-// is the case every account here is in. Reading only the repository's own
+// project-wide-eligible, which is the case every account here is in. Reading only the repository's own
 // containers made doctor call a token stored once for the project missing,
 // and its Fix -- `secrets set <secret> --repo <repo>` -- then stored a
 // repository copy that won over the project copy, the footgun the
 // project-secret checks already name. A missing token's Fix is
 // therefore `fugaro accounts add <name>` (spec accounts-add §8), the one
 // command that declares the account, stores its token where D2's default
-// puts it -- the project copy, reaching exactly the repositories the
-// account's allow_data_to lists -- and converges the installation. It is
+// puts it -- the project copy, reaching the repositories the project's
+// allow_repos admits -- and converges the installation. It is
 // spelled by doctorAccountsAdd, which is where the two flags that keep the
 // command to exactly that are argued.
 //
@@ -2922,11 +2921,10 @@ const routingCacheMarkersUndetermined = "whether a routed Claude senior's cost i
 
 // routingUnresolvedNoRepo is why the resolution is unresolved when the machine's
 // config names no repository: the routes a run resolves the switch over are per
-// repository (the providers whose allow_data_to admits it), so with no
-// repository named there is no set of routes to resolve over — and a resolution
+// repository, so with no repository named there is no set of routes to resolve over — and a resolution
 // doctor did not resolve is not printed as one, which is the resolver's own
 // rule (config.RoutingClaudeFor).
-const routingUnresolvedNoRepo = "this machine's project config names no repository, and the routes a run resolves the switch over are the ones that repository is allowed to send code to (allow_data_to); run 'fugaro update' in the repository's checkout to record it here"
+const routingUnresolvedNoRepo = "this machine's project config names no repository, so doctor cannot resolve the switch; run `fugaro update` in a repository's checkout"
 
 // doctorRoutingChecks are doctor's two routing checks (plan task 1b.3 step 2).
 //
@@ -2935,12 +2933,12 @@ const routingUnresolvedNoRepo = "this machine's project config names no reposito
 // names, resolved over the routes a run of that repository carries — the same
 // resolver as a run (config.RoutingClaudeFor) and the same table. Doctor first
 // resolved over the node's whole providers block, and that is a route a run may
-// not have: a provider entry that does not list the repository in
-// allow_data_to is not in FUGARO_MODEL_PROVIDERS at all, so that run halts with
+// not have: a provider entry the machine's config lacks is
+// not in FUGARO_MODEL_PROVIDERS, so that run halts with
 // "the project's routing switch is not usable" while doctor called the route
 // resolved — false confidence in the one command an operator runs to find out
-// why a run stopped. It resolves over this machine's providers, filtered by
-// allow_data_to for the repository (runner.ProvidersFor, what
+// why a run stopped. It resolves over this machine's providers
+// (runner.ProvidersFor, what
 // runner.ProvidersEnv writes into the job's environment), with the project
 // layer's claude_models claims merged in for the repository the machine's
 // checkout resolved them for (doctorRoutingLayer) — the merge a run makes
@@ -2979,8 +2977,8 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 		c = p.Routing.Claude
 	}
 	// The repositories this machine's config names, in the spelling a run
-	// passes and allow_data_to is written in — owner/name (infra.Inputs.Repo)
-	// — not the canonical provider/owner/name the allow-list is written in
+	// passes — owner/name (infra.Inputs.Repo) — not the canonical
+	// provider/owner/name the allow-list is written in
 	// (doctorCanonicalRepos). Two questions, two spellings: a check that
 	// swapped them would resolve over a table no run has.
 	repos := slices.Sorted(maps.Keys(lc.Repos))
@@ -3042,7 +3040,7 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 	}
 	for _, repo := range repos {
 		// The routes a run of this repository carries: this machine's
-		// providers, filtered by allow_data_to, with the project layer's
+		// providers, with the project layer's
 		// claude_models merged in when this machine read them for this very
 		// repository (doctorRoutingLayer).
 		providers := doctorRoutes(lc, repo, layer.claimsFor(repo))
@@ -3050,8 +3048,8 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 			route, sent, ok := config.RoutingClaudeFor(c, m, providers)
 			switch {
 			case !ok:
-				base := fmt.Sprintf("%s: %s -> unresolved: the switch names it and none of the routes a run of this repository carries claims it with allow_data_to written", repo, m)
-				tail := fmt.Sprintf(" — check the entry's models list, and that its allow_data_to admits %s", repo)
+				base := fmt.Sprintf("%s: %s -> unresolved: the switch names it and no route a run of this repository carries claims it", repo, m)
+				tail := " — check the entry's models list"
 				switch reach {
 				case routingAlways:
 					lines = append(lines, base+"; a run of this repository halts at it (the project's routing switch is not usable)"+tail+layer.unknownFor(repo))
@@ -3084,7 +3082,7 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 	if routed {
 		markers = routingCacheMarkersUnmeasured
 	}
-	routes := "the config's providers, filtered by allow_data_to"
+	routes := "the config's providers"
 	if layer.Claims != nil {
 		routes += ", with the project layer's claude_models this machine's checkout resolved merged in"
 	}
@@ -3164,7 +3162,7 @@ func doctorRoutingLayerOf(ctx context.Context, rf *resolvedFile) doctorRoutingLa
 }
 
 // doctorRoutes are the routes a run of repo carries: this machine's providers
-// filtered by allow_data_to for it (runner.ProvidersFor, what
+// (runner.ProvidersFor, what
 // runner.ProvidersEnv writes into the job's FUGARO_MODEL_PROVIDERS), with the
 // project layer's claims merged in exactly as runner.resolveConfig merges them
 // — config.ClaimsOnRoutes first (a claim naming a route this repository does

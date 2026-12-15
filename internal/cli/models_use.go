@@ -50,9 +50,8 @@ func newModelsUseCmd() *cobra.Command {
 			"serve, is written as provider=anthropic/<id> at --layer project alone.\n\n" +
 			"A switch is judged the way a launch judges it: where the project's routing table\n" +
 			"governs the repository it must route the model to a source the repository may\n" +
-			"use, a route of the project config must claim the model and its allow_data_to\n" +
-			"must name the repository (every repository the project onboards, for a\n" +
-			"project-layer write), the model must be priced, and budget.allowed_models must\n" +
+			"use, a route of the project config must claim the model, the model must be\n" +
+			"priced, and budget.allowed_models must\n" +
 			"admit it. A failure is a refusal with nothing written, and the message names\n" +
 			"the `fugaro routing set` or `fugaro models add` that would fix a missing entry,\n" +
 			"claim or price.\n\n" +
@@ -557,7 +556,7 @@ func modelsUseClaimCheck(lc *localcfg.Config, value string) error {
 		if len(names) > 0 {
 			instead = "this project defines " + strings.Join(names, ", ")
 		}
-		return userErr("claude_models.%s: the route %s is not defined here — %s. No command creates a route: providers.%s is a hand edit of the project config (base_url, auth, secret and allow_data_to are the owner's), and `fugaro models add` adds a model to a route that exists and refuses a Claude ID (D785); open the route by hand and run this again; nothing was written",
+		return userErr("claude_models.%s: the route %s is not defined here — %s. No command creates a route: providers.%s is a hand edit of the project config (base_url, auth and secret are the owner's), and `fugaro models add` adds a model to a route that exists and refuses a Claude ID (D785); open the route by hand and run this again; nothing was written",
 			config.CodeSpan(provider), config.CodeSpan(provider), instead, provider)
 	}
 	if msg := config.CheckClaudeClaim(entry); msg != "" {

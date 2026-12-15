@@ -824,8 +824,8 @@ func (p *copyPlan) holdHome(ctx context.Context, e *initEngine, pair keyCopy, id
 // The read is over containers; the COMPARISON is over values in memory and
 // never printed, and a value that cannot be decided (a tie) writes and deletes
 // nothing (F17). A repository entry is never deleted when the project entry
-// does not serve its repository: for a provider that is the config's own
-// allow_data_to (the same predicate the route gates on, F14(2)), and for the
+// does not serve its repository: for a provider that is the config declaring it
+// (the same predicate the route gates on, F14(2)), and for the
 // Anthropic half it is the cascade's own ownKeyBeforeTheProjects /
 // ProjectSecretReaches pair, so a repository whose own key is the last one that
 // serves it keeps it (T1, M3).
@@ -1160,7 +1160,7 @@ func (p *copyPlan) convergeRepository(row copyRow, proj projectDecision, held *c
 	// The repository holds no value of its own, or one equal to the project's.
 	// Before anything is collapsed, the project entry must SERVE this
 	// repository: the provider half's predicate is the route's own —
-	// providers.<p>.allow_data_to (AllowsData, F14(2)) — and a repository the
+	// the provider is declared (AllowsData, F14(2)) — and a repository the
 	// route refuses before it reads the bundle is one whose own entry is the
 	// last record of it, so an equal entry there is kept and named rather than
 	// deleted (T1, M3).
@@ -1168,7 +1168,7 @@ func (p *copyPlan) convergeRepository(row copyRow, proj projectDecision, held *c
 		if _, found := p.heldEntryValue(row.pair.entry); !found {
 			return copyAbsent, fmt.Sprintf("the project entry %s does not serve %s and the repository holds no entry of its own", projectEntryName(row.pair.credential), pluginwire.Printable(row.pair.repo))
 		}
-		return copyUnchanged, fmt.Sprintf("the entry holds this repository's own value, and the project entry %s does not serve %s (providers.%s.allow_data_to), so the entry is the last one that does", projectEntryName(row.pair.credential), pluginwire.Printable(row.pair.repo), pluginwire.Printable(row.pair.credential))
+		return copyUnchanged, fmt.Sprintf("the entry holds this repository's own value, and the project entry %s does not serve %s (providers.%s is not declared), so the entry is the last one that does", projectEntryName(row.pair.credential), pluginwire.Printable(row.pair.repo), pluginwire.Printable(row.pair.credential))
 	}
 	// The project entry serves it, so the repository's own entry is redundant
 	// and is collapsed — but only where one is there to delete. With none
@@ -1192,7 +1192,7 @@ func (p *copyPlan) convergeRepository(row copyRow, proj projectDecision, held *c
 }
 
 // providerServesRepo is the route's own predicate read for one pair (F14(2),
-// T1, M3): whether providers.<credential>.allow_data_to admits the pair's
+// T1, M3): whether providers.<credential> is declared for the pair's
 // repository, which is the same predicate the route refuses a provider call
 // with before it reads the bundle. It is the provider half's half of the
 // last-serving-entry proof; the Anthropic half is convergeOwnKey's own

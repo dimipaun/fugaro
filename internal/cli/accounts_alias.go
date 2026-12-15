@@ -38,9 +38,8 @@ keys may hold instead of an account.
 
 A key that names an alias — default_claude_account, and each
 stages.<stage>.claude_account — keeps the alias as written, and whoever reads it
-resolves the alias before it asks anything else, the account's own
-allow_data_to included. So moving every stage that names one is one edit here,
-and an alias never reaches the policy node, a task, a run record or a job
+resolves the alias before it asks anything else. So moving every stage that
+names one is one edit here, and an alias never reaches the policy node, a task, a run record or a job
 image under its own name.
 
 The block is the owner's own and is never published (D2090): it is stated in
