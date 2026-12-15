@@ -320,7 +320,6 @@ func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string
 	if !ok {
 		return nil
 	}
-	intro := fmt.Sprintf("the %s stage is %q in the published policy and this run was launched with %q: a repoint moves new launches only (D2094), so this run keeps the account its launch resolved, and it may keep it only where the node still admits this repository to that account", stage, node, own)
 	kind, _ := r.runKind()
 	canonical := ""
 	if kind != "" {
@@ -330,12 +329,12 @@ func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string
 		}
 	}
 	if canonical == "" {
-		return fmt.Errorf("%s, and this run's repository (%s) cannot be named the way the published policy writes repositories, so the node's accounts.%s.allow_data_to cannot be applied to it. The run stops here rather than keeping the stage on an account whose admission the node does state and this run cannot read — the halt checkProjectJobAccount makes when it cannot name a project job's repository either", intro, r.spec.Repo, own)
+		return fmt.Errorf("stage %s keeps account %q, but %s cannot be named for the project's allow_repos; the run stops", stage, own, r.spec.Repo)
 	}
 	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 		return nil
 	}
-	return fmt.Errorf("%s: accounts.%s.allow_data_to is %s, and %s is not one of them. The run stops rather than serving the stage as an account this run was not launched with (%q), whose token no job this run is in mounts, or with a token the node does not admit for this repository", intro, own, strings.Join(acct.Reach(), ", "), canonical, node)
+	return fmt.Errorf("stage %s keeps account %q, but the project's allow_repos does not admit %s; the run stops", stage, own, canonical)
 }
 
 // mixedDefaultAccount is rung 4's account for a stage: the project's
