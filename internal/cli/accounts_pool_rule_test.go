@@ -39,7 +39,7 @@ func TestAccountsAddPoolHoldsTheAccountAlone(t *testing.T) {
 	ownerAtTheTerminal(t)
 
 	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a",
-		"--repos", "acme/app", "--type", "claude-oauth", "--pool", "paid")
+		"--type", "claude-oauth", "--pool", "paid")
 	if err != nil {
 		t.Fatalf("accounts add --pool: %v\n%s", err, out)
 	}
@@ -89,7 +89,7 @@ func TestAccountsAddDefaultsToAPoolOfOneNamedAfterTheAccount(t *testing.T) {
 			ownerAtTheTerminal(t)
 
 			out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", tc.account,
-				"--repos", "acme/app", "--type", tc.typ)
+				"--type", tc.typ)
 			if err != nil {
 				t.Fatalf("accounts add --type %s: %v\n%s", tc.typ, err, out)
 			}
@@ -120,7 +120,7 @@ func TestAccountsAddDefaultsToAPoolOfOneNamedAfterTheAccount(t *testing.T) {
 			// makes the same edit.
 			explicit := accountsAddFixture(t, accountsAddLocal)
 			if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", tc.account,
-				"--repos", "acme/app", "--type", tc.typ, "--pool", tc.account); err != nil {
+				"--type", tc.typ, "--pool", tc.account); err != nil {
 				t.Fatalf("accounts add --pool %s: %v", tc.account, err)
 			}
 			other, err := localcfg.Parse([]byte(readFileString(t, explicit)))
@@ -143,7 +143,7 @@ func TestAccountsAddPoolJoinsOneThatExists(t *testing.T) {
 	ownerAtTheTerminal(t)
 
 	if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "oauth-two",
-		"--repos", "acme/app", "--type", "claude-oauth", "--pool", "claude"); err != nil {
+		"--type", "claude-oauth", "--pool", "claude"); err != nil {
 		t.Fatalf("accounts add --pool on an existing pool: %v", err)
 	}
 	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
@@ -175,15 +175,15 @@ func TestAccountsAddPoolRefusesWhatAPoolMayNotHold(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		{"a key credential", accountsAddLocal, []string{"team-a", "--repos", "acme/app", "--type", "anthropic", "--pool", "paid"}, "a pool walks subscription tokens"},
+		{"a key credential", accountsAddLocal, []string{"team-a", "--type", "anthropic", "--pool", "paid"}, "a pool walks subscription tokens"},
 		// The name is another account's credential, so a pool of it would walk
 		// that credential and this one: the shared name means two things and
 		// the loader refuses it (config.ValidatePools).
-		{"a name another credential holds", accountsPoolTypedLocalSameType, []string{"team-a", "--repos", "owner/repo-a", "--type", "claude-oauth", "--pool", "key-one"}, "would walk more than that credential alone"},
+		{"a name another credential holds", accountsPoolTypedLocalSameType, []string{"team-a", "--type", "claude-oauth", "--pool", "key-one"}, "would walk more than that credential alone"},
 		// No type at all is a third state, and the refusal may not read as one
 		// with a blank where the type goes: nothing is declared for the pool to
 		// walk, and the sentence names the flag that leaves it that way.
-		{"no type at all", accountsAddLocal, []string{"team-a", "--repos", "acme/app", "--pool", "paid"}, "team-a declares none"},
+		{"no type at all", accountsAddLocal, []string{"team-a", "--pool", "paid"}, "team-a declares none"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := accountsAddFixture(t, tc.local)
@@ -217,7 +217,7 @@ func TestAccountsAddPoolClearsTheRemovalRecord(t *testing.T) {
 	ownerAtTheTerminal(t)
 
 	if _, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a",
-		"--repos", "acme/app", "--type", "claude-oauth", "--pool", "paid"); err != nil {
+		"--type", "claude-oauth", "--pool", "paid"); err != nil {
 		t.Fatalf("accounts add --pool: %v", err)
 	}
 	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
@@ -688,7 +688,7 @@ func TestAccountsAddReplacingATokenLeavesPoolsAlone(t *testing.T) {
 	ownerAtTheTerminal(t)
 
 	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy",
-		"--repos", "acme/app", "--type", "claude-oauth")
+		"--type", "claude-oauth")
 	if err != nil {
 		t.Fatalf("accounts add (a replace): %v\n%s", err, out)
 	}
@@ -711,7 +711,7 @@ func TestAccountsAddExplicitPoolStillWritesOnAReplace(t *testing.T) {
 	ownerAtTheTerminal(t)
 
 	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy",
-		"--repos", "acme/app", "--type", "claude-oauth", "--pool", "paid"); err != nil {
+		"--type", "claude-oauth", "--pool", "paid"); err != nil {
 		t.Fatalf("accounts add --pool (a replace): %v\n%s", err, out)
 	}
 	lc, err := localcfg.Parse([]byte(readFileString(t, path)))

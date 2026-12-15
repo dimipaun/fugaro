@@ -45,7 +45,7 @@ import (
 // a real one.
 func TestAccountsRmRefusesWhileAProfileListsIt(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	before, err := os.ReadFile(r.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestAccountsRmRefusesWhileAProfileListsIt(t *testing.T) {
 // left is the file a person would have written by hand.
 func TestAccountsRmRemovesTheDeclarationAndTheProfileEntry(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 
 	out := r.rm(t, "team-a", "--profile", "standard")
 
@@ -249,11 +249,11 @@ func TestAccountsRmRemovesTheDefinitionAndItsAllowListEntry(t *testing.T) {
 	if file := readFileString(t, r.cfg); strings.Contains(file, "claude_accounts") {
 		t.Errorf("the file keeps a claude_accounts block no account is defined in:\n%s", file)
 	}
-	if !strings.Contains(out, "remove claude_accounts.team-a (its allow_data_to was [owner/repo-a])") {
-		t.Errorf("the sentence does not name the allow_data_to entry it takes away:\n%s", out)
+	if !strings.Contains(out, "remove claude_accounts.team-a") {
+		t.Errorf("the sentence does not name the entry it takes away:\n%s", out)
 	}
-	if got := accountsAddRow(t, out, "account"); !strings.Contains(got, "claude_accounts.team-a removed, its allow_data_to was [owner/repo-a]") {
-		t.Errorf("the block's account line reads %q, want the allow list it removed named", got)
+	if got := accountsAddRow(t, out, "account"); !strings.Contains(got, "claude_accounts.team-a removed") || strings.Contains(got, "allow_data_to") {
+		t.Errorf("the block's account line reads %q, want the entry removed and no list named", got)
 	}
 	// The credential behind the entry is addressed in the same run: an
 	// allow-list entry outliving its account is the state D1172's alternative
@@ -343,7 +343,7 @@ pools:
 // keep out of a file (accounts_add.go).
 func TestAccountsRmTakesTheTypedEntryWithTheAccount(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a", "--type", "claude-oauth")
+	r.add(t, "team-a", "--type", "claude-oauth")
 	lc := r.addLocal(t)
 	assertPoolMemberAdmitted(t, lc, "team-a", true)
 
@@ -519,7 +519,7 @@ func assertPoolMemberAdmitted(t *testing.T, lc *localcfg.Config, name string, wa
 // installation composes no job for it.
 func TestAccountsRmDeletesTheSecretAndConverges(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 	if r.sm.Latest(id) == nil {
 		t.Fatalf("the fixture's secret %s holds no value, so the delete has nothing to take away", id)
@@ -572,8 +572,8 @@ func TestAccountsRmDeletesTheSecretAndConverges(t *testing.T) {
 // this asserts.
 func TestAccountsRmLeavesAnotherAccountsSecretAlone(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
-	r.add(t, "team-b", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
+	r.add(t, "team-b")
 	aID := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 	bID := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-b"))
 	bValue := r.sm.Latest(bID)
@@ -622,7 +622,7 @@ func TestAccountsRmLeavesAnotherAccountsSecretAlone(t *testing.T) {
 // every comment of the file it read.
 func TestAccountsRmKeepsTheOtherRepositoriesComments(t *testing.T) {
 	r := newAddRigWith(t, accountsAddLocal)
-	r.add(t, "team-a", "--repos", "acme/app")
+	r.add(t, "team-a")
 
 	out := r.rm(t, "team-a", "--profile", "standard")
 	for _, line := range strings.Split(out, "\n") {
@@ -738,7 +738,7 @@ repos:
 // run, no terminal and no --yes, that used to stop at the question.
 func TestAccountsRmSaysTheTokenIsNotRevokedAtTheProvider(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
 	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
@@ -766,7 +766,7 @@ func TestAccountsRmSaysTheTokenIsNotRevokedAtTheProvider(t *testing.T) {
 // the one that used to be refused for want of an answer.
 func TestAccountsRmAsksNothing(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
 	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
@@ -936,7 +936,7 @@ func TestAccountsRmRefusesAnAgentSession(t *testing.T) {
 // hermetically.
 func TestAccountsRmPutsTheConfigBackWhenTheDeleteFails(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 	accountsRmRefuseSecrets(t, r.cfg)
 	before, err := os.ReadFile(r.cfg)
@@ -1026,7 +1026,7 @@ func TestAccountsRmTakesTheNameOutOfOneProfileAtATime(t *testing.T) {
 	// project secret that is not this installation's (infra's own discovery), so
 	// the store is the command's own door. The entry the add writes is already
 	// on both profiles, which makes it the rotation it is and nothing else.
-	r.add(t, "team-a", "--repos", "owner/repo-a", "--profile", "standard")
+	r.add(t, "team-a", "--profile", "standard")
 
 	out := r.rm(t, "team-a", "--profile", "ops")
 
@@ -1099,7 +1099,7 @@ func TestAccountsRmRemovesAnAccountWhoseSecretIsAlreadyGone(t *testing.T) {
 // the way to remove the account.
 func TestAccountsRmManagedRefusesTheRemovalInAnAgentSession(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
@@ -1118,7 +1118,7 @@ func TestAccountsRmManagedRefusesTheRemovalInAnAgentSession(t *testing.T) {
 
 func TestAccountsRmNamesItselfOnTheOwnersPath(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 
 	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
 	if err != nil {
@@ -1154,7 +1154,7 @@ func TestAccountsRmNamesItselfOnTheOwnersPath(t *testing.T) {
 // of the commit and would still stop at launch.
 func TestAccountsRmManagedRefusesWhileARepositoryStillNamesIt(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckoutDirty(t, "owner/repo-a", accountsRmRepoYAML, accountsRmRepoYAMLWithoutToken)
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
@@ -1196,7 +1196,7 @@ func TestAccountsRmManagedRefusesWhileARepositoryStillNamesIt(t *testing.T) {
 // about here.
 func TestAccountsRmWarnsAboutARepositoryWithNoCheckoutHere(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
 	out := r.rm(t, "team-a", "--profile", "standard")
@@ -1219,7 +1219,7 @@ func TestAccountsRmWarnsAboutARepositoryWithNoCheckoutHere(t *testing.T) {
 // checkout whose document could not be read gets.
 func TestAccountsRmWarnsAboutACheckoutThatIsGone(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	dir := accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
@@ -1250,7 +1250,7 @@ func TestAccountsRmWarnsAboutACheckoutThatIsGone(t *testing.T) {
 // checkout's file says, and the removal is refused with the referrer named.
 func TestAccountsRmManagedRefusesAnUncommittedBaseBranchSwitch(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckoutDirty(t, "owner/repo-a", accountsRmRepoYAML, accountsRmRepoYAMLBogusBranch)
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
@@ -1293,7 +1293,7 @@ func TestAccountsRmManagedRefusesAnUncommittedBaseBranchSwitch(t *testing.T) {
 // about a commit that may say nothing of the sort.
 func TestAccountsRmWarnsOnlyWhenTheCommitItselfIsUnread(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckoutNoFugaroYAML(t, "owner/repo-a", accountsRmRepoYAML)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
@@ -1319,7 +1319,7 @@ func TestAccountsRmWarnsOnlyWhenTheCommitItselfIsUnread(t *testing.T) {
 // delete while origin/feature still named the account.
 func TestAccountsRmManagedRefusesTheRefALaunchWouldUse(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckoutOnBranch(t, "owner/repo-a", "feature", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
@@ -1363,7 +1363,7 @@ func TestAccountsRmManagedRefusesTheRefALaunchWouldUse(t *testing.T) {
 // one-way delete ran while those runs kept stopping at launch.
 func TestAccountsRmManagedRefusesThePolicyBaseBranch(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmPolicyBaseBranch(t, r, "release")
 	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
 	before := readFileString(t, r.cfg)
@@ -1419,7 +1419,7 @@ func TestAccountsRmManagedRefusesThePolicyBaseBranch(t *testing.T) {
 // names still names the account.
 func TestAccountsRmWarnsWhenThePolicyBaseBranchCannotBeRead(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmBreakPolicyBaseBranch(t, r, "release")
 	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
@@ -1439,7 +1439,7 @@ func TestAccountsRmWarnsWhenThePolicyBaseBranchCannotBeRead(t *testing.T) {
 
 func TestAccountsRmManagedRefusesARefTheSessionMoved(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	dir := accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
 	before := readFileString(t, r.cfg)
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": accountsRmRepoYAMLWithoutToken})
@@ -1512,7 +1512,7 @@ const accountsRmSessionRule = "no read a coding agent's session makes is evidenc
 // origin still naming the account.
 func TestAccountsRmManagedRefusesACheckoutTheSessionMovedAway(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	dir := accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
 	before := readFileString(t, r.cfg)
 	if err := os.Rename(dir, dir+"-moved-aside"); err != nil {
@@ -1532,7 +1532,7 @@ func TestAccountsRmManagedRefusesACheckoutTheSessionMovedAway(t *testing.T) {
 // one-way delete behind it.
 func TestAccountsRmManagedRefusesAMissingCheckoutsRecord(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
 	before := readFileString(t, r.cfg)
 	accountsRmForgetCheckouts(t)
@@ -1552,7 +1552,7 @@ func TestAccountsRmManagedRefusesAMissingCheckoutsRecord(t *testing.T) {
 // is a rule for whichever member the next finding names.
 func TestAccountsRmManagedRefusesARepositoryTheSessionUnenrolled(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
 	accountsRmUnenroll(t, r, "owner/repo-a")
 	before := readFileString(t, r.cfg)
@@ -1576,7 +1576,7 @@ func TestAccountsRmManagedRefusesARepositoryTheSessionUnenrolled(t *testing.T) {
 // and the gate refuses (managed spec §4.1).
 func TestAccountsRmManagedRefusesAnUnreadablePolicyBaseBranch(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmBreakPolicyBaseBranch(t, r, "release")
 	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
 	before := readFileString(t, r.cfg)
@@ -1608,7 +1608,7 @@ func TestAccountsRmManagedRefusesAnUnreadablePolicyBaseBranch(t *testing.T) {
 // and warns the owner, exactly as the base branch's is.
 func TestAccountsRmManagedRefusesABranchItCannotRead(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckoutOnBranch(t, "owner/repo-a", "feature", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAMLUnreadable)
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
@@ -1644,7 +1644,7 @@ func TestAccountsRmManagedRefusesABranchItCannotRead(t *testing.T) {
 // managed spec §4.1: an unresolved value is a refusal and never a pass).
 func TestAccountsRmWarnsAboutACheckoutItCannotRead(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAMLUnreadable)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
@@ -1670,7 +1670,7 @@ func TestAccountsRmWarnsAboutACheckoutItCannotRead(t *testing.T) {
 // the one-way delete while the repository may still name the account.
 func TestAccountsRmManagedRefusesACheckoutItCannotRead(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAMLUnreadable)
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
@@ -1717,7 +1717,7 @@ func TestAccountsRmManagedRefusesACheckoutItCannotRead(t *testing.T) {
 // session is refused on it.
 func TestAccountsRmManagedRefusesAnUnreadableCheckoutsRecord(t *testing.T) {
 	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
 	accountsRmBreakCheckouts(t)
 	before := readFileString(t, r.cfg)
@@ -1764,7 +1764,7 @@ func TestAccountsRmManagedRefusesAnUnreadableCheckoutsRecord(t *testing.T) {
 // would be blocked on state the owner's own edit is not about.
 func TestAccountsRmWarnsWhenTheCheckoutsRecordCannotBeRead(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
 	accountsRmBreakCheckouts(t)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
@@ -2210,7 +2210,7 @@ func accountsRmRefuseSecrets(t *testing.T, cfg string) {
 // GitHub App IDs.
 func TestAccountsRmDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	r := newAddRig(t)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	if deployed := r.projectJobs(t); len(deployed) != 0 {
 		t.Fatalf("the first run composed jobs %v: the installation declares no project job", slices.Sorted(maps.Keys(deployed)))
 	}
@@ -2321,7 +2321,7 @@ crafts:
 func TestAccountsRmRefusesAPoolMember(t *testing.T) {
 	r := providerKeyRig(t, accountsRmKeyPoolLocal)
 	bundleID := bundleFixtureFor(t, r.sm, "aurora", nil)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	if _, key, ok := credsvc.ResolveProviderKey(bundleOf(t, r.sm, bundleID), mustSlug("github", "owner/repo-a"), "team-a"); !ok || key != projectProviderEntry(t, "team-a") {
 		t.Fatalf("the fixture's bundle holds no project entry for team-a, so the refused delete would prove nothing")
 	}
@@ -2355,7 +2355,7 @@ func TestAccountsRmRefusesAPoolMember(t *testing.T) {
 // — is left where it was.
 func TestAccountsRmClearsACraftAccess(t *testing.T) {
 	r := newAddRigWith(t, accountsRmKeyCraftLocal)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 
 	out := r.rm(t, "team-a")
 
@@ -2393,7 +2393,7 @@ func TestAccountsRmClearsACraftAccess(t *testing.T) {
 // container the type decides.
 func TestAccountsRmRemovesTheValueToo(t *testing.T) {
 	r := newAddRigWith(t, accountsRmKeyCraftLocal)
-	r.add(t, "team-a", "--repos", "owner/repo-a")
+	r.add(t, "team-a")
 	id := credentialSecretID("team-a")
 	if r.sm.Latest(id) == nil {
 		t.Fatalf("the fixture's %s holds no value, so the delete has nothing to take away", id)

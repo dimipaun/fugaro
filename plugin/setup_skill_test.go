@@ -377,7 +377,6 @@ func TestSetupSkillLinksMultiModelAndStatesEnforce(t *testing.T) {
 		"per-run cap",
 		"merge it, then run setup, then set the key",
 		"every repository",
-		"`fugaro models provider set --allow-data-to`",
 	} {
 		if !strings.Contains(topic, want) {
 			t.Errorf("decisions.md's `agent.models` topic never says %q: a provider coder needs the guide, the gateway in enforce mode and the ordering before it is picked", want)

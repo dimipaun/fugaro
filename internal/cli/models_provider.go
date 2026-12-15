@@ -20,7 +20,7 @@ import (
 // block, and `models price set`, which writes the leaves of one model_prices
 // entry. The reads stay where they were — `models ls` and `models search` still
 // only read, and the group still runs in a coding agent's session — and what a
-// route, a fee and a price are is the owner's own decision: the four leaves
+// route, a fee and a price are is the owner's own decision: the three leaves
 // D2617 names are refused in that session whatever the gate says.
 //
 // Every write goes the way the rest of the family goes: the selected local
@@ -33,7 +33,7 @@ import (
 // command line that writes a key, and the value is in the file this command
 // wrote.
 
-// modelsProviderSetOptions is one `models provider set`: the eight leaves it
+// modelsProviderSetOptions is one `models provider set`: the seven leaves it
 // can write, each one applied only when its flag was passed.
 type modelsProviderSetOptions struct {
 	kind        string
@@ -43,7 +43,6 @@ type modelsProviderSetOptions struct {
 	pricePolicy string
 	requireZDR  bool
 	routeFeePct float64
-	allowDataTo string
 	layer       string
 }
 
@@ -69,8 +68,7 @@ func newModelsProviderCmd() *cobra.Command {
 		Long: `Write or remove one entry of the project config's providers block.
 
 A route is what a repository's code goes down: its endpoint, the credential it
-is sent with, the repositories whose code may be sent there and the fee added to
-its calls. ` + "`models provider set`" + ` writes the leaves of one entry and
+is sent with and the fee added to its calls. ` + "`models provider set`" + ` writes the leaves of one entry and
 ` + "`models provider rm`" + ` takes one away whole; ` + "`models ls`" + ` shows the
 routes this project has.
 
@@ -102,12 +100,9 @@ func newModelsProviderSetCmd() *cobra.Command {
 			"belongs in Secret Manager (`fugaro secrets set <name>`), and what lands in\n" +
 			"the file is that name. A value that looks like a key is refused, and the\n" +
 			"refusal never repeats it.\n\n" +
-			"--allow-data-to is the whole list of repositories (owner/name, or `*` for\n" +
-			"every repository) whose code may be sent down the route: the names it gives\n" +
-			"replace the ones the file carries.\n\n" +
-			"Four of these leaves widen the route — --base-url, --allow-data-to,\n" +
-			"--require-zdr and --route-fee-pct — so they are the owner's own step and a\n" +
-			"coding agent's session is refused them (D2617).\n\n" +
+			"Three of these leaves widen the route — --base-url, --require-zdr and\n" +
+			"--route-fee-pct — so they are the owner's own step and a coding agent's\n" +
+			"session is refused them (D2617).\n\n" +
 			"`fugaro update` in a repository's own checkout is what puts the\n" +
 			"route in that repository's runs.",
 		Args: cobra.ExactArgs(1),
@@ -121,7 +116,6 @@ func newModelsProviderSetCmd() *cobra.Command {
 	f.StringVar(&o.pricePolicy, "price-policy", "", "which end of the price range is charged: cheapest or highest")
 	f.BoolVar(&o.requireZDR, "require-zdr", true, "price the route at the endpoints that hold no data (a boolean: --require-zdr=false turns it off)")
 	f.Float64Var(&o.routeFeePct, "route-fee-pct", 0, "the percentage added to every charge this route makes (0 is none)")
-	f.StringVar(&o.allowDataTo, "allow-data-to", "", "the repositories whose code may be sent down this route (owner/name, comma-separated; `*` is every repository)")
 	f.StringVar(&o.layer, "layer", "", "the layer to write ("+strings.Join(settingsWriteLayers, ", ")+")")
 	return cmd
 }
@@ -155,7 +149,6 @@ func runModelsProviderSet(cmd *cobra.Command, name string, o *modelsProviderSetO
 		"price_policy":  o.pricePolicy,
 		"require_zdr":   strconv.FormatBool(o.requireZDR),
 		"route_fee_pct": modelsPriceText(o.routeFeePct),
-		"allow_data_to": o.allowDataTo,
 	}
 	next := old
 	// line is the command as this run spells it, which a coding agent's session
@@ -167,7 +160,7 @@ func runModelsProviderSet(cmd *cobra.Command, name string, o *modelsProviderSetO
 		if !cmd.Flags().Changed(leaf.flag) {
 			continue
 		}
-		out, err := modelsProviderSplice(sel.Path, name, leaf.leaf, values[leaf.leaf], next, lc)
+		out, err := modelsProviderSplice(sel.Path, name, leaf.leaf, values[leaf.leaf], next)
 		if err != nil {
 			return err
 		}
@@ -210,21 +203,9 @@ func runModelsProviderSet(cmd *cobra.Command, name string, o *modelsProviderSetO
 }
 
 // modelsProviderSplice is one leaf of `models provider set`, written into the
-// bytes the command is building. The list leaf goes through the same list
-// editor every list write in this program uses (settingsSetList, D1173) because
-// a member of a flow sequence cannot be spliced and an owner's hand may write
-// one: `allow_data_to: [acme/app]` is a list this command can still edit, and
-// the diff shows the style it rewrites.
-func modelsProviderSplice(path, name, leaf, value string, src []byte, lc *localcfg.Config) ([]byte, error) {
-	if leaf != "allow_data_to" {
-		out, err := yamledit.SetScalar(src, []string{"providers", name, leaf}, value)
-		return modelsProviderSpliceResult(path, name, leaf, out, err)
-	}
-	want, err := modelsProviderAllowList(value)
-	if err != nil {
-		return nil, err
-	}
-	out, err := settingsSetList(src, []string{"providers", name, "allow_data_to"}, lc.Providers[name].AllowDataTo, want)
+// bytes the command is building.
+func modelsProviderSplice(path, name, leaf, value string, src []byte) ([]byte, error) {
+	out, err := yamledit.SetScalar(src, []string{"providers", name, leaf}, value)
 	return modelsProviderSpliceResult(path, name, leaf, out, err)
 }
 
@@ -239,26 +220,6 @@ func modelsProviderSpliceResult(path, name, leaf string, out []byte, err error) 
 		return nil, err
 	}
 	return nil, userErr("providers.%s.%s: %v", name, leaf, err)
-}
-
-// modelsProviderAllowList is --allow-data-to as the list the file carries. It
-// is a list and not a scalar, so it is written through the editor's own list
-// operations, and an empty flag is refused rather than written: an
-// allow_data_to with nothing under it is refused by the config itself as
-// ambiguous — it is neither nobody nor every repository — and a route nothing
-// may send code down is the absence of the key by hand, not the empty list.
-func modelsProviderAllowList(value string) ([]string, error) {
-	parts := strings.Split(value, ",")
-	want := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part = strings.TrimSpace(part); part != "" {
-			want = append(want, part)
-		}
-	}
-	if len(want) == 0 {
-		return nil, userErr("--allow-data-to with no repository: an allow_data_to carrying none is refused by the config (it is neither nobody nor every repository). Name at least one repository (owner/name), or `*` for every repository")
-	}
-	return want, nil
 }
 
 // modelsProviderRefuseNew refuses a name the config does not carry: this
@@ -292,15 +253,14 @@ func modelsProviderSecretRef(name string) error {
 	return nil
 }
 
-// modelsProviderWidening is the four leaves D2617 names, each with the sentence
+// modelsProviderWidening is the three leaves D2617 names, each with the sentence
 // saying what it decides. The list is the whole of the rule and not a direction
 // within one leaf: an agent's session has no business pointing a route at
-// another endpoint, opening it to another repository, relaxing whether the
+// another endpoint, relaxing whether the
 // provider must hold what it is sent, or adding a fee — and which way a value
 // moves is not this command's to grade.
 var modelsProviderWidening = map[string]string{
 	"base_url":      "base_url is the endpoint the route's calls go to, so it is where a repository's code is sent",
-	"allow_data_to": "allow_data_to decides whose code may be sent there",
 	"require_zdr":   "require_zdr decides whether the provider must hold what it is sent",
 	"route_fee_pct": "route_fee_pct is added to every charge the route makes",
 }
@@ -428,8 +388,7 @@ func newModelsProviderRmCmd() *cobra.Command {
 		Use:   "rm <name>",
 		Short: "Remove a provider route from this project's config",
 		Long: "Remove one entry of the project config's providers block whole.\n\n" +
-			"The route, its claim on the models it served, its fee and the repositories\n" +
-			"it allowed go together: what is left of the entry is the entry.\n\n" +
+			"The route, its claim on the models it served and its fee go together: what is left of the entry is the entry.\n\n" +
 			"A repository that pins a model only this route served is not refused (D783\n" +
 			"is about a model, and this is the route behind one). Each such repository's\n" +
 			"next run fails at launch with no provider for the model, until the model is\n" +

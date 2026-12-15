@@ -1900,10 +1900,9 @@ func doctorAccountStore(lc *localcfg.Config, account, profile string) []string {
 	// the one the check above now reads — as empty as they found it. The
 	// declaration is the whole fix instead, without --profile: no profile lists
 	// a key credential, so `fugaro accounts add --type openrouter|anthropic`
-	// refuses that flag (accounts_add.go), and --repos is the only one it needs
-	// to keep the credential's reach what the check just read.
+	// refuses that flag (accounts_add.go).
 	if config.KeyCredentialType(accountsAddCredentialType(lc, account)) {
-		return []string{doctorAccountsAdd(lc, account, "")}
+		return []string{doctorAccountsAdd(account, "")}
 	}
 	if profile == "" {
 		profile = config.ClaudeAccountProfile(lc.Profiles, account)
@@ -1911,32 +1910,22 @@ func doctorAccountStore(lc *localcfg.Config, account, profile string) []string {
 	if profile == "" {
 		return []string{"claude setup-token", selfCommand() + " secrets set " + quoteWord(config.ClaudeAccountSecret(account))}
 	}
-	return []string{doctorAccountsAdd(lc, account, profile)}
+	return []string{doctorAccountsAdd(account, profile)}
 }
 
 // doctorAccountsAdd is the `fugaro accounts add` line doctorAccountStore hands
 // an owner whose named account has no stored token, for an account a profile
 // serves: the one command that declares the account, stores the token
 // project-wide — where a job mounts it — and converges the installation,
-// spelled with the two flags that keep it from doing anything else.
-//
-// --repos is the account's own allow_data_to. Without it the command takes the
-// checkout it happens to run in (accountsAddRepos' default), appends that
-// repository to the list, and accountsAddBeyond measures the widening against
-// the same checkout — so the confirmation's sentence about who may then reach
-// the token would not fire, and the fix would have widened the account by
-// nothing more than the directory doctor was run from.
+// spelled with the flag that keeps it from doing anything else.
 //
 // --profile is a profile whose claude_accounts already lists the account, which
 // leaves that half of the command a no-op. Without it accountsAddProfile refuses
 // outright in a project with several profiles, and with exactly one profile that
 // does not serve the account the command adds the account to it and deploys a
 // job — which is why doctorAccountStore does not reach this line in that state.
-func doctorAccountsAdd(lc *localcfg.Config, account, profile string) string {
+func doctorAccountsAdd(account, profile string) string {
 	parts := []string{selfCommand(), "accounts", "add", quoteWord(account)}
-	if repos := lc.ClaudeAccounts[account].AllowDataTo; len(repos) > 0 {
-		parts = append(parts, "--repos", quoteWord(strings.Join(repos, ",")))
-	}
 	if profile != "" {
 		parts = append(parts, "--profile", quoteWord(profile))
 	}

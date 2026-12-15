@@ -36,8 +36,7 @@ func TestProviderSetWritesEveryLeaf(t *testing.T) {
 		"--secret", "openrouter-rotated-key",
 		"--price-policy", "highest",
 		"--require-zdr=false",
-		"--route-fee-pct", "7.5",
-		"--allow-data-to", "owner/repo-a, owner/repo-b")
+		"--route-fee-pct", "7.5")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -63,9 +62,6 @@ func TestProviderSetWritesEveryLeaf(t *testing.T) {
 	}
 	if p.RouteFeePct != 7.5 {
 		t.Errorf("route_fee_pct = %v", p.RouteFeePct)
-	}
-	if want := []string{"owner/repo-a", "owner/repo-b"}; !slices.Equal(p.AllowDataTo, want) {
-		t.Errorf("allow_data_to = %v, want %v", p.AllowDataTo, want)
 	}
 	// The leaf no flag of this command writes is not its to change, and the
 	// comment above the route is the file's own.
@@ -313,29 +309,28 @@ func modelsProviderRunClosedStdin(t *testing.T, args ...string) (string, string,
 	return out.String(), errOut.String(), err
 }
 
-// modelsProviderWideningLeaves are the four leaves D2617 names, each with the
+// modelsProviderWideningLeaves are the three leaves D2617 names, each with the
 // flag and the value a write of it carries.
 var modelsProviderWideningLeaves = []struct {
 	arg  string
 	leaf string
 }{
 	{"--base-url=https://elsewhere.example.com/api", "base_url"},
-	{"--allow-data-to=owner/repo-b", "allow_data_to"},
 	{"--require-zdr=false", "require_zdr"},
 	{"--route-fee-pct=9", "route_fee_pct"},
 }
 
 // TestProviderWideningRefusedInAnAgentSession is D2617 for this family, in its
-// two observable halves. The first is the rule itself: each of the four leaves
+// two observable halves. The first is the rule itself: each of the three leaves
 // D2617 names is refused in a coding agent's session whatever the gate says —
 // the diff is printed, the command to run at a terminal is named, and the file
 // is left byte-identical. The loop is over agentenv.Markers itself rather than a
 // copy, so a marker the tree adds is one these writes are held to.
 //
-// The second half is the classification the refusal rests on: the four leaves
+// The second half is the classification the refusal rests on: the three leaves
 // are the edit's `Typed` ones, and what says so on the owner's own terminal is
 // the sentence naming what each widens — a write of one prints it, a write of a
-// leaf that is not one of the four does not. Dropping the Typed marker from the
+// leaf that is not one of the three does not. Dropping the Typed marker from the
 // write makes that half fail. (The first half does not move with it: a local
 // project config is outside every repository, so an agent session is refused
 // every write of it, Typed or not — which is the stricter of the two fences and

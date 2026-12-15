@@ -138,10 +138,6 @@ func derivePathPools(c *localcfg.Config) {
 // credential of this release carries a name and a type and no grant at all,
 // so where a pool member's own allow_data_to lands is F10's and D1627's
 // decision, taken where a member is checked against the repository (MC5, MC6).
-// Deriving only for an account with an EMPTY list would derive for no real
-// installation: `fugaro accounts add` refuses to declare an account without
-// one (accountsAddRepos), so the empty list is the shape no command writes and
-// no profile may bound.
 func deriveCraftCredentials(c *localcfg.Config) map[string]string {
 	if len(c.ClaudeAccounts) == 0 {
 		return nil

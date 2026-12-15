@@ -244,8 +244,6 @@ var exemptListings = map[string]exemptListing{
 // than hiding them behind the word "listing".
 var exemptAnswers = map[string]string{
 	"ab":                         "a paid name this build carries no code for: the stub refuses and prints one line",
-	"accounts allow":             "adds repositories to a named Claude account's allow-list, and prints the diff it wrote",
-	"accounts deny":              "removes repositories from a named Claude account's allow-list, and prints what it dropped",
 	"accounts":                   "prints its own help: the reading is the accounts ls beside it",
 	"accounts alias":             "prints its own help: the work is in the set and rm subcommands beside it",
 	"accounts pool":              "prints its own help: the work is in the ls, add, rm, designate, contribute, withdraw and rm-member subcommands beside it",

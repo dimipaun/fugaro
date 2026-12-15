@@ -1189,9 +1189,6 @@ func TestDoctorClaudeAccountsStoredMissing(t *testing.T) {
 	if strings.Contains(c.Fix, "--repo ") {
 		t.Fatalf("the fix asks for a repository copy that would override the project's: %q", c.Fix)
 	}
-	if !strings.Contains(c.Fix, "--repos acme/app") {
-		t.Fatalf("the fix does not name the account's own repositories: %q", c.Fix)
-	}
 	// And it names the profile that already serves the account, which is what
 	// leaves the command's other half a no-op: without it accountsAddProfile
 	// refuses in a project with several profiles, and it adopts the only one
@@ -2776,7 +2773,7 @@ func TestDoctorProjectAccountStored(t *testing.T) {
 	// serves it. The default account's stays the mint-then-store pair, because
 	// "default" is reserved and `fugaro accounts add default` is refused
 	// (config.ValidateClaudeAccounts).
-	if want := "accounts add acme-personal --repos acme/app --profile standard"; !strings.Contains(c.Fix, want) {
+	if want := "accounts add acme-personal --profile standard"; !strings.Contains(c.Fix, want) {
 		t.Errorf("the fix %q does not spell %q: the account's own repositories and the profile that already serves it", c.Fix, want)
 	}
 	if strings.Contains(c.Fix, "secrets set claude-oauth-token-acme-personal") {
@@ -2822,7 +2819,7 @@ func TestDoctorProjectAccountFixKeepsTheAccountsRepositories(t *testing.T) {
 	if !ok || c.OK {
 		t.Fatalf("project-account-stored = %+v", c)
 	}
-	if want := "accounts add acme-personal --repos acme/app --profile standard"; !strings.Contains(c.Fix, want) {
+	if want := "accounts add acme-personal --profile standard"; !strings.Contains(c.Fix, want) {
 		t.Errorf("the fix %q does not spell %q: the account's repositories are acme/app, and this checkout is not one of them", c.Fix, want)
 	}
 	if strings.Contains(c.Fix, "elsewhere") {
@@ -2857,7 +2854,7 @@ func TestDoctorAccountFixesNameTheProfileThatServesIt(t *testing.T) {
 	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
 		t.Fatalf("json: %v\n%s", jerr, out)
 	}
-	want := "accounts add acme-personal --repos acme/app --profile zeta"
+	want := "accounts add acme-personal --profile zeta"
 	for _, id := range []string{"project-account-stored", "claude-accounts-stored"} {
 		c, ok := doctorCheckByID(o.Checks, id)
 		if !ok || c.OK {
@@ -2905,7 +2902,7 @@ func TestDoctorProjectAccountFixNamesTheJobsOwnProfile(t *testing.T) {
 		t.Fatalf("project-account-stored = %+v", c)
 	}
 	for _, profile := range []string{"alpha", "zeta"} {
-		want := "accounts add acme-personal --repos acme/app --profile " + profile
+		want := "accounts add acme-personal --profile " + profile
 		if !strings.Contains(c.Fix, want) {
 			t.Errorf("the fix %q does not spell %q: every job whose token is missing gets its own line, and that line names the job's own profile", c.Fix, want)
 		}

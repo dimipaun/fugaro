@@ -1,0 +1,48 @@
+package cli
+
+//fugaro:labels settings,models
+
+import (
+	"strings"
+	"testing"
+)
+
+func subcommandNamed(t *testing.T, path ...string) bool {
+	t.Helper()
+	c, _, err := NewRootCmd().Find(path)
+	return err == nil && c != nil && c.Name() == path[len(path)-1]
+}
+
+func TestAccountsAllowIsGone(t *testing.T) {
+	for _, name := range []string{"allow", "deny"} {
+		if subcommandNamed(t, "accounts", name) {
+			t.Errorf("accounts %s is still a command", name)
+		}
+	}
+}
+
+func TestAccountsAddHasNoRepos(t *testing.T) {
+	c, _, err := NewRootCmd().Find([]string{"accounts", "add"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Flags().Lookup("repos") != nil {
+		t.Error("accounts add still takes --repos")
+	}
+	if strings.Contains(c.Long, "allow_data_to") {
+		t.Error("accounts add help still names allow_data_to")
+	}
+}
+
+func TestModelsProviderSetHasNoAllowDataTo(t *testing.T) {
+	c, _, err := NewRootCmd().Find([]string{"models", "provider", "set"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Flags().Lookup("allow-data-to") != nil {
+		t.Error("models provider set still takes --allow-data-to")
+	}
+	if strings.Contains(c.Long, "allow_data_to") {
+		t.Error("models provider set help still names allow_data_to")
+	}
+}
