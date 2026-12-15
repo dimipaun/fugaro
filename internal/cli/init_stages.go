@@ -648,6 +648,11 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// here is after it: this is a read of the project, and the guard has
 	// already refused a project this release may not write to.
 	e.r.settlePublishedCatalog(ctx, e.lc)
+	// The spec was built before the node was read: recompose its profile jobs
+	// from the effective catalog, or the retirement deletes the node default's.
+	if next, err := installSpec(e.r.o, e.lc, e.r.withheld); err == nil {
+		e.spec.ProfileJobs = next.ProfileJobs
+	}
 	// The default job profile of every provider this project's repositories
 	// use joins the local config here, before the first stage plans, so that
 	// the installation stage — the one that turns profiles into project jobs —

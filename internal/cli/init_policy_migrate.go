@@ -2606,6 +2606,7 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 func (r *initRun) settlePublishedCatalog(ctx context.Context, lc *localcfg.Config) {
 	p, _, err := r.policyMemo().read(ctx, lc)
 	if err != nil && !olderPolicyNode(err) {
+		r.warn("could not read the published policy; profile jobs follow the local catalog")
 		return
 	}
 	if p != nil {

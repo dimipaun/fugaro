@@ -223,7 +223,7 @@ func sharedJobE2EUp(t *testing.T, provider, repo, policy string) *sharedJobE2E {
 	if err != nil {
 		t.Fatalf("the fixture's local config is not one the deployer parses: %v", err)
 	}
-	jobs, err := infra.ProfileJobs(lc, lc.RunsBucket, false)
+	jobs, err := infra.ProfileJobs(lc, nil, lc.RunsBucket, false)
 	if err != nil {
 		t.Fatalf("the deployer refused the fixture's installation: %v", err)
 	}
