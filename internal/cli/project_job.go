@@ -1476,13 +1476,13 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, to
 	}
 	acct, ok := p.Accounts[tokenAccount]
 	if !ok {
-		return userErr("the published policy has no account %q for profile %q: the owner publishes it with `fugaro project policy publish`; nothing was launched",
-			tokenAccount, profile)
+		return userErr("profile %q: account %q is not in the published policy; run `fugaro project policy publish`; nothing was launched",
+			profile, tokenAccount)
 	}
 	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 		return nil
 	}
-	return userErr("%s is not reached by the account %q: enrol the repository, or add an allow_repos pattern with a literal owner, then publish; nothing was launched",
+	return userErr("%s is not reached by account %q: enrol it or add an allow_repos pattern with a literal owner; nothing was launched",
 		canonical, tokenAccount)
 }
 

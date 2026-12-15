@@ -1,6 +1,6 @@
 package cli
 
-//fugaro:labels settings
+//fugaro:labels settings,project,workspace
 
 import (
 	"os"
@@ -42,7 +42,7 @@ func TestCLIMessagesNameNoRemovedCommand(t *testing.T) {
 			t.Errorf("the covers refusal names %q: %v", bad, err)
 		}
 	}
-	if n := len(err.Error()); n > 220 {
+	if n := len(err.Error()); n > 140 {
 		t.Errorf("the covers refusal is %d characters", n)
 	}
 }
@@ -51,7 +51,7 @@ func TestStageAccountNeedsNoList(t *testing.T) {
 	_, localPath := settingsStageHome(t)
 	before := readFileString(t, localPath)
 	for _, tc := range []struct{ value, want string }{
-		{"acme-narrow", "enrol"},
+		{"acme-narrow", "name another account"},
 		{"acme-nope", "not defined here"},
 	} {
 		_, _, err := execute(t, "settings", "set", "stages.review.claude_account", tc.value, "--layer", "local")
@@ -66,7 +66,7 @@ func TestStageAccountNeedsNoList(t *testing.T) {
 		if !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "nothing was written") {
 			t.Errorf("%s: the refusal lacks %q or the no-write line: %v", tc.value, tc.want, err)
 		}
-		if n := len(err.Error()); n > 220 {
+		if n := len(err.Error()); n > 140 {
 			t.Errorf("%s: the refusal is %d characters", tc.value, n)
 		}
 	}

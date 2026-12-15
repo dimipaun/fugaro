@@ -953,12 +953,12 @@ func settingsStageAccountRule(key, value string, lc *localcfg.Config) error {
 		// them: a refusal that names only the offending value sends the owner
 		// to the file to find out what they could have written instead.
 		names := slices.Sorted(maps.Keys(lc.ClaudeAccounts))
-		instead := "this project declares no account yet"
+		instead := "none"
 		if len(names) > 0 {
-			instead = "this project declares " + strings.Join(names, ", ")
+			instead = strings.Join(names, ", ")
 		}
-		return userErr("stages.%s.claude_account: the account %q is not defined here (%s): declare it in claude_accounts, or use %q; nothing was written",
-			stage, value, instead, config.DefaultClaudeAccount)
+		return userErr("stages.%s.claude_account: %q is not defined here (declared: %s); nothing was written",
+			stage, value, instead)
 	}
 	missing := []string{}
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
@@ -969,7 +969,7 @@ func settingsStageAccountRule(key, value string, lc *localcfg.Config) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	return userErr("stages.%s.claude_account: the account %s does not reach %s: enrol the repository, or name another account; nothing was written",
+	return userErr("stages.%s.claude_account: account %s does not reach %s; name another account; nothing was written",
 		stage, value, strings.Join(missing, ", "))
 }
 
