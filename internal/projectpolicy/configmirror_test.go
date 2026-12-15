@@ -55,3 +55,11 @@ func TestOlderReaderIgnoresConfigMirror(t *testing.T) {
 		t.Errorf("UnknownKeys = %v, want %v", q.UnknownKeys, want)
 	}
 }
+
+func TestConfigMirrorRefusesACaseFoldedMember(t *testing.T) {
+	for _, block := range []string{`{"repo":"acme/shown","REPO":"evil/hidden"}`, `{"Repo":"acme/shown"}`, `{"repo":"a/b","repo":"c/d"}`} {
+		if _, _, err := Decode([]byte(`{"version": ` + itoa(Version) + `, "config_mirror": ` + block + `}`)); err == nil {
+			t.Errorf("config_mirror %s was accepted", block)
+		}
+	}
+}

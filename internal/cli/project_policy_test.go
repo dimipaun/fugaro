@@ -4903,3 +4903,12 @@ func TestConfigMirrorPublished(t *testing.T) {
 		t.Errorf("an empty block left the mirror %+v", p.ConfigMirror)
 	}
 }
+
+func TestConfigMirrorIsNeverShared(t *testing.T) {
+	if !slices.Contains(sharedForbidden, "config_mirror") {
+		t.Error("sharedForbidden does not name config_mirror")
+	}
+	if !sharedNeverPublished(&localcfg.Config{ConfigMirror: &projectpolicy.ConfigMirror{Repo: "a/b"}}) {
+		t.Error("sharedNeverPublished misses config_mirror")
+	}
+}

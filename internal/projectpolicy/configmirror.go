@@ -39,6 +39,14 @@ func ValidConfigMirror(m ConfigMirror) error {
 // decodeConfigMirror skips a member it does not know: a newer CLI writes the
 // node and an older reader must not refuse the whole document for one key.
 func decodeConfigMirror(raw json.RawMessage) (*ConfigMirror, error) {
+	names, err := objectMemberNames(raw)
+	if err != nil {
+		return nil, fmt.Errorf("projectpolicy: config_mirror: %w", err)
+	}
+	// A case-folded twin would otherwise override the member the operator reads.
+	if err := checkMemberNames("config_mirror", names, []string{"repo", "dir"}); err != nil {
+		return nil, fmt.Errorf("projectpolicy: %w", err)
+	}
 	var out ConfigMirror
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, fmt.Errorf("projectpolicy: config_mirror: %w", err)
