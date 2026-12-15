@@ -118,7 +118,7 @@ func (s *pauses) answerPauseAs(t *testing.T, launcher routing.Principal, resumes
 // from.
 func (s *pauses) answerCauseAs(t *testing.T, launcher routing.Principal, resumes string, reset time.Time, why string, tried []Tried) (runstore.PauseAction, time.Time) {
 	t.Helper()
-	return s.server.answerExhausted(context.Background(), s.slug, s.run, resumes, launcher, "implement", why, tried, s.now, reset)
+	return s.server.answerExhausted(context.Background(), s.slug, s.run, resumes, launcher, "implement", why, tried, s.now, reset, false)
 }
 
 // pauseCall is the run's own report that it has saved: the /pause POST under the

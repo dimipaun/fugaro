@@ -57,3 +57,35 @@ func TestHoldersNamedForTheEarliestCredential(t *testing.T) {
 		t.Fatalf("Holders = %+v; want only run soon's lease on %s", eu.Holders, a1.Name)
 	}
 }
+
+func TestPoolRuleAnswerCarriesTheLeaseFields(t *testing.T) {
+	st := newFakeStore()
+	st.setLease(Run{Slug: run.Slug, ID: "soon"}, Lease{Credential: a1.Name, Until: now.Add(5 * time.Minute)})
+	_, _, err := picker(st, noWindow()).PickInPool(ctx, ref("ordered"), run, []Credential{a1})
+	var eu *ExhaustedUntil
+	if !errors.As(err, &eu) || !eu.LeaseOnly || len(eu.Holders) != 1 || eu.Holders[0].Run != "soon" {
+		t.Fatalf("pool answer = %v; want a lease-only wait naming run soon", err)
+	}
+}
+
+func TestReleaseLeaseDropsOnlyThatRunsLease(t *testing.T) {
+	db := newFakeDB()
+	st := &RTDBStore{DB: db}
+	a := Run{Slug: run.Slug, ID: "run-a"}
+	b := Run{Slug: run.Slug, ID: "run-b"}
+	for _, r := range []Run{a, b} {
+		if err := st.SetPlacement(ctx, r, a1.Name, Lease{Credential: a1.Name, Until: now.Add(time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.ReleaseLease(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	leases, err := st.Leases(ctx, now)
+	if err != nil || len(leases) != 1 || leases[0].Run != b.ID {
+		t.Fatalf("leases = %+v, %v; want only run-b's", leases, err)
+	}
+	if name, found, err := st.Current(ctx, a); err != nil || !found || name != a1.Name {
+		t.Fatalf("run-a's placement = %q %v %v; want it kept: only the lease is released", name, found, err)
+	}
+}

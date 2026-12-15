@@ -1,0 +1,211 @@
+package cli
+
+//fugaro:labels sharedcfg
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// funcCalls maps "file.go:func" to the calls in each function of the package's
+// non-test files that match want.
+func funcCalls(t *testing.T, want func(*ast.CallExpr) string) map[string][]string {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tree, err := parser.ParseFile(token.NewFileSet(), f, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range tree.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok {
+					if name := want(c); name != "" {
+						out[f+":"+fd.Name.Name] = append(out[f+":"+fd.Name.Name], name)
+					}
+				}
+				return true
+			})
+		}
+	}
+	return out
+}
+
+func selectorName(c *ast.CallExpr) (pkg, name string) {
+	if s, ok := c.Fun.(*ast.SelectorExpr); ok {
+		if id, ok := s.X.(*ast.Ident); ok {
+			return id.Name, s.Sel.Name
+		}
+		return "", s.Sel.Name
+	}
+	if id, ok := c.Fun.(*ast.Ident); ok {
+		return "", id.Name
+	}
+	return "", ""
+}
+
+func checkAllowlist(t *testing.T, found map[string][]string, allow map[string]string) {
+	t.Helper()
+	var keys []string
+	for k := range found {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if allow[k] == "" {
+			t.Errorf("%s calls %v and is not allowlisted: judge it (a stage that applies the file reads it through loadView/viewOf, else name the reason)", k, found[k])
+		}
+	}
+	for k := range allow {
+		if _, ok := found[k]; !ok {
+			t.Errorf("allowlist entry %s matches no call: drop it", k)
+		}
+	}
+	if os.Getenv("FUGARO_DUMP_ALLOW") != "" {
+		for _, k := range keys {
+			fmt.Printf("%s %v\n", k, found[k])
+		}
+	}
+}
+
+func TestEveryStageReadGoesThroughTheLoader(t *testing.T) {
+	found := funcCalls(t, func(c *ast.CallExpr) string {
+		if p, n := selectorName(c); p == "localcfg" {
+			switch n {
+			case "Load", "LoadProject", "Select", "Parse":
+				return n
+			}
+		}
+		return ""
+	})
+	checkAllowlist(t, found, loaderReadAllow)
+}
+
+func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
+	found := funcCalls(t, func(c *ast.CallExpr) string {
+		if _, n := selectorName(c); n == "writeFileAtomic" || n == "writeFileAtomicGuarded" {
+			return n
+		}
+		return ""
+	})
+	marsh := funcCalls(t, func(c *ast.CallExpr) string {
+		if p, n := selectorName(c); n == "Marshal" && p != "json" && p != "yaml" && len(c.Args) == 0 {
+			return n
+		}
+		return ""
+	})
+	both := map[string][]string{}
+	for k, v := range found {
+		if _, ok := marsh[k]; ok && !strings.HasSuffix(k, ":writeLocalConfig") {
+			both[k] = v
+		}
+	}
+	checkAllowlist(t, both, configWriteAllow)
+}
+
+// loaderReadAllow is every DIRECT localcfg read outside the loader, with why it
+// is not a converge's read: converges reach the view through setProject, and
+// indirect helpers (selectProject, loadRepoConfig) are not judged here (R28).
+var loaderReadAllow = map[string]string{
+	"accounts_add.go:runAccountsAdd":                      "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"accounts_alias.go:accountsAliasResolve":              "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"accounts_alias.go:accountsAliasRmResolve":            "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"accounts_pool.go:runAccountsPoolAdd":                 "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"accounts_pool.go:runAccountsPoolRm":                  "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"accounts_rm.go:accountsRmResolve":                    "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"accounts_switch.go:runAccountsSwitch":                "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"agentview.go:loadView":                               "the loader itself",
+	"agentview.go:reloadWritten":                          "the loader's twin for bytes a stage just wrote",
+	"backends.go:backendsPublishOptIn":                    "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"chain.go:chainApply":                                 "reads back its own write, then setProject overlays the view before any stage",
+	"config_list.go:buildConfigList":                      "read-only report",
+	"creds_bitbucket.go:writeRecord":                      "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"doctor.go:sharedConfigChecks":                        "read-only report",
+	"image_catalog.go:catalogConfig":                      "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"image_refresh_steps.go:loadLC":                       "fallback when the plan has no loader; every refresh plan sets p.load (loadView)",
+	"init.go:nameFromOutputs":                             "door selection: names the project before setProject",
+	"init.go:newProjectConfig":                            "validates bytes it is about to write, or just wrote; steers nothing",
+	"init.go:refreshLocalOptIn":                           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"init.go:writeConfig":                                 "engine reload that keeps the pulled view (R28)",
+	"init.go:writeLocalConfig":                            "engine write that carries only the stage's own members onto the file's bytes (R28)",
+	"init_compute.go:recordBatchBlock":                    "engine reload that keeps the pulled view (R28)",
+	"init_credentials.go:recordRepoClaimDeploy":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"init_images.go:record":                               "engine reload that keeps the pulled view (R28)",
+	"init_layer_stage.go:Verify":                          "reads back the generation record it wrote",
+	"init_new_machine.go:budgetDatabaseFromState":         "validates bytes it is about to write, or just wrote; steers nothing",
+	"init_orchestrator_stage.go:optInMissing":             "reads only orchestrator_daemon, a personal key",
+	"init_orchestrator_stage.go:optProjectIn":             "reads only orchestrator_daemon, a personal key, and writes it back",
+	"init_policy_migrate.go:defaultCatalogEntryAfterMove": "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"init_policy_migrate.go:writeLocalImageMap":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"init_policy_publish.go:policyConfigPath":             "finds the file's path by name only",
+	"init_stages.go:writeRecordedLocations":               "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"models_add.go:runModelsAdd":                          "validates bytes it is about to write, or just wrote; steers nothing",
+	"models_write.go:modelsReparseLocal":                  "validates bytes it is about to write, or just wrote; steers nothing",
+	"orchestrator_all.go:cycle":                           "applies launches, which an agent may make anyway; not a converge",
+	"project.go:recordCheckout":                           "reads personal or record keys only, or feeds no converge",
+	"project.go:selectWith":                               "door selection under selectProject and loadRepoConfig: not a converge; policy merge only tightens",
+	"project_enroll_converge.go:reposEnrolmentApply":      "reads back its own write; reposEnrolmentRunStages calls setProject before any stage",
+	"project_enroll_converge.go:reposEnrolmentWriteLocal": "validates bytes it is about to write, or just wrote; steers nothing",
+	"project_repos_rm.go:reposRemovalWriteLocal":          "validates bytes it is about to write, or just wrote; steers nothing",
+	"projectcfg_publish.go:projectWriteBack":              "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"restore.go:planConfig":                               "owner or machine-wide command, not an agent converge: reads a project file for display or its own edit",
+	"restore.go:writeConfig":                              "owner or machine-wide command, not an agent converge: reads a project file for display or its own edit",
+	"rigor_floor.go:runRigorFloor":                        "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"rigor_floor.go:runRigorFloorShow":                    "read-only report",
+	"routing.go:routingWrite":                             "validates bytes it is about to write, or just wrote; steers nothing",
+	"secrets.go:secretsPolicyAddRepos":                    "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"secrets.go:secretsPolicyRemoveRepos":                 "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"secrets.go:secretsPolicyValue":                       "read-only report",
+	"secrets.go:secretsSetPolicy":                         "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"secrets_expiry.go:secretsAPIRootsIn":                 "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"secrets_expiry.go:secretsSettingsRecord":             "validates bytes it is about to write, or just wrote; steers nothing",
+	"secrets_rm.go:secretsEntryFields":                    "read-only report",
+	"secrets_rm.go:secretsRm":                             "validates bytes it is about to write, or just wrote; steers nothing",
+	"settings_set.go:selectSettingsProject":               "door selection for a settings write, which edits the file key by key",
+	"settings_set.go:settingsReparse":                     "validates bytes it is about to write, or just wrote; steers nothing",
+	"sharedcfg.go:fetchSharedConfig":                      "reads the machine's own config for a cache decision; feeds no converge",
+	"sharedcfg.go:parseSharedDoc":                         "parses a shared document's bytes; no file",
+	"update_model_prices.go:legacyModelPriceKeys":         "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"update_model_prices.go:modelPricesPlanFor":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"update_model_prices.go:renameModelPriceKeys":         "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"update_pin.go:agentMinimalWrite":                     "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"update_proxy_key.go:removeProxyKey":                  "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"update_routing_migrate.go:migrateRouting":            "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"update_routing_migrate.go:routingMigrationFor":       "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"user.go:userEdit":                                    "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"user.go:userSave":                                    "validates bytes it is about to write, or just wrote; steers nothing",
+	"workspace.go:workspaceMemberRegion":                  "workspace command, not a converge: reads another project's own file for its region",
+	"workspace.go:workspaceOwnerConfig":                   "workspace command, not a converge: loads the workspace's own file to edit it",
+	"workspace.go:workspaceReadMachine":                   "read-only report",
+	"workspace_project_rm.go:workspaceProjectRmTarget":    "workspace command, not a converge: reads a member's own file for its project id",
+	"workspace_wiring.go:writerFor":                       "workspace command, not a converge: reads a snapshot's project file",
+}
+
+// configWriteAllow is every writer of a marshalled Config outside writeLocalConfig.
+var configWriteAllow = map[string]string{
+	"init_orchestrator_stage.go:optProjectIn": "edits one personal key (orchestrator_daemon) of the file it reads",
+	"restore.go:writeConfig":                  "restores a backup of the file the person chose",
+	"user.go:userSave":                        "writes the user's own edit of the file, key by key",
+}
