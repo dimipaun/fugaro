@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -194,6 +195,69 @@ func TestCredentialsServeStartsWithoutTheVerifierList(t *testing.T) {
 	}
 	if resp.StatusCode != credsvc.StatusUnverified || !strings.Contains(string(body), credsvc.ErrorUnverifiedJobIdentity) {
 		t.Fatalf("verify answered %d %s, want %d and the route's typed refusal (%s)", resp.StatusCode, body, credsvc.StatusUnverified, credsvc.ErrorUnverifiedJobIdentity)
+	}
+}
+
+type stubConfigObjects struct{}
+
+func (stubConfigObjects) ReadGeneration(context.Context, string, int64) ([]byte, error) {
+	return nil, nil
+}
+
+// TestCredentialsServeWiresConfigObjectsOnTheRunsBucket: the config-mirror act
+// reads the published config documents through the runs bucket, and with no
+// bucket (or one that does not open) the reader stays nil so the act answers
+// 503 and reads nothing.
+func TestCredentialsServeWiresConfigObjectsOnTheRunsBucket(t *testing.T) {
+	var opened string
+	old := openConfigObjectsFn
+	t.Cleanup(func() { openConfigObjectsFn = old })
+	openConfigObjectsFn = func(_ context.Context, bucket string) (credsvc.ConfigObjectReader, error) {
+		opened = bucket
+		return stubConfigObjects{}, nil
+	}
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	fakeCredentialsService(t)
+
+	t.Setenv(envRunsBucket, "")
+	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConfigObjects != nil || opened != "" {
+		t.Fatalf("no %s: ConfigObjects = %v (opened %q), want nil so the act fails closed", envRunsBucket, cfg.ConfigObjects, opened)
+	}
+
+	t.Setenv(envRunsBucket, "fugaro-runs-proj-1")
+	cfg, err = credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConfigObjects == nil || opened != "fugaro-runs-proj-1" {
+		t.Fatalf("with %s set: ConfigObjects = %v (opened %q), want a reader on that bucket", envRunsBucket, cfg.ConfigObjects, opened)
+	}
+
+	openConfigObjectsFn = func(_ context.Context, bucket string) (credsvc.ConfigObjectReader, error) {
+		opened = bucket
+		return stubConfigObjects{}, nil
+	}
+	for _, bad := range []string{"b/x", "b?x", "b x", "b\tx"} {
+		opened = ""
+		t.Setenv(envRunsBucket, bad)
+		cfg, err = credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+		if err != nil || cfg.ConfigObjects != nil || opened != "" {
+			t.Fatalf("bucket %q: err %v, ConfigObjects %v, opened %q, want nil and never opened", bad, err, cfg.ConfigObjects, opened)
+		}
+	}
+	t.Setenv(envRunsBucket, "fugaro-runs-proj-1")
+	openConfigObjectsFn = func(context.Context, string) (credsvc.ConfigObjectReader, error) {
+		return nil, errors.New("no credentials")
+	}
+	cfg, err = credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil || cfg.ConfigObjects != nil {
+		t.Fatalf("a bucket that does not open: err %v, ConfigObjects %v, want nil and no failure to start", err, cfg.ConfigObjects)
 	}
 }
 
