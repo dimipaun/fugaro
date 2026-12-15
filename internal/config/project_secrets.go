@@ -134,7 +134,7 @@ func AllowedForProjectSecret(secrets map[string]ProjectSecret, name, repo string
 // and their own allow_repos, which is the whole of its bound
 // (projectpolicy.DeriveAccounts).
 func ProjectSecretReaches(secrets map[string]ProjectSecret, name, repo string) bool {
-	if name == ProviderKeySecret {
+	if name == ProviderKeySecret || name == ClaudeOAuthToken || strings.HasPrefix(name, ClaudeOAuthTokenPrefix) {
 		return true
 	}
 	if _, listed := secrets[name]; listed {
