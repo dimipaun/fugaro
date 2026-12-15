@@ -348,10 +348,9 @@ func ownNamedEntries(cands []creds.Credential, shared *projectpolicy.Policy, b *
 	}
 	extra := make([]creds.Credential, 0, len(providers)+1)
 	for _, name := range providers {
-		// D3670's bound reaches the offering and not only the route: one
-		// project entry serves every repository the policy admits, so a
-		// repository the provider's allow_data_to does not name is never
-		// offered its project entry (providerRepoAllowed, the route's own
+		// D3670's bound reaches the offering and not only the route: a
+		// repository the project's allow_repos does not admit is never
+		// offered the project entry (providerRepoAllowed, the route's own
 		// predicate).
 		if _, why := providerRepoAllowed(shared, name, shared.Providers[name], canonical); why != "" {
 			continue

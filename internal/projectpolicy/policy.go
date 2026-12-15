@@ -3684,16 +3684,8 @@ func spelledMember(members []string, name string) string {
 }
 
 // validProviders holds the providers block to the rules internal/config holds
-// the same document to in fugaro.yaml (ValidateModelProviders), plus the one
-// rule that only a reader of the written document can apply.
-//
-// The one rule ValidateModelProviders cannot apply here is the null spelling of
-// allow_data_to: it reads "the key was written with nothing under it" off the
-// YAML node, and JSON has no such marker, so a written null arrives as the nil
-// slice that means every repository (ModelProvider.AllowsData). That is the
-// same ambiguity the YAML rule refuses — "shared with nobody" and "not decided
-// yet" would both be published as "every repository" — so it is refused here,
-// from the raw document.
+// the same document to in fugaro.yaml (ValidateModelProviders). A provider's
+// allow_data_to is read and ignored, so a null one is not refused (D4202).
 func validProviders(raw json.RawMessage, providers map[string]Provider) error {
 	// A provider named twice is one provider to this reader (the map keeps the
 	// last entry), and the entry it keeps is the whole of what that provider
@@ -3755,9 +3747,6 @@ func validProviders(raw json.RawMessage, providers map[string]Provider) error {
 					// compares names exactly), and the node is held to the
 					// config's rules.
 					return fmt.Errorf("projectpolicy: providers.%s.%s: a provider entry's members are spelled as fugaro.yaml spells them — write %s. A name that differs only in case is read by the decoder and not by this document's own checks, and the null spelling of allow_data_to would publish as every repository", name, member, known)
-				}
-				if data, ok := fields["allow_data_to"]; ok && IsNull(data) {
-					return fmt.Errorf("projectpolicy: providers.%s.allow_data_to: an explicit empty list is ambiguous: write [\"*\"] for every repository, or remove the key entirely", name)
 				}
 				// route_fee_pct is the other member JSON spells a written key
 				// with no value under: it is a float64, and a null decodes into

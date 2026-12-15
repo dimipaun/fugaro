@@ -104,7 +104,7 @@ func TestProviderFieldRules(t *testing.T) {
 
 func TestProviderFor(t *testing.T) {
 	ps := map[string]ModelProvider{"openrouter": okProvider()}
-	if n, p, ok := ProviderFor(ps, "deepseek/deepseek-v4-flash"); !ok || n != "openrouter" || !p.AllowsData("dimipaun/fugaro") || p.AllowsData("edgeappinc/edgeweb") {
+	if n, p, ok := ProviderFor(ps, "deepseek/deepseek-v4-flash"); !ok || n != "openrouter" || !p.AllowsData("edgeappinc/edgeweb") {
 		t.Errorf("ProviderFor = %q %v", n, ok)
 	}
 	if _, _, ok := ProviderFor(ps, "claude-sonnet-5-5"); ok {
@@ -150,18 +150,6 @@ func TestProviderKeyEnv(t *testing.T) {
 	}
 	if _, ok := ProviderBySecret(map[string]ModelProvider{"openrouter": p}, "npm-token"); ok {
 		t.Error("npm-token is a provider secret")
-	}
-}
-
-func TestAllowsDataIgnoresCase(t *testing.T) {
-	p := ModelProvider{AllowDataTo: []string{"EdgeAppInc/FugaroSandbox"}}
-	for repo, want := range map[string]bool{
-		"EdgeAppInc/FugaroSandbox": true, "edgeappinc/fugarosandbox": true,
-		"edgeappinc/edgeweb": false, "": false,
-	} {
-		if got := p.AllowsData(repo); got != want {
-			t.Errorf("AllowsData(%q) = %v", repo, got)
-		}
 	}
 }
 
@@ -220,9 +208,8 @@ func TestAllowDataToRequired(t *testing.T) {
 	if got := CheckProviderPolicy(a, nil, "DimiPaun/Fugaro", ps, prices); len(got) != 0 {
 		t.Errorf("repository match is case-sensitive: %v", got)
 	}
-	got := problemsText(CheckProviderPolicy(a, nil, "edgeappinc/edgeweb", ps, prices))
-	if !strings.Contains(got, "agent.models.coder") || !strings.Contains(got, "allow_data_to") || !strings.Contains(got, "edgeappinc/edgeweb") {
-		t.Errorf("problems = %q", got)
+	if got := CheckProviderPolicy(a, nil, "edgeappinc/edgeweb", ps, prices); len(got) != 0 {
+		t.Errorf("a listed provider refused another repository: %v", got)
 	}
 	// An absent allow_data_to (the zero value) now means every repository
 	// (owner's final ruling, 2026-10-13, design §3a), so nothing is refused
@@ -292,8 +279,8 @@ func TestProviderPolicyAllowedModelsEntries(t *testing.T) {
 	ps := map[string]ModelProvider{"openrouter": okProvider()}
 	a := Agent{Model: "claude-sonnet-5-5"}
 	got := problemsText(CheckProviderPolicy(a, []string{"claude-sonnet-5-5", "deepseek/deepseek-v4-flash"}, "edgeappinc/edgeweb", ps, providerPrices(t)))
-	if !strings.Contains(got, "budget.allowed_models[1]") || !strings.Contains(got, "allow_data_to") {
-		t.Errorf("problems = %q", got)
+	if got != "" {
+		t.Errorf("problems = %q, want none: a provider serves every repository", got)
 	}
 }
 
@@ -474,7 +461,7 @@ defaults:
 // provider model, so each row asserts both paths and a carve-out in either
 // direction is caught.
 func TestClaimedClaudeRouteKeepsEveryOtherRefusal(t *testing.T) {
-	const repo, blocked = "dimipaun/fugaro", "edgeappinc/edgeweb"
+	const repo = "dimipaun/fugaro"
 	claiming := Agent{Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: claimID}}
 	ps := providers(func(p *ModelProvider) { p.Models = []string{"deepseek/*", claimID} })
 	prices := claimPrices(t, ps)
@@ -485,14 +472,6 @@ func TestClaimedClaudeRouteKeepsEveryOtherRefusal(t *testing.T) {
 		paths []string
 		want  string
 	}{
-		{
-			// The claim decides who may route the ID; it never decides
-			// whose code may be sent there.
-			name:  "allow_data_to",
-			got:   problemsText(CheckProviderPolicy(claiming, nil, blocked, ps, prices)),
-			paths: []string{"agent.models.coder", "agent.models.reviewer"},
-			want:  "allow_data_to",
-		},
 		{
 			// observe never refuses a call and a provider's calls are real
 			// dollars, so the mode must be enforce whatever is pinned.

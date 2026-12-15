@@ -709,10 +709,6 @@ func TestSecretsSetProviderKey(t *testing.T) {
 	if strings.Contains(out+errOut, key) {
 		t.Fatalf("the value reached a stream: out %q %q", out, errOut)
 	}
-	if _, _, err := executeStdin(t, key, "secrets", "set", "other-key", "--repo", "acme/app"); ExitCode(err) != ExitUserError ||
-		!strings.Contains(err.Error(), "allow_data_to") {
-		t.Fatalf("a provider the repository may not use: %v", err)
-	}
 }
 
 // TestSecretsSetKeyNameHintsTheConvention: a `-key` name that no provider
@@ -1454,63 +1450,6 @@ func TestSecretsLsProjectWideSkipsAContainerWithNoSecretName(t *testing.T) {
 	}
 }
 
-// TestSecretsLsRepoScopeIgnoresProjectCopyItMayNotUse: a repository's
-// listing answers with the plan's own rule (infra.ProjectSecretCandidate),
-// not with "a project-wide copy exists". This repository is on no
-// allow_data_to, so its own container is all it has: the project-wide copy
-// of the same name must not appear, and must not turn the row into
-// "project" or the override note.
-func TestSecretsLsRepoScopeIgnoresProjectCopyItMayNotUse(t *testing.T) {
-	sm := secretsFixture(t)
-	// The other repository is a repo entry of the fixture's own repos block
-	// (--repo needs to know its git provider); the provider's allow_data_to
-	// is the fixture's ["acme/app"].
-	appendConfig(t, "  acme/other: { provider: github }\n")
-	projectSecretFixture(t, listedProvider)
-	// A project copy of the provider's key exists (KS2 stores it in the
-	// credentials service's bundle, so a listing test writes the container the
-	// release behind wrote), and this repository may not mount it.
-	seedProjectCopy(t, sm, "openrouter-api-key", "or-not-a-real-key-1234")
-	// No container of its own: the name is not listed. The rows are the
-	// required-and-missing ones Task 5.1 adds, and the project-wide copy of
-	// openrouter-api-key is not among them: this repository may not mount it,
-	// and a copy it may not use is not a value it has.
-	out, _, err := execute(t, "secrets", "ls", "--repo", "acme/other")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, gcp.ProjectSecretID("aurora", "openrouter-api-key")) || strings.Contains(out, "openrouter-api-key") {
-		t.Fatalf("a project copy it may not use is listed:\n%s", out)
-	}
-	// With a container of its own (seeded: `secrets set --repo` refuses this
-	// repository, which is the rule being listed), the row is the
-	// repository's own.
-	other := mustSlug("github", "acme/other")
-	sm.Seed(gcp.SecretID(other, "openrouter-api-key"), map[string]string{
-		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: repoLabel(t, other), gcp.LabelSecret: "openrouter-api-key"},
-		[]byte("or-not-a-real-key-5678"))
-	out, _, err = execute(t, "secrets", "ls", "--repo", "acme/other", "--json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var list []struct {
-		Name, ID, Scope string
-		Missing         bool
-	}
-	if err := json.Unmarshal([]byte(out), &list); err != nil {
-		t.Fatalf("ls --json = %s, %v", out, err)
-	}
-	var own []string
-	for _, s := range list {
-		if !s.Missing {
-			own = append(own, s.Name+" "+s.ID+" "+s.Scope)
-		}
-	}
-	if len(own) != 1 || own[0] != "openrouter-api-key "+gcp.SecretID(other, "openrouter-api-key")+" repo" {
-		t.Fatalf("entries = %+v, want the repository's own container alone", list)
-	}
-}
-
 // TestSecretsLsScopeIsProjectWhenTheRepoCopyHasNoVersion: §5's precedence is
 // a repository copy with an enabled version, not a container. A repository
 // container whose versions are all disabled resolves to the project-wide
@@ -1903,73 +1842,6 @@ func TestSecretsSetEmptyAllowListNamesTheRepoWayOut(t *testing.T) {
 	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", config.AnthropicSecret, "--project-wide"); ExitCode(err) != ExitUserError ||
 		!strings.Contains(err.Error(), "--repo") {
 		t.Fatalf("--project-wide err = %v, want the refusal to name --repo", err)
-	}
-}
-
-// The other eligibility refusal the note used to be printed over (code
-// review, low): a provider's key from a checkout the provider's allow_data_to
-// excludes is refused just below, and the note saying "this value goes to
-// <repo>'s own copy, which overrides the project copy for it" promises a store
-// that does not happen. The note is printed after the checks, so a refused
-// command carries none.
-//
-// The refusal names the way forward (code review, medium): SECURITY.md calls
-// --project-wide a synonym of the default, and here the bare command is
-// refused while that flag stores the project's copy -- the copy the
-// repositories the provider *does* list mount -- so a person left with the
-// bare command's refusal alone has no way to store it. The command the
-// refusal names is run below and must work.
-func TestSecretsSetRefusedProviderKeyPrintsNoRepoCopyNote(t *testing.T) {
-	sm := secretsFixture(t)
-	// The repository the provider does list is a repositories entry of the
-	// config: KS2's entry name carries the slug of the repository it is
-	// written for, which only a listed repository has. Appended before the
-	// providers block, which the project_secret fixture's own append leaves
-	// open.
-	appendConfig(t, "  acme/other: { provider: github }\n")
-	projectSecretFixture(t, `providers:
-  openrouter:
-    kind: anthropic-compat
-    base_url: https://openrouter.ai/api
-    auth: bearer
-    secret: openrouter-api-key
-    models: ["deepseek/*"]
-    allow_data_to: ["acme/other"]
-`)
-	appCheckout(t)
-	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "openrouter-api-key")
-	if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "allow_data_to") {
-		t.Fatalf("err = %v, want the allow_data_to refusal", err)
-	}
-	if !strings.Contains(err.Error(), "secrets set openrouter-api-key --project-wide") {
-		t.Errorf("the refusal does not name the store that does work: %v", err)
-	}
-	if strings.Contains(out+errOut, "own copy") {
-		t.Errorf("the refusal carries the note that promises a store: out %q errOut %q", out, errOut)
-	}
-	if sm.Latest(gcp.SecretID(appSlug, "openrouter-api-key")) != nil {
-		t.Error("a refused value was stored")
-	}
-	// The store the refusal names writes the PROJECT's one entry (D3671): the
-	// provider's allow_data_to no longer bounds the entry, and acme/other — the
-	// repository the provider does list — is served it through the resolver.
-	bundleID := bundleFixtureFor(t, sm, "aurora", nil)
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "openrouter-api-key", "--project-wide"); err != nil {
-		t.Fatalf("the command the refusal names: %v", err)
-	}
-	other := mustSlug("github", "acme/other")
-	entry, key, ok := credsvc.ResolveProviderKey(bundleOf(t, sm, bundleID), other, "openrouter")
-	if !ok || key != projectProviderEntry(t, "openrouter") {
-		t.Fatalf("the resolver answers key %q, ok %v, want the project entry", key, ok)
-	}
-	if entry.Value() != tokenValue {
-		t.Errorf("the entry = %q, want the value the refusal pointed at", entry.Value())
-	}
-	if doc := string(sm.Latest(bundleID)); strings.Contains(doc, credsvc.RepoCredentialPrefix) {
-		t.Errorf("the bundle holds a repository entry, want the project's one entry alone: %s", doc)
-	}
-	if sm.Latest(gcp.ProjectSecretID("aurora", "openrouter-api-key")) != nil {
-		t.Error("the store wrote a container of the name's own: a provider's key is an entry of the bundle (KS2)")
 	}
 }
 

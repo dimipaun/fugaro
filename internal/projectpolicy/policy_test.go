@@ -83,8 +83,8 @@ func TestDecodeRefusesAMisspeltProviderKey(t *testing.T) {
 		t.Fatalf("the correctly spelled entry was refused: %v", err)
 	}
 	got := p.Providers["openrouter"]
-	if got.AllowsData("other/repo") || got.OpenToEveryRepo() {
-		t.Errorf("the correctly spelled allow_data_to = %v, want acme/app only", got.AllowDataTo)
+	if !got.AllowsData("other/repo") {
+		t.Errorf("a provider written for %v must serve every repository", got.AllowDataTo)
 	}
 	if got.RouteFeePct != 3 {
 		t.Errorf("the correctly spelled route_fee_pct = %v, want 3", got.RouteFeePct)
@@ -141,7 +141,7 @@ func TestDecodeRefusesAProviderNamedOrSpelledTwice(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("the entry written once was refused: %v", err)
 	}
-	if got := p.Providers["openrouter"]; got.AllowsData("other/repo") || got.RouteFeePct != 3 {
+	if got := p.Providers["openrouter"]; got.RouteFeePct != 3 {
 		t.Errorf("the entry written once = %+v, want acme/app and a fee of 3", got)
 	}
 }
@@ -477,7 +477,6 @@ func TestDecodeValidatesProviderEntriesLikeTheCarrier(t *testing.T) {
 		"no auth":            `{"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "secret": "openrouter-key", "models": ["deepseek/*"]}`,
 		"no models":          `{"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key"}`,
 		"an empty data list": `{"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["deepseek/*"], "allow_data_to": []}`,
-		"a null data list":   `{"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["deepseek/*"], "allow_data_to": null}`,
 		// encoding/json matches a member to its field case-insensitively, so
 		// the two spellings below used to decode into the very fields the
 		// documented ones name — while the checks that read the raw document
@@ -878,7 +877,6 @@ func TestPolicyCarriesRouting(t *testing.T) {
 	// a state a run reports.
 	for _, tc := range []struct{ name, providers, want string }{
 		{"no provider claims the ID", `{"openrouter": {"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["deepseek/*"], "allow_data_to": ["*"]}}`, "no provider entry claims it"},
-		{"the claim has no allow_data_to", `{"openrouter": {"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer", "secret": "openrouter-key", "models": ["anthropic/claude-sonnet-5.5"]}}`, "allow_data_to"},
 		{"no providers block at all", `{}`, "no provider entry claims it"},
 	} {
 		raw := []byte(`{"version": 9, "providers": ` + tc.providers + `, "routing": {"claude": {"via": "openrouter", "models": ["claude-sonnet-5-5"]}}}`)

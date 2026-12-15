@@ -420,7 +420,7 @@ func TestLayerClaimForARouteThisRepositoryDoesNotHave(t *testing.T) {
 	// acme/app's job does not carry it at all.
 	other := config.ModelProvider{Kind: config.ModelProviderKind, BaseURL: "https://other.example/api",
 		Auth: "bearer", Secret: "other-api-key", Models: []string{"qwen/*"}, AllowDataTo: []string{"acme/other"}}
-	for _, name := range []string{"other", "nosuch"} {
+	for _, name := range []string{"nosuch"} {
 		g := layerClaimGW(t, claimCfg(t, deepseek), layerWithClaim("  "+name+": [\""+claimedClaude+"\"]\n"),
 			map[string]config.ModelProvider{"other": other},
 			anthropicfake.Compat{}.MessageOK(deepseek, use), anthropicfake.Compat{}.MessageOK(deepseek, use))
@@ -437,12 +437,6 @@ func TestLayerClaimForARouteThisRepositoryDoesNotHave(t *testing.T) {
 			t.Fatalf("claiming %s: the provider saw %d calls, Anthropic %d", name, g.compat.Count(), g.fake.Count())
 		}
 	}
-	// A pin that names the claimed model is refused by the ordinary rule —
-	// the route that claims it is not one this repository has — and never
-	// with a message about the layer's key.
-	g := layerClaimGW(t, claimCfg(t, claimedClaude), layerWithClaim("  other: [\""+claimedClaude+"\"]\n"),
-		map[string]config.ModelProvider{"other": other})
-	refusedBeforeAnyCall(t, g, "no provider serves it", "agent.models.reviewer")
 }
 
 // Review Focus 3: the claim is judged by CheckClaudeClaim, the same rule a
