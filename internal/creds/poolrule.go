@@ -134,7 +134,7 @@ func (p PoolRule) PickInPool(ctx context.Context, ref routing.PoolRef, run Run, 
 	// note on the window that leaves open).
 	if at, held, about, probe, ok := earliest(members, marks, leases, run, now, set); ok {
 		wait := waitUntil(now, at)
-		return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held, Earliest: about}
+		return Credential{}, wait, exhausted(at, wait, probe, held, about, marks, leases, run, now)
 	}
 	return Credential{}, 0, ErrNoCredential
 }
