@@ -8176,7 +8176,7 @@ func (r *run) finalize(ctx context.Context) error {
 	if r.follow != nil {
 		// The pull request bootstrap checked, whatever EnsurePR returned
 		// alongside an error.
-		pr = gitprov.PR{Number: r.spec.PR, URL: r.follow.pr.URL, Draft: pr.Draft}
+		pr = gitprov.PR{Number: r.spec.PR, URL: r.follow.pr.URL, Draft: pr.Draft, DraftFallback: pr.DraftFallback}
 	}
 	if pr.DraftFallback {
 		r.rec.DraftFallback = true

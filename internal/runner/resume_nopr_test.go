@@ -22,6 +22,15 @@ func pausedNoPR(t *testing.T, h *fuHarness) {
 	t.Helper()
 	paused(t, h, "implement")
 	forgetPRs(t, h, true)
+	prev := runstore.Open(h.bucket, repoSlug, runID)
+	rec, err := prev.ReadRecord(context.Background())
+	if err != nil || rec == nil {
+		t.Fatalf("reading the paused record: %v", err)
+	}
+	rec.PR = nil
+	if err := prev.WriteRecord(context.Background(), rec); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // forgetPRs clears the provider's call log, and its pull requests when prs is
@@ -194,5 +203,33 @@ func TestResumeNoPRCreateFailingAfterThePush(t *testing.T) {
 	}
 	if _, err := h.bucket.ReadAll(context.Background(), h.store.Prefix()+"report.md"); err != nil {
 		t.Fatalf("the report was not stored: %v", err)
+	}
+}
+
+// TestResumeNoPRRefusesATaskThatDropsTheRecordsPR: a task with no pr for a
+// pause that opened one would open a second pull request.
+func TestResumeNoPRRefusesATaskThatDropsTheRecordsPR(t *testing.T) {
+	h := followUpHarness(t, "", nil)
+	paused(t, h, "implement")
+	noPRResumeTask(t, h)
+	rec, err := h.run(t, implement("resumed"), review("ship", 0))
+	if err == nil || rec.Status != runstore.StatusInfraError || !strings.Contains(rec.Reason, "fugaro resume") {
+		t.Fatalf("status %q reason %q err %v; want the dropped-PR refusal", rec.Status, rec.Reason, err)
+	}
+	if n := len(h.agent.calls); n != 0 {
+		t.Fatalf("%d agent calls after the refusal", n)
+	}
+}
+
+// TestResumeNoPRKeepsTheDraftFallback: on a host with no drafts the opened
+// pull request is a title-marked draft and the record says so.
+func TestResumeNoPRKeepsTheDraftFallback(t *testing.T) {
+	h := followUpHarness(t, "", nil)
+	pausedNoPR(t, h)
+	h.provider.NoDrafts = true
+	noPRResumeTask(t, h)
+	rec, err := h.run(t, implement("resumed"), review("changes", 1), fixVerified, review("changes", 1))
+	if err != nil || rec.Outcome != runstore.OutcomeDraft || !rec.DraftFallback {
+		t.Fatalf("rec = %+v, err = %v; want a draft", rec, err)
 	}
 }

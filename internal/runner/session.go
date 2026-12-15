@@ -424,6 +424,11 @@ func (r *run) prepareResume(ctx context.Context) error {
 		r.d.Log.Warn("reading the paused run's record failed", "paused_run", pausedID, "err", r.redact(err.Error()))
 		return fmt.Errorf("resuming run %s: %w: it has no readable record, so what it worked from cannot be read", pausedID, runstore.ErrInvalidPause)
 	}
+	// A task that drops the pull request the paused run had would open a second
+	// one for the same branch.
+	if r.spec.PR == 0 && prevRec != nil && prevRec.PR != nil && prevRec.PR.Number > 0 {
+		return fmt.Errorf("resuming run %s: the task has no pr but the paused run opened PR #%d; launch the resume with fugaro resume", pausedID, prevRec.PR.Number)
+	}
 	r.inheritRulings(prevRec, pausedID)
 	if !gitprov.SameCommit(r.follow.startSHA, rec.Checkpoint) {
 		return fmt.Errorf("resuming run %s: %w: it paused at %s and %s is at %s, so this checkout is not the work in progress it pushed",
