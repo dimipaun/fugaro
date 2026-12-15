@@ -7,12 +7,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -90,7 +88,7 @@ func (j projectJob) jobName() string {
 // config.ProjectJobAccounts computes for it is the empty account alone — on
 // the fixture's repository.
 func projectJobOf() projectJob {
-	return projectJob{profile: projectpolicy.DefaultProfileName, provider: "github", slugRepo: "acme/app"}
+	return projectJob{profile: projectpolicy.DefaultProfileName, provider: "github", entry: config.DefaultCatalogEntry, slugRepo: "acme/app"}
 }
 
 // projectRun is newBK re-homed on a run in a shared project job (plan task
@@ -448,7 +446,7 @@ func TestRunnerPlacesByProfileEntry(t *testing.T) {
 		rec, err := b.run(t)
 		refusedAdmission(t, b, rec, err,
 			gcp.ProfileJobName(projectpolicy.DefaultProfileName, "node"),
-			"neither a project job of this project's policy", "profile job", "catalog entry")
+			"not a profile job of this project's policy", "catalog entry")
 	})
 	t.Run("the launcher's provider claim may only refuse", func(t *testing.T) {
 		b := profileJobRun(t, projectpolicy.DefaultProfileName, config.DefaultCatalogEntry, gwConfig(t, ""), "off", "",
@@ -492,73 +490,6 @@ func classConfig(t *testing.T) string {
 		t.Fatalf("the fixture config no longer writes %s", fixture)
 	}
 	return cfg
-}
-
-// TestProjectJobHoldsTheRunBudgetToItsClass is the clamp where bootstrap puts
-// it: the workflow's timeouts.total and its reserve are the job's class's
-// before anything reads the workflow, so the budget, the record's own clocks
-// and the lock's expiry are all the class's. The budget itself has no reader
-// outside the run, so a whole run is asked about it the way it is asked about
-// any other clock — by what it does when the clock is the test's: a jump past
-// the clamped finalize point and well inside the workflow's own hour leaves a
-// run that was clamped stopped before its next stage, and one that was not
-// finishes.
-//
-// Mutation (run, restored): drop the clampTotalToJob call from bootstrap, or
-// move it past r.budget, past the record's finalize_reserve_s, or past
-// acquireLock. The first subtest fails on the reserve and on the deadline, the
-// second on the review that then runs.
-func TestProjectJobHoldsTheRunBudgetToItsClass(t *testing.T) {
-	// A class under the default five-minute reserve: the clamp cuts the reserve
-	// with the total (to 4m/5 = 48s), which is the one value of the record's
-	// own that only moves when the clamp ran.
-	const class = "4m"
-	policy := projectPolicyClass(`["github/acme/*"]`, class)
-
-	t.Run("the record's clocks are the class's", func(t *testing.T) {
-		b := projectRunCfg(t, projectJobOf(), classConfig(t), "off", "", policy)
-		projectHost(t, b)
-		rec := projectSucceeded(t, b)
-		if reserve, ok := rec.FinalizeReserve(); !ok || reserve != 48*time.Second {
-			t.Errorf("finalize_reserve_s = %v, want 48s: the workflow's own 5m reserve does not fit in the class", rec.FinalizeReserveS)
-		}
-		// The lock's expiry is the record's deadline (lockcache.go's
-		// lockDeadline): the class, the task timeout's slack, and the lock's own
-		// minute past it. The workflow's hour is not in it.
-		want := rec.StartedAt.Add(4*time.Minute + backend.TaskTimeoutSlack + time.Minute)
-		if rec.Deadline == nil || !rec.Deadline.Equal(want) {
-			t.Errorf("deadline = %v, want %v (started %v + the 4m class): a run on this job must finalize, and let its lock go, before the job's own task timeout kills it",
-				rec.Deadline, want, rec.StartedAt)
-		}
-	})
-
-	t.Run("the budget is the class's", func(t *testing.T) {
-		b := projectRunCfg(t, projectJobOf(), classConfig(t), "off", "", policy)
-		projectHost(t, b)
-		// The clock is the test's, and the jump is free: four minutes is past
-		// the clamped finalize point (4m less the 48s reserve) and nowhere near
-		// the workflow's own hour less its 5m, so a budget that was left
-		// unclamped runs the review this one refuses.
-		var mu sync.Mutex
-		clock := time.Now()
-		b.deps.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
-		tick := func(s step) step {
-			return func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
-				res, err := s(t, ctx, req)
-				mu.Lock()
-				clock = clock.Add(4 * time.Minute)
-				mu.Unlock()
-				return res, err
-			}
-		}
-		rec, _ := b.run(t, tick(implement("feature")), review("ship", 0))
-		if len(b.agent.calls) != 1 {
-			t.Errorf("the run ran %d stages, want 1: the stage after the first was inside the budget the workflow names, not the one the job has", len(b.agent.calls))
-		}
-		if !strings.Contains(rec.Reason, "time budget exhausted") {
-			t.Errorf("the run ended %s with reason %q, want it stopped at the job's %s class", rec.Status, rec.Reason, class)
-		}
-	})
 }
 
 // The clone URL is computed from task.json's repository and the job's provider,
@@ -1078,8 +1009,8 @@ func TestProjectJobOfAnotherProviderIsRefused(t *testing.T) {
 	projectHost(t, b)
 	rec, err := b.run(t)
 	refusedAdmission(t, b, rec, err,
-		"bitbucket", "github", runner.GitProviderEnv, "project job",
-		gcp.ProjectJobName("standard", "github", ""), "may only tighten")
+		"bitbucket", runner.GitProviderEnv, "profile job",
+		gcp.ProfileJobName("standard", config.DefaultCatalogEntry), "may only tighten")
 }
 
 // The profile's own allow_repos is the list a shared job's admission adds to
@@ -1124,12 +1055,11 @@ func TestRunnerRefusesSlugNotInProfileAllowList(t *testing.T) {
 // (skip the comparison). The run writes another repository's lease and locks
 // under a slug that is not its own.
 func TestProjectJobBindsTheSlugToTheJobsRepository(t *testing.T) {
-	b := projectRun(t, projectJob{profile: "standard", provider: "github", slugRepo: "acme/other", specRepo: "acme/app"},
+	b := projectRun(t, projectJob{profile: "standard", provider: "github", entry: config.DefaultCatalogEntry, slugRepo: "acme/other", specRepo: "acme/app"},
 		"off", "", projectPolicyFor(`["github/acme/*"]`, ""))
 	projectHost(t, b)
 	rec, err := b.run(t)
-	refusedAdmission(t, b, rec, err, b.deps.Store.Slug(), "acme/app", "project job",
-		gcp.ProjectJobName("standard", "github", ""), "must be the slug task.Slug(github, acme/app)")
+	refusedAdmission(t, b, rec, err, b.deps.Store.Slug(), "acme/app", "the slug and the task must name one repository")
 }
 
 // projectPolicyServing is projectPolicyFor with the standard profile serving
@@ -1181,58 +1111,6 @@ func refusedBeforeTheAgent(t *testing.T, b *bk, rec *runstore.Record, err error,
 	if v := b.db.Value(budget.PathOutcome(b.day(), slug, runID)); v != nil {
 		t.Errorf("the refused run wrote an outcome: %v", v)
 	}
-}
-
-// A run may only be in the profile's no-account job or the job of the account
-// its own configuration names, and since RA10 (R1) a run's configuration names
-// no account at all — so the account job's token is nobody's and every run of
-// it is refused. This is the end-to-end half of the runner's own check: the run
-// is launched onto the job of the account acme-personal — whose container the
-// platform hands that account's token to, for every run of it — while the
-// repository's own fugaro.yaml resolves to api-key. The launcher's gate never
-// selects an account job for such a run (design §4.4 row 7), so this state is
-// one it does not produce; what this test runs is Runner.Run itself, with no
-// launcher anywhere, which is the independence the design asks for: a launcher
-// is trusted, so a launch check alone is not a boundary.
-//
-// Mutation (run, restored): return nil from checkProjectJobAccount without
-// looking (or drop its call in runner.go). The run goes on in a job holding a
-// credential its own configuration never chose: it reaches its provider,
-// reserves a lease and its first stage runs, and every assertion here fails.
-func TestRunnerRefusesNonOAuthOnAccountJob(t *testing.T) {
-	const account = "acme-personal"
-	job := projectJob{profile: projectpolicy.DefaultProfileName, provider: "github", account: account, slugRepo: "acme/app"}
-	b := projectRun(t, job, "off", "", projectPolicyServing(account))
-	projectHost(t, b)
-	rec, err := b.run(t)
-	refusedBeforeTheAgent(t, b, rec, err,
-		gcp.ProjectJobName(job.profile, job.provider, account), `"`+account+`"`, config.ClaudeAccountSecret(account),
-		"CLAUDE_CODE_OAUTH_TOKEN", "The run stops")
-}
-
-// TestReviewVariantIsNotTheCodingJob (CSR8): the end-to-end half of the class
-// check, and the pair of TestReviewClassIsDecidedByTheMarkerAndTheJob, the
-// other direction of the same check (a review run in the shared coding job).
-// A run that is not a review — no launcher marker, no pull request in
-// its task — sitting in the review variant's job is refused at the runner's own
-// admission, before any git credential is requested, before anything is cloned
-// and before any lease: the class is decided by the launcher's marker and the
-// job the run is in, and never by the job's name, so a container cannot talk
-// itself into the identity of a job nobody launched it into.
-//
-// Mutation (run, restored): match the variant's name without asking the run's
-// class. This run is admitted, clones with the profile's credential and runs
-// its first stage in a container built for a review.
-func TestReviewVariantIsNotTheCodingJob(t *testing.T) {
-	const account = "acme-personal"
-	job := projectJob{profile: projectpolicy.DefaultProfileName, provider: "github",
-		account: account + config.ReviewVariantSuffix, slugRepo: "acme/app"}
-	b := projectRun(t, job, "off", "", projectPolicyServing(account))
-	projectHost(t, b)
-	rec, err := b.run(t)
-	refusedAdmission(t, b, rec, err,
-		gcp.ProjectJobName(job.profile, job.provider, job.account),
-		"review-only variant", "neither a review nor a diagnosis", "The run stops")
 }
 
 // TestProjectJobDefaultProfileIsTheProvidersOwn is D2310 and R8's rule as this
@@ -1303,12 +1181,9 @@ func TestProjectJobDefaultProfileIsTheProvidersOwn(t *testing.T) {
 			if pr.Provider != tc.provider {
 				t.Fatalf("the resolved profile %q serves %s, and the repository is on %s: a launch on it would run the repository's work on another provider's job", got, pr.Provider, tc.provider)
 			}
-			for _, account := range config.ProjectJobAccounts(pr.JobProfile) {
-				name := gcp.ProjectJobName(got, pr.Provider, account)
-				profile, provider, from, ok := runner.ProjectJobOfPolicy(p, name)
-				if !ok || profile != got || provider != pr.Provider || from != account {
-					t.Fatalf("the candidate set places the name %s as (%s, %s, %s, %v), and the launcher computes (%s, %s, %s)", name, profile, provider, from, ok, got, pr.Provider, account)
-				}
+			name := gcp.ProfileJobName(got, config.DefaultCatalogEntry)
+			if profile, entry, ok := runner.ProfileJobOfPolicy(p, name); !ok || profile != got || entry != config.DefaultCatalogEntry {
+				t.Fatalf("the candidate set places the name %s as (%s, %s, %v), and the launcher computes (%s, %s)", name, profile, entry, ok, got, config.DefaultCatalogEntry)
 			}
 		})
 	}

@@ -7,9 +7,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -141,7 +139,7 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 		// no `default` account and so holds no token for this door to be about
 		// (`chainRun`'s job carries an account, and the account rule above is
 		// what decides a run in that one).
-		r := chainRun(t, gcp.ProjectJobName("standard", "github", ""), slug, spec(), serving, servedEnv)
+		r := chainRun(t, gcp.ProfileJobName("standard", config.DefaultCatalogEntry), slug, spec(), serving, servedEnv)
 		if err := r.checkProjectJobAccount(ctx); err != nil {
 			t.Fatalf("a run of a served job carrying no service address was refused: %v", err)
 		}
@@ -196,40 +194,6 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 			if err := r.checkProjectJobAccount(ctx); err == nil {
 				t.Errorf("a job whose entry is %q was read as served: the fact's true value is %q alone, and an absent or other entry is not it", entry, config.ServedValue)
 			}
-		}
-	})
-
-	// The review job's two halves. The run is placed by jobIdentity and the
-	// class it is placed as is the review one, so what the door answers is the
-	// review arm's; the coding half sets the triple by hand, because a coding
-	// run in a review job is refused at placement (jobIdentity's own check) and
-	// the ordering this case is about is the door's.
-	reviewJob := credsvc.ReviewJobName("standard", "github", config.ReviewVariantAccount(personal))
-
-	t.Run("a coding run of a served profile's review job is still refused", func(t *testing.T) {
-		r := chainRun(t, job, slug, spec(), serving, reached)
-		r.job = jobTriple{Profile: "standard", Provider: "github", Account: config.ReviewVariantAccount(personal) + config.ReviewVariantSuffix, Class: classReview}
-		err := r.checkProjectJobAccount(ctx)
-		if err == nil {
-			t.Fatal("a coding run was admitted to a review job because the job's credentials are served: the review arm is the door that keeps a coding run out of a container that holds no App key and pushes nothing")
-		}
-		if !strings.Contains(err.Error(), reviewJob) {
-			t.Errorf("the refusal %q does not name the job it refused the run in", err)
-		}
-	})
-
-	t.Run("a review run is admitted although it carries the fact and no address", func(t *testing.T) {
-		p := policyOf(map[string]config.JobProfile{"standard": profileOf("github", personal)})
-		r := identityRun(t, reviewJob, slug, spec(), p, true)
-		r.review = true
-		r.spec.Mode = recipe.ModeReview
-		r.cfg = &config.Config{}
-		r.d.Env = servedEnv
-		if _, _, _, err := r.jobIdentity(ctx); err != nil {
-			t.Fatalf("jobIdentity(%s) = %v", reviewJob, err)
-		}
-		if err := r.checkProjectJobAccount(ctx); err != nil {
-			t.Fatalf("a review run of the review job was refused: %v — a review container holds no credential of a profile's, and its class is what says so", err)
 		}
 	})
 }

@@ -100,15 +100,13 @@ func batchRun(t *testing.T, deployedJob, slug string, p *projectpolicy.Policy, f
 func TestABatchRunIsPlacedByItsDeployedJob(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf("github")})
-	shared := gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", "")
+	shared := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
 	reported := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
 	for _, tc := range []struct {
 		name     string
 		deployed string
 		want     jobTriple
 	}{
-		{"a shared project job", shared,
-			jobTriple{Profile: projectpolicy.DefaultProfileName, Provider: "github"}},
 		{"a profile job", reported,
 			jobTriple{Profile: projectpolicy.DefaultProfileName, Entry: config.DefaultCatalogEntry}},
 	} {
@@ -183,7 +181,7 @@ func TestABatchRunWithNoDeployedJobStops(t *testing.T) {
 		{"the environment names no deployed job", "",
 			[]string{backend.DeployedJobEnv, backend.CloudBatch, "not set"}, true},
 		{"the deployed job matches no candidate", "fugaro-acme-app-other-0123456789abcdef",
-			[]string{"fugaro-acme-app-other-0123456789abcdef", slug, identityWorkflow}, false},
+			[]string{"fugaro-acme-app-other-0123456789abcdef"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := batchRun(t, tc.deployed, slug, p, true)
@@ -245,7 +243,7 @@ func cloudRunForgedVars(deployedJob string) []string {
 func TestACloudRunIsPlacedByItsOwnExecution(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf("github")})
-	shared := gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", "")
+	shared := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
 	reported := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
 
 	t.Run("the run stays in the job the platform reported", func(t *testing.T) {

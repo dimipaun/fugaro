@@ -3,18 +3,14 @@ package runner
 import (
 	"context"
 	"log/slog"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"gocloud.dev/blob/memblob"
 
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -104,127 +100,6 @@ func policyOf(profiles map[string]config.JobProfile) *projectpolicy.Policy {
 	return &projectpolicy.Policy{Version: projectpolicy.Version, Profiles: out}
 }
 
-// TestJobIdentityMatchesAComputedProjectJobName is the round trip the earlier
-// design draft tried to get by parsing a name: the run computes
-// gcp.ProjectJobName for every triple its policy defines and adopts the triple
-// whose name CLOUD_RUN_JOB is, so the identity is the one the name was
-// *written* from, all three axes of it (R2-11).
-//
-// Mutation (run, restored): make jobIdentity return the profile and provider
-// and drop the account, or have projectJobCandidates drop the account segment.
-// The named-account case fails alone, which is the axis the job's own service
-// account and its Claude token are separated by (design §7).
-//
-// The two Claude cases are the account axis as the profile states it now
-// (claude_accounts), which is what internal/infra deploys the names from: a
-// profile listing the default account serves it on its own no-account job, and
-// a profile listing a named account gets a job of that account's name. A
-// policy still cannot carry the *mount* (projectpolicy.validProfiles refuses a
-// profile mounting a Claude OAuth token in secrets:), which is why the axis is
-// read from the field and never from the mounts.
-func TestJobIdentityMatchesAComputedProjectJobName(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		profiles map[string]config.JobProfile
-		triple   jobTriple
-	}{
-		{"an api-key profile runs as no account",
-			map[string]config.JobProfile{"standard": profileOf("github")},
-			jobTriple{Profile: "standard", Provider: "github", Account: ""}},
-		{"a profile serving the default account serves it on its no-account job",
-			map[string]config.JobProfile{"standard": profileOf("github", config.DefaultClaudeAccount)},
-			jobTriple{Profile: "standard", Provider: "github", Account: ""}},
-		{"a profile serving a named account has that account's job",
-			map[string]config.JobProfile{"standard": profileOf("bitbucket", "acme-personal")},
-			jobTriple{Profile: "standard", Provider: "bitbucket", Account: "acme-personal"}},
-		{"a provider is part of the identity",
-			map[string]config.JobProfile{"standard": profileOf("bitbucket")},
-			jobTriple{Profile: "standard", Provider: "bitbucket", Account: ""}},
-		{"a second profile is a second job",
-			map[string]config.JobProfile{"standard": profileOf("github"), "fast": profileOf("github")},
-			jobTriple{Profile: "fast", Provider: "github", Account: ""}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := policyOf(tc.profiles)
-			job := gcp.ProjectJobName(tc.triple.Profile, tc.triple.Provider, tc.triple.Account)
-			// The run's own slug is another repository's here on purpose: a
-			// project job's identity does not come from the slug, and the
-			// binding of the two is a later step of the admission check.
-			r := identityRun(t, job, identitySlug(t, "github", "other/repo"), nil, p, true)
-			profile, provider, account, err := r.jobIdentity(context.Background())
-			if err != nil {
-				t.Fatalf("jobIdentity(%s) = %v", job, err)
-			}
-			got := jobTriple{Profile: profile, Provider: provider, Account: account}
-			if got != tc.triple {
-				t.Fatalf("jobIdentity = %+v, want %+v (the triple %s was computed from)", got, tc.triple, job)
-			}
-			if r.job != tc.triple {
-				t.Fatalf("the run adopted %+v, want %+v: the matched triple is the run's identity", r.job, tc.triple)
-			}
-		})
-	}
-}
-
-// TestRunnerCandidatesIncludeAccountJobs: the set of names the run matches
-// CLOUD_RUN_JOB against holds one entry per (profile, provider, account) the
-// policy defines, computed by config.ProjectJobAccounts — the same function
-// internal/infra deployed the jobs with and internal/cli picks the job to
-// launch with — and, beside each of them, the review-only variant of it
-// (CSR8), whose account segment is the policy's spelling of that account with
-// config.ReviewVariantSuffix on it. A profile serving accounts therefore
-// contributes its no-account job and one per account, each with its variant; a
-// profile serving none contributes the one job it always had and that job's
-// variant; and the default account contributes no coding entry of its own,
-// because it rides the no-account job (D5) — while its variant is a job of its
-// own, named for the account the policy speaks. The installation's implicit
-// review-only job is beside them (implicitReviewCandidates), for each provider
-// kind the policy does not derive that name for itself.
-//
-// Mutation (run, restore): compute one candidate per profile with an empty
-// account (the pre-task code), which leaves every account job's name
-// uncomputed: a run in one halts with cannotPlaceJob, blaming a stale module
-// version for a job the deployer built. Mutation (run, restored): drop the
-// review variant from the list. TestReviewJobVariantIsPlaced fails, and every
-// review job is one the runner cannot place.
-func TestRunnerCandidatesIncludeAccountJobs(t *testing.T) {
-	p := policyOf(map[string]config.JobProfile{
-		"plain":    profileOf("github"),
-		"standard": profileOf("github", "acme-personal", config.DefaultClaudeAccount),
-		"other":    profileOf("bitbucket", "acme-work"),
-	})
-	want := []jobTriple{
-		{Profile: "other", Provider: "bitbucket", Account: "", Class: classCoding},
-		{Profile: "other", Provider: "bitbucket", Account: "default-review", Class: classReview},
-		{Profile: "other", Provider: "bitbucket", Account: "acme-work", Class: classCoding},
-		{Profile: "other", Provider: "bitbucket", Account: "acme-work-review", Class: classReview},
-		{Profile: "plain", Provider: "github", Account: "", Class: classCoding},
-		{Profile: "plain", Provider: "github", Account: "default-review", Class: classReview},
-		{Profile: "standard", Provider: "github", Account: "", Class: classCoding},
-		{Profile: "standard", Provider: "github", Account: "default-review", Class: classReview},
-		{Profile: "standard", Provider: "github", Account: "acme-personal", Class: classCoding},
-		{Profile: "standard", Provider: "github", Account: "acme-personal-review", Class: classReview},
-		// The installation's own review job on the provider no profile of this
-		// policy is on (implicitReviewCandidates): the profile named standard
-		// derives the github job's own name, so that one is not added twice.
-		{Profile: "standard", Provider: "bitbucket", Account: "default-review", Class: classReview, Implicit: true},
-	}
-	if got := projectJobCandidates(p); !slices.Equal(got, want) {
-		t.Fatalf("projectJobCandidates = %+v, want %+v", got, want)
-	}
-	// Every candidate's name is one the run places, and none is named for the
-	// default account: that name is not one any side computes.
-	for _, c := range projectJobCandidates(p) {
-		if c.Account == config.DefaultClaudeAccount {
-			t.Errorf("the candidate %+v carries the default account: it rides the no-account job, whose account segment is empty", c)
-		}
-		job := gcp.ProjectJobName(c.Profile, c.Provider, c.Account)
-		if got, project, err := matchJobName(job, p, true, identitySlug(t, "github", "other/repo"), identityWorkflow); err != nil || !project || got != c {
-			t.Errorf("matchJobName(%s) = %+v, project %v, %v; want the candidate %+v", job, got, project, err, c)
-		}
-	}
-}
-
 // TestJobIdentityIsNotAParser is the R2-5 regression test: a name is matched
 // against the names the policy *computes*, never read as a shape. Each case
 // gives a name a shape test would misread and asserts both directions — under
@@ -267,27 +142,16 @@ func TestJobIdentityIsNotAParser(t *testing.T) {
 	}{
 		{
 			why:     "a hyphenated profile",
-			job:     gcp.ProjectJobName("standard-bitbucket", "bitbucket", ""),
+			job:     gcp.ProfileJobName("standard-bitbucket", config.DefaultCatalogEntry),
 			defines: map[string]config.JobProfile{"standard-bitbucket": profileOf("bitbucket")},
-			triple:  jobTriple{Profile: "standard-bitbucket", Provider: "bitbucket", Account: ""},
+			triple:  jobTriple{Profile: "standard-bitbucket", Entry: config.DefaultCatalogEntry},
 			not:     map[string]config.JobProfile{"standard": profileOf("bitbucket")},
 		},
 		{
-			why:     "an account job with a named account segment",
-			job:     gcp.ProjectJobName("standard", "github", "acme-personal"),
-			defines: map[string]config.JobProfile{"standard": profileOf("github", "acme-personal")},
-			triple:  jobTriple{Profile: "standard", Provider: "github", Account: "acme-personal"},
-			// The same profile serving a different account computes a
-			// different name: the account segment is what tells one account's
-			// job from another's, and the name a policy does not compute is
-			// not one the run may adopt.
-			not: map[string]config.JobProfile{"standard": profileOf("github", "acme-work")},
-		},
-		{
 			why:     "a name truncated at Cloud Run's length limit",
-			job:     gcp.ProjectJobName(long, "github", ""),
+			job:     gcp.ProfileJobName(long, config.DefaultCatalogEntry),
 			defines: map[string]config.JobProfile{long: profileOf("github")},
-			triple:  jobTriple{Profile: long, Provider: "github", Account: ""},
+			triple:  jobTriple{Profile: long, Entry: config.DefaultCatalogEntry},
 			not:     map[string]config.JobProfile{longer: profileOf("github")},
 		},
 		{
@@ -302,14 +166,14 @@ func TestJobIdentityIsNotAParser(t *testing.T) {
 	} {
 		t.Run(tc.why, func(t *testing.T) {
 			if tc.defines != nil {
-				got, project, err := matchJobName(tc.job, policyOf(tc.defines), true, legacySlug, identityWorkflow)
+				got, project, err := matchJobName(tc.job, policyOf(tc.defines), true)
 				if err != nil || !project || got != tc.triple {
 					t.Fatalf("matchJobName(%s) = %+v, project %v, %v; want %+v as a project job", tc.job, got, project, err, tc.triple)
 				}
 			}
 			// The same bytes, under a policy that does not compute them.
 			p, found := policyOf(tc.not), tc.not != nil
-			got, project, err := matchJobName(tc.job, p, found, legacySlug, identityWorkflow)
+			got, project, err := matchJobName(tc.job, p, found)
 			perRepo := tc.defines == nil
 			switch {
 			case perRepo && (err == nil || project):
@@ -337,13 +201,13 @@ func TestJobIdentityIsNotAParser(t *testing.T) {
 func TestJobIdentityRefusesAnUnknownProjectJob(t *testing.T) {
 	p := policyOf(map[string]config.JobProfile{"standard": profileOf("github")})
 	slug := identitySlug(t, "github", "acme/app")
-	job := gcp.ProjectJobName("retired-profile", "github", "")
+	job := gcp.ProfileJobName("retired-profile", config.DefaultCatalogEntry)
 	r := identityRun(t, job, slug, nil, p, true)
 	_, _, _, err := r.jobIdentity(context.Background())
 	if err == nil {
 		t.Fatalf("jobIdentity(%s) was accepted: a job the policy does not define must halt", job)
 	}
-	for _, want := range []string{job, slug, identityWorkflow, "standard", "profiles"} {
+	for _, want := range []string{job, "standard", "profiles"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal %q lacks %q", err, want)
 		}
@@ -385,7 +249,7 @@ func TestPerRepositoryJobNameIsRefused(t *testing.T) {
 			if err == nil {
 				t.Fatalf("jobIdentity(%s) was accepted: nothing places a per-repository job any more", job)
 			}
-			for _, want := range []string{job, slug} {
+			for _, want := range []string{job} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("the refusal %q lacks %q", err, want)
 				}
@@ -415,7 +279,7 @@ func TestJobIdentityRefusesANameItCannotPlace(t *testing.T) {
 			if err == nil {
 				t.Fatalf("jobIdentity(%s) was accepted", job)
 			}
-			for _, want := range []string{job, slug, identityWorkflow} {
+			for _, want := range []string{job} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("the refusal %q lacks %q", err, want)
 				}
@@ -447,9 +311,9 @@ func TestJobIdentityTellsAPolicyWithNoProfilesFromNoPolicy(t *testing.T) {
 		{"no policy published", nil, false,
 			"This project has published no policy", "fugaro project policy publish"},
 		{"a policy with no profiles", &projectpolicy.Policy{Version: projectpolicy.Version}, true,
-			"This project's published policy defines no job profiles at all", "fugaro project policy publish"},
+			"This project's published policy defines no profiles", "fugaro project policy publish"},
 		{"a policy with profiles", policyOf(map[string]config.JobProfile{"standard": profileOf("github")}), true,
-			"This project's published policy defines the job profiles standard", "then `fugaro update` with the current Fugaro"},
+			"This project's published policy defines the profiles standard", "then `fugaro update` with the current Fugaro"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := identityRun(t, job, slug, nil, tc.p, tc.found)
@@ -529,7 +393,7 @@ func TestJobIdentityRefusesAnUnreadableExecutionName(t *testing.T) {
 // on the "big" job while its workflow selects standard.
 func TestCheckJobProfileHoldsTheRunToTheJobItIsIn(t *testing.T) {
 	policy := policyOf(map[string]config.JobProfile{"standard": profileOf("github"), "big": profileOf("github")})
-	bigJob := gcp.ProjectJobName("big", "github", "")
+	bigJob := gcp.ProfileJobName("big", config.DefaultCatalogEntry)
 	slug := identitySlug(t, "github", "acme/app")
 	for _, tc := range []struct {
 		name    string
@@ -599,7 +463,7 @@ func TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault(t *testin
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			slug := identitySlug(t, tc.provider, tc.repo)
-			job := gcp.ProjectJobName(tc.profile, tc.provider, "")
+			job := gcp.ProfileJobName(tc.profile, config.DefaultCatalogEntry)
 			r := identityRun(t, job, slug, nil, policy, true)
 			if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
 				t.Fatalf("jobIdentity(%s) = %v", job, err)
@@ -663,275 +527,6 @@ func accountRun(t *testing.T, job, slug string, spec *task.Spec, p *projectpolic
 	return r
 }
 
-// TestRunnerRefusesUncoveredAccount is the runner's own half of D3 and D4
-// (plan task 3, design §4.4 rows 8 to 10), in the shape RA10 leaves it (R1):
-// a run's own configuration names no account, so a project job whose name
-// carries one is refused — its container holds that account's token for every
-// run of it — and the profile's no-account job may still carry the default
-// account's token (D5), whose policy list is the only thing that says which
-// repositories may hold it.
-//
-// It calls the check on values rather than through a whole run, and
-// deliberately: the allow-list rule is unreachable through a decoded node.
-// projectpolicy's validProfileAccounts refuses a profile that admits a
-// repository its accounts do not cover, and refuses a profile naming an
-// account the block does not define, so no published node can state either
-// — the refusals here are the fail-closed backstop for a node that reaches a
-// run by another road (a hand-written node, a policy written by a newer
-// Fugaro, a decoder whose rules are later relaxed), and a backstop nobody can
-// reach through the front door is one only a values-level test can hold.
-//
-// The launcher refuses every one of these before the claim and before the
-// budget token (internal/cli's projectJobAccountFor, and its own test), and
-// this is the second, independent door: a task.json is a bucket object anybody
-// with write access can edit, so what a run holds must be re-decided from the
-// policy the run read itself, not from the selection it was handed.
-//
-// Mutation (run, restored): drop the AdmitRepo arm (admit once the token
-// account's list has been read). The second and third cases are admitted with
-// a token their list does not cover. Mutation (run, restored): drop the
-// account-arm's refusal (admit a job whose name carries an account). The first
-// case is admitted into a container holding a credential its own configuration
-// never chose.
-func TestRunnerRefusesUncoveredAccount(t *testing.T) {
-	slug := identitySlug(t, "github", "acme/app")
-	const (
-		personal = "acme-personal"
-	)
-	// The fixture pair the account-job case uses: the standard profile serves
-	// the account, and the accounts block covers the fixture's repository —
-	// the state a publish leaves. The refusal does not read the block at all:
-	// a run's own configuration names no account, so the job's token is
-	// nobody's (RA10, R1).
-	serving := servingPolicy([]string{personal}, map[string][]string{
-		personal: {"github/acme/app"},
-	})
-	// The profile's no-account job carrying the default account's token (D5),
-	// whose list does not cover this repository, and the same node with the
-	// default account's entry taken out: the two shapes the allow-list rule and
-	// its fail-closed backstop are about (validProfileAccounts refuses both
-	// through the front door).
-	uncovered := servingPolicy([]string{personal, config.DefaultClaudeAccount}, map[string][]string{
-		personal:                    {"github/acme/app"},
-		config.DefaultClaudeAccount: {"github/acme/other"},
-	})
-	undefined := servingPolicy([]string{config.DefaultClaudeAccount}, map[string][]string{
-		config.DefaultClaudeAccount: {"github/acme/app"},
-	})
-	delete(undefined.Accounts, config.DefaultClaudeAccount)
-	// A note on the job's name: it is gcp.ProjectJobName of the triple, so it
-	// carries the account axis. gcp.ProjectJobName spells the default account
-	// as "" and so does the policy's profile; the accounts block spells it
-	// "default".
-	job := func(account string) string { return gcp.ProjectJobName("standard", "github", account) }
-	for _, tc := range []struct {
-		name    string
-		policy  *projectpolicy.Policy
-		account string // the account axis of the job's name
-		selects string // spec.OAuthToken: the account the run's own task chose
-		want    []string
-	}{
-		{
-			name:    "a run in a job whose name carries an account",
-			policy:  serving,
-			account: personal, selects: "",
-			want: []string{job(personal), "claude-oauth-token-" + personal, `"acme-personal"`, "The fix is the launcher's"},
-		},
-		{
-			// The default account's token rides the no-account job (D5), so a
-			// profile listing it hands that token to every run of that job. The
-			// list is the token's bound whatever the run's own credential is,
-			// which is why the coverage rule is asked of the job's token
-			// account and not of the run's selection.
-			name:    "the default account's list does not cover this repository",
-			policy:  uncovered,
-			account: "", selects: "",
-			want: []string{job(""), config.ClaudeAccountSecret(config.DefaultClaudeAccount),
-				"accounts." + config.DefaultClaudeAccount + ".allow_data_to", "github/acme/other", "github/acme/app",
-				"project_secrets." + config.ClaudeAccountSecret(config.DefaultClaudeAccount) + ".allow_data_to"},
-		},
-		{
-			name:    "the policy defines no list for the job's token account",
-			policy:  undefined,
-			account: "", selects: "",
-			want: []string{job(""), config.ClaudeAccountSecret(config.DefaultClaudeAccount),
-				"accounts." + config.DefaultClaudeAccount, "bounded"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			spec := &task.Spec{Version: 1, RunID: "20261018-101010-abcd", Repo: "acme/app", Ref: "main",
-				Workflow: identityWorkflow, OAuthToken: tc.selects, Task: "Add a feature"}
-			r := accountRun(t, job(tc.account), slug, spec, tc.policy)
-			err := r.checkProjectJobAccount(context.Background())
-			if err == nil {
-				t.Fatalf("a run of %s selecting %q was admitted", job(tc.account), tc.selects)
-			}
-			for _, want := range append(tc.want, "The run stops") {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal %q lacks %q", err, want)
-				}
-			}
-			if strings.Contains(err.Error(), "\n") {
-				t.Errorf("the refusal is not one line: %q", err)
-			}
-		})
-	}
-}
-
-// TestRunnerAdmitsTheAccountJobItsOwnConfigSelects is the other half of the
-// check: every state a publish can leave must go on running. It is what keeps
-// the refusals above from being a blanket refusal of shared jobs — a check
-// that admitted nothing would pass every one of them.
-//
-// What the admission is about since RA10 (R1) is the profile's no-account job:
-// a run's own configuration names no account, so a job whose name carries one
-// has nothing that says the run is that account's (TestRunnerRefusesUncovered
-// Account's first case), while the no-account job's runs are admitted — with
-// the default account's token, where the profile lists it (D5), or with none
-// where it does not.
-//
-// The second case is a decision the design makes rather than one this check
-// takes (design §4.3, D5): a profile that lists "default" mounts that token
-// into its no-account job, and a run of that job is a run the design calls
-// legitimate, so it is documented (SECURITY.md, fugaro doctor) and not refused
-// here. It is pinned as a test so the behaviour is a decision and not an
-// accident, and so a later change that DOES refuse it has to come back to this
-// case and to the documents.
-//
-// Mutation (run, restored): refuse every job whose profile lists any account
-// (the blanket refusal). The first two cases fail.
-func TestRunnerAdmitsTheAccountJobItsOwnConfigSelects(t *testing.T) {
-	slug := identitySlug(t, "github", "acme/app")
-	serving := servingPolicy([]string{"acme-personal"}, map[string][]string{
-		"acme-personal": {"github/acme/app"},
-	})
-	withDefault := servingPolicy([]string{"acme-personal", "default"}, map[string][]string{
-		"acme-personal": {"github/acme/app"},
-		"default":       {"github/acme/app"},
-	})
-	for _, tc := range []struct {
-		name    string
-		policy  *projectpolicy.Policy
-		account string
-		selects string
-	}{
-		{"the no-account job of a profile that serves no token there", serving, "", ""},
-		{"the no-account job of a profile that lists the default account", withDefault, "", ""},
-		{"the same, with the default account spelled out", withDefault, "", "default"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			spec := &task.Spec{Version: 1, RunID: "20261018-101010-abcd", Repo: "acme/app", Ref: "main",
-				Workflow: identityWorkflow, OAuthToken: tc.selects, Task: "Add a feature"}
-			job := gcp.ProjectJobName("standard", "github", tc.account)
-			r := accountRun(t, job, slug, spec, tc.policy)
-			if err := r.checkProjectJobAccount(context.Background()); err != nil {
-				t.Fatalf("a run of %s selecting %q was refused: %v", job, tc.selects, err)
-			}
-		})
-	}
-}
-
-// TestReviewJobVariantIsPlaced (CSR8): a review-marked run sitting in the
-// review-only variant of a project job — the name the launcher chose, which is
-// credsvc.ReviewJobName's, the deployer's own spelling of the variant — is
-// placed, and adopts the triple the variant's name was computed from, the
-// account segment included. The identity is the one internal/cli resolved when
-// it launched the review (projectJobReviewFor), so the launcher, the deployer
-// and the runner name one job rather than three.
-//
-// Red step: the variant's name is not a candidate the published policy
-// computes, so jobIdentity halts with cannotPlaceJob (projectjob.go) — a
-// container of the review variant cannot say which job it is in, and a review
-// launched once the constant is flipped halts at admission.
-//
-// Mutation (run, restored): drop the review candidate from
-// projectJobCandidates. Both cases fail with the same refusal. Mutation (run,
-// restored): drop the empty-account-to-default mapping
-// (config.ReviewVariantAccount). The default-account case fails, because
-// "default-review" is the name the deployer derives and the one no coding
-// triple spells.
-func TestReviewJobVariantIsPlaced(t *testing.T) {
-	slug := identitySlug(t, "github", "acme/app")
-	for _, tc := range []struct {
-		name     string
-		profiles map[string]config.JobProfile
-		account  string // the axis account the variant is of
-	}{
-		{"a named account's variant", map[string]config.JobProfile{"standard": profileOf("github", "acme-personal")}, "acme-personal"},
-		{"the default account's variant", map[string]config.JobProfile{"standard": profileOf("github", config.DefaultClaudeAccount)}, config.DefaultClaudeAccount},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := policyOf(tc.profiles)
-			// The deployer's own spelling: internal/infra derives the
-			// variant's account first (config.ReviewVariantAccount) and names
-			// the job with credsvc.ReviewJobName, which is what the launcher
-			// launches and what the run has to match.
-			job := credsvc.ReviewJobName("standard", "github", config.ReviewVariantAccount(tc.account))
-			r := identityRun(t, job, slug, nil, p, true)
-			r.review = true
-			r.spec.Mode = recipe.ModeReview
-			profile, provider, account, err := r.jobIdentity(context.Background())
-			if err != nil {
-				t.Fatalf("jobIdentity(%s) = %v: the review variant's name must be one the published policy computes", job, err)
-			}
-			want := config.ReviewVariantAccount(tc.account) + config.ReviewVariantSuffix
-			if profile != "standard" || provider != "github" || account != want {
-				t.Fatalf("jobIdentity(%s) = %q/%q/%q, want standard/github/%q: the variant's own account segment is the account its name was computed from",
-					job, profile, provider, account, want)
-			}
-			if _, project := r.projectJob(); !project || r.job.Account != account {
-				t.Fatalf("the run adopted %+v: the matched candidate is the run's identity", r.job)
-			}
-		})
-	}
-}
-
-// TestImplicitReviewJobAdmitsByTheProjectsList is the implicit review job's
-// admission and its credential check together, and it succeeds the marker
-// TestPlacedImplicitReviewRunStillMeetsTheProfileAdmission that the placement
-// landed with: a run in the implicit job is placed (that candidate is the set's)
-// and then has to be admitted, and the profile the job's name spells is one a
-// policy that declares no profile does not define, so the gates that would read
-// it have nothing to read.
-//
-// The admission is the project's own allow_repos, read with the same matcher and
-// worded by the same function the launcher's advisory twin uses (internal/cli's
-// allowListRefusal) — a project that admits a repository to its shared jobs
-// admits it to this one, and one it never enrolled is refused before any lease
-// exists. A profile's own list is deliberately not part of it: the job is not
-// the job of any profile this policy defines, and a default profile pinning
-// another provider has no list that could admit a github repository at all. The
-// credential check is the review arm's, asked before the policy is read: a
-// review container holds no token of a profile's, so there is no account for a
-// profile to bound.
-//
-// Mutation (run, restored): ask p.AdmissionRefusal(job.Profile, canonical) for
-// the implicit job too, and ask it after the policy read in
-// checkProjectJobAccount. Both fail on the project that declares no profiles —
-// "the policy defines no job profile, so \"standard\" cannot run" — which is the
-// halt this branch removes: the review was launched, claimed, minted and billed,
-// and the container refused it a step after placing it.
-func TestImplicitReviewJobAdmitsByTheProjectsList(t *testing.T) {
-	ctx := context.Background()
-	p := &projectpolicy.Policy{Version: projectpolicy.Version, AllowRepos: []string{"github/acme/*"}}
-	r := implicitReviewRun(t, gitprov.KindGitHub, "acme/app", p, true)
-	if err := r.admissionCheck(ctx); err != nil {
-		t.Fatalf("admissionCheck = %v: a repository on the project's allow_repos is admitted to the implicit review job", err)
-	}
-	if err := r.checkProjectJobAccount(ctx); err != nil {
-		t.Fatalf("checkProjectJobAccount = %v: a review job holds no token, and its class is what says so", err)
-	}
-	err := implicitReviewRun(t, gitprov.KindGitHub, "other/repo", p, true).admissionCheck(ctx)
-	if err == nil {
-		t.Fatal("a repository this project never enrolled was admitted to the implicit review job")
-	}
-	for _, want := range []string{"github/other/repo", "allow_repos", "The run stops"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal %q lacks %q", err, want)
-		}
-	}
-}
-
 // reviewVariantRun is accountRun for a run the launcher marked as a review: the
 // platform reports an execution of the review variant's name (the deployer's
 // own spelling, credsvc.ReviewJobName), the policy is the caller's, and the run
@@ -948,137 +543,6 @@ func reviewVariantRun(t *testing.T, profile string, p *projectpolicy.Policy, acc
 		t.Fatalf("jobIdentity of the review variant of %q = %v: the fixture's job name must be one the policy defines", account, err)
 	}
 	return r
-}
-
-// TestCodingRunIsNotHandedTheReviewCandidate (CSR8): the two directions of the
-// candidate set for a run that is not a review. A coding run in the coding job
-// of its account matches that candidate — the shared job is the identity it
-// always had — and the review variant's name is not a name a coding run is
-// admitted to: it is a name the policy computes, but the candidate it is
-// belongs to a class this run is not, so the run halts rather than adopting the
-// identity of a container that holds no token and is not for it.
-//
-// Mutation (run, restored): list the variant for every account and match it
-// without asking the run's class — the second case is admitted, and a container
-// a launcher never put a coding run in reports itself as the review job.
-func TestCodingRunIsNotHandedTheReviewCandidate(t *testing.T) {
-	p := servingPolicy([]string{"acme-personal"}, map[string][]string{
-		"acme-personal": {"github/acme/app"},
-	})
-	slug := identitySlug(t, "github", "acme/app")
-	coding := gcp.ProjectJobName("standard", "github", "acme-personal")
-	r := identityRun(t, coding, slug, nil, p, true)
-	profile, provider, account, err := r.jobIdentity(context.Background())
-	if err != nil || profile != "standard" || provider != "github" || account != "acme-personal" {
-		t.Fatalf("jobIdentity(%s) = %q/%q/%q, %v; want the coding candidate of the account", coding, profile, provider, account, err)
-	}
-
-	variant := credsvc.ReviewJobName("standard", "github", "acme-personal")
-	r = identityRun(t, variant, slug, nil, p, true)
-	if _, _, _, err := r.jobIdentity(context.Background()); err == nil {
-		t.Fatalf("a coding run was admitted to the review variant (%s)", variant)
-	} else {
-		for _, want := range []string{variant, "review-only variant", "neither a review nor a diagnosis", "The run stops"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal %q lacks %q", err, want)
-			}
-		}
-		if strings.Contains(err.Error(), config.ReviewVariantSuffix+"\"") {
-			t.Errorf("the refusal reads the class out of the name's suffix: %q", err)
-		}
-	}
-	if _, project := r.projectJob(); project {
-		t.Fatal("a coding run adopted the review variant's identity")
-	}
-}
-
-// TestReviewClassIsDecidedByTheMarkerAndTheJob (CSR8): the other direction of
-// the same check, and the pair of TestReviewVariantIsNotTheCodingJob, which is
-// the end-to-end test of a run with no review marker in the variant's job. A
-// run the launcher marked as a review is refused when it is in the shared
-// coding job — the class is the launcher's marker and the job, not anything
-// about the job's name — because the shared job's container holds the App key
-// and (for a profile serving the default account) a Claude token, and the
-// review container exists to be without both.
-//
-// The refusal names the job the run should have been launched onto, because
-// that is the operator's next move, and the two cases are the two spellings of
-// the variant's account segment: a named account's variant carries the name
-// (acme-personal-review) and the no-account job's carries the policy's own
-// spelling of the default account (default-review, config.ReviewVariantAccount
-// over the axis's empty string). A message that printed the suffix alone would
-// send the operator looking for a job named "-review".
-//
-// Mutation (run, restored): admit a review run wherever its name matches. This
-// run is admitted to the shared job.
-func TestReviewClassIsDecidedByTheMarkerAndTheJob(t *testing.T) {
-	slug := identitySlug(t, "github", "acme/app")
-	for _, tc := range []struct {
-		name    string
-		serves  []string
-		account string
-	}{
-		{"a named account's coding job", []string{"acme-personal"}, "acme-personal"},
-		{"the no-account coding job of a profile serving the default account", []string{config.DefaultClaudeAccount}, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := policyOf(map[string]config.JobProfile{"standard": profileOf("github", tc.serves...)})
-			coding := gcp.ProjectJobName("standard", "github", tc.account)
-			variant := gcp.ProjectJobName("standard", "github",
-				config.ReviewVariantAccount(tc.account)+config.ReviewVariantSuffix)
-			r := identityRun(t, coding, slug, nil, p, true)
-			r.review = true
-			r.spec.Mode = recipe.ModeReview
-			if _, _, _, err := r.jobIdentity(context.Background()); err == nil {
-				t.Fatalf("a review run was admitted to the shared coding job (%s)", coding)
-			} else {
-				for _, want := range []string{coding, variant, "is a review", "review-only variant", "The run stops"} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("the refusal %q lacks %q", err, want)
-					}
-				}
-			}
-			if _, project := r.projectJob(); project {
-				t.Fatal("a review run adopted the shared job's identity")
-			}
-		})
-	}
-}
-
-// TestReviewClassFieldAdmitsADiagnosisToTheVariant (docs/troubleshoot-cloud
-// T-TC12, D2411): the second class marker, and the door it opens. The cloud
-// tier of `fugaro troubleshoot` runs a mode: artifact recipe (D2402) on the
-// review-only variant (D2403) — the container that mounts no App key and no
-// Claude token, and whose model call the credentials service serves as a
-// review's — and the mode alone is a coding class, which is exactly what
-// checkJobClass refuses. task.Spec.ReviewClass is the launcher's marker that
-// says which class that run is; its pair — the same spec with the field unset,
-// refused by the variant's own halt — is TestJobClassHaltNamesADiagnosis.
-//
-// Mutation (run, restored): read the mode alone in runClass. This run is
-// refused with the variant's own halt, and no diagnosis can ever start.
-func TestReviewClassFieldAdmitsADiagnosisToTheVariant(t *testing.T) {
-	p := servingPolicy([]string{"acme-personal"}, map[string][]string{
-		"acme-personal": {"github/acme/app"},
-	})
-	slug := identitySlug(t, "github", "acme/app")
-	variant := credsvc.ReviewJobName("standard", "github", "acme-personal")
-	spec := &task.Spec{Version: 1, RunID: "20261117-070000-abcd", Repo: "acme/app", Ref: "main",
-		Workflow: identityWorkflow, Task: "diagnose the failed command",
-		Mode: recipe.ModeArtifact, ReviewClass: true}
-
-	r := identityRun(t, variant, slug, spec, p, true)
-	profile, provider, account, err := r.jobIdentity(context.Background())
-	if err != nil {
-		t.Fatalf("the diagnosis was refused the review-only variant (%s), which is the job D2403 runs it on: %v", variant, err)
-	}
-	if profile != "standard" || provider != "github" ||
-		account != config.ReviewVariantAccount("acme-personal")+config.ReviewVariantSuffix {
-		t.Fatalf("jobIdentity(%s) = %q/%q/%q, want the variant's own account segment", variant, profile, provider, account)
-	}
-	if _, project := r.projectJob(); !project {
-		t.Fatal("the diagnosis adopted no identity: the variant's candidate is the job it is in")
-	}
 }
 
 // TestReviewClassIsTheModeOrTheField (docs/troubleshoot-cloud T-TC12, D2411):
@@ -1167,126 +631,6 @@ func TestJobClassHaltNamesADiagnosis(t *testing.T) {
 	}
 }
 
-// TestReviewRunAdmitsAJobWithNoToken (CSR8): the review arm of the credential
-// check. An OAuth review run in the review variant is admitted although the job
-// it is in holds no Claude token at all — config.ProjectJobTokenAccount knows
-// the profile's coding jobs only, so the coding arm would refuse it with "this
-// job holds no Claude token". A review job's credential is its class's: the
-// credentials service mints the read-only installation token and serves the
-// reviewer's model calls to the caller it verified (D893 (c), O1), keyed on the
-// account the deployment gave the variant, so the run's own selection is not
-// what decides it.
-//
-// Mutation (run, restored): let the token axis answer for the variant (drop the
-// review arm). This test fails with the "holds no Claude token" refusal, and no
-// review run can ever start.
-func TestReviewRunAdmitsAJobWithNoToken(t *testing.T) {
-	p := servingPolicy([]string{"acme-personal"}, map[string][]string{
-		"acme-personal": {"github/acme/app"},
-	})
-	spec := &task.Spec{Version: 1, RunID: "20261105-101010-abcd", Repo: "acme/app", Ref: "main",
-		Workflow: identityWorkflow, OAuthToken: "acme-personal", Task: "review the pull request"}
-	r := reviewVariantRun(t, "standard", p, "acme-personal", spec)
-	if err := r.checkProjectJobAccount(context.Background()); err != nil {
-		t.Fatalf("an OAuth review run on the review variant was refused: %v", err)
-	}
-	// The class's own job: the same check on a run with no marker is refused,
-	// which is what keeps this arm from being a hole in the coding arm. The
-	// marker is the task's mode (runClass), so that is what the fixture clears.
-	r.review, r.spec.Mode = false, ""
-	if err := r.checkProjectJobAccount(context.Background()); err == nil {
-		t.Fatal("a run with no review marker was admitted to the review variant's credential check")
-	}
-}
-
-// TestReviewRecipeRunOnTheSharedJobIsAdmitted (CSR8, follow-up): the class is
-// the job the LAUNCHER puts a run in, and a mode: review recipe launched
-// without the variant's marker is not on the variant. `fugaro run --pr N
-// --recipe review-only` builds its task with reviewSpec, which sets ReviewPRs
-// and leaves Mode empty (internal/cli/run.go), and finishLaunch sends a run to
-// the review-only variant on `spec.Mode == recipe.ModeReview` alone — so that
-// command runs on the shared coding job today, and its run IS a review for
-// everything else (r.review, reviewmode.go: the verdict instead of a comment on
-// the pull request it read). Reading the class from ReviewPRs instead of the
-// marker refuses a command that works, which is what this case is for.
-//
-// The second half is the other direction: the same run (ReviewPRs, no Mode) in
-// the variant's job is refused, because a job whose container holds no App key
-// and no Claude token is not one the launcher puts that run in.
-//
-// Mutation (run, restored): return classReview for any run with pull requests
-// in its task (r.review). The first half fails with "neither a review nor a
-// diagnosis", and every `fugaro run --pr N --recipe review-only` on a project's
-// shared job halts.
-func TestReviewRecipeRunOnTheSharedJobIsAdmitted(t *testing.T) {
-	p := servingPolicy([]string{"acme-personal"}, map[string][]string{
-		"acme-personal": {"github/acme/app"},
-	})
-	slug := identitySlug(t, "github", "acme/app")
-	// The task reviewSpec builds: Mode is empty (only `fugaro review` writes
-	// recipe.ModeReview), and bootstrap sets r.review from these pull requests.
-	spec := &task.Spec{Version: 1, RunID: "20261105-101010-abcd", Repo: "acme/app", Ref: "main",
-		Workflow: identityWorkflow, Task: "Review pull request 12", ReviewPRs: []int{12}}
-
-	coding := gcp.ProjectJobName("standard", "github", "acme-personal")
-	r := identityRun(t, coding, slug, spec, p, true)
-	r.review = true
-	profile, provider, account, err := r.jobIdentity(context.Background())
-	if err != nil {
-		t.Fatalf("a mode: review recipe run on the shared coding job (%s) was refused, and that is the job the launcher puts it in: %v", coding, err)
-	}
-	if profile != "standard" || provider != "github" || account != "acme-personal" {
-		t.Fatalf("jobIdentity(%s) = %q/%q/%q, want the coding candidate of the account", coding, profile, provider, account)
-	}
-
-	variant := credsvc.ReviewJobName("standard", "github", "acme-personal")
-	r = identityRun(t, variant, slug, spec, p, true)
-	r.review = true
-	if _, _, _, err := r.jobIdentity(context.Background()); err == nil {
-		t.Fatalf("a mode: review recipe run was admitted to the review variant (%s), which the launcher never puts it in", variant)
-	} else {
-		for _, want := range []string{variant, "review-only variant", "neither a review nor a diagnosis", "The run stops"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal %q lacks %q", err, want)
-			}
-		}
-	}
-}
-
-// TestProjectJobOfPolicySeesTheVariant (CSR8): the shared candidate set is what
-// the runner places with and what internal/cli's watch reads a run's job triple
-// from, so the variant's name must answer for the variant's account and the
-// coding job's name must still answer with the coding axis. The variant's
-// account is the one its name was computed from (team-a-review for team-a) and
-// the default account is spelled as the policy speaks it, so a reader is never
-// given the axis's empty string for a job whose name carries a name.
-//
-// Mutation (run, restored): answer with the coding account for a variant's
-// name (strip the suffix). The first case fails, and the row a console renders
-// for a review run names an account the variant does not carry.
-func TestProjectJobOfPolicySeesTheVariant(t *testing.T) {
-	p := policyOf(map[string]config.JobProfile{
-		"standard": profileOf("github", "team-a", config.DefaultClaudeAccount),
-	})
-	for _, tc := range []struct {
-		name    string
-		job     string
-		account string
-	}{
-		{"a named account's variant", credsvc.ReviewJobName("standard", "github", "team-a"), "team-a" + config.ReviewVariantSuffix},
-		{"the default account's variant", credsvc.ReviewJobName("standard", "github", config.DefaultClaudeAccount), config.DefaultClaudeAccount + config.ReviewVariantSuffix},
-		{"a named account's coding job", gcp.ProjectJobName("standard", "github", "team-a"), "team-a"},
-		{"the no-account coding job", gcp.ProjectJobName("standard", "github", ""), ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			profile, provider, account, ok := ProjectJobOfPolicy(p, tc.job)
-			if !ok || profile != "standard" || provider != "github" || account != tc.account {
-				t.Fatalf("ProjectJobOfPolicy(%s) = %q/%q/%q, %v; want standard/github/%q", tc.job, profile, provider, account, ok, tc.account)
-			}
-		})
-	}
-}
-
 // implicitReviewJobName is the name of an installation's implicit default
 // review-only job of provider, computed here the way the deployer computes it
 // (internal/infra's ImplicitReviewJobName over the deployer's implicit profile
@@ -1334,151 +678,6 @@ func reviewOnlyPolicy(allow ...string) *projectpolicy.Policy {
 	return &projectpolicy.Policy{Version: projectpolicy.Version, AllowRepos: allow}
 }
 
-// TestImplicitReviewJobIsPlaced (RJ8, finding F6): a review of a repository no
-// shared coding job serves — every Bitbucket one, and every repository of a
-// project that has published no profile — is launched onto the installation's
-// implicit review-only job of the repository's provider, and the run in it is
-// placed rather than halted. The name is the deployer's own spelling
-// (implicitReviewJobName, which internal/infra's ImplicitReviewJobName computes
-// too), so the launch resolution and the placement are the same name by
-// construction rather than by a comparison one of them could get wrong: what
-// the golden plan pins on the deployer's side is that the job it deploys carries
-// the name credsvc.ReviewJobName computes.
-//
-// The three policies are the three states an installation that has deployed the
-// job can be in, and the last two are why the arrival is not the policy's: the
-// job is deployed from the installation's own local config, so a review of a
-// project that published nothing must still be placed, while a policy that
-// published profiles still decides which repositories its own lists admit.
-//
-// Mutation (run, restored): drop the loop over implicitReviewCandidates from
-// matchJobName. Every case halts with cannotPlaceJob. Mutation (run, restored):
-// read the admission out of a profile (the coding arm's rule) rather than the
-// project's allow_repos for an implicit job. The no-profiles case is refused
-// for a profile the policy does not define.
-func TestImplicitReviewJobIsPlaced(t *testing.T) {
-	for _, provider := range jobProviderKinds {
-		t.Run(provider, func(t *testing.T) {
-			repo := "acme/app"
-			canonical := provider + "/" + repo
-			for _, tc := range []struct {
-				name  string
-				what  string
-				p     *projectpolicy.Policy
-				found bool
-			}{
-				{"a policy that defines no profile", "the state the implicit job was built for: no profile exists to be launched onto, and the project's own allow-list is the only one there is", reviewOnlyPolicy(provider + "/acme/*"), true},
-				{"no policy at all", "an installation deploys the job from its local config, so a review may arrive before the first publish", nil, false},
-				{"a policy whose profiles name other jobs", "a profile of another provider's jobs neither places this run nor admits it", func() *projectpolicy.Policy {
-					p := policyOf(map[string]config.JobProfile{"other": profileOf(otherProviderKind(provider))})
-					p.AllowRepos = []string{provider + "/acme/*"}
-					return p
-				}(), true},
-			} {
-				t.Run(tc.name, func(t *testing.T) {
-					r := implicitReviewRun(t, provider, repo, tc.p, tc.found)
-					profile, gotProvider, account, err := r.jobIdentity(context.Background())
-					if err != nil {
-						t.Fatalf("jobIdentity of the implicit review job %s = %v: %s", implicitReviewJobName(provider), err, tc.what)
-					}
-					if profile != projectpolicy.DefaultProfileName || gotProvider != provider || account != config.ReviewVariantAccount("")+config.ReviewVariantSuffix {
-						t.Fatalf("jobIdentity = %q/%q/%q, want %s/%s/%s", profile, gotProvider, account,
-							projectpolicy.DefaultProfileName, provider, config.ReviewVariantAccount("")+config.ReviewVariantSuffix)
-					}
-					if !r.job.Implicit || r.job.Class != classReview {
-						t.Fatalf("the run adopted %+v: want the implicit review-only job's own triple", r.job)
-					}
-					if err := r.admissionCheck(context.Background()); err != nil {
-						t.Fatalf("admissionCheck = %v: the project's allow-list admits a review of %s (%s)", err, repo, tc.what)
-					}
-				})
-			}
-
-			// And the allow-list is a gate: a project that admits another
-			// repository does not admit this one, and the refusal names it. It
-			// is the project's list and not a profile's, which is the half a
-			// review job cannot answer any other way (the job no profile
-			// defines has no profile admission to fail).
-			r := implicitReviewRun(t, provider, repo, reviewOnlyPolicy(provider+"/acme/other"), true)
-			err := r.admissionCheck(context.Background())
-			if err == nil {
-				t.Fatalf("a review of %s was admitted by an allow-list that names only %s/acme/other", canonical, provider)
-			}
-			for _, want := range []string{canonical, provider + "/acme/other", "allow_repos", "The run stops"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal %q lacks %q", err, want)
-				}
-			}
-		})
-	}
-}
-
-// TestImplicitReviewJobIsOneEntryOfTheSet: the implicit candidates are added
-// once each and only when the policy does not derive their names itself, so the
-// set stays a set of names — the property the round-trip loop of
-// TestRunnerCandidatesIncludeAccountJobs and the run's own matching rely on
-// (the first candidate a name matches is the identity the run adopts, so a
-// duplicate would be an identity decided by the order of the set).
-//
-// A policy that derives a name itself is the exception, and it is the one case
-// where that implicit job is NOT the added candidate: its github profile under
-// the default name derives the very same name, and that profile's own candidate
-// is the entry — Implicit false, because the gates this flag moves aside are the
-// policy's to answer for a job it defines. The bitbucket job is added beside it
-// in every case, because no profile of this deployer is ever on bitbucket
-// (internal/infra's ProjectJobs skips a provider no shared coding job serves).
-//
-// Mutation (run, restored): append the candidates unconditionally. The first
-// case holds two entries for the github name, and a profile that serves the
-// default account has two candidates whose names are equal.
-func TestImplicitReviewJobIsOneEntryOfTheSet(t *testing.T) {
-	implicit := func(provider string, flag bool) jobTriple {
-		return jobTriple{Profile: projectpolicy.DefaultProfileName, Provider: provider,
-			Account: reviewVariantOfTheDefaultProfile, Class: classReview, Implicit: flag}
-	}
-	deriving := policyOf(map[string]config.JobProfile{
-		projectpolicy.DefaultProfileName: profileOf(gitprov.KindGitHub, config.DefaultClaudeAccount),
-	})
-	if got := projectJobCandidates(deriving); len(got) != 3 || !slices.Contains(got, implicit(gitprov.KindGitHub, false)) || slices.Contains(got, implicit(gitprov.KindGitHub, true)) {
-		t.Fatalf("projectJobCandidates of a policy that derives the github name = %+v, want the profile's own two candidates and the bitbucket implicit one, with no second copy of the github job", got)
-	}
-	noProfiles := projectJobCandidates(&projectpolicy.Policy{Version: projectpolicy.Version})
-	for _, provider := range jobProviderKinds {
-		if !slices.Contains(noProfiles, implicit(provider, true)) {
-			t.Fatalf("projectJobCandidates of a policy that declares no profile = %+v, want the installation's own review job of %s: it is the only job such a project has", noProfiles, provider)
-		}
-	}
-	for _, tc := range []struct {
-		name     string
-		profiles map[string]config.JobProfile
-		want     int
-	}{
-		{"no profiles at all", nil, len(jobProviderKinds)},
-		{"a profile on bitbucket", map[string]config.JobProfile{"bb": profileOf(gitprov.KindBitbucket)}, 2 + len(jobProviderKinds)},
-		{"a github profile under another name", map[string]config.JobProfile{"fast": profileOf(gitprov.KindGitHub)}, 2 + len(jobProviderKinds)},
-		// The no-account job is always on the account axis (config.ProjectJobAccounts
-		// opens with the axis's empty account), so a github profile under the
-		// default name derives the github implicit job's name whatever accounts it
-		// serves beside it — and that profile's own candidates are the entries.
-		{"a github profile under the default name that serves a named account", map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf(gitprov.KindGitHub, "team-a")}, 4 + len(jobProviderKinds) - 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := projectJobCandidates(policyOf(tc.profiles))
-			if len(got) != tc.want {
-				t.Fatalf("projectJobCandidates = %+v, want %d entries: a policy that does not derive a name still defines the one job a profile-less project has, once", got, tc.want)
-			}
-			seen := map[string]bool{}
-			for _, c := range got {
-				name := gcp.ProjectJobName(c.Profile, c.Provider, c.Account)
-				if seen[name] {
-					t.Errorf("the name %s is in the set twice", name)
-				}
-				seen[name] = true
-			}
-		})
-	}
-}
-
 // otherProviderKind is a provider kind other than kind: the fixture profile of
 // the third case above pins it, so the profile its policy defines can never be
 // the job the run is in, whatever kind the run is for.
@@ -1489,165 +688,6 @@ func otherProviderKind(kind string) string {
 		}
 	}
 	return kind
-}
-
-// TestACodingRunIsNotPlacedInTheImplicitReviewJob (RJ8, and the mutation check
-// the plan calls RJ2's): the class rule of a project job's variant, on the job
-// no profile defines. The implicit job's container is the review container —
-// no App key, no Claude token, a read-only installation token from the
-// credentials service — so a run that is not a review may not adopt its
-// identity however it got there, and the class is the run's own marker and the
-// matched candidate and never the name's suffix read back out.
-//
-// The second half is the same rule in the direction a review could be sent
-// wrong: a review in the implicit job is placed (the case above), and the
-// name is not a name a coding run of any profile is admitted to.
-//
-// Mutation (run, restored): match the implicit names for every run rather than
-// asking the class. The coding run below is admitted, and a container that
-// holds no credential an ordinary run may use reports itself as a project job.
-func TestACodingRunIsNotPlacedInTheImplicitReviewJob(t *testing.T) {
-	for _, provider := range jobProviderKinds {
-		t.Run(provider, func(t *testing.T) {
-			slug := identitySlug(t, provider, "acme/app")
-			spec := &task.Spec{Version: 1, RunID: "20261114-101010-abcd", Repo: "acme/app", Ref: "main",
-				Workflow: identityWorkflow, Task: "Add a feature"}
-			p := &projectpolicy.Policy{Version: projectpolicy.Version, AllowRepos: []string{provider + "/acme/*"}}
-			r := identityRun(t, implicitReviewJobName(provider), slug, spec, p, true)
-			_, _, _, err := r.jobIdentity(context.Background())
-			if err == nil {
-				t.Fatalf("a coding run was placed in the implicit review-only job %s", implicitReviewJobName(provider))
-			}
-			for _, want := range []string{implicitReviewJobName(provider), "review-only variant", "neither a review nor a diagnosis", "The run stops"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal %q lacks %q", err, want)
-				}
-			}
-			if _, project := r.projectJob(); project {
-				t.Fatal("a coding run adopted the implicit review job's identity")
-			}
-		})
-	}
-}
-
-// TestForeignJobStillHalts: the implicit candidates are names — the deployer's
-// own, computed from the policy's default profile, a provider kind and the
-// default account's variant — and every other name a policy that declares no
-// profile does not compute still halts. This is the constraint that keeps the
-// placement from becoming "any job name is the implicit job": the coding jobs
-// of the same profile on either provider (the shared job a project with
-// profiles runs on, which a profile-less project deploys no variant of), a name
-// created by hand, and this run's own per-repository job, which keeps the
-// phase-1 path.
-//
-// The per-repository case is here because it is the one the mutation below
-// turns into a wrong identity rather than a refusal: a placement that accepted
-// any unknown name as the implicit job would place this run in a job the
-// deployer never created, with the implicit job's provider and account.
-//
-// Mutation (run, restored): drop the name comparison from the candidate match
-// (accept every candidate-less name as the implicit job). Every case below but
-// the per-repository one is admitted as a review run in the implicit job, and
-// TestJobIdentityRefusesANameItCannotPlace fails too.
-func TestForeignJobStillHalts(t *testing.T) {
-	slug := identitySlug(t, "github", "acme/app")
-	p := &projectpolicy.Policy{Version: projectpolicy.Version}
-	for _, job := range []string{
-		gcp.ProjectJobName(projectpolicy.DefaultProfileName, gitprov.KindGitHub, ""),
-		gcp.ProjectJobName(projectpolicy.DefaultProfileName, gitprov.KindBitbucket, ""),
-		"someone-elses-job",
-	} {
-		t.Run(job, func(t *testing.T) {
-			r := identityRun(t, job, slug, nil, p, true)
-			r.spec.Mode = recipe.ModeReview
-			r.review = true
-			_, _, _, err := r.jobIdentity(context.Background())
-			if err == nil {
-				t.Fatalf("jobIdentity(%s) was accepted: a policy that declares no profile computes this name nowhere", job)
-			}
-			for _, want := range []string{job, "published policy defines no job profiles at all", implicitReviewJobName(gitprov.KindGitHub), implicitReviewJobName(gitprov.KindBitbucket)} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal %q lacks %q", err, want)
-				}
-			}
-			if _, project := r.projectJob(); project {
-				t.Fatal("a run adopted the identity of a job the policy does not compute")
-			}
-		})
-	}
-	t.Run("this run's own per-repository job", func(t *testing.T) {
-		job := gcp.JobName(slug, identityWorkflow)
-		r := identityRun(t, job, slug, nil, p, true)
-		if _, _, _, err := r.jobIdentity(context.Background()); err == nil {
-			t.Fatalf("jobIdentity(%s) was accepted: nothing places a per-repository job any more (J5d-a)", job)
-		}
-		if _, project := r.projectJob(); project {
-			t.Fatal("a per-repository job was placed as a project job")
-		}
-	})
-}
-
-// TestTheImplicitReviewNameYieldsToAProfile (RJ8, the collision): a profile the
-// published policy defines under the implicit job's own name — the default
-// profile name, serving no account, is exactly the name internal/infra composes
-// for the implicit job of its provider — is the authority on it, on both sides.
-// The deployer deploys the profile's variant and suppresses the implicit
-// emission (internal/infra's implicitReviewVariant), so the job of that name is
-// the profile's, and the runner must place a run in it as the profile's
-// candidate: an implicit triple here would read the project's allow_repos where
-// the profile's own list is the gate, which is the narrowing a repository's own
-// fugaro.yaml selection is not allowed to undo (design §4.1).
-//
-// The two lists are the whole of the difference, and the second case is the
-// half that proves the first was not vacuous: the profile admits one repository
-// of the fixture's project and the project admits both.
-//
-// Mutation (run, restored): match the implicit candidates before the policy's.
-// The implicit triple is adopted, the admission falls back to the project's
-// list, and the repository the profile does not admit is admitted.
-func TestTheImplicitReviewNameYieldsToAProfile(t *testing.T) {
-	const repo = "acme/app"
-	pr := profileOf("github")
-	pr.AllowRepos = []string{"github/acme/other"}
-	// A default profile's list is a record, not a gate (D3421), except where a
-	// rule makes it the operator's scope: mounting the Bitbucket credential is
-	// one, and it keeps this profile's own list the gate.
-	pr.Secrets = []string{config.BitbucketSecret}
-	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: pr})
-	p.AllowRepos = []string{"github/acme/*"}
-	job := implicitReviewJobName("github")
-	if gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", reviewVariantAccount("")) != job {
-		t.Fatalf("the fixture's job %s is not the name the implicit candidates compute: this test would not be about a collision", job)
-	}
-
-	for _, tc := range []struct {
-		name string
-		repo string
-		want bool
-	}{
-		{"the repository the profile admits", "acme/other", true},
-		{"a repository only the project admits", repo, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := implicitReviewRun(t, "github", tc.repo, p, true)
-			err := r.admissionCheck(context.Background())
-			if !tc.want {
-				if err == nil {
-					t.Fatalf("a review of %s was admitted by the profile's own list", tc.repo)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("admissionCheck = %v", err)
-			}
-			if r.job.Implicit {
-				t.Errorf("the run adopted %+v: the name is one the published policy computes, so it is the profile's own job and its own list is the gate", r.job)
-			}
-			if r.job.Profile != projectpolicy.DefaultProfileName || r.job.Provider != "github" || r.job.Account != reviewVariantAccount("") {
-				t.Errorf("the run adopted %+v, want the profile's own review variant", r.job)
-			}
-		})
-	}
 }
 
 // clampConfigYAML is a repository that names no timeouts, which is the shape an
@@ -1665,171 +705,3 @@ workflows:
       build: ./gradlew assemble
       test: ./gradlew test
 `
-
-// TestClampTotalToJobBoundsTheRunByItsJob is the shared job's clock against the
-// run's own, which nothing else compares: the job's Cloud Run task timeout is
-// its profile's timeout_class plus backend.TaskTimeoutSlack, the run's clock
-// comes from the workflow's timeouts.total, and a profile whose class fitted a
-// previous default is now shorter than a repository that took the new one. The
-// container is killed at the task timeout whatever the run believes, and a run
-// killed before finalize ends with no result and no pull request, so the run
-// holds its total to the class.
-//
-// Mutation (run, restored): return early from clampTotalToJob without touching
-// the total. The first case fails — at 90 minutes, which is when the job's own
-// class has elapsed, the run is still in its stages and Cloud Run kills it two
-// minutes later, before finalize. Removing the cuts that follow it fails the
-// case that names each one: the two step caps (a 20m class), and the reserve
-// itself (a class of 5m or less, where the reserve that fitted the total no
-// longer fits the class).
-func TestClampTotalToJobBoundsTheRunByItsJob(t *testing.T) {
-	ctx := context.Background()
-	cfg, problems := config.Parse([]byte(clampConfigYAML))
-	if len(problems) > 0 {
-		t.Fatalf("parsing the fixture config: %v", problems)
-	}
-	_, fresh, err := cfg.SelectWorkflow(identityWorkflow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	total := fresh.Timeouts.Total.Duration
-
-	slug := identitySlug(t, "github", "acme/app")
-	for _, tc := range []struct {
-		name     string
-		class    string
-		job      string
-		override string
-		byClass  bool
-		want     time.Duration
-	}{
-		{"the class the previous default fitted", "90m", gcp.ProjectJobName("standard", "github", "acme-personal"), "", true, 90 * time.Minute},
-		{"a class above the total", "6h", gcp.ProjectJobName("standard", "github", "acme-personal"), "", true, total},
-		{"a run whose own total is the execution's timeout", "90m", gcp.ProjectJobName("standard", "github", "acme-personal"), "2h", false, 2 * time.Hour},
-		// A class under the default verify and render caps: left above the
-		// total they are caps the job's own clock cuts first, so the step they
-		// bound is killed mid-run instead of ending in finalize.
-		{"a class under the step caps", "20m", gcp.ProjectJobName("standard", "github", "acme-personal"), "", true, 20 * time.Minute},
-		// A class at or under the default reserve: the reserve comes down with
-		// the total, or every second the run has left is finalize's and it ends
-		// with nothing pushed.
-		{"a class at the reserve", "5m", gcp.ProjectJobName("standard", "github", "acme-personal"), "", true, 5 * time.Minute},
-		{"a class under the reserve", "4m", gcp.ProjectJobName("standard", "github", "acme-personal"), "", true, 4 * time.Minute},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := servingPolicy([]string{"acme-personal"}, map[string][]string{
-				"acme-personal": {"github/acme/app"},
-			})
-			pr := p.Profiles["standard"]
-			pr.TimeoutClass = tc.class
-			p.Profiles["standard"] = pr
-			spec := &task.Spec{Version: 1, RunID: "20261107-101010-abcd", Repo: "acme/app", Ref: "main",
-				Workflow: identityWorkflow, Task: "Add a feature"}
-			spec.Overrides.TotalTimeout = tc.override
-			r := identityRun(t, tc.job, slug, spec, p, true)
-			if _, _, _, err := r.jobIdentity(ctx); err != nil {
-				t.Fatalf("the run was refused the job %s it was launched as: %v", tc.job, err)
-			}
-			// The workflow bootstrap resolves: the config, then the task's own
-			// overrides, in that order.
-			wf := fresh
-			if err := spec.Apply(cfg, &wf); err != nil {
-				t.Fatalf("applying the task's overrides: %v", err)
-			}
-			if err := r.clampTotalToJob(ctx, &wf); err != nil {
-				t.Fatalf("clampTotalToJob: %v", err)
-			}
-			if got := wf.Timeouts.Total.Duration; got != tc.want {
-				t.Errorf("the run's total is %s, want %s: a workflow at the %s default on this job %s", got, tc.want, total, tc.job)
-			}
-			// The clamp moves a total, never a relation: config.Validate holds
-			// the run to these, and a clamped total that broke one would be
-			// refused or run with a reserve that does not fit.
-			if res, tot := wf.Timeouts.FinalizeReserve.Duration, wf.Timeouts.Total.Duration; res >= tot {
-				t.Errorf("the finalize reserve is %s of a %s total, and it must be less than the total", res, tot)
-			}
-			if st, tot := wf.Timeouts.Stage.Duration, wf.Timeouts.Total.Duration; st > tot {
-				t.Errorf("the stage timeout is %s of a %s total, and it may not exceed the total", st, tot)
-			}
-			if v, tot := wf.Timeouts.Verify.Duration, wf.Timeouts.Total.Duration; v > tot {
-				t.Errorf("the verify timeout is %s of a %s total: a step bounded by it would outlive the job the run is on", v, tot)
-			}
-			if rd, room := wf.Timeouts.Render.Duration, wf.Timeouts.Total.Duration-wf.Timeouts.FinalizeReserve.Duration; rd > room {
-				t.Errorf("the render timeout is %s, and a total of %s leaves %s after the reserve", rd, wf.Timeouts.Total.Duration, room)
-			}
-			if !tc.byClass {
-				return
-			}
-			class, err := config.ParseDuration(tc.class)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// The reserve comes down with the total when it no longer fits in
-			// it: a class at or under the workflow's own reserve would leave
-			// the run's every remaining second inside finalize, with no stage
-			// run and nothing pushed.
-			if res := wf.Timeouts.FinalizeReserve.Duration; res >= class {
-				t.Errorf("the finalize reserve is %s of the job's own %s class: the run would reach finalize before its first stage", res, class)
-			}
-			// The property the clamp exists for: at the class's own end the run
-			// has reached finalize, so backend.TaskTimeoutSlack is the margin
-			// Cloud Run kills the container with and not time the run counted
-			// on. The class alone is the bound, not the class plus the slack:
-			// finalize has work to do inside it.
-			start := time.Now()
-			b := Budget{Start: start, Total: wf.Timeouts.Total.Duration,
-				Reserve: wf.Timeouts.FinalizeReserve.Duration, Stage: wf.Timeouts.Stage.Duration,
-				Now: func() time.Time { return start.Add(class) }}
-			if !b.Exhausted() {
-				t.Errorf("at the job's %s class the run is still in its stages (finalize begins at %s), and Cloud Run kills the container at %s: the run would end with no result and no pull request",
-					class, b.finalizeAt().Sub(start), class+backend.TaskTimeoutSlack)
-			}
-		})
-	}
-}
-
-// TestImplicitReviewJobIsNotClampedToAProfilesClass: the clamp bounds a run by
-// the class of the shared job it is in, and the installation's implicit default
-// review-only job has no class — no published profile states a timeout_class for
-// it, and the job the deployment sized at the total a repository workflow that
-// names none is given is not the job a policy profile of the same name is. The
-// policy here is the case that would read wrong: a project whose default profile
-// pins another provider, so its list holds a profile named as this job's name
-// spells while the two are different jobs of different providers.
-//
-// Mutation (run, restored): let the implicit job fall through to
-// p.ProfileFor(job.Profile). The case that names a class fails — the run is cut
-// to a class its own job was not deployed with.
-func TestImplicitReviewJobIsNotClampedToAProfilesClass(t *testing.T) {
-	ctx := context.Background()
-	cfg, problems := config.Parse([]byte(clampConfigYAML))
-	if len(problems) > 0 {
-		t.Fatalf("parsing the fixture config: %v", problems)
-	}
-	_, fresh, err := cfg.SelectWorkflow(identityWorkflow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	total := fresh.Timeouts.Total.Duration
-
-	p := policyOf(map[string]config.JobProfile{"standard": profileOf("bitbucket")})
-	pr := p.Profiles["standard"]
-	pr.TimeoutClass = "20m"
-	p.Profiles["standard"] = pr
-	r := implicitReviewRun(t, gitprov.KindGitHub, "acme/app", p, true)
-	if _, _, _, err := r.jobIdentity(ctx); err != nil {
-		t.Fatalf("jobIdentity(%s) = %v", implicitReviewJobName(gitprov.KindGitHub), err)
-	}
-	wf := fresh
-	if err := r.clampTotalToJob(ctx, &wf); err != nil {
-		t.Fatalf("clampTotalToJob: %v", err)
-	}
-	if got := wf.Timeouts.Total.Duration; got != total {
-		t.Errorf("the run's total is %s, want %s: the implicit review job states no class, and the profile its name happens to spell is another job's",
-			got, total)
-	}
-	if got := wf.Timeouts.Stage.Duration; got != fresh.Timeouts.Stage.Duration {
-		t.Errorf("the run's stage timeout is %s, want %s: nothing is cut on a job the run is not bounded by a class of",
-			got, fresh.Timeouts.Stage.Duration)
-	}
-}

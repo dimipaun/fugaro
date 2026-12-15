@@ -610,46 +610,6 @@ func TestTellRefusesAnotherJobsTokenRead(t *testing.T) {
 	}
 }
 
-// A run that recorded a shared project job reads its messages through that job
-// account's whole-tokens/ read, and the message is sent even though its
-// repository's own job account holds no tokens/ read at all.
-func TestTellSendsForASharedProjectJob(t *testing.T) {
-	saID := gcp.ProjectServiceAccountID("standard", "github", "")
-	f := tellProjectJobRig(t, tellInstallationPolicy(tellProjectJobRead(saID))...)
-	out, errOut, err := execute(t, "tell", tellRef(tellRunID), "carry on")
-	if err != nil {
-		t.Fatalf("tell for a run on the shared project job: %v (%s)", err, errOut)
-	}
-	if !strings.Contains(out, "sent message 1") {
-		t.Errorf("tell printed %q, want the message's number", out)
-	}
-	if m := tellSent(t, f, tellRunID, 1); m.Text != "carry on" {
-		t.Errorf("message = %+v, want the text", m)
-	}
-}
-
-// The sharing is per job account and not per profile or per prefix: another
-// account's job of the same profile holds the read this run's own job does not,
-// so nothing is sent. The refusal names the account and the fix that writes its
-// grant, which is the installation's own update rather than a repository's.
-func TestTellRefusesAnotherAccountsProjectRead(t *testing.T) {
-	f := tellProjectJobRig(t, tellInstallationPolicy(
-		tellProjectJobRead(gcp.ProjectServiceAccountID("standard", "github", "team-a")))...)
-	_, _, err := execute(t, "tell", tellRef(tellRunID), "carry on")
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v (exit %d), want a refusal", err, ExitCode(err))
-	}
-	want := []string{"no read of tokens/ for " + tellProjectJobMember(gcp.ProjectServiceAccountID("standard", "github", "")), "F21", "project jobs", "fugaro update"}
-	for _, w := range want {
-		if !strings.Contains(err.Error(), w) {
-			t.Errorf("the refusal does not say %q: %v", w, err)
-		}
-	}
-	if keys := tellPrefixKeys(t, f, tellRunID); len(keys) != 0 {
-		t.Errorf("a message nobody could read was written: %v", keys)
-	}
-}
-
 func TestTellPolicyUnreadableSends(t *testing.T) {
 	g := gcpfake.NewGCS(t)
 	g.AddBucket(tellRunsBucket, 123456789012, map[string]string{"fugaro": "managed"})

@@ -1239,11 +1239,9 @@ func (r *run) admissionCheck(ctx context.Context) error {
 	}
 	job, project := r.projectJob()
 	slug, repo := r.d.Store.Slug(), r.spec.Repo
-	// The provider this run may act as (runKind): the job's own name's on a
-	// per-account job — the profile's, from the matched candidate, and never a
-	// value a launcher wrote (finding 4) — and, on a profile job or a
-	// per-repository one, the kind the slug it was launched with derives from the
-	// repository its task names. FUGARO_GIT_PROVIDER is not consulted as a
+	// The provider this run may act as (runKind): the kind the slug it was
+	// launched with derives from the repository its task names, never a value a
+	// launcher wrote (finding 4). FUGARO_GIT_PROVIDER is not consulted as a
 	// source either way: it is read below only to let it refuse.
 	kind, ok := r.runKind()
 	if !ok {
@@ -1265,12 +1263,8 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		// project job this is also what keeps the variable from being read as a
 		// source at all: it can refuse, and it can change nothing else.
 		if project {
-			if job.profileJob() {
-				return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and this run is in the profile job %s, whose provider is the run's own identity's — the slug it was launched with and the repository its task names — because a profile job's name carries its profile and its catalog entry and no forge at all: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
-					envKind, GitProviderEnv, job.name())
-			}
-			return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and this run is in the project job %s, which is the %s job of the profile %q: the provider of a project job is the one its own name pins, and the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
-				envKind, GitProviderEnv, job.name(), kind, job.Profile)
+			return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and this run is in the profile job %s, whose provider is the run's own identity's — the slug it was launched with and the repository its task names — because a profile job's name carries its profile and its catalog entry and no forge at all: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
+				envKind, GitProviderEnv, job.name())
 		}
 		return fmt.Errorf("the git provider in the job's environment is %s (the --provider flag, or %s), and the run's slug %s is the slug of %s under %s: the flag may only tighten the run's admission, never change which repository it is for, so the run stops before any git credential is requested",
 			envKind, GitProviderEnv, slug, repo, kind)
@@ -1337,32 +1331,17 @@ func (r *run) admissionCheck(ctx context.Context) error {
 		// No policy published here: the binding is the whole check (Task 1.3
 		// step 1's absent case). Reading this as an empty allow-list would
 		// refuse every run of every installation that has published nothing.
-		// A project job reaches this too, and it is the implicit review-only
-		// one: its candidates are the runner's own (implicitReviewCandidates,
-		// matched by name whether or not a policy is published), so the slug
-		// binding above is the whole of what admits a review launched onto it.
-		// What refuses such a run is the credentials service, at its first
-		// credential request: every credential of that job is the service's
-		// (O1), and its pairing admits an account to a repository through the
-		// published policy's admissions, so with no policy there is nothing to
-		// admit it.
+		// A profile job reaches this too, and the slug binding above is the
+		// whole of what admits a run launched onto it. What refuses such a run
+		// is the credentials service, at its first credential request: every
+		// credential of that job is the service's (O1), and its pairing admits
+		// an account to a repository through the published policy's
+		// admissions, so with no policy there is nothing to admit it.
 		return nil
 	}
 	canonical, err := projectpolicy.Canonical(kind, repo)
 	if err != nil {
 		return fmt.Errorf("the repository this run was launched for cannot be named in the project's allow-list: %w", err)
-	}
-	if project && job.Implicit {
-		// The implicit review-only job: no profile of the policy defines it, so
-		// there is no profile whose list could admit this repository, and the
-		// list that does bound it is the project's own allow_repos — the rule a
-		// per-repository run gets, and the only one that exists here. Reading
-		// the profile anyway would refuse every review in the job the launch
-		// resolved onto, which is the one job this run can be in.
-		if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
-			return fmt.Errorf("%s. The run stops before any lease exists", projectpolicy.NotAdmitted(p.AllowRepos, canonical))
-		}
-		return nil
 	}
 	if project {
 		// The profile's admission (plan task 3.3 step 4, design §4.1): the

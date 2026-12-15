@@ -87,7 +87,7 @@ func TestVertexInAChainIsAcceptedUnderEnforce(t *testing.T) {
 	r, _ = poolRun(t, poolSpec{access: "with-vertex", pools: []config.Pool{vertexPool()},
 		creds: poolCreds("acct-one"), model: poolDirectModel, env: vertexServiceEnv()})
 	r.spec.Mode = recipe.ModeReview
-	r.job = jobTriple{Profile: "standard", Provider: "github", Account: "default-review", Class: classReview}
+	r.job = jobTriple{Profile: "standard", Entry: config.DefaultCatalogEntry}
 	if !r.vertexServedByTheService() {
 		t.Fatal("a vertex file whose model path is the service's is not read as served by it")
 	}

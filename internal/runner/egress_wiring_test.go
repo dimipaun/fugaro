@@ -112,7 +112,7 @@ func TestEgressEntryTheImageCannotForgeTheStamp(t *testing.T) {
 func TestEgressNoneOnAPerAccountJob(t *testing.T) {
 	r := egressTestRun(t, "api", []string{"nexus.test"},
 		[]string{ImageNameEnv + "=api"},
-		jobTriple{Profile: "standard", Provider: "github", Account: "acct"})
+		jobTriple{Profile: "standard"})
 
 	if got := r.egressAllow(context.Background()); got != nil {
 		t.Fatalf("egressAllow = %v, want none on a per-account job", got)
