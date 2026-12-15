@@ -225,7 +225,10 @@ func TestSecretCheckCatchesPlantedFields(t *testing.T) {
 type Up struct {
 	Token string
 }
+type Table map[string]Up
 type Cfg struct {
+	// Named is a named map of records.
+	Named Table ` + "`yaml:\"named\"`" + `
 	// Provider is one entry of another package's table.
 	Provider other.Prov ` + "`yaml:\"provider\"`" + `
 	// OpenAIKey is the API key the runs send to the provider.
@@ -241,14 +244,14 @@ type Cfg struct {
 	if err != nil {
 		t.Fatal(err)
 	}
-	structs := map[string]*ast.StructType{}
+	structs := map[string]ast.Expr{}
 	var cfg *ast.StructType
 	for _, d := range file.Decls {
 		for _, sp := range d.(*ast.GenDecl).Specs {
 			ts := sp.(*ast.TypeSpec)
-			structs[ts.Name.Name] = ts.Type.(*ast.StructType)
+			structs[ts.Name.Name] = ts.Type
 			if ts.Name.Name == "Cfg" {
-				cfg = structs["Cfg"]
+				cfg = ts.Type.(*ast.StructType)
 			}
 		}
 	}
@@ -262,13 +265,13 @@ type Prov struct {
 	if err != nil {
 		t.Fatal(err)
 	}
-	structs["other.Prov"] = foreign.Decls[0].(*ast.GenDecl).Specs[0].(*ast.TypeSpec).Type.(*ast.StructType)
+	structs["other.Prov"] = foreign.Decls[0].(*ast.GenDecl).Specs[0].(*ast.TypeSpec).Type
 	got := map[string]int{}
 	for _, f := range cfg.Fields.List {
 		src := fieldSource{name: f.Names[0].Name, comment: f.Doc.Text(), expr: f.Type, typ: f.Names[0].Name}
 		got[f.Names[0].Name] = len(secretProblems(f.Names[0].Name, src, structs, "", 0))
 	}
-	if got["OpenAIKey"] == 0 || got["Upstream"] == 0 || got["Provider"] == 0 {
+	if got["OpenAIKey"] == 0 || got["Upstream"] == 0 || got["Provider"] == 0 || got["Named"] == 0 {
 		t.Errorf("a planted secret field passed the check: %v", got)
 	}
 	if got["Region"] != 0 {
@@ -279,7 +282,7 @@ type Prov struct {
 // secretProblems is what is wrong with one field published to every operator:
 // a comment that says it holds a secret value, or a secret-named plain scalar,
 // in the field or in a struct of this package it holds.
-func secretProblems(key string, src fieldSource, structs map[string]*ast.StructType, pkg string, depth int) map[string]string {
+func secretProblems(key string, src fieldSource, structs map[string]ast.Expr, pkg string, depth int) map[string]string {
 	out := map[string]string{}
 	if m := secretHeldRE.FindString(src.comment); m != "" {
 		out[key] = (key + " is the project's but its comment says it holds a secret value (" + m + "); a field that holds one is personal (U4)")
@@ -291,8 +294,15 @@ func secretProblems(key string, src fieldSource, structs map[string]*ast.StructT
 		return out
 	}
 	for _, ref := range namedTypes(src.expr, pkg) {
-		st, ok := structs[ref.key]
+		te, ok := structs[ref.key]
 		if !ok {
+			continue
+		}
+		st, ok := te.(*ast.StructType)
+		if !ok {
+			for k, v := range secretProblems(key, fieldSource{name: src.name, typ: src.typ, expr: te}, structs, ref.pkg, depth+1) {
+				out[k] = v
+			}
 			continue
 		}
 		for _, f := range st.Fields.List {
@@ -339,14 +349,14 @@ func namedTypes(e ast.Expr, pkg string) []typeRef {
 
 // foreignPackages are the packages whose types Config's fields are built from,
 // read as "pkg.Type".
-var foreignPackages = []string{"config", "projectpolicy", "policy", "routing", "mobileauth"}
+var foreignPackages = []string{"config", "projectpolicy", "policy", "routing", "mobileauth", "rigor"}
 
 // packageStructs reads every struct type the package and the packages its
 // fields are built from declare in their non-test files. The comments are read
 // too: a nested field's comment says what it holds.
-func packageStructs(t *testing.T) map[string]*ast.StructType {
+func packageStructs(t *testing.T) map[string]ast.Expr {
 	t.Helper()
-	out := map[string]*ast.StructType{}
+	out := map[string]ast.Expr{}
 	read := func(dir, prefix string) {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil || len(files) == 0 {
@@ -367,9 +377,7 @@ func packageStructs(t *testing.T) map[string]*ast.StructType {
 				}
 				for _, sp := range gd.Specs {
 					if ts, ok := sp.(*ast.TypeSpec); ok {
-						if st, ok := ts.Type.(*ast.StructType); ok {
-							out[prefix+ts.Name.Name] = st
-						}
+						out[prefix+ts.Name.Name] = ts.Type
 					}
 				}
 			}
