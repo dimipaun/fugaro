@@ -239,17 +239,18 @@ func TestLiveRunCarriesDraftPR(t *testing.T) {
 
 // TestLiveRunWithoutPRHasNoField: a live run that has recorded no pull request
 // carries no `pr_number` key at all — neither a run that has opened none nor
-// one whose registry prUrl is not a GitHub pull request URL, which this
-// package's pattern reads as no number rather than as a guess. Absent means
-// "none recorded", never `0`: a repository numbers its pull requests from 1, so
-// a zero would be a number no run can have, and the console reads the two
-// differently (`optionalInt` maps absent to `null`).
+// one whose registry prUrl is not a pull request URL of GitHub or Bitbucket,
+// which this package's patterns read as no number rather than as a guess. Absent
+// means "none recorded", never `0`: a repository numbers its pull requests from
+// 1, so a zero would be a number no run can have, and the console reads the two
+// differently (`optionalInt` maps absent to `null`). A Bitbucket pull request
+// URL carries its number (T5 reads both forms).
 func TestLiveRunWithoutPRHasNoField(t *testing.T) {
 	v := View{Now: t0, Day: "2026-10-03", Mode: "enforce", Conn: Connection{Kind: ConnLive},
 		Repos: []RepoBlock{{Slug: "acme__app", Name: "acme/app", Runs: []RunRow{
 			runRow("acme__app", "r-none", budget.AgentEntry{Repo: "acme/app", Stage: "implement"}, t0),
-			runRow("acme__app", "r-bitbucket", budget.AgentEntry{Repo: "acme/app", Stage: "implement",
-				PRURL: "https://bitbucket.org/acme/app/pull-requests/9"}, t0),
+			runRow("acme__app", "r-other", budget.AgentEntry{Repo: "acme/app", Stage: "implement",
+				PRURL: "https://example.com/acme/app/pull-requests/9"}, t0),
 		}}}}
 	doc := BuildJSON("aurora", v)
 	if len(doc.Runs) != 2 {
@@ -266,6 +267,18 @@ func TestLiveRunWithoutPRHasNoField(t *testing.T) {
 	}
 	if strings.Contains(string(data), "pr_number") {
 		t.Fatalf("a live run with no pull request carries the key:\n%s", data)
+	}
+}
+
+func TestLiveRunOnABitbucketPRCarriesItsNumber(t *testing.T) {
+	v := View{Now: t0, Day: "2026-10-03", Mode: "enforce", Conn: Connection{Kind: ConnLive},
+		Repos: []RepoBlock{{Slug: "acme__app", Name: "acme/app", Runs: []RunRow{
+			runRow("acme__app", "r-bitbucket", budget.AgentEntry{Repo: "acme/app", Stage: "implement",
+				PRURL: "https://bitbucket.org/acme/app/pull-requests/9"}, t0),
+		}}}}
+	doc := BuildJSON("aurora", v)
+	if len(doc.Runs) != 1 || doc.Runs[0].PRNumber != 9 {
+		t.Fatalf("runs = %+v, want the Bitbucket number 9", doc.Runs)
 	}
 }
 
