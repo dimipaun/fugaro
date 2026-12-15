@@ -190,7 +190,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// The caps are unset in the fixture's database, so the run sets one from
 	// nothing — the loosening T3's owner-session fence is about. It asks nothing
 	// now, so the sentence is the write itself rather than a banner.
-	"fugaro budget set": {args: []string{"--global", "--per-run", "50"}, reaches: "global caps per-run: not set -> $50"},
+	"fugaro config rollback": {args: []string{"1"}},
+	"fugaro budget set":      {args: []string{"--global", "--per-run", "50"}, reaches: "global caps per-run: not set -> $50"},
 	// The project-wide kill switch, which a repository's own is not: the
 	// fixture drives --all, and T3 took the ask away, so what the run says is
 	// the kill and its undo.
