@@ -653,7 +653,8 @@ const (
 	// docOrchestrator's reason: the two keys and the default that turns a
 	// schedule on are stated there and nowhere else yet, and a spec of the
 	// installation's own would be the document that takes the rows over.
-	docPeriodicReviews = "docs/periodic-reviews/implementation-plan.md"
+	docPeriodicReviews  = "docs/periodic-reviews/implementation-plan.md"
+	docConfigPublishing = "docs/project-config-publishing/implementation-plan.md"
 	// docTroubleshoot is the document that states the issue nudge's
 	// thresholds (docs/troubleshoot-issue/). The spec states the behaviour
 	// (§6: the wording gets firmer as an issue ages or recurs more often, at
@@ -1219,7 +1220,8 @@ var localRows = []Row{
 	loc("providers.*.require_zdr", "false", "models", docModels),
 	loc("providers.*.price_policy", "the provider kind's own policy", "models", docModels),
 	loc("providers.*.models", "none", "models", docModels),
-	loc("providers.*.allow_data_to", "nobody", "models", docModels),
+	retiredLoc("providers.*.allow_data_to", "nobody", "models", docModels,
+		"every account and provider serves every admitted repository; `fugaro update` removes the list, see docs/retire-allow-data-to/spec.md"),
 
 	// The routing table replaces `via` (D3173, RT2): the entry a person writes
 	// in the table says which source reaches which model, and `via` is the key
@@ -1231,7 +1233,8 @@ var localRows = []Row{
 			" `fugaro update` writes the Claude entry from this value and offers its removal, see"+
 			" docs/model-credentials-routing/spec.md"),
 	loc("routing.claude.models", "none", "models", docModels),
-	loc("claude_accounts.*.allow_data_to", "nobody", "accounts", docModels),
+	retiredLoc("claude_accounts.*.allow_data_to", "nobody", "accounts", docModels,
+		"every account and provider serves every admitted repository; `fugaro update` removes the list, see docs/retire-allow-data-to/spec.md"),
 	// The account choice: which account a run uses, and whether Fugaro may
 	// pick one. The local config is their only store — neither a reviewed
 	// repository nor a published layer may name an account, and a key that
@@ -1661,6 +1664,8 @@ var localRows = []Row{
 	// writes (owner ruling 2026-11-18).
 	locLocal("reports_commit.repo", "none: the project commits no report anywhere, and a written empty block is how the owner takes a designation away", "project", docPeriodicReviews),
 	locLocal("reports_commit.dir", "docs/fugaro-reviews-mirror: a folder the report layout never writes, so a designated repository's own reports and the mirror cannot meet", "project", docPeriodicReviews),
+	locLocal("config_mirror.repo", "none: the project mirrors its config nowhere, and a written empty block is how the owner takes the destination away", "project", docConfigPublishing),
+	locLocal("config_mirror.dir", "none: the repository root", "project", docConfigPublishing),
 
 	// The node-only blocks' local carriers (config-ownership plan task N1,
 	// D2607, F22, F23): the cascade, and the record that states an explicit

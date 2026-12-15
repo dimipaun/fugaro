@@ -74,7 +74,7 @@ func profileJobConfig(t *testing.T) string {
 // (item 6).
 func TestOneJobPerProfileEntry(t *testing.T) {
 	lc := parseLC(t, profileJobConfig(t))
-	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
+	jobs, err := ProfileJobs(lc, nil, "fugaro-runs-proj-1234", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestOneJobPerProfileEntry(t *testing.T) {
 func TestProfileJobEntriesWithNoCatalog(t *testing.T) {
 	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+
 		profileJobsProfilesLCBlock+profileJobsMappingLCBlock)
-	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
+	jobs, err := ProfileJobs(lc, nil, "fugaro-runs-proj-1234", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestProfileJobOfAnUnbuiltEntryRunsTheProjectImage(t *testing.T) {
 `
 	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+
 		profileJobsProfilesLCBlock+profileJobsMappingLCBlock+catalog)
-	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
+	jobs, err := ProfileJobs(lc, nil, "fugaro-runs-proj-1234", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestProfileJobOfAnUnbuiltEntryRunsTheProjectImage(t *testing.T) {
 // axis is multiplied by the profiles.
 func TestProfileJobsNeedAProfile(t *testing.T) {
 	lc := parseLC(t, m4LocalConfig+m5Additions+profileJobsMappingLCBlock+profileJobsCatalogLCBlock)
-	jobs, err := ProfileJobs(lc, "fugaro-runs-proj-1234", false)
+	jobs, err := ProfileJobs(lc, nil, "fugaro-runs-proj-1234", false)
 	if err != nil {
 		t.Fatal(err)
 	}

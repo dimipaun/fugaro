@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -534,4 +535,89 @@ func oneWithheldEntryLine(t *testing.T, out string) string {
 		t.Errorf("the line is %d characters, want at most %d (the owner's feedback of 2026-11-24): %q", n, withheldEntryLineMax, line)
 	}
 	return line
+}
+
+// TestUpdateDeploysTheNodesCatalogEntrysJob is F13's own case, and the reason
+// the deployer reads the published node at all: a project whose catalog lives
+// in the node alone — this machine's config names none, which is what a second
+// machine and a fresh clone have — gets the node's marked default's job. The
+// launcher resolves a launch against the effective catalog, so a deployer that
+// read only the file would deploy the `base` job no launch lands on, and would
+// then retire the marked default's, which every launch does (F13).
+//
+// Mutation (run, restore): hand infra.ProfileJobs no published catalog — the
+// nil installOptionsCarrying gives a door that never converged — and the base
+// job is deployed while the marked default's is not.
+func TestUpdateDeploysTheNodesCatalogEntrysJob(t *testing.T) {
+	const entry = "team"
+	node := currentNode()
+	node["image_catalog"] = map[string]any{"entries": []any{
+		map[string]any{"name": config.DefaultCatalogEntry,
+			"source": map[string]any{"kind": "image", "image": "ghcr.io/dimipaun/aurora-base:1.0"}},
+		map[string]any{"name": entry, "default": true,
+			"source": map[string]any{"kind": "image", "image": "ghcr.io/dimipaun/aurora-team:2.0"}},
+	}}
+	r := newConvergeRig(t, node)
+	out := convergeOn(t, r, []string{"policy-vs-jobs"})
+
+	jobs := installationProfileJobs(t, r)
+	want := gcp.ProfileJobName(projectpolicy.DefaultProfileName, entry)
+	job, ok := jobs[want].(map[string]any)
+	if !ok {
+		t.Fatalf("the update deployed no %s job, so a launch resolving the node's marked default lands on a job that is not there: %v\n%s",
+			want, slices.Sorted(maps.Keys(jobs)), out)
+	}
+	if job["image"] != "ghcr.io/dimipaun/aurora-team:2.0" {
+		t.Errorf("the %s job runs %v, want the node's marked default's own reference", want, job["image"])
+	}
+	if _, ok := jobs[gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)]; ok {
+		t.Errorf("the update deployed a %s job beside the node's marked default: the two would run one image under two names (F12)", config.DefaultCatalogEntry)
+	}
+	if lc := updatedConfig(t); lc.ImageCatalog != nil {
+		t.Errorf("the update wrote %+v into the local config's image catalog, and this test is about the project's living in the node alone", lc.ImageCatalog)
+	}
+}
+
+// TestUpdateKeepsTheNodesDefaultJobWhenProfilesAreAlreadyLocal: the steady
+// state of a project whose catalog lives in the node alone. The profiles are
+// already in the local config, so no step rebuilds the spec after the node is
+// read; the installation stage must still plan from the node's default and not
+// retire its live job.
+//
+// Mutation (run, restore): drop the installSpec recompose after
+// settlePublishedCatalog in converge(): the base job is declared and the team
+// job is deleted.
+func TestUpdateKeepsTheNodesDefaultJobWhenProfilesAreAlreadyLocal(t *testing.T) {
+	const entry = "team"
+	node := currentNode()
+	node["image_catalog"] = map[string]any{"entries": []any{
+		map[string]any{"name": config.DefaultCatalogEntry,
+			"source": map[string]any{"kind": "image", "image": "ghcr.io/dimipaun/aurora-base:1.0"}},
+		map[string]any{"name": entry, "default": true,
+			"source": map[string]any{"kind": "image", "image": "ghcr.io/dimipaun/aurora-team:2.0"}},
+	}}
+	r := newConvergeRig(t, node)
+	r.appendConfig(t, "profiles:\n"+
+		"  standard: { provider: github, cpu: 2, memory: 8Gi, allow_repos: [github/acme/app] }\n"+
+		"  standard-bitbucket: { provider: bitbucket, cpu: 2, memory: 8Gi }\n")
+	registerInstallation(t, r.initRig)
+	live := gcp.ProfileJobName(projectpolicy.DefaultProfileName, entry)
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: live, Profile: true, Labels: profileJobStateLabels(projectpolicy.DefaultProfileName, entry)})}
+	r.run.AddJob(live, "2", "8Gi")
+	r.run.SetJob(live, profileJobStateLabels(projectpolicy.DefaultProfileName, entry), "image")
+	r.save(t)
+
+	out := convergeOn(t, r, []string{"policy-vs-jobs"})
+
+	if d := r.run.JobDeletes(); slices.Contains(d, live) {
+		t.Errorf("deleted jobs = %v; want not %s, the node's marked default:\n%s", d, live, out)
+	}
+	jobs := installationProfileJobs(t, r)
+	if _, ok := jobs[live]; !ok {
+		t.Errorf("the installation stage planned %v, want the node's default job %s", slices.Sorted(maps.Keys(jobs)), live)
+	}
+	if _, ok := jobs[gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)]; ok {
+		t.Errorf("the installation stage planned a %s job beside the node's marked default", config.DefaultCatalogEntry)
+	}
 }

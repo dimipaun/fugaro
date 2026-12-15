@@ -191,7 +191,7 @@ type sharedJobE2E struct {
 	// layer is the project layer the task carries: the fixture file's own
 	// lifted keys, which a repository's file may no longer decide (S1, D3237).
 	layer      string
-	job        infra.ProjectJob
+	job        infra.ProfileJob
 	store      *runstore.Store
 	bucket     *blobx.Bucket
 	workDir    string
@@ -223,18 +223,15 @@ func sharedJobE2EUp(t *testing.T, provider, repo, policy string) *sharedJobE2E {
 	if err != nil {
 		t.Fatalf("the fixture's local config is not one the deployer parses: %v", err)
 	}
-	jobs, err := infra.ProjectJobs(lc, lc.RunsBucket, false)
+	jobs, err := infra.ProfileJobs(lc, nil, lc.RunsBucket, false)
 	if err != nil {
 		t.Fatalf("the deployer refused the fixture's installation: %v", err)
 	}
 	profile := projectpolicy.DefaultProfileNameFor(provider, provider == gitprov.KindGitHub)
-	job, ok := jobs[gcp.ProjectJobName(profile, provider, "")]
+	job, ok := jobs[gcp.ProfileJobName(profile, config.DefaultCatalogEntry)]
 	if !ok {
-		t.Fatalf("the installation deploys no shared job for a %s profile (it deploys %v): a run in a shared job of that provider has no job to be in",
-			provider, sharedJobE2EJobNames(jobs))
-	}
-	if _, mounted := job.SecretEnv[config.BitbucketSecret]; mounted {
-		t.Errorf("the shared %s job mounts a Bitbucket token: a shared job holds no Bitbucket credential at all (D2302)", provider)
+		t.Fatalf("the installation deploys no profile job for %s (it deploys %v): a run has no job to be in",
+			profile, sharedJobE2EJobNames(jobs))
 	}
 
 	e := &sharedJobE2E{t: t, Job: job.Job, provider: provider, repo: repo, policy: policy,
@@ -253,7 +250,7 @@ func sharedJobE2EUp(t *testing.T, provider, repo, policy string) *sharedJobE2E {
 }
 
 // sharedJobE2EJobNames is the deployed jobs' names, for a failure message.
-func sharedJobE2EJobNames(jobs map[string]infra.ProjectJob) []string {
+func sharedJobE2EJobNames(jobs map[string]infra.ProfileJob) []string {
 	out := make([]string, 0, len(jobs))
 	for name := range jobs {
 		out = append(out, name)

@@ -24,7 +24,7 @@ const (
 
 // autoNode is the published policy a walk test runs against: A2's accounts
 // block (account name → the repositories that account's token may be used by,
-// projectpolicy.DeriveAccounts) for the fixture repository, and the switch
+// projectpolicy.DeriveOwnAccounts) for the fixture repository, and the switch
 // that lets Fugaro choose an account for the owner. An absent switch, or one
 // that is not a JSON true, is what every installation publishes today and what
 // D875 ships. The node carries no profiles: the local run this harness drives

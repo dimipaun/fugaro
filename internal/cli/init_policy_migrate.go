@@ -2584,6 +2584,36 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	}
 }
 
+// settlePublishedCatalog reads the project's published policy node once, into
+// the options every spec this run composes is built from: the installation's
+// profile jobs are composed from the effective catalog — this machine's when it
+// states one, the published node's otherwise — which is the catalog the
+// launcher resolves a launch against, so the job set the deployer declares and
+// the job a launch lands on cannot come apart (F13).
+//
+// It is before the first stage for the reason createDefaultProfiles is: the
+// spec every stage below builds carries the answer. The node goes through the
+// run's own memo, so the policy stage that rewrites a node the release behind
+// published is not read here as one this release refuses, and the read is made
+// once for the whole run.
+//
+// A read that fails leaves the node unsettled rather than stopping the run:
+// the stages that need the node read it themselves and report their own
+// failure, and no step of a converging update may be stopped for a question
+// this one answers for itself (CLAUDE.md's HARD RULE). Unsettled is the local
+// config's own catalog, which is the job set every release before this one
+// deployed.
+func (r *initRun) settlePublishedCatalog(ctx context.Context, lc *localcfg.Config) {
+	p, _, err := r.policyMemo().read(ctx, lc)
+	if err != nil && !olderPolicyNode(err) {
+		r.warn("could not read the published policy; profile jobs follow the local catalog")
+		return
+	}
+	if p != nil {
+		r.o.publishedPolicy = p
+	}
+}
+
 // defaultCatalogEntryName is the name of the entry `fugaro update` writes into
 // a project's image catalog: the installation's pinned base image, as a
 // prebuilt entry marked default (D2305, S10). The name is the base image kind's

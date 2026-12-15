@@ -986,12 +986,13 @@ func TestDerivedProfileScopeIsNotAGate(t *testing.T) {
 	if got, err := p.ProfileAllowRepos(projectpolicy.DefaultProfileName); err != nil || !slices.Equal(got, p.AllowRepos) {
 		t.Errorf("ProfileAllowRepos(default) = %v (%v), want the project's allow_repos %v: the shared job's own rows are derived from the list it answers", got, err, p.AllowRepos)
 	}
+	// D4190: no profile's own list gates, whatever it holds or names.
 	for _, name := range []string{"standard-b", "standard-c", "backends"} {
-		if ok, err := p.Admits(name, enrolled); err != nil || ok {
-			t.Errorf("profiles.%s admits %s = %v (%v), want false: its own list is the operator's scope, and what the profile carries is contained to it", name, enrolled, ok, err)
+		if ok, err := p.Admits(name, enrolled); err != nil || !ok {
+			t.Errorf("profiles.%s admits %s = %v (%v), want true: a profile's own list no longer gates", name, enrolled, ok, err)
 		}
-		if got, err := p.ProfileAllowRepos(name); err != nil || !slices.Equal(got, held[name].AllowRepos) {
-			t.Errorf("ProfileAllowRepos(%s) = %v (%v), want its own list %v", name, got, err, held[name].AllowRepos)
+		if got, err := p.ProfileAllowRepos(name); err != nil || !slices.Equal(got, p.AllowRepos) {
+			t.Errorf("ProfileAllowRepos(%s) = %v (%v), want the project's allow_repos %v", name, got, err, p.AllowRepos)
 		}
 	}
 	if n := len(held[projectpolicy.DefaultProfileName].AllowRepos); n != 1 {

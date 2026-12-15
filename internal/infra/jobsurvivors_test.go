@@ -8,6 +8,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // TestSharedJobProviderIsTheProvidersList: SharedJobProvider is the one place
@@ -105,5 +106,23 @@ func TestProjectJobDeletesThisRunDidNotRetireAreRefused(t *testing.T) {
 		if err := RefuseProjectJobDeletes(planDeleting(addr)); err != nil {
 			t.Errorf("deleting %s: %v", addr, err)
 		}
+	}
+}
+
+// TestServesProfileIgnoresProfileAllowRepos: a profile's own list no longer
+// decides whether the service serves it (D4190); a recorded repository of the
+// profile's provider does.
+func TestServesProfileIgnoresProfileAllowRepos(t *testing.T) {
+	lc := &localcfg.Config{
+		CredentialsService: &localcfg.CredentialsService{},
+		Repos:              map[string]localcfg.Repo{"acme/three": {Provider: "github"}},
+	}
+	pr := config.JobProfile{Provider: "github", AllowRepos: []string{"github/acme/one"}}
+	if !CredentialsServiceServesProfile(lc, pr) {
+		t.Error("a profile whose list omits the recorded repository is not served")
+	}
+	pr.Provider = "bitbucket"
+	if CredentialsServiceServesProfile(lc, pr) {
+		t.Error("a profile of another provider than any recorded repository is served")
 	}
 }
