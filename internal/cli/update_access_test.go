@@ -1316,9 +1316,9 @@ func TestUpdateMigratesTheNodeWithAHeldDefaultProfile(t *testing.T) {
 	if got, want := grantLines(accessGrants(t, db)), []string{"user:ops@example.com (operator)"}; !slices.Equal(got, want) {
 		t.Errorf("the grants node holds %v, want %v: the migration is the one step this run may not refuse\n%s", got, want, all)
 	}
-	// The hold is what made the run possible, so it is said: an operator whose
-	// config cannot compose the profile is told which job was kept and why.
-	if !strings.Contains(all, "kept the shared job of profiles."+projectpolicy.DefaultProfileName) {
-		t.Errorf("the run converged without saying it kept the default profile's job:\n%s", all)
+	// The root composes no per-account job (J5d-b15), so a config that cannot
+	// compose the profile's job refuses nothing and there is no hold to say.
+	if strings.Contains(all, "kept the shared job of") {
+		t.Errorf("the run says it kept a shared job although the spec composes none:\n%s", all)
 	}
 }
