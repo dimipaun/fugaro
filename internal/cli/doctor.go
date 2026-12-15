@@ -571,6 +571,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// reason a measurement — before the flip a vertex repository and one the
 	// flip does not serve keep those mounts by design.
 	o.Checks = append(o.Checks, doctorJobMountChecks(ctx, lc)...)
+	o.Checks = append(o.Checks, doctorOrphanProjectAccounts(ctx, lc)...)
 	// The secrets-brokering checks that read the installation rather than this
 	// checkout (plan B1.9): the credentials service and its callers' invoker
 	// grants, the age of the stored credentials, and — behind

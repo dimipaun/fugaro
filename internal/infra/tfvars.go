@@ -1261,7 +1261,17 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 // entry for a class with no row; a document with no credentials_service is
 // answered unchanged. A table this program cannot read is refused rather than
 // emptied, because the table it cannot read is the table it would drop.
-func ForgetUndeclaredJobRows(vars []byte) ([]byte, []CredentialsSharedJob, []CredentialsReviewJob, error) {
+//
+// kept names the jobs a run in flight keeps (the retirement leaves them to a
+// later update): their triples count as declared, so the service still admits
+// the run. A kept job whose triple is unknown (a label missing) makes the whole
+// drop a no-op, because the row it would drop may be that job's.
+func ForgetUndeclaredJobRows(vars []byte, kept ...LiveProjectJob) ([]byte, []CredentialsSharedJob, []CredentialsReviewJob, error) {
+	for _, k := range kept {
+		if k.Profile == "" || k.Provider == "" || k.Account == "" {
+			return vars, nil, nil, nil
+		}
+	}
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
@@ -1284,6 +1294,9 @@ func ForgetUndeclaredJobRows(vars []byte) ([]byte, []CredentialsSharedJob, []Cre
 			v, _ := j["provider"].(string)
 			a, _ := j["account"].(string)
 			declared[key][triple{p, v, a}] = true
+		}
+		for _, k := range kept {
+			declared[key][triple{k.Profile, k.Provider, k.Account}] = true
 		}
 	}
 	var foundShared []CredentialsSharedJob

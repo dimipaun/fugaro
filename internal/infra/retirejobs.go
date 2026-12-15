@@ -363,6 +363,30 @@ func ProjectJobRetiredRows(rets []Retirement, kept []string) []Retirement {
 	return out
 }
 
+// ProjectJobKeptRows is every row of the named instances, marked for removal
+// from Terraform's state and for nothing else: a job a run is on is left
+// running, unmanaged, and a later update deletes it through the API. Every row
+// leaves, never only the job's own, because a row left behind with no
+// declaration is a plan that destroys the service account and the grants the
+// run in flight reaches the runs bucket through.
+func ProjectJobKeptRows(rets []Retirement, kept []string) []Retirement {
+	var out []Retirement
+	for _, r := range rets {
+		if _, key, ok := projectJobKey(addressSegments(r.Address)); ok && slices.Contains(kept, key) {
+			r.Protected = true
+			out = append(out, r)
+		}
+	}
+	// The installation root's own grant of the orchestrator over the job
+	// (main.tf's orchestrator_runner, keyed by the job name) is outside the
+	// module, so it would stay in state undeclared and the plan would destroy
+	// it: it leaves too, and Removals drops it when the state holds none.
+	for _, n := range kept {
+		out = append(out, Retirement{Address: `google_cloud_run_v2_job_iam_member.orchestrator_runner["` + n + `"]`, Protected: true})
+	}
+	return out
+}
+
 // ProjectJobStateLabels is the label set the state's own row for the shared job
 // named name carries, and nil when the state holds no such row or its row
 // carries none.
