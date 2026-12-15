@@ -245,7 +245,7 @@ func (s layerGenerationState) text() string {
 func (s *layerStage) plan(ctx context.Context) (*layerPlan, error) {
 	if !s.planned {
 		s.planned = true
-		s.p, s.err = layerPlanFor(ctx, s.e.lc, s.rigorMode())
+		s.p, s.err = layerPlanFor(withConfigPin(ctx, s.e.r.pin), s.e.lc, s.rigorMode())
 	}
 	return s.p, s.err
 }
@@ -307,7 +307,7 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 		}
 		p.l = l
 	}
-	data, gen, exists, rerr := layerPublishedRead(ctx, lc, p.url)
+	data, gen, exists, rerr := pinnedLayerRead(ctx, lc, p.url)
 	switch {
 	case rerr != nil:
 		// The bucket this run would publish into cannot be read, so nothing of
@@ -471,6 +471,15 @@ func (p *layerPlan) rigorAnswer(lc *localcfg.Config, mode rigor.Rigor, base []by
 // D854's refusal exists for — a published generation ahead of the record — is
 // one only a test can hand the stage.
 var layerPublishedRead = readPublishedLayer
+
+// pinnedLayerRead is the layer an update's stages apply: the bytes its plan
+// pinned (R6), and a fresh read only where no generation was pinned.
+func pinnedLayerRead(ctx context.Context, lc *localcfg.Config, url string) (data []byte, gen int64, exists bool, err error) {
+	if p := configPinFrom(ctx); p != nil && p.layerGen != 0 {
+		return p.layer, p.layerGen, true, nil
+	}
+	return layerPublishedRead(ctx, lc, url)
+}
 
 // readPublishedLayer reads the canonical project layer object from url, the
 // runs bucket as this machine reads it. exists is false — with no error — when
@@ -790,6 +799,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	}
 	// A merge wrote the layer back into the file: what Verify reads back is it.
 	p.local = p.l.Raw
+	s.e.r.pin.layerForward(gen, p.l.Raw)
 	// The object write has landed: what is left is the fan-out, and a record
 	// claims the document every repository of the project resolves against.
 	s.published = true

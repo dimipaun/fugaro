@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 
 	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/agentenv"
+	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
@@ -841,6 +843,9 @@ type initRun struct {
 	// and a coding agent's session whose managed gate is shut — and a nil
 	// lease is what tells the guard (leaseHeld) that it has nothing to check.
 	lease *infra.UpdateLease
+	// leaseCommand names the lease's holder where the door's own name is not the
+	// command (image refresh runs as no door of its own).
+	leaseCommand string
 	// gcpProject is the GCP project ID every Google call uses;
 	// projectName is the project's name, shown and typed to confirm; region is
 	// the region its Cloud Run jobs live in, which is what the in-flight read
@@ -1378,7 +1383,7 @@ func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(),
 // or the project's published documents and change no infrastructure, so they
 // may run beside an update, which pinned the generations it applies. A step
 // this table does not name takes the lease.
-var leaseFreeSteps = map[string]bool{initflow.Layer: true, initflow.Policy: true, "config-mirror": true}
+var leaseFreeSteps = map[string]bool{initflow.Layer: true, initflow.Policy: true, apply.ConfigMirror: true}
 
 // stepsNeedLease reports whether any of names is off the lease-free list.
 func stepsNeedLease(names []string) bool {
@@ -1425,6 +1430,25 @@ func (r *initRun) lockDoor(ctx context.Context, lc *localcfg.Config, lease bool)
 		return nil, err
 	}
 	return func() { unlock(); r.releaseUpdateLease(ctx) }, nil
+}
+
+// repoLock is the repository door's lock: a plan takes the workdirs only, a
+// forget and a real run take the lease too.
+func (r *initRun) repoLock() func(context.Context, *localcfg.Config) (func(), error) {
+	if r.o.planOnly {
+		return r.lockPlanOnly
+	}
+	return r.lockTheDoor
+}
+
+// lockPlanOnly is the door of a plan: the workdirs and no lease, but an agent
+// whose published view could not be read is refused as at every other door,
+// not planned from its own file.
+func (r *initRun) lockPlanOnly(ctx context.Context, lc *localcfg.Config) (func(), error) {
+	if r.agentViewErr != nil {
+		return nil, r.agentViewErr
+	}
+	return r.lockRoots(ctx, lc.GCPProject)
 }
 
 // noteHeldLease says, when an update holds the project's lease, that a publish
@@ -1549,7 +1573,9 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 	if r.lease != nil || r.o.printVars {
 		return nil
 	}
-	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
+	// An agent's refresh has no stage loop to ask again, and its gate is the
+	// refresh's own (r.refresh), so it takes the lease at the door or never.
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() && r.refresh == nil {
 		return nil
 	}
 	if err := refuseHostileEnv(lc); err != nil {
@@ -1560,7 +1586,7 @@ func (r *initRun) holdUpdateLease(ctx context.Context, lc *localcfg.Config) erro
 		r.warn(fmt.Sprintf("no update lease (%v); a second update of this project would not wait", err))
 		return nil
 	}
-	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: r.o.doorProgram()}
+	holder := infra.UpdateLeaseHolder{Host: hostName(), PID: os.Getpid(), Command: cmp.Or(r.leaseCommand, r.o.doorProgram())}
 	wait := updateLeaseWait
 	wait.Wait = r.o.wait
 	lease, err := infra.AcquireUpdateLease(ctx, infra.NewUpdateLeaseStore(c.Storage, infra.StateBucketName(r.o.stateBucket, lc)), lc.GCPProject, holder, wait, r.updateWaitLine)
@@ -3210,11 +3236,19 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 	// No rigor answer is passed: what this reads is the PUBLISHED layer's own
 	// catalog check, and the wizard's answer is a mode this run is about to
 	// write into the local file, which no published object carries (task W).
-	p, err := layerPlanFor(ctx, lc, "")
-	if err != nil || p.skip != "" || (p.stale == nil && !p.seed) {
+	p, err := layerPlanFor(withConfigPin(ctx, r.pin), lc, "")
+	if err != nil || p.skip != "" {
 		return spec
 	}
-	l, ps := projectLayerProblems(p.published, lc)
+	doc := p.published
+	switch {
+	case p.stale != nil || p.seed:
+	case p.publish && p.pubExists && mergedLayerPending(p):
+		doc = mergedLayerForJobs(ctx, lc, p)
+	default:
+		return spec
+	}
+	l, ps := projectLayerProblems(doc, lc)
 	if len(ps) > 0 || l == nil {
 		return spec
 	}
@@ -3225,6 +3259,45 @@ func (r *initRun) publishedJobsPaused(ctx context.Context, lc *localcfg.Config, 
 		spec.Reports.Paused = l.ReportsPaused()
 	}
 	return spec
+}
+
+// mergedLayerPending: the layer stage will merge this file with the object
+// (D4091), because the generation the file was written from is behind.
+func mergedLayerPending(p *layerPlan) bool {
+	rec, err := strconv.ParseInt(p.recorded, 10, 64)
+	return err == nil && p.gen != 0 && rec != p.gen && !bytes.Equal(p.local, p.published)
+}
+
+// mergedLayerForJobs is the layer the stage's three-way merge will publish, so
+// a key this file did not change takes the published value. Where the base or
+// the merge cannot be had, the keys conflict or the merged layer is invalid,
+// the published layer answers: a stopped schedule must not run. The stage then
+// refuses, or publishes this file's value under apply --ours, which the
+// installation stage, running before it, cannot know.
+func mergedLayerForJobs(ctx context.Context, lc *localcfg.Config, p *layerPlan) []byte {
+	base, err := strconv.ParseInt(p.recorded, 10, 64)
+	if err != nil {
+		return p.published
+	}
+	b, err := openRecordBucket(ctx, p.url)
+	if err != nil {
+		return p.published
+	}
+	defer b.Close()
+	rctx, cancel := context.WithTimeout(ctx, layerBucketTimeout)
+	defer cancel()
+	old, err := b.ReadGeneration(rctx, config.LayerKey, base)
+	if err != nil {
+		return p.published
+	}
+	res, err := configmerge.Merge3(old, p.local, p.published)
+	if err != nil || len(res.Conflicts) > 0 {
+		return p.published
+	}
+	if _, ps := projectLayerProblems(res.Merged, lc); len(ps) > 0 {
+		return p.published
+	}
+	return res.Merged
 }
 
 // checkManagedStateBucket refuses a managed creation whose installation state
@@ -6650,7 +6723,8 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	// already holds it. Only the door takes it, for the reason
 	// runInit.lockWorkdirs states.
 	if !embedded {
-		unlock, err := r.lockTheDoor(ctx, lc)
+		// A plan writes nothing, so it takes the workdirs and no lease (R14).
+		unlock, err := r.repoLock()(ctx, lc)
 		if err != nil {
 			return err
 		}

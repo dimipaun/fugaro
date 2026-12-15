@@ -143,8 +143,8 @@ func TestUpdateConflictRefusesBeforeAnyStage(t *testing.T) {
 	if !strings.Contains(err.Error(), "fugaro config pull") || !strings.Contains(err.Error(), "max_parallel") {
 		t.Errorf("the refusal does not name the key and config pull: %v", err)
 	}
-	if _, serr := os.Stat(p.log); serr == nil {
-		t.Errorf("terraform ran before the conflict was refused")
+	if work := p.work(t); len(work) > 0 {
+		t.Errorf("terraform ran before the conflict was refused: %v", work)
 	}
 }
 

@@ -707,6 +707,24 @@ func refreshInitOptions(o refreshOptions) *initOptions {
 	return &initOptions{cloud: o.cloud, imageSource: o.imageSource, expectDigests: o.expectDigests, yes: o.yes, ask: o.ask, door: o.door}
 }
 
+// lockRefreshDoor takes the locks of the command's own refresh. A refresh a
+// converge drives (it hands its own writer) runs under that run's lease, which
+// a second one would find held and which its release would give back (F25).
+func (r *initRun) lockRefreshDoor(ctx context.Context, lc *localcfg.Config, o refreshOptions) (func(), error) {
+	if o.out != nil {
+		return func() {}, nil
+	}
+	r.leaseCommand = "fugaro image refresh"
+	// lockDoor and not lockTheDoor: a refresh runs no Terraform, so it must not
+	// newly need the binary.
+	unlock, err := r.lockDoor(ctx, lc, true)
+	if err != nil {
+		// As written: the stop message would carry the refusal past a line.
+		return nil, &refusedAsIs{err}
+	}
+	return unlock, nil
+}
+
 func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 	ctx := cmd.Context()
 	// A leak first, before anything opens the cloud: GODEBUG is read before
@@ -781,6 +799,11 @@ func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 		o.onPlan(p.snapshot())
 	}
 	r.setProject(p.lc)
+	unlock, err := r.lockRefreshDoor(ctx, p.lc, o)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	// The spec of the door this refresh runs under: installSpec is
 	// installOptions for the command's own door (a refresh that is nobody's
 	// step carries nothing), and the carry of a default profile the config can

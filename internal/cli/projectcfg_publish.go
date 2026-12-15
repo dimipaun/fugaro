@@ -15,6 +15,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/configmerge"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -119,6 +120,9 @@ func publishProjectConfig(ctx context.Context, lc *localcfg.Config, o projectPub
 		if !retry {
 			if err == nil {
 				pin.moveForward(ctx, res, o.Warn)
+				if res.Written {
+					mirrorPublished(ctx, os.Stderr, lc, creds.ConfigMirrorProject, res.Generation)
+				}
 			}
 			return res, err
 		}
@@ -387,9 +391,15 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 		}
 	}
 	part := src.ProjectPart()
-	if optIn != "" && part.Batch != nil {
+	if part.Batch != nil {
 		batch := *part.Batch
-		batch.OptIn = optIn
+		// The Secret Manager mounts are retired (R10): the update drops them from
+		// the machine's file after this document is built, and a teammate's
+		// bootstrap must never be handed one.
+		batch.Secrets = nil
+		if optIn != "" {
+			batch.OptIn = optIn
+		}
 		part.Batch = &batch
 	}
 	data, err := part.Marshal()
