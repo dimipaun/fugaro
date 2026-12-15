@@ -645,28 +645,27 @@ func TestPolicyPublishManagedRefusesAWidenedProfileScope(t *testing.T) {
 }
 
 // The same rule over the accounts block, which is the other list a layer change
-// can grow: an account's allow_repos is which repositories may hold that
-// token, so one more entry is one more repository whose runs hold it. The
-// entry added here is the project's other enrolled repository, which no profile
-// admits: the account's reach grows by it, and the profile's own list — the
-// rule's other half (D3) — is untouched. The project's own allow_repos is
-// untouched by the second publish — without --seed-repos a publish keeps the
-// node's list — so the accounts rule is the only one that fires, and the
-// refusal is what says so.
+// can grow: an account's reach is which repositories may hold that token. Every
+// account serves every admitted repository (D4206), so a reach the node's own
+// allow_repos admits is no widening; one it does not admit is. The published
+// node is narrowed to one repository here, so the second publish's reach (every
+// enrolled repository) is wider than the node's allow_repos, which a publish
+// without --seed-repos keeps, and the accounts rule is the one that fires.
 func TestPolicyPublishManagedRefusesAWidenedAccountScope(t *testing.T) {
 	one := "claude_accounts:\n  ops: { allow_data_to: [acme/app] }\n" +
 		"profiles:\n  standard: { provider: github, cpu: 1, memory: 512Mi, timeout_class: 6h, claude_accounts: [ops], allow_repos: [github/acme/app] }\n"
-	two := strings.Replace(one, "allow_data_to: [acme/app]", "allow_data_to: [acme/app, acme/other]", 1)
 	f := newManagedPolicyFixture(t, one)
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatalf("a person's own publish was refused: %v\n%s", err, out)
 	}
-	bt := f.policyOf(t).Accounts["ops"]
-	if len(bt.Reach()) != 1 || bt.Reach()[0] != "github/acme/app" {
-		t.Fatalf("the first publish wrote accounts.ops.allow_data_to = %v, want the file's one entry", bt.Reach())
+	node, ok := f.db.Value(projectpolicy.PathShared()).(map[string]any)
+	if !ok {
+		t.Fatalf("the published node is not an object")
 	}
-	f.rewriteConfig(t, two)
+	node["allow_repos"] = []any{"github/acme/app"}
+	node["accounts"].(map[string]any)["ops"] = map[string]any{"allow_data_to": []any{"github/acme/app"}}
+	f.db.Set(projectpolicy.PathShared(), node)
 	before := nodeOf(t, f.db)
 	t.Setenv("CLAUDECODE", "1")
 
