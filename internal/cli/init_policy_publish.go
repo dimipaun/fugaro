@@ -236,6 +236,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		// that never reached it would leave the finding in every image built
 		// there.
 		add("image_scan_allow", projectpolicy.ScanAllowFromCatalog(cat), p.ImageScanAllow, false)
+		add("image_downloads", projectpolicy.ImageDownloadsFromCatalog(cat), p.ImageDownloads, false)
 	}
 	// The repo-to-image map is compared the same way and for the same reason
 	// (D1906): it is where a run's own repository is looked up, so a config that

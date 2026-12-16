@@ -483,9 +483,13 @@ const (
 // `image_catalog.entries.*.downloads.*.url`, `.sha256` and `.sha512` — and their owner is
 // the `project` family, the catalog's own, so no name in the allowlist and no prefix of it
 // reaches the three.
+//
+// T1 of docs/cache-shards/ then moved the registry and the named half of the allowlist by
+// one each: a cache entry gains `shards`, whose layer leaf
+// (`layer.profiles.*.cache.*.shards`) the generic writer names.
 const (
-	cfmRegistryRows   = 584
-	cfmAllowlistNamed = 128
+	cfmRegistryRows   = 585
+	cfmAllowlistNamed = 129
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

@@ -24,6 +24,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // cacheYAML is the fixture config with one cache entry under HOME.
@@ -43,6 +44,23 @@ workflows:
       - { name: fixture-fails, env: FIXTURE_FAILS_FILE }
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
 `
+
+// cacheObjectAt is where the archive of cacheYAML's entry lives for a key file
+// holding readme, in the period that holds at.
+func cacheObjectAt(t *testing.T, root, base, readme string, at time.Time) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(readme), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e := cacheEntry(t, cacheYAML)
+	period, tc := cache.Period(e.RolloverOrDefault(), at), runner.ToolchainHash(config.Image{})
+	key, _, err := cache.KeyOfPeriod(context.Background(), dir, e, base, tc, period, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return (&cache.Store{Slug: repoSlug, Workflow: "app", Root: root, Entry: cache.EntryOf(e, base, tc, period)}).Object(key)
+}
 
 func withBucket(h *harness) *blobx.Bucket {
 	b := blobx.Wrap(h.bucket)
@@ -485,18 +503,12 @@ func TestDefaultCacheOnTheImplicitBaseKind(t *testing.T) {
 func TestCorruptCacheDoesNotFailTheRun(t *testing.T) {
 	h := newHarness(t, cacheYAML, nil)
 	b := withBucket(h)
+	clk := newClock()
+	h.deps.Now = clk.Now
 	// Plant garbage under the exact key bootstrap will compute: no
 	// FUGARO_BASE_IMAGE keys as "unpinned", and the fixture has no image:
 	// settings.
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte(h.files["README.md"]), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	key, ok, err := cache.KeyOf(context.Background(), root, cacheEntry(t, cacheYAML), "unpinned", runner.ToolchainHash(config.Image{}), nil)
-	if err != nil || !ok {
-		t.Fatal(err)
-	}
-	obj := cache.ObjectKey(repoSlug, "app", key)
+	obj := cacheObjectAt(t, "", "unpinned", h.files["README.md"], clk.Now())
 	_ = b.WriteAll(context.Background(), obj, []byte("garbage"), nil)
 	rec, err := h.run(t, implement("feature"), review("ship", 0))
 	if err != nil || rec.Status != runstore.StatusSucceeded {
@@ -604,6 +616,8 @@ func TestLockReleasedAfterPostLockBootstrapFailure(t *testing.T) {
 func TestWritebackRekeysFromFinalTree(t *testing.T) {
 	h := newHarness(t, cacheYAML, nil)
 	b := withBucket(h)
+	clk := newClock()
+	h.deps.Now = clk.Now
 	h.deps.BaseImage = "base@sha256:abc"
 	home := envValue(h.deps.Env, "HOME")
 	const newReadme = "a new lockfile\n"
@@ -619,15 +633,7 @@ func TestWritebackRekeysFromFinalTree(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyFor := func(readme string) string {
-		root := t.TempDir()
-		if err := os.WriteFile(filepath.Join(root, "README.md"), []byte(readme), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		key, _, err := cache.KeyOf(context.Background(), root, cacheEntry(t, cacheYAML), "base@sha256:abc", runner.ToolchainHash(config.Image{}), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return cache.ObjectKey(repoSlug, "app", key)
+		return cacheObjectAt(t, "", "base@sha256:abc", readme, clk.Now())
 	}
 	if ok, _ := b.Exists(context.Background(), keyFor(newReadme)); !ok {
 		t.Fatal("no archive under the final tree's key")
@@ -684,4 +690,168 @@ func runLogged(t *testing.T, cfg string) string {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
 	return logs.String()
+}
+
+// fillCache is an agent step that puts a file in the test cache, and changes
+// the key file when readme is not empty.
+func fillCache(h *harness, readme string) step {
+	home := envValue(h.deps.Env, "HOME")
+	return func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		dir := filepath.Join(home, ".fugaro-test-cache")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "pkg.tgz"), []byte("deps"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if readme != "" {
+			if err := os.WriteFile(filepath.Join(req.Dir, "README.md"), []byte(readme), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return implement("feature")(t, ctx, req)
+	}
+}
+
+// secondRun readies h for a second run on the same bucket, with the cache
+// directory gone.
+func secondRun(t *testing.T, h *harness) {
+	t.Helper()
+	if err := os.RemoveAll(filepath.Join(envValue(h.deps.Env, "HOME"), ".fugaro-test-cache")); err != nil {
+		t.Fatal(err)
+	}
+	const run2 = "20260926-231530-bcde"
+	spec := &task.Spec{Version: 1, RunID: run2, Repo: "acme/app", Ref: "main", Task: "Again"}
+	h.taskWithLayer(spec)
+	h.deps.Store = runstore.Open(h.bucket, repoSlug, run2)
+	if err := h.deps.Store.WriteTask(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	h.agent.calls = nil
+}
+
+// TestRestoreCachesFallsBack: a run whose key files changed misses its exact
+// key and starts from the entry's latest archive.
+//
+// Mutation (run, restore): in restoreCaches, drop the restoreFallback case;
+// the second run starts cold and this test fails.
+func TestRestoreCachesFallsBack(t *testing.T) {
+	h := newHarness(t, cacheYAML, nil)
+	withBucket(h)
+	h.deps.CacheRoot = "cache2/"
+	h.deps.Now = newClock().Now
+	var logs bytes.Buffer
+	h.deps.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	// The first run changes the key file, so its archive is not the second
+	// run's exact key.
+	if _, err := h.run(t, fillCache(h, "a new lockfile\n"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	secondRun(t, h)
+	cacheFile := filepath.Join(envValue(h.deps.Env, "HOME"), ".fugaro-test-cache", "pkg.tgz")
+	restored := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		if data, err := os.ReadFile(cacheFile); err != nil || string(data) != "deps" {
+			t.Errorf("fallback not restored before implement: %q, %v", data, err)
+		}
+		return implement("again")(t, ctx, req)
+	}
+	if _, err := h.run(t, restored, review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "cache restored from fallback") {
+		t.Fatalf("no fallback line:\n%s", logs.String())
+	}
+}
+
+// TestRestoreCachesWithoutNewKeys: an entry with neither new key hits its
+// exact key as before, under its entry name, and never falls back.
+func TestRestoreCachesWithoutNewKeys(t *testing.T) {
+	h := newHarness(t, cacheYAML, nil)
+	b := withBucket(h)
+	h.deps.CacheRoot = "cache2/"
+	h.deps.BaseImage = "base@sha256:abc"
+	clk := newClock()
+	h.deps.Now = clk.Now
+	var logs bytes.Buffer
+	h.deps.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	if _, err := h.run(t, fillCache(h, ""), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	obj := cacheObjectAt(t, "cache2/", "base@sha256:abc", h.files["README.md"], clk.Now())
+	if ok, _ := b.Exists(context.Background(), obj); !ok {
+		t.Fatalf("no archive at %s", obj)
+	}
+	secondRun(t, h)
+	if _, err := h.run(t, implement("again"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), `msg="cache restored"`) || strings.Contains(logs.String(), "fallback") {
+		t.Fatalf("want an exact hit and no fallback:\n%s", logs.String())
+	}
+}
+
+// TestWritebackKeepsTheRestorePeriod: a run that crosses into the next month
+// writes under the month it restored in, so a rollover is never defeated.
+//
+// Mutation (run, restore): in writeback, take the period from the clock again
+// (cache.Period(..., r.d.Now())); the archive moves to the new month and this
+// test fails.
+func TestWritebackKeepsTheRestorePeriod(t *testing.T) {
+	h := newHarness(t, cacheYAML, nil)
+	b := withBucket(h)
+	h.deps.BaseImage = "base@sha256:abc"
+	now := time.Now().UTC()
+	clk := &testClock{t: time.Date(now.Year(), now.Month()+1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Second)}
+	h.deps.Now = clk.Now
+	start := clk.Now()
+	crossMonth := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		clk.advance(2 * time.Second)
+		return fillCache(h, "")(t, ctx, req)
+	}
+	if _, err := h.run(t, crossMonth, review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := b.Exists(context.Background(), cacheObjectAt(t, "", "base@sha256:abc", h.files["README.md"], start)); !ok {
+		t.Fatal("no archive under the period the run restored in")
+	}
+	if ok, _ := b.Exists(context.Background(), cacheObjectAt(t, "", "base@sha256:abc", h.files["README.md"], clk.Now())); ok {
+		t.Fatal("the archive moved to the period the run ended in")
+	}
+}
+
+// TestReviewRunNeverFallsBack: a review run lists nothing and restores nothing.
+func TestReviewRunNeverFallsBack(t *testing.T) {
+	lists := runner.CountRestoreNewestCalls(t)
+	h := newHarness(t, cacheYAML, reviewTaskSpec("reviewonly", reviewOnlyYAML, 7))
+	withBucket(h)
+	h.deps.CacheRoot = "cache2/"
+	pushReviewBranch(t, h, "feature", func(dir string) {
+		testutil.WriteFiles(t, dir, map[string]string{"README.md": "a different lockfile, from the fork\n"})
+	})
+	addPR(h, 7, "feature", "")
+	if _, err := h.run(t, review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if *lists != 0 {
+		t.Fatalf("a review run listed the cache %d times", *lists)
+	}
+}
+
+// TestNoRouteNeverLists: where the bucket opened on the job's own account a
+// miss is a miss, with one info line.
+func TestNoRouteNeverLists(t *testing.T) {
+	lists := runner.CountRestoreNewestCalls(t)
+	var logs bytes.Buffer
+	h := newHarness(t, cache2YAML, nil)
+	withBucket(h)
+	h.deps.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if *lists != 0 {
+		t.Fatalf("listed the cache %d times with no route", *lists)
+	}
+	if n := strings.Count(logs.String(), "cache fallback skipped"); n != 1 {
+		t.Fatalf("%d skip lines, want 1:\n%s", n, logs.String())
+	}
 }

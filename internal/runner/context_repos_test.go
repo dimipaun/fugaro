@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
@@ -365,5 +366,143 @@ func TestContextReposRefusedWithoutTheCredentialsService(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(work), ContextRepoRoot)); !os.IsNotExist(err) {
 		t.Errorf("stat of the context root under %s: %v, want not-exist: a refused run clones nothing", filepath.Dir(work), err)
+	}
+}
+
+// pinnedFixture is a context remote whose default branch has moved one commit
+// past the one a task pinned: it returns the pinned commit and the remote.
+func pinnedFixture(t *testing.T) (string, *testutil.HTTPRemote) {
+	t.Helper()
+	remote := contextRemote(t)
+	work := filepath.Join(t.TempDir(), "w")
+	testutil.Git(t, filepath.Dir(work), "clone", "--quiet", remote.Bare, work)
+	pinned := testutil.Git(t, work, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, work, map[string]string{"lib.go": "package lib // moved\n"})
+	testutil.Git(t, work, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "move")
+	testutil.Git(t, work, "push", "--quiet", "origin", "HEAD")
+	return pinned, remote
+}
+
+// TestCloneContextsPinnedCheckout: a pinned entry is checked out at its commit
+// and not at the branch tip it has since moved to, and push stays disabled.
+func TestCloneContextsPinnedCheckout(t *testing.T) {
+	r, work, _ := contextTestRun(t)
+	pinned, remote := pinnedFixture(t)
+	plan := contextPlan(remote)
+	plan[0].sha = pinned
+	ctx := context.Background()
+	if err := r.cloneContexts(ctx, plan); err != nil {
+		t.Fatalf("cloning at the pinned commit: %v", err)
+	}
+	dir := ContextRepoDir(work, contextRepoFixture)
+	if head := testutil.Git(t, dir, "rev-parse", "HEAD"); head != pinned {
+		t.Errorf("the context checkout is at %s, want the pinned %s", head, pinned)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "lib.go")); string(got) != "package lib\n" {
+		t.Errorf("the checkout holds %q, want the pinned commit's file", got)
+	}
+	if push := testutil.Git(t, dir, "remote", "get-url", "--push", "origin"); push == plan[0].url {
+		t.Errorf("the pinned checkout's push URL is the fetch URL %q", push)
+	}
+}
+
+// TestCloneContextsPinnedUnreachable: a commit the remote does not hold stops
+// the run naming the entry.
+func TestCloneContextsPinnedUnreachable(t *testing.T) {
+	r, _, _ := contextTestRun(t)
+	plan := contextPlan(contextRemote(t))
+	plan[0].sha = strings.Repeat("a", 40)
+	err := r.cloneContexts(context.Background(), plan)
+	if err == nil {
+		t.Fatal("an unreachable pinned commit was checked out")
+	}
+	if want := contextRepoFixture + "@" + plan[0].sha; !strings.Contains(err.Error(), want) {
+		t.Errorf("the refusal %q does not name the entry %s", err, want)
+	}
+}
+
+// TestCloneContextsPinnedMintIsNamesOnly: the entry is split before its bare
+// part is canonicalised, and the mint request carries the canonical bare name
+// and no commit.
+func TestCloneContextsPinnedMintIsNamesOnly(t *testing.T) {
+	now := time.Date(2026, 10, 22, 10, 0, 0, 0, time.UTC)
+	svc := newGitServiceFake(t, now)
+	// The answer names another repository, so the plan refuses before any clone
+	// would reach the network.
+	svc.body = `{"tokens":[{"token":"` + svc.token + `","expires_at":"` + now.Add(time.Hour).Format(time.RFC3339) + `","repositories":["other/repo"]}]}`
+	sha := strings.Repeat("b", 40)
+	r := gitServiceRun(t, svc, gitMetadataFake(t, gitServiceIDToken), gitRunIdentity(t), func(r *run) {
+		r.providerKind = gitprov.KindGitHub
+		r.spec.ContextRepos = []string{"Acme/Lib.git@" + sha}
+	})
+	r.d.Now = func() time.Time { return now }
+	if err := r.cloneContextRepos(context.Background()); err == nil {
+		t.Fatal("the service answered no token for the entry and the run carried on")
+	}
+	calls := svc.mintCalls()
+	if len(calls) != 1 {
+		t.Fatalf("%d mint calls, want 1", len(calls))
+	}
+	if !strings.Contains(calls[0].body, `"repositories":["acme/lib"]`) || strings.Contains(calls[0].body, "@") || strings.Contains(calls[0].body, sha) {
+		t.Errorf("the mint request %s is not the canonical bare name alone", calls[0].body)
+	}
+}
+
+// TestContextRepoLinesPinned: the prompt line names the commit of a pinned
+// entry and the bare name of an unpinned one.
+func TestContextRepoLinesPinned(t *testing.T) {
+	r, work, _ := contextTestRun(t)
+	sha := strings.Repeat("c", 40)
+	r.spec.ContextRepos = []string{"Acme/Lib.git@" + sha, "acme/other"}
+	got := r.contextRepoLines()
+	want := []string{
+		ContextRepoDir(work, "acme/lib") + " (acme/lib@" + sha + ")",
+		ContextRepoDir(work, "acme/other") + " (acme/other)",
+	}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("contextRepoLines = %q, want %q", got, want)
+	}
+}
+
+// TestPRBodyNamesPinnedContext: one `Context:` footer line per pinned entry,
+// none for an unpinned one.
+func TestPRBodyNamesPinnedContext(t *testing.T) {
+	r, _, _ := contextTestRun(t)
+	sha := strings.Repeat("d", 40)
+	r.spec.ContextRepos = []string{"Acme/Lib.git@" + sha, "acme/other"}
+	body := r.withFixes("the work")
+	if want := "the work\n\nContext: acme/lib@" + sha; body != want {
+		t.Errorf("body = %q, want %q", body, want)
+	}
+	r.spec.ContextRepos = []string{"acme/other"}
+	if body := r.withFixes("the work"); body != "the work" {
+		t.Errorf("an unpinned entry added a footer: %q", body)
+	}
+}
+
+// TestContextEntriesRefuseTamperedEntriesBeforeAnyMint: a task read from the
+// bucket may carry any entry, and one that is not owner/name or
+// owner/name@<40 lowercase hex> is refused before the service is asked.
+func TestContextEntriesRefuseTamperedEntriesBeforeAnyMint(t *testing.T) {
+	for _, entry := range []string{
+		"acme/lib@HEAD~1", "acme/lib@--orphan=x", "acme/lib@",
+		"acme/lib@" + strings.Repeat("a", 39), "acme/lib@" + strings.Repeat("A", 40),
+	} {
+		now := time.Date(2026, 10, 22, 10, 0, 0, 0, time.UTC)
+		svc := newGitServiceFake(t, now)
+		r := gitServiceRun(t, svc, gitMetadataFake(t, gitServiceIDToken), gitRunIdentity(t), func(r *run) {
+			r.providerKind = gitprov.KindGitHub
+			r.spec.ContextRepos = []string{entry}
+		})
+		r.d.Now = func() time.Time { return now }
+		if err := r.cloneContextRepos(context.Background()); err == nil {
+			t.Errorf("entry %q was accepted", entry)
+		}
+		if n := len(svc.mintCalls()); n != 0 {
+			t.Errorf("entry %q reached the service with %d mint calls", entry, n)
+		}
+		if lines := r.contextRepoLines(); len(lines) != 0 {
+			t.Errorf("entry %q still produced prompt lines %q", entry, lines)
+		}
 	}
 }

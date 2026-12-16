@@ -1368,6 +1368,9 @@
         "layer.profiles.*.cache.*.rollover": {
           "default": "unset = month"
         },
+        "layer.profiles.*.cache.*.shards": {
+          "default": "unset = none"
+        },
         "layer.profiles.*.cache.*.warm": {
           "default": "unset = none"
         },
