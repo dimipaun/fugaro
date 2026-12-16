@@ -54,21 +54,39 @@
    }
   },
   {
-   "id": "T3",
-   "title": "the root opens one log per invocation",
+   "id": "T3a",
+   "title": "every command that is not on the reporter writes a log",
    "run": null,
    "version": null,
    "tier": "medium",
-   "size": 3,
+   "size": 2.5,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/cli/invocation_log.go",
      "internal/cli/invocation_log_test.go",
-     "internal/cli/root.go",
      "cmd/fugaro/main.go",
+     "internal/cli/report_census_test.go",
+     "internal/cli/report_json_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3b",
+   "title": "reporter commands join the root log",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/report/logsink.go",
+     "internal/cli/invocation_log.go",
      "internal/cli/report_flags.go",
-     "internal/cli/report_census_test.go"
+     "internal/cli/accounts_add_login.go",
+     "internal/cli/report_run_test.go",
+     "internal/cli/family_report_test.go"
     ]
    }
   },
@@ -102,6 +120,22 @@
    }
   },
   {
+   "id": "T7",
+   "title": "Check 310's G7 reads the new rule",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check310.sh",
+     "scripts/live-checks/check310_test.sh",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
    "id": "T6",
    "title": "the documents and the skill",
    "run": null,
@@ -115,6 +149,7 @@
      "internal/cli/docs_cli_output_test.go",
      "docs/cli-output-console-graph/reconciliation.md",
      "internal/report/logsink.go",
+     "internal/cli/report_flags.go",
      "plugin/skills/working/SKILL.md"
     ]
    }
@@ -122,33 +157,33 @@
  ],
  "edges": [
   {
-   "task": "T3",
+   "task": "T3a",
    "needs": "C1",
-   "reason": "it calls the header and exit-line functions; a stub would be the whole contract"
+   "reason": "it calls the header and exit-line functions"
   },
   {
-   "task": "T3",
+   "task": "T3a",
    "needs": "T1",
-   "reason": "it sets the tee as the command's writers, and both edit report_flags.go"
+   "reason": "it sets the tee as the root's writers"
   },
   {
-   "task": "T3",
+   "task": "T3a",
    "needs": "T2",
    "reason": "it reads the no-log set, and both edit report_census_test.go"
   },
   {
+   "task": "T3b",
+   "needs": "T3a",
+   "reason": "it reuses the root sink T3a opens, and both edit invocation_log.go"
+  },
+  {
    "task": "T5",
    "needs": "C1",
-   "reason": "it parses the exit line the contract defines"
+   "reason": "it parses the exit line C1 defines"
   },
   {
    "task": "I1",
-   "needs": "C1",
-   "reason": "it reads the exit line C1 defines"
-  },
-  {
-   "task": "I1",
-   "needs": "T3",
+   "needs": "T3a",
    "reason": "it drives the real root that writes the log"
   },
   {
@@ -157,9 +192,14 @@
    "reason": "it asserts the reader takes the failed log"
   },
   {
+   "task": "T7",
+   "needs": "T3a",
+   "reason": "G7 reads the behaviour T3a ships"
+  },
+  {
    "task": "T6",
-   "needs": "T3",
-   "reason": "the documents describe the behaviour T3 ships"
+   "needs": "T3b",
+   "reason": "the documents describe what T3b ships, and both edit logsink.go and report_flags.go"
   }
  ],
  "decoupling": [],
