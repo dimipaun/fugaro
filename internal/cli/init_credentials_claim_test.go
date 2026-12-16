@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -430,6 +432,57 @@ func TestUpdateWithAnUnresolvableImageNeverPlansTheDeployedServiceAway(t *testin
 	}
 	if _, ok := r.tfvars(t)["credentials_service"]; ok {
 		t.Errorf("tfvars carry a credentials service the run could not resolve")
+	}
+}
+
+// The preflight: a missing tool is one line at the door, before the lease and
+// before any write.
+func TestUpdateRefusesAtTheDoorWithoutCosignWhenTheServiceIsRecorded(t *testing.T) {
+	r := credentialsRig(t)
+	credentialsOutputs(t, r)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
+	})
+	cosignOnPath = func() bool { return false }
+	t.Cleanup(func() { cosignOnPath = func() bool { return true } })
+	before := readFileString(t, r.cfg)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err == nil || !strings.Contains(err.Error(), "cosign is not on PATH") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("update with no cosign on a machine that records the service: err = %v\n%s", err, s)
+	}
+	if len(r.ran(t, "apply")) != 0 || len(r.ran(t, "plan")) != 0 {
+		t.Errorf("terraform ran before the refusal:\n%s", s)
+	}
+	if _, serr := os.Stat(filepath.Join(r.root(), infra.VarsFile)); serr == nil {
+		t.Errorf("the refusal came after a write of the installation's tfvars")
+	}
+	if got := readFileString(t, r.cfg); got != before {
+		t.Errorf("the local config changed before the refusal")
+	}
+}
+
+func TestUpdateWithoutCosignIsNotRefusedWhenTheServiceWasNeverRecorded(t *testing.T) {
+	r := credentialsRig(t)
+	credentialsOutputs(t, r)
+	cosignOnPath = func() bool { return false }
+	t.Cleanup(func() { cosignOnPath = func() bool { return true } })
+	if _, errOut, err := executeStdin(t, "", "update"); err != nil && strings.Contains(err.Error(), "cosign is not on PATH") {
+		t.Fatalf("a machine that never had the service was refused for cosign: %v\n%s", err, errOut)
+	}
+}
+
+func TestUpdateRefusesAtTheDoorWithoutTerraform(t *testing.T) {
+	r := credentialsRig(t)
+	before := readFileString(t, r.cfg)
+	t.Setenv("PATH", t.TempDir())
+	_, _, err := executeStdin(t, "", "update")
+	if err == nil || !strings.Contains(err.Error(), "needs terraform") {
+		t.Fatalf("update with no terraform: err = %v", err)
+	}
+	if got := readFileString(t, r.cfg); got != before {
+		t.Errorf("the local config changed before the refusal")
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/basepin"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/image"
@@ -1382,6 +1384,9 @@ func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(),
 		if err := r.gateTerraform(); err != nil {
 			return nil, err
 		}
+		if err := r.gateCosign(lc); err != nil {
+			return nil, err
+		}
 	}
 	return r.lockDoor(ctx, lc, true)
 }
@@ -2333,6 +2338,32 @@ func (r *initRun) gateTerraform() error {
 	}
 	_, err := r.terraformVersion()
 	return err
+}
+
+// cosignOnPath is a variable so the hermetic runs, which verify through a fake,
+// do not need a cosign binary.
+var cosignOnPath = func() bool { return basepin.CosignPath() != "" }
+
+// gateCosign refuses, before any write, a run that will verify the credentials
+// service's image with no cosign on PATH: the service this machine's config
+// records is then left out of the plan and the update fails mid-way. A run that
+// resolves nothing (an agent's session, a development build, a tfvars already
+// on this release's image) and a machine that never had the service pass.
+func (r *initRun) gateCosign(lc *localcfg.Config) error {
+	ver := releaseVersion()
+	if ver == "" || (lc.CredentialsService == nil && lc.Intake == nil) || agentMarker(os.Getenv, r.stdinTerminal()) != "" || cosignOnPath() {
+		return nil
+	}
+	if doc, _, err := installationCredentialsImage(lc); err == nil && doc != nil {
+		if stale, err := servicesImageStale(ver, doc); err == nil && !stale {
+			return nil
+		}
+	}
+	fix := "install cosign"
+	if runtime.GOOS == "darwin" {
+		fix = "brew install cosign"
+	}
+	return userErr("%s verifies the credentials service's image and cosign is not on PATH: %s, then run it again; nothing was changed", r.o.doorProgram(), fix)
 }
 
 // terraform prepares the workdir dir for root and a terraform that runs
