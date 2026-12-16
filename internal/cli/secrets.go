@@ -2283,16 +2283,10 @@ func validateSecret(raw []byte, multiline bool) error {
 var errCancelled = &ExitError{Code: ExitUserError, Err: errors.New("cancelled; nothing was stored")}
 
 // readHidden prompts for name's value on prompt and reads one line from the
-// terminal f without echo. ReadPassword blocks in a read that a signal
-// doesn't interrupt, and the first Ctrl-C only cancels ctx (see main's
-// signalContext); the second kills the process before ReadPassword can turn
-// echo back on. So the read runs in a goroutine, and on ctx.Done() the
-// terminal state saved here is restored before returning.
-//
-// After a cancel the goroutine stays blocked in its read, so this assumes
-// the process exits soon after, as fugaro does once the command returns: a
-// long-lived caller would leak the goroutine, and the abandoned read would
-// take (and discard) the next line typed at the terminal.
+// terminal f without echo, drawing a * per character as it arrives. The
+// engine (readHiddenRaw) restores the terminal on every exit; after a ctx
+// cancel its reading goroutine stays blocked, so this assumes the process
+// exits soon after, as fugaro does once the command returns.
 func readHidden(ctx context.Context, f *os.File, prompt io.Writer, name string) ([]byte, error) {
 	return readHiddenLine(ctx, f, prompt, "Paste the value for "+name+" (input hidden), then press Enter: ")
 }
@@ -2300,37 +2294,15 @@ func readHidden(ctx context.Context, f *os.File, prompt io.Writer, name string) 
 // readHiddenLine is readHidden with the prompt's own text.
 func readHiddenLine(ctx context.Context, f *os.File, prompt io.Writer, text string) ([]byte, error) {
 	fd := int(f.Fd())
-	state, err := term.GetState(fd)
+	b, err := readHiddenRaw(ctx, f, prompt, text, func(before, after int) {
+		w, h, _ := term.GetSize(fd) // unknown size draws 0, which starRender answers with a fresh line
+		_, _ = prompt.Write(starRender(starGeom{w, h, text}, before, after))
+	})
 	if err != nil {
-		return nil, userErr("reading the terminal's state: %v", err)
+		return nil, err
 	}
-	fmt.Fprint(prompt, text)
-	type result struct {
-		b   []byte
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		b, err := term.ReadPassword(fd)
-		done <- result{b, err}
-	}()
-	select {
-	case r := <-done:
-		fmt.Fprintln(prompt)
-		if ctx.Err() != nil {
-			clear(r.b)
-			return nil, errCancelled
-		}
-		if r.err != nil {
-			return nil, userErr("reading the value from the terminal: %v", r.err)
-		}
-		fmt.Fprintf(prompt, "received %d characters\n", utf8.RuneCount(r.b))
-		return r.b, nil
-	case <-ctx.Done():
-		_ = term.Restore(fd, state)
-		fmt.Fprintln(prompt)
-		return nil, errCancelled
-	}
+	fmt.Fprintf(prompt, "received %d characters\n", utf8.RuneCount(b))
+	return b, nil
 }
 
 // The SCOPE column's values: where a listed secret's value comes from.
