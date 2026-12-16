@@ -4645,6 +4645,10 @@ func TestTaskSchemaContextReposMatchesTheGoRule(t *testing.T) {
 		{"not a repository", []string{"acme"}},
 		{"a trailing slash", []string{"acme/"}},
 		{"a .git suffix", []string{"acme/lib.git"}},
+		{"a pinned commit", []string{"acme/lib@0123456789abcdef0123456789abcdef01234567"}},
+		{"a branch ref", []string{"acme/lib@main"}},
+		{"a short commit", []string{"acme/lib@0123456"}},
+		{"an upper-case commit", []string{"acme/lib@0123456789ABCDEF0123456789ABCDEF01234567"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := task.Spec{Version: 1, RunID: "20261116-093000-abcd", Repo: "acme/app", Ref: "main", Task: "x", ContextRepos: tc.repos}

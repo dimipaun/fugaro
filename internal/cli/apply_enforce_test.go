@@ -578,6 +578,7 @@ var managementWorlds = map[string]func(*testing.T) managementRun{
 	"fugaro settings unset":         managementWorldSettingsUnset,
 	"fugaro image add":              managementWorldImageAdd,
 	"fugaro image rm":               managementWorldImageRm,
+	"fugaro image set":              managementWorldImageSet,
 	"fugaro accounts add":           managementWorldAccountsAdd,
 	"fugaro accounts rm":            managementWorldAccountsRm,
 	"fugaro project repos add":      managementWorldReposAdd,
@@ -672,6 +673,27 @@ func managementWorldImageAdd(t *testing.T) managementRun {
 			image := catalogBuildImage(t, "base")
 			if fb.Tag(image, "latest") == "" {
 				t.Errorf("no build of %s was promoted: the chain never built the entry", image)
+			}
+		},
+	}
+}
+
+// managementWorldImageSet is image add's world with the entry's downloads
+// replaced: the build the change owes is the one that reads them.
+func managementWorldImageSet(t *testing.T) managementRun {
+	_, fb := imageAddChainWorld(t)
+	df := entryDockerfile(t, catalogBuildInline)
+	if out, errOut, err := execute(t, "image", "add", "base", "--inline", df, "--default", "--no-apply"); err != nil {
+		t.Fatalf("image add in the set's own world: %v\n%s", err, out+errOut)
+	}
+	return managementRun{
+		args: []string{"image", "set", "base", "--no-downloads"},
+		check: func(t *testing.T, _, _ string, err error) {
+			if err != nil {
+				return
+			}
+			if n := buildPosts(fb); n != 1 {
+				t.Errorf("image set submitted %d builds, want the one entry it changed", n)
 			}
 		},
 	}

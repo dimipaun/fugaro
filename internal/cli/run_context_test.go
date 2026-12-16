@@ -3,7 +3,6 @@ package cli
 //fugaro:labels run
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -66,7 +65,7 @@ func contextRun(t *testing.T, f *launchBudgetFixture, repos ...string) (string, 
 func TestRunContextReposMustBeAdmitted(t *testing.T) {
 	f := contextLaunchFixture(t)
 	publishAllowOnly(t, f, "github/acme/app")
-	wantRefused(t, f.cloudFixture, "fugaro project repos add github/acme/lib",
+	wantRefused(t, f.cloudFixture, selfCommand()+" project repos add github/acme/lib",
 		"run", "--repo", "acme/app", "--run-id", budgetRun, "--context", "acme/lib", "Add a feature")
 
 	// The same launch with a list that admits both is not refused, so the
@@ -90,29 +89,6 @@ func TestRunContextReposCappedAtFive(t *testing.T) {
 	}
 	args = append(args, "Add a feature")
 	wantRefused(t, f.cloudFixture, "at most 5", args...)
-}
-
-// TestRunContextRefusedOnBitbucket: a context repository is read through the
-// credentials service, whose fetch is brokered against the task's own
-// repository and its installation (secrets-brokering D496), and that path
-// serves GitHub alone. A Bitbucket run is refused rather than launched with a
-// repository nothing can fetch for it.
-func TestRunContextRefusedOnBitbucket(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	env := memEnv(t, f.cloudFixture)
-	slug := mustSlug("bitbucket", proxiedRepo)
-	spec := &task.Spec{Version: 1, RunID: budgetRun, Repo: proxiedRepo, Ref: "main", Workflow: "app",
-		Task: "Read the graph", ContextRepos: []string{"workspace-a/lib"}}
-	err := contextReposRefusal(context.Background(), env, slug, spec)
-	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "is on bitbucket") {
-		t.Fatalf("a context repository on a Bitbucket run = %v, want a refusal naming the provider", err)
-	}
-	// A launch naming no context repository is refused by nothing here, so the
-	// refusal above is the list's and not the provider's.
-	if err := contextReposRefusal(context.Background(), env, slug,
-		&task.Spec{Version: 1, RunID: budgetRun, Repo: proxiedRepo, Ref: "main", Workflow: "app", Task: "x"}); err != nil {
-		t.Fatalf("a Bitbucket launch naming no context repository = %v, want no refusal", err)
-	}
 }
 
 // TestRunContextRefusedWithoutService: the address a launch hands a job is

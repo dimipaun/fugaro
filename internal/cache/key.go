@@ -195,6 +195,20 @@ func (c ctxReader) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
+// Root is a cache directory and the trusted base (the checkout or home) it
+// lies under. Only the caller knows the base, and extract walks down from it
+// without following a link.
+type Root struct{ Path, Base string }
+
+// Paths returns the roots' directories.
+func Paths(roots []Root) []string {
+	out := make([]string, len(roots))
+	for i, r := range roots {
+		out[i] = r.Path
+	}
+	return out
+}
+
 // Resolve turns fugaro.yaml cache paths into absolute directories: "~/x"
 // is under home, "x" under the checkout. Absolute paths, "..", any .git
 // component (a restore must never write git hooks or config the runner's
@@ -205,17 +219,19 @@ func (c ctxReader) Read(p []byte) (int, error) {
 // The checks are lexical. A symlink at or above a cached directory would
 // defeat them, so CheckLinks must pass too, at restore and again at
 // write-back, before a root is used.
-func Resolve(paths []string, root, home string) ([]string, error) {
-	out := make([]string, len(paths))
+func Resolve(paths []string, root, home string) ([]Root, error) {
+	out := make([]Root, len(paths))
 	for i, p := range paths {
 		base, clean, err := resolveOne(p, root, home)
 		if err != nil {
 			return nil, err
 		}
-		out[i] = filepath.Join(base, filepath.FromSlash(clean))
+		out[i] = Root{Path: filepath.Join(base, filepath.FromSlash(clean)), Base: base}
 	}
-	for i, a := range out {
-		for j, b := range out[:i] {
+	for i, ra := range out {
+		a := ra.Path
+		for j, rb := range out[:i] {
+			b := rb.Path
 			if a == b || strings.HasPrefix(a, b+string(filepath.Separator)) || strings.HasPrefix(b, a+string(filepath.Separator)) {
 				return nil, fmt.Errorf("cache paths %q and %q overlap", paths[j], paths[i])
 			}

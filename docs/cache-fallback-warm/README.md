@@ -12,6 +12,6 @@ Owner: Dimi Paun. `spec.md` is issues #5263 and #5264 as written; reconciled and
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 | [h0-cache-root.md](h0-cache-root.md) | The hotfix H0 (D3970): the cache root follows how the bucket opened (F1, F16, F25) |
 
-Numbers taken: decisions D3970–D3989 (D3970–D3980 used), Checks 1130–1139 (1130 used).
+Numbers taken: decisions D3970–D3989 (D3970–D3980 used), Checks 1130–1139 (1131 used).
 
 No typo was fixed in `spec.md`.

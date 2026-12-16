@@ -111,7 +111,7 @@
     },
     {
       "id": "T7",
-      "title": "Check 1130's script",
+      "title": "Check 1131's script",
       "run": null,
       "version": null,
       "tier": "small",
@@ -119,8 +119,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "scripts/live-checks/check-1130-cache-fallback-warm.sh",
-          "scripts/live-checks/check-1130-cache-fallback-warm_test.sh",
+          "scripts/live-checks/check-1131-cache-fallback-warm.sh",
+          "scripts/live-checks/check-1131-cache-fallback-warm_test.sh",
           "docs/gcp-live-checklist.md"
         ]
       }

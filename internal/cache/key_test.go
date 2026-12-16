@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -138,7 +139,8 @@ func TestKeyOfPeriod(t *testing.T) {
 
 func TestResolve(t *testing.T) {
 	got, err := Resolve([]string{"~/.cache/yarn", "node_modules/.cache"}, "/work/repo", "/home/fugaro")
-	if err != nil || got[0] != "/home/fugaro/.cache/yarn" || got[1] != "/work/repo/node_modules/.cache" {
+	want := []Root{{"/home/fugaro/.cache/yarn", "/home/fugaro"}, {"/work/repo/node_modules/.cache", "/work/repo"}}
+	if err != nil || !slices.Equal(got, want) {
 		t.Fatalf("Resolve = %v, %v", got, err)
 	}
 	for _, bad := range []string{"/etc", "~/../../etc", "../x", "~", "~user/x", ".git", ".git/hooks", "sub/.GIT/x"} {

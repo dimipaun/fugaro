@@ -204,7 +204,7 @@
     },
     {
       "id": "T13",
-      "title": "Check 1280, a sharded build live",
+      "title": "Check 1300, a sharded build live",
       "run": null,
       "version": null,
       "tier": "small",
@@ -212,8 +212,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "scripts/live-checks/check-1280-build-shards.sh",
-          "scripts/live-checks/check-1280-build-shards_test.sh",
+          "scripts/live-checks/check-1300-build-shards.sh",
+          "scripts/live-checks/check-1300-build-shards_test.sh",
           "scripts/live_checks_test.go",
           "docs/gcp-live-checklist.md"
         ]

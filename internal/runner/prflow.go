@@ -468,12 +468,15 @@ func (r *run) fixesLine() string {
 // withFixes appends the closing line to a finished body: the line goes after
 // the clip rather than before it, so a description that fills the bound
 // cannot cut the one line the issue's closing depends on.
+//
+// It carries the pinned-context footer too, for the same reason.
 func (r *run) withFixes(body string) string {
-	line := r.fixesLine()
-	if line == "" {
-		return body
+	for _, line := range []string{r.fixesLine(), r.contextFooter()} {
+		if line != "" {
+			body += "\n\n" + line
+		}
 	}
-	return body + "\n\n" + line
+	return body
 }
 
 // ---- the section's text ----

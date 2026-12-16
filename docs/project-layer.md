@@ -460,7 +460,7 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `workflows.*.commands.probe` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.rerun_failed` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.reports` | profile, repo | the owner kept it settable in a repository |
-| `workflows.*.cache` | profile, repo | the owner kept it settable in a repository |
+| `workflows.*.cache` | profile, repo | the owner kept it settable in a repository. A profile's entry may also set `rollover` (`week`, `month` or `none`; default `month`) and `warm` (a command that seeds a miss; it is executable, below). `rollover: none` lets the entry grow until it is too large to write and keeps a bad archive until the 180-day rule. Run `fugaro update` before a profile uses `rollover` or `warm` |
 | `workflows.*.secrets` | profile, repo | a profile may declare the names a shared workflow needs; the owner's workflow_secrets rule decides which repository may fetch each value |
 | `workflows.*.resources.cpu` | profile, repo |  |
 | `workflows.*.resources.memory` | profile, repo |  |
@@ -634,6 +634,7 @@ One exception: a **managed** project, whose gate exists so that the same session
 - `workflows.*.image.setup`
 - `workflows.*.image.tools`
 - `workflows.*.image.skip_build_scripts`
+- `workflows.*.cache.warm`
 <!-- executable-keys:end -->
 
 — values that run as shell, or (`image.skip_build_scripts`) control whether shell a profile already describes runs, in the job or in the image build. `commands.render` and `commands.probe` are gated like `commands.build`: an artifact recipe's render and probe steps run the workflow's own text as shell in the job. `commands.reports` is not gated: it only lists paths to collect, and runs nothing. `inputs.*` is not gated either: the caps are numbers, and they bound what a launcher may attach, not anything a profile runs. `config publish` refuses a change to any of these keys, in either direction (`image.skip_build_scripts` going from `false` to `true` is reported too, not only the unsafe direction), unless `--executable-changes` is given, printing each one's before and after under an `EXECUTABLE CHANGES` banner first; changing `default_profile` itself is gated the same way, whenever either the old or the new default profile sets one of these keys.

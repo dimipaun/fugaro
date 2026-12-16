@@ -128,6 +128,12 @@ func writersExecutableKey(key string) bool {
 	if key == writersDefaultProfileKey {
 		return true
 	}
+	// A cache list is the workflow's own key and its entries' warm is shell: the
+	// list's row and the profile's per-entry row are not spellings of the
+	// scalar pattern below.
+	if key == "workflows.*.cache" || key == "layer.profiles.*.cache" || key == "layer.profiles.*.cache.*.warm" {
+		return true
+	}
 	for _, pattern := range config.ExecutableKeys {
 		if pattern == key || settingsPatternMatch(strings.Replace(pattern, "workflows.*.", "layer.profiles.*.", 1), key) {
 			return true
