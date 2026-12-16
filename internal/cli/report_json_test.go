@@ -27,6 +27,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/report"
 )
 
 // TestJSONStdoutIsADocumentUnderEveryTerminalEnvironment is G2: for every
@@ -136,13 +138,31 @@ func jsonStdoutIsOneDocument(t *testing.T, path, out string) {
 	}
 }
 
-// TestJSONReadsWriteNoLog is G7: no `--json` read and no read the console
-// spawns writes a log. The two halves are one rule -- the commands the console
-// polls are reads, and a read that filed a log would turn the console's own
-// polling into the churn that evicts the log of the `fugaro update` a person
-// wants to read after it failed (F6, D1352) -- so a fixture for a command the
-// console spawns has to be marked as a read here.
-func TestJSONReadsWriteNoLog(t *testing.T) {
+// TestJSONReadsWriteALog: every read writes a log, `--json` and the console's
+// own polls included (D4320, D4321), driven the way main.go drives it, and each
+// log ends with its exit line. A command in the no-log set writes none.
+func TestJSONReadsWriteALog(t *testing.T) {
+	check := func(t *testing.T, path, out, errOut string, code int) {
+		t.Helper()
+		if strings.TrimSpace(out) == "" {
+			t.Fatalf("`%s` printed no document (code %d):\n%s", path, code, errOut)
+		}
+		logs := logFiles(t)
+		if _, no := noLogCommands[path]; no {
+			if len(logs) != 0 {
+				t.Errorf("`%s` is in the no-log set and filed %d log(s)", path, len(logs))
+			}
+			return
+		}
+		if len(logs) != 1 {
+			t.Fatalf("`%s` filed %d log(s), want one: %v", path, len(logs), jsonLogs(t))
+		}
+		for name, body := range logs {
+			if !strings.HasPrefix(name, strings.ReplaceAll(path, " ", "-")+"-") || lastLine(body) != report.ExitLine(code) {
+				t.Errorf("`%s`'s log %s is not named for it or does not end with its exit line:\n%s", path, name, body)
+			}
+		}
+	}
 	for _, path := range jsonCommandPaths() {
 		c, ok := jsonCases[path]
 		if !ok || c.why != "" || !c.reads {
@@ -150,32 +170,18 @@ func TestJSONReadsWriteNoLog(t *testing.T) {
 		}
 		t.Run(path, func(t *testing.T) {
 			jsonHarness(t)
-			// The run has to reach its own outcome for this to be evidence:
-			// a read that refused before it read anything filed no log for a
-			// reason that has nothing to do with being a read.
-			out, errOut, err := jsonRun(t, c)
-			if strings.TrimSpace(out) == "" {
-				t.Fatalf("`fugaro %s --json` printed no document (err %v):\n%s", path, err, errOut)
-			}
+			args := append(c.run(t), "--json", "--verbose")
+			out, errOut, code := runLogged(t, c.stdin, args...)
 			jsonStdoutIsADocument(t, path, c, out)
-			if logs := jsonLogs(t); len(logs) != 0 {
-				t.Errorf("`fugaro %s --json` filed %d log(s), want none: %v", path, len(logs), logs)
-			}
+			check(t, path, out, errOut, code)
 		})
 	}
-	// The rule is about the read the console spawns and not about --json, so a
-	// read whose command carries no --json flag is run here too, spelled the
-	// way the console spells it.
 	for _, path := range consoleReadCases {
 		t.Run(path, func(t *testing.T) {
 			jsonHarness(t)
-			out, errOut, err := execute(t, strings.Fields(strings.TrimPrefix(path, "fugaro "))...)
-			if strings.TrimSpace(out) == "" {
-				t.Fatalf("`%s`, a read the console spawns, printed nothing (err %v):\n%s", path, err, errOut)
-			}
-			if logs := jsonLogs(t); len(logs) != 0 {
-				t.Errorf("`%s` is a read the console spawns and filed %d log(s), want none: %v", path, len(logs), logs)
-			}
+			p := strings.TrimPrefix(path, "fugaro ")
+			out, errOut, code := runLogged(t, "", strings.Fields(p)...)
+			check(t, p, out, errOut, code)
 		})
 	}
 	assertEveryConsoleReadIsHeld(t)

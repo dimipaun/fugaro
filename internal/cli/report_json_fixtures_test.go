@@ -56,9 +56,8 @@ type jsonCase struct {
 	// hermetic run from reaching its own JSON outcome. A command with a
 	// fixture leaves it empty.
 	why string
-	// reads marks a run that changes nothing: no `--json` read and no read
-	// the console spawns writes a log (G7), which TestJSONReadsWriteNoLog
-	// holds this run to.
+	// reads marks a run that changes nothing; it still writes a log
+	// (D4321), which TestJSONReadsWriteALog holds this run to.
 	reads bool
 	// run prepares the fixture and returns the command's argv, without
 	// `--json` and without `--verbose`: the test appends both, so every

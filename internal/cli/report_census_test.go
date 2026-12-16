@@ -145,8 +145,12 @@ func TestEveryMutatingCommandWritesALog(t *testing.T) {
 	if logBody == nil || len(callsTo(logBody, "report.OpenLog")) == 0 {
 		t.Errorf("openReporter does not call report.OpenLog in %s: the constructors' logs are not report's", logFile)
 	}
+	if _, body := src.funcBody(t, "openReporter"); body == nil || len(callsTo(body, "discardInvocationLog")) == 0 {
+		t.Error("openReporter does not discard the root log before it opens its own: the two would share a name")
+	}
 	src.eachFunc(func(file, name string, body *ast.BlockStmt) {
-		if name == "openReporter" {
+		// The root's one call: a run that reaches its reporter discards it first.
+		if name == "openReporter" || name == "OpenInvocationLog" {
 			return
 		}
 		if len(callsTo(body, "report.OpenLog")) > 0 {

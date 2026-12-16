@@ -196,6 +196,7 @@ func openReporter(cmd *cobra.Command, name string, secrets func() []string, conv
 		NoColor:    boolFlag(cmd, "no-color"),
 		ASCII:      boolFlag(cmd, "ascii"),
 	}
+	discardInvocationLog()
 	sink, err := report.OpenLog(name, os.Getenv, runtime.GOOS, time.Now, secrets)
 	if err != nil {
 		return report.New(o), nil
