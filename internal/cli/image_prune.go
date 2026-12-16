@@ -2,9 +2,13 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"maps"
 	"slices"
@@ -13,8 +17,10 @@ import (
 
 	"github.com/spf13/cobra"
 	"gocloud.dev/blob"
+	"gocloud.dev/gcerrors"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 )
 
@@ -46,6 +52,7 @@ func newImagePruneCmd() *cobra.Command {
 		o      cloudOptions
 		dryRun bool
 		asJSON bool
+		verify bool
 	)
 	cmd := &cobra.Command{
 		Use:   "prune",
@@ -57,11 +64,16 @@ func newImagePruneCmd() *cobra.Command {
 			"An image a job still points at is never removed, whatever its age, so a pinned\n" +
 			"image stays. --dry-run prints the list and removes nothing, and --json prints\n" +
 			"the same list as one document instead of one line an image.\n\n" +
+			"It also removes each mirror/ copy of a download that no catalog entry of the\n" +
+			"published policy names, from a listing alone; --verify also reads every copy\n" +
+			"and removes those whose bytes do not match their name. A policy that cannot\n" +
+			"be read removes no copy.\n\n" +
 			"Nothing is asked: the eligibility is a rule, so read the list with --dry-run and\n" +
 			"then run it.",
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return runImagePrune(cmd, o, dryRun, asJSON) },
+		RunE: func(cmd *cobra.Command, _ []string) error { return runImagePrune(cmd, o, dryRun, asJSON, verify) },
 	}
+	cmd.Flags().BoolVar(&verify, "verify", false, "also read each mirror/ copy and remove those whose bytes do not match their name")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what would be removed and remove nothing")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable output")
 	addCloudFlags(cmd, &o)
@@ -79,6 +91,16 @@ type imagePruneOut struct {
 	DryRun        bool             `json:"dry_run"`
 	Count         int              `json:"count"`
 	Images        []prunedImageRow `json:"images"`
+	// Mirror and MirrorSkipped are additive: the mirror/ copies removed (or,
+	// under --dry-run, to remove), and why none was looked at.
+	Mirror        []prunedMirrorRow `json:"mirror"`
+	MirrorSkipped string            `json:"mirror_skipped,omitempty"`
+}
+
+// prunedMirrorRow is one mirror/ object: its key and why it goes.
+type prunedMirrorRow struct {
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
 }
 
 // prunedImageRow is one image of that document: the lock entry's key (empty
@@ -135,7 +157,7 @@ func (r prunedImage) row() prunedImageRow {
 	return out
 }
 
-func runImagePrune(cmd *cobra.Command, o cloudOptions, dryRun, asJSON bool) error {
+func runImagePrune(cmd *cobra.Command, o cloudOptions, dryRun, asJSON, verify bool) error {
 	ctx := cmd.Context()
 	env, err := openCloud(ctx, o)
 	if err != nil {
@@ -157,35 +179,50 @@ func runImagePrune(cmd *cobra.Command, o cloudOptions, dryRun, asJSON bool) erro
 		return remote(err)
 	}
 	out := cmd.OutOrStdout()
-	doc := imagePruneOut{Version: 1, Project: env.lc.Name, RetentionDays: retention, DryRun: dryRun, Images: []prunedImageRow{}}
+	doc := imagePruneOut{Version: 1, Project: env.lc.Name, RetentionDays: retention, DryRun: dryRun, Images: []prunedImageRow{}, Mirror: []prunedMirrorRow{}}
+	mirror, skipped := planMirrorPrune(ctx, env, records, verify)
+	if skipped != "" {
+		doc.MirrorSkipped = skipped
+		fmt.Fprintln(cmd.ErrOrStderr(), "mirror/ not pruned: "+skipped)
+	}
+	if mirror != nil {
+		doc.Mirror = mirror
+	}
+	var rows []prunedImage
 	if lock == nil {
-		if asJSON {
-			return writeImagePruneJSON(out, doc)
+		if len(mirror) == 0 {
+			if asJSON {
+				return writeImagePruneJSON(out, doc)
+			}
+			fmt.Fprintf(out, "nothing to prune: this installation has no shared images (no lock in %s), and a repository that never migrated keeps its own image\n", imagecheck.LockKey)
+			return nil
 		}
-		fmt.Fprintf(out, "nothing to prune: this installation has no shared images (no lock in %s), and a repository that never migrated keeps its own image\n", imagecheck.LockKey)
-		return nil
+	} else {
+		rows = prunableLockEntries(lock, now, retention)
+		own, err := prunableOwnImages(ctx, records, lock, now, retention)
+		if err != nil {
+			return remote(err)
+		}
+		rows = append(rows, own...)
 	}
-	rows := prunableLockEntries(lock, now, retention)
-	own, err := prunableOwnImages(ctx, records, lock, now, retention)
-	if err != nil {
-		return remote(err)
-	}
-	rows = append(rows, own...)
 	for _, r := range rows {
 		doc.Images = append(doc.Images, r.row())
 	}
 	doc.Count = len(doc.Images)
 	if !asJSON {
-		if len(rows) == 0 {
+		if len(rows) == 0 && len(mirror) == 0 {
 			fmt.Fprintf(out, "nothing to prune: every image is either pointed at by a job or used in the last %d days (images.retention_days)\n", retention)
 			return nil
 		}
 		for _, r := range rows {
 			fmt.Fprintf(out, "%s  %s  %s\n", oneLine(r.what), oneLine(r.ref()), r.since.UTC().Format("2006-01-02"))
 		}
+		for _, m := range mirror {
+			fmt.Fprintf(out, "%s  %s\n", oneLine(m.Key), m.Reason)
+		}
 		if dryRun {
-			fmt.Fprintf(out, "%d %s to remove (images.retention_days is %d); nothing was removed\n",
-				len(rows), plural(len(rows), "image", "images"), retention)
+			fmt.Fprintf(out, "%d %s and %d mirror %s to remove (images.retention_days is %d); nothing was removed\n",
+				len(rows), plural(len(rows), "image", "images"), len(mirror), plural(len(mirror), "copy", "copies"), retention)
 			return nil
 		}
 	}
@@ -214,12 +251,113 @@ func runImagePrune(cmd *cobra.Command, o cloudOptions, dryRun, asJSON bool) erro
 	if err := dropLockEntries(ctx, records, rows); err != nil {
 		return remote(err)
 	}
+	for _, m := range mirror {
+		// The key is under mirror/ by construction (planMirrorPrune). A copy a
+		// build is reading only costs that build a refetch: every copy is
+		// checksum-checked before use (R4, D4076).
+		if err := records.Bucket.Delete(ctx, m.Key); err != nil && gcerrors.Code(err) != gcerrors.NotFound {
+			return remote(err)
+		}
+	}
 	if asJSON {
 		return writeImagePruneJSON(out, doc)
 	}
 	fmt.Fprintf(out, "%d %s removed (images.retention_days is %d); a job on an image that is kept was never a candidate\n",
 		removed, plural(removed, "image", "images"), retention)
+	if len(mirror) > 0 {
+		fmt.Fprintf(out, "%d mirror %s removed\n", len(mirror), plural(len(mirror), "copy", "copies"))
+	}
 	return nil
+}
+
+// planMirrorPrune lists what to delete under mirror/ (D4073, D4074): every
+// object no download of the published node names, and with verify every named
+// one whose bytes do not hash to its name. It deletes nothing and fails
+// closed: any doubt about the node or the bucket answers no rows and why.
+func planMirrorPrune(ctx context.Context, env *cloudEnv, records *blobx.Bucket, verify bool) ([]prunedMirrorRow, string) {
+	p, err := publishedNode(ctx, env)
+	switch {
+	case err != nil:
+		return nil, "the published policy cannot be read"
+	case p == nil:
+		return nil, "no policy is published"
+	case len(p.Warnings) > 0:
+		// A dropped image_downloads block makes every copy look unreferenced.
+		return nil, "the published policy has a member this release dropped"
+	}
+	named := map[string]bool{}
+	for _, ds := range p.ImageDownloads {
+		for _, d := range ds {
+			named[d.Key()] = true
+		}
+	}
+	keys, err := pruneMirrorList(ctx, records)
+	if err != nil {
+		return nil, "listing mirror/ failed"
+	}
+	for _, k := range keys {
+		if !strings.HasPrefix(k, config.MirrorPrefix) {
+			return nil, "the listing returned a key outside mirror/"
+		}
+	}
+	slices.Sort(keys)
+	var out []prunedMirrorRow
+	for _, k := range keys {
+		switch {
+		case !named[k]:
+			out = append(out, prunedMirrorRow{Key: k, Reason: "unreferenced"})
+		case verify:
+			ok, err := mirrorCopyMatches(ctx, records, k)
+			if err != nil {
+				return nil, "reading " + oneLine(k) + " failed"
+			}
+			if !ok {
+				out = append(out, prunedMirrorRow{Key: k, Reason: "bytes do not match the name"})
+			}
+		}
+	}
+	return out, ""
+}
+
+// pruneMirrorList lists the keys under the exact mirror/ prefix; tests point
+// it at a failing listing, which a file:// bucket cannot produce.
+var pruneMirrorList = func(ctx context.Context, records *blobx.Bucket) ([]string, error) {
+	it := records.Bucket.List(&blob.ListOptions{Prefix: config.MirrorPrefix})
+	var keys []string
+	for {
+		obj, err := it.Next(ctx)
+		if errors.Is(err, io.EOF) {
+			return keys, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, obj.Key)
+	}
+}
+
+// mirrorCopyMatches streams the object and compares its digest with the one
+// its name carries.
+func mirrorCopyMatches(ctx context.Context, records *blobx.Bucket, key string) (bool, error) {
+	alg, want, _ := strings.Cut(strings.TrimPrefix(key, config.MirrorPrefix), "/")
+	var h hash.Hash
+	switch alg {
+	case "sha256":
+		h = sha256.New()
+	case "sha512":
+		h = sha512.New()
+	default:
+		return false, nil
+	}
+	r, err := records.Bucket.NewReader(ctx, key, nil)
+	if err != nil {
+		return false, err
+	}
+	defer r.Close()
+	if _, err := io.Copy(h, r); err != nil {
+		return false, err
+	}
+	return hex.EncodeToString(h.Sum(nil)) == want, nil
 }
 
 // prunableLockEntries are the lock's eligible entries (§9), in key order.

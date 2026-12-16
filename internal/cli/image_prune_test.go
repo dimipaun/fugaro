@@ -3,16 +3,25 @@ package cli
 //fugaro:labels image
 
 import (
+	"context"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // This file is `fugaro image prune`'s tests (design
@@ -380,4 +389,204 @@ func readRecordOf(t *testing.T, f *cloudFixture) *imagecheck.Record {
 		t.Fatal(err)
 	}
 	return rec
+}
+
+// pruneMirrorRig is a cloud fixture whose published node names the given
+// downloads, with the runs bucket holding no copy yet.
+func pruneMirrorRig(t *testing.T, dl projectpolicy.ImageDownloads) (*cloudFixture, *gcpfake.RTDB) {
+	t.Helper()
+	return publishedBlockFixture(t, &projectpolicy.Policy{ImageDownloads: dl})
+}
+
+func sum256(data string) string {
+	h := sha256.Sum256([]byte(data))
+	return hex.EncodeToString(h[:])
+}
+
+func sum512(data string) string {
+	h := sha512.Sum512([]byte(data))
+	return hex.EncodeToString(h[:])
+}
+
+func bucketHas(t *testing.T, f *cloudFixture, key string) bool {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(f.dir, "runs", filepath.FromSlash(key)))
+	return err == nil
+}
+
+func mirrorDownload(sha string) []config.Download {
+	return []config.Download{{URL: "https://example.com/f.tgz", SHA256: sha}}
+}
+
+// TestImagePruneMirrorUnreferenced: a copy no entry names goes, from a
+// listing; a named one, a prefix sibling and another prefix stay; --dry-run
+// lists and deletes nothing.
+func TestImagePruneMirrorUnreferenced(t *testing.T) {
+	keep, gone := sum256("keep"), sum256("gone")
+	f, _ := pruneMirrorRig(t, projectpolicy.ImageDownloads{"app": mirrorDownload(keep)})
+	for k, v := range map[string]string{
+		"mirror/sha256/" + keep: "keep", "mirror/sha256/" + gone: "gone",
+		"mirror-x/sha256/" + gone: "x", "builds/other.json": "{}",
+	} {
+		writeBucketFile(t, f, k, v)
+	}
+
+	out, _, err := execute(t, "image", "prune", "--dry-run", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc imagePruneOut
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(doc.Mirror) != 1 || doc.Mirror[0].Key != "mirror/sha256/"+gone {
+		t.Fatalf("mirror rows = %+v, want only the unnamed copy", doc.Mirror)
+	}
+	if !bucketHas(t, f, "mirror/sha256/"+gone) {
+		t.Fatal("--dry-run deleted a copy")
+	}
+
+	if _, _, err := execute(t, "image", "prune"); err != nil {
+		t.Fatal(err)
+	}
+	if bucketHas(t, f, "mirror/sha256/"+gone) {
+		t.Error("the unreferenced copy is still there")
+	}
+	for _, k := range []string{"mirror/sha256/" + keep, "mirror-x/sha256/" + gone, "builds/other.json"} {
+		if !bucketHas(t, f, k) {
+			t.Errorf("%s was deleted", k)
+		}
+	}
+}
+
+// TestImagePruneMirrorReadsNothingWithoutVerify: without --verify no copy is
+// read (an unreadable one is still deleted or kept by its name alone), and a
+// named copy with wrong bytes stays.
+func TestImagePruneMirrorReadsNothingWithoutVerify(t *testing.T) {
+	named, gone := sum256("not these bytes"), sum256("gone")
+	f, _ := pruneMirrorRig(t, projectpolicy.ImageDownloads{"app": mirrorDownload(named)})
+	writeBucketFile(t, f, "mirror/sha256/"+named, "wrong")
+	writeBucketFile(t, f, "mirror/sha256/"+gone, "gone")
+	for _, k := range []string{named, gone} {
+		p := filepath.Join(f.dir, "runs", "mirror", "sha256", k)
+		if err := os.Chmod(p, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := execute(t, "image", "prune"); err != nil {
+		t.Fatal(err)
+	}
+	if bucketHas(t, f, "mirror/sha256/"+gone) || !bucketHas(t, f, "mirror/sha256/"+named) {
+		t.Error("without --verify only the unnamed copy goes, with no read")
+	}
+}
+
+// TestImagePruneMirrorMismatch: --verify deletes a named copy whose bytes do
+// not hash to its name, in either algorithm, and keeps a good one.
+func TestImagePruneMirrorMismatch(t *testing.T) {
+	good, bad := sum256("good"), sum256("expected")
+	good512, bad512 := sum512("good512"), sum512("expected512")
+	f, _ := pruneMirrorRig(t, projectpolicy.ImageDownloads{"app": {
+		{URL: "https://example.com/a", SHA256: good}, {URL: "https://example.com/b", SHA256: bad},
+		{URL: "https://example.com/c", SHA512: good512}, {URL: "https://example.com/d", SHA512: bad512},
+	}})
+	writeBucketFile(t, f, "mirror/sha256/"+good, "good")
+	writeBucketFile(t, f, "mirror/sha256/"+bad, "tampered")
+	writeBucketFile(t, f, "mirror/sha512/"+good512, "good512")
+	writeBucketFile(t, f, "mirror/sha512/"+bad512, "tampered")
+
+	out, _, err := execute(t, "image", "prune", "--verify", "--dry-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, bad) || strings.Contains(out, good) || !bucketHas(t, f, "mirror/sha256/"+bad) {
+		t.Errorf("--verify --dry-run must list the bad copy only and delete nothing:\n%s", out)
+	}
+	if _, _, err := execute(t, "image", "prune", "--verify"); err != nil {
+		t.Fatal(err)
+	}
+	if bucketHas(t, f, "mirror/sha256/"+bad) || bucketHas(t, f, "mirror/sha512/"+bad512) {
+		t.Error("a mismatching copy is still there")
+	}
+	if !bucketHas(t, f, "mirror/sha256/"+good) || !bucketHas(t, f, "mirror/sha512/"+good512) {
+		t.Error("a matching copy was deleted")
+	}
+}
+
+// TestImagePruneMirrorKeepsReferenced: every name the node derives is kept,
+// including one file shared by two entries and an entry with an unusual name.
+func TestImagePruneMirrorKeepsReferenced(t *testing.T) {
+	shared, other := sum256("shared"), sum512("other")
+	f, _ := pruneMirrorRig(t, projectpolicy.ImageDownloads{
+		"app":         mirrorDownload(shared),
+		"we ird/ü-é.": mirrorDownload(shared),
+		"tools":       {{URL: "https://example.com/o", SHA512: other}},
+	})
+	writeBucketFile(t, f, "mirror/sha256/"+shared, "shared")
+	writeBucketFile(t, f, "mirror/sha512/"+other, "other")
+	writeBucketFile(t, f, "mirror/sha512/"+shared, "wrong alg")
+	for _, args := range [][]string{{"image", "prune"}, {"image", "prune", "--verify"}} {
+		if _, _, err := execute(t, args...); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"mirror/sha256/" + shared, "mirror/sha512/" + other} {
+			if !bucketHas(t, f, k) {
+				t.Fatalf("%v deleted the referenced %s", args, k)
+			}
+		}
+	}
+	if bucketHas(t, f, "mirror/sha512/"+shared) {
+		t.Error("a copy under the other algorithm's name is not the referenced one")
+	}
+}
+
+// TestImagePruneMirrorFailsClosed: whatever stops prune knowing what the node
+// names, no copy is deleted, one short line says why, and nothing is asked.
+func TestImagePruneMirrorFailsClosed(t *testing.T) {
+	gone := sum256("gone")
+	cases := map[string]func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB){
+		"node unreadable": func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB) {
+			db.DenyRead(projectpolicy.PathShared())
+		},
+		"node unparsable": func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB) {
+			db.Set(projectpolicy.PathShared(), "not a node")
+		},
+		"image_downloads dropped": func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB) {
+			db.Set(projectpolicy.PathShared(), map[string]any{
+				"version": projectpolicy.Version, "budget": map[string]any{"mode": "observe"},
+				"image_downloads": "not a map",
+			})
+		},
+		"no node": func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB) {
+			db.Set(projectpolicy.PathShared(), nil)
+		},
+		"bucket list error": func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB) {
+			old := pruneMirrorList
+			pruneMirrorList = func(context.Context, *blobx.Bucket) ([]string, error) { return nil, errors.New("boom") }
+			t.Cleanup(func() { pruneMirrorList = old })
+		},
+	}
+	for name, break_ := range cases {
+		t.Run(name, func(t *testing.T) {
+			f, db := pruneMirrorRig(t, projectpolicy.ImageDownloads{"app": mirrorDownload(sum256("x"))})
+			writeBucketFile(t, f, "mirror/sha256/"+gone, "gone")
+			break_(t, f, db)
+			out, errOut, err := execute(t, "image", "prune", "--verify")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if !bucketHas(t, f, "mirror/sha256/"+gone) {
+				t.Fatal("a copy was deleted without knowing what the node names")
+			}
+			var notes []string
+			for _, l := range strings.Split(errOut, "\n") {
+				if strings.HasPrefix(l, "mirror/ not pruned: ") {
+					notes = append(notes, l)
+				}
+			}
+			if len(notes) != 1 || len(notes[0]) > 140 {
+				t.Errorf("want one short line saying why: %q", errOut)
+			}
+		})
+	}
 }

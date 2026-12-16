@@ -4678,6 +4678,11 @@ An image a job still points at is never removed, whatever its age, so a pinned
 image stays. --dry-run prints the list and removes nothing, and --json prints
 the same list as one document instead of one line an image.
 
+It also removes each mirror/ copy of a download that no catalog entry of the
+published policy names, from a listing alone; --verify also reads every copy
+and removes those whose bytes do not match their name. A policy that cannot
+be read removes no copy.
+
 Nothing is asked: the eligibility is a rule, so read the list with --dry-run and
 then run it.
 
@@ -4694,6 +4699,7 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--verify` | bool | `false` | no | also read each mirror/ copy and remove those whose bytes do not match their name |
 
 Subcommands:
 
@@ -9392,7 +9398,7 @@ Flags:
 | `--code-only` | bool | `false` | no | review the pull request's code alone: the reviewer is given no task and judges the diff on its own merits (the per-launch switch beside the repository's agent.review_against_task and the project's published key). Needs a mode: review recipe and --pr, and refused with --spec |
 | `--commit-reports` | bool | `false` | no | hand the project's stored reports (reports/ of the runs bucket) to the run this launch starts: reads them with your own account, uploads every one the checkout's mirror folder does not already hold byte for byte into the run's own reports/, and names them in the task for the commit_reports step to commit. Needs --recipe commit-reports (the step is what reads them), is refused together with --attach, and is refused on a run ID that already has a task |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--context` | stringArray | `[]` | no | a repository this run reads and never writes, as owner/name: repeatable, at most 5, each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository |
+| `--context` | stringArray | `[]` | no | a repository this run reads and never writes, as owner/name or owner/name@ref (a branch or tag, pinned to the commit it names at launch): repeatable, at most 5, each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository |
 | `--continues` | string | "" | no | continue the chain of RUN (a run ID, or <repo-slug>/<run-id>): this launch inherits the chain's remaining limits, for a chain with no pull request — the run you name opened nothing to follow up. The chain's limit is read from the run that began it, and what it has spent from the chain's runs' budget ledgers; this launch's own --max-* may only tighten the remaining. Refused with --pr, --retry and --attempts, which name a chain's previous run themselves |
 | `--engine` | string | "" | no | start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models and is beaten only by a grade. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given |
 | `--env` | stringArray | `[]` | no | set a variable for a sharded workflow's test, as NAME=VALUE: repeatable. Each name is matched against a shard's when.env, and each value is handed to the shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own |
