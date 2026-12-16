@@ -809,6 +809,11 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 		out["image.tools"] = fmt.Sprintf("%q", p.Image.Tools)
 	case "workflows.*.image.skip_build_scripts":
 		out["image.skip_build_scripts"] = strconv.FormatBool(p.Image.SkipBuildScripts)
+	case "workflows.*.cache.warm":
+		// Labelled by the entry's key, not its index, so a reorder is no change.
+		for _, c := range p.Cache {
+			out["cache["+strings.Join(c.Key, ",")+"].warm"] = strconv.Quote(c.Warm)
+		}
 	default:
 		return fmt.Errorf("%s", key)
 	}

@@ -267,11 +267,15 @@ func equalStrings(a, b []string) bool {
 // (loudly, in CI) rather than only discovered on a live publish.
 func TestExecutableKeyValuesCoversEveryExecutableKey(t *testing.T) {
 	p := parseLayerOrFatal(t, layerPreamble+
-		"profiles:\n  svc:\n    commands:\n      build: sh build.sh\n      test: sh test.sh\n      rerun_failed: { command: pytest, each: \"-k {id}\" }\n    image:\n      apt: [git]\n      setup: [\"echo hi\"]\ndefault_profile: svc\n",
+		"profiles:\n  svc:\n    commands:\n      build: sh build.sh\n      test: sh test.sh\n      rerun_failed: { command: pytest, each: \"-k {id}\" }\n    image:\n      apt: [git]\n      setup: [\"echo hi\"]\n    cache:\n      - { key: [go.sum], paths: [/c], warm: go mod download }\ndefault_profile: svc\n",
 	).Profiles["svc"]
 	for _, key := range config.ExecutableKeys {
-		if err := executableKeyValues(map[string]string{}, p, key); err != nil {
+		out := map[string]string{}
+		if err := executableKeyValues(out, p, key); err != nil {
 			t.Errorf("key %s: %v", key, err)
+		}
+		if key == "workflows.*.cache.warm" && len(out) == 0 {
+			t.Errorf("key %s rendered nothing", key)
 		}
 	}
 }
@@ -308,5 +312,25 @@ func TestPublishRefusesWhenExecutableKeysGrowsAnUnknownEntry(t *testing.T) {
 	}
 	if bucketText(t, f, config.LayerKey) != "" {
 		t.Fatal("published despite an unknown executable key")
+	}
+}
+
+func TestPublishGateSeesCacheWarm(t *testing.T) {
+	entry := func(warm string) string {
+		return layerPreamble + "profiles:\n  svc:\n    cache:\n      - { key: [go.sum], paths: [/c]" + warm + " }\ndefault_profile: svc\n"
+	}
+	prev := parseLayerOrFatal(t, entry(", warm: go mod download"))
+	for name, c := range map[string]struct {
+		next *config.ProjectLayer
+		want []string
+	}{
+		"changed": {parseLayerOrFatal(t, entry(", warm: go mod vendor")), []string{`profile svc: cache[go.sum].warm: "go mod download" -> "go mod vendor"`}},
+		"dropped": {parseLayerOrFatal(t, entry("")), []string{`profile svc: cache[go.sum].warm: "go mod download" -> ""`}},
+		"same":    {prev, nil},
+	} {
+		got, err := executableChanges(prev, c.next)
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %#v, %v; want %#v", name, got, err, c.want)
+		}
 	}
 }

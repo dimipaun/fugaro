@@ -594,3 +594,24 @@ func TestLayerAnnounceKeysCoversEveryExecutableKey(t *testing.T) {
 		}
 	}
 }
+
+func TestLayerAnnouncesCacheWarmOnlyWhenSet(t *testing.T) {
+	data := []byte(minimalAnchored + "git: { provider: github }\nworkflows:\n  svc: { profile: svc, commands: { build: b, test: t } }\n")
+	for name, c := range map[string]struct {
+		cache string
+		want  bool
+	}{
+		"set":   {"{ key: [go.sum], paths: [/c], warm: go mod download }", true},
+		"unset": {"{ key: [go.sum], paths: [/c] }", false},
+	} {
+		l, ps := config.ParseProjectLayer([]byte(minimalAnchored+"profiles:\n  svc:\n    cache: [ "+c.cache+" ]\ndefault_profile: svc\n"), config.LayerAnchor{})
+		if len(ps) > 0 {
+			t.Fatalf("%s: %v", name, ps)
+		}
+		var b strings.Builder
+		announceProfileCommands(&b, data, l, "svc", 1)
+		if got := strings.Contains(b.String(), "cache.warm"); got != c.want {
+			t.Errorf("%s: announced=%v, want %v: %q", name, got, c.want, b.String())
+		}
+	}
+}
