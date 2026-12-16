@@ -1616,6 +1616,9 @@ var localRows = []Row{
 	// into the shared file would be choosing the code every teammate's runs
 	// execute.
 	locLocal("clone_urls", "none: a run clones from its provider's own URL for its repository (https://github.com/owner/name.git)", "project clone-url", docCloneURLs),
+	// The bulk-enrolment exclude list (docs/gcp-setup.md): a person types the list, and `fugaro project repos add` records the UUID of each project-form entry beside it.
+	locLocal("exclude_repos", "none: a bulk repos add leaves no repository out", "config", docSetup),
+	locLocal("exclude_project_uuids", "none: a project-form entry matches by its key until a bulk repos add records the project's UUID", "project", docSetup),
 
 	// The binaries block is the owner's grant of the paths a run may add a
 	// binary at and of the cap a run is held to (D981–D983; binary-allow-rule,

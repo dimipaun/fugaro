@@ -1,0 +1,113 @@
+package localcfg
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+)
+
+var (
+	projectKeyRE  = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	bitbucketUUID = regexp.MustCompile(`^\{[0-9a-fA-F-]{36}\}$`)
+)
+
+// projectForm splits `bitbucket/<ws>/@<KEY>/*` into its workspace and key. A
+// leading "@" is not a repository character, so it never reads as a name.
+func projectForm(entry string) (ws, key string, ok bool) {
+	segs := strings.Split(entry, "/")
+	if len(segs) != 4 || segs[0] != "bitbucket" || segs[3] != "*" || !strings.HasPrefix(segs[2], "@") {
+		return "", "", false
+	}
+	return segs[1], segs[2][1:], true
+}
+
+func (c *Config) validateExcludeRepos(bad func(string, ...any)) {
+	for i, e := range c.ExcludeRepos {
+		at := fmt.Sprintf("exclude_repos[%d]", i)
+		segs := strings.Split(e, "/")
+		switch {
+		case len(segs) < 3 || !slices.Contains(config.Providers, segs[0]):
+			bad("%s: %q must start with a git provider and name an owner and a repository, as in bitbucket/archive/*", at, e)
+		case strings.Contains(e, "/@"):
+			ws, key, ok := projectForm(e)
+			switch {
+			case segs[0] != "bitbucket":
+				bad("%s: %q: the @KEY project form is Bitbucket only", at, e)
+			case !ok || ws == "" || strings.Contains(ws, "*") || !projectKeyRE.MatchString(key):
+				bad("%s: %q must be bitbucket/<workspace>/@<KEY>/*, with a literal workspace and project key", at, e)
+			}
+		default:
+			if err := projectpolicy.ValidPattern(e); err != nil {
+				bad("%s: %v", at, err)
+			}
+		}
+	}
+}
+
+// pruneExcludeUUIDs drops the rows of exclude_project_uuids that name no
+// project-form entry or hold no UUID: fugaro writes the map, so a bad row is
+// never worth refusing the file for, and the next write leaves it out.
+func (c *Config) pruneExcludeUUIDs() {
+	for k, v := range c.ExcludeProjectUUIDs {
+		if _, _, ok := projectForm(k); !ok || !slices.Contains(c.ExcludeRepos, k) || !bitbucketUUID.MatchString(v) {
+			delete(c.ExcludeProjectUUIDs, k)
+		}
+	}
+	if len(c.ExcludeProjectUUIDs) == 0 {
+		c.ExcludeProjectUUIDs = nil
+	}
+}
+
+// Excluded names the first exclude_repos entry that keeps a listed repository
+// out of a bulk enrolment. A project form matches the recorded UUID alone, so a
+// key a later project reuses is not excluded, and the key only until one is
+// recorded.
+func (c *Config) Excluded(canonical, projectKey, projectUUID string) (string, bool) {
+	for _, e := range c.ExcludeRepos {
+		ws, key, isProject := projectForm(e)
+		if !isProject {
+			if projectpolicy.MatchRepo(e, canonical) {
+				return e, true
+			}
+			continue
+		}
+		if !strings.HasPrefix(canonical, "bitbucket/"+ws+"/") {
+			continue
+		}
+		if u := c.ExcludeProjectUUIDs[e]; u != "" {
+			if u == projectUUID {
+				return e, true
+			}
+		} else if strings.EqualFold(key, projectKey) {
+			return e, true
+		}
+	}
+	return "", false
+}
+
+// UnresolvedExclusions names each project-form entry, with no recorded UUID,
+// whose workspace is a key of listed (workspace to the project keys it holds)
+// and whose key none of them matches. Entries for other workspaces are not
+// judged.
+func (c *Config) UnresolvedExclusions(listed map[string][]string) []string {
+	var out []string
+	for _, e := range c.ExcludeRepos {
+		ws, key, ok := projectForm(e)
+		keys, isListed := listed[ws]
+		if !ok || !isListed || c.ExcludeProjectUUIDs[e] != "" {
+			continue
+		}
+		found := false
+		for _, k := range keys {
+			found = found || strings.EqualFold(k, key)
+		}
+		if !found {
+			out = append(out, e)
+		}
+	}
+	return out
+}
