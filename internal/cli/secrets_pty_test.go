@@ -540,7 +540,7 @@ func TestReadSecretHiddenPromptEnds(t *testing.T) {
 		var prompt hiddenPromptBuf
 		done := make(chan readResult, 1)
 		go func() {
-			v, err := readHiddenRaw(context.Background(), f.tty, &prompt, hiddenPromptText, func(int, int) { panic("draw") })
+			v, err := readHiddenRaw(context.Background(), f.tty, &prompt, hiddenPromptText, func(int, int) { panic("draw") }, nil)
 			done <- readResult{v, err}
 		}()
 		f.waitEcho(t, false)
