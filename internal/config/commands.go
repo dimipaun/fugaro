@@ -61,7 +61,7 @@ func (v *commandValue) UnmarshalYAML(node *yaml.Node) error {
 // this decoder: node.Decode expands merges into the fields, while a hand walk
 // of node.Content would see only the keys the block writes itself.
 type commandsWire struct {
-	Build       commandValue `yaml:"build"`
+	Build       yaml.Node    `yaml:"build"`
 	Test        yaml.Node    `yaml:"test"`
 	Lint        commandValue `yaml:"lint"`
 	Fix         commandValue `yaml:"fix"`
@@ -114,7 +114,7 @@ func (c *Commands) UnmarshalYAML(node *yaml.Node) error {
 		key string
 		v   commandValue
 	}{
-		{"build", w.Build}, {"lint", w.Lint},
+		{"lint", w.Lint},
 		{"fix", w.Fix}, {"render", w.Render}, {"probe", w.Probe},
 	} {
 		c.setCommand(e.key, joinCommand(e.v.items))
@@ -128,29 +128,35 @@ func (c *Commands) UnmarshalYAML(node *yaml.Node) error {
 			c.items[e.key] = e.v.items
 		}
 	}
-	// test carries one more shape than the other five: a list of shards
-	// (docs/test-shards, R1). A list of lines joins as command-lists joins
-	// one, a scalar is the version-1 string, and the version rule that ties a
-	// string to version 1 (commandsTreeProblems) is unchanged. The node comes
-	// from the decode above, so a test: an anchor supplies through a merge key
-	// reaches here like one the block writes itself.
-	if w.Test.Kind != 0 {
-		tn := &w.Test
-		lines, shards, isShardList, err := decodeTestValue(tn)
+	// build and test carry one more shape than the other four: a list of
+	// shards (docs/test-shards R1, docs/build-shards). A list of lines joins
+	// as command-lists joins one, a scalar is the version-1 string, and the
+	// version rule that ties a string to version 1 (commandsTreeProblems) is
+	// unchanged. The nodes come from the decode above, so a key an anchor
+	// supplies through a merge key reaches here like one the block writes.
+	for _, e := range []struct {
+		key    string
+		n      *yaml.Node
+		shards *[]Shard
+	}{{"build", &w.Build, &c.BuildShards}, {"test", &w.Test, &c.Shards}} {
+		if e.n.Kind == 0 {
+			continue
+		}
+		lines, shards, isShardList, err := decodeShardableValue(e.n, e.key)
 		if err != nil {
 			return err
 		}
 		if isShardList {
-			c.Shards = shards
-			c.Test = joinShards(shards)
-		} else {
-			c.Test = joinCommand(lines)
-			if deref(tn).Kind == yaml.SequenceNode {
-				if c.items == nil {
-					c.items = map[string][]string{}
-				}
-				c.items["test"] = lines
+			*e.shards = shards
+			c.setCommand(e.key, joinShards(shards))
+			continue
+		}
+		c.setCommand(e.key, joinCommand(lines))
+		if deref(e.n).Kind == yaml.SequenceNode {
+			if c.items == nil {
+				c.items = map[string][]string{}
 			}
+			c.items[e.key] = lines
 		}
 	}
 	return nil

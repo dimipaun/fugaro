@@ -53,17 +53,17 @@ type ShardWhen struct {
 	Env     []string `yaml:"env,omitempty" json:"env,omitempty"`
 }
 
-// decodeTestValue reads a test: key's value: command-lists' lines, or a list
+// decodeShardableValue reads a build: or test: key's value: command-lists' lines, or a list
 // of shards (R1). A sequence whose items are mappings is a shard list; one
 // whose items are scalars is a line list; a sequence that mixes them is
 // refused, since a shard list can hold no bare line. A scalar is the version-1
 // string command-lists reads.
-func decodeTestValue(node *yaml.Node) (lines []string, shards []Shard, isShardList bool, err error) {
+func decodeShardableValue(node *yaml.Node, key string) (lines []string, shards []Shard, isShardList bool, err error) {
 	if deref(node).Kind != yaml.SequenceNode {
 		lines, err = commandItems(node)
 		return lines, nil, false, err
 	}
-	shards, isShardList, err = decodeShardList(deref(node))
+	shards, isShardList, err = decodeShardList(deref(node), key)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -77,7 +77,7 @@ func decodeTestValue(node *yaml.Node) (lines []string, shards []Shard, isShardLi
 // decodeShardList reads a test list whose items are mappings (R1): isShardList
 // is false when no item is one, so the caller reads the list as lines. A mix
 // of the two is the one line naming the key.
-func decodeShardList(seq *yaml.Node) (shards []Shard, isShardList bool, err error) {
+func decodeShardList(seq *yaml.Node, key string) (shards []Shard, isShardList bool, err error) {
 	found := false
 	for _, raw := range seq.Content {
 		if deref(raw).Kind == yaml.MappingNode {
@@ -91,7 +91,7 @@ func decodeShardList(seq *yaml.Node) (shards []Shard, isShardList bool, err erro
 	for _, raw := range seq.Content {
 		item := deref(raw)
 		if item.Kind != yaml.MappingNode {
-			return nil, false, &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: commands.test mixes lines and shards; a test list is all lines or all shards", item.Line)}}
+			return nil, false, &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: commands.%s mixes lines and shards; a %s list is all lines or all shards", item.Line, key, key)}}
 		}
 		s, err := decodeShard(item)
 		if err != nil {
@@ -193,6 +193,18 @@ func joinShards(shards []Shard) string {
 		parts[i] = "(\n:\n" + joinCommand(s.Run) + "\n)"
 	}
 	return joinCommand(parts)
+}
+
+// validateBuildShards is validateShards for commands.build, whose shards are
+// never read for reports or a rerun (docs/build-shards R3).
+func validateBuildShards(p string, shards []Shard) []Problem {
+	ps := validateShards(p, shards)
+	for i, s := range shards {
+		if s.Reports != nil || s.RerunFailed != nil {
+			ps = append(ps, Problem{Path: fmt.Sprintf("%s[%d]", p, i), Message: "a build shard takes no reports or rerun_failed"})
+		}
+	}
+	return ps
 }
 
 // validateShards reports a shard list's problems, each at p[i].<field>: p is
