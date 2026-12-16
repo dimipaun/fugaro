@@ -76,8 +76,12 @@ type initEngine struct {
 	// and the two stages it asks about (init_review.go).
 	previewed []initflow.StageResult
 	images    *imagesStage
-	repo      *repositoryStage
-	policy    *policyMigrateStage
+	// catalogBuiltAt is the commit each context-free Dockerfile entry's last
+	// build recorded, read by the update's catalog guard, so the rebuilt line
+	// can name what the rebuild builds.
+	catalogBuiltAt map[string]string
+	repo           *repositoryStage
+	policy         *policyMigrateStage
 
 	// The lift stage, which names what each repository of the project still
 	// writes that release B refuses and writes nothing of its own

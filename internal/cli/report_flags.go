@@ -35,7 +35,7 @@ import (
 // line whole. A variable, like the terminal seam beside it, so a test can stand
 // in for a terminal of its own.
 var terminalWidth = func(w io.Writer) int {
-	f, ok := w.(*os.File)
+	f, ok := outputFile(w)
 	if !ok {
 		return 0
 	}

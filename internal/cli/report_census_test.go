@@ -554,3 +554,96 @@ func yesNo(b bool) string {
 	}
 	return "carries no"
 }
+
+// hiddenRunnable is every runnable command that is hidden, or sits under a
+// hidden parent, keyed like the census.
+func hiddenRunnable() map[string]*cobra.Command {
+	out := map[string]*cobra.Command{}
+	var walk func(c *cobra.Command, prefix string, hidden bool)
+	walk = func(c *cobra.Command, prefix string, hidden bool) {
+		path := strings.TrimSpace(prefix + " " + c.Name())
+		hidden = hidden || c.Hidden
+		if hidden && c.Runnable() {
+			out[path] = c
+		}
+		for _, sub := range c.Commands() {
+			walk(sub, path, hidden)
+		}
+	}
+	for _, sub := range cliRefRoot().Commands() {
+		walk(sub, "", false)
+	}
+	return out
+}
+
+func TestEveryHiddenCommandIsInTheNoLogSet(t *testing.T) {
+	hidden := hiddenRunnable()
+	if len(hidden) < 10 {
+		t.Fatalf("the walk found %d hidden commands: a census that walks nothing passes everything", len(hidden))
+	}
+	for _, path := range slices.Sorted(maps.Keys(hidden)) {
+		if noLogCommands[path] == "" {
+			t.Errorf("hidden `fugaro %s` is not in noLogCommands, so it would open a log", path)
+		}
+	}
+}
+
+func TestNoLogSetNamesRealCommands(t *testing.T) {
+	all := map[string]bool{}
+	for p := range cliRefEveryCommand(cliRefRoot()) {
+		all[strings.TrimPrefix(p, "fugaro ")] = true
+	}
+	for _, path := range slices.Sorted(maps.Keys(noLogCommands)) {
+		if !all[path] {
+			t.Errorf("noLogCommands names `fugaro %s`, which is not in the tree", path)
+		}
+		if strings.TrimSpace(noLogCommands[path]) == "" {
+			t.Errorf("noLogCommands[%q] has no reason", path)
+		}
+	}
+}
+
+func TestNoLogFlagsNameRealFlags(t *testing.T) {
+	tree := cliRefEveryCommand(cliRefRoot())
+	for _, key := range slices.Sorted(maps.Keys(noLogFlags)) {
+		i := strings.LastIndex(key, " --")
+		if i < 0 {
+			t.Errorf("noLogFlags key %q is not \"command --flag\"", key)
+			continue
+		}
+		cmd, ok := tree["fugaro "+key[:i]]
+		if !ok {
+			t.Errorf("noLogFlags names `fugaro %s`, which is not in the tree", key[:i])
+			continue
+		}
+		if cmd.Flags().Lookup(key[i+3:]) == nil {
+			t.Errorf("`fugaro %s` has no --%s flag", key[:i], key[i+3:])
+		}
+		if noLogFlags[key] == "" {
+			t.Errorf("noLogFlags[%q] has no reason", key)
+		}
+	}
+}
+
+// TestNoLogSetIsExactlyTheClosedSet pins membership both ways: the set decides
+// which output reaches disk, so a new member or a dropped one is a decision.
+func TestNoLogSetIsExactlyTheClosedSet(t *testing.T) {
+	want := []string{"budget history", "credentials serve", "exec", "image gate", "image git-credential", "image record", "image selftest", "init", "intake serve", "mailbox", "mailbox sweep", "orchestrator run", "orchestrator serve", "pair", "troubleshoot", "voice serve", "watch"}
+	if got := slices.Sorted(maps.Keys(noLogCommands)); !slices.Equal(got, want) {
+		t.Errorf("noLogCommands = %v, want %v", got, want)
+	}
+	wantFlags := []string{"logs --follow", "runs ls --watch"}
+	if got := slices.Sorted(maps.Keys(noLogFlags)); !slices.Equal(got, wantFlags) {
+		t.Errorf("noLogFlags = %v, want %v", got, wantFlags)
+	}
+	for _, p := range []string{"runs ls", "runs watch", "logs", "doctor", "update", "run", "orchestrator status", "orchestrator ls", "image build", "troubleshoot cloud", "mailbox ls", "setup"} {
+		if _, ok := noLogCommands[p]; ok {
+			t.Errorf("`fugaro %s` logs, and is in noLogCommands", p)
+		}
+	}
+	for _, k := range []string{"runs ls --follow", "logs --watch", "runs ls", "logs"} {
+		if _, ok := noLogFlags[k]; ok {
+			t.Errorf("%q is in noLogFlags", k)
+		}
+	}
+}

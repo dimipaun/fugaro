@@ -84,3 +84,50 @@ func TestProfileCacheWarmIsExecutable(t *testing.T) {
 		t.Error("a profile whose cache entry sets no warm has HasExecutable() = true")
 	}
 }
+
+// TestCacheEntryWarmList: at version 2 a cache entry's warm is a list joined as
+// a workflow's command is, and a string there is refused; version 1 refuses a
+// list. The layer holds the same rule.
+func TestCacheEntryWarmList(t *testing.T) {
+	v2 := strings.Replace(minimalYAML, "version: 1", "version: 2", 1)
+	v2 = strings.Replace(v2, "build: ./gradlew assemble", "build: [./gradlew assemble]", 1)
+	v2 = strings.Replace(v2, "test: ./gradlew test", "test: [./gradlew test]", 1)
+	entry := func(base, warm string) string {
+		return base + "    cache:\n      - { key: [go.sum], paths: [~/go/pkg/mod], warm: " + warm + " }\n"
+	}
+	cfg, ps := Parse([]byte(entry(v2, "[go mod download, go build ./...]")))
+	if len(ps) > 0 {
+		t.Fatalf("v2 list: %v", ps)
+	}
+	if got, want := string(cfg.Workflows["server"].Cache[0].Warm), joinCommand([]string{"go mod download", "go build ./..."}); got != want {
+		t.Errorf("Warm = %q, want %q", got, want)
+	}
+	if _, ps = Parse([]byte(entry(v2, `""`))); len(ps) > 0 {
+		t.Errorf("v2 empty warm: %v", ps)
+	}
+	if _, ps = Parse([]byte(entry(v2, "[go mod download, '']"))); len(ps) == 0 {
+		t.Error("v2 empty item accepted")
+	}
+	if _, ps = Parse([]byte(entry(v2, "go mod download"))); !hasProblem(ps, "workflows.server.cache[0].warm", "must be a list of lines", 0) {
+		t.Errorf("v2 string: got %v", ps)
+	}
+	if _, ps = Parse([]byte(entry(minimalYAML, "[go mod download]"))); !hasProblem(ps, "workflows.server.cache[0].warm", "write version: 2", 0) {
+		t.Errorf("v1 list: got %v", ps)
+	}
+	lay := func(version, warm string) string {
+		return "version: " + version + "\nproject: acme\ngcp_project: acme-fugaro\nprofiles:\n  p:\n    cache: [ { key: [go.sum], paths: [~/go/pkg/mod], warm: " + warm + " } ]\n"
+	}
+	l := mustLayer(t, lay("2", "[go mod download, go vet ./...]"))
+	if got, want := string(l.Profiles["p"].Cache[0].Warm), joinCommand([]string{"go mod download", "go vet ./..."}); got != want {
+		t.Errorf("layer Warm = %q, want %q", got, want)
+	}
+	if !l.Profiles["p"].HasExecutable() {
+		t.Error("v2 layer warm list is not executable")
+	}
+	if got := layerProblems(t, lay("2", "go mod download")); !strings.Contains(got, "profiles.p.cache[0].warm: must be a list of lines") {
+		t.Errorf("layer v2 string: %q", got)
+	}
+	if got := layerProblems(t, lay("1", "[go mod download]")); !strings.Contains(got, "profiles.p.cache[0].warm: is a list of lines; write version: 2") {
+		t.Errorf("layer v1 list: %q", got)
+	}
+}
