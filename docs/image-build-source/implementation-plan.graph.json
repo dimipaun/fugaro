@@ -44,8 +44,11 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/cli/catalog_resubmit.go",
+     "internal/cli/image_build_catalog_resubmit.go",
      "internal/cli/image_check_catalog.go",
-     "internal/cli/image_check_catalog_test.go"
+     "internal/cli/image_build_catalog_resubmit_test.go",
+     "internal/cli/catalog_check_spec_test.go"
     ]
    }
   },
@@ -77,7 +80,8 @@
     "prediction": true,
     "paths": [
      "internal/cli/image_catalog.go",
-     "internal/cli/image_catalog_test.go"
+     "internal/cli/image_catalog_test.go",
+     "console/docs/json-contract.md"
     ]
    }
   }

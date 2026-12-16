@@ -11,7 +11,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ## Conventions
 
-- `CLAUDE.md` and `.claude/rules/tests.md`. `internal/cli` is opted in to test labels: a new test file carries its `//fugaro:labels` (`docs/test-labels/map.json`); prefer the existing test file the plan names.
+- `CLAUDE.md`, `.claude/rules/tests.md`, and `.claude/rules/console.md` for L1's contract row. `internal/cli` is opted in to test labels: a new test file carries its `//fugaro:labels` (`docs/test-labels/map.json`); prefer the existing test file the plan names.
 - A test name the plan gives that is not in the code today is a new test. Hermetic tests only (`internal/gcpfake`, `internal/testutil`, `t.TempDir()`); no secret-shaped literal.
 - Every line is one short line under about 140 characters, with no decision number or internal name.
 - **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`, and `go test ./internal/cli/ -run Docs -count=1` for a changed line a doc might pin. **Ask first:** any change to what is built (the commit, the clone, the record), or a removed or retyped `--json` field. **Never:** a `.github/workflows` edit, a live cloud action by an agent, a change to the `catalogRebuild` signature (about fifteen test stubs use it; F5).
@@ -38,7 +38,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 ### B1: `image build` names its source at submit and at the end
-- Acceptance: for each Dockerfile or inline target, `runImageBuildCatalog` prints S1's line on the default view right after the submit, with `Why` from F1: `checkout HEAD` when `pinsTheCheckoutHead()` (the branch is the checkout's, `HEAD` when detached; F7), `branch head` otherwise; an entry with a context says `branch head` for its staged context commit. The end step reads `built <image>@<digest> from <sha7> (Cloud Build build <id>)`, and with `--no-wait` the submitted step names the sha. A prebuilt entry prints no source line. The commit printed is the one `catalogTarget.commit` returned, not read again.
+- Acceptance: for each Dockerfile or inline target, `runImageBuildCatalog` prints S1's line right after the submit and before `b.Wait`, on stderr as `catalogBuildBanner` does (the default view; the reporter has no mid-step line, F13), pausing a live step around it. `Why` follows F1: `checkout HEAD` when `pinsTheCheckoutHead()` (the branch is the checkout's, `HEAD` when detached; F7), `branch head` otherwise, including an entry with a context (its staged context commit). The end step reads `built <image>@<digest> from <sha7> (Cloud Build build <id>)`, and with `--no-wait` the submitted step names the sha. A prebuilt entry prints no source line. The commit printed is the one `catalogTarget.commit` returned, not read again.
 - Files: `internal/cli/image_build_catalog.go`, `internal/cli/image_build_catalog_test.go`, `internal/cli/image_test.go` (`TestImageBuildWritesALog`, if the end line it reads changes).
 - Interfaces: consumes S1.
 - Tests: `TestImageBuildSourceLineCheckoutHead`, `TestImageBuildSourceLineBranchHead`, `TestImageBuildSourceLineNoWait`, `TestImageBuildPrebuiltHasNoSourceLine`, `TestImageBuildSourceLineDoesNotMoveThePin`, `TestImageBuildWritesALog`.
@@ -48,38 +48,42 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Commit: `image build: name the repository, branch and commit a catalog build is built from (#5658)`
 - Reviewer tier: standard.
 
+
 ### R1: a resubmit names the commit it rebuilds
-- Acceptance: `catalogCheckTarget.submit` (shared by update's rebuild and the nightly job) adds S1's line, with `Why` = `last build's commit`, to what the submission reports, so the nightly job's log and a failed update's captured output name it (D4316). The repository and branch come from the stored definition; the commit is the one `submit` already pins (`rec.SourceCommit`, or the staged context commit). First read: how `submitOne`'s notes are printed (U3).
-- Files: `internal/cli/image_check_catalog.go`, `internal/cli/image_check_catalog_test.go`.
-- Interfaces: consumes S1.
-- Tests: `TestCatalogResubmitNamesItsCommit`, `TestCatalogResubmitContextNamesTheStagedCommit`.
-- Command: `go test ./internal/cli/ -run 'TestCatalogResubmitNames|TestCatalogResubmitContext' -count=1`
-- Red step: `TestCatalogResubmitNamesItsCommit` fails today: the submission names no commit.
+- Acceptance: `catalogResubmitter.Resubmit` returns, beside the build id, the `catalogBuildSource` of what `catalogCheckTarget.submit` pinned (`Why` = `last build's commit`; the commit is `rec.SourceCommit`, or the staged context commit for an entry with a context; repository and branch from the stored definition) (F11, D4316). `runCatalogResubmit` prints its line to the command's stdout after the submit, so a failed update's captured output names it. `submitOne` (the nightly) adds the same line to its notes, which the job prints. A refused submit prints nothing.
+- Files: `internal/cli/catalog_resubmit.go`, `internal/cli/image_build_catalog_resubmit.go`, `internal/cli/image_check_catalog.go`, `internal/cli/image_build_catalog_resubmit_test.go`, `internal/cli/catalog_check_spec_test.go` (its one `Resubmit` call).
+- Interfaces: consumes S1; changes `Resubmit`'s return, whose callers are `runCatalogResubmit` and `catalog_check_spec_test.go`. `catalogRebuild`'s signature is unchanged.
+- Tests: `TestCatalogResubmitNamesItsCommit` and `TestCatalogResubmitContextNamesTheStagedCommit` (through `Resubmit` against the fake builder, as `catalog_check_spec_test.go` already calls it), `TestCatalogResubmitPrintsItsSource` (`runCatalogResubmit`'s stdout).
+- Command: `go test ./internal/cli/ -run 'TestCatalogResubmitNames|TestCatalogResubmitContextNames|TestCatalogResubmitPrints' -count=1`
+- Red step: `TestCatalogResubmitNamesItsCommit` does not compile: `Resubmit` returns no source.
 - Depends on: S1 (as B1).
-- Commit: `image check: a catalog rebuild names the commit it rebuilds (#5658)`
+- Commit: `image: a catalog rebuild names the commit it rebuilds (#5658)`
 - Reviewer tier: standard.
 
+
 ### U1: update's catalog line names each rebuilt commit, and when the branch moved on
-- Acceptance: (1) `catalogGuard` records the head it resolved per entry on the engine; a refused or failed read records none (D4315). (2) `reportCatalogBuilds` names each rebuilt entry as `<entry>@<sha7>` (the record's commit the rebuild is pinned to, read with `catalogEntryRecord`; F5), in both the terminal line and the stage's detail part. (3) For each rebuilt entry whose recorded head differs from that commit it prints one line: `<entry>: rebuilt its last build's commit <sha7>; <branch> is at <sha7>: run fugaro image build <entry>`. (4) `copyBehind`'s warning names both shas. No new repository read, and `catalogRebuild`'s signature is unchanged.
+- Acceptance: (1) `catalogGuard` records per entry, on the engine, the head it resolved and the commit the last build recorded (`context_commit` for an entry with a context, `source_commit` otherwise); a refused or failed read records nothing (D4315). (2) `catalogImagesStage.catalogOutcome` passes each rebuilt entry to `reportCatalogBuilds` as `<entry>@<sha7>` when that commit is recorded, and as the bare name otherwise (an inline entry, which the guard skips; F12); `reportCatalogBuilds` keeps its signature. (3) For each rebuilt entry whose head differs from its recorded `source_commit` (`copyBehind`'s comparison) the stage prints one line: `<entry>@<sha7>: <branch> is at <sha7>; run fugaro image build <entry>`. (4) `copyBehind`'s warning becomes `image catalog: <entry> was last built at <sha7>, its branch is at <sha7>; run fugaro image build <entry>`. No new repository or record read.
 - Files: `internal/cli/update_catalog_guard.go`, `internal/cli/update_catalog_guard_test.go`, `internal/cli/init_images_catalog.go`, `internal/cli/update_catalog_stale_test.go`.
-- Interfaces: none from other tasks; the moved-on line is its own wording, not S1's.
-- Tests: `TestUpdateCatalogNamesRebuiltCommits`, `TestUpdateCatalogBranchMovedOnLine`, `TestUpdateCatalogNoHeadNoMovedLine`, `TestCatalogGuardCopyBehind`, `TestCatalogGuardRefusalWording`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateCatalogNames|TestUpdateCatalogBranchMoved|TestUpdateCatalogNoHead|TestCatalogGuard|TestUpdateCatalog' -count=1`
+- Interfaces: none from other tasks; its lines are its own wording, not S1's.
+- Tests: `TestUpdateCatalogNamesRebuiltCommits`, `TestUpdateCatalogContextEntryNamesTheStagedCommit`, `TestUpdateCatalogBranchMovedOnLine`, `TestUpdateCatalogNoHeadNoMovedLine`, `TestCatalogGuardCopyBehind`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateCatalogNamesRebuilt|TestUpdateCatalogContextEntry|TestUpdateCatalogBranchMoved|TestUpdateCatalogNoHead|TestCatalogGuardCopyBehind|TestCatalogGuardRefusalWording' -count=1`
 - Red step: `TestUpdateCatalogBranchMovedOnLine` fails today: the stage line names no commit.
 - Depends on: none.
 - Commit: `update: name each rebuilt catalog commit, and when its branch moved on (#5658)`
 - Reviewer tier: standard.
 
+
 ### L1: `image ls` shows the built commit
-- Acceptance: `catalogEntryDigest` returns the record's `SourceCommit` and `ContextCommit` beside the digest; the text row prints the short source sha after the digest (nothing when the entry was never built); `catalogEntryRow` gains `source_commit` and `context_commit` (`omitempty`), and `digest` is unchanged.
-- Files: `internal/cli/image_catalog.go`, `internal/cli/image_catalog_test.go`.
+- Acceptance: `catalogEntryDigest` returns the record's `SourceCommit` and `ContextCommit` beside the digest; the text row prints the short source sha after the digest (nothing when the entry was never built); `catalogEntryRow` gains `source_commit` and `context_commit` (`omitempty`), and `digest` is unchanged. `console/docs/json-contract.md` §6.30 gains the two rows (F8); the console's code is not changed.
+- Files: `internal/cli/image_catalog.go`, `internal/cli/image_catalog_test.go`, `console/docs/json-contract.md`.
 - Interfaces: reads the record as today.
-- Tests: `TestImageLsShowsTheSourceCommit`, `TestImageLsJSONCarriesCommits`, `TestImageLsJSONKeepsDigest`, `TestImageLsNotBuiltHasNoCommit`.
+- Tests: `TestImageLsShowsTheSourceCommit`, `TestImageLsJSONCarriesCommits`, `TestImageLsJSONKeepsDigest`, `TestImageLsNotBuiltHasNoCommit`, and the Docs tests.
 - Command: `go test ./internal/cli/ -run 'TestImageLs|Docs' -count=1`
 - Red step: `TestImageLsJSONCarriesCommits` fails today: the row has no such field.
 - Depends on: none.
 - Commit: `image ls: show the commit each catalog image was built from (#5658)`
 - Reviewer tier: standard.
+
 
 ## Parallel execution
 
@@ -99,9 +103,9 @@ Contract changes anticipated: none.
 | --- | --- |
 | `internal/cli/catalog_build_source.go`, `catalog_build_source_test.go` | S1 |
 | `internal/cli/image_build_catalog.go`, `image_build_catalog_test.go`, `image_test.go` | B1 |
-| `internal/cli/image_check_catalog.go`, `image_check_catalog_test.go` | R1 |
+| `internal/cli/catalog_resubmit.go`, `image_build_catalog_resubmit.go`, `image_check_catalog.go`, `image_build_catalog_resubmit_test.go`, `catalog_check_spec_test.go` | R1 |
 | `internal/cli/update_catalog_guard.go`, `update_catalog_guard_test.go`, `init_images_catalog.go`, `update_catalog_stale_test.go` | U1 |
-| `internal/cli/image_catalog.go`, `image_catalog_test.go` | L1 |
+| `internal/cli/image_catalog.go`, `image_catalog_test.go`, `console/docs/json-contract.md` | L1 |
 
 No level holds two writers of one file.
 
@@ -120,7 +124,3 @@ None beyond `fugaro update`. R1 reaches the nightly job with the job image that 
 - Two lines per entry in update (D4311: update stays compact).
 - A `_COMMIT` substitution, or repository and branch fields in the record (F6, F7: the build already has the commit, and the line reads the rest from the definition).
 - Fixing the checkout-HEAD Dockerfile read (D4313): a follow-up issue.
-
-## UNVERIFIED
-
-- U3. Where `submitOne`'s notes are printed (the nightly job's log, and a failed update's captured output). R1 reads it first.
