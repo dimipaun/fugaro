@@ -365,3 +365,32 @@ var exemptAnswers = map[string]string{
 	"routing set":                "writes one entry of this machine's project config's routing table, and prints the entry it wrote",
 	"routing rm":                 "removes one entry from this machine's project config's routing table, and prints what it dropped",
 }
+
+// noLogCommands never open an invocation log: each prints a secret, runs in a
+// cloud step or forever, or has a screen no log can hold. Keyed like the census.
+var noLogCommands = map[string]string{
+	"budget history":       "hidden; reads the budget ledger for a job step",
+	"credentials serve":    "hidden; the credentials service runs forever and handles tokens",
+	"exec":                 "hidden; the job's entrypoint, in a cloud container",
+	"image gate":           "hidden; a Cloud Build step",
+	"image git-credential": "hidden; prints a git token on stdout for Cloud Build",
+	"image record":         "hidden; a Cloud Build step",
+	"image selftest":       "hidden; runs inside a freshly built image",
+	"init":                 "hidden; the retired name, which only refuses",
+	"intake serve":         "hidden; the intake service runs forever",
+	"mailbox":              "runs the mailbox consumer loop, which streams forever",
+	"mailbox sweep":        "hidden; the mailbox sweep, in a cloud job",
+	"orchestrator run":     "runs the daemon in the foreground and streams its own log",
+	"orchestrator serve":   "hidden; the orchestrator service runs forever",
+	"pair":                 "prints the code a phone types to pair",
+	"troubleshoot":         "a bare run that finds nothing exits 1 and would be the next run's newest failure",
+	"voice serve":          "hidden; the voice service runs forever",
+	"watch":                "draws a live screen of spend and running agents",
+}
+
+// noLogFlags are commands that log, except when one of these flags streams
+// without bound. Keyed "command path" then flag name.
+var noLogFlags = map[string]string{
+	"runs ls --watch": "redraws until every run settles",
+	"logs --follow":   "follows an execution to its end",
+}
