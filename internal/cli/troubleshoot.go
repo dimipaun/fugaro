@@ -500,13 +500,24 @@ func troubleshootCloudTier(cmd *cobra.Command, o *troubleshootOptions, ev diagno
 // command names it and the guide only says it is there.
 const troubleshootChangesName = "changes.txt"
 
+// consoleReadLog is a log of a command the console polls (consoleReadPaths),
+// filed under its command path without the root, spaces as dashes.
+func consoleReadLog(command string) bool {
+	for path := range consoleReadPaths {
+		if strings.ReplaceAll(strings.TrimPrefix(path, "fugaro "), " ", "-") == command {
+			return true
+		}
+	}
+	return false
+}
+
 // troubleshootID is the run the command diagnoses: the reference the person
 // typed, or the newest logged command that failed. A cloud run's reference is
 // refused rather than parsed: the two commands explain two different things
 // (D1600), and a person who typed the wrong one is told which to run.
 func troubleshootID(getenv func(string) string, ref string) (cmdlog.ID, error) {
 	if ref == "" {
-		id, err := cmdlog.Latest(getenv, true)
+		id, err := cmdlog.Latest(getenv, true, consoleReadLog)
 		switch {
 		case errors.Is(err, cmdlog.ErrNoLog):
 			return cmdlog.ID{}, userErr("no failed fugaro command is logged on this machine, so there is nothing to explain: run the command that failed and it will be logged, or pass the run ID it printed (for example update-20261107183012-48213)")
