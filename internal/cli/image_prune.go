@@ -275,6 +275,17 @@ func runImagePrune(cmd *cobra.Command, o cloudOptions, dryRun, asJSON, verify bo
 // one whose bytes do not hash to its name. It deletes nothing and fails
 // closed: any doubt about the node or the bucket answers no rows and why.
 func planMirrorPrune(ctx context.Context, env *cloudEnv, records *blobx.Bucket, verify bool) ([]prunedMirrorRow, string) {
+	// The listing comes first: a copy exists only after its download was
+	// published, so a node read after the listing names every copy in it.
+	keys, err := pruneMirrorList(ctx, records)
+	if err != nil {
+		return nil, "listing mirror/ failed"
+	}
+	for _, k := range keys {
+		if !strings.HasPrefix(k, config.MirrorPrefix) {
+			return nil, "the listing returned a key outside mirror/"
+		}
+	}
 	p, err := publishedNode(ctx, env)
 	switch {
 	case err != nil:
@@ -288,28 +299,26 @@ func planMirrorPrune(ctx context.Context, env *cloudEnv, records *blobx.Bucket, 
 	named := map[string]bool{}
 	for _, ds := range p.ImageDownloads {
 		for _, d := range ds {
+			// A later release's pin field reads here as no pin at all, and its
+			// Key() would name the wrong copy.
+			if (d.SHA256 == "") == (d.SHA512 == "") {
+				return nil, "the published policy has a download this release cannot name"
+			}
 			named[d.Key()] = true
-		}
-	}
-	keys, err := pruneMirrorList(ctx, records)
-	if err != nil {
-		return nil, "listing mirror/ failed"
-	}
-	for _, k := range keys {
-		if !strings.HasPrefix(k, config.MirrorPrefix) {
-			return nil, "the listing returned a key outside mirror/"
 		}
 	}
 	slices.Sort(keys)
 	var out []prunedMirrorRow
 	for _, k := range keys {
 		switch {
+		case !strings.HasPrefix(k, config.MirrorPrefix+"sha256/") && !strings.HasPrefix(k, config.MirrorPrefix+"sha512/"):
+			// A later release's algorithm: not this release's to judge.
 		case !named[k]:
 			out = append(out, prunedMirrorRow{Key: k, Reason: "unreferenced"})
 		case verify:
 			ok, err := mirrorCopyMatches(ctx, records, k)
 			if err != nil {
-				return nil, "reading " + oneLine(k) + " failed"
+				return nil, fmt.Sprintf("reading a mirror/ copy failed: %v", gcerrors.Code(err))
 			}
 			if !ok {
 				out = append(out, prunedMirrorRow{Key: k, Reason: "bytes do not match the name"})
@@ -336,6 +345,10 @@ var pruneMirrorList = func(ctx context.Context, records *blobx.Bucket) ([]string
 	}
 }
 
+// mirrorReadTimeout bounds one --verify read; a timeout is a failed read, which
+// stops the mirror part of the prune.
+const mirrorReadTimeout = 15 * time.Minute
+
 // mirrorCopyMatches streams the object and compares its digest with the one
 // its name carries.
 func mirrorCopyMatches(ctx context.Context, records *blobx.Bucket, key string) (bool, error) {
@@ -349,6 +362,8 @@ func mirrorCopyMatches(ctx context.Context, records *blobx.Bucket, key string) (
 	default:
 		return false, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, mirrorReadTimeout)
+	defer cancel()
 	r, err := records.Bucket.NewReader(ctx, key, nil)
 	if err != nil {
 		return false, err

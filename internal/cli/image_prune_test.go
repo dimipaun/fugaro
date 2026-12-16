@@ -499,7 +499,7 @@ func TestImagePruneMirrorMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, bad) || strings.Contains(out, good) || !bucketHas(t, f, "mirror/sha256/"+bad) {
+	if !strings.Contains(out, "nothing was removed") || !strings.Contains(out, bad) || strings.Contains(out, good) || !bucketHas(t, f, "mirror/sha256/"+bad) {
 		t.Errorf("--verify --dry-run must list the bad copy only and delete nothing:\n%s", out)
 	}
 	if _, _, err := execute(t, "image", "prune", "--verify"); err != nil {
@@ -557,6 +557,30 @@ func TestImagePruneMirrorFailsClosed(t *testing.T) {
 				"image_downloads": "not a map",
 			})
 		},
+		"listing returns a key outside mirror/": func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB) {
+			old := pruneMirrorList
+			pruneMirrorList = func(context.Context, *blobx.Bucket) ([]string, error) {
+				return []string{"mirror/sha256/" + gone, "builds/lock.json"}, nil
+			}
+			t.Cleanup(func() { pruneMirrorList = old })
+		},
+		"a download this release cannot name": func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB) {
+			db.Set(projectpolicy.PathShared(), map[string]any{
+				"version": projectpolicy.Version, "budget": map[string]any{"mode": "observe"},
+				"image_downloads": map[string]any{"app": []any{map[string]any{"url": "https://example.com/f", "blake3": "ab"}}},
+			})
+		},
+		"verify read fails": func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB) {
+			named := sum256("named")
+			db.Set(projectpolicy.PathShared(), map[string]any{
+				"version": projectpolicy.Version, "budget": map[string]any{"mode": "observe"},
+				"image_downloads": map[string]any{"app": []any{map[string]any{"url": "https://example.com/f", "sha256": named}}},
+			})
+			writeBucketFile(t, f, "mirror/sha256/"+named, "named")
+			if err := os.Chmod(filepath.Join(f.dir, "runs", "mirror", "sha256", named), 0); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"no node": func(t *testing.T, f *cloudFixture, db *gcpfake.RTDB) {
 			db.Set(projectpolicy.PathShared(), nil)
 		},
@@ -588,5 +612,43 @@ func TestImagePruneMirrorFailsClosed(t *testing.T) {
 				t.Errorf("want one short line saying why: %q", errOut)
 			}
 		})
+	}
+}
+
+// TestImagePruneMirrorKeepsACopyPublishedDuringThePrune: a download published
+// and built after the listing began is in the listing and must be in the node,
+// so the node is read after the listing.
+func TestImagePruneMirrorKeepsACopyPublishedDuringThePrune(t *testing.T) {
+	late := sum256("late")
+	f, db := pruneMirrorRig(t, nil)
+	writeBucketFile(t, f, "mirror/sha256/"+late, "late")
+	old := pruneMirrorList
+	pruneMirrorList = func(ctx context.Context, b *blobx.Bucket) ([]string, error) {
+		keys, err := old(ctx, b)
+		db.Set(projectpolicy.PathShared(), map[string]any{
+			"version": projectpolicy.Version, "budget": map[string]any{"mode": "observe"},
+			"image_downloads": map[string]any{"app": []any{map[string]any{"url": "https://example.com/f", "sha256": late}}},
+		})
+		return keys, err
+	}
+	t.Cleanup(func() { pruneMirrorList = old })
+	if _, _, err := execute(t, "image", "prune"); err != nil {
+		t.Fatal(err)
+	}
+	if !bucketHas(t, f, "mirror/sha256/"+late) {
+		t.Error("a copy published after the node was read was deleted")
+	}
+}
+
+// TestImagePruneMirrorKeepsAnotherAlgorithm: a copy under an algorithm this
+// release does not know is not this release's to delete.
+func TestImagePruneMirrorKeepsAnotherAlgorithm(t *testing.T) {
+	f, _ := pruneMirrorRig(t, nil)
+	writeBucketFile(t, f, "mirror/blake3/abc", "x")
+	if _, _, err := execute(t, "image", "prune"); err != nil {
+		t.Fatal(err)
+	}
+	if !bucketHas(t, f, "mirror/blake3/abc") {
+		t.Error("an unknown algorithm's copy was deleted")
 	}
 }
