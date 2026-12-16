@@ -235,6 +235,23 @@
           "website/content/cli-reference.md"
         ]
       }
+    },
+    {
+      "id": "T15",
+      "title": "the gate tests every test shard",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/shards.go",
+          "internal/runner/gate.go",
+          "internal/verify/all_shards_test.go",
+          "internal/runner/gate_shards_test.go"
+        ]
+      }
     }
   ],
   "edges": [
@@ -357,6 +374,21 @@
       "task": "T14",
       "needs": "T8",
       "reason": "kept: behaviour the help states"
+    },
+    {
+      "task": "T15",
+      "needs": "T8",
+      "reason": "kept: AllShards, and one file, internal/verify/shards.go"
+    },
+    {
+      "task": "T15",
+      "needs": "T9",
+      "reason": "kept: one file, internal/runner/gate.go"
+    },
+    {
+      "task": "T12",
+      "needs": "T15",
+      "reason": "kept: behaviour it documents (the gate runs every test shard)"
     }
   ],
   "decoupling": [],

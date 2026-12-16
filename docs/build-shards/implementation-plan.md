@@ -15,6 +15,7 @@ The answers it builds on (owner, 2026-12-15):
 - A build shard's `when.env` selects, and launch values never reach a build command (D4316).
 - The pull request's status section gains a build line (D4317, not the recommendation).
 - A project-layer profile may write build shards too (D4313, not the recommendation).
+- The status build line marks a build on another commit (D4314); the gate's test step runs every test shard (D4315, T15); `lint` joins the result schema's `kind` enum (D4318, T14).
 
 ## Conventions
 
@@ -27,7 +28,7 @@ The answers it builds on (owner, 2026-12-15):
 ## Global constraints and review focus
 
 - The guard lands before the requirement goes (R1): T4 and T6 wait on T1, T2 and T3, so no binary on `main` admits a file with no build while `verify build` would pass it. Pinned by T1's `TestVerifyBuildRefusesEmpty` and T2's `TestLocalSpecSkipsVerifyWithoutBuild`.
-- The check gate builds every build shard (F17). Pinned by T9's `TestGateBuildRunsEveryShard`.
+- The check gate builds every build shard (F17) and tests every test shard (F23). Pinned by T9's `TestGateBuildRunsEveryShard` and T15's `TestGateTestRunsEveryShard`.
 - A sharded build's `Build` string runs every build shard, so a reader that sees only `Build` never builds less (R3, R6). Pinned by T7's `TestBuildShardsJoinEveryShard`.
 - Readiness is unchanged (D4310). Pinned by T9's `TestBuildRecordNeverReady`.
 - Build shard commands get no selection variables and no launch values (D4316, F7). Pinned by T8's `TestBuildShardEnvNotHanded`.
@@ -82,10 +83,10 @@ The answers it builds on (owner, 2026-12-15):
 - Reviewer tier: standard.
 
 ### T5: the status section's build line
-- Acceptance: the status section adds after the test text the newest build record from `r.runnerVerifyRecords()`, never from the record files, as a separate part beside `verifyPart`, whose signature stays: "build passed|failed on `<sha>`", with "(tree not clean)" as the test text has it and "; shards: …" from `ShardSummary`, every piece through `inlineText`. No such record adds nothing; a planted `records/N.json` build record changes nothing. The report's `verifyShardsLine` says "Build shards" for a build record. `runs show` prints a build record's shards (it already does; a test pins it).
+- Acceptance: the status section adds after the test text the newest build record from `r.runnerVerifyRecords()`, never from the record files, as a separate part beside `verifyPart`, whose signature stays: "build passed|failed on `<sha>`", with "(tree not clean)" as the test text has it, "(not the pushed head)" when its commit isn't the pushed head (D4314), and "; shards: …" from `ShardSummary`, every piece through `inlineText`. No such record adds nothing; a planted `records/N.json` build record changes nothing. The report's `verifyShardsLine` says "Build shards" for a build record. `runs show` prints a build record's shards (it already does; a test pins it).
 - Files: `internal/runner/prflow.go`, `internal/runner/report.go`, `internal/runner/report_build_shards_test.go` (new), `internal/cli/runs_show_shards_test.go`.
 - Interfaces: consumes `Record.Shards` on a `Kind: build` record and `runnerVerifyRecords` (both exist).
-- Tests: `TestStatusBuildLine`, `TestStatusBuildLineNotClean`, `TestStatusNoBuildLine`, `TestStatusBuildLineIgnoresPlantedRecord`, `TestStatusBuildLineHostileText`, `TestReportBuildShardsLabelled`, `TestRunsShowBuildShards`.
+- Tests: `TestStatusBuildLine`, `TestStatusBuildLineNotClean`, `TestStatusBuildLineOtherHead`, `TestStatusNoBuildLine`, `TestStatusBuildLineIgnoresPlantedRecord`, `TestStatusBuildLineHostileText`, `TestReportBuildShardsLabelled`, `TestRunsShowBuildShards`.
 - Command: `go test -timeout 40m ./internal/runner/ -run 'TestStatusBuild|TestStatusNoBuild|TestReportBuildShards|TestReportShard|TestStatusSectionShards' -count=1 && go test -timeout 40m ./internal/cli/ -run 'TestRunsShowBuildShards' -count=1`
 - Red step: `TestStatusBuildLine` fails: `verifyPart` skips any record that isn't a test.
 - Depends on: none.
@@ -165,7 +166,7 @@ The answers it builds on (owner, 2026-12-15):
 - Tests: the Docs filter.
 - Command: `go test -timeout 40m ./internal/cli/ -run Docs -count=1`
 - Red step: none (documentation); the Docs tests stay green.
-- Depends on: T6, T7, T8, T9 (the shape and behaviour it describes).
+- Depends on: T6, T7, T8, T9, T15 (the shape and behaviour it describes, the gate running every build and test shard included).
 - Commit: `docs: build is optional and may be shards`
 - Reviewer tier: standard.
 
@@ -182,14 +183,25 @@ The answers it builds on (owner, 2026-12-15):
 - Owner-run: `scripts/live-checks/check-1280-build-shards.sh` from the owner's terminal after the release; no agent runs it.
 
 ### T14: help and the result schema
-- Acceptance: `fugaro verify --shard` help says "an intermediate test or build verify"; `fugaro run --env` help says each name is matched against a test or build shard's `when.env` and each value reaches test shards' commands alone (F8). In `schemas/result.schema.json` the verify item's `shards` description covers build records and lists why `all`, and `shard_env`'s says it is absent on a build (F22). `website/content/cli-reference.md` is regenerated.
+- Acceptance: `fugaro verify --shard` help says "an intermediate test or build verify"; `fugaro run --env` help says each name is matched against a test or build shard's `when.env` and each value reaches test shards' commands alone (F8). In `schemas/result.schema.json` the verify item's `shards` description covers build records and lists why `all`, `shard_env`'s says it is absent on a build (F22), and the `kind` enum gains `lint` (F16, D4318). `website/content/cli-reference.md` is regenerated.
 - Files: `internal/cli/verify.go`, `internal/cli/run.go`, `schemas/result.schema.json`, `website/content/cli-reference.md`.
 - Interfaces: none.
-- Tests: `ee/clidoc`'s reference test, the Docs filter, `schemas`' result cases, the website check.
+- Tests: `ee/clidoc`'s reference test, the Docs filter, `schemas`' result cases with a `lint` record row, the website check.
 - Command: `go test ./ee/clidoc/ ./schemas/ -count=1 && go test -timeout 40m ./internal/cli/ -run 'TestVerifyShard|TestRunEnv|Docs' -count=1 && (cd website && npm run check)`
 - Red step: `ee/clidoc` fails until the reference is regenerated from the new help.
 - Depends on: T8 (the behaviour the help states).
 - Commit: `cli: --shard and --env help name build shards`
+- Reviewer tier: standard.
+
+### T15: the gate tests every test shard
+- Acceptance: a recipe's `command: test` check step on a sharded test passes `Options.AllShards`, so every test shard runs, each with why `all`, whatever the change; the record keeps the gate's scope, and readiness is unchanged (R10, D4315). An unsharded test step runs as today.
+- Files: `internal/verify/shards.go`, `internal/runner/gate.go`, `internal/verify/all_shards_test.go` (new), `internal/runner/gate_shards_test.go` (new).
+- Interfaces: consumes `Options.AllShards` (T8).
+- Tests: `TestAllShardsTest`, `TestGateTestRunsEveryShard`, `TestGateUnshardedTestUnchanged`, the existing `TestGate*`, `TestEveryRunnerVerifyCallsTheHook`.
+- Command: `go test ./internal/verify/ -run 'TestAllShardsTest' -count=1 && go test -timeout 40m ./internal/runner/ -run 'TestGate|TestEveryRunnerVerifyCallsTheHook' -count=1`
+- Red step: `TestGateTestRunsEveryShard` fails: on a first run the gate's `since` verify selects only shards without `when`.
+- Depends on: T8 (`AllShards`, and `internal/verify/shards.go`), T9 (`internal/runner/gate.go`).
+- Commit: `runner: the check gate tests every test shard`
 - Reviewer tier: standard.
 
 ## Parallel execution
@@ -200,9 +212,10 @@ The answers it builds on (owner, 2026-12-15):
 | 2 | T6, T8 |
 | 3 | T7, T14 |
 | 4 | T4, T9, T10, T11 |
-| 5 | T12, T13 |
+| 5 | T13, T15 |
+| 6 | T12 |
 
-Critical path: T1 → T6 → T7 → T9 → T12, as the graph read reports it (T13 in T12's place, or T2 or T3 in T1's, is as long). T6 waits on the three guards (R1), and T7 on T6's file.
+Critical path: T1 → T6 → T7 → T9 → T15 → T12, as the graph read reports it (T2 or T3 in T1's place is as long). T6 waits on the three guards (R1), T7 on T6's file, and T15 on T9's.
 
 **Contract-first pass** (`planning.decoupling` is on; rigor is `pro`). No edge was broken.
 - T9 → T7 and T9 → T8, T10 → T7 carry only fields. A contract holding `Commands.BuildShards` and `Settings.BuildShards` would need a file of its own, but `Settings` lives in `internal/verify/verify.go`, which T1 and T8 write; and T10 is a leaf off the critical path, so a contract gains nothing for it.
@@ -223,7 +236,8 @@ Critical path: T1 → T6 → T7 → T9 → T12, as the graph read reports it (T1
 | `internal/verify/{shards,verify}.go`, `build_shards_test.go` | T8 | 2 |
 | `internal/config/{shards,commands,config,validate,layer}.go`, `build_shards_test.go` | T7 | 3 |
 | `internal/cli/{verify,run}.go`, `schemas/result.schema.json`, `website/content/cli-reference.md` | T14 | 3 |
-| `README.md`, `docs/design/v1.md`, `docs/project-layer.md` | T12 | 5 |
+| `internal/verify/shards.go`, `internal/runner/gate.go`, `all_shards_test.go`, `gate_shards_test.go` | T15 | 5 |
+| `README.md`, `docs/design/v1.md`, `docs/project-layer.md` | T12 | 6 |
 | `internal/runner/{runner,prompts,gate}.go`, `build_shards_test.go` | T9 | 4 |
 | `internal/cli/settings_{read,set}.go`, `settings_shards_test.go` | T10 | 4 |
 | `plugin/skills/{setup,working}/**`, `plugin/setup_skill_test.go` | T11 | 4 |
@@ -237,7 +251,7 @@ Block 1280–1289; 1280 used. Check 1280 is owner-run (T13).
 
 ## After deploy
 
-No operator step: `fugaro update` is the whole upgrade and nothing here changes an installation. The release notes say that before a repository drops `build` or shards it, the installation runs `fugaro update` at that release and every teammate's CLI reaches it, and that a layer profile with build shards needs this for every repository on the layer (R6, D4313); and record two follow-ups: F16 (`lint` missing from the result schema's `kind` enum) and F23 (a sharded test's check-gate step on a first run). This section is the text the release's notes take; whoever cuts the release copies it.
+No operator step: `fugaro update` is the whole upgrade and nothing here changes an installation. The release notes say that before a repository drops `build` or shards it, the installation runs `fugaro update` at that release and every teammate's CLI reaches it, and that a layer profile with build shards needs this for every repository on the layer (R6, D4313); and say a sharded test's check-gate step now runs every test shard (R10). This section is the text the release's notes take; whoever cuts the release copies it.
 
 ## Considered and declined
 
