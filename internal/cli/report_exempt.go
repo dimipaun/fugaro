@@ -370,6 +370,7 @@ var exemptAnswers = map[string]string{
 // cloud step or forever, or has a screen no log can hold. Keyed like the census.
 var noLogCommands = map[string]string{
 	"budget history":       "hidden; reads the budget ledger for a job step",
+	"credentials":          "hidden; a bare call prints help, and its serve child handles tokens",
 	"credentials serve":    "hidden; the credentials service runs forever and handles tokens",
 	"exec":                 "hidden; the job's entrypoint, in a cloud container",
 	"image gate":           "hidden; a Cloud Build step",
@@ -377,6 +378,7 @@ var noLogCommands = map[string]string{
 	"image record":         "hidden; a Cloud Build step",
 	"image selftest":       "hidden; runs inside a freshly built image",
 	"init":                 "hidden; the retired name, which only refuses",
+	"intake":               "hidden; a bare call prints help, and its serve child runs forever",
 	"intake serve":         "hidden; the intake service runs forever",
 	"mailbox":              "runs the mailbox consumer loop, which streams forever",
 	"mailbox sweep":        "hidden; the mailbox sweep, in a cloud job",
@@ -384,6 +386,7 @@ var noLogCommands = map[string]string{
 	"orchestrator serve":   "hidden; the orchestrator service runs forever",
 	"pair":                 "prints the code a phone types to pair",
 	"troubleshoot":         "a bare run that finds nothing exits 1 and would be the next run's newest failure",
+	"voice":                "hidden; a bare call prints help, and its serve child runs forever",
 	"voice serve":          "hidden; the voice service runs forever",
 	"watch":                "draws a live screen of spend and running agents",
 }
