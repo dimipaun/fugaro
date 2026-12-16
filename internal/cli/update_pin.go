@@ -318,7 +318,7 @@ func agentPolicyView(ctx context.Context, lc *localcfg.Config, w io.Writer) erro
 // the published document: the agent's own, waiting for the owner.
 func unpublishedProjectKeys(file, pub *localcfg.Config) []string {
 	a, err1 := file.ProjectPart().Marshal()
-	b, err2 := pub.Marshal()
+	b, err2 := pub.ProjectPart().Marshal()
 	if err1 != nil || err2 != nil {
 		return nil
 	}

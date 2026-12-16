@@ -104,6 +104,9 @@ func TestProjectPartDropsPersonalKeys(t *testing.T) {
 				// asserted below.
 				wantVal = withoutRepoClaimDeployRecord(cs)
 			}
+			if mp, ok := wantVal.(map[string]ModelPrice); ok {
+				wantVal = withoutCacheSpellings(mp)
+			}
 			if !reflect.DeepEqual(got.Interface(), wantVal) {
 				t.Errorf("ProjectPart changed %s, a project key: %v -> %v", row.Key, wantVal, got.Interface())
 			}
@@ -513,5 +516,46 @@ func TestWithProjectKeysOfSharesNoPointerWithThePublishedView(t *testing.T) {
 	got.Budget.Mode = "off"
 	if pub.Budget.Mode != "enforce" {
 		t.Errorf("the overlay shares its budget block with the published view: %q", pub.Budget.Mode)
+	}
+}
+
+// TestProjectPartWritesTheOldCacheNames pins that the published project
+// document keeps the old cache keys and never a second spelling (D2646): a
+// merge with a node written by an earlier release would otherwise hold both.
+func TestProjectPartWritesTheOldCacheNames(t *testing.T) {
+	c, err := Parse([]byte(`version: 3
+name: p
+gcp_project: proj-one
+region: us-east5
+runs_bucket: runs-one
+model_prices:
+    moonshotai/kimi-k3:
+        input_per_m: 4.5
+        output_per_m: 22.5
+        cache_write_5m_per_m: 5.625
+        cache_read_per_m: 0.5
+        cache_write_1h_mult: 2.5
+        image_tokens: 6000
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.ProjectPart().Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	for _, bad := range []string{"_per_m: 5.625", "cache_read_per_m", "_mult"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("the project document carries %s:\n%s", bad, got)
+		}
+	}
+	for _, want := range []string{"cache_read: 0.1111", "cache_write_5m: 1.25", "cache_write_1h: 2.5", "input_per_m: 4.5"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the project document lacks %s:\n%s", want, got)
+		}
+	}
+	if m := c.ModelPrices["moonshotai/kimi-k3"]; m.CacheReadPerM == nil {
+		t.Error("ProjectPart changed the owner's own config")
 	}
 }

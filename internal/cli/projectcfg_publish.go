@@ -316,7 +316,7 @@ func (e *projectConflictError) Error() string {
 // returned as an error: nothing is written on one. A base that is not a valid
 // document is unvalidated text, so its values are hidden.
 func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool) ([]byte, error) {
-	r, err := configmerge.Merge3(base, ours, theirs)
+	r, err := configmerge.Merge3(oldCacheNames(base), ours, oldCacheNames(theirs))
 	if err != nil {
 		return nil, userErr("nothing was published: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
@@ -343,6 +343,75 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 		keys[i] = c.Key()
 	}
 	return nil, &projectConflictError{keys: keys}
+}
+
+// oldCacheNames rewrites the model_prices rows of a published document that
+// 0.42.0 and 0.42.1 wrote under the per-million or _mult cache keys onto the old
+// names, which the document keeps (D2646): the key-level merge would otherwise
+// hold two spellings of one price. A row that cannot fold (a per-million price
+// with no positive input_per_m, or the old key already there) is left, and the
+// document's own check names it.
+func oldCacheNames(data []byte) []byte {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return data
+	}
+	changed := false
+	root := doc.Content[0]
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value != "model_prices" || root.Content[i+1].Kind != yaml.MappingNode {
+			continue
+		}
+		rows := root.Content[i+1].Content
+		for j := 0; j+1 < len(rows); j += 2 {
+			if rows[j+1].Kind == yaml.MappingNode && foldRowToOldNames(rows[j+1]) {
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return data
+	}
+	out, err := yaml.Marshal(&doc)
+	if err != nil {
+		return data
+	}
+	return out
+}
+
+func foldRowToOldNames(row *yaml.Node) bool {
+	field := func(key string) (int, bool) {
+		for k := 0; k+1 < len(row.Content); k += 2 {
+			if row.Content[k].Value == key {
+				return k, true
+			}
+		}
+		return 0, false
+	}
+	input := 0.0
+	if k, ok := field("input_per_m"); ok {
+		input, _ = strconv.ParseFloat(row.Content[k+1].Value, 64)
+	}
+	changed := false
+	for _, old := range []string{"cache_read", "cache_write_5m", "cache_write_1h"} {
+		if _, has := field(old); has {
+			continue
+		}
+		if k, ok := field(old + "_mult"); ok {
+			row.Content[k].Value = old
+			changed = true
+		} else if k, ok := field(old + "_per_m"); ok && input > 0 {
+			v, err := strconv.ParseFloat(row.Content[k+1].Value, 64)
+			if err != nil {
+				continue
+			}
+			row.Content[k].Value = old
+			row.Content[k+1].Value = strconv.FormatFloat(v/input, 'g', -1, 64)
+			row.Content[k+1].Tag = ""
+			changed = true
+		}
+	}
+	return changed
 }
 
 func cappedLine(s string) string {
