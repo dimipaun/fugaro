@@ -102,6 +102,9 @@ func TestCacheEntryWarmList(t *testing.T) {
 	if got, want := string(cfg.Workflows["server"].Cache[0].Warm), joinCommand([]string{"go mod download", "go build ./..."}); got != want {
 		t.Errorf("Warm = %q, want %q", got, want)
 	}
+	if _, ps = Parse([]byte(entry(v2, `""`))); len(ps) > 0 {
+		t.Errorf("v2 empty warm: %v", ps)
+	}
 	if _, ps = Parse([]byte(entry(v2, "[go mod download, '']"))); len(ps) == 0 {
 		t.Error("v2 empty item accepted")
 	}
