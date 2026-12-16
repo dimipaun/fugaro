@@ -4678,6 +4678,11 @@ An image a job still points at is never removed, whatever its age, so a pinned
 image stays. --dry-run prints the list and removes nothing, and --json prints
 the same list as one document instead of one line an image.
 
+It also removes each mirror/ copy of a download that no catalog entry of the
+published policy names, from a listing alone; --verify also reads every copy
+and removes those whose bytes do not match their name. A policy that cannot
+be read removes no copy.
+
 Nothing is asked: the eligibility is a rule, so read the list with --dry-run and
 then run it.
 
@@ -4694,6 +4699,7 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--verify` | bool | `false` | no | also read each mirror/ copy and remove those whose bytes do not match their name |
 
 Subcommands:
 
