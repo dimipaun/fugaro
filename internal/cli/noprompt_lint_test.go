@@ -86,7 +86,7 @@ import (
 //     entry in the same commit and cannot leave the lint blind. It reaches
 //     empty when the confirmations are gone.
 //   - sanctionedSites: the reads the policy keeps — the `--ask` helper (D1544,
-//     the owner's one sanctioned exemption) and value entry with the three
+//     the owner's one sanctioned exemption) and value entry with the two
 //     reads it is made of (D1540: a value is not a confirmation and cannot be
 //     defaulted, so it stays a terminal read that fails at once everywhere
 //     else). Each is asserted to be found, so the lint says out loud that it
@@ -95,16 +95,12 @@ import (
 //     through readHidden and readHiddenLine to the raw engine, readHiddenRaw — so the engines are listed by name
 //     rather than the helper alone: an exemption for a helper whose engine was
 //     unlisted would leave the lint reporting the one read the helper is allowed
-//     to make. readHiddenPEM is the fourth, and the one that is not a call down
-//     from readValue: it is the multi-line shape of the same value entry (a PEM
-//     cannot be typed on one line, and the one-line helper cannot take it),
-//     called from the secret store's own door, which T12 owns. Listing it as
-//     debt would be a lie about the policy — D1540 keeps value entry, and no
-//     task of the plan removes this read — so it is sanctioned with its reason
-//     like the other three. None of them is a confirmation: they are how a value
-//     is entered.
+//     to make. readHiddenPEM, the multi-line shape of the same value entry (a PEM
+//     cannot be typed on one line), reads through the same engine, so the
+//     engine's entry covers it. None of them is a confirmation: they are how a
+//     value is entered.
 //
-//     pickRun (cloud.go) is the sixth, and the odd one out: it is neither a
+//     pickRun (cloud.go) is the fifth, and the odd one out: it is neither a
 //     value nor a confirmation of a write. It asks WHICH of several runs a name
 //     means — the last four or more characters of a run ID that more than one
 //     run ends with, docs/short-run-ids D1700 — and every candidate it offers is
@@ -711,8 +707,7 @@ var sanctionedSites = map[string]string{
 	"managed_ask.go:askAtTerminal":    "the --ask helper, the owner's single sanctioned exemption (D1544, T1), read for the managed confirmations and for `fugaro issue submit --ask` (D1720, F24)",
 	"valueentry.go:readValueIn":       "the value-entry helper: a value is not a confirmation and cannot be defaulted (D1540)",
 	"restore.go:readConfirmLine":      "the line read both sanctioned helpers read through: a value's line is read here, and T6 deletes restore's confirmations, not this",
-	"secrets_hidden.go:readHiddenRaw": "the raw read under the hidden one-line prompt, readValue to readHidden to readHiddenLine to here (D1540: value entry, not a confirmation)",
-	"initsecrets.go:readHiddenPEM":    "the multi-line shape of the same value entry: a PEM cannot be typed on one line, and the one-line helper cannot take it (D1540 keeps value entry; T12 owns this file)",
+	"secrets_hidden.go:readHiddenRaw": "the raw read under both hidden prompts, readValue to readHidden to readHiddenLine and readHiddenPEM (D1540: value entry, not a confirmation)",
 	"cloud.go:pickRun":                "which of several runs an ending names, at a person's terminal and only for a reading that acts on nothing (docs/short-run-ids D1700, D1710): not a value and not a confirmation of a write",
 }
 
