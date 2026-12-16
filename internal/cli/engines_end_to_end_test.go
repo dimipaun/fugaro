@@ -102,10 +102,11 @@ func TestEnginesEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	publishEngines(t, f, strings.TrimSuffix(strings.TrimPrefix(string(body), "{"), "}"))
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261215-100000-abcd", "--engine", "large", "A task"); err != nil {
+	largeID := wallRunIDAt(0, "100000", "abcd")
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", largeID, "--engine", "large", "A task"); err != nil {
 		t.Fatal(err)
 	}
-	if got := readSpec(t, f, "20261215-100000-abcd").Engine; got != "large" {
+	if got := readSpec(t, f, largeID).Engine; got != "large" {
 		t.Fatalf("task carries engine %q, want large", got)
 	}
 	seedRootEngine(t, f, "large")
