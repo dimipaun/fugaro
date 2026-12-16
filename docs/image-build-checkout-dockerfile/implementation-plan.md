@@ -17,16 +17,17 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 - Only the checkout-HEAD case of a Dockerfile source moves (A1, F7): `TestImageBuildCatalogAtAPinnedRef` and the context-entry tests stay green; T1's `TestCatalogBuildInlineEntryInItsCheckoutIsUnchanged` pins the inline case.
 - The commit the build pins and records stays the checkout's HEAD (F5): the existing `TestCatalogBuildProceedsWhenTheRemoteHasTheCommit` stays green.
-- image-build-source B1's source line keeps naming the checkout's branch, not a sha (F8): the B1 test that pins it stays green.
+- image-build-source B1's source line keeps naming the checkout's branch, not a sha (F8): `TestImageBuildSourceLineCheckoutHead` stays green.
 
 ## Tasks
 
 ### T1: the copy reads the Dockerfile at the checkout's HEAD
-- Acceptance: in the checkout-HEAD case (`pinsTheCheckoutHead`) of a Dockerfile source, the copy in the bucket holds the Dockerfile at the checkout's HEAD, and the copy's resolved commit equals the commit the build pins, even when the definition's branch head is another commit.
-- Files: `internal/cli/image_build_catalog.go` (`catalogTarget.source`, and whatever carries the HEAD it reads to it), `internal/cli/image_build_catalog_test.go`.
-- Interfaces: consumes the HEAD `runImageBuildCatalog` already reads; produces no new type, field or flag.
-- Tests: `TestCatalogBuildReadsTheDockerfileAtTheCheckoutHead` (a provider whose branch head and the checkout's HEAD hold different Dockerfiles; the copy and the read ref are HEAD's), `TestCatalogBuildInlineEntryInItsCheckoutIsUnchanged`, plus the existing `TestImageBuildCatalogAtAPinnedRef`, `TestCatalogBuildProceedsWhenTheRemoteHasTheCommit`, `TestCatalogBuildRefusesACommitOnlyInTheCheckout`.
-- Command: `go test ./internal/cli/ -run 'TestCatalogBuildReadsTheDockerfileAtTheCheckoutHead|TestCatalogBuildInlineEntryInItsCheckoutIsUnchanged|TestImageBuildCatalogAtAPinnedRef|TestCatalogBuild|TestImageBuildSource' -count=1`
+- Acceptance: in the checkout-HEAD case (`pinsTheCheckoutHead`) of a Dockerfile source, the copy in the bucket holds the Dockerfile at the checkout's HEAD, and the copy's resolved commit equals the commit the build pins, even when the definition names its own branch whose head is another commit (D4341). An unpushed HEAD on a remote that cannot be read fails at the copy, naming the entry and the commit (F2).
+- Files: `internal/cli/image_build_catalog.go`, `internal/cli/image_build_catalog_test.go`.
+- How: `source()` takes the HEAD `runImageBuildCatalog` already read (its one caller, the copy) and sets it as `Source.Branch` only when `pinsTheCheckoutHead()` and the source is a Dockerfile; an inline entry is untouched (F7).
+- Interfaces: produces no new type, field or flag.
+- Tests: `TestCatalogBuildReadsTheDockerfileAtTheCheckoutHead` (the definition names a branch; the provider's branch head and the checkout's HEAD hold different Dockerfiles; the copy and the read ref are HEAD's), `TestCatalogBuildInlineEntryInItsCheckoutIsUnchanged`, `TestCatalogBuildUnreadableRemoteUnpushedHeadFailsAtTheCopy`, plus the existing `TestImageBuildCatalogAtAPinnedRef`, `TestCatalogBuildProceedsWhenTheRemoteCannotBeRead` (changed only if its fixture's HEAD is not on the fake provider) and image-build-source B1's `TestImageBuildSourceLineCheckoutHead` (still names the branch, not a sha; F8).
+- Command: `go test ./internal/cli/ -run 'TestCatalogBuild|TestImageBuildCatalogAtAPinnedRef|TestImageBuildSourceLine' -count=1`
 - Red step: `TestCatalogBuildReadsTheDockerfileAtTheCheckoutHead` fails on `main`: the copy holds the branch head's bytes.
 - Depends on: image-build-source B1, merged (one file, `image_build_catalog.go`; F8).
 - Commit: `fix(image build): read the Dockerfile at the checkout's HEAD (#5698)`
@@ -34,7 +35,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ## Parallel execution
 
-One task, one level. No edge inside the plan, so nothing for the decoupling pass to break. The one ordering is outside it: T1 after image-build-source B1, because both write `image_build_catalog.go` (a file, not an interface).
+One task, one level. No edge inside the plan (the graph has none), so nothing for the decoupling pass to break. The one ordering is outside it: T1 after image-build-source B1, because both write `image_build_catalog.go` (a file, not an interface).
 
 ### Shared files
 
