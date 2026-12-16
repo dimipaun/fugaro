@@ -1,0 +1,25 @@
+{
+ "schema_version": 3,
+ "plan": "docs/image-build-checkout-dockerfile/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "the copy reads the Dockerfile at the checkout's HEAD",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/image_build_catalog.go",
+     "internal/cli/image_build_catalog_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [],
+ "decoupling": [],
+ "contract_changes": []
+}

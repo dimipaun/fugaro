@@ -2033,6 +2033,11 @@ func newValidateCmd() *cobra.Command {
 				resNotes, resProblems := resolutionNotesAndRefusals(rf.Res, onDefault)
 				notes = append(notes, resNotes...)
 				problems = append(problems, resProblems...)
+				for _, name := range slices.Sorted(maps.Keys(cfg.Workflows)) {
+					if strings.TrimSpace(cfg.Workflows[name].Commands.Build) == "" {
+						notes = append(notes, config.Problem{Message: name + ": no build; verify runs test only"})
+					}
+				}
 				// The empty rigor: block is release B's third trigger, beside
 				// the lifted keys and the recipes folder (XB6, XB1).
 				problems = append(problems, rigorEmptyRefusal(rf.Res, cfg, onDefault)...)

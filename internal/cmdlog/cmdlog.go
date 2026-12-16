@@ -65,6 +65,11 @@ var commandRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}$`)
 // outcomes, so the wording cannot drift out from under this list.
 var closingBad = []string{"Failed in ", "Left for you in "}
 
+// exitPrefix opens the last line a command's log ends with, `# exit N`. It is
+// report.ExitLine's rule, spelled here as commandRE is the name rule's;
+// TestExitLineRuleMatchesTheWriter holds the two together.
+const exitPrefix = "# exit "
+
 // ErrNoLog is the answer when there is no log: no state directory, no log
 // directory, no file at the name, and — for Latest — nothing the filter takes.
 // It is an ordinary answer rather than a failure: a machine that has never run
@@ -138,7 +143,11 @@ func ParseID(s string) (ID, error) {
 // The order is the name's own — the stamp, then the name — which is the order
 // the writer's retention already keeps the store in, so no second rule about
 // which of two runs is newer exists.
-func Latest(getenv func(string) string, failedOnly bool) (ID, error) {
+//
+// skip names the commands a caller passes over (a console poll that failed is
+// not what a person wants explained); it is optional and applies to every
+// answer, failed or not.
+func Latest(getenv func(string) string, failedOnly bool, skip ...func(command string) bool) (ID, error) {
 	base, err := storeBase(getenv)
 	if err != nil {
 		return ID{}, ErrNoLog
@@ -157,6 +166,9 @@ func Latest(getenv func(string) string, failedOnly bool) (ID, error) {
 		return ID{}, ErrNoLog
 	}
 	for _, id := range ids {
+		if len(skip) > 0 && skip[0] != nil && skip[0](id.Command) {
+			continue
+		}
 		if !failedOnly || endedBadly(root, dir, id) {
 			return id, nil
 		}
@@ -287,8 +299,8 @@ func logsIn(root *os.Root, dir string) ([]ID, error) {
 	return ids, nil
 }
 
-// endedBadly reports whether the run id names ended other than done: its log's
-// closing line is one the reporter writes for a failure or for a step left for
+// endedBadly reports whether the run id names ended other than done: its log
+// ends in a non-zero `# exit N`, or its closing line is one the reporter writes for a failure or for a step left for
 // the user. A log with no closing line — no step was ever reported, or the run
 // died inside one — is not known to have failed.
 func endedBadly(root *os.Root, dir string, id ID) bool {
@@ -311,6 +323,10 @@ func endedBadly(root *os.Root, dir string, id ID) bool {
 		return false
 	}
 	line := lastLine(string(buf))
+	if rest, ok := strings.CutPrefix(line, exitPrefix); ok {
+		n, err := strconv.Atoi(rest)
+		return err == nil && n != 0
+	}
 	for _, opening := range closingBad {
 		if strings.HasPrefix(line, opening) {
 			return true

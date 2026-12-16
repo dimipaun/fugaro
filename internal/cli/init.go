@@ -4959,8 +4959,12 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if err := r.keepVoiceHop(wd, prior, havePrior); err != nil {
 		return outs, false, err
 	}
-	if err := r.keepStateHeldBlocks(ctx, wd, t, lc); err != nil {
-		return outs, false, err
+	// Both blocks only exist beside a credentials service, so an installation
+	// without one has nothing to keep and the state read is skipped.
+	if havePrior && prior.CredentialsService != nil {
+		if err := r.keepStateHeldBlocks(ctx, wd, t, lc); err != nil {
+			return outs, false, err
+		}
 	}
 	if err := checkInstallationName(r.o.name, lc.Name, prior, havePrior); err != nil {
 		return outs, false, err

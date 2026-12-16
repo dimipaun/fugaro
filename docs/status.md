@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-16 (US Eastern), read from `main` at `1d4ed70f65`.
+As of 2026-12-16 (US Eastern), read from `main` at `cc1f2749da`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -31,6 +31,7 @@ As of 2026-12-16 (US Eastern), read from `main` at `1d4ed70f65`.
 | bitbucket-token-types | not counted | owner Checks 590 and 591 |
 | bitbucket-workspace-token | 11/12 | owner-run T1.4 (Checks 180 and 181) |
 | c39-review-identity | not counted | owner Check 601 (this spec's check, numbered 530 until renumbered); step 8 cannot pass while open item 5 is open |
+| cache-fallback-warm | 11/11 | owner-run Check 1131 (its script merged, #5720); decisions D3970–D3980; docs/cache-fallback-warm |
 | catalog-build-context | not counted | owner Check 292 (run 2026-12-08: failed at `fugaro update`, which wanted a terminal confirmation; the script now runs it at a pseudo-terminal, #5084; rerun it; waits on a release that carries `agent.auth`'s removal), on the sandbox installation only (issue #1738) |
 | cli-output-console-graph | not counted | owner Check 310 (its `--scratch` run passed 2026-12-03: every measured row PASS; the converged-run reading, which `--scratch` cannot measure, is not measured), Checks 311 and 313, and Check 314 (run 2026-12-03, incomplete: T2 needs a viewer-only account) |
 | command-lists | 10/10 | owner-run Check 1120 (its script merged, #5454); D3950 to D3954 answered |
@@ -42,6 +43,7 @@ As of 2026-12-16 (US Eastern), read from `main` at `1d4ed70f65`.
 | console-improvements | 46/46 | owner-run Checks 710 (re-record the Live and Graph goldens), 711 (read timings) and 712 (the wizard on a scratch project) |
 | console-windows | not counted | owner Check 119 |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
+| cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
 | enrolment-after-0-41-0 | 7/7 | T8 is absorbed by job-model J5d-b14a2 and b14b (#5564, #5592): no shared rows remain; no owner step; docs/enrolment-after-0-41-0 |
 | failure-classes | not counted | owner Check 350 |
@@ -51,6 +53,8 @@ As of 2026-12-16 (US Eastern), read from `main` at `1d4ed70f65`.
 | git-credentials-through-service | 38/38 | release 1 (G1 to G16b, G20, G20d, G25) shipped in 0.39.0; release 2 complete on `main`; follow-ups (not plan tasks): the G23 fix (#5354) and G23b (#5355), merged; owner-run Checks 1100, 1101 and 1102, not run; D3900 to D3910 answered; every task was a security path |
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 (run 2026-12-03: the estimate and the recorded figure disagree 2.9x; its section holds the reading) |
 | image-build-grant-subset | 1/1 | owner U1: a live multi-repository Bitbucket catalog build (`docs/gcp-live-checklist.md`); docs/image-build-grant-subset |
+| image-build-checkout-dockerfile | 1/1 | owner Check 1310; D4340 answered; docs/image-build-checkout-dockerfile |
+| image-build-source | 5/5 | owner Check 1280; D4310–D4313 answered; docs/image-build-source |
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
 | in-run-targeted-verify | 8/8 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md); no release ships TV6 without fixes-after-0-41-0 T4 (D4185) |
@@ -119,19 +123,16 @@ As of 2026-12-16 (US Eastern), read from `main` at `1d4ed70f65`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| cache-fallback-warm | 3/11 | T4 and T8 and the rest by plan edges; a miss restores the entry's latest archive within a monthly (default) rollover period, and an optional `warm` seeds a miss and writes at once (amended by docs/fence-egress); decisions D3970–D3980; all 11 approved by the owner; docs/cache-fallback-warm |
-| cache-shards | 0/9 | T1 to T3 in local agents; T4 and T9 wait for cache-fallback-warm T4 and T5; all 9 approved by the owner 2026-12-16; decisions D4300–D4305; docs/cache-shards |
-| catalog-downloads-mirror | 2/11 | T3, T4, T7 and T11 and the rest by plan edges; a catalog entry's pinned downloads are copied once to `mirror/<alg>/<hex>` and reach the Dockerfile as the local image `fugaro-downloads`; decisions D4070–D4077; all 11 approved by the owner 2026-12-12; docs/catalog-downloads-mirror |
+| build-shards | 5/15 | T6 in an agent; T4, T7, T9 to T15 by plan edges; `build` optional or a list of shards, outside readiness; all 15 approved by the owner; D4330, D4332–D4338 answered; owner Check 1300; docs/build-shards |
+| cache-shards | 6/9 | T6 (docs), T7 (SECURITY.md) and T8 (Check 1270's script) by plan edges; all 9 approved by the owner 2026-12-16; decisions D4300–D4305; docs/cache-shards |
+| catalog-downloads-mirror | 7/11 | T4 (held on owner Check 1170), then T5, T6 and T10 by plan edges; a catalog entry's pinned downloads are copied once to `mirror/<alg>/<hex>` and reach the Dockerfile as the local image `fugaro-downloads`; decisions D4070–D4077; all 11 approved by the owner 2026-12-12; docs/catalog-downloads-mirror |
+| command-logs | 5/10 | T4 in review; T3, I1, T6 and T7 by plan edges; every command writes a local log except a closed no-log set; all 10 approved by the owner; decisions D4320–D4328; docs/command-logs |
+| hidden-prompt-echo | 1/3 | T2 in review; T3 (Check 1320's script) by plan edges; all 3 approved by the owner; D4350–D4354 answered; owner Check 1320; docs/hidden-prompt-echo |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
-| build-shards | reconciled and planned 2026-12-15 (issue #5667): `build` optional or a list of shards, outside readiness; 15 tasks, all approved by the owner, none launched; D4330, D4332–D4338 answered; owner Check 1300; docs/build-shards |
-| command-logs | reconciled and planned 2026-12-15 (#5706): every command writes a local log, reads and `--json` included, except a closed no-log set; a run that reaches its own reporter log keeps that log alone; 10 tasks, all approved by the owner, none launched; decisions D4320–D4328; docs/command-logs |
-| cross-repo-context | reconciled and planned 2026-12-15 (#5648): all 15 tasks approved by the owner, none launched; D4250–D4258 answered; owner Check 1250; docs/cross-repo-context |
-| hidden-prompt-echo | reconciled and planned 2026-12-16 (#5500): the hidden prompt draws a * per character before Enter, the PEM prompt a line count; 3 tasks, all approved by the owner, none launched; D4350–D4354 answered; owner Check 1320; docs/hidden-prompt-echo |
-| image-build-source | reconciled and planned 2026-12-15 (#5658): 5 tasks, all approved by the owner, none launched; D4310–D4313 answered; owner Check 1280; docs/image-build-source |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 

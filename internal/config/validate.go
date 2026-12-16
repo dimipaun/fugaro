@@ -277,9 +277,6 @@ func Validate(c *Config) []Problem {
 		}
 		ps = append(ps, validateImage(p, w)...)
 		ps = append(ps, validateCheckout(p, w)...)
-		if strings.TrimSpace(w.Commands.Build) == "" {
-			add(p+".commands.build", "is required")
-		}
 		if strings.TrimSpace(w.Commands.Test) == "" {
 			add(p+".commands.test", "is required")
 		}
