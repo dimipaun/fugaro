@@ -7,7 +7,7 @@
    "footprint": {"prediction": true, "paths": ["internal/cli/secrets_hidden.go", "internal/cli/secrets_hidden_test.go", "internal/cli/secrets.go", "internal/cli/secrets_pty_test.go", "internal/cli/noprompt_lint_test.go"]}},
   {"id": "T2", "title": "the PEM prompt on the shared engine, with a line count", "run": null, "version": null, "tier": "medium", "size": 1.5,
    "footprint": {"prediction": true, "paths": ["internal/cli/initsecrets.go", "internal/cli/secrets_hidden.go", "internal/cli/secrets_hidden_test.go", "internal/cli/initsecrets_pty_test.go", "internal/cli/noprompt_lint_test.go"]}},
-  {"id": "T3", "title": "Check 1310, the prompts on real terminals", "run": null, "version": null, "tier": "small", "size": 0.5,
+  {"id": "T3", "title": "Check 1320, the prompts on real terminals", "run": null, "version": null, "tier": "small", "size": 0.5,
    "footprint": {"prediction": true, "paths": ["docs/gcp-live-checklist.md"]}}
  ],
  "edges": [

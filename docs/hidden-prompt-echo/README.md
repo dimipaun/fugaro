@@ -7,10 +7,10 @@ Owner: Dimi Paun. `spec.md` holds issue #5500 as filed, unchanged, with its two 
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Findings F1–F13 and decisions D4340–D4344 with the owner's answers. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1–F13 and decisions D4350–D4354 with the owner's answers. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 3 tasks in two levels. Nothing is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
-Numbers taken: decisions D4340–D4349 (D4340–D4344 used), Checks 1310–1319 (1310 used).
+Numbers taken: decisions D4350–D4359 (D4350–D4354 used), Checks 1320–1329 (1320 used).
 
 No typo was fixed in `spec.md`.
