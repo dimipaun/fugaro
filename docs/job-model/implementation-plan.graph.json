@@ -1161,6 +1161,39 @@
    }
   },
   {
+   "id": "P5",
+   "title": "a local profile is cpu and memory too, and the per-forge defaults go (release N+2, F32)",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/**",
+     "internal/localcfg/localcfg.go",
+     "internal/projectpolicy/**",
+     "internal/cli/update_profile_keys.go",
+     "internal/cli/update_profile_keys_test.go",
+     "internal/cli/project_profile.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/project_policy_managed.go",
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/doctor.go",
+     "internal/infra/discover.go",
+     "internal/infra/retire.go",
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/identity_scope.go",
+     "internal/credsvc/dynamicsecrets.go",
+     "internal/credsvc/githubread.go",
+     "internal/credsvc/github.go",
+     "schemas/project-layer.schema.json",
+     "docs/project-layer.md",
+     "docs/releases/**"
+    ]
+   }
+  },
+  {
    "id": "R-RS-review-names",
    "title": "amend the run-scope contract: a comment names two deleted functions",
    "run": null,
@@ -1893,6 +1926,16 @@
    "task": "J5d-b20b",
    "needs": "J5d-b20a",
    "reason": "behaviour: no job is kept by the module blocks any more"
+  },
+  {
+   "task": "P4",
+   "needs": "P5",
+   "reason": "one file each: JobProfile, update_profile_keys.go, the schema"
+  },
+  {
+   "task": "P5",
+   "needs": "P2",
+   "reason": "behaviour: the policy no longer carries the keys"
   }
  ],
  "decoupling": [
