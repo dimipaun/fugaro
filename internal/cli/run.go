@@ -959,7 +959,7 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	} else if len(o.repoGlobs) > 0 {
 		return userErr("--repo-glob selects the repositories of a fan-out: add --fan-out")
 	} else if len(o.repos) > 1 {
-		return userErr("--repo names one repository, and %d were given: a launch of several repositories at once is --fan-out (independent runs) or --change-set (linked runs)", len(o.repos))
+		return userErr("--repo names one repository, and %d were given: use --fan-out (independent runs) or --change-set (linked)", len(o.repos))
 	}
 	env, err := openCloud(ctx, o.cloud)
 	if err != nil {
