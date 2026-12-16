@@ -49,6 +49,10 @@ type contextClone struct {
 	sha   string // "" is the default branch tip
 	url   string
 	token string
+	// vars, when set, are the git credentials of this clone and replace the
+	// token's helper: a Bitbucket clone holds no token at all (see
+	// cloneContextReposBitbucket).
+	vars map[string]string
 }
 
 // contextEntry is one entry of the task's context_repos, split: the canonical
@@ -100,8 +104,12 @@ func (r *run) cloneContextRepos(ctx context.Context) error {
 	if len(r.spec.ContextRepos) == 0 {
 		return nil
 	}
-	if r.providerKind != gitprov.KindGitHub {
-		return fmt.Errorf("this run's task names the read-only context repositories %s and this run's repository is on the %s provider: a read-only context repository is a GitHub repository until the credential path serves another provider's, and the launch that records one refuses a repository that is not GitHub's",
+	switch r.providerKind {
+	case gitprov.KindGitHub:
+	case gitprov.KindBitbucket:
+		return r.cloneContextReposBitbucket(ctx)
+	default:
+		return fmt.Errorf("this run's task names the read-only context repositories %s and this run's repository is on the %s provider: no read-only context repository is served on it",
 			strings.Join(r.spec.ContextRepos, ", "), r.providerKind)
 	}
 	src, err := r.serviceTokens(ctx)
@@ -131,6 +139,39 @@ func (r *run) cloneContextRepos(ctx context.Context) error {
 	plan, err := r.contextClonePlan(tokens)
 	if err != nil {
 		return err
+	}
+	return r.cloneContexts(ctx, plan)
+}
+
+// cloneContextReposBitbucket clones a Bitbucket run's context repositories
+// through this execution's loopback forwarder, the way the run's own repository
+// is reached (bitbucket-context-design.md): the job holds no token, the
+// credentials service attaches one upstream and its rules keep the repository
+// read-only. The remote stays the bitbucket.org URL and the insteadOf rewrite
+// of the git environment (credentialVars) lands it on the forwarder, so no
+// credential and no port is written into the checkout's configuration. A run
+// with no forwarder is refused rather than cloned from bitbucket.org, where it
+// would hold no credential at all or the job's own.
+func (r *run) cloneContextReposBitbucket(ctx context.Context) error {
+	if r.forward == nil || r.credURL == "" {
+		return fmt.Errorf("this run's task names the read-only context repositories %s on the %s provider and this run has no credential proxy to read them through: the run reads none of them",
+			strings.Join(r.spec.ContextRepos, ", "), r.providerKind)
+	}
+	vars, err := r.credentialVars(gitprov.GitAuth{})
+	if err != nil {
+		return fmt.Errorf("building the git environment of the read-only context repositories: %w", err)
+	}
+	entries, err := r.contextEntries()
+	if err != nil {
+		return err
+	}
+	plan := make([]contextClone, 0, len(entries))
+	for _, e := range entries {
+		url, err := repourl.CloneURL(gitprov.KindBitbucket, e.repo, "")
+		if err != nil {
+			return fmt.Errorf("the clone URL of the read-only context repository %s: %w", e.repo, err)
+		}
+		plan = append(plan, contextClone{repo: e.repo, sha: e.sha, url: url, vars: vars})
 	}
 	return r.cloneContexts(ctx, plan)
 }
@@ -193,7 +234,10 @@ func (r *run) contextClonePlan(tokens []github.ContextToken) ([]contextClone, er
 func (r *run) cloneContexts(ctx context.Context, plan []contextClone) error {
 	for _, c := range plan {
 		dir := ContextRepoDir(r.d.WorkDir, c.repo)
-		vars, err := contextCloneVars(c)
+		vars, err := c.vars, error(nil)
+		if vars == nil {
+			vars, err = contextCloneVars(c)
+		}
 		if err != nil {
 			return fmt.Errorf("building the credentials of the read-only context repository %s: %w", c.repo, err)
 		}
