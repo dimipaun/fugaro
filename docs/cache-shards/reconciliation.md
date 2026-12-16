@@ -81,7 +81,7 @@ None.
 
 ## Open items
 
-- Confirm the one exception to cache-fallback-warm D3975 in R8: an entry whose lazy `warm` the guard skipped is still written at the end of the run.
+- None. The one exception to cache-fallback-warm D3975 in R8 (an entry whose lazy `warm` the guard skipped is still written at the end of the run) was confirmed by the owner on 2026-12-15, as recommended: it stands, as D4305 says.
 
 ## UNVERIFIED
 
