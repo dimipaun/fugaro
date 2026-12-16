@@ -193,6 +193,17 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 		b := commandBase(base, s.BaseSHA)
 		recBase = &b
 	}
+	if o.BeforeShards != nil {
+		var names []string
+		for _, p := range plans {
+			if p.ran {
+				names = append(names, p.shard.Name)
+			}
+		}
+		if len(names) > 0 {
+			o.BeforeShards(ctx, names)
+		}
+	}
 	return executeShards(ctx, o, s, now, env, sha, clean, scope, *recBase, commandBase(base, s.BaseSHA), selection, prev, retried, plans)
 }
 
