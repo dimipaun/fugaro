@@ -30,5 +30,8 @@ func TestDocsContextRefIsNamed(t *testing.T) {
 		if h := run.Flags().Lookup("context").Usage; !strings.Contains(h, "owner/name@ref") {
 			t.Errorf("the --context help does not name @ref: %q", h)
 		}
+		if h := run.Flags().Lookup("context").Usage; strings.Contains(h, "Bitbucket") {
+			t.Errorf("the --context help still mentions Bitbucket, which is no longer refused: %q", h)
+		}
 	}
 }
