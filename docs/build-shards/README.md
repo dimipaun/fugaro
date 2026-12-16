@@ -7,8 +7,8 @@ Owner: Dimi Paun. `spec.md` was written by the agent in session on 2026-12-15 fr
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as first written |
-| [reconciliation.md](reconciliation.md) | Findings F1–F20, resolutions R1–R9, decisions D4310–D4317 with the owner's answers; wins over the spec |
-| [implementation-plan.md](implementation-plan.md) | 13 tasks in five levels; nothing approved |
+| [reconciliation.md](reconciliation.md) | Findings F1–F23, resolutions R1–R9, decisions D4310–D4317 with the owner's answers; wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | 14 tasks in five levels; nothing approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
 Builds on [docs/test-shards](../test-shards/README.md), whose shard shape and selection it reuses.

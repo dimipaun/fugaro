@@ -132,9 +132,7 @@
         "paths": [
           "internal/verify/shards.go",
           "internal/verify/verify.go",
-          "internal/verify/build_shards_test.go",
-          "internal/cli/verify.go",
-          "website/content/cli-reference.md"
+          "internal/verify/build_shards_test.go"
         ]
       }
     },
@@ -218,6 +216,23 @@
           "scripts/live-checks/check-1280-build-shards_test.sh",
           "scripts/live_checks_test.go",
           "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "T14",
+      "title": "help and the result schema",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/verify.go",
+          "internal/cli/run.go",
+          "schemas/result.schema.json",
+          "website/content/cli-reference.md"
         ]
       }
     }
@@ -322,6 +337,26 @@
       "task": "T13",
       "needs": "T9",
       "reason": "kept: behaviour; the script asserts the runner's build shards live"
+    },
+    {
+      "task": "T4",
+      "needs": "T7",
+      "reason": "kept: order; the schema accepts build shards only once the decoder does"
+    },
+    {
+      "task": "T12",
+      "needs": "T7",
+      "reason": "kept: behaviour it documents (the shape)"
+    },
+    {
+      "task": "T12",
+      "needs": "T9",
+      "reason": "kept: behaviour it documents (the gate runs every shard)"
+    },
+    {
+      "task": "T14",
+      "needs": "T8",
+      "reason": "kept: behaviour the help states"
     }
   ],
   "decoupling": [],
