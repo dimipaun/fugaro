@@ -275,6 +275,8 @@ func TestFugaroSchemaCacheEntry(t *testing.T) {
 		{"rollover none", ", rollover: none", true},
 		{"warm", ", warm: \"make deps\"", true},
 		{"warm empty", ", warm: \"\"", true},
+		{"warm list", ", warm: [\"make deps\"]", true},
+		{"warm list empty item", ", warm: [\"\"]", false},
 		{"both", ", rollover: week, warm: \"make deps\"", true},
 		{"rollover daily", ", rollover: daily", false},
 		{"rollover year", ", rollover: year", false},

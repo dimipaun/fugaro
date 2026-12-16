@@ -816,7 +816,7 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 		warms := map[string][]string{}
 		for _, c := range p.Cache {
 			l := fmt.Sprintf("cache%q.warm", c.Key)
-			warms[l] = append(warms[l], c.Warm)
+			warms[l] = append(warms[l], string(c.Warm))
 		}
 		for l, w := range warms {
 			slices.Sort(w)

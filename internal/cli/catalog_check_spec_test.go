@@ -346,54 +346,21 @@ image_catalog:
       source: { kind: dockerfile, repo: acme/app, path: .fugaro/tools.Dockerfile }
 `
 
-// TestCatalogResubmitterSubmitsAsTheIdentity: a rebuild `fugaro update` submits
-// is the job's own request (R1, B2) — the project's build identity (B6), the
-// installation's credentials service as the one place the clone step asks for
-// the git credential (IS8, D3330), the definition the runs bucket holds pinned
-// by generation and sha256, and the commit the entry's record names.
-//
-// Nothing on the path opens a checkout or reads a repository: the record is
-// read at the project-wide key A1 writes (builds/catalog/<entry>/image.json),
-// with no legacy record beside it, and the provider a checkout would be opened
-// through fails this test if it is asked for at all.
-func TestCatalogResubmitterSubmitsAsTheIdentity(t *testing.T) {
-	lc, err := localcfg.Parse([]byte(catalogResubmitLocal))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cat := lc.ImageCatalogEffective(nil)
-	if cat == nil || len(cat.Entries) != 1 {
-		t.Fatalf("the local config's catalog = %+v", cat)
-	}
-	entry := cat.Entries[0]
-
-	fb, gcs := gcpfake.NewBuild(t), gcpfake.NewGCS(t)
-	oldBucket, oldEndpoints, oldProvider := openRecordBucket, checkEndpoints, openCatalogProvider
-	t.Cleanup(func() { openRecordBucket, checkEndpoints, openCatalogProvider = oldBucket, oldEndpoints, oldProvider })
-	openRecordBucket = func(_ context.Context, url string) (*blobx.Bucket, error) {
-		if url != lc.RecordBucketURL() {
-			t.Errorf("the resubmitter opened %s, want the runs bucket %s", url, lc.RecordBucketURL())
-		}
-		return gcs.Bucket(t, catalogBuildBucket), nil
-	}
-	checkEndpoints = gcp.Endpoints{CloudBuild: fb.URL + "/", NoAuth: true}
-	openCatalogProvider = func([]string, func(string)) (string, gitprov.Opener, error) {
-		t.Error("the resubmitter opened a repository: a rebuild reads the definition and the record from the runs bucket and nothing else")
-		return "", nil, errors.New("no repository")
-	}
-
-	// The definition the manual build copied, and the record that build left —
-	// at the project-wide key A1 reads first, with nothing under the legacy one.
+// putResubmitRecord writes what a rebuild of entry reads from the runs bucket:
+// the definition the manual build copied, and the record that build left — at
+// the project-wide key A1 reads first, with nothing under the legacy one.
+func putResubmitRecord(t *testing.T, gcs *gcpfake.GCS, entry config.Entry) (gen int64, sum [32]byte) {
+	t.Helper()
 	defKey, err := config.CatalogDockerfileKey(entry.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	gcs.Put(catalogBuildBucket, defKey, []byte(catalogCheckAppDef))
-	_, gen, err := gcs.Bucket(t, catalogBuildBucket).Read(context.Background(), defKey)
+	_, gen, err = gcs.Bucket(t, catalogBuildBucket).Read(context.Background(), defKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte(catalogCheckAppDef))
+	sum = sha256.Sum256([]byte(catalogCheckAppDef))
 	recKey, err := gcp.CatalogRecordKey(entry.Name)
 	if err != nil {
 		t.Fatal(err)
@@ -409,7 +376,57 @@ func TestCatalogResubmitterSubmitsAsTheIdentity(t *testing.T) {
 	}
 	gcs.Put(catalogBuildBucket, recKey, rec)
 
-	id, err := newCatalogResubmitter(lc, cat).Resubmit(context.Background(), entry)
+	return gen, sum
+}
+
+// seedCatalogResubmit is the world a resubmit reads: the local config, its
+// one entry, the Cloud Build fake, and the runs bucket holding the entry's
+// copied definition and the record its last build wrote.
+func seedCatalogResubmit(t *testing.T, local string) (lc *localcfg.Config, cat *config.Catalog, entry config.Entry, fb *gcpfake.Build, gcs *gcpfake.GCS, gen int64, sum [32]byte) {
+	t.Helper()
+	var err error
+	lc, err = localcfg.Parse([]byte(local))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat = lc.ImageCatalogEffective(nil)
+	if cat == nil || len(cat.Entries) != 1 {
+		t.Fatalf("the local config's catalog = %+v", cat)
+	}
+	entry = cat.Entries[0]
+
+	fb, gcs = gcpfake.NewBuild(t), gcpfake.NewGCS(t)
+	oldBucket, oldEndpoints, oldProvider := openRecordBucket, checkEndpoints, openCatalogProvider
+	t.Cleanup(func() { openRecordBucket, checkEndpoints, openCatalogProvider = oldBucket, oldEndpoints, oldProvider })
+	openRecordBucket = func(_ context.Context, url string) (*blobx.Bucket, error) {
+		if url != lc.RecordBucketURL() {
+			t.Errorf("the resubmitter opened %s, want the runs bucket %s", url, lc.RecordBucketURL())
+		}
+		return gcs.Bucket(t, catalogBuildBucket), nil
+	}
+	checkEndpoints = gcp.Endpoints{CloudBuild: fb.URL + "/", NoAuth: true}
+	openCatalogProvider = func([]string, func(string)) (string, gitprov.Opener, error) {
+		t.Error("the resubmitter opened a repository: a rebuild reads the definition and the record from the runs bucket and nothing else")
+		return "", nil, errors.New("no repository")
+	}
+
+	gen, sum = putResubmitRecord(t, gcs, entry)
+	return
+}
+
+// TestCatalogResubmitterSubmitsAsTheIdentity: a rebuild `fugaro update` submits
+// is the job's own request (R1, B2) — the project's build identity (B6), the
+// installation's credentials service as the one place the clone step asks for
+// the git credential (IS8, D3330), the definition the runs bucket holds pinned
+// by generation and sha256, and the commit the entry's record names.
+//
+// Nothing on the path opens a checkout or reads a repository: the record is
+// read at the project-wide key A1 writes (builds/catalog/<entry>/image.json),
+// with no legacy record beside it, and the provider a checkout would be opened
+// through fails this test if it is asked for at all.
+func TestCatalogResubmitterSubmitsAsTheIdentity(t *testing.T) {
+	lc, cat, entry, fb, _, gen, sum := seedCatalogResubmit(t, catalogResubmitLocal)
+	id, _, err := newCatalogResubmitter(lc, cat).Resubmit(context.Background(), entry)
 	if err != nil {
 		t.Fatalf("Resubmit: %v", err)
 	}
@@ -798,5 +815,45 @@ func TestTheInstallationTakesTheReportsJobSettingFromThePublishedLayer(t *testin
 				t.Errorf("the catalog check comes back paused %v, want %v: the two keys are one object, and one read answers for both", got.CatalogCheck.Paused, tc.check)
 			}
 		})
+	}
+}
+
+const catalogResubmitStagedCommit = "89abcdef0123456789abcdef0123456789abcdef"
+
+// TestCatalogResubmitNamesItsCommit: Resubmit answers the source it pinned, the
+// commit the entry's record names.
+func TestCatalogResubmitNamesItsCommit(t *testing.T) {
+	lc, cat, entry, _, _, _, _ := seedCatalogResubmit(t, catalogResubmitLocal)
+	_, src, err := newCatalogResubmitter(lc, cat).Resubmit(context.Background(), entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := catalogBuildSource{Entry: "tools", Repo: "acme/app", Commit: catalogCheckCommit, Why: catalogWhyLastBuild}
+	if src != want {
+		t.Fatalf("source = %+v, want %+v", src, want)
+	}
+}
+
+// TestCatalogResubmitContextNamesTheStagedCommit: an entry with a context is
+// pinned to the commit the copy staged, not the record's.
+func TestCatalogResubmitContextNamesTheStagedCommit(t *testing.T) {
+	local := strings.Replace(catalogResubmitLocal, "path: .fugaro/tools.Dockerfile }", "path: .fugaro/tools.Dockerfile, branch: dev, context: . }", 1)
+	lc, cat, entry, _, gcs, _, _ := seedCatalogResubmit(t, local)
+	hashKey, err := config.CatalogContextHashKey(entry.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commitKey, err := config.CatalogContextCommitKey(entry.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcs.Put(catalogBuildBucket, hashKey, []byte(strings.Repeat("7", 64)))
+	gcs.Put(catalogBuildBucket, commitKey, []byte(catalogResubmitStagedCommit))
+	_, src, err := newCatalogResubmitter(lc, cat).Resubmit(context.Background(), entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.Commit != catalogResubmitStagedCommit || src.Branch != "dev" || src.Why != catalogWhyLastBuild {
+		t.Fatalf("source = %+v, want the staged commit on branch dev", src)
 	}
 }

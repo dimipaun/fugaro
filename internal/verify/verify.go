@@ -398,6 +398,9 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	if err := validatePick(o, s); err != nil {
 		return Record{}, err
 	}
+	if err := validateBuild(o, s); err != nil {
+		return Record{}, err
+	}
 	if o.Kind == KindTest && len(s.Shards) > 0 {
 		return runSharded(ctx, o, s, repo, now, env, sha, clean)
 	}
@@ -953,4 +956,13 @@ func (o Options) records() ([]Record, error) {
 		return o.Held, nil
 	}
 	return Records(o.StateDir)
+}
+
+// validateBuild refuses a build verify of a workflow with no build: sh -c ""
+// exits 0 and would record a bogus pass.
+func validateBuild(o Options, s Settings) error {
+	if o.Kind == KindBuild && strings.TrimSpace(s.Build) == "" {
+		return errors.New("this repository does not configure commands.build")
+	}
+	return nil
 }

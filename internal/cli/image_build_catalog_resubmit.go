@@ -76,10 +76,11 @@ func runCatalogResubmit(cmd *cobra.Command, name string, o imageBuildOptions) er
 	if err != nil {
 		return err
 	}
-	id, err := newCatalogResubmitter(lc, cat).Resubmit(ctx, e)
+	id, src, err := newCatalogResubmitter(lc, cat).Resubmit(ctx, e)
 	if err != nil {
 		return userErr("%v", err)
 	}
+	fmt.Fprintln(cmd.OutOrStdout(), src.Line())
 	if o.submitted != nil {
 		o.submitted(id)
 	}

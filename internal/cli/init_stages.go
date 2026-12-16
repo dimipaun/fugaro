@@ -76,8 +76,12 @@ type initEngine struct {
 	// and the two stages it asks about (init_review.go).
 	previewed []initflow.StageResult
 	images    *imagesStage
-	repo      *repositoryStage
-	policy    *policyMigrateStage
+	// catalogBuiltAt is the commit each context-free Dockerfile entry's last
+	// build recorded, read by the update's catalog guard, so the rebuilt line
+	// can name what the rebuild builds.
+	catalogBuiltAt map[string]string
+	repo           *repositoryStage
+	policy         *policyMigrateStage
 
 	// The lift stage, which names what each repository of the project still
 	// writes that release B refuses and writes nothing of its own
@@ -1677,7 +1681,9 @@ func (e *initEngine) writeCarriedCredentials(ctx context.Context, doc []byte) ([
 	// intake is not written keeps the one it has, and an installation that has
 	// none is up to date about everything else.
 	if withIntake, err := e.carriedIntake(ctx, next); err != nil {
-		fmt.Fprintf(e.r.w, "the secrets intake is not deployed: %v\n", err)
+		if err := e.notDeployed("the secrets intake", e.intakeDeployedHere(), err.Error()); err != nil {
+			return nil, err
+		}
 	} else {
 		next = withIntake
 	}
@@ -2313,8 +2319,7 @@ func (e *initEngine) ensureIntakeBlock(ctx context.Context) error {
 	}
 	pinned, err := e.credentialsResolve(ctx)
 	if err != nil {
-		fmt.Fprintf(e.r.w, "the secrets intake is not deployed: %v\n", err)
-		return nil
+		return e.notDeployed("the secrets intake", e.intakeDeployedHere(), err.Error())
 	}
 	next := base
 	if have {
@@ -2349,6 +2354,30 @@ func (e *initEngine) intakeBlock(image string) infra.IntakeSpec {
 		spec.URL = e.lc.Intake.URL
 	}
 	return spec
+}
+
+// credentialsDeployedHere and intakeDeployedHere are what this machine's own
+// config says it deployed (a claim-deploy time; the intake's address): the
+// shared config alone carries the credentials address to a machine that never
+// deployed it, and that machine's fixtures and first runs keep going.
+func (e *initEngine) credentialsDeployedHere() bool {
+	return e.credentialsServiceRecorded() && e.lc.CredentialsService.RepoClaimDeployedAt != ""
+}
+
+func (e *initEngine) intakeDeployedHere() bool { return e.lc != nil && e.lc.Intake != nil }
+
+// notDeployed says why a service block was not written. When this machine's
+// config records the service as deployed, the run stops: tfvars with no block
+// plan the live service, its bundle, mailbox key and pairing key away.
+func (e *initEngine) notDeployed(what string, deployed bool, cause string) error {
+	if !deployed {
+		fmt.Fprintf(e.r.w, "%s is not deployed: %s\n", what, cause)
+		return nil
+	}
+	if strings.Contains(cause, "cosign is not installed") {
+		cause = "cosign is not installed (brew install cosign)"
+	}
+	return userErr("cannot update %s: %s; nothing was changed", what, oneLineCLI(cause))
 }
 
 // deployCredentialsService writes the block an installation that has none gets:
@@ -2389,8 +2418,7 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// exactly the one this run must not replace the image of.
 	if e.credentialsServiceRecorded() {
 		if why := e.credentialsClaimHeld(ctx); why != "" {
-			fmt.Fprintf(e.r.w, "the credentials service is not deployed: %s\n", why)
-			return nil
+			return e.notDeployed("the credentials service", e.credentialsDeployedHere(), why)
 		}
 	}
 	// The installation's own facts, and before the resolve: an
@@ -2398,8 +2426,7 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// on its behalf. This is the same question infra.Credentials asks with its
 	// own image in hand (CredentialsInstallationFacts), so the two agree.
 	if err := infra.CredentialsInstallationFacts(e.lc); err != nil {
-		fmt.Fprintf(e.r.w, "the credentials service is not deployed: %v\n", err)
-		return nil
+		return e.notDeployed("the credentials service", e.credentialsDeployedHere(), err.Error())
 	}
 	// The run's one resolve (credentialsResolve, memoized) and not a second
 	// read of the same question: the intake's block was written off it a moment
@@ -2408,8 +2435,7 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// an answer this run already has.
 	pinned, err := e.credentialsResolve(ctx)
 	if err != nil {
-		fmt.Fprintf(e.r.w, "the credentials service is not deployed: %v\n", err)
-		return nil
+		return e.notDeployed("the credentials service", e.credentialsDeployedHere(), err.Error())
 	}
 	// The installation this run is turning into one that HAS the service, which
 	// the local config does not say yet: it records the block from this run's
@@ -2425,8 +2451,7 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// database call (see its own doc comment).
 	svc, err := infra.Credentials(optedIn, pinned, nil)
 	if err != nil {
-		fmt.Fprintf(e.r.w, "the credentials service is not deployed: %v\n", err)
-		return nil
+		return e.notDeployed("the credentials service", e.credentialsDeployedHere(), err.Error())
 	}
 	// The address a previous run recorded, when this machine's config carries
 	// one: a second machine of one installation holds no tfvars for the service
