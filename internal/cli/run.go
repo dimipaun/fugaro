@@ -630,7 +630,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.rigor, "mode", "", "the rigor mode to ask for: "+rigor.RigorList()+"; it is the narrowest rank of the mode's order, so it settles the mode the run resolves from its configuration (rigor.default, rigor.areas, the project layer) whether it asks for more or for less, and only a floor, outside every layer, holds it back; hotfix is the mode the request takes whole and needs no opt-in anywhere — a first run, a follow-up and a launch from a coding agent's session alike; a follow-up (--pr) keeps the mode the PR's runs recorded and may only raise it; without it a first run resolves from those layers alone, and a follow-up from those and the mode it keeps")
 	f.BoolVar(&o.promoteFlag, "promote", false, "raise the area named as this launch's one argument to the mode given with --mode, instead of running a task of your own: the run reads that area's backlog items and its code, works at the mode asked for, and closes the items it pays down (the ones whose code its own diff changes, and no others). The area is a rule this repository's own fugaro.yaml declares (rigor.areas), and its paths are the launch's declared paths, so --path is refused with it; a mode below the level the area already resolves to is refused, and equal is allowed; hotfix is never a target. Needs --mode and a checkout of the repository in the working directory")
 	f.StringArrayVar(&o.paths, "path", nil, "declare a path this run will touch, matched against the rigor.areas rules in effect (the repository's, and the project layer's beside them): repeatable; a run that declares none matches no area rule")
-	f.StringArrayVar(&o.contextRepos, "context", nil, "a repository this run reads and never writes, as owner/name or owner/name@ref (a branch or tag, pinned to the commit it names at launch): repeatable, at most "+fmt.Sprint(task.MaxContextRepos)+", each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository")
+	f.StringArrayVar(&o.contextRepos, "context", nil, "a repository this run reads and never writes, as owner/name or owner/name@ref (a branch or tag, pinned to the commit it names at launch): repeatable, at most "+fmt.Sprint(task.MaxContextRepos)+", each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the credentials service serves the read: on GitHub it needs the App installed on the repository. Refused where the installation's credentials service does not serve the repository")
 	f.StringVar(&o.tier, "tier", "", "the expectation tier to dispatch this run at: "+tier.List()+". It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all")
 	f.StringVar(&o.engine, "engine", "", "start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models and is beaten only by a grade. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given")
 	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
@@ -2396,7 +2396,8 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	// every repository named, since that installation is where the read-only
 	// token's repositories come from, and a person has to hear about it rather
 	// than discover it when a run ends.
-	if n := len(spec.ContextRepos); n > 0 {
+	// The App is GitHub's: a Bitbucket run reads through the proxy and has none.
+	if pk, _ := runner.ProviderForSlug(slug, spec.Repo); len(spec.ContextRepos) > 0 && pk == gitprov.KindGitHub {
 		fmt.Fprintf(warn, "warning: this run reads the read-only context repositories %s with a read-only token the installation's credentials service mints for them, and that mint is scoped to what the installation's GitHub App covers: install the App on each of them, or the run has no read-only token for that one and ends at bootstrap\n",
 			strings.Join(contextBareNames(spec.ContextRepos), ", "))
 	}
@@ -4144,14 +4145,10 @@ func printRecipeNote(warn io.Writer, rr *resolvedRecipe, explicit bool) {
 // before the mint and before any write, so a launch it refuses leaves no task,
 // no token and no execution behind.
 //
-// Both refusals answer the same question — could the run this launch starts
-// read the repositories at all — and both answers are no until the read-only
-// token (plan task C5b) and the runner's own clone (C5c) ship:
+// The refusal answers one question: could the run this launch starts read the
+// repositories at all. A Bitbucket run reads them through the same proxy as its
+// own repository, so its answer is the same one (bitbucket-context-design.md):
 //
-//   - the repository must be GitHub's. The credentials service brokers a fetch
-//     against the run's own repository and its App installation (secrets-
-//     brokering D496), so a context repository can be read there only for a
-//     GitHub run; a Bitbucket run's would be a repository nothing could fetch.
 //   - the installation must have opted into the credentials service, and this
 //     repository with it, on the job *this launch* runs on: the address the
 //     launch hands the job is what makes the service reachable at all, and the
@@ -4177,17 +4174,6 @@ func contextReposRefusal(ctx context.Context, env *cloudEnv, slug string, spec *
 	if len(spec.ContextRepos) == 0 {
 		return nil
 	}
-	kind, ok := runner.ProviderForSlug(slug, spec.Repo)
-	if !ok {
-		// The slug and the repository disagree about the provider, which is
-		// the policy gate's refusal to word (launchPolicyGates): there is no
-		// kind here to judge, and no launch reaches this state.
-		return nil
-	}
-	if kind != gitprov.KindGitHub {
-		return userErr("--context needs a GitHub repository, and %s is on %s: the credentials service brokers a fetch against the run's own repository and its installation (secrets-brokering D496), a path that serves GitHub alone, so a %s run could not read the repositories it was launched with. Drop --context, or run the task in the repository whose files it needs",
-			spec.Repo, kind, kind)
-	}
 	// The job this launch runs on, decided by the function the launch itself
 	// decides it with (project_job.go's launchProjectJobFor): a shared project
 	// job is handed the service's address on its PROFILE's switch and not on
@@ -4212,15 +4198,12 @@ func contextReposRefusal(ctx context.Context, env *cloudEnv, slug string, spec *
 	}
 	if len(credentialsServiceLaunchEnv(env.lc, jobProfile, spec.Repo, env.policyMode(ctx), false)) == 0 {
 		if jobName != "" {
-			// The shared job's refusal answers the two things that can leave
-			// such a job without an address now that its profile's own answer is
-			// the whole of it (D3768): an installation that carries no service,
-			// and a profile this config does not declare or that serves no
-			// repository of the switch.
-			return userErr("--context needs the credentials service's address on %s, the shared job of profile %s, and this launch gets none: run '%s update'",
-				pluginwire.Printable(jobName), pluginwire.Printable(jobProfile), selfCommand())
+			// Its profile's own answer is the whole of it (D3768): no service on
+			// the installation, or a profile this config does not declare.
+			return userErr("--context needs the credentials service's address on %s, and this launch gets none: run '%s update'",
+				pluginwire.Printable(jobName), selfCommand())
 		}
-		return userErr("--context needs the credentials service's address on this repository's job, and this installation has none: run '%s update'",
+		return userErr("--context needs the credentials service, and this installation has none: run '%s update'",
 			selfCommand())
 	}
 	return nil

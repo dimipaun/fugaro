@@ -127,8 +127,8 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 		// and it is refused before the task is written and before the claim
 		// that would carry the repository is minted.
 		if len(spec.ContextRepos) > 0 {
-			return userErr("--context needs the project's published policy: no policy is published for this project, so no allow_repos admits %s, and a run may not read a repository the project's own list does not name. Run '%s project policy publish' to publish this machine's list, and '%s project repos add github/<owner>/<name>' where it does not carry one — or drop --context",
-				strings.Join(contextBareNames(spec.ContextRepos), ", "), selfCommand(), selfCommand())
+			return userErr("--context needs a published policy that admits %s: run '%s project policy publish', then '%s project repos add %s/<owner>/<name>'",
+				strings.Join(contextBareNames(spec.ContextRepos), ", "), selfCommand(), selfCommand(), kind)
 		}
 		// No policy published here (no marker, or a marker and no node): there
 		// is no allow-list to check, and reading this as an empty one would
@@ -164,7 +164,7 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 			return err
 		}
 		if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
-			return userErr("--context %s: %s. The launch stops before any execution exists", repo, projectpolicy.NotAdmitted(p.AllowRepos, canonical))
+			return userErr("--context %s: allow_repos does not admit it: run 'fugaro project repos add %s'", repo, canonical)
 		}
 	}
 	return nil
