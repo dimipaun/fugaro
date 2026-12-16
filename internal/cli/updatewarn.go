@@ -105,7 +105,7 @@ var stderrIsTerminal = realTerminal
 // /dev/null, not any other character device masquerading as one to
 // isTTY's cruder check).
 func realTerminal(w io.Writer) bool {
-	f, ok := w.(*os.File)
+	f, ok := outputFile(w)
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 

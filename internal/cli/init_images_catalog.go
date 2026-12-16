@@ -918,7 +918,11 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 			byOther = append(byOther, pluginwire.Printable(eager[i].entry.Name))
 			continue
 		}
-		built = append(built, pluginwire.Printable(eager[i].entry.Name))
+		name := pluginwire.Printable(eager[i].entry.Name)
+		if sha := s.e.catalogBuiltAt[eager[i].entry.Name]; sha != "" {
+			name += "@" + shortGitHead(sha)
+		}
+		built = append(built, name)
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, byOther)...)
 	if len(refusedNightly) > 0 {

@@ -80,7 +80,7 @@ func (r *run) warmEntry(ctx, bound, save context.Context, s cacheSlot) {
 	tail := logtail.New(logtail.DefaultLines, logtail.DefaultLineBytes)
 	out := agent.NewRedactor(tail, r.secretList())
 	code, runErr := warmRun(cctx, procgroup.Cmd{
-		Name: "sh", Args: []string{"-c", s.entry.Warm}, Fence: r.miseFence(), Dir: r.d.WorkDir,
+		Name: "sh", Args: []string{"-c", string(s.entry.Warm)}, Fence: r.miseFence(), Dir: r.d.WorkDir,
 		Env: provisionEnv(r.env, ""), Stdout: out, Stderr: out,
 	})
 	out.Flush()

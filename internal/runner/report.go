@@ -349,7 +349,11 @@ func verifyShardsLine(rec *runstore.Record) string {
 		if summary == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "**Shards** on `%s`: %s\n", inlineText(shortSHA(v.HeadSHA)), summary)
+		label := "Shards"
+		if v.Kind == verify.KindBuild {
+			label = "Build shards"
+		}
+		fmt.Fprintf(&b, "**%s** on `%s`: %s\n", label, inlineText(shortSHA(v.HeadSHA)), summary)
 		if !envDone {
 			if env := ShardEnvText(v, inlineText); env != "" {
 				fmt.Fprintf(&b, "**Shard env:** %s\n", env)
