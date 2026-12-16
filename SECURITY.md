@@ -270,6 +270,7 @@ The CLI, the coordinator, the orchestrator and a run's own git traffic ask the c
 - **The orchestrator reads git through the service.** On GitHub it uses the coordinator's read set (pull requests and metadata read); on Bitbucket the person proxy's `pr_read` call and nothing else.
 - **`fugaro update` mints the operator's identity through the service** for its job-image step, never from an exported key, and the forge API root is fenced against the environment. The git copy step below is skipped in an agent session.
 - **`fugaro doctor` asks the service.** The service's check route gives the Bitbucket token verdict, and doctor shows the service's own reason. The service cannot tell Bitbucket being down from a refused token: both are one fail-closed message.
+- **The check route also lists a Bitbucket workspace.** With the installation's token it returns every project's key and UUID, the repositories `allow_repos` admits, and a count of the rest, never a value. It refuses a workspace no `allow_repos` entry names, and answers six listings an hour.
 - **`fugaro update` copies the git values into the bundle.** It copies the project's `bitbucket-token` and `github-app-key`, and a repository's own Bitbucket token as a typed `bitbucket-token--<name>` with its record, published by the same update. A value the bundle already holds always wins. A copied key or token is read by kind, so a call refused for want of it is served after the copy.
 
 **Known limits.**

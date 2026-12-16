@@ -720,6 +720,8 @@ type Server struct {
 	configMirrors *mergeMintRate
 	// personChecks is the token check's limit, in this process's memory (G3, D3902).
 	personChecks *personCheckRate
+	// bitbucketLists is the workspace listing's own limit (repos-add-bulk R4).
+	bitbucketLists *personCheckRate
 	// settleMints is the settle mint's per-repository limit, in memory as mergeMints is (G10b).
 	settleMints *mergeMintRate
 	// labels is the label route's own state (F22, D2439): the installation
@@ -885,7 +887,7 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), configMirrors: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
+	s := &Server{cfg: cfg, log: cfg.Log, now: cfg.Now, audit: audit, slips: newSlipCache(), markers: newMarkerCache(), mergeMints: newMergeMintRate(cfg.Now), personActs: newMergeMintRate(cfg.Now), configMirrors: newMergeMintRate(cfg.Now), personChecks: &personCheckRate{now: cfg.Now}, bitbucketLists: &personCheckRate{now: cfg.Now}, settleMints: newMergeMintRate(cfg.Now), labels: newLabelState(cfg.Now), issues: newIssueState(cfg.Now)}
 	// The scope resolver (C1): the deployment's own, unless the configuration
 	// named one. An installation's is built from this same Config — the one
 	// database, the one table, the bundle — so that the front door and the

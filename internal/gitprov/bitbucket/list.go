@@ -35,6 +35,9 @@ const listPageSize = 100
 // command that never returns.
 const maxListPages = 20
 
+// ErrListTooLong is the listing refused at maxListPages.
+var ErrListTooLong = errors.New("bitbucket: the listing is past its page cap")
+
 // ListOptions configure ListRepositories.
 type ListOptions struct {
 	// Workspace is the workspace whose repositories are listed.
@@ -141,7 +144,7 @@ func walkRepositories(ctx context.Context, o ListOptions, each func(listedRepo))
 	path := "/repositories/" + url.PathEscape(o.Workspace) + "?" + q.Encode()
 	for pages := 0; path != ""; pages++ {
 		if pages == maxListPages {
-			return fmt.Errorf("listing the repositories of %s: more than %d pages", o.Workspace, maxListPages)
+			return fmt.Errorf("listing the repositories of %s: more than %d pages: %w", o.Workspace, maxListPages, ErrListTooLong)
 		}
 		var page struct {
 			Values []listedRepo `json:"values"`

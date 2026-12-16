@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -34,7 +35,15 @@ type checkFake struct {
 	perms map[string]string
 	// mintedToken is the installation token the mint answers with.
 	mintedToken string
+	// lists is what the workspace listing answers each bearer value; listStatus,
+	// when set, is its refusal, echoing the bearer; endless pages forever.
+	lists      map[string][]bbListed
+	listStatus int
+	endless    bool
 }
+
+// bbListed is one repository of the fake workspace listing.
+type bbListed struct{ slug, key, uuid string }
 
 func (f *checkFake) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
@@ -42,6 +51,7 @@ func (f *checkFake) serve(w http.ResponseWriter, r *http.Request) {
 	f.seen = append(f.seen, r.Method+" "+host+r.URL.Path)
 	f.auths = append(f.auths, r.Header.Get("Authorization"))
 	userStatus, perms, minted := f.userStatus, f.perms, f.mintedToken
+	lists, listStatus, endless := f.lists, f.listStatus, f.endless
 	f.mu.Unlock()
 	js := func(status int, v any) {
 		raw, _ := json.Marshal(v)
@@ -64,6 +74,22 @@ func (f *checkFake) serve(w http.ResponseWriter, r *http.Request) {
 		js(200, map[string]any{"id": 11, "permissions": perms})
 	case host == "api.bitbucket.org" && r.URL.Path == "/2.0/user":
 		js(userStatus, map[string]any{})
+	case host == "api.bitbucket.org" && r.URL.Path == "/2.0/repositories/"+testWorkspace:
+		bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if listStatus != 0 {
+			js(listStatus, map[string]any{"error": map[string]any{"message": "refused " + bearer}})
+			return
+		}
+		var values []map[string]any
+		for _, l := range lists[bearer] {
+			values = append(values, map[string]any{"slug": l.slug, "full_name": testWorkspace + "/" + l.slug,
+				"project": map[string]any{"key": l.key, "uuid": l.uuid}})
+		}
+		page := map[string]any{"values": values}
+		if endless {
+			page["next"] = "https://api.bitbucket.org/2.0/repositories/" + testWorkspace + "?page=n"
+		}
+		js(200, page)
 	case host == "api.bitbucket.org" && strings.HasSuffix(r.URL.Path, "/pullrequests"):
 		js(200, map[string]any{"values": []any{}})
 	case host == "api.bitbucket.org" && strings.HasPrefix(r.URL.Path, "/2.0/repositories/"):
@@ -334,5 +360,308 @@ func TestPersonCheckCrossClass(t *testing.T) {
 			t.Errorf("a person was served on %s: %s", path, body)
 		}
 		_, _ = io.Discard.Write(body)
+	}
+}
+
+// The workspace listing (repos-add-bulk T3). The workspace holds four
+// repositories in three projects; allow_repos admits app-* alone.
+var bbWorkspaceRepos = []bbListed{
+	{"app-one", "ONE", "{u1}"},
+	{"app-two", "TWO", "{u2}"},
+	{"secret-x", "TWO", "{u2}"},
+	{"vault", "ARC", "{u3}"},
+}
+
+// bbListSvc is personCheckSvc with typed tokens: each entry of tokens is a
+// token name and the project UUID it is scoped to, "" for a workspace token;
+// an empty name is the legacy token, its coverage the second field.
+// It answers the service, the fake, and each token's value by its key.
+func bbListSvc(t *testing.T, allow string, tokens ...[2]string) (*svc, *checkFake, map[string]string) {
+	t.Helper()
+	values := map[string]string{}
+	var entries []projectpolicy.BitbucketTokenNode
+	var bundle []byte
+	s, f, _ := personCheckSvc(t, func(s *svc, cfg *Config) {
+		bundle = mintBundleDoc(t)
+		legacy := ""
+		for _, tok := range tokens {
+			if tok[0] == "" {
+				values[config.BitbucketSecret] = fakeCred(t, "legacy")
+				bundle = append(bundle, []byte(config.BitbucketSecret+": "+values[config.BitbucketSecret]+"\n")...)
+				legacy = `, "bitbucket_token": {"allow_repos": ["` + tok[1] + `"], "proxy": true}`
+				continue
+			}
+			key := config.BitbucketTokenKey(tok[0])
+			values[key] = fakeCred(t, tok[0])
+			bundle = append(bundle, []byte(key+": "+values[key]+"\n")...)
+			e := projectpolicy.BitbucketTokenNode{Name: key, Type: "workspace", Coverage: []string{"bitbucket/" + testWorkspace + "/*"}}
+			if tok[1] != "" {
+				e.Type, e.ProjectUUID = "project", tok[1]
+			}
+			entries = append(entries, e)
+		}
+		raw, err := json.Marshal(projectpolicy.BitbucketTokens{Entries: entries})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := `{"version": 9, "budget": ` + testBudgetDoc + `,
+			"allow_repos": ["` + allow + `"],
+			"credentials": {"fallback": "auto"},
+			"bitbucket_tokens": ` + string(raw) + legacy + `}`
+		pol := &fakePolicy{shared: decodeTestPolicy(t, doc), sharedFound: true}
+		cfg.Policy, s.policy = pol, pol
+		s.src.docs = [][]byte{bundle}
+	})
+	return s, f, values
+}
+
+func bbListReq(ws string) creds.PersonCheckRequest {
+	return creds.PersonCheckRequest{Check: creds.PersonCheckBitbucketRepos, Workspace: ws}
+}
+
+var bbAdmitApps = "bitbucket/" + testWorkspace + "/app-*"
+
+// bbWantProjects is the answer for bbWorkspaceRepos under bbAdmitApps.
+func bbWantProjects() []creds.PersonCheckBitbucketProject {
+	return []creds.PersonCheckBitbucketProject{
+		{Key: "ARC", UUID: "{u3}"},
+		{Key: "ONE", UUID: "{u1}", Repositories: []string{"bitbucket/" + testWorkspace + "/app-one"}},
+		{Key: "TWO", UUID: "{u2}", Repositories: []string{"bitbucket/" + testWorkspace + "/app-two"}},
+	}
+}
+
+func TestPersonCheckListsABitbucketWorkspace(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"ws", ""})
+	key := config.BitbucketTokenKey("ws")
+	f.lists = map[string][]bbListed{values[key]: bbWorkspaceRepos}
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	ans := checkAnswer(t, resp, body)
+	if !reflect.DeepEqual(ans.BitbucketProjects, bbWantProjects()) || ans.NotAdmitted != 2 {
+		t.Errorf("the answer = %+v, %d not admitted", ans.BitbucketProjects, ans.NotAdmitted)
+	}
+	if ans.Repositories != nil || ans.Tokens != nil || ans.Installation != nil {
+		t.Errorf("the listing set another check's field: %+v", ans)
+	}
+	calls := f.calls()
+	if len(calls) != 1 || calls[0] != "GET api.bitbucket.org/2.0/repositories/"+testWorkspace || f.auths[0] != "Bearer "+values[key] {
+		t.Errorf("the service asked Bitbucket %v", calls)
+	}
+	line := s.onlyAuditLine(t)
+	for k, want := range map[string]string{
+		"caller": testPersonAccount, "purpose": PurposePersonCheck, "status": StatusOK,
+		"credential": key, "repository": testWorkspace,
+	} {
+		if got := auditField(line, k); got != want {
+			t.Errorf("the line's %s = %q, want %q", k, got, want)
+		}
+	}
+}
+
+// The legacy token lists a workspace its node block covers whole.
+func TestPersonCheckBitbucketListUsesTheLegacyToken(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"", "bitbucket/" + testWorkspace + "/*"})
+	f.lists = map[string][]bbListed{values[config.BitbucketSecret]: bbWorkspaceRepos}
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	if ans := checkAnswer(t, resp, body); !reflect.DeepEqual(ans.BitbucketProjects, bbWantProjects()) {
+		t.Errorf("the answer = %+v", ans.BitbucketProjects)
+	}
+	if got := auditField(s.onlyAuditLine(t), "credential"); got != config.BitbucketSecret {
+		t.Errorf("the line's credential = %q", got)
+	}
+	// A legacy token that covers one repository does not list the workspace.
+	s2, f2, _ := bbListSvc(t, bbAdmitApps, [2]string{"", "bitbucket/" + testWorkspace + "/app-one"})
+	resp, body = s2.personCheckCall(t, bbListReq(testWorkspace), s2.personToken(testPersonAccount))
+	proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "fugaro creds set")
+	if n := len(f2.calls()); n != 0 {
+		t.Errorf("Bitbucket was asked %d times", n)
+	}
+}
+
+func TestPersonCheckBitbucketListReturnsOnlyAdmitted(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"ws", ""})
+	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: bbWorkspaceRepos}
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	ans := checkAnswer(t, resp, body)
+	for _, hidden := range []string{"secret-x", "vault"} {
+		if strings.Contains(string(body), hidden) {
+			t.Errorf("the answer names %s, which allow_repos does not admit", hidden)
+		}
+	}
+	var arc bool
+	for _, p := range ans.BitbucketProjects {
+		arc = arc || (p.Key == "ARC" && p.UUID == "{u3}" && len(p.Repositories) == 0)
+	}
+	if !arc || ans.NotAdmitted != 2 {
+		t.Errorf("a project with nothing admitted is not answered with its key and UUID: %+v", ans)
+	}
+}
+
+func TestPersonCheckBitbucketListRefusesAnUnnamedWorkspace(t *testing.T) {
+	s, f, values := bbListSvc(t, "bitbucket/other-ws/*", [2]string{"ws", ""})
+	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: bbWorkspaceRepos}
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	proxyRefused(t, resp, body, StatusRequestRefused, ErrorRequestRefused, "allow_repos")
+	if n := len(f.calls()); n != 0 {
+		t.Errorf("Bitbucket was asked %d times for a workspace no entry names", n)
+	}
+	if got := auditField(s.onlyAuditLine(t), "status"); got != ErrorRequestRefused {
+		t.Errorf("the refusal's line status = %q", got)
+	}
+	// "*/ws/*" names it; with no token for it the refusal names the fix.
+	s2, f2, _ := bbListSvc(t, "*/"+testWorkspace+"/*")
+	resp, body = s2.personCheckCall(t, bbListReq(testWorkspace), s2.personToken(testPersonAccount))
+	proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "fugaro creds set")
+	if n := len(f2.calls()); n != 0 {
+		t.Errorf("Bitbucket was asked %d times with no token", n)
+	}
+	s2.onlyAuditLine(t)
+}
+
+func TestPersonCheckBitbucketListUnionsProjectTokens(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"p-one", "{u1}"}, [2]string{"p-two", "{u2}"}, [2]string{"p-arc", "{u3}"})
+	one, two, arc := values[config.BitbucketTokenKey("p-one")], values[config.BitbucketTokenKey("p-two")], values[config.BitbucketTokenKey("p-arc")]
+	f.lists = map[string][]bbListed{
+		one: bbWorkspaceRepos[:1],
+		two: bbWorkspaceRepos[1:3],
+		arc: append([]bbListed{bbWorkspaceRepos[0]}, bbWorkspaceRepos[3]),
+	}
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	ans := checkAnswer(t, resp, body)
+	if !reflect.DeepEqual(ans.BitbucketProjects, bbWantProjects()) || ans.NotAdmitted != 2 {
+		t.Errorf("the union = %+v, %d not admitted", ans.BitbucketProjects, ans.NotAdmitted)
+	}
+	if got := strings.Join(f.auths, " "); !strings.Contains(got, one) || !strings.Contains(got, two) || !strings.Contains(got, arc) {
+		t.Error("not every project token listed the workspace")
+	}
+	cred := auditField(s.onlyAuditLine(t), "credential")
+	for _, name := range []string{"p-one", "p-two", "p-arc"} {
+		if !strings.Contains(cred, config.BitbucketTokenKey(name)) {
+			t.Errorf("the line's credential %q does not name %s", cred, name)
+		}
+	}
+	// One token Bitbucket refuses fails the whole listing: no partial answer.
+	f.mu.Lock()
+	f.listStatus = http.StatusForbidden
+	f.mu.Unlock()
+	resp, body = s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "403")
+}
+
+func TestPersonCheckBitbucketListNeverCarriesTheToken(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"ws", ""})
+	value := values[config.BitbucketTokenKey("ws")]
+	f.lists = map[string][]bbListed{value: bbWorkspaceRepos}
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the check answered %d: %s", resp.StatusCode, body)
+	}
+	dec := json.NewDecoder(strings.NewReader(string(body)))
+	dec.DisallowUnknownFields()
+	var ans creds.PersonCheckAnswer
+	if err := dec.Decode(&ans); err != nil {
+		t.Errorf("the answer carries a field the wire does not have: %v", err)
+	}
+	// A refusal whose body echoes the token leaves it behind.
+	f.mu.Lock()
+	f.listStatus = http.StatusUnauthorized
+	f.mu.Unlock()
+	resp2, body2 := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	proxyRefused(t, resp2, body2, StatusUnavailable, ErrorStateUnavailable, "401")
+	for where, text := range map[string]string{"answer": string(body), "refusal": string(body2), "audit": s.audit.String(), "log": s.logs.String()} {
+		if strings.Contains(text, value) {
+			t.Errorf("the token's value is in the %s", where)
+		}
+	}
+}
+
+func TestPersonCheckBitbucketListRefusesPastThePageCap(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"ws", ""})
+	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: bbWorkspaceRepos}
+	f.endless = true
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "not truncated")
+	if strings.Contains(string(body), "app-one") {
+		t.Error("a listing past the cap was answered in part")
+	}
+}
+
+func TestPersonCheckBitbucketListHasItsOwnRate(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"ws", ""})
+	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: bbWorkspaceRepos}
+	tok := s.personToken(testPersonAccount)
+	// The token probes spend their own six and leave the listing's alone.
+	for i := 0; i < personCheckProbesPerHour; i++ {
+		resp, body := s.personCheckCall(t, creds.PersonCheckRequest{Check: creds.PersonCheckTokens}, tok)
+		checkAnswer(t, resp, body)
+	}
+	for i := 0; i < personCheckProbesPerHour; i++ {
+		resp, body := s.personCheckCall(t, bbListReq(testWorkspace), tok)
+		checkAnswer(t, resp, body)
+	}
+	before := len(f.calls())
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), tok)
+	proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "6 times an hour")
+	if n := len(f.calls()); n != before {
+		t.Errorf("a limited listing still made %d calls", n-before)
+	}
+	lines := s.auditLines(t)
+	if got := auditField(lines[len(lines)-1], "status"); got != ErrorStateUnavailable {
+		t.Errorf("the limited listing's line status = %q", got)
+	}
+}
+
+func TestPersonCheckBitbucketListRefusesOtherCallerClasses(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"ws", ""})
+	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: bbWorkspaceRepos}
+	for name, tok := range map[string]string{
+		"a run's job":           s.jobToken(),
+		"a build":               s.buildToken(),
+		"an orchestrator":       s.personToken(testOrchestratorAccount),
+		"a coordinator":         s.personToken(testCoordinatorAccount),
+		"a verifier":            s.personToken(testVerifierSA),
+		"a review job":          s.reviewJobToken(),
+		"an orchestrator's own": s.orchestratorToken(),
+	} {
+		resp, body := s.personCheckCall(t, bbListReq(testWorkspace), tok)
+		if resp.StatusCode != StatusUnverified {
+			t.Errorf("%s answered %d, want %d: %s", name, resp.StatusCode, StatusUnverified, body)
+		}
+	}
+	for _, h := range []string{HeaderRunIdentity, HeaderRunJob, HeaderBuild, HeaderPersonProxy} {
+		resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount), func(r *http.Request) { r.Header.Set(h, "x") })
+		proxyRefused(t, resp, body, StatusUnverified, ErrorUnverifiedRunIdentity, "run or build identity")
+	}
+	if n := len(f.calls()); n != 0 {
+		t.Errorf("a caller of another class reached Bitbucket %d times", n)
+	}
+	// A workspace service does not serve the route (R10).
+	ws := wsService(t, newWS2Scope(t, nil))
+	raw, err := json.Marshal(bbListReq(testWorkspace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, body := ws.callPerson(t, PersonCheckPath, string(raw), ws.personToken(testPersonAccount))
+	if resp.StatusCode != StatusUnverified {
+		t.Errorf("a workspace service answered the listing %d: %s", resp.StatusCode, body)
+	}
+}
+
+func TestPersonCheckBitbucketListRefusesANonSlugWorkspace(t *testing.T) {
+	s, f, values := bbListSvc(t, "*", [2]string{"ws", ""})
+	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: bbWorkspaceRepos}
+	tok := s.personToken(testPersonAccount)
+	for _, req := range []creds.PersonCheckRequest{
+		bbListReq(""), bbListReq(testWorkspace + "/app-one"), bbListReq(".."), bbListReq("a b"),
+		bbListReq("ws?x=1"), bbListReq("%2e%2e"),
+		{Check: creds.PersonCheckBitbucketRepos, Workspace: testWorkspace, Repository: testWorkspace + "/app-one"},
+		{Check: creds.PersonCheckBitbucketRepos, Workspace: testWorkspace, AppID: testAppID},
+		{Check: creds.PersonCheckTokens, Workspace: testWorkspace},
+		{Check: creds.PersonCheckApp, AppID: testAppID, Workspace: testWorkspace},
+	} {
+		resp, body := s.personCheckCall(t, req, tok)
+		proxyRefused(t, resp, body, StatusRequestRefused, ErrorRequestRefused, "")
+	}
+	if n := len(f.calls()); n != 0 {
+		t.Errorf("Bitbucket or GitHub was asked %d times for a malformed listing", n)
 	}
 }
