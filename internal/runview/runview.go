@@ -750,6 +750,7 @@ func rowRepos(repo string, context []string) []string {
 	out := make([]string, 0, 1+len(context))
 	seen := make(map[string]bool, 1+len(context))
 	for _, name := range append([]string{repo}, context...) {
+		name, _ = task.SplitContextEntry(name)
 		if name == "" || seen[name] {
 			continue
 		}
