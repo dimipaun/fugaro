@@ -1,0 +1,139 @@
+package cli
+
+//fugaro:labels report
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fileLog is a report.Sink over a real file, so Discard has one to remove.
+type fileLog struct{ f *os.File }
+
+func (l fileLog) Write(p []byte) (int, error) { return l.f.Write(p) }
+func (l fileLog) Path() string                { return l.f.Name() }
+func (l fileLog) Close() error                { return l.f.Close() }
+
+func newTestSink(t *testing.T) (*invocationSink, *lineFilter, *lineFilter, string) {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "log-*.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, out, errw := newInvocationSink(fileLog{f})
+	return s, out.(*lineFilter), errw.(*lineFilter), f.Name()
+}
+
+func readLog(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func shape(parts ...string) string { return strings.Join(parts, "") }
+
+func TestSinkRedactsATokenSplitAcrossWrites(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	tok := shape("ghp_", strings.Repeat("A1b2C3d4", 5))
+	fmt.Fprint(out, "remote: "+tok[:9])
+	fmt.Fprint(out, tok[9:]+" refused\n")
+	s.Close()
+	got := readLog(t, path)
+	if strings.Contains(got, tok[:9]) || !strings.Contains(got, "[REDACTED]") {
+		t.Errorf("log = %q: want the token redacted", got)
+	}
+}
+
+func TestSinkKeepsOutAndErrApart(t *testing.T) {
+	s, out, errw, path := newTestSink(t)
+	tok := shape("ghp_", strings.Repeat("A1b2C3d4", 5))
+	fmt.Fprint(out, "a "+tok[:9])
+	fmt.Fprint(errw, "other\n")
+	fmt.Fprint(out, tok[9:]+"\n")
+	s.Close()
+	got := readLog(t, path)
+	if strings.Contains(got, tok[:9]) || !strings.Contains(got, "other") {
+		t.Errorf("log = %q: want the token redacted and the err line kept", got)
+	}
+}
+
+func TestSinkDropsAKeyBlock(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	fmt.Fprint(out, "before\n"+shape("-----BEGIN ", "RSA PRIVATE KEY-----\n")+"Ym9keQ==\n"+shape("-----END ", "RSA PRIVATE KEY-----\n")+"after\n")
+	s.Close()
+	if got := readLog(t, path); got != "before\nafter\n" {
+		t.Errorf("log = %q", got)
+	}
+}
+
+func TestSinkUnterminatedKeyBlockStopsAtStreamEnd(t *testing.T) {
+	s, out, errw, path := newTestSink(t)
+	fmt.Fprint(out, shape("-----BEGIN ", "PRIVATE KEY-----\n")+"Ym9keQ==\nmore")
+	fmt.Fprint(errw, "err line\n")
+	s.Raw("# exit 1")
+	s.Close()
+	got := readLog(t, path)
+	if strings.Contains(got, "Ym9keQ") || strings.Contains(got, "more") || !strings.Contains(got, "err line\n") || !strings.HasSuffix(got, "# exit 1\n") {
+		t.Errorf("log = %q", got)
+	}
+}
+
+func TestRawLinePassesTheFilter(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	tok := shape("ghp_", strings.Repeat("A1b2C3d4", 5))
+	fmt.Fprint(out, "tail "+tok)
+	s.Raw("# exit 0")
+	s.Close()
+	got := readLog(t, path)
+	if strings.Contains(got, tok) || !strings.HasSuffix(got, "[REDACTED]\n# exit 0\n") {
+		t.Errorf("log = %q: want the partial line redacted and flushed before the exit line", got)
+	}
+}
+
+func TestDiscardRemovesTheFileAndSilencesWrites(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	fmt.Fprint(out, "x\n")
+	s.Discard()
+	fmt.Fprint(out, "y\n")
+	s.Raw("# exit 0")
+	if err := s.Close(); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("file still there: %v", err)
+	}
+}
+
+func TestSinkSurvivesConcurrentStreams(t *testing.T) {
+	s, out, errw, path := newTestSink(t)
+	var wg sync.WaitGroup
+	for _, w := range []*lineFilter{out, errw} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 200 {
+				fmt.Fprint(w, "line\n")
+			}
+		}()
+	}
+	wg.Wait()
+	s.Close()
+	if n := strings.Count(readLog(t, path), "line\n"); n != 400 {
+		t.Errorf("lines = %d, want 400", n)
+	}
+}
+
+func TestSinkCloseFlushesThePartialLine(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	fmt.Fprint(out, "no newline")
+	s.Close()
+	if got := readLog(t, path); got != "no newline\n" {
+		t.Errorf("log = %q", got)
+	}
+}
