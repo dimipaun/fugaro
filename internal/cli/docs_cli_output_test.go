@@ -17,8 +17,8 @@ package cli
 // Three pins, each failing on a change no other test would see:
 //
 //   - TestDocsCliOutputStatesTheContract: §9.2 carries the sentences. Drop the
-//     T6 sentence (a read command writes no log) and a later command reads the
-//     design as licensing one for `runs ls` — the console's own poll, and the
+//     sentence that every command logs and a later command reads the
+//     design as licensing none for `runs ls` — the console's own poll, and the
 //     reason the retention is per command name at all (F6): a log it wrote
 //     would evict the `fugaro update` log somebody is trying to read.
 //   - TestDocsCliOutputLogPathMatchesTheDirectoryRule: the directory the
@@ -81,7 +81,8 @@ func TestDocsCliOutputStatesTheContract(t *testing.T) {
 		"the last lines of context on the screen",
 		"a step left for you prints that path under it too",
 		"the line in flight is taken down before anything reads stdin",
-		"a read command writes no log at all and prints its error as it always has",
+		"Every command keeps one, `--json` reads and console-spawned polls included, except the no-log set",
+		"ends with `# exit N`",
 		"`$XDG_STATE_HOME/fugaro/logs`, else `~/.local/state/fugaro/logs` on macOS and Linux and `%LOCALAPPDATA%\\fugaro\\logs` on Windows",
 		"mode 0600 in a 0700 directory",
 		"Retention is per command name: 14 days, or the newest 50 files, whichever comes first",
