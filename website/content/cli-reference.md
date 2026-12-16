@@ -4243,6 +4243,7 @@ Subcommands:
 - `fugaro image refresh` -- Move a repository onto this release's base image: pin it, point the daily image check job at it, rebuild what is stale
 - `fugaro image render` -- Print the Dockerfile that builds the workflow's derived image
 - `fugaro image rm` -- Remove an image catalog entry from this machine's project config
+- `fugaro image set` -- Replace an image catalog entry's downloads
 - `fugaro image status` -- Show each workflow's image: when it was built and from what, and its last daily check
 - `fugaro image survey` -- Report the project's repositories and the image signals each one carries (read-only)
 
@@ -4268,6 +4269,10 @@ An entry's source decides where the project's jobs are built from, and a
 coding agent's session may write one like any other (D3425): --inline,
 --image, --default and --branch are all admitted, as --dockerfile is.
 
+--download <url>=<sha256|sha512>:<hex> (repeatable) names an external file the
+Dockerfile reads, kept in the project's bucket; fugaro image set changes the
+list of an entry that exists.
+
 --dry-run prints what the add would do and writes nothing: no catalog entry,
 no build, and no step recorded for fugaro apply. --json prints that document,
 in the shape schemas/image-add-plan.schema.json describes, and is accepted
@@ -4284,6 +4289,7 @@ Flags:
 | `--default` | bool | `false` | no | the entry a job whose repositories name no needs runs (one entry, or none) |
 | `--description` | string | "" | no | what the entry is for, printed by fugaro image ls |
 | `--dockerfile` | string | "" | no | a Dockerfile in one of the project's repositories, as owner/name:path |
+| `--download` | stringArray | `[]` | no | an external file the Dockerfile reads, as <url>=<sha256\|sha512>:<hex>; repeatable |
 | `--dry-run` | bool | `false` | no | print what the add would do and write nothing |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for add |
@@ -4812,6 +4818,38 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for rm |
 | `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro image set`
+
+Replace an image catalog entry's downloads
+
+Replace the external files an existing catalog entry's Dockerfile reads, in
+this machine's project config, and make the change live as fugaro image add
+does: the image is rebuilt and the catalog published. --download
+<url>=<sha256|sha512>:<hex> (repeatable) is the whole new list;
+--no-downloads empties it. --no-apply saves the change and leaves those
+steps to fugaro apply; --dry-run prints the plan and writes nothing.
+
+Usage: `fugaro image set <name>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--download` | stringArray | `[]` | no | an external file the Dockerfile reads, as <url>=<sha256\|sha512>:<hex>; repeatable |
+| `--dry-run` | bool | `false` | no | print what the change would do and write nothing |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for set |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--no-downloads` | bool | `false` | no | empty the entry's list of downloads |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 

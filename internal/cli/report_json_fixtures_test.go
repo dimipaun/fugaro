@@ -283,6 +283,14 @@ var jsonCases = map[string]jsonCase{
 			return []string{"image", "add", "app", "--tags", "node", "--dockerfile", "acme/app:.fugaro/app.Dockerfile", "--no-apply", "--dry-run"}
 		},
 	},
+	"image set": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			f := jsonCloud(t)
+			f.appendConfig(t, catalogYAML)
+			return []string{"image", "set", "tools", "--no-downloads", "--no-apply", "--dry-run"}
+		},
+	},
 	"image build": {
 		why: "the run's confirmation is typed at a terminal, and --json never gives one, so the command refuses before it prints any document",
 	},
