@@ -345,6 +345,22 @@ func validateCacheEntry(p string, ce CacheEntry) []Problem {
 	default:
 		add(p+".rollover", "must be week, month or none")
 	}
+	if ce.Shards != nil {
+		if len(ce.Shards) == 0 {
+			add(p+".shards", "must list at least one shard")
+		}
+		seen := map[string]bool{}
+		for i, s := range ce.Shards {
+			sp := fmt.Sprintf("%s.shards[%d]", p, i)
+			switch {
+			case !shardNameRE.MatchString(s):
+				add(sp, "must be 1 to 40 letters, digits, '-' or '_'")
+			case seen[s]:
+				add(sp, "%s is listed twice", s)
+			}
+			seen[s] = true
+		}
+	}
 	return ps
 }
 
