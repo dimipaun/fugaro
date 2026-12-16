@@ -115,7 +115,7 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 	}()
 
 	fmt.Fprint(prompt, text)
-	drawn, esc := 0, 0 // esc: 1 after ESC, 2 inside a CSI sequence, 3 after ESC O (an SS3 key: one more byte)
+	drawn, esc, over := 0, 0, false // esc: 1 after ESC, 2 inside a CSI sequence, 3 after ESC O (an SS3 key: one more byte)
 	flush := func() {
 		if n := utf8.RuneCount(value); n != drawn {
 			draw(drawn, n)
@@ -125,6 +125,9 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 	step := func(b []byte) (line []byte, finished bool, err error) {
 		defer clear(b)
 		for _, ch := range b {
+			if ch < 0x20 && ch != 0x1b { // a control byte ends an unfinished escape, so Enter and Ctrl-C still land
+				esc = 0
+			}
 			switch {
 			case esc == 1:
 				switch ch {
@@ -146,6 +149,9 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 			case ch == 3:
 				return nil, true, errCancelled
 			case ch == '\r' || ch == '\n':
+				if over {
+					return nil, true, userErr("the value is over the 64 KiB limit; nothing was stored")
+				}
 				flush()
 				return bytes.Clone(value), true, nil
 			case ch == 0x7f || ch == 8:
@@ -158,9 +164,15 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 				clear(value)
 				value = value[:0]
 			case ch >= 0x20 || ch == '\t':
+				if over {
+					break
+				}
 				value = append(value, ch)
 				if len(value) > maxSecretBytes+3 {
-					return nil, true, userErr("the value is over the 64 KiB limit; nothing was stored")
+					// Keep reading, and discard, up to Enter: the tail left in the tty queue would reach the shell.
+					over = true
+					clear(value)
+					value = value[:0]
 				}
 			}
 		}

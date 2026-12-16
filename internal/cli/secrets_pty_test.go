@@ -205,8 +205,9 @@ func TestReadSecretHiddenPromptRefusesMultiline(t *testing.T) {
 // the run finishes done without taking it, storing anything, or printing a
 // prompt. (TestInitSecretsDoesNotPromptForProjectCoveredName asserts the same
 // run's outcome at a faked terminal; this one is what rules out the read
-// happening at all.) If the fix regressed, the line is read: the name is
-// prompted for, validated and stored, so the test fails rather than blocking.
+// happening at all.) If the fix regressed, the first line is read and stored
+// and the bytes after its Enter are dropped, so the next prompt waits: the
+// test then fails on its timeout, not at once.
 func TestInitSecretsNeverReadsStdinForProjectCoveredName(t *testing.T) {
 	tty := newTTY(t)
 	r := newSecretsRig(t, bitbucketOrigin, tty.tty)
@@ -217,9 +218,9 @@ func TestInitSecretsNeverReadsStdinForProjectCoveredName(t *testing.T) {
 	for _, name := range []string{"bitbucket-token", "claude-oauth-token"} {
 		r.store.seedProject(r.e.lc.Name, name, tokenValue)
 	}
-	// Lines are waiting: a prompt that were reached reads them (and, if the
-	// fix regressed, stores them) instead of blocking, so a regression fails
-	// this test rather than hanging it. More lines than names, since a
+	// Lines are waiting: a prompt that were reached reads the first
+	// (and, if the fix regressed, stores it) and drops the bytes after its
+	// Enter, so a regression fails on a timeout, not at once. More lines than names, since a
 	// regression is free to prompt for more of them than this test knows.
 	if _, err := tty.master.WriteString(strings.Repeat(tokenValue+"\n", 8)); err != nil {
 		t.Fatal(err)
@@ -314,9 +315,9 @@ func TestSecretsStageNeverPromptsForARepositoryLevelSecret(t *testing.T) {
 	slug := mustSlug("bitbucket", "acme/app")
 	r.store.seed(slug, "bitbucket-token", tokenValue)
 	r.store.seed(slug, "claude-oauth-token", tokenValue)
-	// Lines are waiting: a prompt that were reached reads them (and, if the fix
-	// regressed, stores one) instead of blocking, so a regression fails this
-	// test rather than hanging it.
+	// Lines are waiting: a prompt that were reached reads the first (and, if the fix
+	// regressed, stores it) and drops the bytes after its Enter, so a
+	// regression fails on a timeout, not at once.
 	lines := strings.Repeat(tokenValue+"\n", 8)
 	if _, err := tty.master.WriteString(lines); err != nil {
 		t.Fatal(err)
@@ -534,17 +535,6 @@ func TestReadSecretHiddenPromptEnds(t *testing.T) {
 			t.Fatalf("read = %q, %v", r.value, r.err)
 		}
 	})
-	t.Run("the size cap names no store", func(t *testing.T) {
-		f := newTTY(t)
-		var prompt hiddenPromptBuf
-		done := startHidden(context.Background(), t, f, &prompt)
-		go f.master.WriteString(strings.Repeat("a", maxSecretBytes+10))
-		r := waitRead(t, done)
-		if r.err == nil || !strings.Contains(r.err.Error(), "64 KiB") || strings.Contains(r.err.Error(), "Secret Manager") {
-			t.Fatalf("read = %q, %v", r.value, r.err)
-		}
-		f.waitEcho(t, true)
-	})
 	t.Run("a panic restores the terminal", func(t *testing.T) {
 		f := newTTY(t)
 		var prompt hiddenPromptBuf
@@ -560,5 +550,73 @@ func TestReadSecretHiddenPromptEnds(t *testing.T) {
 			t.Fatalf("read = %q, %v", r.value, r.err)
 		}
 		f.waitEcho(t, true)
+	})
+}
+
+// The cap's tail is swallowed up to Enter: left in the tty queue it would be
+// read, shown and run by the shell once fugaro exits.
+func TestReadSecretHiddenPromptCapSwallowsTheTail(t *testing.T) {
+	f := newTTY(t)
+	var prompt hiddenPromptBuf
+	done := startHidden(context.Background(), t, f, &prompt)
+	wrote := make(chan struct{})
+	go func() {
+		defer close(wrote)
+		f.master.WriteString(strings.Repeat("a", maxSecretBytes+3000) + "\r")
+	}()
+	r := waitRead(t, done)
+	if r.err == nil || !strings.Contains(r.err.Error(), "64 KiB") || strings.Contains(r.err.Error(), "Secret Manager") || r.value != nil {
+		t.Fatalf("read = %q, %v", r.value, r.err)
+	}
+	select {
+	case <-wrote:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the tail of the paste was left unread")
+	}
+	f.waitEcho(t, true)
+	var p2 hiddenPromptBuf
+	done = startHidden(context.Background(), t, f, &p2)
+	typeAt(t, f, "ok\r")
+	if r := waitRead(t, done); string(r.value) != "ok" {
+		t.Fatalf("a later read got %q, %v", r.value, r.err)
+	}
+}
+
+func TestReadSecretHiddenPromptKeys(t *testing.T) {
+	read := func(t *testing.T, input string) readResult {
+		f := newTTY(t)
+		var prompt hiddenPromptBuf
+		done := startHidden(context.Background(), t, f, &prompt)
+		typeAt(t, f, input)
+		return waitRead(t, done)
+	}
+	t.Run("escape sequences and NUL are dropped, tab kept, CRLF ends at CR", func(t *testing.T) {
+		r := read(t, "a\x1b[A\x1b[200~b\x1b[201~\x1bOP\t\x00c\r\n")
+		if r.err != nil || string(r.value) != "ab\tc" {
+			t.Fatalf("read = %q, %v", r.value, r.err)
+		}
+	})
+	t.Run("a lone ESC does not swallow Enter", func(t *testing.T) {
+		if r := read(t, "ab\x1b\r"); r.err != nil || string(r.value) != "ab" {
+			t.Fatalf("read = %q, %v", r.value, r.err)
+		}
+	})
+	t.Run("an unfinished CSI does not swallow Ctrl-C", func(t *testing.T) {
+		if r := read(t, "ab\x1b[\x03"); !errors.Is(r.err, errCancelled) || r.value != nil {
+			t.Fatalf("read = %q, %v", r.value, r.err)
+		}
+	})
+	t.Run("Ctrl-U clears the value", func(t *testing.T) {
+		f := newTTY(t)
+		var prompt hiddenPromptBuf
+		done := startHidden(context.Background(), t, f, &prompt)
+		typeAt(t, f, "abc")
+		waitPrompt(t, &prompt, hiddenPromptText+"***")
+		typeAt(t, f, "\x15")
+		waitPrompt(t, &prompt, "\x1b[8G\x1b[K")
+		typeAt(t, f, "xy\r")
+		if r := waitRead(t, done); r.err != nil || string(r.value) != "xy" {
+			t.Fatalf("read = %q, %v", r.value, r.err)
+		}
 	})
 }
