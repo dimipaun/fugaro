@@ -592,7 +592,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			if err != nil {
 				return failStep(rep.rep, step, withLease(err, lease.release(ctx)))
 			}
-			src, dropped, err := writeCatalogDockerfile(ctx, rb, reading.opener, t.spec.Provider, t.source(), bakePlan)
+			src, dropped, err := writeCatalogDockerfile(ctx, rb, reading.opener, t.spec.Provider, t.source(head), bakePlan)
 			if err != nil {
 				// A provider opened without the credential its environment did
 				// not carry fails here with its own sentence, which is left
@@ -641,7 +641,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			spec.GitUser, spec.GitHubAppID = t.spec.GitUser, t.appID()
 			spec.Base, spec.Image = base, imageRef
 			spec.Definition = gcp.CatalogDefinition{SourceCommit: commit, Generation: gen, SHA256: hex.EncodeToString(sum[:])}
-			source = catalogBuildSource{Entry: e.Name, Repo: cmp.Or(e.Source.Repo, t.spec.Repo), Branch: t.source().Source.Branch, Why: catalogWhyBranchHead}
+			source = catalogBuildSource{Entry: e.Name, Repo: cmp.Or(e.Source.Repo, t.spec.Repo), Branch: t.source(head).Source.Branch, Why: catalogWhyBranchHead}
 			if t.pinsTheCheckoutHead() {
 				source.Why = catalogWhyCheckoutHead
 				source.Branch, _ = gitRead(ctx, checkout.root, "rev-parse", "--abbrev-ref", "HEAD")
@@ -1192,13 +1192,17 @@ func catalogLeaseSlugs(targets []catalogTarget) []string {
 // entry's source -- catalog.Resolve for the Dockerfile and the context, and so
 // the commit the copy resolved -- reads it from here, so the copied definition,
 // the recorded commit and the baked checkout cannot disagree about the ref the
-// build states (D3811).
-func (t catalogTarget) source() config.Entry {
-	if t.ref == "" {
-		return t.entry
-	}
+// build states (D3811). A Dockerfile built in its own checkout at HEAD is read
+// at that HEAD, so the copy and the commit the build pins are one commit even
+// when the entry names a branch whose head is another.
+func (t catalogTarget) source(head string) config.Entry {
 	e := t.entry
-	e.Source.Branch = t.ref
+	switch {
+	case t.ref != "":
+		e.Source.Branch = t.ref
+	case t.pinsTheCheckoutHead() && e.Source.Kind == config.SourceDockerfile:
+		e.Source.Branch = head
+	}
 	return e
 }
 
