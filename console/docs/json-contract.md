@@ -4519,9 +4519,9 @@ add` is otherwise the never table's, as a command and as a word of `models`.
 | Key | Type | Note |
 |---|---|---|
 | `version` | int | `imageAddPlanVersion`, `1` today |
-| `command` | string | the door the document is for — `image add`, and a plan for another command is refused by main's reader |
+| `command` | string | the door the document is for — `image add`, or `image set` for the same document of a downloads change, and a plan for another command is refused by main's reader |
 | `project` | string | the installation the entry would land in. **Main compares it against the installation the console is acting on** and refuses a plan for another, because the confirmed write would otherwise land somewhere the screen never named |
-| `entry` | object | `name`, `tags` (`[]` when the entry provides none), `description` (`""` when the caller gave none), `default` (false for every write this console can make: `--default` is a definition flag no row of the spawn table emits) and `source` (the one-line definition `image ls` prints, `dockerfile owner/name:path`, with `@branch` where the entry names one) |
+| `entry` | object | `name`, `tags` (`[]` when the entry provides none), `description` (`""` when the caller gave none), `default` (false for every write this console can make: `--default` is a definition flag no row of the spawn table emits) and `source` (the one-line definition `image ls` prints, `dockerfile owner/name:path`, with `@branch` where the entry names one), and `downloads` (absent when the entry has none: `url` and the one of `sha256` or `sha512` that pins each file) |
 | `steps` | array | the follow-up the add owes, in the order it would run: `name` (`catalog-build`, `repository`, `policy`) and `saved` (true under `--no-apply`, which is every document either console row prints). **The build is the one step here that bills** |
 | `refusal` | — | no member: the shape carries none, and a refused add is the CLI's own sentence with a non-zero exit and no document at all |
 
