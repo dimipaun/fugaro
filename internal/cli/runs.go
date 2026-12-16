@@ -2625,7 +2625,7 @@ func age(d time.Duration) string {
 
 // isTTY reports whether w is a terminal.
 func isTTY(w io.Writer) bool {
-	f, ok := w.(*os.File)
+	f, ok := outputFile(w)
 	if !ok {
 		return false
 	}

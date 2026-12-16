@@ -189,7 +189,7 @@ const ideNotice = "note: this is the Claude Code IDE extension's own terminal ("
 
 // writerIsTerminal reports whether w is a terminal. Tests replace it.
 var writerIsTerminal = func(w io.Writer) bool {
-	f, ok := w.(*os.File)
+	f, ok := outputFile(w)
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 
