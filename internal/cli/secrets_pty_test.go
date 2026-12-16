@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -394,4 +395,170 @@ func TestSecretsStagePromptNamesAStoreThatStillWorks(t *testing.T) {
 		}
 	}
 	noLeak(t, tokenValue, shown, r.out.String())
+}
+
+// hiddenPromptBuf is a prompt writer the test can read while the engine writes it.
+type hiddenPromptBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *hiddenPromptBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *hiddenPromptBuf) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+const hiddenPromptText = "Paste: "
+
+func startHidden(ctx context.Context, t *testing.T, f *ttyFixture, prompt *hiddenPromptBuf) chan readResult {
+	t.Helper()
+	if err := pty.Setsize(f.master, &pty.Winsize{Rows: 24, Cols: 80}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan readResult, 1)
+	go func() {
+		v, err := readHiddenLine(ctx, f.tty, prompt, hiddenPromptText)
+		done <- readResult{v, err}
+	}()
+	f.waitEcho(t, false)
+	return done
+}
+
+func waitPrompt(t *testing.T, prompt *hiddenPromptBuf, want string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(prompt.String(), want); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the prompt never showed %q, it shows %q", want, prompt.String())
+		}
+	}
+}
+
+func typeAt(t *testing.T, f *ttyFixture, s string) {
+	t.Helper()
+	if _, err := f.master.WriteString(s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var starAllowList = regexp.MustCompile(`^(\*|\x1b\[\d+[AG]|\x1b\[[KJ]|\r\n)*\n?received \d+ characters\n$`)
+
+func TestReadSecretHiddenPromptStars(t *testing.T) {
+	f := newTTY(t)
+	var prompt hiddenPromptBuf
+	done := startHidden(context.Background(), t, f, &prompt)
+	typeAt(t, f, "aé") // two runes, three bytes
+	waitPrompt(t, &prompt, hiddenPromptText+"**")
+	typeAt(t, f, "\x7f") // one Backspace drops the whole rune
+	erase := "\x1b[9G\x1b[K"
+	waitPrompt(t, &prompt, "**"+erase)
+	typeAt(t, f, "xy\r")
+	r := waitRead(t, done)
+	if r.err != nil || string(r.value) != "axy" {
+		t.Fatalf("read = %q, %v", r.value, r.err)
+	}
+	want := hiddenPromptText + "**" + erase + "**" + "\nreceived 3 characters\n"
+	if got := prompt.String(); got != want {
+		t.Fatalf("prompt = %q, want %q", got, want)
+	}
+	if rest := strings.TrimPrefix(prompt.String(), hiddenPromptText); !starAllowList.MatchString(rest) {
+		t.Fatalf("something besides stars was written: %q", rest)
+	}
+	f.waitEcho(t, true)
+	if d := f.displayed(); d != "" {
+		t.Fatalf("the terminal displayed %q", d)
+	}
+}
+
+func TestReadSecretHiddenPromptCtrlC(t *testing.T) {
+	f := newTTY(t)
+	var prompt hiddenPromptBuf
+	done := startHidden(context.Background(), t, f, &prompt)
+	typeAt(t, f, "partial")
+	waitPrompt(t, &prompt, "*******")
+	typeAt(t, f, "\x03")
+	r := waitRead(t, done)
+	if !errors.Is(r.err, errCancelled) || ExitCode(r.err) != ExitUserError || r.value != nil || r.err.Error() != "cancelled; nothing was stored" {
+		t.Fatalf("read = %q, %v", r.value, r.err)
+	}
+	f.waitEcho(t, true)
+	if d := f.displayed(); d != "" {
+		t.Fatalf("the terminal displayed %q", d)
+	}
+}
+
+// A second read in the same process gets its whole paste: no read from the
+// first is still outstanding to take the start of it.
+func TestTwoHiddenPromptsInOneProcess(t *testing.T) {
+	f := newTTY(t)
+	var p1, p2 hiddenPromptBuf
+	done := startHidden(context.Background(), t, f, &p1)
+	typeAt(t, f, "one\r")
+	if r := waitRead(t, done); string(r.value) != "one" {
+		t.Fatalf("first = %q, %v", r.value, r.err)
+	}
+	done = startHidden(context.Background(), t, f, &p2)
+	typeAt(t, f, "tw")
+	waitPrompt(t, &p2, hiddenPromptText+"**")
+	typeAt(t, f, "o\r")
+	if r := waitRead(t, done); string(r.value) != "two" {
+		t.Fatalf("second = %q, %v", r.value, r.err)
+	}
+}
+
+func TestReadSecretHiddenPromptLongLine(t *testing.T) {
+	f := newTTY(t)
+	var prompt hiddenPromptBuf
+	done := startHidden(context.Background(), t, f, &prompt)
+	line := strings.Repeat("a", 5000)
+	go f.master.WriteString(line + "\r")
+	r := waitRead(t, done)
+	if r.err != nil || string(r.value) != line {
+		t.Fatalf("a %d-byte line read as %d bytes, %v", len(line), len(r.value), r.err)
+	}
+}
+
+func TestReadSecretHiddenPromptEnds(t *testing.T) {
+	t.Run("Ctrl-D is ignored", func(t *testing.T) {
+		f := newTTY(t)
+		var prompt hiddenPromptBuf
+		done := startHidden(context.Background(), t, f, &prompt)
+		typeAt(t, f, "ab\x04c\r")
+		if r := waitRead(t, done); r.err != nil || string(r.value) != "abc" {
+			t.Fatalf("read = %q, %v", r.value, r.err)
+		}
+	})
+	t.Run("the size cap names no store", func(t *testing.T) {
+		f := newTTY(t)
+		var prompt hiddenPromptBuf
+		done := startHidden(context.Background(), t, f, &prompt)
+		go f.master.WriteString(strings.Repeat("a", maxSecretBytes+10))
+		r := waitRead(t, done)
+		if r.err == nil || !strings.Contains(r.err.Error(), "64 KiB") || strings.Contains(r.err.Error(), "Secret Manager") {
+			t.Fatalf("read = %q, %v", r.value, r.err)
+		}
+		f.waitEcho(t, true)
+	})
+	t.Run("a panic restores the terminal", func(t *testing.T) {
+		f := newTTY(t)
+		var prompt hiddenPromptBuf
+		done := make(chan readResult, 1)
+		go func() {
+			v, err := readHiddenRaw(context.Background(), f.tty, &prompt, hiddenPromptText, func(int, int) { panic("draw") })
+			done <- readResult{v, err}
+		}()
+		f.waitEcho(t, false)
+		typeAt(t, f, "abc")
+		r := waitRead(t, done)
+		if r.err == nil || r.value != nil {
+			t.Fatalf("read = %q, %v", r.value, r.err)
+		}
+		f.waitEcho(t, true)
+	})
 }
