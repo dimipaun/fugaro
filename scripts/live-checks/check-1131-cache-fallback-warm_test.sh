@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Tests for scripts/live-checks/check-1130-cache-fallback-warm.sh, with a fake
+# Tests for scripts/live-checks/check-1131-cache-fallback-warm.sh, with a fake
 # `fugaro` on PATH held to the real CLI's surface (lib/strict.sh). Nothing reaches
 # a cloud or a run: the "runs" and their logs are files this test writes.
 #
-# Usage: bash scripts/live-checks/check-1130-cache-fallback-warm_test.sh
+# Usage: bash scripts/live-checks/check-1131-cache-fallback-warm_test.sh
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-script=$here/check-1130-cache-fallback-warm.sh
+script=$here/check-1131-cache-fallback-warm.sh
 export LIVE_CHECK_LIB=$here/lib
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -47,7 +47,7 @@ run)
   while [ $# -gt 0 ]; do
     case "$1" in
     --task-file)
-      key=$(awk '/^# Task: check1130/ { sub(/,$/, "", $4); print $4; exit }' "$2")
+      key=$(awk '/^# Task: check1131/ { sub(/,$/, "", $4); print $4; exit }' "$2")
       shift 2
       ;;
     --ref)
@@ -67,26 +67,28 @@ esac
 FAKE
 chmod +x "$fakebin/fugaro"
 
-# line DIR KEY MSG [EXTRA]: one runner log line, as the JSON log carries it.
-line() { printf '{"msg":"%s"%s}\n' "$3" "${4:+,$4}" >>"$1/log-$2.jsonl"; }
+# line DIR KEY MSG [STAGE]: one entry as `fugaro logs --json` prints it
+# (internal/cli/logs.go logLine): the message carries no attributes.
+line() { printf '{"time":"2026-12-15T00:00:00Z","severity":"INFO","stage":"%s","message":"%s"}\n' "${4:-}" "$3" >>"$1/log-$2.jsonl"; }
 
 # good: what a healthy installation logs.
 good() {
-  local d=$dir o='"object":"gs://b/cache2/slug/default/deps/20261215.tar.zst"'
+  local d=$dir
   line "$d" cold "cache miss"
   line "$d" cold "cache written after warm"
+  line "$d" cold "stage started" implement
   line "$d" hit "cache restored"
   line "$d" fallback "cache miss"
-  line "$d" fallback "cache restored from fallback" "$o"
+  line "$d" fallback "cache restored from fallback"
   line "$d" fallback "cache written after warm"
   line "$d" badwarm "cache miss"
-  line "$d" badwarm "cache restored from fallback" "$o"
+  line "$d" badwarm "cache restored from fallback"
   line "$d" badwarm "cache warm failed"
   local k
   for k in cold hit fallback badwarm; do printf '{"outcome":"ready"}' >"$d/show-$k.json"; done
 }
 
-args=(--checkout "$work/repo" --key-ref bump-deps --bad-warm-ref bad-warm)
+args=(--checkout "$work/repo" --key-ref bump-deps --bad-warm-ref bad-warm --base-ref main)
 
 run_case() {
   dir=$work/$1
@@ -100,7 +102,7 @@ run_case() {
 exec_case() {
   rc=0
   out=$(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE -u CURSOR_AGENT -u AI_AGENT $case_env \
-    FAKE_DIR=$dir FAKE_LOG=$dir/log FAKE_SEEN=$work/seen PATH="$fakebin:$PATH" CHECK1130CFW_WAIT_SECONDS=1 CHECK1130CFW_POLL_SECONDS=1 \
+    FAKE_DIR=$dir FAKE_LOG=$dir/log FAKE_SEEN=$work/seen PATH="$fakebin:$PATH" CHECK1131_WAIT_SECONDS=1 CHECK1131_POLL_SECONDS=1 \
     bash "$script" "$@" 2>"$dir/err") || rc=$?
 }
 set_log() { # set_log KEY: start the key's log afresh
@@ -112,12 +114,12 @@ test_pass() {
   good
   exec_case "${args[@]}"
   expect_status "$rc" 0 pass
-  for k in cold hit fallback object badwarm; do expect_row "$out" $k PASS pass; done
-  expect_contains "$out" "CHECK 1130 RESULT: PASS (exit 0)" pass
+  for k in cold hit fallback badwarm; do expect_row "$out" $k PASS pass; done
+  expect_contains "$out" "CHECK 1131 RESULT: PASS (exit 0)" pass
   [ "$(grep -c '^fugaro run ' "$dir/log")" = 4 ] || fail "pass: expected four launches"
   [ "$(cat "$dir/ref-fallback")" = bump-deps ] || fail "pass: fallback run not on --key-ref"
   [ "$(cat "$dir/ref-badwarm")" = bad-warm ] || fail "pass: badwarm run not on --bad-warm-ref"
-  [ -z "$(cat "$dir/ref-cold")" ] || fail "pass: cold run was given --ref"
+  [ "$(cat "$dir/ref-cold")" = main ] && [ "$(cat "$dir/ref-hit")" = main ] || fail "pass: cold and hit runs not cut from --base-ref main"
 }
 
 test_cold_no_write() {
@@ -139,6 +141,28 @@ test_cold_order() {
   exec_case "${args[@]}"
   expect_status "$rc" 1 cold-order
   expect_row "$out" cold FAIL cold-order
+}
+
+test_cold_after_stage() {
+  run_case cold-after-stage
+  good
+  set_log cold
+  line "$dir" cold "cache miss"
+  line "$dir" cold "stage started" implement
+  line "$dir" cold "cache written after warm"
+  exec_case "${args[@]}"
+  expect_status "$rc" 1 cold-after-stage
+  expect_row "$out" cold FAIL cold-after-stage
+}
+
+test_msg_in_agent_output() {
+  run_case msg-in-agent-output
+  good
+  set_log hit
+  printf '{"time":"t","severity":"INFO","stream":"agent","message":"the agent printed cache restored today"}\n' >>"$dir/log-hit.jsonl"
+  exec_case "${args[@]}"
+  expect_status "$rc" 1 msg-in-agent-output
+  expect_row "$out" hit FAIL msg-in-agent-output
 }
 
 test_hit_ran_warm() {
@@ -164,21 +188,10 @@ test_fallback_missing() {
 test_fallback_end_write() {
   run_case fallback-end-write
   good
-  line "$dir" fallback "cache written" '"key":"k"'
+  line "$dir" fallback "cache written"
   exec_case "${args[@]}"
   expect_status "$rc" 1 fallback-end-write
   expect_row "$out" fallback FAIL fallback-end-write
-}
-
-test_object_path() {
-  run_case object-path
-  good
-  set_log fallback
-  line "$dir" fallback "cache restored from fallback" '"object":"gs://b/cache/old.tar.zst"'
-  line "$dir" fallback "cache written after warm"
-  exec_case "${args[@]}"
-  expect_status "$rc" 1 object-path
-  expect_row "$out" object FAIL object-path
 }
 
 test_badwarm_wrote() {
@@ -293,10 +306,11 @@ t_i=0
 t test_pass
 t test_cold_no_write
 t test_cold_order
+t test_cold_after_stage
+t test_msg_in_agent_output
 t test_hit_ran_warm
 t test_fallback_missing
 t test_fallback_end_write
-t test_object_path
 t test_badwarm_wrote
 t test_badwarm_no_warning
 t test_badwarm_outcome
@@ -313,4 +327,4 @@ if [ "$failures" -ne 0 ]; then
   echo "$failures failure(s)" >&2
   exit 1
 fi
-echo "check-1130-cache-fallback-warm_test.sh: ok"
+echo "check-1131-cache-fallback-warm_test.sh: ok"

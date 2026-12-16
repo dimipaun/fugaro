@@ -988,7 +988,7 @@ var liveCheckScripts = []struct {
 	{"check-1162-fence-egress.sh", "check-1162-fence-egress_test.sh"},
 	{"check-1120-command-lists.sh", "check-1120-command-lists_test.sh"},
 	{"check-1130-test-shards.sh", "check-1130-test-shards_test.sh"},
-	{"check-1130-cache-fallback-warm.sh", "check-1130-cache-fallback-warm_test.sh"},
+	{"check-1131-cache-fallback-warm.sh", "check-1131-cache-fallback-warm_test.sh"},
 	{"check1180.sh", "check1180_test.sh"},
 	{"check1181.sh", "check1181_test.sh"},
 	{"check1182.sh", "check1182_test.sh"},

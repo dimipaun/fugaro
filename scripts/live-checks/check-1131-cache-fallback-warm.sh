@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check 1130 (cache fallback and warm) — a cache entry with a `warm` misses, restores,
+# Check 1131 (cache fallback and warm) — a cache entry with a `warm` misses, restores,
 # falls back and survives a failing warm, as ONE script YOU run.
 #
 # It is T7 of docs/cache-fallback-warm/implementation-plan.md: run it after the
@@ -8,25 +8,33 @@
 # launches FOUR paid runs, one after another (each needs the cache the one before
 # left), and reads each run's own log (`fugaro logs RUN --json`):
 #
-#   cold     on the base branch: `cache miss`, then `cache written after warm`.
+#   cold     on --base-ref: `cache miss`, then `cache written after warm`, both before
+#            the run's first stage.
 #   hit      the same again: `cache restored`; its warm does not run.
 #   fallback on --key-ref, a branch that changes a key file: `cache restored from
-#            fallback` (its object under cache2/), `cache written after warm`, and no
-#            plain `cache written` at the end.
+#            fallback`, `cache written after warm`, and no `cache written` at the end.
 #   badwarm  on --bad-warm-ref, a branch whose warm exits 1: `cache warm failed`,
 #            no write, and the run ends as the fallback run did.
 #
-# Usage:      bash scripts/live-checks/check-1130-cache-fallback-warm.sh \
-#               --checkout <a checkout> --key-ref <branch> --bad-warm-ref <branch> [--dry-run]
-# Needs:      bash, mktemp, python3, fugaro. Knobs: CHECK1130CFW_WAIT_SECONDS
-#             (default 7200, per run, at least 1) and CHECK1130CFW_POLL_SECONDS
+# Every run is cut from an explicit --ref (the CLI would otherwise cut it from the
+# branch your checkout is on). Both branches must be PUSHED to origin, cut from
+# --base-ref, and the second needs its own key (an exact hit never warms). In the
+# checkout, with KEYFILE a file the cache entry's `key` names:
+#   git switch -c chk1131-key origin/main && printf '\n' >> KEYFILE && git commit -am chk1131-key && git push origin chk1131-key
+#   git switch -c chk1131-bad && printf '\n' >> KEYFILE && perl -pi -e 's/^(\s*-?\s*warm:).*/$1 exit 1/' fugaro.yaml && git commit -am chk1131-bad && git push origin chk1131-bad
+# The log carries no object path, so the cache2/ prefix is yours to list (checklist).
+#
+# Usage:      bash scripts/live-checks/check-1131-cache-fallback-warm.sh \
+#               --checkout <a checkout> --key-ref chk1131-key --bad-warm-ref chk1131-bad [--base-ref main] [--dry-run]
+# Needs:      bash, mktemp, python3, fugaro. Knobs: CHECK1131_WAIT_SECONDS
+#             (default 7200, per run, at least 1) and CHECK1131_POLL_SECONDS
 #             (default 60, at least 1).
 # Where:      the installation and repository you name, NEVER `belong`.
 # Costs:      four paid runs, each bounded by the repository's per-run cap.
 # Runs:       by YOU. Refused in a coding agent's session (CLAUDECODE and kin);
 #             its own test drives it against a fake `fugaro`.
 # Output:     progress on stderr, a block on stdout ending
-#             `CHECK 1130 RESULT: PASS|FAIL|INCOMPLETE (exit N)`: 0 PASS, 1 FAIL,
+#             `CHECK 1131 RESULT: PASS|FAIL|INCOMPLETE (exit N)`: 0 PASS, 1 FAIL,
 #             2 stopped before it measured, 3 a row UNVERIFIED.
 set -Eeuo pipefail
 
@@ -39,9 +47,9 @@ case "${BASHOPTS:-}" in *xtrace*) XTRACE=yes ;; esac
 PROG=${0##*/}
 say() { printf '%s: %s\n' "$PROG" "$*" >&2; }
 
-CHECKOUT="" KEY_REF="" BAD_REF="" DRY_RUN=""
-WAIT_SECONDS=${CHECK1130CFW_WAIT_SECONDS:-7200}
-POLL_SECONDS=${CHECK1130CFW_POLL_SECONDS:-60}
+CHECKOUT="" KEY_REF="" BAD_REF="" BASE_REF=main DRY_RUN=""
+WAIT_SECONDS=${CHECK1131_WAIT_SECONDS:-7200}
+POLL_SECONDS=${CHECK1131_POLL_SECONDS:-60}
 case "$WAIT_SECONDS$POLL_SECONDS" in *[!0-9]* | "") WAIT_SECONDS=bad ;; esac
 SCRATCH="" FACTS="" ABORT=""
 
@@ -61,13 +69,13 @@ finish() {
   if [ "$status" = 0 ]; then
     case "$v" in PASS) status=0 ;; FAIL) status=1 ;; *) status=3 ;; esac
   fi
-  printf '\nCHECK 1130 RESULT\n'
+  printf '\nCHECK 1131 RESULT\n'
   while IFS='|' read -r key state detail; do
     [ -n "$key" ] || continue
     printf '  %-12s %-11s %s\n' "$key" "$state" "$detail"
   done <<<"$FACTS"
   case "$status" in 2 | 3) v=INCOMPLETE ;; esac
-  printf 'CHECK 1130 RESULT: %s (exit %s)\n' "$v" "$status"
+  printf 'CHECK 1131 RESULT: %s (exit %s)\n' "$v" "$status"
   exit "$status"
 }
 trap finish EXIT
@@ -82,20 +90,21 @@ found=""
 for marker in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT; do
   [ -z "${!marker:-}" ] || found="${found}${found:+, }$marker"
 done
-[ -z "$found" ] || stop "this shell carries $found, so it is a coding agent's session, and no agent runs any step of Check 1130: it launches paid runs. Run it yourself: bash scripts/live-checks/check-1130-cache-fallback-warm.sh --checkout <a checkout> ..."
+[ -z "$found" ] || stop "this shell carries $found, so it is a coding agent's session, and no agent runs any step of Check 1131: it launches paid runs. Run it yourself: bash scripts/live-checks/check-1131-cache-fallback-warm.sh --checkout <a checkout> ..."
 [ "$WAIT_SECONDS" != bad ] && [ "$WAIT_SECONDS" -ge 1 ] && [ "$POLL_SECONDS" -ge 1 ] ||
-  stop "CHECK1130CFW_WAIT_SECONDS and CHECK1130CFW_POLL_SECONDS must be whole numbers of at least 1"
+  stop "CHECK1131_WAIT_SECONDS and CHECK1131_POLL_SECONDS must be whole numbers of at least 1"
 [ "$XTRACE" = no ] || stop "this shell is tracing (bash -x); run it without -x"
 
-usage="Usage: bash scripts/live-checks/check-1130-cache-fallback-warm.sh --checkout <a checkout> --key-ref <branch> --bad-warm-ref <branch> [--dry-run]"
+usage="Usage: bash scripts/live-checks/check-1131-cache-fallback-warm.sh --checkout <a checkout> --key-ref <branch> --bad-warm-ref <branch> [--base-ref <branch>] [--dry-run]"
 while [ $# -gt 0 ]; do
   case "$1" in
-  --checkout | --key-ref | --bad-warm-ref)
+  --checkout | --key-ref | --bad-warm-ref | --base-ref)
     [ $# -ge 2 ] || stop "$1 needs a value. $usage"
     case "$1" in
     --checkout) CHECKOUT=$2 ;;
     --key-ref) KEY_REF=$2 ;;
     --bad-warm-ref) BAD_REF=$2 ;;
+    --base-ref) BASE_REF=$2 ;;
     esac
     shift 2
     ;;
@@ -106,17 +115,17 @@ while [ $# -gt 0 ]; do
   *) stop "unknown argument $1. $usage" ;;
   esac
 done
-[ -n "$CHECKOUT" ] && [ -n "$KEY_REF" ] && [ -n "$BAD_REF" ] || stop "Check 1130 needs --checkout, --key-ref and --bad-warm-ref. $usage"
-for t in mktemp python3 fugaro; do command -v "$t" >/dev/null 2>&1 || stop "Check 1130 needs '$t' on PATH"; done
+[ -n "$CHECKOUT" ] && [ -n "$KEY_REF" ] && [ -n "$BAD_REF" ] || stop "Check 1131 needs --checkout, --key-ref and --bad-warm-ref. $usage"
+for t in mktemp python3 fugaro; do command -v "$t" >/dev/null 2>&1 || stop "Check 1131 needs '$t' on PATH"; done
 [ -d "$CHECKOUT" ] || stop "--checkout names $CHECKOUT, and that is not a directory"
 [ -f "$CHECKOUT/fugaro.yaml" ] || stop "$CHECKOUT carries no fugaro.yaml, so it is not a repository this check reads"
-grep -Eq '^[[:space:]-]*warm:' "$CHECKOUT/fugaro.yaml" || stop "$CHECKOUT/fugaro.yaml has no cache entry with a warm: Check 1130 runs on a repository with one"
+grep -Eq '^[[:space:]-]*warm:' "$CHECKOUT/fugaro.yaml" || stop "$CHECKOUT/fugaro.yaml has no cache entry with a warm: Check 1131 runs on a repository with one"
 
 if [ -n "$DRY_RUN" ]; then
   say "plan: no fugaro is called, nothing is launched"
   say "  [read]        fugaro doctor --json (in $CHECKOUT): the project, held to the never-belong guard"
-  say "  [PAID RUN 1]  fugaro run: base branch, cold; expects cache miss, cache written after warm"
-  say "  [PAID RUN 2]  fugaro run: base branch again; expects cache restored, no warm"
+  say "  [PAID RUN 1]  fugaro run --ref $BASE_REF, cold; expects cache miss, cache written after warm"
+  say "  [PAID RUN 2]  fugaro run --ref $BASE_REF again; expects cache restored, no warm"
   say "  [PAID RUN 3]  fugaro run --ref $KEY_REF; expects cache restored from fallback, cache written after warm, no end write"
   say "  [PAID RUN 4]  fugaro run --ref $BAD_REF; expects cache warm failed, no write, the same outcome as run 3"
   say "  [read]        fugaro logs <run> --json and fugaro runs show <run> --json, polled until each outcome is set"
@@ -124,7 +133,7 @@ if [ -n "$DRY_RUN" ]; then
   exit 0
 fi
 
-SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/chk1130cfw.XXXXXXXX")
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/chk1131.XXXXXXXX")
 chmod 700 "$SCRATCH"
 
 jget() { # jget FILE DOTTED.KEY
@@ -150,8 +159,10 @@ case "$(tr '[:upper:]' '[:lower:]' <<<"$PROJECT $GCP")" in
 esac
 fact installation PASS "the checkout belongs to project $PROJECT ($GCP)"
 
-# The log text each step asserts: lockcache.go (restoreCaches, restoreFallback,
-# writeback) and cachewarm.go (the warm and its eager save).
+# The log messages each step asserts, matched whole: `fugaro logs --json` prints
+# {"time","severity","stage","stream","event","message"}, "message" being the
+# runner's slog message with its attributes left out (internal/cli/logs.go).
+# lockcache.go: restoreCaches, restoreFallback, writeback; cachewarm.go: the warm.
 L_MISS="cache miss"
 L_HIT="cache restored"
 L_FALLBACK="cache restored from fallback"
@@ -159,19 +170,21 @@ L_AFTER_WARM="cache written after warm"
 L_WRITTEN="cache written"
 L_WARM_FAILED="cache warm failed"
 
-has() { grep -qF -- "$2" "$SCRATCH/$1.log"; }
-count_plain_written() { grep -F -- "$L_WRITTEN" "$SCRATCH/$1.log" | grep -vFc -- "$L_AFTER_WARM" || true; }
-first_line() { grep -nF -- "$2" "$SCRATCH/$1.log" | head -1 | cut -d: -f1 || true; }
+L_STAGE="stage started" # runner.go: log.Info("stage started"), after restoreCaches
+
+has() { grep -qF -- "\"message\":\"$2\"" "$SCRATCH/$1.log"; }
+count_plain_written() { grep -cF -- "\"message\":\"$L_WRITTEN\"" "$SCRATCH/$1.log" || true; }
+first_line() { grep -nF -- "\"message\":\"$2\"" "$SCRATCH/$1.log" | head -1 | cut -d: -f1 || true; }
 
 ref() { cat "$SCRATCH/$1.ref"; }
 launch() { # launch KEY [fugaro run flags...]
   local key=$1
   shift
   cat >"$SCRATCH/$key.md" <<TASK
-# Task: check1130 $key, a cache run
+# Task: check1131 $key, a cache run
 
-Change nothing that matters: append one line naming Check 1130's $key run to
-CHECK1130.md (create it if it is missing), commit it and open a pull request.
+Change nothing that matters: append one line naming Check 1131's $key run to
+CHECK1131.md (create it if it is missing), commit it and open a pull request.
 TASK
   say "launching run '$key' (paid, bounded by the repository's per-run cap)"
   (cd "$CHECKOUT" && fugaro run --task-file "$SCRATCH/$key.md" --json "$@") >"$SCRATCH/$key.launch.json" 2>"$SCRATCH/$key.launch.err" ||
@@ -214,19 +227,21 @@ step() {
 # need KEY WANT... : every WANT line is in the log; sets MISSING.
 missing_of() { local k=$1 w m=""; shift; for w in "$@"; do has "$k" "$w" || m="$m '$w'"; done; printf '%s' "$m"; }
 
-if step cold; then
-  m=$(missing_of cold "$L_MISS" "$L_AFTER_WARM")
-  a=$(first_line cold "$L_MISS") b=$(first_line cold "$L_AFTER_WARM")
+if step cold --ref "$BASE_REF"; then
+  m=$(missing_of cold "$L_MISS" "$L_AFTER_WARM" "$L_STAGE")
+  a=$(first_line cold "$L_MISS") b=$(first_line cold "$L_AFTER_WARM") c=$(first_line cold "$L_STAGE")
   if [ -n "$m" ]; then
     fact cold FAIL "run $(ref cold)'s log lacks:$m"
   elif [ "$a" -ge "$b" ]; then
     fact cold FAIL "run $(ref cold) logged '$L_AFTER_WARM' (line $b) before '$L_MISS' (line $a)"
+  elif [ -n "$c" ] && [ "$b" -ge "$c" ]; then
+    fact cold FAIL "run $(ref cold) logged '$L_AFTER_WARM' (line $b) only after its first stage began (line $c)"
   else
-    fact cold PASS "run $(ref cold) logged '$L_MISS', then '$L_AFTER_WARM'"
+    fact cold PASS "run $(ref cold) logged '$L_MISS', then '$L_AFTER_WARM', before its first stage"
   fi
 fi
 
-if step hit; then
+if step hit --ref "$BASE_REF"; then
   m=$(missing_of hit "$L_HIT")
   if [ -n "$m" ]; then
     fact hit FAIL "run $(ref hit)'s log lacks:$m"
@@ -249,13 +264,6 @@ if step fallback --ref "$KEY_REF"; then
   else
     fact fallback PASS "run $(ref fallback) logged '$L_FALLBACK', wrote after its warm and nothing at the end"
   fi
-  if grep -F -- "$L_FALLBACK" "$SCRATCH/fallback.log" | grep -qF 'cache2/'; then
-    fact object PASS "the fallback restored an object under cache2/ (H0, R1)"
-  else
-    fact object FAIL "the '$L_FALLBACK' line names no object under cache2/"
-  fi
-else
-  fact object UNVERIFIED "no readable log for the fallback run, so the object path was not read"
 fi
 
 if step badwarm --ref "$BAD_REF"; then
