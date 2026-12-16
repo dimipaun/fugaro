@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fileLog is a report.Sink over a real file, so Discard has one to remove.
@@ -162,5 +163,61 @@ func TestSinkIgnoresWritesAfterRaw(t *testing.T) {
 	s.Close()
 	if got := readLog(t, path); got != "# exit 0\n" {
 		t.Errorf("log = %q", got)
+	}
+}
+
+func TestSinkDropsAMidLineKeyBegin(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	fmt.Fprint(out, "key: "+shape("-----BEGIN ", "PRIVATE KEY-----\n")+"Ym9keQ==\n"+shape("-----END ", "PRIVATE KEY-----\n")+"after\n")
+	s.Close()
+	if got := readLog(t, path); got != "after\n" {
+		t.Errorf("log = %q", got)
+	}
+}
+
+func TestSinkCutsAnOverlongLine(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	tok := shape("ghp_", strings.Repeat("A1b2C3d4", 5))
+	pad := strings.Repeat("a", maxLine+10)
+	fmt.Fprint(out, pad+" "+tok+"\nafter\n")
+	s.Close()
+	if got := readLog(t, path); got != cutLine+"\nafter\n" {
+		t.Errorf("log = %q", got)
+	}
+}
+
+func TestSinkCutsInSmallWritesWithoutRescanning(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		b := []byte("a")
+		for range maxLine + 1000 {
+			out.Write(b)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(4 * time.Second):
+		t.Fatal("one-byte writes without a newline are quadratic")
+	}
+	s.Close()
+	if got := readLog(t, path); got != cutLine+"\n" {
+		t.Errorf("log = %q", got)
+	}
+}
+
+func TestSinkDropsAKeyBlockStartingAfterTheCut(t *testing.T) {
+	for name, parts := range map[string][2]string{
+		"whole": {strings.Repeat("a", maxLine+1) + shape("-----BEGIN ", "PRIVATE KEY-----"), "\nYm9keQ==\n" + shape("-----END ", "PRIVATE KEY-----\n") + "after\n"},
+		"split": {strings.Repeat("a", maxLine-1) + shape("-----BEGIN ", "PRIVATE KEY-----")[:7], shape("-----BEGIN ", "PRIVATE KEY-----")[7:] + "\nYm9keQ==\n" + shape("-----END ", "PRIVATE KEY-----\n") + "after\n"},
+	} {
+		s, out, _, path := newTestSink(t)
+		fmt.Fprint(out, parts[0])
+		fmt.Fprint(out, parts[1])
+		s.Close()
+		if got := readLog(t, path); got != cutLine+"\nafter\n" {
+			t.Errorf("%s: log = %q", name, got)
+		}
 	}
 }

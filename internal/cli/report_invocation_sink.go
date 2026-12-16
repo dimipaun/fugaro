@@ -29,10 +29,18 @@ type invocationSink struct {
 // lineFilter keeps one stream's partial line, so a token split across writes
 // is whole when the pattern pass sees it and the other stream cannot split it.
 type lineFilter struct {
-	s     *invocationSink
-	buf   []byte
-	inKey bool
+	s        *invocationSink
+	buf      []byte
+	inKey    bool
+	dropping bool   // past maxLine: the rest of the line is dropped
+	tail     string // unmatched end of the dropped bytes, so a marker split at the cut is seen
 }
+
+const (
+	maxLine = 1 << 20
+	overlap = 64
+	cutLine = "[line too long: dropped]"
+)
 
 // newInvocationSink returns the sink and its writer for each stream.
 func newInvocationSink(log report.Sink) (s *invocationSink, out, errw io.Writer) {
@@ -44,17 +52,69 @@ func newInvocationSink(log report.Sink) (s *invocationSink, out, errw io.Writer)
 func (f *lineFilter) Write(p []byte) (int, error) {
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
+	n := len(p)
 	if f.s.done || f.s.ended {
-		return len(p), nil
+		return n, nil
 	}
-	f.buf = append(f.buf, p...)
-	for {
-		i := bytes.IndexByte(f.buf, '\n')
-		if i < 0 {
-			return len(p), nil
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, '\n')
+		chunk := p
+		if i >= 0 {
+			chunk = p[:i]
 		}
-		f.line(string(f.buf[:i]))
-		f.buf = f.buf[i+1:]
+		if f.dropping {
+			f.skip(string(chunk))
+		} else {
+			f.buf = append(f.buf, chunk...)
+			if len(f.buf) > maxLine {
+				f.overflow()
+			}
+		}
+		if i < 0 {
+			return n, nil
+		}
+		if f.dropping {
+			f.dropping, f.tail = false, ""
+		} else {
+			f.line(string(f.buf))
+			f.buf = f.buf[:0]
+		}
+		p = p[i+1:]
+	}
+	return n, nil
+}
+
+// overflow fails closed: the line is too long to redact in time, so it is
+// replaced by one marker line, and its key markers are still walked.
+func (f *lineFilter) overflow() {
+	_, _ = io.WriteString(f.s.log, cutLine+"\n")
+	f.dropping = true
+	l := string(f.buf)
+	f.buf = nil
+	f.tail = ""
+	f.skip(l)
+}
+
+func (f *lineFilter) skip(chunk string) {
+	data := f.tail + chunk
+	_, end := f.walk(data)
+	f.tail = data[max(end, len(data)-overlap):]
+}
+
+// walk follows the key markers in s in order and returns whether it passed
+// one and where the last ended.
+func (f *lineFilter) walk(s string) (touched bool, end int) {
+	for {
+		re := keyBegin
+		if f.inKey {
+			re = keyEnd
+		}
+		loc := re.FindStringIndex(s[end:])
+		if loc == nil {
+			return
+		}
+		f.inKey, touched = !f.inKey, true
+		end += loc[1]
 	}
 }
 
@@ -62,24 +122,13 @@ func (f *lineFilter) Write(p []byte) (int, error) {
 // dropped from its BEGIN line to its END line, or to the stream's end.
 func (f *lineFilter) line(l string) {
 	drop := f.inKey
-	for {
-		re := keyBegin
-		if f.inKey {
-			re = keyEnd
-		}
-		loc := re.FindStringIndex(l)
-		if loc == nil {
-			break
-		}
-		f.inKey, drop, l = !f.inKey, true, l[loc[1]:]
-	}
-	if !drop {
+	if touched, _ := f.walk(l); !drop && !touched {
 		_, _ = io.WriteString(f.s.log, redact.Text(l, nil)+"\n")
 	}
 }
 
 func (f *lineFilter) flush() {
-	if len(f.buf) > 0 {
+	if len(f.buf) > 0 && !f.dropping {
 		f.line(string(f.buf))
 		f.buf = nil
 	}
@@ -90,7 +139,8 @@ func (s *invocationSink) flushLocked() {
 	s.err.flush()
 }
 
-// Raw writes a line past the filter, after both streams' partial lines, so
+// Raw writes a line past the filter: only report.ExitLine's output, never
+// command text. It goes after both streams' partial lines, so
 // nothing a stream still holds lands after it.
 func (s *invocationSink) Raw(line string) {
 	s.mu.Lock()
