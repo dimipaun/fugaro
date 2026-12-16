@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // The launch is one of the readers an alias is resolved at (D2091, D2092): a
@@ -35,8 +35,9 @@ func aliasBlock(alias, target string) string {
 // TestRepeatRefusesAStoredAccountTheRepositoryMayNoLongerUse is the allow-list
 // read at the one place a launch reuses a stored task as it is (F6, F4): a run
 // ID's task is bucket data nobody vouches for, and the account it mounts was
-// judged when it was written — a grant narrowed since, or an account taken out
-// of claude_accounts, must not let a repeat start a job on that credential. The
+// judged when it was written — an account taken out of claude_accounts since
+// must not let a repeat start a job on that credential (a list no longer
+// narrows an account, so the declaration is the whole of what is re-checked). The
 // check is storedRepeat's, the funnel every reuse shape passes through
 // (--continues, --pr, a review recipe, --retry), and it is asked about the
 // account the stored task carries rather than about the one this call resolves.
@@ -49,15 +50,15 @@ func TestRepeatRefusesAStoredAccountTheRepositoryMayNoLongerUse(t *testing.T) {
 	spec.OAuthToken = "acme-overflow"
 	seedSpec(t, f, spec, false)
 
-	// The account's own grant, narrowed to a repository that is not this one.
+	// The account is taken out of the declaration.
 	path := os.Getenv("FUGARO_CONFIG")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated := strings.Replace(string(data), `acme-overflow: { allow_data_to: ["acme/app"] }`, `acme-overflow: { allow_data_to: ["acme/elsewhere"] }`, 1)
+	updated := strings.Replace(string(data), "claude_accounts:\n  acme-overflow: { allow_data_to: [\"acme/app\"] }\n", "", 1)
 	if updated == string(data) {
-		t.Fatal("the fixture's claude_accounts block names no acme-overflow for acme/app")
+		t.Fatal("the fixture's claude_accounts block names no acme-overflow")
 	}
 	if err := os.WriteFile(path, []byte(updated), 0o600); err != nil {
 		t.Fatal(err)
@@ -69,12 +70,10 @@ func TestRepeatRefusesAStoredAccountTheRepositoryMayNoLongerUse(t *testing.T) {
 	}
 	_, err = storedRepeat(context.Background(), envOn(t, f, b), appSlug, &runOptions{runID: id}, 0, "x", 0)
 	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the repeat refused on the stored account's own grant", err)
+		t.Fatalf("err = %v, want the repeat refused on an account no longer declared", err)
 	}
-	for _, want := range []string{"acme-overflow", "not one acme/app may use"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
+	if !strings.Contains(err.Error(), "acme-overflow") {
+		t.Errorf("the refusal does not name acme-overflow: %v", err)
 	}
 }
 
@@ -94,7 +93,7 @@ func aliasRenameFixture(t *testing.T) *cloudFixture {
 	// the alias block would start on the other one rather than fail for a job
 	// the installation does not have: the refusal below is the alias rule's and
 	// not a missing job's.
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, "web"), "2", "4Gi")
 	return f
 }
 
@@ -203,7 +202,7 @@ func followUpOnAliasedPR(t *testing.T, token, id string) (*cloudFixture, string)
 		"claude_account_aliases:\n  reviewer: acme-overflow\n  reviewer-other: acme-personal\n")
 	baseBranchCheckout(t, "acme/app", aliasChainYAML, "main")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, "web"), "2", "4Gi")
 	spec := firstRunSpec(rootID)
 	spec.OAuthToken = "acme-overflow"
 	seedSpec(t, f, spec, false)
@@ -230,7 +229,7 @@ func aliasChainFixture(t *testing.T) *cloudFixture {
 		aliasBlock("reviewer", "acme-overflow")+"default_claude_account: reviewer\n")
 	baseBranchCheckout(t, limitsRepo, aliasChainYAML, "main")
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(appSlug, "web"), "2", "4Gi")
 	seedChainRun(t, f, chainRun, 0, task.Overrides{})
 	return f
 }

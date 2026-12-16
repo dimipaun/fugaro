@@ -13,13 +13,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // These are C1.16's runner half as a whole run: a cascade stage whose calls
@@ -119,7 +119,7 @@ func newCascade(t *testing.T, cfg string, svc *cascadeService) *bk {
 	// the job a run is in is the platform's own report of its execution.
 	h.deps.Local = false
 	h.deps.Project = "aurora"
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
+	h.deps.Execution = cloudRunExecution(testutil.JobNamed(repoSlug, "app"))
 	g := &gw{harness: h, fake: fake, up: up.URL, logs: logs}
 	// The switch is what makes the calls go through the service at all (O2):
 	// without it the run does not start.

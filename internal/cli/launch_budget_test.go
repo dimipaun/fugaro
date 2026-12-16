@@ -821,8 +821,8 @@ func TestANamedAccountNeverLaunchesTheRetiredVariantJob(t *testing.T) {
 	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n")
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
 	const variant = "web_acme-personal"
-	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
-	f.run.SetJobTimeout(gcp.JobName(appSlug, variant), 6*time.Hour)
+	f.run.AddJob(testutil.JobNamed(appSlug, variant), "4", "8Gi")
+	f.run.SetJobTimeout(testutil.JobNamed(appSlug, variant), 6*time.Hour)
 
 	if _, _, err := runBudget(t, "--token", "acme-personal"); err != nil {
 		t.Fatalf("launch: %v", err)
@@ -975,7 +975,7 @@ func addProxiedRepo(t *testing.T, f *launchBudgetFixture, base, block string, sw
 		t.Fatal(err)
 	}
 	slug := mustSlug("bitbucket", proxiedRepo)
-	f.run.AddJob(gcp.JobName(slug, "app"), "4", "8Gi")
+	f.run.AddJob(testutil.JobNamed(slug, "app"), "4", "8Gi")
 	writeBuildRecord(t, f.cloudFixture, slug, "app", base)
 }
 

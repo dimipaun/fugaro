@@ -614,7 +614,7 @@ const (
           "variables": {
             "FUGARO_BACKEND": "cloud-batch",
             "FUGARO_BATCH_JOB": "projects/fake-project/locations/fake-region/jobs/fugaro-acme-app-web-f31eb908886f",
-            "FUGARO_DEPLOYED_JOB": "fugaro-p-standard-github-team-a-c25e18804500",
+            "FUGARO_DEPLOYED_JOB": "fugaro-job-c25e18804500",
             "FUGARO_GCP_PROJECT": "fake-project",
             "FUGARO_PROJECT": "acme",
             "FUGARO_REGION": "fake-region",
@@ -690,7 +690,7 @@ const (
             "DOCKER_HOST": "unix:///var/run/docker.sock",
             "FUGARO_BACKEND": "cloud-batch",
             "FUGARO_BATCH_JOB": "projects/fake-project/locations/fake-region/jobs/fugaro-acme-app-web-f31eb908886f",
-            "FUGARO_DEPLOYED_JOB": "fugaro-p-standard-github-team-a-c25e18804500",
+            "FUGARO_DEPLOYED_JOB": "fugaro-job-c25e18804500",
             "FUGARO_GCP_PROJECT": "fake-project",
             "FUGARO_PROJECT": "acme",
             "FUGARO_REGION": "fake-region",

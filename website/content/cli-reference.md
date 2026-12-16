@@ -7862,7 +7862,7 @@ far as it can:
      request for the starter on a branch of its own; merge it, run again:
      until it is merged a second run finds that pull request, writes nothing)
   2. this machine's project config: the repository's repos: entry
-  3. this machine's project config: its repo-to-image mapping
+  3. this machine's project config: its workflow_images keys, one per workflow
   4. the published policy's allow_repos
   5. the publish of the policy node (fugaro update's policy stage)
   6. the repository's job set and its roles/run.invoker grant
@@ -7873,14 +7873,18 @@ enrolment a failure or a Ctrl-C left half done the missing steps are done
 and the ones already done are left alone. A value it cannot read it refuses
 with the one command that supplies it, and never guesses one.
 
-Step 6 converges the repository's own root, which is deployed from a
-checkout of it, so run this from that checkout: without one the command
-refuses and names --allow-list-only. The catalog's entry for the repository
+A repository on the project's shared jobs needs no checkout: its fugaro.yaml
+is read from its remote, and a missing gcp_project line is printed to
+commit. One that keeps a root of its own is deployed from its checkout, so
+run this from it: without one the command refuses and names
+--allow-list-only. The catalog's entry for the repository
 is mapped and never built — the first image build is billable and it is
-`fugaro image build <entry>`'s — and the map step merges the entry into the
-map the published node holds, so enrolling one repository cannot take
-another's mapping away. Nothing here asks a run to finish, and nothing
-rewrites what a run in flight holds.
+`fugaro image build <entry>`'s — and the map step starts from the map the
+published node holds, so enrolling one repository cannot take another's
+mapping away. Without a checkout, a repository the allow-list does not
+admit is refused until `--allow-list-only` admits it. The next
+`fugaro update` deletes none of the jobs it deployed. Nothing here asks a
+run to finish, and nothing rewrites what a run in flight holds.
 
 On Bitbucket the starter's pull request is opened with the installation's own
 bitbucket-token secret — the repository's own container, or the project-wide

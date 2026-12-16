@@ -5,6 +5,8 @@ package infra
 // can go whole (J5d-b20). Everything else of that deployer is deleted with it.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"regexp"
@@ -427,11 +429,27 @@ func projectJobEnv(lc *localcfg.Config, bucket string, vertex bool) map[string]s
 	return env
 }
 
+var (
+	unsafeJobCharsRE = regexp.MustCompile(`[^a-z0-9-]+`)
+	dashRunsRE       = regexp.MustCompile(`-{2,}`)
+)
+
 // reviewJobName and reviewServiceAccountID spell the review variant's names over
 // config.ReviewVariantSuffix, the one suffix the credentials service derives its
 // own review rows from, so the two cannot differ.
 func reviewJobName(profile, provider, account string) string {
-	return gcp.ProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
+	account += config.ReviewVariantSuffix
+	readable := "fugaro-p-" + profile + "-" + provider
+	if account != "" {
+		readable += "-" + account
+	}
+	readable = strings.Trim(dashRunsRE.ReplaceAllString(unsafeJobCharsRE.ReplaceAllString(strings.ToLower(readable), "-"), "-"), "-")
+	sum := sha256.Sum256([]byte(profile + "\x00" + provider + "\x00" + account))
+	suffix := "-" + hex.EncodeToString(sum[:])[:12]
+	if len(readable) > 49-len(suffix) {
+		readable = readable[:49-len(suffix)]
+	}
+	return strings.TrimRight(readable, "-") + suffix
 }
 
 // bitbucketProvider is the other kind config.Providers carries, and the second

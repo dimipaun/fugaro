@@ -17,7 +17,6 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
@@ -307,7 +306,7 @@ func newLauncherProfilesFixture(t *testing.T) *launcherProfilesFixture {
 	f := newLauncherFixture(t)
 	f.appendConfig(t, "profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h } }\n")
 	publishPolicy(t, f.launchBudgetFixture, projectJobPolicy)
-	job := gcp.ProjectJobName("standard", "github", "")
+	job := testutil.ProjectJobNamed("standard", "github", "")
 	f.run.AddProjectJob(job, "standard", "github", "", "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	return &launcherProfilesFixture{launcherFixture: f}

@@ -1051,19 +1051,19 @@ func TestRefusalTriedListIsBoundedOnBothSides(t *testing.T) {
 }
 
 // The job-name length this contract enforces is internal/backend/gcp's, not a
-// second copy of the number (review nit): the longest name gcp.JobName can
+// second copy of the number (review nit): the longest name gcp.ProfileJobName can
 // produce is exactly maxJobNameBytes, and ValidJobName accepts it. A change to
 // either side of the copy breaks this test rather than silently drifting.
 func TestMaxJobNameBytesIsTheJobNameRuleGcpProduces(t *testing.T) {
-	longest := gcp.JobName(strings.Repeat("a", 200), strings.Repeat("b", 200))
+	longest := gcp.ProfileJobName(strings.Repeat("a", 200), strings.Repeat("b", 200))
 	if len(longest) != maxJobNameBytes {
-		t.Fatalf("the longest job name gcp.JobName produces is %q (%d bytes); want exactly maxJobNameBytes (%d)", longest, len(longest), maxJobNameBytes)
+		t.Fatalf("the longest job name gcp.ProfileJobName produces is %q (%d bytes); want exactly maxJobNameBytes (%d)", longest, len(longest), maxJobNameBytes)
 	}
 	if !ValidJobName(longest) {
-		t.Errorf("ValidJobName(%q) = false, but gcp.JobName produces it", longest)
+		t.Errorf("ValidJobName(%q) = false, but gcp.ProfileJobName produces it", longest)
 	}
 	if ValidJobName(longest + "a") {
-		t.Errorf("ValidJobName accepted a name one byte over the limit gcp.JobName respects")
+		t.Errorf("ValidJobName accepted a name one byte over the limit gcp.ProfileJobName respects")
 	}
 }
 

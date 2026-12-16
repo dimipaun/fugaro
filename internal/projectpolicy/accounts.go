@@ -86,7 +86,7 @@ type RepoAccount struct {
 	// allow_data_to of the accounts it names — an entry of this block is
 	// provider-qualified, and nothing else in the local config says which
 	// provider a per-repository job's runs are. An entry that names accounts
-	// without one is refused (providerRequired) rather than qualified by a
+	// without one is refused rather than qualified by a
 	// guess.
 	Provider string
 	// Accounts are the account names this repository's own runs may be served

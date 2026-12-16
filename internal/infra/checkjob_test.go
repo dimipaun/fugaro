@@ -16,6 +16,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 const (
@@ -239,7 +240,7 @@ func workflowJobJSON(t *testing.T, ws WorkflowSpec, repoLabel, image string, edi
 			"template": map[string]any{
 				"maxRetries":           json.Number("0"),
 				"timeout":              "900s",
-				"serviceAccount":       serviceAccountEmail(gcp.ServiceAccountID(ws.Slug, ws.Name), "proj-1234"),
+				"serviceAccount":       serviceAccountEmail(testutil.ServiceAccountNamed(ws.Slug, ws.Name), "proj-1234"),
 				"executionEnvironment": "EXECUTION_ENVIRONMENT_GEN2",
 				"futureTaskField":      map[string]any{"off": false},
 				"containers": []any{map[string]any{

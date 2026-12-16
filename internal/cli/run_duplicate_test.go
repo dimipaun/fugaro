@@ -20,10 +20,10 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // duplicatePlan is the plan task these tests launch, and duplicateOther a
@@ -745,7 +745,7 @@ func TestRunPlanTaskLaunchReadsNoExecutionPerRun(t *testing.T) {
 		if err := s.CreateTask(ctx, firstRunSpec(id)); err != nil {
 			t.Fatal(err)
 		}
-		gone := backend.ExecID{GCPProject: "proj-1234", Region: "us-east5", Job: gcp.JobName(appSlug, "web"), Name: fmt.Sprintf("gone-%04x", i)}.String()
+		gone := backend.ExecID{GCPProject: "proj-1234", Region: "us-east5", Job: testutil.JobNamed(appSlug, "web"), Name: fmt.Sprintf("gone-%04x", i)}.String()
 		if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Execution: gone, LaunchedAt: at}); err != nil {
 			t.Fatal(err)
 		}

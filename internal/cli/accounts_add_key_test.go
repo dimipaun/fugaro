@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/streams"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // accounts_add_key_test.go is `accounts add --type` for the two KEY
@@ -130,24 +131,14 @@ func TestAKeyCredentialsSecretStoresWhereItsDeclarationBoundsIt(t *testing.T) {
 // rather than getting the job reading an empty token the flag used to write.
 // The refusal follows the credential the config declares and not this run's
 // flag, which is what the second half asserts: a re-run carries no --type.
-//
-// The bound it names is the type's own: a provider's key is entered once for
-// the project and bounded by the provider's list (D3670), while an Anthropic
-// key is bounded by the credential's own claude_accounts list, which is the
-// sentence this refusal carried before PK2 and still must for that type.
 func TestAKeyCredentialTakesNoProfile(t *testing.T) {
 	for _, c := range []struct {
 		what, local string
 		args        []string
-		bound       string
-		other       string
 	}{
-		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--type", "openrouter", "--profile", "standard"},
-			"providers.team-a.allow_data_to", "claude_accounts.team-a.allow_data_to"},
-		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--profile", "standard"},
-			"providers.team-a.allow_data_to", "claude_accounts.team-a.allow_data_to"},
-		{"an Anthropic key is bounded by the credential's list", addRigLocal, []string{"accounts", "add", "team-a", "--type", "anthropic", "--profile", "standard"},
-			"claude_accounts.team-a.allow_data_to", "providers.team-a.allow_data_to"},
+		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--type", "openrouter", "--profile", "standard"}},
+		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--profile", "standard"}},
+		{"an Anthropic key is refused too", addRigLocal, []string{"accounts", "add", "team-a", "--type", "anthropic", "--profile", "standard"}},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			path := accountsAddFixture(t, c.local)
@@ -157,12 +148,9 @@ func TestAKeyCredentialTakesNoProfile(t *testing.T) {
 			if err == nil {
 				t.Fatalf("--profile was accepted for a key credential:\n%s\n%s", out, errOut)
 			}
-			want := "--profile standard: a key credential is served by the credentials service, bound by " + c.bound + ", not by a profile"
+			want := "--profile standard: a key credential is served by the credentials service, not by a profile"
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal does not read %q: %v", want, err)
-			}
-			if strings.Contains(err.Error(), c.other) {
-				t.Errorf("the refusal names %s, which does not bound this type's key: %v", c.other, err)
 			}
 			if !strings.Contains(err.Error(), "drop --profile") {
 				t.Errorf("the refusal does not name the fix: %v", err)
@@ -1524,7 +1512,7 @@ func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 		t.Errorf("profiles.standard.claude_accounts = %v, want no team-a: a key credential is not a run's Claude account token", lc.Profiles["standard"].ClaudeAccounts)
 	}
 	jobs := r.projectJobs(t)
-	if _, ok := jobs[gcp.ProjectJobName("standard", "github", "team-a")]; ok {
+	if _, ok := jobs[testutil.ProjectJobNamed("standard", "github", "team-a")]; ok {
 		t.Errorf("the job set carries a job for the key credential: jobs = %v", slices.Sorted(maps.Keys(jobs)))
 	}
 	for jobName, j := range jobs {

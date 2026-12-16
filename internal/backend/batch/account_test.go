@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // projectJob is the shared project job these tests launch a workflow on, and
@@ -16,7 +16,7 @@ import (
 // derivations, internal/infra's ProjectJobs): the (profile, provider, account)
 // triple is what the name hashes and cannot be read back out of it (R2-5), so
 // the account is the pair a launcher records for the job.
-func projectJob() string { return gcp.ProjectJobName("standard", "github", "team-a") }
+func projectJob() string { return testutil.ProjectJobNamed("standard", "github", "team-a") }
 
 // projectJobAccount is the account the installation records for that job: the
 // one a Batch job's VMs run as, since nothing derives an account from a

@@ -17,10 +17,10 @@ import (
 
 	"gocloud.dev/blob/memblob"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // release060 is the first release whose runner reads the project layer
@@ -104,7 +104,7 @@ func TestRunAnnouncesABuildOnlyProfile(t *testing.T) {
 	}
 	publishedLayer(t, f, layer)
 	layerCheckout(t, f, minimalAnchored+"workflows:\n  svc: { profile: svc, commands: { test: sh test.sh } }\n")
-	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
 	f.appendConfig(t, "  acme/other: { provider: github, base_branch: main, workflows: [svc] }\n")
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
 	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
@@ -134,7 +134,7 @@ func TestRunAnnouncesALintOnlyProfile(t *testing.T) {
 	}
 	publishedLayer(t, f, layer)
 	layerCheckout(t, f, minimalAnchored+"workflows:\n  svc: { profile: svc, commands: { build: sh build.sh, test: sh test.sh } }\n")
-	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
 	f.appendConfig(t, "  acme/other: { provider: github, base_branch: main, workflows: [svc] }\n")
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
 	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")

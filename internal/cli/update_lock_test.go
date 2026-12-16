@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -680,7 +681,7 @@ func TestOtherMachineWaitsOnLease(t *testing.T) {
 	// It prepares nothing while the lease is somebody else's: no terraform, so
 	// no workdir is rebuilt and no root is planned under the run that holds the
 	// project.
-	if got := r.calls(t); len(got) != 0 {
+	if got := workCalls(r.calls(t)); len(got) != 0 {
 		t.Errorf("the waiting run ran terraform: %q", got)
 	}
 	// The other machine finishes and gives the lease back: this run takes it
@@ -771,7 +772,7 @@ func TestSkewedClockKeepsLiveLease(t *testing.T) {
 	if holder, _, there := leaseOf(t, r); !there || holder.Host != "builder-7" {
 		t.Errorf("the lease is %+v (there=%v): a clock behind this machine's took a live lease", holder, there)
 	}
-	if got := r.calls(t); len(got) != 0 {
+	if got := workCalls(r.calls(t)); len(got) != 0 {
 		t.Errorf("the run that took nothing ran terraform: %q", got)
 	}
 	if err := held.Release(t.Context()); err != nil {
@@ -1092,4 +1093,10 @@ func TestWaitIsOnlyOnUpdate(t *testing.T) {
 	if err == nil || !strings.Contains(ErrorText(err), "--wait") {
 		t.Errorf("setup --wait: %v, want a refusal naming --wait", err)
 	}
+}
+
+// workCalls drops the local `version -json` probe the terraform gate makes
+// before the lease (#5621): it reads the binary and touches no root or cloud.
+func workCalls(calls [][]string) [][]string {
+	return slices.DeleteFunc(slices.Clone(calls), func(c []string) bool { return len(c) > 0 && c[0] == "version" })
 }

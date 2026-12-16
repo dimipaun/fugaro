@@ -633,7 +633,7 @@ func TestAllowedHarnessOAuthMountsDropsDisallowedNames(t *testing.T) {
 		{Logical: "github-app-key", Env: "FUGARO_GITHUB_APP_PRIVATE_KEY"},
 		{Logical: "claude-oauth-token", Env: "CLAUDE_CODE_OAUTH_TOKEN"},
 		{Logical: "claude-oauth-token-acme-personal", Env: "SHOULD_NOT_APPEAR"},        // allowed
-		{Logical: "claude-oauth-token-other-team", Env: "FOO_TOKEN"},                   // configured, not allowed here
+		{Logical: "claude-oauth-token-other-team", Env: "FOO_TOKEN"},                   // configured: every account serves every admitted repository (D4200)
 		{Logical: "claude-oauth-token-nobody", Env: "BAR_TOKEN"},                       // not configured at all
 		{Logical: "codex-oauth-token", Env: "CODEX_TOKEN"},                             // reserved: no Codex harness
 		{Logical: "codex-oauth-token-acme", Env: "CODEX_ACME_TOKEN"},                   // reserved: not a workflow's
@@ -646,7 +646,7 @@ func TestAllowedHarnessOAuthMountsDropsDisallowedNames(t *testing.T) {
 	for _, m := range got {
 		logicals = append(logicals, m.Logical)
 	}
-	want := []string{"github-app-key", "claude-oauth-token", "claude-oauth-token-acme-personal", "openrouter-api-key", "npm-token"}
+	want := []string{"github-app-key", "claude-oauth-token", "claude-oauth-token-acme-personal", "claude-oauth-token-other-team", "openrouter-api-key", "npm-token"}
 	if strings.Join(logicals, ",") != strings.Join(want, ",") {
 		t.Fatalf("allowedHarnessOAuthMounts = %v, want %v", logicals, want)
 	}

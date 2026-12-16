@@ -12,9 +12,9 @@ import (
 
 	"gocloud.dev/blob"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // estimateSeed is one run the estimate tests seed: the stored cost F8 puts on
@@ -52,8 +52,8 @@ func seedEstimateRun(t *testing.T, f *cloudFixture, id string, s estimateSeed) {
 		t.Fatal(err)
 	}
 	if s.launched {
-		exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
-		if err := st.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Backend: "cloud-run", Job: gcp.JobName(appSlug, "web"), Execution: exec, LaunchedAt: time.Now()}); err != nil {
+		exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
+		if err := st.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: id, Backend: "cloud-run", Job: testutil.JobNamed(appSlug, "web"), Execution: exec, LaunchedAt: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}

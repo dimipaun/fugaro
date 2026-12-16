@@ -88,6 +88,8 @@ claude_accounts.conformance.allow_data_to	open:no-writer
 clone_urls	open:no-writer
 compute_prices.conformance.gib_second_usd	label:file
 compute_prices.conformance.vcpu_second_usd	label:file
+config_mirror.dir	open:no-writer
+config_mirror.repo	open:no-writer
 crafts.coder.access	open:writer-unproven
 crafts.coder.model	open:no-writer
 crafts.merge-judge.access	open:writer-unproven
@@ -320,9 +322,10 @@ pools.conformance.strategy	open:writer-unproven
 pools.conformance.threshold	open:no-writer
 profile	label:file
 project	label:file
+project_config_generation	label:plumbing
 project_secrets.CONFORMANCE.allow_data_to	open:no-writer
 project_secrets.CONFORMANCE.proxy	open:no-writer
-providers.conformance.allow_data_to	open:writer-unproven
+providers.conformance.allow_data_to	open:no-writer
 providers.conformance.auth	open:writer-unproven
 providers.conformance.base_url	open:writer-unproven
 providers.conformance.kind	open:writer-unproven

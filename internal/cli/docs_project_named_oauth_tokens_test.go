@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -148,18 +147,6 @@ func TestDocsProjectNamedOAuthTokensAccountJobFacts(t *testing.T) {
 		if got, serves := config.ProjectJobTokenAccount(tc.pr, tc.account); got != tc.want || serves != tc.serves {
 			t.Errorf("%s: ProjectJobTokenAccount = (%q, %v), want (%q, %v)", tc.name, got, serves, tc.want, tc.serves)
 		}
-	}
-	// A job's name depends on the (profile, provider, account) triple and not
-	// on what it mounts: the account job and the no-account job of one profile
-	// are different names, which is what makes the mount a thing a job holds
-	// rather than a thing a run chooses.
-	noAccount := gcp.ProjectJobName("standard", "github", "")
-	named := gcp.ProjectJobName("standard", "github", "acme-personal")
-	if noAccount == named {
-		t.Fatalf("gcp.ProjectJobName gives one name (%q) to a profile's no-account and account jobs: SECURITY.md's paragraph and its stopgap both rest on the account being part of the job's own name", noAccount)
-	}
-	if !strings.Contains(noAccount, "fugaro-p-standard-github") || !strings.Contains(named, "acme") {
-		t.Fatalf("gcp.ProjectJobName(standard, github, ...) = %q / %q, want the profile and the account in the readable part of the name", noAccount, named)
 	}
 }
 

@@ -11,9 +11,9 @@ import (
 
 	"gocloud.dev/blob"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // seedPlanTaskLaunch stores a task and a launch.json whose plan_task is
@@ -28,7 +28,7 @@ func seedPlanTaskLaunch(t *testing.T, f *cloudFixture, spec *task.Spec, planTask
 	if err := s.CreateTask(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
-	exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, spec.RunID)
+	exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, spec.RunID)
 	if err := s.WriteLaunch(ctx, &runstore.Launch{Version: 1, RunID: spec.RunID, Execution: exec, PlanTask: planTask, LaunchedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}

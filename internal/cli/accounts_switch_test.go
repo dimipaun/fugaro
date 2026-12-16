@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // This file is `fugaro accounts switch FROM TO`: the one command that moves
@@ -607,7 +608,7 @@ func TestAccountsSwitchRefusesAChoiceKeyWrittenAsAFlowMapping(t *testing.T) {
 // when its own installation cannot be listed.
 func TestAccountsSwitchRefusesBeforeItWritesWhenAProjectJobIsRunning(t *testing.T) {
 	r := newAddRigWith(t, switchRigLocal)
-	job := gcp.ProjectJobName("standard", "github", "team-a")
+	job := testutil.ProjectJobNamed("standard", "github", "team-a")
 	r.run.AddProjectJob(job, "standard", "github", "team-a", "2", "8Gi")
 	r.run.SetJob(job, map[string]string{
 		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: "standard",
@@ -681,7 +682,7 @@ func TestAccountsSwitchRefusesWhenTheInstallationsJobsCannotBeRead(t *testing.T)
 func TestAccountsSwitchAdmitsAJobItCanRetire(t *testing.T) {
 	r := newAddRigWith(t, switchRigLocal)
 	r.db.Set(projectpolicy.PathShared(), switchNode(switchCraftTail...))
-	job := gcp.ProjectJobName("standard", "github", "team-a")
+	job := testutil.ProjectJobNamed("standard", "github", "team-a")
 	r.run.AddProjectJob(job, "standard", "github", "team-a", "2", "8Gi")
 	r.run.SetJob(job, projectJobStateLabels("standard", "github", "team-a"), "image")
 	done := r.run.Start(job)

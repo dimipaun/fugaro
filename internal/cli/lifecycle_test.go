@@ -14,7 +14,6 @@ import (
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -105,7 +104,7 @@ func TestCancelWaitsForAnInFlightLaunch(t *testing.T) {
 	started := make(chan string, 1)
 	go func() {
 		time.Sleep(100 * time.Millisecond)
-		exec := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, id)
+		exec := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, id)
 		f.run.SetState(exec, backend.StateRunning)
 		_ = s.WriteLaunch(context.Background(), &runstore.Launch{Version: 1, RunID: id, Execution: exec, LaunchedAt: time.Now()})
 		started <- exec
@@ -241,7 +240,7 @@ func executionPages(f *cloudFixture) (n int) {
 // It carries the FUGARO_RUN a launch leaves on an execution (the run it names
 // is not stored: these are counted, never followed).
 func startAt(f *cloudFixture, s backend.State, age time.Duration) {
-	e := startRunExecution(f, gcp.JobName(appSlug, "web"), appSlug, "20260927-100000-abcd")
+	e := startRunExecution(f, testutil.JobNamed(appSlug, "web"), appSlug, "20260927-100000-abcd")
 	f.run.SetState(e, s)
 	f.run.SetCreated(e, time.Now().Add(-age))
 }
@@ -271,7 +270,7 @@ func TestMaxParallelStopsAtHorizon(t *testing.T) {
 // cover an execution that is still legitimately active.
 func TestMaxParallelHorizonFromJobs(t *testing.T) {
 	f := newCloudFixture(t)
-	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 30*time.Hour)
+	f.run.SetJobTimeout(testutil.JobNamed(appSlug, "web"), 30*time.Hour)
 	startAt(f, backend.StateRunning, 29*time.Hour)
 	startAt(f, backend.StateRunning, time.Minute)
 	err := checkMaxParallel(context.Background(), memEnv(t, f))

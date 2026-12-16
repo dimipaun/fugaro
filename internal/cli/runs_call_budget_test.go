@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // TestActiveListingCallBudget pins the call budget the late-November fix
@@ -136,7 +136,7 @@ func TestActiveListingCallBudget(t *testing.T) {
 // real Cloud Run listing of a busy project would.
 func seedExecutionHistory(t *testing.T, f *cloudFixture, active, terminal int, at time.Time) {
 	t.Helper()
-	job := gcp.JobName(appSlug, "web")
+	job := testutil.JobNamed(appSlug, "web")
 	old := at.Add(-30 * 24 * time.Hour)
 	for i := 0; i < terminal; i++ {
 		x := f.run.Start(job)

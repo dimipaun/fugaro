@@ -2,6 +2,7 @@ package projectpolicy
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,12 +185,10 @@ func TestDecodeRefusesProfilesWithoutTheDefault(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusesAProfileWithoutAProvider: finding 4 — the provider is
-// required, because it decides which repositories a job serves and is part of
-// the job's identity.
-func TestDecodeRefusesAProfileWithoutAProvider(t *testing.T) {
+// TestDecodeRefusesAnUnknownProvider: a provider a profile names must be
+// a kind Fugaro has a git path for (P3 made naming one optional).
+func TestDecodeRefusesAnUnknownProvider(t *testing.T) {
 	for _, doc := range []string{
-		`{"standard":{"cpu":2,"memory":"4Gi","timeout_class":"6h"}}`,
 		`{"standard":{"provider":"gitlab","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`,
 		`{"standard":{"provider":"GITHUB","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`,
 	} {
@@ -1087,6 +1086,89 @@ func oldReaderAccepts(t *testing.T, raw []byte, wantProvider string) {
 		var list []string
 		if err := json.Unmarshal(v, &list); err != nil || len(list) == 0 {
 			t.Errorf("the written profile's %s is %s, and a release N−1 reader reads an empty list as a written one: %s", key, v, raw)
+		}
+	}
+}
+
+func TestProfileWithNoProviderIsValid(t *testing.T) {
+	p, err := decodeProfiles(t, `{"standard":{"cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["github/acme/*"]}}`)
+	if err != nil {
+		t.Fatalf("a profile naming no provider was refused: %v", err)
+	}
+	if _, err := p.ProfileFor(DefaultProfileName); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestProfileWithNoProviderServesNoForge: the empty provider is never read as
+// "any forge", so a profile without one admits nothing until P4 decides what
+// admission reads.
+func TestProfileWithNoProviderServesNoForge(t *testing.T) {
+	p, err := decodeProfiles(t, `{"standard":{"cpu":2,"memory":"4Gi"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []string{"github/acme/app", "bitbucket/acme/app"} {
+		if ok, err := p.Admits(DefaultProfileName, repo); err != nil || ok {
+			t.Errorf("Admits(%s) = %v, %v; a profile with no provider serves no forge", repo, ok, err)
+		}
+		if msg, err := p.AdmissionRefusal(DefaultProfileName, repo); err != nil || msg == "" {
+			t.Errorf("AdmissionRefusal(%s) = %q, %v; want a worded refusal", repo, msg, err)
+		}
+	}
+}
+
+// TestReleaseNReaderValidatesProfileAfterP3: a policy this release writes keeps
+// `provider` on every profile, so a release N reader in flight, which requires
+// a provider from config.Providers on each, still validates it.
+func TestReleaseNReaderValidatesProfileAfterP3(t *testing.T) {
+	p, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi"},"standard-bitbucket":{"provider":"bitbucket","cpu":2,"memory":"4Gi"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Profiles map[string]struct {
+			Provider string `json:"provider"`
+		} `json:"profiles"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Profiles) != 2 {
+		t.Fatalf("the written policy has %d profiles, want 2: %s", len(doc.Profiles), raw)
+	}
+	for name, pr := range doc.Profiles {
+		if !slices.Contains(config.Providers, pr.Provider) {
+			t.Errorf("profile %s is written with provider %q: a release N reader refuses a profile without one of %v", name, pr.Provider, config.Providers)
+		}
+	}
+}
+
+// TestPerProviderProfilesSurviveAReadAndWrite: a node from the release behind
+// with standard-github and standard-bitbucket keeps both, each with its
+// provider, through the read and write an update makes, and a workflow may
+// still name either.
+func TestPerProviderProfilesSurviveAReadAndWrite(t *testing.T) {
+	p, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi"},"standard-github":{"provider":"github","cpu":2,"memory":"4Gi"},"standard-bitbucket":{"provider":"bitbucket","cpu":2,"memory":"4Gi"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, found, err := Decode(raw)
+	if err != nil || !found {
+		t.Fatalf("the written node does not read back: %v", err)
+	}
+	for name, want := range map[string]string{"standard": "github", "standard-github": "github", "standard-bitbucket": "bitbucket"} {
+		pr, err := again.ProfileFor(name)
+		if err != nil || pr.Provider != want {
+			t.Errorf("profile %s after the round trip: %+v, %v; want provider %s", name, pr, err, want)
 		}
 	}
 }

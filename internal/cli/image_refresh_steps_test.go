@@ -22,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // atTerminal points e's run at a fake terminal whose input is stdin, with
@@ -719,7 +720,7 @@ func TestImagesStageSkipsASharedRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	jobName := gcp.JobName(slug, "app")
+	jobName := testutil.JobNamed(slug, "app")
 	r.run.SetJob(jobName, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app"}, managedRef("base", "0.4.0"))
 	r.run.SetJobEnv(jobName, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
 	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, Label: label, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
@@ -787,7 +788,7 @@ func TestImagesStageSkipsASharedRepoBehind(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			jobName := gcp.JobName(slug, "app")
+			jobName := testutil.JobNamed(slug, "app")
 			r.run.SetJob(jobName, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app"}, managedRef("base", "0.4.0"))
 			r.run.SetJobEnv(jobName, map[string]string{infra.RemoteEnv: "https://github.com/acme/app.git"})
 			tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, Label: label, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",

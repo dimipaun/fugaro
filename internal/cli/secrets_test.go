@@ -1861,13 +1861,10 @@ func TestAnthropicKeyNeedsNoAllowDataToList(t *testing.T) {
 	}
 }
 
-// TestOAuthTokenStillRefusesProjectScope: D2 covers the API keys and the git
-// credential, not the Claude OAuth token (design project-centric §7, §6.3):
-// the default account's bare claude-oauth-token is not swept in. With no
-// flag it keeps the repository scope it has today, and --project-wide still
-// needs the project_secrets entry that lists a repository -- refused before
-// the value is read.
-func TestOAuthTokenStillRefusesProjectScope(t *testing.T) {
+// TestOAuthTokenTakesProjectScopeWithNoList: the default account's token has
+// no list (D4203): --repo still stores the repository's own copy, and
+// --project-wide stores the project's with no project_secrets entry.
+func TestOAuthTokenTakesProjectScopeWithNoList(t *testing.T) {
 	sm := secretsFixture(t)
 	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--repo", "acme/app"); err != nil {
 		t.Fatal(err)
@@ -1876,24 +1873,13 @@ func TestOAuthTokenStillRefusesProjectScope(t *testing.T) {
 		t.Fatalf("stored %q, want the repository copy", got)
 	}
 	if sm.Latest(gcp.ProjectSecretID("aurora", "claude-oauth-token")) != nil {
-		t.Error("the default Claude account's token went project-wide")
+		t.Error("--repo stored a project copy")
 	}
-	spy := &readerSpy{Reader: strings.NewReader(tokenValue)}
-	cmd := NewRootCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetIn(spy)
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs([]string{"secrets", "set", "claude-oauth-token", "--project-wide"})
-	err := cmd.Execute()
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "project_secrets") {
-		t.Fatalf("err = %v", err)
+	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--project-wide"); err != nil {
+		t.Fatalf("--project-wide refused with no list: %v", err)
 	}
-	if spy.read {
-		t.Fatal("the value was read before the refusal")
-	}
-	if sm.Latest(gcp.ProjectSecretID("aurora", "claude-oauth-token")) != nil {
-		t.Fatal("a refused value was stored")
+	if got := string(sm.Latest(gcp.ProjectSecretID("aurora", "claude-oauth-token"))); got != tokenValue {
+		t.Fatalf("stored %q, want the project copy", got)
 	}
 }
 

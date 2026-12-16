@@ -9,6 +9,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // TestSharedJobProviderIsTheProvidersList: SharedJobProvider is the one place
@@ -75,7 +76,7 @@ func TestSharedJobProviderIsTheProvidersList(t *testing.T) {
 // comes back with no hint at all). Dropping `profile_job` from the module
 // pattern fails the profile branch the same way.
 func TestProjectJobDeletesThisRunDidNotRetireAreRefused(t *testing.T) {
-	coding := `module.project["` + gcp.ProjectJobName("standard", "github", "") + `"].google_cloud_run_v2_job.this`
+	coding := `module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"].google_cloud_run_v2_job.this`
 	variant := `module.project_review["` + reviewJobName("standard", "github", config.DefaultClaudeAccount) + `"].google_cloud_run_v2_job.this`
 	profile := `module.profile_job["` + gcp.ProfileJobName("standard", "base") + `"].google_cloud_run_v2_job.this`
 	for _, job := range []string{coding, variant, profile} {
@@ -99,7 +100,7 @@ func TestProjectJobDeletesThisRunDidNotRetireAreRefused(t *testing.T) {
 	// --allow-delete (a grant whose condition changed, say), and a plan that
 	// deletes no project job is untouched.
 	for _, addr := range []string{
-		`module.project["` + gcp.ProjectJobName("standard", "github", "") + `"].google_storage_bucket_iam_member.job`,
+		`module.project["` + testutil.ProjectJobNamed("standard", "github", "") + `"].google_storage_bucket_iam_member.job`,
 		`module.project_review["` + reviewJobName("standard", "github", config.DefaultClaudeAccount) + `"].google_storage_bucket_iam_member.job`,
 		"module.installation.google_cloud_run_v2_job.history[0]",
 	} {
@@ -315,4 +316,24 @@ func TestInstallationReviewTfvarsGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkGolden(t, "installation-review.tfvars.json", vars)
+}
+
+// A deployed review job keeps its name for ever: a derivation that drifted
+// would orphan it. The literals are what gcp.ProjectJobName gave before it
+// was deleted (J5d-b21).
+func TestReviewJobNameKeepsDeployedNames(t *testing.T) {
+	for _, c := range []struct{ profile, provider, account, want string }{
+		{"standard", "github", config.DefaultClaudeAccount, "fugaro-p-standard-github-default-rev-04644ca962ed"},
+		{"standard", "github", "team-a", "fugaro-p-standard-github-team-a-revi-b5f517757956"},
+		{"standard", "bitbucket", config.DefaultClaudeAccount, "fugaro-p-standard-bitbucket-default-491922f654ef"},
+		{"Acme/My.App_x", "github", "team-a", "fugaro-p-acme-my-app-x-github-team-a-9587bf6017d4"},
+		{"a-very-long-profile-name-that-truncates-xxxxxxxx", "bitbucket", "an-account-with-a-long-name", "fugaro-p-a-very-long-profile-name-th-73c73b6b2b01"},
+	} {
+		if got := reviewJobName(c.profile, c.provider, c.account); got != c.want {
+			t.Errorf("reviewJobName(%q, %q, %q) = %q, want %q", c.profile, c.provider, c.account, got, c.want)
+		}
+	}
+	if got, want := ImplicitReviewJobName("github"), "fugaro-p-standard-github-default-rev-04644ca962ed"; got != want {
+		t.Errorf("ImplicitReviewJobName(github) = %q, want %q", got, want)
+	}
 }

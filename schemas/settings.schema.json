@@ -1715,6 +1715,9 @@
         "project": {
           "default": "unset = the file is refused (project: is required)"
         },
+        "project_config_generation": {
+          "default": "unset = none: no generation is recorded; the next publish adopts the published one"
+        },
         "project_secrets.*.allow_data_to": {
           "default": "unset = nobody"
         },

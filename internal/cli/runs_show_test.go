@@ -31,7 +31,6 @@ import (
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runmsg"
@@ -1143,7 +1142,7 @@ func TestRunsShowDoesNotFollowTheExecutionBeforeTheRoleCheck(t *testing.T) {
 	accessRunAs(t, accessViewer)
 	// An execution whose FUGARO_RUN names another run — the one thing
 	// checkExecution refuses to follow.
-	exec := f.run.StartWithEnv(gcp.JobName(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/20261112-120006-abd6"})
+	exec := f.run.StartWithEnv(testutil.JobNamed(appSlug, "web"), map[string]string{"FUGARO_RUN": appSlug + "/20261112-120006-abd6"})
 	seedSharedRun(t, f.cloudFixture, appSlug, "acme/app", id, exec)
 
 	_, errOut, err := execute(t, "runs", "show", id)

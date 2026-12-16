@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -125,7 +124,7 @@ func jobConfigCopyJobName(t *testing.T, workflow string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gcp.JobName(slug, workflow)
+	return testutil.JobNamed(slug, workflow)
 }
 
 // jobConfigCopyBaseline is a deployed job's env when it was last deployed

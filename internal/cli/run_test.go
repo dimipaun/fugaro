@@ -30,7 +30,7 @@ import (
 
 // appExecution is a full execution name of the fixture's web job.
 func appExecution(short string) string {
-	job := gcp.JobName(appSlug, "web")
+	job := testutil.JobNamed(appSlug, "web")
 	return backend.ExecID{GCPProject: "proj-1234", Region: "us-east5", Job: job, Name: job + "-" + short}.String()
 }
 
@@ -502,7 +502,7 @@ func TestRetryBackfillsLaunchFromRecord(t *testing.T) {
 	// The CLI died after jobs.run: no launch.json, but the runner already
 	// wrote result.json, with the name exactly as fugaro exec builds it from
 	// Cloud Run's environment.
-	job := gcp.JobName(appSlug, "web")
+	job := testutil.JobNamed(appSlug, "web")
 	recorded, err := backend.CloudRunCodec().FromEnv(func(k string) string {
 		return map[string]string{"CLOUD_RUN_EXECUTION": job + "-x7k2p", "CLOUD_RUN_JOB": job, "FUGARO_GCP_PROJECT": "proj-1234", "FUGARO_PROJECT": "aurora", "FUGARO_REGION": "us-east5"}[k]
 	})
@@ -734,7 +734,7 @@ func TestRunTaskFromStdin(t *testing.T) {
 func TestRunResolvesFromTheCheckout(t *testing.T) {
 	f := newCloudFixture(t)
 	testutil.IsolateGit(t)
-	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
@@ -911,7 +911,7 @@ func TestRunProviderMismatch(t *testing.T) {
 func timeoutCheckout(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	testutil.IsolateGit(t)
-	f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
+	f.run.AddJob(testutil.JobNamed(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
 	// A job image the seal's gate can read: a launch from this checkout mints
 	// like every other one (AB4, F7).
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
@@ -1527,7 +1527,7 @@ func TestRecoveredLaunchKeepsPlanTask(t *testing.T) {
 	spec.PlanTask = "setup-wizard/W1.3"
 	s := runstore.Open(env.bucket.Bucket, appSlug, spec.RunID)
 	// The record's own execution, as Cloud Run's environment named it.
-	job := gcp.JobName(appSlug, "web")
+	job := testutil.JobNamed(appSlug, "web")
 	recorded, err := backend.CloudRunCodec().FromEnv(func(k string) string {
 		return map[string]string{"CLOUD_RUN_EXECUTION": job + "-x7k2p", "CLOUD_RUN_JOB": job, "FUGARO_GCP_PROJECT": "proj-1234", "FUGARO_PROJECT": "aurora", "FUGARO_REGION": "us-east5"}[k]
 	})

@@ -20,8 +20,6 @@ import (
 //     execute page adds that job name plus an execution token must stay
 //     under 63 (cloud.google.com/run/docs/execute/jobs), which 49 leaves
 //     room for.
-//   - Service account ID: 6 to 30 lowercase letters, digits and dashes
-//     (cloud.google.com/iam/docs/service-accounts-create).
 //   - Secret Manager ID: at most 255 of [A-Za-z0-9_-]
 //     (secret-manager/docs/reference/rest/v1/projects.secrets/create).
 //   - Image repository component: 128 is our own choice, well within the
@@ -31,19 +29,16 @@ import (
 //     digit (cloud.google.com/artifact-registry/docs/repositories/create-repos).
 //
 // Each name carries the widest hash its limit allows while keeping a
-// readable prefix: 12 hex for jobs, 8 for service accounts (only 30
-// characters), 16 for secrets and images. A hash stops accidental
+// readable prefix: 12 hex for jobs, 16 for secrets and images. A hash stops accidental
 // collisions; the control against a chosen one is the ownership check
 // fugaro update makes before adopting a job, service account or secret.
 const (
 	maxJobName  = 49
-	maxSAID     = 30
 	maxSecretID = 255
 	maxImage    = 128
 	maxRegistry = 63
 
 	jobHashHex      = 12
-	saHashHex       = 8
 	secretHashHex   = 16
 	imageHashHex    = 16
 	registryHashHex = 12
@@ -145,76 +140,6 @@ var slugHashRE = regexp.MustCompile(`-[0-9a-f]{16}$`)
 
 func readableSlug(slug string) string { return slugHashRE.ReplaceAllString(slug, "") }
 
-func stem(slug, workflow string) string {
-	return sanitize("fugaro-" + readableSlug(slug) + "-" + workflow)
-}
-
-// JobName is the Cloud Run job of (slug, workflow) (design §3.2):
-// fugaro-<slug>-<workflow>, sanitized and truncated, plus a hash of the
-// pair.
-func JobName(slug, workflow string) string {
-	return derive(stem(slug, workflow), slug, workflow, maxJobName, jobHashHex)
-}
-
-// ServiceAccountID is the job's dedicated service account ID (design §6.1),
-// built like JobName within 30 characters.
-func ServiceAccountID(slug, workflow string) string {
-	return derive(stem(slug, workflow), slug, workflow, maxSAID, saHashHex)
-}
-
-// projectStem is the readable part of a project job's name:
-// fugaro-p-<profile>-<provider>-<account>, with the account segment left off
-// when there is none (an api-key or Vertex profile runs as no Claude
-// account). Sanitized like every other name, so a name outside Cloud Run's
-// charset becomes a name it accepts rather than a refused plan.
-//
-// It is written, never read back: there is no ParseProjectJobName (R2-5).
-// derive truncates the readable part, profile names hold hyphens, the account
-// segment may be empty and "fugaro-p-" is also the legacy stem of an owner
-// named "p" — so the name is a *name*, and the (profile, provider, account)
-// set a reader needs comes from the policy, matched by computing these names
-// (Task 3.3 step 1).
-func projectStem(profile, provider, account string) string {
-	s := "fugaro-p-" + profile + "-" + provider
-	if account != "" {
-		s += "-" + account
-	}
-	return sanitize(s)
-}
-
-// projectKey is derive's hash input for a project name. The three parts are
-// joined with NUL, which no profile, provider or account name may hold, so
-// two different triples can never hash the same: the readable part above is
-// lossy on purpose (truncation, sanitizing, and profile/provider/account
-// names that hold hyphens merge distinct triples).
-func projectKey(profile, provider, account string) (slug, second string) {
-	return profile + "\x00" + provider, account
-}
-
-// ProjectJobName is the shared job of (profile, provider, account) (design
-// §4.1, plan task 3.2 step 1): fugaro-p-<profile>-<provider>-<account>, plus a
-// hash of the triple, built with derive exactly as JobName is so the length
-// limit and the collision behaviour are the same.
-//
-// The provider is part of the name and is never an env var: a launcher may
-// override any variable through run.jobs.runWithOverrides, so the provider —
-// which decides which repository the runner may clone and which git
-// credential the job holds — must come from something only Cloud Run sets.
-// The account is the Claude OAuth account the job's token belongs to.
-func ProjectJobName(profile, provider, account string) string {
-	slug, second := projectKey(profile, provider, account)
-	return derive(projectStem(profile, provider, account), slug, second, maxJobName, jobHashHex)
-}
-
-// ProjectServiceAccountID is a project job's dedicated service account ID
-// (design §4.1): one account per (profile, provider, account), because the
-// secrets a job mounts are only readable by the runs using that job, built
-// like ProjectJobName within 30 characters.
-func ProjectServiceAccountID(profile, provider, account string) string {
-	slug, second := projectKey(profile, provider, account)
-	return derive(projectStem(profile, provider, account), slug, second, maxSAID, saHashHex)
-}
-
 // profileJobStem is the readable part of a profile job's name:
 // fugaro-p-<profile>-<entry>, sanitized like every other name, so a value
 // outside Cloud Run's charset becomes a name it accepts rather than a refused
@@ -235,8 +160,8 @@ func profileJobKey(profile, entry string) (slug, second string) {
 
 // ProfileJobName is the Cloud Run job of (profile, catalog entry) (spec item 2,
 // F1 and F13): the readable fugaro-p-<profile>-<entry> above plus the hash of
-// the pair, built with derive exactly as JobName and ProjectJobName are, so the
-// length limit and the collision behaviour are the same.
+// the pair, built with derive, so the length limit and the collision
+// behaviour are those of every name here.
 //
 // The entry is part of every name, the catalog's default entry included (F13):
 // the name before it was fugaro-p-<profile>, which this function refuses rather
@@ -251,10 +176,7 @@ func profileJobKey(profile, entry string) (slug, second string) {
 // launcher). A parse would be a second, weaker rule.
 //
 // The hash input is the pair under its own domain — "profile\0"+profile and
-// entry — so no other name kind of this package can equal it. ProjectJobName,
-// whose triple hashes <profile>\0<provider>\0<account>, stays for the per-account
-// jobs until J5 and for the Batch backend (F11); the two are separate namespaces
-// even where a caller's bytes could be read either way.
+// entry — so no other name kind of this package can equal it.
 //
 // It panics on an empty entry rather than compute fugaro-p-<profile>, which is
 // the shape of the name before every job carried an entry (F13) and would read
@@ -272,7 +194,7 @@ func ProfileJobName(profile, entry string) string {
 
 // SecretID is the Secret Manager secret holding a repository's logical
 // secret (a workflow secret's name, or one of config.ReservedSecrets),
-// built like JobName.
+// built like ProfileJobName.
 func SecretID(slug, logical string) string {
 	return derive(sanitize("fugaro-"+readableSlug(slug)+"-"+logical), slug, logical, maxSecretID, secretHashHex)
 }
@@ -406,7 +328,7 @@ func WorkspacePersonTokenCondition() string {
 const IntakeAdminListConditionTitle = "fugaro-intake-admin-list"
 
 // ImageName is the derived image of (slug, workflow) in registry, untagged,
-// built like JobName without the fugaro- prefix.
+// built like ProfileJobName without the fugaro- prefix.
 func ImageName(registry, slug, workflow string) string {
 	return strings.TrimSuffix(registry, "/") + "/" + derive(sanitize(readableSlug(slug)+"-"+workflow), slug, workflow, maxImage, imageHashHex)
 }
@@ -577,7 +499,7 @@ const jobSADisplayNameHashHex = 8
 // push the natural concatenation over the limit, so the fallback stays: when
 // it triggers, this function truncates the readable "slug workflow" part and
 // appends a short, stable hash of the full (slug, workflow) pair, the same
-// derive-style pattern JobName/ServiceAccountID/SecretID already use, so
+// derive-style pattern ProfileJobName/SecretID already use, so
 // the result is always <= 100 characters and deterministic. A display name
 // is its ownership mark: internal/infra/discover.go compares it EXACTLY and
 // reports any other value as a ForeignError, so the truncated form below

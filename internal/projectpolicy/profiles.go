@@ -210,29 +210,9 @@ func providerOf(canonical string) string {
 	return head
 }
 
-// providerRequired is the refusal a profile that names no provider gets, in
-// the one place the sentence lives. validProfiles below is where the rule is
-// stated, but DeriveOwnAccounts reaches an empty provider first on the publish
-// path it shares with `fugaro update` (internal/cli/project_cmd.go derives the
-// accounts block before the document is judged), so a profile naming
-// claude_accounts without a provider would otherwise be refused for the wrong
-// thing — the account's slug "is not a repository" — and the operator would
-// read a sentence about a repository instead of the field they left out. Both
-// callers say this one sentence.
-//
-// The parenthetical says the provider is not inferable rather than that
-// Bitbucket shares no project-wide credential, which was true before D473 and
-// is not true now: a Bitbucket profile is exactly the one that mounts the
-// project-wide bitbucket-token, and it still has to say so, because the
-// provider is part of the job's name and of the git credential the job holds.
-func providerRequired(at string) error {
-	return fmt.Errorf("%s.provider: a profile must name the provider it serves; there is no default (a job serves one provider, and which one is part of the job's name and of the git credential it holds — a Bitbucket profile, which mounts the project-wide Bitbucket token, no less than any other)", at)
-}
-
 // validProfiles checks the profiles block of a node, entry by entry: the
 // default profile must be defined, every name a profile name, every profile
-// pin one provider (required, finding 4 — it names the job and the git
-// credential the job holds until the job switch lands, J1/J2b), its cpu/memory
+// that names a provider name one config.Providers has, its cpu/memory
 // be a shape Cloud Run accepts, its timeout_class — when the profile names one
 // — a duration Cloud Run's ceiling admits (validTimeoutClass), and every
 // allow_repos pattern name a repository of that one provider — a pattern of
@@ -263,23 +243,10 @@ func validProfiles(profiles map[string]Profile, accounts map[string]Account) err
 		if err := ValidProfileName(name); err != nil {
 			return fmt.Errorf("%s: %w", at, err)
 		}
-		// The provider is required (finding 4): it is part of the job's
-		// identity (one job per profile, provider and account, task 3.2), it
-		// decides which repositories the profile may serve, and it is the
-		// credential the job holds — a profile without one describes no job.
-		// It is the one retired key this release still requires, and it stops
-		// being required where it stops naming anything: the job switch makes
-		// the job (profile, catalog entry) and drops the provider segment
-		// (F1), and the readers that follow the switch read a profile with no
-		// provider exactly as this one reads a profile with no timeout_class.
-		if pr.Provider == "" {
-			return providerRequired(at)
-		}
-		// The kinds Fugaro has a git path for (config.Providers) — the same
-		// list fugaro.yaml's git.provider and the local config's
-		// repos.<repo>.provider are held to. A kind outside it names no job
-		// this code could ever deploy.
-		if !slices.Contains(config.Providers, pr.Provider) {
+		// A profile naming no provider is valid and serves no forge: Admits
+		// compares it with the repository's forge and an empty one never
+		// equals it. Writers still write it, for the release behind.
+		if pr.Provider != "" && !slices.Contains(config.Providers, pr.Provider) {
 			return fmt.Errorf("%s.provider: %q must be one of %s", at, pr.Provider, strings.Join(config.Providers, ", "))
 		}
 		if issues := gcp.CheckResources(config.Resources{CPU: pr.CPU, Memory: pr.Memory}); len(issues) > 0 {
@@ -360,7 +327,7 @@ func validProfiles(profiles map[string]Profile, accounts map[string]Account) err
 			// profile's job is given (task 3.2 mints one job per provider), so
 			// it is refused rather than read as "admits nothing": the owner
 			// wrote a list they believe admits something.
-			if head := patternProvider(pattern); head != "" && head != pr.Provider {
+			if head := patternProvider(pattern); pr.Provider != "" && head != "" && head != pr.Provider {
 				return fmt.Errorf("%s.allow_repos[%d]: %q names the %s provider, and this profile serves %s; a profile admits only its own provider's repositories",
 					at, i, pattern, head, pr.Provider)
 			}
@@ -409,15 +376,14 @@ func validProfiles(profiles map[string]Profile, accounts map[string]Account) err
 // this node can express.
 func validBitbucketProfile(at string, pr Profile) error {
 	i := slices.Index(pr.Secrets, config.BitbucketSecret)
-	if i < 0 {
+	if i < 0 || pr.Provider == "" {
 		return nil
 	}
 	if pr.Provider != "bitbucket" {
 		// The sentence is the deployer's own (internal/infra's ProjectJobs
 		// refuses `%q is the Bitbucket credential` before it builds any job),
-		// worded here for the reason providerRequired's is: the two readers of
-		// one profile must not be told different things about it, and the node
-		// is the document a policy is published with.
+		// worded here so the two readers of one profile are not told different
+		// things about it.
 		return fmt.Errorf("%s.secrets[%d]: %q is the Bitbucket credential, and only a bitbucket profile mounts it: this profile serves %s, so its job holds that provider's git credential and could not use the token. Serve bitbucket, or drop the entry",
 			at, i, config.BitbucketSecret, pr.Provider)
 	}

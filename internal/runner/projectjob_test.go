@@ -79,7 +79,7 @@ func (j projectJob) jobName() string {
 	if j.entry != "" {
 		return gcp.ProfileJobName(j.profile, j.entry)
 	}
-	return gcp.ProjectJobName(j.profile, j.provider, j.account)
+	return testutil.ProjectJobNamed(j.profile, j.provider, j.account)
 }
 
 // projectJobOf is the fixture's own project job: the default profile, serving
@@ -1196,5 +1196,27 @@ func discardedAndRecloned(t *testing.T, b *bk, rec *runstore.Record, err error, 
 		if !strings.Contains(logs, w) {
 			t.Errorf("the discard's log line does not say %q:\n%s", w, logs)
 		}
+	}
+}
+
+// TestDefaultProfileStaysForgeAware pins P3's narrow scope: the default is still
+// the profile that serves the repository's forge, and a profile with no
+// provider serves none, so P4 changes this deliberately.
+func TestDefaultProfileStaysForgeAware(t *testing.T) {
+	p, found, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
+		`"profiles":{"standard":{"provider":"github",` + profileShape + `},` +
+		`"standard-bitbucket":{"provider":"bitbucket",` + profileShape + `}}}`))
+	if err != nil || !found {
+		t.Fatalf("fixture: %v", err)
+	}
+	if got := runner.ProjectJobDefaultProfile(p, "bitbucket"); got != "standard-bitbucket" {
+		t.Errorf("a bitbucket repository resolves %q, want standard-bitbucket", got)
+	}
+	bare, found, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/*"],"profiles":{"standard":{` + profileShape + `}}}`))
+	if err != nil || !found {
+		t.Fatalf("fixture: %v", err)
+	}
+	if got := runner.ProjectJobDefaultProfile(bare, "github"); got != "" {
+		t.Errorf("a profile with no provider resolved as the default (%q): it serves no forge", got)
 	}
 }
