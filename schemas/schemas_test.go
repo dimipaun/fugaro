@@ -294,6 +294,42 @@ func TestFugaroSchemaCacheEntry(t *testing.T) {
 	}
 }
 
+// TestFugaroSchemaCacheShards pins a cache entry's shards in both schemas: a
+// non-empty array of unique strings, and still no other key (T2, docs/cache-shards).
+func TestFugaroSchemaCacheShards(t *testing.T) {
+	const repoHead = "version: 1\nproject: aurora\ngit: { provider: github }\n" +
+		"workflows:\n  default:\n    commands: { build: make, test: make test }\n    cache:\n"
+	const layerHead = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    cache:\n"
+	entry := func(fields string) string {
+		return "      - { key: [\"go.sum\"], paths: [\"~/go/pkg/mod\"]" + fields + " }\n"
+	}
+	for _, tc := range []struct {
+		name, fields string
+		ok           bool
+	}{
+		{"one", ", shards: [app-a]", true},
+		{"two", ", shards: [app-a, app-b]", true},
+		{"with warm", ", warm: make, shards: [app-a]", true},
+		{"empty", ", shards: []", false},
+		{"duplicate", ", shards: [app-a, app-a]", false},
+		{"not a string", ", shards: [1]", false},
+		{"not a list", ", shards: app-a", false},
+		{"unknown key", ", shard: [app-a]", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, s := range []struct{ file, head string }{
+				{"fugaro.schema.json", repoHead},
+				{"project-layer.schema.json", layerHead},
+			} {
+				err := compile(t, s.file).Validate(yamlInstance(t, []byte(s.head+entry(tc.fields))))
+				if (err == nil) != tc.ok {
+					t.Errorf("%s: fields %q: accepted = %v, want %v: %v", s.file, tc.fields, err == nil, tc.ok, err)
+				}
+			}
+		})
+	}
+}
+
 // TestFugaroSchemaRefusesALiftedKey: the repository schema takes none of the
 // nineteen keys the owner's ruling D3237 moves into the project (lift L8,
 // release B, XB3). The document a repository's file is validated against is
