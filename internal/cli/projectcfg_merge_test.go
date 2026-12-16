@@ -763,7 +763,13 @@ const kimiPrices = `model_prices:
 `
 
 func TestProjectPublishKeepsOneCacheSpellingPerDimension(t *testing.T) {
-	r := newPubRig(t, projProjectKeys+kimiPrices+projPersonalKeys)
+	// A second row the published node lacks: its multiplier has to come from this
+	// machine's own file.
+	r := newPubRig(t, projProjectKeys+kimiPrices+`    other/model:
+        input_per_m: 5
+        output_per_m: 10
+        cache_read_per_m: 1
+`+projPersonalKeys)
 	// The published node already holds the row under the old names, as every
 	// earlier release wrote it.
 	r.put(projProjectKeys + `model_prices:
@@ -781,7 +787,7 @@ func TestProjectPublishKeepsOneCacheSpellingPerDimension(t *testing.T) {
 			t.Errorf("the published document carries %s:\n%s", bad, got)
 		}
 	}
-	if !strings.Contains(got, "cache_read: 0.1111111111111111") {
+	if !strings.Contains(got, "cache_read: 0.1111111111111111") || !strings.Contains(got, "cache_read: 0.2\n") {
 		t.Errorf("the published document lost the multiplier:\n%s", got)
 	}
 	if err := checkProjectDocumentForTest(got); err != nil {
@@ -818,6 +824,30 @@ func TestProjectPublishConvergesFromAPerMillionNode(t *testing.T) {
 			}
 			if err := checkProjectDocumentForTest(got); err != nil {
 				t.Errorf("the published document is invalid: %v", err)
+			}
+		})
+	}
+}
+
+// The recorded generation, the merge's base, may itself be a per-million
+// document from 0.42.0 or 0.42.1; a teammate then changes the row.
+func TestProjectPublishMergesFromAPerMillionBase(t *testing.T) {
+	for name, theirs := range map[string]string{
+		"old names": projProjectKeys + strings.Replace(kimiPrices, "cache_write_5m_per_m: 5.625\n        cache_read_per_m: 0.5", "cache_write_5m: 1.25\n        cache_read: 0.2", 1),
+		"per m":     projProjectKeys + strings.Replace(kimiPrices, "cache_read_per_m: 0.5", "cache_read_per_m: 0.9", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPubRig(t, projProjectKeys+kimiPrices+projPersonalKeys)
+			r.put(projProjectKeys + kimiPrices)
+			_, gen := r.object()
+			r.edit("endpoints:", "project_config_generation: \""+strconv.FormatInt(gen, 10)+"\"\nendpoints:")
+			r.put(theirs)
+			if _, err := r.publish(projectPublishOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			got := string(mustObject(r))
+			if !strings.Contains(got, "cache_read: 0.2") || strings.Contains(got, "_per_m: 0.") {
+				t.Errorf("the teammate's change is not kept as the old name:\n%s", got)
 			}
 		})
 	}
