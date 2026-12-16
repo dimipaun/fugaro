@@ -199,7 +199,7 @@ func TestPlanOnlyWritesNoFingerprint(t *testing.T) {
 // retirement is reached, and the retirement would never converge.
 func TestDeferredChangeWritesNoFingerprint(t *testing.T) {
 	r, _, kept := retireJobsRig(t)
-	declaring(t, r, "team-a", "team-b")
+	registerInstallation(t, r.initRig)
 	fakeTerminal(t)
 	if out, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
 		t.Fatalf("the first update was refused: %v\n%s\n%s", err, out, errOut)

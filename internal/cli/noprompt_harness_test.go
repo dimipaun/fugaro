@@ -476,7 +476,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	},
 	"fugaro pair revoke": {args: []string{"--uid", "uid-1"}},
 	"fugaro project profile add": {args: []string{"standard", "--provider", "github", "--cpu", "2",
-		"--memory", "4Gi", "--timeout-class", "6h"}},
+		"--memory", "4Gi"}},
 	"fugaro project profile rm": {args: []string{"standard"}},
 	// The world's config defines no profiles, so this fixture stops at the
 	// command's own refusal — which is still its body, and the whole of what a

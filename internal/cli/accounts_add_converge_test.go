@@ -21,7 +21,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // accounts_add_converge_test.go is the converge half of `fugaro accounts add`
@@ -53,9 +52,6 @@ func TestAccountsAddLeavesNothingToRun(t *testing.T) {
 	}
 	// The profile the command added the name to serves it, which is what makes
 	// a job exist for it at all.
-	if pr := p.Profiles["standard"]; !slices.Contains(pr.ClaudeAccounts, "team-a") {
-		t.Errorf("the published profiles.standard.claude_accounts = %v, want team-a", pr.ClaudeAccounts)
-	}
 
 	// The installation root composes no per-account job (J5d-b15), so the
 	// command leaves no job to deploy and none that mounts the token.
@@ -211,9 +207,6 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 	lc := r.addLocal(t)
 	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; len(got) != 0 {
 		t.Errorf("claude_accounts.team-a.allow_data_to = %v after the rotation, want no list", got)
-	}
-	if got := lc.Profiles["standard"].ClaudeAccounts; !slices.Equal(got, []string{"team-a"}) {
-		t.Errorf("profiles.standard.claude_accounts = %v after the rotation, want one entry", got)
 	}
 	// A rotation writes no pool (the owner's ruling of 2026-11-25): the pool of
 	// one belongs to a NEW account, so a replace of a name that is already an
@@ -471,38 +464,6 @@ repos:
   owner/repo-a: { provider: github, github_app_id: "12345", workflows: [web] }
 `
 
-// TestAccountsAddReportNamesTheProfileTheRunResolved is F5: --profile is what
-// decides whose claude_accounts gains the name, and every line of the block has
-// to be about that profile. Reading the served profile back off the file instead
-// answers a different question — "which profile lists this account" — and it has
-// no single answer once two profiles list it: the block then names the
-// alphabetically first of them, a profile this run's confirmation never
-// mentioned.
-func TestAccountsAddReportNamesTheProfileTheRunResolved(t *testing.T) {
-	r := newAddRigWith(t, twoProfilesLocal)
-	out, _ := r.add(t, "team-a", "--profile", "zeta")
-
-	// Both profiles carry the account after the edit, which is what makes the
-	// answer undecidable from the file alone.
-	lc := r.addLocal(t)
-	for _, p := range []string{"standard", "zeta"} {
-		if !slices.Contains(lc.Profiles[p].ClaudeAccounts, "team-a") {
-			t.Fatalf("profiles.%s.claude_accounts = %v, want team-a listed", p, lc.Profiles[p].ClaudeAccounts)
-		}
-	}
-
-	if line := accountsAddRow(t, out, "profile"); !strings.Contains(line, "zeta") || strings.Contains(line, "standard") {
-		t.Errorf("the profile line is %q, want the --profile this run was about (zeta)", line)
-	}
-	// The block names no per-account job at all: an account deploys none of its
-	// own (spec item 4), so neither profile's derived job may appear.
-	for _, p := range []string{"standard", "zeta"} {
-		if job := testutil.ProjectJobNamed(p, "github", "team-a"); strings.Contains(out, job) {
-			t.Errorf("the block names the per-account job %s, and the job model retired it:\n%s", job, out)
-		}
-	}
-}
-
 // TestAccountsAddFailsWhenAStageIsLeftForTheOwner is F1: a stage that ends
 // NeedsYou — here the Repository stage of a checkout this project does not list,
 // so onboarding it is a person's job — is not a converged installation. The loop
@@ -643,9 +604,6 @@ func TestAccountsAddDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	if _, ok := r.addLocal(t).Profiles[projectpolicy.DefaultProfileName]; !ok {
 		t.Errorf("the door dropped profiles.%s from the local config: %v",
 			projectpolicy.DefaultProfileName, slices.Sorted(maps.Keys(r.addLocal(t).Profiles)))
-	}
-	if pr, ok := r.policy(t).Profiles[projectpolicy.DefaultProfileName]; !ok || !slices.Contains(pr.ClaudeAccounts, "team-b") {
-		t.Errorf("the published profiles.%s is %+v, want the profile this run serves team-b on", projectpolicy.DefaultProfileName, pr)
 	}
 	// The command's own work, which the hold does not touch.
 	if _, ok := r.addLocal(t).ClaudeAccounts["team-b"]; !ok {

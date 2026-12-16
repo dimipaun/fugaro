@@ -138,42 +138,6 @@ func TestPolicyPublishWritesTheBitbucketAPIRoots(t *testing.T) {
 	}
 }
 
-// TestPolicyShowRefusesABitbucketProfileAdmittingAnUnlistedRepository: a
-// profile that mounts the token admits only what the block admits
-// (projectpolicy.validBitbucketProfileRepos). That rule's door is the reader
-// now, not the publish: a publish cannot reach this node's state at all, since
-// the owner's ruling of 2026-11-14 refuses a mounting profile one step earlier
-// (TestPublishRefusesAProfileThatMountsTheBitbucketToken) — and that is exactly
-// why the reader must still hold it, because the node below is what every
-// installation that published before the ruling carries. It is refused with the
-// file to fix and the two steps to take.
-func TestPolicyShowRefusesABitbucketProfileAdmittingAnUnlistedRepository(t *testing.T) {
-	f := newProjectFixture(t, "")
-	put(t, f, &projectpolicy.Policy{
-		Version:        projectpolicy.Version,
-		Budget:         projectpolicy.Budget{Mode: "enforce", PerRunUSD: 5},
-		AllowRepos:     []string{"bitbucket/workspace-a/repo-b"},
-		BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/workspace-a/repo-a"}},
-		Profiles: map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
-			Provider:     "bitbucket",
-			CPU:          1,
-			Memory:       "2Gi",
-			TimeoutClass: "6h",
-			AllowRepos:   []string{"bitbucket/workspace-a/repo-b"},
-			Secrets:      []string{config.BitbucketSecret},
-		}}},
-	})
-	_, _, err := execute(t, "project", "policy", "show")
-	if err == nil {
-		t.Fatal("a node whose profile admits a repository the token's block does not was read as a policy")
-	}
-	for _, want := range []string{"bitbucket/workspace-a/repo-b", "project_secrets.bitbucket-token.allow_data_to", "local config", "publish again"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-}
-
 // TestPolicyShowReadsABitbucketProfileInsideTheBlock: the other side of the
 // same rule. One allow_data_to entry may serve a whole workspace (D464), so a
 // profile admitting repositories the entry's pattern matches is read, and the
@@ -193,12 +157,9 @@ func TestPolicyShowReadsABitbucketProfileInsideTheBlock(t *testing.T) {
 		AllowRepos:     []string{"bitbucket/workspace-a/repo-a", "bitbucket/workspace-a/repo-b"},
 		BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/workspace-a/*"}},
 		Profiles: map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
-			Provider:     "bitbucket",
-			CPU:          1,
-			Memory:       "2Gi",
-			TimeoutClass: "6h",
-			AllowRepos:   []string{"bitbucket/workspace-a/repo-a", "bitbucket/workspace-a/repo-b"},
-			Secrets:      []string{config.BitbucketSecret},
+			Provider: "bitbucket",
+			CPU:      1,
+			Memory:   "2Gi",
 		}}},
 	})
 	out, _, err := execute(t, "project", "policy", "show")

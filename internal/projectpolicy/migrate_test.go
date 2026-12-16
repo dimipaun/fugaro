@@ -76,8 +76,8 @@ func TestMigrateFromTheOldestNodePreservesHandEditedAllowList(t *testing.T) {
 	if !ok {
 		t.Fatalf("the migrated node defines no %s profile: %v", DefaultProfileName, p.ProfileNames())
 	}
-	if pr.Provider != "github" || !slices.Equal(pr.ClaudeAccounts, []string{"ops"}) {
-		t.Errorf("profiles.%s = %+v, want the github profile serving ops", DefaultProfileName, pr)
+	if pr.Provider != "github" {
+		t.Errorf("profiles.%s = %+v, want the github profile", DefaultProfileName, pr)
 	}
 	if got := p.Accounts["ops"].Reach(); !slices.Equal(got, []string{"github/owner/repo-a"}) {
 		t.Errorf("accounts.ops.allow_data_to = %v, want the account the node carries", got)
@@ -287,49 +287,6 @@ func TestMigrateCurrentIsANoOp(t *testing.T) {
 		if !bytes.Equal(migrated, raw) {
 			t.Errorf("Migrate(%s) = %s, want the node back byte for byte", raw, migrated)
 		}
-	}
-}
-
-// TestMigrateReportsTheBitbucketRepublish: a version-3 node carrying a profile
-// that mounts the project's Bitbucket credential cannot be migrated by a pure
-// library. The bitbucket_token block version 4 reads is derived at publish from
-// the project's local config, so no step may invent it from the node, and the
-// node without it is one the current reader refuses. The migration stops
-// there, and both the change list and the refusal itself say the one move that
-// finishes the job: republish, which derives the block. The refusal has to say
-// it and not only sit beside it — the caller prints the error, so a refusal
-// that names the reader's field and no move sends the operator to the wrong
-// file.
-func TestMigrateReportsTheBitbucketRepublish(t *testing.T) {
-	raw := migrateFixture(t, "policy-v3-bitbucket-profile.json")
-	migrated, changes, err := Migrate(raw)
-	if err == nil {
-		t.Fatal("Migrate returned a node for a policy whose profile mounts bitbucket-token: the block is derived at publish and cannot come from the node")
-	}
-	var me *MalformedError
-	if !errors.As(err, &me) {
-		t.Fatalf("Migrate = %v, want a *MalformedError", err)
-	}
-	if !bytes.Equal(migrated, raw) {
-		t.Errorf("Migrate returned %s, want the input untouched", migrated)
-	}
-	if len(changes) != Version-3 {
-		t.Fatalf("changes = %+v, want the steps that were read, the first with the move that finishes it", changes)
-	}
-	if changes[0].From != 3 || changes[0].To != 4 {
-		t.Fatalf("changes[0] = %+v, want the step from version 3 to version 4, which is the one that reports the move", changes[0])
-	}
-	if !strings.Contains(changes[0].Note, "republish to derive the Bitbucket block") {
-		t.Errorf("changes[0].Note = %q, want it to say republish to derive the Bitbucket block", changes[0].Note)
-	}
-	if !strings.Contains(changes[0].Note, config.BitbucketSecret) {
-		t.Errorf("changes[0].Note = %q, want it to name %s", changes[0].Note, config.BitbucketSecret)
-	}
-	if !strings.Contains(err.Error(), "bitbucket_token") {
-		t.Errorf("%v does not name the block the node is missing", err)
-	}
-	if !strings.Contains(err.Error(), changes[0].Note) {
-		t.Errorf("%v does not carry the move that finishes the job, so a caller printing only the error tells the operator what the reader refused and not what to do about it", err)
 	}
 }
 

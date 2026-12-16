@@ -232,7 +232,7 @@ func TestCredentialRmWritesTheExplicitUnset(t *testing.T) {
 	t.Run("a craft that keeps its model", func(t *testing.T) {
 		r := newAddRigWith(t, accountsRmTypedCraftLocal)
 
-		plan, next, _, err := accountsRmResolve(r.cfg, r.addLocal(t), "team-a", "", []byte(readFileString(t, r.cfg)))
+		plan, next, _, err := accountsRmResolve(r.cfg, r.addLocal(t), "team-a", []byte(readFileString(t, r.cfg)))
 		if err != nil {
 			t.Fatalf("the removal refused a fixture it is meant to make: %v", err)
 		}
@@ -259,7 +259,7 @@ func TestCredentialRmWritesTheExplicitUnset(t *testing.T) {
 	t.Run("a craft that was only that access", func(t *testing.T) {
 		r := newAddRigWith(t, accountsRmCraftOnlyAccessLocal)
 
-		plan, next, _, err := accountsRmResolve(r.cfg, r.addLocal(t), "team-a", "", []byte(readFileString(t, r.cfg)))
+		plan, next, _, err := accountsRmResolve(r.cfg, r.addLocal(t), "team-a", []byte(readFileString(t, r.cfg)))
 		if err != nil {
 			t.Fatalf("the removal refused a fixture it is meant to make: %v", err)
 		}

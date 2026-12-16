@@ -1744,12 +1744,8 @@ func TestUpdateConvergesALocalConfigThatMountsTheBitbucketToken(t *testing.T) {
 	if got := nodeVersionOn(t, f.db); got != projectpolicy.Version {
 		t.Errorf("the node is version %d, want %d", got, projectpolicy.Version)
 	}
-	pr, ok := p.Profiles[projectpolicy.DefaultProfileName]
-	if !ok {
+	if _, ok := p.Profiles[projectpolicy.DefaultProfileName]; !ok {
 		t.Fatalf("profiles = %v, want the config's own", p.ProfileNames())
-	}
-	if !slices.Contains(pr.Secrets, config.BitbucketSecret) {
-		t.Errorf("profiles.%s.secrets = %v: the stage rewrote the operator's profile, whose mount is theirs to take off (D473) — the publish command and the deployer refuse it, and this stage converges the installation instead", projectpolicy.DefaultProfileName, pr.Secrets)
 	}
 }
 
@@ -1773,12 +1769,8 @@ func TestUpdateFirstPublishesALocalConfigThatMountsTheBitbucketToken(t *testing.
 	if p.ImageCatalog == nil {
 		t.Fatalf("the node carries no catalog, so this run never reached the first publish:\n%s", out)
 	}
-	pr, ok := p.Profiles[projectpolicy.DefaultProfileName]
-	if !ok {
+	if _, ok := p.Profiles[projectpolicy.DefaultProfileName]; !ok {
 		t.Fatalf("profiles = %v, want the config's own", p.ProfileNames())
-	}
-	if !slices.Contains(pr.Secrets, config.BitbucketSecret) {
-		t.Errorf("profiles.%s.secrets = %v, want the config's own mount", projectpolicy.DefaultProfileName, pr.Secrets)
 	}
 }
 

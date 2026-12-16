@@ -1405,25 +1405,7 @@ func (s *secretsStage) leftCommands(tg *secretTarget, needs []string, cmds []str
 			// reserved, so the command below is the only spelling and the
 			// default account has none.
 			account := strings.TrimPrefix(name, config.ClaudeOAuthTokenPrefix)
-			// The profile whose claude_accounts already lists the account: it
-			// leaves that half of the command a no-op. Without it the command
-			// stops in a project with several profiles (accountsAddProfile), and
-			// it would otherwise take the only one there is — serving the account
-			// from a profile that did not, and deploying a job — where storing
-			// the token was the whole step.
-			profile := config.ClaudeAccountProfile(s.e.lc.Profiles, account)
-			if profile == "" {
-				// No profile serves the account, and the account is one this
-				// config already declares (config.AllowedClaudeAccounts above),
-				// so `accounts add` would have nothing to declare and only a
-				// profile to choose for itself: the pair that mints the token and
-				// stores it in the container such a job would mount is the whole
-				// step, as it was before `accounts add` took it over.
-				add("claude setup-token", set)
-				break
-			}
-			add(selfCommand() + " accounts add " + quoteWord(account) +
-				" --profile " + quoteWord(profile))
+			add(selfCommand() + " accounts add " + quoteWord(account))
 		case name == multilineSecret:
 			add(set + " < PATH-TO-THE-KEY-FILE")
 		default:

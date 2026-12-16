@@ -3,14 +3,12 @@ package cli
 //fugaro:labels accounts
 
 import (
-	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -50,8 +48,6 @@ crafts:
 profiles:
   standard:
     provider: github
-    allow_repos: [github/acme/app]
-    claude_accounts: [team-a]
 repos:
   acme/app:
     provider: github
@@ -65,7 +61,6 @@ repos:
 var switchKeys = []string{
 	"default_claude_account",
 	"stages.review.claude_account",
-	"profiles.standard.claude_accounts",
 }
 
 // switchRigKeys is the same list for the converge rig, whose repository is
@@ -74,7 +69,6 @@ var switchKeys = []string{
 var switchRigKeys = []string{
 	"default_claude_account",
 	"stages.review.claude_account",
-	"profiles.standard.claude_accounts",
 }
 
 // switchCraftTail is the two crafts the converge rig's config leaves naming
@@ -168,9 +162,6 @@ func TestAccountsSwitchWritesEveryKeyAndConverges(t *testing.T) {
 			t.Errorf("crafts.%s.access = %q, want team-a left alone", craft, got)
 		}
 	}
-	if got := lc.Profiles["standard"].ClaudeAccounts; !slices.Equal(got, []string{"team-b"}) {
-		t.Errorf("profiles.standard.claude_accounts = %v, want [team-b]", got)
-	}
 	// Both accounts stay declared: a switch moves which key names which account
 	// and takes no token away, which is what makes it reversible.
 	for _, name := range []string{"team-a", "team-b"} {
@@ -244,10 +235,6 @@ profiles:
     provider: github
     cpu: 2
     memory: 8Gi
-    timeout_class: 6h
-    allow_repos:
-      - github/owner/repo-a
-    claude_accounts: [team-a]
 repos:
   owner/repo-a:
     provider: github
@@ -482,203 +469,10 @@ func TestAccountsSwitchSaysWhenNoKeyNamesTheAccount(t *testing.T) {
 	}
 }
 
-// TestAccountsSwitchLeavesAListHoldingBothAccountsAlone is the list rule at its
-// sharpest: a profile's list that already names BOTH accounts must not double
-// the entry the switch takes over, and every entry it does not take over is
-// kept. The editor has no in-place item replacement, so the list is written by
-// taking FROM out and appending TO (settingsSetList), and both halves are what
-// says that writing loses neither: an entry the list already holds is not
-// doubled, and an entry it holds beside FROM is not dropped.
-func TestAccountsSwitchLeavesAListHoldingBothAccountsAlone(t *testing.T) {
-	r := newAddRigWith(t, switchListRigLocal)
-	out, _, err := execute(t, "accounts", "switch", "team-a", "team-b")
-	if err != nil {
-		t.Fatalf("accounts switch: %v\n%s", err, out)
-	}
-	after := r.addLocal(t)
-	// The profile's list named BOTH accounts, so the entry the switch takes over
-	// is already there: what is written is team-b once, and not the two the list
-	// would hold if TO were appended to a list FROM had not left. The third
-	// account beside them is kept: it is read as the set it is
-	// (config.AllowedClaudeAccounts sorts it, projectpolicy.DeriveOwnAccounts sorts
-	// it, config.ProjectJobAccounts sorts it), so where TO lands among the
-	// entries is not a fact about the config — the write appends it rather than
-	// putting it where FROM stood.
-	got := slices.Sorted(slices.Values(after.Profiles["standard"].ClaudeAccounts))
-	if !slices.Equal(got, []string{"team-b", "team-c"}) {
-		t.Errorf("profiles.standard.claude_accounts holds %v, want team-b once and team-c kept", got)
-	}
-}
-
-// switchListRigLocal is the converge rig for that one case: the same file with a
-// third account and a profile list that already names the target beside it.
-const switchListRigLocal = `version: 1
-name: aurora
-gcp_project: proj-1234
-region: us-east5
-runs_bucket: fugaro-runs-proj-1234
-registry: us-east5-docker.pkg.dev/proj-1234/fugaro
-build: { service_account: fugaro-build@proj-1234.iam.gserviceaccount.com }
-user: test@example.com
-base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }
-claude_accounts:
-  team-a: { allow_data_to: [owner/repo-a] }
-  team-b: { allow_data_to: [owner/repo-a] }
-  team-c: { allow_data_to: [owner/repo-a] }
-default_claude_account: team-a
-profiles:
-  standard:
-    provider: github
-    cpu: 2
-    memory: 8Gi
-    timeout_class: 6h
-    allow_repos:
-      - github/owner/repo-a
-    claude_accounts: [team-a, team-b, team-c]
-repos:
-  owner/repo-a:
-    provider: github
-    github_app_id: "12345"
-    workflows: [web]
-`
-
-// switchFlowTail is the choice keys with the profile written as a one-line flow
-// mapping — profiles.standard on one line, its claude_accounts a flow sequence
-// inside it. The command does not write that shape and no writer here does, so
-// the case is what a hand-written block looks like, and the refusal it meets is
-// the one the editor's own reason class cannot say to a person.
-const switchFlowTail = `claude_accounts:
-  team-a: { allow_data_to: [acme/app] }
-  team-b: { allow_data_to: [acme/app] }
-default_claude_account: team-a
-profiles:
-  standard: { provider: github, claude_accounts: [team-a] }
-`
-
-// TestAccountsSwitchRefusesAChoiceKeyWrittenAsAFlowMapping: the editor refuses
-// every flow shape it cannot splice into rather than re-formatting the line, and
-// a list inside a one-line flow mapping is one of them, so the command refuses
-// with it and names the style the fix is in — the block written in block style,
-// as docs/project-claude-accounts.md writes it. The refusal is named for the
-// key's own block and not for the list inside it, because the line that has to
-// change is the block's.
-//
-// Nothing is printed before the refusal: the keys are printed after the edit is
-// built, so a run that cannot write says which key refused and no line that
-// reads like a move.
-func TestAccountsSwitchRefusesAChoiceKeyWrittenAsAFlowMapping(t *testing.T) {
-	switchFixture(t, switchFlowTail)
-	before := switchFile(t)
-	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
-	if err == nil {
-		t.Fatalf("a key inside a flow mapping was admitted:\n%s\n%s", out, errOut)
-	}
-	for _, want := range []string{
-		"profiles.standard is written as a one-line flow mapping",
-		"write profiles.standard in block style",
-		"nothing was written",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if out != "" {
-		t.Errorf("the refusal printed a line that reads like a move:\n%s", out)
-	}
-	if after := switchFile(t); after != before {
-		t.Errorf("the refusal wrote the file anyway:\n%s", after)
-	}
-}
-
-// TestAccountsSwitchRefusesBeforeItWritesWhenAProjectJobIsRunning is issue
-// #3686's first half, and the reason the command plans before it writes: a
-// switch takes FROM out of every profiles.<profile>.claude_accounts that names
-// it, so the shared job of that profile's (from) triple stops being declared —
-// and when the converge then meets a job it cannot retire, the config is left
-// half-switched, which is what the issue records (nine keys written, a refusal
-// on two protected jobs, and the block put back by hand).
-//
-// The job here is the one thing that stops a retirement: an execution that has
-// not finished, which deleting the job would cancel. The refusal has to name
-// the profile the switch moves, and the file has to be byte-identical
-// afterwards — not "restored", never written at all.
-//
-// A cloud nobody can read is the same direction, and the second half of the
-// case: a job of a profile this switch moves cannot be promised a retirement
-// when its own installation cannot be listed.
-func TestAccountsSwitchRefusesBeforeItWritesWhenAProjectJobIsRunning(t *testing.T) {
-	r := newAddRigWith(t, switchRigLocal)
-	job := testutil.ProjectJobNamed("standard", "github", "team-a")
-	r.run.AddProjectJob(job, "standard", "github", "team-a", "2", "8Gi")
-	r.run.SetJob(job, map[string]string{
-		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: "standard",
-		"fugaro_provider": "github", "fugaro_account": "team-a",
-	}, "image")
-	r.run.Start(job)
-
-	before := switchFile(t)
-	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
-	if err == nil {
-		t.Fatalf("a switch of a profile whose job has a run on it was admitted:\n%s\n%s", out, errOut)
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-	}
-	for _, want := range []string{job, "profile standard", "nothing was written", "fugaro accounts switch team-a team-b"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if out != "" {
-		t.Errorf("the refusal printed the plan before it refused:\n%s", out)
-	}
-	if after := switchFile(t); after != before {
-		t.Errorf("the refusal wrote the file anyway, which is the half-switch the issue records:\n%s", after)
-	}
-}
-
-// TestAccountsSwitchRefusesWhenTheInstallationsJobsCannotBeRead: the read that
-// decides whether a switch may land is a fact of the installation, and a read
-// that could not be made is not the same answer as "no job of that profile is
-// running". A switch that took it for one would write the file and find out
-// afterwards, which is the failure this half exists to close.
-func TestAccountsSwitchRefusesWhenTheInstallationsJobsCannotBeRead(t *testing.T) {
-	r := newAddRigWith(t, switchRigLocal)
-	r.run.FailListWith = http.StatusForbidden
-
-	before := switchFile(t)
-	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
-	if err == nil {
-		t.Fatalf("a switch whose cloud could not be read was admitted:\n%s\n%s", out, errOut)
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-	}
-	for _, want := range []string{"could not be read", "gcloud run jobs list", "fugaro accounts switch team-a team-b", "nothing was written"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if out != "" {
-		t.Errorf("the refusal printed the plan before it refused:\n%s", out)
-	}
-	if after := switchFile(t); after != before {
-		t.Errorf("the refusal wrote the file anyway:\n%s", after)
-	}
-}
-
-// TestAccountsSwitchAdmitsAJobItCanRetire: the other half of the rule — a job
-// of the profile this switch moves, with nothing running on it, is a job the
-// converge retires by itself, and the switch goes through. Without this case a
-// refusal that fired on every live job would read as the feature.
-//
-// The converge has to retire it and not merely tolerate it: the switch's own
-// run applies the installation root, and an instance the document no longer
-// declares is a plan that deletes a job the module protects — the refusal that
-// leaves the config half-written when it lands after the write. So the fixture
-// is the installation the issue is about (the state still manages the instance
-// of the triple the profile served, the cloud still runs its job) and the
-// assertion is on the delete.
+// TestAccountsSwitchAdmitsAJobItCanRetire: a per-account job an older release
+// deployed, with nothing running on it, is one the switch's own converge
+// retires: the document no longer declares it, so the assertion is on the
+// delete, not on the switch merely tolerating it.
 func TestAccountsSwitchAdmitsAJobItCanRetire(t *testing.T) {
 	r := newAddRigWith(t, switchRigLocal)
 	r.db.Set(projectpolicy.PathShared(), switchNode(switchCraftTail...))
@@ -694,9 +488,6 @@ func TestAccountsSwitchAdmitsAJobItCanRetire(t *testing.T) {
 	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-b")
 	if err != nil {
 		t.Fatalf("a switch of a quiet job was refused: %v\n%s\n%s", err, out, errOut)
-	}
-	if got := r.addLocal(t).Profiles["standard"].ClaudeAccounts; !slices.Equal(got, []string{"team-b"}) {
-		t.Errorf("profiles.standard.claude_accounts = %v, want [team-b]", got)
 	}
 	if d := r.run.JobDeletes(); !slices.Contains(d, job) {
 		t.Errorf("deleted jobs = %v; want %s: the switch's own converge retires the job of the account it moved off", d, job)

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -15,9 +14,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
-// This file is the local-config half of `fugaro accounts add`: the name, the
-// profile and the one sentence it prints. It writes the account's own entry
-// and the profile that serves it, and nothing else — the secret and the converge
+// This file is the local-config half of `fugaro accounts add`: the name and
+// the one sentence it prints. It writes the account's own entry, and nothing
+// else — the secret and the converge
 // are the second half. The edit is internal/yamledit's and the write is the
 // settings commands' shared helper, so this command asks for the same kind of
 // change in the same words (D847), and a file this Fugaro cannot read back is
@@ -27,7 +26,6 @@ import (
 // and no flag that carries a value: the whole output is a diff a person reads
 // (spec §2.1).
 type accountsAddOptions struct {
-	profile string
 	// typ is --type: the credential type this command declares the name AS.
 	// Left out, the name is declared in claude_accounts alone, which is what
 	// this command has always written; given, the credentials entry is written
@@ -65,25 +63,15 @@ func newAccountsAddCmd() *cobra.Command {
 		Long: `Declare a named Claude OAuth account in this project, and converge the
 installation on it.
 
-It declares claude_accounts.<name> and adds the name to one profile's
-claude_accounts, so the profile's jobs may serve it. The account serves every
-repository the project admits (allow_repos). A key
-credential (--type openrouter or anthropic) is added to no profile's list and
-gets no job of its own: that list is what serves an account's Claude OAuth
-token, and the credentials service serves a key credential's value, so no job
-of the account's own carries it.
+It declares claude_accounts.<name>. The account serves every repository the
+project admits (allow_repos), through the credentials service.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
 (fugaro accounts pool add). claude-oauth is the type this command's token step
 serves; openrouter and anthropic are the two key types, and a key is read the
 same way the token is — from stdin, or at the hidden prompt on your terminal —
-and served by the credentials service rather than by a job of the account's
-own, so --profile is refused with them, and so is a name a profile already
-lists: a profile's list is what deploys the job mounting the account's token,
-and that job would read a container nothing writes. Take the name off that list
-first (fugaro accounts rm <name> --profile <profile>) or declare the key
-credential under another name. An openrouter key is served by the credentials
+and served by the credentials service. An openrouter key is served by the credentials
 service through providers.<name>, which must already be declared: the key is
 entered once for the project under provider-key--<provider>, and providers.<name>
 carries the address and auth a routed call is served with. An OpenRouter model
@@ -91,8 +79,7 @@ gets its route with fugaro models add <model id>. An anthropic key is stored
 under the credential's own derived secret name (credential-<name>-key). vertex
 is built in and is never defined, and the two types the spec lists as future
 work are refused in words that say so. Without the flag nothing but
-claude_accounts and the profile is written, which is what this command has
-always done.
+claude_accounts is written.
 
 --pool NAME puts the token in the named pool: the pool is declared with this
 account's credential as its one member where the config defines no pool of that
@@ -136,11 +123,10 @@ byte is written. A coding agent's session is refused on a managed project.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.profile, "profile", "", "the profile whose claude_accounts gains the name (default: the only profile, when there is exactly one); refused for a key credential, which is added to no profile's list")
 	f.BoolVar(&o.claude, "claude", false, "run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt")
 	f.StringVar(&o.typ, "type", "", "declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, the name is declared in claude_accounts alone, as it always was)")
 	f.StringVar(&o.pool, "pool", "", "put the token in the named pool: declare the pool with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
-	f.BoolVar(&o.personal, "personal", false, "with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --profile, --type, --ask and --yes")
+	f.BoolVar(&o.personal, "personal", false, "with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --type, --ask and --yes")
 	f.BoolVar(&o.ask, "ask", false, "in a project whose marks say it is managed, ask the confirmation this declaration would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed")
 	return cmd
 }
@@ -152,8 +138,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// ValidateClaudeAccounts', whose sentences are the ones the loader prints
 	// for the same name in the file, so the two cannot part company. It is the
 	// definition's and not ValidClaudeAccountRef's because that one answers ""
-	// for "default", which is a legal thing for a profile to list and an
-	// illegal thing to define.
+	// for "default", which is a legal reference and an illegal thing to define.
 	if ps := config.ValidateClaudeAccounts(map[string]config.ClaudeAccount{name: {}}); len(ps) > 0 {
 		return userErr("%s", ps[0].Message)
 	}
@@ -203,18 +188,6 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 				pluginwire.Printable(name), pluginwire.Printable(cur))
 		}
 	}
-	// A key credential's name is NOT a Claude account token, and the profile's
-	// list is the list that serves one: profiles.<p>.claude_accounts is what
-	// deploys the per-account job whose environment carries
-	// CLAUDE_CODE_OAUTH_TOKEN, so a key credential is listed on no profile.
-	// The container such a job mounts — claude-oauth-token-<name> — is never
-	// written for a key credential (accountsAddSecretName: its value lives under
-	// the credential's own derived name), so listing the name here would deploy a
-	// job that reads an empty token, advertise the name in `fugaro accounts ls`
-	// and in the node as a run's account, and leave doctor's own
-	// claude-accounts-stored check with a fix line no run of it could ever clear.
-	// What carries a key's value to a call is the serving half of its type
-	// (D1670, MC23) — never a job of the account's own.
 	typ := accountsAddSecretType(lc, name, o.typ)
 	// --pool, decided here with the type because the two go together: a pool
 	// walks a subscription token, so a name that is not a claude-oauth
@@ -270,51 +243,16 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		return userErr("--claude runs Anthropic's own claude setup-token login and then stores the token it printed, and %s is a key credential (%s): the value this command stores for it is the key its provider issued, which would be replaced by the login's Claude token under %s, and nothing could tell the two apart afterwards. Run this again without --claude, and paste the key its provider issued at the same hidden prompt; nothing was written",
 			pluginwire.Printable(name), pluginwire.Printable(typ), config.CredentialSecret(name))
 	}
-	profile := ""
-	if config.KeyCredentialType(typ) {
-		if o.profile != "" {
-			return userErr("--profile %s: a key credential is served by the credentials service, not by a profile; drop --profile",
-				pluginwire.Printable(o.profile))
-		}
-		// The other half of that state, and the one no flag of this run shows: a
-		// name a profile ALREADY lists is the file's, not this run's, so refusing
-		// --profile alone would leave the very job the paragraph above is about
-		// deployable. The edit below writes claude_accounts.<name>
-		// and nothing else, so the entry lands beside a list that still serves the
-		// name: the node keeps accounts.<name>, the job set keeps the variant, and
-		// where the name was an OAuth account before — the ordinary conversion
-		// this path exists for — claude-oauth-token-<name> still holds a version,
-		// so a run launched onto that job authenticates as a token the owner has
-		// just declared to be a provider's key. A refusal printed with the fix
-		// asks nothing (no-prompt spec rule 1), and the fix is the one command
-		// that edits that list alone (`accounts rm --profile`, which the list's
-		// owner runs at their own terminal): `settings set` has no key for a
-		// profile's claude_accounts — the registry lists the name and the command
-		// refuses it — so naming one would be a remedy nobody can carry out.
-		if serving := config.ClaudeAccountProfile(lc.Profiles, name); serving != "" {
-			return userErr("profiles.%s.claude_accounts already lists %s, and that list is what serves a Claude account TOKEN to a run: %s is a key credential, whose value is the key its provider issued under %s, so the job it deploys would mount claude-oauth-token-%s — a container nothing writes for it — and a run launched on that job would authenticate as whatever that container still holds. Take the name out of that profile's list first (`fugaro accounts rm %s --profile %s`), or declare the key credential under another name; nothing was written",
-				pluginwire.Printable(serving), pluginwire.Printable(name), pluginwire.Printable(name), config.CredentialSecret(name), pluginwire.Printable(name), pluginwire.Printable(name), pluginwire.Printable(serving))
-		}
-	} else if profile, err = accountsAddProfile(o.profile, lc); err != nil {
-		return err
-	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
 	if err != nil {
 		return err
 	}
 
-	// The order is spec §2.3's: the account's own entry, then the profile's
-	// list, both on the same bytes so the second edit lands beside the first.
 	// A name the file already declares is left as it is.
 	next := old
 	if _, declared := lc.ClaudeAccounts[name]; !declared {
 		if next, err = yamledit.SetEmptyMapping(next, []string{"claude_accounts", name}); err != nil {
 			return userErr("claude_accounts.%s: %v", name, err)
-		}
-	}
-	if profile != "" {
-		if next, err = yamledit.AddListItem(next, []string{"profiles", profile, "claude_accounts"}, name); err != nil {
-			return userErr("profiles.%s.claude_accounts: %v", profile, err)
 		}
 	}
 	// The typed entry, on the same bytes: the name becomes a credential a
@@ -371,8 +309,8 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// A name this file already defines is a rotation (spec §2.2 step 1): the
 	// token written for it replaces the one in use, and the sentence says so. It is read from the config as it was, before the edit above.
 	_, rotation := lc.ClaudeAccounts[name]
-	what := accountsAddWhat(after, name, profile, rotation, o.typ, poolName)
-	command := accountsAddCommand(name, profile, o.claude, o.typ, poolName)
+	what := accountsAddWhat(after, name, rotation, o.typ, poolName)
+	command := accountsAddCommand(name, o.claude, o.typ, poolName)
 	changed := yamledit.Changed(old, next)
 
 	// D2217's fence, and it is asked here rather than left to the two gates
@@ -451,7 +389,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		}
 	}
 	// A file that was already what this command would write — a rotation
-	// re-run, the account declared and the profile serving it — returns from
+	// re-run, the account already declared — returns from
 	// applySettingsEdit before its refusal and before its own sentence, and
 	// both are still owed here: the converge below reads the token from stdin,
 	// stores a new version of it project-wide and clears the account's mark,
@@ -487,26 +425,10 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	if marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); marker != "" {
 		return accountsAddTokenStep(name, typ)
 	}
-	if profile == "" {
-		if config.KeyCredentialType(typ) {
-			serves := "the credentials service, which reads the value from the bundle"
-			if config.ProviderKeyCredentialType(typ) {
-				// A provider's key is named by the provider's own reach rather
-				// than by a mount or by the credential: no job carries it any
-				// more (KS11, D1634 reversed by D2975), and one project-wide
-				// entry serves every admitted repository (D3670, D3671). A line
-				// that named a container would send the owner to one no run reads.
-				serves = "the credentials service, which serves the provider's address and auth out of the project's one bundle entry (provider-key--<provider>)"
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "no job is deployed for %s: a key credential is not a run's Claude account token, so no profile lists it — what carries its key to a call is %s\n", pluginwire.Printable(name), serves)
-		} else {
-			fmt.Fprintf(cmd.OutOrStdout(), "no profile serves %s yet: this project's jobs do not select it until one does\n", name)
-		}
-	}
 	// The converge (spec §2.2 steps 5–8). It runs on the file the edit above
 	// wrote — the stages read it, and the account is in it — and on its bytes,
 	// which the engines take for the same reason `fugaro update` does.
-	return accountsAddConverge(cmd.Context(), cmd, after, sel.Path, next, name, o.typ, profile)
+	return accountsAddConverge(cmd.Context(), cmd, after, sel.Path, next, name, o.typ)
 }
 
 // accountsAddPoolNameHeld is the credential of the config this run would write
@@ -595,43 +517,6 @@ func accountsAddSecretName(name, typ string) string {
 	return config.ClaudeAccountSecret(name)
 }
 
-// accountsAddProfile is the profile whose claude_accounts gains the name: the
-// flag, or the only profile there is. Two or more without the flag is a
-// refusal that lists them, because picking one would be this command choosing
-// which jobs may serve a credential. None is not a refusal: the account is
-// declared and the command says no job serves it yet (spec §2.1).
-func accountsAddProfile(want string, lc *localcfg.Config) (string, error) {
-	names := slices.Sorted(maps.Keys(lc.Profiles))
-	if want != "" {
-		if !slices.Contains(names, want) {
-			return "", userErr("--profile %s: this project's config defines %s", pluginwire.Printable(want), accountsAddProfiles(names))
-		}
-		return want, nil
-	}
-	switch len(names) {
-	case 0:
-		return "", nil
-	case 1:
-		return names[0], nil
-	default:
-		return "", userErr("this project's config has %d profiles, so name the one whose claude_accounts gains the account: --profile with one of %s", len(names), accountsAddProfiles(names))
-	}
-}
-
-// accountsAddProfiles names a list of profiles for a refusal, bounded and
-// quoted, because a profile's name comes from a file and this text goes to a
-// terminal.
-func accountsAddProfiles(names []string) string {
-	out := make([]string, 0, len(names))
-	for _, n := range names {
-		out = append(out, pluginwire.Printable(n))
-	}
-	if len(out) == 0 {
-		return "no profiles"
-	}
-	return strings.Join(out, ", ")
-}
-
 // accountsAddWhat is the one sentence's text (D868, spec §2.6): every
 // change the command makes — the entry it writes, the secret it stores
 // project-wide, the policy node it publishes, the job it deploys. The block is
@@ -640,7 +525,7 @@ func accountsAddProfiles(names []string) string {
 // It is one sentence for the whole command and not two: the converge is what
 // --yes covers here, and a person who read this block has read what the stages
 // below are for too (spec §2.5).
-func accountsAddWhat(lc *localcfg.Config, name, profile string, rotation bool, typ, pool string) string {
+func accountsAddWhat(lc *localcfg.Config, name string, rotation bool, typ, pool string) string {
 	what := fmt.Sprintf("declare claude_accounts.%s", pluginwire.Printable(name))
 	if typ != "" {
 		// The typed entry is named first because it is what the name becomes:
@@ -663,9 +548,6 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, rotation bool, t
 	if rotation {
 		what += " (a rotation: the account already exists, and the token written for it replaces the one in use)"
 	}
-	if profile != "" {
-		what += fmt.Sprintf("; profile profiles.%s.claude_accounts += %s", pluginwire.Printable(profile), pluginwire.Printable(name))
-	}
 	keyType := config.KeyCredentialType(accountsAddSecretType(lc, name, typ))
 	// A provider key has no container of its own since KS2 (R2, D1670 reversed):
 	// the value goes into the credentials service's bundle, once for the whole
@@ -677,17 +559,7 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, rotation bool, t
 	} else {
 		what += fmt.Sprintf("; secret a new version of %s (project-wide)", accountsAddSecretName(name, accountsAddSecretType(lc, name, typ)))
 	}
-	// A key credential (MC22) is in neither clause below the way an account's
-	// token is: no profile lists it, so no job of its own exists.
 	what += "; publish the policy node from the config this writes"
-	switch {
-	case profile != "":
-		what += fmt.Sprintf("; deploy no job: profile %s's shared jobs serve it", pluginwire.Printable(profile))
-	case keyType:
-		what += "; deploy no job: a key credential rides no job of its own"
-	default:
-		what += "; deploy no job: no profile serves it yet"
-	}
 	return what
 }
 
@@ -697,7 +569,7 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, rotation bool, t
 // the run that was refused asked for it: the login is half of what that run
 // would have done, and a command without the flag would send the person to a
 // different one.
-func accountsAddCommand(name, profile string, claude bool, typ, pool string) string {
+func accountsAddCommand(name string, claude bool, typ, pool string) string {
 	parts := []string{"fugaro", "accounts", "add", quoteWord(name)}
 	if typ != "" {
 		parts = append(parts, "--type", quoteWord(typ))
@@ -707,9 +579,6 @@ func accountsAddCommand(name, profile string, claude bool, typ, pool string) str
 	}
 	if claude {
 		parts = append(parts, "--claude")
-	}
-	if profile != "" {
-		parts = append(parts, "--profile", quoteWord(profile))
 	}
 	return strings.Join(parts, " ")
 }

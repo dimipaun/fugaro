@@ -1,7 +1,6 @@
 package config
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
@@ -241,126 +240,6 @@ func TestValidateClaudeAccountsRefusesWildcard(t *testing.T) {
 	}
 }
 
-// TestProjectJobAccounts pins the account axis: the profile's own
-// claude_accounts field, the empty account first and always present, the
-// default account folded into it, and the rest sorted. It is the one rule the
-// deployer, the launcher and the runner compute a profile's job set with, so
-// every case here is a name one of the three would otherwise disagree about.
-//
-// Mutation (run, restore): drop the leading empty entry (a profile that lists
-// nothing then serves no job at all, and the deployer stops building the job
-// every existing installation has) or stop folding DefaultClaudeAccount into
-// it (a second job appears, named for "default", while the launcher and the
-// runner keep targeting the no-account one).
-func TestProjectJobAccounts(t *testing.T) {
-	for _, tc := range []struct {
-		why      string
-		accounts []string
-		want     []string
-	}{
-		{"a profile serving no account keeps its no-account job", nil, []string{""}},
-		{"the default account is the no-account job", []string{DefaultClaudeAccount}, []string{""}},
-		{"a named account is a job of its own beside the no-account one", []string{"acme-personal"}, []string{"", "acme-personal"}},
-		{"the axis is sorted, and the empty account sorts first", []string{"zulu", "acme-personal", DefaultClaudeAccount}, []string{"", "acme-personal", "zulu"}},
-		{"an account listed twice is one job", []string{"acme-personal", "acme-personal"}, []string{"", "acme-personal"}},
-	} {
-		if got := ProjectJobAccounts(JobProfile{ClaudeAccounts: tc.accounts}); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: ProjectJobAccounts(%v) = %v, want %v", tc.why, tc.accounts, got, tc.want)
-		}
-	}
-	// The profile's own list is never written to: it is the config's, and the
-	// deployer holds it for the whole job set.
-	list := []string{"acme-personal", DefaultClaudeAccount}
-	_ = ProjectJobAccounts(JobProfile{ClaudeAccounts: list})
-	if !slices.Equal(list, []string{"acme-personal", DefaultClaudeAccount}) {
-		t.Errorf("ProjectJobAccounts rewrote the profile's own list: %v", list)
-	}
-}
-
-// TestProjectJobTokenAccount pins the join of a job's account axis and the
-// token that job holds: the account as the policy's accounts block spells it
-// (the key whose allow_repos bounds the token) and whether the profile serves
-// one on that job. Every case here is a launch the gate admits or refuses and
-// a run the runner re-checks, so a wrong answer here is a job whose credential
-// both sides disagree about.
-//
-// Mutation (run, restore): answer the account's own name for the no-account
-// job instead of the default account (a profile listing "default" then holds
-// the token of an account named "default", a key the accounts block never
-// carries and whose list nothing holds the run to), or return true for a
-// profile that lists nothing (the gate would hold every run of a profile that
-// serves no account to an account the profile never named).
-func TestProjectJobTokenAccount(t *testing.T) {
-	plain := JobProfile{}
-	named := JobProfile{ClaudeAccounts: []string{"acme-personal"}}
-	both := JobProfile{ClaudeAccounts: []string{"acme-personal", DefaultClaudeAccount}}
-	for _, tc := range []struct {
-		why     string
-		pr      JobProfile
-		account string
-		want    string
-		serves  bool
-	}{
-		{"a profile that lists nothing holds no token on its no-account job", plain, "", "", false},
-		{"a named account's job holds that account's token", named, "acme-personal", "acme-personal", true},
-		{"a profile listing only named accounts holds none on its no-account job", named, "", "", false},
-		{"the default account rides the no-account job when the profile lists it", both, "", DefaultClaudeAccount, true},
-		{"the job axis spells the default account as the empty account", both, DefaultClaudeAccount, DefaultClaudeAccount, true},
-		{"and a named account beside it is a job of its own", both, "acme-personal", "acme-personal", true},
-		{"an account the profile does not list holds no token", named, "acme-work", "", false},
-	} {
-		got, serves := ProjectJobTokenAccount(tc.pr, tc.account)
-		if got != tc.want || serves != tc.serves {
-			t.Errorf("%s: ProjectJobTokenAccount(%v, %q) = (%q, %v), want (%q, %v)",
-				tc.why, tc.pr.ClaudeAccounts, tc.account, got, serves, tc.want, tc.serves)
-		}
-		if serves && !slices.Contains(tc.pr.ClaudeAccounts, got) {
-			t.Errorf("%s: the token account %q is not one the profile lists (%v): the policy's accounts block is keyed by what a profile lists",
-				tc.why, got, tc.pr.ClaudeAccounts)
-		}
-	}
-}
-
-// TestProjectJobTokenAccountRefusesTheVariantName: the token axis never answers
-// for a name in the review-only variant's spelling (CSR8). The axis is the
-// coding jobs' — the account segment of a job that mounts a Claude token — and
-// a review job mounts none (O1, D893(c)): its credential is the run's class's,
-// from the credentials service. So team-a-review and default-review, the
-// account segments the variant's names carry, resolve to no account of any
-// profile, and the coding job's account is not reachable by asking for its
-// variant's spelling.
-//
-// The refusal is the axis's, not the profile's: a profile cannot list such a
-// name at all (ValidateClaudeAccounts, the suffix rule), so the case below is
-// the last door — the name arrives here and no account answers for it.
-//
-// Mutation (run, restore): strip ReviewVariantSuffix from an account before
-// looking it up in the profile's list (the variant's name would then answer
-// with the account it is named after, and the token that account holds would be
-// the one a review job is handed).
-func TestProjectJobTokenAccountRefusesTheVariantName(t *testing.T) {
-	both := JobProfile{ClaudeAccounts: []string{"acme-personal", DefaultClaudeAccount}}
-	for _, tc := range []struct {
-		why     string
-		account string
-	}{
-		{"a named account's variant is no account of the profile", "acme-personal" + ReviewVariantSuffix},
-		{"the default account's variant is no account either", DefaultClaudeAccount + ReviewVariantSuffix},
-		{"and the variant of an account the profile does not list is none", "acme-work" + ReviewVariantSuffix},
-	} {
-		if got, serves := ProjectJobTokenAccount(both, tc.account); serves || got != "" {
-			t.Errorf("%s: ProjectJobTokenAccount(%v, %q) = (%q, %v), want (\"\", false): a review job holds no Claude token, so no account answers for the variant's name",
-				tc.why, both.ClaudeAccounts, tc.account, got, serves)
-		}
-	}
-	// The axis still answers for the coding jobs' own names, so the refusal
-	// above is the suffix and not a profile listing nothing.
-	if got, serves := ProjectJobTokenAccount(both, "acme-personal"); !serves || got != "acme-personal" {
-		t.Errorf("ProjectJobTokenAccount(%v, %q) = (%q, %v), want (\"acme-personal\", true)",
-			both.ClaudeAccounts, "acme-personal", got, serves)
-	}
-}
-
 // TestValidateClaudeAccountsRefusesBitbucketToken: the account name
 // "bitbucket-token" is config.BitbucketSecret, the name of the credential a
 // job mounts for upstream git (ReservedSecrets) and the one name the
@@ -382,35 +261,6 @@ func TestValidateClaudeAccountsRefusesBitbucketToken(t *testing.T) {
 	}
 	if strings.Contains(ps[0].Message, BitbucketSecret) {
 		t.Errorf("the refusal echoes the name: %q", ps[0].Message)
-	}
-}
-
-// TestValidClaudeAccountRefRefusesBitbucketToken: the reference half of the
-// same rule, and the reason a policy may no longer admit the account either.
-// A profile's claude_accounts entry naming the bundle's git credential is
-// refused where it is written (ValidClaudeAccountRef), in the same sentence
-// the definition is refused in — the two halves are one rule — and the
-// profile validation that reads the entry reports that refusal instead of
-// resolving a name that names another credential.
-func TestValidClaudeAccountRefRefusesBitbucketToken(t *testing.T) {
-	msg := ValidClaudeAccountRef(BitbucketSecret)
-	if msg == "" {
-		t.Fatalf("ValidClaudeAccountRef(%q) is valid, want a refusal", BitbucketSecret)
-	}
-	if strings.Contains(msg, BitbucketSecret) {
-		t.Errorf("the refusal echoes the name: %q", msg)
-	}
-	profiles := map[string]JobProfile{"standard": {ClaudeAccounts: []string{BitbucketSecret}}}
-	ps := ValidateProfileClaudeAccounts(profiles, map[string]ClaudeAccount{"acme-personal": {AllowDataTo: []string{"acme/app"}}}, nil)
-	if len(ps) != 1 {
-		t.Fatalf("a profile naming the git credential's name = %+v, want one refusal", ps)
-	}
-	if got, want := ps[0].Path, "profiles.standard.claude_accounts[0]"; got != want {
-		t.Errorf("Problem.Path = %q, want %q", got, want)
-	}
-	def := ValidateClaudeAccounts(map[string]ClaudeAccount{BitbucketSecret: {}})
-	if len(def) != 1 || def[0].Message != msg {
-		t.Errorf("the definition and the reference disagree about %s: %+v vs %q", BitbucketSecret, def, msg)
 	}
 }
 
@@ -453,34 +303,6 @@ func TestValidateClaudeAccountsRefusesTheReviewVariantSuffix(t *testing.T) {
 		if ps := ValidateClaudeAccounts(map[string]ClaudeAccount{name: {AllowDataTo: []string{"acme/app"}}}); len(ps) > 0 {
 			t.Errorf("an account named %q was refused: %+v", name, ps)
 		}
-	}
-}
-
-// TestValidClaudeAccountRefRefusesTheReviewVariantSuffix: the reference half of
-// the same rule. A profile's claude_accounts entry naming such an account is
-// refused where it is written, in the same sentence the definition is refused
-// in (the two halves are one rule), so the published policy cannot admit an
-// account whose coding job a review variant would collide with.
-func TestValidClaudeAccountRefRefusesTheReviewVariantSuffix(t *testing.T) {
-	const name = "acme-personal-review"
-	msg := ValidClaudeAccountRef(name)
-	if msg == "" {
-		t.Fatalf("ValidClaudeAccountRef(%q) is valid, want a refusal", name)
-	}
-	if !strings.Contains(msg, ReviewVariantSuffix) || strings.Contains(msg, name) {
-		t.Errorf("the refusal must name the suffix and not the account: %q", msg)
-	}
-	profiles := map[string]JobProfile{"standard": {ClaudeAccounts: []string{name}}}
-	ps := ValidateProfileClaudeAccounts(profiles, map[string]ClaudeAccount{"acme-personal": {AllowDataTo: []string{"acme/app"}}}, nil)
-	if len(ps) != 1 {
-		t.Fatalf("a profile naming %q = %+v, want one refusal", name, ps)
-	}
-	if got, want := ps[0].Path, "profiles.standard.claude_accounts[0]"; got != want {
-		t.Errorf("Problem.Path = %q, want %q", got, want)
-	}
-	def := ValidateClaudeAccounts(map[string]ClaudeAccount{name: {}})
-	if len(def) != 1 || def[0].Message != msg {
-		t.Errorf("the definition and the reference disagree about %s: %+v vs %q", name, def, msg)
 	}
 }
 
@@ -552,79 +374,6 @@ func TestAnthropicKeyAccountIsAReferenceAndNotADefinition(t *testing.T) {
 			// credential no bundle can carry.
 			if ps := ValidateClaudeAccounts(map[string]ClaudeAccount{v.name: {}}); len(ps) != 1 || ps[0].Message != v.message {
 				t.Errorf("an empty entry named %q = %+v, want the same one refusal", v.name, ps)
-			}
-		})
-	}
-}
-
-// TestProfileMayNameTheAnthropicKeyWithNothingDefinedForIt: a profile listing
-// either of the axis's non-account values is publishable with no local config
-// entry behind it at all — neither a claude_accounts entry (refused above:
-// there is no token to store) nor a project_secrets one (each key is stored
-// project-wide rather than for a list of repositories, so there is nothing for
-// a profile to require). This is the third branch of
-// ValidateProfileClaudeAccounts, and the one a file's refusal would break: it
-// resolves an account reference against the two blocks an account can be
-// defined in, and neither value is an account.
-//
-// The mutation is dropping the AxisNonAccountValue skip: the reference then
-// resolves against claude_accounts, finds no entry (there can be none) and
-// refuses the one shape each value exists for — a review served by the
-// project's own key, or by the project's provider key, in an installation that
-// holds no Claude account at all.
-func TestProfileMayNameTheAnthropicKeyWithNothingDefinedForIt(t *testing.T) {
-	for _, v := range nonAccountValues {
-		t.Run(v.name, func(t *testing.T) {
-			profiles := map[string]JobProfile{"standard": {AllowRepos: []string{"acme/app"}, ClaudeAccounts: []string{v.name}}}
-			if ps := ValidateProfileClaudeAccounts(profiles, nil, nil); len(ps) != 0 {
-				t.Fatalf("a profile naming %q = %+v, want no refusal", v.name, ps)
-			}
-			// The rule it does not relax: the value is still listed once.
-			twice := map[string]JobProfile{"standard": {ClaudeAccounts: []string{v.name, v.name}}}
-			ps := ValidateProfileClaudeAccounts(twice, nil, nil)
-			if len(ps) != 1 || !strings.Contains(ps[0].Message, "listed twice") {
-				t.Fatalf("%q listed twice = %+v, want the one refusal every repeated entry draws", v.name, ps)
-			}
-		})
-	}
-	// And its neighbours are unaffected: an account this file does not define
-	// is still refused, so the skip is about these values and not about the
-	// resolution.
-	ghost := map[string]JobProfile{"standard": {ClaudeAccounts: []string{"ghost"}}}
-	ps := ValidateProfileClaudeAccounts(ghost, nil, nil)
-	if len(ps) != 1 || !strings.Contains(ps[0].Message, "is not defined here") {
-		t.Fatalf("an undefined account = %+v, want the resolution's own refusal", ps)
-	}
-}
-
-// TestAnthropicKeyAccountIsNoJobsToken: each non-account value of the axis is a
-// job name and no mount. A profile that lists one is deployable —
-// internal/infra's ProjectJobs deploys the job whose account segment is the
-// value, with its review variant beside it — and every one of those jobs is
-// mounted with nothing at all, which is the answer ProjectJobTokenAccount has
-// to give: it is the one function both the launcher's gate and the runner's
-// re-check ask, so each value resolves to no token account, whatever the
-// profile lists.
-//
-// The mutation is dropping the value's arm: the join answers with the axis
-// value itself, claiming a job holds a token no secret exists for, which is
-// what the launcher's gate and doctor read.
-func TestAnthropicKeyAccountIsNoJobsToken(t *testing.T) {
-	for _, v := range nonAccountValues {
-		t.Run(v.name, func(t *testing.T) {
-			pr := JobProfile{ClaudeAccounts: []string{v.name}}
-			if got, serves := ProjectJobTokenAccount(pr, v.name); got != "" || serves {
-				t.Errorf("ProjectJobTokenAccount(%v, %q) = (%q, %v), want no token account: the credential under it is held by the platform or the credentials service, and no job mounts it as a Claude token", pr.ClaudeAccounts, v.name, got, serves)
-			}
-			// It is still an entry of the job axis: a job set is computed from
-			// the profile's list, so the value adds a job name and no mount.
-			if got := ProjectJobAccounts(pr); !slices.Contains(got, v.name) {
-				t.Errorf("ProjectJobAccounts(%v) = %v, want %q among them: the axis value a profile states is a job of its own", pr.ClaudeAccounts, got, v.name)
-			}
-			// And a token-bearing entry beside it is unaffected.
-			both := JobProfile{ClaudeAccounts: []string{v.name, DefaultClaudeAccount}}
-			if got, serves := ProjectJobTokenAccount(both, ""); got != DefaultClaudeAccount || !serves {
-				t.Errorf("ProjectJobTokenAccount(%v, \"\") = (%q, %v), want the default account's token on the no-account job", both.ClaudeAccounts, got, serves)
 			}
 		})
 	}

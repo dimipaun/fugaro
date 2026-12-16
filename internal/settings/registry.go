@@ -1423,10 +1423,6 @@ var localRows = []Row{
 	loc("job_profiles.*.provider", "none", "project", docSetup),
 	loc("job_profiles.*.cpu", "the workflow's own", "project", docSetup),
 	loc("job_profiles.*.memory", "the workflow's own", "project", docSetup),
-	loc("job_profiles.*.timeout_class", "the workflow's own", "project", docSetup),
-	loc("job_profiles.*.secrets", "none", "project", docSetup),
-	loc("job_profiles.*.allow_repos", "every repository of the project", "project", docSetup),
-	loc("job_profiles.*.claude_accounts", "every account of the project", "project", docSetup),
 
 	loc("watch.burn_alert_usd_per_hour", "Fugaro's own alert threshold", "settings set", docSetup),
 	loc("mailbox.keychain_item", "the keychain item the subscription design names", "secrets", docSetup),

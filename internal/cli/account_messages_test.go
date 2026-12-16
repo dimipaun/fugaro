@@ -6,8 +6,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 var removedAccountPhrases = []string{"accounts allow", "accounts deny", "allow_data_to", "allow-list"}
@@ -25,26 +23,6 @@ func TestCLIMessagesNameNoRemovedCommand(t *testing.T) {
 		}
 	}
 
-	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"personal": {AllowDataTo: []string{"github/acme/other"}},
-	}}
-	err := checkProjectJobAccountCovers(p, "standard", "github", "personal", "dimipaun/fugaro")
-	if err == nil {
-		t.Fatal("a repository off the account's reach was admitted")
-	}
-	for _, want := range []string{"dimipaun/fugaro", "repos add", "allow_repos"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the covers refusal lacks %q: %v", want, err)
-		}
-	}
-	for _, bad := range removedAccountPhrases {
-		if strings.Contains(err.Error(), bad) {
-			t.Errorf("the covers refusal names %q: %v", bad, err)
-		}
-	}
-	if n := len(err.Error()); n > 140 {
-		t.Errorf("the covers refusal is %d characters", n)
-	}
 }
 
 func TestStageAccountNeedsNoList(t *testing.T) {
@@ -79,16 +57,5 @@ func TestStageAccountNeedsNoList(t *testing.T) {
 	}
 	if strings.Contains(out, "allow_data_to does not cover") {
 		t.Error("settings set help still describes an account's list")
-	}
-}
-
-func TestUnpublishedAccountMessageIsShort(t *testing.T) {
-	p := &projectpolicy.Policy{Version: projectpolicy.Version}
-	err := checkProjectJobAccountCovers(p, "standard", "github", "personal", "dimipaun/fugaro")
-	if err == nil {
-		t.Fatal("an account the policy lacks was admitted")
-	}
-	if n := len(err.Error()); n > 140 {
-		t.Errorf("the refusal is %d characters: %v", n, err)
 	}
 }

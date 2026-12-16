@@ -553,7 +553,7 @@ func TestAccountsRmDefaultIsShort(t *testing.T) {
 	ownerAtTheTerminal(t)
 	plainAccount(t)
 	r.add(t, "team-a")
-	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if err != nil {
 		t.Fatalf("%v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
 	}
@@ -577,7 +577,7 @@ func TestAccountsRmWritesALog(t *testing.T) {
 	r := newAddRig(t)
 	r.add(t, "team-a")
 	noisyTerraform(t, r.initRig)
-	if _, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard"); err != nil {
+	if _, _, err := executeStdin(t, "", "accounts", "rm", "team-a"); err != nil {
 		t.Fatal(err)
 	}
 	if log := familyLog(t, "accounts-rm"); !strings.Contains(log, convergeNoise) {

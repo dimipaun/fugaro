@@ -24,7 +24,7 @@ const bitbucketOwnTokenSharedConfig = "repos:\n  workspace-a/repo-a: { provider:
 func bitbucketOwnTokenSharedPolicy() *projectpolicy.Policy {
 	return doctorPolicy(func(p *projectpolicy.Policy) {
 		p.AllowRepos = []string{"bitbucket/workspace-a/*"}
-		p.Profiles = map[string]projectpolicy.Profile{"standard": {JobProfile: config.JobProfile{Provider: "bitbucket", CPU: 1, Memory: "512Mi", TimeoutClass: "6h"}}}
+		p.Profiles = map[string]projectpolicy.Profile{"standard": {JobProfile: config.JobProfile{Provider: "bitbucket", CPU: 1, Memory: "512Mi"}}}
 	})
 }
 
@@ -145,29 +145,6 @@ func TestDoctorIsQuietWithoutABitbucketOwnCopy(t *testing.T) {
 			t.Fatalf("a disabled own copy warned: %+v (err %v)", c, err)
 		}
 	})
-}
-
-// TestDoctorIsQuietForAProfileThatMountsTheBitbucketToken: a profile mounting
-// the token is the *per-repository* job's predicate, and CheckSharedJobProfile
-// refuses it — so its repositories are not on a shared job and their own copy
-// is exactly what their job mounts. A check that read SharedBitbucketProfile
-// would warn here, which is the mutation this test fails — and the provider is
-// admitted as in the warning test, so the refusal the mutation goes around is
-// the only thing keeping the line off.
-func TestDoctorIsQuietForAProfileThatMountsTheBitbucketToken(t *testing.T) {
-	admitSharedJobProvider(t, "bitbucket")
-	r, _ := doctorPolicyRig(t, doctorPolicy(func(p *projectpolicy.Policy) {
-		p.AllowRepos = []string{"bitbucket/workspace-a/repo-a"}
-		p.Profiles = map[string]projectpolicy.Profile{"standard": {JobProfile: config.JobProfile{
-			Provider: "bitbucket", CPU: 1, Memory: "512Mi", TimeoutClass: "6h",
-			Secrets: []string{config.BitbucketSecret}, AllowRepos: []string{"bitbucket/workspace-a/repo-a"}}}}
-		p.BitbucketToken = &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/workspace-a/repo-a"}, Proxy: true}
-	}), bitbucketOwnTokenSharedConfig)
-	seedOwnBitbucketToken(t, r, mustSlug("bitbucket", "workspace-a/repo-a"))
-
-	if c, ok, err := bitbucketOwnTokenCheck(t); ok {
-		t.Fatalf("a profile that mounts the token was read as a shared job: %+v (err %v)", c, err)
-	}
 }
 
 // TestDoctorIsQuietWithoutAPublishedPolicy: every state in which the node a run

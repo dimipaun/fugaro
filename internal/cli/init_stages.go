@@ -708,6 +708,8 @@ func (e *initEngine) converge(ctx context.Context) error {
 	e.rewriteLocalPauseMode()
 	// And the Bitbucket proxy key, which admits nothing any more (D3905).
 	e.removeProxyKey()
+	// And the profile keys a profile no longer has (job-model P5).
+	e.removeRetiredLocalProfileKeys()
 	// The routing migration's own report, and it is here for the reason the
 	// lines above are: what each repository's runs go out on, and every change
 	// the migration makes, are read before the update makes any of them. It is

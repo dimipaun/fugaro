@@ -79,12 +79,11 @@ import (
 const (
 	// policyReposRule is §4.2's "repos unchanged or narrower".
 	policyReposRule = "repos is unchanged or narrower (spec §4.2)"
-	// policyProfileRule, policyAccountsRule and policyBitbucketRule are §4.1
-	// rule 5's "no widening of an allow list", once per list the node carries.
-	// They are separate rules rather than one because the refusal has to say
-	// WHICH list grew: a profile's scope, an account's repositories and the
-	// bitbucket token's reach are three different things a widening grants.
-	policyProfileRule   = "no profile admits a repository it did not admit before (spec §4.1 rule 5)"
+	// policyAccountsRule and policyBitbucketRule are §4.1 rule 5's "no
+	// widening of an allow list", once per list the node carries. They are
+	// separate rules rather than one because the refusal has to say WHICH list
+	// grew: an account's repositories and the bitbucket token's reach are two
+	// different things a widening grants.
 	policyAccountsRule  = "no account admits a repository it did not admit before (spec §4.1 rule 5)"
 	policyBitbucketRule = "no bitbucket token entry admits a repository it did not admit before (spec §4.1 rule 5)"
 	// policyRoutingRule and policyCredentialsRule are §4.2's other two
@@ -146,7 +145,6 @@ func policyPublishVerdict(old, pol *projectpolicy.Policy, body []byte, seedRepos
 		refused = append(refused, refusal)
 	}
 	judge(policyReposRule, policyReposRefusal(old, pol))
-	judge(policyProfileRule, policyProfileRefusal(old, pol))
 	judge(policyAccountsRule, policyAccountsRefusal(old, pol))
 	judge(policyBitbucketRule, policyBitbucketRefusal(old, pol))
 	judge(policyRoutingRule, policyRoutingRefusal(old, pol))
@@ -189,20 +187,6 @@ func policyReposRefusal(old, pol *projectpolicy.Policy) string {
 	}
 	if e := widenedAllowList(old.AllowRepos, pol.AllowRepos); e != "" {
 		return ruleSaid(policyReposRule, fmt.Sprintf("%s is admitted by no entry of the published list", e))
-	}
-	return ""
-}
-
-// policyProfileRefusal is §4.1 rule 5 over the profiles block, which is the
-// example the rule itself names: a profile that admits one more repository
-// than it did is one more repository whose runs hold whatever that profile
-// mounts. A profile the published node does not define at all is refused by
-// the same answer — everything it admits is newly admitted.
-func policyProfileRefusal(old, pol *projectpolicy.Policy) string {
-	for _, name := range slices.Sorted(maps.Keys(pol.Profiles)) {
-		if e := widenedAllowList(profileAllowRepos(old, name), pol.Profiles[name].AllowRepos); e != "" {
-			return ruleSaid(policyProfileRule, fmt.Sprintf("profiles.%s admits %s, which the published block did not", name, e))
-		}
 	}
 	return ""
 }
@@ -435,7 +419,6 @@ func policyWithoutJudgedMembers(p *projectpolicy.Policy) projectpolicy.Policy {
 	out = *p
 	out.Budget = projectpolicy.Budget{}
 	out.AllowRepos = nil
-	out.Profiles = profilesWithoutAllowRepos(p.Profiles)
 	out.Accounts = nil
 	out.BitbucketToken = bitbucketTokenWithoutAllowRepos(p.BitbucketToken)
 	out.Routing = nil
@@ -462,24 +445,10 @@ func policyMemberMap(p projectpolicy.Policy) (map[string]any, error) {
 	return doc, nil
 }
 
-// profilesWithoutAllowRepos and bitbucketTokenWithoutAllowRepos take the one
-// judged member out of the two blocks that carry an unjudged one beside it: a
-// profile's cpu, memory, timeout_class and secrets are no rule's business
-// above, and the token block's proxy switch is no rule's either, so both stay
-// in the comparison. The entries are copied rather than emptied in place — the
-// caller's policy is the one the command goes on to write.
-func profilesWithoutAllowRepos(in map[string]projectpolicy.Profile) map[string]projectpolicy.Profile {
-	if in == nil {
-		return nil
-	}
-	out := make(map[string]projectpolicy.Profile, len(in))
-	for name, pr := range in {
-		pr.AllowRepos = nil
-		out[name] = pr
-	}
-	return out
-}
-
+// bitbucketTokenWithoutAllowRepos takes the one judged member out of the token
+// block: its proxy switch is no rule's business, so it stays in the comparison.
+// The block is copied, because the caller's policy is the one the command goes
+// on to write.
 func bitbucketTokenWithoutAllowRepos(t *projectpolicy.BitbucketToken) *projectpolicy.BitbucketToken {
 	if t == nil {
 		return nil
@@ -506,18 +475,11 @@ func widenedAllowList(old, now []string) string {
 	return ""
 }
 
-// profileAllowRepos, accountAllowRepos and bitbucketAllowRepos read one entry
+// accountAllowRepos and bitbucketAllowRepos read one entry
 // of each list off a node that may not have it: a policy that is not
 // published at all is nil, and a block the node does not carry is the empty
 // list — which is what makes "the published node admitted nothing here" the
 // answer for a member that appeared.
-func profileAllowRepos(p *projectpolicy.Policy, name string) []string {
-	if p == nil {
-		return nil
-	}
-	return p.Profiles[name].AllowRepos
-}
-
 func accountAllowRepos(p *projectpolicy.Policy, name string) []string {
 	if p == nil {
 		return nil

@@ -765,21 +765,6 @@ func TestUpdateKeepsAProjectJobWhoseLabelsMovedOffTheStates(t *testing.T) {
 	}
 }
 
-// declaring writes the profile's claude_accounts to names: the one act of the
-// local config that decides which triples the installation declares, and so
-// which of its jobs a run retires. The project's config is the file the update
-// reads (localcfg.ProjectPath, which the rig registers from its own), so the
-// edit is copied there too.
-func declaring(t *testing.T, r *convergeRig, names ...string) {
-	t.Helper()
-	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
-		p := lc.Profiles["standard"]
-		p.ClaudeAccounts = names
-		lc.Profiles["standard"] = p
-	})
-	registerInstallation(t, r.initRig)
-}
-
 // TestUpdateKeepsEveryProjectJobWhenTheirListingFails: "could not look" and
 // "nothing is there" must never be the same answer for a call that deletes a
 // job. A listing this run could not make deletes nothing and leaves the whole
@@ -934,7 +919,7 @@ func TestUpdateDoesNotRetireAProjectJobInASession(t *testing.T) {
 // own report is what is read.
 func TestUpdateRetiresAProfileJobTheConfigStoppedDeclaring(t *testing.T) {
 	r, _, kept := retireJobsRig(t)
-	declaring(t, r, "team-a", "team-b")
+	registerInstallation(t, r.initRig)
 	gone := gcp.ProfileJobName("legacy", "base")
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
 		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")},
@@ -970,7 +955,7 @@ func TestUpdateRetiresAProfileJobTheConfigStoppedDeclaring(t *testing.T) {
 // execution has finished.
 func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 	r, _, kept := retireJobsRig(t)
-	declaring(t, r, "team-a", "team-b")
+	registerInstallation(t, r.initRig)
 	gone := gcp.ProfileJobName("legacy", "base")
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
 		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")},

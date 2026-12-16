@@ -197,8 +197,6 @@ diff:
 	// the profile's list is the profile's own.
 	if want := []string{
 		"  team-a: {}",
-		"    claude_accounts:",
-		"      - team-a",
 	}; !slices.Equal(added, want) {
 		t.Errorf("the edit added %q, want exactly the two keys it was asked for: %q\n%s", added, want, out)
 	}
@@ -218,15 +216,14 @@ diff:
 	}
 }
 
-// TestAccountsAddWritesTheDeclarationAndTheProfile: the two keys the command
-// owns are written, and nothing else is. The account's entry is
-// declared with no list; the profile's claude_accounts gains the name;
-// the profile's own allow_repos and every other account are left alone.
-func TestAccountsAddWritesTheDeclarationAndTheProfile(t *testing.T) {
+// TestAccountsAddWritesTheDeclaration: the key the command owns is written,
+// and nothing else is. The account's entry is declared with no list, every
+// other account is left alone, and no profile gains the name (job-model P5).
+func TestAccountsAddWritesTheDeclaration(t *testing.T) {
 	path := accountsAddFixture(t, accountsAddLocal)
 	ownerAtTheTerminal(t)
 
-	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a")
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
@@ -237,20 +234,14 @@ func TestAccountsAddWritesTheDeclarationAndTheProfile(t *testing.T) {
 	if got, ok := lc.ClaudeAccounts["team-a"]; !ok || len(got.AllowDataTo) != 0 {
 		t.Errorf("claude_accounts.team-a = %+v (declared %v), want declared with no list", got, ok)
 	}
-	if got := lc.Profiles["standard"].ClaudeAccounts; !slices.Equal(got, []string{"team-a"}) {
-		t.Errorf("profiles.standard.claude_accounts = %v, want [team-a]", got)
-	}
-	if got := lc.Profiles["standard"].AllowRepos; !slices.Equal(got, []string{"github/acme/app"}) {
-		t.Errorf("profiles.standard.allow_repos = %v, want the owner's [github/acme/app]", got)
-	}
 	if got := lc.ClaudeAccounts["legacy"].AllowDataTo; !slices.Equal(got, []string{"acme/app"}) {
 		t.Errorf("the other account was rewritten: allow_data_to = %v", got)
 	}
 	if !strings.Contains(out, "declare claude_accounts.team-a") {
 		t.Errorf("the output does not name the key it wrote:\n%s", out)
 	}
-	if !strings.Contains(out, "profiles.standard.claude_accounts") {
-		t.Errorf("the output does not name the profile it edited:\n%s", out)
+	if strings.Contains(out, "profiles.standard") {
+		t.Errorf("the output names a profile, which takes no account any more:\n%s", out)
 	}
 }
 
@@ -266,7 +257,7 @@ func TestAccountsAddConfirmsTheWideningItMakes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
-	for _, want := range []string{"declare claude_accounts.team-a;", "profiles.standard.claude_accounts"} {
+	for _, want := range []string{"declare claude_accounts.team-a;"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the confirmation does not print %q:\n%s", want, out)
 		}

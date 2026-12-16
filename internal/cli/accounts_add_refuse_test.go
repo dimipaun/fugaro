@@ -3,7 +3,6 @@ package cli
 //fugaro:labels accounts
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -86,8 +85,5 @@ func TestAccountsAddIgnoresTheProfileList(t *testing.T) {
 	}
 	if _, ok := lc.ClaudeAccounts["team-a"]; !ok {
 		t.Error("the account was not declared")
-	}
-	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-a") {
-		t.Errorf("the profile does not serve the new account: %v", lc.Profiles["standard"].ClaudeAccounts)
 	}
 }

@@ -22,7 +22,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -426,11 +425,6 @@ func TestAPoolMemberIsAdmittedByItsOwnAllowList(t *testing.T) {
 	table := routing.Table{{Match: testModel, Chain: []routing.Source{{Kind: routing.KindPool, Pool: pool.Name}}}}
 	s := chainFixture(t, table, pool)
 	s.policy.shared = decodeTestPolicy(t, chainProfileDoc(t, []string{testPoolCredential}, pool))
-	// The old key is READ and not refused: the node decoded, and the profile
-	// still carries the list the fixture wrote.
-	if got := s.policy.shared.Profiles[config.DefaultJobProfile].ClaudeAccounts; !slices.Equal(got, []string{testPoolCredential}) {
-		t.Fatalf("the fixture's node does not carry the profile key it is about: %v", got)
-	}
 
 	ctx := context.Background()
 	id := Identity{Slug: s.slug, Run: s.run, Project: testProject,

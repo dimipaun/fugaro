@@ -6,23 +6,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 )
 
-// TestContainerForEveryAccount: a declared account's container needs no list,
-// and the default account's follows the profile that names it (D4203).
+// TestContainerForEveryAccount: a declared account's container needs no list.
 func TestContainerForEveryAccount(t *testing.T) {
 	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+`claude_accounts:
   acme-personal: {}
-profiles:
-  standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal] }
 `)
-	// The loader still wants a project_secrets entry for the default account, so the profile names it after the parse.
-	pr := lc.Profiles["standard"]
-	pr.ClaudeAccounts = append(pr.ClaudeAccounts, config.DefaultClaudeAccount)
-	lc.Profiles["standard"] = pr
-	got := projectSecretContainers(lc)
-	for _, a := range []string{"acme-personal", config.DefaultClaudeAccount} {
-		if _, ok := got[config.ClaudeAccountSecret(a)]; !ok {
-			t.Errorf("no container for account %q", a)
-		}
+	if _, ok := projectSecretContainers(lc)[config.ClaudeAccountSecret("acme-personal")]; !ok {
+		t.Error("no container for account acme-personal")
 	}
 }
 

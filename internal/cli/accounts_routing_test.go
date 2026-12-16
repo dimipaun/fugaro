@@ -86,7 +86,6 @@ func TestAccountsCommandsWriteNoAccess(t *testing.T) {
 		for _, key := range []string{
 			"default_claude_account",
 			"stages.review.claude_account",
-			"profiles.standard.claude_accounts",
 		} {
 			if !strings.Contains(out, key+": team-a -> team-b") {
 				t.Errorf("the switch no longer moves %s:\n%s", key, out)

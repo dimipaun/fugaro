@@ -4514,7 +4514,7 @@ func sharedSandboxPolicy(repos ...string) *projectpolicy.Policy {
 		Version:    projectpolicy.Version,
 		AllowRepos: repos,
 		Profiles: map[string]projectpolicy.Profile{
-			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{Provider: "bitbucket", AllowRepos: repos}},
+			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{Provider: "bitbucket"}},
 		},
 	}
 }

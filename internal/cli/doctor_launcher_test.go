@@ -491,16 +491,6 @@ func TestDoctorPrintsItsInformationLines(t *testing.T) {
 			t.Fatalf("the launcher reach is not in the printed output:\n%s", out)
 		}
 	})
-	t.Run("project accounts", func(t *testing.T) {
-		r := projectAccountRig(t)
-		putProjectSecret(t, r.sm, "aurora", "claude-oauth-token-acme-personal", []byte("fake-token-0123456789"))
-		putProjectSecret(t, r.sm, "aurora", "claude-oauth-token", []byte("fake-token-9876543210"))
-		out, _, _ := execute(t, "doctor", "--all")
-		if !strings.Contains(out, "info project-account-stored: ") ||
-			!strings.Contains(out, "account acme-personal, token claude-oauth-token-acme-personal") {
-			t.Fatalf("the project accounts' reach is not in the printed output:\n%s", out)
-		}
-	})
 }
 
 // TestDoctorLauncherReachEndsOnARepeatedPageToken: the jobs listing is the

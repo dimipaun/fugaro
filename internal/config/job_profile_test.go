@@ -1,7 +1,8 @@
 package config
 
 import (
-	"encoding/json"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,122 +124,26 @@ func TestJobProfileClaudeAccountsShape(t *testing.T) {
 	}
 }
 
-// TestJobProfileCarriesClaudeAccounts: the field reaches the policy's node
-// from the operator's file through ONE declaration (config.JobProfile, which
-// projectpolicy.Profile embeds), so both spellings of it must decode — the
-// YAML key the file writes and the json tag the node carries. The mutation is
-// a field without a json tag, or with one spelled differently: publish would
-// write a member projectpolicy's strict decode refuses (DisallowUnknownFields
-// over Profile's members, which are read from these tags), and no profile
-// could name an account at all.
-func TestJobProfileCarriesClaudeAccounts(t *testing.T) {
+// TestLocalProfileIsCPUAndMemory: a profile is cpu and memory (job-model P5),
+// with provider the one retired key left until P4. The mutation is a retired
+// key put back on the struct: a reader could then decide something from it.
+func TestLocalProfileIsCPUAndMemory(t *testing.T) {
+	var got []string
+	for f := range reflect.TypeOf(JobProfile{}).Fields() {
+		got = append(got, f.Tag.Get("yaml"))
+	}
+	if want := []string{"provider", "cpu", "memory"}; !slices.Equal(got, want) {
+		t.Fatalf("JobProfile carries %v, want %v", got, want)
+	}
 	var pr JobProfile
-	if err := yaml.Unmarshal([]byte("provider: github\nclaude_accounts: [acme-team, default]\n"), &pr); err != nil {
-		t.Fatal(err)
+	src := "provider: github\ncpu: 2\nmemory: 4Gi\ntimeout_class: 6h\nsecrets: [a]\nallow_repos: [github/acme/app]\nclaude_accounts: [team]\n"
+	if err := yaml.Unmarshal([]byte(src), &pr); err != nil {
+		t.Fatalf("a profile with the retired keys does not load: %v", err)
 	}
-	if got := strings.Join(pr.ClaudeAccounts, ","); got != "acme-team,default" {
-		t.Fatalf("claude_accounts from YAML = %q", got)
+	if pr != (JobProfile{Provider: "github", CPU: 2, Memory: "4Gi"}) {
+		t.Errorf("profile = %+v", pr)
 	}
-	if err := json.Unmarshal([]byte(`{"provider":"github","claude_accounts":["ops"]}`), &pr); err != nil {
-		t.Fatal(err)
-	}
-	if len(pr.ClaudeAccounts) != 1 || pr.ClaudeAccounts[0] != "ops" {
-		t.Fatalf("claude_accounts from JSON = %v", pr.ClaudeAccounts)
-	}
-	// An omitted key is no account, and it is left out of the node (the tag's
-	// omitempty): a profile that serves none must not publish an empty list,
-	// which the policy's own rules read as a written one.
-	out, err := json.Marshal(JobProfile{Provider: "github"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(out), "claude_accounts") {
-		t.Fatalf("a profile with no accounts marshalled as %s", out)
-	}
-}
-
-// TestProfileAccountMustBeConfigured: a profile's claude_accounts entry is
-// resolved against the two blocks an account can be defined in — claude_accounts
-// for a named account, project_secrets for the default one, whose token is the
-// reserved claude-oauth-token and whose project-wide copy exists only when that
-// entry says so. The mutation is resolving nothing: the file loads, publish
-// derives an account with an empty allow_repos (or drops it), and the job the
-// profile names either mounts a secret the installation never creates or
-// admits every repository.
-func TestProfileAccountMustBeConfigured(t *testing.T) {
-	accounts := map[string]ClaudeAccount{"acme-team": {AllowDataTo: []string{"acme/app"}}}
-	profiles := func(refs ...string) map[string]JobProfile {
-		return map[string]JobProfile{"standard": {Provider: "github", ClaudeAccounts: refs}}
-	}
-
-	// Configured: a named account of claude_accounts, and the default one with
-	// the project_secrets entry that stores it.
-	if ps := ValidateProfileClaudeAccounts(profiles("acme-team", "default"),
-		accounts, map[string]ProjectSecret{"claude-oauth-token": {AllowDataTo: []string{"acme/app"}}}); len(ps) != 0 {
-		t.Fatalf("a configured account was refused: %v", ps)
-	}
-
-	// Undefined: refused, naming the entry, the account and where it belongs.
-	ps := ValidateProfileClaudeAccounts(profiles("ops"), accounts, nil)
-	if len(ps) != 1 {
-		t.Fatalf("an undefined account gave %d problems: %v", len(ps), ps)
-	}
-	if got := ps[0].Path; got != "profiles.standard.claude_accounts[0]" {
-		t.Errorf("the refusal's path = %q, want the entry the account was written in", got)
-	}
-	for _, want := range []string{"ops", "claude_accounts", "allow_data_to"} {
-		if !strings.Contains(ps[0].Message, want) {
-			t.Errorf("the refusal does not say %q: %s", want, ps[0].Message)
-		}
-	}
-
-	// The default account without a project_secrets entry: refused, naming the
-	// logical secret and the block that stores it. This is the one case the
-	// account IS "configured" in the sense of existing — claude-oauth-token is
-	// the name every repository already uses — and it is precisely the one a
-	// project job cannot mount without the entry (ProjectScopeByDefault refuses
-	// the bare name as a swept-in reserved secret, deliberately).
-	ps = ValidateProfileClaudeAccounts(profiles("default"), nil, nil)
-	if len(ps) != 1 || !strings.Contains(ps[0].Message, "project_secrets") || !strings.Contains(ps[0].Message, "claude-oauth-token") {
-		t.Fatalf("the default account with no project_secrets entry: %v", ps)
-	}
-
-	// Listed twice: each account once.
-	ps = ValidateProfileClaudeAccounts(profiles("acme-team", "acme-team"), accounts,
-		map[string]ProjectSecret{"claude-oauth-token": {AllowDataTo: []string{"acme/app"}}})
-	if len(ps) != 1 || !strings.Contains(ps[0].Message, "twice") {
-		t.Fatalf("a repeated account: %v", ps)
-	}
-
-	// A name that is not a name: reported as such, and not resolved (the
-	// resolution's question is about a name).
-	ps = ValidateProfileClaudeAccounts(profiles("Acme Team"), accounts, nil)
-	if len(ps) != 1 || !strings.Contains(ps[0].Message, "account name") {
-		t.Fatalf("a malformed account name: %v", ps)
-	}
-	if strings.Contains(ps[0].Message, "Acme Team") {
-		t.Errorf("the refusal echoes the malformed name: %s", ps[0].Message)
-	}
-}
-
-// TestMountsAnthropicKeyBothSpellings: D4 refuses a profile that lists Claude
-// accounts and mounts an Anthropic API key, and the two spellings a profile
-// can hold one in are the reserved secret's name and its variable. The
-// mutation is matching only one of them: the other publishes a profile whose
-// jobs hold a key no OAuth run of them can use, which is exactly the state the
-// rule exists to make unrepresentable.
-func TestMountsAnthropicKeyBothSpellings(t *testing.T) {
-	for _, s := range []string{AnthropicSecret, ReservedSecrets[AnthropicSecret]} {
-		if !MountsAnthropicKey(s) {
-			t.Errorf("MountsAnthropicKey(%q) is false", s)
-		}
-	}
-	if AnthropicSecret != "anthropic-api-key" || ReservedSecrets[AnthropicSecret] != "ANTHROPIC_API_KEY" {
-		t.Fatalf("the two spellings moved: %q / %q", AnthropicSecret, ReservedSecrets[AnthropicSecret])
-	}
-	for _, s := range []string{"", "deploy-key", "claude-oauth-token", "anthropic-api-key-2", "FUGARO_PROVIDER_KEY_ANTHROPIC_API_KEY"} {
-		if MountsAnthropicKey(s) {
-			t.Errorf("MountsAnthropicKey(%q) is true", s)
-		}
+	if err := yaml.Unmarshal([]byte("cpu: 2\nmemroy: 4Gi\n"), &pr); err == nil {
+		t.Error("a misspelt key loaded: only the retired keys are ignored")
 	}
 }

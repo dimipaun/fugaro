@@ -13,7 +13,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"gopkg.in/yaml.v3"
 )
 
 // The tests below pin the wording this feature's security cost is stated in —
@@ -128,25 +127,6 @@ func TestDocsProjectNamedOAuthTokensAccountJobFacts(t *testing.T) {
 	}
 	if got := config.ClaudeAccountSecret("acme-personal"); got != "claude-oauth-token-acme-personal" {
 		t.Fatalf("ClaudeAccountSecret(acme-personal) = %q, want the claude-oauth-token-<name> shape SECURITY.md's paragraph names", got)
-	}
-	// The default account rides the profile's no-account job when the profile
-	// lists it, and no job of that profile holds a token when it does not.
-	listsDefault := config.JobProfile{ClaudeAccounts: []string{config.DefaultClaudeAccount, "acme-personal"}}
-	for _, tc := range []struct {
-		name    string
-		pr      config.JobProfile
-		account string
-		want    string
-		serves  bool
-	}{
-		{"the no-account job of a profile listing default", listsDefault, "", config.DefaultClaudeAccount, true},
-		{"a named account's own job", listsDefault, "acme-personal", "acme-personal", true},
-		{"the no-account job of a profile listing only named accounts", config.JobProfile{ClaudeAccounts: []string{"acme-personal"}}, "", "", false},
-		{"an account the profile does not list", listsDefault, "acme-work", "", false},
-	} {
-		if got, serves := config.ProjectJobTokenAccount(tc.pr, tc.account); got != tc.want || serves != tc.serves {
-			t.Errorf("%s: ProjectJobTokenAccount = (%q, %v), want (%q, %v)", tc.name, got, serves, tc.want, tc.serves)
-		}
 	}
 }
 
@@ -300,7 +280,6 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		// repository (the intersection), not one of them (the union), and the
 		// refusal is the code's own.
 		"**intersection, not a union**",
-		"`projectpolicy`'s `validProfileAccounts`",
 		"**its own exact\n  `allow_repos`**",
 		"**No Anthropic API key beside the accounts (D4).**",
 		// What init deploys, and the rollout.
@@ -330,7 +309,7 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		"credentials-service/README.md",
 		"replaces this carrier",
 		// The doctor lines.
-		"`project-account-stored`",
+		"**Retired since job-model P5:**",
 		"`claude-accounts-stored`",
 		// Where this release stops: the released CLI, and what a shared job
 		// does and does not carry (see
@@ -380,43 +359,10 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 	if config.DefaultClaudeAccount != "default" || !strings.Contains(doc, "`default`") {
 		t.Errorf("the guide's `default` account is not config.DefaultClaudeAccount (%q)", config.DefaultClaudeAccount)
 	}
-	// One job per (profile, provider, account) is ProjectJobAccounts' own
-	// answer, the no-account job included: the guide's count is not a second
-	// copy of the rule.
-	if got := len(config.ProjectJobAccounts(config.JobProfile{ClaudeAccounts: []string{"default", "acme-team"}})); got != 2 {
-		t.Errorf("ProjectJobAccounts(default, acme-team) has %d entries, and the guide describes one job per entry (the default account riding the no-account job)", got)
-	}
-	// And the three doctor check ids the guide names are the ones the checks
-	// carry, read from the source that writes them rather than from the guide.
-	doctor := readDoc(t, "internal/cli/doctor.go")
-	for _, id := range []string{"project-account-stored", "claude-accounts-stored"} {
-		if !strings.Contains(doctor, id) {
-			t.Errorf("the guide names the doctor check %q, and internal/cli/doctor.go no longer carries it", id)
-		}
-	}
-	// §9's fix line is doctor's own, and the page has to hand the operator the
-	// same commands the checks print (accounts-add A6): a named account a
-	// profile serves gets `accounts add`, and one no profile's claude_accounts
-	// lists gets the mint-then-store pair, because `accounts add` would refuse
-	// in a project with several profiles and otherwise serve the account from a
-	// profile that did not. Which is what makes this page worth reading beside
-	// the line it describes. Both flags are on the page's `accounts add` line
-	// for a reason of their own — the command takes the checkout it happens to
-	// run in for --repos (widening allow_data_to with a repository the account
-	// never covered) and refuses to pick a profile for itself in a project with
-	// several — so the page states them where the operator copies the command
-	// from.
-	if want := "`fugaro accounts add <name> --profile <profile>`"; !strings.Contains(doc, want) {
-		t.Errorf("%s does not show the fix project-account-stored prints as %s", projectClaudeAccountsDoc, want)
-	}
-	if want := "`claude setup-token; fugaro secrets set claude-oauth-token-<name>`"; !strings.Contains(doc, want) {
-		t.Errorf("%s does not show the fix for a named account no profile serves as %s: `accounts add` would refuse or adopt a profile for it", projectClaudeAccountsDoc, want)
-	}
-	if want := "`claude setup-token; fugaro secrets set claude-oauth-token --project-wide`"; !strings.Contains(doc, want) {
-		t.Errorf("%s does not show the default account's own fix as %s: its name is reserved, and no `accounts add` form takes it", projectClaudeAccountsDoc, want)
-	}
-	if bad := "claude setup-token; fugaro secrets set claude-oauth-token-<name> --project-wide"; strings.Contains(doc, bad) {
-		t.Errorf("%s gives a named account the default account's own fix %q: a named account's container is stored by its own name, not the reserved one", projectClaudeAccountsDoc, bad)
+	// The doctor check the guide names is the one the check carries, read from
+	// the source that writes it rather than from the guide.
+	if doctor := readDoc(t, "internal/cli/doctor.go"); !strings.Contains(doctor, "claude-accounts-stored") {
+		t.Error("the guide names the doctor check claude-accounts-stored, and internal/cli/doctor.go no longer carries it")
 	}
 }
 
@@ -791,44 +737,6 @@ func TestDocsProjectClaudeAccountsStayOutOfSiteNav(t *testing.T) {
 	}
 }
 
-// localConfigFragments merges a page's local-config yaml blocks into one
-// config, the way a reader following the page end to end would: its blocks are
-// edits to one file (each says so above itself), and a block that names none of
-// these key-roots — the guide's per-repository fugaro.yaml fragment, say —
-// contributes nothing.
-func localConfigFragments(t *testing.T, path string) (map[string]projectpolicy.Profile, map[string]config.ClaudeAccount, map[string]config.ProjectSecret) {
-	t.Helper()
-	blocks := fencedYAML(t, path)
-	profiles := map[string]projectpolicy.Profile{}
-	accounts := map[string]config.ClaudeAccount{}
-	secrets := map[string]config.ProjectSecret{}
-	for _, block := range blocks {
-		var frag struct {
-			ClaudeAccounts map[string]config.ClaudeAccount `yaml:"claude_accounts"`
-			ProjectSecrets map[string]config.ProjectSecret `yaml:"project_secrets"`
-			Profiles       map[string]config.JobProfile    `yaml:"profiles"`
-		}
-		if err := yaml.Unmarshal([]byte(block), &frag); err != nil {
-			t.Fatalf("%s: a yaml block does not parse: %v\n%s", path, err, block)
-		}
-		for name, a := range frag.ClaudeAccounts {
-			accounts[name] = a
-		}
-		for name, s := range frag.ProjectSecrets {
-			secrets[name] = s
-		}
-		for name, pr := range frag.Profiles {
-			// The three keys the page does not state, supplied here: a profile
-			// is held to the resources and the timeout class it deploys with,
-			// and the examples' subject is their accounts. Every other value
-			// validated below is the document's own text.
-			pr.CPU, pr.Memory, pr.TimeoutClass = 2, "4Gi", "6h"
-			profiles[name] = projectpolicy.Profile{JobProfile: pr}
-		}
-	}
-	return profiles, accounts, secrets
-}
-
 // fencedYAML is a document's fenced ```yaml blocks, verbatim.
 func fencedYAML(t *testing.T, path string) []string {
 	t.Helper()
@@ -841,117 +749,4 @@ func fencedYAML(t *testing.T, path string) []string {
 		t.Fatalf("%s has no yaml block: this test's extraction is looking at the wrong document", path)
 	}
 	return out
-}
-
-// TestDocsProjectClaudeAccountsExamplesValidate holds the guide's canonical
-// example to the rules publish and `fugaro setup` apply to it. §3 presents the
-// account block and the profile as the operator's two edits, and §4's
-// membership rule refuses a profile that lists an account the block does not
-// define: an example that cannot pass it is a config an operator copies and is
-// refused.
-//
-// So the page's local-config blocks are merged into ONE config and put through
-// the pair internal/infra's ProjectJobs runs before it deploys a job:
-// projectpolicy.DeriveOwnAccounts (the accounts block, derived from each
-// account's own record over the enrolled repositories exactly as publish
-// derives it) and projectpolicy.CheckProfiles (the profile rules, the
-// membership rule among them). The page states no `repos:` block, so the
-// repositories its profiles admit are the enrolments the block is read
-// against.
-func TestDocsProjectClaudeAccountsExamplesValidate(t *testing.T) {
-	profiles, accounts, secrets := localConfigFragments(t, projectClaudeAccountsDoc)
-	if len(profiles) == 0 || len(accounts) == 0 {
-		t.Fatalf("%s's local-config blocks no longer carry both a claude_accounts and a profiles block: this test validates the pair §3 presents as the operator's two edits", projectClaudeAccountsDoc)
-	}
-	repos := map[string]projectpolicy.RepoAccount{}
-	for _, pr := range profiles {
-		for _, r := range pr.AllowRepos {
-			provider, name, ok := strings.Cut(r, "/")
-			if !ok || provider == "" || name == "" {
-				continue
-			}
-			repos[name] = projectpolicy.RepoAccount{Provider: provider}
-		}
-	}
-	derived, err := projectpolicy.DeriveOwnAccounts(accounts, secrets, repos)
-	if err != nil {
-		t.Fatalf("%s's example is refused where publish derives the accounts block: %v", projectClaudeAccountsDoc, err)
-	}
-	if err := projectpolicy.CheckProfiles(profiles, derived); err != nil {
-		t.Fatalf("%s's example is refused by the rules publish and `fugaro setup` apply to a profile: %v", projectClaudeAccountsDoc, err)
-	}
-	// And the claim the page makes about its own example, one repository at a
-	// time: every repository a profile admits is covered by EVERY account it
-	// lists — the intersection §4 states, not the union an earlier revision of
-	// the page described.
-	for name, pr := range profiles {
-		for _, acct := range pr.ClaudeAccounts {
-			for _, repo := range pr.AllowRepos {
-				if !projectpolicy.AdmitRepo(derived[acct].Reach(), repo) {
-					t.Errorf("%s's profiles.%s admits %s and its account %q lists %v: every account a profile lists must cover every repository it admits",
-						projectClaudeAccountsDoc, name, repo, acct, derived[acct].Reach())
-				}
-			}
-		}
-	}
-}
-
-// TestDocsProjectNamedOAuthTokensPolicyExampleValidates is the same rule over
-// the design's §4.1 block, which is the policy's own shape rather than the
-// local config's: its accounts carry allow_repos directly, so it is validated
-// as a policy — projectpolicy.CheckProfiles over the block's own accounts —
-// which is the rule `fugaro project policy publish` applies to a hand-written
-// node (decodeAccountBlock and validProfiles). The block is the one the prose
-// below it calls the subset rule's shape, so an example that contradicts that
-// prose is a design that would refuse the node it just showed.
-//
-// Mutation (verified, run and restored): put `ops` back to ["github/acme/infra"]
-// alone — this fails with validProfileAccounts' refusal, naming
-// github/acme/app.
-func TestDocsProjectNamedOAuthTokensPolicyExampleValidates(t *testing.T) {
-	const path = "docs/project-named-oauth-tokens/spec.md"
-	var (
-		profiles map[string]projectpolicy.Profile
-		accounts map[string]projectpolicy.Account
-		blocks   int
-	)
-	for _, block := range fencedYAML(t, path) {
-		var frag struct {
-			Accounts map[string]struct {
-				AllowRepos []string `yaml:"allow_repos"`
-			} `yaml:"accounts"`
-			Profiles map[string]config.JobProfile `yaml:"profiles"`
-		}
-		if err := yaml.Unmarshal([]byte(block), &frag); err != nil {
-			t.Fatalf("%s: a yaml block does not parse: %v\n%s", path, err, block)
-		}
-		if len(frag.Accounts) == 0 || len(frag.Profiles) == 0 {
-			continue
-		}
-		blocks++
-		accounts = map[string]projectpolicy.Account{}
-		profiles = map[string]projectpolicy.Profile{}
-		for name, a := range frag.Accounts {
-			accounts[name] = projectpolicy.Account{AllowDataTo: a.AllowRepos}
-		}
-		for name, pr := range frag.Profiles {
-			pr.CPU, pr.Memory, pr.TimeoutClass = 2, "4Gi", "6h"
-			profiles[name] = projectpolicy.Profile{JobProfile: pr}
-		}
-	}
-	if blocks != 1 {
-		t.Fatalf("%s carries %d block(s) with both an accounts and a profiles key, and this test validates the one §4.1 presents", path, blocks)
-	}
-	listing := 0
-	for _, pr := range profiles {
-		if len(pr.ClaudeAccounts) > 1 {
-			listing++
-		}
-	}
-	if listing == 0 {
-		t.Fatalf("%s's §4.1 block no longer shows a profile listing several accounts: the subset rule this test exercises is not reachable from it", path)
-	}
-	if err := projectpolicy.CheckProfiles(profiles, accounts); err != nil {
-		t.Fatalf("%s's §4.1 block is refused by the rule the design's own bullet below it states: %v", path, err)
-	}
 }

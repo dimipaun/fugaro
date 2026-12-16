@@ -91,8 +91,7 @@ func TestProjectReposSetWritesAJobProfileBlock(t *testing.T) {
 	path := os.Getenv("FUGARO_CONFIG")
 
 	out, _, err := execute(t, "project", "repos", "set", "--job-profile", "gpu",
-		"--provider", "github", "--cpu", "4", "--memory", "8Gi", "--timeout-class", "12h",
-		"--secrets", "acme-db,acme-queue", "--claude-accounts", "team-a",
+		"--provider", "github", "--cpu", "4", "--memory", "8Gi",
 		"--no-apply")
 	if err != nil {
 		t.Fatalf("project repos set --job-profile: %v\n%s", err, out)
@@ -117,20 +116,8 @@ func TestProjectReposSetWritesAJobProfileBlock(t *testing.T) {
 	if !ok {
 		t.Fatalf("profiles.gpu is not in the config after the write:\n%s", after)
 	}
-	if pr.Provider != "github" || pr.CPU != 4 || pr.Memory != "8Gi" || pr.TimeoutClass != "12h" {
-		t.Errorf("profiles.gpu = %+v, want provider github, cpu 4, memory 8Gi and timeout_class 12h", pr)
-	}
-	if want := []string{"acme-db", "acme-queue"}; !slices.Equal(pr.Secrets, want) {
-		t.Errorf("profiles.gpu.secrets = %v, want %v", pr.Secrets, want)
-	}
-	if pr.AllowReposWritten() {
-		t.Errorf("profiles.gpu.allow_repos = %v: the key is retired, so the write states none (D4190)", pr.AllowRepos)
-	}
-	if want := []string{"team-a"}; !slices.Equal(pr.ClaudeAccounts, want) {
-		t.Errorf("profiles.gpu.claude_accounts = %v, want %v", pr.ClaudeAccounts, want)
-	}
-	if std := lc.Profiles["standard"]; std.Provider != "github" || std.CPU != 2 || std.Memory != "4Gi" || std.TimeoutClass != "6h" {
-		t.Errorf("the profile the file already held changed: %+v", std)
+	if pr.Provider != "github" || pr.CPU != 4 || pr.Memory != "8Gi" {
+		t.Errorf("profiles.gpu = %+v", pr)
 	}
 	if r := lc.Repos["acme/app"]; r.BaseBranch != "main" || !slices.Equal(r.Workflows, []string{"web"}) {
 		t.Errorf("the repository the file already held changed: %+v", r)
@@ -209,62 +196,6 @@ func TestProjectReposSetRefusesAnUnknownProfile(t *testing.T) {
 	if readFileString(t, path) != before {
 		t.Errorf("a refused write left the file changed:\n%s", readFileString(t, path))
 	}
-}
-
-// projectReposBitbucketConfig is a project config whose one profile mounts the
-// Bitbucket token: the shape the decoder still requires to write its own exact
-// allow_repos (F16), so it is the one profile a retired --allow-repos is kept
-// for.
-const projectReposBitbucketConfig = `project_secrets:
-  bitbucket-token: { allow_data_to: [workspace-a/repo-a] }
-profiles:
-  standard:
-    provider: bitbucket
-    cpu: 1
-    memory: 2Gi
-    timeout_class: 6h
-    secrets:
-      - bitbucket-token
-    allow_repos:
-      - bitbucket/workspace-a/repo-a
-`
-
-// TestProjectReposSetRefusesProfileAllowRepos is T2's red step (D4190, F6): a
-// profile's allow_repos is retired, so --allow-repos is refused before anything
-// is written and the file is left byte for byte as it was. A profile that
-// mounts bitbucket-token is the one exception — the decoder still requires its
-// own exact list (F16) — and that write still lands.
-func TestProjectReposSetRefusesProfileAllowRepos(t *testing.T) {
-	t.Run("a plain profile is refused", func(t *testing.T) {
-		settingsWriteHomeWith(t, projectReposListConfig)
-		path := os.Getenv("FUGARO_CONFIG")
-		before := readFileString(t, path)
-
-		out, _, err := execute(t, "project", "repos", "set", "--job-profile", "standard", "--allow-repos", "acme/other", "--no-apply")
-		if err == nil {
-			t.Fatalf("a profile's retired allow_repos was written:\n%s", out)
-		}
-		if !strings.Contains(err.Error(), "a profile's allow_repos is retired: admit repositories with fugaro project repos add") {
-			t.Errorf("the refusal does not say the key is retired and name the command that admits a repository: %v", err)
-		}
-		if readFileString(t, path) != before {
-			t.Errorf("a refused write left the file changed:\n%s", readFileString(t, path))
-		}
-	})
-	t.Run("a bitbucket-token profile still writes it", func(t *testing.T) {
-		settingsWriteHomeWith(t, projectReposBitbucketConfig)
-
-		out, _, err := execute(t, "project", "repos", "set", "--job-profile", "standard",
-			"--allow-repos", "bitbucket/workspace-a/repo-a,bitbucket/workspace-a/repo-b", "--no-apply")
-		if err != nil {
-			t.Fatalf("a Bitbucket-token profile's own exact list is what the decoder requires, and the write was refused: %v\n%s", err, out)
-		}
-		_, lc := projectReposConfig(t)
-		pr := lc.Profiles["standard"]
-		if want := []string{"bitbucket/workspace-a/repo-a", "bitbucket/workspace-a/repo-b"}; !slices.Equal(pr.AllowRepos, want) || !pr.AllowReposWritten() {
-			t.Errorf("profiles.standard.allow_repos = %v (written %v), want %v written", pr.AllowRepos, pr.AllowReposWritten(), want)
-		}
-	})
 }
 
 // TestSettingsSetReposScalarWritesTheReposBlock is D1173's other half: a

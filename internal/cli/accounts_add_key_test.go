@@ -123,108 +123,9 @@ func TestAKeyCredentialsSecretStoresWhereItsDeclarationBoundsIt(t *testing.T) {
 	}
 }
 
-// TestAKeyCredentialTakesNoProfile is the flag half of leaving the name out of
-// profiles.<p>.claude_accounts: the list that would carry it is the one a run's
-// Claude account TOKEN is served by, so `--profile` is refused for a key
-// credential before anything is read or written — the person (or the script)
-// whose habit adds the flag hears what bounds the key and what to drop,
-// rather than getting the job reading an empty token the flag used to write.
-// The refusal follows the credential the config declares and not this run's
-// flag, which is what the second half asserts: a re-run carries no --type.
-func TestAKeyCredentialTakesNoProfile(t *testing.T) {
-	for _, c := range []struct {
-		what, local string
-		args        []string
-	}{
-		{"the flag declares the type", addRigLocal, []string{"accounts", "add", "team-a", "--type", "openrouter", "--profile", "standard"}},
-		{"the config already declares it", accountsAddKeyCredentialLocal, []string{"accounts", "add", "team-a", "--profile", "standard"}},
-		{"an Anthropic key is refused too", addRigLocal, []string{"accounts", "add", "team-a", "--type", "anthropic", "--profile", "standard"}},
-	} {
-		t.Run(c.what, func(t *testing.T) {
-			path := accountsAddFixture(t, c.local)
-			before := readFileString(t, path)
-
-			out, errOut, err := executeStdin(t, addToken()+"\n", c.args...)
-			if err == nil {
-				t.Fatalf("--profile was accepted for a key credential:\n%s\n%s", out, errOut)
-			}
-			want := "--profile standard: a key credential is served by the credentials service, not by a profile"
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not read %q: %v", want, err)
-			}
-			if !strings.Contains(err.Error(), "drop --profile") {
-				t.Errorf("the refusal does not name the fix: %v", err)
-			}
-			if got := readFileString(t, path); got != before {
-				t.Errorf("the refused write changed the file:\n%s", got)
-			}
-			if strings.Contains(out+errOut, addToken()) {
-				t.Errorf("the refusal printed the value:\n%s\n%s", out, errOut)
-			}
-		})
-	}
-}
-
-// TestAKeyCredentialTakesNoServingProfile is the file's half of the same rule,
-// and the half no flag of this run shows. `--profile` is refused because the
-// list serves a Claude account TOKEN; a name a profile ALREADY lists is a list
-// this process does not write, so refusing the flag alone would leave the very
-// job that refusal is about reachable — the name an OAuth account before
-// (the ordinary conversion --type exists for) still has a version in
-// claude-oauth-token-<name>, and a run launched onto that job would
-// authenticate as a token the owner has just declared to be a provider's key.
-// The declaration below is written by claude_accounts.<name>.allow_data_to and
-// by nothing else, so before this refusal the entry landed beside the list: the
-// node carried accounts.<name>, the job set carried the variant, and the three
-// sentences of the report said the opposite of what the file held. The refusal
-// is on the name and not on this run's flag, which is what the second case
-// asserts: a re-run of the declaration carries no --type.
-func TestAKeyCredentialTakesNoServingProfile(t *testing.T) {
-	for _, c := range []struct {
-		what, local string
-		args        []string
-	}{
-		{"the flag declares the type", accountsAddKeyCredentialServedLocal, []string{"accounts", "add", "team-a", "--type", "openrouter"}},
-		{"the config already declares it", accountsAddKeyCredentialServedLocal + "credentials:\n  - { name: team-a, type: openrouter }\n", []string{"accounts", "add", "team-a"}},
-	} {
-		t.Run(c.what, func(t *testing.T) {
-			r := newAddRigWith(t, c.local)
-			before := readFileString(t, r.cfg)
-
-			out, errOut, err := executeStdin(t, addToken()+"\n", c.args...)
-			if err == nil {
-				t.Fatalf("the key credential was declared beside a profile that still serves team-a:\n%s\n%s", out, errOut)
-			}
-			want := "profiles.standard.claude_accounts already lists team-a"
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not read %q: %v", want, err)
-			}
-			if !strings.Contains(err.Error(), "fugaro accounts rm team-a --profile standard") || !strings.Contains(err.Error(), "another name") {
-				t.Errorf("the refusal does not name the fix: %v", err)
-			}
-			if !strings.Contains(err.Error(), "nothing was written") {
-				t.Errorf("the refusal does not say nothing was written: %v", err)
-			}
-			// Nothing was written means the file's bytes: the list that serves the
-			// name, the credentials entry the run had resolved, and the declaration
-			// the edit below would have added are all still as they were.
-			if got := readFileString(t, r.cfg); got != before {
-				t.Errorf("the refused write changed the file:\n%s", got)
-			}
-			if got := string(r.sm.Latest(credentialSecretID("team-a"))); got != "" {
-				t.Errorf("the refused run stored %q under %s", got, credentialSecretID("team-a"))
-			}
-			if strings.Contains(out+errOut, addToken()) {
-				t.Errorf("the refusal printed the value:\n%s\n%s", out, errOut)
-			}
-		})
-	}
-}
-
-// TestTheAccountsDoorKeepsTheJobOfANameTheConfigNowDeclaresAKey: the state the
-// refusal above prevents is one a FILE can hold all the same — the refusal is
-// this command's, and the config is the operator's — and the installation that
-// file describes has the job already.
+// TestTheAccountsDoorKeepsTheJobOfANameTheConfigNowDeclaresAKey: a FILE can
+// hold a key credential's name beside a job the release behind deployed for
+// it, and the installation that file describes has the job already.
 //
 // The half MC22 left open is what a converge does with it. No command writes
 // the pair below, and the record of an installation that met it holds the job
@@ -1500,17 +1401,8 @@ func TestAccountsAddOpenRouterWritesTheBundle(t *testing.T) {
 	if got := r.sm.Latest(accountSecretID("team-a")); got != nil {
 		t.Errorf("the account's Claude token container holds %q: a key credential is not the account's token", got)
 	}
-	if !strings.Contains(out+errOut, "no job: a key credential rides no job of its own") {
-		t.Errorf("the command does not say that no job was deployed for it:\n%s\n%s", out, errOut)
-	}
-	// No profile lists the name, so no job of the account's own exists for it:
-	// profiles.<p>.claude_accounts is the list that serves a Claude account
-	// TOKEN, which is what deploys the job mounting it as CLAUDE_CODE_OAUTH_TOKEN.
-	// The bundle entry is what carries this key now, and a job mounting an empty
-	// token container is the leftover this task's writers do not create.
-	if slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-a") {
-		t.Errorf("profiles.standard.claude_accounts = %v, want no team-a: a key credential is not a run's Claude account token", lc.Profiles["standard"].ClaudeAccounts)
-	}
+	// A job profile serves no account, so no job of the credential's own exists
+	// and none mounts a token container for it.
 	jobs := r.projectJobs(t)
 	if _, ok := jobs[testutil.ProjectJobNamed("standard", "github", "team-a")]; ok {
 		t.Errorf("the job set carries a job for the key credential: jobs = %v", slices.Sorted(maps.Keys(jobs)))

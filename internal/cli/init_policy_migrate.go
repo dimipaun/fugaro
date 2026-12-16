@@ -2247,14 +2247,6 @@ func (s *policyMigrateStage) Verify(ctx context.Context) error {
 	return nil
 }
 
-// defaultProfileTimeoutClass is the task timeout class a written default
-// profile states. A profile must state one — projectpolicy.validProfiles holds
-// every profile to Cloud Run's own reading, and a profile that left the class
-// out would make the publish refuse the config this step just wrote — and six
-// hours is the class the docs, the fixtures and every profile an operator has
-// today carry.
-const defaultProfileTimeoutClass = "6h"
-
 // defaultProfile is one default profile `fugaro update` writes: the provider it
 // serves, the name it is written under, and the canonical repositories of that
 // provider this project enrols.
@@ -2264,19 +2256,13 @@ type defaultProfile struct {
 	Repos    []string
 }
 
-// jobProfile is the profile as it is written: the provider, the resources every
-// profile must state, and the repositories the provider's runs are held to
-// (R1). It carries no image field, because config.JobProfile has none (R1) —
-// the job's image is the installation's — and no claude_accounts, which R1
-// leaves "to the project's default account": the job a profile listing no
-// account deploys is the profile's own default one.
+// jobProfile is the profile as it is written: the provider and the resources
+// every profile must state.
 func (d defaultProfile) jobProfile() config.JobProfile {
 	return config.JobProfile{
-		Provider:     d.Provider,
-		CPU:          config.DefaultCPU,
-		Memory:       config.DefaultMemory,
-		TimeoutClass: defaultProfileTimeoutClass,
-		AllowRepos:   d.Repos,
+		Provider: d.Provider,
+		CPU:      config.DefaultCPU,
+		Memory:   config.DefaultMemory,
 	}
 }
 

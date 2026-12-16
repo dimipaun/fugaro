@@ -26,18 +26,11 @@ import (
 // candidate logic both call), whether a shared job serves that profile's
 // provider at all (sharedJobProvider — internal/infra's SharedJobProvider,
 // which the deployer skips the profile by and launchProjectJobFor keeps the
-// repository on its per-repository job for), a profile that passes
-// projectpolicy.CheckSharedJobProfile — the rule a shared job's profile is
-// deployed under — and a node that admits the repository to it. A workflow that
+// repository on its per-repository job for), and a node that admits the
+// repository to it. A workflow that
 // names another profile is not this check's business: doctor resolves the
 // provider default and says nothing about a selection only the repository's
 // fugaro.yaml knows.
-//
-// It is deliberately not projectpolicy.SharedBitbucketProfile: that predicate
-// is the per-repository job's (the provider AND the token mount, D473) and
-// answers true for the very profile CheckSharedJobProfile refuses, so a check
-// that asked it would warn about the one state whose own copy the job really
-// mounts.
 //
 // What it warns about is a fact, never a defect in the configuration: the
 // repository's own enabled copy is unreachable from its shared path and is
@@ -94,12 +87,9 @@ type doctorBitbucketSharedRepo struct {
 // Bitbucket job, resolved the way a launch resolves them and in the config's
 // own order (the names are sorted, so two runs print the same lines).
 //
-// The three questions are asked of one repository at a time and in this order,
-// because each one makes the next meaningful: the provider's default profile
-// (with no default the repository keeps its per-repository job), the shared-job
-// rule, and only then the node's admission. A profile that fails the second is
-// not a shared job at all — the deployer refuses it and doctor has its own
-// lines for that — so its repositories are skipped rather than warned about.
+// The two questions are asked of one repository at a time and in this order:
+// the provider's default profile (with no default the repository keeps its
+// per-repository job), and only then the node's admission.
 func doctorBitbucketSharedRepos(lc *localcfg.Config, p *projectpolicy.Policy) []doctorBitbucketSharedRepo {
 	if p == nil {
 		return nil
@@ -129,9 +119,6 @@ func doctorBitbucketSharedRepos(lc *localcfg.Config, p *projectpolicy.Policy) []
 			// deployer skips a profile by and the launcher refuses a shared job
 			// with (every kind a repository may use since I1), and it is asked of
 			// the profile's provider, as the launcher asks it.
-			continue
-		}
-		if err := projectpolicy.CheckSharedJobProfile("profiles."+profile, pr); err != nil {
 			continue
 		}
 		admitted, err := p.Admits(profile, canonical)

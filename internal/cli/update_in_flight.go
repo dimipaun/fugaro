@@ -1125,7 +1125,7 @@ func (e *initEngine) projectJobRetires(ctx context.Context) bool {
 }
 
 // projectJobAxisAccount is the account a live job's own label names, as the
-// axis config.ProjectJobAccounts lists it: the label spells the axis's empty
+// account axis spells it: the label spells the axis's empty
 // point two ways and this is where they come back together. modules/project's
 // job writes "none" for a job that runs as no Claude account at all (a label
 // cannot be empty), and a review-only variant of that job carries the policy's

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 )
@@ -109,8 +108,7 @@ func TestProfileAllowReposFallsBackToTheProjectList(t *testing.T) {
 	// the enrolment of the project it was published with, and the project's
 	// own allow_repos is the list of record, so a repository enrolled after
 	// the node was published is admitted all the same.
-	p.Profiles["standard"] = Profile{Provider: "github", CPU: 2, Memory: "4Gi", TimeoutClass: "6h",
-		AllowRepos: []string{"github/acme/old"}}
+	p.Profiles["standard"] = Profile{Provider: "github", CPU: 2, Memory: "4Gi"}
 	p.AllowRepos = []string{"github/acme/app"}
 	if ok, err := p.Admits("standard", "github/acme/app"); err != nil || !ok {
 		t.Errorf("Admits(standard, github/acme/app) = %v, %v; want true from the project's list", ok, err)
@@ -151,9 +149,6 @@ func TestProfileRefusesAnInvalidResourceForm(t *testing.T) {
 		{"memory below 512Mi", base(1, "128Mi", "6h")},
 		{"9Gi needs 4 CPUs", base(1, "9Gi", "6h")},
 		{"a memory string that is not a quantity", base(2, "lots", "6h")},
-		{"a timeout that is not a duration", base(2, "4Gi", "soon")},
-		{"a zero timeout", base(2, "4Gi", "0s")},
-		{"a timeout past Cloud Run's 168h ceiling", base(2, "4Gi", "200h")},
 	} {
 		if _, err := decodeProfiles(t, tc.doc); err == nil {
 			t.Errorf("%s was accepted", tc.what)
@@ -198,26 +193,6 @@ func TestDecodeRefusesAnUnknownProvider(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusesAnAllowRepoPatternOfAnotherProvider: step 3 — a profile's
-// allow_repos may only name repositories of its own provider, because a
-// pattern of another provider could never match a repository the profile
-// serves (task 3.2's job is one provider's).
-func TestDecodeRefusesAnAllowRepoPatternOfAnotherProvider(t *testing.T) {
-	bad := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["bitbucket/acme/app"]}}`
-	if _, err := decodeProfiles(t, bad); err == nil {
-		t.Fatal("a bitbucket pattern was accepted on a github profile")
-	}
-	good := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["github/acme/*","*"]}}`
-	if _, err := decodeProfiles(t, good); err != nil {
-		t.Fatalf("a provider-qualified pattern was refused: %v", err)
-	}
-	// A malformed pattern is refused too, by the allow-list's own rule.
-	malformed := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["acme/*"]}}`
-	if _, err := decodeProfiles(t, malformed); err == nil {
-		t.Fatal("a bare owner/name pattern was accepted")
-	}
-}
-
 // TestDecodeRefusesAMisspeltKeyInsideAProfile: the block is decoded with
 // DisallowUnknownFields, and this test is the one that fails if that is
 // dropped (the mutation). It matters more here than at the top level: a
@@ -240,8 +215,8 @@ func TestDecodeRefusesAMisspeltKeyInsideAProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a fully spelled profile was refused: %v", err)
 	}
-	if len(p.Profiles["standard"].Secrets) != 1 || len(p.Profiles["standard"].AllowRepos) != 1 {
-		t.Errorf("the profile decoded as %+v", p.Profiles["standard"])
+	if pr := p.Profiles["standard"]; pr.CPU != 2 || pr.Memory != "4Gi" {
+		t.Errorf("the profile decoded as %+v", pr)
 	}
 }
 
@@ -261,176 +236,6 @@ func TestDecodeRefusesAProfileNameThatIsNotAProfileName(t *testing.T) {
 	}
 	if _, err := decodeProfiles(t, bad("standard-bitbucket")); err != nil {
 		t.Errorf("a valid profile name was refused: %v", err)
-	}
-}
-
-// TestDecodeRefusesAProfileSecretThatIsAValueOrNotAName: a secret entry is a
-// NAME, held to config's own rule for one. The mutation is dropping the
-// CheckSecretName call, which would publish a pasted API key on a node every
-// run token can read — and the refusals below must never echo the entry,
-// because the entry may be the value.
-func TestDecodeRefusesAProfileSecretThatIsAValueOrNotAName(t *testing.T) {
-	secrets := func(list string) string {
-		return `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":` + list + `}}`
-	}
-	for _, list := range []string{`[""]`, `["Deploy_Key"]`, `["sk-ant-api03-abc"]`, `["deploy-key","deploy-key"]`} {
-		if _, err := decodeProfiles(t, secrets(list)); err == nil {
-			t.Errorf("the secrets list %s was accepted", list)
-		}
-	}
-	// A value is never echoed back in the refusal: the thing refused may be
-	// the key itself.
-	if _, err := decodeProfiles(t, secrets(`["sk-ant-api03-abc"]`)); err != nil && strings.Contains(err.Error(), "api03") {
-		t.Errorf("the refusal echoes the entry it refused: %v", err)
-	}
-	if _, err := decodeProfiles(t, secrets(`["deploy-key","git-token"]`)); err != nil {
-		t.Fatalf("valid secret names were refused: %v", err)
-	}
-}
-
-// TestDecodeRefusesAProfileMountingAClaudeOAuthToken: a Claude account is
-// person-owned (design D2) and its allow_data_to is a per-repository list a
-// shared job cannot honour, so no profile may mount a Claude OAuth token until
-// phase 5 decides how an account reaches a shared job. That rule already
-// refuses `fugaro update` (internal/infra's projectJobSecrets); it is stated here
-// as well so that publish, the deployer and both readers of the node
-// (internal/cli's launch and internal/runner) hold a profile to ONE rule.
-//
-// Without it the two documents could disagree about one profile: publish
-// copies the operator's profiles verbatim, so a policy could carry a profile
-// mounting the reserved claude-oauth-token whose job `fugaro update` refuses to
-// deploy — the launcher would compute the account segment of a job that does
-// not exist (the default account on its side, the empty account on the
-// deployer's) and call Cloud Run on a 404, and the runner would match no
-// candidate of its own and halt every run of that profile with cannotPlaceJob,
-// which blames a stale module version instead of the profile. The mutation is
-// dropping the refusal: every secrets list below is accepted.
-//
-// The whole claude-oauth-token-<account> namespace is refused, not only the
-// names a claude_accounts block happens to define (config.ClaudeOAuthTokenPrefix
-// says why: a name merely shaped like one must be refused wherever a secret
-// name is accepted).
-// The rule is enforced on the read path as well as at publish and at deploy:
-// validProfiles runs inside the decode (policy.go's Decode), so a node
-// written by an older CLI, or by hand, is refused by every reader of it — the
-// launcher, the runner and `fugaro project policy show` — and not only by the
-// command that published it.
-//
-// The mutation is dropping the isClaudeOAuthSecret call from validProfiles:
-// every secrets list below is accepted, on the read path included.
-func TestDecodeRefusesAProfileMountingAClaudeOAuthToken(t *testing.T) {
-	secrets := func(list string) string {
-		return `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":` + list + `}}`
-	}
-	for _, list := range []string{
-		`["claude-oauth-token"]`,
-		`["claude-oauth-token-acme-personal"]`,
-		`["claude-oauth-token-nobody"]`,
-		`["github-app-key","claude-oauth-token"]`,
-	} {
-		_, err := decodeProfiles(t, secrets(list))
-		if err == nil {
-			t.Errorf("the secrets list %s was accepted", list)
-			continue
-		}
-		if !strings.Contains(err.Error(), "person-owned") || !strings.Contains(err.Error(), "phase 5") {
-			t.Errorf("the refusal for %s reads %v, want one naming the token person-owned until phase 5", list, err)
-		}
-	}
-	// Every other secret a profile may mount is still its to mount: the rule
-	// is the Claude OAuth namespace and nothing else.
-	if _, err := decodeProfiles(t, secrets(`["github-app-key","openrouter-api-key"]`)); err != nil {
-		t.Fatalf("a profile mounting other project secrets was refused: %v", err)
-	}
-}
-
-// TestDecodeRefusesAProfileMountingACodexOAuthToken: the Codex harness's OAuth
-// credential names are reserved ahead of the harness (config.CodexOAuthToken,
-// owner ruling of 2026-10-18). Fugaro does not drive Codex, so nothing mints a
-// value for one and `fugaro secrets set` refuses to store one: a profile
-// naming it would mount a container that can never have a version, and would
-// name the credential the harness reads the day it lands. The whole
-// codex-oauth-token-<name> namespace, not only the bare name.
-//
-// The mutation is dropping the refusal: every secrets list below is accepted.
-func TestDecodeRefusesAProfileMountingACodexOAuthToken(t *testing.T) {
-	secrets := func(list string) string {
-		return `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":` + list + `}}`
-	}
-	for _, list := range []string{
-		`["codex-oauth-token"]`,
-		`["codex-oauth-token-acme"]`,
-		`["github-app-key","codex-oauth-token"]`,
-	} {
-		_, err := decodeProfiles(t, secrets(list))
-		if err == nil {
-			t.Errorf("the secrets list %s was accepted", list)
-			continue
-		}
-		for _, want := range []string{"reserved for the Codex harness's OAuth credential", "codex-oauth-token"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal for %s does not say %q: %v", list, want, err)
-			}
-		}
-	}
-	// A name merely shaped like one is not the namespace: the rule is
-	// exactly the two prefixes (config.CodexOAuthSecret).
-	if _, err := decodeProfiles(t, secrets(`["my-codex-oauth-token","codex-token"]`)); err != nil {
-		t.Fatalf("a name merely shaped like a Codex token was refused: %v", err)
-	}
-}
-
-// TestDecodeRefusesAProfileMountingAKeyCredentialsSecret: a key credential's
-// value lives under its own derived secret name (config.CredentialSecret,
-// `credential-<name>-key`, MC22), and that name is no profile's mount. The two
-// readers of one profile disagreed about it: the deployer refuses the entry —
-// internal/infra's projectJobSecrets asks projectSecretEnv, which answers a
-// reserved name or a configured model provider's key and nothing else — while
-// this node's reader accepted it, so `fugaro project policy publish` wrote a
-// profile `fugaro update` then refused to deploy. A profile is judged by one
-// rule in both documents (the reason the Claude OAuth and Codex namespaces are
-// refused here too), and this is that rule for the third namespace.
-//
-// The whole credential- prefix is refused, not only the names a credentials
-// block happens to define: a name merely shaped like a derived one would be a
-// credential's the day that credential is declared (config.KeyCredentialSecret),
-// and `fugaro secrets set` already refuses to store under one. It is refused on
-// the read path as well as at publish: validProfiles runs inside Decode, so a
-// node written by hand or by an older CLI is refused by the launcher, the
-// runner and `policy show` too.
-//
-// The mutation is dropping the KeyCredentialSecret refusal from validProfiles:
-// every secrets list below is accepted.
-func TestDecodeRefusesAProfileMountingAKeyCredentialsSecret(t *testing.T) {
-	secrets := func(list string) string {
-		return `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":` + list + `}}`
-	}
-	for _, list := range []string{
-		`["credential-acme-personal-key"]`,
-		`["credential-nobody-key"]`,
-		`["github-app-key","credential-acme-personal-key"]`,
-	} {
-		_, err := decodeProfiles(t, secrets(list))
-		if err == nil {
-			t.Errorf("the secrets list %s was accepted", list)
-			continue
-		}
-		for _, want := range []string{
-			config.CredentialSecretPrefix,
-			"a typed credential's own derived secret name",
-			// The fix is not in this document: the credential is declared in the
-			// local config, so the refusal has to say which path reaches a run.
-			"its own type's path",
-		} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal for %s does not say %q: %v", list, want, err)
-			}
-		}
-	}
-	// A name merely shaped like a derived one is not the namespace: the rule is
-	// the prefix (config.KeyCredentialSecret).
-	if _, err := decodeProfiles(t, secrets(`["my-credential-key","credentials"]`)); err != nil {
-		t.Fatalf("a name merely shaped like a credential's secret was refused: %v", err)
 	}
 }
 
@@ -512,32 +317,6 @@ func TestDecodeRefusesAProfileMemberWrittenTwice(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusesAnExplicitlyEmptyProfileAllowRepos: a written empty list is
-// not the same statement as an absent one, and the node cannot carry the
-// difference (the carrier's omitempty): read as "the project's list applies",
-// an operator who wrote [] meaning "this profile admits nobody" would get every
-// repository the project enrolls. The mutation is accepting the empty list.
-func TestDecodeRefusesAnExplicitlyEmptyProfileAllowRepos(t *testing.T) {
-	for _, doc := range []string{
-		`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":[]}}`,
-		`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":null}}`,
-	} {
-		if _, err := decodeProfiles(t, doc); err == nil {
-			t.Errorf("an explicitly empty allow_repos was accepted: %s", doc)
-		}
-	}
-	// And the key left out is the way a profile says the project's list
-	// applies — with a project list that admits nothing, that is deny-all.
-	p, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.AllowRepos = nil
-	if ok, err := p.Admits("standard", "github/acme/app"); err != nil || ok {
-		t.Errorf("Admits = %v, %v; want false with no project allow-list", ok, err)
-	}
-}
-
 // TestDecodeRefusesACaseVariantProfileMember: encoding/json matches a member
 // to its field case-insensitively, so "Allow_Repos": [] decoded into AllowRepos
 // while the written-document check — which looks the name up as written, in
@@ -548,15 +327,8 @@ func TestDecodeRefusesAnExplicitlyEmptyProfileAllowRepos(t *testing.T) {
 // which lets the first two documents through.
 func TestDecodeRefusesACaseVariantProfileMember(t *testing.T) {
 	for _, tc := range []struct{ what, doc string }{
-		{"an empty allow_repos spelled Allow_Repos", `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","Allow_Repos":[]}}`},
-		{"a null allow_repos spelled ALLOW_REPOS", `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","ALLOW_REPOS":null}}`},
 		{"a provider spelled Provider", `{"standard":{"Provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`},
-		{"a timeout spelled Timeout_Class", `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","Timeout_Class":"6h"}}`},
-		// encoding/json folds case the way strings.EqualFold does, so the long
-		// s (U+017F) matches 's' and the Kelvin sign (U+212A) matches 'k':
-		// neither is a byte-for-byte spelling the written-document checks see.
-		{"an empty allow_repos spelled with a long s", "{\"standard\":{\"provider\":\"github\",\"cpu\":2,\"memory\":\"4Gi\",\"timeout_class\":\"6h\",\"allow_repo\u017f\":[]}}"},
-		{"secrets spelled with a long s", "{\"standard\":{\"provider\":\"github\",\"cpu\":2,\"memory\":\"4Gi\",\"timeout_class\":\"6h\",\"\u017fecrets\":[\"deploy-key\"]}}"},
+		{"cpu spelled CPU", `{"standard":{"provider":"github","CPU":2,"memory":"4Gi"}}`},
 	} {
 		p, err := decodeProfiles(t, tc.doc)
 		if err == nil {
@@ -569,8 +341,8 @@ func TestDecodeRefusesACaseVariantProfileMember(t *testing.T) {
 	}
 	// The refusal names the member the document should have written, so an
 	// operator reads the fix rather than the mistake.
-	_, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","Allow_Repos":["github/acme/app"]}}`)
-	if err == nil || !strings.Contains(err.Error(), "allow_repos") {
+	_, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"Memory":"4Gi"}}`)
+	if err == nil || !strings.Contains(err.Error(), "write memory") {
 		t.Errorf("the refusal does not name the documented spelling: %v", err)
 	}
 	// And the documented spellings still decode, so the guard is not a blanket
@@ -715,61 +487,11 @@ func TestProfileAdmitsOnlyItsOwnProvider(t *testing.T) {
 	}
 }
 
-// TestProfileTimeoutUsesFugaroYAMLsOwnDurationSpelling: timeout_class is read
-// with config.ParseDuration, the parser timeouts.total is read with, so a day
-// count is a spelling both documents accept. The mutation is bare
-// time.ParseDuration, which refuses "14d" here while the same installation
-// accepts `timeouts: { total: 14d }` — the two documents disagreeing about one
-// value's spelling, which the comment used to claim they did not.
-func TestProfileTimeoutUsesFugaroYAMLsOwnDurationSpelling(t *testing.T) {
-	base := func(timeout string) string {
-		return `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"` + timeout + `"}}`
-	}
-	// The accepted list ends at the bound, which is Cloud Run's ceiling minus
-	// the slack the job's own task timeout adds (backend.TaskTimeoutSlack):
-	// 167h58m is 604680 s, and the job is deployed with 604800 — exactly the
-	// ceiling. 168h was in this list and is not any more: it deployed at
-	// 604920 s, which Cloud Run refuses, so an installation whose profile
-	// named it failed its apply and every launch on that profile was refused.
-	for _, class := range []string{"90m", "6h", "1d12h", "6d", "167h58m"} {
-		if _, err := decodeProfiles(t, base(class)); err != nil {
-			t.Errorf("the timeout %q was refused: %v", class, err)
-		}
-	}
-	// A day count is parsed rather than refused as a spelling: 14d is 336h, so
-	// it breaks Cloud Run's ceiling — and the refusal says so, instead of
-	// claiming the value is not a duration. 168h is here for the reason above,
-	// and one second past the bound is the boundary itself.
-	for _, class := range []string{"14d", "8d", "168h", "167h58m1s"} {
-		_, err := decodeProfiles(t, base(class))
-		if err == nil {
-			t.Errorf("the timeout %q was accepted, past what a Cloud Run task allows", class)
-			continue
-		}
-		if strings.Contains(err.Error(), "is not a duration") {
-			t.Errorf("the timeout %q was refused as a spelling, not for the ceiling: %v", class, err)
-		}
-		if !strings.Contains(err.Error(), "Cloud Run") {
-			t.Errorf("the refusal for %q does not name the ceiling it breaks: %v", class, err)
-		}
-	}
-	// And the claim in validTimeoutClass's comment is checked rather than
-	// asserted: this package and internal/config parse one spelling.
-	d, err := config.ParseDuration("1d12h")
-	if err != nil {
-		t.Fatalf("config.ParseDuration(1d12h) = %v", err)
-	}
-	if d != 36*time.Hour {
-		t.Errorf("config.ParseDuration(1d12h) = %s, want 36h", d)
-	}
-}
-
 // TestDecodeProfileErrorsCarryTheirPrefixOnce: a refusal inside the profiles
 // block names its place once ("projectpolicy: profiles.standard..."), not
 // behind a second "projectpolicy: profiles:" the caller used to add.
 func TestDecodeProfileErrorsCarryTheirPrefixOnce(t *testing.T) {
 	for _, doc := range []string{
-		`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":[]}}`,
 		`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","Provider":"github"}}`,
 		`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","bogus":1}}`,
 		`{"standard":5}`,
@@ -786,69 +508,6 @@ func TestDecodeProfileErrorsCarryTheirPrefixOnce(t *testing.T) {
 		if !strings.HasPrefix(err.Error(), "projectpolicy: profiles") {
 			t.Errorf("%s: the error does not name the profiles block: %v", doc, err)
 		}
-	}
-}
-
-// TestValidProfilesRequireAnOwnExactListForTheBitbucketToken: T2.1 — a profile
-// that mounts bitbucket-token is a Bitbucket shared job, and the list it
-// admits is the per-repository decision that job's token is bounded by, so the
-// profile writes it itself and writes it exactly. An absent list would fall
-// back to the project's wider enrollment, and a wildcard would make the subset
-// check against bitbucket_token.allow_repos undecidable. The mutation is a
-// validProfiles that reads the mount as an ordinary secret name.
-func TestValidProfilesRequireAnOwnExactListForTheBitbucketToken(t *testing.T) {
-	bbProfile := func(allow string) string {
-		return `{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":["bitbucket-token"]` + allow + `}}`
-	}
-	block := `"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/*"]},`
-	// A profile mounting the token with no list of its own is refused: the
-	// project's allow_repos is not a list the profile's token is bounded by.
-	if _, err := decodeBitbucketNode(t, block+`"profiles":`+bbProfile(``)); err == nil {
-		t.Fatal("a bitbucket profile mounting bitbucket-token without its own allow_repos was accepted")
-	} else if !strings.Contains(err.Error(), "allow_repos") {
-		t.Errorf("the refusal does not name allow_repos: %v", err)
-	}
-	// A wildcard on that list is refused too, in either spelling.
-	for _, allow := range []string{
-		`,"allow_repos":["bitbucket/workspace-a/*"]`,
-		`,"allow_repos":["*"]`,
-	} {
-		if _, err := decodeBitbucketNode(t, block+`"profiles":`+bbProfile(allow)); err == nil {
-			t.Errorf("a bitbucket profile mounting bitbucket-token was accepted with allow_repos %s", allow)
-		} else if !strings.Contains(err.Error(), "wildcard") {
-			t.Errorf("the refusal for %s does not name the wildcard: %v", allow, err)
-		}
-	}
-	// The exact list within the block's is what the rule asks for.
-	if _, err := decodeBitbucketNode(t, block+`"profiles":`+bbProfile(`,"allow_repos":["bitbucket/workspace-a/repo-a"]`)); err != nil {
-		t.Fatalf("an exact profile list within the block's was refused: %v", err)
-	}
-}
-
-// TestValidProfilesRefuseAProfileListBeyondTheBitbucketBlock: T2.1 — the
-// profile's list is a subset of bitbucket_token.allow_repos, matched with
-// MatchRepo, because the block is what the credentials service will later
-// forward the token for (G3) and a profile's list can only narrow it. The
-// mutation is a subset check that is skipped when no block is written.
-func TestValidProfilesRefuseAProfileListBeyondTheBitbucketBlock(t *testing.T) {
-	block := `"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/repo-a"]},`
-	mounting := func(allow string) string {
-		return block + `"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":["bitbucket-token"],"allow_repos":[` + allow + `]}}`
-	}
-	if _, err := decodeBitbucketNode(t, mounting(`"bitbucket/workspace-a/repo-b"`)); err == nil {
-		t.Fatal("a profile whose allow_repos is beyond the block's was accepted")
-	} else if !strings.Contains(err.Error(), "bitbucket/workspace-a/repo-b") {
-		t.Errorf("the refusal does not name the repository: %v", err)
-	}
-	// A profile mounting the token with a list of its own, and no block at all:
-	// nothing bounds it, so it is refused rather than read as bounded by the
-	// project's allow_repos.
-	if _, err := decodeBitbucketNode(t, `"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":["bitbucket-token"],"allow_repos":["bitbucket/workspace-a/repo-a"]}}`); err == nil {
-		t.Fatal("a profile mounting bitbucket-token was accepted with no bitbucket_token block")
-	}
-	// The repository itself is the block's, so the subset holds.
-	if _, err := decodeBitbucketNode(t, mounting(`"bitbucket/workspace-a/repo-a"`)); err != nil {
-		t.Fatalf("a profile list equal to the block's was refused: %v", err)
 	}
 }
 
@@ -885,84 +544,6 @@ func TestAdmitsIntersectsABitbucketTokenProfile(t *testing.T) {
 	}
 }
 
-// TestValidProfilesRefuseBitbucketTokenOnAGitHubProfile: T2.1 — the token is a
-// Bitbucket job's credential, and a github profile mounting it would name a job
-// that clones github repositories and holds the github git credential. The
-// mutation is a validProfiles that reads the mount only as the allow_repos
-// side of the rule.
-func TestValidProfilesRefuseBitbucketTokenOnAGitHubProfile(t *testing.T) {
-	gh := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":["bitbucket-token"],"allow_repos":["github/acme/app"]}}`
-	block := `"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/*"]},`
-	if _, err := decodeBitbucketNode(t, block+`"profiles":`+gh); err == nil {
-		t.Fatal("a github profile mounting bitbucket-token was accepted")
-	} else if !strings.Contains(err.Error(), "serves github") || !strings.Contains(err.Error(), config.BitbucketSecret) {
-		t.Errorf("the refusal names neither the provider the profile serves nor the secret: %v", err)
-	}
-	// The same shape on a bitbucket job is what the rule is for, and it is
-	// accepted once the profile writes its own list within the block's.
-	bb := `{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":["bitbucket-token"],"allow_repos":["bitbucket/workspace-a/repo-a"]}}`
-	if _, err := decodeBitbucketNode(t, block+`"profiles":`+bb); err != nil {
-		t.Fatalf("a bitbucket profile mounting the token was refused: %v", err)
-	}
-	// And the deployer holds the same profile to the same rule, because a
-	// profile it deploys is one this node may be published with.
-	ghJob := bitbucketProfile()
-	ghJob.Provider = "github"
-	ghJob.AllowRepos = []string{"github/acme/app"}
-	if err := CheckProfiles(map[string]Profile{DefaultProfileName: {ghJob}}, nil); err == nil {
-		t.Error("CheckProfiles accepted a github profile mounting bitbucket-token")
-	}
-	withList := bitbucketProfile()
-	withList.AllowRepos = []string{"bitbucket/workspace-a/repo-a"}
-	if err := CheckProfiles(map[string]Profile{DefaultProfileName: {withList}}, nil); err != nil {
-		t.Errorf("CheckProfiles refused a bitbucket profile mounting the token with its own list: %v", err)
-	}
-}
-
-// TestBitbucketProfileMountsNoToken: D2302 — a profile a shared project job is
-// deployed for mounts no Bitbucket credential, because the job it names holds
-// no token at all and reaches git through the installation's credentials
-// service instead. The mount is not a smaller claim about the same job: it is a
-// per-repository list the shared job cannot honour, and the job that serves the
-// profile is shared by every repository its list admits.
-//
-// The two rules this test holds apart are the point of it. SharedBitbucketProfile
-// (D473) is the PER-REPOSITORY Bitbucket job's — the provider AND the mount —
-// so it answers true for exactly the profiles a shared job is refused for, and
-// it is the name a side writing this decision is likeliest to reach for
-// (docs/shared-jobs-default/contract.md's hazard). The mutation is a
-// CheckSharedJobProfile that reads that predicate for the shared-job rule: it
-// would admit the profile that mounts the token and refuse the one that mounts
-// nothing — the pair exactly backwards.
-func TestBitbucketProfileMountsNoToken(t *testing.T) {
-	mounting := Profile{JobProfile: bitbucketProfile()}
-	err := CheckSharedJobProfile("profiles."+DefaultProfileName, mounting)
-	if err == nil {
-		t.Fatal("a bitbucket profile mounting the token was admitted to a shared job")
-	}
-	for _, want := range []string{"profiles.standard.secrets[0]", config.BitbucketSecret, "credentials service"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("err = %v, want one naming %q", err, want)
-		}
-	}
-	// The same profile with no mount is what a shared job is deployed for, and
-	// its own allow_repos — empty, or any list — is not what makes it one.
-	tokenless := Profile{JobProfile: bitbucketProfile()}
-	tokenless.Secrets = []string{"github-app-key"}
-	if err := CheckSharedJobProfile("profiles."+DefaultProfileName, tokenless); err != nil {
-		t.Errorf("a bitbucket profile that mounts no Bitbucket credential was refused: %v", err)
-	}
-	// And the per-repository predicate is unchanged, and points the other way:
-	// it is true for the profile this rule refuses and false for the one it
-	// admits.
-	if !SharedBitbucketProfile(mounting.JobProfile) {
-		t.Error("SharedBitbucketProfile is false for a bitbucket profile mounting the token")
-	}
-	if SharedBitbucketProfile(tokenless.JobProfile) {
-		t.Error("SharedBitbucketProfile is true for a bitbucket profile that mounts no token: the per-repository predicate is the provider AND the mount, so it answers true for the profile this rule refuses and false for the one it admits")
-	}
-}
-
 // TestProfileIsCPUAndMemory: P1 (F8) — a profile is cpu and memory, and the
 // retired keys (timeout_class, secrets, allow_repos, claude_accounts and, at
 // the job switch, provider) are not gates on reading one. Release N+1 removes
@@ -985,16 +566,6 @@ func TestProfileIsCPUAndMemory(t *testing.T) {
 	if pr.CPU != 2 || pr.Memory != "4Gi" {
 		t.Errorf("the profile reads cpu %d and memory %q, want 2 and 4Gi", pr.CPU, pr.Memory)
 	}
-	// The class a reader gets for the key the profile left out is the default
-	// the writer writes, never the zero value: the job's task timeout is built
-	// from it (internal/cli's launch and internal/infra's ProjectJobs), so ""
-	// would deploy a job with no class at all.
-	if pr.TimeoutClass != config.DefaultProfileTimeoutClass {
-		t.Errorf("a profile naming no class read timeout_class %q, want the default %q", pr.TimeoutClass, config.DefaultProfileTimeoutClass)
-	}
-	if config.DefaultProfileTimeoutClass != "6h" {
-		t.Errorf("DefaultProfileTimeoutClass = %q: six hours is the class the docs, the fixtures and every profile an operator has carry (the value internal/cli's defaultProfileTimeoutClass writes)", config.DefaultProfileTimeoutClass)
-	}
 	// Not a gate either: a profile that names none of the retired keys admits
 	// the repositories the project enrolls, exactly as one that names them.
 	ok, err := p.Admits("", "github/acme/app")
@@ -1009,42 +580,6 @@ func TestProfileIsCPUAndMemory(t *testing.T) {
 	if _, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":3,"memory":"4Gi"}}`); err == nil {
 		t.Error("a profile with cpu 3, which is not a Cloud Run job choice, was accepted")
 	}
-}
-
-// TestOldReaderValidatesNewProfile: F22 — every profile the policy holds,
-// including one created after P1, is written with the retired keys at their
-// current or default values, so a release N−1 reader validates it. The reader
-// this asserts against is written out below rather than asked of this package:
-// validProfiles is the rule P1 relaxes for release N, so calling it would prove
-// nothing about the release before it.
-func TestOldReaderValidatesNewProfile(t *testing.T) {
-	// A profile as this release creates one: the two fields a profile is, and
-	// nothing else. The write is the node's own encoding, which is what
-	// `fugaro project policy publish` and `fugaro update` put in the policy.
-	written, err := json.Marshal(Profile{JobProfile: config.JobProfile{Provider: "github", CPU: 2, Memory: "4Gi"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldReaderAccepts(t, written, "github")
-
-	// And the profile through the write that matters: a node this release read
-	// with the class absent, written again — the path an update takes when it
-	// republishes the policy it just read.
-	p, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	node, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Profiles map[string]json.RawMessage `json:"profiles"`
-	}
-	if err := json.Unmarshal(node, &doc); err != nil {
-		t.Fatal(err)
-	}
-	oldReaderAccepts(t, doc.Profiles[DefaultProfileName], "github")
 }
 
 // oldReaderAccepts holds one written profile to the keys a release N−1 reader

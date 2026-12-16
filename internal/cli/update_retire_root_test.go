@@ -940,7 +940,7 @@ func TestUnservedRepoRunsOnDefault(t *testing.T) {
 		p := &projectpolicy.Policy{
 			AllowRepos: []string{canonicalOf(t, enrolledRootsSibling), canonicalOf(t, repo)},
 			Profiles: map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {
-				Provider: "bitbucket", AllowRepos: []string{canonicalOf(t, enrolledRootsSibling)},
+				Provider: "bitbucket",
 			}},
 		}
 		if !infra.SharedRepo(p, "bitbucket", repo) {
@@ -987,18 +987,18 @@ func TestDerivedProfileScopeIsNotAGate(t *testing.T) {
 		// The derived list: what the profile admits through is the project's
 		// own allow_repos.
 		projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
-			Provider: "bitbucket", AllowRepos: []string{list}}},
+			Provider: "bitbucket"}},
 		// A profile that names an account writes the repositories it serves
 		// exactly, and every account it names must cover them (D3).
 		"standard-b": {JobProfile: config.JobProfile{
-			Provider: "bitbucket", AllowRepos: []string{list}, ClaudeAccounts: []string{"default"}}},
+			Provider: "bitbucket"}},
 		// A profile that mounts the credential writes them exactly too: the
 		// token's own block is what bounds it, never the project's list.
 		"standard-c": {JobProfile: config.JobProfile{
-			Provider: "bitbucket", AllowRepos: []string{list}, Secrets: []string{config.BitbucketSecret}}},
+			Provider: "bitbucket"}},
 		// The operator's own profile, whatever it is named.
 		"backends": {JobProfile: config.JobProfile{
-			Provider: "bitbucket", AllowRepos: []string{list}}},
+			Provider: "bitbucket"}},
 	}
 	p := &projectpolicy.Policy{AllowRepos: []string{list, enrolled}, Profiles: held}
 
@@ -1016,9 +1016,6 @@ func TestDerivedProfileScopeIsNotAGate(t *testing.T) {
 		if got, err := p.ProfileAllowRepos(name); err != nil || !slices.Equal(got, p.AllowRepos) {
 			t.Errorf("ProfileAllowRepos(%s) = %v (%v), want the project's allow_repos %v", name, got, err, p.AllowRepos)
 		}
-	}
-	if n := len(held[projectpolicy.DefaultProfileName].AllowRepos); n != 1 {
-		t.Errorf("the rule rewrote the map it was given (%d entries left): the published node says what the operator's file says, and the scope guardrail reads it there", n)
 	}
 }
 
@@ -1046,9 +1043,6 @@ func TestPublishKeepsTheProfileAndHoldsTheAdmissionToTheEnrolment(t *testing.T) 
 		t.Fatalf("the publish refused a config whose default profile names one repository: %v", err)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Profiles[projectpolicy.DefaultProfileName].AllowRepos; !slices.Equal(got, []string{"github/acme/app"}) {
-		t.Fatalf("the published default profile carries %v, want the file's own entry: the node says what the operator wrote, and the guardrail on a session's widening reads it there", got)
-	}
 	// The project's own allow_repos names acme/hand-added (staleBudgetNode, the
 	// project's enrolled list of record) and the profile's derived list did not:
 	// the fall-back to the project's list is the whole of UO2's admission.

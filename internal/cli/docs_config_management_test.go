@@ -491,8 +491,11 @@ const (
 // T2 of docs/repos-add-bulk/ then moved the registry by two rows and the allowlist by none:
 // `exclude_repos` and `exclude_project_uuids` are the project file's own, and no name or
 // prefix in the allowlist reaches them.
+//
+// P5 of docs/job-model/ then took four rows out and none of the allowlist: a
+// job profile's timeout_class, secrets, allow_repos and claude_accounts.
 const (
-	cfmRegistryRows   = 587
+	cfmRegistryRows   = 583
 	cfmAllowlistNamed = 129
 )
 

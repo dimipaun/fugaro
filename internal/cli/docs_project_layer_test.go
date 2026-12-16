@@ -428,25 +428,10 @@ func TestDocsProjectLayerStatesTheFailClosedAdmission(t *testing.T) {
 func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	for _, want := range []string{
-		// The paragraph that replaced the shared-job table's OAuth row.
-		"Claude OAuth tokens are no longer one of the missing pieces",
-		"one shared job per (profile, provider, account)",
-		"the `default` account rides the profile's no-account job",
-		"admitted when the profile lists the account the run's own credential selects",
-		// The gate that exists, on both sides.
+		// A profile serves no account, and the launch gate that says so.
+		"**A job profile is cpu and memory** (job-model P5)",
+		"a run on a project job that selects an account is refused at launch",
 		"`projectJobAccountFor`",
-		"`checkProjectJobAccount`",
-		"`checkProjectJobAccountCovers`",
-		"`internal/runner`'s `checkProjectJobAccount`",
-		// What a repository's own file may choose among, and where the list is.
-		"`claude_accounts`",
-		"`accounts.<n>.allow_repos`",
-		// The service's own rule, read off the account's record at call time.
-		"an account is a candidate only when the project's `allow_repos` admits the repository and the account's own `allow_data_to` admits it",
-		// The one half of the old claim that is still true, kept apart from it:
-		// a Claude token in a profile's `secrets:` is still refused, and the
-		// profile states accounts in `claude_accounts` instead.
-		"A profile that mounts a Claude OAuth token in its `secrets:` is still refused",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("docs/project-layer.md lacks %q: the reference must name the shipped gate and the condition an OAuth launch is admitted on", want)

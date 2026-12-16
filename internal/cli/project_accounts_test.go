@@ -46,9 +46,6 @@ func TestPublishDerivesAccounts(t *testing.T) {
 	if got := p.Accounts["ops"].Reach(); len(got) != 2 || got[0] != "bitbucket/acme/other" || got[1] != "github/acme/app" {
 		t.Fatalf("accounts.ops.allow_data_to = %v, want every enrolled repository, provider-qualified", got)
 	}
-	if got := p.Profiles["standard"].ClaudeAccounts; len(got) != 1 || got[0] != "ops" {
-		t.Fatalf("profiles.standard.claude_accounts = %v, want the account the operator listed", got)
-	}
 	// The account no profile names is published: its own allow_data_to is what
 	// admits its token, and a profile that names it is a job, not a grant.
 	unused := "claude_accounts:\n" +
@@ -87,12 +84,8 @@ func TestPublishDerivesDefaultFromProjectSecrets(t *testing.T) {
 }
 
 // TestPolicyShowPrintsAccounts: D10's ruling — the operator reads which
-// repositories each account's token may be used by, and which accounts a
-// profile serves, off `policy show`. The account is a line of its own (it is
-// not a profile's field: it is the block a run of the account's job is
-// bounded by), and the profile's line names the accounts it serves, because a
-// profile that serves one and a profile that serves none map to different
-// jobs.
+// repositories each account's token may be used by off `policy show`, on a
+// line of its own.
 func TestPolicyShowPrintsAccounts(t *testing.T) {
 	newProjectFixture(t, accountOpsYAML)
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
@@ -109,7 +102,6 @@ func TestPolicyShowPrintsAccounts(t *testing.T) {
 	for _, want := range []string{
 		"  accounts: anthropic-api-key--project, ops, provider-key--project",
 		"  account ops: serves every repository the project admits",
-		"claude_accounts ops",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("policy show does not print %q:\n%s", want, out)
@@ -141,20 +133,13 @@ func TestPublishDiffShowsTheAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The same machine, now with an account: the operator adds the
-	// claude_accounts entry and the profile that serves it, and publishes
-	// again. The node keeps its project_secrets-free standard profile and its
-	// wide one, so the only new lines are the account's.
+	// claude_accounts entry and publishes again, so the only new lines are the
+	// account's.
 	cfg, err := os.ReadFile(f.path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const servedRow = "  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, secrets: [deploy-key] }"
-	if !strings.Contains(string(cfg), servedRow) {
-		t.Fatalf("the fixture's profile row moved:\n%s", cfg)
-	}
-	cfg = []byte("claude_accounts:\n  ops: { allow_data_to: [acme/app] }\n" +
-		strings.Replace(string(cfg), servedRow,
-			"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [ops], allow_repos: [\"github/acme/app\"] }", 1))
+	cfg = append([]byte("claude_accounts:\n  ops: { allow_data_to: [acme/app] }\n"), cfg...)
 	if err := os.WriteFile(f.path, cfg, 0o600); err != nil {
 		t.Fatal(err)
 	}

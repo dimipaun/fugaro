@@ -819,8 +819,8 @@ func (r *run) checkProjectJobAccount(ctx context.Context) error {
 // and the first is what this arm exists for:
 //
 //   - The job holds no Claude token, so the account axis has nothing to be
-//     about. The axis is a statement about the token a job mounts
-//     (config.ProjectJobTokenAccount), and the class's mounts are exactly what
+//     about. The axis is a statement about the token a job mounts, and the
+//     class's mounts are exactly what
 //     the service took away — so comparing the run's own credential against
 //     the job's account would refuse every run of a job that is doing what it
 //     was deployed to do. Which credential serves a call is the credentials
@@ -843,8 +843,7 @@ func (r *run) checkProjectJobServed(job jobTriple) error {
 // claudeAccountOf is a selection as a job's account axis and the policy's
 // accounts block spell it: the default account and no selection at all are both
 // the empty account (internal/cli's projectJobAccount is the launcher's copy of
-// this rule, and config.ProjectJobAccounts/ProjectJobTokenAccount are the same
-// spelling).
+// this rule).
 func claudeAccountOf(selected string) string {
 	if selected == config.DefaultClaudeAccount {
 		return ""

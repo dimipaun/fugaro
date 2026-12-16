@@ -1033,12 +1033,6 @@
           "$comment": "localcfg.DefaultIssuesNudgeRecurrence",
           "default": "3"
         },
-        "job_profiles.*.allow_repos": {
-          "default": "unset = every repository of the project"
-        },
-        "job_profiles.*.claude_accounts": {
-          "default": "unset = every account of the project"
-        },
         "job_profiles.*.cpu": {
           "default": "unset = the workflow's own"
         },
@@ -1047,12 +1041,6 @@
         },
         "job_profiles.*.provider": {
           "default": "unset = none"
-        },
-        "job_profiles.*.secrets": {
-          "default": "unset = none"
-        },
-        "job_profiles.*.timeout_class": {
-          "default": "unset = the workflow's own"
         },
         "kill.global.on": {
           "default": "unset = false: no run is stopped"

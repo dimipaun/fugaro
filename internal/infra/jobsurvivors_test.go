@@ -118,7 +118,7 @@ func TestServesProfileIgnoresProfileAllowRepos(t *testing.T) {
 		CredentialsService: &localcfg.CredentialsService{},
 		Repos:              map[string]localcfg.Repo{"acme/three": {Provider: "github"}},
 	}
-	pr := config.JobProfile{Provider: "github", AllowRepos: []string{"github/acme/one"}}
+	pr := config.JobProfile{Provider: "github"}
 	if !CredentialsServiceServesProfile(lc, pr) {
 		t.Error("a profile whose list omits the recorded repository is not served")
 	}

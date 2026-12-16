@@ -399,7 +399,7 @@ func doctorClassOf(c doctorCheck) string {
 		return doctorClassAudit
 	case c.OK:
 		// A check that passes and still carries a severity is a measurement,
-		// not a finding: project-account-stored names the repositories a
+		// not a finding: a check like that names the repositories a
 		// project's token reaches when nothing is wrong with it.
 		return doctorClassMeasure
 	case c.Severity == "info" && doctorIsMeasurement(c.ID):
@@ -1225,18 +1225,6 @@ type doctorShort struct {
 // the same command — in the length a person reads, and the full text is
 // unchanged in --json (the check's problem and fix) and under --all.
 //
-// The two account checks' fixes are the commands their own fixes hand over, in
-// the states those fixes cover, and both name a second form because both
-// checks reach a state the first form does not fit. The default account's
-// token is not project-scoped by default (config.ProjectScopeByDefault), so
-// the pair that stores it says --project-wide: a bare
-// `fugaro secrets set claude-oauth-token` from a checkout outside the
-// project_secrets entry stores a repository copy the shared job — which mounts
-// the project-wide one — never sees. And an account no profile's
-// claude_accounts lists has no `accounts add` form to be the whole fix of
-// (doctorAccountStore), so the mint-then-store pair stands beside the one
-// command, which is what those two checks print for it.
-//
 // spend-drift is the entry this table must not have (spend-accuracy SA5.3):
 // doctor emits it once per drifting model under the one ID, and R6 asks the
 // line a reader sees to name the model and the factor it left the price
@@ -1305,9 +1293,8 @@ var doctorShorts = map[string]doctorShort{
 	"policy-unknown-keys":            {"an unknown key in the published policy stops every reader from reading it.", "remove the key `fugaro project policy show` prints"},
 	"allow-list-empty":               {"the published policy admits no repository, so every run stops before it starts.", "run `fugaro project repos add owner/name`"},
 	"project-secret-stored":          {"a secret this checkout's jobs mount has no stored version.", "run `fugaro secrets set NAME`"},
-	"project-account-stored":         {"a Claude account job mounts a token the project does not store.", "run `fugaro accounts add NAME --profile PROFILE` (the default account: `claude setup-token`, then `fugaro secrets set claude-oauth-token --project-wide`)"},
 	"account-in-bundle":              {"a Claude account's token is not in the credentials bundle.", "run `fugaro creds set claude-oauth-token-NAME`"},
-	"claude-accounts-stored":         {"a named Claude account of this repository has no stored token.", "run `fugaro accounts add NAME --profile PROFILE` (no profile serving the account: `claude setup-token`, then `fugaro secrets set claude-oauth-token-NAME`)"},
+	"claude-accounts-stored":         {"a named Claude account of this repository has no stored token.", "run `fugaro accounts add NAME`"},
 	"project-layer-copy":             {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish` in this checkout"},
 	"project-secret-extra-accessors": {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update` in that repository's checkout"},
 	"secret-scope":                   {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json` for that container's versions"},

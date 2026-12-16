@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -57,7 +55,7 @@ import (
 // credential's own derived name and not the account's (accountsAddSecretName,
 // MC22). Every other step is the same one for both — a key credential is
 // declared, bounded and converged exactly as an account is (D1669).
-func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, path string, old []byte, name, typ, profile string) error {
+func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcfg.Config, path string, old []byte, name, typ string) error {
 	// The command's own account (CL7a): the steps below print through one
 	// reporter and the run's full output is kept in one log, and both are this
 	// command's — the converge is invoked in-process, so a second run with a
@@ -145,7 +143,7 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 	// stage's own (readPolicyNode) and not a second one — nothing is written
 	// here, and a node this reader cannot read says so instead.
 	unpublished := accountsAddNodeAccount(ctx, after, name)
-	accountsAddReport(cmd, after, stages, name, typ, profile, version, mark, check, unpublished, bundleErr)
+	accountsAddReport(cmd, after, stages, name, typ, version, mark, check, unpublished, bundleErr)
 	return nil
 }
 
@@ -456,7 +454,7 @@ func accountsAddCheck(cmd *cobra.Command, repo string) (accountsListDoc, error) 
 // results and the command's own read-back. A step that was skipped says so in
 // the stage's words, so a project with no budget backend is a sentence rather
 // than a silent "published".
-func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, name, typ, profile string, version, mark string, check accountsListDoc, unpublished string, bundleErr error) {
+func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, name, typ string, version, mark string, check accountsListDoc, unpublished string, bundleErr error) {
 	w := cmd.OutOrStdout()
 	// The type this run's value was stored under, resolved exactly as the store
 	// step resolved it: a re-run carries no --type, and both the container this
@@ -471,17 +469,6 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 		row("account", name, secret+" (project-wide, version "+version+")")
 	} else {
 		row("account", name, secret+" (project-wide)")
-	}
-	// The profile the command resolved, which is the one the confirmation named
-	// and whose claude_accounts the edit above wrote. Read off the file only
-	// when there is none: a project where two profiles list the account has no
-	// single answer to read back, and the alphabetically first of them is not
-	// the one this run was about.
-	if profile == "" {
-		profile = accountsAddProfileOf(lc, name)
-	}
-	if profile != "" {
-		row("profile", profile, "profiles."+pluginwire.Printable(profile)+".claude_accounts += "+pluginwire.Printable(name))
 	}
 	row("mark", name, mark)
 	row("publish", "policy node", accountsAddPublishLine(name, stages[initflow.Policy], unpublished))
@@ -594,17 +581,4 @@ func accountsAddPublishLine(name string, st initflow.StageResult, unpublished st
 		return "accounts." + pluginwire.Printable(name)
 	}
 	return "not published: " + unpublished
-}
-
-// accountsAddProfileOf is the profile that now serves name: what the block
-// names, read off the config the command wrote rather than remembered from the
-// command line, because a name no profile lists is the same account with no
-// job at all.
-func accountsAddProfileOf(lc *localcfg.Config, name string) string {
-	for _, p := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		if slices.Contains(lc.Profiles[p].ClaudeAccounts, name) {
-			return p
-		}
-	}
-	return ""
 }

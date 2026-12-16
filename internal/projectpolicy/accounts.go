@@ -324,58 +324,6 @@ func validReachPattern(repo string) error {
 	return nil
 }
 
-// validProfileAccounts holds one profile that lists Claude accounts to the
-// rules that bind it: every listed account is an account the policy defines,
-// listed once, and no Anthropic API key is mounted beside it (D4). It is the
-// gate's definition (design project-named-oauth-tokens §4.1).
-//
-// The subset rule (D3) is gone, on both paths (D4191): a profile no longer
-// writes its own exact allow_repos, and no account is asked to cover one — the
-// account's own allow_data_to is the whole of its reach (DeriveOwnAccounts), and
-// the per-account job guard reads it at launch. So a profile that lists accounts
-// may write any allow_repos, a wildcard included, and nothing pairs the two
-// lists here. An account whose own reach is empty is left off the block and off
-// every profile that names it by the writer, so the membership rule below never
-// meets one it cannot answer for.
-//
-// Membership stays because a profile still names the accounts it serves: one job
-// is deployed per (profile, provider, account), so a name the block does not
-// define is a job whose account nothing describes. The secrets refusal
-// (isClaudeOAuthSecret) is deliberately NOT relaxed here: this field is the
-// permission, and a Claude OAuth token stays something an operator never lists
-// among a profile's mounts (§4.1).
-func validProfileAccounts(at string, pr Profile, accounts map[string]Account) error {
-	if len(pr.ClaudeAccounts) == 0 {
-		// A profile that lists no account serves none — the state of every
-		// profile today. Its secrets are then the only credential it mounts,
-		// and the rule below is about a list that is not there.
-		return nil
-	}
-	seen := make(map[string]bool, len(pr.ClaudeAccounts))
-	for i, ref := range pr.ClaudeAccounts {
-		if msg := config.ValidClaudeAccountRef(ref); msg != "" {
-			return fmt.Errorf("%s.claude_accounts[%d]: %s", at, i, msg)
-		}
-		if _, ok := accounts[ref]; !ok {
-			return fmt.Errorf("%s.claude_accounts[%d]: the policy defines no account %q: one job is deployed per (profile, provider, account), and accounts.<name> is what says which repositories that account's token may be used by, so this entry names a job whose account nothing describes. Publish derives the block from the project's local config (%s) — so this node was hand-written, or published from a config whose account was removed since",
-				at, i, ref, accountSourcePhrase(ref))
-		}
-		if seen[ref] {
-			return fmt.Errorf("%s.claude_accounts[%d]: an account is listed twice; list each account once", at, i)
-		}
-		seen[ref] = true
-	}
-	// D4: no Anthropic API key beside the accounts, in either spelling. The
-	// entry is not echoed — it may be the value itself (the same reason
-	// CheckSecretName's refusal is not).
-	for i, secret := range pr.Secrets {
-		if config.MountsAnthropicKey(secret) {
-			return fmt.Errorf("%s.secrets[%d]: a profile that lists claude_accounts may not also mount an Anthropic API key (D4): an account job holds its account's token, and a key beside it is a credential no OAuth run of that job can use — and which credential the job serves would stop being answerable from the profile. Drop the entry, or the claude_accounts list", at, i)
-		}
-	}
-	return nil
-}
-
 // nonAccountSecret is the logical secret name whose reach bounds one non-account
 // axis value's published list: the project's own Anthropic API key's own secret
 // (config.AnthropicSecret), which an operator may narrow with a project_secrets
@@ -387,25 +335,6 @@ func nonAccountSecret(ref string) string {
 		return config.ProviderKeySecret
 	}
 	return config.AnthropicSecret
-}
-
-// accountSourcePhrase is the "where this account's list comes from" clause the
-// refusals above share, so one names the block the operator can actually edit:
-// a named account's own allow_data_to, the default account's project_secrets
-// entry, or — for the axis's two non-account values — the key's own reach. The
-// last three are NOT claude_accounts entries, and naming that block for them
-// would send the operator to write a key this configuration refuses
-// (config.ValidateClaudeAccounts).
-func accountSourcePhrase(ref string) string {
-	switch ref {
-	case config.AnthropicKeyAccount:
-		return "the project_secrets entry that bounds the project's own Anthropic API key (project_secrets." + config.AnthropicSecret + ".allow_data_to)"
-	case config.ProviderKeyAccount:
-		return "every repository the project enrolls (the credential is the credentials service's, held once for the project, so no project_secrets entry narrows it)"
-	case config.DefaultClaudeAccount:
-		return "project_secrets for the default account"
-	}
-	return "claude_accounts." + ref + ".allow_data_to"
 }
 
 // AccountNames is the policy's accounts block keys, sorted: what a reader

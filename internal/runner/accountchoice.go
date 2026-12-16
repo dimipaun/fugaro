@@ -329,11 +329,12 @@ func (r *run) canonicalRepo() (string, error) {
 // the walk is the list the owner reads and not a way around claude_accounts),
 // and neither is one outside the stage's own scope.
 func stageAccountCandidates(p *projectpolicy.Policy, canonical string, reviewClass bool) []string {
-	var scope map[string]bool
-	if reviewClass {
-		scope = reviewClassAccounts(p)
-	}
 	out := []string{config.DefaultClaudeAccount}
+	// The independent review job's variants are deployed for the default
+	// account alone: a profile names no account (job-model P5).
+	if reviewClass {
+		return out
+	}
 	var named []string
 	for name, acct := range p.Accounts {
 		if name == config.DefaultClaudeAccount {
@@ -342,36 +343,8 @@ func stageAccountCandidates(p *projectpolicy.Policy, canonical string, reviewCla
 		if canonical == "" || !projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 			continue
 		}
-		if scope != nil && !scope[name] {
-			continue
-		}
 		named = append(named, name)
 	}
 	slices.Sort(named)
 	return append(out, named...)
-}
-
-// reviewClassAccounts is the set of accounts the independent review job's
-// variants exist for: the account axis of every profile the published policy
-// publishes, which is the axis those variants are deployed on and the one
-// function that computes it (config.ProjectJobAccounts — the deployer, the
-// launcher and the credentials service's own set all read the same rule). The
-// default account rides the no-account job every profile has, so it is a
-// member whenever a profile is; a policy that defines no profile defines no
-// review job either, and the empty set then admits no account rather than the
-// whole list.
-func reviewClassAccounts(p *projectpolicy.Policy) map[string]bool {
-	out := map[string]bool{}
-	for _, name := range p.ProfileNames() {
-		pr, err := p.ProfileFor(name)
-		if err != nil {
-			// A profile the policy cannot read is not a review job, as it is
-			// not one for the credentials service (ReviewJobAccountsFor).
-			continue
-		}
-		for _, account := range config.ProjectJobAccounts(pr.JobProfile) {
-			out[selectedName(account)] = true
-		}
-	}
-	return out
 }

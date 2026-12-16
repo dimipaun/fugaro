@@ -3,16 +3,20 @@ package cli
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // update_profile_keys.go is plan task P2 of docs/job-model (F8): the retired
@@ -20,11 +24,9 @@ import (
 // out of the published policy in place, with no version bump, so a run and a
 // service of the release behind keep reading the node.
 //
-// It is a tail step and not a stage: the policy stage of the same converge
-// republishes the node whole, Profile.MarshalJSON writes the retired keys back
-// into it (P1, so a release N−1 reader validates), and the removal is what this
-// release adds on top — so it runs after the converge, over the node this run
-// leaves behind. It is the shape rewriteLayerRouting has (update_layer_routing.go):
+// It is a tail step and not a stage: it runs after the converge, over the node
+// this run leaves behind, so a node an earlier release published with the keys
+// loses them in place. It is the shape rewriteLayerRouting has (update_layer_routing.go):
 // one reader against the node's own bytes, one guarded write, and no state of it
 // may fail the update (the HARD RULE).
 //
@@ -32,6 +34,9 @@ import (
 // this step and the spec's "five keys": a reader of this same release still
 // requires it (projectpolicy.RetiredProfileKeys documents why). What leaves is
 // the four keys whose absence every reader this release ships already tolerates.
+//
+// removeRetiredLocalProfileKeys, below, is job-model P5: the same four keys out
+// of this machine's local config, which P2 left in place.
 
 // The step's line and warnings, each a constant because a person reads them.
 const (
@@ -39,10 +44,11 @@ const (
 	profileKeysStep = "Removing retired policy keys"
 	// profileKeysLine is what a run that removed some says.
 	profileKeysLine = "removed %s from the published policy: no run reads them"
-	// profileAllowReposLine is what an update says about a profile's own
-	// allow_repos the local config still holds: the key is retired, admission is
-	// the project's allow_repos now, and no update refuses over it.
-	profileAllowReposLine = "profiles.%s.allow_repos no longer limits which repositories the profile serves"
+	// localProfileKeysLine is what a run that removed some from the local
+	// config says.
+	localProfileKeysLine = "removed %s from the local config's profiles: no run reads them (backup at %s)"
+	// localProfileKeysWarn is that removal's failure: the keys stay, ignored.
+	localProfileKeysWarn = "the local config's profiles keep %s, ignored: %s"
 	// profileKeysWarn is the read's failure: the node still writes the keys.
 	profileKeysWarn = "the policy still writes %s: %s"
 	// profileKeysWriteWarn is the write's failure.
@@ -67,10 +73,6 @@ func (e *initEngine) removeRetiredProfileKeys(ctx context.Context) {
 	if o.doorName() != updateDoor.name || o.planOnly || o.forget || o.printVars {
 		return
 	}
-	// The note about the local config's own allow_repos comes first: it is a
-	// fact of this machine's file and not of the node, so it prints whether or
-	// not there is a node to rewrite, and the update never refuses over it.
-	e.noteProfileAllowRepos()
 	// A project with no shared budget backend has no published node to rewrite:
 	// the node is the database's, and doctor's policy-published check is where
 	// the missing backend is said.
@@ -133,33 +135,115 @@ func (e *initEngine) removeRetiredProfileKeys(ctx context.Context) {
 	fmt.Fprintf(r.w, profileKeysLine+"\n", names)
 }
 
-// noteProfileAllowRepos says what the local config's own profiles.<p>.allow_repos
-// is now: retired, because admission is the project's allow_repos and no reader
-// of this release narrows by the profile's list (D4190). It prints one line per
-// profile that still holds the key and never refuses over it — the writer is
-// unchanged, so the key is still what a release behind reads (F16).
-func (e *initEngine) noteProfileAllowRepos() {
-	for _, line := range profileAllowReposLines(e.lc) {
-		e.r.warn(line)
+// removeRetiredLocalProfileKeys is job-model P5's half of this step: the same
+// retired keys out of every profile of this machine's local config, in place.
+// The loader already ignores them (config.RetiredJobProfileKeys), so the file
+// is rewritten only so that it says what is read; a failure leaves them there,
+// still ignored, and never fails the update.
+func (e *initEngine) removeRetiredLocalProfileKeys() {
+	r, o := e.r, e.r.o
+	if o.doorName() != updateDoor.name || e.lc == nil || e.path == "" {
+		return
 	}
+	cur, err := os.ReadFile(e.path)
+	if err != nil {
+		return
+	}
+	pairs := retiredLocalProfileKeys(cur)
+	if len(pairs) == 0 {
+		return
+	}
+	var keys []string
+	for _, k := range config.RetiredJobProfileKeys {
+		if slices.ContainsFunc(pairs, func(p [2]string) bool { return p[1] == k }) {
+			keys = append(keys, k)
+		}
+	}
+	names := strings.Join(keys, ", ")
+	if o.planOnly {
+		r.warn(fmt.Sprintf(localProfileKeysWarn, names, "--plan-only writes nothing"))
+		return
+	}
+	out := cur
+	for _, p := range pairs {
+		next, err := yamledit.RemoveKey(out, []string{"profiles", p[0], p[1]})
+		if yamledit.ReasonOf(err) == yamledit.ReasonFlowCollection {
+			next, err = rewriteFlowProfile(out, p[0])
+		}
+		if err != nil {
+			r.warn(fmt.Sprintf(localProfileKeysWarn, names, oneLineCLI(err.Error())))
+			return
+		}
+		out = next
+	}
+	backup, err := backupFile(e.path, cur, time.Now())
+	if err == nil {
+		err = writeFileAtomic(e.path, out)
+	}
+	if err != nil {
+		r.warn(fmt.Sprintf(localProfileKeysWarn, names, oneLineCLI(err.Error())))
+		return
+	}
+	// The run's later write builds on e.old: left stale, it would take the
+	// file as changed behind its back.
+	e.old = out
+	fmt.Fprintf(r.w, localProfileKeysLine+"\n", names, backup)
 }
 
-// profileAllowReposLines is the lines an update says about the local config's
-// own profiles.<p>.allow_repos: one per profile that still holds the key, by
-// name. A profile that mounts bitbucket-token is left out: the decoder still
-// requires its own exact list, so a line telling its operator the key no longer
-// matters would send them to remove a key the next publish refuses to lose.
-func profileAllowReposLines(lc *localcfg.Config) []string {
-	if lc == nil {
+// rewriteFlowProfile writes a profile spelled as a flow mapping again as a block
+// of the three keys a profile still has: yamledit does not splice inside a flow
+// collection, and those three are all a profile the loader accepts can hold
+// beside the retired keys, so nothing but the flow's own spelling is lost.
+func rewriteFlowProfile(src []byte, name string) ([]byte, error) {
+	lc, err := localcfg.Parse(src)
+	if err != nil {
+		return src, err
+	}
+	pr := lc.Profiles[name]
+	out, err := yamledit.RemoveKey(src, []string{"profiles", name})
+	for _, kv := range [][2]string{{"provider", pr.Provider}, {"cpu", strconv.Itoa(pr.CPU)}, {"memory", pr.Memory}} {
+		if err != nil {
+			return src, err
+		}
+		if kv[1] != "" && kv[1] != "0" {
+			out, err = yamledit.SetScalar(out, []string{"profiles", name, kv[0]}, kv[1])
+		}
+	}
+	if err != nil {
+		return src, err
+	}
+	return out, nil
+}
+
+// retiredLocalProfileKeys is every (profile, key) pair of the document's
+// profiles block that holds a retired key, in the file's order. The struct no
+// longer carries them, so they are read off the YAML itself.
+func retiredLocalProfileKeys(src []byte) [][2]string {
+	var root yaml.Node
+	if yaml.Unmarshal(src, &root) != nil || len(root.Content) == 0 {
 		return nil
 	}
-	var out []string
-	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		pr := lc.Profiles[name]
-		if !pr.AllowReposWritten() || slices.Contains(pr.Secrets, config.BitbucketSecret) {
+	doc := root.Content[0]
+	var profiles *yaml.Node
+	for i := 0; i+1 < len(doc.Content); i += 2 {
+		if doc.Content[i].Value == "profiles" {
+			profiles = doc.Content[i+1]
+		}
+	}
+	if profiles == nil || profiles.Kind != yaml.MappingNode {
+		return nil
+	}
+	var out [][2]string
+	for i := 0; i+1 < len(profiles.Content); i += 2 {
+		pr := profiles.Content[i+1]
+		if pr.Kind != yaml.MappingNode {
 			continue
 		}
-		out = append(out, fmt.Sprintf(profileAllowReposLine, name))
+		for j := 0; j+1 < len(pr.Content); j += 2 {
+			if k := pr.Content[j].Value; slices.Contains(config.RetiredJobProfileKeys, k) {
+				out = append(out, [2]string{profiles.Content[i].Value, k})
+			}
+		}
 	}
 	return out
 }
