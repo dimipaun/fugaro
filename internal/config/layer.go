@@ -882,6 +882,7 @@ func layerCommandShapeProblems(root *yaml.Node, version int) []Problem {
 			continue
 		}
 		ps = append(ps, commandShapeProblems("profiles."+showKey(name.Value)+".commands", mappingValue(p, "commands"), version)...)
+		ps = append(ps, cacheWarmShapeProblems("profiles."+showKey(name.Value), p, version)...)
 	}
 	return ps
 }
