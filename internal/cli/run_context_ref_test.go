@@ -53,7 +53,7 @@ func TestRunContextRefResolvesBranchAndTag(t *testing.T) {
 		if len(spec.ContextRepos) != 1 || spec.ContextRepos[0] != "acme/lib@"+want {
 			t.Fatalf("@%s: the stored task names %v, want [acme/lib@%s]", ref, spec.ContextRepos, want)
 		}
-		if !strings.Contains(errOut, ref+" -> "+want) {
+		if !strings.Contains(errOut, `"`+ref+`" -> `+want) {
 			t.Errorf("@%s: no %q line in %q", ref, ref+" -> "+want, errOut)
 		}
 		if got := oneAskedTicket(t, f.cloudFixture).ContextRepos; len(got) != 1 || got[0] != "acme/lib" {
@@ -132,5 +132,55 @@ func TestRunContextRefRetryReplaysTheStoredCommit(t *testing.T) {
 	}
 	if got := oneAskedTicket(t, f.cloudFixture).ContextRepos; len(got) != 1 || got[0] != "acme/lib" {
 		t.Fatalf("the claim names %v, want [acme/lib]", got)
+	}
+}
+
+// TestRunContextRefAttemptsShareOnePin: every attempt of one launch stores the
+// commit the first resolution pinned, even when the branch moves between them,
+// and the ref is resolved and printed once.
+func TestRunContextRefAttemptsShareOnePin(t *testing.T) {
+	remote := contextRefRemoteFixture(t)
+	first := remoteSHA(t, remote, "main")
+	calls := 0
+	real := contextRefResolve
+	contextRefResolve = func(ctx context.Context, repo, ref string) (string, error) {
+		calls++
+		if calls > 1 {
+			return strings.Repeat("c", 40), nil // the branch moved
+		}
+		return real(ctx, repo, ref)
+	}
+	t.Cleanup(func() { contextRefResolve = real })
+	f := contextRefFixture(t)
+	_, errOut, err := execute(t, "run", "--repo", "acme/app", "--attempts", "2", "--context", "acme/lib@main", "Add a feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || strings.Count(errOut, "-> "+first) != 1 {
+		t.Fatalf("the ref was resolved %d times and printed %d times, want once each", calls, strings.Count(errOut, "-> "+first))
+	}
+	n := 0
+	for _, ask := range askedTickets(t, f.service) {
+		n++
+		if spec := readSpec(t, f.cloudFixture, ask.Run); len(spec.ContextRepos) != 1 || spec.ContextRepos[0] != "acme/lib@"+first {
+			t.Errorf("%s stores %v, want acme/lib@%s", ask.Run, spec.ContextRepos, first)
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d attempts stored a task, want 2", n)
+	}
+}
+
+// TestRunContextRefRefusesAResolvedNonCommit: whatever the resolver answers, a
+// value that is not a 40-hex commit (a 64-hex object id, a short one) is never
+// stored.
+func TestRunContextRefRefusesAResolvedNonCommit(t *testing.T) {
+	real := contextRefResolve
+	t.Cleanup(func() { contextRefResolve = real })
+	for _, sha := range []string{strings.Repeat("a", 64), "abc1234"} {
+		contextRefResolve = func(context.Context, string, string) (string, error) { return sha, nil }
+		if _, err := pinContextRefs(context.Background(), []string{"acme/lib@main"}, func(string) {}); err == nil {
+			t.Errorf("a resolved %q was pinned", sha)
+		}
 	}
 }

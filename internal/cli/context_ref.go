@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -18,6 +19,11 @@ import (
 var contextRefRemote = func(repo string) (string, error) {
 	return repourl.CloneURL("github", repo, "")
 }
+
+var pinnedCommitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// contextRefResolve is the resolver pinContextRefs calls; tests replace it.
+var contextRefResolve = resolveContextRef
 
 const contextRefTimeout = 30 * time.Second
 
@@ -65,6 +71,7 @@ func resolveContextRef(ctx context.Context, repo, ref string) (string, error) {
 	head, tag := "refs/heads/"+ref, "refs/tags/"+ref
 	cmd := exec.CommandContext(cctx, "git", append(append([]string{}, gitHardening...), "ls-remote", "--quiet", "--", url, head, tag, tag+"^{}")...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+	cmd.Dir = os.TempDir()
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err != nil {
@@ -105,15 +112,19 @@ func pinContextRefs(ctx context.Context, entries []string, info func(string)) ([
 	out := make([]string, len(entries))
 	for i, e := range entries {
 		repo, ref := task.SplitContextEntry(e)
-		if ref == "" {
+		if ref == "" || pinnedCommitRE.MatchString(ref) {
+			// A commit here is a pin an earlier pass of this launch wrote back.
 			out[i] = e
 			continue
 		}
-		sha, err := resolveContextRef(ctx, repo, ref)
+		sha, err := contextRefResolve(ctx, repo, ref)
 		if err != nil {
 			return nil, userErr("--context %s: %v", e, err)
 		}
-		info(fmt.Sprintf("--context %s: %s -> %s", repo, ref, sha))
+		if p := task.ContextEntryProblem(repo + "@" + sha); p != "" {
+			return nil, userErr("--context %q: the commit %q resolved for it %s", e, sha, p)
+		}
+		info(fmt.Sprintf("--context %s: %q -> %s", repo, ref, sha))
 		out[i] = repo + "@" + sha
 	}
 	return out, nil

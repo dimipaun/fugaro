@@ -1477,6 +1477,9 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 			return launchResult{}, err
 		}
 		spec.ContextRepos = pinned
+		// One resolution per launch: every attempt and change-set member
+		// shares o and must read the commit this pass pinned.
+		o.contextRepos = pinned
 	}
 	// Whatever list the task is about to carry — the flag's, or the stored
 	// task's that a --retry replays — is carried in the canonical form every
