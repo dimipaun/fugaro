@@ -54,6 +54,7 @@ type lsOptions struct {
 	state                    string
 	groupBy                  string
 	all, mine, watch, asJSON bool
+	report                   bool // with --batch: the batch grouped by what needs a person
 	stream                   bool // with --json: one line per run, then the line that ends the feed
 	debt                     bool // only the runs filed from a triage deferral, when set
 	interval                 time.Duration
@@ -255,6 +256,8 @@ type lsDoc struct {
 	// phone refuses a key it does not know, so a block printed by a listing
 	// that never grouped would break the app's degraded screen (F14, D1458).
 	Groups []lsGroup `json:"groups,omitempty"`
+	// Report is --report's block; omitempty for Groups' reason.
+	Report *lsReport `json:"report,omitempty"`
 	// IndexComplete and FoldedThrough are the run index's own two facts about
 	// itself, carried by a listing whose rows came from it: whether a walk has
 	// ever reached the end of history (D3215) and the moment the index is
@@ -399,6 +402,7 @@ func newLsCmd() *cobra.Command {
 	f.StringVar(&o.batch, "batch", "", "only runs of this batch")
 	f.StringVar(&o.state, "state", "", "only runs in this state, a run's or its pull request's ("+strings.Join(lsStateWords(), ", ")+")")
 	f.StringVar(&o.groupBy, "group-by", "", "group the listing by one field ("+strings.Join(lsGroupings, ", ")+")")
+	f.BoolVar(&o.report, "report", false, "with --batch: group the batch as running, passed and needs attention")
 	f.BoolVar(&o.debt, "debt", false, "only runs filed from a triage deferral (a task marked debt)")
 	f.IntVar(&o.limit, "limit", 0, "print only the newest N rows of the listing (0, the default, is every row of it: a default listing's page, a bounded one's whole window; the totals stay the listing's)")
 	f.StringVar(&o.after, "after", "", "print only the rows after this run id in the listing")
@@ -473,6 +477,12 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 	// so --stream without --json would be a listing in a shape the flag does
 	// not write, and the two combinations below are documents the feed has no
 	// line for: a redraw of the listing, and a block beside the rows.
+	if o.report && o.batch == "" {
+		return userErr("--report needs --batch: name the batch to report on")
+	}
+	if o.report && (o.stream || o.groupBy != "") {
+		return userErr("--report is its own listing: --stream and --group-by don't go with it")
+	}
 	if o.stream && !o.asJSON {
 		return userErr("--stream needs --json: the feed is JSON lines, one per run of the document's runs array")
 	}
@@ -569,7 +579,9 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 				warns = append(append([]string{}, warnings...), "note: whether a breaker is holding the orchestrator could not be read: "+cause)
 			}
 		}
-		if o.stream {
+		if o.report {
+			err = printReportDoc(out, env.lc.Name, read, warns, o.batch, o.asJSON)
+		} else if o.stream {
 			err = streamRows(out, read.page, read.index)
 		} else if o.groupBy != "" {
 			err = printGroupsWithTotals(out, env.lc.Name, read.page, read.tot, warns, now, o.asJSON)

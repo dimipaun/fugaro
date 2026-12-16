@@ -1375,6 +1375,7 @@ flag	runs ls	bool		--debt
 flag	runs ls	bool		--json
 flag	runs ls	bool		--mine
 flag	runs ls	bool		--no-cache
+flag	runs ls	bool		--report
 flag	runs ls	bool		--stream
 flag	runs ls	bool		--watch
 flag	runs ls	bool	-h	--help
