@@ -30,7 +30,7 @@ A push of any ref to a context repository is refused even where the run's own re
 
 ## Callers
 
-Only a run is served a context read. A build, person, coordinator, review job, verifier and orchestrator are refused, `call_not_allowed`; the orchestrator's `pr_read` exception does not extend to context reads. "Review job" means what `Identity.ReadOnly` covers: the review-only job, builds and review-purpose runs, not a review-mode run of a per-repository job. `Identity.ContextRepos` is empty for every class but a run.
+Only a run is served a context read. A build, person, coordinator, review job, verifier and orchestrator are refused. A build and a review-purpose run are served no context list, so the reason is `other_repository`; a person and the coordinator get `call_not_allowed` for a fetch, as for any repository, and the orchestrator gets it for anything but `pr_read`, whose exception does not extend to context reads. "Review job" means what `Identity.ReadOnly` covers: the review-only job, builds and review-purpose runs, not a review-mode run of a per-repository job. `Identity.ContextRepos` is empty for every class but a run.
 
 ## Reasons
 

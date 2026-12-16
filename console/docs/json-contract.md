@@ -4320,6 +4320,7 @@ shared-image lock. The catalog's document:
 | `entries[].source` | string | no | what the image is built from, as one line |
 | `entries[].description` | string | yes | |
 | `entries[].digest` | string | yes | the digest the last build of it recorded, absent when none has |
+| `entries[].downloads` | array | yes | the entry's downloads, absent when it has none: `url`, the one of `sha256` or `sha512` that pins the file, and `mirrored` (bool, a copy exists in the mirror, not that it is verified) |
 
 **It is offline and read-only**, and the group's writers — `image add`,
 `image rm`, `image promote`, `image build` and `image refresh` — are the never
