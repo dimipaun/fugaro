@@ -605,6 +605,36 @@ func verifyPart(records []verify.Record) string {
 	return "no test run yet"
 }
 
+// buildPart is the section's line for the newest build the runner itself held
+// (R8): never a record file, which the run's own agent can write. A build is
+// outside readiness, so the line only tells a reader what built and on which
+// commit; "" when no build verify ran.
+func (r *run) buildPart() string {
+	records := r.runnerVerifyRecords()
+	for i := len(records) - 1; i >= 0; i-- {
+		v := records[i]
+		if v.Kind != verify.KindBuild {
+			continue
+		}
+		state := "passed"
+		if !v.Passed {
+			state = "failed"
+		}
+		if !v.CleanTree {
+			state += " (tree not clean)"
+		}
+		line := fmt.Sprintf("build %s on `%s`", state, shortSHA(v.HeadSHA))
+		if r.rec.PushedHead != "" && v.HeadSHA != r.rec.PushedHead {
+			line += " (not the pushed head)"
+		}
+		if s := ShardSummary(v, inlineText); s != "" {
+			line += "; shards: " + s
+		}
+		return line
+	}
+	return ""
+}
+
 // reviewsPart is the section's account of the review rounds, or "". With a
 // first line, it says which tier the latest review is: the first line only
 // advises, the senior review decides and level 3 decides over both (D723). pol
@@ -1258,7 +1288,7 @@ func (r *run) runningSection(stage string, during bool) string {
 			what = p
 		}
 	}
-	return r.sectionLines(head, what, r.checkpointReportPart(), verifyPart(records), r.pushedPart(records), r.costPart(), r.updated("updated"))
+	return r.sectionLines(head, what, r.checkpointReportPart(), verifyPart(records), r.buildPart(), r.pushedPart(records), r.costPart(), r.updated("updated"))
 }
 
 // pushedVerified reports whether sha has a passing test on a clean tree.
@@ -1301,7 +1331,7 @@ func (r *run) finalSection(ready bool, reason string, records []verify.Record) s
 	case r.rec.Status == runstore.StatusCancelled:
 		head = "**Cancelled**"
 	}
-	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), r.enginePart(), verifyPart(records), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), r.handBackPart(), r.updated("finished"))
+	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), r.enginePart(), verifyPart(records), r.buildPart(), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), r.handBackPart(), r.updated("finished"))
 }
 
 // ---- finalize ----
