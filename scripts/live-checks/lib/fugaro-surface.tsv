@@ -1304,6 +1304,7 @@ flag	run	bool		--allow-duplicate
 flag	run	bool		--change-set
 flag	run	bool		--code-only
 flag	run	bool		--commit-reports
+flag	run	bool		--fan-out
 flag	run	bool		--json
 flag	run	bool		--no-budget-check
 flag	run	bool		--no-compression
@@ -1335,6 +1336,7 @@ flag	run	value		--recipe
 flag	run	value		--ref
 flag	run	value		--region
 flag	run	value		--repo
+flag	run	value		--repo-glob
 flag	run	value		--retry
 flag	run	value		--review-levels
 flag	run	value		--review-run
