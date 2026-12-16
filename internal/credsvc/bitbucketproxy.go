@@ -108,6 +108,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -342,8 +343,28 @@ func proxyIdentity(id Identity, claims identitywire.RunScope) gitproxy.Identity 
 		// that says why without reading a pack. A review run's is the claims'
 		// own answer, for the reason the repository is theirs: it runs on an
 		// ordinary profile job, which the class cannot speak for.
-		ReadOnly: buildCall(id) || claims.Purpose.ReadOnly(),
+		ReadOnly:     buildCall(id) || claims.Purpose.ReadOnly(),
+		ContextRepos: contextReadRepos(id, claims),
 	}
+}
+
+// contextReadRepos is the one place the fcr claim's bare owner/name becomes the
+// provider-qualified form the rules compare a request against; any other form
+// would match nothing and fail closed without a word. It is empty for every
+// caller but a Bitbucket run that may write: a build, a read-only identity (the
+// review job, a review-purpose run) and a GitHub claim are served no context
+// read, and the rules see an empty list for them (B0, "Callers").
+func contextReadRepos(id Identity, claims identitywire.RunScope) []string {
+	if buildCall(id) || claims.Purpose.ReadOnly() || claims.Forge != identitywire.ForgeBitbucket {
+		return nil
+	}
+	var out []string
+	for _, entry := range claims.ContextRepos {
+		if canonical, err := projectpolicy.Canonical(gitprov.KindBitbucket, entry); err == nil {
+			out = append(out, canonical)
+		}
+	}
+	return out
 }
 
 // chooseBitbucketToken chooses the token one admitted call is served with, and
@@ -803,6 +824,21 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 			id.Slug = claims.Repo
 		}
 	}
+	// A request naming one of the run's context repositories is served for it,
+	// not for the run's own: admission, coverage, the token and every audit
+	// line below name it (B0). Decide still gets the run's own repository, and
+	// the list it reads is the one proxyIdentity filled.
+	pid := proxyIdentity(id, claimed)
+	served := canonical
+	if req.Repo != "" && req.Repo != canonical && slices.Contains(pid.ContextRepos, req.Repo) {
+		slug, err := task.Slug(gitprov.KindBitbucket, strings.TrimPrefix(req.Repo, gitprov.KindBitbucket+"/"))
+		if err != nil {
+			s.refuseProxy(ctx, w, id, purpose, credential, gitproxy.ReasonOtherRepository)
+			return
+		}
+		served = req.Repo
+		id.Slug = slug
+	}
 
 	// A push's update request, read in front of the pack and bounded (B1.3):
 	// everything the rules decide on is in it, and what was read is forwarded
@@ -872,7 +908,7 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// and not instead of this one; an error above is the policy read's, and a
 	// fault here would be the same read, so nothing unreadable reaches this
 	// point.
-	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) || !projectpolicy.AdmitRepo(shared.AllowRepos, served) {
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, gitproxy.ReasonNotAdmitted, req.Repo, canonical)
 		return
 	}
@@ -894,7 +930,7 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// behaviour is unchanged" means here. An error is a refusal and never a
 	// repository nothing covers: a coverage this deployment could not read is
 	// one it cannot serve a call out of (C1's ForgeReader).
-	covered, err := sc.Forge().Covers(ctx, canonical)
+	covered, err := sc.Forge().Covers(ctx, served)
 	if err != nil {
 		s.refuseUnavailable(ctx, w, id, purpose, credential, "the coverage of this deployment's forge credential could not be read")
 		return
@@ -918,7 +954,7 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// account: what this route forwards reaches the whole workspace, so the
 	// repository a call is served for is fixed before the rules see it and is
 	// never widened by anything the request names.
-	if verdict := gitproxy.Decide(req, proxyIdentity(id, claimed), canonical, shared.BitbucketToken); !verdict.Allow {
+	if verdict := gitproxy.Decide(req, pid, canonical, shared.BitbucketToken); !verdict.Allow {
 		s.refuseProxyRepository(ctx, w, id, purpose, credential, verdict.Reason, req.Repo, canonical)
 		return
 	}
@@ -984,7 +1020,7 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// policy other than the one that admitted the call and a policy published
 	// between two reads of this request is never half-applied.
 	snap := bbtokens.Snapshot{Policy: shared, Bundle: bundleTokensOf(b)}
-	name, token, err := s.chooseBitbucketToken(ctx, sc.Forge().Bitbucket(), snap, canonical, proxyWrite(req))
+	name, token, err := s.chooseBitbucketToken(ctx, sc.Forge().Bitbucket(), snap, served, proxyWrite(req))
 	if err != nil {
 		var refusal *bbtokens.Refusal
 		if errors.As(err, &refusal) {
@@ -1034,7 +1070,7 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 			}
 		}
 	}
-	s.forwardBitbucket(ctx, w, r, req, id, purpose, snap, name, token, canonical, body, contentLength)
+	s.forwardBitbucket(ctx, w, r, req, id, purpose, snap, name, token, served, body, contentLength)
 }
 
 // classifyProxy reads one call of the proxy route: the path is the caller's
