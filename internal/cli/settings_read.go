@@ -728,6 +728,9 @@ func settingsCommandValue(leaf string, c config.Commands) string {
 	if leaf == "test" && len(c.Shards) > 0 {
 		return settingsShardJSON(c.Shards)
 	}
+	if leaf == "build" && len(c.BuildShards) > 0 {
+		return settingsShardJSON(c.BuildShards)
+	}
 	return settingsCommandJSON(c.Items(leaf))
 }
 
