@@ -32,7 +32,9 @@ func main() {
 	// flag with a value and use to swallow the token after it
 	// (NormalizeVersionArgs).
 	root := cli.NewRootCmd()
-	root.SetArgs(cli.NormalizeArgs(os.Args[1:]))
+	args := cli.NormalizeArgs(os.Args[1:])
+	root.SetArgs(args)
+	log := cli.OpenInvocationLog(root, args)
 	cmd, err := root.ExecuteContextC(ctx)
 	stop()
 	// Before the process can exit: give the background daily update check
@@ -43,14 +45,11 @@ func main() {
 	// still running past the bound is abandoned instead (that day's check
 	// is lost, not "the command slowed down").
 	cli.WaitForUpdateCheck()
-	cli.PrintFailure(os.Stderr, err)
 	// Not from a PersistentPostRun: cobra skips it when RunE errors, which
-	// most command failures do, so the nag is printed here instead,
-	// unconditionally, after the command's own output (including the error
-	// line just above, if any).
-	cli.WarnUpdateAvailable(cmd)
-	if err != nil {
-		os.Exit(cli.ExitCode(err))
+	// most command failures do, so Finish prints the failure line and the
+	// update nag after the command's own output, then ends the log.
+	if code := log.Finish(cmd, err); code != 0 {
+		os.Exit(code)
 	}
 }
 

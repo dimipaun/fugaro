@@ -145,8 +145,12 @@ func TestEveryMutatingCommandWritesALog(t *testing.T) {
 	if logBody == nil || len(callsTo(logBody, "report.OpenLog")) == 0 {
 		t.Errorf("openReporter does not call report.OpenLog in %s: the constructors' logs are not report's", logFile)
 	}
+	if _, body := src.funcBody(t, "openReporter"); body == nil || len(callsTo(body, "discardInvocationLog")) == 0 {
+		t.Error("openReporter does not discard the root log before it opens its own: the two would share a name")
+	}
 	src.eachFunc(func(file, name string, body *ast.BlockStmt) {
-		if name == "openReporter" {
+		// The root's one call: a run that reaches its reporter discards it first.
+		if name == "openReporter" || name == "OpenInvocationLog" {
 			return
 		}
 		if len(callsTo(body, "report.OpenLog")) > 0 {
@@ -628,7 +632,7 @@ func TestNoLogFlagsNameRealFlags(t *testing.T) {
 // TestNoLogSetIsExactlyTheClosedSet pins membership both ways: the set decides
 // which output reaches disk, so a new member or a dropped one is a decision.
 func TestNoLogSetIsExactlyTheClosedSet(t *testing.T) {
-	want := []string{"budget history", "credentials serve", "exec", "image gate", "image git-credential", "image record", "image selftest", "init", "intake serve", "mailbox", "mailbox sweep", "orchestrator run", "orchestrator serve", "pair", "troubleshoot", "voice serve", "watch"}
+	want := []string{"budget history", "credentials", "credentials serve", "exec", "image gate", "image git-credential", "image record", "image selftest", "init", "intake", "intake serve", "mailbox", "mailbox sweep", "orchestrator run", "orchestrator serve", "pair", "troubleshoot", "voice", "voice serve", "watch"}
 	if got := slices.Sorted(maps.Keys(noLogCommands)); !slices.Equal(got, want) {
 		t.Errorf("noLogCommands = %v, want %v", got, want)
 	}
