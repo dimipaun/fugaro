@@ -660,6 +660,32 @@ func TestTroubleshootTakesTheNewestFailedLogWhenGivenNoID(t *testing.T) {
 	}
 }
 
+// TestBareTroubleshootSkipsAFailedConsoleRead: the console polls `plan status`
+// about once a minute, so a failed poll must not be what a bare troubleshoot
+// takes; an ID typed by hand still takes it.
+func TestBareTroubleshootSkipsAFailedConsoleRead(t *testing.T) {
+	x := tsSetup(t)
+	x.id = tsFailedLog(t, time.Now().UTC().Add(-time.Hour), "error: update", report.ExitLine(1))
+	at := time.Now().UTC()
+	sink, err := report.OpenLog("plan-status", getenvOS, runtime.GOOS, func() time.Time { return at }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fmt.Fprintln(sink, report.ExitLine(1))
+	if err := sink.Close(); err != nil {
+		t.Fatal(err)
+	}
+	poll := strings.TrimSuffix(filepath.Base(sink.Path()), ".log")
+	x.diag = diagnoseagent.Diagnosis{Outcome: diagnoseagent.OutcomeConfiguration, Text: "the answer"}
+	out, _, err := tsRun(t, x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, x.id.String()) || strings.Contains(out, poll) {
+		t.Errorf("a bare troubleshoot answered for the poll, not the update:\n%s", out)
+	}
+}
+
 // TestTroubleshootSaysSoWhenNothingFailed: no log is an ordinary answer, and it
 // names both ways forward rather than an empty run.
 func TestTroubleshootSaysSoWhenNothingFailed(t *testing.T) {
