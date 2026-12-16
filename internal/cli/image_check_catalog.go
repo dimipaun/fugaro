@@ -549,7 +549,7 @@ func (t *catalogCheckTarget) bakedRepoFor(slug string) (string, bool) {
 // account (which a retired root has destroyed) nor this job's own account is
 // ever the one a build runs as. r decides everything else the request names —
 // the credential it clones with and the record's slug.
-func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catalogCheckRepo, slug string, ev catalogEvaluation) (id, status string, err error) {
+func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catalogCheckRepo, slug string, ev catalogEvaluation) (id, status string, src catalogBuildSource, err error) {
 	rec := ev.rec
 	if rec == nil {
 		// The definition trigger can fire with no record — the copy moved and
@@ -557,12 +557,12 @@ func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catal
 		// image bakes: this job clones nothing, so the record is the only place
 		// it could read one. An entry that has never been built is therefore
 		// the operator's own build, once.
-		return "", "", fmt.Errorf("the catalog entry %s has no build record in the runs bucket, and a rebuild is pinned to the commit its last build recorded: fugaro image build %s from %s's checkout builds it once, and the schedule rebuilds it from then on",
+		return "", "", catalogBuildSource{}, fmt.Errorf("the catalog entry %s has no build record in the runs bucket, and a rebuild is pinned to the commit its last build recorded: fugaro image build %s from %s's checkout builds it once, and the schedule rebuilds it from then on",
 			pluginwire.Printable(e.Name), pluginwire.Printable(e.Name), pluginwire.Printable(r.Repo))
 	}
 	imageRef, err := gcp.SharedCatalogImage(t.region, t.gcpProject, e.Name)
 	if err != nil {
-		return "", "", err
+		return "", "", catalogBuildSource{}, err
 	}
 	// The address is read once, before the request is built: a target whose
 	// environment names one that is not the service's own URL has nothing to
@@ -571,7 +571,7 @@ func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catal
 	// environment is written by an apply and not by a person (IS8, D3330).
 	service, err := t.credentialsService()
 	if err != nil {
-		return "", "", err
+		return "", "", catalogBuildSource{}, err
 	}
 	// An entry that names a context is built at the commit the copy staged it
 	// from — the definition is read there too, since the copy wrote both from
@@ -616,14 +616,15 @@ func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catal
 	}
 	selftest, err := catalogSmokeSpec(r, commit, ev.bakedDir)
 	if err != nil {
-		return "", "", err
+		return "", "", catalogBuildSource{}, err
 	}
 	spec.Selftest = selftest
 	res, err := t.builder.SubmitCatalog(ctx, spec)
 	if err != nil {
-		return "", "", err
+		return "", "", catalogBuildSource{}, err
 	}
-	return res.ID, res.Status, nil
+	src = catalogBuildSource{Entry: e.Name, Repo: e.Source.Repo, Branch: e.Source.Branch, Commit: commit, Why: catalogWhyLastBuild}
+	return res.ID, res.Status, src, nil
 }
 
 // catalogSubmission is one entry's rebuild as submitAll sent it: the build
@@ -689,11 +690,12 @@ func (t *catalogCheckTarget) submitOne(ctx context.Context, e catalogJobEnv, r *
 		return sub
 	}
 	sub.lease = lease
-	id, status, serr := t.submit(ctx, r.w.entry, r.w.repo, r.w.slug, r.ev)
+	id, status, src, serr := t.submit(ctx, r.w.entry, r.w.repo, r.w.slug, r.ev)
 	if serr != nil {
 		sub.err = fmt.Errorf("submitting the rebuild: %s", oneLine(withLease(serr, lease.release(ctx)).Error()))
 		return sub
 	}
+	fmt.Fprintln(&sub.notes, src.Line())
 	sub.id, sub.status = id, status
 	return sub
 }
