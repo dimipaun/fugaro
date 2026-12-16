@@ -15,9 +15,9 @@ var (
 	bitbucketUUID = regexp.MustCompile(`^\{[0-9a-fA-F-]{36}\}$`)
 )
 
-// projectForm splits `bitbucket/<ws>/@<KEY>/*` into its workspace and key. A
+// ProjectForm splits `bitbucket/<ws>/@<KEY>/*` into its workspace and key. A
 // leading "@" is not a repository character, so it never reads as a name.
-func projectForm(entry string) (ws, key string, ok bool) {
+func ProjectForm(entry string) (ws, key string, ok bool) {
 	segs := strings.Split(entry, "/")
 	if len(segs) != 4 || segs[0] != "bitbucket" || segs[3] != "*" || !strings.HasPrefix(segs[2], "@") {
 		return "", "", false
@@ -33,7 +33,7 @@ func (c *Config) validateExcludeRepos(bad func(string, ...any)) {
 		case len(segs) < 3 || !slices.Contains(config.Providers, segs[0]):
 			bad("%s: %q must start with a git provider and name an owner and a repository, as in bitbucket/archive/*", at, e)
 		case strings.Contains(e, "/@"):
-			ws, key, ok := projectForm(e)
+			ws, key, ok := ProjectForm(e)
 			switch {
 			case segs[0] != "bitbucket":
 				bad("%s: %q: the @KEY project form is Bitbucket only", at, e)
@@ -53,7 +53,7 @@ func (c *Config) validateExcludeRepos(bad func(string, ...any)) {
 // never worth refusing the file for, and the next write leaves it out.
 func (c *Config) pruneExcludeUUIDs() {
 	for k, v := range c.ExcludeProjectUUIDs {
-		if _, _, ok := projectForm(k); !ok || !slices.Contains(c.ExcludeRepos, k) || !bitbucketUUID.MatchString(v) {
+		if _, _, ok := ProjectForm(k); !ok || !slices.Contains(c.ExcludeRepos, k) || !bitbucketUUID.MatchString(v) {
 			delete(c.ExcludeProjectUUIDs, k)
 		}
 	}
@@ -68,7 +68,7 @@ func (c *Config) pruneExcludeUUIDs() {
 // recorded.
 func (c *Config) Excluded(canonical, projectKey, projectUUID string) (string, bool) {
 	for _, e := range c.ExcludeRepos {
-		ws, key, isProject := projectForm(e)
+		ws, key, isProject := ProjectForm(e)
 		if !isProject {
 			if projectpolicy.MatchRepo(e, canonical) {
 				return e, true
@@ -96,7 +96,7 @@ func (c *Config) Excluded(canonical, projectKey, projectUUID string) (string, bo
 func (c *Config) UnresolvedExclusions(listed map[string][]string) []string {
 	var out []string
 	for _, e := range c.ExcludeRepos {
-		ws, key, ok := projectForm(e)
+		ws, key, ok := ProjectForm(e)
 		keys, isListed := listed[ws]
 		if !ok || !isListed || c.ExcludeProjectUUIDs[e] != "" {
 			continue

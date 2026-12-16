@@ -7938,13 +7938,22 @@ that stores one.
 
 --allow-list-only writes the published allow-list entry and nothing else,
 as this command did before the enrolment converged: it is what * needs, and
-it is the whole of what a pattern such as owner/* can want.
+it is how a pattern such as owner/* is admitted.
 
 --no-apply writes the enrolment and stops there: the publish of the node
 and the deploy of the repository's own root are saved in this machine's
 record, and `fugaro apply` runs them later.
 
-Usage: `fugaro project repos add <provider/owner/name | owner/name>`
+Several names, or a pattern such as bitbucket/<ws>/* or github/<owner>/*,
+enrol in one batch: a pattern is listed through the credentials service,
+exclude_repos drops what it lists before anything is read, and each
+repository is read from its remote. One plan, one confirmation, one write
+and one publish cover the batch, and the allow-list is never widened: a
+repository it does not admit is skipped. Each repository gets one line:
+enrolled, already enrolled, skipped with its fix, or unread. A batch is
+refused in a coding agent's session.
+
+Usage: `fugaro project repos add <provider/owner/name | owner/name | pattern>...`
 
 Flags:
 

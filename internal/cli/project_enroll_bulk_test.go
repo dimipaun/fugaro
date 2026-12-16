@@ -1,0 +1,527 @@
+package cli
+
+//fugaro:labels project
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/rtdb"
+)
+
+// bbYAML is remoteYAML for a Bitbucket repository.
+var bbYAML = strings.Replace(remoteYAML, "provider: github", "provider: bitbucket", 1)
+
+// bulkWorld is the enrolment world outside any checkout: every repository is
+// read from its remote, each open is recorded, and each run of the stages is
+// counted.
+type bulkWorld struct {
+	*addRig
+	mu     sync.Mutex
+	opened []string
+	// noYAML are the repositories whose default branch holds no fugaro.yaml.
+	noYAML map[string]bool
+	stages int
+	asked  []creds.PersonCheckRequest
+}
+
+func newBulkWorld(t *testing.T, allow ...string) *bulkWorld {
+	t.Helper()
+	return newBulkWorldOver(t, enrolRigLocal, allow...)
+}
+
+func newBulkWorldOver(t *testing.T, local string, allow ...string) *bulkWorld {
+	t.Helper()
+	r := enrolRigOver(t, local)
+	t.Chdir(t.TempDir())
+	ownerAtTheTerminal(t)
+	w := &bulkWorld{addRig: r, noYAML: map[string]bool{}}
+	r.db.Set(projectpolicy.PathShared()+"/allow_repos", append([]string{"github/owner/repo-a"}, allow...))
+	r.db.Set(projectpolicy.PathShared()+"/profiles", map[string]any{
+		"standard":           map[string]any{"provider": "github", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"},
+		"standard-bitbucket": map[string]any{"provider": "bitbucket", "cpu": 2, "memory": "8Gi", "timeout_class": "6h"},
+	})
+	stubEnrolledRead(t, nil, func(*cloudEnv) gitprov.Opener {
+		return func(_ context.Context, kind, repo string) (gitprov.Provider, []string, error) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			name := kind + "/" + repo
+			w.opened = append(w.opened, name)
+			switch {
+			case w.noYAML[name]:
+				return held(repo, nil, ""), nil, nil
+			case kind == "bitbucket":
+				return held(repo, nil, bbYAML), nil, nil
+			}
+			return held(repo, nil, remoteYAML), nil, nil
+		}
+	})
+	was := bulkRunStages
+	bulkRunStages = func(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, path string, old []byte, noCheckout bool) (map[string]initflow.StageResult, error) {
+		w.stages++
+		return was(ctx, cmd, run, lc, path, old, noCheckout)
+	}
+	t.Cleanup(func() { bulkRunStages = was })
+	return w
+}
+
+// serve stands the credentials service in: the App's repositories, and the
+// Bitbucket workspace listing as the service answers it.
+func (w *bulkWorld) serve(t *testing.T, app []string, projects []creds.PersonCheckBitbucketProject, notAdmitted int) {
+	t.Helper()
+	standPersonCheck(t, func(rw http.ResponseWriter, r *http.Request) {
+		var req creds.PersonCheckRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.mu.Lock()
+		w.asked = append(w.asked, req)
+		w.mu.Unlock()
+		switch req.Check {
+		case creds.PersonCheckApp:
+			_ = json.NewEncoder(rw).Encode(creds.PersonCheckAnswer{Repositories: app})
+		default:
+			_ = json.NewEncoder(rw).Encode(creds.PersonCheckAnswer{BitbucketProjects: projects, NotAdmitted: notAdmitted})
+		}
+	})
+}
+
+// refuseService fails the test on any call of the service.
+func refuseService(t *testing.T) {
+	t.Helper()
+	standPersonCheck(t, func(rw http.ResponseWriter, _ *http.Request) {
+		t.Error("the credentials service was asked")
+		rw.WriteHeader(http.StatusInternalServerError)
+	})
+}
+
+func (w *bulkWorld) openedOf(name string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := 0
+	for _, o := range w.opened {
+		if o == name {
+			n++
+		}
+	}
+	return n
+}
+
+func (w *bulkWorld) bulk(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	return executeOwnerStdin(t, "aurora\n", append([]string{"project", "repos", "add"}, args...)...)
+}
+
+func (w *bulkWorld) allowRepos(t *testing.T) []string {
+	t.Helper()
+	node, _ := w.db.Value(projectpolicy.PathShared()).(map[string]any)
+	var out []string
+	if l, ok := node["allow_repos"].([]any); ok {
+		for _, e := range l {
+			out = append(out, e.(string))
+		}
+	}
+	return out
+}
+
+// wsProjects is the workspace ws as the service lists it: ONE and TWO hold
+// admitted repositories, ARCHIVE two retired ones.
+var wsProjects = []creds.PersonCheckBitbucketProject{
+	{Key: "ARCHIVE", UUID: "{00000000-0000-0000-0000-000000000003}", Repositories: []string{"bitbucket/ws/old-one", "bitbucket/ws/old-two"}},
+	{Key: "ONE", UUID: "{00000000-0000-0000-0000-000000000001}", Repositories: []string{"bitbucket/ws/app-one"}},
+	{Key: "TWO", UUID: "{00000000-0000-0000-0000-000000000002}", Repositories: []string{"bitbucket/ws/app-two"}},
+}
+
+func withExclude(entries ...string) string {
+	return enrolRigLocal + "exclude_repos:\n  - " + strings.Join(entries, "\n  - ") + "\n"
+}
+
+func TestReposAddBulkEnrolsEveryAdmittedRepositoryOnce(t *testing.T) {
+	names := []string{"github/owner/repo-b", "github/owner/repo-c", "github/owner/repo-d"}
+	w := newBulkWorld(t, names...)
+	out, errOut, err := w.bulk(t, names...)
+	if err != nil {
+		t.Fatalf("repos add %v: %v\n%s\n%s", names, err, out, errOut)
+	}
+	if n := strings.Count(out, "⚠ CONFIRM"); n != 1 {
+		t.Errorf("%d confirmations, want one for the batch:\n%s", n, out)
+	}
+	local := readFileString(t, w.cfg)
+	for _, n := range names {
+		if w.openedOf(n) != 1 {
+			t.Errorf("%s was opened %d times, want once", n, w.openedOf(n))
+		}
+		if !strings.Contains(local, strings.TrimPrefix(n, "github/")+":") {
+			t.Errorf("the local config holds no entry for %s:\n%s", n, local)
+		}
+		if !strings.Contains(out, n+": done: enrolled") {
+			t.Errorf("no done line for %s:\n%s", n, out)
+		}
+	}
+}
+
+func TestReposAddBulkRunsTheStagesOnce(t *testing.T) {
+	names := []string{"github/owner/repo-b", "github/owner/repo-c", "github/owner/repo-d"}
+	w := newBulkWorld(t, names...)
+	if out, _, err := w.bulk(t, names...); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if w.stages != 1 {
+		t.Errorf("the stages ran %d times for three repositories, want once", w.stages)
+	}
+}
+
+func TestReposAddBulkRefusedInAnAgentSession(t *testing.T) {
+	w := newBulkWorld(t, "bitbucket/ws/*")
+	refuseService(t)
+	t.Setenv("CLAUDECODE", "1")
+	before := readFileString(t, w.cfg)
+	out, _, err := w.bulk(t, "bitbucket/ws/*")
+	if err == nil || !strings.Contains(err.Error(), "agent") {
+		t.Fatalf("err = %v, want the agent-session refusal\n%s", err, out)
+	}
+	if len(err.Error()) > 140 {
+		t.Errorf("the refusal is %d characters: %v", len(err.Error()), err)
+	}
+	if len(w.opened) != 0 || readFileString(t, w.cfg) != before {
+		t.Errorf("the refused run read %v or wrote the config", w.opened)
+	}
+}
+
+func TestReposAddBulkSkipsNotAdmittedAndLeavesTheNode(t *testing.T) {
+	w := newBulkWorld(t, "bitbucket/ws/app-*")
+	w.serve(t, nil, wsProjects[1:], 3)
+	before := w.allowRepos(t)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*", "github/owner/zzz")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "3 listed repositories are not on the allow-list") {
+		t.Errorf("no count line for the repositories the list does not admit:\n%s", out)
+	}
+	if !strings.Contains(out, "github/owner/zzz: skipped") || !strings.Contains(out, "repos add github/owner/zzz --allow-list-only") {
+		t.Errorf("the named repository the list does not admit is not skipped with its fix:\n%s", out)
+	}
+	if w.openedOf("github/owner/zzz") != 0 {
+		t.Error("a repository the list does not admit was read")
+	}
+	if got := w.allowRepos(t); !slices.Equal(got, before) {
+		t.Errorf("allow_repos = %v, want it unchanged %v", got, before)
+	}
+}
+
+func TestReposAddBulkOlderServiceNamesUpdate(t *testing.T) {
+	for _, msg := range []string{
+		"the request is refused before any credential is read: the body is not one JSON object of this route's fields",
+		"the request is refused before any credential is read: the call names no check this route answers: it answers github-app and bitbucket-tokens",
+	} {
+		t.Run(msg[len(msg)-20:], func(t *testing.T) {
+			w := newBulkWorld(t, "bitbucket/ws/*")
+			standPersonCheck(t, func(rw http.ResponseWriter, _ *http.Request) {
+				rw.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(rw).Encode(map[string]string{"error": "request_refused", "message": msg})
+			})
+			_, _, err := w.bulk(t, "bitbucket/ws/*")
+			if err == nil || !strings.Contains(err.Error(), "fugaro update") {
+				t.Fatalf("err = %v, want the fix `fugaro update`", err)
+			}
+			if len(err.Error()) > 140 {
+				t.Errorf("the refusal is %d characters: %v", len(err.Error()), err)
+			}
+		})
+	}
+}
+
+func TestReposAddBulkGitHubPatternWithoutAnAppID(t *testing.T) {
+	local := strings.Replace(enrolRigLocal, `owner/repo-a: { provider: github, github_app_id: "12345", workflows: [web] }`,
+		`owner/repo-a: { provider: github, github_app_id: "12345", workflows: [web] }
+  owner/repo-x: { provider: github, github_app_id: "67890", workflows: [web] }`, 1)
+	w := newBulkWorldOver(t, local, "github/owner/*")
+	refuseService(t)
+	_, _, err := w.bulk(t, "github/owner/*")
+	if err == nil || !strings.Contains(err.Error(), "github_app_id") {
+		t.Fatalf("err = %v, want the refusal naming the App ID's fix", err)
+	}
+	if len(err.Error()) > 140 {
+		t.Errorf("the refusal is %d characters: %v", len(err.Error()), err)
+	}
+}
+
+func TestReposAddBulkListsAGitHubPattern(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/repo-b", "github/owner/repo-c")
+	w.serve(t, []string{"owner/repo-b", "owner/repo-c", "owner/other", "else/repo-z"}, nil, 0)
+	out, errOut, err := w.bulk(t, "github/owner/*")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if len(w.asked) != 1 || w.asked[0].AppID != "12345" {
+		t.Errorf("the service was asked %+v, want the App 12345 once", w.asked)
+	}
+	for _, n := range []string{"github/owner/repo-b", "github/owner/repo-c"} {
+		if !strings.Contains(out, n+": done: enrolled") {
+			t.Errorf("no done line for %s:\n%s", n, out)
+		}
+	}
+	if !strings.Contains(out, "1 listed repositories are not on the allow-list") || w.openedOf("github/else/repo-z") != 0 {
+		t.Errorf("the listing was not filtered by the pattern and the list:\n%s", out)
+	}
+}
+
+func TestReposAddBulkNamesAnExclusionThatMatchedNothing(t *testing.T) {
+	w := newBulkWorldOver(t, withExclude("bitbucket/ws/zzz-*"), "bitbucket/ws/*")
+	w.serve(t, nil, wsProjects[1:], 0)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "matched nothing: bitbucket/ws/zzz-*") {
+		t.Errorf("the exclusion that matched nothing is not named:\n%s", out)
+	}
+}
+
+func TestReposAddBulkDoesNotRefuseAProjectWithNoAdmittedRepository(t *testing.T) {
+	w := newBulkWorldOver(t, withExclude("bitbucket/ws/@ARC/*"), "bitbucket/ws/app-*")
+	projects := append([]creds.PersonCheckBitbucketProject{{Key: "ARC", UUID: "{00000000-0000-0000-0000-00000000000a}"}}, wsProjects[1:]...)
+	w.serve(t, nil, projects, 2)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil {
+		t.Fatalf("a project with no admitted repository was refused: %v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(readFileString(t, w.cfg), "{00000000-0000-0000-0000-00000000000a}") {
+		t.Errorf("the resolved project's UUID was not recorded:\n%s", readFileString(t, w.cfg))
+	}
+}
+
+func TestReposAddBulkRefusesAWildcardWorkspace(t *testing.T) {
+	for _, arg := range []string{"bitbucket/*/*", "*/ws/*"} {
+		t.Run(arg, func(t *testing.T) {
+			w := newBulkWorld(t, "bitbucket/ws/*")
+			refuseService(t)
+			_, _, err := w.bulk(t, arg)
+			if err == nil || !strings.Contains(err.Error(), "bitbucket/<ws>/*") {
+				t.Fatalf("err = %v, want the refusal naming bitbucket/<ws>/*", err)
+			}
+			if len(err.Error()) > 140 {
+				t.Errorf("the refusal is %d characters: %v", len(err.Error()), err)
+			}
+		})
+	}
+}
+
+func TestReposAddBulkIgnoresAnExclusionForAnotherWorkspace(t *testing.T) {
+	w := newBulkWorldOver(t, withExclude("bitbucket/other/@ARC/*", "bitbucket/other/*"), "bitbucket/ws/*")
+	w.serve(t, nil, wsProjects[1:], 0)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil {
+		t.Fatalf("an exclusion for another workspace refused the run: %v\n%s\n%s", err, out, errOut)
+	}
+	if strings.Contains(out, "bitbucket/other") {
+		t.Errorf("an exclusion for another workspace was judged:\n%s", out)
+	}
+}
+
+func TestReposAddBulkSkipsNoFugaroYAMLWithoutAStarter(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/repo-b", "github/owner/repo-c")
+	w.noYAML["github/owner/repo-c"] = true
+	out, errOut, err := w.bulk(t, "github/owner/repo-b", "github/owner/repo-c")
+	if err != nil {
+		t.Fatalf("one skipped repository stopped the batch: %v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "github/owner/repo-c: skipped: no fugaro.yaml") || strings.Contains(out, "pull request") {
+		t.Errorf("the repository with no fugaro.yaml is not skipped without a starter:\n%s", out)
+	}
+	if !strings.Contains(out, "github/owner/repo-b: done: enrolled") {
+		t.Errorf("the other repository was not enrolled:\n%s", out)
+	}
+	// Nothing enrolled and a line skipped: the exit is non-zero.
+	w2 := newBulkWorld(t, "github/owner/repo-c", "github/owner/repo-e")
+	w2.noYAML["github/owner/repo-c"], w2.noYAML["github/owner/repo-e"] = true, true
+	if out, _, err := w2.bulk(t, "github/owner/repo-c", "github/owner/repo-e"); err == nil {
+		t.Errorf("a batch that enrolled nothing exited 0:\n%s", out)
+	}
+}
+
+func TestReposAddBulkSkipsOwnRoot(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/repo-b", "bitbucket/ws/app-one")
+	w.db.Set(projectpolicy.PathShared()+"/profiles/standard-bitbucket", nil)
+	out, errOut, err := w.bulk(t, "github/owner/repo-b", "bitbucket/ws/app-one")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "bitbucket/ws/app-one: skipped: keeps its own root") || !strings.Contains(out, "from its checkout") {
+		t.Errorf("the own-root repository is not skipped with its fix:\n%s", out)
+	}
+	if w.openedOf("bitbucket/ws/app-one") != 0 {
+		t.Error("an own-root repository was read")
+	}
+}
+
+func TestReposAddBulkNeverReadsAnExcludedRepository(t *testing.T) {
+	w := newBulkWorldOver(t, withExclude("bitbucket/ws/@ARCHIVE/*"), "bitbucket/ws/*")
+	w.serve(t, nil, wsProjects, 0)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	for _, n := range []string{"bitbucket/ws/old-one", "bitbucket/ws/old-two"} {
+		if w.openedOf(n) != 0 {
+			t.Errorf("the excluded %s was read", n)
+		}
+		if strings.Contains(out, n+":") {
+			t.Errorf("the excluded %s got a line of its own:\n%s", n, out)
+		}
+	}
+	if !strings.Contains(out, "excluded 2 listed repositories") {
+		t.Errorf("no summary line for the excluded repositories:\n%s", out)
+	}
+	if !strings.Contains(readFileString(t, w.cfg), "{00000000-0000-0000-0000-000000000003}") {
+		t.Errorf("the excluded project's UUID was not recorded")
+	}
+}
+
+func TestReposAddBulkEnrolsAnExactlyNamedExcludedRepository(t *testing.T) {
+	w := newBulkWorldOver(t, withExclude("bitbucket/ws/@ARCHIVE/*"), "bitbucket/ws/*")
+	w.serve(t, nil, wsProjects, 0)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*", "bitbucket/ws/old-one")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "bitbucket/ws/old-one: done: enrolled") || w.openedOf("bitbucket/ws/old-two") != 0 {
+		t.Errorf("the exactly named repository was not enrolled, or its excluded neighbour was read:\n%s", out)
+	}
+}
+
+func TestReposAddBulkRefusesAnUnknownExcludeKey(t *testing.T) {
+	w := newBulkWorldOver(t, withExclude("bitbucket/ws/@NOPE/*"), "bitbucket/ws/*")
+	w.serve(t, nil, wsProjects, 0)
+	before := readFileString(t, w.cfg)
+	_, _, err := w.bulk(t, "bitbucket/ws/*")
+	if err == nil || !strings.Contains(err.Error(), "bitbucket/ws/@NOPE/*") || !strings.Contains(err.Error(), "empty project") {
+		t.Fatalf("err = %v, want the refusal naming the entry and the empty-project case", err)
+	}
+	if len(err.Error()) > 140 {
+		t.Errorf("the refusal is %d characters: %v", len(err.Error()), err)
+	}
+	if len(w.opened) != 0 || readFileString(t, w.cfg) != before {
+		t.Errorf("the refused run read %v or wrote the config", w.opened)
+	}
+}
+
+func TestReposAddBulkAllowListOnlyTakesOneArgument(t *testing.T) {
+	w := newBulkWorld(t)
+	_, _, err := w.bulk(t, "github/owner/repo-b", "github/owner/repo-c", "--allow-list-only")
+	if err == nil || !strings.Contains(err.Error(), "--allow-list-only") {
+		t.Fatalf("err = %v, want --allow-list-only refused over two arguments", err)
+	}
+	if _, _, err := w.bulk(t, "github/owner/repo-b", "*"); err == nil || !strings.Contains(err.Error(), "--allow-list-only") {
+		t.Fatalf("err = %v, want * refused in a batch", err)
+	}
+}
+
+// bulkPersonVerifier admits every caller of the person routes as one person.
+type bulkPersonVerifier struct{ buildRouteVerifier }
+
+func (*bulkPersonVerifier) VerifyPersonCaller(context.Context, string) (string, error) {
+	return "owner@example.com", nil
+}
+
+// bulkBitbucketPolicy is the published node the service lists against.
+type bulkBitbucketPolicy struct{ p *projectpolicy.Policy }
+
+func (b bulkBitbucketPolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) {
+	return b.p, true, nil
+}
+
+func TestReposAddBulkBitbucketEndToEnd(t *testing.T) {
+	w := newBulkWorldOver(t, withExclude("bitbucket/ws/@ARCHIVE/*"), "bitbucket/ws/*")
+	repo := func(slug, key, uuid string) string {
+		return `{"slug":"` + slug + `","full_name":"ws/` + slug + `","project":{"key":"` + key + `","uuid":"` + uuid + `"}}`
+	}
+	site := newBitbucketSite(t, map[string]bitbucketReply{"GET /2.0/repositories/ws": {status: 200, body: `{"values":[` +
+		repo("app-one", "ONE", "{00000000-0000-0000-0000-000000000001}") + "," +
+		repo("app-two", "TWO", "{00000000-0000-0000-0000-000000000002}") + "," +
+		repo("old-one", "ARCHIVE", "{00000000-0000-0000-0000-000000000003}") + "," +
+		repo("old-two", "ARCHIVE", "{00000000-0000-0000-0000-000000000003}") + `]}`}})
+	base, err := url.Parse(site.srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := gcpfake.NewRTDB(t)
+	client, err := rtdb.New(db.URL, rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := config.BitbucketTokenKey("ws")
+	value := "fake-" + t.Name() + "-not-a-real-credential"
+	audit := &buildRouteLog{}
+	srv, err := credsvc.NewServer(credsvc.Config{
+		Auth:    &bulkPersonVerifier{},
+		Bundles: &credsvc.BundleLoader{Source: buildRouteBundle{doc: []byte(key + ": " + value + "\n")}},
+		Policy: bulkBitbucketPolicy{p: &projectpolicy.Policy{
+			AllowRepos: []string{"bitbucket/ws/*"},
+			BitbucketTokens: &projectpolicy.BitbucketTokens{Entries: []projectpolicy.BitbucketTokenNode{
+				{Name: key, Type: "workspace", Coverage: []string{"bitbucket/ws/*"}},
+			}},
+		}},
+		State:    &creds.RTDBStore{DB: client},
+		Kills:    buildRouteKills{},
+		Client:   &http.Client{Transport: &bitbucketTransport{base: base, site: site}},
+		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		DB:       client,
+		Probes:   client,
+		Slips:    &creds.RTDBStore{DB: client},
+		AuditLog: slog.NewJSONHandler(audit, nil),
+	})
+	if err != nil {
+		t.Fatalf("building the credentials service: %v", err)
+	}
+	service := httptest.NewServer(srv)
+	t.Cleanup(service.Close)
+	was := appPersonCheck
+	appPersonCheck = func(*localcfg.Config) (*creds.ServicePersonCheck, error) {
+		return &creds.ServicePersonCheck{URL: service.URL, HTTP: service.Client(), IDToken: func(context.Context) (string, error) { return "person-token", nil }}, nil
+	}
+	t.Cleanup(func() { appPersonCheck = was })
+
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	for _, n := range []string{"bitbucket/ws/app-one", "bitbucket/ws/app-two"} {
+		if !strings.Contains(out, n+": done: enrolled") {
+			t.Errorf("no done line for %s:\n%s", n, out)
+		}
+	}
+	for _, n := range []string{"bitbucket/ws/old-one", "bitbucket/ws/old-two"} {
+		if w.openedOf(n) != 0 {
+			t.Errorf("%s in ARCHIVE was read", n)
+		}
+	}
+	local := readFileString(t, w.cfg)
+	if !strings.Contains(local, "{00000000-0000-0000-0000-000000000003}") || !strings.Contains(local, "ws/app-one:") {
+		t.Errorf("the batch did not record ARCHIVE's UUID or the entries:\n%s", local)
+	}
+	if p := site.paths(); len(p) != 1 || p[0] != "api.bitbucket.org /2.0/repositories/ws" {
+		t.Errorf("the service asked Bitbucket %v, want the one listing", p)
+	}
+	if strings.Contains(out+errOut, value) || strings.Contains(audit.text(), value) {
+		t.Error("the token's value reached the output or the audit log")
+	}
+}

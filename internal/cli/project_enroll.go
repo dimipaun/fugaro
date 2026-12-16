@@ -131,7 +131,7 @@ func newProjectReposLsCmd() *cobra.Command {
 func newProjectReposAddCmd() *cobra.Command {
 	var o projectReposOptions
 	cmd := &cobra.Command{
-		Use:   "add <provider/owner/name | owner/name>",
+		Use:   "add <provider/owner/name | owner/name | pattern>...",
 		Short: "Enroll a repository: one confirmation for the whole enrolment",
 		Long: "Enrol a repository in the project, behind one confirmation. The command\n" +
 			"reads what it can and never guesses one: the provider from this machine's\n" +
@@ -181,15 +181,30 @@ func newProjectReposAddCmd() *cobra.Command {
 			"\n" +
 			"--allow-list-only writes the published allow-list entry and nothing else,\n" +
 			"as this command did before the enrolment converged: it is what * needs, and\n" +
-			"it is the whole of what a pattern such as owner/* can want.\n" +
+			"it is how a pattern such as owner/* is admitted.\n" +
 			"\n" +
 			"--no-apply writes the enrolment and stops there: the publish of the node\n" +
 			"and the deploy of the repository's own root are saved in this machine's\n" +
-			"record, and `fugaro apply` runs them later.",
-		Args: cobra.ExactArgs(1),
+			"record, and `fugaro apply` runs them later.\n" +
+			"\n" +
+			"Several names, or a pattern such as bitbucket/<ws>/* or github/<owner>/*,\n" +
+			"enrol in one batch: a pattern is listed through the credentials service,\n" +
+			"exclude_repos drops what it lists before anything is read, and each\n" +
+			"repository is read from its remote. One plan, one confirmation, one write\n" +
+			"and one publish cover the batch, and the allow-list is never widened: a\n" +
+			"repository it does not admit is skipped. Each repository gets one line:\n" +
+			"enrolled, already enrolled, skipped with its fix, or unread. A batch is\n" +
+			"refused in a coding agent's session.",
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if o.allowListOnly {
+				if len(args) != 1 {
+					return userErr("--allow-list-only takes exactly one repository or pattern")
+				}
 				return runProjectReposEdit(cmd, &o, args[0], false)
+			}
+			if isBulkEnrol(args) {
+				return runProjectReposEnrollBulk(cmd, &o, args)
 			}
 			return runProjectReposEnroll(cmd, &o, args[0])
 		},
