@@ -4920,6 +4920,9 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if err := r.keepVoiceHop(wd, prior, havePrior); err != nil {
 		return outs, false, err
 	}
+	if err := r.keepOrchestrator(ctx, wd, t, lc); err != nil {
+		return outs, false, err
+	}
 	if err := checkInstallationName(r.o.name, lc.Name, prior, havePrior); err != nil {
 		return outs, false, err
 	}
@@ -5207,6 +5210,48 @@ func (r *initRun) keepVoiceHop(wd *infra.Workdir, prior infra.InstallationOutput
 	})
 	if err != nil {
 		return userErr("setting the voice hop in the installation's %s: %v", infra.VarsFile, err)
+	}
+	return wd.WriteVars(next)
+}
+
+// keepOrchestrator is keepVoiceHop for the resident orchestrator: its block is
+// written once and carried from the workdir, so a machine with no tfvars (a new
+// one, or a wiped state directory) plans the account, the service, the pairing
+// key and the mailbox key away, which prevent_destroy then fails as a Terraform
+// stack. The state's resources say the installation holds one, and the block is
+// composed from the same facts the stage that first wrote it used.
+func (r *initRun) keepOrchestrator(ctx context.Context, wd *infra.Workdir, t *tf.TF, lc *localcfg.Config) error {
+	// The state's resources and not an output: the root does not forward the
+	// module's orchestrator output, so no installation's state carries it.
+	st, err := t.ShowState(ctx)
+	if err != nil || !slices.ContainsFunc(st.Addresses(), func(a string) bool {
+		return strings.HasPrefix(a, "module.installation.google_service_account.orchestrator[")
+	}) {
+		return nil
+	}
+	doc, err := wd.Vars()
+	if err != nil {
+		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	if held, err := infra.OrchestratorRecorded(doc); err != nil {
+		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	} else if held {
+		return nil
+	}
+	image, ok, err := infra.CredentialsServiceImageOf(doc)
+	if err != nil {
+		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	var spec infra.OrchestratorSpec
+	if ok {
+		spec, err = infra.Orchestrator(lc, image)
+	}
+	if !ok || err != nil {
+		return userErr("the installation holds a resident orchestrator and this machine's tfvars carry no block for it, so the plan would delete it: fix the credentials service's image or the budget backend in the local config, and run fugaro update again")
+	}
+	next, err := infra.SetOrchestrator(doc, spec)
+	if err != nil {
+		return userErr("setting the resident orchestrator in the installation's %s: %v", infra.VarsFile, err)
 	}
 	return wd.WriteVars(next)
 }

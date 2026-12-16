@@ -401,3 +401,33 @@ func fakeRunsBucket(t *testing.T) {
 	openRecordBucket = openFakeRecords
 	t.Cleanup(func() { openRecordBucket = prev })
 }
+
+// TestUpdateWithAnUnresolvableImageNeverPlansTheDeployedServiceAway: this
+// machine's config records the service it deployed and the intake, its workdir
+// holds no tfvars, and cosign is missing. The run used to print "not deployed"
+// and plan the service away (prevent_destroy then failed the apply); it now
+// stops before any plan.
+func TestUpdateWithAnUnresolvableImageNeverPlansTheDeployedServiceAway(t *testing.T) {
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", append(
+		installationCredentialsPlan("create", r.credentialsRef()),
+		installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)...)
+	credentialsOutputs(t, r)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
+		lc.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
+	})
+	r.resolveErr = errors.New("verifying the signature of ghcr.io/x/fugaro-credentials: cosign is not installed: install cosign to verify the credentials service's image")
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err == nil {
+		t.Fatalf("the update went on with no block for a deployed service:\n%s", s)
+	}
+	if !strings.Contains(s+err.Error(), "brew install cosign") {
+		t.Errorf("the refusal does not name the cause and the fix:\n%s", s)
+	}
+	if _, ok := r.tfvars(t)["credentials_service"]; ok {
+		t.Errorf("tfvars carry a credentials service the run could not resolve")
+	}
+}
