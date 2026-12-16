@@ -99,7 +99,9 @@
     "prediction": true,
     "paths": [
      "internal/cmdlog/cmdlog.go",
-     "internal/cmdlog/cmdlog_test.go"
+     "internal/cmdlog/cmdlog_test.go",
+     "internal/cli/troubleshoot.go",
+     "internal/cli/troubleshoot_test.go"
     ]
    }
   },

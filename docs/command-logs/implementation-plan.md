@@ -2,7 +2,7 @@
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). Nothing is implemented. **No task is approved**: each needs the owner's explicit go.
 
-Shaped by D4320 (every command logs, except a closed no-log set), D4321 (`--json` and console polls too), D4322 (the no-log set), D4327 as amended after review (a run that reaches its own reporter log keeps that log alone), and the resolutions D4323–D4326.
+Shaped by D4320 (every command logs, except a closed no-log set), D4321 (`--json` and console polls too), D4322 (the no-log set), D4327 as amended after review and confirmed (a run that reaches its own reporter log keeps that log alone), D4328 (a bare `troubleshoot` skips console reads), and the resolutions D4323–D4326.
 
 ## Conventions
 
@@ -84,11 +84,11 @@ Every new file in `internal/cli` is named `report_*.go`, so `docs/test-labels/ma
 - Reviewer tier: opus with a mandatory independent review (a new file that receives every command's output; a mutation check on the no-log gate and the reporter's discard).
 
 ### T5: `cmdlog` reads the exit line
-- Acceptance: `cmdlog.Latest(getenv, true)` counts a log whose last line is a non-zero `# exit N` as failed, beside the reporter's closing lines; a log ending `# exit 0` is not failed. Following `cmdlog`'s own pattern, the rule is spelled in `cmdlog` and held to the writer by a round-trip test through `report.ExitLine`.
-- Files: `internal/cmdlog/cmdlog.go`, `internal/cmdlog/cmdlog_test.go`.
+- Acceptance: `cmdlog.Latest(getenv, true, skip)` counts a log whose last line is a non-zero `# exit N` as failed, beside the reporter's closing lines; a log ending `# exit 0` is not failed; a log whose command `skip` names is passed over. `troubleshoot` with no ID passes a `skip` built from `consoleReadPaths` (D4328); `troubleshoot <id>` is unchanged. Following `cmdlog`'s own pattern, the rule is spelled in `cmdlog` and held to the writer by a round-trip test through `report.ExitLine`.
+- Files: `internal/cmdlog/cmdlog.go`, `internal/cmdlog/cmdlog_test.go`, `internal/cli/troubleshoot.go`, `internal/cli/troubleshoot_test.go`.
 - Interfaces: consumes C1 (in its test).
-- Tests: `TestLatestTakesANonZeroExitLine`, `TestLatestSkipsExitZero`, `TestExitLineRuleMatchesTheWriter`, plus `TestLatestReadsTheWritersClosingLine`.
-- Command: `go test ./internal/cmdlog/ -run 'TestLatest|TestExitLineRuleMatchesTheWriter' -count=1`
+- Tests: `TestLatestTakesANonZeroExitLine`, `TestLatestSkipsExitZero`, `TestLatestPassesOverSkippedCommands`, `TestExitLineRuleMatchesTheWriter`, `TestBareTroubleshootSkipsAFailedConsoleRead`, plus `TestLatestReadsTheWritersClosingLine`.
+- Command: `go test ./internal/cmdlog/ -run 'TestLatest|TestExitLineRuleMatchesTheWriter' -count=1 && go test ./internal/cli/ -run 'TestBareTroubleshootSkipsAFailedConsoleRead|TestTroubleshoot' -count=1`
 - Red step: `TestLatestTakesANonZeroExitLine` fails while only `Failed in`/`Left for you in` count.
 - Depends on: C1 (the line's format). Not on T3: it reads a file the test writes with C1's function.
 - Commit: `cmdlog: a non-zero exit line is a failed run`
@@ -167,7 +167,6 @@ No level holds two writers of one file.
 - One log for reporter commands too, with the header and `# exit` line (D4327): a later task, after this plan.
 - A size cap per log: retention bounds the count, and the two unbounded streams (`runs ls --watch`, `logs --follow`) are in the no-log set (F22).
 - An exit line after a panic or a second signal (F21): such a log stays "not known to have failed", as today.
-- Skipping console polls in `troubleshoot`'s choice (O1).
 - Threading the command's writer to `mirrorPublished` in `projectcfg_publish.go` and to `openWorkspaceOwner` in `workspace_wiring.go` (F18): two lines missing from the log, not worth the plumbing now.
 - Masking home paths in the header before `troubleshoot` hands a log to a model (F26).
 - Handing `verify`'s children the raw terminal (F17): they never had one.

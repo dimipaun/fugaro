@@ -127,7 +127,7 @@ As of 2026-12-16 (US Eastern), read from `main` at `1d4ed70f65`.
 
 | Spec | State |
 | --- | --- |
-| command-logs | reconciled and planned 2026-12-15 (#5706): every command writes a local log, reads and `--json` included, except a closed no-log set; a run that reaches its own reporter log keeps that log alone; 10 tasks, none approved; decisions D4320–D4327; docs/command-logs |
+| command-logs | reconciled and planned 2026-12-15 (#5706): every command writes a local log, reads and `--json` included, except a closed no-log set; a run that reaches its own reporter log keeps that log alone; 10 tasks, none approved; decisions D4320–D4328; docs/command-logs |
 | cross-repo-context | reconciled and planned 2026-12-15 (#5648): all 15 tasks approved by the owner, none launched; D4250–D4258 answered; owner Check 1250; docs/cross-repo-context |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
