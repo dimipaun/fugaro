@@ -4951,7 +4951,7 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if err := r.keepVoiceHop(wd, prior, havePrior); err != nil {
 		return outs, false, err
 	}
-	if err := r.keepOrchestrator(ctx, wd, t, lc); err != nil {
+	if err := r.keepStateHeldBlocks(ctx, wd, t, lc); err != nil {
 		return outs, false, err
 	}
 	if err := checkInstallationName(r.o.name, lc.Name, prior, havePrior); err != nil {
@@ -5245,46 +5245,67 @@ func (r *initRun) keepVoiceHop(wd *infra.Workdir, prior infra.InstallationOutput
 	return wd.WriteVars(next)
 }
 
-// keepOrchestrator is keepVoiceHop for the resident orchestrator: its block is
-// written once and carried from the workdir, so a machine with no tfvars (a new
-// one, or a wiped state directory) plans the account, the service, the pairing
-// key and the mailbox key away, which prevent_destroy then fails as a Terraform
-// stack. The state's resources say the installation holds one, and the block is
-// composed from the same facts the stage that first wrote it used.
-func (r *initRun) keepOrchestrator(ctx context.Context, wd *infra.Workdir, t *tf.TF, lc *localcfg.Config) error {
-	// The state's resources and not an output: the root does not forward the
-	// module's orchestrator output, so no installation's state carries it.
+// keepStateHeldBlocks is keepVoiceHop for what only the state still knows after
+// a machine loses its tfvars (a new one, or a wiped state directory): the
+// resident orchestrator's block, written once and carried from the workdir, and
+// the mobile service's switch, which no run writes at all. Without them the plan
+// deletes the account, the service, the pairing key and the mailbox key, which
+// prevent_destroy then fails as a Terraform stack. The state's resources and not
+// the outputs say what the installation holds: the root forwards neither
+// module output.
+func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t *tf.TF, lc *localcfg.Config) error {
 	st, err := t.ShowState(ctx)
-	if err != nil || !slices.ContainsFunc(st.Addresses(), func(a string) bool {
-		return strings.HasPrefix(a, "module.installation.google_service_account.orchestrator[")
-	}) {
+	if err != nil {
+		return nil
+	}
+	holds := func(prefix string) bool {
+		return slices.ContainsFunc(st.Addresses(), func(a string) bool { return strings.HasPrefix(a, "module.installation."+prefix+"[") })
+	}
+	orchestrator, mobile := holds("google_service_account.orchestrator"), holds("google_service_account.mobile")
+	if !orchestrator && !mobile {
 		return nil
 	}
 	doc, err := wd.Vars()
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
-	if held, err := infra.OrchestratorRecorded(doc); err != nil {
-		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
-	} else if held {
-		return nil
-	}
 	image, ok, err := infra.CredentialsServiceImageOf(doc)
 	if err != nil {
 		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 	}
-	var spec infra.OrchestratorSpec
-	if ok {
-		spec, err = infra.Orchestrator(lc, image)
+	if orchestrator {
+		held, err := infra.OrchestratorRecorded(doc)
+		if err != nil {
+			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+		}
+		if !held {
+			var spec infra.OrchestratorSpec
+			if ok {
+				spec, err = infra.Orchestrator(lc, image)
+			}
+			if !ok || err != nil {
+				return userErr("the installation holds a resident orchestrator and this machine's tfvars carry no block for it, so the plan would delete it: fix the credentials service's image or the budget backend in the local config, and run fugaro update again")
+			}
+			if doc, err = infra.SetOrchestrator(doc, spec); err != nil {
+				return userErr("setting the resident orchestrator in the installation's %s: %v", infra.VarsFile, err)
+			}
+		}
 	}
-	if !ok || err != nil {
-		return userErr("the installation holds a resident orchestrator and this machine's tfvars carry no block for it, so the plan would delete it: fix the credentials service's image or the budget backend in the local config, and run fugaro update again")
+	if mobile {
+		on, err := infra.MobileServiceOn(doc)
+		if err != nil {
+			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+		}
+		if !on {
+			if !ok {
+				return userErr("the installation holds the mobile service and this machine's tfvars carry no credentials service for it, so the plan would delete it: fix the cause above and run fugaro update again")
+			}
+			if doc, err = infra.SetMobileServiceOn(doc); err != nil {
+				return userErr("setting the mobile service in the installation's %s: %v", infra.VarsFile, err)
+			}
+		}
 	}
-	next, err := infra.SetOrchestrator(doc, spec)
-	if err != nil {
-		return userErr("setting the resident orchestrator in the installation's %s: %v", infra.VarsFile, err)
-	}
-	return wd.WriteVars(next)
+	return wd.WriteVars(doc)
 }
 
 // runsBucketViewers offers to remove project Viewers' read access to the

@@ -3080,3 +3080,23 @@ func sortedJSON(v any) ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
+
+// MobileServiceKey is the variable no run writes: the mobile service is a
+// hand opt-in, so the state is the only record a lost tfvars leaves of it.
+const MobileServiceKey = "enable_mobile_service"
+
+// MobileServiceOn reports whether vars switch the mobile service on.
+func MobileServiceOn(vars []byte) (bool, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return false, err
+	}
+	on, _ := doc[MobileServiceKey].(bool)
+	return on, nil
+}
+
+// SetMobileServiceOn returns vars with the mobile service switched on, and
+// every other entry byte-for-byte what it was.
+func SetMobileServiceOn(vars []byte) ([]byte, error) {
+	return setVarsKey(vars, MobileServiceKey, json.RawMessage("true"))
+}

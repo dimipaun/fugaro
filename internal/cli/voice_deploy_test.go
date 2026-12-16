@@ -755,3 +755,33 @@ func TestUpdateKeepsTheOrchestratorOnAMachineWithNoTfvars(t *testing.T) {
 		}
 	}
 }
+
+// TestUpdateKeepsTheMobileServiceOnAMachineWithNoTfvars: no run writes
+// enable_mobile_service, so a machine with no tfvars would plan the mobile
+// service away. The state's resources say it exists.
+func TestUpdateKeepsTheMobileServiceOnAMachineWithNoTfvars(t *testing.T) {
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.script["show -json"] = map[string]any{"stdout": `{"format_version":"1.0","values":{"root_module":{"child_modules":[{"address":"module.installation","resources":[{"address":"module.installation.google_service_account.mobile[0]"}]}]}}}`}
+	r.save(t)
+	applies := r.captureApplies(t)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("one fugaro update from a machine holding no document failed: %v\n%s", err, s)
+	}
+	ran := capturedApplies(t, applies, "installation")
+	if len(ran) == 0 {
+		t.Fatalf("no apply of the installation root:\n%s", s)
+	}
+	for i, doc := range ran {
+		if on, _ := doc["enable_mobile_service"].(bool); !on {
+			t.Fatalf("apply %d ran without enable_mobile_service on an installation whose state holds the mobile service:\n%v", i+1, doc)
+		}
+	}
+}
