@@ -1,0 +1,3 @@
+# gh calls scripts/live-checks/check-1300-build-shards.sh makes. See lib/strict.sh.
+cmd	pr view
+flag	--json
