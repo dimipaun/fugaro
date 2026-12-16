@@ -9,6 +9,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -82,12 +83,19 @@ func TestPromptBuildShards(t *testing.T) {
 }
 
 // TestBuildRecordNeverReady: a passing build record is never the verified test
-// readiness asks for (D4330).
+// readiness asks for (D4330); the same record as a test is, so the check bites.
 func TestBuildRecordNeverReady(t *testing.T) {
 	const sha = "abcdef1234567890abcdef1234567890abcdef12"
-	build := verify.Record{N: 1, Kind: verify.KindBuild, HeadSHA: sha, CleanTree: true, Passed: true}
-	d := runner.Decide([]verify.Record{build}, sha, nil, runner.FindingsPolicy{}, nil, runner.HandBack{}, false, false)
-	if d.Ready {
-		t.Fatalf("a build record alone made the run ready: %+v", d)
+	ship := &runstore.ReviewSummary{Round: 1, Verdict: "ship"}
+	rec := verify.Record{N: 1, Kind: verify.KindTest, HeadSHA: sha, CleanTree: true, Passed: true}
+	decide := func() runner.Decision {
+		return runner.Decide([]verify.Record{rec}, sha, ship, runner.FindingsPolicy{}, nil, runner.HandBack{}, false, false)
+	}
+	if d := decide(); !d.Ready {
+		t.Fatalf("control: a passing test record is not ready: %+v", d)
+	}
+	rec.Kind = verify.KindBuild
+	if d := decide(); d.Ready {
+		t.Fatalf("a build record made the run ready: %+v", d)
 	}
 }

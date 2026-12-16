@@ -192,13 +192,13 @@ func shardRule(shards []config.Shard) string {
 }
 
 // buildShardRule names the workflow's build shards and the one way the agent
-// narrows `fugaro verify build`; the check gate builds them all.
+// narrows `fugaro verify build`.
 func buildShardRule(shards []config.Shard) string {
 	names := make([]string, len(shards))
 	for i, s := range shards {
 		names[i] = s.Name
 	}
-	return "This workflow's build runs as shards: " + strings.Join(names, ", ") + ". `fugaro verify build --shard <name>` narrows a build; the check gate builds them all."
+	return "This workflow's build runs as shards: " + strings.Join(names, ", ") + ". `fugaro verify build --shard <name>` narrows a build."
 }
 
 // SystemPrompt is appended to Claude Code's system prompt for implement and
