@@ -1,0 +1,311 @@
+{
+  "schema_version": 3,
+  "plan": "docs/build-shards/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "verify refuses an empty build",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/verify.go",
+          "internal/verify/build_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "the local smoke skips an absent build",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/image/selftest.go",
+          "internal/image/selftest_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "the prompt knows when there is no build",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/prompts.go",
+          "internal/runner/runner.go",
+          "internal/runner/prompts_build_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "schemas: build optional, and build shards",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "schemas/schemas_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "the status section's build line",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/prflow.go",
+          "internal/runner/report_build_shards_test.go",
+          "internal/cli/runs_show_shards_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "config: build is optional",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/validate.go",
+          "internal/config/commands_test.go",
+          "internal/config/resolve_test.go",
+          "internal/cli/validate.go",
+          "internal/cli/validate_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "config: build shards",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/shards.go",
+          "internal/config/commands.go",
+          "internal/config/config.go",
+          "internal/config/validate.go",
+          "internal/config/layer.go",
+          "internal/config/build_shards_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "verify: build shard selection",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/shards.go",
+          "internal/verify/verify.go",
+          "internal/verify/build_shards_test.go",
+          "internal/cli/verify.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "the runner hands build shards to verify",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/runner.go",
+          "internal/runner/prompts.go",
+          "internal/runner/build_shards_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "settings show a sharded build and never write one",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/settings_read.go",
+          "internal/cli/settings_set.go",
+          "internal/cli/settings_shards_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "the skills",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/discovery.md",
+          "plugin/skills/working/reference/launch.md",
+          "plugin/setup_skill_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T12",
+      "title": "docs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "README.md",
+          "docs/design/v1.md",
+          "docs/project-layer.md",
+          "docs/cache-shards/reconciliation.md"
+        ]
+      }
+    },
+    {
+      "id": "T13",
+      "title": "Check 1280, a sharded build live",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check-1280-build-shards.sh",
+          "scripts/live-checks/check-1280-build-shards_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T6",
+      "needs": "T1",
+      "reason": "kept: landing order (R1); the empty-build guard lands first"
+    },
+    {
+      "task": "T6",
+      "needs": "T2",
+      "reason": "kept: landing order (R1); the smoke's skip lands first"
+    },
+    {
+      "task": "T6",
+      "needs": "T3",
+      "reason": "kept: landing order (R1); the prompt's no-build rule lands first"
+    },
+    {
+      "task": "T7",
+      "needs": "T6",
+      "reason": "kept: one file, internal/config/validate.go"
+    },
+    {
+      "task": "T8",
+      "needs": "T1",
+      "reason": "kept: one file, internal/verify/verify.go"
+    },
+    {
+      "task": "T9",
+      "needs": "T3",
+      "reason": "kept: same files, prompts.go and runner.go"
+    },
+    {
+      "task": "T9",
+      "needs": "T7",
+      "reason": "kept: Commands.BuildShards; a contract has no file of its own (see plan)"
+    },
+    {
+      "task": "T9",
+      "needs": "T8",
+      "reason": "kept: Settings.BuildShards lives in verify.go, which T1 and T8 write"
+    },
+    {
+      "task": "T10",
+      "needs": "T7",
+      "reason": "kept: Commands.BuildShards; T10 is a leaf off the critical path"
+    },
+    {
+      "task": "T11",
+      "needs": "T6",
+      "reason": "kept: behaviour; the skill's example must validate without build"
+    },
+    {
+      "task": "T11",
+      "needs": "T7",
+      "reason": "kept: behaviour; the skill's build-shard example must validate"
+    },
+    {
+      "task": "T11",
+      "needs": "T8",
+      "reason": "kept: behaviour; plugin tests check --shard on build"
+    },
+    {
+      "task": "T12",
+      "needs": "T6",
+      "reason": "kept: behaviour it documents"
+    },
+    {
+      "task": "T12",
+      "needs": "T8",
+      "reason": "kept: behaviour it documents"
+    },
+    {
+      "task": "T13",
+      "needs": "T5",
+      "reason": "kept: behaviour; the script asserts the status line live"
+    },
+    {
+      "task": "T13",
+      "needs": "T6",
+      "reason": "kept: behaviour; the script runs a workflow with no build"
+    },
+    {
+      "task": "T13",
+      "needs": "T9",
+      "reason": "kept: behaviour; the script asserts the runner's build shards live"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
