@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"gocloud.dev/blob/memblob"
 
+	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // TestGateBlockScrubsFakeDelimiters: a forged delimiter embedded in an
@@ -44,5 +49,57 @@ func TestFailInfraRedactsReason(t *testing.T) {
 	}
 	if strings.Contains(r.rec.Reason, secret) {
 		t.Fatalf("failInfra left the secret unredacted in the published reason: %q", r.rec.Reason)
+	}
+}
+
+// gateBuildRun runs a one-step build gate over a repository whose only commit
+// is its own base, so no shard is selected by change; mem is what the runner
+// holds and the settings file holds a plain build.
+func gateBuildRun(t *testing.T, shard verify.Shard) (repo string, g gateResult) {
+	t.Helper()
+	repo, state := t.TempDir(), t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	head := exec.Command("git", "rev-parse", "HEAD")
+	head.Dir = repo
+	sha, err := head.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mem := verify.Settings{RepoDir: repo, Build: shard.Run[0], BuildShards: []verify.Shard{shard}, BaseSHA: strings.TrimSpace(string(sha))}
+	if err := verify.WriteSettings(state, verify.Settings{RepoDir: repo, Build: "touch ran-file"}); err != nil {
+		t.Fatal(err)
+	}
+	r := &run{d: Deps{StateDir: state, Log: slog.Default()}, verifySettings: &mem}
+	g, err = r.runGate(context.Background(), []recipe.Step{{Command: recipe.CheckBuild}})
+	if err != nil || !g.Clean {
+		t.Fatalf("gate = %+v, err %v", g, err)
+	}
+	return repo, g
+}
+
+// TestGateBuildRunsEveryShard: the check gate builds every build shard though
+// no changed path selects one (F17).
+func TestGateBuildRunsEveryShard(t *testing.T) {
+	repo, _ := gateBuildRun(t, verify.Shard{Name: "api", Run: []string{"touch ran-api"}, When: verify.ShardWhen{Changed: []string{"api/**"}}})
+	if _, err := os.Stat(filepath.Join(repo, "ran-api")); err != nil {
+		t.Error("the gate skipped a build shard no change selected")
+	}
+}
+
+// TestGateUsesMemorySettings: the gate builds from the settings bootstrap
+// resolved, never from the settings file an agent could have rewritten (F20).
+func TestGateUsesMemorySettings(t *testing.T) {
+	repo, _ := gateBuildRun(t, verify.Shard{Name: "api", Run: []string{"touch ran-mem"}})
+	if _, err := os.Stat(filepath.Join(repo, "ran-mem")); err != nil {
+		t.Error("the gate did not build from the runner's own settings")
+	}
+	if _, err := os.Stat(filepath.Join(repo, "ran-file")); err == nil {
+		t.Error("the gate built from the settings file")
 	}
 }

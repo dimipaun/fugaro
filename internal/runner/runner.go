@@ -4643,7 +4643,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// The workflow's shards, the frozen base and the launch's variables:
 		// what a sharded verify selects with, and what the final verify hands
 		// its command as FUGARO_VERIFY_BASE.
-		Shards: verifyShards(wf.Commands.Shards), BaseSHA: r.verifyBase(ctx, repo, baseBranch, baseHead),
+		Shards: verifyShards(wf.Commands.Shards), BuildShards: verifyShards(wf.Commands.BuildShards), BaseSHA: r.verifyBase(ctx, repo, baseBranch, baseHead),
 		ShardEnv: r.spec.ShardEnv,
 	}
 	if err := verify.WriteSettings(r.d.StateDir, settings); err != nil {
@@ -5193,6 +5193,7 @@ func (r *run) systemPromptData() PromptData {
 		LintConfigured:  strings.TrimSpace(r.wf.Commands.Lint) != "",
 		BuildConfigured: strings.TrimSpace(r.wf.Commands.Build) != "",
 		Shards:          r.wf.Commands.Shards,
+		BuildShards:     r.wf.Commands.BuildShards,
 		// The paths the project admits a binary at, and the cap it holds one
 		// to, are the run's resolved policy: a coder that has to add an asset
 		// is told where before it writes one (D992). An empty list leaves the
