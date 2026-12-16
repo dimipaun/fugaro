@@ -68,7 +68,7 @@ func newLazyFix(t *testing.T, e config.CacheEntry) *lazyFix {
 	b := memblob.OpenBucket(nil)
 	t.Cleanup(func() { b.Close() })
 	logs := &bytes.Buffer{}
-	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	now := time.Now()
 	f := &lazyFix{work: work, logs: logs}
 	f.r = &run{
 		d: Deps{WorkDir: work, Log: NewLogger(logs), Bucket: blobx.Wrap(b), Store: runstore.Open(b, "acme-app", "rid"),
