@@ -610,6 +610,36 @@ func TestPersonCheckBitbucketListHasItsOwnRate(t *testing.T) {
 	}
 }
 
+// A refusal before a token is chosen spends none of the listing's six.
+func TestPersonCheckBitbucketListRefusalsSpendNoRate(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps+`", "bitbucket/other-ws/*`, [2]string{"ws", ""})
+	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: bbWorkspaceRepos}
+	tok := s.personToken(testPersonAccount)
+	for i := 0; i <= personCheckProbesPerHour; i++ {
+		resp, body := s.personCheckCall(t, bbListReq("unnamed-ws"), tok)
+		proxyRefused(t, resp, body, StatusRequestRefused, ErrorRequestRefused, "allow_repos")
+		resp, body = s.personCheckCall(t, bbListReq("other-ws"), tok)
+		proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "fugaro creds set")
+	}
+	for i := 0; i < personCheckProbesPerHour; i++ {
+		resp, body := s.personCheckCall(t, bbListReq(testWorkspace), tok)
+		checkAnswer(t, resp, body)
+	}
+}
+
+// A repository token never lists a workspace, whatever coverage its record
+// states.
+func TestPersonCheckBitbucketListIgnoresARepositoryToken(t *testing.T) {
+	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"ws", ""})
+	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: bbWorkspaceRepos}
+	s.policy.shared.BitbucketTokens.Entries[0].Type = "repo"
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "fugaro creds set")
+	if n := len(f.calls()); n != 0 {
+		t.Errorf("a repository token listed the workspace (%d calls)", n)
+	}
+}
+
 func TestPersonCheckBitbucketListRefusesOtherCallerClasses(t *testing.T) {
 	s, f, values := bbListSvc(t, bbAdmitApps, [2]string{"ws", ""})
 	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: bbWorkspaceRepos}

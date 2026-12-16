@@ -344,9 +344,13 @@ func (s *Server) listBitbucketWorkspace(ctx context.Context, b *Bundle, shared *
 		if _, ok := held.Value(rec.Name); !ok || !slices.ContainsFunc(rec.Coverage, func(c string) bool { return projectpolicy.MatchRepo(c, whole) }) {
 			continue
 		}
-		if rec.Type == bbtokens.TypeProject {
+		// Only a workspace token lists a workspace whole (the legacy token is
+		// one once its coverage names a workspace, bitbucketRecords): any other
+		// type fails closed, whatever coverage its record states.
+		switch rec.Type {
+		case bbtokens.TypeProject:
 			project = append(project, rec)
-		} else {
+		case bbtokens.TypeWorkspace:
 			wide = append(wide, rec)
 		}
 	}
