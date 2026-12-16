@@ -67,6 +67,8 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/project_enroll_starter.go":    "the starter fugaro.yaml's pull request: the one kind the CLI opens it for itself, reading the installation's own token, because it has no CLI to lean on (a save's host reads the same one, workspace_state.go)",
 	"internal/cli/project_job.go":               "the forge a launch with no checkout reads the ref's fugaro.yaml at: the repository entry's own provider, so a Bitbucket repository is read through the service's Bitbucket read path and the Bitbucket API and names no App ID — that value is the GitHub read's own (spec.md §5 of docs/run-without-checkout)",
 	"internal/cli/reviewverify.go":              "reading a pull request's head per provider",
+	"internal/cli/context_ref.go":               "the kind a context repository is read on: the run's own, and the refs error of a Bitbucket repository, which the launcher holds no credential to read",
+	"internal/cli/run_allowlist.go":             "the launch refusal of a Bitbucket run that names context repositories",
 	"internal/cli/run.go":                       "the kind a launch resolves for the slug it runs on, refused for a read-only context repository the credentials service cannot fetch",
 	"internal/cli/update_git_copies.go":         "the per-repository job copies of a git credential the update names, which only a Bitbucket repository has (D3911)",
 	"internal/cli/update_retire_copies.go":      "the git credential containers the update retires once the bundle holds their value: the provider each repository's copy belongs to, picking the bundle key and the container (G21)",
