@@ -120,7 +120,7 @@ type LocalResult struct {
 // settings, and the base kind's critical tool presence, mise-tools and
 // mise cache directory checks.
 func localSelftestSpec(w config.Workflow, res *LocalResult) SelftestSpec {
-	return SelftestSpec{Base: config.BaseKind, RepoDir: "/work/repo", Commit: res.Commit, Origin: res.Origin, CheckInit: true, CheckHardening: true,
+	return SelftestSpec{SkipVerify: strings.TrimSpace(w.Commands.Build) == "", Base: config.BaseKind, RepoDir: "/work/repo", Commit: res.Commit, Origin: res.Origin, CheckInit: true, CheckHardening: true,
 		Tools: "critical", Mise: true, CheckMiseCache: true, Verify: verify.Settings{
 			RepoDir: "/work/repo", Build: w.Commands.Build, Test: w.Commands.Test, RerunFailed: w.Commands.RerunFailed,
 			Reports: w.Commands.Reports, TimeoutS: int(w.Timeouts.Verify.Seconds()),
@@ -231,6 +231,9 @@ func BuildLocal(ctx context.Context, o LocalOptions) (*LocalResult, error) {
 	// user option, since an image that fails it must not be pushed. The sudoers check runs here, and
 	// the setuid, setgid and file-capability scans run as root below.
 	spec := localSelftestSpec(w, res)
+	if spec.SkipVerify {
+		fmt.Fprintln(o.Log, "verify-build: skipped, no commands.build")
+	}
 	in, err := json.Marshal(spec)
 	if err != nil {
 		return res, err
