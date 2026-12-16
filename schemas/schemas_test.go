@@ -3969,7 +3969,7 @@ func TestProjectLayerSchemaCommandsLintFix(t *testing.T) {
 // TestSchemaCommandListsV2: at version 2 a workflow's six commands are lists of
 // non-empty lines (spec §1, R2), in a repository's fugaro.yaml and in a project
 // layer's profile alike — the two schemas carry the rule separately, so both are
-// judged. build and test need at least one item; an empty list clears lint, fix,
+// judged. test needs at least one item and build may be empty; an empty list clears lint, fix,
 // render and probe (D3954); a string is refused, and an item may span lines
 // (D3952).
 func TestSchemaCommandListsV2(t *testing.T) {
@@ -3987,7 +3987,7 @@ func TestSchemaCommandListsV2(t *testing.T) {
 			{"an item spanning lines", "commands:\n      build: [make]\n      test:\n        - |\n          set -e\n          make check", true},
 			{"an empty optional list clears", "commands: { build: [make], test: [make test], lint: [] }", true},
 			{"an empty fix list clears", "commands: { build: [make], test: [make test], lint: [make lint], fix: [] }", true},
-			{"an empty build list", "commands: { build: [], test: [make test] }", false},
+			{"an empty build list", "commands: { build: [], test: [make test] }", true},
 			{"an empty test list", "commands: { build: [make], test: [] }", false},
 			{"a string build", "commands: { build: make, test: [make test] }", false},
 			{"a string lint", "commands: { build: [make], test: [make test], lint: make lint }", false},
@@ -4017,7 +4017,7 @@ func TestSchemaCommandStringsV1(t *testing.T) {
 		}{
 			{"string commands", "commands: { build: make, test: make test, lint: make lint, fix: make fmt }", true},
 			{"a list build", "commands: { build: [make], test: make test }", false},
-			{"an empty string build", "commands: { build: '', test: make test }", false},
+			{"an empty string build", "commands: { build: '', test: make test }", true},
 		} {
 			err := sch.Validate(yamlInstance(t, []byte(s.head+c.commands+"\n")))
 			if (err == nil) != c.ok {
@@ -9122,6 +9122,52 @@ func TestProjectLayerSchemaProfileSecrets(t *testing.T) {
 		}
 		if schemaOK != c.ok {
 			t.Errorf("%s: the schema says ok=%v; want %v", c.name, schemaOK, c.ok)
+		}
+	}
+}
+
+func TestFugaroSchemaOptionalBuild(t *testing.T) {
+	sch := compile(t, "fugaro.schema.json")
+	for text, ok := range map[string]bool{
+		"version: 2\nproject: a\ngit: { provider: github }\nworkflows:\n  w: { commands: { test: [make test] } }\n": true,
+		"version: 1\nproject: a\ngit: { provider: github }\nworkflows:\n  w: { commands: { test: make test } }\n":   true,
+		"version: 2\nproject: a\ngit: { provider: github }\nworkflows:\n  w: { commands: { build: [make] } }\n":     false,
+	} {
+		if err := sch.Validate(yamlInstance(t, []byte(text))); (err == nil) != ok {
+			t.Errorf("%q: err = %v, want ok=%v", text, err, ok)
+		}
+	}
+}
+
+func buildShardCases(head string) map[string]bool {
+	return map[string]bool{
+		head + "{ build: [{ name: a, run: [make a], when: { changed: ['a/**'] } }], test: [make t] }":    true,
+		head + "{ build: [{ name: a, run: [make a], reports: ['r.xml'] }], test: [make t] }":             false,
+		head + "{ build: [{ name: a, run: [make a], rerun_failed: { command: [x] } }], test: [make t] }": false,
+		head + "{ build: [make, { name: a, run: [make a] }], test: [make t] }":                           false,
+		head + "{ build: [{ name: a }], test: [make t] }":                                                false,
+		head + "{ build: [{ name: a, run: [make a], when: { bogus: [x] } }], test: [make t] }":           false,
+		head + "{ build: [{ name: a, run: [make a], when: { changed: [] } }], test: [make t] }":          false,
+		head + "{ build: [{ name: '', run: [make a] }], test: [make t] }":                                false,
+		head + "{ build: [{ name: '" + strings.Repeat("a", 41) + "', run: [make a] }], test: [make t] }": false,
+		head + "{ build: [{ name: 'a b', run: [make a] }], test: [make t] }":                             false,
+	}
+}
+
+func TestFugaroSchemaBuildShards(t *testing.T) {
+	sch := compile(t, "fugaro.schema.json")
+	for text, ok := range buildShardCases("version: 2\nproject: a\ngit: { provider: github }\nworkflows:\n  w:\n    commands: ") {
+		if err := sch.Validate(yamlInstance(t, []byte(text+"\n"))); (err == nil) != ok {
+			t.Errorf("%q: err = %v, want ok=%v", text, err, ok)
+		}
+	}
+}
+
+func TestLayerSchemaBuildShards(t *testing.T) {
+	sch := compile(t, "project-layer.schema.json")
+	for text, ok := range buildShardCases("version: 2\nproject: a\ngcp_project: proj-1234\nprofiles:\n  p:\n    commands: ") {
+		if err := sch.Validate(yamlInstance(t, []byte(text+"\n"))); (err == nil) != ok {
+			t.Errorf("%q: err = %v, want ok=%v", text, err, ok)
 		}
 	}
 }
