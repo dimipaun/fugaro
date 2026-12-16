@@ -1316,6 +1316,10 @@ type Commands struct {
 	// yaml tag is "-"; json omits it when nil, keeping a config without
 	// shards hashing as it always has.
 	Shards []Shard `yaml:"-" json:"Shards,omitempty"`
+	// BuildShards is build written as a list of shards at version 2, set the
+	// same way as Shards; Build then holds every shard joined, so a reader
+	// that sees only Build never builds less.
+	BuildShards []Shard `yaml:"-" json:"BuildShards,omitempty"`
 	// items is the six commands as written before the join (Items): the list
 	// of lines at version 2. It is nil for a version-1 file and for a command
 	// written as a string, whose one item Items reads from the joined field.
