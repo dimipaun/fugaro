@@ -262,7 +262,10 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 			}
 			fixed = fixed || out.Changed
 		}
-		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: gateVerifyKind(s.Command), Fence: r.childFence(), Env: r.env, Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore})
+		// The gate checks the repository, not a change: every build shard runs,
+		// from the settings bootstrap resolved, not a file the agent could write.
+		kind := gateVerifyKind(s.Command)
+		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Settings: r.verifySettings, AllShards: kind == verify.KindBuild, Fence: r.childFence(), Env: r.env, Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore})
 		if err != nil {
 			return gateResult{}, err
 		}
