@@ -27,6 +27,7 @@ func TestAllShardsTest(t *testing.T) {
 	if err := os.Remove(failFile); err != nil {
 		t.Fatal(err)
 	}
+	commitFile(t, f, "later.txt") // the failing record now sits on an ancestor head
 	rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, AllShards: true, Pick: []string{"unit"}})
 	if !rec.Passed || rec.Scope != ScopeSince || len(rec.Retried) != 0 {
 		t.Fatalf("record = %+v", rec)
