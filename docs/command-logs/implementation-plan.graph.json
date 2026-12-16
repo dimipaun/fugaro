@@ -40,7 +40,7 @@
   },
   {
    "id": "T2",
-   "title": "the no-log set",
+   "title": "the no-log set and the own-log set",
    "run": null,
    "version": null,
    "tier": "small",
@@ -49,44 +49,47 @@
     "prediction": true,
     "paths": [
      "internal/cli/report_exempt.go",
-     "internal/cli/report_census_test.go"
+     "internal/cli/report_census_test.go",
+     "docs/test-labels/map.json"
     ]
    }
   },
   {
-   "id": "T3a",
-   "title": "every command that is not on the reporter writes a log",
+   "id": "T9",
+   "title": "warnings go through the command's writer",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/managed_require.go",
+     "internal/cli/managed_apply.go",
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/cloud.go",
+     "internal/cli/project.go",
+     "internal/cli/stderr_census_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "the root opens one log per invocation",
    "run": null,
    "version": null,
    "tier": "medium",
-   "size": 2.5,
+   "size": 3,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/cli/invocation_log.go",
      "internal/cli/invocation_log_test.go",
      "cmd/fugaro/main.go",
+     "internal/cli/root.go",
      "internal/cli/report_census_test.go",
      "internal/cli/report_json_test.go"
-    ]
-   }
-  },
-  {
-   "id": "T3b",
-   "title": "reporter commands join the root log",
-   "run": null,
-   "version": null,
-   "tier": "medium",
-   "size": 2,
-   "footprint": {
-    "prediction": true,
-    "paths": [
-     "internal/report/logsink.go",
-     "internal/cli/invocation_log.go",
-     "internal/cli/report_flags.go",
-     "internal/cli/accounts_add_login.go",
-     "internal/cli/report_run_test.go",
-     "internal/cli/family_report_test.go"
     ]
    }
   },
@@ -102,6 +105,22 @@
     "paths": [
      "internal/cmdlog/cmdlog.go",
      "internal/cmdlog/cmdlog_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T8",
+   "title": "children keep the terminal",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_add_login.go",
+     "internal/cli/verify.go",
+     "internal/cli/children_terminal_test.go"
     ]
    }
   },
@@ -149,7 +168,6 @@
      "internal/cli/docs_cli_output_test.go",
      "docs/cli-output-console-graph/reconciliation.md",
      "internal/report/logsink.go",
-     "internal/cli/report_flags.go",
      "plugin/skills/working/SKILL.md"
     ]
    }
@@ -157,33 +175,33 @@
  ],
  "edges": [
   {
-   "task": "T3a",
+   "task": "T3",
    "needs": "C1",
    "reason": "it calls the header and exit-line functions"
   },
   {
-   "task": "T3a",
+   "task": "T3",
    "needs": "T1",
    "reason": "it sets the tee as the root's writers"
   },
   {
-   "task": "T3a",
+   "task": "T3",
    "needs": "T2",
-   "reason": "it reads the no-log set, and both edit report_census_test.go"
-  },
-  {
-   "task": "T3b",
-   "needs": "T3a",
-   "reason": "it reuses the root sink T3a opens, and both edit invocation_log.go"
+   "reason": "it reads the three sets, and both edit report_census_test.go"
   },
   {
    "task": "T5",
    "needs": "C1",
-   "reason": "it parses the exit line C1 defines"
+   "reason": "its round-trip test calls report.ExitLine"
+  },
+  {
+   "task": "T8",
+   "needs": "T1",
+   "reason": "it calls outputFile"
   },
   {
    "task": "I1",
-   "needs": "T3a",
+   "needs": "T3",
    "reason": "it drives the real root that writes the log"
   },
   {
@@ -193,13 +211,13 @@
   },
   {
    "task": "T7",
-   "needs": "T3a",
-   "reason": "G7 reads the behaviour T3a ships"
+   "needs": "T3",
+   "reason": "G7 reads the behaviour T3 ships"
   },
   {
    "task": "T6",
-   "needs": "T3b",
-   "reason": "the documents describe what T3b ships, and both edit logsink.go and report_flags.go"
+   "needs": "T3",
+   "reason": "the documents describe what T3 ships"
   }
  ],
  "decoupling": [],
