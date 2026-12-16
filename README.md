@@ -143,7 +143,7 @@ workflows:
 
 `version: 2` makes each workflow command a list of lines, run in order and stopping at the first that fails; a single command is a one-item list, and an item may span lines. A repository moves to version 2 after `fugaro update` of this release; a version-1 file still reads.
 
-In version 2 `commands.test` may be a list of named shards, each run only when a changed path matches its `when.changed` or a variable from `fugaro run --env NAME=VALUE` matches its `when.env` (a shard with no `when` always runs), so a run mirrors a CI that tests per area:
+In version 2 `commands.test` may be a list of named shards, each run only when a changed path matches its `when.changed` or a variable from `fugaro run --env NAME=VALUE` matches its `when.env` (a shard with no `when` always runs), so a run mirrors a CI that tests per area. `commands.build` is optional: leave it out (or `[]`) when the repository has no build, or write it as shards the same way (`when.changed` matches the whole change; `when.env` selects without its value reaching the command). Build stays outside readiness. The check gate runs every build and test shard, also one behind `when.env`, which runs there without its variable and can turn the gate red when its command needs it. A cache entry's `shards` names test shards only:
 
 ```yaml
       test:
