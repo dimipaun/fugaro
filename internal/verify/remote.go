@@ -51,6 +51,9 @@ func Validate(o Options) error {
 	if err != nil {
 		return err
 	}
+	if err := validateBuild(o, s); err != nil {
+		return err
+	}
 	return validatePick(o, s)
 }
 
