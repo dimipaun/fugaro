@@ -260,6 +260,7 @@ var settingsGenericKeys = map[string]bool{
 	"layer.profiles.*.cache.*.paths":                 true,
 	"layer.profiles.*.cache.*.rollover":              true,
 	"layer.profiles.*.cache.*.warm":                  true,
+	"layer.profiles.*.cache.*.shards":                true,
 	"layer.profiles.*.resources.cpu":                 true,
 	"layer.profiles.*.resources.memory":              true,
 	"layer.profiles.*.timeouts.total":                true,
