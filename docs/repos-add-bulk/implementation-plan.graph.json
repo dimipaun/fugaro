@@ -1,0 +1,103 @@
+{
+ "schema_version": 3,
+ "plan": "docs/repos-add-bulk/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "Bitbucket's listing reports each repository's project",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/bitbucket/list.go",
+     "internal/gitprov/bitbucket/list_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "exclude_repos in the project file",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/localcfg/projectkeys.go",
+     "internal/localcfg/exclude.go",
+     "internal/localcfg/exclude_test.go",
+     "docs/gcp-setup.md",
+     "internal/settings/registry.go",
+     "internal/cli/writers_labels.go",
+     "internal/cli/writers_repos.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "the bitbucket-repositories person check, service and client",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/creds/personcheck.go",
+     "internal/creds/personcheck_bitbucket.go",
+     "internal/creds/personcheck_test.go",
+     "internal/credsvc/personcheck.go",
+     "internal/credsvc/personcheck_test.go",
+     "SECURITY.md",
+     "website/content/security.md",
+     ".claude/rules/credentials-service.md"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "repos add takes several names and patterns",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll.go",
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_bulk.go",
+     "internal/cli/project_enroll_bulk_test.go",
+     "website/content/cli-reference.md",
+     "plugin/skills/working/reference/repos.md",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T3",
+   "needs": "T1",
+   "reason": "it calls the listing function; T1 is smaller than a contract"
+  },
+  {
+   "task": "T4",
+   "needs": "T2",
+   "reason": "it calls two small functions, smaller than a contract"
+  },
+  {
+   "task": "T4",
+   "needs": "T3",
+   "reason": "a trial contract break read as no gain, so the edge stays"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
