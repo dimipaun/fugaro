@@ -3281,7 +3281,8 @@ func clearStateDir(stateDir string) error {
 
 // bashTimeoutSlack is added to timeouts.verify for the agent's Bash tool
 // timeout, so the tool never kills `fugaro verify` before verify's own
-// timeout does.
+// timeout does. The lazy restore's cap (restoreBound) is added too: a served
+// verify may spend it before the tests start.
 const bashTimeoutSlack = 2 * time.Minute
 
 // openCheckout opens the checkout the run works on at r.d.WorkDir: the tree it
@@ -4720,7 +4721,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// Claude Code's Bash tool defaults to a 2-minute timeout (10 minutes at
 	// most), which would kill a long `fugaro verify` long before
 	// timeouts.verify does.
-	bashMS := strconv.FormatInt((wf.Timeouts.Verify.Duration + bashTimeoutSlack).Milliseconds(), 10)
+	bashMS := strconv.FormatInt((wf.Timeouts.Verify.Duration + bashTimeoutSlack + restoreBound(wf.Timeouts.Total.Duration)).Milliseconds(), 10)
 	set := map[string]string{
 		"FUGARO_STATE_DIR":        r.d.StateDir,
 		"BASH_DEFAULT_TIMEOUT_MS": bashMS,
