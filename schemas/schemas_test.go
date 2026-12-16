@@ -9146,6 +9146,11 @@ func buildShardCases(head string) map[string]bool {
 		head + "{ build: [{ name: a, run: [make a], rerun_failed: { command: [x] } }], test: [make t] }": false,
 		head + "{ build: [make, { name: a, run: [make a] }], test: [make t] }":                           false,
 		head + "{ build: [{ name: a }], test: [make t] }":                                                false,
+		head + "{ build: [{ name: a, run: [make a], when: { bogus: [x] } }], test: [make t] }":           false,
+		head + "{ build: [{ name: a, run: [make a], when: { changed: [] } }], test: [make t] }":          false,
+		head + "{ build: [{ name: '', run: [make a] }], test: [make t] }":                                false,
+		head + "{ build: [{ name: '" + strings.Repeat("a", 41) + "', run: [make a] }], test: [make t] }": false,
+		head + "{ build: [{ name: 'a b', run: [make a] }], test: [make t] }":                             false,
 	}
 }
 
