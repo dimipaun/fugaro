@@ -175,3 +175,73 @@ func TestContextRefBitbucketReadsBitbucket(t *testing.T) {
 	}
 	fits(t, userErr("--context %s@main: %v", bbContextRepo, err))
 }
+
+// fanOutKinds records the provider each ref resolution of a launch is for.
+func fanOutKinds(t *testing.T) *[]string {
+	t.Helper()
+	var kinds []string
+	old := contextRefResolve
+	contextRefResolve = func(_ context.Context, kind, _, _ string) (string, error) {
+		kinds = append(kinds, kind)
+		return strings.Repeat("a", 40), nil
+	}
+	t.Cleanup(func() { contextRefResolve = old })
+	return &kinds
+}
+
+// TestFanOutContextKindIsTheMembers: a fan-out reads a context ref on its
+// members' one provider, and a mixed one is refused before any ref is read.
+func TestFanOutContextKindIsTheMembers(t *testing.T) {
+	for _, tc := range []struct {
+		members []string
+		want    string
+		refused bool
+	}{
+		{[]string{"bitbucket/workspace-a/x", "bitbucket/workspace-a/y"}, "bitbucket", false},
+		{[]string{"github/acme/x", "github/acme/y"}, "github", false},
+		{[]string{"bitbucket/acme/bbapp", "github/acme/app"}, "", true},
+		{[]string{"github/acme/app", "bitbucket/acme/bbapp"}, "", true},
+	} {
+		kind, err := fanOutContextKind(tc.members)
+		if tc.refused {
+			if err == nil {
+				t.Fatalf("%v: a mixed-provider fan-out was not refused", tc.members)
+			}
+			fits(t, err)
+			continue
+		}
+		if err != nil || kind != tc.want {
+			t.Errorf("%v: kind %q, %v, want %q", tc.members, kind, err, tc.want)
+		}
+	}
+}
+
+// TestRunContextRefBitbucketLaunchResolvesOnBitbucket: a single Bitbucket
+// launch passes its own provider to the resolver.
+func TestRunContextRefBitbucketLaunchResolvesOnBitbucket(t *testing.T) {
+	f := newLaunchBudget(t, "enforce")
+	addProxiedRepo(t, f, releasePolicy, proxiedBlock, true)
+	publishPolicy(t, f, bbPolicy(t))
+	kinds := fanOutKinds(t)
+	_, _, _ = execute(t, "run", "--repo", proxiedRepo, "--run-id", budgetRun, "--context", bbContextRepo+"@main", "Add a feature")
+	if len(*kinds) != 1 || (*kinds)[0] != "bitbucket" {
+		t.Fatalf("the resolver saw kinds %v, want [bitbucket]", *kinds)
+	}
+}
+
+// TestFanOutMixedProvidersReadNoContextRef: the probe of a GitHub and a
+// Bitbucket member naming one context ref is refused with no ref read.
+func TestFanOutMixedProvidersReadNoContextRef(t *testing.T) {
+	f := changeSetFixture(t)
+	addProxiedRepo(t, f, releasePolicy, proxiedBlock, true)
+	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*","bitbucket/workspace-a/*"]}`)
+	setMaxParallel(t, 5)
+	kinds := fanOutKinds(t)
+	_, _, err := fanOutRun(t, "--repo", "acme/app", "--repo", proxiedRepo, "--context", "acme/lib@main", "# Task: T")
+	if err == nil || !strings.Contains(err.Error(), "one provider") {
+		t.Fatalf("err = %v, want the one-provider refusal", err)
+	}
+	if len(*kinds) != 0 {
+		t.Fatalf("the refused fan-out read refs as %v", *kinds)
+	}
+}

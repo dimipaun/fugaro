@@ -77,9 +77,9 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, env *cloudEnv, o *runOpt
 	}
 	// Once for the launch: every member shares o and reads this commit.
 	if len(o.contextRepos) > 0 {
-		kind := "github"
-		if slug, err := repoSlugOf(ctx, env.lc, projectpolicy.RepoName(members[0])); err == nil {
-			kind = contextKind(slug, projectpolicy.RepoName(members[0]))
+		kind, err := fanOutContextKind(members)
+		if err != nil {
+			return err
 		}
 		if o.contextRepos, err = pinContextRefs(ctx, kind, o.contextRepos, func(l string) { fmt.Fprintln(warn, l) }); err != nil {
 			return err
@@ -240,4 +240,16 @@ func fanOutDistinct(members []string) error {
 		byName[name] = c
 	}
 	return nil
+}
+
+// fanOutContextKind is the one provider every member runs on, which is the
+// host a context ref is read from; a mixed fan-out has no such host.
+func fanOutContextKind(members []string) (string, error) {
+	kind, _, _ := strings.Cut(members[0], "/")
+	for _, c := range members[1:] {
+		if k, _, _ := strings.Cut(c, "/"); k != kind {
+			return "", userErr("--context in a fan-out needs one provider: %s and %s are on two", members[0], c)
+		}
+	}
+	return kind, nil
 }
