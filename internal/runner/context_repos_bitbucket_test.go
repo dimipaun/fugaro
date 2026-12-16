@@ -34,6 +34,13 @@ func bitbucketContextRun(t *testing.T, remote *testutil.HTTPRemote) (*run, strin
 	t.Helper()
 	r, work, _ := contextTestRun(t)
 	r.providerKind = gitprov.KindBitbucket
+	return r, work, attachForwarder(t, r, remote)
+}
+
+// attachForwarder starts a new forwarder (a new port) for r in front of a fake
+// service, as a restarted execution has, and returns the paths the service saw.
+func attachForwarder(t *testing.T, r *run, remote *testutil.HTTPRemote) func() []string {
+	t.Helper()
 	target, err := url.Parse(remote.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +77,7 @@ func bitbucketContextRun(t *testing.T, remote *testutil.HTTPRemote) (*run, strin
 	t.Cleanup(func() { _ = f.Close(context.Background()) })
 	r.forward = f
 	r.credURL = gitops.CredentialURL(r.forwarderRemote("https://bitbucket.org/acme/app.git"))
-	return r, work, func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), seen...) }
+	return func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), seen...) }
 }
 
 // TestCloneContextsBitbucketPinnedThroughTheForwarder: the entry is split,
@@ -176,5 +183,46 @@ func TestCloneContextsBitbucketGitHubRunKeepsItsOwnPath(t *testing.T) {
 	}
 	if len(paths()) != 0 {
 		t.Errorf("a GitHub run's context clone reached the Bitbucket proxy: %v", paths())
+	}
+}
+
+// TestCloneContextsBitbucketSecondCloneIsNoOp: a second bootstrap, on the same
+// forwarder and on a new one, reopens the checkout: the origin is read as
+// configured, not as the insteadOf rewrite of this execution reports it.
+func TestCloneContextsBitbucketSecondCloneIsNoOp(t *testing.T) {
+	pinned, remote := pinnedFixture(t)
+	r, work, _ := bitbucketContextRun(t, remote)
+	r.spec.ContextRepos = []string{contextRepoFixture + "@" + pinned}
+	ctx := context.Background()
+	for i, again := range []func(){func() {}, func() { attachForwarder(t, r, remote) }} {
+		if err := r.cloneContextRepos(ctx); err != nil {
+			t.Fatalf("clone %d: %v", i, err)
+		}
+		again()
+	}
+	if err := r.cloneContextRepos(ctx); err != nil {
+		t.Fatalf("clone on a new forwarder: %v", err)
+	}
+	dir := ContextRepoDir(work, contextRepoFixture)
+	if head := testutil.Git(t, dir, "rev-parse", "HEAD"); head != pinned {
+		t.Errorf("HEAD is %s, want the pin %s", head, pinned)
+	}
+	if origin := testutil.Git(t, dir, "config", "--get", "remote.origin.url"); origin != "https://bitbucket.org/acme/lib.git" {
+		t.Errorf("configured origin is %q", origin)
+	}
+}
+
+// TestCloneContextsBitbucketCloneCarriesNoToken: the job-side environment of a
+// Bitbucket context clone has an empty git token; the service attaches the real
+// one upstream.
+func TestCloneContextsBitbucketCloneCarriesNoToken(t *testing.T) {
+	r, _, _ := bitbucketContextRun(t, contextRemote(t))
+	r.spec.ContextRepos = []string{contextRepoFixture}
+	plan, err := r.bitbucketContextPlan()
+	if err != nil || len(plan) != 1 {
+		t.Fatalf("plan %v, %v", plan, err)
+	}
+	if plan[0].token != "" || plan[0].vars["FUGARO_GIT_TOKEN"] != "" || plan[0].vars["FUGARO_GIT_USERNAME"] != "" {
+		t.Errorf("the clone carries a credential: token %q, vars %v", plan[0].token, plan[0].vars)
 	}
 }

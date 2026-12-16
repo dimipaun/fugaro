@@ -153,27 +153,37 @@ func (r *run) cloneContextRepos(ctx context.Context) error {
 // with no forwarder is refused rather than cloned from bitbucket.org, where it
 // would hold no credential at all or the job's own.
 func (r *run) cloneContextReposBitbucket(ctx context.Context) error {
+	plan, err := r.bitbucketContextPlan()
+	if err != nil {
+		return err
+	}
+	return r.cloneContexts(ctx, plan)
+}
+
+// bitbucketContextPlan is the clones a Bitbucket run makes: each with the
+// tokenless forwarder environment and no credential of its own.
+func (r *run) bitbucketContextPlan() ([]contextClone, error) {
 	if r.forward == nil || r.credURL == "" {
-		return fmt.Errorf("this run's task names the read-only context repositories %s on the %s provider and this run has no credential proxy to read them through: the run reads none of them",
+		return nil, fmt.Errorf("this run's task names the read-only context repositories %s on the %s provider and this run has no credential proxy to read them through: the run reads none of them",
 			strings.Join(r.spec.ContextRepos, ", "), r.providerKind)
 	}
 	vars, err := r.credentialVars(gitprov.GitAuth{})
 	if err != nil {
-		return fmt.Errorf("building the git environment of the read-only context repositories: %w", err)
+		return nil, fmt.Errorf("building the git environment of the read-only context repositories: %w", err)
 	}
 	entries, err := r.contextEntries()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	plan := make([]contextClone, 0, len(entries))
 	for _, e := range entries {
 		url, err := repourl.CloneURL(gitprov.KindBitbucket, e.repo, "")
 		if err != nil {
-			return fmt.Errorf("the clone URL of the read-only context repository %s: %w", e.repo, err)
+			return nil, fmt.Errorf("the clone URL of the read-only context repository %s: %w", e.repo, err)
 		}
 		plan = append(plan, contextClone{repo: e.repo, sha: e.sha, url: url, vars: vars})
 	}
-	return r.cloneContexts(ctx, plan)
+	return plan, nil
 }
 
 // contextClonePlan is the clones the service's answer asks for: one per
@@ -280,7 +290,9 @@ func contextCloneAt(ctx context.Context, dir, url string, env []string) (*gitops
 		return gitops.CloneBlobless(ctx, dir, url, "", env, modelCredentialVars...)
 	}
 	existing.StripEnv = modelCredentialVars
-	origin, err := existing.OriginURL(ctx)
+	// The configured value: OriginURL applies the insteadOf rewrite a Bitbucket
+	// run's environment carries, and would read this execution's forwarder.
+	origin, err := existing.OriginConfigURL(ctx)
 	if err != nil {
 		return nil, err
 	}
