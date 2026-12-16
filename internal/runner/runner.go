@@ -5190,8 +5190,9 @@ func (r *run) systemPromptData() PromptData {
 	pd := PromptData{Branch: r.rec.Branch, Base: r.cfg.Git.BaseBranch, StateDir: r.d.StateDir,
 		ContextRepos: r.contextRepoLines(),
 		NoWorkflows:  r.providerKind == gitprov.KindGitHub, Checkpoints: r.checkpointsOn(),
-		LintConfigured: strings.TrimSpace(r.wf.Commands.Lint) != "",
-		Shards:         r.wf.Commands.Shards,
+		LintConfigured:  strings.TrimSpace(r.wf.Commands.Lint) != "",
+		BuildConfigured: strings.TrimSpace(r.wf.Commands.Build) != "",
+		Shards:          r.wf.Commands.Shards,
 		// The paths the project admits a binary at, and the cap it holds one
 		// to, are the run's resolved policy: a coder that has to add an asset
 		// is told where before it writes one (D992). An empty list leaves the

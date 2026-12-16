@@ -125,7 +125,15 @@ func runClaudeLoginBinary(bin string, in io.Reader, out, errOut io.Writer) error
 	// Not exec.CommandContext: a cancelled context would kill the login, and
 	// the login's own handling of a cancel is what decides.
 	child := exec.Command(bin, "setup-token")
+	// The file under a log's tee, never the tee: the login prints a token and
+	// its output must reach no log, and a terminal must stay one for the child.
 	child.Stdin, child.Stdout, child.Stderr = in, out, errOut
+	if f, ok := outputFile(out); ok {
+		child.Stdout = f
+	}
+	if f, ok := outputFile(errOut); ok {
+		child.Stderr = f
+	}
 	// The owner's own environment, unchanged: fugaro adds nothing to it (the
 	// token does not exist yet) and removes nothing from it.
 	child.Env = os.Environ()
