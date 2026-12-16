@@ -2371,9 +2371,9 @@ func (e *initEngine) notDeployed(what string, deployed bool, cause string) error
 		return nil
 	}
 	if strings.Contains(cause, "cosign is not installed") {
-		cause = "cosign is not installed: brew install cosign"
+		cause = "cosign is not installed (brew install cosign)"
 	}
-	return userErr("%s is deployed but this machine holds no record of it, and its image cannot be resolved (%s): nothing was changed; fix that and run fugaro update again", what, cause)
+	return userErr("cannot update %s: %s; nothing was changed", what, oneLineCLI(cause))
 }
 
 // deployCredentialsService writes the block an installation that has none gets:

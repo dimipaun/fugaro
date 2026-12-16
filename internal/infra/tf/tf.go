@@ -409,8 +409,8 @@ func (t *TF) Plan(ctx context.Context, out string) (changed bool, err error) {
 }
 
 // preventDestroyRefusal turns terraform's prevent_destroy stack into one line
-// naming what it refused to destroy: a plan that deletes such a resource means
-// this machine's inputs lack a block the installation holds. The ExitError
+// naming what it refused to destroy, worded neutrally: the cause may be a
+// missing block or a forced replacement. The ExitError
 // stays reachable through Unwrap, and the run's log holds terraform's own text.
 func preventDestroyRefusal(err error) error {
 	var ee *ExitError
@@ -419,17 +419,17 @@ func preventDestroyRefusal(err error) error {
 	}
 	var addrs []string
 	for _, m := range preventDestroyRE.FindAllStringSubmatch(ee.Stderr, -1) {
-		addrs = append(addrs, strings.TrimPrefix(m[1], "module.installation."))
+		addrs = append(addrs, strings.TrimPrefix(strings.TrimPrefix(m[1], "module.installation."), "google_"))
 	}
 	if len(addrs) == 0 {
 		return err
 	}
 	more := ""
-	if len(addrs) > 3 {
-		more = fmt.Sprintf(" and %d more", len(addrs)-3)
-		addrs = addrs[:3]
+	if len(addrs) > 2 {
+		more = fmt.Sprintf(" and %d more", len(addrs)-2)
+		addrs = addrs[:2]
 	}
-	return &preventDestroyError{msg: "refusing to destroy " + strings.Join(addrs, ", ") + more + ": this machine's Terraform inputs lack a block the installation has; nothing was changed", err: err}
+	return &preventDestroyError{msg: "refusing to destroy " + strings.Join(addrs, ", ") + more + ": nothing was changed; the log has the plan", err: err}
 }
 
 var preventDestroyRE = regexp.MustCompile(`Resource\s+(\S+)\s+has\s+lifecycle\.prevent_destroy\s+set`)

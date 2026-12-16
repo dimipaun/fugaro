@@ -504,7 +504,7 @@ func TestPlanRefusedByPreventDestroyIsOneLine(t *testing.T) {
 	r := newRig(t)
 	r.script["plan"] = map[string]any{"exit": 1, "stderr": stderr}
 	_, err := r.tf(t, nil).Plan(context.Background(), filepath.Join(r.dir, "tfplan"))
-	want := "refusing to destroy google_kms_crypto_key.mailbox_consumer[0], google_secret_manager_secret.pairing_key[0]: this machine's Terraform inputs lack a block the installation has; nothing was changed"
+	want := "refusing to destroy kms_crypto_key.mailbox_consumer[0], secret_manager_secret.pairing_key[0]: nothing was changed; the log has the plan"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
 	}

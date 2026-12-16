@@ -544,3 +544,25 @@ func TestTheDoorRefusesAMissingTerraformBeforeTakingTheLease(t *testing.T) {
 		t.Error("the door took the update lease before it checked for terraform")
 	}
 }
+
+// TestTheDoorRefusesAMissingCosignBeforeTakingTheLease is the terraform test's
+// twin: the cosign check sits before the lease, which is a cloud write.
+func TestTheDoorRefusesAMissingCosignBeforeTakingTheLease(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	e := rigEngine(t, r, &initOptions{yes: true, door: updateDoor.name})
+	e.lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
+	cosignOnPath = func() bool { return false }
+	t.Cleanup(func() { cosignOnPath = func() bool { return true } })
+	unlock, err := e.r.lockTheDoor(t.Context(), e.lc)
+	if err == nil {
+		unlock()
+		t.Fatal("the door opened with no cosign on PATH for a recorded service")
+	}
+	if !strings.Contains(ErrorText(err), "cosign is not on PATH") {
+		t.Errorf("the refusal is %q", ErrorText(err))
+	}
+	if _, _, ok := leaseOf(t, r); ok {
+		t.Error("the door took the update lease before it checked for cosign")
+	}
+}

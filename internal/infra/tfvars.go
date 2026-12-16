@@ -3085,14 +3085,38 @@ func sortedJSON(v any) ([]byte, error) {
 // hand opt-in, so the state is the only record a lost tfvars leaves of it.
 const MobileServiceKey = "enable_mobile_service"
 
-// MobileServiceOn reports whether vars switch the mobile service on.
-func MobileServiceOn(vars []byte) (bool, error) {
+// MobileServiceRecorded reports whether vars carry the switch at all, on or
+// off: an explicit false is the owner's own off and is never written over.
+func MobileServiceRecorded(vars []byte) (bool, error) {
 	doc, err := varsDoc(vars)
 	if err != nil {
 		return false, err
 	}
-	on, _ := doc[MobileServiceKey].(bool)
-	return on, nil
+	_, ok := doc[MobileServiceKey]
+	return ok, nil
+}
+
+// CarriedMobileService is CarriedVoiceService for the mobile switch: the key is
+// kept exactly as the previous document had it, present or absent, so an
+// explicit false survives a run's rewrite.
+func CarriedMobileService(vars, prev []byte) ([]byte, error) {
+	if prev == nil {
+		return vars, nil
+	}
+	previous, err := varsDoc(prev)
+	if err != nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	val, ok := previous[MobileServiceKey]
+	if !ok {
+		return vars, nil
+	}
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	doc[MobileServiceKey] = val
+	return sortedJSON(doc)
 }
 
 // SetMobileServiceOn returns vars with the mobile service switched on, and

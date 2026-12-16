@@ -4344,6 +4344,14 @@ func prepare(wd *infra.Workdir, spec infra.InstallationSpec, im infra.Imports, v
 			return nil, userErr("reading the installation's tfvars: %v", err)
 		}
 	}
+	// The mobile service's switch is carried as found, an explicit false
+	// included: no run writes it, and keepStateHeldBlocks only fills it in
+	// where the previous document recorded nothing.
+	for _, prev := range documents {
+		if vars, err = infra.CarriedMobileService(vars, prev); err != nil {
+			return nil, userErr("reading the installation's tfvars: %v", err)
+		}
+	}
 	// The other key this spec never carries, and for a sharper reason than the
 	// opt-in above: it is the deployer's scope, which is what creates the seven
 	// scoped roles and their seven conditioned bindings, and a document that
@@ -5279,12 +5287,12 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 		}
 		if !held {
-			var spec infra.OrchestratorSpec
-			if ok {
-				spec, err = infra.Orchestrator(lc, image)
+			if !ok {
+				return userErr("this run composed no credentials service block, so it cannot keep the resident orchestrator; the owner's own fugaro update does")
 			}
-			if !ok || err != nil {
-				return userErr("the installation holds a resident orchestrator and this machine's tfvars carry no block for it, so the plan would delete it: fix the credentials service's image or the budget backend in the local config, and run fugaro update again")
+			spec, err := infra.Orchestrator(lc, image)
+			if err != nil {
+				return userErr("cannot keep the resident orchestrator: %s", oneLineCLI(err.Error()))
 			}
 			if doc, err = infra.SetOrchestrator(doc, spec); err != nil {
 				return userErr("setting the resident orchestrator in the installation's %s: %v", infra.VarsFile, err)
@@ -5292,13 +5300,13 @@ func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t 
 		}
 	}
 	if mobile {
-		on, err := infra.MobileServiceOn(doc)
+		recorded, err := infra.MobileServiceRecorded(doc)
 		if err != nil {
 			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
 		}
-		if !on {
+		if !recorded {
 			if !ok {
-				return userErr("the installation holds the mobile service and this machine's tfvars carry no credentials service for it, so the plan would delete it: fix the cause above and run fugaro update again")
+				return userErr("the state holds the mobile service and this run composed no credentials service block for it, so the plan would delete it")
 			}
 			if doc, err = infra.SetMobileServiceOn(doc); err != nil {
 				return userErr("setting the mobile service in the installation's %s: %v", infra.VarsFile, err)
