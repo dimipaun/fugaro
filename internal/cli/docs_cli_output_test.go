@@ -82,7 +82,9 @@ func TestDocsCliOutputStatesTheContract(t *testing.T) {
 		"a step left for you prints that path under it too",
 		"the line in flight is taken down before anything reads stdin",
 		"Every command keeps one, `--json` reads and console-spawned polls included, except the no-log set",
+		"The root's log opens with `# fugaro <version>`",
 		"ends with `# exit N`",
+		"`orchestrator run`, a bare `troubleshoot`, the hidden services and job steps",
 		"`$XDG_STATE_HOME/fugaro/logs`, else `~/.local/state/fugaro/logs` on macOS and Linux and `%LOCALAPPDATA%\\fugaro\\logs` on Windows",
 		"mode 0600 in a 0700 directory",
 		"Retention is per command name: 14 days, or the newest 50 files, whichever comes first",
@@ -223,4 +225,15 @@ func docsPluginSection(t *testing.T, doc string) string {
 		t.Fatalf("%s's plugin heading carries no number, and the number is what its citations are checked against", docsCliOutputDoc)
 	}
 	return doc[start:at]
+}
+
+// TestWorkingSkillPointsAtTheCommandLog: the skill tells an agent where a
+// command's log is and what ends it; a wrong name or a `# exit` promise sends
+// it to rerun a command that already ran.
+func TestWorkingSkillPointsAtTheCommandLog(t *testing.T) {
+	skill := readDoc(t, "plugin/skills/working/SKILL.md")
+	want := "read the newest `<state>/fugaro/logs/<command>-*.log` and its last line, not rerun it"
+	if !strings.Contains(skill, want) {
+		t.Errorf("the working skill lost the command-log sentence: %q", want)
+	}
 }

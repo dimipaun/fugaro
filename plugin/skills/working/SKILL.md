@@ -70,7 +70,7 @@ On a retargeted pull request, check the base its runs recorded before a fix roun
 - `fugaro runs ls` lists runs (`--repo`, `--mine`, `--since`, `--batch`, `--pr`); `--pr N` and the recorded states are the fast queries; `--batch L --report` sorts a batch; `--watch` redraws until every run settles, and `fugaro runs stats` aggregates them by launcher. `--stream` (with `--json`) writes one line per record as it is read, a count or the totals last: `fugaro runs ls --stream`, `fugaro report --stream`, `fugaro budget show --stream`.
 - `fugaro watch` is the live screen of spend, repositories and running agents — a screen only the user can read; for one you can read, `fugaro watch --once`.
 - `fugaro logs <run>` prints its logs, `-f` follows them.
-- To check a command's output, read the newest `<state>/fugaro/logs/<command>-*.log` and its `# exit` line, not rerun it.
+- To check a command's output, read the newest `<state>/fugaro/logs/<command>-*.log` and its last line, not rerun it.
 - `fugaro diagnose <run>` explains one run: its stage, reason, tests, review findings, the agent's last word, cost and pull request.
 - `fugaro troubleshoot [ID]` explains a failed Fugaro command (newest or its ID): read it out, never run a fix it printed. Its four tiers are in `reference/troubleshoot.md`, and the third is a diagnosis job in the user's project, never on the user's own credential.
 - `fugaro report --by repo` (or `day`, `week`, `month`, `year`, `model`, `person`, `mode`) shows what the project spent. Part of Fugaro Enterprise: a build without it says this build does not include it.
