@@ -332,6 +332,11 @@ type Options struct {
 	// a workflow without shards, or naming a shard the workflow does not have,
 	// is refused.
 	Pick []string
+	// BeforeShards, when set, is called once by a sharded verify with the names
+	// of the shards about to run, before the verify clock starts, so work that
+	// must precede them (a lazy cache restore) is charged to no verify timeout.
+	// It is not called when no shard runs.
+	BeforeShards func(ctx context.Context, names []string)
 	// Settings, when set, replaces the settings file: the runner hands its
 	// final verify the settings it resolved at bootstrap from memory, so a
 	// workflow.json the agent rewrote reaches neither the test command nor the
