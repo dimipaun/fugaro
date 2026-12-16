@@ -236,6 +236,7 @@ func TestWarmOutputIsRedacted(t *testing.T) {
 type treeAtStart struct {
 	test, junk, ignored string
 	junkErr, ignoredErr error
+	gone                map[string]error
 }
 
 func (s *treeAtStart) step(next step) step {
@@ -244,6 +245,10 @@ func (s *treeAtStart) step(next step) step {
 		s.test = string(data)
 		_, s.junkErr = os.Stat(filepath.Join(req.Dir, "junk.txt"))
 		_, s.ignoredErr = os.Stat(filepath.Join(req.Dir, "ignored.txt"))
+		s.gone = map[string]error{}
+		for _, n := range []string{"staged.txt", "late.txt", "c.txt"} {
+			_, s.gone[n] = os.Stat(filepath.Join(req.Dir, n))
+		}
 		return next(t, ctx, req)
 	}
 }
@@ -285,6 +290,74 @@ func TestWarmRemovesNewUnignoredFiles(t *testing.T) {
 	}
 	if !strings.Contains(f.logs.String(), "untracked=1") {
 		t.Fatalf("no warning with the counts:\n%s", f.logs)
+	}
+}
+
+// warmLeavesNothing runs a warm and fails when the agent sees any of gone, or
+// the tracked test.sh changed.
+func warmLeavesNothing(t *testing.T, warm string, gone ...string) {
+	t.Helper()
+	f := newWarmFixture(t, warmYAML(t, fillWarm+"; "+warm))
+	var s treeAtStart
+	if _, err := f.h.run(t, s.step(implement("feature")), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range gone {
+		if !os.IsNotExist(s.gone[n]) {
+			t.Errorf("%s reached the agent: %v", n, s.gone[n])
+		}
+	}
+	if s.test != f.h.files["test.sh"] {
+		t.Errorf("test.sh reached the agent as %q", s.test)
+	}
+	if strings.Contains(f.logs.String(), "may have left changes") {
+		t.Errorf("the undo failed:\n%s", f.logs)
+	}
+}
+
+// TestWarmUndoesStagedFiles: a new file the warm staged, beside a tracked
+// change, is gone too, and the revert of the tracked file still happens.
+//
+// Mutation (run, restore): drop the `reset` in undoWarmChanges; the checkout
+// of the tracked paths fails on the staged one and this test fails.
+func TestWarmUndoesStagedFiles(t *testing.T) {
+	warmLeavesNothing(t, `echo x > staged.txt; git add staged.txt; echo changed >> test.sh`, "staged.txt")
+}
+
+// TestWarmUndoesAGitignoreEdit: a file made ignored by a .gitignore the warm
+// edited is still removed.
+//
+// Mutation (run, restore): list the untracked paths before the tracked revert
+// in undoWarmChanges; late.txt is still ignored then and survives.
+func TestWarmUndoesAGitignoreEdit(t *testing.T) {
+	warmLeavesNothing(t, `echo late.txt >> .gitignore; echo y > late.txt`, "late.txt")
+}
+
+// TestWarmUndoesACommit: a commit the warm made is undone.
+//
+// Mutation (run, restore): reset to HEAD instead of the HEAD recorded before
+// the warm; the commit stays and this test fails.
+func TestWarmUndoesACommit(t *testing.T) {
+	warmLeavesNothing(t, `echo z > c.txt; git add c.txt; git -c user.name=t -c user.email=t@example.invalid commit -qm warm`, "c.txt")
+}
+
+// TestWarmSymlinkedRootIsNotSaved: a warm that replaces a cache root with a
+// symlink exits 0 and still saves nothing.
+//
+// Mutation (run, restore): drop the cache.CheckLinks guard before the eager
+// save; Save's own refusal still writes nothing, but the guard's line is gone
+// and this test fails.
+func TestWarmSymlinkedRootIsNotSaved(t *testing.T) {
+	f := newWarmFixture(t, warmYAML(t, `rm -rf "$HOME/.fugaro-test-cache"; mkdir "$HOME/real"; echo s > "$HOME/real/f"; ln -s "$HOME/real" "$HOME/.fugaro-test-cache"`))
+	if _, err := f.h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.archives(t); len(got) != 0 {
+		t.Fatalf("an archive was written through a symlinked root: %v", got)
+	}
+	// Save refuses a linked root too; the guard before it is what says so first.
+	if !strings.Contains(f.logs.String(), "cache not written") {
+		t.Fatalf("the link guard did not refuse the save:\n%s", f.logs)
 	}
 }
 
@@ -359,6 +432,9 @@ func TestWarmsShareOneBound(t *testing.T) {
 	}
 	if d := time.Since(start); d > 20*time.Second {
 		t.Fatalf("the run took %s: the first warm was not cut at the bound", d)
+	}
+	if !strings.Contains(f.logs.String(), "the shared restore time bound") {
+		t.Fatalf("the timeout warning does not name the shared bound:\n%s", f.logs)
 	}
 }
 

@@ -19,11 +19,10 @@ import (
 var warmRun = procgroup.Run
 
 // codingRun is whether this run's stages build and test the repository:
-// implement, hotfix and follow-up. A review, diagnose, evaluate, rebase,
-// commit-reports, digest or artifact run never runs a cache's warm (D3978).
-func (r *run) codingRun() bool {
-	return !r.review && !r.artifact && !r.evaluate && !r.diagnose && !r.rebase && !r.commitReports && !r.digest
-}
+// implement, hotfix and follow-up. A run with no coder stage (review,
+// artifact, evaluate, rebase, digest, commit-reports, a review arm's replay)
+// or that diagnoses never runs a cache's warm (D3978).
+func (r *run) codingRun() bool { return r.coderStages() && !r.diagnose }
 
 // warmCaches runs the warm of each entry whose exact key missed, once, at the
 // end of bootstrap, and saves the entry at once when it exits 0, so the run
@@ -33,7 +32,7 @@ func (r *run) codingRun() bool {
 // a hostile build file can send those secrets out, which docs/fence-egress
 // F19/D4061 accepts. Nothing here fails the run.
 func (r *run) warmCaches(ctx context.Context) {
-	if r.d.Bucket == nil || !r.codingRun() || r.repo == nil || r.env == nil {
+	if r.d.Bucket == nil || !r.codingRun() || r.repo == nil || r.env == nil || ctx.Err() != nil || r.isCancelled() {
 		return
 	}
 	var due []cacheSlot
@@ -63,6 +62,12 @@ func (r *run) warmCaches(ctx context.Context) {
 // archive under the start key on ctx, which only the run's own budget bounds
 // (D3979).
 func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
+	head, err := replayGit(ctx, r.repo, nil, "--no-replace-objects", "rev-parse", "HEAD")
+	if err != nil {
+		r.d.Log.Warn("cache warm skipped: reading the checkout failed", "err", r.redact(err.Error()))
+		return
+	}
+	head = strings.TrimSpace(head)
 	before, err := r.untrackedPaths(ctx)
 	if err != nil {
 		r.d.Log.Warn("cache warm skipped: reading the checkout failed", "err", r.redact(err.Error()))
@@ -79,8 +84,11 @@ func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
 	timedOut := errors.Is(cctx.Err(), context.DeadlineExceeded)
 	cancel()
 	// Whatever the exit, so a failed warm leaves the agent's tree as it found it.
-	r.undoWarmChanges(ctx, before)
+	r.undoWarmChanges(ctx, head, before)
 	switch {
+	case timedOut && bound.Err() != nil:
+		r.d.Log.Warn("cache warm timed out: the shared restore time bound was reached", "entry", s.id)
+		return
 	case timedOut:
 		r.d.Log.Warn("cache warm timed out", "entry", s.id, "timeout", r.wf.Timeouts.Verify.Duration)
 		return
@@ -104,39 +112,46 @@ func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
 	r.saveCacheLogged(ctx, r.cacheStore(s), s.startKey, s.roots, "cache written after warm")
 }
 
-// undoWarmChanges puts the checkout back as the warm found it: tracked files
-// it changed go back to HEAD (D3976) and untracked, un-ignored paths it
-// created are removed (D3980). Ignored files stay, so cache paths inside the
-// checkout keep working. One warning gives the counts.
-func (r *run) undoWarmChanges(ctx context.Context, before []string) {
-	after, err := r.untrackedPaths(ctx)
-	if err != nil {
-		r.d.Log.Warn("cache warm may have changed the checkout: reading it failed", "err", r.redact(err.Error()))
-		return
+// undoWarmChanges puts the checkout back as the warm found it: HEAD and the
+// index back where they were (nothing is staged at bootstrap), tracked files
+// it changed back to HEAD (D3976), then untracked, un-ignored paths it created
+// removed (D3980). The untracked listing comes last, so a .gitignore the warm
+// edited no longer hides what it made. Ignored files stay, so cache paths
+// inside the checkout keep working. One warning gives the counts.
+func (r *run) undoWarmChanges(ctx context.Context, head string, before []string) {
+	nul := func(out string) []string {
+		return slices.DeleteFunc(strings.Split(out, "\x00"), func(p string) bool { return p == "" })
 	}
-	var added []string
-	for _, p := range after {
-		if !slices.Contains(before, p) && filepath.IsLocal(p) {
-			added = append(added, p)
+	noHooks := []string{"-c", "core.hooksPath=" + os.DevNull, "--no-replace-objects"}
+	var tracked, added []string
+	_, err := replayGit(ctx, r.repo, nil, append(noHooks, "reset", "-q", head)...)
+	if err == nil {
+		var out string
+		if out, err = replayGit(ctx, r.repo, nil, "--no-replace-objects", "diff", "--name-only", "--no-renames", "-z", "HEAD"); err == nil {
+			tracked = nul(out)
+		}
+	}
+	if err == nil && len(tracked) > 0 {
+		_, err = replayGit(ctx, r.repo, bytes.NewReader([]byte(strings.Join(tracked, "\x00")+"\x00")),
+			append(noHooks, "--literal-pathspecs", "checkout", "--pathspec-from-file=-", "--pathspec-file-nul", "HEAD")...)
+	}
+	if err == nil {
+		var after []string
+		if after, err = r.untrackedPaths(ctx); err == nil {
+			for _, p := range after {
+				if !slices.Contains(before, p) && filepath.IsLocal(p) {
+					added = append(added, p)
+				}
+			}
 		}
 	}
 	for _, p := range added {
 		_ = os.RemoveAll(filepath.Join(r.d.WorkDir, p))
 	}
-	out, err := replayGit(ctx, r.repo, nil, "--no-replace-objects", "diff", "--name-only", "--no-renames", "-z", "HEAD")
-	var tracked []string
-	if err == nil {
-		tracked = slices.DeleteFunc(strings.Split(out, "\x00"), func(p string) bool { return p == "" })
-	}
-	if err == nil && len(tracked) > 0 {
-		_, err = replayGit(ctx, r.repo, bytes.NewReader([]byte(strings.Join(tracked, "\x00")+"\x00")),
-			"-c", "core.hooksPath="+os.DevNull, "--no-replace-objects", "--literal-pathspecs",
-			"checkout", "--pathspec-from-file=-", "--pathspec-file-nul", "HEAD")
-	}
-	if err != nil {
+	switch {
+	case err != nil:
 		r.d.Log.Warn("cache warm may have left changes in the checkout", "err", r.redact(err.Error()))
-	}
-	if len(tracked)+len(added) > 0 {
+	case len(tracked)+len(added) > 0:
 		r.d.Log.Warn("cache warm changed the checkout; the changes were undone", "tracked", len(tracked), "untracked", len(added))
 	}
 }

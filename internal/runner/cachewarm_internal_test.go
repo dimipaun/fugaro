@@ -123,6 +123,7 @@ func TestWarmOnlyInCodingRuns(t *testing.T) {
 		{"rebase", func(r *run) { r.rebase = true }, false},
 		{"commit-reports", func(r *run) { r.commitReports = true }, false},
 		{"digest", func(r *run) { r.digest = true }, false},
+		{"replay", func(r *run) { r.replay = "l1" }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, calls := warmRunFixture(t)
@@ -148,5 +149,22 @@ func TestWarmSkipsAnEntryThatWasNotAMiss(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.d.WorkDir, ".git")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestWarmSkippedWhenAlreadyCancelled: a run cancelled before its warm starts
+// runs none.
+//
+// Mutation (run, restore): drop the ctx.Err check at the head of warmCaches;
+// the warm runs and this test fails.
+func TestWarmSkippedWhenAlreadyCancelled(t *testing.T) {
+	r, calls := warmRunFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r.warmCaches(ctx)
+	r.markCancelled()
+	r.warmCaches(context.Background())
+	if len(*calls) != 0 {
+		t.Fatalf("%d warm calls after a cancel", len(*calls))
 	}
 }
