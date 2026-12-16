@@ -739,6 +739,7 @@ func TestRestoreCachesFallsBack(t *testing.T) {
 	h := newHarness(t, cacheYAML, nil)
 	withBucket(h)
 	h.deps.CacheRoot = "cache2/"
+	h.deps.Now = newClock().Now
 	var logs bytes.Buffer
 	h.deps.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	// The first run changes the key file, so its archive is not the second
