@@ -44,7 +44,7 @@ func newVerifyCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&rerun, "rerun-failed", false, "rerun only the tests that failed in the previous test run, to detect flaky tests")
 	cmd.Flags().BoolVar(&final, "final", false, "the run's last test verify: measure the whole change against the base branch even after an earlier failure, not just the change since the last passing verify")
-	cmd.Flags().StringVar(&shard, "shard", "", "narrow an intermediate test verify to these shards (comma-separated names) of a sharded workflow")
+	cmd.Flags().StringVar(&shard, "shard", "", "narrow an intermediate test or build verify to these shards (comma-separated names) of a sharded workflow")
 	return cmd
 }
 
