@@ -32,9 +32,10 @@
      "internal/localcfg/projectkeys.go",
      "internal/localcfg/exclude.go",
      "internal/localcfg/exclude_test.go",
-     "docs/project-layer.md",
+     "docs/gcp-setup.md",
      "internal/settings/registry.go",
-     "internal/cli/writers_labels.go"
+     "internal/cli/writers_labels.go",
+     "internal/cli/writers_repos.go"
     ]
    }
   },
@@ -74,7 +75,8 @@
      "internal/cli/project_enroll_bulk.go",
      "internal/cli/project_enroll_bulk_test.go",
      "website/content/cli-reference.md",
-     "plugin/skills/working/reference/repos.md"
+     "plugin/skills/working/reference/repos.md",
+     "docs/gcp-live-checklist.md"
     ]
    }
   }
