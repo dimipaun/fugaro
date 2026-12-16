@@ -1,6 +1,6 @@
 # Reconciliation: image build source
 
-Amends `spec.md` (issue #5658, as filed). Where this disagrees with the spec, this wins. Checked against `origin/main` at 05b0f57b3a on 2026-12-15.
+Amends `spec.md` (issue #5658, as filed). Where this disagrees with the spec, this wins. Checked against `origin/main` at 05b0f57b3a on 2026-12-15; the round-3 review re-checked the cited claims at 2dc02833c9.
 
 One capability: a catalog build says which commit it builds, and `image ls` shows the commit an image was built from. No capability map.
 
@@ -36,7 +36,7 @@ One capability: a catalog build says which commit it builds, and `image ls` show
 - **F12 (Gap).** For an entry with a context, a rebuild is pinned to the staged context commit (`catalogResubmitInputs` reads it from the bucket), which the guard does not read and which can differ from the record's `context_commit`. update's own line therefore names such an entry without a sha; R1's line, which `submit` builds from the pinned commit, names it. The guard resolves the head with the context dropped (`guardEntry`) and `copyBehind` compares it to `source_commit`, which stays the moved-on test. The guard skips inline entries, so update names an inline entry without a sha too.
 - **F13 (Gap).** `image build`'s reporter has no mid-step info line (`internal/report`: `Step` has only end states), and the existing submit line goes to the run log only. The source line reaches the default view the way `catalogBuildBanner` does, on stderr, between the submit and the wait (B1).
 - **F14 (Gap).** A `--ref` build is pinned to that ref, not to the definition's branch (`pinsTheCheckoutHead` requires `t.ref == ""`; the copy resolves the ref). Its line names the ref as the branch, with `branch head` (B1).
-- **F10 (Rule).** update's output is compact by an owner rule (`feedback-update-output-compact-coloured-no-terraform`), so update gets one line per fact, not the two-line submit/end pair (D4311).
+- **F10 (Rule).** update's output is compact by the owner's standing rule, so update gets one line per fact, not the two-line submit/end pair (D4311).
 
 ## Decisions
 
