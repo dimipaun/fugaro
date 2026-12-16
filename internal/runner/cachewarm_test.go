@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -237,6 +238,7 @@ type treeAtStart struct {
 	test, junk, ignored string
 	junkErr, ignoredErr error
 	gone                map[string]error
+	branch              string
 }
 
 func (s *treeAtStart) step(next step) step {
@@ -245,6 +247,10 @@ func (s *treeAtStart) step(next step) step {
 		s.test = string(data)
 		_, s.junkErr = os.Stat(filepath.Join(req.Dir, "junk.txt"))
 		_, s.ignoredErr = os.Stat(filepath.Join(req.Dir, "ignored.txt"))
+		cmd := exec.Command("git", "symbolic-ref", "--short", "HEAD")
+		cmd.Dir = req.Dir
+		out, _ := cmd.Output()
+		s.branch = strings.TrimSpace(string(out))
 		s.gone = map[string]error{}
 		for _, n := range []string{"staged.txt", "late.txt", "c.txt"} {
 			_, s.gone[n] = os.Stat(filepath.Join(req.Dir, n))
@@ -310,6 +316,9 @@ func warmLeavesNothing(t *testing.T, warm string, gone ...string) {
 	if s.test != f.h.files["test.sh"] {
 		t.Errorf("test.sh reached the agent as %q", s.test)
 	}
+	if s.branch != "fugaro/"+runID {
+		t.Errorf("the agent starts on branch %q", s.branch)
+	}
 	if strings.Contains(f.logs.String(), "may have left changes") {
 		t.Errorf("the undo failed:\n%s", f.logs)
 	}
@@ -339,6 +348,33 @@ func TestWarmUndoesAGitignoreEdit(t *testing.T) {
 // the warm; the commit stays and this test fails.
 func TestWarmUndoesACommit(t *testing.T) {
 	warmLeavesNothing(t, `echo z > c.txt; git add c.txt; git -c user.name=t -c user.email=t@example.invalid commit -qm warm`, "c.txt")
+}
+
+// TestWarmUndoesACommitWithAShaNamedFile: a file named after HEAD's sha must
+// not make the reset ambiguous.
+//
+// Mutation (run, restore): drop the "--" after the sha in the reset; git
+// refuses the ambiguous argument, the commit stays and this test fails.
+func TestWarmUndoesACommitWithAShaNamedFile(t *testing.T) {
+	warmLeavesNothing(t, `h=$(git rev-parse HEAD); echo z > "$h"; echo z > c.txt; git add c.txt "$h"; git -c user.name=t -c user.email=t@example.invalid commit -qm warm`, "c.txt")
+}
+
+// TestWarmUndoesSkipWorktreeChanges: a tracked file flagged skip-worktree and
+// then changed is still reverted.
+//
+// Mutation (run, restore): drop the dropIndex call; the flag survives the
+// reset, hides test.sh from the revert and this test fails.
+func TestWarmUndoesSkipWorktreeChanges(t *testing.T) {
+	warmLeavesNothing(t, `git update-index --skip-worktree test.sh; echo changed >> test.sh`)
+}
+
+// TestWarmUndoesABranchSwitch: a warm that checks out another branch and
+// commits there leaves the agent on the run's branch.
+//
+// Mutation (run, restore): drop the symbolic-ref restore; HEAD stays on the
+// other branch and this test fails.
+func TestWarmUndoesABranchSwitch(t *testing.T) {
+	warmLeavesNothing(t, `git checkout -q -b other; echo z > c.txt; git add c.txt; git -c user.name=t -c user.email=t@example.invalid commit -qm warm`, "c.txt")
 }
 
 // TestWarmSymlinkedRootIsNotSaved: a warm that replaces a cache root with a

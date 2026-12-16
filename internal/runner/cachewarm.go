@@ -68,6 +68,9 @@ func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
 		return
 	}
 	head = strings.TrimSpace(head)
+	// "" when HEAD is detached: there is no branch to put back.
+	ref, _ := replayGit(ctx, r.repo, nil, "--no-replace-objects", "symbolic-ref", "-q", "HEAD")
+	ref = strings.TrimSpace(ref)
 	before, err := r.untrackedPaths(ctx)
 	if err != nil {
 		r.d.Log.Warn("cache warm skipped: reading the checkout failed", "err", r.redact(err.Error()))
@@ -84,7 +87,7 @@ func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
 	timedOut := errors.Is(cctx.Err(), context.DeadlineExceeded)
 	cancel()
 	// Whatever the exit, so a failed warm leaves the agent's tree as it found it.
-	r.undoWarmChanges(ctx, head, before)
+	r.undoWarmChanges(ctx, head, ref, before)
 	switch {
 	case timedOut && bound.Err() != nil:
 		r.d.Log.Warn("cache warm timed out: the shared restore time bound was reached", "entry", s.id)
@@ -112,19 +115,31 @@ func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
 	r.saveCacheLogged(ctx, r.cacheStore(s), s.startKey, s.roots, "cache written after warm")
 }
 
-// undoWarmChanges puts the checkout back as the warm found it: HEAD and the
+// undoWarmChanges puts the checkout back as the warm found it: the branch, HEAD and the
 // index back where they were (nothing is staged at bootstrap), tracked files
 // it changed back to HEAD (D3976), then untracked, un-ignored paths it created
 // removed (D3980). The untracked listing comes last, so a .gitignore the warm
 // edited no longer hides what it made. Ignored files stay, so cache paths
 // inside the checkout keep working. One warning gives the counts.
-func (r *run) undoWarmChanges(ctx context.Context, head string, before []string) {
+func (r *run) undoWarmChanges(ctx context.Context, head, ref string, before []string) {
 	nul := func(out string) []string {
 		return slices.DeleteFunc(strings.Split(out, "\x00"), func(p string) bool { return p == "" })
 	}
 	noHooks := []string{"-c", "core.hooksPath=" + os.DevNull, "--no-replace-objects"}
 	var tracked, added []string
-	_, err := replayGit(ctx, r.repo, nil, append(noHooks, "reset", "-q", head)...)
+	var err error
+	if ref != "" {
+		// A warm that switched branch would leave HEAD, and the run's pushes,
+		// on another one.
+		_, err = replayGit(ctx, r.repo, nil, append(noHooks, "symbolic-ref", "HEAD", ref)...)
+	}
+	if err == nil {
+		err = r.dropIndex(ctx)
+	}
+	if err == nil {
+		// The "--" keeps a file named after head from making the reset ambiguous.
+		_, err = replayGit(ctx, r.repo, nil, append(noHooks, "reset", "-q", head, "--")...)
+	}
 	if err == nil {
 		var out string
 		if out, err = replayGit(ctx, r.repo, nil, "--no-replace-objects", "diff", "--name-only", "--no-renames", "-z", "HEAD"); err == nil {
@@ -154,6 +169,20 @@ func (r *run) undoWarmChanges(ctx context.Context, head string, before []string)
 	case len(tracked)+len(added) > 0:
 		r.d.Log.Warn("cache warm changed the checkout; the changes were undone", "tracked", len(tracked), "untracked", len(added))
 	}
+}
+
+// dropIndex removes the index, so the reset rebuilds it from the tree and the
+// skip-worktree and assume-unchanged flags a warm set, which would hide a
+// tracked file's changes from the revert, are gone with it.
+func (r *run) dropIndex(ctx context.Context) error {
+	dir, err := r.repo.GitDir(ctx)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(dir, "index")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // untrackedPaths lists the untracked, un-ignored paths of the checkout.
