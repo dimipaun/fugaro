@@ -31,7 +31,7 @@ One capability: one refusal's wording and where its lines are kept. No capabilit
 - **F6 (Exists).** `TestUpdateLayerStageRefusesExecutableChangesWithoutTheFlag` already pins the refusal but asserts only that it contains `--executable-changes`, which the wrong sentence also passes. It is tightened, not replaced.
 - **F7 (Rule).** `docs/project-layer.md` describes the gate as `config publish`'s and does not say what `update` does with an executable change. One sentence there says it. Its section 8 also says the flag "only gates `fugaro config publish`", which the stage already contradicts; that sentence is corrected too (amended after review).
 - **F8 (Gap, found in review).** On an installation whose runs bucket is not `fugaro-runs-<gcp project>` (`setup --runs-bucket`), `config publish` refuses every publish (`projectRecipesNote`, `recipes_resolve.go`), while the layer stage still publishes there (`recordReadURL`). There the named command dead-ends, and an executable change has no door at all. That is true today and T1 does not change it; follow-up issue #5783 closes it (D4363).
-- **F9 (Gap, found in review).** `config publish` asks `settingsAccessGate` (admin at project scope where the installation has roles); the layer stage asks nothing of the kind. An operator who is not a project admin can publish a non-executable layer edit through `update` but cannot run the remedy D4360 names. T1 changes neither side. Whether the stage should ask the same gate is an access-control question for the owner (open item 2).
+- **F9 (Gap, found in review).** `config publish` asks `settingsAccessGate` (admin at project scope where the installation has roles); the layer stage asks nothing of the kind. An operator who is not a project admin can publish a non-executable layer edit through `update` but cannot run the remedy D4360 names. T1 changes neither side. Follow-up issue #5784 decides whether the stage asks the same gate (D4364).
 
 ## Decisions
 
@@ -41,11 +41,12 @@ One capability: one refusal's wording and where its lines are kept. No capabilit
 | D4361 | (resolution) Does the update log keep the banner and diff? (F4) | Yes, through `loggedOut`, as the issue asks | resolution |
 | D4362 | (resolution) Does the refusal still stop the update? | Yes, unchanged: the stage fails, the footer names the rerun, and `checkout` (which needs `layer`) waits | resolution |
 | D4363 | F8: a non-default runs bucket has no door for an executable layer change | File a follow-up issue; keep this spec to #5779. Alternatives: a T2 here (touches the recipes check, wider than the layer); accept it as a documented limit | **As recommended** (2026-12-16): rare, pre-existing, and kept out of this small fix |
+| D4364 | F9: the layer stage publishes without the admin check `config publish` asks | File a follow-up issue; an access-control change gets its own spec. Alternatives: leave it as an open item; accept and document the difference | **As recommended** (2026-12-16) |
 
 ## Open tensions and items
 
 1. F8: filed as #5783 (D4363).
-2. F9: the layer stage publishes without the project-admin check `config publish` asks. For the owner: give the stage the same gate, or state the difference.
+2. F9: filed as #5784 (D4364).
 
 ## UNVERIFIED
 
