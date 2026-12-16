@@ -298,6 +298,7 @@ func commandsTreeProblems(data []byte, version int) []Problem {
 			continue
 		}
 		ps = append(ps, commandShapeProblems("workflows."+showKey(name.Value)+".commands", mappingValue(wf, "commands"), version)...)
+		ps = append(ps, cacheWarmShapeProblems("workflows."+showKey(name.Value), wf, version)...)
 	}
 	return ps
 }
@@ -323,6 +324,35 @@ func commandShapeProblems(path string, cmds *yaml.Node, version int) []Problem {
 			ps = append(ps, Problem{Path: path + "." + k.Value, Message: "must be a list of lines: write " + k.Value + ": [make]"})
 		case version < 2 && v.Kind == yaml.SequenceNode:
 			ps = append(ps, Problem{Path: path + "." + k.Value, Message: "is a list of lines; write version: 2"})
+		}
+	}
+	return ps
+}
+
+// cacheWarmShapeProblems is the same version rule for a cache entry's warm
+// under path ("workflows.w" or "profiles.p"): a string at version 2 and a list
+// at version 1 are refused, as for the six command keys.
+func cacheWarmShapeProblems(path string, owner *yaml.Node, version int) []Problem {
+	list := mappingValue(owner, "cache")
+	if list == nil {
+		return nil
+	}
+	if list = deref(list); list.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var ps []Problem
+	for i, raw := range list.Content {
+		v := mappingValue(raw, "warm")
+		if v == nil {
+			continue
+		}
+		v = deref(v)
+		at := fmt.Sprintf("%s.cache[%d].warm", path, i)
+		switch {
+		case version >= 2 && v.Kind == yaml.ScalarNode && v.ShortTag() == "!!str" && v.Value != "":
+			ps = append(ps, Problem{Path: at, Message: "must be a list of lines: write warm: [make]"})
+		case version < 2 && v.Kind == yaml.SequenceNode:
+			ps = append(ps, Problem{Path: at, Message: "is a list of lines; write version: 2"})
 		}
 	}
 	return ps
