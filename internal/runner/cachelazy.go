@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/cache"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -31,6 +32,17 @@ func (r *run) addLazy(ctx context.Context, s cacheSlot) {
 	r.lazyMu.Lock()
 	r.lazy = append(r.lazy, s)
 	r.lazyMu.Unlock()
+}
+
+// widenForLazy gives a verify's outer deadline the lazy step's cap, never past
+// the finalize reserve. The deadline is moved, not cancelled and reset: a
+// cancel reads as Canceled, and the final verify retries only on TimedOut (R4).
+func (r *run) widenForLazy(d time.Time) time.Time {
+	d = d.Add(restoreBound(r.wf.Timeouts.Total.Duration))
+	if f := r.budget.finalizeAt(); f.Before(d) {
+		return f
+	}
+	return d
 }
 
 // lazyRestore is the hook a verify calls before the shards named run: it

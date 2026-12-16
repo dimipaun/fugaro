@@ -723,6 +723,9 @@ type run struct {
 	// stay there for the report and `runs show`, and a record the agent wrote
 	// never decides the outcome.
 	runnerVerifies []verify.Record
+	// verifiesMu guards runnerVerifies: the verify server appends while the
+	// checkpoint goroutine reads for the status section.
+	verifiesMu sync.Mutex
 	// freezeFn is the seam a test replaces; nil is freezeFence.
 	freezeFn func(pid int) (func() error, error)
 	// finalVerifyRan is whether the run's own final test verify returned a
@@ -1947,7 +1950,9 @@ func (r *run) redactRecords(records []verify.Record) []verify.Record {
 // record of a run's last test verify, so a run whose budget left it unrun is
 // known to have made none.
 func (r *run) noteRunnerVerify(rec verify.Record, final bool) {
+	r.verifiesMu.Lock()
 	r.runnerVerifies = append(r.runnerVerifies, rec)
+	r.verifiesMu.Unlock()
 	if final {
 		r.finalVerifyRan = true
 	}
@@ -1965,6 +1970,8 @@ func (r *run) frozenBase() string {
 // verifies returned, marked as the runner's (R8, D3980). The mark is the
 // runner's to set, so a file claiming it decides nothing.
 func (r *run) runnerVerifyRecords() []verify.Record {
+	r.verifiesMu.Lock()
+	defer r.verifiesMu.Unlock()
 	out := make([]verify.Record, 0, len(r.runnerVerifies))
 	for _, v := range r.runnerVerifies {
 		v.Runner = true
@@ -1986,11 +1993,12 @@ func (r *run) verifyRecords() ([]verify.Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	mine := make(map[int]bool, len(r.runnerVerifies))
-	for _, v := range r.runnerVerifies {
+	held := r.runnerVerifyRecords()
+	mine := make(map[int]bool, len(held))
+	for _, v := range held {
 		mine[v.N] = true
 	}
-	out := make([]verify.Record, 0, len(files)+len(r.runnerVerifies))
+	out := make([]verify.Record, 0, len(files)+len(held))
 	for _, f := range files {
 		if mine[f.N] {
 			// A number this run's own verify wrote: the file may have been
@@ -2002,10 +2010,7 @@ func (r *run) verifyRecords() ([]verify.Record, error) {
 	}
 	// Every record the runner made goes last, which is where its number puts
 	// it: writeRecord numbers a record after the files already there.
-	for _, v := range r.runnerVerifies {
-		v.Runner = true
-		out = append(out, v)
-	}
+	out = append(out, held...)
 	return r.redactRecords(out), nil
 }
 
@@ -3281,7 +3286,8 @@ func clearStateDir(stateDir string) error {
 
 // bashTimeoutSlack is added to timeouts.verify for the agent's Bash tool
 // timeout, so the tool never kills `fugaro verify` before verify's own
-// timeout does.
+// timeout does. The lazy restore's cap (restoreBound) is added too: a served
+// verify may spend it before the tests start.
 const bashTimeoutSlack = 2 * time.Minute
 
 // openCheckout opens the checkout the run works on at r.d.WorkDir: the tree it
@@ -4720,7 +4726,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// Claude Code's Bash tool defaults to a 2-minute timeout (10 minutes at
 	// most), which would kill a long `fugaro verify` long before
 	// timeouts.verify does.
-	bashMS := strconv.FormatInt((wf.Timeouts.Verify.Duration + bashTimeoutSlack).Milliseconds(), 10)
+	bashMS := strconv.FormatInt((wf.Timeouts.Verify.Duration + bashTimeoutSlack + restoreBound(wf.Timeouts.Total.Duration)).Milliseconds(), 10)
 	set := map[string]string{
 		"FUGARO_STATE_DIR":        r.d.StateDir,
 		"BASH_DEFAULT_TIMEOUT_MS": bashMS,
