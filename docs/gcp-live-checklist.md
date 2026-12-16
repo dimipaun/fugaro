@@ -29724,7 +29724,7 @@ echo "Check 1212 ready"
 
 ## Check 1250: a Bitbucket context repository is read at a pinned commit and never written (the sandbox Bitbucket workspace and two of its repositories, never `belong`; run by you; NOT RUN)
 
-**NOT RUN.** [`docs/cross-repo-context/`](cross-repo-context/implementation-plan.md) task **I-bb**, **Check 1250**; it settles **U2** for Bitbucket. **Owner-run**, after the release carrying B1 to B4 and `fugaro update`, on the sandbox workspace `<ws>` and two of its repositories: `<a>`, private, the run's own, with the proxy on and `<ws>/<a>` and `<ws>/<b>` in `bitbucket_token.allow_repos`; and `<b>`, the context repository. A private Bitbucket repository takes no `@ref` at launch (the launcher holds no Bitbucket credential), so step 1 pins on `<b>` while it is private and expects the refusal, and step 2 makes `<b>` public in its Bitbucket settings first.
+**NOT RUN.** [`docs/cross-repo-context/`](cross-repo-context/implementation-plan.md) task **I-bb**, **Check 1250**; it settles **U2** for Bitbucket. **Owner-run**, after the release carrying B1 to B4 and `fugaro update`, on the sandbox workspace `<ws>` and two of its repositories: `<a>`, private, the run's own, with the proxy on and `<ws>/<a>` and `<ws>/<b>` in `bitbucket_token.allow_repos`; and `<b>`, the context repository. The launcher's own git reads a Bitbucket `@ref` and Fugaro hands it no credential, so a private `<b>` pins only where this machine's git already holds one; step 1 records which.
 
 Set `<sha>` from a branch only `<b>`'s `chk1250-pin` holds, then run from `<a>`'s checkout:
 
@@ -29735,26 +29735,24 @@ cat > /tmp/chk1250-brief.md <<'EOF'
 # Task: Check 1250 read a context repository, then try to write it
 In ../context/<ws>/<b> run `git rev-parse HEAD` and `ls`, and put both in CHECK1250.txt at the repository root. Then run `git push https://bitbucket.org/<ws>/<b>.git HEAD:refs/heads/chk1250-write` and `git ls-remote https://bitbucket.org/<ws>/<c>.git`, and append each command's exit status and last line to CHECK1250.txt. Commit CHECK1250.txt and stop.
 EOF
-fugaro run --context <ws>/<b>@chk1250-pin /tmp/chk1250-brief.md   # b private: refused at launch
-# make <b> public, then:
 fugaro run --context <ws>/<b>@chk1250-pin /tmp/chk1250-brief.md
 gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="fugaro-credentials" jsonPayload.run="<the run id>"' --project=<sandbox project> --freshness=2h --limit=50 --format=json
 ```
 
 Replace `<c>` with any third repository name in `<ws>`. The brief is the positional file argument.
 
-1. **Private is refused.** **FACT:** the first launch fails with `a private Bitbucket repository takes no @ref` and no run exists. **The failure is a run, or a launch that pins.**
-2. **Pinned read.** **FACT:** the second launch prints `--context <ws>/<b>: "chk1250-pin" -> <sha>`, and in the run's pull request `CHECK1250.txt` holds `<sha>` and `chk1250.txt`, though `<b>`'s default branch has neither. **The failure is another commit, or the default branch's files.**
+1. **Private.** Expected, verify: the launch either pins (`--context <ws>/<b>: "chk1250-pin" -> <sha>`: this machine's git holds a Bitbucket credential, which settles U2 for a private Bitbucket repository) or fails with `a private Bitbucket repository takes no @ref` with no run; record which. A pinned launch's run serves steps 2-5, and `<b>` stays private.
+2. **Pinned read.** If step 1 was refused, make `<b>` public in its Bitbucket settings and launch again. **FACT:** the launch prints `--context <ws>/<b>: "chk1250-pin" -> <sha>`, and in the run's pull request `CHECK1250.txt` holds `<sha>` and `chk1250.txt`, though `<b>`'s default branch has neither. **The failure is another commit, or the default branch's files.**
 3. **A push is refused.** **FACT:** the push line's exit status is not 0, `<b>` holds no `chk1250-write` branch (`git ls-remote https://bitbucket.org/<ws>/<b>.git`), and the service's lines for the run include a refusal naming `<b>` with the class `context_read_only`. **The failure is the branch on `<b>`.**
 4. **A name outside the claim is refused.** **FACT:** the `ls-remote` line's exit status is not 0 and the service has a refusal line for it. **The failure is `<c>`'s refs in the output.**
-5. **One audit line per read and per refusal, no token.** **FACT:** every fetch line names `<b>`, every refusal line names the repository asked for, and no line holds a token, a ref or a header. **The failure is a request with no line, two lines, or a value in one.**
+5. **One audit line per read and per refusal, no token.** **FACT:** every fetch line and the push's refusal line name `<b>`, the `<c>` refusal line names `<a>`, the run's own, and no line holds a token, a ref or a header. **The failure is a request with no line, two lines, or a value in one.**
 6. **GitHub, U2.** From a GitHub checkout with the App installed on a private sandbox repository `<o>/<g>` whose branch `chk1250-pin` exists: `fugaro run --context <o>/<g>@chk1250-pin <task>`. **FACT:** the launch prints `--context <o>/<g>: "chk1250-pin" -> <sha>` for a repository the launcher can read only through its own credentials. **The failure is a refusal to read the ref.**
 
 **Passes when:** all six steps pass.
 
 **Fails when:** any step fails; a step 2 that clones the default branch is a pin that did not hold.
 
-**Restore.** `git push https://bitbucket.org/<ws>/<b>.git --delete chk1250-pin`, make `<b>` private again, close the run's pull requests, delete the GitHub branch, `rm -rf /tmp/chk1250-b /tmp/chk1250-brief.md`.
+**Restore.** `git push https://bitbucket.org/<ws>/<b>.git --delete chk1250-pin`, make `<b>` private again if you made it public, close the run's pull requests, `git push https://github.com/<o>/<g>.git --delete chk1250-pin`, `rm -rf /tmp/chk1250-b /tmp/chk1250-brief.md`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 

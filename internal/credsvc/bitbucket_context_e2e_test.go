@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/gateway"
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -48,10 +49,13 @@ func (r *remoteTransport) forwarded() int {
 	return r.n
 }
 
-func gitIn(t *testing.T, dir string, args ...string) (string, error) {
+// gitIn runs git with its wire trace, headers unredacted, appended to trace: a
+// credential in anything the service sends a job shows up there.
+func gitIn(t *testing.T, trace, dir string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TRACE_CURL="+trace, "GIT_TRACE_REDACT=0")
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
@@ -104,11 +108,18 @@ func TestBitbucketContextEndToEnd(t *testing.T) {
 
 	// The read: a clone at the pinned commit, not the moved tip.
 	dir := filepath.Join(tmp, "ctx")
-	if out, err := gitIn(t, tmp, "clone", "--quiet", "--no-checkout", remoteURL, dir); err != nil {
-		t.Fatalf("clone through the proxy: %v\n%s", err, out)
+	trace := filepath.Join(tmp, "trace")
+	ctx := context.Background()
+	env := gitops.WithVars(gitops.IdentityEnv(), map[string]string{"GIT_TRACE_CURL": trace, "GIT_TRACE_REDACT": "0"})
+	repo, err := gitops.CloneBlobless(ctx, dir, remoteURL, "", env)
+	if err != nil {
+		t.Fatalf("clone through the proxy: %v", err)
 	}
-	if out, err := gitIn(t, dir, "checkout", "--quiet", "--detach", pinned); err != nil {
-		t.Fatalf("checkout of the pinned commit: %v\n%s", err, out)
+	if err := repo.CheckoutRef(ctx, pinned); err != nil {
+		t.Fatalf("checkout of the pinned commit: %v", err)
+	}
+	if err := repo.DisablePush(ctx); err != nil {
+		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(dir, "lib.go")); string(got) != "package lib\n" {
 		t.Errorf("the checkout reads %q, want the pinned commit's file", got)
@@ -129,7 +140,7 @@ func TestBitbucketContextEndToEnd(t *testing.T) {
 	testutil.WriteFiles(t, dir, map[string]string{"x.go": "package lib\n"})
 	testutil.Git(t, dir, "add", "x.go")
 	testutil.Git(t, dir, "commit", "-qm", "x")
-	out, err := gitIn(t, dir, "push", remoteURL, "HEAD:refs/heads/x")
+	out, err := gitIn(t, trace, dir, "push", remoteURL, "HEAD:refs/heads/x")
 	if err == nil {
 		t.Fatalf("a push to a context repository succeeded:\n%s", out)
 	}
@@ -139,7 +150,7 @@ func TestBitbucketContextEndToEnd(t *testing.T) {
 	if rt.forwarded() != before {
 		t.Errorf("the push reached the remote")
 	}
-	if _, err := gitIn(t, remote.Bare, "rev-parse", "--verify", "refs/heads/x"); err == nil {
+	if _, err := gitIn(t, trace, remote.Bare, "rev-parse", "--verify", "refs/heads/x"); err == nil {
 		t.Errorf("the remote holds the pushed branch")
 	}
 	lines := s.auditLines(t)
@@ -153,16 +164,25 @@ func TestBitbucketContextEndToEnd(t *testing.T) {
 
 	// A name outside the claim is refused under the run's own repository.
 	other := fwd.URL() + testWorkspace + "/repo-z.git"
-	if out, err := gitIn(t, tmp, "ls-remote", other); err == nil {
+	if out, err := gitIn(t, trace, tmp, "ls-remote", other); err == nil {
 		t.Errorf("a name outside the claim was served:\n%s", out)
 	}
-	if got := len(s.auditLines(t)); got != len(lines)+1 {
-		t.Errorf("the outside name wrote %d lines, want 1", got-len(lines))
+	all := s.auditLines(t)
+	if len(all) != len(lines)+1 {
+		t.Fatalf("the outside name wrote %d lines, want 1", len(all)-len(lines))
+	}
+	// Not a context read, so it is recorded under the run's own repository.
+	if outside := all[len(all)-1]; outside["repository"] != slug || outside["status"] != ErrorRequestRefused {
+		t.Errorf("the outside name's audit line = %v, want the run's own repository %q and %s", outside, slug, ErrorRequestRefused)
 	}
 
 	// No token anywhere a job can see.
 	cfg, _ := os.ReadFile(filepath.Join(dir, ".git", "config"))
-	s.noTokenAnywhere(t, token, string(cfg))
+	wire, _ := os.ReadFile(trace)
+	if !strings.Contains(string(wire), "git-upload-pack") {
+		t.Fatalf("the wire trace holds no git exchange: %s", wire)
+	}
+	s.noTokenAnywhere(t, token, string(cfg)+string(wire))
 	for _, l := range s.auditLines(t) {
 		for k, v := range l {
 			if str, ok := v.(string); ok && strings.Contains(str, "refs/heads/x") {
