@@ -779,6 +779,7 @@ flag	image promote	value		--project
 flag	image promote	value		--region
 flag	image prune	bool		--dry-run
 flag	image prune	bool		--json
+flag	image prune	bool		--verify
 flag	image prune	bool	-h	--help
 flag	image prune	value		--config
 flag	image prune	value		--gcp-project
@@ -1303,6 +1304,7 @@ flag	run	bool		--allow-duplicate
 flag	run	bool		--change-set
 flag	run	bool		--code-only
 flag	run	bool		--commit-reports
+flag	run	bool		--fan-out
 flag	run	bool		--json
 flag	run	bool		--no-budget-check
 flag	run	bool		--no-compression
@@ -1334,6 +1336,7 @@ flag	run	value		--recipe
 flag	run	value		--ref
 flag	run	value		--region
 flag	run	value		--repo
+flag	run	value		--repo-glob
 flag	run	value		--retry
 flag	run	value		--review-levels
 flag	run	value		--review-run

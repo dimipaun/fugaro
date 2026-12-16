@@ -28,14 +28,14 @@ func TestSaveRestore(t *testing.T) {
 		t.Fatalf("second Save = %v, %v (an existing key must be left alone)", saved, err)
 	}
 	dst := filepath.Join(t.TempDir(), "cache")
-	hit, err := s.Restore(ctx, "k1", []string{dst})
+	hit, err := s.Restore(ctx, "k1", Roots(dst))
 	if err != nil || !hit {
 		t.Fatalf("Restore = %v, %v", hit, err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dst, "pkg/a.tgz")); string(data) != "A" {
 		t.Fatalf("restored = %q", data)
 	}
-	if hit, err := s.Restore(ctx, "missing", []string{dst}); err != nil || hit {
+	if hit, err := s.Restore(ctx, "missing", Roots(dst)); err != nil || hit {
 		t.Fatalf("Restore miss = %v, %v", hit, err)
 	}
 }
@@ -43,7 +43,7 @@ func TestSaveRestore(t *testing.T) {
 func TestRestoreNewestEmpty(t *testing.T) {
 	ctx := context.Background()
 	s := &Store{Bucket: blobx.Wrap(memblob.OpenBucket(nil)), Slug: "acme-app", Workflow: "web", Entry: "e1", MaxBytes: 1 << 20}
-	if key, hit, err := s.RestoreNewest(ctx, []string{t.TempDir()}); err != nil || hit || key != "" {
+	if key, hit, err := s.RestoreNewest(ctx, Roots(t.TempDir())); err != nil || hit || key != "" {
 		t.Fatalf("RestoreNewest on an empty entry = %q, %v, %v", key, hit, err)
 	}
 	// With no entry there is no prefix to list, and a fallback across
@@ -54,7 +54,7 @@ func TestRestoreNewestEmpty(t *testing.T) {
 	if saved, err := s.Save(ctx, "k", []string{src}); err != nil || !saved {
 		t.Fatalf("Save = %v, %v", saved, err)
 	}
-	if key, hit, err := s.RestoreNewest(ctx, []string{t.TempDir()}); err != nil || hit || key != "" {
+	if key, hit, err := s.RestoreNewest(ctx, Roots(t.TempDir())); err != nil || hit || key != "" {
 		t.Fatalf("RestoreNewest with no entry = %q, %v, %v", key, hit, err)
 	}
 }
@@ -82,7 +82,7 @@ func TestRestoreNewestByCreation(t *testing.T) {
 	})
 	defer restore()
 	dst := filepath.Join(t.TempDir(), "d")
-	key, hit, err := s.RestoreNewest(ctx, []string{dst})
+	key, hit, err := s.RestoreNewest(ctx, Roots(dst))
 	if err != nil || !hit {
 		t.Fatalf("RestoreNewest = %q, %v, %v", key, hit, err)
 	}
@@ -117,7 +117,7 @@ func TestRestoreNewestStaysInItsEntry(t *testing.T) {
 		t.Fatalf("Save = %v, %v", saved, err)
 	}
 	dst := filepath.Join(t.TempDir(), "d")
-	key, hit, err := s.RestoreNewest(ctx, []string{dst})
+	key, hit, err := s.RestoreNewest(ctx, Roots(dst))
 	if err != nil || !hit || key != "k" {
 		t.Fatalf("RestoreNewest = %q, %v, %v", key, hit, err)
 	}
@@ -163,7 +163,7 @@ func TestRestoreCorruptArchiveIsWarning(t *testing.T) {
 	b := blobx.Wrap(memblob.OpenBucket(nil))
 	s := &Store{Bucket: b, Slug: "acme-app", Workflow: "web", MaxBytes: 1 << 20}
 	_ = b.WriteAll(ctx, ObjectKey("acme-app", "web", "k1"), []byte("not zstd"), nil)
-	hit, err := s.Restore(ctx, "k1", []string{t.TempDir()})
+	hit, err := s.Restore(ctx, "k1", Roots(t.TempDir()))
 	if hit || err == nil {
 		t.Fatalf("Restore corrupt = %v, %v (want a miss with an error the runner logs as a warning)", hit, err)
 	}
@@ -222,7 +222,7 @@ func TestSaveExcludesNpmLogs(t *testing.T) {
 		t.Fatalf("Save = %v, %v", saved, err)
 	}
 	dst := filepath.Join(t.TempDir(), ".npm")
-	if hit, err := s.Restore(ctx, "k", []string{dst}); err != nil || !hit {
+	if hit, err := s.Restore(ctx, "k", Roots(dst)); err != nil || !hit {
 		t.Fatalf("Restore = %v, %v", hit, err)
 	}
 	if _, err := os.Stat(filepath.Join(dst, "_logs")); !errors.Is(err, os.ErrNotExist) {
@@ -246,7 +246,7 @@ func TestSaveExcludesBuildToolCredentials(t *testing.T) {
 		t.Fatalf("Save = %v, %v", saved, err)
 	}
 	dm2, dgradle := filepath.Join(t.TempDir(), ".m2"), filepath.Join(t.TempDir(), ".gradle")
-	if hit, err := s.Restore(ctx, "k", []string{dm2, dgradle}); err != nil || !hit {
+	if hit, err := s.Restore(ctx, "k", Roots(dm2, dgradle)); err != nil || !hit {
 		t.Fatalf("Restore = %v, %v", hit, err)
 	}
 	for _, f := range []string{filepath.Join(dm2, "settings.xml"), filepath.Join(dgradle, "gradle.properties")} {
@@ -277,7 +277,7 @@ func TestStoreRootNamesTheObject(t *testing.T) {
 		if ok, _ := b.Exists(ctx, c.want); !ok {
 			t.Errorf("root %q: archive not at %s", c.root, c.want)
 		}
-		if hit, err := s.Restore(ctx, "k1", []string{filepath.Join(t.TempDir(), "d")}); err != nil || !hit {
+		if hit, err := s.Restore(ctx, "k1", Roots(filepath.Join(t.TempDir(), "d"))); err != nil || !hit {
 			t.Errorf("root %q: Restore = %v, %v", c.root, hit, err)
 		}
 	}

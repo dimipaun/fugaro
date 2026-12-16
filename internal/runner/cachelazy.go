@@ -115,7 +115,7 @@ func (r *run) lazyWarm(ctx, bound context.Context, s cacheSlot) bool {
 		return skip("the key changed")
 	}
 	for _, root := range s.roots {
-		if err := os.RemoveAll(root); err != nil {
+		if err := os.RemoveAll(root.Path); err != nil {
 			return skip("a cache root could not be emptied")
 		}
 	}

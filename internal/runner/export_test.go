@@ -36,7 +36,7 @@ func SetRestoreBound(t *testing.T, d time.Duration) {
 func SetSlowRestore(t *testing.T) {
 	prev := restoreCache
 	first := true
-	restoreCache = func(ctx context.Context, s *cache.Store, key string, roots []string) (bool, error) {
+	restoreCache = func(ctx context.Context, s *cache.Store, key string, roots []cache.Root) (bool, error) {
 		if first {
 			first = false
 			<-ctx.Done()
@@ -53,7 +53,7 @@ func SetSlowRestore(t *testing.T) {
 func CountRestoreCacheCalls(t *testing.T) *int {
 	prev := restoreCache
 	n := 0
-	restoreCache = func(ctx context.Context, s *cache.Store, key string, roots []string) (bool, error) {
+	restoreCache = func(ctx context.Context, s *cache.Store, key string, roots []cache.Root) (bool, error) {
 		n++
 		return prev(ctx, s, key, roots)
 	}
@@ -66,7 +66,7 @@ func CountRestoreCacheCalls(t *testing.T) *int {
 func CountRestoreNewestCalls(t *testing.T) *int {
 	prev := restoreNewestCache
 	n := 0
-	restoreNewestCache = func(ctx context.Context, s *cache.Store, roots []string) (string, bool, error) {
+	restoreNewestCache = func(ctx context.Context, s *cache.Store, roots []cache.Root) (string, bool, error) {
 		n++
 		return prev(ctx, s, roots)
 	}
@@ -513,7 +513,7 @@ func SetSlowSave(t *testing.T, d time.Duration) {
 }
 
 // SetRestoreCache replaces the exact-key cache restore for the rest of t.
-func SetRestoreCache(t *testing.T, f func(context.Context, *cache.Store, string, []string) (bool, error)) {
+func SetRestoreCache(t *testing.T, f func(context.Context, *cache.Store, string, []cache.Root) (bool, error)) {
 	prev := restoreCache
 	restoreCache = f
 	t.Cleanup(func() { restoreCache = prev })

@@ -79,7 +79,7 @@ func newLazyFix(t *testing.T, e config.CacheEntry) *lazyFix {
 	}
 	f.r.rec = &runstore.Record{Workflow: "w"}
 	prevR, prevS, prevW := restoreCache, saveCache, warmRun
-	restoreCache = func(_ context.Context, _ *cache.Store, key string, _ []string) (bool, error) {
+	restoreCache = func(_ context.Context, _ *cache.Store, key string, _ []cache.Root) (bool, error) {
 		f.restored = append(f.restored, key)
 		return f.hit, nil
 	}
@@ -187,7 +187,7 @@ func TestLazyRestoreHasItsOwnBound(t *testing.T) {
 	prevB := restoreBound
 	restoreBound = func(time.Duration) time.Duration { return 50 * time.Millisecond }
 	defer func() { restoreBound = prevB }()
-	restoreCache = func(ctx context.Context, _ *cache.Store, _ string, _ []string) (bool, error) {
+	restoreCache = func(ctx context.Context, _ *cache.Store, _ string, _ []cache.Root) (bool, error) {
 		<-ctx.Done()
 		return false, ctx.Err()
 	}
@@ -215,7 +215,7 @@ func TestOneBoundPerHookCall(t *testing.T) {
 	restoreBound = func(time.Duration) time.Duration { return 50 * time.Millisecond }
 	defer func() { restoreBound = prevB }()
 	n := 0
-	restoreCache = func(ctx context.Context, _ *cache.Store, _ string, _ []string) (bool, error) {
+	restoreCache = func(ctx context.Context, _ *cache.Store, _ string, _ []cache.Root) (bool, error) {
 		n++
 		<-ctx.Done()
 		return false, ctx.Err()
@@ -233,7 +233,7 @@ func TestOneBoundPerHookCall(t *testing.T) {
 func TestLazyFailureRunsCold(t *testing.T) {
 	f := newLazyFix(t, config.CacheEntry{})
 	f.bootstrap()
-	restoreCache = func(context.Context, *cache.Store, string, []string) (bool, error) {
+	restoreCache = func(context.Context, *cache.Store, string, []cache.Root) (bool, error) {
 		return false, os.ErrInvalid
 	}
 	f.r.lazyRestore(context.Background(), []string{"app-a"})
@@ -398,3 +398,12 @@ func TestLazyWarmNeverInARebaseRun(t *testing.T) {
 }
 
 func (r *run) lazyStartKey(i int) string { return r.lazy[i].startKey }
+
+func TestLazyEntryWithNoKeyFileIsSkippedAtBootstrap(t *testing.T) {
+	f := newLazyFix(t, config.CacheEntry{Key: []string{"missing.lock"}})
+	f.bootstrap()
+	f.r.lazyRestore(context.Background(), []string{"app-a"})
+	if len(f.restored) != 0 || len(f.r.lazy) != 0 || !strings.Contains(f.logs.String(), "no key file") {
+		t.Fatalf("restored %v, lazy %d; logs:\n%s", f.restored, len(f.r.lazy), f.logs)
+	}
+}
