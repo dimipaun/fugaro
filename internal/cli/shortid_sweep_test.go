@@ -261,6 +261,7 @@ var fullRunIDSites = map[string]string{
 	"diagnose.go:followUpLine":                "the details view names, in full, the run a follow-up continues (D1705)",
 	"diagnose.go:printDiagnosis":              "the head of the details view is where a person copies the whole ID (D1705)",
 	"plan_status.go:printPlanStatusPlan":      "plan.State.Run is the short suffix already, so the cell carries no full ID",
+	"runs_report.go:printReport":              "lsReportRun.Run is the display ending (task.DisplayRuns) already, so the line carries no full ID",
 	"runs_show.go:printRunsShow":              "the head of the details view is where a person copies the whole ID (D1705)",
 	"troubleshoot.go:printTroubleshoot":       "the ID is a command log's own name, not a cloud run's (D1609), and it is the argument the person types back into `fugaro troubleshoot` to explain this failure again: shortened, what is left is the pid, which identifies nothing",
 	"troubleshoot.go:troubleshootWriteReport": "the report is read beside the evidence folder it sits in, where the log it is about is named by that same ID (D1605, D1609), so a reader can match the two",
