@@ -59,8 +59,10 @@ func TestRulesContextRESTRefused(t *testing.T) {
 }
 
 func TestRulesContextNotListedRefused(t *testing.T) {
-	req := classify(t, "GET", "https://bitbucket.org/acme/third.git/info/refs?service=git-upload-pack")
-	wantRefused(t, Decide(req, ctxIdentity(), jobRepo, admittedBlock()), ReasonOtherRepository)
+	for _, name := range []string{"third", "other-x", "oth"} {
+		req := classify(t, "GET", "https://bitbucket.org/acme/"+name+".git/info/refs?service=git-upload-pack")
+		wantRefused(t, Decide(req, ctxIdentity(), jobRepo, admittedBlock()), ReasonOtherRepository)
+	}
 }
 
 func TestRulesContextNotAdmitted(t *testing.T) {

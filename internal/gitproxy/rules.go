@@ -313,9 +313,8 @@ type Identity struct {
 	// person-only calls are decided for, and it is always read-only and REST-only.
 	Person bool
 	// ContextRepos are the run's context repositories in the provider-qualified
-	// canonical form (the fcr claim, no ref), which a run may read and never write. Nothing
-	// decides on them yet: the rules that serve a read are B1's, and until
-	// then Decide treats a listed repository as another repository.
+	// canonical form (the fcr claim, no ref): Decide serves a fetch of a listed
+	// repository and refuses everything else (B1).
 	ContextRepos []string
 }
 
