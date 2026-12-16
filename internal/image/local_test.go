@@ -405,3 +405,40 @@ func TestBuildLocalSpecOnTheBase(t *testing.T) {
 		t.Errorf("spec = %+v", spec)
 	}
 }
+
+func TestLocalSpecSkipsVerifyWithoutBuild(t *testing.T) {
+	res := &LocalResult{Commit: "c0ffee", Origin: "https://github.com/acme/app.git"}
+	w := config.Workflow{}
+	w.Commands.Test = "go test ./..."
+	if spec := localSelftestSpec(w, res); !spec.SkipVerify {
+		t.Errorf("SkipVerify = false for a blank build: %+v", spec)
+	}
+	w.Commands.Build = "   "
+	if spec := localSelftestSpec(w, res); !spec.SkipVerify {
+		t.Errorf("SkipVerify = false for a whitespace build")
+	}
+}
+
+func TestLocalSpecKeepsVerifyWithBuild(t *testing.T) {
+	w := config.Workflow{}
+	w.Commands.Build = "go build ./..."
+	if spec := localSelftestSpec(w, &LocalResult{}); spec.SkipVerify {
+		t.Errorf("SkipVerify = true with a build set")
+	}
+}
+
+func TestBuildLocalSaysWhenVerifyBuildIsSkipped(t *testing.T) {
+	root, cfg := localFixture(t)
+	for name, w := range cfg.Workflows {
+		w.Commands.Build = ""
+		cfg.Workflows[name] = w
+	}
+	f := &fakeDocker{t: t, report: &Report{Passed: true, Checks: []Check{{Name: "claude", OK: true}}}}
+	var log bytes.Buffer
+	if _, err := BuildLocal(context.Background(), localOptions(root, cfg, f, &log)); err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	if !strings.Contains(log.String(), "verify-build: skipped, no commands.build") {
+		t.Errorf("log lacks the skip line:\n%s", log.String())
+	}
+}
