@@ -32,7 +32,9 @@
      "internal/localcfg/projectkeys.go",
      "internal/localcfg/exclude.go",
      "internal/localcfg/exclude_test.go",
-     "docs/project-layer.md"
+     "docs/project-layer.md",
+     "internal/settings/registry.go",
+     "internal/cli/writers_labels.go"
     ]
    }
   },

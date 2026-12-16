@@ -134,7 +134,7 @@ As of 2026-12-16 (US Eastern), read from `main` at `92681eb54b`.
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| repos-add-bulk | plan only: 0/4 merged; no task approved; D4360–D4365 answered; owner Check 1330 after release; docs/repos-add-bulk |
+| repos-add-bulk | plan only: 0/4 merged; no task approved; D4370–D4375 answered; owner Check 1340 after release; docs/repos-add-bulk |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
