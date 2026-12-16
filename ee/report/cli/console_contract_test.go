@@ -145,7 +145,7 @@ func TestConsoleContractNamesEveryReportField(t *testing.T) {
 func reportInventoryRow(t *testing.T) string {
 	t.Helper()
 	for _, line := range strings.Split(reportFileString(t, reportContractPath), "\n") {
-		if strings.HasPrefix(line, "| `report`") {
+		if strings.HasPrefix(line, "| `report` | yes") {
 			return line
 		}
 	}
