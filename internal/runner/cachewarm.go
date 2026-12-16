@@ -51,7 +51,7 @@ func (r *run) warmCaches(ctx context.Context) {
 			r.d.Log.Warn("cache warm skipped: the restore time bound was reached", "entries", len(due)-i)
 			return
 		}
-		r.warmEntry(ctx, bound, s)
+		r.warmEntry(ctx, bound, ctx, s)
 		if ctx.Err() != nil {
 			return
 		}
@@ -59,9 +59,9 @@ func (r *run) warmCaches(ctx context.Context) {
 }
 
 // warmEntry runs one entry's warm within bound and, on a 0 exit, saves the
-// archive under the start key on ctx, which only the run's own budget bounds
-// (D3979).
-func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
+// archive under the start key on save: ctx for bootstrap, which only the run's
+// own budget bounds (D3979), the bound for the lazy step (R8).
+func (r *run) warmEntry(ctx, bound, save context.Context, s cacheSlot) {
 	head, err := replayGit(ctx, r.repo, nil, "--no-replace-objects", "rev-parse", "HEAD")
 	if err != nil {
 		r.d.Log.Warn("cache warm skipped: reading the checkout failed", "err", r.redact(err.Error()))
@@ -102,7 +102,7 @@ func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
 		r.d.Log.Warn("cache warm failed", "entry", s.id, "exit_code", code, "tail", strings.Join(tail.Lines(), "\n"))
 		return
 	}
-	if ctx.Err() != nil || r.isCancelled() {
+	if save.Err() != nil || r.isCancelled() {
 		return
 	}
 	// Checked again: the warm may have replaced a root with a symlink to
@@ -112,7 +112,7 @@ func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
 		r.d.Log.Warn("cache not written", "err", r.redact(err.Error()))
 		return
 	}
-	r.saveCacheLogged(ctx, r.cacheStore(s), s.startKey, s.roots, "cache written after warm")
+	r.saveCacheLogged(save, r.cacheStore(s), s.startKey, s.roots, "cache written after warm")
 }
 
 // undoWarmChanges puts the checkout back as the warm found it: the branch, HEAD and the

@@ -78,6 +78,10 @@ type cacheSlot struct {
 	// key was absent: what an entry's warm seeds (cachewarm.go).
 	startKey string
 	missed   bool
+	// tried: the lazy step has attempted the entry (once per run, R5).
+	// lazyWarmSkipped: its warm was due but the guard refused it, so the end
+	// of the run writes the entry like one without warm (R8).
+	tried, lazyWarmSkipped bool
 }
 
 // lockDeadline is when the branch lock expires: the task timeout plus a
@@ -287,6 +291,10 @@ func (r *run) restoreCaches(ctx context.Context) {
 		}
 		period := cache.Period(e.RolloverOrDefault(), r.d.Now())
 		slot := cacheSlot{entry: e, roots: roots, period: period, id: cache.EntryOf(e, r.cacheBase, r.toolchain, period)}
+		if len(e.Shards) > 0 {
+			r.addLazy(ctx, slot)
+			continue
+		}
 		store := r.cacheStore(slot)
 		r.caches = append(r.caches, slot)
 		key, ok, err := r.cacheKey(ctx, slot)
@@ -317,33 +325,44 @@ func (r *run) restoreCaches(ctx context.Context) {
 			skipped++
 			continue
 		}
-		hit, err := restoreCache(ctx, store, key, roots)
-		switch {
-		case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-			// Name the object, so an operator can delete an archive that
-			// is always too slow to restore. Later entries would all fail
-			// at once and are only counted.
-			timedOut = true
-			r.d.Log.Warn("cache restore timed out", "key", key, "object", store.Object(key))
-		case err != nil:
-			r.d.Log.Warn("cache restore failed", "key", key, "err", r.redact(err.Error()))
-		case hit:
-			r.d.Log.Info("cache restored", "key", key, "paths", e.Paths)
-		default:
-			r.d.Log.Info("cache miss", "key", key, "paths", e.Paths)
-			r.caches[slotIdx].missed = true
-			switch {
-			case r.d.CacheRoot == "":
-				// The job's own account cannot list the bucket (D3977).
-				if !noListNoted {
-					noListNoted = true
-					r.d.Log.Info("cache fallback skipped: this run's bucket access cannot list archives")
-				}
-			case r.restoreFallback(ctx, store, slot.roots):
-				timedOut = true
-			}
-		}
+		missed, bounded := r.restoreEntry(ctx, store, slot, key, &noListNoted)
+		r.caches[slotIdx].missed = missed
+		timedOut = timedOut || bounded
 	}
+}
+
+// restoreEntry restores one entry's exact key, then its latest archive on a
+// miss, and logs what happened; bootstrap and the lazy step both call it. It
+// reports whether the exact key missed (a fallback hit still counts) and
+// whether the bound ended it. A failure only warns: the run carries on cold.
+func (r *run) restoreEntry(ctx context.Context, store *cache.Store, s cacheSlot, key string, noListNoted *bool) (missed, bounded bool) {
+	hit, err := restoreCache(ctx, store, key, s.roots)
+	switch {
+	case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
+		// Name the object, so an operator can delete an archive that
+		// is always too slow to restore. Later entries would all fail
+		// at once and are only counted.
+		r.d.Log.Warn("cache restore timed out", "key", key, "object", store.Object(key))
+		return false, true
+	case err != nil:
+		r.d.Log.Warn("cache restore failed", "key", key, "err", r.redact(err.Error()))
+	case hit:
+		r.d.Log.Info("cache restored", "key", key, "paths", s.entry.Paths)
+	default:
+		r.d.Log.Info("cache miss", "key", key, "paths", s.entry.Paths)
+		switch {
+		case r.d.CacheRoot == "":
+			// The job's own account cannot list the bucket (D3977).
+			if !*noListNoted {
+				*noListNoted = true
+				r.d.Log.Info("cache fallback skipped: this run's bucket access cannot list archives")
+			}
+		default:
+			bounded = r.restoreFallback(ctx, store, s.roots)
+		}
+		missed = true
+	}
+	return missed, bounded
 }
 
 // restoreFallback restores the entry's latest archive after an exact miss. It
@@ -384,7 +403,7 @@ func (r *run) writeback(ctx context.Context) {
 	if r.d.Bucket != nil && !r.isCancelled() && !r.review {
 		home := envLookup(r.d.Env, "HOME")
 		for _, s := range r.caches {
-			if s.entry.Warm != "" {
+			if s.entry.Warm != "" && !s.lazyWarmSkipped {
 				continue // written once, by its eager save after warm (D3975)
 			}
 			store := r.cacheStore(s)
