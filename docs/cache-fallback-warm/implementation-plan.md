@@ -167,17 +167,17 @@ Each constraint names the test that pins it.
 - Commit: `docs: cache fallback, rollover and warm`
 - Reviewer tier: standard.
 
-### T7: Check 1130's script
+### T7: Check 1131's script
 
 - Acceptance:
-  - `scripts/live-checks/check-1130-cache-fallback-warm.sh` runs the owner's check below, refuses `CLAUDECODE`, and prints one pass or fail line per step.
+  - `scripts/live-checks/check-1131-cache-fallback-warm.sh` runs the owner's check below, refuses `CLAUDECODE`, and prints one pass or fail line per step.
   - Its `_test.sh` drives it hermetically, as its neighbours' tests do.
   - `docs/gcp-live-checklist.md` lists the check.
-- Files: `scripts/live-checks/check-1130-cache-fallback-warm.sh` (new), `scripts/live-checks/check-1130-cache-fallback-warm_test.sh` (new), `docs/gcp-live-checklist.md`.
-- Command: `bash scripts/live-checks/check-1130-cache-fallback-warm_test.sh`
+- Files: `scripts/live-checks/check-1131-cache-fallback-warm.sh` (new), `scripts/live-checks/check-1131-cache-fallback-warm_test.sh` (new), `docs/gcp-live-checklist.md`.
+- Command: `bash scripts/live-checks/check-1131-cache-fallback-warm_test.sh`
 - Red step: the test fails while the script does not exist.
 - Depends on: T5 (behaviour: the script asserts T4's and T5's log lines).
-- Commit: `scripts: Check 1130, cache fallback and warm`
+- Commit: `scripts: Check 1131, cache fallback and warm`
 - Reviewer tier: standard.
 - Owner-run: the check itself, below.
 
@@ -285,13 +285,13 @@ The installed `fugaro plan graph` (0.39.0) printed no estimate line for this pla
 
 ## Checks
 
-Check 1130 is owner-run, on the sandbox installation, after the release that carries H0, T1–T5, T8 and T9, and then `fugaro update`. It uses a repository with one cache entry and a `warm`.
+Check 1131 is owner-run, on the sandbox installation, after the release that carries H0, T1–T5, T8 and T9, and then `fugaro update`. It uses a repository with one cache entry and a `warm`.
 1. **A cold run on `main`.** It logs `cache miss`, then `cache written after warm` before its first stage. The object sits under `cache2/<slug>/<workflow>/<entry>/` (H0, R1).
 2. **A second run on `main`.** It logs `cache restored`, and its `warm` does not run.
 3. **A run on a branch that changes a key file.** It logs `cache restored from fallback`, writes after its `warm`, and writes nothing at the end (D3975).
 4. **A run whose `warm` exits 1.** It logs the warning and writes nothing, and the run's outcome is unaffected.
 
-Checks 1131–1139 are reserved and unused.
+Checks 1132–1139 are reserved and unused.
 
 ## After-deploy steps
 
