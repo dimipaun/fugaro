@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -501,6 +502,19 @@ func (r *run) committedDaily() budget.Micros {
 	return m
 }
 
+// bareContextRepos drops a pinned entry's @sha: the registry and the views
+// show repository names, and the rules validate them as names.
+func bareContextRepos(entries []string) []string {
+	if entries == nil {
+		return nil
+	}
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i], _ = task.SplitContextEntry(e)
+	}
+	return out
+}
+
 // registryEntry is what the run says about itself at bootstrap. The title
 // (task.Spec.TitleLine: the launcher's own --title, else the task's first
 // line) is untrusted text: redacted and clipped by the session.
@@ -516,7 +530,7 @@ func (r *run) registryEntry() budget.AgentEntry {
 		// order (D3705): a live view spells them with the written repo in one
 		// cell. Rules deployed before the child refuse the whole entry; Start then
 		// drops it and registers the run, as it does for recipe.
-		ContextRepos: r.spec.ContextRepos,
+		ContextRepos: bareContextRepos(r.spec.ContextRepos),
 	}
 	if r.rec.Deadline != nil {
 		e.StageDeadline = r.rec.Deadline.UnixMilli()
