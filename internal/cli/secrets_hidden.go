@@ -59,6 +59,43 @@ func starRender(g starGeom, before, after int) []byte {
 	return b.Bytes()
 }
 
+// lineCountRender is the bytes that take the PEM prompt's line count from
+// `before` to `after` lines, drawn after the prompt as "N lines" and redrawn by
+// the same absolute-column rules as the stars: the old count is erased as a
+// run of cells, so a count that wrapped is still cleared.
+func lineCountRender(g starGeom, before, after int) []byte {
+	if after == before {
+		return nil
+	}
+	label := func(n int) string {
+		if n == 1 {
+			return "1 line"
+		}
+		return fmt.Sprintf("%d lines", n)
+	}
+	var b bytes.Buffer
+	if before > 0 {
+		b.Write(starRender(g, len(label(before)), 0))
+	}
+	pc := utf8.RuneCountInString(g.prompt)
+	for i, c := range []byte(label(after)) {
+		b.WriteByte(c)
+		if g.width > 0 && (pc+i+1)%g.width == 0 {
+			b.WriteString("\r\n")
+		}
+	}
+	return b.Bytes()
+}
+
+// hiddenLines turns the engine's single line into a multi-line read (the
+// PEM): Enter on a non-empty line calls onLine with its 1-based number and
+// text, and the read ends when it reports the last line. draw then counts
+// lines, not runes. eof is the error of Ctrl-D on an empty line.
+type hiddenLines struct {
+	onLine func(n int, line []byte) (last bool, err error)
+	eof    error
+}
+
 // readHiddenRaw reads one line from the terminal f in raw mode, so no byte of
 // it is echoed, and calls draw(before, after) with the rune count the screen
 // shows and the one it should show as the input changes. draw, and every
@@ -70,9 +107,13 @@ func starRender(g starGeom, before, after int) []byte {
 // with nothing kept; Ctrl-D is ignored; a real end of input ends the read with
 // an error. Backspace drops a rune, Ctrl-U the whole value, and escape
 // sequences (arrows, the bracketed-paste markers) are dropped. The terminal
-// is restored on every exit, a panic included, and every buffer holding value
-// bytes is cleared, the bytes that follow Enter in the same read included.
-func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text string, draw func(before, after int)) (out []byte, err error) {
+// is restored on every exit, a panic included, after the input nobody read is
+// flushed (a refused paste's tail must not reach the shell), and every buffer
+// holding value bytes is cleared, the bytes that follow Enter in the same read included.
+// With lines set it reads several (all returned, each ended by "\n"): an
+// over-cap paste is then discarded up to its "-----END " line, and draw gets
+// line counts.
+func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text string, draw func(before, after int), lines *hiddenLines) (out []byte, err error) {
 	fd := int(f.Fd())
 	state, err := term.MakeRaw(fd)
 	if err != nil {
@@ -80,12 +121,20 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 	}
 	// One allocation that never grows, so no stale copy of the value is left behind.
 	value := make([]byte, 0, maxSecretBytes+4)
+	var all []byte
+	if lines != nil {
+		all = make([]byte, 0, maxSecretBytes+8)
+	}
 	defer func() {
+		flushPendingInput(fd)
 		_ = term.Restore(fd, state)
 		if r := recover(); r != nil {
 			out, err = nil, userErr("reading the value from the terminal failed")
 		}
 		clear(value)
+		if out == nil {
+			clear(all)
+		}
 		fmt.Fprintln(prompt)
 	}()
 
@@ -115,9 +164,16 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 	}()
 
 	fmt.Fprint(prompt, text)
+	var head [9]byte // the over-cap tail's current line start, to spot its -----END line
+	defer clear(head[:])
+	nline, hn := 0, 0
 	drawn, esc, over := 0, 0, false // esc: 1 after ESC, 2 inside a CSI sequence, 3 after ESC O (an SS3 key: one more byte)
 	flush := func() {
-		if n := utf8.RuneCount(value); n != drawn {
+		n := utf8.RuneCount(value)
+		if lines != nil {
+			n = nline
+		}
+		if n != drawn {
 			draw(drawn, n)
 			drawn = n
 		}
@@ -148,9 +204,33 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 				esc = 1
 			case ch == 3:
 				return nil, true, errCancelled
+			case ch == 4 && lines != nil && !over && len(value) == 0:
+				return nil, true, lines.eof
 			case ch == '\r' || ch == '\n':
 				if over {
-					return nil, true, userErr("the value is over the 64 KiB limit; nothing was stored")
+					if lines == nil || string(head[:hn]) == "-----END " {
+						return nil, true, userErr("the value is over the 64 KiB limit; nothing was stored")
+					}
+					hn = 0
+					break
+				}
+				if lines != nil {
+					if len(value) == 0 {
+						break
+					}
+					nline++
+					last, lerr := lines.onLine(nline, value)
+					if lerr != nil {
+						return nil, true, lerr
+					}
+					all = append(append(all, value...), '\n')
+					clear(value)
+					value = value[:0]
+					if last {
+						flush()
+						return all, true, nil
+					}
+					break
 				}
 				flush()
 				return bytes.Clone(value), true, nil
@@ -165,12 +245,17 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 				value = value[:0]
 			case ch >= 0x20 || ch == '\t':
 				if over {
+					if hn < len(head) {
+						head[hn] = ch
+						hn++
+					}
 					break
 				}
 				value = append(value, ch)
-				if len(value) > maxSecretBytes+3 {
+				if len(all)+len(value) > maxSecretBytes+3 {
 					// Keep reading, and discard, up to Enter: the tail left in the tty queue would reach the shell.
 					over = true
+					hn = copy(head[:], value)
 					clear(value)
 					value = value[:0]
 				}
