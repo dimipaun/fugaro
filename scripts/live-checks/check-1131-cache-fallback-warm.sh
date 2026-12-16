@@ -17,12 +17,13 @@
 #            no write, and the run ends as the fallback run did.
 #
 # Every run is cut from an explicit --ref (the CLI would otherwise cut it from the
-# branch your checkout is on). Both branches must be PUSHED to origin, cut from
-# --base-ref, and the second needs its own key (an exact hit never warms). In the
-# checkout, with KEYFILE a file the cache entry's `key` names:
+# branch your checkout is on). Both branches must be PUSHED to origin. The first is
+# cut from --base-ref (these commands assume its default, main); the second from
+# the first, with a key of its own (an exact hit never warms). In the checkout,
+# with KEYFILE a file the cache entry's `key` names:
 #   git switch -c chk1131-key origin/main && printf '\n' >> KEYFILE && git commit -am chk1131-key && git push origin chk1131-key
 #   git switch -c chk1131-bad && printf '\n' >> KEYFILE && perl -pi -e 's/^(\s*-?\s*warm:).*/$1 exit 1/' fugaro.yaml && git commit -am chk1131-bad && git push origin chk1131-bad
-# The log carries no object path, so the cache2/ prefix is yours to list (checklist).
+# The log carries no object path: list the cache2/ prefix yourself (the checklist has the command).
 #
 # Usage:      bash scripts/live-checks/check-1131-cache-fallback-warm.sh \
 #               --checkout <a checkout> --key-ref chk1131-key --bad-warm-ref chk1131-bad [--base-ref main] [--dry-run]

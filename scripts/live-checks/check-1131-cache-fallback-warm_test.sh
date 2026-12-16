@@ -138,6 +138,7 @@ test_cold_order() {
   set_log cold
   line "$dir" cold "cache written after warm"
   line "$dir" cold "cache miss"
+  line "$dir" cold "stage started" implement
   exec_case "${args[@]}"
   expect_status "$rc" 1 cold-order
   expect_row "$out" cold FAIL cold-order
