@@ -2976,7 +2976,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// the file is named as the one to change by hand. It is asked here because
 	// it is the document, not the key, that decides: a version-2 test written as
 	// lines is the list this path does write.
-	if leaf, ok := settingsCommandLeaf(target.keyPath); ok && leaf == "test" && settingsShardedTest(old, target.keyPath) {
+	if leaf, ok := settingsCommandLeaf(target.keyPath); ok && (leaf == "test" || leaf == "build") && settingsShardedTest(old, target.keyPath) {
 		return userErr("%s is a list of shards: settings set writes no sharded test; edit %s by hand", key, target.path)
 	}
 	mode := "set"

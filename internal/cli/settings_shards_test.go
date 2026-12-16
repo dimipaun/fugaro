@@ -110,3 +110,49 @@ func TestSettingsSetRefusesShards(t *testing.T) {
 		t.Error("the refused write changed fugaro.yaml")
 	}
 }
+
+const buildShardRepoYAML = `version: 2
+project: aurora
+git:
+  provider: github
+workflows:
+  web:
+    commands:
+      build:
+        - name: api
+          run:
+            - go build ./...
+          when:
+            changed: ["api/**"]
+      test:
+        - go test ./...
+`
+
+func TestSettingsShowsBuildShards(t *testing.T) {
+	settingsWriteHome(t)
+	commandListRepoCheckout(t, buildShardRepoYAML)
+	doc := readSettingsJSON(t, "workflows.*.commands.build", "--repo", "owner/repo-a")
+	row := rowOf(t, doc, "workflows.*.commands.build", "repo:owner/repo-a")
+	const want = `[{"name":"api","run":["go build ./..."],"when":{"changed":["api/**"]}}]`
+	if row.Value == nil || *row.Value != want {
+		t.Fatalf("the read prints %q, want the shards as JSON %q", deref(row.Value), want)
+	}
+}
+
+func TestSettingsRefusesBuildShardWrite(t *testing.T) {
+	settingsWriteHome(t)
+	path := commandListRepoCheckout(t, buildShardRepoYAML)
+	before := readFileString(t, path)
+	noTerminal(t)
+	out, _, err := execute(t, "settings", "set", "workflows.web.commands.build", "go build ./...",
+		"--layer", "repo", "--executable-changes")
+	if err == nil {
+		t.Fatalf("settings set wrote a value over a sharded build:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "commands.build") || !strings.Contains(err.Error(), "fugaro.yaml") {
+		t.Errorf("the refusal does not name commands.build and fugaro.yaml: %v", err)
+	}
+	if readFileString(t, path) != before {
+		t.Error("the refused write changed fugaro.yaml")
+	}
+}
