@@ -6,7 +6,7 @@ One capability: one refusal's wording and where its lines are kept. No capabilit
 
 ## Assumptions
 
-- A1. "The layer stage" is `layerStage.publish` (`internal/cli/init_layer_stage.go`), which `fugaro setup` and `fugaro update` both run. The fix covers both doors.
+- A1. "The layer stage" is `layerStage.publish` (`internal/cli/init_layer_stage.go`), which `fugaro setup`, `fugaro update`, `fugaro apply` and the steps a `fugaro settings set --layer project` write runs afterwards all reach, each passing `executable` false. The fix covers every one: the new sentence is right for all of them. Today a `settings set ... --executable-changes` write saves the file, then the chained stage refuses and sends the owner to `fugaro apply`, which asks for the flag they already gave (amended after review).
 - A2. "The update's log" is the converge's run log, the sink `convergeReporter` opens (`r.repLog`), not the terminal.
 - A3. The gate itself stays: an executable change still needs the owner's `--executable-changes` (D3455). Only the remedy the refusal names and the log change.
 - A4. Nothing a run, a record or `--json` carries changes shape.
@@ -24,12 +24,13 @@ One capability: one refusal's wording and where its lines are kept. No capabilit
 ## Findings
 
 - **F1 (Exists, confirmed).** The refusal is wrong for the layer stage exactly as the issue reads. The stage calls `publishLayer(..., false, ...)` and `publishLayer` always ends its refusal with "run again with --executable-changes", which `fugaro update` rejects as an unknown flag. The other callers pass the flag through (`config publish`, `config rollback`) or pass true (`update_layer_routing.go`), so the sentence is right for them.
-- **F2 (Exists).** `fugaro config publish --executable-changes`, with no FILE, publishes the same file the stage reads (`localcfg.LayerFile`, read through the same `readLayerFile`), and through the same `publishLayer`, which records the generation in the local config (`layerGenerationRecord`). A following `fugaro update` then finds the file and the object equal and the record current: its layer stage has nothing to do. So naming that command is a complete remedy with no new step.
+- **F2 (Exists).** `fugaro config publish --executable-changes`, with no FILE, publishes the same file the stage reads (`localcfg.LayerFile`, read through the same `readLayerFile`), and through the same `publishLayer`, which records the generation in the local config (`layerGenerationRecord`). A following `fugaro update` then finds the file and the object equal and the record current: its layer stage has nothing to do. So naming that command is a complete remedy with no new step, except on the installation F8 names (amended after review).
 - **F3 (Rule).** The refusal must stay under about 140 characters (`CLAUDE.md`). "then `fugaro update`" is not needed in it: the reporter's footer already says "Rerun fugaro update to resume at layer." The sentence for the stage is: `nothing was published: commands or image steps change (shown above); review them, then run fugaro config publish --executable-changes` (133 characters, with `selfCommand()` for the program name).
 - **F4 (Gap, confirmed).** The banner, the diff and the changed keys never reach the update's log. The stage writes through `s.e.r.w`, a `runWriter`, which writes to the terminal only; the log gets only the reporter's step lines and the error. So "shown above" points to nothing in the log. `publish` handing `publishLayer` `loggedOut(s.e.r.w, s.e.r.repLog)` keeps everything the stage printed in the log beside the terminal, the pattern the other converge steps use. The log sink already carries the run's redaction (`e.redaction()`), and the stage's lines are what the terminal already shows.
 - **F5 (Exists).** An agent's session never meets this refusal: the stage applies nothing there (`TestUpdateLayerStageAppliesNothingInAnAgentSession`), and `config publish --executable-changes` refuses an agent (D3455). The remedy names a step the owner takes at their own terminal, which is where an executable change is made.
 - **F6 (Exists).** `TestUpdateLayerStageRefusesExecutableChangesWithoutTheFlag` already pins the refusal but asserts only that it contains `--executable-changes`, which the wrong sentence also passes. It is tightened, not replaced.
-- **F7 (Rule).** `docs/project-layer.md` describes the gate as `config publish`'s and does not say what `update` does with an executable change. One sentence there says it.
+- **F7 (Rule).** `docs/project-layer.md` describes the gate as `config publish`'s and does not say what `update` does with an executable change. One sentence there says it. Its section 8 also says the flag "only gates `fugaro config publish`", which the stage already contradicts; that sentence is corrected too (amended after review).
+- **F8 (Gap, found in review).** On an installation whose runs bucket is not `fugaro-runs-<gcp project>` (`setup --runs-bucket`), `config publish` refuses every publish (`projectRecipesNote`, `recipes_resolve.go`), while the layer stage still publishes there (`recordReadURL`). There the named command dead-ends, and an executable change has no door at all. That is true today and T1 does not change it; closing it needs a product decision (open item 1).
 
 ## Decisions
 
@@ -41,7 +42,7 @@ One capability: one refusal's wording and where its lines are kept. No capabilit
 
 ## Open tensions and items
 
-None.
+1. F8: an installation with a non-default runs bucket has no way to publish an executable change to its layer. Not fixed here; a decision for the owner (a follow-up issue, or let `config publish` take that bucket).
 
 ## UNVERIFIED
 
