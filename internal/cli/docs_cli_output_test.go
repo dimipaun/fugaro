@@ -17,8 +17,8 @@ package cli
 // Three pins, each failing on a change no other test would see:
 //
 //   - TestDocsCliOutputStatesTheContract: §9.2 carries the sentences. Drop the
-//     T6 sentence (a read command writes no log) and a later command reads the
-//     design as licensing one for `runs ls` — the console's own poll, and the
+//     sentence that every command logs and a later command reads the
+//     design as licensing none for `runs ls` — the console's own poll, and the
 //     reason the retention is per command name at all (F6): a log it wrote
 //     would evict the `fugaro update` log somebody is trying to read.
 //   - TestDocsCliOutputLogPathMatchesTheDirectoryRule: the directory the
@@ -81,7 +81,10 @@ func TestDocsCliOutputStatesTheContract(t *testing.T) {
 		"the last lines of context on the screen",
 		"a step left for you prints that path under it too",
 		"the line in flight is taken down before anything reads stdin",
-		"a read command writes no log at all and prints its error as it always has",
+		"Every command keeps one, `--json` reads and console-spawned polls included, except the no-log set",
+		"The root's log opens with `# fugaro <version>`",
+		"ends with `# exit N`",
+		"`orchestrator run`, a bare `troubleshoot`, the hidden services and job steps",
 		"`$XDG_STATE_HOME/fugaro/logs`, else `~/.local/state/fugaro/logs` on macOS and Linux and `%LOCALAPPDATA%\\fugaro\\logs` on Windows",
 		"mode 0600 in a 0700 directory",
 		"Retention is per command name: 14 days, or the newest 50 files, whichever comes first",
@@ -222,4 +225,15 @@ func docsPluginSection(t *testing.T, doc string) string {
 		t.Fatalf("%s's plugin heading carries no number, and the number is what its citations are checked against", docsCliOutputDoc)
 	}
 	return doc[start:at]
+}
+
+// TestWorkingSkillPointsAtTheCommandLog: the skill tells an agent where a
+// command's log is and what ends it; a wrong name or a `# exit` promise sends
+// it to rerun a command that already ran.
+func TestWorkingSkillPointsAtTheCommandLog(t *testing.T) {
+	skill := readDoc(t, "plugin/skills/working/SKILL.md")
+	want := "read the newest `<state>/fugaro/logs/<command>-*.log` and its last line, not rerun it"
+	if !strings.Contains(skill, want) {
+		t.Errorf("the working skill lost the command-log sentence: %q", want)
+	}
 }

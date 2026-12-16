@@ -396,20 +396,32 @@ def status_cell(glyph, word, colour):
     return paint("%s %s" % (glyph, word), "32", colour)
 
 
+def read_log(cmd, argv):
+    """The log a read files now (D4320): the header and the closing exit line.
+    doctor-no-log, doctor-no-header and doctor-no-exit bend that one rule."""
+    if cmd == "doctor" and MODE == "doctor-no-log":
+        return
+    _, _, log = open_log(cmd)
+    if not (cmd == "doctor" and MODE == "doctor-no-header"):
+        log.write("# fugaro v0.9.0\n# argv: %s\n# cwd: /\n# project: -\n" % " ".join(argv))
+    log.write("the %s read\n" % cmd)
+    if not (cmd == "doctor" and MODE == "doctor-no-exit"):
+        log.write("# exit 0\n")
+    log.close()
+
+
 def version():
     # A release's own answer, in the shape the check reads it (the line is
     # `vX.Y.Z`, which is what makes the scratch Claude Code record below get
     # seeded at all): a build with no release tag skips its plugin step, and the
     # record is exactly what a release build's step reads.
+    read_log("version", sys.argv[1:])
     sys.stdout.write("v0.9.0\n")
     return 0
 
 
 def doctor():
-    if MODE == "doctor-logs":
-        _, _, log = open_log("doctor")
-        log.write("the doctor read\n")
-        log.close()
+    read_log("doctor", sys.argv[1:])
     name, gcp = PROJECT, GCP
     if MODE == "doctor-other-project":
         # A checkout whose fugaro.yaml names another project: the read is the
@@ -946,12 +958,15 @@ case_retention_eat_owner() {
 }
 
 case_doctor_logs() {
-  setup_case doctor_logs doctor-logs
-  run310
-  local out
-  out=$(block)
-  expect_status "$status" 1 "a read that files a log"
-  expect_fact "$out" doctor FAIL "a read that files a log"
+  local mode
+  for mode in doctor-no-log doctor-no-header doctor-no-exit; do
+    setup_case "$mode" "$mode"
+    run310
+    local out
+    out=$(block)
+    expect_status "$status" 1 "a doctor read that breaks the log rule ($mode)"
+    expect_fact "$out" doctor FAIL "a doctor read that breaks the log rule ($mode)"
+  done
 }
 
 case_plan_no_rows() {

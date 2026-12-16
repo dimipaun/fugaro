@@ -112,3 +112,4 @@ summaries:
   v0.41.1: fugaro update no longer stops while retiring a repository's own Terraform root, so an update that failed on 0.41.0 finishes when run again.
   v0.41.2: fugaro update now reads every repository on a Bitbucket project, including one with no recipes folder or a profile, and no longer warns falsely about a master branch.
   v0.42.0: Engines pick a craft model lineup per repository or path, accounts and providers serve every admitted repository, and fugaro update retires the old jobs and their service accounts.
+  v0.42.1: fugaro update no longer plans the credentials service, orchestrator or mobile service for deletion on a machine with no earlier inputs, and refuses a missing cosign or terraform up front.

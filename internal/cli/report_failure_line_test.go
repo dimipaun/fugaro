@@ -74,7 +74,7 @@ func TestFailureLineNamesTheTroubleshootCommand(t *testing.T) {
 // TestFailureLineIsPrintedOnlyUnderALog: the line names a run ID, and a run ID
 // is a log's name, so a failure with no log to point at prints the error and
 // its context alone — a converge whose log could not be opened (G5), and a
-// read command, which keeps no log by rule (T6, G7). It is the same rule as
+// command run with no root log, as in this test. It is the same rule as
 // the log path's: a run that has none promises neither.
 func TestFailureLineIsPrintedOnlyUnderALog(t *testing.T) {
 	t.Run("a failed converge that opened no log", func(t *testing.T) {
@@ -161,7 +161,7 @@ func TestFailureLineIsPrintedOnlyUnderALog(t *testing.T) {
 			t.Fatalf("the installation's project does not match the config, yet runs ls succeeded:\n%s%s", out, errOut)
 		}
 		if all := out + errOut + err.Error(); strings.Contains(all, failureLine) {
-			t.Errorf("a read command keeps no log and its failure is printed as it always was:\n%s", all)
+			t.Errorf("with no log, the failure is printed as it always was:\n%s", all)
 		}
 	})
 }
