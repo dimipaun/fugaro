@@ -752,3 +752,198 @@ func TestProjectMessagesStayLaconic(t *testing.T) {
 		t.Errorf("a long conflict list is capped: %s", got)
 	}
 }
+
+const kimiPrices = `model_prices:
+    moonshotai/kimi-k3:
+        input_per_m: 4.5
+        output_per_m: 22.5
+        cache_write_5m_per_m: 5.625
+        cache_read_per_m: 0.5
+        image_tokens: 6000
+`
+
+func TestProjectPublishKeepsOneCacheSpellingPerDimension(t *testing.T) {
+	// A second row the published node lacks: its multiplier has to come from this
+	// machine's own file.
+	r := newPubRig(t, projProjectKeys+kimiPrices+`    other/model:
+        input_per_m: 5
+        output_per_m: 10
+        cache_read_per_m: 1
+`+projPersonalKeys)
+	// The published node already holds the row under the old names, as every
+	// earlier release wrote it.
+	r.put(projProjectKeys + `model_prices:
+    moonshotai/kimi-k3:
+        input_per_m: 4.5
+        output_per_m: 22.5
+        cache_write_5m: 1.25
+        cache_read: 0.1111111111111111
+        image_tokens: 6000
+`)
+	r.mustPublish()
+	got := string(mustObject(r))
+	for _, bad := range []string{"cache_read_per_m", "cache_write_5m_per_m", "_mult"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("the published document carries %s:\n%s", bad, got)
+		}
+	}
+	if !strings.Contains(got, "cache_read: 0.1111111111111111") || !strings.Contains(got, "cache_read: 0.2\n") {
+		t.Errorf("the published document lost the multiplier:\n%s", got)
+	}
+	if err := checkProjectDocumentForTest(got); err != nil {
+		t.Errorf("the published document is invalid: %v", err)
+	}
+}
+
+// 0.42.0 and 0.42.1 published the per-million spelling; a machine with no
+// recorded generation merges against it with a base of nothing.
+func TestProjectPublishConvergesFromAPerMillionNode(t *testing.T) {
+	differs := strings.Replace(kimiPrices, "cache_read_per_m: 0.5", "cache_read_per_m: 0.9", 1)
+	for name, c := range map[string]struct {
+		ours string
+		side configmerge.Side
+		want string
+	}{
+		"same":            {kimiPrices, configmerge.SideOurs, "cache_read: 0.1111111111111111"},
+		"differs, theirs": {differs, configmerge.SideTheirs, "cache_read: 0.1111111111111111"},
+	} {
+		ours := c.ours
+		t.Run(name, func(t *testing.T) {
+			r := newPubRig(t, projProjectKeys+ours+projPersonalKeys)
+			r.put(projProjectKeys + strings.Replace(kimiPrices, "cache_write_5m_per_m: 5.625", "cache_write_5m_mult: 1.25", 1))
+			res, err := r.publish(projectPublishOptions{Resolve: configmerge.Resolution{All: c.side}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := string(mustObject(r))
+			if !res.Written || strings.Contains(got, "_per_m: 0") || strings.Contains(got, "_mult") || strings.Contains(got, "cache_read_per_m") {
+				t.Errorf("written=%v, a second spelling is left:\n%s", res.Written, got)
+			}
+			if !strings.Contains(got, c.want) {
+				t.Errorf("want %s:\n%s", c.want, got)
+			}
+			if err := checkProjectDocumentForTest(got); err != nil {
+				t.Errorf("the published document is invalid: %v", err)
+			}
+		})
+	}
+}
+
+// The recorded generation, the merge's base, may itself be a per-million
+// document from 0.42.0 or 0.42.1; a teammate then changes the row.
+func TestProjectPublishMergesFromAPerMillionBase(t *testing.T) {
+	for name, theirs := range map[string]string{
+		"old names": projProjectKeys + strings.Replace(kimiPrices, "cache_write_5m_per_m: 5.625\n        cache_read_per_m: 0.5", "cache_write_5m: 1.25\n        cache_read: 0.2", 1),
+		"per m":     projProjectKeys + strings.Replace(kimiPrices, "cache_read_per_m: 0.5", "cache_read_per_m: 0.9", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPubRig(t, projProjectKeys+kimiPrices+projPersonalKeys)
+			r.put(projProjectKeys + kimiPrices)
+			_, gen := r.object()
+			r.edit("endpoints:", "project_config_generation: \""+strconv.FormatInt(gen, 10)+"\"\nendpoints:")
+			r.put(theirs)
+			if _, err := r.publish(projectPublishOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			got := string(mustObject(r))
+			if !strings.Contains(got, "cache_read: 0.2") || strings.Contains(got, "_per_m: 0.") {
+				t.Errorf("the teammate's change is not kept as the old name:\n%s", got)
+			}
+		})
+	}
+}
+
+const wholePrices = `model_prices:
+    some/model:
+        input_per_m: 2
+        output_per_m: 8
+        cache_read_per_m: 1
+        cache_write_5m_per_m: 4
+`
+
+// A whole-number per-million price is an int node; folding it keeps no tag, or
+// the document is refused for an explicit one.
+func TestProjectPublishFoldsWholeNumbersWithoutATag(t *testing.T) {
+	for name, setup := range map[string]func(r *pubRig){
+		"theirs": func(r *pubRig) { r.put(projProjectKeys + wholePrices) },
+		"base": func(r *pubRig) {
+			r.put(projProjectKeys + wholePrices)
+			_, gen := r.object()
+			r.edit("endpoints:", "project_config_generation: \""+strconv.FormatInt(gen, 10)+"\"\nendpoints:")
+			r.put(projProjectKeys + strings.Replace(wholePrices, "output_per_m: 8", "output_per_m: 9", 1))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPubRig(t, projProjectKeys+wholePrices+projPersonalKeys)
+			setup(r)
+			if _, err := r.publish(projectPublishOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			got := string(mustObject(r))
+			if !strings.Contains(got, "cache_read: 0.5\n") || !strings.Contains(got, "cache_write_5m: 2\n") || strings.Contains(got, "!!") {
+				t.Errorf("want cache_read 0.5 and cache_write_5m 2, no tag:\n%s", got)
+			}
+		})
+	}
+}
+
+// The bucket differs from this machine's file in spelling alone: the write has
+// to happen, and carry the old names.
+func TestProjectPublishRewritesASpellingOnlyDifference(t *testing.T) {
+	r := newPubRig(t, projProjectKeys+kimiPrices+projPersonalKeys)
+	r.mustPublish()
+	respelt := strings.NewReplacer("cache_read: 0.1111111111111111", "cache_read_per_m: 0.5", "cache_write_5m: 1.25", "cache_write_5m_per_m: 5.625").Replace(string(mustObject(r)))
+	r.put(respelt)
+	res, err := r.publish(projectPublishOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(mustObject(r))
+	if !res.Written || strings.Contains(got, "_per_m: 0.5") || !strings.Contains(got, "cache_read: 0.1111111111111111") {
+		t.Errorf("written=%v, the per-million spelling stays published:\n%s", res.Written, got)
+	}
+}
+
+// A teammate's row this machine lacks is renamed, never dropped.
+func TestProjectPublishKeepsATheirsOnlyMultRow(t *testing.T) {
+	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	r.put(projProjectKeys + "model_prices:\n    their/model:\n        input_per_m: 2\n        output_per_m: 8\n        cache_read_mult: 0.25\n")
+	if _, err := r.publish(projectPublishOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustObject(r)); !strings.Contains(got, "cache_read: 0.25") || strings.Contains(got, "_mult") {
+		t.Errorf("the teammate's row is not carried under the old name:\n%s", got)
+	}
+}
+
+// A per-million price with no positive input_per_m cannot fold: it is left and
+// the document check refuses it.
+func TestProjectPublishRefusesAPerMillionRowItCannotFold(t *testing.T) {
+	for name, input := range map[string]string{"zero": "        input_per_m: 0\n", "missing": ""} {
+		t.Run(name, func(t *testing.T) {
+			r := newPubRig(t, projProjectKeys+projPersonalKeys)
+			r.put(projProjectKeys + "model_prices:\n    their/model:\n" + input + "        output_per_m: 8\n        cache_read_per_m: 1\n")
+			_, err := r.publish(projectPublishOptions{})
+			if err == nil || !strings.Contains(err.Error(), "published project config is invalid") || r.versions() != 1 {
+				t.Errorf("want a refusal and nothing written, got %v", err)
+			}
+		})
+	}
+}
+
+// A bucket document 0.42.x wrote in the per-million spelling is the same
+// price as this file's row: it is not an unpublished key.
+func TestUnpublishedProjectKeysIgnoresTheSpelling(t *testing.T) {
+	doc := []byte(projProjectKeys + kimiPrices)
+	file, err := localcfg.Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := localcfg.Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys := unpublishedProjectKeys(file, pub); len(keys) != 0 {
+		t.Errorf("unpublished keys = %v, want none", keys)
+	}
+}

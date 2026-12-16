@@ -168,6 +168,9 @@ func (c *Config) ProjectPart() *Config {
 	// published copy would date every teammate's file from one machine's
 	// deploy.
 	out.CredentialsService = withoutRepoClaimDeployRecord(out.CredentialsService)
+	// The published copy keeps the old cache names (D2646), as Shared does: a
+	// per-million key beside the old one in a merge is two spellings of one price.
+	out.ModelPrices = withoutCacheSpellings(out.ModelPrices)
 	return &out
 }
 
