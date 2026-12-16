@@ -324,6 +324,7 @@ var managedExemptCommands = map[string]string{
 	"image promote":              "it copies a definition into this machine's project config and the checkout's fugaro.yaml",
 	"image record":               "a Cloud Build step runs it: it records what the build built, in the project the build runs in",
 	"image render":               "it only reads: it prints the Dockerfile that builds the derived image",
+	"image set":                  "it writes an image catalog entry in this machine's project config, and nothing in the project",
 	"image rm":                   "it writes this machine's project config, and nothing in the project",
 	"image selftest":             "it only reads: a smoke test of the image this process runs in",
 	"image status":               "it only reads: a listing of when each workflow's image was built",

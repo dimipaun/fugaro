@@ -98,6 +98,7 @@ cmd	image prune
 cmd	image refresh
 cmd	image render
 cmd	image rm
+cmd	image set
 cmd	image status
 cmd	image survey
 cmd	issue
@@ -705,6 +706,7 @@ flag	image add	value		--branch
 flag	image add	value		--config
 flag	image add	value		--description
 flag	image add	value		--dockerfile
+flag	image add	value		--download
 flag	image add	value		--gcp-project
 flag	image add	value		--image
 flag	image add	value		--inline
@@ -806,6 +808,16 @@ flag	image rm	value		--config
 flag	image rm	value		--gcp-project
 flag	image rm	value		--project
 flag	image rm	value		--region
+flag	image set	bool		--dry-run
+flag	image set	bool		--json
+flag	image set	bool		--no-apply
+flag	image set	bool		--no-downloads
+flag	image set	bool	-h	--help
+flag	image set	value		--config
+flag	image set	value		--download
+flag	image set	value		--gcp-project
+flag	image set	value		--project
+flag	image set	value		--region
 flag	image status	bool		--json
 flag	image status	bool	-h	--help
 flag	image status	value		--config
