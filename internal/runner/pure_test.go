@@ -391,3 +391,29 @@ func TestSystemPromptDataLintRule(t *testing.T) {
 		t.Errorf("commands.lint whitespace-only: the prompt still names fugaro verify lint: %s", got)
 	}
 }
+
+// TestSystemPromptDataBuildRule: the build rule follows commands.build alone,
+// not commands.test, and a blank build counts as none.
+func TestSystemPromptDataBuildRule(t *testing.T) {
+	const rule = "fugaro verify build"
+	mk := func(build string) string {
+		r := &run{
+			d:    Deps{StateDir: "/s"},
+			rec:  &runstore.Record{Branch: "fugaro/x"},
+			cfg:  &config.Config{},
+			spec: &task.Spec{},
+		}
+		r.cfg.Git.BaseBranch = "main"
+		r.wf.Commands.Test = "go test ./..."
+		r.wf.Commands.Build = build
+		return SystemPrompt(r.systemPromptData(), "", "")
+	}
+	if got := mk("make"); !strings.Contains(got, rule) {
+		t.Errorf("commands.build configured: the prompt lacks the build rule: %s", got)
+	}
+	for _, b := range []string{"", "   "} {
+		if got := mk(b); strings.Contains(got, rule) {
+			t.Errorf("commands.build %q: the prompt still names fugaro verify build: %s", b, got)
+		}
+	}
+}
