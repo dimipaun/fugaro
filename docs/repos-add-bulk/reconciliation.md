@@ -1,0 +1,90 @@
+# Reconciliation: `repos add` enrols many repositories at once
+
+Checked against `origin/main` at `df0f8e9225` on 2026-12-16. Where this document disagrees with `spec.md`, it wins.
+
+One capability (bulk enrolment); no capability map.
+
+## Assumptions
+
+- A1. "Enrol" means what `fugaro project repos add` does today for one repository with no checkout: the `repos:` entry, its `workflow_images` keys, and the policy and installation stages. Nothing new is enrolled.
+- A2. A "pattern" uses the `allow_repos` grammar (`projectpolicy.ValidPattern`): provider-qualified, with `*` inside one segment.
+- A3. The archive problem is Bitbucket's. GitHub has an `archived` flag, and an App installation lists only the repositories it was given.
+- A4. `fugaro update`'s behaviour does not change (D4360).
+
+## What the repository already has
+
+| Spec concept | What the repository has |
+| --- | --- |
+| A pattern admits every repository | `projectpolicy.MatchRepo` / `AdmitRepo`. `repos_view.go` reports a pattern-only repository as `enrolled` |
+| The failing row | `reposStatusRowLayerCopyOf` (`internal/cli/project_status.go`) |
+| Enrol without a checkout | `reposEnrolmentRemote` (`internal/cli/project_enroll_remote.go`, #5673): it reads `fugaro.yaml` from the remote, for a repository that is already admitted and on shared jobs |
+| List a Bitbucket workspace or project | `bitbucket.ListRepositories` (`internal/gitprov/bitbucket/list.go`), used by `project sync --bitbucket --bitbucket-project`. A person types the token, and the read is refused in an agent session (`refuseKeyReadInAgent`) |
+| List GitHub repositories | `syncAppRepos` → `creds.ServicePersonCheck.Repositories`, the `github-app` kind of the person check route (`internal/credsvc/personcheck.go`): the App installation's repositories, names only |
+| Read many repositories' `fugaro.yaml` | `repofiles.Read`, through the credentials service's read mint (`enrolledProvider`), as `readEnrolledRepos` in `fugaro update` uses it |
+| One line per repository | `initflow.RepoLine` with `RepoState`, printed by `printRepoLines` (`internal/cli/update_repos.go`) |
+| A project key resolved to its UUID | `bbtokens.(*Verifier).readProject`; `config.BitbucketToken.ProjectUUID` |
+
+## Findings
+
+- **F1 (Exists).** The issue's account is right: `repos status` reports a pattern-admitted repository as enrolled, and the layer-copy row fails because there is no local `repos:` entry. The fix is the entry, which `repos add` writes.
+- **F2 (Exists, with a limit).** `repos add` already enrols with no checkout (`reposEnrolmentRemote`), but only for a repository that is admitted and on shared jobs (`infra.SharedRepo`). A repository with its own root still needs its checkout. Consequence: bulk enrolment reads every repository from its remote, and skips one with its own root, naming the single-repository command (R2).
+- **F3 (Exists).** `repos add` uses `cobra.ExactArgs(1)`, and its Use line is pinned by `website/content/cli-reference.md` (`TestCliReferenceNamesEveryCommandAndFlag`). `plugin/skills/working/reference/repos.md` names the command. Changing the argument count changes both in the same task.
+- **F4 (Gap).** The person check route answers only `github-app` and `bitbucket-tokens`. The credentials service has no Bitbucket listing, and the only listing in the CLI takes a token from a person. D4364 adds a `bitbucket-repositories` kind.
+- **F5 (Gap).** Canonical Bitbucket names have no project segment (`bitbucket/<ws>/<slug>`). `ValidPattern` accepts `bitbucket/ws/core/*` (it has no segment cap), but `MatchRepo` compares segment counts, so that entry admits nothing and says nothing. Consequence: the exclude list's project form is a separate syntax with its own validation (R6). The silent four-segment `allow_repos` entry is reported as open item O2, not fixed here.
+- **F6 (Gap).** Enrolling N repositories one at a time means N allow-list writes and N runs of the Policy and Installation stages. Each run publishes the whole project document (`publishProjectConfig`). Bulk enrolment writes once and runs the stages once (R3).
+- **F7 (Gap).** `ListRepositories` stops at 20 pages of 100 (`maxListPages`) and returns names only. The exclude list needs each repository's project key and UUID (R4, U3).
+- **F8 (Gap).** Neither listing reads an archived flag. GitHub's is left out (considered and declined, in the plan). Bitbucket has no such flag, so D4361's exclude list does that job.
+- **F9 (Rule).** `runProjectReposEnroll` still asks for a typed confirmation (`confirmTyped`), although `docs/status.md` lists no-prompt-policy as done. Bulk enrolment adds no prompt of its own and keeps the one existing confirmation for the whole batch. The existing prompt is open item O1.
+- **F10 (Rule).** `publishProjectConfig` skips the publish in an agent session (`agentMarker`). A bulk enrolment inherits this, as a single one does today.
+- **F11 (Exists).** `repofiles.Read` reads many repositories in one walk and reports each unreadable one by name. Bulk enrolment uses it instead of a loop of its own.
+
+## Decisions
+
+| # | Question | Recommendation | Alternative | Answer |
+| --- | --- | --- | --- | --- |
+| D4360 | How are many repositories enrolled at once? | `repos add` takes several names and/or patterns, lists through the provider, and enrols in one plan and one publish | `fugaro update` enrols them itself: silently, and every update lists the workspace | **`repos add` takes many**, 2026-12-16, owner: as recommended. `update` is unchanged |
+| D4361 | How is a Bitbucket enrolment kept away from an archive project? | `--bitbucket-project KEY` on `repos add`, and a workspace-wide Bitbucket pattern is refused | Put the project in the pattern everywhere, `allow_repos` included | **An exclude list per provider**, for example `exclude_repos: [bitbucket/ws/@ARCHIVE/*]`, 2026-12-16, owner. *Not the recommendation.* Followed through: no project flag, `bitbucket/ws/*` is accepted, and the excluded repositories are dropped before any read (R6) |
+| D4362 | What does an exclude entry name? | The `allow_repos` grammar, plus a Bitbucket project form `bitbucket/<ws>/@<KEY>/*`, matched against the project the listing reports and resolved to its UUID so that a renamed key still excludes | Repository names only | **Project form for Bitbucket**, 2026-12-16, owner: as recommended |
+| D4363 | Where does the exclude list apply? | Listing only: bulk `repos add` never lists or reads an excluded repository. Admission is unchanged | Also subtracted from `allow_repos` at launch and in the credentials service, with a policy version bump | **Listing only**, 2026-12-16, owner: as recommended |
+| D4364 | Which credential lists a Bitbucket workspace? | The credentials service: a `bitbucket-repositories` person check that uses the installation's stored Bitbucket token, as `github-app` lists the App's repositories. Works in an agent session | The person's token on stdin, as `project sync` reads it; refused in an agent session | **Credentials service**, 2026-12-16, owner: as recommended |
+| D4365 | A listed repository that `allow_repos` does not admit | Skipped, with the reason and the fix. The typed pattern only lists; it never widens `allow_repos` | Admit and enrol it | **Skip with a reason**, 2026-12-16, owner: as recommended |
+
+## Resolutions
+
+- **R1. Arguments.** `repos add <repo|pattern>...` takes one or more arguments, each a canonical name or an `allow_repos` pattern (`ValidPattern`). A single exact name behaves exactly as today, including the starter pull request from a checkout. More than one argument, or any pattern, is a bulk enrolment. `*` stays refused, and `--allow-list-only` takes exactly one argument as today.
+- **R2. Outcome per repository.** A bulk enrolment prints one `initflow.RepoLine` per repository listed or named:
+  - `done`: enrolled
+  - `done`, "already enrolled": nothing written
+  - `skipped`, with the reason and the fix: no `fugaro.yaml` on the base branch (no starter pull request, as the issue says); not admitted (D4365, fix `repos add <name> --allow-list-only`); keeps its own root (fix: `repos add <name>` from its checkout); its image is not built (fix `image build <entry>`)
+  - `unread`: the read failed, with its cause
+
+  Excluded repositories get no line each: one summary line gives their count and the entries that matched. A repository that is skipped or unread does not stop the others, and the command exits non-zero only when nothing was enrolled and something was unread.
+- **R3. One write for the batch.** The reads and refusals all happen first. Then comes one plan, the one existing confirmation (F9), one write of the local project file holding every new `repos:` entry and its `workflow_images`, and one run of the Policy and Installation stages. The allow-list step writes nothing, because every enrolled repository is already admitted (D4365). The batch is as safe with runs in flight as a single `repos add` (`TestUpdateLeavesARunInFlightRunning`).
+- **R4. Listing.**
+  - GitHub patterns are listed through the existing `github-app` check, then filtered with `MatchRepo`.
+  - Bitbucket patterns are listed through the new `bitbucket-repositories` check (D4364). It takes a workspace and returns each repository's canonical name, project key and project UUID, bounded as `ListRepositories` is.
+  - The service picks the bundle token that covers the workspace (U2). A listing that hits the page cap is refused with the count.
+  - An older service refuses the new kind with its own sentence, which the CLI prints with `fugaro update` as the fix: the cause is the service's release.
+- **R5. Reads.** The listed and named repositories that are neither excluded nor already enrolled are read in one `repofiles.Read` walk (F11).
+- **R6. `exclude_repos`.**
+  - **Where it lives:** a top-level list in the project file (`localcfg.Config`), published with the whole document as every other project key is, and documented in `docs/project-layer.md`.
+  - **Entries:** each entry is provider-qualified (D4361's "per provider"). It is either an `allow_repos`-grammar pattern, or, on Bitbucket only, `bitbucket/<ws>/@<KEY>/*`, which names a project.
+  - **Matching:** the first bulk enrolment that lists a project-form entry's key records the project's UUID beside the entry, in an `exclude_project_uuids` map that fugaro writes (D4362). After that the entry matches by UUID. When the key no longer matches but the UUID does, the repositories stay excluded and one line names the entry to correct.
+  - **Unknown key:** an entry whose key matches no project and has no recorded UUID is refused before anything is read, naming the entry. It fails closed rather than listing an archive.
+  - **Scope:** listing only (D4363). Admission, launch and the credentials service do not read it.
+- **R7. Reports.** No `--json` is added. The lines above are the report, and `repos status` stays the read for one repository.
+
+## Open tensions
+
+None.
+
+## Open items
+
+- **O1.** `repos add` still asks for a typed confirmation (`confirmTyped`), although no-prompt-policy is done (F9). It is out of this spec; it is reported for its own fix.
+- **O2.** `ValidPattern` accepts a four-segment Bitbucket `allow_repos` entry, which never matches (F5). Refusing it is a change on the policy's validation path, which the credentials service shares, so it needs its own task and an opus review.
+
+## UNVERIFIED
+
+- **U1.** Whether Bitbucket's `/repositories/{workspace}` listing includes `project.key` and `project.uuid` on each repository, without an extra call per repository. T1 settles it against Bitbucket's API documentation; if they are missing, T1 reports it and stops.
+- **U2.** What a project access token sees when it lists its workspace (only its own project, or a refusal), and therefore which bundle token the service uses for a workspace that holds only project tokens. T1 settles it from the documentation, and Check 1330 proves it live.
+- **U3.** Whether BBQL can leave out a project server-side (`project.uuid != "..."`), so that an excluded project's repositories are not even returned. R6 filters on the client side either way; a server-side filter is an optimisation that T1 may take.
