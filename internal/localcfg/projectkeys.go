@@ -90,6 +90,8 @@ var ProjectKeys = []ConfigKey{
 	{"bitbucket_api_roots", ClassProject, "the roots the project's Bitbucket token may be sent to"},
 	{"clone_urls", ClassProject, "where the project's repositories clone from"},
 	{"mobile_allow", ClassProject, "the people and domains the project admits from a phone"},
+	{"exclude_repos", ClassProject, "the repositories a bulk repos add leaves out"},
+	{"exclude_project_uuids", ClassProject, "the project UUIDs repos add recorded for the exclude list's project entries"},
 	{"verifier_accounts", ClassProject, "the accounts a run of the project may verify with"},
 	{"image_catalog", ClassProject, "the project's image catalog"},
 	{"image_map", ClassProject, "the project's image map"},

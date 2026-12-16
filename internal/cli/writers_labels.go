@@ -201,6 +201,7 @@ var settingsLabelRows = []settingsLabelRow{
 	{"endpoints.secret_manager", labelFakeEndpoint, reasonEndpoint},
 	{"endpoints.service_usage", labelFakeEndpoint, reasonEndpoint},
 	{"endpoints.storage", labelFakeEndpoint, reasonEndpoint},
+	{"exclude_repos", labelFile, "the bulk-enrolment exclude list: a person writes it in the project file, and no command sets it"},
 	{"image_source", labelPlumbing, "`fugaro setup` writes it as it installs: where the installation's images are built from"},
 	{"images.retention_days", labelFile, "the days a shared image no job points at is kept: stated in the project layer, which `fugaro update` publishes, and `fugaro image prune` reads it"},
 	{"intake.url", labelPlumbing, "`fugaro setup` and `fugaro update` write it from the installation's own `intake` output as they converge, since only the deployment knows the address: the intake's Cloud Run URL"},

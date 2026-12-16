@@ -564,6 +564,12 @@ type Config struct {
 	// because a declaration is a list of people rather than a switch with an
 	// empty state of its own.
 	MobileAllow []mobileauth.Declared `yaml:"mobile_allow,omitempty"`
+	// ExcludeRepos keeps repositories out of a bulk `repos add`: allow_repos-style
+	// patterns, or bitbucket/<ws>/@<KEY>/* for a project. It is read at the listing only.
+	ExcludeRepos []string `yaml:"exclude_repos,omitempty"`
+	// ExcludeProjectUUIDs is written by `repos add`: the UUID of the project a
+	// project-form entry named, so a renamed key still excludes it.
+	ExcludeProjectUUIDs map[string]string `yaml:"exclude_project_uuids,omitempty"`
 	// VerifierAccounts are the identities that may ask the installation's
 	// credentials service whether a verdict's signature is its own (C3.9g3,
 	// D1068, D1075): the coordinator's own account once it exists, and the
@@ -3184,6 +3190,7 @@ func Parse(data []byte) (*Config, error) {
 	if blk, ok := top["binaries"]; ok && c.Binaries != nil && c.Binaries.MaxBytes == 0 && mappingValue(&blk, "max_bytes") != nil {
 		return nil, fmt.Errorf("local config: %v", projectpolicy.ValidBinariesMaxBytes(c.Binaries.MaxBytes))
 	}
+	c.pruneExcludeUUIDs()
 	if err := c.validate(); err != nil {
 		return &c, err
 	}
@@ -3790,6 +3797,7 @@ func (c *Config) validate() error {
 	}
 	c.validateEscalation(bad)
 	c.validateMobileAllow(bad)
+	c.validateExcludeRepos(bad)
 	for _, p := range config.ValidateModelProviders(c.Providers) {
 		bad("%s: %s", p.Path, p.Message)
 	}
