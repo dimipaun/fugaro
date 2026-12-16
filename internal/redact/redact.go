@@ -139,7 +139,23 @@ func patternPass(s string) string {
 	for _, re := range tokenShapes {
 		s = re.ReplaceAllString(s, redacted)
 	}
-	return s
+	s = googleRefresh.ReplaceAllString(s, "$1"+redacted)
+	return bareBase64.ReplaceAllStringFunc(s, func(m string) string {
+		body := strings.TrimSpace(m)
+		if !base64Key(body) {
+			return m
+		}
+		return m[:strings.Index(m, body)] + redacted
+	})
+}
+
+// base64Key tells a key body from a long word, a hex run or a path: it needs
+// an upper case letter, a lower case one and a digit, and does not start
+// with a slash. shortcut: a slash-only path of 64+ alphanumerics with all
+// three classes still matches; no real log line looks like that.
+func base64Key(s string) bool {
+	return !strings.HasPrefix(s, "/") && strings.ContainsAny(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") &&
+		strings.ContainsAny(s, "abcdefghijklmnopqrstuvwxyz") && strings.ContainsAny(s, "0123456789")
 }
 
 // markerHeld is what a marker becomes while the rules below read the text: a
@@ -724,8 +740,25 @@ var (
 		regexp.MustCompile(`\b(?:AKIA|ASIA|AIDA|AROA|AIPA|ANPA|ANVA|ABIA|ACCA)[A-Z0-9]{16}\b`), // AWS access key id
 		regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}`),                                          // Google API key
 		regexp.MustCompile(`\bya29\.[0-9A-Za-z_-]{20,}`),                                       // Google OAuth access token
+		regexp.MustCompile(`\bATBB[A-Za-z0-9_=.-]{20,}`),                                       // Bitbucket
+		regexp.MustCompile(`\bATATT[A-Za-z0-9_=.-]{20,}`),                                      // Atlassian
+		regexp.MustCompile(`\bnpm_[A-Za-z0-9]{30,}`),                                           // npm
+		regexp.MustCompile(`\bhf_[A-Za-z0-9]{30,}`),                                            // Hugging Face
+		regexp.MustCompile(`\bGOCSPX-[A-Za-z0-9_-]{20,}`),                                      // Google OAuth client secret
 		regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),     // JWT
 	}
+
+	// googleRefresh is read apart from tokenShapes because `1//` has no word
+	// boundary to anchor on: the byte before it must not be a word character or
+	// a slash, or a path with a doubled slash would match, and that byte is
+	// written back.
+	googleRefresh = regexp.MustCompile(`(^|[^A-Za-z0-9_/])1//[0-9A-Za-z_-]{20,}`)
+
+	// bareBase64 is a key body that lost its BEGIN line: a line that is nothing
+	// but base64 (PEM wraps at 64). A line with anything else on it, such as a
+	// data: URI, is left alone; base64Key then keeps out hex runs, words and
+	// paths.
+	bareBase64 = regexp.MustCompile(`(?m)^([ \t]*)([A-Za-z0-9+/]{64,}={0,2})[ \t\r]*$`)
 
 	// email and homePath are what only the report has to lose: the report is
 	// posted in public, and an address or a path under a home directory names

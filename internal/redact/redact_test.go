@@ -76,6 +76,48 @@ var patternCases = []struct {
 		leak: fake("ya29."),
 	},
 	{
+		name: "bitbucket token",
+		in:   "git push: " + fake("ATBB", strings.Repeat("Qw3Z", 8)) + " refused",
+		leak: fake("ATBB"),
+		keep: "refused",
+	},
+	{
+		name: "atlassian token",
+		in:   fake("ATATT", "3xFf", strings.Repeat("Gh9_", 8), "=A1B2C3D4"),
+		leak: fake("ATATT"),
+	},
+	{
+		name: "npm token",
+		in:   "npm ERR! " + fake("npm_", strings.Repeat("Ab3d", 9)),
+		leak: fake("npm_"),
+	},
+	{
+		name: "hugging face token",
+		in:   "login with " + fake("hf_", strings.Repeat("Ab3d", 9)),
+		leak: fake("hf_"),
+	},
+	{
+		name: "google refresh token",
+		in:   "refresh_token " + fake("1/", "/", "0g", strings.Repeat("Zx9-", 10)),
+		leak: fake("1/", "/0g"),
+	},
+	{
+		name: "google oauth client secret",
+		in:   "client_secret " + fake("GOCSPX", "-", strings.Repeat("Zx9_", 7)),
+		leak: fake("GOCSPX"),
+	},
+	{
+		name: "bare base64 key body",
+		in:   "head\n" + fake(strings.Repeat("MIIEvQ1BADANBgkq", 4)) + "\ntail",
+		leak: strings.Repeat("MIIEvQ1BADANBgkq", 4),
+		keep: "tail",
+	},
+	{
+		name: "bare base64 key body, indented, with padding",
+		in:   "  " + fake(strings.Repeat("aB3/+Zx9", 9), "==") + "\r\n",
+		leak: strings.Repeat("aB3/+Zx9", 9),
+	},
+	{
 		name: "jwt",
 		in:   "answer: " + fake("eyJ", "hbGciOiJIUzI1NiJ9.", "eyJzdWIiOiIxIn0.", "c2lnbmF0dXJlMTIz") + " expired",
 		leak: fake("eyJ", "hbGciOiJIUzI1NiJ9."),
@@ -1250,6 +1292,20 @@ func TestRedactPassesLeaveCleanTextAlone(t *testing.T) {
 		"fugaro run --password\nError: flag needs an argument",
 		"pulled " + fake("image", "@", "sha256:abcd") + " and tagged it",
 		"the run pinned " + fake("fugaro", "@", "1") + " and stopped",
+		fake("ATBB", "-", "short") + " and " + fake("npm_", "install") + " and " + fake("hf_", "model"),
+		"see " + fake("GOCSPX", "-", "x") + " and the " + fake("1/", "/", "2") + " ratio",
+		"/tmp/" + fake("1/", "/", strings.Repeat("a", 30)) + "/x",
+		"data:image/png;base64," + fake(strings.Repeat("iVBORw0K", 12)),
+		"<img src=\"data:image/png;base64," + fake(strings.Repeat("iVBORw0K", 12)) + "\">",
+		fake(strings.Repeat("0123456789abcdef", 4)),
+		"commit " + fake(strings.Repeat("0123456789abcdef", 4)[:40]),
+		fake("123e4567-e89b-12d3-a456-426614174000"),
+		fake("/usr/local/lib/python3/site-packages/", strings.Repeat("a", 30)),
+		fake("/Usr/local/lib/Py3/", strings.Repeat("a", 50)),
+		fake("whf_", strings.Repeat("Ab3d", 9)),
+		fake("Averylongidentifier", strings.Repeat("Word", 20)),
+		fake(strings.Repeat("aB3/+Zx9", 7), "ab"),
+		"the key " + fake(strings.Repeat("aB3/+Zx9", 9)) + " sits mid-line",
 	} {
 		if got := Text(s, []string{"a-secret-value"}); got != s {
 			t.Errorf("Text(%q) = %q, want it unchanged", s, got)
