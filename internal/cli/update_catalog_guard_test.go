@@ -489,9 +489,60 @@ func TestCatalogGuardCopyBehind(t *testing.T) {
 			h.s.e.guardCatalogEntries(context.Background())
 
 			out := h.out.String()
-			if got := strings.Contains(out, "fugaro image build plain"); got != tc.want {
+			if got := strings.Contains(out, "was last built at"); got != tc.want {
 				t.Fatalf("behind line = %v, want %v:\n%s", got, tc.want, out)
 			}
+			if line := "image catalog: plain was last built at 1111111, its branch is at 3f2b1c0; run fugaro image build plain"; tc.want && !strings.Contains(out, line) {
+				t.Fatalf("behind line is not %q:\n%s", line, out)
+			}
+			if got := h.s.e.catalogBuiltAt["plain"]; got != tc.commit {
+				t.Fatalf("recorded %q, want %q", got, tc.commit)
+			}
 		})
+	}
+}
+
+// putGuardRecord stores an entry's build record, stating commit, in a file
+// bucket the guard's record read is pointed at.
+func putGuardRecord(t *testing.T, entry, commit string) {
+	t.Helper()
+	dir := t.TempDir()
+	data, err := json.Marshal(imagecheck.CatalogRecordState{Version: imagecheck.CatalogRecordVersion, Entry: entry, SourceCommit: commit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := gcp.CatalogRecordKey(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, key)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, key), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	was := openRecordBucket
+	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "file://"+dir) }
+	t.Cleanup(func() { openRecordBucket = was })
+}
+
+// TestUpdateCatalogNoRecordHasNoSha: a record the guard cannot read, or one
+// that states no commit, leaves the entry unrecorded rather than guessed.
+func TestUpdateCatalogNoRecordHasNoSha(t *testing.T) {
+	for _, commit := range []string{"", "not-a-commit"} {
+		h, _ := newGuardRig(t, guardCleanYAML, guardState())
+		putGuardRecord(t, "plain", commit)
+		h.s.e.guardCatalogEntries(context.Background())
+		if got := h.s.e.catalogBuiltAt["plain"]; got != "" {
+			t.Errorf("commit %q: the guard recorded %q", commit, got)
+		}
+	}
+	h, _ := newGuardRig(t, guardCleanYAML, guardState())
+	was := openRecordBucket
+	openRecordBucket = func(context.Context, string) (*blobx.Bucket, error) { return nil, fmt.Errorf("no bucket") }
+	t.Cleanup(func() { openRecordBucket = was })
+	h.s.e.guardCatalogEntries(context.Background())
+	if len(h.s.e.catalogBuiltAt) != 0 {
+		t.Errorf("an unreadable bucket recorded %v", h.s.e.catalogBuiltAt)
 	}
 }
