@@ -59,9 +59,10 @@ const catalogStaleYAML = `image_catalog:
 // the base this run would build FROM is stale whatever its epoch says
 // (catalogBaseBehind), which is the 2026-12-04 fix.
 type catalogBuild struct {
-	base  string
-	epoch int
-	age   time.Duration
+	base   string
+	epoch  int
+	age    time.Duration
+	commit string // the record's source_commit; empty states none
 }
 
 // thisReleaseBuild is an entry built under this binary's epoch and recently:
@@ -204,7 +205,8 @@ func catalogRecordState(entry string, b catalogBuild) imagecheck.CatalogRecordSt
 		DefinitionSHA256: strings.Repeat("b", 64),
 		Epoch:            b.epoch,
 		BaseRef:          b.base, BaseDigest: "sha256:" + strings.Repeat("c", 64),
-		BuiltAt: at,
+		BuiltAt:      at,
+		SourceCommit: b.commit,
 	}
 }
 
@@ -681,5 +683,41 @@ func TestUpdateFromAScratchDirectoryLeavesNoCommand(t *testing.T) {
 		if strings.Contains(all, unwanted) {
 			t.Errorf("the run leaves %q for an entry it rebuilt, so a scratch-directory update still hands the person a command (D3819):\n%s", unwanted, all)
 		}
+	}
+}
+
+// TestUpdateCatalogNamesRebuiltCommits: the line naming what the run rebuilt
+// carries the commit each entry's last build recorded, short; an entry whose
+// record states none is named bare.
+func TestUpdateCatalogNamesRebuiltCommits(t *testing.T) {
+	server, worker := releaseBehindBuild(), releaseBehindBuild()
+	server.commit = "1111111111111111111111111111111111111111"
+	_, built, _ := catalogStaleRig(t, server, worker)
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update failed (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	if len(*built) != 2 {
+		t.Fatalf("rebuilt %v, want both entries", *built)
+	}
+	if want := "rebuilt 2 catalog image(s) FROM this release's base image: server@1111111, worker\n"; !strings.Contains(out, want) {
+		t.Errorf("the rebuilt line does not name the recorded commit:\n%s\nwant %q", out, want)
+	}
+}
+
+// TestUpdateCatalogContextEntryHasNoSha: an entry with a build context is
+// rebuilt from a staged tree, so the commit its record holds is not the one
+// the rebuild uses and the line names it bare.
+func TestUpdateCatalogContextEntryHasNoSha(t *testing.T) {
+	const sha = "1111111111111111111111111111111111111111"
+	h, _ := newGuardRig(t, "image_catalog:\n  entries:\n    - name: ctx\n      source: { kind: dockerfile, repo: acme/app, path: docker/plain.Dockerfile, context: docker }\n", guardState())
+	putGuardRecord(t, "ctx", sha)
+
+	h.s.e.guardCatalogEntries(context.Background())
+
+	if got := h.s.e.catalogBuiltAt["ctx"]; got != "" {
+		t.Errorf("the guard recorded %q for an entry with a context", got)
 	}
 }
