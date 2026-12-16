@@ -308,6 +308,10 @@ type runOptions struct {
 	// is what keeps a set from being created that nothing could lift out of
 	// draft (changeSetRefusal).
 	changeSet bool
+	// fanOut is --fan-out: one independent run per repository --repo and
+	// --repo-glob select (runFanOut), under one batch label.
+	fanOut    bool
+	repoGlobs []string
 	// title is --title, as the task stores it: the run's own job title
 	// (task.Spec.Title), the one line every surface that names a run shows
 	// — fugaro watch's rows, the budget registry's entry, the pull
@@ -604,11 +608,13 @@ func newRunCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return runRun(cmd, &o, args) },
 	}
 	f := cmd.Flags()
-	f.StringArrayVar(&o.repos, "repo", nil, "repository as owner/name, or a path inside its checkout (default: this checkout's origin); repeatable only with --change-set, which launches one run per repository named, 2 to "+fmt.Sprint(task.MaxChangeSetMembers))
+	f.StringArrayVar(&o.repos, "repo", nil, "repository as owner/name, or a path inside its checkout (default: this checkout's origin); repeatable only with --change-set, which launches one run per repository named, 2 to "+fmt.Sprint(task.MaxChangeSetMembers)+", or --fan-out")
 	f.BoolVar(&o.changeSet, "change-set", false, "launch one run per repository named by --repo (2 to "+fmt.Sprint(task.MaxChangeSetMembers)+") as members of one change set: every member's task carries the set's ID and the whole member list, and the members' pull requests are linked as siblings, each left in draft for the settle step to make ready once every member is verified. Part of Fugaro Subscription Edition")
 	f.StringVar(&o.ref, "ref", "", "base branch or ref the run is cut from (default: the branch this checkout is on, when origin has it and it is not the base branch; else the base branch (fugaro.yaml git.base_branch, then the local config's, then the project's base_branch, then main))")
 	f.StringVar(&o.workflow, "workflow", "", "workflow to run (default: the repo's only workflow)")
 	f.StringVar(&o.runID, "run-id", "", "run ID to use; repeating one reports its launch instead of starting another")
+	f.BoolVar(&o.fanOut, "fan-out", false, "launch one independent run of the brief per repository --repo and --repo-glob select, under one batch label (--batch, else fanout-<first run id>): every member is judged before the first run starts, and a refused one stops the launch. Each --context ref is pinned once, so every run reads the same commit. Refused with --change-set, --pr, --attempts, --run-id, --retry, --continues and --plan-task")
+	f.StringArrayVar(&o.repoGlobs, "repo-glob", nil, "with --fan-out, every repository of the project matching this pattern (x/* is every repository of owner x); repeatable")
 	f.StringVar(&o.batch, "batch", "", "batch label, to group runs in fugaro runs ls")
 	f.StringVar(&o.title, "title", "", "the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title unless the agent wrote its own pr.md (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title")
 	f.StringVar(&o.planTask, "plan-task", "", "record the plan task this run works on, as <plan>/<task> (for example setup-wizard/W1.3): the id the console's graph joins this run to a node by; it changes nothing about what the run does, and a follow-up (--pr) records one only when given. A plan task that a run in flight, or a pull request a run of it left behind, already holds is refused (--allow-duplicate launches it anyway)")
@@ -654,7 +660,7 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "security", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "security", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
@@ -943,8 +949,14 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 				return userErr("--change-set takes no --%s: %s", x.name, x.why)
 			}
 		}
+	} else if o.fanOut {
+		if err := fanOutRefusal(cmd, o); err != nil {
+			return err
+		}
+	} else if len(o.repoGlobs) > 0 {
+		return userErr("--repo-glob selects the repositories of a fan-out: add --fan-out")
 	} else if len(o.repos) > 1 {
-		return userErr("--repo names one repository, and %d were given: a single launch of several repositories at once is a change set (--change-set)", len(o.repos))
+		return userErr("--repo names one repository, and %d were given: a launch of several repositories at once is --fan-out (independent runs) or --change-set (linked runs)", len(o.repos))
 	}
 	env, err := openCloud(ctx, o.cloud)
 	if err != nil {
@@ -964,7 +976,7 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	// are still the ones a caller gets. A change set resolves one repository
 	// per member instead (runChangeSet), each with its own checkout, base
 	// branch and workflow, so o.repo is left to that loop.
-	if len(o.repos) > 0 && !o.changeSet {
+	if len(o.repos) > 0 && !o.changeSet && !o.fanOut {
 		if o.repo, err = repoArg(ctx, o.cloud, o.repos[0]); err != nil {
 			return err
 		}
@@ -1113,6 +1125,9 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 		// for it (refused above), and its own launch opens its own reporter
 		// where its refusals end (runChangeSet).
 		return runChangeSet(ctx, cmd, env, o, text, total)
+	}
+	if o.fanOut {
+		return runFanOut(ctx, cmd, env, o, text, total)
 	}
 
 	var (
