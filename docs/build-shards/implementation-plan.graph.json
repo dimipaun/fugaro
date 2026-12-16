@@ -14,6 +14,7 @@
         "prediction": true,
         "paths": [
           "internal/verify/verify.go",
+          "internal/verify/remote.go",
           "internal/verify/build_test.go"
         ]
       }
@@ -28,8 +29,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/image/selftest.go",
-          "internal/image/selftest_test.go"
+          "internal/image/local.go",
+          "internal/image/local_test.go"
         ]
       }
     },
@@ -76,6 +77,7 @@
         "prediction": true,
         "paths": [
           "internal/runner/prflow.go",
+          "internal/runner/report.go",
           "internal/runner/report_build_shards_test.go",
           "internal/cli/runs_show_shards_test.go"
         ]
@@ -148,6 +150,7 @@
         "paths": [
           "internal/runner/runner.go",
           "internal/runner/prompts.go",
+          "internal/runner/gate.go",
           "internal/runner/build_shards_test.go"
         ]
       }
@@ -197,8 +200,7 @@
         "paths": [
           "README.md",
           "docs/design/v1.md",
-          "docs/project-layer.md",
-          "docs/cache-shards/reconciliation.md"
+          "docs/project-layer.md"
         ]
       }
     },
@@ -214,6 +216,7 @@
         "paths": [
           "scripts/live-checks/check-1280-build-shards.sh",
           "scripts/live-checks/check-1280-build-shards_test.sh",
+          "scripts/live_checks_test.go",
           "docs/gcp-live-checklist.md"
         ]
       }
@@ -234,6 +237,21 @@
       "task": "T6",
       "needs": "T3",
       "reason": "kept: landing order (R1); the prompt's no-build rule lands first"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "kept: landing order (R1); the published shape follows the guards"
+    },
+    {
+      "task": "T4",
+      "needs": "T2",
+      "reason": "kept: landing order (R1); the published shape follows the guards"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "kept: landing order (R1); the published shape follows the guards"
     },
     {
       "task": "T7",
