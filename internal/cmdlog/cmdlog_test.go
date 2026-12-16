@@ -616,3 +616,59 @@ func TestReadingLeavesNoLog(t *testing.T) {
 		t.Errorf("reading the store left %d entries under %s: %v", len(entries), base, entries)
 	}
 }
+
+// TestLatestTakesANonZeroExitLine: a log ending `# exit N` is a failed run
+// whatever else it prints, with or without a trailing newline.
+func TestLatestTakesANonZeroExitLine(t *testing.T) {
+	for name, tail := range map[string]string{
+		"newline":                           report.ExitLine(1) + "\n",
+		"no newline":                        report.ExitLine(2),
+		"after the reporter's closing line": "Failed in 1s, 1 steps\n" + report.ExitLine(1) + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			getenv := env(t)
+			writeLog(t, getenv, "update", logAt, "output\n"+tail)
+			if id, err := Latest(getenv, true); err != nil || id.Command != "update" {
+				t.Errorf("Latest(failedOnly) = %+v, %v, want the run that exited non-zero", id, err)
+			}
+		})
+	}
+}
+
+func TestLatestSkipsExitZero(t *testing.T) {
+	getenv := env(t)
+	writeLog(t, getenv, "update", logAt, "output\n"+report.ExitLine(0)+"\n")
+	if id, err := Latest(getenv, true); !errors.Is(err, ErrNoLog) {
+		t.Errorf("Latest(failedOnly) = %+v, %v, want ErrNoLog for a run that exited 0", id, err)
+	}
+}
+
+func TestLatestPassesOverSkippedCommands(t *testing.T) {
+	getenv := env(t)
+	writeLog(t, getenv, "update", logAt, report.ExitLine(1)+"\n")
+	writeLog(t, getenv, "plan-status", logAt.Add(time.Minute), report.ExitLine(1)+"\n")
+	skip := func(c string) bool { return c == "plan-status" }
+	if id, err := Latest(getenv, true, skip); err != nil || id.Command != "update" {
+		t.Errorf("Latest(skip) = %+v, %v, want update, the newer plan-status passed over", id, err)
+	}
+	if id, err := Latest(getenv, true); err != nil || id.Command != "plan-status" {
+		t.Errorf("Latest = %+v, %v, want the newest failure when nothing is skipped", id, err)
+	}
+}
+
+// TestExitLineRuleMatchesTheWriter holds this package's spelling of the line
+// to report.ExitLine, which is what writes it.
+func TestExitLineRuleMatchesTheWriter(t *testing.T) {
+	for _, code := range []int{0, 1, 2, 130} {
+		line := report.ExitLine(code)
+		if !strings.HasPrefix(line, exitPrefix) {
+			t.Errorf("ExitLine(%d) = %q, does not start with %q", code, line, exitPrefix)
+		}
+		getenv := env(t)
+		writeLog(t, getenv, "update", logAt, line)
+		_, err := Latest(getenv, true)
+		if (err == nil) != (code != 0) {
+			t.Errorf("ExitLine(%d): Latest err = %v, want a failure only for a non-zero code", code, err)
+		}
+	}
+}

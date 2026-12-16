@@ -67,6 +67,10 @@ type Settings struct {
 	// is set, Test is the fallback string a reader that never learns shards
 	// runs, and Run selects and runs the shards instead.
 	Shards []Shard `json:"shards,omitempty"`
+	// BuildShards is the workflow's build as named shards (build-shards R3).
+	// Build is then their joined string, which a reader that never learns
+	// shards runs, and Run selects and runs the shards instead.
+	BuildShards []Shard `json:"build_shards,omitempty"`
 	// BaseSHA is the base branch commit the runner froze at bootstrap (R3):
 	// bootstrap resolves the merge base of the base branch's commit and the
 	// run's starting head before the agent starts, so the change a shard's
@@ -209,8 +213,8 @@ type Record struct {
 	// the whole change — so the field is a pointer: absent means
 	// the record was written before it existed and says nothing about what it measured, which breaks the chain of
 	// passing records a commit's verification is read from (D3503,
-	// latestVerifiedTest, internal/runner). Nil on a build and a lint, which
-	// select nothing.
+	// latestVerifiedTest, internal/runner). Nil on a build, sharded or not, and a
+	// lint, which select nothing of their own.
 	BaseSHA   *string   `json:"base_sha,omitempty"`
 	HeadSHA   string    `json:"head_sha"`
 	CleanTree bool      `json:"clean_tree"`
@@ -231,7 +235,8 @@ type Record struct {
 	Retried []string `json:"retried,omitempty"`
 	// Selection says in words how far the test verify measured the change it
 	// ran. The counts do not carry it: a retry counts a whole earlier
-	// selection's tests while running a few of them. Empty on a build.
+	// selection's tests while running a few of them. Empty on a build, sharded
+	// or not.
 	Selection string `json:"selection,omitempty"`
 	// ScopeFilter is the launch's verify scope, in one line: the -run
 	// expression and the packages it applies to
@@ -242,9 +247,10 @@ type Record struct {
 	ScopeFilter string `json:"scope_filter,omitempty"`
 
 	// Shards is the workflow's shards at this verify: each one, whether it ran
-	// and why (changed, env, always, picked, failed), and its own result
-	// (test-shards R5). Empty for a workflow without shards, and every record
-	// written before the field existed.
+	// and why (changed, env, always, picked, failed, all), and its own result
+	// (test-shards R5). A sharded build's record holds its build shards, with
+	// why changed, env, always, picked or all. Empty for a workflow without
+	// shards, and every record written before the field existed.
 	Shards []ShardResult `json:"shards,omitempty"`
 	// Picked is whether the agent narrowed this verify with `--shard`. Such a
 	// record ran only the shards it named, so it is never the final commit's
@@ -253,7 +259,8 @@ type Record struct {
 	Picked bool `json:"picked,omitempty"`
 	// ShardEnv is the launch's variables this verify ran under, as sorted
 	// NAME=VALUE (R5): what a shard's when.env matched and what every shard's
-	// command was handed. Empty when the launch set none.
+	// command was handed. Empty when the launch set none, and on a build: a
+	// build shard is handed no launch values.
 	ShardEnv []string `json:"shard_env,omitempty"`
 	// Runner is set by the runner, and only by the runner, on a record its own
 	// verify returned in this process (R8): readiness counts those records and
@@ -347,6 +354,10 @@ type Options struct {
 	// memory, so a record file the agent wrote cannot decide what is re-run
 	// (R8). nil reads the newest test record as before.
 	Prev *Record
+	// AllShards runs every build shard whatever the change, why "all": the check
+	// gate checks the repository, not a change (build-shards R4). Only the
+	// runner sets it; neither Request nor a flag carries it.
+	AllShards bool
 	// Held is the runner's own records. With Runner set, a verify reads its
 	// previous record and its last passing head from Held, even when it is
 	// empty, and never from the record files the agent can write (F19).
@@ -403,6 +414,12 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 	if o.Kind == KindTest && len(s.Shards) > 0 {
 		return runSharded(ctx, o, s, repo, now, env, sha, clean)
+	}
+	if o.Kind == KindBuild && len(s.BuildShards) > 0 {
+		if o.Rerun {
+			return Record{}, errors.New("--rerun-failed only applies to test")
+		}
+		return runBuildShards(ctx, o, s, repo, now, env, sha, clean)
 	}
 	// What the command is told to measure (D3501), and what the record says it
 	// ran. A build and a lint make no selection of their own: they are handed

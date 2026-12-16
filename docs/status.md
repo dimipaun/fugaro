@@ -53,6 +53,7 @@ As of 2026-12-16 (US Eastern), read from `main` at `cc1f2749da`.
 | git-credentials-through-service | 38/38 | release 1 (G1 to G16b, G20, G20d, G25) shipped in 0.39.0; release 2 complete on `main`; follow-ups (not plan tasks): the G23 fix (#5354) and G23b (#5355), merged; owner-run Checks 1100, 1101 and 1102, not run; D3900 to D3910 answered; every task was a security path |
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 (run 2026-12-03: the estimate and the recorded figure disagree 2.9x; its section holds the reading) |
 | image-build-grant-subset | 1/1 | owner U1: a live multi-repository Bitbucket catalog build (`docs/gcp-live-checklist.md`); docs/image-build-grant-subset |
+| image-build-checkout-dockerfile | 1/1 | owner Check 1310; D4340 answered; docs/image-build-checkout-dockerfile |
 | image-build-source | 5/5 | owner Check 1280; D4310–D4313 answered; docs/image-build-source |
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
@@ -122,11 +123,11 @@ As of 2026-12-16 (US Eastern), read from `main` at `cc1f2749da`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| build-shards | 3/15 | T3 and T8 in agents; T4, T6, T7, T9 to T15 by plan edges; `build` optional or a list of shards, outside readiness; all 15 approved by the owner; D4330, D4332–D4338 answered; owner Check 1300; docs/build-shards |
+| build-shards | 5/15 | T6 in an agent; T4, T7, T9 to T15 by plan edges; `build` optional or a list of shards, outside readiness; all 15 approved by the owner; D4330, D4332–D4338 answered; owner Check 1300; docs/build-shards |
 | cache-shards | 6/9 | T6 (docs), T7 (SECURITY.md) and T8 (Check 1270's script) by plan edges; all 9 approved by the owner 2026-12-16; decisions D4300–D4305; docs/cache-shards |
 | catalog-downloads-mirror | 7/11 | T4 (held on owner Check 1170), then T5, T6 and T10 by plan edges; a catalog entry's pinned downloads are copied once to `mirror/<alg>/<hex>` and reach the Dockerfile as the local image `fugaro-downloads`; decisions D4070–D4077; all 11 approved by the owner 2026-12-12; docs/catalog-downloads-mirror |
-| command-logs | 3/10 | T4, T5 and T8 in agents; T3, I1, T6 and T7 by plan edges; every command writes a local log except a closed no-log set; all 10 approved by the owner; decisions D4320–D4328; docs/command-logs |
-| hidden-prompt-echo | 0/3 | T1 in review and fix; T2 after T1; T3 (Check 1320's script) by plan edges; all 3 approved by the owner; D4350–D4354 answered; owner Check 1320; docs/hidden-prompt-echo |
+| command-logs | 5/10 | T4 in review; T3, I1, T6 and T7 by plan edges; every command writes a local log except a closed no-log set; all 10 approved by the owner; decisions D4320–D4328; docs/command-logs |
+| hidden-prompt-echo | 1/3 | T2 in review; T3 (Check 1320's script) by plan edges; all 3 approved by the owner; D4350–D4354 answered; owner Check 1320; docs/hidden-prompt-echo |
 
 ## To do or parked
 

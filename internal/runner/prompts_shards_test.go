@@ -43,7 +43,7 @@ func TestPromptNamesShards(t *testing.T) {
 			t.Errorf("a sharded brief does not say %q:\n%s", want, got)
 		}
 	}
-	lint := runner.SystemPrompt(runner.PromptData{Branch: "fugaro/x", Base: "main", StateDir: "/s", LintConfigured: true,
+	lint := runner.SystemPrompt(runner.PromptData{Branch: "fugaro/x", Base: "main", StateDir: "/s", LintConfigured: true, BuildConfigured: true,
 		Shards: []config.Shard{{Name: "cli"}}}, "", "")
 	if !strings.Contains(lint, "`fugaro verify lint`") || !strings.Contains(lint, "cli") {
 		t.Errorf("a sharded lint workflow's brief lost either lint or its shards:\n%s", lint)
@@ -69,11 +69,11 @@ func TestPromptNamesShards(t *testing.T) {
 // neither may grow a clause about shards that are not there.
 func TestPromptUnshardedUnchanged(t *testing.T) {
 	const rule = "- Build and test only through `fugaro verify build` and `fugaro verify test`. They run this repository's configured commands and record the results. If a test failure looks flaky, run `fugaro verify test --rerun-failed`: tests that pass on the rerun are recorded as flaky."
-	got := runner.SystemPrompt(runner.PromptData{Branch: "fugaro/x", Base: "main", StateDir: "/s"}, "", "")
+	got := runner.SystemPrompt(runner.PromptData{Branch: "fugaro/x", Base: "main", StateDir: "/s", BuildConfigured: true}, "", "")
 	if !strings.Contains(got, rule) {
 		t.Errorf("the unsharded build rule changed:\n%s", got)
 	}
-	if empty := runner.SystemPrompt(runner.PromptData{Branch: "fugaro/x", Base: "main", StateDir: "/s", Shards: []config.Shard{}}, "", ""); empty != got {
+	if empty := runner.SystemPrompt(runner.PromptData{Branch: "fugaro/x", Base: "main", StateDir: "/s", BuildConfigured: true, Shards: []config.Shard{}}, "", ""); empty != got {
 		t.Errorf("an empty shard list changed the brief:\n%s\n---\n%s", got, empty)
 	}
 	for _, absent := range []string{"shards", "--shard", "narrows an intermediate verify"} {
