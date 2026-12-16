@@ -128,7 +128,7 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 		// that would carry the repository is minted.
 		if len(spec.ContextRepos) > 0 {
 			return userErr("--context needs the project's published policy: no policy is published for this project, so no allow_repos admits %s, and a run may not read a repository the project's own list does not name. Run '%s project policy publish' to publish this machine's list, and '%s project repos add github/<owner>/<name>' where it does not carry one — or drop --context",
-				strings.Join(spec.ContextRepos, ", "), selfCommand(), selfCommand())
+				strings.Join(contextBareNames(spec.ContextRepos), ", "), selfCommand(), selfCommand())
 		}
 		// No policy published here (no marker, or a marker and no node): there
 		// is no allow-list to check, and reading this as an empty one would
@@ -155,7 +155,7 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 	// context repository is held to (contextReposRefusal refuses a launch whose
 	// repository is not GitHub's, and a context repository is GitHub's alone
 	// until the credentials service brokers another provider's fetch).
-	for _, repo := range spec.ContextRepos {
+	for _, repo := range contextBareNames(spec.ContextRepos) {
 		canonical, err := projectpolicy.Canonical(kind, repo)
 		if err != nil {
 			return userErr("the context repository %q cannot be named in the project's allow-list: %v", repo, err)
