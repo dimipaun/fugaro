@@ -58,6 +58,11 @@ var restoreNewestCache = func(ctx context.Context, s *cache.Store, roots []strin
 	return s.RestoreNewest(ctx, roots)
 }
 
+// saveCache saves one archive; tests may replace it.
+var saveCache = func(ctx context.Context, s *cache.Store, key string, roots []string) (bool, error) {
+	return s.Save(ctx, key, roots)
+}
+
 // unpinnedBase is the base-image part of a cache key when the image was
 // not built FROM a digest.
 const unpinnedBase = "unpinned"
@@ -69,6 +74,10 @@ type cacheSlot struct {
 	roots  []string
 	period string
 	id     string // the entry ID the archives live under
+	// startKey is the key read before the restore, and missed whether the exact
+	// key was absent: what an entry's warm seeds (cachewarm.go).
+	startKey string
+	missed   bool
 }
 
 // lockDeadline is when the branch lock expires: the task timeout plus a
@@ -298,6 +307,8 @@ func (r *run) restoreCaches(ctx context.Context) {
 			skipped++ // still written back at the end of the run
 			continue
 		}
+		slotIdx := len(r.caches) - 1
+		r.caches[slotIdx].startKey = key
 		if ctx.Err() != nil {
 			// The bound passed before this entry started (the previous one
 			// finished just in time): it was never slow, so it is counted,
@@ -320,6 +331,7 @@ func (r *run) restoreCaches(ctx context.Context) {
 			r.d.Log.Info("cache restored", "key", key, "paths", e.Paths)
 		default:
 			r.d.Log.Info("cache miss", "key", key, "paths", e.Paths)
+			r.caches[slotIdx].missed = true
 			switch {
 			case r.d.CacheRoot == "":
 				// The job's own account cannot list the bucket (D3977).
@@ -372,6 +384,9 @@ func (r *run) writeback(ctx context.Context) {
 	if r.d.Bucket != nil && !r.isCancelled() && !r.review {
 		home := envLookup(r.d.Env, "HOME")
 		for _, s := range r.caches {
+			if s.entry.Warm != "" {
+				continue // written once, by its eager save after warm (D3975)
+			}
 			store := r.cacheStore(s)
 			// Checked again: the agent may have replaced a root, or a
 			// directory above one, with a symlink to ~/.claude, the
@@ -390,15 +405,7 @@ func (r *run) writeback(ctx context.Context) {
 			if !ok {
 				continue
 			}
-			saved, err := store.Save(wctx, key, s.roots)
-			switch {
-			case errors.Is(err, cache.ErrTooLarge):
-				r.d.Log.Warn("cache not written: too large", "key", key)
-			case err != nil:
-				r.d.Log.Warn("cache write-back failed", "key", key, "err", r.redact(err.Error()))
-			case saved:
-				r.d.Log.Info("cache written", "key", key)
-			}
+			r.saveCacheLogged(wctx, store, key, s.roots, "cache written")
 		}
 	}
 	// On a context of its own: the uploads may have used up writeback's
@@ -407,6 +414,20 @@ func (r *run) writeback(ctx context.Context) {
 	rctx, cancelRelease := context.WithTimeout(context.WithoutCancel(ctx), releaseDeferredTimeout)
 	defer cancelRelease()
 	r.releaseLock(rctx)
+}
+
+// saveCacheLogged saves one archive and logs what happened; a failure only
+// warns.
+func (r *run) saveCacheLogged(ctx context.Context, store *cache.Store, key string, roots []string, written string) {
+	saved, err := saveCache(ctx, store, key, roots)
+	switch {
+	case errors.Is(err, cache.ErrTooLarge):
+		r.d.Log.Warn("cache not written: too large", "key", key)
+	case err != nil:
+		r.d.Log.Warn("cache write-back failed", "key", key, "err", r.redact(err.Error()))
+	case saved:
+		r.d.Log.Info(written, "key", key)
+	}
 }
 
 // envLookup is key's value in env, the last one winning as in exec.
