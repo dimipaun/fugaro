@@ -31,12 +31,22 @@ import (
 // job that names nothing runs, what it is built from, and the digest the last
 // build of it recorded ("" when nothing built it yet).
 type catalogEntryRow struct {
-	Name        string   `json:"name"`
-	Tags        []string `json:"tags,omitempty"`
-	Default     bool     `json:"default,omitempty"`
-	Source      string   `json:"source"`
-	Description string   `json:"description,omitempty"`
-	Digest      string   `json:"digest,omitempty"`
+	Name        string               `json:"name"`
+	Tags        []string             `json:"tags,omitempty"`
+	Default     bool                 `json:"default,omitempty"`
+	Source      string               `json:"source"`
+	Description string               `json:"description,omitempty"`
+	Digest      string               `json:"digest,omitempty"`
+	Downloads   []catalogDownloadRow `json:"downloads,omitempty"`
+}
+
+// catalogDownloadRow is one download of an entry: its pin and whether a copy
+// of it exists in the mirror (not that it is verified; builds verify it, R7).
+type catalogDownloadRow struct {
+	URL      string `json:"url"`
+	SHA256   string `json:"sha256,omitempty"`
+	SHA512   string `json:"sha512,omitempty"`
+	Mirrored bool   `json:"mirrored"`
 }
 
 // catalogLsOut is fugaro image ls --json.
@@ -104,7 +114,8 @@ func runImageLsCatalog(cmd *cobra.Command, env *cloudEnv, records *blobx.Bucket,
 			out.Entries = append(out.Entries, catalogEntryRow{
 				Name: e.Name, Tags: e.Tags, Default: e.Default,
 				Source: catalogSourceLine(e.Source), Description: e.Description,
-				Digest: catalogEntryDigest(ctx, env, records, e.Name),
+				Digest:    catalogEntryDigest(ctx, env, records, e.Name),
+				Downloads: catalogDownloadRows(ctx, env, e.Downloads),
 			})
 		}
 	}
@@ -126,12 +137,32 @@ func runImageLsCatalog(cmd *cobra.Command, env *cloudEnv, records *blobx.Bucket,
 		} else {
 			line += "  (not built yet)"
 		}
+		if n := len(r.Downloads); n > 0 {
+			m := 0
+			for _, d := range r.Downloads {
+				if d.Mirrored {
+					m++
+				}
+			}
+			line += fmt.Sprintf("  %d downloads, %d mirrored", n, m)
+		}
 		if r.Description != "" {
 			line += "  " + oneLine(r.Description)
 		}
 		fmt.Fprintln(w, line)
 	}
 	return nil
+}
+
+// catalogDownloadRows is an entry's downloads with one stat of each copy; a
+// mirror this machine cannot read is a copy not found, never an error.
+func catalogDownloadRows(ctx context.Context, env *cloudEnv, ds []config.Download) []catalogDownloadRow {
+	var rows []catalogDownloadRow
+	for _, d := range ds {
+		ok, err := env.bucket.Exists(ctx, d.Key())
+		rows = append(rows, catalogDownloadRow{URL: d.URL, SHA256: d.SHA256, SHA512: d.SHA512, Mirrored: err == nil && ok})
+	}
+	return rows
 }
 
 // catalogDefaultWord marks the entry a job that names nothing runs (D1146) in
@@ -193,6 +224,12 @@ func publishedCatalog(ctx context.Context, env *cloudEnv) (*config.Catalog, erro
 	// so a manual build there scans with what the nightly rebuild scans with.
 	out := *cat
 	out.ScanAllow = slices.Clone(p.ImageScanAllow)
+	// Downloads travel beside the catalog like the allowances (R1): an entry
+	// read without them would be published without its pins.
+	out.Entries = slices.Clone(cat.Entries)
+	for i, e := range out.Entries {
+		out.Entries[i].Downloads = p.DownloadsFor(e.Name)
+	}
 	return &out, nil
 }
 
