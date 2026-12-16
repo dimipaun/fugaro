@@ -1,0 +1,67 @@
+# Hidden prompt echo: reconciliation
+
+Checked against `main` at e9c68b44ed on 2026-12-16. Where this document and [spec.md](spec.md) disagree, this one wins.
+
+## Assumptions
+
+A1. "The hidden prompt" means every read that goes through `readHiddenLine` (`internal/cli/secrets.go`): `fugaro secrets set` / `creds set` at a terminal, the `secrets` stage of `setup`/`update`, and every `valueSpec{secret: true}` read through `readValueIn` (`internal/cli/valueentry.go`). One change covers them all.
+A2. A marker is not an echo of the value. "Nothing echoed" in the owner checks (`docs/gcp-live-checklist.md` step 16, Check 600c) means no byte of the value reaches the screen; a `*` per character, or a count, reveals only the length, which `received N characters` (#5186) already prints.
+A3. The prompt starts at column 1: `stepRun.ask` takes the in-flight line down with `\r\x1b[K` before the prompt is written (`report_prompt_pty_test.go` pins it).
+A4. The CLI ships for darwin and linux only (`.goreleaser.yaml` `goos: [darwin, linux]`), so raw mode is `golang.org/x/term`'s on a unix tty. No Windows console path is needed.
+
+## Spec concept, what the repository already has
+
+| Spec concept | Already in the repository |
+| --- | --- |
+| "a raw-mode reader of its own" | `readHiddenPEM` (`internal/cli/initsecrets.go`): `term.MakeRaw`, a byte loop that drops escape sequences (CSI, SS3, the bracketed-paste markers), Backspace, Ctrl-C to `errCancelled`, Ctrl-D, the 64 KiB cap, a panic that restores the terminal, and a goroutine for ctx cancel |
+| "count runes, not bytes" | `readHiddenLine` prints `received %d characters` from `utf8.RuneCount` |
+| "restore the terminal and store nothing on Ctrl-C" | `readHiddenLine` restores the saved state on `ctx.Done()`; `errCancelled` says "cancelled; nothing was stored" |
+| a pty to test it | `github.com/creack/pty` (tests only), `newTTY`/`startRead` in `internal/cli/secrets_pty_test.go` |
+
+## Findings
+
+**F1 (Exists).** The raw reader the issue asks for exists as `readHiddenPEM`'s loop. The new one-line reader takes that loop out into one shared function both prompts call, rather than writing a second. *Design:* one engine, two callers; the PEM prompt changes too (D4341).
+
+**F2 (Wrong).** The issue implies `term.ReadPassword` reads raw. It doesn't: on unix it turns ECHO off and leaves ICANON and ISIG on, so today the kernel does the line editing (Backspace, Ctrl-U, Ctrl-W) and turns Ctrl-C into SIGINT, which cancels ctx through main's `signalContext`. In raw mode none of that happens. The reader has to handle Ctrl-C itself (byte 3, as `readHiddenPEM` does), and line editing is now its job (D4342). Ctrl-Z and Ctrl-\ become inert, which is fine for a paste prompt. *Design:* the ctx path stays for SIGTERM. `TestReadSecretHiddenPromptCancelled` still cancels through ctx and needs a sibling test that sends byte 3.
+
+**F3 (Gap).** Raw mode also turns OPOST off, so `\n` written while raw does not return the cursor to column 1. The engine writes its markers while raw and its closing newline only after `term.Restore`, as `readHiddenPEM`'s `finish` does.
+
+**F4 (Gap).** Backspace in `readHiddenPEM` drops one byte. Under "count runes" (spec) it has to drop the whole last UTF-8 rune and erase one marker. Ctrl-U (D4342) drops everything and erases every marker.
+
+**F5 (Gap).** With one `*` per character (D4340), a token longer than the room after the prompt wraps (an OAuth token is 100+ characters; the prompt itself is about 60). `\b \b` does not move back over a wrapped row, and terminals defer the wrap at the last column ("pending wrap"), so the cursor's position after a star at the last column depends on the terminal. The answer (D4344) tracks the column from `term.GetSize` and erases by absolute moves (`ESC[A`, `ESC[<n>G`), never by `\b` across a row. A pty has no screen, so the CI tests check the bytes written. Whether a real terminal draws them right is Check 1310 (U1).
+
+**F6 (Gap).** The PEM prompt's feedback (D4341) is a line count. A per-character count fills the screen, and stars would too (D4341 follow-up). It is redrawn in place by erasing the count's own width; it never wraps.
+
+**F7 (Rule).** `internal/cli/noprompt_lint_test.go` flags every one-argument `.Read` call and `term.ReadPassword`, except in the sanctioned functions it lists by name (`secrets.go:readHiddenLine`, `initsecrets.go:readHiddenPEM`). Moving the loop into a shared function moves the `f.Read` into a function the list doesn't name, and the lint fails. *Design:* the shared engine's name replaces both entries, with the reason D1540 gives (value entry is how a value is entered, not a confirmation). The lint's own comment, which describes the read path readValue → readHidden → readHiddenLine, is updated in the same task. The no-prompt policy is unchanged: this is the same terminal read, and it still fails at once off a terminal.
+
+**F8 (Rule).** `TestCredsSetPromptIsNeverDrawnOver` (`report_prompt_pty_test.go`) pins `received N characters` after Enter. D4343 keeps that line, so the test stays and gains a check that the stars were drawn.
+
+**F9 (Gap).** Today the macOS tty driver's canonical-mode line limit applies to a hidden paste (MAX_CANON, 1024 bytes on darwin). Raw mode removes the limit, so a long value pasted at the one-line prompt is no longer cut short there. U2 tracks this.
+
+**F10 (Gap).** `readHiddenLine` has no size cap today; the callers' `validateSecret` refuses over 64 KiB after the read. The shared engine stops at `maxSecretBytes+3` as `readHiddenPEM` does, which bounds the stars too.
+
+**F11 (Gap).** In `readHiddenLine` today, Ctrl-D on an empty line ends `term.ReadPassword` with `io.EOF` ("reading the value from the terminal: EOF"). The engine keeps it as an end of input and returns the same error.
+
+## Decisions
+
+| # | Question | Recommendation | Answer |
+| --- | --- | --- | --- |
+| D4340 | What the one-line hidden prompt shows as input arrives | A running count redrawn in place: fixed width, never wraps | **One `*` per character** (2026-12-16; not the recommendation): a double paste shows as twice the stars. D4344 follows from it |
+| D4341 | The PEM prompt (`readHiddenPEM`) shows feedback too | Yes, the same count, from the shared loop | **Yes** (2026-12-16). Follow-up after D4340: it shows a **line count** (`12 lines`) redrawn in place, not stars (2026-12-16, recommended) |
+| D4342 | Line-editing keys in raw mode | Backspace drops one rune, Ctrl-U clears the value; Ctrl-W and arrows ignored | **Backspace + Ctrl-U** (2026-12-16) |
+| D4343 | Keep `received N characters` after Enter | Keep: the final count stays in the scrollback | **Keep** (2026-12-16) |
+| D4344 | Stars that wrap past the terminal width | Track the column from the terminal width; erase across a wrap with cursor moves | **Redraw with cursor-up** (2026-12-16) |
+
+The issue's other points are settled with no decision: Ctrl-C restores the terminal and stores nothing (F2); Enter ends the read, and today's trailing-newline rule is kept, because the reader never puts the `\r` or `\n` into the value; runes are counted (F4); and a bracketed paste arrives in one read, so its stars appear all at once.
+
+The comments: paulkore's point, that the prompt should reassure the user *before* Enter, is the objective D4340 serves. The work comes to one shared loop plus a star renderer, because `readHiddenPEM` already does most of it (F1).
+
+## Open tensions and items
+
+None. D4340 (stars) and D4341 ("the same count") pulled against each other, and the D4341 follow-up settled it: stars on the one-line prompt, a line count on the PEM prompt.
+
+## UNVERIFIED
+
+**U1.** Whether Terminal.app, iTerm2 and a Linux terminal draw the wrap-aware star erase correctly, given their pending-wrap behaviour differs. A pty only sees the bytes. Settled by Check 1310, which the owner runs.
+
+**U2.** The darwin canonical-mode limit (F9): whether a paste over 1024 bytes at today's `term.ReadPassword` prompt is cut off on macOS. Not needed for the design; Check 1310 can note it in passing.
