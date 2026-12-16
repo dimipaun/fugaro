@@ -9,6 +9,7 @@ import (
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	managed "github.com/dimipaun/fugaro/internal/infra/managed"
@@ -239,5 +240,29 @@ func TestCatalogResubmitSurvivesAnUnreadablePublishedNode(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "could not read the project's published policy") {
 		t.Errorf("the rebuild did not say the published policy could not be read:\n%s", out.String())
+	}
+}
+
+// TestCatalogResubmitPrintsItsSource: the command's stdout names the commit a
+// submitted rebuild was pinned to, so an update's captured output carries it
+// when the update fails.
+func TestCatalogResubmitPrintsItsSource(t *testing.T) {
+	fb, gcs, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	agentSession(t)
+	was := checkEndpoints
+	checkEndpoints = gcp.Endpoints{CloudBuild: fb.URL + "/", NoAuth: true}
+	t.Cleanup(func() { checkEndpoints = was })
+	putResubmitRecord(t, gcs, config.Entry{Name: "base"})
+
+	cmd := gateCmd()
+	cmd.SetContext(t.Context())
+	out, errw := &strings.Builder{}, &strings.Builder{}
+	cmd.SetOut(out)
+	cmd.SetErr(errw)
+	if err := runCatalogResubmit(cmd, "base", imageBuildOptions{lc: fixtureConfig(t)}); err != nil {
+		t.Fatalf("%v\n%s", err, errw)
+	}
+	if want := "base: building acme/app at 0123456 (last build's commit)\n"; out.String() != want {
+		t.Errorf("stdout = %q, want %q", out, want)
 	}
 }

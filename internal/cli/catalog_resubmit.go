@@ -37,42 +37,43 @@ func newCatalogResubmitter(lc *localcfg.Config, cat *config.Catalog) *catalogRes
 	return &catalogResubmitter{lc: lc, cat: cat}
 }
 
-// Resubmit submits entry's rebuild and answers the Cloud Build's ID. It reads
+// Resubmit submits entry's rebuild and answers the Cloud Build's ID and the source it pinned. It reads
 // the entry's record and its copied definition from the runs bucket, pins the
 // build to them, and sends the request the nightly check sends: the project's
 // build identity, the entry's own image in the shared registry, and the
 // installation's credentials service as the one place the clone step asks for
 // the git credential it clones with (IS8, D3330). It opens no checkout, loads
 // no fugaro.yaml and reads no repository.
-func (rs *catalogResubmitter) Resubmit(ctx context.Context, e config.Entry) (string, error) {
+func (rs *catalogResubmitter) Resubmit(ctx context.Context, e config.Entry) (string, catalogBuildSource, error) {
+	var none catalogBuildSource
 	if rs.lc == nil {
-		return "", errors.New("no installation's config to resubmit from")
+		return "", none, errors.New("no installation's config to resubmit from")
 	}
 	if _, ok := catalogEntryNamed(rs.cat, e.Name); !ok {
-		return "", fmt.Errorf("the catalog entry %s is not in this project's image catalog", pluginwire.Printable(e.Name))
+		return "", none, fmt.Errorf("the catalog entry %s is not in this project's image catalog", pluginwire.Printable(e.Name))
 	}
 	r, ok, err := catalogResubmitAssignment(rs.lc, e)
 	if err != nil {
-		return "", err
+		return "", none, err
 	}
 	if !ok {
-		return "", fmt.Errorf("the entry %s is built in %s, and this installation cannot build there: the nightly check rebuilds it once its key names a credential", pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Repo))
+		return "", none, fmt.Errorf("the entry %s is built in %s, and this installation cannot build there: the nightly check rebuilds it once its key names a credential", pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Repo))
 	}
 	// The address is the installation's published one and never a variable of
 	// this process's environment: the resubmitter runs in a person's update and
 	// not in the job, whose own environment is where checkServiceURL reads it.
 	service := configuredCredentialsServiceURL(rs.lc)
 	if service == "" {
-		return "", fmt.Errorf("no credentials_service.url is recorded, and a catalog build clones through it: %s is the nightly check's to rebuild", pluginwire.Printable(e.Name))
+		return "", none, fmt.Errorf("no credentials_service.url is recorded, and a catalog build clones through it: %s is the nightly check's to rebuild", pluginwire.Printable(e.Name))
 	}
 	bucket, err := openRecordBucket(ctx, recordReadURL(rs.lc))
 	if err != nil {
-		return "", err
+		return "", none, err
 	}
 	defer func() { _ = bucket.Close() }()
 	builder, err := gcp.NewBuilder(ctx, gcp.Options{GCPProject: rs.lc.GCPProject, Region: rs.lc.Region, Endpoints: checkEndpoints}, rs.lc.BuildRegion())
 	if err != nil {
-		return "", err
+		return "", none, err
 	}
 	t := &catalogCheckTarget{
 		spec: catalogCheckSpec{
@@ -88,13 +89,13 @@ func (rs *catalogResubmitter) Resubmit(ctx context.Context, e config.Entry) (str
 	}
 	ev, err := catalogResubmitInputs(ctx, bucket, e, r)
 	if err != nil {
-		return "", err
+		return "", none, err
 	}
-	id, _, err := t.submit(ctx, e, r, r.Slug, ev)
+	id, _, src, err := t.submit(ctx, e, r, r.Slug, ev)
 	if err != nil {
-		return "", err
+		return "", none, err
 	}
-	return id, nil
+	return id, src, nil
 }
 
 // catalogResubmitAssignment is the repository a rebuild of e clones its source

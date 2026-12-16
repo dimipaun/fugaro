@@ -31,13 +31,17 @@ import (
 // job that names nothing runs, what it is built from, and the digest the last
 // build of it recorded ("" when nothing built it yet).
 type catalogEntryRow struct {
-	Name        string               `json:"name"`
-	Tags        []string             `json:"tags,omitempty"`
-	Default     bool                 `json:"default,omitempty"`
-	Source      string               `json:"source"`
-	Description string               `json:"description,omitempty"`
-	Digest      string               `json:"digest,omitempty"`
-	Downloads   []catalogDownloadRow `json:"downloads,omitempty"`
+	Name        string   `json:"name"`
+	Tags        []string `json:"tags,omitempty"`
+	Default     bool     `json:"default,omitempty"`
+	Source      string   `json:"source"`
+	Description string   `json:"description,omitempty"`
+	Digest      string   `json:"digest,omitempty"`
+	// SourceCommit and ContextCommit are the commits the last build read; both
+	// are left out for an entry nothing built, and by `image survey`.
+	SourceCommit  string               `json:"source_commit,omitempty"`
+	ContextCommit string               `json:"context_commit,omitempty"`
+	Downloads     []catalogDownloadRow `json:"downloads,omitempty"`
 }
 
 // catalogDownloadRow is one download of an entry: its pin and whether a copy
@@ -111,10 +115,11 @@ func runImageLsCatalog(cmd *cobra.Command, env *cloudEnv, records *blobx.Bucket,
 	out := catalogLsOut{Project: env.lc.Name, Entries: []catalogEntryRow{}}
 	if cat != nil {
 		for _, e := range cat.Entries {
+			digest, source, context := catalogEntryDigest(ctx, env, records, e.Name)
 			out.Entries = append(out.Entries, catalogEntryRow{
 				Name: e.Name, Tags: e.Tags, Default: e.Default,
 				Source: catalogSourceLine(e.Source), Description: e.Description,
-				Digest:    catalogEntryDigest(ctx, env, records, e.Name),
+				Digest: digest, SourceCommit: source, ContextCommit: context,
 				Downloads: catalogDownloadRows(ctx, env, e.Downloads),
 			})
 		}
@@ -134,6 +139,9 @@ func runImageLsCatalog(cmd *cobra.Command, env *cloudEnv, records *blobx.Bucket,
 			oneLine(r.Name), catalogDefaultWord(r.Default), oneLine(strings.Join(r.Tags, " ")), oneLine(r.Source))
 		if r.Digest != "" {
 			line += "  " + oneLine(r.Digest)
+			if r.SourceCommit != "" {
+				line += "  " + oneLine(r.SourceCommit[:min(7, len(r.SourceCommit))])
+			}
 		} else {
 			line += "  (not built yet)"
 		}
@@ -337,13 +345,14 @@ func mapClaim(repo string) string {
 }
 
 // catalogEntryDigest is the digest of the image the last build of entry
-// recorded, "" when nothing built it. The record is the project's
+// recorded, with the source and context commits it read, all "" when nothing
+// built it. The record is the project's
 // (gcp.CatalogRecordKey), and the read falls back to the per-repository key a
 // release behind wrote for each repository of the local config
 // (gcp.CatalogRecordReadKeys): the first key that holds a record answers. A
 // record that does not parse is treated as absent, the way the daily check
 // treats one.
-func catalogEntryDigest(ctx context.Context, env *cloudEnv, records *blobx.Bucket, entry string) string {
+func catalogEntryDigest(ctx context.Context, env *cloudEnv, records *blobx.Bucket, entry string) (digest, sourceCommit, contextCommit string) {
 	var slugs []string
 	for _, repo := range slices.Sorted(maps.Keys(env.lc.Repos)) {
 		slug, err := env.repoSlug(repo, func() *config.Config { return checkoutConfig(ctx, repo) })
@@ -354,7 +363,7 @@ func catalogEntryDigest(ctx context.Context, env *cloudEnv, records *blobx.Bucke
 	}
 	keys, err := gcp.CatalogRecordReadKeys(slugs, entry)
 	if err != nil {
-		return ""
+		return "", "", ""
 	}
 	for _, key := range keys {
 		data, _, err := records.Read(ctx, key)
@@ -365,9 +374,9 @@ func catalogEntryDigest(ctx context.Context, env *cloudEnv, records *blobx.Bucke
 		if json.Unmarshal(data, &st) != nil || st.ImageDigest == "" {
 			continue
 		}
-		return st.ImageDigest
+		return st.ImageDigest, st.SourceCommit, st.ContextCommit
 	}
-	return ""
+	return "", "", ""
 }
 
 // imageAddDoor and imageRmDoor are the two commands of this family that run

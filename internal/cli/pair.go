@@ -1510,7 +1510,7 @@ const pairQRMaxColumns = 80
 // when it is a terminal, pairQRMaxColumns otherwise. A variable so a test can
 // stand in for a wide terminal.
 var pairTerminalColumns = func(w io.Writer) int {
-	if f, ok := w.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+	if f, ok := outputFile(w); ok && term.IsTerminal(int(f.Fd())) {
 		if cols, _, err := term.GetSize(int(f.Fd())); err == nil && cols > 0 {
 			return cols
 		}

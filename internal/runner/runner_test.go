@@ -1372,16 +1372,31 @@ func TestAgentToolEventsNeverLeakEscapedSecrets(t *testing.T) {
 
 // TestAgentBashTimeoutCoversVerify checks that the agent's Bash tool may run
 // `fugaro verify` for the whole verify timeout (1m in the fixture) plus
-// slack, instead of Claude Code's default 2-minute cap cutting it short.
+// slack and the lazy restore's cap, instead of Claude Code's default 2-minute
+// cap cutting it short.
 func TestAgentBashTimeoutCoversVerify(t *testing.T) {
+	runner.SetRestoreBound(t, 7*time.Minute)
 	h := newHarness(t, "", nil)
 	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
 		t.Fatal(err)
 	}
 	env := h.agent.calls[0].Env
 	for _, k := range []string{"BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"} {
-		if got := envValue(env, k); got != "180000" {
-			t.Errorf("%s = %q, want 180000 (timeouts.verify 1m + 2m)", k, got)
+		if got := envValue(env, k); got != "600000" {
+			t.Errorf("%s = %q, want 600000 (timeouts.verify 1m + 2m + the 7m lazy cap)", k, got)
+		}
+	}
+}
+
+func TestBashTimeoutCoversTheLazyCap(t *testing.T) {
+	runner.SetRestoreBound(t, 3*time.Minute)
+	h := newHarness(t, "", nil)
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS"} {
+		if got := envValue(h.agent.calls[0].Env, k); got != "360000" {
+			t.Errorf("%s = %q, want 360000 (timeouts.verify 1m + 2m + the 3m lazy cap)", k, got)
 		}
 	}
 }

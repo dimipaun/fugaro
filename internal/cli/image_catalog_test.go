@@ -76,13 +76,18 @@ func catalogCheckoutFiles(t *testing.T, yaml string, extra map[string]string) st
 // entry, as internal/backend/gcp's record step writes it.
 func writeCatalogRecord(t *testing.T, f *cloudFixture, slug, entry, digest string) {
 	t.Helper()
+	writeCatalogRecordContext(t, f, slug, entry, digest, "")
+}
+
+func writeCatalogRecordContext(t *testing.T, f *cloudFixture, slug, entry, digest, contextCommit string) {
+	t.Helper()
 	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec, err := json.Marshal(imagecheck.CatalogRecordState{
 		Version: 1, Entry: entry, SourceCommit: strings.Repeat("a", 40),
-		DefinitionGeneration: 1, DefinitionSHA256: strings.Repeat("b", 64),
+		ContextCommit: contextCommit, DefinitionGeneration: 1, DefinitionSHA256: strings.Repeat("b", 64),
 		BaseRef: "ghcr.io/dimipaun/fugaro-base:0.16.0", BaseDigest: "sha256:" + strings.Repeat("c", 64),
 		Image:      "us-east5-docker.pkg.dev/proj-1234/fugaro-shared/catalog-" + entry,
 		ContentTag: strings.Repeat("b", 64), ImageDigest: digest, BuildID: "build-1",
@@ -157,6 +162,81 @@ func TestImageLsListsCatalogEntriesAndTheDefault(t *testing.T) {
 	}
 	if got.Entries[1].Default || got.Entries[1].Digest != "" {
 		t.Errorf("second entry = %+v", got.Entries[1])
+	}
+}
+
+type lsCommitRows struct {
+	Entries []struct {
+		Name          string `json:"name"`
+		Digest        string `json:"digest"`
+		SourceCommit  string `json:"source_commit"`
+		ContextCommit string `json:"context_commit"`
+	} `json:"entries"`
+}
+
+func TestImageLsShowsTheSourceCommit(t *testing.T) {
+	f := catalogFixture(t)
+	writeCatalogRecord(t, f, appSlug, "base", "sha256:"+strings.Repeat("d", 64))
+	out, _, err := execute(t, "image", "ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "sha256:" + strings.Repeat("d", 64) + "  " + strings.Repeat("a", 7)
+	if !strings.Contains(out, want) {
+		t.Errorf("image ls lacks the short source sha after the digest:\n%s", out)
+	}
+	if strings.Contains(out, strings.Repeat("a", 8)) {
+		t.Errorf("image ls prints more than the short sha:\n%s", out)
+	}
+}
+
+func TestImageLsJSONCarriesCommits(t *testing.T) {
+	f := catalogFixture(t)
+	writeCatalogRecordContext(t, f, appSlug, "base", "sha256:"+strings.Repeat("d", 64), strings.Repeat("e", 40))
+	out, _, err := execute(t, "image", "ls", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got lsCommitRows
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if got.Entries[0].SourceCommit != strings.Repeat("a", 40) || got.Entries[0].ContextCommit != strings.Repeat("e", 40) {
+		t.Errorf("commits = %+v", got.Entries[0])
+	}
+}
+
+func TestImageLsJSONKeepsDigest(t *testing.T) {
+	f := catalogFixture(t)
+	writeCatalogRecord(t, f, appSlug, "base", "sha256:"+strings.Repeat("d", 64))
+	out, _, err := execute(t, "image", "ls", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got lsCommitRows
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Entries[0].Digest != "sha256:"+strings.Repeat("d", 64) {
+		t.Errorf("digest = %q", got.Entries[0].Digest)
+	}
+}
+
+func TestImageLsNotBuiltHasNoCommit(t *testing.T) {
+	catalogFixture(t)
+	out, _, err := execute(t, "image", "ls", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "source_commit") || strings.Contains(out, "context_commit") {
+		t.Errorf("a never-built entry carries a commit:\n%s", out)
+	}
+	text, _, err := execute(t, "image", "ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "(not built yet)") {
+		t.Errorf("text row lost its marker:\n%s", text)
 	}
 }
 
