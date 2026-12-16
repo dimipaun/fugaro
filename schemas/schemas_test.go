@@ -1209,6 +1209,14 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 			// and the record shape have to name it too.
 			N: 3, Kind: verify.KindTest, Scope: verify.ScopeFailed, HeadSHA: "abcdef1234567", CleanTree: true,
 			Passed: true, Tests: 3, Retried: []string{"pkg.A"}, StartedAt: at, DurationS: 1.5,
+		}, {
+			// The check gate's lint record (D4338) and a build with shards
+			// (all: the gate built every one): the schema's kind enum and
+			// shards cover both.
+			N: 4, Kind: verify.KindLint, HeadSHA: "abcdef1234567", CleanTree: true, Passed: true, StartedAt: at, DurationS: 1.5,
+		}, {
+			N: 5, Kind: verify.KindBuild, HeadSHA: "abcdef1234567", CleanTree: true, Passed: true, StartedAt: at, DurationS: 1.5,
+			Shards: []verify.ShardResult{{Name: "web", Ran: true, Why: "all", Passed: true, DurationS: 1.5}},
 		}},
 		CostUSD: 4.12, Cost: &cost,
 		// The chain members ride along for the same reason the artifact ones
