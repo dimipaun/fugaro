@@ -596,7 +596,12 @@ func cacheWarmChanges(name string, old, next []byte) []string {
 		entries, _ := settingsNodeIn(data, []string{"workflows", name, "cache"}).([]any)
 		for _, e := range entries {
 			m, _ := e.(map[string]any)
-			warm, _ := m["warm"].(string)
+			// Not a string assertion: the loader reads 123, true or a date as the
+			// command text too.
+			warm := ""
+			if v := m["warm"]; v != nil {
+				warm = fmt.Sprint(v)
+			}
 			if warm == "" {
 				continue
 			}
@@ -630,7 +635,7 @@ func cacheWarmChanges(name string, old, next []byte) []string {
 	var out []string
 	for l := range labels {
 		if before[l] != after[l] {
-			out = append(out, fmt.Sprintf("workflows.%s.%s: %q -> %q", name, l, before[l], after[l]))
+			out = append(out, fmt.Sprintf("workflows.%s.%s: %s -> %s", name, l, before[l], after[l]))
 		}
 	}
 	slices.Sort(out)

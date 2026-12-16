@@ -16,9 +16,9 @@ func TestWorkflowGateSeesCacheWarm(t *testing.T) {
 		old, next []byte
 		want      []string
 	}{
-		"changed": {one("a"), one("b"), []string{`workflows.svc.cache["go.sum"].warm: "[\"a\"]" -> "[\"b\"]"`}},
-		"added":   {doc("      - { key: [go.sum], paths: [/c] }\n"), one("b"), []string{`workflows.svc.cache["go.sum"].warm: "" -> "[\"b\"]"`}},
-		"dropped": {one("a"), doc("      - { key: [go.sum], paths: [/c] }\n"), []string{`workflows.svc.cache["go.sum"].warm: "[\"a\"]" -> ""`}},
+		"changed": {one("a"), one("b"), []string{`workflows.svc.cache["go.sum"].warm: ["a"] -> ["b"]`}},
+		"added":   {doc("      - { key: [go.sum], paths: [/c] }\n"), one("b"), []string{`workflows.svc.cache["go.sum"].warm:  -> ["b"]`}},
+		"dropped": {one("a"), doc("      - { key: [go.sum], paths: [/c] }\n"), []string{`workflows.svc.cache["go.sum"].warm: ["a"] -> `}},
 		"same":    {one("a"), one("a"), nil},
 		"plain entry added": {
 			doc("      - { key: [go.sum], paths: [/c] }\n"),
@@ -27,8 +27,9 @@ func TestWorkflowGateSeesCacheWarm(t *testing.T) {
 		"shared key list": {
 			doc("      - { key: [k], paths: [/a], warm: s1 }\n      - { key: [k], paths: [/b], warm: s2 }\n"),
 			doc("      - { key: [k], paths: [/a], warm: evil }\n      - { key: [k], paths: [/b], warm: s2 }\n"),
-			[]string{`workflows.svc.cache["k"].warm: "[\"s1\" \"s2\"]" -> "[\"evil\" \"s2\"]"`},
+			[]string{`workflows.svc.cache["k"].warm: ["s1" "s2"] -> ["evil" "s2"]`},
 		},
+		"non-string": {doc("      - { key: [go.sum], paths: [/c] }\n"), one("123"), []string{`workflows.svc.cache["go.sum"].warm:  -> ["123"]`}},
 		"reorder": {
 			doc("      - { key: [k], paths: [/a], warm: s1 }\n      - { key: [k], paths: [/b], warm: s2 }\n"),
 			doc("      - { key: [k], paths: [/b], warm: s2 }\n      - { key: [k], paths: [/a], warm: s1 }\n"), nil,
@@ -36,7 +37,7 @@ func TestWorkflowGateSeesCacheWarm(t *testing.T) {
 		"comma in a key": {
 			doc("      - { key: [\"a,b\"], paths: [/c], warm: x }\n"),
 			doc("      - { key: [a, b], paths: [/c], warm: x }\n"),
-			[]string{`workflows.svc.cache["a" "b"].warm: "" -> "[\"x\"]"`, `workflows.svc.cache["a,b"].warm: "[\"x\"]" -> ""`},
+			[]string{`workflows.svc.cache["a" "b"].warm:  -> ["x"]`, `workflows.svc.cache["a,b"].warm: ["x"] -> `},
 		},
 	} {
 		if got := workflowExecutableChanges("svc", c.old, c.next); !slices.Equal(got, c.want) {
