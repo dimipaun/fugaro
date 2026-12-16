@@ -100,7 +100,6 @@ var forgeKindGoSites = map[string]string{
 	"internal/identitywire/runscope.go":         "the run-scope contract's two forge spellings (Forge, ForgeGitHub and ForgeBitbucket), which are the claim a run's identity carries and not a host table: the kinds a launcher may claim are config.Providers', and a third forge's kind reaches this file as one more constant and one more row here",
 	"internal/infra/catalogcheck.go":            "the catalog check's credential per provider",
 	"internal/infra/jobsurvivors.go":            "sharedJobProviders: the kinds a shared coding job serves (SharedJobProvider)",
-	"internal/infra/projectjobs.go":             "githubProvider and bitbucketProvider: the shared coding jobs only GitHub has, and the implicit review job each kind gets",
 	"internal/infra/spec.go":                    "GitSecret, the git user and the credential the spec mounts",
 	"internal/localcfg/localcfg.go":             "the owner's shared list's own kind: the two forge kinds spelled as the route record spells them (WorkspaceSharedBitbucket, WorkspaceSharedGitHub, R4), beside the model kind that is no forge at all",
 	"internal/pluginwire/remove.go":             "the plugin wire's removal, and the source kind it refuses to take a pin out of",
@@ -158,11 +157,6 @@ var forgeKindNonGoSites = []struct {
 		path:   "deploy/terraform/gcp/modules/installation/coordinator.tf",
 		needle: `for r in var.coordinator.repos : r.provider == "github"`,
 		what:   "the repositories the coordinator mints an App token for",
-	},
-	{
-		path:   "deploy/terraform/gcp/modules/project/job.tf",
-		needle: `var.job.provider != "github" || can(regex(`,
-		what:   "the App ID a project job must carry when it is GitHub's",
 	},
 	{
 		path:   "plugin/skills/setup/reference/discovery.md",

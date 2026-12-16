@@ -1085,6 +1085,7 @@ var localRows = []Row{
 	loc("rigor_pending", "none: the wizard's rigor answer has been written into the project layer", "setup", docSetup),
 	loc("policy_generation", "none: no generation is recorded; the next update adopts the published one", "update", docSetup),
 	loc("layer_generation", "none: no generation is recorded; the next update adopts the published one", "update", docSetup),
+	loc("project_config_generation", "none: no generation is recorded; the next publish adopts the published one", "update", docSetup),
 	loc("base_images", "the installation's own base image per kind", "setup", docSetup),
 	// The shared images' retention (design shared-images.md §9): the project
 	// layer's, beside base_images and published with it, and read by

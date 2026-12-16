@@ -484,7 +484,7 @@ const (
 // the `project` family, the catalog's own, so no name in the allowlist and no prefix of it
 // reaches the three.
 const (
-	cfmRegistryRows   = 583
+	cfmRegistryRows   = 584
 	cfmAllowlistNamed = 128
 )
 

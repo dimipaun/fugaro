@@ -528,6 +528,31 @@ var jsonCases = map[string]jsonCase{
 			return []string{"project", "clone-url", "ls"}
 		},
 	},
+	"config history": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			a, _ := newCfgMachines(t)
+			a.use()
+			return []string{"config", "history"}
+		},
+	},
+	"config status": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			a, _ := newCfgMachines(t)
+			a.use()
+			return []string{"config", "status"}
+		},
+	},
+	"project lease": {
+		reads: true,
+		run: func(t *testing.T) []string {
+			r := updateRig(t)
+			r.installationState(t)
+			otherMachine(t, r, leaseTestHolder)
+			return []string{"project", "lease"}
+		},
+	},
 	"project policy show": {
 		reads: true,
 		run: func(t *testing.T) []string {

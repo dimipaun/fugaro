@@ -19,7 +19,7 @@ project config** — a sentence it prints and exits on — so the figures below
 are counted from the registry in this tree through the same predicate the write path uses, which is
 what the guard at the end of this section re-runs.
 
-- **F1 — the registry is 583 rows and the generic writer carries 253 of them.** 128 by name
+- **F1 — the registry is 584 rows and the generic writer carries 253 of them.** 128 by name
   (`internal/cli/settings_set.go:117`), made of the thirteen §4.4 names (the four budget scalars,
   `base_branch`, `max_parallel`, `update_check`, `commit_name`, `commit_email`, `layer.default_profile`,
   and D873's three account keys — `default_claude_account`, `claude_account_auto` and the wildcard
@@ -44,7 +44,7 @@ what the guard at the end of this section re-runs.
   13 + 7 + 2 + 1 + 37 + 38 + 1 + 4 + 4 = 107, the last four being the ladder's per-mode override rows
   below, and R1's thirteen named rows (F1's amendment below) bring it to 120, and W3's two named
   wildcard rows to 122.
-  **330 rows have no generic writer**, and the audit's whole subject is which of them are a defect and
+  **331 rows have no generic writer**, and the audit's whole subject is which of them are a defect and
   which are the installation's own plumbing (F13, D1182). The count moved from 390 by the image setup
   skill's two rows: the map (D1906) is the `image map` family's and one row, so it is not carried here,
   and the bake switch above is — and it moved again by the stop rule's two rows,
@@ -173,7 +173,7 @@ what the guard at the end of this section re-runs.
   its Dockerfile reads, each pinned by a checksum (R8), one row per member of a download
   (`image_catalog.entries.*.downloads.*.url`, `.sha256` and `.sha512`), whose owner is the `project`
   family — the catalog's own — so no name in the allowlist and no prefix of it reaches the three. So the
-  registry is 583 rows, the generic writer carries 253 of them, and the rows without one are 330.
+  registry is 584 rows, the generic writer carries 253 of them, and the rows without one are 331.
 - **F2 — `fugaro rigor` does not exist.** There is no `newRigorCmd` in `internal/cli`, no `rigor` cobra
   command and no `floor` subcommand, while the registry names `rigor` (`internal/settings/registry.go:278`)
   and `rigor floor` (`:701`) as the owners of keys. Two of the registry's owner strings name a command a
