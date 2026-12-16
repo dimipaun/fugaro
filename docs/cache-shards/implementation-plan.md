@@ -145,7 +145,7 @@ One slice, `shards` on a cache entry. T1 and T2 make the key readable and inert;
 - Acceptance:
   - `scripts/live-checks/check-1270-cache-shards.sh` runs the check below, refuses `CLAUDECODE`, and prints one pass or fail line per step.
   - Its `_test.sh` drives it hermetically, as its neighbours' tests do; `docs/gcp-live-checklist.md` lists the check.
-- Files: `scripts/live-checks/check-1270-cache-shards.sh` (new), `scripts/live-checks/check-1270-cache-shards_test.sh` (new), `docs/gcp-live-checklist.md`.
+- Files: `scripts/live-checks/check-1270-cache-shards.sh` (new), `scripts/live-checks/check-1270-cache-shards_test.sh` (new), `docs/gcp-live-checklist.md`, `scripts/live_checks_test.go`, `docs/periodic-reviews/README.md`, `docs/coordinator/README.md` (the Check census rows read the register's highest section).
 - Command: `bash scripts/live-checks/check-1270-cache-shards_test.sh`
 - Red step: the test fails while the script does not exist.
 - Depends on: T5 (behaviour: it asserts T4's and T5's log lines).
