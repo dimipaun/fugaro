@@ -405,8 +405,42 @@ func (t *TF) Plan(ctx context.Context, out string) (changed bool, err error) {
 	if errors.As(err, &ee) && code == 2 {
 		return true, nil
 	}
-	return false, err
+	return false, preventDestroyRefusal(err)
 }
+
+// preventDestroyRefusal turns terraform's prevent_destroy stack into one line
+// naming what it refused to destroy: a plan that deletes such a resource means
+// this machine's inputs lack a block the installation holds. The ExitError
+// stays reachable through Unwrap, and the run's log holds terraform's own text.
+func preventDestroyRefusal(err error) error {
+	var ee *ExitError
+	if !errors.As(err, &ee) {
+		return err
+	}
+	var addrs []string
+	for _, m := range preventDestroyRE.FindAllStringSubmatch(ee.Stderr, -1) {
+		addrs = append(addrs, strings.TrimPrefix(m[1], "module.installation."))
+	}
+	if len(addrs) == 0 {
+		return err
+	}
+	more := ""
+	if len(addrs) > 3 {
+		more = fmt.Sprintf(" and %d more", len(addrs)-3)
+		addrs = addrs[:3]
+	}
+	return &preventDestroyError{msg: "refusing to destroy " + strings.Join(addrs, ", ") + more + ": this machine's Terraform inputs lack a block the installation has; nothing was changed", err: err}
+}
+
+var preventDestroyRE = regexp.MustCompile(`Resource\s+(\S+)\s+has\s+lifecycle\.prevent_destroy\s+set`)
+
+type preventDestroyError struct {
+	msg string
+	err error
+}
+
+func (e *preventDestroyError) Error() string { return e.msg }
+func (e *preventDestroyError) Unwrap() error { return e.err }
 
 // PlanDestroy writes a plan that destroys everything the state holds and
 // reports whether there was anything to destroy. It is a plan like any other:

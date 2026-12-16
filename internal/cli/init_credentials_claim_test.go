@@ -12,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -429,5 +430,43 @@ func TestUpdateWithAnUnresolvableImageNeverPlansTheDeployedServiceAway(t *testin
 	}
 	if _, ok := r.tfvars(t)["credentials_service"]; ok {
 		t.Errorf("tfvars carry a credentials service the run could not resolve")
+	}
+}
+
+// TestUpdateOnAFreshWorkdirKeepsEveryBlockTheStateHolds is the owner's machine
+// end to end: no tfvars, a config that records the service and the intake, and
+// outputs that carry the credentials service, the intake and the orchestrator.
+// Every apply carries all three blocks, so nothing of them is planned away.
+func TestUpdateOnAFreshWorkdirKeepsEveryBlockTheStateHolds(t *testing.T) {
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.save(t)
+	r.script["show -json"] = map[string]any{"stdout": `{"format_version":"1.0","values":{"root_module":{"child_modules":[{"address":"module.installation","resources":[{"address":"module.installation.google_service_account.orchestrator[0]"}]}]}}}`}
+	r.save(t)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
+		lc.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
+	})
+	applies := r.captureApplies(t)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("update from a fresh workdir failed: %v\n%s", err, s)
+	}
+	ran := capturedApplies(t, applies, "installation")
+	if len(ran) == 0 {
+		t.Fatalf("no apply of the installation root:\n%s", s)
+	}
+	for i, doc := range ran {
+		for _, k := range []string{"credentials_service", "intake", "orchestrator"} {
+			if m, _ := doc[k].(map[string]any); m == nil {
+				t.Errorf("apply %d carries no %s block: the plan deletes what the state holds", i+1, k)
+			}
+		}
 	}
 }

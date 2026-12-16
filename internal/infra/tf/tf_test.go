@@ -492,3 +492,24 @@ func TestLockWaitSilentWithoutTheMarker(t *testing.T) {
 		t.Errorf("a plan that took the lock at once said %q, want nothing", lines)
 	}
 }
+
+// TestPlanRefusedByPreventDestroyIsOneLine: terraform's own diagnostic, as it
+// prints it with its line wraps, becomes one line naming the resources, and the
+// ExitError stays reachable for the log.
+func TestPlanRefusedByPreventDestroyIsOneLine(t *testing.T) {
+	stderr := "Error: Instance cannot be destroyed\n\n  on ../../modules/installation/mailbox_key.tf line 144:\n" +
+		" 144: resource \"google_kms_crypto_key\" \"mailbox_consumer\" {\n\n" +
+		"Resource module.installation.google_kms_crypto_key.mailbox_consumer[0] has\nlifecycle.prevent_destroy set, but the plan calls for this resource to be\ndestroyed.\n\n" +
+		"Error: Instance cannot be destroyed\n\nResource\nmodule.installation.google_secret_manager_secret.pairing_key[0] has\nlifecycle.prevent_destroy set, but the plan calls for this resource to be\ndestroyed.\n"
+	r := newRig(t)
+	r.script["plan"] = map[string]any{"exit": 1, "stderr": stderr}
+	_, err := r.tf(t, nil).Plan(context.Background(), filepath.Join(r.dir, "tfplan"))
+	want := "refusing to destroy google_kms_crypto_key.mailbox_consumer[0], google_secret_manager_secret.pairing_key[0]: this machine's Terraform inputs lack a block the installation has; nothing was changed"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	var ee *ExitError
+	if !errors.As(err, &ee) || ee.Code != 1 {
+		t.Errorf("the ExitError is not reachable: %v", err)
+	}
+}
