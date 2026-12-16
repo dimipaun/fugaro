@@ -31,7 +31,7 @@
 //   title                       "# Task: example task N" (the CLI's "# Task:" prefix is kept)
 //   requested_by, kill.by       redacted@example.invalid
 //   pr_url                      https://example.invalid/example-owner/example-repo/pull/N
-//   workflow, recipe            example-workflow, example-recipe
+//   workflow, recipe, engine    example-workflow, example-recipe, example-engine
 //   every dollar amount         an invented fixed amount; totals are recomputed so the
 //                               document's invariants hold (see `recompute`)
 //   models                      claude-sonnet-4-5-20250929 (the real one was a `vendor/model` string,
@@ -780,6 +780,7 @@ function scrubRun(
     // serve, and a run under rules that predate the member), is kept, as
     // `models` above keeps its own dash.
     source: (v, p) => (v === '-' ? '-' : typeof v === 'string' ? 'pool:example-pool' : refuse(p, 'not a string')),
+    engine: invent('example-engine'),
     notional: bool,
     spent_usd: (v, p) => (v === null ? null : typeof v === 'number' ? INVENTED_SPEND[i % INVENTED_SPEND.length] : refuse(p, 'not a number')),
     // AgeSecs is *float64 in JSONRun: a queued row the registry has not

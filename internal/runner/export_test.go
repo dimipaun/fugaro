@@ -60,6 +60,19 @@ func CountRestoreCacheCalls(t *testing.T) *int {
 	return &n
 }
 
+// CountRestoreNewestCalls makes every fallback restore for the rest of t
+// increment the returned counter before running as usual.
+func CountRestoreNewestCalls(t *testing.T) *int {
+	prev := restoreNewestCache
+	n := 0
+	restoreNewestCache = func(ctx context.Context, s *cache.Store, roots []string) (string, bool, error) {
+		n++
+		return prev(ctx, s, roots)
+	}
+	t.Cleanup(func() { restoreNewestCache = prev })
+	return &n
+}
+
 // SetCreateRecord replaces the runner's create-if-absent record write for
 // the rest of t.
 func SetCreateRecord(t *testing.T, f func(s *runstore.Store, ctx context.Context, rec *runstore.Record) error) {
