@@ -156,3 +156,16 @@ func TestSettingsRefusesBuildShardWrite(t *testing.T) {
 		t.Error("the refused write changed fugaro.yaml")
 	}
 }
+
+func TestSettingsSetWritesUnshardedBuild(t *testing.T) {
+	settingsWriteHome(t)
+	path := commandListRepoCheckout(t, commandListRepoYAML(""))
+	noTerminal(t)
+	if out, _, err := execute(t, "settings", "set", "workflows.web.commands.build", "make build",
+		"--layer", "repo", "--executable-changes"); err != nil {
+		t.Fatalf("settings set refused an unsharded build: %v\n%s", err, out)
+	}
+	if !strings.Contains(readFileString(t, path), "make build") {
+		t.Error("the write did not land in fugaro.yaml")
+	}
+}

@@ -2977,7 +2977,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// it is the document, not the key, that decides: a version-2 test written as
 	// lines is the list this path does write.
 	if leaf, ok := settingsCommandLeaf(target.keyPath); ok && (leaf == "test" || leaf == "build") && settingsShardedTest(old, target.keyPath) {
-		return userErr("%s is a list of shards: settings set writes no sharded test; edit %s by hand", key, target.path)
+		return userErr("%s is a list of shards: settings set writes none; edit %s by hand", key, target.path)
 	}
 	mode := "set"
 	var newData []byte

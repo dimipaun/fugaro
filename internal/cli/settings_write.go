@@ -514,9 +514,9 @@ func settingsCommandItems(value string) []string {
 	return []string{value}
 }
 
-// settingsShardedTest reports whether the document holds a sharded test at
+// settingsShardedTest reports whether the document holds a sharded test or build at
 // path: a sequence whose items are mappings, the shape R1 gives a sharded
-// commands.test and the one `settings set` writes no value over (R9, D3972).
+// commands.test or build and the one `settings set` writes no value over (R9, D3972).
 // The test is a structural one because the write holds the file's raw bytes and
 // not a decoded workflow, and because the shape is the whole question — a list
 // of lines is the list this path does write, and a scalar is the version-1
