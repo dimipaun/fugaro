@@ -630,7 +630,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.rigor, "mode", "", "the rigor mode to ask for: "+rigor.RigorList()+"; it is the narrowest rank of the mode's order, so it settles the mode the run resolves from its configuration (rigor.default, rigor.areas, the project layer) whether it asks for more or for less, and only a floor, outside every layer, holds it back; hotfix is the mode the request takes whole and needs no opt-in anywhere — a first run, a follow-up and a launch from a coding agent's session alike; a follow-up (--pr) keeps the mode the PR's runs recorded and may only raise it; without it a first run resolves from those layers alone, and a follow-up from those and the mode it keeps")
 	f.BoolVar(&o.promoteFlag, "promote", false, "raise the area named as this launch's one argument to the mode given with --mode, instead of running a task of your own: the run reads that area's backlog items and its code, works at the mode asked for, and closes the items it pays down (the ones whose code its own diff changes, and no others). The area is a rule this repository's own fugaro.yaml declares (rigor.areas), and its paths are the launch's declared paths, so --path is refused with it; a mode below the level the area already resolves to is refused, and equal is allowed; hotfix is never a target. Needs --mode and a checkout of the repository in the working directory")
 	f.StringArrayVar(&o.paths, "path", nil, "declare a path this run will touch, matched against the rigor.areas rules in effect (the repository's, and the project layer's beside them): repeatable; a run that declares none matches no area rule")
-	f.StringArrayVar(&o.contextRepos, "context", nil, "a repository this run reads and never writes, as owner/name: repeatable, at most "+fmt.Sprint(task.MaxContextRepos)+", each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository")
+	f.StringArrayVar(&o.contextRepos, "context", nil, "a repository this run reads and never writes, as owner/name or owner/name@ref (a branch or tag, pinned to the commit it names at launch): repeatable, at most "+fmt.Sprint(task.MaxContextRepos)+", each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository")
 	f.StringVar(&o.tier, "tier", "", "the expectation tier to dispatch this run at: "+tier.List()+". It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all")
 	f.StringVar(&o.engine, "engine", "", "start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models and is beaten only by a grade. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given")
 	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
@@ -1472,7 +1472,14 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	// this wrote. A --retry takes no such flag (taskFlags), so a stored task
 	// keeps the repositories it was launched with.
 	if len(o.contextRepos) > 0 {
-		spec.ContextRepos = o.contextRepos
+		pinned, err := pinContextRefs(ctx, o.contextRepos, func(l string) { fmt.Fprintln(warn, l) })
+		if err != nil {
+			return launchResult{}, err
+		}
+		spec.ContextRepos = pinned
+		// One resolution per launch: every attempt and change-set member
+		// shares o and must read the commit this pass pinned.
+		o.contextRepos = pinned
 	}
 	// Whatever list the task is about to carry — the flag's, or the stored
 	// task's that a --retry replays — is carried in the canonical form every
@@ -1485,10 +1492,14 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	// run for one) and still mints its claim from the list here.
 	if len(spec.ContextRepos) > 0 {
 		repos := make([]string, 0, len(spec.ContextRepos))
-		for _, repo := range spec.ContextRepos {
+		for _, entry := range spec.ContextRepos {
+			repo, sha := task.SplitContextEntry(entry)
 			canonical, err := task.CanonicalRepo(repo)
 			if err != nil {
 				return launchResult{}, userErr("the context repository %q cannot be named on a task: %v", repo, err)
+			}
+			if sha != "" {
+				canonical += "@" + sha
 			}
 			repos = append(repos, canonical)
 		}
@@ -2387,7 +2398,7 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	// than discover it when a run ends.
 	if n := len(spec.ContextRepos); n > 0 {
 		fmt.Fprintf(warn, "warning: this run reads the read-only context repositories %s with a read-only token the installation's credentials service mints for them, and that mint is scoped to what the installation's GitHub App covers: install the App on each of them, or the run has no read-only token for that one and ends at bootstrap\n",
-			strings.Join(spec.ContextRepos, ", "))
+			strings.Join(contextBareNames(spec.ContextRepos), ", "))
 	}
 	return caps, nil
 }
@@ -2736,9 +2747,15 @@ func contextReposFlag(o *runOptions) error {
 		return userErr("--context: at most %d repositories may be named, got %d; drop the ones this run does not read", task.MaxContextRepos, len(o.contextRepos))
 	}
 	seen := map[string]bool{}
-	for _, repo := range o.contextRepos {
+	for _, entry := range o.contextRepos {
+		repo, ref := task.SplitContextEntry(entry)
 		if p := task.ContextReposProblem(repo); p != "" {
-			return userErr("--context %q: the repository %s", repo, p)
+			return userErr("--context %q: the repository %s", entry, p)
+		}
+		if strings.Contains(entry, "@") {
+			if p := contextRefProblem(context.Background(), ref); p != "" {
+				return userErr("--context %q: the ref %s", entry, p)
+			}
 		}
 		c, _ := task.CanonicalRepo(repo)
 		if seen[c] {

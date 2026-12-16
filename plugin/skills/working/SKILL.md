@@ -52,7 +52,7 @@ A task naming an image file (`docs/shot.png`, "the golden PNG") is refused at bo
 
 A long-lived branch (`integration-0.9.x`) is launched with `--ref BRANCH`, and its run takes the base from the `fugaro.yaml` on that ref: `git.base_branch` is what its pull request targets and its review diffs against, falling back where it names none to the local config's `repos.<r>.base_branch`, the project's `base_branch`, then `main`. A file naming its own branch gets pull requests against it and a follow-up refuses any other base; a file still naming main (`integration-0.9.5`'s) opens the draft against main, for a person to retarget.
 
-`--ref BRANCH` is the one way to start a run's work on BRANCH: never launch from main and check BRANCH out inside the run (`git checkout -b work origin/BRANCH`): the run is cut from main, and its review reads BRANCH's whole divergence from main. Launched without `--ref` from a checkout on a pushed branch other than the base, `fugaro run` uses it and says so on stderr (`using --ref BRANCH: this checkout is on BRANCH; pass --ref main to run from the default branch`); the launch's `branch` line names the ref the run is cut from.
+`--ref BRANCH` is the one way to start a run's work on BRANCH: never launch from main and check BRANCH out inside the run: the run is cut from main, and its review reads BRANCH's whole divergence from main. Launched without `--ref` from a checkout on a pushed branch other than the base, `fugaro run` uses it and says so on stderr (`using --ref BRANCH: this checkout is on BRANCH; pass --ref main to run from the default branch`); the launch's `branch` line names the ref the run is cut from.
 
 Review cost scales with the diff against the base: keep pull requests small and merge main in often (the `parallelism` skill).
 
@@ -60,9 +60,9 @@ On a retargeted pull request, check the base its runs recorded before a fix roun
 
 ## A launch with a limit
 
-`--max-usd`, `--max-tokens`, `--max-time` and `--max-review-rounds` cap the whole **chain** and only tighten (above the ceiling is refused); name one only when asked. `fugaro runs show RUN` prints the chain's limits and what is left. A continuation inherits what is left; nothing left is refused at launch. `--continues RUN-ID` continues a chain with no PR. `fugaro budget chain raise RUN --max-usd N --reason TEXT` raises a spent chain, refused in a session: name it for the user.
+`--max-usd`, `--max-tokens`, `--max-time` and `--max-review-rounds` cap the whole **chain** and only tighten; name one only when asked. `fugaro runs show RUN` prints the chain's limits and what is left. A continuation inherits what is left; nothing left is refused at launch. `--continues RUN-ID` continues a chain with no PR. `fugaro budget chain raise RUN --max-usd N --reason TEXT` raises a spent chain, refused in a session: name it for the user.
 
-`--pool <name>` on `fugaro run` draws the run's calls on a pool the launcher may use; a follow-up names its own, and a resume keeps the pause's. `--engine NAME` runs the engine the project published under that name (reference/launch.md).
+`--context owner/name@ref` pins a branch or tag to its commit. `--pool <name>` on `fugaro run` draws the run's calls on a pool the launcher may use; a follow-up names its own, and a resume keeps the pause's. `--engine NAME` runs the engine the project published under that name (reference/launch.md).
 
 ## Monitor
 
