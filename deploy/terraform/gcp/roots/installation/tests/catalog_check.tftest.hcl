@@ -433,3 +433,79 @@ run "lease_role_needs_a_project_id" {
 
   expect_failures = [var.catalog_check]
 }
+
+run "build_identity_mirror_grant" {
+  command = plan
+
+  module {
+    source = "../../modules/installation"
+  }
+
+  override_resource {
+    target          = google_service_account.build_identity[0]
+    override_during = plan
+    values = {
+      name   = "projects/proj-1234/serviceAccounts/fugaro-build-identity@proj-1234.iam.gserviceaccount.com"
+      email  = "fugaro-build-identity@proj-1234.iam.gserviceaccount.com"
+      member = "serviceAccount:fugaro-build-identity@proj-1234.iam.gserviceaccount.com"
+    }
+  }
+
+  variables {
+    credentials_service = {
+      account_id       = "fugaro-credentials"
+      service          = "fugaro-credentials"
+      image            = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-credentials@sha256:9f2c7b1e4d6a8305c1b7e9f2a4d6c8b0e3f5a7c9d1b3e5f7a9c1e3d5b7f9a1c3"
+      bundle_secret    = "fugaro-project-aurora-creds-bundle-6b0e9a4c7d21f358"
+      firebase_project = "aurora-fp"
+      rtdb_url         = "https://aurora-fp-default-rtdb.firebaseio.com"
+      job_accounts = [{
+        provider = "github"
+        repo     = "acme/webapp"
+        workflow = "web"
+      }]
+    }
+    catalog_check = {
+      account_id       = "fugaro-catalog-check"
+      job              = "fugarochk-catalog-1a2b3c4d"
+      image            = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/base:0.18.0"
+      scheduler_job    = "fugarochk-catalog"
+      scheduler_region = "us-east5"
+      env = {
+        FUGARO_PROJECT            = "aurora"
+        FUGARO_GCP_PROJECT        = "proj-1234"
+        FUGARO_REGION             = "us-east5"
+        FUGARO_BUCKET             = "gs://fugaro-runs-proj-1234"
+        FUGARO_CATALOG_CHECK_SPEC = "{\"version\":1,\"repositories\":[]}"
+      }
+      definitions_condition = {
+        title      = "fugaro-catalog-read-fugaro-catalog-check"
+        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\")"
+      }
+      records_condition = {
+        title      = "fugaro-catalog-records-fugaro-build-identity"
+        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/builds/catalog/\") && resource.name.endsWith(\"/image.json\")"
+      }
+      mirror_condition = {
+        title      = "fugaro-mirror-fugaro-build-identity"
+        expression = "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/mirror/\")"
+      }
+      repositories = [{
+        slug = "acme-app-0123456789abcdef"
+      }]
+    }
+  }
+
+  assert {
+    condition = (
+      google_storage_bucket_iam_member.build_identity_mirror_read[0].role == "roles/storage.objectViewer" &&
+      google_storage_bucket_iam_member.build_identity_mirror_create[0].role == "roles/storage.objectCreator" &&
+      alltrue([for r in [google_storage_bucket_iam_member.build_identity_mirror_read[0], google_storage_bucket_iam_member.build_identity_mirror_create[0]] :
+        r.member == "serviceAccount:fugaro-build-identity@proj-1234.iam.gserviceaccount.com" &&
+        one(r.condition).title == "fugaro-mirror-fugaro-build-identity" &&
+        one(r.condition).expression == "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/mirror/\")"
+      ])
+    )
+    error_message = "the build identity holds objectViewer and objectCreator under the mirror/ condition and no objectUser or objectAdmin: a copy is created once and never deleted or overwritten (R3, D4077)"
+  }
+}
