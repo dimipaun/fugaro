@@ -506,6 +506,6 @@ run "build_identity_mirror_grant" {
         one(r.condition).expression == "resource.name.startsWith(\"projects/_/buckets/fugaro-runs-proj-1234/objects/mirror/\")"
       ])
     )
-    error_message = "the build identity holds objectViewer and objectCreator under the mirror/ condition and no objectUser or objectAdmin: a copy is created once and never deleted or overwritten (R3, D4077)"
+    error_message = "the build identity holds objectViewer and objectCreator under the mirror/ condition: a copy is created once and never deleted or overwritten (R3, D4077)"
   }
 }
