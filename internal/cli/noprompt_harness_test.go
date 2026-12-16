@@ -440,6 +440,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro image promote":        {args: []string{"base"}},
 	"fugaro image record":         {args: []string{"--in", "r", "--digest-from", "a", "--base-digest-from", "b", "--image", "i", "--base", "ba", "--build-id", "x", "--slug", "s", "--bucket", "file:///nonexistent"}},
 	"fugaro image rm":             {args: []string{"base"}},
+	"fugaro image set":            {args: []string{"base", "--no-downloads"}},
 	// show and dismiss are the two leaves whose argument is an issue's name, and
 	// this world saved none: the reference is a well-formed local ID the store
 	// does not hold, so the run reaches the command's own body and its "no issue"

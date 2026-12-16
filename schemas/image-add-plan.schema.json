@@ -18,9 +18,9 @@
       "$comment": "imageAddPlanVersion in internal/cli/image_catalog.go."
     },
     "command": {
-      "const": "image add",
+      "enum": ["image add", "image set"],
       "description": "The command the plan is for, in the words the command has rather than in the shape its path takes. It is the door the run is filed and printed under (D1351), and it is here so a window that draws more than one add — the console draws the models and the images one — reads which of them it is holding from the document and not from the call it made.",
-      "$comment": "imageAddDoor in internal/cli/image_catalog.go."
+      "$comment": "imageAddDoor in internal/cli/image_catalog.go, imageSetDoor in internal/cli/image_set.go."
     },
     "project": {
       "type": "string",
@@ -64,6 +64,19 @@
           "minLength": 1,
           "description": "The entry's definition, in the one-line form `fugaro image ls` prints it: `dockerfile owner/name:path` with `@branch` when the entry names one, `inline`, or `image <ref>`. The definition's own members are not restated here, and an inline definition's Dockerfile text is deliberately not carried: the document names an entry, and neither a terminal nor a window needs a second copy of a file that is not this program's. A consumer shows this line as it stands rather than parsing it — the console admits only a `--dockerfile` definition, so the line it draws is always the repository and the path.",
           "$comment": "catalogSourceLine in internal/cli/image_catalog.go."
+        },
+        "downloads": {
+          "type": "array",
+          "description": "The external files the entry's Dockerfile reads, each pinned by exactly one of sha256 or sha512. Absent when the entry has none.",
+          "items": {
+            "type": "object",
+            "required": ["url"],
+            "properties": {
+              "url": {"type": "string", "minLength": 1},
+              "sha256": {"type": "string"},
+              "sha512": {"type": "string"}
+            }
+          }
         }
       }
     },
