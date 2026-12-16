@@ -2789,3 +2789,31 @@ func TestImageBuildSourceLineDoesNotMoveThePin(t *testing.T) {
 		t.Errorf("the record's env is %v, want the checkout's commit %s", env, head)
 	}
 }
+
+func TestImageBuildSourceLineNamesTheCheckoutsBranch(t *testing.T) {
+	for _, tc := range []struct{ name, args, want string }{
+		{"a branch other than main", "feature-x", "feature-x"},
+		{"a detached HEAD", "--detach", "HEAD"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			catalogBuildWorld(t)
+			dir, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.args == "--detach" {
+				testutil.Git(t, dir, "checkout", "-q", "--detach")
+			} else {
+				testutil.Git(t, dir, "checkout", "-q", "-b", tc.args)
+			}
+			head, _ := headAndBranch(t)
+			_, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
+			if err != nil {
+				t.Fatalf("%v (%s)", err, stderr)
+			}
+			if want := "base: building acme/app@" + tc.want + " at " + head[:7] + " (checkout HEAD)"; !strings.Contains(stderr, want) {
+				t.Errorf("stderr lacks %q:\n%s", want, stderr)
+			}
+		})
+	}
+}

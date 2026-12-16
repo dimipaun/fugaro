@@ -746,9 +746,11 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 		from := ""
 		if source.Commit != "" {
 			from = " from " + shortSha(source.Commit)
-			rep.rep.Pause()
-			fmt.Fprintln(cmd.ErrOrStderr(), source.Line())
-			rep.rep.Resume()
+			func() {
+				rep.rep.Pause()
+				defer rep.rep.Resume()
+				fmt.Fprintln(cmd.ErrOrStderr(), source.Line())
+			}()
 		}
 		// The submission IS the write this build's record is about: once it is
 		// out the build happened and keeps billing, so the record is written
