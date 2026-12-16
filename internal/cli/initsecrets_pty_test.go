@@ -641,6 +641,8 @@ func TestReadHiddenPEMRules(t *testing.T) {
 		{name: "ctrl-c cancels", in: begin + "MIIEAAAA\r\x03", cancelled: true},
 		{name: "ctrl-c after ESC [ still cancels", in: begin + "\x1b[\x03", cancelled: true},
 		{name: "enter after ESC still lands", in: begin + "MIIEAAAA\x1b\r" + end, want: "-----BEGIN RSA PRIVATE KEY-----\nMIIEAAAA\n-----END RSA PRIVATE KEY-----\n"},
+		{name: "backspace at a line start leaves the lines before it", in: begin + "\x7f\x7f\x08MIIEAAAA\r\x7f" + end, want: "-----BEGIN RSA PRIVATE KEY-----\nMIIEAAAA\n-----END RSA PRIVATE KEY-----\n"},
+		{name: "a -----ENDX line is a body line", in: begin + "-----ENDX\rMIIEAAAA\r" + end, want: "-----BEGIN RSA PRIVATE KEY-----\n-----ENDX\nMIIEAAAA\n-----END RSA PRIVATE KEY-----\n"},
 		{name: "not a pem", in: "just text\r", errHas: "-----BEGIN"},
 		{name: "too many lines", in: strings.ReplaceAll(longPEM(maxPEMLines+5), "\n", "\r"), errHas: "more than"},
 	} {
@@ -682,10 +684,18 @@ func TestReadHiddenPEMRules(t *testing.T) {
 // An over-cap paste is read and discarded to its -----END line, so its tail is
 // not left in the tty queue for the shell to run once fugaro exits.
 func TestReadHiddenPEMCapSwallowsTheTail(t *testing.T) {
+	// A Ctrl-D at a line start or a -----ENDX line in the tail must not end the discard early.
+	for name, mid := range map[string]string{"plain": "", "ctrl-d in the tail": "\x04AAA\r", "ENDX line in the tail": "-----ENDX\r"} {
+		t.Run(name, func(t *testing.T) { capSwallowsTheTail(t, mid) })
+	}
+}
+
+func capSwallowsTheTail(t *testing.T, mid string) {
 	f := newTTY(t)
 	var prompt hiddenPromptBuf
 	done := startPEM(context.Background(), t, f, &prompt)
-	paste := "-----BEGIN RSA PRIVATE KEY-----\r" + strings.Repeat(strings.Repeat("A", 999)+"\r", (maxSecretBytes+3000)/1000) + "-----END RSA PRIVATE KEY-----\r"
+	line := strings.Repeat("A", 999) + "\r"
+	paste := "-----BEGIN RSA PRIVATE KEY-----\r" + strings.Repeat(line, (maxSecretBytes+3000)/1000) + mid + strings.Repeat(line, 3) + "-----END RSA PRIVATE KEY-----\r"
 	wrote := make(chan struct{})
 	go func() {
 		defer close(wrote)
@@ -706,5 +716,75 @@ func TestReadHiddenPEMCapSwallowsTheTail(t *testing.T) {
 	typeAt(t, f, "ok\r")
 	if r := waitRead(t, done); string(r.value) != "ok" {
 		t.Fatalf("a later read saw %q, %v", r.value, r.err)
+	}
+}
+
+// Input still queued when a hidden prompt returns is dropped, on a refusal and
+// on a success alike: the tail of a paste must not reach the next reader (the
+// shell). The tail is written from inside the engine's own callback, so it is
+// queued before the engine returns.
+func TestHiddenPromptFlushesPendingInput(t *testing.T) {
+	const tail = "KEYBODYTAIL"
+	for _, c := range []struct {
+		name  string
+		paste string
+		pem   bool
+		last  bool
+		fails bool
+	}{
+		{name: "single line", paste: "abc\r"},
+		{name: "PEM refused", paste: "just text\r", pem: true, fails: true},
+		{name: "PEM accepted", paste: "-----BEGIN X-----\r", pem: true, last: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newTTY(t)
+			var prompt hiddenPromptBuf
+			queueTail := func() {
+				typeAt(t, f, tail)
+				for deadline := time.Now().Add(5 * time.Second); queued(t, f) == 0; time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Error("the tail never reached the tty queue")
+						return
+					}
+				}
+			}
+			done := make(chan readResult, 1)
+			go func() {
+				var v []byte
+				var err error
+				if c.pem {
+					v, err = readHiddenRaw(context.Background(), f.tty, &prompt, "P: ", func(int, int) {}, &hiddenLines{
+						eof: errors.New("eof"),
+						onLine: func(int, []byte) (bool, error) {
+							queueTail()
+							if c.fails {
+								return false, errors.New("refused")
+							}
+							return c.last, nil
+						},
+					})
+				} else {
+					v, err = readHiddenRaw(context.Background(), f.tty, &prompt, "P: ", func(before, after int) {
+						if before == 0 {
+							queueTail()
+						}
+					}, nil)
+				}
+				done <- readResult{v, err}
+			}()
+			f.waitEcho(t, false)
+			typeAt(t, f, c.paste)
+			waitRead(t, done)
+			f.waitEcho(t, true)
+			if n := queued(t, f); n != 0 {
+				t.Fatalf("%d bytes of the tail are still queued for the next reader", n)
+			}
+			var p2 hiddenPromptBuf
+			done = startHidden(context.Background(), t, f, &p2)
+			typeAt(t, f, "ok\r")
+			if r := waitRead(t, done); string(r.value) != "ok" {
+				t.Fatalf("a later read saw %q, %v", r.value, r.err)
+			}
+		})
 	}
 }

@@ -107,8 +107,9 @@ type hiddenLines struct {
 // with nothing kept; Ctrl-D is ignored; a real end of input ends the read with
 // an error. Backspace drops a rune, Ctrl-U the whole value, and escape
 // sequences (arrows, the bracketed-paste markers) are dropped. The terminal
-// is restored on every exit, a panic included, and every buffer holding value
-// bytes is cleared, the bytes that follow Enter in the same read included.
+// is restored on every exit, a panic included, after the input nobody read is
+// flushed (a refused paste's tail must not reach the shell), and every buffer
+// holding value bytes is cleared, the bytes that follow Enter in the same read included.
 // With lines set it reads several (all returned, each ended by "\n"): an
 // over-cap paste is then discarded up to its "-----END " line, and draw gets
 // line counts.
@@ -125,6 +126,7 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 		all = make([]byte, 0, maxSecretBytes+8)
 	}
 	defer func() {
+		flushPendingInput(fd)
 		_ = term.Restore(fd, state)
 		if r := recover(); r != nil {
 			out, err = nil, userErr("reading the value from the terminal failed")
@@ -163,6 +165,7 @@ func readHiddenRaw(ctx context.Context, f *os.File, prompt io.Writer, text strin
 
 	fmt.Fprint(prompt, text)
 	var head [9]byte // the over-cap tail's current line start, to spot its -----END line
+	defer clear(head[:])
 	nline, hn := 0, 0
 	drawn, esc, over := 0, 0, false // esc: 1 after ESC, 2 inside a CSI sequence, 3 after ESC O (an SS3 key: one more byte)
 	flush := func() {
