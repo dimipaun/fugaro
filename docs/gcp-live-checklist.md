@@ -29627,7 +29627,7 @@ It refuses a repository with no `warm`, a project naming `belong` and a coding a
 - **neither.** Changes `--none-file` (default `CHECK1270.md`; no shard may select it): no lazy restore, restore, miss or write.
 - **link.** On `--link-ref`, changes `--a-file`: one `cache skipped`, no lazy restore, no restore, no miss.
 
-Push the link branch first, from the checkout, with `APPA_ROOT` one of app-a's cache `paths`; each run is cut from an explicit `--ref`:
+Push the link branch first, from the checkout, with `APPA_ROOT` one of app-a's cache `paths` that is relative to the checkout (a `~` path is not in the checkout, so a link there plants nothing); each run is cut from an explicit `--ref`:
 
 ```sh
 git switch -c chk1270-link origin/main && rm -rf APPA_ROOT && ln -s /tmp APPA_ROOT && git add -A APPA_ROOT && git commit -m chk1270-link && git push origin chk1270-link

@@ -206,12 +206,15 @@ test_never_terminal() {
 }
 
 test_agent() {
-  run_case agent
-  good
-  case_env=CLAUDECODE=1 exec_case "${args[@]}"
-  expect_status "$rc" 2 agent
-  expect_contains "$out" "CLAUDECODE" agent
-  [ ! -s "$dir/log" ] || fail "agent: a fugaro call was made"
+  local m
+  for m in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT; do
+    run_case agent-$m
+    good
+    case_env=$m=1 exec_case "${args[@]}"
+    expect_status "$rc" 2 "agent $m"
+    expect_contains "$out" "$m" "agent $m"
+    [ ! -s "$dir/log" ] || fail "agent $m: a fugaro call was made"
+  done
 }
 
 test_belong() {
