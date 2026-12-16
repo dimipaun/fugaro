@@ -112,7 +112,7 @@ func (r *run) warmEntry(ctx, bound context.Context, s cacheSlot) {
 		r.d.Log.Warn("cache not written", "err", r.redact(err.Error()))
 		return
 	}
-	r.saveCacheLogged(ctx, r.cacheStore(s), s.startKey, s.roots, "cache written after warm")
+	r.saveCacheLogged(ctx, r.cacheStore(s), s.startKey, cache.Paths(s.roots), "cache written after warm")
 }
 
 // undoWarmChanges puts the checkout back as the warm found it: the branch, HEAD and the
