@@ -1,0 +1,99 @@
+{
+ "schema_version": 3,
+ "plan": "docs/image-build-source/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "S1",
+   "title": "the source line",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/catalog_build_source.go",
+     "internal/cli/catalog_build_source_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B1",
+   "title": "image build names its source at submit and at the end",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/image_build_catalog.go",
+     "internal/cli/image_build_catalog_test.go",
+     "internal/cli/image_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R1",
+   "title": "a resubmit names the commit it rebuilds",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/image_check_catalog.go",
+     "internal/cli/image_check_catalog_test.go"
+    ]
+   }
+  },
+  {
+   "id": "U1",
+   "title": "update's catalog line names each rebuilt commit, and when the branch moved on",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_catalog_guard.go",
+     "internal/cli/update_catalog_guard_test.go",
+     "internal/cli/init_images_catalog.go",
+     "internal/cli/update_catalog_stale_test.go"
+    ]
+   }
+  },
+  {
+   "id": "L1",
+   "title": "image ls shows the built commit",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/image_catalog.go",
+     "internal/cli/image_catalog_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "B1",
+   "needs": "S1",
+   "reason": "it prints S1's line; a contract to separate them would be S1 itself"
+  },
+  {
+   "task": "R1",
+   "needs": "S1",
+   "reason": "it prints S1's line; a contract to separate them would be S1 itself"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

@@ -1,0 +1,126 @@
+# Implementation plan: image build source
+
+Builds `spec.md` as amended by `reconciliation.md`.
+
+**Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. Answers that shaped the plan:
+- D4310: update keeps rebuilding the last build's commit, and says so (U1).
+- D4311: `image build` prints the source line at submit and names the sha at the end (B1); update stays compact (U1).
+- D4312: `image ls` shows the short sha, and `--json` adds `source_commit` and `context_commit` (L1).
+- D4313: the checkout-HEAD Dockerfile mismatch (F9) is a follow-up issue, not a task.
+- D4314–D4316 are resolutions: S1, U1, R1.
+
+## Conventions
+
+- `CLAUDE.md` and `.claude/rules/tests.md`. `internal/cli` is opted in to test labels: a new test file carries its `//fugaro:labels` (`docs/test-labels/map.json`); prefer the existing test file the plan names.
+- A test name the plan gives that is not in the code today is a new test. Hermetic tests only (`internal/gcpfake`, `internal/testutil`, `t.TempDir()`); no secret-shaped literal.
+- Every line is one short line under about 140 characters, with no decision number or internal name.
+- **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`, and `go test ./internal/cli/ -run Docs -count=1` for a changed line a doc might pin. **Ask first:** any change to what is built (the commit, the clone, the record), or a removed or retyped `--json` field. **Never:** a `.github/workflows` edit, a live cloud action by an agent, a change to the `catalogRebuild` signature (about fifteen test stubs use it; F5).
+- Rigor is `pro` (`rigor.default` unset). The decoupling pass is on (`planning.decoupling: true`).
+
+## Global constraints and review focus
+
+- Output only: no task changes which commit a build pins, clones or records (A4). Pinned by the existing build tests staying green, and by B1's `TestImageBuildSourceLineDoesNotMoveThePin`.
+- A head the guard could not read prints no moved-on line, and no "unknown" claim of staleness (D4315): U1's `TestUpdateCatalogNoHeadNoMovedLine`.
+- A prebuilt-image entry prints no source line (A2): B1's `TestImageBuildPrebuiltHasNoSourceLine`.
+- `--json` fields are added, never renamed (F8): L1's `TestImageLsJSONKeepsDigest`.
+
+## Tasks
+
+### S1: the source line
+- Acceptance: a value `catalogBuildSource{Entry, Repo, Branch, Commit, Why}` and its `Line()` give `<entry>: building <repo>@<branch> at <sha7> (<why>)`, with `@<branch>` left out when the branch is empty; `Why` is one of three constants: `branch head`, `checkout HEAD`, `last build's commit` (D4314). The repository and branch print through `pluginwire.Printable`.
+- Files: `internal/cli/catalog_build_source.go` (new), `internal/cli/catalog_build_source_test.go` (new, with its labels).
+- Interfaces: produces `catalogBuildSource` and the three `Why` constants for B1 and R1.
+- Tests: `TestCatalogBuildSourceLine`, `TestCatalogBuildSourceLineNoBranch`, `TestCatalogBuildSourceLineShortSha`.
+- Command: `go test ./internal/cli/ -run 'TestCatalogBuildSource' -count=1`
+- Red step: the tests do not compile.
+- Depends on: none.
+- Commit: `image: one line naming a catalog build's source (#5658)`
+- Reviewer tier: standard.
+
+### B1: `image build` names its source at submit and at the end
+- Acceptance: for each Dockerfile or inline target, `runImageBuildCatalog` prints S1's line on the default view right after the submit, with `Why` from F1: `checkout HEAD` when `pinsTheCheckoutHead()` (the branch is the checkout's, `HEAD` when detached; F7), `branch head` otherwise; an entry with a context says `branch head` for its staged context commit. The end step reads `built <image>@<digest> from <sha7> (Cloud Build build <id>)`, and with `--no-wait` the submitted step names the sha. A prebuilt entry prints no source line. The commit printed is the one `catalogTarget.commit` returned, not read again.
+- Files: `internal/cli/image_build_catalog.go`, `internal/cli/image_build_catalog_test.go`, `internal/cli/image_test.go` (`TestImageBuildWritesALog`, if the end line it reads changes).
+- Interfaces: consumes S1.
+- Tests: `TestImageBuildSourceLineCheckoutHead`, `TestImageBuildSourceLineBranchHead`, `TestImageBuildSourceLineNoWait`, `TestImageBuildPrebuiltHasNoSourceLine`, `TestImageBuildSourceLineDoesNotMoveThePin`, `TestImageBuildWritesALog`.
+- Command: `go test ./internal/cli/ -run 'TestImageBuildSourceLine|TestImageBuildPrebuiltHasNoSourceLine|TestImageBuildWritesALog' -count=1`
+- Red step: `TestImageBuildSourceLineBranchHead` fails today: no line names the commit.
+- Depends on: S1 (it prints S1's line; a contract would be S1 itself).
+- Commit: `image build: name the repository, branch and commit a catalog build is built from (#5658)`
+- Reviewer tier: standard.
+
+### R1: a resubmit names the commit it rebuilds
+- Acceptance: `catalogCheckTarget.submit` (shared by update's rebuild and the nightly job) adds S1's line, with `Why` = `last build's commit`, to what the submission reports, so the nightly job's log and a failed update's captured output name it (D4316). The repository and branch come from the stored definition; the commit is the one `submit` already pins (`rec.SourceCommit`, or the staged context commit). First read: how `submitOne`'s notes are printed (U3).
+- Files: `internal/cli/image_check_catalog.go`, `internal/cli/image_check_catalog_test.go`.
+- Interfaces: consumes S1.
+- Tests: `TestCatalogResubmitNamesItsCommit`, `TestCatalogResubmitContextNamesTheStagedCommit`.
+- Command: `go test ./internal/cli/ -run 'TestCatalogResubmitNames|TestCatalogResubmitContext' -count=1`
+- Red step: `TestCatalogResubmitNamesItsCommit` fails today: the submission names no commit.
+- Depends on: S1 (as B1).
+- Commit: `image check: a catalog rebuild names the commit it rebuilds (#5658)`
+- Reviewer tier: standard.
+
+### U1: update's catalog line names each rebuilt commit, and when the branch moved on
+- Acceptance: (1) `catalogGuard` records the head it resolved per entry on the engine; a refused or failed read records none (D4315). (2) `reportCatalogBuilds` names each rebuilt entry as `<entry>@<sha7>` (the record's commit the rebuild is pinned to, read with `catalogEntryRecord`; F5), in both the terminal line and the stage's detail part. (3) For each rebuilt entry whose recorded head differs from that commit it prints one line: `<entry>: rebuilt its last build's commit <sha7>; <branch> is at <sha7>: run fugaro image build <entry>`. (4) `copyBehind`'s warning names both shas. No new repository read, and `catalogRebuild`'s signature is unchanged.
+- Files: `internal/cli/update_catalog_guard.go`, `internal/cli/update_catalog_guard_test.go`, `internal/cli/init_images_catalog.go`, `internal/cli/update_catalog_stale_test.go`.
+- Interfaces: none from other tasks; the moved-on line is its own wording, not S1's.
+- Tests: `TestUpdateCatalogNamesRebuiltCommits`, `TestUpdateCatalogBranchMovedOnLine`, `TestUpdateCatalogNoHeadNoMovedLine`, `TestCatalogGuardCopyBehind`, `TestCatalogGuardRefusalWording`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateCatalogNames|TestUpdateCatalogBranchMoved|TestUpdateCatalogNoHead|TestCatalogGuard|TestUpdateCatalog' -count=1`
+- Red step: `TestUpdateCatalogBranchMovedOnLine` fails today: the stage line names no commit.
+- Depends on: none.
+- Commit: `update: name each rebuilt catalog commit, and when its branch moved on (#5658)`
+- Reviewer tier: standard.
+
+### L1: `image ls` shows the built commit
+- Acceptance: `catalogEntryDigest` returns the record's `SourceCommit` and `ContextCommit` beside the digest; the text row prints the short source sha after the digest (nothing when the entry was never built); `catalogEntryRow` gains `source_commit` and `context_commit` (`omitempty`), and `digest` is unchanged.
+- Files: `internal/cli/image_catalog.go`, `internal/cli/image_catalog_test.go`.
+- Interfaces: reads the record as today.
+- Tests: `TestImageLsShowsTheSourceCommit`, `TestImageLsJSONCarriesCommits`, `TestImageLsJSONKeepsDigest`, `TestImageLsNotBuiltHasNoCommit`.
+- Command: `go test ./internal/cli/ -run 'TestImageLs|Docs' -count=1`
+- Red step: `TestImageLsJSONCarriesCommits` fails today: the row has no such field.
+- Depends on: none.
+- Commit: `image ls: show the commit each catalog image was built from (#5658)`
+- Reviewer tier: standard.
+
+## Parallel execution
+
+Edges kept:
+- B1 needs S1: it prints S1's line.
+- R1 needs S1: the same.
+
+Edges broken: none. The pass found no edge that pays: S1 is half a unit, and a contract to separate it would be S1 itself.
+
+Levels: **1** S1, U1, L1. **2** B1, R1. Critical path by weight: S1, B1 (2 units of the graph's sizes), level with U1 alone (2).
+
+Contract changes anticipated: none.
+
+### Shared files
+
+| File | Writer |
+| --- | --- |
+| `internal/cli/catalog_build_source.go`, `catalog_build_source_test.go` | S1 |
+| `internal/cli/image_build_catalog.go`, `image_build_catalog_test.go`, `image_test.go` | B1 |
+| `internal/cli/image_check_catalog.go`, `image_check_catalog_test.go` | R1 |
+| `internal/cli/update_catalog_guard.go`, `update_catalog_guard_test.go`, `init_images_catalog.go`, `update_catalog_stale_test.go` | U1 |
+| `internal/cli/image_catalog.go`, `image_catalog_test.go` | L1 |
+
+No level holds two writers of one file.
+
+## Checks the plan takes
+
+Check 1280 (from the block D4310–D4319 / Checks 1280–1289). Owner-run, after the release and `fugaro update`; no agent runs any step.
+- 1280: the owner runs `fugaro image build <entry>` for a Dockerfile entry and reads the source line and the sha in the end line, then `fugaro image ls` and reads the same sha beside the digest.
+
+## After-deploy steps
+
+None beyond `fugaro update`. R1 reaches the nightly job with the job image that update rebuilds.
+
+## Considered and declined
+
+- Rebuilding the branch head in update (D4310: reverses D3811).
+- Two lines per entry in update (D4311: update stays compact).
+- A `_COMMIT` substitution, or repository and branch fields in the record (F6, F7: the build already has the commit, and the line reads the rest from the definition).
+- Fixing the checkout-HEAD Dockerfile read (D4313): a follow-up issue.
+
+## UNVERIFIED
+
+- U3. Where `submitOne`'s notes are printed (the nightly job's log, and a failed update's captured output). R1 reads it first.
