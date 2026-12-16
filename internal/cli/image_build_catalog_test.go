@@ -2817,3 +2817,82 @@ func TestImageBuildSourceLineNamesTheCheckoutsBranch(t *testing.T) {
 		})
 	}
 }
+
+const catalogBuildBranchYAML = `image_catalog:
+  entries:
+    - name: base
+      tags: [node]
+      source: { kind: dockerfile, repo: acme/app, path: .fugaro/base.Dockerfile, branch: stable }
+    - name: tools
+      tags: [node]
+      source: { kind: inline, inline: "FROM example.invalid/base\nRUN true\n" }
+`
+
+// stubBranchHeadAndCheckoutHead makes the entry's own branch and the checkout's
+// HEAD two commits that hold different Dockerfiles; head is nil to leave HEAD
+// in no tree.
+func stubBranchHeadAndCheckoutHead(t *testing.T, f *cloudFixture, head string, atHead map[string]string) {
+	t.Helper()
+	const branchSha = "3f2b1c0d9e8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c"
+	trees := map[string]map[string]string{branchSha: {".fugaro/base.Dockerfile": "FROM example.invalid/branch\n"}}
+	if atHead != nil {
+		trees[head] = atHead
+	}
+	stubCatalogProviderState(t, fake.State{
+		Branches: map[string]map[string]string{"stable": trees[branchSha]},
+		Commits:  map[string]string{"stable": branchSha},
+		Trees:    trees,
+	})
+	f.sm.AllowAccess()
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+}
+
+func TestCatalogBuildReadsTheDockerfileAtTheCheckoutHead(t *testing.T) {
+	fb, gcs, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildBranchYAML)
+	stubRemoteHasCommit(t, true)
+	head := wipCommit(t)
+	const atHead = "FROM example.invalid/head\n"
+	stubBranchHeadAndCheckoutHead(t, f, head, map[string]string{".fugaro/base.Dockerfile": atHead})
+
+	if _, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if got, _ := catalogCopy(t, gcs, "base"); got != atHead {
+		t.Errorf("the copy is %q, want the Dockerfile at HEAD %q", got, atHead)
+	}
+	if env := catalogRecordEnv(t, fb); !slices.Contains(env, "COMMIT="+head) {
+		t.Errorf("the record's env is %v, want COMMIT=%s", env, head)
+	}
+}
+
+func TestCatalogBuildInlineEntryInItsCheckoutIsUnchanged(t *testing.T) {
+	fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildBranchYAML)
+	stubRemoteHasCommit(t, true)
+	head := wipCommit(t)
+	stubBranchHeadAndCheckoutHead(t, f, head, nil)
+
+	if _, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if n := buildPosts(fb); n != 1 {
+		t.Errorf("an inline entry submitted %d builds, want one", n)
+	}
+}
+
+func TestCatalogBuildUnreadableRemoteUnpushedHeadFailsAtTheCopy(t *testing.T) {
+	fb, gcs, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildBranchYAML)
+	stubRemoteUnreadable(t)
+	head := wipCommit(t)
+	stubBranchHeadAndCheckoutHead(t, f, head, nil)
+
+	_, _, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
+	if err == nil {
+		t.Fatal("a HEAD in no tree built; want a failure at the copy")
+	}
+	if n := buildPosts(fb); n != 0 {
+		t.Errorf("the failure submitted %d builds, want none", n)
+	}
+	if !catalogCopyAbsent(t, gcs, "base") {
+		t.Error("the failed copy left a definition in the runs bucket")
+	}
+}
