@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -113,4 +115,39 @@ func TestReportBuildShardsLabelled(t *testing.T) {
 			t.Errorf("report lacks %q:\n%s", want, got)
 		}
 	}
+}
+
+// TestStatusSectionsNameBuild: both sections carry the build line.
+func TestStatusSectionsNameBuild(t *testing.T) {
+	r := buildStatusRun("", buildRec("abcdef1234567890abcdef1234567890abcdef12", true, true))
+	r.d.StateDir, r.d.Now, r.cfg, r.spec = t.TempDir(), time.Now, &config.Config{}, &task.Spec{Repo: "acme/app"}
+	if got := r.runningSection("implement", false); !strings.Contains(got, "build passed on `abcdef1`") {
+		t.Errorf("running section lacks the build line:\n%s", got)
+	}
+	if got := r.finalSection(false, "x", nil); !strings.Contains(got, "build passed on `abcdef1`") {
+		t.Errorf("final section lacks the build line:\n%s", got)
+	}
+}
+
+func TestStatusBuildLineNoHead(t *testing.T) {
+	if got := buildStatusRun("", buildRec("", false, true)).buildPart(); got != "build failed" {
+		t.Errorf("buildPart = %q", got)
+	}
+}
+
+// TestStatusBuildPartRace: a verify noted while the checkpoint goroutine
+// builds the status section is a data race without verifiesMu (run with -race).
+func TestStatusBuildPartRace(t *testing.T) {
+	r := buildStatusRun("")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			r.noteRunnerVerify(buildRec("abcdef1234567890abcdef1234567890abcdef12", true, true), false)
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		_ = r.buildPart()
+	}
+	<-done
 }

@@ -623,7 +623,10 @@ func (r *run) buildPart() string {
 		if !v.CleanTree {
 			state += " (tree not clean)"
 		}
-		line := fmt.Sprintf("build %s on `%s`", state, shortSHA(v.HeadSHA))
+		line := "build " + state
+		if v.HeadSHA != "" {
+			line += fmt.Sprintf(" on `%s`", inlineText(shortSHA(v.HeadSHA)))
+		}
 		if r.rec.PushedHead != "" && v.HeadSHA != r.rec.PushedHead {
 			line += " (not the pushed head)"
 		}
