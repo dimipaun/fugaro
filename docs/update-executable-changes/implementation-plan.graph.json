@@ -14,6 +14,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/config_publish.go",
+     "internal/cli/config_publish_test.go",
      "internal/cli/init_layer_stage.go",
      "internal/cli/init_layer_stage_test.go",
      "docs/project-layer.md"
