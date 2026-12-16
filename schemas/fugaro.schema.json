@@ -260,7 +260,7 @@
       "dependentRequired": { "fix": ["lint"] },
       "description": "A version-1 workflow's commands: each of the six is one string. A version-2 file writes them as lists of lines instead (R2), and the version the document carries decides which shape is read.",
       "properties": {
-        "build": { "type": "string", "minLength": 1 },
+        "build": { "type": "string" },
         "test": { "type": "string", "minLength": 1 },
         "lint": { "type": "string", "minLength": 1, "description": "The check step's gate command (build | test | lint)." },
         "fix": { "type": "string", "minLength": 1, "description": "The check step's autofix command; needs lint, since the gate runs fix, then lint." },
@@ -274,9 +274,15 @@
       "type": "object",
       "additionalProperties": false,
       "dependentRequired": { "fix": ["lint"] },
-      "description": "A version-2 workflow's commands: each of the six is a list of lines, run in sequence and stopping at the first that fails, a single command being a one-item list (R1, R2). build and test need at least one line; on lint, fix, render and probe an empty list clears a command the profile set (D3954). A string is refused, and the one-line fix is `build: make` → `build: [make]`.",
+      "description": "A version-2 workflow's commands: each of the six is a list of lines, run in sequence and stopping at the first that fails, a single command being a one-item list (R1, R2). test needs at least one line; on build, lint, fix, render and probe an empty list clears a command the profile set (D3954). A string is refused, and the one-line fix is `build: make` → `build: [make]`.",
       "properties": {
-        "build": { "$ref": "#/$defs/commandListRequired" },
+        "build": {
+          "oneOf": [
+            { "$ref": "#/$defs/commandListOptional" },
+            { "$ref": "#/$defs/buildShardList" }
+          ],
+          "description": "A version-2 build is optional: absent or an empty list means none (verify runs test only), else a list of lines or a list of named build shards (docs/build-shards). A list that mixes the two is refused."
+        },
         "test": {
           "oneOf": [
             { "$ref": "#/$defs/commandListRequired" },
@@ -296,7 +302,7 @@
       "type": "array",
       "minItems": 1,
       "items": { "type": "string", "minLength": 1 },
-      "description": "The lines of a build or test command (R2): at least one, each non-empty. An item is shell text and may span lines (D3952)."
+      "description": "The lines of a test command (R2): at least one, each non-empty. An item is shell text and may span lines (D3952)."
     },
     "commandListOptional": {
       "type": "array",
@@ -308,6 +314,23 @@
       "minItems": 1,
       "items": { "$ref": "#/$defs/shard" },
       "description": "A version-2 test written as named shards (docs/test-shards, R1), each run only when its conditions match. A reader that never learns shards runs every shard through the joined fallback string the decoder also sets."
+    },
+    "buildShardList": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/buildShard" },
+      "description": "A version-2 build written as named shards (docs/build-shards): the test shard without reports and rerun_failed."
+    },
+    "buildShard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "run"],
+      "description": "One named build shard: a test shard that reads no reports and has no rerun.",
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$" },
+        "run": { "$ref": "#/$defs/commandListRequired" },
+        "when": { "$ref": "#/$defs/shard/properties/when" }
+      }
     },
     "shard": {
       "type": "object",
@@ -454,7 +477,7 @@
       "allOf": [
         {
           "if": { "not": { "required": ["profile"] } },
-          "then": { "required": ["commands"], "properties": { "commands": { "required": ["build", "test"] } } }
+          "then": { "required": ["commands"], "properties": { "commands": { "required": ["test"] } } }
         }
       ],
       "properties": {
