@@ -407,3 +407,84 @@ func TestLazyEntryWithNoKeyFileIsSkippedAtBootstrap(t *testing.T) {
 		t.Fatalf("restored %v, lazy %d; logs:\n%s", f.restored, len(f.r.lazy), f.logs)
 	}
 }
+
+func TestLazyWarmSkippedOnAHiddenEdit(t *testing.T) {
+	for name, hide := range map[string]func(t *testing.T, f *lazyFix){
+		"skip-worktree": func(t *testing.T, f *lazyFix) {
+			testutil.Git(t, f.work, "update-index", "--skip-worktree", "build.sh")
+			f.writeFile(t, "build.sh", "edited\n")
+		},
+		"assume-unchanged": func(t *testing.T, f *lazyFix) {
+			testutil.Git(t, f.work, "update-index", "--assume-unchanged", "build.sh")
+			f.writeFile(t, "build.sh", "edited\n")
+		},
+		"core.worktree": func(t *testing.T, f *lazyFix) {
+			pristine := t.TempDir()
+			testutil.Git(t, f.work, "--work-tree="+pristine, "checkout", "-q", "-f", "HEAD", "--", ".")
+			testutil.Git(t, f.work, "config", "core.worktree", pristine)
+			f.writeFile(t, "build.sh", "edited\n")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLazyFix(t, warmEntry1())
+			f.bootstrap()
+			f.writeFile(t, "build.sh", "make\n")
+			testutil.Git(t, f.work, "add", "build.sh")
+			testutil.Git(t, f.work, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "script")
+			f.r.startSHA = strings.TrimSpace(testutil.Git(t, f.work, "rev-parse", "HEAD"))
+			hide(t, f)
+			f.r.lazyRestore(context.Background(), []string{"app-a"})
+			if f.warms != 0 {
+				t.Fatalf("warm ran over a hidden edit; logs:\n%s", f.logs)
+			}
+		})
+	}
+}
+
+func TestLazyBoundIsCappedByTheFinalizeDeadline(t *testing.T) {
+	f := newLazyFix(t, config.CacheEntry{})
+	f.bootstrap()
+	f.r.budget.Total = f.r.budget.Reserve + 50*time.Millisecond
+	prevB := restoreBound
+	restoreBound = func(time.Duration) time.Duration { return time.Minute }
+	defer func() { restoreBound = prevB }()
+	restoreCache = func(ctx context.Context, _ *cache.Store, _ string, _ []cache.Root) (bool, error) {
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
+	start := time.Now()
+	f.r.lazyRestore(context.Background(), []string{"app-a"})
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("restore ran %v past the finalize deadline", d)
+	}
+}
+
+func TestLazyWarmSurvivesAShortVerifyContext(t *testing.T) {
+	f := newLazyFix(t, warmEntry1())
+	f.bootstrap()
+	f.r.runCtx = context.Background()
+	vctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	f.r.lazyRestore(vctx, []string{"app-a"})
+	if f.warms != 1 {
+		t.Fatalf("warms %d; logs:\n%s", f.warms, f.logs)
+	}
+}
+
+func TestLazyCancelledRunLogsItsCause(t *testing.T) {
+	f := newLazyFix(t, config.CacheEntry{})
+	second := f.r.wf.Cache[0]
+	second.Paths = []string{"deps2"}
+	f.r.wf.Cache = append(f.r.wf.Cache, second)
+	f.bootstrap()
+	rctx, cancel := context.WithCancel(context.Background())
+	f.r.runCtx = rctx
+	restoreCache = func(context.Context, *cache.Store, string, []cache.Root) (bool, error) {
+		cancel()
+		return false, nil
+	}
+	f.r.lazyRestore(context.Background(), []string{"app-a"})
+	if !strings.Contains(f.logs.String(), "the run ended") || strings.Contains(f.logs.String(), "time bound was reached") {
+		t.Fatalf("logs:\n%s", f.logs)
+	}
+}
