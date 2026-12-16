@@ -157,7 +157,7 @@ func TestWarmSkippedOnAHit(t *testing.T) {
 // Mutation (run, restore): set `missed` on the restore-error arm in
 // restoreCaches; the warm runs and this test fails.
 func TestWarmSkippedOnARestoreError(t *testing.T) {
-	runner.SetRestoreCache(t, func(context.Context, *cache.Store, string, []string) (bool, error) {
+	runner.SetRestoreCache(t, func(context.Context, *cache.Store, string, []cache.Root) (bool, error) {
 		return false, os.ErrPermission
 	})
 	f := newWarmFixture(t, warmYAML(t, fillWarm))

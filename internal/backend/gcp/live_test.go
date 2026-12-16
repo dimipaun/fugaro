@@ -48,6 +48,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -801,7 +802,7 @@ func TestLiveCacheOnGCS(t *testing.T) {
 		t.Errorf("%s has no customTime: the not-read-in-30-days rule would never delete it", obj)
 	}
 	dst := t.TempDir()
-	hit, err := st.Restore(ctx, "k1", []string{dst})
+	hit, err := st.Restore(ctx, "k1", []cache.Root{{Path: dst, Base: filepath.Dir(dst)}})
 	if err != nil || !hit {
 		t.Fatalf("Restore: hit=%v, %v", hit, err)
 	}

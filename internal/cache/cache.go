@@ -80,9 +80,9 @@ func (s *Store) max() int64 {
 // until the lifecycle rule expires it; the next run's write-back replaces it.
 // A root that is itself a symlink is refused (ErrLinkedRoot) before
 // anything is written, and the archive is kept: the fault is local.
-func (s *Store) Restore(ctx context.Context, key string, roots []string) (bool, error) {
+func (s *Store) Restore(ctx context.Context, key string, roots []Root) (bool, error) {
 	for _, r := range roots {
-		if err := refuseLinkedRoot(r); err != nil {
+		if err := refuseLinkedRoot(r.Path); err != nil {
 			return false, err
 		}
 	}
@@ -114,12 +114,12 @@ func (s *Store) Restore(ctx context.Context, key string, roots []string) (bool, 
 //
 // The entry must be set: with none there is no prefix to list, and a
 // fallback across entries is what R1 forbids, so it is a miss.
-func (s *Store) RestoreNewest(ctx context.Context, roots []string) (string, bool, error) {
+func (s *Store) RestoreNewest(ctx context.Context, roots []Root) (string, bool, error) {
 	if s.Entry == "" {
 		return "", false, nil
 	}
 	for _, r := range roots {
-		if err := refuseLinkedRoot(r); err != nil {
+		if err := refuseLinkedRoot(r.Path); err != nil {
 			return "", false, err
 		}
 	}
