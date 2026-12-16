@@ -29,8 +29,7 @@ const (
 	// log a person wants after a failure is the one the command that failed
 	// wrote — `fugaro update`, or the `run` whose failure block prints the
 	// path. Counting per name bounds one command's appetite without letting
-	// it reach another's (F6). The read commands are not the pressure here:
-	// they write no log at all (D1352, T6).
+	// it reach another's (F6), and a console poll cannot evict another command's log (D4320).
 	logKeepPerCommand = 50
 	// logDirMode is the mode of the directory the logs live in: 0700, since
 	// a log holds a run's full output and its neighbours have no business in

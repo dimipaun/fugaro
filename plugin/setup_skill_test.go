@@ -1020,3 +1020,25 @@ func TestSetupSkillShardExampleValidates(t *testing.T) {
 	}
 	t.Error("no fugaro.yaml example in the setup skill shows shards with when.changed and when.env")
 }
+
+// TestSetupSkillBuildShardExampleValidates: the skill shows how a CI
+// pipeline's per-path builds become build shards, and that example parses
+// with the repository's own loader.
+func TestSetupSkillBuildShardExampleValidates(t *testing.T) {
+	for _, text := range setupFiles(t) {
+		for _, ex := range yamlExamples(text) {
+			c, problems := config.Parse([]byte(ex.body))
+			if len(problems) > 0 {
+				continue
+			}
+			for _, w := range c.Workflows {
+				for _, s := range w.Commands.BuildShards {
+					if len(s.When.Changed) > 0 {
+						return
+					}
+				}
+			}
+		}
+	}
+	t.Error("no fugaro.yaml example in the setup skill shows build shards with when.changed")
+}

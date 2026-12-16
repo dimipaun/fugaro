@@ -20,7 +20,8 @@
 #       never fails the command;
 #   G6  retention is 14 days or the newest 50 per command name, and never
 #       another command's file, a link or a directory;
-#   G7  a read writes no log at all (`fugaro doctor --json` below);
+#   G7  a read files its log too (`fugaro doctor --json` below): the header and
+#       a closing `# exit 0` (D4320; the no-log set holds none of it);
 #   G8  a failed step prints its name, the error, the last lines of context on
 #       the screen and the log's path;
 #   G9  `doctor`'s default view is unchanged (that one is not read here: it is
@@ -34,7 +35,7 @@
 # What it runs, in this order, against the installation you name:
 #
 #   1. `fugaro version` and `fugaro doctor --json` — the binary and the
-#      installation in force, and the one read that must file no log (G7).
+#      installation in force, and the one read whose log is read (G7).
 #   2. `fugaro update` on a real terminal — colour, the line in flight, one
 #      line per step, the closing line and the exit status (G1, G3, G4).
 #   3. `fugaro setup --plan-only` on a real terminal — the plan view: a header,
@@ -1480,8 +1481,9 @@ def plan_cmd(before, command, new_logs, out_path):
 
 
 def new_cmd(before, after, command):
-    """The log the run filed: a name that was not there before, its own
-    command's where there is one."""
+    """The log the run filed: a name that was not there before and is its own
+    command's. The reads the check makes file logs of their own (doctor,
+    version), so a new name of another command is never taken for it."""
     before_names = {name for _, name in read_snapshot(before)}
     after_entries = read_snapshot(after)
     found = ""
@@ -1489,11 +1491,6 @@ def new_cmd(before, after, command):
         if name not in before_names:
             found = name
             break
-    if not found:
-        for kind, name in after_entries:
-            if kind == "file" and name not in before_names:
-                found = name
-                break
     print_lines({"new": found})
 
 
@@ -1666,8 +1663,8 @@ fact_platform() {
   esac
 }
 
-# step_environment: the binary, the installation in force and the read that must
-# file no log (G7). Nothing below is judged without these.
+# step_environment: the binary, the installation in force and the read whose
+# log is read (G7). Nothing below is judged without these.
 step_environment() {
   local vstatus=0
   VERSION_OUT=$(bounded fugaro version 2>&1) || vstatus=$?
@@ -1680,9 +1677,9 @@ step_environment() {
     seed_fake_claude "$(printf '%s' "$VERSION_OUT" | head -1)"
   fi
 
-  # The one read of this check: a listing, so it files no log at all (G7, the
-  # exemptListings table of internal/cli/report_exempt.go). The directory is
-  # listed before and after, and a file that appeared is the finding.
+  # The one read of this check: it files a log like any command that is not in
+  # the no-log set (G7, D4320). The directory is listed before and after, and
+  # the doctor log that appeared is the finding.
   python3 "$READER" ls "$LOGDIR" >"$SCRATCH/doctor.before" 2>/dev/null || true
   # Under the project you named, where you named one: the GCP project and the
   # region below are then the named installation's own, and every converge after
@@ -1711,10 +1708,28 @@ step_environment() {
     fi
     stop "fugaro doctor --json did not print a document (the reader's own line is in the row above), so the installation in force could not be read: name one with --installation <name> and run again"
   fi
-  if [ -n "$filed" ]; then
-    fact doctor FAIL "fugaro doctor --json filed the log $filed: doctor is a listing and a read, and a read writes no log (G7, the exemptListings table). Delete it if you like; nothing else below is affected"
+  if [ -z "$filed" ]; then
+    fact doctor FAIL "fugaro doctor --json filed no log in $LOGDIR: every command that is not in the no-log set files one, a read and --json included (G7)"
   else
-    fact doctor PASS "fugaro doctor --json printed one JSON document and filed no log at all (the log directory $LOGDIR holds the same names before and after it), which is G7 for a read"
+    local lhead lproject llast
+    lhead=$(sed -n 1p "$LOGDIR/$filed" 2>/dev/null || true)
+    lproject=$(sed -n 4p "$LOGDIR/$filed" 2>/dev/null || true)
+    llast=$(tail -n 1 "$LOGDIR/$filed" 2>/dev/null || true)
+    case "$lhead" in
+    "# fugaro "*) ;;
+    *) lhead="" ;;
+    esac
+    case "$lproject" in
+    "# project: "*) ;;
+    *) lproject="" ;;
+    esac
+    if [ -z "$lhead" ] || [ -z "$lproject" ]; then
+      fact doctor FAIL "the log $filed has no header (# fugaro, # argv, # cwd, # project): a log opens with the command's header (G7)"
+    elif [ "$llast" != "# exit $dstatus" ]; then
+      fact doctor FAIL "the log $filed ends with '$llast' and doctor --json exited $dstatus: a log closes with its own '# exit N' line (G7)"
+    else
+      fact doctor PASS "fugaro doctor --json printed one JSON document and filed $filed, with its header and '# exit $dstatus' as the last line, which is G7 for a read"
+    fi
   fi
 
   if [ -n "$SCRATCH_MODE" ]; then
@@ -2212,14 +2227,15 @@ step_log_mode() {
 # file are part of the reading: each command is planned with the number of logs
 # the runs this check makes will file — the five `fugaro update`s (the terminal,
 # `NO_COLOR`, the pipe, `--json` and the forced failure) and the one `fugaro
-# setup --plan-only`. The count only has to be an upper bound: a name planned
+# setup --plan-only`, plus the one `fugaro doctor --json` and the one `fugaro
+# version`, whose logs prune their own commands' too. The count only has to be an upper bound: a name planned
 # and not removed is a file copied aside for nothing.
 plan_owner_logs() {
   [ -n "$LOGDIR" ] || return 0
   [ -d "$LOGDIR" ] || return 0
   mkdir -p "$SCRATCH/backup"
   local pair cmd n
-  for pair in update:5 setup:1; do
+  for pair in update:5 setup:1 doctor:1 version:1; do
     cmd=${pair%%:*}
     n=${pair##*:}
     python3 "$READER" plan "$ORIGINAL_SNAPSHOT" "$cmd" "$n" "$SCRATCH/plan-$cmd" >/dev/null 2>&1 || true
@@ -2373,7 +2389,7 @@ step_restore() {
     verdict=FAIL
     detail="$lc name(s) this check seeded are still in $LOGDIR ($left): they are not logs, and they are removed here or nowhere"
   else
-    detail="$LOGDIR holds every name it held before this check touched it: the $SEEDED seeded logs and the five guard entries are gone, and $restored log(s) of your own that the rule removed while they were there were put back byte for byte with mode 0600. The rule would have removed those on your next fugaro update anyway; this check does not leave the directory changed"
+    detail="$LOGDIR holds every name it held before this check touched it: the $SEEDED seeded logs and the five guard entries are gone, and $restored log(s) of your own that the rule removed while they were there were put back byte for byte with mode 0600. The rule would have removed those on your next fugaro update anyway. The logs of this check's own runs stay, as any run's do"
   fi
   fact restore "$verdict" "$detail"
 }
@@ -2416,7 +2432,7 @@ print_plan() {
   if [ -n "$SCRATCH_MODE" ]; then
     say "  [the installation] none of yours: this run makes one of its own in $SCRATCH — the project $SCRATCH_PROJECT, a local config whose every API root is a loopback fake the check starts (no_auth), a fake terraform first on PATH, and a fake claude with Claude Code's own directory in the scratch home — so no cloud API is reached, no claude of yours is run and nothing real can be converged. The rows for installation and belong say 'not read in --scratch' rather than passing, because no installation of yours is read or driven"
   fi
-  say "  [local, reads] fugaro version, and fugaro doctor --json — the binary and the installation in force, and the one read of the run (a read files no log at all, G7)"
+  say "  [local, reads] fugaro version, and fugaro doctor --json — the binary and the installation in force, and the one read of the run (a read files its log with the header and `# exit 0`, G7)"
   say "  [local, mutating] fugaro update on a real terminal — the default view, the colour, the line in flight, the closing line and the exit status (G1, G3, G4)"
   say "  [local, reads] fugaro setup --plan-only on a real terminal — the plan view and the log's own copy of it (CL5a)"
   say "  [local, mutating] NO_COLOR=1 fugaro update on a real terminal, then fugaro update piped to cat — no escape sequence and no carriage return, with the steps still printed (G1, G4)"
