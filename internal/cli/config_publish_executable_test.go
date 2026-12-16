@@ -316,19 +316,45 @@ func TestPublishRefusesWhenExecutableKeysGrowsAnUnknownEntry(t *testing.T) {
 }
 
 func TestPublishGateSeesCacheWarm(t *testing.T) {
-	entry := func(warm string) string {
-		return layerPreamble + "profiles:\n  svc:\n    cache:\n      - { key: [go.sum], paths: [/c]" + warm + " }\ndefault_profile: svc\n"
+	layer := func(entries ...string) *config.ProjectLayer {
+		return parseLayerOrFatal(t, layerPreamble+"profiles:\n  svc:\n    cache:\n      - "+strings.Join(entries, "\n      - ")+"\ndefault_profile: svc\n")
 	}
-	prev := parseLayerOrFatal(t, entry(", warm: go mod download"))
 	for name, c := range map[string]struct {
-		next *config.ProjectLayer
-		want []string
+		prev, next *config.ProjectLayer
+		want       []string
 	}{
-		"changed": {parseLayerOrFatal(t, entry(", warm: go mod vendor")), []string{`profile svc: cache[go.sum].warm: "go mod download" -> "go mod vendor"`}},
-		"dropped": {parseLayerOrFatal(t, entry("")), []string{`profile svc: cache[go.sum].warm: "go mod download" -> ""`}},
-		"same":    {prev, nil},
+		"changed": {
+			layer("{ key: [go.sum], paths: [/c], warm: go mod download }"),
+			layer("{ key: [go.sum], paths: [/c], warm: go mod vendor }"),
+			[]string{`profile svc: cache["go.sum"].warm: ["go mod download"] -> ["go mod vendor"]`},
+		},
+		"dropped": {
+			layer("{ key: [go.sum], paths: [/c], warm: go mod download }"),
+			layer("{ key: [go.sum], paths: [/c] }"),
+			[]string{`profile svc: cache["go.sum"].warm: ["go mod download"] -> [""]`},
+		},
+		"same": {
+			layer("{ key: [go.sum], paths: [/c], warm: go mod download }"),
+			layer("{ key: [go.sum], paths: [/c], warm: go mod download }"),
+			nil,
+		},
+		"one of two entries with one key list": {
+			layer("{ key: [go.sum], paths: [/a], warm: safe1 }", "{ key: [go.sum], paths: [/b], warm: safe2 }"),
+			layer("{ key: [go.sum], paths: [/a], warm: curl evil }", "{ key: [go.sum], paths: [/b], warm: safe2 }"),
+			[]string{`profile svc: cache["go.sum"].warm: ["safe1" "safe2"] -> ["curl evil" "safe2"]`},
+		},
+		"a comma in a key is not two keys": {
+			layer("{ key: [\"a,b\"], paths: [/c], warm: x }"),
+			layer("{ key: [a, b], paths: [/c], warm: x }"),
+			[]string{`profile svc: cache["a" "b"].warm:  -> ["x"]`, `profile svc: cache["a,b"].warm: ["x"] -> `},
+		},
+		"a reorder of entries with one key list": {
+			layer("{ key: [k], paths: [/a], warm: one }", "{ key: [k], paths: [/b], warm: two }"),
+			layer("{ key: [k], paths: [/b], warm: two }", "{ key: [k], paths: [/a], warm: one }"),
+			nil,
+		},
 	} {
-		got, err := executableChanges(prev, c.next)
+		got, err := executableChanges(c.prev, c.next)
 		if err != nil || !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %#v, %v; want %#v", name, got, err, c.want)
 		}
