@@ -35,6 +35,7 @@ Look at `.github/workflows/*.yml`, `bitbucket-pipelines.yml`, `.gitlab-ci.yml`, 
 
 - **`commands.build` and `commands.test`.** The exact invocations CI runs, through the repository's package manager (`yarn build`, `pnpm -r test`, `npm test`, `go test ./...`, `./gradlew test`). Prefer the root script CI calls over rebuilding its parts. Skip lint-only, deploy, release, mobile (Android, iOS, Maestro, Detox) and emulator-based steps. In a version-2 file each is a list of lines, run in order and stopping at the first that fails; a single command is a one-item list, and an item may span lines. These commands run in a Cloud Run job with no Docker daemon: see `services-and-images.md`.
 - **Per-path checks are shards.** When CI runs a check only for some paths (`paths:`, `condition.changesets.includePaths`, `rules: changes:`) or only when a variable is set, write `commands.test` as a list of named shards, not one folded command, so a verify runs only what the change touches. A shard is `name`, `run` (lines), and `when` with `changed` (globs) and `env` (variable names), either of which selects it; with no `when` it always runs. Never mix shards and lines in one list. The final verify can't be narrowed: it runs the shards the change selects, and a change outside every shard's paths runs none. `fugaro run --env NAME=VALUE` selects an `env` shard. Tell the user which CI checks became shards.
+- **Per-path builds are build shards; no CI build means no `build`.** `commands.build` takes the same shapes, and a build shard takes no `reports` or `rerun_failed`. `fugaro verify build --shard a,b` narrows an in-between build; the final verify runs test only, never build. A shard's `when.env` selects it but its value never reaches a build command. Leave `build` out when CI has no build of its own: never `build: ["true"]`.
 
 ```toml mise.toml
 [tools]
@@ -49,7 +50,13 @@ git: { provider: bitbucket, base_branch: main }
 workflows:
   web:
     commands:
-      build: [yarn build]
+      build:
+        - name: web
+          when: { changed: ["src/**"] }
+          run: [yarn build]
+        - name: sync
+          when: { changed: ["sync/**"] }
+          run: [make -C sync build]
       test:
         - name: api
           when: { changed: ["src/api/**"] }
