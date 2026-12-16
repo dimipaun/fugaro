@@ -103,3 +103,55 @@ func TestGateUsesMemorySettings(t *testing.T) {
 		t.Error("the gate built from the settings file")
 	}
 }
+
+// gateTestRun runs a one-step test gate over a repository whose only commit is
+// its own base: no changed path selects the shard under test.
+func gateTestRun(t *testing.T, shards []verify.Shard, plain string) (repo string, g gateResult) {
+	t.Helper()
+	repo, state := t.TempDir(), t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	head := exec.Command("git", "rev-parse", "HEAD")
+	head.Dir = repo
+	sha, err := head.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mem := verify.Settings{RepoDir: repo, Test: plain, Shards: shards, BaseSHA: strings.TrimSpace(string(sha)), TimeoutS: 60}
+	if err := verify.WriteSettings(state, mem); err != nil {
+		t.Fatal(err)
+	}
+	r := &run{d: Deps{StateDir: state, Log: slog.Default()}, verifySettings: &mem}
+	g, err = r.runGate(context.Background(), []recipe.Step{{Command: recipe.CheckTest}})
+	if err != nil || !g.Clean {
+		t.Fatalf("gate = %+v, err %v", g, err)
+	}
+	return repo, g
+}
+
+// TestGateTestRunsEveryShard: the check gate tests every test shard though no
+// changed path or launch variable selects one (F23).
+func TestGateTestRunsEveryShard(t *testing.T) {
+	repo, _ := gateTestRun(t, []verify.Shard{
+		{Name: "api", Run: []string{"touch ran-api"}, When: verify.ShardWhen{Changed: []string{"api/**"}}},
+		{Name: "e2e", Run: []string{"touch ran-e2e"}, When: verify.ShardWhen{Env: []string{"RUN_E2E"}}},
+	}, "touch ran-plain")
+	for _, f := range []string{"ran-api", "ran-e2e"} {
+		if _, err := os.Stat(filepath.Join(repo, f)); err != nil {
+			t.Errorf("the gate skipped a test shard no change selected: %s", f)
+		}
+	}
+}
+
+// TestGateUnshardedTestUnchanged: a test with no shards runs as one command.
+func TestGateUnshardedTestUnchanged(t *testing.T) {
+	repo, _ := gateTestRun(t, nil, "touch ran-plain")
+	if _, err := os.Stat(filepath.Join(repo, "ran-plain")); err != nil {
+		t.Error("the gate did not run the unsharded test")
+	}
+}
