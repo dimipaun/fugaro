@@ -483,6 +483,9 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 	if o.report && (o.stream || o.groupBy != "") {
 		return userErr("--report is its own listing: --stream and --group-by don't go with it")
 	}
+	if o.report && (cmd.Flags().Changed("limit") || cmd.Flags().Changed("after")) {
+		return userErr("--report lists the whole batch: --limit and --after don't go with it")
+	}
 	if o.stream && !o.asJSON {
 		return userErr("--stream needs --json: the feed is JSON lines, one per run of the document's runs array")
 	}
@@ -580,7 +583,7 @@ func runLs(cmd *cobra.Command, o *lsOptions) error {
 			}
 		}
 		if o.report {
-			err = printReportDoc(out, env.lc.Name, read, warns, o.batch, o.asJSON)
+			err = printReportDoc(out, env.lc.Name, read, warns, o.batch, o.since, o.asJSON)
 		} else if o.stream {
 			err = streamRows(out, read.page, read.index)
 		} else if o.groupBy != "" {
@@ -1111,7 +1114,7 @@ func indexAnswers(p runindex.Page) bool {
 // run derived rather than recorded -- reads the window. Their rows are the rows
 // they always were.
 func indexListing(o *lsOptions) bool {
-	if o.watch || o.debt || o.groupBy != "" || o.pr != 0 {
+	if o.watch || o.debt || o.groupBy != "" || o.pr != 0 || o.report {
 		return false
 	}
 	if o.state != "" {

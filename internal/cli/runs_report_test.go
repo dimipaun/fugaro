@@ -4,10 +4,12 @@ package cli
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/runindex"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -136,7 +138,97 @@ func TestRunsReportRefusesWithoutBatch(t *testing.T) {
 func TestRunsReportEmptyBatch(t *testing.T) {
 	newCloudFixture(t)
 	out, _, err := execute(t, "runs", "ls", "--report", "--batch", "none")
-	if err != nil || !strings.Contains(out, "no runs in batch none") {
+	if err != nil || !strings.Contains(out, "no runs in batch none in the last 7d; --since 0 for all") {
 		t.Fatalf("out %q err %v, want the empty line", out, err)
+	}
+}
+
+func reportSeed(t *testing.T, f *cloudFixture, id string, pr int, batch string, rec *runstore.Record) {
+	t.Helper()
+	s := prStateTaskFor(id, pr)
+	s.Task, s.Batch = "x", batch
+	_ = seedSpec(t, f, s, false)
+	if rec != nil {
+		rec.RunID, rec.Repo, rec.Workflow, rec.Version = id, "acme/app", "web", 1
+		writeRecord(t, f, id, rec)
+	}
+}
+
+func prRef(n int) *runstore.PRRef {
+	return &runstore.PRRef{Number: n, URL: "https://github.com/acme/app/pull/" + strconv.Itoa(n)}
+}
+
+// A pull request's state is read from every run of it, so a follow-up outside
+// the batch that is still going makes the batch's ready run running -- on the
+// index path too, which is why --report reads the window.
+func TestRunsReportReadsEveryRunOfThePullRequest(t *testing.T) {
+	f := newCloudFixture(t)
+	f.run.Project, f.run.Region = "proj-1234", "us-east5"
+	a, b := runIDAt(0, "010000", "b001"), runIDAt(0, "020000", "b002")
+	reportSeed(t, f, a, 21, "fanout-x", &runstore.Record{Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady, Stage: "finalize", PR: prRef(21)})
+	s := prStateTaskFor(b, 21)
+	s.Task = "x"
+	exec := seedSpec(t, f, s, true)
+	f.run.SetState(exec, backend.StateRunning)
+	writeRecord(t, f, b, &runstore.Record{Version: 1, RunID: b, Repo: "acme/app", Workflow: "web", Status: runstore.StatusRunning, Stage: "implement", Execution: exec, PR: prRef(21)})
+	idx := &indexFake{summary: runindex.Summary{Complete: true}}
+	idx.entries = append(idx.entries, runindex.Entry{RunID: a, Slug: appSlug, Repo: "acme/app", UpdatedAt: lsNow().UTC(), Status: runstore.StatusSucceeded, Workflow: "web", Batch: "fanout-x"})
+	lsIndex(t, idx)
+
+	w := reportJSON(t, "--batch", "fanout-x")
+	if len(w.Report.Running) != 1 || len(w.Report.Passed) != 0 || w.Report.Running[0].RunID != a {
+		t.Fatalf("report = %+v, want the batch run under running while a follow-up goes on its pull request", w.Report)
+	}
+}
+
+func TestRunsReportPausedRunByItsPullRequest(t *testing.T) {
+	f := newCloudFixture(t)
+	f.run.Project, f.run.Region = "proj-1234", "us-east5"
+	p, r := runIDAt(0, "030000", "c001"), runIDAt(0, "040000", "c002")
+	reportSeed(t, f, p, 30, "fanout-x", &runstore.Record{Status: runstore.StatusPaused, Stage: "implement", PR: prRef(30)})
+	s := prStateTaskFor(r, 30)
+	s.Task, s.Batch, s.Resumes, s.PreviousRun = "x", "fanout-x", p, p
+	_ = seedSpec(t, f, s, false)
+	writeRecord(t, f, r, &runstore.Record{Version: 1, RunID: r, Repo: "acme/app", Workflow: "web", Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady, Stage: "finalize", PR: prRef(30)})
+
+	w := reportJSON(t, "--batch", "fanout-x")
+	if len(w.Report.Running) != 0 || len(w.Report.Passed) != 2 {
+		t.Fatalf("report = %+v, want a resumed paused run under passed with its pull request", w.Report)
+	}
+}
+
+// Passed is the pull request's state, not the run's status.
+func TestRunsReportPassedIsThePullRequestNotTheRun(t *testing.T) {
+	f := newCloudFixture(t)
+	f.run.Project, f.run.Region = "proj-1234", "us-east5"
+	draft, okRun, bad := runIDAt(0, "050000", "d001"), runIDAt(0, "060000", "d002"), runIDAt(0, "070000", "d003")
+	reportSeed(t, f, draft, 40, "fanout-x", &runstore.Record{Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeDraft, Stage: "finalize", PR: prRef(40)})
+	reportSeed(t, f, okRun, 41, "fanout-x", &runstore.Record{Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady, Stage: "finalize", PR: prRef(41)})
+	reportSeed(t, f, bad, 41, "fanout-x", &runstore.Record{Status: runstore.StatusFailed, Stage: "verify", Reason: "x", PR: prRef(41)})
+
+	w := reportJSON(t, "--batch", "fanout-x")
+	att := map[string]bool{}
+	for _, e := range w.Report.NeedsAttention {
+		att[e.RunID] = true
+	}
+	pass := map[string]bool{}
+	for _, e := range w.Report.Passed {
+		pass[e.RunID] = true
+	}
+	if !att[draft] || len(att) != 1 {
+		t.Errorf("needs attention = %v, want only the succeeded run that left a draft", att)
+	}
+	if !pass[okRun] || !pass[bad] {
+		t.Errorf("passed = %v, want both runs of the ready pull request, the failed one included", pass)
+	}
+}
+
+func TestRunsReportRefusesWhatItIgnores(t *testing.T) {
+	newCloudFixture(t)
+	for _, extra := range [][]string{{"--stream", "--json"}, {"--group-by", "failure_class"}, {"--limit", "1"}, {"--after", "x"}} {
+		_, _, err := execute(t, append([]string{"runs", "ls", "--report", "--batch", "b"}, extra...)...)
+		if err == nil || !strings.Contains(err.Error(), "--report") {
+			t.Errorf("%v: err = %v, want a --report refusal", extra, err)
+		}
 	}
 }

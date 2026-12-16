@@ -35,7 +35,7 @@ func reportRows(batch string, rows []runview.Row) *lsReport {
 	for _, r := range rows {
 		e := lsReportRun{Run: ends[rowRef(r)], RunID: r.RunID, Repo: r.Repo, State: r.Status, PR: r.PR, PRState: r.PRState}
 		switch {
-		case !r.Settled, r.Status == string(runstore.StatusPaused), r.PRState == prStateLive, r.PRState == prStatePaused:
+		case !r.Settled, r.Status == string(runstore.StatusPaused) && r.PRState == "", r.PRState == prStateLive, r.PRState == prStatePaused:
 			rep.Running = append(rep.Running, e)
 		case r.PRState == prStateReady:
 			rep.Passed = append(rep.Passed, e)
@@ -46,8 +46,12 @@ func reportRows(batch string, rows []runview.Row) *lsReport {
 	return rep
 }
 
-func printReport(w io.Writer, rep *lsReport) {
+func printReport(w io.Writer, rep *lsReport, since string) {
 	if len(rep.Running)+len(rep.Passed)+len(rep.NeedsAttention) == 0 {
+		if since != "0" {
+			fmt.Fprintf(w, "no runs in batch %s in the last %s; --since 0 for all\n", rep.Batch, since)
+			return
+		}
 		fmt.Fprintf(w, "no runs in batch %s\n", rep.Batch)
 		return
 	}
@@ -63,13 +67,16 @@ func printReport(w io.Writer, rep *lsReport) {
 			pr := ""
 			if e.PR != 0 {
 				pr = fmt.Sprintf("  #%d", e.PR)
+				if g.name == "needs attention" && e.PRState != "" {
+					pr += " " + e.PRState
+				}
 			}
 			fmt.Fprintf(w, "  %s  %s  %s%s\n", e.Run, e.Repo, e.State, pr)
 		}
 	}
 }
 
-func printReportDoc(w io.Writer, project string, read lsRead, warns []string, batch string, asJSON bool) error {
+func printReportDoc(w io.Writer, project string, read lsRead, warns []string, batch, since string, asJSON bool) error {
 	rep := reportRows(batch, read.rows)
 	if asJSON {
 		enc := json.NewEncoder(w)
@@ -79,6 +86,6 @@ func printReportDoc(w io.Writer, project string, read lsRead, warns []string, ba
 	for _, line := range warns {
 		fmt.Fprintln(w, line)
 	}
-	printReport(w, rep)
+	printReport(w, rep, since)
 	return nil
 }
