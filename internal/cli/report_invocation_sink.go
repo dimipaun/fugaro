@@ -23,6 +23,7 @@ type invocationSink struct {
 	log      report.Sink
 	out, err *lineFilter
 	done     bool
+	ended    bool
 }
 
 // lineFilter keeps one stream's partial line, so a token split across writes
@@ -43,7 +44,7 @@ func newInvocationSink(log report.Sink) (s *invocationSink, out, errw io.Writer)
 func (f *lineFilter) Write(p []byte) (int, error) {
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
-	if f.s.done {
+	if f.s.done || f.s.ended {
 		return len(p), nil
 	}
 	f.buf = append(f.buf, p...)
@@ -60,17 +61,21 @@ func (f *lineFilter) Write(p []byte) (int, error) {
 // line writes one line through the pattern pass; a private key block is
 // dropped from its BEGIN line to its END line, or to the stream's end.
 func (f *lineFilter) line(l string) {
-	if f.inKey {
-		if keyEnd.MatchString(l) {
-			f.inKey = false
+	drop := f.inKey
+	for {
+		re := keyBegin
+		if f.inKey {
+			re = keyEnd
 		}
-		return
+		loc := re.FindStringIndex(l)
+		if loc == nil {
+			break
+		}
+		f.inKey, drop, l = !f.inKey, true, l[loc[1]:]
 	}
-	if keyBegin.MatchString(l) {
-		f.inKey = !keyEnd.MatchString(keyBegin.Split(l, 2)[1])
-		return
+	if !drop {
+		_, _ = io.WriteString(f.s.log, redact.Text(l, nil)+"\n")
 	}
-	_, _ = io.WriteString(f.s.log, redact.Text(l, nil)+"\n")
 }
 
 func (f *lineFilter) flush() {
@@ -90,10 +95,11 @@ func (s *invocationSink) flushLocked() {
 func (s *invocationSink) Raw(line string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.done {
+	if s.done || s.ended {
 		return
 	}
 	s.flushLocked()
+	s.ended = true // a write after the exit line could split a token around it
 	_, _ = io.WriteString(s.log, line+"\n")
 }
 

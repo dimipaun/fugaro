@@ -137,3 +137,30 @@ func TestSinkCloseFlushesThePartialLine(t *testing.T) {
 		t.Errorf("log = %q", got)
 	}
 }
+
+func TestSinkDropsAConcatenatedSecondKey(t *testing.T) {
+	for name, in := range map[string]string{
+		"end then begin":  shape("-----END ", "PRIVATE KEY----------BEGIN ", "PRIVATE KEY-----\n") + "Ym9keUI=\n" + shape("-----END ", "PRIVATE KEY-----\n") + "after\n",
+		"begin end begin": shape("-----BEGIN ", "PRIVATE KEY-----x-----END ", "PRIVATE KEY----------BEGIN ", "PRIVATE KEY-----\n") + "Ym9keUM=\n" + shape("-----END ", "PRIVATE KEY-----\n") + "after\n",
+	} {
+		s, out, _, path := newTestSink(t)
+		if name == "end then begin" {
+			fmt.Fprint(out, shape("-----BEGIN ", "PRIVATE KEY-----\n")+"Ym9keQ==\n")
+		}
+		fmt.Fprint(out, in)
+		s.Close()
+		if got := readLog(t, path); got != "after\n" {
+			t.Errorf("%s: log = %q", name, got)
+		}
+	}
+}
+
+func TestSinkIgnoresWritesAfterRaw(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	s.Raw("# exit 0")
+	fmt.Fprint(out, "late\n")
+	s.Close()
+	if got := readLog(t, path); got != "# exit 0\n" {
+		t.Errorf("log = %q", got)
+	}
+}
