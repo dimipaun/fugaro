@@ -377,6 +377,7 @@ func TestParseProjectLayerRefuses(t *testing.T) {
 		{"claude_accounts under defaults", head + "defaults:\n  claude_accounts:\n    x: {}\n", "defaults.claude_accounts: is not a fugaro.yaml key"},
 		{"claude_accounts inside a profile", head + "profiles:\n  p:\n    base: go\n    claude_accounts:\n      x: {}\n", "profiles.p.claude_accounts: is not a fugaro.yaml key"},
 		{"the catalog is reserved", head + "environments:\n  java-17: {}\n", "arrives with the single base image"},
+		{"a bitbucket access token", head + "profiles:\n  p:\n    commands: { test: 'curl -H x:" + "ATCTT" + strings.Repeat("Ab3_", 8) + " x' }\n", "shaped like a credential"},
 		{"a credential", head + "profiles:\n  p:\n    commands: { test: 'curl -H \"x: ghp_abcdefghijklmnopqrstuvwxyz0123\" x' }\n", "shaped like a credential"},
 		{"another project", "version: 1\nproject: other\ngcp_project: acme-fugaro\n", `project: is "other", but it is read for project "acme"`},
 		{"another gcp project", "version: 1\nproject: acme\ngcp_project: other-proj\n", "gcp_project: is \"other-proj\""},
