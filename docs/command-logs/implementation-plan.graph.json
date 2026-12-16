@@ -28,8 +28,8 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/termtee.go",
-     "internal/cli/termtee_test.go",
+     "internal/cli/report_termtee.go",
+     "internal/cli/report_termtee_test.go",
      "internal/cli/initsecrets.go",
      "internal/cli/pair.go",
      "internal/cli/report_flags.go",
@@ -40,7 +40,7 @@
   },
   {
    "id": "T2",
-   "title": "the no-log set and the own-log set",
+   "title": "the no-log set",
    "run": null,
    "version": null,
    "tier": "small",
@@ -49,28 +49,22 @@
     "prediction": true,
     "paths": [
      "internal/cli/report_exempt.go",
-     "internal/cli/report_census_test.go",
-     "docs/test-labels/map.json"
+     "internal/cli/report_census_test.go"
     ]
    }
   },
   {
-   "id": "T9",
-   "title": "warnings go through the command's writer",
+   "id": "T4",
+   "title": "the root log's redacting sink",
    "run": null,
    "version": null,
    "tier": "small",
-   "size": 1,
+   "size": 1.5,
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/run.go",
-     "internal/cli/managed_require.go",
-     "internal/cli/managed_apply.go",
-     "internal/cli/projectcfg_publish.go",
-     "internal/cli/cloud.go",
-     "internal/cli/project.go",
-     "internal/cli/stderr_census_test.go"
+     "internal/cli/report_invocation_sink.go",
+     "internal/cli/report_invocation_sink_test.go"
     ]
    }
   },
@@ -80,14 +74,15 @@
    "run": null,
    "version": null,
    "tier": "medium",
-   "size": 3,
+   "size": 2.5,
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/invocation_log.go",
-     "internal/cli/invocation_log_test.go",
+     "internal/cli/report_invocation_log.go",
+     "internal/cli/report_invocation_log_test.go",
      "cmd/fugaro/main.go",
      "internal/cli/root.go",
+     "internal/cli/report_flags.go",
      "internal/cli/report_census_test.go",
      "internal/cli/report_json_test.go"
     ]
@@ -110,17 +105,16 @@
   },
   {
    "id": "T8",
-   "title": "children keep the terminal",
+   "title": "the login child keeps the terminal",
    "run": null,
    "version": null,
    "tier": "small",
-   "size": 1,
+   "size": 0.5,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/cli/accounts_add_login.go",
-     "internal/cli/verify.go",
-     "internal/cli/children_terminal_test.go"
+     "internal/cli/report_login_child_test.go"
     ]
    }
   },
@@ -134,13 +128,13 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/invocation_troubleshoot_test.go"
+     "internal/cli/report_invocation_troubleshoot_test.go"
     ]
    }
   },
   {
    "id": "T7",
-   "title": "Check 310's G7 reads the new rule",
+   "title": "Check 310 reads the new rule",
    "run": null,
    "version": null,
    "tier": "small",
@@ -168,6 +162,8 @@
      "internal/cli/docs_cli_output_test.go",
      "docs/cli-output-console-graph/reconciliation.md",
      "internal/report/logsink.go",
+     "internal/cli/report_failure_line_test.go",
+     "internal/cli/apply.go",
      "plugin/skills/working/SKILL.md"
     ]
    }
@@ -182,12 +178,17 @@
   {
    "task": "T3",
    "needs": "T1",
-   "reason": "it sets the tee as the root's writers"
+   "reason": "it sets the tee as the root's writers, and both edit report_flags.go"
   },
   {
    "task": "T3",
    "needs": "T2",
-   "reason": "it reads the three sets, and both edit report_census_test.go"
+   "reason": "it reads the no-log sets, and both edit report_census_test.go"
+  },
+  {
+   "task": "T3",
+   "needs": "T4",
+   "reason": "it opens the log behind T4's sink"
   },
   {
    "task": "T5",
@@ -212,7 +213,7 @@
   {
    "task": "T7",
    "needs": "T3",
-   "reason": "G7 reads the behaviour T3 ships"
+   "reason": "Check 310 reads the behaviour T3 ships"
   },
   {
    "task": "T6",
