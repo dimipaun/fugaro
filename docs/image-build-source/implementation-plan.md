@@ -123,4 +123,4 @@ None beyond `fugaro update`. R1 reaches the nightly job with the job image that 
 - Rebuilding the branch head in update (D4310: reverses D3811).
 - Two lines per entry in update (D4311: update stays compact).
 - A `_COMMIT` substitution, or repository and branch fields in the record (F6, F7: the build already has the commit, and the line reads the rest from the definition).
-- Fixing the checkout-HEAD Dockerfile read (D4313): a follow-up issue.
+- Fixing the checkout-HEAD Dockerfile read (D4313): follow-up issue #5698.
