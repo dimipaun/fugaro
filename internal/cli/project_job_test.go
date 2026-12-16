@@ -2419,7 +2419,7 @@ func TestSharedJobIsGatedOnTheAddressAlone(t *testing.T) {
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a --context launch on an undeclared profile's shared job = %v, want a user refusal", err)
 	}
-	for _, want := range []string{"credentials service", "profile standard", selfCommand() + " update"} {
+	for _, want := range []string{"credentials service", "-standard-", selfCommand() + " update"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the shared job's refusal does not say %q: %v", want, err)
 		}
