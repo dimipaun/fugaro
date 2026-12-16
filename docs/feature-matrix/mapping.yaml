@@ -552,4 +552,22 @@ excluded:
     reason: "A setting under the credential pause already mapped; the extra-usage slice that would be a capability is not built."
   - spec: git-credentials-through-service
     reason: "A plan not built yet: nothing a user runs ships from it."
+  - spec: image-build-grant-subset
+    reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: image-build-checkout-dockerfile
+    reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: image-build-source
+    reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: project-repos-add-shared-jobs
+    reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: update-base-branch
+    reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: build-shards
+    reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: cache-shards
+    reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: command-logs
+    reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: hidden-prompt-echo
+    reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
 retired: []
