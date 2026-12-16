@@ -4,7 +4,9 @@ This plan builds `spec.md` as amended by `reconciliation.md`. Nothing is impleme
 
 ## Order across plans
 
-The graph holds this plan's edges only. **Launch T3 and T9 only after cache-shards T5 has merged**: it writes `internal/runner/{verifyserve,gate,runner}.go`, and T9's hook test needs its wiring. T8's `TestBuildShardsSkipHook` holds without it (F21).
+The graph holds this plan's edges only. **Launch T3 and T9 only after cache-shards T5 has merged**: it writes `internal/runner/{verifyserve,gate,runner}.go`, and T9's edit to `runGate` must keep its `TestEveryRunnerVerifyCallsTheHook` green. T8's `TestBuildShardsSkipHook` holds without it (F21).
+
+Other plans write the same files, as merge conflicts rather than edges: cache-shards T6 (`schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `docs/design/v1.md`, `docs/project-layer.md`: T4, T12) and T8 (`docs/gcp-live-checklist.md`: T13); cross-repo-context (`internal/runner/{prompts,runner,prflow}.go`, `internal/cli/run.go`: T3, T5, T9, T14). Launch T4 and T12 after cache-shards T6 merges; for the rest, the later task merges `main` in first.
 
 The answers it builds on (owner, 2026-12-15):
 - Both of the issue's options: an optional build (slice A) and build shards (slice B).
@@ -72,7 +74,7 @@ The answers it builds on (owner, 2026-12-15):
 - Acceptance: in `schemas/fugaro.schema.json`, a workflow without `build` validates; `commandsV1.build` may be empty; `commandsV2.build` is `oneOf [commandListOptional, buildShardList]`, where a build shard is the test shard without `reports` and `rerun_failed`; the description no longer says build needs a line. `schemas/project-layer.schema.json` follows for a profile.
 - Files: `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`.
 - Interfaces: produces `$defs.buildShardList` and `$defs.buildShard`.
-- Tests: `TestFugaroSchemaOptionalBuild`, `TestFugaroSchemaBuildShards` (a build shard with `reports` is invalid), `TestLayerSchemaBuildShards`; the existing rows "an empty build list" (`TestSchemaCommandListsV2`) and "an empty string build" (`TestSchemaCommandStringsV1`) flip to valid.
+- Tests: `TestFugaroSchemaOptionalBuild`, `TestFugaroSchemaBuildShards` (a build shard with `reports` is invalid), `TestLayerSchemaBuildShards`; the existing rows "an empty build list" (`TestSchemaCommandListsV2`) and "an empty string build" (`TestSchemaCommandStringsV1`) flip to valid; `$defs.commandListRequired`'s description says test only.
 - Command: `go test ./schemas/ -run 'Schema' -count=1`
 - Red step: `TestFugaroSchemaOptionalBuild` fails on the required list.
 - Depends on: T1, T2, T3 (R1: the published shape follows the guards), T7 (the schema accepts build shards only once the decoder does); orders, not interfaces.
@@ -80,11 +82,11 @@ The answers it builds on (owner, 2026-12-15):
 - Reviewer tier: standard.
 
 ### T5: the status section's build line
-- Acceptance: the status section adds after the test text the newest build record from `r.runnerVerifyRecords()`, never from the record files: "build passed|failed on `<sha>`", with "(tree not clean)" as the test text has it and "; shards: …" from `ShardSummary`, every piece through `inlineText`. No such record adds nothing; a planted `records/N.json` build record changes nothing. The report's `verifyShardsLine` says "Build shards" for a build record. `runs show` prints a build record's shards (it already does; a test pins it).
+- Acceptance: the status section adds after the test text the newest build record from `r.runnerVerifyRecords()`, never from the record files, as a separate part beside `verifyPart`, whose signature stays: "build passed|failed on `<sha>`", with "(tree not clean)" as the test text has it and "; shards: …" from `ShardSummary`, every piece through `inlineText`. No such record adds nothing; a planted `records/N.json` build record changes nothing. The report's `verifyShardsLine` says "Build shards" for a build record. `runs show` prints a build record's shards (it already does; a test pins it).
 - Files: `internal/runner/prflow.go`, `internal/runner/report.go`, `internal/runner/report_build_shards_test.go` (new), `internal/cli/runs_show_shards_test.go`.
 - Interfaces: consumes `Record.Shards` on a `Kind: build` record and `runnerVerifyRecords` (both exist).
 - Tests: `TestStatusBuildLine`, `TestStatusBuildLineNotClean`, `TestStatusNoBuildLine`, `TestStatusBuildLineIgnoresPlantedRecord`, `TestStatusBuildLineHostileText`, `TestReportBuildShardsLabelled`, `TestRunsShowBuildShards`.
-- Command: `go test -timeout 40m ./internal/runner/ -run 'TestStatusBuild|TestStatusNoBuild|TestReportBuildShards' -count=1 && go test -timeout 40m ./internal/cli/ -run 'TestRunsShowBuildShards' -count=1`
+- Command: `go test -timeout 40m ./internal/runner/ -run 'TestStatusBuild|TestStatusNoBuild|TestReportBuildShards|TestReportShard|TestStatusSectionShards' -count=1 && go test -timeout 40m ./internal/cli/ -run 'TestRunsShowBuildShards' -count=1`
 - Red step: `TestStatusBuildLine` fails: `verifyPart` skips any record that isn't a test.
 - Depends on: none.
 - Commit: `runner: the pull request's status section names the newest build`
@@ -113,10 +115,10 @@ The answers it builds on (owner, 2026-12-15):
 - Reviewer tier: standard.
 
 ### T8: verify: build shard selection
-- Acceptance: `verify.Settings.BuildShards` (json `build_shards,omitempty`). A build verify with build shards selects with `selectPlans`' rules against `BaseSHA` every time (R4); `--shard` narrows it (`validatePick` accepts build, checking names against `BuildShards`, and still refuses `--final` and `--rerun-failed`); no base or an unreadable change runs every shard; `when.env` matches `ShardEnv`. Each shard runs under `withoutSelection`, gets no launch values and reads no reports. No report warning is written, and `BeforeShards` is never called (F21). The record is `Kind: build` with `Shards`; `Scope`, `BaseSHA`, `Selection` and `ShardEnv` stay absent; each shard's why is `changed`, `env`, `always`, `picked` or `all`; nothing selected records a pass whose shards are all skipped. `Options.AllShards` runs every build shard whatever the change, with why `all`, and is in neither `verify.Request` nor a flag (R4's gate rule). The `Selection`, `BaseSHA` and `ShardEnv` comments say what a build record holds.
+- Acceptance: `verify.Settings.BuildShards` (json `build_shards,omitempty`). A build verify with build shards selects with `selectPlans`' rules against `BaseSHA` every time (R4); `--shard` narrows it (`validatePick` accepts build, checking names against `BuildShards`, and still refuses `--final` and `--rerun-failed`); no base or an unreadable change runs every shard; `when.env` matches `ShardEnv`. Each shard runs under `withoutSelection`, gets no launch values and reads no reports. No report warning is written, and `BeforeShards` is never called (F21). The record is `Kind: build` with `Shards` and `Picked` for a pick; `Scope`, `BaseSHA`, `Selection`, `ScopeFilter` and `ShardEnv` stay absent, nothing-selected included; `--rerun-failed` is refused on a sharded build; each shard's why is `changed`, `env`, `always`, `picked` or `all`; nothing selected records a pass whose shards are all skipped. `Options.AllShards` runs every build shard whatever the change, with why `all`, and is in neither `verify.Request` nor a flag (R4's gate rule). The `Selection`, `BaseSHA`, `ShardEnv`, `Record.Shards` and `ShardSummary` comments say what a build record holds and list why `all`.
 - Files: `internal/verify/shards.go`, `internal/verify/verify.go`, `internal/verify/build_shards_test.go` (new).
 - Interfaces: produces `Settings.BuildShards` and `Options.AllShards`.
-- Tests: `TestBuildShardsSelectByChange`, `TestBuildShardsAlwaysWholeChange`, `TestBuildShardPick`, `TestBuildShardNoBaseRunsAll`, `TestBuildShardEnvSelects`, `TestBuildShardEnvNotHanded`, `TestBuildShardRecordFields`, `TestBuildShardsNoneSelected`, `TestBuildShardsAll`, `TestBuildShardsSkipHook`, `TestBuildShardNoReportWarning`.
+- Tests: `TestBuildShardsSelectByChange`, `TestBuildShardsAlwaysWholeChange`, `TestBuildShardPick`, `TestBuildShardNoBaseRunsAll`, `TestBuildShardEnvSelects`, `TestBuildShardEnvNotHanded`, `TestBuildShardRecordFields`, `TestBuildShardsNoneSelected`, `TestBuildShardsAll`, `TestBuildShardsSkipHook`, `TestBuildShardNoReportWarning`, `TestBuildShardRerunRefused`.
 - Command: `go test ./internal/verify/ -run 'TestBuildShard' -count=1`
 - Red step: `TestBuildShardPick` fails on "--shard only applies to test".
 - Depends on: T1 (both write `internal/verify/verify.go`).
@@ -128,7 +130,7 @@ The answers it builds on (owner, 2026-12-15):
 - Files: `internal/runner/runner.go`, `internal/runner/prompts.go`, `internal/runner/gate.go`, `internal/runner/build_shards_test.go` (new).
 - Interfaces: consumes `Commands.BuildShards` (T7) and `Settings.BuildShards` (T8).
 - Tests: `TestBootstrapHandsBuildShards`, `TestPromptBuildShards`, `TestGateBuildRunsEveryShard`, `TestGateUsesMemorySettings`, `TestBuildRecordNeverReady`.
-- Command: `go test -timeout 40m ./internal/runner/ -run 'TestBootstrapHandsBuildShards|TestPromptBuildShards|TestGate(BuildRunsEveryShard|UsesMemorySettings)|TestBuildRecordNeverReady' -count=1`
+- Command: `go test -timeout 40m ./internal/runner/ -run 'TestBootstrapHandsBuildShards|TestPromptBuildShards|TestGate|TestBuildRecordNeverReady|TestPromptNamesShards|TestPromptUnshardedUnchanged|TestPromptNoBuild|TestPromptBuildUnchanged|TestEveryRunnerVerifyCallsTheHook' -count=1`
 - Red step: `TestBootstrapHandsBuildShards` fails: the settings carry no build shards.
 - Depends on: T3 (same files), T7 and T8 (their fields and `AllShards`; kept, see below).
 - Commit: `runner: hand build shards to verify and name them in the prompt`
@@ -168,7 +170,7 @@ The answers it builds on (owner, 2026-12-15):
 - Reviewer tier: standard.
 
 ### T13: Check 1280, a sharded build live
-- Acceptance: `scripts/live-checks/check-1280-build-shards.sh` launches two runs on a scratch repository whose `fugaro.yaml` has two build shards, one with a `when.changed` the brief's change misses. First, a recipe with a `command: build` check step: the gate's build record ran both shards (deterministic). Second, a brief telling the agent to run `fugaro verify build`: its record ran one shard and skipped the other, and the status section's build line names them; when the agent made no build record the script fails with one line saying so. A third workflow with no build ends without a build record and with no build line. `docs/gcp-live-checklist.md` gains Check 1280.
+- Acceptance: `scripts/live-checks/check-1280-build-shards.sh` launches three runs on a scratch repository whose `fugaro.yaml` has two build shards, one with a `when.changed` the brief's change misses. First, a recipe with a `command: build` check step: the gate's build record ran both shards (deterministic). Second, a brief telling the agent to run `fugaro verify build`: its record ran one shard and skipped the other, and the status section's build line names them; when the agent made no build record the script fails with one line saying so. A third workflow with no build ends without a build record and with no build line. `docs/gcp-live-checklist.md` gains Check 1280.
 - Files: `scripts/live-checks/check-1280-build-shards.sh` (new), `scripts/live-checks/check-1280-build-shards_test.sh` (new), `scripts/live_checks_test.go`, `docs/gcp-live-checklist.md`.
 - Interfaces: none.
 - Tests: the script's own `_test.sh` (hermetic, faked CLI), `scripts/live_checks_test.go`, the Docs filter.
@@ -180,7 +182,7 @@ The answers it builds on (owner, 2026-12-15):
 - Owner-run: `scripts/live-checks/check-1280-build-shards.sh` from the owner's terminal after the release; no agent runs it.
 
 ### T14: help and the result schema
-- Acceptance: `fugaro verify --shard` help says "an intermediate test or build verify"; `fugaro run --env` help says each name is matched against a test or build shard's `when.env` and each value reaches test shards' commands alone (F8). In `schemas/result.schema.json` the verify item's `shards` description covers build records and `shard_env`'s says it is absent on a build (F22). `website/content/cli-reference.md` is regenerated.
+- Acceptance: `fugaro verify --shard` help says "an intermediate test or build verify"; `fugaro run --env` help says each name is matched against a test or build shard's `when.env` and each value reaches test shards' commands alone (F8). In `schemas/result.schema.json` the verify item's `shards` description covers build records and lists why `all`, and `shard_env`'s says it is absent on a build (F22). `website/content/cli-reference.md` is regenerated.
 - Files: `internal/cli/verify.go`, `internal/cli/run.go`, `schemas/result.schema.json`, `website/content/cli-reference.md`.
 - Interfaces: none.
 - Tests: `ee/clidoc`'s reference test, the Docs filter, `schemas`' result cases, the website check.
