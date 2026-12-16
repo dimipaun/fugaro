@@ -109,3 +109,26 @@ func TestDiagnoseShards(t *testing.T) {
 		}
 	}
 }
+
+// TestRunsShowBuildShards: a build record's shards print as a test's do.
+func TestRunsShowBuildShards(t *testing.T) {
+	f := newCloudFixture(t)
+	const id = "20261216-100000-a1b4"
+	seedRun(t, f, id, "", "someone@example.com", true)
+	rec := prRecord(id, "", 0, 1.5)
+	rec.Status, rec.Outcome = runstore.StatusSucceeded, runstore.OutcomeReady
+	rec.Verify = []verify.Record{{N: 1, Kind: verify.KindBuild, HeadSHA: "abc1234", CleanTree: true, Passed: true,
+		Shards: []verify.ShardResult{
+			{Name: "web", Ran: true, Why: "changed", Passed: true},
+			{Name: "api", Ran: false},
+		}}}
+	writeRecord(t, f, id, rec)
+
+	out, _, err := execute(t, "runs", "show", id)
+	if err != nil {
+		t.Fatalf("runs show: %v", err)
+	}
+	if want := "shards: web ran (changed), api skipped"; !strings.Contains(out, want) {
+		t.Errorf("runs show lacks %q:\n%s", want, out)
+	}
+}
