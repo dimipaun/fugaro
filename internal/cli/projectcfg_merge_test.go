@@ -752,3 +752,73 @@ func TestProjectMessagesStayLaconic(t *testing.T) {
 		t.Errorf("a long conflict list is capped: %s", got)
 	}
 }
+
+const kimiPrices = `model_prices:
+    moonshotai/kimi-k3:
+        input_per_m: 4.5
+        output_per_m: 22.5
+        cache_write_5m_per_m: 5.625
+        cache_read_per_m: 0.5
+        image_tokens: 6000
+`
+
+func TestProjectPublishKeepsOneCacheSpellingPerDimension(t *testing.T) {
+	r := newPubRig(t, projProjectKeys+kimiPrices+projPersonalKeys)
+	// The published node already holds the row under the old names, as every
+	// earlier release wrote it.
+	r.put(projProjectKeys + `model_prices:
+    moonshotai/kimi-k3:
+        input_per_m: 4.5
+        output_per_m: 22.5
+        cache_write_5m: 1.25
+        cache_read: 0.1111111111111111
+        image_tokens: 6000
+`)
+	r.mustPublish()
+	got := string(mustObject(r))
+	for _, bad := range []string{"cache_read_per_m", "cache_write_5m_per_m", "_mult"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("the published document carries %s:\n%s", bad, got)
+		}
+	}
+	if !strings.Contains(got, "cache_read: 0.1111111111111111") {
+		t.Errorf("the published document lost the multiplier:\n%s", got)
+	}
+	if err := checkProjectDocumentForTest(got); err != nil {
+		t.Errorf("the published document is invalid: %v", err)
+	}
+}
+
+// 0.42.0 and 0.42.1 published the per-million spelling; a machine with no
+// recorded generation merges against it with a base of nothing.
+func TestProjectPublishConvergesFromAPerMillionNode(t *testing.T) {
+	differs := strings.Replace(kimiPrices, "cache_read_per_m: 0.5", "cache_read_per_m: 0.9", 1)
+	for name, c := range map[string]struct {
+		ours string
+		side configmerge.Side
+		want string
+	}{
+		"same":            {kimiPrices, configmerge.SideOurs, "cache_read: 0.1111111111111111"},
+		"differs, theirs": {differs, configmerge.SideTheirs, "cache_read: 0.1111111111111111"},
+	} {
+		ours := c.ours
+		t.Run(name, func(t *testing.T) {
+			r := newPubRig(t, projProjectKeys+ours+projPersonalKeys)
+			r.put(projProjectKeys + strings.Replace(kimiPrices, "cache_write_5m_per_m: 5.625", "cache_write_5m_mult: 1.25", 1))
+			res, err := r.publish(projectPublishOptions{Resolve: configmerge.Resolution{All: c.side}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := string(mustObject(r))
+			if !res.Written || strings.Contains(got, "_per_m: 0") || strings.Contains(got, "_mult") || strings.Contains(got, "cache_read_per_m") {
+				t.Errorf("written=%v, a second spelling is left:\n%s", res.Written, got)
+			}
+			if !strings.Contains(got, c.want) {
+				t.Errorf("want %s:\n%s", c.want, got)
+			}
+			if err := checkProjectDocumentForTest(got); err != nil {
+				t.Errorf("the published document is invalid: %v", err)
+			}
+		})
+	}
+}
