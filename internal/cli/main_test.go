@@ -90,6 +90,7 @@ func TestMain(m *testing.M) {
 	// bounding it.
 	flag.Parse()
 	os.Args = os.Args[:1]
+	cosignOnPath = func() bool { return true }
 	os.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "/nonexistent/fugaro-tests-have-no-credentials.json")
 	os.Setenv("GCE_METADATA_HOST", "127.0.0.1:1")
 	os.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
