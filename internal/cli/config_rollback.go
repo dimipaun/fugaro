@@ -42,6 +42,9 @@ func newConfigRollbackCmd() *cobra.Command {
 				return err
 			}
 			defer s.b.Close()
+			if err := requireManaged(ctx, cmd, s.lc); err != nil {
+				return err
+			}
 			if only == "" {
 				if only = docProject; s.project == nil {
 					only = docLayer

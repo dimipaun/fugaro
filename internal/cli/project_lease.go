@@ -51,12 +51,15 @@ func newProjectLeaseBreakCmd() *cobra.Command {
 }
 
 // openLeaseStore is the selected project's lease; the bucket may not exist yet.
-func openLeaseStore(ctx context.Context, o cloudOptions) (string, *infra.UpdateLeaseStore, error) {
+func openLeaseStore(ctx context.Context, cmd *cobra.Command, o cloudOptions) (string, *infra.UpdateLeaseStore, error) {
 	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return "", nil, err
 	}
 	_, lc, err := selectProject(ctx, o)
 	if err != nil {
+		return "", nil, err
+	}
+	if err := requireManaged(ctx, cmd, lc); err != nil {
 		return "", nil, err
 	}
 	c, err := newInitClients(ctx, lc)
@@ -91,7 +94,7 @@ func leaseLine(project string, l *infra.UpdateLeaseInfo) string {
 
 func runProjectLease(cmd *cobra.Command, o *projectLeaseOptions) error {
 	ctx := cmd.Context()
-	project, s, err := openLeaseStore(ctx, o.cloud)
+	project, s, err := openLeaseStore(ctx, cmd, o.cloud)
 	if err != nil {
 		return err
 	}
@@ -124,7 +127,7 @@ func runProjectLeaseBreak(cmd *cobra.Command, o *projectLeaseOptions) error {
 		return err
 	}
 	ctx := cmd.Context()
-	project, s, err := openLeaseStore(ctx, o.cloud)
+	project, s, err := openLeaseStore(ctx, cmd, o.cloud)
 	if err != nil {
 		return err
 	}
