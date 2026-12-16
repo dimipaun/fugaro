@@ -1854,3 +1854,18 @@ func TestValidatePrintsNoAuth(t *testing.T) {
 		t.Errorf("validate's only line about agent.auth is not the retirement note: %q", mentions)
 	}
 }
+
+func TestValidateNoBuildNote(t *testing.T) {
+	path := writeConfig(t, strings.Replace(cliMinimalYAML, "build: sh build.sh, ", "", 1))
+	out, errOut, err := execute(t, "validate", path)
+	if err != nil || !strings.Contains(out, "is valid") {
+		t.Fatalf("a workflow with no build is refused: %v\nout: %s\nerr: %s", err, out, errOut)
+	}
+	if !strings.Contains(errOut, "note: app: no build; verify runs test only") {
+		t.Errorf("no note for the missing build: %q", errOut)
+	}
+	_, errOut, _ = execute(t, "validate", writeConfig(t, cliMinimalYAML))
+	if strings.Contains(errOut, "no build") {
+		t.Errorf("a workflow with a build is noted: %q", errOut)
+	}
+}

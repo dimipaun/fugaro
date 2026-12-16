@@ -224,13 +224,51 @@ workflows:
 	}
 }
 
-// TestV2EmptyBuildRefused: build and test need at least one item, so an empty
-// list is refused like the empty string version 1 wrote (R2).
-func TestV2EmptyBuildRefused(t *testing.T) {
+// TestV2EmptyBuildAccepted: a workflow may have no build, so an empty list is
+// valid and test stays required.
+func TestV2EmptyBuildAccepted(t *testing.T) {
 	y := "version: 2\nproject: aurora\ngit: { provider: github }\nworkflows:\n  server:\n    commands:\n      build: []\n      test: [make test]\n"
-	_, ps := Parse([]byte(y))
-	if !hasProblem(ps, "workflows.server.commands.build", "is required", 0) {
-		t.Errorf("an empty build list is not refused: %v", ps)
+	cfg, ps := Parse([]byte(y))
+	if cfg == nil || len(ps) > 0 {
+		t.Errorf("an empty build list is refused: %v", ps)
+	}
+	y = strings.Replace(y, "test: [make test]", "test: []", 1)
+	_, ps = Parse([]byte(y))
+	if !hasProblem(ps, "workflows.server.commands.test", "is required", 0) {
+		t.Errorf("an empty test list is not refused: %v", ps)
+	}
+}
+
+// TestProfileBuildClearedByEmptyList: `build: []` clears a profile's build.
+func TestProfileBuildClearedByEmptyList(t *testing.T) {
+	const layer = `version: 1
+project: acme
+gcp_project: acme-fugaro
+profiles:
+  java-service:
+    commands: { build: ./gradlew assemble, test: ./gradlew test }
+`
+	l, ps := ParseProjectLayer([]byte(layer), LayerAnchor{Project: "acme", GCPProject: "acme-fugaro"})
+	if len(ps) > 0 {
+		t.Fatalf("the layer does not parse: %v", ps)
+	}
+	const repo = `version: 2
+project: acme
+gcp_project: acme-fugaro
+git: { provider: github }
+workflows:
+  server:
+    profile: java-service
+    commands:
+      build: []
+`
+	cfg, _, ps := Resolve([]byte(repo), l)
+	if len(ps) > 0 {
+		t.Fatalf("the repository does not resolve: %v", ps)
+	}
+	c := cfg.Workflows["server"].Commands
+	if c.Build != "" || c.Test != "./gradlew test" {
+		t.Errorf("build = %q, test = %q, want the build cleared and the test kept", c.Build, c.Test)
 	}
 }
 
