@@ -563,6 +563,7 @@ describe('the scrub: the keys the live run shapes write', () => {
     // the kind of source the routing table served it with and the name after a
     // colon when the kind names one.
     source: 'pool:example-pool',
+    engine: 'x-engine',
     status: 'succeeded', outcome: 'ready', failed: false,
     pr_url: 'https://example.invalid/example-owner/example-repo/pull/1', pr_number: 1,
   }
