@@ -34,7 +34,7 @@ func TestExitLineRoundTrips(t *testing.T) {
 
 func TestParseExitLineRefusesOtherLines(t *testing.T) {
 	for _, line := range []string{
-		"", "# exit", "# exit ", "# exit code", "# exit 3 4", "# exit 3x", "# exit +3", "# exit  3", "# exit 3 ", " # exit 3", "# exit 3\r\n",
+		"", "# exit", "# exit ", "# exit code", "# exit 3 4", "# exit 3x", "# exit +3", "# exit  3", "3", "0", "# exit 007", "# exit -0", "# exit 99999999999999999999", "# exit 3 ", " # exit 3", "# exit 3\r\n",
 		"exit 3", "#exit 3", "# fugaro 0.42.1", "# argv: exit 3", "# cwd: /a", "# project: -", "Failed in 3s",
 	} {
 		if n, ok := ParseExitLine(line); ok {

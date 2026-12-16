@@ -22,10 +22,11 @@ func ExitLine(code int) string { return exitPrefix + strconv.Itoa(code) }
 // ParseExitLine reads ExitLine back and refuses every other line, the
 // header's included; a trailing newline is allowed.
 func ParseExitLine(line string) (int, bool) {
-	rest, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), exitPrefix)
-	if !ok || rest == "" || rest[0] == '+' {
+	line = strings.TrimSuffix(line, "\n")
+	rest, ok := strings.CutPrefix(line, exitPrefix)
+	if !ok {
 		return 0, false
 	}
 	n, err := strconv.Atoi(rest)
-	return n, err == nil
+	return n, err == nil && ExitLine(n) == line
 }
