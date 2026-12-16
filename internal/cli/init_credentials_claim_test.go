@@ -6,12 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -400,4 +403,166 @@ func fakeRunsBucket(t *testing.T) {
 	prev := openRecordBucket
 	openRecordBucket = openFakeRecords
 	t.Cleanup(func() { openRecordBucket = prev })
+}
+
+// TestUpdateWithAnUnresolvableImageNeverPlansTheDeployedServiceAway: this
+// machine's config records the service it deployed and the intake, its workdir
+// holds no tfvars, and cosign is missing. The run used to print "not deployed"
+// and plan the service away (prevent_destroy then failed the apply); it now
+// stops before any plan.
+func TestUpdateWithAnUnresolvableImageNeverPlansTheDeployedServiceAway(t *testing.T) {
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", append(
+		installationCredentialsPlan("create", r.credentialsRef()),
+		installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)...)
+	credentialsOutputs(t, r)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
+		lc.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
+	})
+	r.resolveErr = errors.New("verifying the signature of ghcr.io/x/fugaro-credentials: cosign is not installed: install cosign to verify the credentials service's image")
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err == nil {
+		t.Fatalf("the update went on with no block for a deployed service:\n%s", s)
+	}
+	if !strings.Contains(s+err.Error(), "brew install cosign") {
+		t.Errorf("the refusal does not name the cause and the fix:\n%s", s)
+	}
+	if _, ok := r.tfvars(t)["credentials_service"]; ok {
+		t.Errorf("tfvars carry a credentials service the run could not resolve")
+	}
+}
+
+// The preflight: a missing tool is one line at the door, before the lease and
+// before any write.
+func TestUpdateRefusesAtTheDoorWithoutCosignWhenTheServiceIsRecorded(t *testing.T) {
+	r := credentialsRig(t)
+	credentialsOutputs(t, r)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
+	})
+	cosignOnPath = func() bool { return false }
+	t.Cleanup(func() { cosignOnPath = func() bool { return true } })
+	before := readFileString(t, r.cfg)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err == nil || !strings.Contains(err.Error(), "cosign is not on PATH") || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("update with no cosign on a machine that records the service: err = %v\n%s", err, s)
+	}
+	if len(r.ran(t, "apply")) != 0 || len(r.ran(t, "plan")) != 0 {
+		t.Errorf("terraform ran before the refusal:\n%s", s)
+	}
+	if _, serr := os.Stat(filepath.Join(r.root(), infra.VarsFile)); serr == nil {
+		t.Errorf("the refusal came after a write of the installation's tfvars")
+	}
+	if got := readFileString(t, r.cfg); got != before {
+		t.Errorf("the local config changed before the refusal")
+	}
+}
+
+func TestUpdateWithoutCosignIsNotRefusedWhenTheServiceWasNeverRecorded(t *testing.T) {
+	r := credentialsRig(t)
+	credentialsOutputs(t, r)
+	cosignOnPath = func() bool { return false }
+	t.Cleanup(func() { cosignOnPath = func() bool { return true } })
+	if _, errOut, err := executeStdin(t, "", "update"); err != nil && strings.Contains(err.Error(), "cosign is not on PATH") {
+		t.Fatalf("a machine that never had the service was refused for cosign: %v\n%s", err, errOut)
+	}
+}
+
+func TestUpdateRefusesAtTheDoorWithoutTerraform(t *testing.T) {
+	r := credentialsRig(t)
+	before := readFileString(t, r.cfg)
+	t.Setenv("PATH", t.TempDir())
+	_, _, err := executeStdin(t, "", "update")
+	if err == nil || !strings.Contains(err.Error(), "needs terraform") {
+		t.Fatalf("update with no terraform: err = %v", err)
+	}
+	if got := readFileString(t, r.cfg); got != before {
+		t.Errorf("the local config changed before the refusal")
+	}
+}
+
+// TestUpdateOnAFreshWorkdirKeepsEveryBlockTheStateHolds is the owner's machine
+// end to end: no tfvars, a config that records the service and the intake, and
+// outputs that carry the credentials service, the intake and the orchestrator.
+// Every apply carries all three blocks, so nothing of them is planned away.
+func TestUpdateOnAFreshWorkdirKeepsEveryBlockTheStateHolds(t *testing.T) {
+	r := credentialsRig(t)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.save(t)
+	r.script["show -json"] = map[string]any{"stdout": `{"format_version":"1.0","values":{"root_module":{"child_modules":[{"address":"module.installation","resources":[{"address":"module.installation.google_service_account.orchestrator[0]"}]}]}}}`}
+	r.save(t)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
+		lc.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
+	})
+	applies := r.captureApplies(t)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("update from a fresh workdir failed: %v\n%s", err, s)
+	}
+	ran := capturedApplies(t, applies, "installation")
+	if len(ran) == 0 {
+		t.Fatalf("no apply of the installation root:\n%s", s)
+	}
+	for i, doc := range ran {
+		for _, k := range []string{"credentials_service", "intake", "orchestrator"} {
+			if m, _ := doc[k].(map[string]any); m == nil {
+				t.Errorf("apply %d carries no %s block: the plan deletes what the state holds", i+1, k)
+			}
+		}
+	}
+}
+
+// TestTheDoorRefusesAMissingTerraformBeforeTakingTheLease proves the door's own
+// check: the lease is a cloud write, so a run that cannot run terraform must be
+// refused before it.
+func TestTheDoorRefusesAMissingTerraformBeforeTakingTheLease(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	t.Setenv("PATH", t.TempDir())
+	e := rigEngine(t, r, &initOptions{yes: true, door: updateDoor.name})
+	unlock, err := e.r.lockTheDoor(t.Context(), e.lc)
+	if err == nil {
+		unlock()
+		t.Fatal("the door opened with no terraform on PATH")
+	}
+	if !strings.Contains(ErrorText(err), "needs terraform") {
+		t.Errorf("the refusal is %q", ErrorText(err))
+	}
+	if _, _, ok := leaseOf(t, r); ok {
+		t.Error("the door took the update lease before it checked for terraform")
+	}
+}
+
+// TestTheDoorRefusesAMissingCosignBeforeTakingTheLease is the terraform test's
+// twin: the cosign check sits before the lease, which is a cloud write.
+func TestTheDoorRefusesAMissingCosignBeforeTakingTheLease(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	e := rigEngine(t, r, &initOptions{yes: true, door: updateDoor.name})
+	e.lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
+	cosignOnPath = func() bool { return false }
+	t.Cleanup(func() { cosignOnPath = func() bool { return true } })
+	unlock, err := e.r.lockTheDoor(t.Context(), e.lc)
+	if err == nil {
+		unlock()
+		t.Fatal("the door opened with no cosign on PATH for a recorded service")
+	}
+	if !strings.Contains(ErrorText(err), "cosign is not on PATH") {
+		t.Errorf("the refusal is %q", ErrorText(err))
+	}
+	if _, _, ok := leaseOf(t, r); ok {
+		t.Error("the door took the update lease before it checked for cosign")
+	}
 }
