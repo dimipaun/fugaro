@@ -88,13 +88,15 @@ body() { printf '{"body":"%s"}' "$2" >"$dir/pr-$1.json"; }
 BOTH='[{"kind":"build","runner":true,"shards":[{"name":"app-a","ran":true,"why":"all"},{"name":"app-b","ran":true,"why":"all"}]}]'
 ONE='[{"kind":"build","shards":[{"name":"app-a","ran":true,"why":"changed"},{"name":"app-b","ran":false}]}]'
 LINE='build passed on `abc1234`; shards: app-a ran (changed), app-b skipped'
+REAL="**Ready for review** · rigor: pro (project) · tests passed on \`abc1234\`"
+TAIL=" · review: ship in round 1 · model cost \$0.00 · finished 12:00"
 
 good() {
   show gate 1 "$BOTH"
   show agent 2 "$ONE"
-  body 2 "Status\\n$LINE"
+  body 2 "$REAL · $LINE$TAIL"
   show nobuild 3 '[{"kind":"test","runner":true}]'
-  body 3 "Status\\ntests passed"
+  body 3 "$REAL$TAIL"
 }
 
 run_case() {
@@ -179,7 +181,7 @@ test_agent_no_record() {
 test_status_no_line() {
   run_case status-no-line
   good
-  body 2 "Status\\ntests passed"
+  body 2 "$REAL$TAIL"
   exec_case "${args[@]}"
   expect_fail_row status-no-line status
 }
@@ -187,7 +189,7 @@ test_status_no_line() {
 test_status_line_missing_a_shard() {
   run_case status-partial
   good
-  body 2 "Status\\nbuild passed on abc1234; shards: app-a ran (changed)"
+  body 2 "$REAL · build passed on \`abc1234\`; shards: app-a ran (changed)$TAIL"
   exec_case "${args[@]}"
   expect_fail_row status-partial status
 }
@@ -203,7 +205,7 @@ test_agent_b_not_listed() {
 test_status_line_other_order() {
   run_case status-other-order
   good
-  body 2 "Status\\nbuild failed on abc1234; shards: app-b skipped, app-a ran (changed)"
+  body 2 "$REAL · build failed on \`abc1234\`; shards: app-b skipped, app-a ran (changed)$TAIL"
   exec_case "${args[@]}"
   expect_status "$rc" 0 status-other-order
 }
@@ -219,7 +221,7 @@ test_nobuild_has_record() {
 test_nobuild_has_line() {
   run_case nobuild-line
   good
-  body 3 "Status\\nbuild passed on abc1234"
+  body 3 "$REAL · build passed on \`abc1234\`$TAIL"
   exec_case "${args[@]}"
   expect_fail_row nobuild-line nobuild
 }

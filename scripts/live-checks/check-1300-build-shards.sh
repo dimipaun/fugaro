@@ -133,10 +133,10 @@ for s in $SHARD_A $SHARD_B $GATE_WF $AGENT_WF $NOBUILD_WF; do
   case "$s" in *[!A-Za-z0-9_-]*) stop "'$s' is not a shard or workflow name (letters, digits, _ and -)" ;; esac
 done
 for s in $SHARD_A $SHARD_B; do
-  grep -Eq "name:[[:space:]]*['\"]?$s['\"]?[[:space:]]*\$" "$YAML" || stop "$YAML names no shard '$s': Check 1300 launches paid runs, so it reads the names before it does"
+  grep -Eq "name:[[:space:]]*['\"]?${s}['\"]?[[:space:]]*\$" "$YAML" || stop "$YAML names no shard '$s': Check 1300 launches paid runs, so it reads the names before it does"
 done
 for s in $GATE_WF $AGENT_WF $NOBUILD_WF; do
-  grep -Eq "^[[:space:]]+['\"]?$s['\"]?:[[:space:]]*\$" "$YAML" || stop "$YAML names no workflow '$s': Check 1300 launches paid runs, so it reads the names before it does"
+  grep -Eq "^[[:space:]]+['\"]?${s}['\"]?:[[:space:]]*\$" "$YAML" || stop "$YAML names no workflow '$s': Check 1300 launches paid runs, so it reads the names before it does"
 done
 set +f
 
@@ -268,7 +268,7 @@ if wait_for agent; then
   fi
   if ! body agent; then
     fact status UNVERIFIED "run $(ref agent): its pull request body could not be read (gh): read the status section's build line yourself"
-  elif grep -Eq "^[^A-Za-z]*build (passed|failed).*$SHARD_A ran \(changed\).*$SHARD_B skipped|^[^A-Za-z]*build (passed|failed).*$SHARD_B skipped.*$SHARD_A ran \(changed\)" "$SCRATCH/agent.body"; then
+  elif grep -Eq "(^|[^A-Za-z])build (passed|failed).*$SHARD_A ran \(changed\).*$SHARD_B skipped|(^|[^A-Za-z])build (passed|failed).*$SHARD_B skipped.*$SHARD_A ran \(changed\)" "$SCRATCH/agent.body"; then
     fact status PASS "the status section's build line names $SHARD_A ran (changed) and $SHARD_B skipped"
   else
     fact status FAIL "run $(ref agent): the status section has no build line naming $SHARD_A ran (changed) and $SHARD_B skipped"
@@ -284,7 +284,7 @@ if wait_for nobuild; then
     fact nobuild FAIL "run $(ref nobuild) has a build record: a workflow with no build must make none"
   elif ! body nobuild; then
     fact nobuild UNVERIFIED "run $(ref nobuild) has no build record; its pull request body could not be read (gh): check it has no build line"
-  elif grep -Eq '^[^A-Za-z]*build (passed|failed)' "$SCRATCH/nobuild.body"; then
+  elif grep -Eq '(^|[^A-Za-z])build (passed|failed)' "$SCRATCH/nobuild.body"; then
     fact nobuild FAIL "run $(ref nobuild) has no build record but its status section carries a build line"
   else
     fact nobuild PASS "run $(ref nobuild) has no build record and no build line"

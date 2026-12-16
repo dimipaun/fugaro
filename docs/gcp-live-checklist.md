@@ -29648,7 +29648,7 @@ It refuses a repository with no `shards`, a project naming `belong` and a coding
 **NOT RUN.** [`docs/build-shards/`](build-shards/implementation-plan.md) task **T13**, **Check 1300**. **Owner-run**, after the release carrying T5, T6 and T9 and `fugaro update`, on a repository whose `fugaro.yaml` is version 2 with build shards `app-a` (its `when.changed` covers `--file`) and `app-b` (it does not), and three workflows: one whose recipe has a `command: build` check step, one that runs the agent with a build, one with no `build`. It launches **three paid runs**, each changing `--file`:
 
 - **gate.** The brief forbids `fugaro verify build`. The gate's build record ran both shards, why `all`.
-- **agent.** The brief tells the agent to run `fugaro verify build` once. Its record ran `app-a` (changed) and skipped `app-b`, and the pull request's status section has a build line naming both (read with `gh pr view`). A run with no build record fails with one line saying so.
+- **agent.** The brief tells the agent to run `fugaro verify build` once. Its workflow must have no `command: build` check step, or the gate's record is the last one. Its record ran `app-a` (changed) and skipped `app-b`, and the pull request's status section has a build line naming both (read with `gh pr view`). A run with no build record fails with one line saying so.
 - **nobuild.** No build record, and no build line in the status section.
 
 ```sh
