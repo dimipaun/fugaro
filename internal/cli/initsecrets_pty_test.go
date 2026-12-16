@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
@@ -214,7 +215,7 @@ func TestPEMPasteRefusedOrCancelled(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			if name == "over the cap" {
-				input = "-----BEGIN RSA PRIVATE KEY-----\r" + strings.Repeat("A", 70*1024) + "\r"
+				input = "-----BEGIN RSA PRIVATE KEY-----\r" + strings.Repeat("A", 70*1024) + "\r-----END RSA PRIVATE KEY-----\r"
 			}
 			if name == "too many lines" {
 				input = strings.ReplaceAll(longPEM(200), "\n", "\r")
@@ -587,4 +588,123 @@ func TestUpdateAsksValuesOnlyUnderAsk(t *testing.T) {
 			t.Errorf("--ask printed its value line where no value is missing: %q", r.out.String())
 		}
 	})
+}
+
+func startPEM(ctx context.Context, t *testing.T, f *ttyFixture, prompt *hiddenPromptBuf) chan readResult {
+	t.Helper()
+	if err := pty.Setsize(f.master, &pty.Winsize{Rows: 24, Cols: 80}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan readResult, 1)
+	go func() {
+		v, err := readHiddenPEM(ctx, f.tty, prompt, "github-app-key")
+		done <- readResult{v, err}
+	}()
+	f.waitEcho(t, false)
+	return done
+}
+
+// Only the count of lines reaches the screen, never a line of the key.
+func TestReadHiddenPEMShowsLineCount(t *testing.T) {
+	f := newTTY(t)
+	var prompt hiddenPromptBuf
+	done := startPEM(context.Background(), t, f, &prompt)
+	want := longPEM(28)
+	typeAt(t, f, strings.ReplaceAll(want, "\n", "\r"))
+	r := waitRead(t, done)
+	if r.err != nil || string(r.value) != want {
+		t.Fatalf("read %d bytes, %v", len(r.value), r.err)
+	}
+	f.waitEcho(t, true)
+	time.Sleep(100 * time.Millisecond)
+	if !strings.Contains(prompt.String(), "28 lines") {
+		t.Errorf("no line count in %q", prompt.String())
+	}
+	for _, shown := range []string{prompt.String(), f.displayed()} {
+		if strings.Contains(shown, "MIIE") || strings.Contains(shown, "EXAMPLE") || strings.Contains(shown, "RSA") {
+			t.Errorf("a line of the key reached the screen: %q", shown)
+		}
+	}
+}
+
+// The rules the stage kept: Backspace and Ctrl-U within a line, Ctrl-D, Ctrl-C,
+// a control byte after ESC [, a cancelled ctx; the terminal is restored each time.
+func TestReadHiddenPEMRules(t *testing.T) {
+	const begin, end = "-----BEGIN RSA PRIVATE KEY-----\r", "-----END RSA PRIVATE KEY-----\r"
+	for _, c := range []struct {
+		name, in, want string
+		cancelled      bool
+		errHas         string
+	}{
+		{name: "backspace and ctrl-u edit the current line", in: "-----BEGIN RSA PRIVATE KEYzz\x7f\x7f-----\rjunk\x15MIIEAAAA\r" + end, want: "-----BEGIN RSA PRIVATE KEY-----\nMIIEAAAA\n-----END RSA PRIVATE KEY-----\n"},
+		{name: "ctrl-d ends the input", in: begin + "MIIEAAAA\r\x04", errHas: "before the -----END line"},
+		{name: "ctrl-c cancels", in: begin + "MIIEAAAA\r\x03", cancelled: true},
+		{name: "ctrl-c after ESC [ still cancels", in: begin + "\x1b[\x03", cancelled: true},
+		{name: "enter after ESC still lands", in: begin + "MIIEAAAA\x1b\r" + end, want: "-----BEGIN RSA PRIVATE KEY-----\nMIIEAAAA\n-----END RSA PRIVATE KEY-----\n"},
+		{name: "not a pem", in: "just text\r", errHas: "-----BEGIN"},
+		{name: "too many lines", in: strings.ReplaceAll(longPEM(maxPEMLines+5), "\n", "\r"), errHas: "more than"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newTTY(t)
+			var prompt hiddenPromptBuf
+			done := startPEM(context.Background(), t, f, &prompt)
+			typeAt(t, f, c.in)
+			r := waitRead(t, done)
+			switch {
+			case c.cancelled:
+				if !errors.Is(r.err, errCancelled) || r.value != nil {
+					t.Fatalf("read = %q, %v", r.value, r.err)
+				}
+			case c.errHas != "":
+				if r.err == nil || !strings.Contains(r.err.Error(), c.errHas) || r.value != nil {
+					t.Fatalf("read = %q, %v", r.value, r.err)
+				}
+			case r.err != nil || string(r.value) != c.want:
+				t.Fatalf("read = %q, %v", r.value, r.err)
+			}
+			f.waitEcho(t, true)
+		})
+	}
+	t.Run("a cancelled ctx", func(t *testing.T) {
+		f := newTTY(t)
+		var prompt hiddenPromptBuf
+		ctx, cancel := context.WithCancel(context.Background())
+		done := startPEM(ctx, t, f, &prompt)
+		cancel()
+		if r := waitRead(t, done); !errors.Is(r.err, errCancelled) || r.value != nil {
+			t.Fatalf("read = %q, %v", r.value, r.err)
+		}
+		f.waitEcho(t, true)
+		f.abandoned = true
+	})
+}
+
+// An over-cap paste is read and discarded to its -----END line, so its tail is
+// not left in the tty queue for the shell to run once fugaro exits.
+func TestReadHiddenPEMCapSwallowsTheTail(t *testing.T) {
+	f := newTTY(t)
+	var prompt hiddenPromptBuf
+	done := startPEM(context.Background(), t, f, &prompt)
+	paste := "-----BEGIN RSA PRIVATE KEY-----\r" + strings.Repeat(strings.Repeat("A", 999)+"\r", (maxSecretBytes+3000)/1000) + "-----END RSA PRIVATE KEY-----\r"
+	wrote := make(chan struct{})
+	go func() {
+		defer close(wrote)
+		f.master.WriteString(paste)
+	}()
+	r := waitRead(t, done)
+	if r.err == nil || !strings.Contains(r.err.Error(), "64 KiB") || r.value != nil {
+		t.Fatalf("read = %q, %v", r.value, r.err)
+	}
+	select {
+	case <-wrote:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the tail of the paste was left unread")
+	}
+	f.waitEcho(t, true)
+	var p2 hiddenPromptBuf
+	done = startHidden(context.Background(), t, f, &p2)
+	typeAt(t, f, "ok\r")
+	if r := waitRead(t, done); string(r.value) != "ok" {
+		t.Fatalf("a later read saw %q, %v", r.value, r.err)
+	}
 }

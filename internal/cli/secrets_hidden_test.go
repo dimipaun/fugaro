@@ -70,7 +70,29 @@ func TestHiddenEngineCallers(t *testing.T) {
 			})
 		}
 	}
-	if want := []string{"readHiddenLine"}; !slices.Equal(got, want) {
+	if want := []string{"readHiddenPEM", "readHiddenLine"}; !slices.Equal(got, want) {
 		t.Fatalf("callers of readHiddenRaw = %v, want %v", got, want)
+	}
+}
+
+func TestLineCountRenderer(t *testing.T) {
+	const prompt = "Paste: " // 7 columns
+	g := func(w, h int) starGeom { return starGeom{w, h, prompt} }
+	for _, c := range []struct {
+		name          string
+		g             starGeom
+		before, after int
+		want          string
+	}{
+		{"no change", g(40, 24), 3, 3, ""},
+		{"the first line", g(40, 24), 0, 1, "1 line"},
+		{"9 to 10 erases and redraws only the count", g(40, 24), 9, 10, "\x1b[8G\x1b[K10 lines"},
+		{"a count that wrapped is erased by row", g(10, 24), 9, 10, "\x1b[1A\x1b[8G\x1b[J10 \r\nlines"},
+		{"a count ending in the last column ends the row", g(14, 24), 0, 2, "2 lines\r\n"},
+		{"unknown width starts a fresh line", g(0, 0), 9, 10, "\r\nPaste: 10 lines"},
+	} {
+		if got := string(lineCountRender(c.g, c.before, c.after)); got != c.want {
+			t.Errorf("%s: lineCountRender(%d, %d) = %q, want %q", c.name, c.before, c.after, got, c.want)
+		}
 	}
 }

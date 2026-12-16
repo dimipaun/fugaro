@@ -2297,7 +2297,7 @@ func readHiddenLine(ctx context.Context, f *os.File, prompt io.Writer, text stri
 	b, err := readHiddenRaw(ctx, f, prompt, text, func(before, after int) {
 		w, h, _ := term.GetSize(fd) // unknown size draws 0, which starRender answers with a fresh line
 		_, _ = prompt.Write(starRender(starGeom{w, h, text}, before, after))
-	})
+	}, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -1694,139 +1694,38 @@ func (s *secretsStage) Verify(ctx context.Context) error {
 }
 
 // readHiddenPEM reads a multi-line value (a PEM) pasted at the terminal
-// without echo: the terminal goes raw once for the whole paste, before the
-// prompt is shown (a line-by-line read would turn echo back on between lines
-// and show what has already arrived). It ends at the "-----END" line once
-// Enter is pressed. Ctrl-C cancels (with nothing stored) and Ctrl-D ends the
-// input with the error "the input ended before the -----END line"; both
-// store nothing and restore the terminal, as does a panic. Escape sequences
-// (arrow keys, the bracketed-paste markers a terminal may wrap a paste in,
-// SS3 keys such as ESC O P) are dropped. More than maxPEMLines lines is
-// refused. The result has "\n" line ends and one trailing newline, and
-// is validated like any value; the paste's first line must be a -----BEGIN
-// line. Errors never quote the value. As readHidden, a cancelled read leaves
-// its goroutine blocked, for a process that exits soon after.
+// without echo, through the shared raw engine (readHiddenRaw): only "N lines"
+// is drawn after the prompt. It ends at the "-----END" line once Enter is
+// pressed. Ctrl-C cancels and Ctrl-D ends the input with the error "the input
+// ended before the -----END line"; both store nothing and restore the
+// terminal. The paste's first line must be a -----BEGIN line, more than
+// maxPEMLines lines is refused, and an over-cap paste is read and discarded
+// up to its -----END line. The result has "\n" line ends and one trailing
+// newline, and is validated like any value. Errors never quote the value.
 func readHiddenPEM(ctx context.Context, f *os.File, prompt io.Writer, name string) ([]byte, error) {
+	text := fmt.Sprintf("Paste the private key for %s (input hidden), from its -----BEGIN line to its -----END line, then press Enter: ", name)
 	fd := int(f.Fd())
-	state, err := term.MakeRaw(fd)
+	b, err := readHiddenRaw(ctx, f, prompt, text, func(before, after int) {
+		w, h, _ := term.GetSize(fd)
+		_, _ = prompt.Write(lineCountRender(starGeom{w, h, text}, before, after))
+	}, &hiddenLines{
+		eof: userErr("the input ended before the -----END line"),
+		onLine: func(n int, line []byte) (bool, error) {
+			switch {
+			case n == 1 && !bytes.HasPrefix(line, []byte("-----BEGIN ")):
+				return false, userErr("the paste does not start with a -----BEGIN line")
+			case n > maxPEMLines:
+				return false, userErr("the paste has more than %d lines: nothing was stored; use fugaro creds set github-app-key < PATH-TO-THE-KEY-FILE", maxPEMLines)
+			}
+			return bytes.HasPrefix(line, []byte("-----END ")), nil
+		},
+	})
 	if err != nil {
-		return nil, userErr("reading the terminal's state: %v", err)
+		return nil, err
 	}
-	defer func() { _ = term.Restore(fd, state) }()
-	fmt.Fprintf(prompt, "Paste the private key for %s (input hidden), from its -----BEGIN line to its -----END line, then press Enter: ", name)
-	type result struct {
-		b   []byte
-		err error
+	if err := validateSecret(b, true); err != nil {
+		clear(b)
+		return nil, err
 	}
-	done := make(chan result, 1)
-	go func() {
-		var all, line []byte
-		buf := make([]byte, 4096)
-		fail := func(err error) {
-			clear(all)
-			clear(line)
-			clear(buf)
-			done <- result{nil, err}
-		}
-		defer func() {
-			if r := recover(); r != nil {
-				_ = term.Restore(fd, state)
-				fail(userErr("reading the value from the terminal failed"))
-			}
-		}()
-		esc := 0 // 1 after ESC, 2 inside a CSI sequence, 3 after ESC O (an SS3 key: one more byte)
-		lines := 0
-		for {
-			n, rerr := f.Read(buf)
-			for _, c := range buf[:n] {
-				switch {
-				case esc == 1:
-					switch c {
-					case '[':
-						esc = 2
-					case 'O':
-						esc = 3
-					default:
-						esc = 0
-					}
-					continue
-				case esc == 3:
-					esc = 0
-					continue
-				case esc == 2:
-					if c >= 0x40 && c <= 0x7e { // the sequence's final byte
-						esc = 0
-					}
-					continue
-				case c == 0x1b:
-					esc = 1
-					continue
-				case c == 3:
-					fail(errCancelled)
-					return
-				case c == 4 && len(line) == 0:
-					fail(userErr("the input ended before the -----END line"))
-					return
-				case c == '\r' || c == '\n':
-					if len(line) == 0 {
-						continue
-					}
-					if len(all) == 0 && !bytes.HasPrefix(line, []byte("-----BEGIN ")) {
-						fail(userErr("the paste does not start with a -----BEGIN line"))
-						return
-					}
-					if lines++; lines > maxPEMLines {
-						fail(userErr("the paste has more than %d lines: nothing was stored; use fugaro creds set github-app-key < PATH-TO-THE-KEY-FILE", maxPEMLines))
-						return
-					}
-					all = append(append(all, line...), '\n')
-					end := bytes.HasPrefix(line, []byte("-----END "))
-					clear(line)
-					line = line[:0]
-					if end {
-						clear(buf)
-						done <- result{all, nil}
-						return
-					}
-				case c == 0x7f || c == 8:
-					if len(line) > 0 {
-						line[len(line)-1] = 0
-						line = line[:len(line)-1]
-					}
-				case c >= 0x20 || c == '\t':
-					line = append(line, c)
-				}
-				if len(all)+len(line) > maxSecretBytes+3 {
-					fail(userErr("the value is over Secret Manager's 64 KiB limit"))
-					return
-				}
-			}
-			clear(buf[:n])
-			if rerr != nil {
-				fail(userErr("reading the value from the terminal: %v", rerr))
-				return
-			}
-		}
-	}()
-	finish := func() { _ = term.Restore(fd, state); fmt.Fprintln(prompt) }
-	select {
-	case r := <-done:
-		finish()
-		if ctx.Err() != nil {
-			clear(r.b)
-			return nil, errCancelled
-		}
-		if r.err == nil {
-			if r.err = validateSecret(r.b, true); r.err != nil {
-				clear(r.b)
-			}
-		}
-		if r.err != nil {
-			return nil, r.err
-		}
-		return r.b, nil
-	case <-ctx.Done():
-		finish()
-		return nil, errCancelled
-	}
+	return b, nil
 }
