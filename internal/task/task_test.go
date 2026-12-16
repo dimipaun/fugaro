@@ -2447,3 +2447,62 @@ func TestSchemaHasCLIVersion(t *testing.T) {
 		t.Errorf("cli_version pattern = %q, want the Go rule %q", rule.Pattern, releaseVersionRE.String())
 	}
 }
+
+const pinnedSHA = "0123456789abcdef0123456789abcdef01234567"
+
+func TestContextEntrySplit(t *testing.T) {
+	for _, tc := range []struct{ in, repo, sha string }{
+		{"acme/lib", "acme/lib", ""},
+		{"acme/lib@" + pinnedSHA, "acme/lib", pinnedSHA},
+		{"acme/lib@main", "acme/lib", "main"},
+	} {
+		if r, s := SplitContextEntry(tc.in); r != tc.repo || s != tc.sha {
+			t.Errorf("SplitContextEntry(%q) = %q, %q; want %q, %q", tc.in, r, s, tc.repo, tc.sha)
+		}
+	}
+}
+
+func TestContextEntryProblem(t *testing.T) {
+	for _, tc := range []struct {
+		entry string
+		ok    bool
+	}{
+		{"acme/lib", true},
+		{"acme/lib@" + pinnedSHA, true},
+		{"acme/lib@main", false},
+		{"acme/lib@", false},
+		{"acme/lib@" + pinnedSHA[:39], false},
+		{"acme/lib@" + pinnedSHA + "0", false},
+		{"acme/lib@" + strings.ToUpper(pinnedSHA), false},
+		{"acme/lib@" + pinnedSHA[:39] + "g", false},
+		{"acme/lib@" + pinnedSHA + "@" + pinnedSHA, false},
+		{"acme@" + pinnedSHA, false},
+		{"@" + pinnedSHA, false},
+	} {
+		if got := ContextEntryProblem(tc.entry); (got == "") != tc.ok {
+			t.Errorf("ContextEntryProblem(%q) = %q, want ok=%v", tc.entry, got, tc.ok)
+		}
+	}
+}
+
+func TestContextReposProblemRefusesRef(t *testing.T) {
+	if ContextReposProblem("acme/lib@"+pinnedSHA) == "" {
+		t.Fatal("ContextReposProblem accepted an @ entry: the service's claim check must stay names-only")
+	}
+}
+
+func TestValidateContextEntryRefs(t *testing.T) {
+	s := &Spec{Version: 1, RunID: "20261116-120000-abcd", Repo: "owner/repo-a", Ref: "main", Task: "do it"}
+	s.ContextRepos = []string{"acme/lib@" + pinnedSHA}
+	if err := s.Validate(); err != nil {
+		t.Fatalf("pinned entry refused: %v", err)
+	}
+	s.ContextRepos = []string{"acme/lib@main"}
+	if err := s.Validate(); err == nil {
+		t.Fatal("a branch ref was accepted")
+	}
+	s.ContextRepos = []string{"acme/lib", "acme/lib@" + pinnedSHA}
+	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "repeats") {
+		t.Fatalf("a bare and a pinned entry of one repository: %v, want repeats", err)
+	}
+}
