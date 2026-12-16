@@ -145,7 +145,8 @@ func patternPass(s string) string {
 		if !base64Key(body) {
 			return m
 		}
-		return m[:strings.Index(m, body)] + redacted
+		i := strings.Index(m, body)
+		return m[:i] + redacted + m[i+len(body):]
 	})
 }
 
@@ -741,6 +742,7 @@ var (
 		regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}`),                                          // Google API key
 		regexp.MustCompile(`\bya29\.[0-9A-Za-z_-]{20,}`),                                       // Google OAuth access token
 		regexp.MustCompile(`\bATBB[A-Za-z0-9_=.-]{20,}`),                                       // Bitbucket
+		regexp.MustCompile(`\bATCTT[A-Za-z0-9_=.-]{20,}`),                                      // Bitbucket repository, workspace and project access tokens
 		regexp.MustCompile(`\bATATT[A-Za-z0-9_=.-]{20,}`),                                      // Atlassian
 		regexp.MustCompile(`\bnpm_[A-Za-z0-9]{30,}`),                                           // npm
 		regexp.MustCompile(`\bhf_[A-Za-z0-9]{30,}`),                                            // Hugging Face
