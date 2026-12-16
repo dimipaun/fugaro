@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/procgroup"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/srctree"
 )
@@ -488,4 +489,45 @@ func SetSecretFileHook(t *testing.T, f func(value string, registered bool)) {
 func HoldClaimedIdentityNoSpec(custom string) error {
 	r := &run{d: Deps{Log: slog.New(slog.DiscardHandler)}}
 	return r.holdClaimedIdentity(custom)
+}
+
+// SetWarmRun replaces the process a cache entry's warm runs as for the rest of t.
+func SetWarmRun(t *testing.T, f func(context.Context, procgroup.Cmd) (int, error)) {
+	prev := warmRun
+	warmRun = f
+	t.Cleanup(func() { warmRun = prev })
+}
+
+// SetSlowSave makes every cache save for the rest of t wait d (or its context)
+// before running as usual.
+func SetSlowSave(t *testing.T, d time.Duration) {
+	prev := saveCache
+	saveCache = func(ctx context.Context, s *cache.Store, key string, roots []string) (bool, error) {
+		select {
+		case <-time.After(d):
+		case <-ctx.Done():
+		}
+		return prev(ctx, s, key, roots)
+	}
+	t.Cleanup(func() { saveCache = prev })
+}
+
+// SetRestoreCache replaces the exact-key cache restore for the rest of t.
+func SetRestoreCache(t *testing.T, f func(context.Context, *cache.Store, string, []string) (bool, error)) {
+	prev := restoreCache
+	restoreCache = f
+	t.Cleanup(func() { restoreCache = prev })
+}
+
+// CountSaveCalls makes every cache save for the rest of t increment the
+// returned counter before running as usual.
+func CountSaveCalls(t *testing.T) *int {
+	prev := saveCache
+	n := 0
+	saveCache = func(ctx context.Context, s *cache.Store, key string, roots []string) (bool, error) {
+		n++
+		return prev(ctx, s, key, roots)
+	}
+	t.Cleanup(func() { saveCache = prev })
+	return &n
 }
