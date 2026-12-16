@@ -7,7 +7,7 @@ Owner: the author of issue #5780 (`paulkore`), with its two comments. Reconciled
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | Issue #5780 and its comments, as received |
-| [reconciliation.md](reconciliation.md) | Findings F1–F11, decisions D4360–D4365 with the answers, resolutions R1–R7. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1–F15, decisions D4360–D4365 with the answers (D4364 and D4365 amended after review), resolutions R1–R7. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 4 tasks in three levels. Nothing is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 

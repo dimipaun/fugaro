@@ -29,6 +29,7 @@
     "prediction": true,
     "paths": [
      "internal/localcfg/localcfg.go",
+     "internal/localcfg/projectkeys.go",
      "internal/localcfg/exclude.go",
      "internal/localcfg/exclude_test.go",
      "docs/project-layer.md"
@@ -49,7 +50,10 @@
      "internal/creds/personcheck_bitbucket.go",
      "internal/creds/personcheck_test.go",
      "internal/credsvc/personcheck.go",
-     "internal/credsvc/personcheck_test.go"
+     "internal/credsvc/personcheck_test.go",
+     "SECURITY.md",
+     "website/content/security.md",
+     ".claude/rules/credentials-service.md"
     ]
    }
   },

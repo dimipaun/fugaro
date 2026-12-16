@@ -6,8 +6,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4360: `repos add` takes many
 - D4361 and D4362: `exclude_repos` per provider, with a Bitbucket project form
 - D4363: the exclude list applies to the listing only
-- D4364: Bitbucket is listed through the credentials service
-- D4365: a repository that is not admitted is skipped
+- D4364: Bitbucket is listed through the credentials service (amended after review: bulk enrolment is refused in an agent session)
+- D4365: a repository that is not admitted is skipped (amended after review: listed ones are reported as a count)
 
 ## Conventions
 
@@ -21,6 +21,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ## Global constraints and review focus
 
+- A bulk enrolment is refused in a coding agent's session before any listing or read (F12). T4 pins it.
+- The service never returns a repository `allow_repos` does not admit, and refuses a workspace no entry names (F13). T3 pins it.
 - A bulk enrolment never widens `allow_repos` (D4365). T4 pins it: a listed repository that is not admitted is skipped, and the node is unchanged.
 - An excluded repository is never read. T4 pins it: the fake Bitbucket records no `fugaro.yaml` read for an excluded repository.
 - An unknown project key in `exclude_repos` fails closed. T2 and T4 pin it.
@@ -48,13 +50,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### T3: the `bitbucket-repositories` person check, service and client
 - Acceptance:
   - First, settle U2 from the documentation: what does a project token see when it lists its workspace?
-  - `creds.PersonCheckBitbucketRepos = "bitbucket-repositories"`. The request carries the workspace, and the answer is `[]creds.BitbucketRepo{Name, ProjectKey, ProjectUUID}`. `(*ServicePersonCheck).BitbucketRepositories(ctx, workspace)` posts it and decodes it as `Repositories` does.
-  - `credsvc` answers the kind through `ListRepositoryProjects`. It uses the bundle's Bitbucket token that covers the workspace; when the bundle holds only project tokens, it lists with each of them and returns the union. Names are canonical `bitbucket/<ws>/<slug>`, and the list is sorted. A listing over the page cap is refused, never truncated.
-  - It is rate-limited like `bitbucket-tokens`, and refuses a workspace the bundle holds no token for, naming `fugaro creds set`. No token value is in an answer, a log line or an error.
-- Files: `internal/creds/personcheck.go`, `internal/creds/personcheck_bitbucket.go` (new), `internal/creds/personcheck_test.go`, `internal/credsvc/personcheck.go`, `internal/credsvc/personcheck_test.go`.
+  - `creds.PersonCheckBitbucketRepos = "bitbucket-repositories"`. The request carries the workspace. The answer is a new field, `bitbucket_projects`: a list of `{key, uuid, repositories}` plus `not_admitted` (a count). The existing `repositories` field keeps its meaning. `(*ServicePersonCheck).BitbucketRepositories(ctx, workspace)` posts it and decodes it as `Repositories` does. An answer of 2000 repositories stays under `personCheckMaxAnswer`.
+  - `credsvc` answers the kind through `ListRepositoryProjects`. It uses the bundle's Bitbucket token that covers the workspace; when the bundle holds only project tokens, it lists with each of them and returns the union. Names are canonical `bitbucket/<ws>/<slug>`, and the list is sorted. It returns only the names `projectpolicy.AdmitRepo` admits against the published `allow_repos`, counts the rest, and refuses a workspace that no entry names (F13). A listing over the page cap is refused, never truncated.
+  - It has its own counter, six answers per hour per instance, separate from the token probes. It refuses a workspace the bundle holds no token for, naming `fugaro creds set`, and is refused by a workspace service (R10) and for run, build, review, verifier and orchestrator callers. No token value is in an answer, a log line or an error, and the audit line names the credential used.
+  - `SECURITY.md` and the check route's sentence in `.claude/rules/credentials-service.md` say the route also lists a workspace's admitted repositories. `website/content/security.md` is regenerated with `go run ./internal/clidoc`.
+- Files: `internal/creds/personcheck.go`, `internal/creds/personcheck_bitbucket.go` (new), `internal/creds/personcheck_test.go`, `internal/credsvc/personcheck.go`, `internal/credsvc/personcheck_test.go`, `SECURITY.md`, `website/content/security.md`, `.claude/rules/credentials-service.md`. That is over five files, but the security text must change in the same pull request as the route.
 - Interfaces: consumes T1, and produces the client method that T4 consumes.
-- Tests: `TestPersonCheckListsABitbucketWorkspace`, `TestPersonCheckBitbucketListUnionsProjectTokens`, `TestPersonCheckBitbucketListNeverCarriesTheToken`, `TestPersonCheckBitbucketRepositoriesDecodesTheAnswer`.
-- Command: `go test ./internal/creds/ ./internal/credsvc/ -run 'TestPersonCheck.*Bitbucket' -count=1`
+- Tests: `TestPersonCheckListsABitbucketWorkspace`, `TestPersonCheckBitbucketListReturnsOnlyAdmitted`, `TestPersonCheckBitbucketListRefusesAnUnnamedWorkspace`, `TestPersonCheckBitbucketListUnionsProjectTokens`, `TestPersonCheckBitbucketListNeverCarriesTheToken`, `TestPersonCheckBitbucketListHasItsOwnRate`, `TestPersonCheckBitbucketListRefusesOtherCallerClasses`, `TestPersonCheckBitbucketRepositoriesDecodesTwoThousand`.
+- Command: `go test ./internal/creds/ ./internal/credsvc/ -run 'TestPersonCheck.*Bitbucket' -count=1 && go test ./internal/clidoc/ ./internal/cli/ -run 'Docs|Security' -count=1`
 - Red step: `TestPersonCheckListsABitbucketWorkspace` fails with "it answers github-app and bitbucket-tokens".
 - Depends on: T1 (it calls the function; T1 is smaller than a contract for it).
 - Commit: `feat(credsvc): list a Bitbucket workspace with the installation's token`
@@ -69,10 +72,11 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `localcfg.Excluded(canonical, projectKey, projectUUID) (entry string, ok bool)` matches the pattern form with `projectpolicy.MatchRepo`, and the project form by recorded UUID first and then by key (R6).
   - `localcfg.UnresolvedExclusions(listed)` names each project-form entry whose key matches no listed project and that has no recorded UUID.
   - `docs/project-layer.md` documents both keys in one short paragraph.
-- Files: `internal/localcfg/localcfg.go`, `internal/localcfg/exclude.go` (new), `internal/localcfg/exclude_test.go` (new), `docs/project-layer.md`.
+  - Both keys are `ClassProject` rows in `localcfg.ProjectKeys`, so they are published (F14).
+- Files: `internal/localcfg/localcfg.go`, `internal/localcfg/projectkeys.go`, `internal/localcfg/exclude.go` (new), `internal/localcfg/exclude_test.go` (new), `docs/project-layer.md`.
 - Interfaces: produces `Excluded` and `UnresolvedExclusions`, which T4 consumes.
-- Tests: `TestExcludedMatchesAPattern`, `TestExcludedMatchesARenamedProjectByUUID`, `TestExcludeProjectFormIsBitbucketOnly`, `TestUnresolvedExclusionsNamesAnUnknownKey`.
-- Command: `go test ./internal/localcfg/ -run 'TestExclu|TestUnresolvedExclusions' -count=1 && go test ./internal/cli/ -run Docs -count=1`
+- Tests: `TestEveryConfigKeyIsClassified`, `TestExcludedMatchesAPattern`, `TestExcludedMatchesARenamedProjectByUUID`, `TestExcludeProjectFormIsBitbucketOnly`, `TestUnresolvedExclusionsNamesAnUnknownKey`.
+- Command: `go test ./internal/localcfg/ -run 'TestExclu|TestUnresolvedExclusions|TestEveryConfigKeyIsClassified' -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: the tests fail to compile before `Excluded` exists.
 - Depends on: none.
 - Commit: `feat(localcfg): exclude_repos keeps repositories out of a bulk enrolment`
@@ -82,17 +86,20 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### T4: `repos add` takes several names and patterns
 - Acceptance:
-  - `repos add <repo|pattern>...` takes `cobra.MinimumNArgs(1)` (R1). One exact name runs today's path unchanged. `--allow-list-only` still takes exactly one argument, and `*` is still refused.
-  - Patterns are listed: GitHub through `syncAppRepos`'s check, Bitbucket through T3's client (R4). An older service's refusal is printed with `fugaro update` as the fix.
+  - `repos add <repo|pattern>...` takes `cobra.MinimumNArgs(1)` (R1). One exact name runs today's path unchanged. A bulk enrolment is refused in a coding agent's session before any listing or read (F12). `--allow-list-only` still takes exactly one argument, and `*` is still refused.
+  - Patterns are listed: GitHub with `ServicePersonCheck.Repositories(ctx, appID)`, the App ID from `projectGitHubAppID`; Bitbucket through T3's client (R4). An older service's refusal, as an unknown kind or a malformed body (F15), is printed with `fugaro update` as the fix.
+  - Exclusions apply to listed repositories only. An exactly named repository is enrolled even when an exclusion covers it (R1).
   - Exclusions are applied before any read (R6). An unresolved project-form entry refuses the command before anything is read. A newly resolved UUID is written in the same local write as the batch.
   - The remaining repositories are read in one `repofiles.Read` walk (R5). Each one gets one `initflow.RepoLine` (R2), and excluded repositories get one summary line.
   - One plan, one confirmation, one local write and one stage run cover the whole batch (R3). The allow-list node is unchanged.
-  - The help text, `website/content/cli-reference.md` and `plugin/skills/working/reference/repos.md` show the new usage.
+  - The help text and `plugin/skills/working/reference/repos.md` show the new usage, and `website/content/cli-reference.md` is regenerated with `go run ./ee/clidoc`.
 - Files: `internal/cli/project_enroll.go`, `internal/cli/project_enroll_converge.go`, `internal/cli/project_enroll_bulk.go` (new), `internal/cli/project_enroll_bulk_test.go` (new, the end-to-end test included), `website/content/cli-reference.md`, `plugin/skills/working/reference/repos.md`.
 - Interfaces: consumes T3's client and T2's functions.
 - Tests:
   - `TestReposAddBulkEnrolsEveryAdmittedRepositoryOnce`
+  - `TestReposAddBulkRefusedInAnAgentSession`
   - `TestReposAddBulkSkipsNotAdmittedAndLeavesTheNode`
+  - `TestReposAddBulkOlderServiceNamesUpdate`
   - `TestReposAddBulkSkipsNoFugaroYAMLWithoutAStarter`
   - `TestReposAddBulkSkipsOwnRoot`
   - `TestReposAddBulkNeverReadsAnExcludedRepository`
@@ -100,8 +107,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - `TestReposAddBulkRunsTheStagesOnce`
   - `TestReposAddBulkBitbucketEndToEnd`: against the in-process `credsvc` handler and an `httptest` Bitbucket with an `ARCHIVE` project in `exclude_repos`, it enrols the admitted repositories, reads nothing in `ARCHIVE` and records its UUID
   - the existing `TestReposAdd`
-  - `TestCliReference`
-- Command: `go test ./internal/cli/ -run 'TestReposAdd|TestCliReference' -count=1 && go test ./plugin/... -count=1`
+  - `TestCliReference`, and `ee/clidoc`'s `TestCliReferenceIsCurrent`
+- Command: `go run ./ee/clidoc && go test ./internal/cli/ -run 'TestReposAdd|TestCliReference' -count=1 && go test ./ee/clidoc/ ./plugin/... -count=1`
 - Red step: `TestReposAddBulkEnrolsEveryAdmittedRepositoryOnce` fails with cobra's "accepts 1 arg(s), received 3".
 - Depends on: T3 (the client), T2 (its two functions).
 - Commit: `feat(repos): add enrols several repositories or a pattern at once`
@@ -121,15 +128,15 @@ Critical path: T1 → T3 → T4. The order is sequential because each step calls
 
 - **T3 on T1:** T3 calls the listing function. T1 is two files, smaller than any contract.
 - **T4 on T2:** T4 calls two small functions, again smaller than a contract.
-- **T4 on T3: kept after a trial break.** A first draft put a contract C1 (the check's wire shape and client) and an integration task between them. `fugaro plan graph` read that break as no gain: 3 tasks and weight 5 on the path, against 2 tasks and weight 5 without it. So it was undone, and T4 carries the end-to-end test itself.
+- **T4 on T3: kept after a trial break.** A first draft put a contract C1 (the check's wire shape and client) and an integration task between them. `fugaro plan graph` read that trial graph as no gain: its critical path went from 2 tasks of weight 5 to 3 tasks of weight 5. So it was undone, and T4 carries the end-to-end test itself.
 
 ### Shared files
 
 | File | Writer |
 | --- | --- |
 | `internal/gitprov/bitbucket/list.go`, `list_test.go` | T1 |
-| `internal/localcfg/localcfg.go`, `exclude.go`, `exclude_test.go`, `docs/project-layer.md` | T2 |
-| `internal/creds/personcheck*.go`, `internal/credsvc/personcheck.go`, `personcheck_test.go` | T3 |
+| `internal/localcfg/localcfg.go`, `projectkeys.go`, `exclude.go`, `exclude_test.go`, `docs/project-layer.md` | T2 |
+| `internal/creds/personcheck*.go`, `internal/credsvc/personcheck.go`, `personcheck_test.go`, `SECURITY.md`, `website/content/security.md`, `.claude/rules/credentials-service.md` | T3 |
 | `internal/cli/project_enroll*.go`, `website/content/cli-reference.md`, `plugin/skills/working/reference/repos.md` | T4 |
 
 No level holds two writers of one file.
