@@ -242,3 +242,58 @@ func TestBitbucketListNamesARepositoryWithoutFullName(t *testing.T) {
 		t.Errorf("ListRepositories = %v, want %v", got, want)
 	}
 }
+
+// A listing page carries each repository's project (project.key and
+// project.uuid, per Bitbucket's repository object); the read returns them with
+// the name, sorted by name and deduplicated across pages.
+//
+// Mutation (verified, run and restored): swap key and uuid in the result, or
+// drop the sort — this test fails.
+func TestListRepositoryProjectsReadsTheProject(t *testing.T) {
+	var calls int
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("Authorization") != "Bearer token-abcdef" {
+			t.Errorf("Authorization = %q, want the bearer token", r.Header.Get("Authorization"))
+		}
+		if r.URL.Query().Get("page") == "2" {
+			fmt.Fprint(w, `{"values":[{"full_name":"acme/app","project":{"key":"B","uuid":"{u-b}"}},{"full_name":"acme/web","project":{"key":"A","uuid":"{u-a}"}}]}`)
+			return
+		}
+		fmt.Fprintf(w, `{"values":[{"full_name":"acme/zeta","project":{"key":"A","uuid":"{u-a}"}},{"full_name":"acme/app","project":{"key":"B","uuid":"{u-b}"}}],"next":%q}`,
+			srv.URL+"/2.0/repositories/acme?page=2")
+	}))
+	t.Cleanup(srv.Close)
+	got, err := ListRepositoryProjects(context.Background(), ListOptions{Workspace: "acme", Token: "token-abcdef", BaseURL: srv.URL + "/2.0", HTTP: srv.Client()})
+	if err != nil {
+		t.Fatalf("ListRepositoryProjects: %v", err)
+	}
+	want := []RepositoryProject{
+		{Name: "acme/app", ProjectKey: "B", ProjectUUID: "{u-b}"},
+		{Name: "acme/web", ProjectKey: "A", ProjectUUID: "{u-a}"},
+		{Name: "acme/zeta", ProjectKey: "A", ProjectUUID: "{u-a}"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("ListRepositoryProjects = %+v, want %+v", got, want)
+	}
+	if calls != 2 {
+		t.Errorf("made %d calls, want 2 (both pages)", calls)
+	}
+}
+
+// A listing that never ends is refused, never truncated, as with the names read.
+//
+// Mutation (verified, run and restored): drop the page cap: the loop never ends, since next
+// points back at itself, and the test times out.
+func TestListRepositoryProjectsRefusesPastThePageCap(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"values":[{"full_name":"acme/app","project":{"key":"A","uuid":"{u}"}}],"next":%q}`, srv.URL+"/2.0/repositories/acme?page=1")
+	}))
+	t.Cleanup(srv.Close)
+	_, err := ListRepositoryProjects(context.Background(), ListOptions{Workspace: "acme", Token: "token-abcdef", BaseURL: srv.URL + "/2.0", HTTP: srv.Client()})
+	if err == nil || !strings.Contains(err.Error(), "more than 20 pages") {
+		t.Fatalf("err = %v, want the refusal of a listing past its page bound", err)
+	}
+}
