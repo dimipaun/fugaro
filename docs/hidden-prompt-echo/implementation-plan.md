@@ -12,7 +12,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ## Conventions
 
 - `CLAUDE.md` and `.claude/rules/tests.md` apply. Hermetic tests only: the pty fixture (`newTTY`, `startRead` in `internal/cli/secrets_pty_test.go`, build tag `darwin || linux`), no network.
-- `internal/cli` is opted in to test labels (`docs/test-labels/map.json`): a new test file carries its `//fugaro:labels` line.
+- `internal/cli` is opted in to test labels (`docs/test-labels/map.json`): a new test file carries its `//fugaro:labels` line. The engine lives in `secrets_hidden.go` so the `secrets` glob (`internal/cli/secrets*.go`) covers it; its test is labelled `secrets initsecrets`.
 - No secret-shaped literal in a test: reuse `tokenValue` / `credsValue` as the existing pty tests do.
 - The no-prompt policy is unchanged (F7): the read still fails at once off a terminal, and the lint's sanctioned list names the engine with D1540's reason.
 - Comments explain why. Messages stay under about 140 characters.
@@ -27,26 +27,29 @@ Builds `spec.md` as amended by `reconciliation.md`.
 | A star is erased correctly at a wrap (F5) | T1 (the bytes, against a fixed width), Check 1310 (a real screen) |
 | Backspace counts runes, not bytes (F4) | T1 (a multi-byte rune test) |
 | Output while raw ends lines with `\r\n` or writes none (F3) | T1, T2 |
+| Nothing is written after the engine returns; the reading goroutine only reads (F12) | T1 (`-race` on the cancel test) |
+| Every buffer holding value bytes is cleared on every exit, bytes after Enter included | T1, T2 |
+| Only the two hidden prompts call the engine (F13) | T1, T2 |
 
 ## Slice 1: feedback as input arrives
 
 ### T1: the shared raw-line engine, with stars on the one-line prompt
-- Acceptance: `readHiddenLine` reads through a new shared engine (`internal/cli/hiddenread.go`) in raw mode. For each rune it draws one `*`. Backspace erases the last rune's star, using cursor moves when the star sits on the row above (D4344). Ctrl-U erases every star and clears the value. Enter ends the read: the value excludes the `\r`/`\n`, the line is restored, and `received N characters` follows (D4343). Ctrl-C (byte 3) and ctx cancel restore the terminal and return `errCancelled` with nothing kept. Ctrl-D on an empty value returns the end-of-input error of today (F11). Escape sequences, including bracketed-paste markers, are dropped. The read stops at `maxSecretBytes+3` (F10). `noprompt_lint_test.go` sanctions the engine by name in place of `readHiddenLine`, with D1540's reason, and its read-path comment is updated (F7). `readHiddenPEM` is untouched.
-- Files: `internal/cli/hiddenread.go` (new), `internal/cli/hiddenread_test.go` (new), `internal/cli/secrets.go`, `internal/cli/secrets_pty_test.go`, `internal/cli/noprompt_lint_test.go`.
-- Interfaces: produces the engine, a function over `(ctx, *os.File, prompt io.Writer, text string)` that takes a per-change callback drawing the feedback, plus the star renderer, a pure function of (terminal width, prompt column, stars before and after) to the bytes to write. T2 consumes the engine.
-- Tests: `TestStarRendererWrap` (pure: stars across a wrap at width 20, erase back over the row, Ctrl-U from two rows), `TestReadSecretHiddenPromptStars` (pty: N stars for N runes, a multi-byte rune is one star and one Backspace), `TestReadSecretHiddenPromptCtrlC` (pty: byte 3 cancels, terminal restored, nothing echoed), plus the existing `TestReadSecretHiddenPrompt`, `TestReadSecretHiddenPromptCancelled`, `TestReadSecretHiddenPromptRefusesMultiline`, `TestCredsSetPromptIsNeverDrawnOver` and the no-prompt lint (`TestLint*`, `TestNoDecisionReadOutsideTheTwoHelpers`).
-- Command: `go test ./internal/cli/ -run 'TestStarRenderer|TestReadSecretHiddenPrompt|TestCredsSetPromptIsNeverDrawnOver|TestLint|TestNoDecisionRead' -count=1`
+- Acceptance: `readHiddenLine` reads through a new shared engine (`internal/cli/secrets_hidden.go`) in raw mode. For each rune it draws one `*`. Backspace erases the last rune's star by absolute column (`ESC[<n>G`, `ESC[K`), moving up a row (`ESC[A`) when the star sits on the row above, and never by `\b` (D4344, F5). Ctrl-U erases every star and clears the value. Where a star cannot be reached (the width is unknown, or it scrolled off the top), the erase writes `\r\n`, the prompt and the remaining stars afresh (F5). Enter ends the read: the value excludes the `\r`/`\n`, the line is restored, and `received N characters` follows (D4343). Ctrl-C (byte 3) and ctx cancel restore the terminal and return `errCancelled` with nothing kept, and byte 3 ends the command as SIGINT did (F2). Ctrl-D on an empty value returns the end-of-input error of today; on a non-empty value it is ignored (F11). The reading goroutine only reads chunks and sends them on a channel: decoding, the held value and all drawing happen on the caller's goroutine, and nothing is written after the engine returns (F12). A test asserts the engine's only caller is `readHiddenLine` (F13). Escape sequences, including bracketed-paste markers, are dropped. The read stops at `maxSecretBytes+3`, with a message that names no store (F10). `noprompt_lint_test.go` sanctions the engine by name in place of `readHiddenLine`, with D1540's reason, and its read-path comment is updated (F7). `readHiddenPEM` is untouched.
+- Files: `internal/cli/secrets_hidden.go` (new), `internal/cli/secrets_hidden_test.go` (new), `internal/cli/secrets.go`, `internal/cli/secrets_pty_test.go`, `internal/cli/noprompt_lint_test.go`.
+- Interfaces: produces the engine, a function over `(ctx, *os.File, prompt io.Writer, text string)` that takes a per-change callback drawing the feedback (called on the caller's goroutine), plus the star renderer, a pure function of (terminal width, prompt column, stars before and after) to the bytes to write. T2 consumes the engine.
+- Tests: `TestStarRendererWrap` (pure: stars across a wrap at width 20, a star exactly at the last column, erase back over the row, Ctrl-U from two rows, width 0 and a star above the top falling back to a fresh line), `TestReadSecretHiddenPromptStars` (pty: N stars for N runes, a multi-byte rune is one star and one Backspace; everything after the prompt text is `*` or one of the renderer's sequences, checked as an allow-list, not by searching for the value), `TestReadSecretHiddenPromptCtrlC` (pty: byte 3 cancels, terminal restored, nothing echoed, `creds set` exits 1 with `cancelled; nothing was stored`), `TestHiddenEngineCallers` (the engine's callers), plus the existing `TestReadSecretHiddenPrompt`, `TestReadSecretHiddenPromptCancelled`, `TestReadSecretHiddenPromptRefusesMultiline`, `TestCredsSetPromptIsNeverDrawnOver` (unchanged), the other pty tests that read through the one-line prompt (`TestCredsSetReadsHiddenPrompt`, `TestKeyValueAtTheHiddenPromptIsNotEchoed`, `TestAccountsAddClaude*`, `TestSecretNeverInErrors`, `TestJSONNeverPrompts*`, `TestUpdateAsksValuesOnlyUnderAsk`, `TestInitSecretsNeverReadsStdinForProjectCoveredName`) and the no-prompt lint (`TestLint*`, `TestNoDecisionReadOutsideTheTwoHelpers`).
+- Command: `go test -race ./internal/cli/ -run 'TestStarRenderer|TestHiddenEngine|TestReadSecretHiddenPrompt|TestCredsSet|TestKeyValueAtTheHiddenPrompt|TestAccountsAddClaude|TestSecret|TestJSONNeverPrompts|TestUpdateAsksValues|TestInitSecretsNeverReads|TestLint|TestNoDecisionRead' -count=1`
 - Red step: `TestReadSecretHiddenPromptStars` fails first: today the screen shows no `*` before Enter.
 - Depends on: none.
 - Commit: `secrets prompt: draw a * per character as input arrives (#5500)`
 - Reviewer tier: opus, with an independent review. It replaces the hidden read of every secret value, and `noprompt_lint_test.go`'s sanctioned list.
 
 ### T2: the PEM prompt on the shared engine, with a line count
-- Acceptance: `readHiddenPEM` reads through T1's engine instead of its own loop, and keeps every rule it has today: the `-----BEGIN` first line, the end at the `-----END` line, `maxPEMLines`, Ctrl-D's message, and the 64 KiB cap. As lines arrive it shows `N lines` after the prompt, redrawn in place by erasing only the count's width, never wrapping (D4341, F6). Backspace and Ctrl-U work within the current line, as D4342 says. `noprompt_lint_test.go` drops the `readHiddenPEM` entry, because the engine's entry covers it.
-- Files: `internal/cli/initsecrets.go`, `internal/cli/hiddenread.go`, `internal/cli/hiddenread_test.go`, `internal/cli/initsecrets_pty_test.go`, `internal/cli/noprompt_lint_test.go`.
-- Interfaces: consumes T1's engine and callback.
+- Acceptance: `readHiddenPEM` reads through T1's engine instead of its own loop, and keeps every rule it has today: the `-----BEGIN` first line, the end at the `-----END` line, `maxPEMLines`, Ctrl-D's message, and the 64 KiB cap. As lines arrive it shows `N lines` after the prompt, redrawn in place by absolute column as T1's stars are, so a count that wraps is still erased (D4341, F6). T2 extends T1's engine with the per-line hook it needs (the BEGIN and END rules, `maxPEMLines`, Enter continuing the read), which it may: it owns `secrets_hidden.go` at level 2. Backspace and Ctrl-U work within the current line, as D4342 says. `noprompt_lint_test.go` drops the `readHiddenPEM` entry, because the engine's entry covers it, and rewrites its comment that calls `readHiddenPEM` the fourth read. `TestHiddenEngineCallers` adds `readHiddenPEM`.
+- Files: `internal/cli/initsecrets.go`, `internal/cli/secrets_hidden.go`, `internal/cli/secrets_hidden_test.go`, `internal/cli/initsecrets_pty_test.go`, `internal/cli/noprompt_lint_test.go`.
+- Interfaces: consumes T1's engine and callback, and adds the per-line hook.
 - Tests: `TestLineCountRenderer` (pure: 9 → 10 lines erases and redraws only the count), `TestReadHiddenPEMShowsLineCount` (pty: a 28-line dummy PEM shows `28 lines` and no line of it), the existing `TestMultilinePEMAccepted`, `TestPEMPasteRefusedOrCancelled` and `TestSecretPromptHidden` (pty: the BEGIN and END rules, `maxPEMLines`, Ctrl-D, Ctrl-C; the terminal restored each time), extended where a rule has no case yet.
-- Command: `go test ./internal/cli/ -run 'TestLineCountRenderer|TestReadHiddenPEM|TestMultilinePEM|TestPEMPaste|TestSecretPromptHidden|TestLint|TestNoDecisionRead|TestInitSecrets' -count=1`
+- Command: `go test -race ./internal/cli/ -run 'TestLineCountRenderer|TestReadHiddenPEM|TestMultilinePEM|TestPEMPaste|TestSecretPromptHidden|TestSecretsStage|TestStarRenderer|TestHiddenEngine|TestReadSecretHiddenPrompt|TestCredsSet|TestKeyValueAtTheHiddenPrompt|TestAccountsAddClaude|TestSecret|TestJSONNeverPrompts|TestUpdateAsksValues|TestInitSecretsNeverReads|TestLint|TestNoDecisionRead' -count=1` (T1's one-line tests too: T2 changes the shared engine)
 - Red step: `TestReadHiddenPEMShowsLineCount` fails first: today the PEM prompt shows nothing.
 - Depends on: T1. Its behaviour, not only its interface: T2's pty tests read through the real engine, and a stub of it would not read at all.
 - Commit: `secrets prompt: count the PEM's lines as they arrive (#5500)`
@@ -54,12 +57,13 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ### T3: Check 1310, the prompts on real terminals
 - Acceptance: `docs/gcp-live-checklist.md` gains Check 1310, marked owner-run and not run. On a **sandbox installation, never `belong`**, in Terminal.app, iTerm2 and one Linux terminal, the owner:
-  1. Runs `fugaro secrets set` on a dummy name and pastes a 150-character dummy (not a credential).
+  1. Runs `fugaro secrets set` on a dummy name and pastes a 150-character dummy (not a credential), in a window narrow enough that the stars wrap at least twice.
   2. Checks that the stars wrap, that Backspace across the wrap leaves no stray star, that Ctrl-U clears every row, and that a double paste shows twice the stars.
   3. Presses Enter, then checks that `received 150 characters` follows and the scrollback holds no value.
   4. Presses Ctrl-C at a fresh prompt, then checks that the terminal echoes again and nothing was stored.
-  5. Pastes a dummy PEM through `fugaro update`'s secrets stage, or `secrets set github-app-key` on the sandbox, and checks that the line count rises with the paste.
-  6. Deletes the dummy secret.
+  5. On a **throwaway installation that has no App key yet**, runs `fugaro update --ask`, pastes a dummy PEM without its `-----END` line at the App key's prompt, checks that the line count rises with the paste, then presses Ctrl-C: nothing is stored. (`secrets set github-app-key` refuses a terminal; the stage is the only way to this prompt.)
+  6. Deletes the dummy secret from step 3.
+  7. Resizes the window while the prompt is open, and records what the stars do (an accepted limit, F5).
   It also records U2: whether a paste over 1024 bytes was cut on macOS before this change.
 - Files: `docs/gcp-live-checklist.md`.
 - Tests: `go test ./internal/cli/ -run Docs -count=1` (the checklist's pinned counts).
@@ -68,7 +72,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Depends on: none. It is written from the reconciliation; the owner runs it after T1 and T2 are released.
 - Commit: `docs(gcp-live-checklist): Check 1310, hidden prompt feedback on real terminals (#5500)`
 - Reviewer tier: standard.
-- Owner-run: Check 1310 itself. No agent runs any step of it.
+- Owner-run: Check 1310 itself. It is not a script: what it checks is what a screen draws, which only a person sees (C2 in the PR's open items). No agent runs any step of it.
 
 ## Parallel execution
 
@@ -89,8 +93,8 @@ Shared files, by level:
 
 | File | Level 1 | Level 2 |
 | --- | --- | --- |
-| `internal/cli/hiddenread.go` | T1 | T2 |
-| `internal/cli/hiddenread_test.go` | T1 | T2 |
+| `internal/cli/secrets_hidden.go` | T1 | T2 |
+| `internal/cli/secrets_hidden_test.go` | T1 | T2 |
 | `internal/cli/noprompt_lint_test.go` | T1 | T2 |
 | `internal/cli/secrets.go` | T1 | |
 | `internal/cli/secrets_pty_test.go` | T1 | |
@@ -100,7 +104,7 @@ Shared files, by level:
 
 No level has two writers of one file.
 
-Contract changes anticipated: none.
+Contract changes anticipated: none outside the plan. T2 extending the engine with its per-line hook is planned work, not a contract change, because no contract task exists and T2 owns the file at level 2.
 
 ## Checks the plan takes
 

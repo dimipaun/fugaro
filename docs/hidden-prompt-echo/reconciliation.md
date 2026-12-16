@@ -1,6 +1,6 @@
 # Hidden prompt echo: reconciliation
 
-Checked against `main` at e9c68b44ed on 2026-12-16. Where this document and [spec.md](spec.md) disagree, this one wins.
+Checked against `main` at 0d4d58694e on 2026-12-16. Where this document and [spec.md](spec.md) disagree, this one wins.
 
 ## Assumptions
 
@@ -22,15 +22,15 @@ A4. The CLI ships for darwin and linux only (`.goreleaser.yaml` `goos: [darwin, 
 
 **F1 (Exists).** The raw reader the issue asks for exists as `readHiddenPEM`'s loop. The new one-line reader takes that loop out into one shared function both prompts call, rather than writing a second. *Design:* one engine, two callers; the PEM prompt changes too (D4341).
 
-**F2 (Wrong).** The issue implies `term.ReadPassword` reads raw. It doesn't: on unix it turns ECHO off and leaves ICANON and ISIG on, so today the kernel does the line editing (Backspace, Ctrl-U, Ctrl-W) and turns Ctrl-C into SIGINT, which cancels ctx through main's `signalContext`. In raw mode none of that happens. The reader has to handle Ctrl-C itself (byte 3, as `readHiddenPEM` does), and line editing is now its job (D4342). Ctrl-Z and Ctrl-\ become inert, which is fine for a paste prompt. *Design:* the ctx path stays for SIGTERM. `TestReadSecretHiddenPromptCancelled` still cancels through ctx and needs a sibling test that sends byte 3.
+**F2 (Wrong).** The issue implies `term.ReadPassword` reads raw. It doesn't: on unix it turns ECHO off and leaves ICANON and ISIG on, so today the kernel does the line editing (Backspace, Ctrl-U, Ctrl-W) and turns Ctrl-C into SIGINT, which cancels ctx through main's `signalContext`. In raw mode none of that happens. The reader has to handle Ctrl-C itself (byte 3, as `readHiddenPEM` does), and line editing is now its job (D4342). Ctrl-Z and Ctrl-\ become inert, which is fine for a paste prompt. *Design:* the ctx path stays for SIGTERM. `TestReadSecretHiddenPromptCancelled` still cancels through ctx and needs a sibling test that sends byte 3. Byte 3 does not cancel ctx the way SIGINT does (`cmd/fugaro/main.go`'s `signalContext`), so T1 pins that it still ends the command with `errCancelled`, as SIGINT did, rather than as one failed stage.
 
 **F3 (Gap).** Raw mode also turns OPOST off, so `\n` written while raw does not return the cursor to column 1. The engine writes its markers while raw and its closing newline only after `term.Restore`, as `readHiddenPEM`'s `finish` does.
 
 **F4 (Gap).** Backspace in `readHiddenPEM` drops one byte. Under "count runes" (spec) it has to drop the whole last UTF-8 rune and erase one marker. Ctrl-U (D4342) drops everything and erases every marker.
 
-**F5 (Gap).** With one `*` per character (D4340), a token longer than the room after the prompt wraps (an OAuth token is 100+ characters; the prompt itself is about 60). `\b \b` does not move back over a wrapped row, and terminals defer the wrap at the last column ("pending wrap"), so the cursor's position after a star at the last column depends on the terminal. The answer (D4344) tracks the column from `term.GetSize` and erases by absolute moves (`ESC[A`, `ESC[<n>G`), never by `\b` across a row. A pty has no screen, so the CI tests check the bytes written. Whether a real terminal draws them right is Check 1310 (U1).
+**F5 (Gap).** With one `*` per character (D4340), a token longer than the room after the prompt wraps (an OAuth token is 100+ characters; the prompt itself is about 60). `\b \b` does not move back over a wrapped row, and terminals defer the wrap at the last column ("pending wrap"), so the cursor's position after a star at the last column depends on the terminal. The answer (D4344) tracks the column from `term.GetSize` and always erases by absolute moves (`ESC[A`, `ESC[<n>G`, `ESC[K`), never by `\b`: after a star at the last column many terminals move `\b` to the column before it, so even within one row `\b \b` erases the wrong star (amended after review, round 1). `ESC[A` stops at the top of the screen: where a star cannot be reached (a value whose stars scrolled off the top, `term.GetSize` failing or answering 0, a dumb terminal), the erase writes `\r\n`, the prompt and the remaining stars afresh. A resize while the prompt is open is an accepted limit that Check 1310 records. A pty has no screen, so the CI tests check the bytes written. Whether a real terminal draws them right is Check 1310 (U1).
 
-**F6 (Gap).** The PEM prompt's feedback (D4341) is a line count. A per-character count fills the screen, and stars would too (D4341 follow-up). It is redrawn in place by erasing the count's own width; it never wraps.
+**F6 (Gap).** The PEM prompt's feedback (D4341) is a line count: about 1,700 stars would fill the screen (D4341 follow-up). It is redrawn in place by the same absolute moves as the stars, because the PEM prompt is 122 characters with `github-app-key` and the count can wrap at some widths (amended after review, round 1).
 
 **F7 (Rule).** `internal/cli/noprompt_lint_test.go` flags every one-argument `.Read` call and `term.ReadPassword`, except in the sanctioned functions it lists by name (`secrets.go:readHiddenLine`, `initsecrets.go:readHiddenPEM`). Moving the loop into a shared function moves the `f.Read` into a function the list doesn't name, and the lint fails. *Design:* the shared engine's name replaces both entries, with the reason D1540 gives (value entry is how a value is entered, not a confirmation). The lint's own comment, which describes the read path readValue → readHidden → readHiddenLine, is updated in the same task. The no-prompt policy is unchanged: this is the same terminal read, and it still fails at once off a terminal.
 
@@ -38,9 +38,13 @@ A4. The CLI ships for darwin and linux only (`.goreleaser.yaml` `goos: [darwin, 
 
 **F9 (Gap).** Today the macOS tty driver's canonical-mode line limit applies to a hidden paste (MAX_CANON, 1024 bytes on darwin). Raw mode removes the limit, so a long value pasted at the one-line prompt is no longer cut short there. U2 tracks this.
 
-**F10 (Gap).** `readHiddenLine` has no size cap today; the callers' `validateSecret` refuses over 64 KiB after the read. The shared engine stops at `maxSecretBytes+3` as `readHiddenPEM` does, which bounds the stars too.
+**F10 (Gap).** `readHiddenLine` has no size cap today; the callers' `validateSecret` refuses over 64 KiB after the read. The shared engine stops at `maxSecretBytes+3` as `readHiddenPEM` does, which bounds the stars too. Callers keep their own limits (`creds set` checks `validateBundleValue`'s 8 KiB), so the engine's over-cap message names no store.
 
-**F11 (Gap).** In `readHiddenLine` today, Ctrl-D on an empty line ends `term.ReadPassword` with `io.EOF` ("reading the value from the terminal: EOF"). The engine keeps it as an end of input and returns the same error.
+**F11 (Gap).** In `readHiddenLine` today, Ctrl-D on an empty line ends `term.ReadPassword` with `io.EOF` ("reading the value from the terminal: EOF"). The engine keeps it as an end of input and returns the same error. Ctrl-D on a non-empty value is ignored, as in `readHiddenPEM`; Enter is the only way to submit. Bytes that arrive after Enter in the same read are dropped and cleared.
+
+**F12 (Gap, found in review).** `readHiddenPEM`'s loop works on its reading goroutine, which a cancel abandons. If the feedback were drawn there, the abandoned goroutine would keep drawing after the engine returned, over "cancelled; nothing was stored", and would race the caller's writes to `prompt` (CI runs `-race`). *Design:* the goroutine only reads chunks and sends them on a channel. Decoding, the held value and all drawing happen on the caller's goroutine, and nothing is written after the engine returns.
+
+**F13 (Rule, found in review).** The no-prompt lint sanctions read sites by function name, not by caller. A generic raw-read engine could later back a y/N prompt that the lint would not see. *Design:* a test asserts that the engine's only callers are `readHiddenLine` and `readHiddenPEM`.
 
 ## Decisions
 
