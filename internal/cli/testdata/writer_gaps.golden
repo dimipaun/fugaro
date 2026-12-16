@@ -244,6 +244,7 @@ layer.profiles.web.base	open:writer-unproven
 layer.profiles.web.cache.conformance.key	open:writer-unproven
 layer.profiles.web.cache.conformance.paths	open:writer-unproven
 layer.profiles.web.cache.conformance.rollover	open:writer-unproven
+layer.profiles.web.cache.conformance.shards	open:writer-unproven
 layer.profiles.web.cache.conformance.warm	open:writer-unproven
 layer.profiles.web.commands.reports	open:writer-unproven
 layer.profiles.web.commands.rerun_failed.command	open:writer-unproven

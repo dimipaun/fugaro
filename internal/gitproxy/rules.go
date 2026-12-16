@@ -197,6 +197,9 @@ const (
 	// operator reading the line has to be able to tell a job that may not
 	// write from a run that has nothing to write to.
 	ReasonReadOnly = "read_only"
+	// ReasonContextReadOnly is a push, or the receive-pack advertisement, to a
+	// context repository: a run only reads those.
+	ReasonContextReadOnly = "context_read_only"
 )
 
 // Refusal is Classify's answer for a request it will not name. Reason is one
@@ -309,6 +312,10 @@ type Identity struct {
 	// through the proxy (credsvc's person proxy). It is the only identity the
 	// person-only calls are decided for, and it is always read-only and REST-only.
 	Person bool
+	// ContextRepos are the run's context repositories in the provider-qualified
+	// canonical form (the fcr claim, no ref): Decide serves a fetch of a listed
+	// repository and refuses everything else (B1).
+	ContextRepos []string
 }
 
 // PRFacts are what the service read for itself about the pull request a write
@@ -873,13 +880,22 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 	if !block.Proxy {
 		return Verdict{Reason: ReasonProxyOff}
 	}
+	context := false
 	if id.Person || req.Kind != KindREST || req.Call != CallUser {
 		// GET /user is the one call that names no repository: it asks the
 		// API who the token is, and every other call is about a repository
 		// that must be this job account's. A person is bound to one
 		// repository like everything else and may not ask who the token is.
 		if req.Repo == "" || req.Repo != repo {
-			return Verdict{Reason: ReasonOtherRepository}
+			// The own-repository comparison is asked first, so a context list
+			// naming the run's own repository changes nothing for it.
+			if id.Person || req.Repo == "" || !slices.Contains(id.ContextRepos, req.Repo) {
+				return Verdict{Reason: ReasonOtherRepository}
+			}
+			context = true
+			if !projectpolicy.AdmitRepo(block.AllowRepos, req.Repo) {
+				return Verdict{Reason: ReasonNotAdmitted}
+			}
 		}
 	}
 	// A git-lfs batch call is the one fetch whose body says which call it is: a
@@ -893,6 +909,17 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 		// The refusal does not turn on whether this identity may write: a run's
 		// objects reach bitbucket.org through the refs it pushes, and an upload
 		// batch is a write nothing read a ref of.
+		return Verdict{Reason: ReasonCallNotAllowed}
+	}
+	if context {
+		// A context repository is read-only whatever the token could do: the
+		// LFS check above and this switch still run, and nothing allows early.
+		switch req.Kind {
+		case KindFetch:
+			return Verdict{Allow: true, Reason: string(KindFetch)}
+		case KindAdvertisement, KindPush:
+			return Verdict{Reason: ReasonContextReadOnly}
+		}
 		return Verdict{Reason: ReasonCallNotAllowed}
 	}
 	switch req.Kind {

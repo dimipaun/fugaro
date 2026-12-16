@@ -397,6 +397,7 @@ func TestExecutableKeys(t *testing.T) {
 		"workflows.*.image.setup",
 		"workflows.*.image.skip_build_scripts",
 		"workflows.*.image.tools",
+		"workflows.*.cache.warm",
 	}
 	got := append([]string(nil), ExecutableKeys...)
 	sort.Strings(got)

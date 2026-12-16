@@ -977,6 +977,7 @@ var layerRows = []Row{
 	layerRow("profiles.*.cache.*.paths", "none", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.rollover", "month", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.warm", "none", "settings set", docLayer),
+	layerRow("profiles.*.cache.*.shards", "none", "settings set", docLayer),
 	layerRow("profiles.*.resources.cpu", "4", "settings set", docLayer),
 	layerRow("profiles.*.resources.memory", "8Gi", "settings set", docLayer),
 	layerRow("profiles.*.timeouts.total", "the workflow's own", "settings set", docLayer),

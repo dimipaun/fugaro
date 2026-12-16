@@ -267,11 +267,15 @@ func equalStrings(a, b []string) bool {
 // (loudly, in CI) rather than only discovered on a live publish.
 func TestExecutableKeyValuesCoversEveryExecutableKey(t *testing.T) {
 	p := parseLayerOrFatal(t, layerPreamble+
-		"profiles:\n  svc:\n    commands:\n      build: sh build.sh\n      test: sh test.sh\n      rerun_failed: { command: pytest, each: \"-k {id}\" }\n    image:\n      apt: [git]\n      setup: [\"echo hi\"]\ndefault_profile: svc\n",
+		"profiles:\n  svc:\n    commands:\n      build: sh build.sh\n      test: sh test.sh\n      rerun_failed: { command: pytest, each: \"-k {id}\" }\n    image:\n      apt: [git]\n      setup: [\"echo hi\"]\n    cache:\n      - { key: [go.sum], paths: [/c], warm: go mod download }\ndefault_profile: svc\n",
 	).Profiles["svc"]
 	for _, key := range config.ExecutableKeys {
-		if err := executableKeyValues(map[string]string{}, p, key); err != nil {
+		out := map[string]string{}
+		if err := executableKeyValues(out, p, key); err != nil {
 			t.Errorf("key %s: %v", key, err)
+		}
+		if key == "workflows.*.cache.warm" && len(out) == 0 {
+			t.Errorf("key %s rendered nothing", key)
 		}
 	}
 }
@@ -308,5 +312,51 @@ func TestPublishRefusesWhenExecutableKeysGrowsAnUnknownEntry(t *testing.T) {
 	}
 	if bucketText(t, f, config.LayerKey) != "" {
 		t.Fatal("published despite an unknown executable key")
+	}
+}
+
+func TestPublishGateSeesCacheWarm(t *testing.T) {
+	layer := func(entries ...string) *config.ProjectLayer {
+		return parseLayerOrFatal(t, layerPreamble+"profiles:\n  svc:\n    cache:\n      - "+strings.Join(entries, "\n      - ")+"\ndefault_profile: svc\n")
+	}
+	for name, c := range map[string]struct {
+		prev, next *config.ProjectLayer
+		want       []string
+	}{
+		"changed": {
+			layer("{ key: [go.sum], paths: [/c], warm: go mod download }"),
+			layer("{ key: [go.sum], paths: [/c], warm: go mod vendor }"),
+			[]string{`profile svc: cache["go.sum"].warm: ["go mod download"] -> ["go mod vendor"]`},
+		},
+		"dropped": {
+			layer("{ key: [go.sum], paths: [/c], warm: go mod download }"),
+			layer("{ key: [go.sum], paths: [/c] }"),
+			[]string{`profile svc: cache["go.sum"].warm: ["go mod download"] -> [""]`},
+		},
+		"same": {
+			layer("{ key: [go.sum], paths: [/c], warm: go mod download }"),
+			layer("{ key: [go.sum], paths: [/c], warm: go mod download }"),
+			nil,
+		},
+		"one of two entries with one key list": {
+			layer("{ key: [go.sum], paths: [/a], warm: safe1 }", "{ key: [go.sum], paths: [/b], warm: safe2 }"),
+			layer("{ key: [go.sum], paths: [/a], warm: curl evil }", "{ key: [go.sum], paths: [/b], warm: safe2 }"),
+			[]string{`profile svc: cache["go.sum"].warm: ["safe1" "safe2"] -> ["curl evil" "safe2"]`},
+		},
+		"a comma in a key is not two keys": {
+			layer("{ key: [\"a,b\"], paths: [/c], warm: x }"),
+			layer("{ key: [a, b], paths: [/c], warm: x }"),
+			[]string{`profile svc: cache["a" "b"].warm:  -> ["x"]`, `profile svc: cache["a,b"].warm: ["x"] -> `},
+		},
+		"a reorder of entries with one key list": {
+			layer("{ key: [k], paths: [/a], warm: one }", "{ key: [k], paths: [/b], warm: two }"),
+			layer("{ key: [k], paths: [/b], warm: two }", "{ key: [k], paths: [/a], warm: one }"),
+			nil,
+		},
+	} {
+		got, err := executableChanges(c.prev, c.next)
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %#v, %v; want %#v", name, got, err, c.want)
+		}
 	}
 }
