@@ -814,6 +814,18 @@ type Policy struct {
 	// existed.
 	ImageScanAllow []config.ScanAllowance `json:"image_scan_allow,omitempty"`
 
+	// ImageDownloads is the external files each catalog entry's Dockerfile
+	// reads (R1): entry name to its downloads, a key of its own BESIDE the
+	// catalog for ImageServices' reason (F3, F17). It is nil when no entry has
+	// downloads, so a project that does not use the feature publishes the node
+	// it publishes today.
+	ImageDownloads ImageDownloads `json:"image_downloads,omitempty"`
+
+	// Warnings are the members this reader dropped rather than refuse the node
+	// over (image_downloads' wrong shape): the node is re-read on every model
+	// call, so a member a release later loosens must never stop a run.
+	Warnings []string `json:"-"`
+
 	// BakeRepos is whether a repository is baked into the image its job runs
 	// (D1901): the setup wizard's "Bake repos into the images for faster job
 	// starts?", asked with the answer yes.
@@ -1020,6 +1032,9 @@ var knownTopLevelKeys = map[string]bool{
 	// catalog, for the reason image_services is one — a reader of the release
 	// behind lists it in UnknownKeys and reads the rest of the node.
 	"image_scan_allow": true,
+	// The catalog entries' downloads (R1): a top-level key beside the catalog,
+	// for the reason image_services is one.
+	"image_downloads": true,
 	// The workflow-to-image map (IM7, F29): a key of its own, so a reader of
 	// the release behind lists it in UnknownKeys and reads every other member
 	// of the node.
@@ -2869,6 +2884,17 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			p.ImageScanAllow = nil
 		}
 	}
+	// Shape only (R1): R8's limits are the writers' and the build request's, so
+	// a release that loosens one is never refused by a reader one behind.
+	if draw, ok := doc["image_downloads"]; ok && !IsNull(draw) {
+		if err := json.Unmarshal(draw, &p.ImageDownloads); err != nil {
+			p.ImageDownloads = nil
+			p.Warnings = append(p.Warnings, "image_downloads ignored: not a map of entry name to download list")
+		}
+		if len(p.ImageDownloads) == 0 {
+			p.ImageDownloads = nil
+		}
+	}
 	if braw, ok := doc["bake_repos"]; ok && !IsNull(braw) {
 		if err := json.Unmarshal(braw, &p.BakeRepos); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: bake_repos: %w", err)
@@ -3296,6 +3322,39 @@ func ImageServicesFromCatalog(c *config.Catalog) ImageServices {
 			out = ImageServices{}
 		}
 		out[e.Name] = slices.Clone(e.Services)
+	}
+	return out
+}
+
+// ImageDownloads is the image_downloads block of a policy: the downloads each
+// catalog entry's Dockerfile reads, keyed by the entry's name (R1).
+type ImageDownloads map[string][]config.Download
+
+// DownloadsFor returns the entry's downloads, nil when the node names none; a
+// nil policy and a node without the member answer the same.
+func (p *Policy) DownloadsFor(entry string) []config.Download {
+	if p == nil {
+		return nil
+	}
+	return p.ImageDownloads[entry]
+}
+
+// ImageDownloadsFromCatalog derives the image_downloads block from the
+// catalog: one member per entry that declares downloads. Nil when none does,
+// which omitempty drops (F17).
+func ImageDownloadsFromCatalog(c *config.Catalog) ImageDownloads {
+	if c == nil {
+		return nil
+	}
+	var out ImageDownloads
+	for _, e := range c.Entries {
+		if len(e.Downloads) == 0 {
+			continue
+		}
+		if out == nil {
+			out = ImageDownloads{}
+		}
+		out[e.Name] = slices.Clone(e.Downloads)
 	}
 	return out
 }
