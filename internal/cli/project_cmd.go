@@ -1403,6 +1403,14 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	case old != nil:
 		imageScanAllow = old.ImageScanAllow
 	}
+	// The entries' downloads travel as a key of their own by the same rule (R1).
+	var imageDownloads projectpolicy.ImageDownloads
+	switch {
+	case lc.ImageCatalog != nil:
+		imageDownloads = projectpolicy.ImageDownloadsFromCatalog(imageCatalog)
+	case old != nil:
+		imageDownloads = old.ImageDownloads
+	}
 	// The repo-to-image map and the bake switch are kept by that same rule
 	// (D1906, D1901), and the cost of the other reading is the catalog's: a
 	// machine whose config predates the keys — a teammate's, a CI box's — would
@@ -1587,6 +1595,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		ImageServices:           imageServices,
 		ImageEgress:             imageEgress,
 		ImageScanAllow:          imageScanAllow,
+		ImageDownloads:          imageDownloads,
 		ImageMap:                imageMap,
 		RepoImages:              repoImages,
 		WorkflowImages:          workflowImages,
