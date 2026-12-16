@@ -1241,6 +1241,30 @@ func ContextReposProblem(repo string) string {
 	return ""
 }
 
+// SplitContextEntry splits a context entry into its repository and its pinned
+// commit ("" for a bare entry). It does not validate: ContextEntryProblem does.
+func SplitContextEntry(entry string) (repo, sha string) {
+	repo, sha, _ = strings.Cut(entry, "@")
+	return repo, sha
+}
+
+// ContextEntryProblem is ContextReposProblem for a stored task's entry, which
+// may pin a commit: owner/name or owner/name@<40 lowercase hex>. A branch name
+// never reaches a task (the launcher resolves it), and ContextReposProblem
+// stays names-only so the credentials service never accepts a ref in a claim.
+func ContextEntryProblem(entry string) string {
+	repo, sha := SplitContextEntry(entry)
+	if p := ContextReposProblem(repo); p != "" {
+		return p
+	}
+	if strings.Contains(entry, "@") && !pinnedCommitRE.MatchString(sha) {
+		return "must pin a full 40-character lowercase hex commit after @"
+	}
+	return ""
+}
+
+var pinnedCommitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 // MaxChangeSetMembers bounds the repositories one change set may span
 // (ChangeSet.Members, fugaro run --change-set, plan task D1): a launch that
 // names more writes more tasks and starts more jobs, each with its own budget
@@ -1949,11 +1973,12 @@ func (s *Spec) Validate() error {
 		default:
 			seen := map[string]bool{}
 			for _, repo := range s.ContextRepos {
-				if p := ContextReposProblem(repo); p != "" {
+				if p := ContextEntryProblem(repo); p != "" {
 					bad("task spec: context_repos names %q, which %s", repo, p)
 					continue
 				}
-				c, _ := CanonicalRepo(repo)
+				bare, _ := SplitContextEntry(repo)
+				c, _ := CanonicalRepo(bare)
 				if seen[c] {
 					bad("task spec: context_repos repeats %s", c)
 				}
