@@ -194,3 +194,48 @@ func TestBitbucketProxyContextGitHubRouteRefusesABitbucketClaim(t *testing.T) {
 		t.Errorf("a Bitbucket claim was not refused by the GitHub context route: %v", err)
 	}
 }
+
+func TestBitbucketProxyContextReactionsAreKeyedToTheContextRepository(t *testing.T) {
+	widen := func(t *testing.T) func(*svc, *Config) {
+		return func(_ *svc, cfg *Config) {
+			cfg.Policy.(*fakePolicy).shared = decodeTestPolicy(t, wsMemberPolicyDoc(t, testBitbucketRepo, proxySiblingRepo))
+		}
+	}
+	fetch := proxyPath(proxySiblingRepo + ctxFetchTail)
+
+	t.Run("a 403 evicts the context repository", func(t *testing.T) {
+		s, up, stub, _ := proxyReactSvc(t, widen(t))
+		ctxClaims(t, nil, proxySiblingRepo)
+		reactAnswerEveryWay(up, proxyAnswer{status: http.StatusForbidden})
+		s.proxyCall(t, http.MethodGet, fetch, nil)
+		if got, want := stub.Evicted, []string{testCanonical(t, proxySiblingRepo)}; len(got) != 1 || got[0] != want[0] {
+			t.Errorf("the resolver was asked to forget %v, want the context repository %v", got, want)
+		}
+	})
+
+	t.Run("a 401 is confirmed by a read of the context repository", func(t *testing.T) {
+		s, up, _, _ := proxyReactSvc(t, widen(t))
+		ctxClaims(t, nil, proxySiblingRepo)
+		reactAnswerEveryWay(up, proxyAnswer{status: http.StatusUnauthorized})
+		s.proxyCall(t, http.MethodGet, fetch, nil)
+		calls := up.calls()
+		if len(calls) != 2 || calls[1].path != "/2.0/repositories/"+proxySiblingRepo {
+			t.Errorf("the upstream saw %+v, want the call and a confirmation read of the context repository", calls)
+		}
+	})
+}
+
+func TestBitbucketProxyContextWorkspaceMemberPolicyRefuses(t *testing.T) {
+	w := newWSWorld(t, wsConfig{repo: wsMemberRepo, accountRepos: []string{wsMemberRepo, wsMemberOtherRepo},
+		covered: []string{wsMemberRepo, wsMemberOtherRepo}, admitted: []string{wsMemberRepo, wsMemberOtherRepo}},
+		func(_ *svc, _ *Config, sc *wsProxyScope) {
+			// The owner covers both and the block lists both: only the member's own
+			// allow_repos drops the context repository.
+			sc.policy.(*fakePolicy).shared.AllowRepos = []string{testCanonical(t, wsMemberRepo)}
+		})
+	claims := repoClaimSet(bitbucketSlug(t, wsMemberRepo))
+	claims.ContextRepos = []string{wsMemberOtherRepo}
+	withRunScope(t, claims)
+	resp, ans := w.callAs(t, http.MethodGet, wsFetchPath(wsMemberOtherRepo), nil, wsMemberRepo)
+	ctxRefusedOnce(t, w.s, w.up, resp, ans, gitproxy.ReasonNotAdmitted, wsMemberOtherRepo)
+}
