@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +24,7 @@ import (
 // image.apt/image.setup run later, in Cloud Build, the next time the
 // image is rebuilt (fugaro image build/refresh or the daily check job),
 // never as part of this launch, so a launch never announces them.
-var layerAnnounceKeys = []string{"commands.build", "commands.test", "commands.lint", "commands.fix", "commands.render", "commands.probe", "commands.rerun_failed"}
+var layerAnnounceKeys = []string{"commands.build", "commands.test", "commands.lint", "commands.fix", "commands.render", "commands.probe", "commands.rerun_failed", "cache.warm"}
 
 // readCheckoutFugaroYAML is readFugaroYAML; a test seam, so a read
 // failure's exact text can be controlled without touching the filesystem.
@@ -162,7 +163,7 @@ func announceProfileCommands(warn io.Writer, data []byte, l *config.ProjectLayer
 		note(oneLineCLI(layerProblemsText(ps)))
 		return
 	}
-	name, _, err := cfg.SelectWorkflow(workflow)
+	name, wf, err := cfg.SelectWorkflow(workflow)
 	if err != nil {
 		note(oneLineCLI(err.Error()))
 		return
@@ -170,6 +171,11 @@ func announceProfileCommands(warn io.Writer, data []byte, l *config.ProjectLayer
 	var order []string
 	keys := map[string][]string{}
 	for _, key := range layerAnnounceKeys {
+		// SourceOf falls back to the cache list's own source, so a profile
+		// list with no warm in it must not announce one.
+		if key == "cache.warm" && !slices.ContainsFunc(wf.Cache, func(c config.CacheEntry) bool { return c.Warm != "" }) {
+			continue
+		}
 		src := res.SourceOf("workflows." + name + "." + key)
 		if !strings.HasPrefix(src, "profile ") {
 			continue

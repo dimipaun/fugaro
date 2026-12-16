@@ -809,6 +809,19 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 		out["image.tools"] = fmt.Sprintf("%q", p.Image.Tools)
 	case "workflows.*.image.skip_build_scripts":
 		out["image.skip_build_scripts"] = strconv.FormatBool(p.Image.SkipBuildScripts)
+	case "workflows.*.cache.warm":
+		// Labelled by the key list (%q, so "a,b" and "a","b" differ), not the
+		// index: a reorder is no change. Entries sharing a key list are not
+		// refused by validation, so their warms are sorted into one value.
+		warms := map[string][]string{}
+		for _, c := range p.Cache {
+			l := fmt.Sprintf("cache%q.warm", c.Key)
+			warms[l] = append(warms[l], c.Warm)
+		}
+		for l, w := range warms {
+			slices.Sort(w)
+			out[l] = fmt.Sprintf("%q", w)
+		}
 	default:
 		return fmt.Errorf("%s", key)
 	}
