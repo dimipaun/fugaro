@@ -48,7 +48,8 @@
      "internal/cli/image_build_catalog_resubmit.go",
      "internal/cli/image_check_catalog.go",
      "internal/cli/image_build_catalog_resubmit_test.go",
-     "internal/cli/catalog_check_spec_test.go"
+     "internal/cli/catalog_check_spec_test.go",
+     "internal/cli/image_check_catalog_test.go"
     ]
    }
   },
@@ -65,7 +66,11 @@
      "internal/cli/update_catalog_guard.go",
      "internal/cli/update_catalog_guard_test.go",
      "internal/cli/init_images_catalog.go",
-     "internal/cli/update_catalog_stale_test.go"
+     "internal/cli/update_catalog_stale_test.go",
+     "internal/cli/run_image_floor_test.go",
+     "internal/cli/update_catalog_background_test.go",
+     "internal/cli/update_recreate_test.go",
+     "internal/cli/update_catalog_age_test.go"
     ]
    }
   },
