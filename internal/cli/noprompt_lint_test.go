@@ -92,7 +92,7 @@ import (
 //     else). Each is asserted to be found, so the lint says out loud that it
 //     allows a read rather than having lost one. Value entry is a call down from
 //     the helper — readValue reads through readConfirmLine, and its hidden path
-//     through readHidden to readHiddenLine — so the engines are listed by name
+//     through readHidden and readHiddenLine to the raw engine, readHiddenRaw — so the engines are listed by name
 //     rather than the helper alone: an exemption for a helper whose engine was
 //     unlisted would leave the lint reporting the one read the helper is allowed
 //     to make. readHiddenPEM is the fourth, and the one that is not a call down
@@ -708,12 +708,12 @@ var sanctionedSites = map[string]string{
 	// therefore share the body rather than the sentence (T1: extended, not
 	// duplicated). Both are the flag's own read, so the exemption is still one
 	// site: the owner's single sanctioned confirmation (D1544, T1, D1720).
-	"managed_ask.go:askAtTerminal": "the --ask helper, the owner's single sanctioned exemption (D1544, T1), read for the managed confirmations and for `fugaro issue submit --ask` (D1720, F24)",
-	"valueentry.go:readValueIn":    "the value-entry helper: a value is not a confirmation and cannot be defaulted (D1540)",
-	"restore.go:readConfirmLine":   "the line read both sanctioned helpers read through: a value's line is read here, and T6 deletes restore's confirmations, not this",
-	"secrets.go:readHiddenLine":    "the hidden read of the value entry's hidden path, readValue to readHidden to here (D1540; T7 changes its door, not its hiding)",
-	"initsecrets.go:readHiddenPEM": "the multi-line shape of the same value entry: a PEM cannot be typed on one line, and the one-line helper cannot take it (D1540 keeps value entry; T12 owns this file)",
-	"cloud.go:pickRun":             "which of several runs an ending names, at a person's terminal and only for a reading that acts on nothing (docs/short-run-ids D1700, D1710): not a value and not a confirmation of a write",
+	"managed_ask.go:askAtTerminal":    "the --ask helper, the owner's single sanctioned exemption (D1544, T1), read for the managed confirmations and for `fugaro issue submit --ask` (D1720, F24)",
+	"valueentry.go:readValueIn":       "the value-entry helper: a value is not a confirmation and cannot be defaulted (D1540)",
+	"restore.go:readConfirmLine":      "the line read both sanctioned helpers read through: a value's line is read here, and T6 deletes restore's confirmations, not this",
+	"secrets_hidden.go:readHiddenRaw": "the raw read under the hidden one-line prompt, readValue to readHidden to readHiddenLine to here (D1540: value entry, not a confirmation)",
+	"initsecrets.go:readHiddenPEM":    "the multi-line shape of the same value entry: a PEM cannot be typed on one line, and the one-line helper cannot take it (D1540 keeps value entry; T12 owns this file)",
+	"cloud.go:pickRun":                "which of several runs an ending names, at a person's terminal and only for a reading that acts on nothing (docs/short-run-ids D1700, D1710): not a value and not a confirmation of a write",
 }
 
 // dataReadSites is neither a confirmation nor a value: a read that fails on
