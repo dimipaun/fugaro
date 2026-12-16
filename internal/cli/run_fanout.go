@@ -65,6 +65,9 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, env *cloudEnv, o *runOpt
 		return err
 	}
 	n := len(members)
+	if err := fanOutDistinct(members); err != nil {
+		return err
+	}
 	for _, c := range members {
 		for _, ctxRepo := range contextBareNames(o.contextRepos) {
 			if cr, _ := task.CanonicalRepo(ctxRepo); cr == projectpolicy.RepoName(c) {
@@ -191,7 +194,13 @@ func fanOutGates(ctx context.Context, env *cloudEnv, o *runOptions, slug string,
 	c.ContextRepos = canon
 	attachFree := *o
 	attachFree.attach = nil
-	compression, _ := compressionRequested(ctx, env, &c)
+	compression, known := compressionRequested(ctx, env, &c)
+	if o.noCompression && !known {
+		return userErr("--no-compression: the launcher cannot read %s's fugaro.yaml at %s to know whether compression is on; run from a checkout that has the ref, or drop the flag", c.Repo, c.Ref)
+	}
+	if err := chainLimitGate(ctx, env, o, &c, false, io.Discard); err != nil {
+		return err
+	}
 	s := runstore.Open(env.bucket.Bucket, slug, c.RunID)
 	_, err := freshLaunchGates(ctx, env, &attachFree, slug, s, &c, compression || c.CompressionOff, io.Discard, true)
 	return err
@@ -213,4 +222,18 @@ func fanOutFailure(members []string, results []launchResult, i int, batch string
 		what = "launched " + strings.Join(ids, ", ") + " (batch " + batch + "); none cancelled"
 	}
 	return fmt.Errorf("fan-out member %d of %d (%s): %w; %s", i+1, len(members), members[i], err, what)
+}
+
+// fanOutDistinct refuses two members of one owner/name: a run is launched by
+// owner/name, so the provider would be dropped and one repository launched twice.
+func fanOutDistinct(members []string) error {
+	byName := map[string]string{}
+	for _, c := range members {
+		name := projectpolicy.RepoName(c)
+		if other, ok := byName[name]; ok {
+			return userErr("%s and %s are one owner/name on two providers, and a run is launched by owner/name: name one with --repo and narrow the glob", other, c)
+		}
+		byName[name] = c
+	}
+	return nil
 }

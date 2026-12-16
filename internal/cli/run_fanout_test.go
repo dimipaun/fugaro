@@ -7,7 +7,9 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -61,10 +63,10 @@ func TestFanOutRefusesTheFlagsThatNameARun(t *testing.T) {
 	f := changeSetFixture(t)
 	setMaxParallel(t, 5)
 	for _, extra := range [][]string{{"--change-set"}, {"--pr", "5"}, {"--attempts", "2"}, {"--run-id", "20261116-140000-a1b2"},
-		{"--retry", "20261116-140000-a1b2"}, {"--continues", "20261116-140000-a1b2"}, {"--plan-task", "p1"}} {
+		{"--retry", "20261116-140000-a1b2"}, {"--continues", "20261116-140000-a1b2"}, {"--plan-task", "plan/T1"}} {
 		_, _, err := fanOutRun(t, append([]string{"--repo-glob", "acme/*"}, append(extra, "# Task: T")...)...)
-		if err == nil || !strings.Contains(err.Error(), "--"+strings.TrimPrefix(extra[0], "--")) {
-			t.Errorf("%v: err = %v, want a refusal naming the flag", extra, err)
+		if err == nil || !strings.Contains(err.Error(), extra[0]) || (extra[0] != "--retry" && !strings.Contains(err.Error(), "fresh independent runs")) {
+			t.Errorf("%v: err = %v, want the fan-out's own refusal naming the flag", extra, err)
 		}
 	}
 	if n := len(f.run.Executions()); n != 0 {
@@ -201,5 +203,66 @@ func TestFanOutAFailureAfterTheFirstRunNamesWhatLaunched(t *testing.T) {
 	}
 	if got := len(f.run.Executions()); got != 1 {
 		t.Fatalf("%d executions, want the first alone, left running", got)
+	}
+}
+
+func TestFanOutChangeSetWithAGlobIsRefused(t *testing.T) {
+	changeSetFixture(t)
+	_, _, err := execute(t, "run", "--change-set", "--repo", "acme/app", "--repo", "acme/other", "--repo-glob", "acme/*", "# Task: T")
+	if err == nil || !strings.Contains(err.Error(), "--repo-glob") {
+		t.Fatalf("err = %v, want --repo-glob refused with --change-set", err)
+	}
+}
+
+func TestFanOutRefusesOneOwnerNameOnTwoProviders(t *testing.T) {
+	if err := fanOutDistinct([]string{"github/x/a", "bitbucket/x/a"}); err == nil || !strings.Contains(err.Error(), "bitbucket/x/a") {
+		t.Fatalf("err = %v, want the two providers named", err)
+	}
+	if err := fanOutDistinct([]string{"github/x/a", "github/x/b"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFanOutBudgetRefusalStopsTheLaunch(t *testing.T) {
+	f := changeSetFixture(t)
+	setMaxParallel(t, 5)
+	fixedRunIDs(t)
+	f.db.Set(budget.PathKillRepo(mustSlug("github", "acme/other")), map[string]any{"on": true, "by": "boss@example.com", "reason": "incident", "at": time.Now().UnixMilli()})
+	_, _, err := fanOutRun(t, "--repo", "acme/app", "--repo", "acme/other", "# Task: T")
+	if err == nil || !strings.Contains(err.Error(), "github/acme/other") || !strings.Contains(err.Error(), "kill switch") {
+		t.Fatalf("err = %v, want the second member's kill switch, naming it", err)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions, want none", n)
+	}
+}
+
+func TestFanOutAChainLimitRefusalStopsTheLaunchBeforeTheFirstRun(t *testing.T) {
+	f := changeSetFixture(t)
+	setMaxParallel(t, 5)
+	fixedRunIDs(t)
+	// Only the second member has a checkout whose file caps the chain at 5.
+	baseBranchCheckout(t, "acme/other", limitsYAML, "main")
+	_, _, err := fanOutRun(t, "--repo", "acme/app", "--repo", "acme/other", "--max-tokens", "1000000", "# Task: T")
+	if err == nil || !strings.Contains(err.Error(), "chain token limit") {
+		t.Fatalf("err = %v, want the chain limit refused", err)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions, want none", n)
+	}
+}
+
+func TestFanOutNoCompressionOverAnUnreadableMemberStopsTheLaunch(t *testing.T) {
+	f := changeSetFixture(t)
+	setMaxParallel(t, 5)
+	fixedRunIDs(t)
+	// The first member has a readable file; the second has no checkout here.
+	baseBranchCheckout(t, "acme/app", limitsYAML, "main")
+	_, _, err := fanOutRun(t, "--repo", "acme/app", "--repo", "acme/other", "--no-compression", "# Task: T")
+	if err == nil || !strings.Contains(err.Error(), "--no-compression") {
+		t.Fatalf("err = %v, want --no-compression refused", err)
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions, want none", n)
 	}
 }

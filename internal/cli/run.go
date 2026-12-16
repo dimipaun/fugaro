@@ -937,7 +937,14 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 	// repository, each a fresh run (D613's linked runs) — so the flags that
 	// name or continue ONE run are refused with it rather than applied to
 	// every member.
-	if o.changeSet {
+	if o.fanOut {
+		if err := fanOutRefusal(cmd, o); err != nil {
+			return err
+		}
+	} else if o.changeSet {
+		if len(o.repoGlobs) > 0 {
+			return userErr("--repo-glob selects the repositories of a fan-out: --change-set takes only --repo")
+		}
 		if why := changeSetRefusal(Edition()); why != "" {
 			return userErr("%s", why)
 		}
@@ -948,10 +955,6 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 			if cmd.Flags().Changed(x.name) {
 				return userErr("--change-set takes no --%s: %s", x.name, x.why)
 			}
-		}
-	} else if o.fanOut {
-		if err := fanOutRefusal(cmd, o); err != nil {
-			return err
 		}
 	} else if len(o.repoGlobs) > 0 {
 		return userErr("--repo-glob selects the repositories of a fan-out: add --fan-out")
@@ -1119,15 +1122,15 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 		// log of either (D1352, D1354).
 		return runAttempts(cmd, env, o, text, total)
 	}
+	if o.fanOut {
+		return runFanOut(ctx, cmd, env, o, text, total)
+	}
 	if o.changeSet {
 		// A change set builds one plan and one spec per member, so it takes no
 		// part in the switch below: there is no --pr, --retry or review recipe
 		// for it (refused above), and its own launch opens its own reporter
 		// where its refusals end (runChangeSet).
 		return runChangeSet(ctx, cmd, env, o, text, total)
-	}
-	if o.fanOut {
-		return runFanOut(ctx, cmd, env, o, text, total)
 	}
 
 	var (
