@@ -31,12 +31,22 @@ import (
 // job that names nothing runs, what it is built from, and the digest the last
 // build of it recorded ("" when nothing built it yet).
 type catalogEntryRow struct {
-	Name        string   `json:"name"`
-	Tags        []string `json:"tags,omitempty"`
-	Default     bool     `json:"default,omitempty"`
-	Source      string   `json:"source"`
-	Description string   `json:"description,omitempty"`
-	Digest      string   `json:"digest,omitempty"`
+	Name        string               `json:"name"`
+	Tags        []string             `json:"tags,omitempty"`
+	Default     bool                 `json:"default,omitempty"`
+	Source      string               `json:"source"`
+	Description string               `json:"description,omitempty"`
+	Digest      string               `json:"digest,omitempty"`
+	Downloads   []catalogDownloadRow `json:"downloads,omitempty"`
+}
+
+// catalogDownloadRow is one download of an entry: its pin and whether a copy
+// of it exists in the mirror (not that it is verified; builds verify it, R7).
+type catalogDownloadRow struct {
+	URL      string `json:"url"`
+	SHA256   string `json:"sha256,omitempty"`
+	SHA512   string `json:"sha512,omitempty"`
+	Mirrored bool   `json:"mirrored"`
 }
 
 // catalogLsOut is fugaro image ls --json.
@@ -104,7 +114,8 @@ func runImageLsCatalog(cmd *cobra.Command, env *cloudEnv, records *blobx.Bucket,
 			out.Entries = append(out.Entries, catalogEntryRow{
 				Name: e.Name, Tags: e.Tags, Default: e.Default,
 				Source: catalogSourceLine(e.Source), Description: e.Description,
-				Digest: catalogEntryDigest(ctx, env, records, e.Name),
+				Digest:    catalogEntryDigest(ctx, env, records, e.Name),
+				Downloads: catalogDownloadRows(ctx, env, e.Downloads),
 			})
 		}
 	}
@@ -126,12 +137,32 @@ func runImageLsCatalog(cmd *cobra.Command, env *cloudEnv, records *blobx.Bucket,
 		} else {
 			line += "  (not built yet)"
 		}
+		if n := len(r.Downloads); n > 0 {
+			m := 0
+			for _, d := range r.Downloads {
+				if d.Mirrored {
+					m++
+				}
+			}
+			line += fmt.Sprintf("  %d downloads, %d mirrored", n, m)
+		}
 		if r.Description != "" {
 			line += "  " + oneLine(r.Description)
 		}
 		fmt.Fprintln(w, line)
 	}
 	return nil
+}
+
+// catalogDownloadRows is an entry's downloads with one stat of each copy; a
+// mirror this machine cannot read is a copy not found, never an error.
+func catalogDownloadRows(ctx context.Context, env *cloudEnv, ds []config.Download) []catalogDownloadRow {
+	var rows []catalogDownloadRow
+	for _, d := range ds {
+		ok, err := env.bucket.Exists(ctx, d.Key())
+		rows = append(rows, catalogDownloadRow{URL: d.URL, SHA256: d.SHA256, SHA512: d.SHA512, Mirrored: err == nil && ok})
+	}
+	return rows
 }
 
 // catalogDefaultWord marks the entry a job that names nothing runs (D1146) in
@@ -193,6 +224,12 @@ func publishedCatalog(ctx context.Context, env *cloudEnv) (*config.Catalog, erro
 	// so a manual build there scans with what the nightly rebuild scans with.
 	out := *cat
 	out.ScanAllow = slices.Clone(p.ImageScanAllow)
+	// Downloads travel beside the catalog like the allowances (R1): an entry
+	// read without them would be published without its pins.
+	out.Entries = slices.Clone(cat.Entries)
+	for i, e := range out.Entries {
+		out.Entries[i].Downloads = p.DownloadsFor(e.Name)
+	}
 	return &out, nil
 }
 
@@ -348,6 +385,7 @@ func newImageAddCmd() *cobra.Command {
 		tags                       []string
 		dockerfile, branch         string
 		inline, image, description string
+		downloads                  []string
 		def                        bool
 		dryRun, asJSON             bool
 		// noApply is the flag addNoApplyFlag registers, read by the run: the
@@ -373,13 +411,16 @@ func newImageAddCmd() *cobra.Command {
 			"An entry's source decides where the project's jobs are built from, and a\n" +
 			"coding agent's session may write one like any other (D3425): --inline,\n" +
 			"--image, --default and --branch are all admitted, as --dockerfile is.\n\n" +
+			"--download <url>=<sha256|sha512>:<hex> (repeatable) names an external file the\n" +
+			"Dockerfile reads, kept in the project's bucket; fugaro image set changes the\n" +
+			"list of an entry that exists.\n\n" +
 			"--dry-run prints what the add would do and writes nothing: no catalog entry,\n" +
 			"no build, and no step recorded for fugaro apply. --json prints that document,\n" +
 			"in the shape schemas/image-add-plan.schema.json describes, and is accepted\n" +
 			"only with --dry-run.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runImageAdd(cmd, o, args[0], tags, dockerfile, branch, inline, image, description, def, *noApply, dryRun, asJSON)
+			return runImageAdd(cmd, o, args[0], tags, dockerfile, branch, inline, image, description, def, *noApply, dryRun, asJSON, downloads)
 		},
 	}
 	f := cmd.Flags()
@@ -389,6 +430,7 @@ func newImageAddCmd() *cobra.Command {
 	f.StringVar(&inline, "inline", "", "a file whose contents are the entry's Dockerfile")
 	f.StringVar(&image, "image", "", "a prebuilt image reference, such as ghcr.io/owner/image:1.2: nothing is built and the image is used as it is")
 	f.StringVar(&description, "description", "", "what the entry is for, printed by fugaro image ls")
+	f.StringArrayVar(&downloads, "download", nil, "an external file the Dockerfile reads, as <url>=<sha256|sha512>:<hex>; repeatable")
 	f.BoolVar(&def, "default", false, "the entry a job whose repositories name no needs runs (one entry, or none)")
 	f.BoolVar(&dryRun, "dry-run", false, "print what the add would do and write nothing")
 	f.BoolVar(&asJSON, "json", false, "print the dry run's document (with --dry-run)")
@@ -408,7 +450,7 @@ func newImageAddCmd() *cobra.Command {
 // every refusal asked in the order above — and the run stops before the write,
 // printing the plan document instead of writing, building or queueing anything
 // (O4).
-func runImageAdd(cmd *cobra.Command, o cloudOptions, name string, tags []string, dockerfile, branch, inline, image, description string, def, noApply, dryRun, asJSON bool) error {
+func runImageAdd(cmd *cobra.Command, o cloudOptions, name string, tags []string, dockerfile, branch, inline, image, description string, def, noApply, dryRun, asJSON bool, downloads []string) error {
 	ctx := cmd.Context()
 	if err := imageAddDryRunFlags(dryRun, asJSON); err != nil {
 		return err
@@ -419,7 +461,11 @@ func runImageAdd(cmd *cobra.Command, o cloudOptions, name string, tags []string,
 	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return err
 	}
-	e, err := catalogEntryFromFlags(name, tags, dockerfile, branch, inline, image, description, def)
+	pins, err := parseDownloads(downloads)
+	if err != nil {
+		return err
+	}
+	e, err := catalogEntryFromFlags(name, tags, dockerfile, branch, inline, image, description, def, pins)
 	if err != nil {
 		return err
 	}
@@ -523,6 +569,16 @@ type imageAddPlanEntry struct {
 	Description string   `json:"description"`
 	Default     bool     `json:"default"`
 	Source      string   `json:"source"`
+	// Downloads is left out for an entry with none, so a document for an
+	// entry without them is the one it was before the member existed.
+	Downloads []imageAddPlanDownload `json:"downloads,omitempty"`
+}
+
+// imageAddPlanDownload is one pinned file of the entry, as the config holds it.
+type imageAddPlanDownload struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256,omitempty"`
+	SHA512 string `json:"sha512,omitempty"`
 }
 
 // imageAddPlanStep is one step the add owes (D1561): the step table's own name
@@ -566,6 +622,10 @@ func imageAddPlanDocument(e config.Entry, project string, saved bool) (imageAddP
 	for _, name := range names {
 		steps = append(steps, imageAddPlanStep{Name: safetext.Field(name), Saved: saved})
 	}
+	var pins []imageAddPlanDownload
+	for _, d := range e.Downloads {
+		pins = append(pins, imageAddPlanDownload{URL: safetext.Field(d.URL), SHA256: safetext.Field(d.SHA256), SHA512: safetext.Field(d.SHA512)})
+	}
 	return imageAddPlanDoc{
 		Version: imageAddPlanVersion,
 		Command: imageAddDoor,
@@ -576,6 +636,7 @@ func imageAddPlanDocument(e config.Entry, project string, saved bool) (imageAddP
 			Description: safetext.Field(e.Description),
 			Default:     e.Default,
 			Source:      safetext.Field(catalogSourceLine(e.Source)),
+			Downloads:   pins,
 		},
 		Steps: steps,
 	}, nil
@@ -602,6 +663,7 @@ func writeImageAddPlanDoc(w io.Writer, doc imageAddPlanDoc, jsonOut bool) error 
 		{"description", doc.Entry.Description},
 		{"default", strconv.FormatBool(doc.Entry.Default)},
 		{"source", doc.Entry.Source},
+		{"downloads", strconv.Itoa(len(doc.Entry.Downloads))},
 		{"steps", imageAddPlanStepsString(doc.Steps)},
 	} {
 		fmt.Fprintf(tw, "%s\t%s\n", row[0], row[1])
@@ -626,8 +688,8 @@ func imageAddPlanStepsString(steps []imageAddPlanStep) string {
 // catalogEntryFromFlags builds the entry the flags describe, refusing what is
 // not exactly one definition: an entry holding two sources would leave which
 // one a build reads unstated (validateCatalogSource's rule).
-func catalogEntryFromFlags(name string, tags []string, dockerfile, branch, inline, image, description string, def bool) (config.Entry, error) {
-	e := config.Entry{Name: name, Tags: tags, Description: description, Default: def}
+func catalogEntryFromFlags(name string, tags []string, dockerfile, branch, inline, image, description string, def bool, downloads []config.Download) (config.Entry, error) {
+	e := config.Entry{Name: name, Tags: tags, Description: description, Default: def, Downloads: downloads}
 	switch {
 	case dockerfile != "" && inline != "":
 		return config.Entry{}, userErr("--dockerfile and --inline are two definitions for one entry: set one of them")
@@ -973,4 +1035,37 @@ func catalogWith(lc *localcfg.Config, edit func(*config.Catalog) error) (*localc
 	next := *lc
 	next.ImageCatalog = &cat
 	return &next, nil
+}
+
+// downloadShape names the flag's form and never the value: a value can carry
+// userinfo the user typed, and a sha512 pin alone is over the message limit.
+const downloadShape = "--download wants URL=sha256:HEX or URL=sha512:HEX"
+
+// parseDownloads reads each --download as <url>=<sha256|sha512>:<hex>. Only
+// the shape is judged here; the URL, the checksum's length and the rest are
+// config.ValidateCatalog's, so the refusal is the one a config file gets.
+func parseDownloads(vals []string) ([]config.Download, error) {
+	var out []config.Download
+	for _, v := range vals {
+		i := strings.LastIndex(v, "=")
+		if i < 0 {
+			return nil, userErr(downloadShape)
+		}
+		u, pin := v[:i], v[i+1:]
+		alg, hex, ok := strings.Cut(pin, ":")
+		if !ok || u == "" || hex == "" || (alg != "sha256" && alg != "sha512") {
+			return nil, userErr(downloadShape)
+		}
+		if hex != strings.ToLower(hex) {
+			return nil, userErr("--download wants lower-case hex")
+		}
+		d := config.Download{URL: u}
+		if alg == "sha256" {
+			d.SHA256 = hex
+		} else {
+			d.SHA512 = hex
+		}
+		out = append(out, d)
+	}
+	return out, nil
 }
