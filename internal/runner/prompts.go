@@ -37,6 +37,9 @@ type PromptData struct {
 	// refuses outright when it isn't set, so the rule only names the
 	// command when the run's own fugaro.yaml configures one.
 	LintConfigured bool
+	// BuildConfigured is false for a workflow with no build: `fugaro verify build`
+	// refuses then, so the rule must not send the agent to it.
+	BuildConfigured bool
 	// Shards is the run's workflow test written as a list of shards
 	// (config.Commands.Shards, spec §1): their names are what the build rule
 	// hands the agent so it can narrow an intermediate verify with
@@ -197,6 +200,12 @@ func SystemPrompt(d PromptData, instructions, persona string) string {
 	buildRule := "- Build and test only through `fugaro verify build` and `fugaro verify test`. They run this repository's configured commands and record the results."
 	if d.LintConfigured {
 		buildRule = "- Build, test and lint only through `fugaro verify build`, `fugaro verify test` and `fugaro verify lint`. They run this repository's configured commands and record the results."
+	}
+	if !d.BuildConfigured {
+		buildRule = "- Test only through `fugaro verify test`; this workflow has no build. It runs this repository's configured command and records the result."
+		if d.LintConfigured {
+			buildRule = "- Test and lint only through `fugaro verify test` and `fugaro verify lint`; this workflow has no build. They run this repository's configured commands and record the results."
+		}
 	}
 	if len(d.Shards) > 0 {
 		buildRule += " " + shardRule(d.Shards)
