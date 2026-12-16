@@ -1490,7 +1490,7 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	// this wrote. A --retry takes no such flag (taskFlags), so a stored task
 	// keeps the repositories it was launched with.
 	if len(o.contextRepos) > 0 {
-		pinned, err := pinContextRefs(ctx, o.contextRepos, func(l string) { fmt.Fprintln(warn, l) })
+		pinned, err := pinContextRefs(ctx, contextKind(slug, spec.Repo), o.contextRepos, func(l string) { fmt.Fprintln(warn, l) })
 		if err != nil {
 			return launchResult{}, err
 		}
@@ -2414,11 +2414,7 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	// every repository named, since that installation is where the read-only
 	// token's repositories come from, and a person has to hear about it rather
 	// than discover it when a run ends.
-	// The App is GitHub's: a Bitbucket run reads through the proxy and has none.
-	if pk, _ := runner.ProviderForSlug(slug, spec.Repo); len(spec.ContextRepos) > 0 && pk == gitprov.KindGitHub {
-		fmt.Fprintf(warn, "warning: this run reads the read-only context repositories %s with a read-only token the installation's credentials service mints for them, and that mint is scoped to what the installation's GitHub App covers: install the App on each of them, or the run has no read-only token for that one and ends at bootstrap\n",
-			strings.Join(contextBareNames(spec.ContextRepos), ", "))
-	}
+	warnContextApp(warn, slug, spec)
 	return caps, nil
 }
 
@@ -4221,7 +4217,7 @@ func contextReposRefusal(ctx context.Context, env *cloudEnv, slug string, spec *
 			return userErr("--context needs the credentials service's address on %s, and this launch gets none: run '%s update'",
 				pluginwire.Printable(jobName), selfCommand())
 		}
-		return userErr("--context needs the credentials service, and this installation has none: run '%s update'",
+		return userErr("--context needs the credentials service's address, and this installation has none: run '%s update'",
 			selfCommand())
 	}
 	return nil
@@ -7229,4 +7225,13 @@ func gitUserName(ctx context.Context) string {
 // key only for a repository whose record names the App.
 func serviceHoldsAppKey(lc *localcfg.Config, repo string, handed bool) bool {
 	return handed && lc != nil && lc.Repos[repo].GitHubAppID != ""
+}
+
+// warnContextApp is the GitHub App warning of a run's context repositories.
+// The App is GitHub's: a Bitbucket run reads through the proxy and has none.
+func warnContextApp(warn io.Writer, slug string, spec *task.Spec) {
+	if pk, _ := runner.ProviderForSlug(slug, spec.Repo); len(spec.ContextRepos) > 0 && pk == gitprov.KindGitHub {
+		fmt.Fprintf(warn, "warning: this run reads the read-only context repositories %s with a read-only token the installation's credentials service mints for them, and that mint is scoped to what the installation's GitHub App covers: install the App on each of them, or the run has no read-only token for that one and ends at bootstrap\n",
+			strings.Join(contextBareNames(spec.ContextRepos), ", "))
+	}
 }

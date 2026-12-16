@@ -65,7 +65,7 @@ func contextRun(t *testing.T, f *launchBudgetFixture, repos ...string) (string, 
 func TestRunContextReposMustBeAdmitted(t *testing.T) {
 	f := contextLaunchFixture(t)
 	publishAllowOnly(t, f, "github/acme/app")
-	wantRefused(t, f.cloudFixture, "fugaro project repos add github/acme/lib",
+	wantRefused(t, f.cloudFixture, selfCommand()+" project repos add github/acme/lib",
 		"run", "--repo", "acme/app", "--run-id", budgetRun, "--context", "acme/lib", "Add a feature")
 
 	// The same launch with a list that admits both is not refused, so the

@@ -77,7 +77,11 @@ func runFanOut(ctx context.Context, cmd *cobra.Command, env *cloudEnv, o *runOpt
 	}
 	// Once for the launch: every member shares o and reads this commit.
 	if len(o.contextRepos) > 0 {
-		if o.contextRepos, err = pinContextRefs(ctx, o.contextRepos, func(l string) { fmt.Fprintln(warn, l) }); err != nil {
+		kind := "github"
+		if slug, err := repoSlugOf(ctx, env.lc, projectpolicy.RepoName(members[0])); err == nil {
+			kind = contextKind(slug, projectpolicy.RepoName(members[0]))
+		}
+		if o.contextRepos, err = pinContextRefs(ctx, kind, o.contextRepos, func(l string) { fmt.Fprintln(warn, l) }); err != nil {
 			return err
 		}
 	}

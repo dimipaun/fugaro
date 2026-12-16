@@ -10,14 +10,24 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitops"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/repourl"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // contextRefRemote is where a context repository's refs are read; tests point
 // it at a local remote.
-var contextRefRemote = func(repo string) (string, error) {
-	return repourl.CloneURL("github", repo, "")
+var contextRefRemote = func(kind, repo string) (string, error) {
+	return repourl.CloneURL(kind, repo, "")
+}
+
+// contextKind is the provider a run's context repositories are on: its own.
+func contextKind(slug, repo string) string {
+	if k, ok := runner.ProviderForSlug(slug, repo); ok {
+		return k
+	}
+	return gitprov.KindGitHub
 }
 
 var pinnedCommitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -61,8 +71,8 @@ func contextRefProblem(ctx context.Context, ref string) string {
 
 // resolveContextRef is the commit of ref on repo: the exact branch, else the
 // tag (peeled when annotated); a name that is both or neither is refused.
-func resolveContextRef(ctx context.Context, repo, ref string) (string, error) {
-	url, err := contextRefRemote(repo)
+func resolveContextRef(ctx context.Context, kind, repo, ref string) (string, error) {
+	url, err := contextRefRemote(kind, repo)
 	if err != nil {
 		return "", err
 	}
@@ -75,6 +85,10 @@ func resolveContextRef(ctx context.Context, repo, ref string) (string, error) {
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err != nil {
+		if kind == gitprov.KindBitbucket {
+			// The launcher holds no Bitbucket credential, so a private repository's refs are unreadable here.
+			return "", fmt.Errorf("could not read the refs of %s: a private Bitbucket repository takes no @ref", repo)
+		}
 		return "", fmt.Errorf("could not read the refs of %s: %v", repo, err)
 	}
 	var branch, light, peeled string
@@ -108,7 +122,7 @@ func resolveContextRef(ctx context.Context, repo, ref string) (string, error) {
 
 // pinContextRefs turns the flag's owner/name@ref entries into owner/name@<sha>;
 // a bare entry stays bare.
-func pinContextRefs(ctx context.Context, entries []string, info func(string)) ([]string, error) {
+func pinContextRefs(ctx context.Context, kind string, entries []string, info func(string)) ([]string, error) {
 	out := make([]string, len(entries))
 	for i, e := range entries {
 		repo, ref := task.SplitContextEntry(e)
@@ -117,7 +131,7 @@ func pinContextRefs(ctx context.Context, entries []string, info func(string)) ([
 			out[i] = e
 			continue
 		}
-		sha, err := contextRefResolve(ctx, repo, ref)
+		sha, err := contextRefResolve(ctx, kind, repo, ref)
 		if err != nil {
 			return nil, userErr("--context %s: %v", e, err)
 		}

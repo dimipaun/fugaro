@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -127,8 +128,8 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 		// and it is refused before the task is written and before the claim
 		// that would carry the repository is minted.
 		if len(spec.ContextRepos) > 0 {
-			return userErr("--context needs a published policy that admits %s: run '%s project policy publish', then '%s project repos add %s/<owner>/<name>'",
-				strings.Join(contextBareNames(spec.ContextRepos), ", "), selfCommand(), selfCommand(), kind)
+			return userErr("--context needs a published policy: run '%s project policy publish' and '%s project repos add %s/<owner>/<name>'",
+				selfCommand(), selfCommand(), kind)
 		}
 		// No policy published here (no marker, or a marker and no node): there
 		// is no allow-list to check, and reading this as an empty one would
@@ -152,9 +153,24 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 	// launched, written or pushed, only read.
 	//
 	// The canonical is built with the launch's own kind, which is the kind a
-	// context repository is held to (contextReposRefusal refuses a launch whose
-	// repository is not GitHub's, and a context repository is GitHub's alone
-	// until the credentials service brokers another provider's fetch).
+	// context repository is held to: a run reads its context repositories on
+	// its own provider.
+	// A Bitbucket run reads through the proxy, and the service's rules
+	// (gitproxy.Decide) refuse every call when the block is absent, proxy is
+	// off or the block's allow_repos does not admit the repository: the same
+	// AdmitRepo, asked here so the launch fails instead of the run.
+	if kind == gitprov.KindBitbucket && len(spec.ContextRepos) > 0 {
+		b := p.BitbucketToken
+		if b == nil || !b.Proxy {
+			return userErr("--context needs the Bitbucket proxy on: the project's bitbucket_token has none or has proxy off")
+		}
+		for _, repo := range append([]string{spec.Repo}, contextBareNames(spec.ContextRepos)...) {
+			canonical, err := projectpolicy.Canonical(kind, repo)
+			if err != nil || !projectpolicy.AdmitRepo(b.AllowRepos, canonical) {
+				return userErr("--context needs bitbucket_token.allow_repos to admit %s", repo)
+			}
+		}
+	}
 	for _, repo := range contextBareNames(spec.ContextRepos) {
 		canonical, err := projectpolicy.Canonical(kind, repo)
 		if err != nil {
@@ -164,7 +180,7 @@ func launchPolicyGates(ctx context.Context, env *cloudEnv, slug string, spec *ta
 			return err
 		}
 		if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
-			return userErr("--context %s: allow_repos does not admit it: run 'fugaro project repos add %s'", repo, canonical)
+			return userErr("--context: allow_repos does not admit it: run '%s project repos add %s'", selfCommand(), canonical)
 		}
 	}
 	return nil
