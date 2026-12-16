@@ -124,6 +124,7 @@ As of 2026-12-15 (US Eastern), read from `main` at `a23dc32658`.
 
 | Spec | State |
 | --- | --- |
+| cache-shards | reconciled and planned 2026-12-15 (#5668): a cache entry may name the test shards that use it and is restored when one runs; 9 tasks, none approved; waits on cache-fallback-warm T4 and T5; decisions D4300–D4305; docs/cache-shards |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | repos-status-profile-jobs | reconciled and planned 2026-12-15 (#5623): the `repos status` row checks the profile jobs a launch would land on; 1 task (T1), approved by the owner 2026-12-15; docs/repos-status-profile-jobs |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
