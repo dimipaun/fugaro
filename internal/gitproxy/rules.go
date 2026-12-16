@@ -309,6 +309,11 @@ type Identity struct {
 	// through the proxy (credsvc's person proxy). It is the only identity the
 	// person-only calls are decided for, and it is always read-only and REST-only.
 	Person bool
+	// ContextRepos are the canonical names of the run's context repositories
+	// (the fcr claim, no ref), which a run may read and never write. Nothing
+	// decides on them yet: the rules that serve a read are B1's, and until
+	// then Decide treats a listed repository as another repository.
+	ContextRepos []string
 }
 
 // PRFacts are what the service read for itself about the pull request a write
