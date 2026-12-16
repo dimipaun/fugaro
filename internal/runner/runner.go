@@ -4870,6 +4870,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := r.cloneContextRepos(ctx); err != nil {
 		return err
 	}
+	r.warmCaches(ctx)
 	r.save(ctx)
 	return nil
 }
