@@ -65,6 +65,7 @@ const (
 	whyAlways     = "always"
 	whyPicked     = "picked"
 	whyFailed     = "failed"
+	whyAll        = "all"
 	whyNoBase     = "no base"
 	whyUnreadable = "unreadable change"
 
@@ -83,24 +84,29 @@ type shardPlan struct {
 }
 
 // validatePick refuses an agent's `--shard` where it does not apply: over the
-// final verify or a rerun, over a workflow without shards, or naming a shard
-// the workflow does not have (R7).
+// final verify or a rerun, over a workflow without shards of that kind, or
+// naming a shard the workflow does not have (R7).
 func validatePick(o Options, s Settings) error {
 	if len(o.Pick) == 0 {
 		return nil
 	}
+	shards, kind := s.Shards, "test"
 	switch {
+	case o.Kind == KindBuild:
+		shards, kind = s.BuildShards, "build"
 	case o.Kind != KindTest:
-		return errors.New("--shard only applies to test")
+		return errors.New("--shard only applies to test or build")
+	}
+	switch {
 	case o.Final:
 		return errors.New("--shard does not apply to --final")
 	case o.Rerun:
 		return errors.New("--shard does not apply to --rerun-failed")
-	case len(s.Shards) == 0:
-		return errors.New("this workflow has no test shards to pick; commands.test runs as one command")
+	case len(shards) == 0:
+		return fmt.Errorf("this workflow has no %s shards to pick; commands.%s runs as one command", kind, kind)
 	}
-	names := make([]string, 0, len(s.Shards))
-	for _, sh := range s.Shards {
+	names := make([]string, 0, len(shards))
+	for _, sh := range shards {
 		names = append(names, sh.Name)
 	}
 	for _, n := range o.Pick {
@@ -582,4 +588,98 @@ func joinRun(items []string) string {
 		}
 	}
 	return b.String()
+}
+
+// runBuildShards selects and runs a sharded workflow's build (build-shards R4).
+// It selects from the pull request's whole change against the frozen base every
+// time, as a build record is never chained; a pick or AllShards overrides that.
+// Unlike a test shard, a build shard is handed no selection or launch values,
+// reads no reports and never triggers BeforeShards, and the record keeps the
+// fields a build has always left empty.
+func runBuildShards(ctx context.Context, o Options, s Settings, repo *gitops.Repo, now func() time.Time, env []string, sha string, clean bool) (Record, error) {
+	bs := s
+	bs.Shards = s.BuildShards
+	var plans []shardPlan
+	switch {
+	case o.AllShards:
+		plans = allPlans(bs)
+	case len(o.Pick) > 0:
+		plans = pickPlans(bs, o.Pick)
+	default:
+		plans, _ = selectPlans(ctx, repo, bs, s.BaseSHA, "")
+		for i := range plans {
+			// A selection that failed closed ran every shard; a build says so
+			// without the test-only reasons.
+			if plans[i].why == whyNoBase || plans[i].why == whyUnreadable {
+				plans[i].why = whyAll
+			}
+		}
+	}
+
+	start := now()
+	runCtx, cancel := ctx, context.CancelFunc(func() {})
+	if s.TimeoutS > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, time.Duration(s.TimeoutS)*time.Second)
+	}
+	defer cancel()
+	tail := logtail.New(logtail.DefaultLines, storedLineBytes)
+	env = withoutSelection(env)
+
+	rec := Record{Kind: KindBuild, HeadSHA: sha, CleanTree: clean, StartedAt: start.UTC(), Picked: len(o.Pick) > 0, Runner: o.Runner}
+	rec.Passed = true
+	for _, p := range plans {
+		sr := ShardResult{Name: p.shard.Name, Why: p.why}
+		if p.ran && runCtx.Err() != nil {
+			if !errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+				return Record{}, runCtx.Err()
+			}
+			rec.TimedOut = true
+		}
+		if !p.ran || runCtx.Err() != nil {
+			rec.Shards = append(rec.Shards, sr)
+			continue
+		}
+		shStart := now()
+		code, runErr := procgroup.Run(runCtx, procgroup.Cmd{
+			Name: "sh", Args: []string{"-c", p.command}, Fence: o.Fence, Dir: s.RepoDir, Env: env,
+			Stdout: tee(o.Stdout, tail), Stderr: tee(o.Stderr, tail), Grace: commandGrace,
+		})
+		shTimedOut := errors.Is(runErr, context.DeadlineExceeded)
+		if runErr != nil && !shTimedOut {
+			return Record{}, runErr
+		}
+		sr.Ran, sr.ExitCode = true, code
+		sr.DurationS = now().Sub(shStart).Seconds()
+		sr.Passed = code == 0 && !shTimedOut
+		rec.TimedOut = rec.TimedOut || shTimedOut
+		if !sr.Passed && rec.ExitCode == 0 {
+			if rec.ExitCode = code; rec.ExitCode == 0 {
+				rec.ExitCode = 1
+			}
+		}
+		rec.Shards = append(rec.Shards, sr)
+	}
+	for _, sr := range rec.Shards {
+		if sr.Ran && !sr.Passed {
+			rec.Passed = false
+		}
+	}
+	rec.Passed = rec.Passed && !rec.TimedOut
+	rec.DurationS = now().Sub(start).Seconds()
+	if err := writeRecord(o.StateDir, &rec); err != nil {
+		return Record{}, err
+	}
+	if err := writeLog(o.StateDir, rec.N, tail.String()); err != nil {
+		return Record{}, err
+	}
+	return rec, nil
+}
+
+// allPlans runs every shard, why "all".
+func allPlans(s Settings) []shardPlan {
+	plans := make([]shardPlan, 0, len(s.Shards))
+	for _, sh := range s.Shards {
+		plans = append(plans, shardPlan{shard: sh, ran: true, why: whyAll, command: joinRun(sh.Run)})
+	}
+	return plans
 }
