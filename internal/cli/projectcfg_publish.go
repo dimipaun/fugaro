@@ -407,6 +407,7 @@ func foldRowToOldNames(row *yaml.Node) bool {
 			}
 			row.Content[k].Value = old
 			row.Content[k+1].Value = strconv.FormatFloat(v/input, 'g', -1, 64)
+			row.Content[k+1].Tag = ""
 			changed = true
 		}
 	}
