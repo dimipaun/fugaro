@@ -24,10 +24,10 @@ func selectFanOut(view *reposView, repos, globs []string) ([]string, error) {
 		picked[c] = true
 	}
 	for _, g := range globs {
-		g = strings.ToLower(g)
+		pat := task.ASCIILower(g)
 		n := 0
 		for _, c := range known {
-			if projectpolicy.MatchRepo(g, c) || projectpolicy.MatchRepo(g, projectpolicy.RepoName(c)) {
+			if projectpolicy.MatchRepo(pat, c) || projectpolicy.MatchRepo(pat, projectpolicy.RepoName(c)) {
 				picked[c] = true
 				n++
 			}

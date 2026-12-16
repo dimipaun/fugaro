@@ -1,6 +1,6 @@
 package cli
 
-//fugaro:labels repos
+//fugaro:labels run,repos
 
 import (
 	"slices"
@@ -52,5 +52,17 @@ func TestFanOutSelectRefusals(t *testing.T) {
 func TestFanOutSelectEmptyView(t *testing.T) {
 	if got, err := selectFanOut(fanOutView(), nil, []string{"*/*"}); err == nil {
 		t.Fatalf("got %v, want a refusal", got)
+	}
+}
+
+func TestFanOutSelectGlobCase(t *testing.T) {
+	v := fanOutView("github/x/a", "github/xk/b")
+	got, err := selectFanOut(v, nil, []string{"X/*"})
+	if err != nil || !slices.Equal(got, []string{"github/x/a"}) {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	// The Kelvin sign must not fold to "k": a look-alike name is not the repository.
+	if got, err := selectFanOut(v, nil, []string{"xK/*"}); err == nil {
+		t.Fatalf("look-alike glob matched %v", got)
 	}
 }
