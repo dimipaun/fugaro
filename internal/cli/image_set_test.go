@@ -4,6 +4,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -132,5 +133,35 @@ func TestImageSetSeedsFromTheNode(t *testing.T) {
 	}
 	if got := allowFile(t).ImageCatalog; got == nil || len(got.Entries) != 1 || len(got.Entries[0].Downloads) != 1 {
 		t.Errorf("the seeded catalog = %+v", got)
+	}
+}
+
+func TestImageSetRefusesBadValuesBeforeWriting(t *testing.T) {
+	catalogFixture(t)
+	before := configOnDisk(t)
+	many := []string{}
+	for i := 0; i < 33; i++ {
+		many = append(many, "--download", fmt.Sprintf("https://example.com/f%d.tgz=sha256:%s", i, dlHex256))
+	}
+	for name, dl := range map[string][]string{
+		"plain http": {"--download", strings.Replace(dlKafka, "https", "http", 1) + "=sha256:" + dlHex256},
+		"no pin":     {"--download", dlKafka},
+		"upper hex":  {"--download", dlKafka + "=sha256:" + strings.ToUpper(dlHex256)},
+		"query":      {"--download", dlKafka + "?x=1=sha256:" + dlHex256},
+		"33 entries": many,
+	} {
+		for _, mode := range [][]string{{"--dry-run"}, {"--no-apply"}} {
+			args := append(append([]string{"image", "set", "tools"}, dl...), mode...)
+			_, errOut, err := execute(t, args...)
+			if err == nil {
+				t.Errorf("%s %v: accepted", name, mode)
+			}
+			if strings.Contains(errOut, dlHex256) || strings.Contains(err.Error(), dlHex256) {
+				t.Errorf("%s: the refusal echoes the value", name)
+			}
+			if configOnDisk(t) != before {
+				t.Fatalf("%s %v: wrote the config", name, mode)
+			}
+		}
 	}
 }

@@ -1000,6 +1000,10 @@ func catalogWith(lc *localcfg.Config, edit func(*config.Catalog) error) (*localc
 	return &next, nil
 }
 
+// downloadShape names the flag's form and never the value: a value can carry
+// userinfo the user typed, and a sha512 pin alone is over the message limit.
+const downloadShape = "--download wants URL=sha256:HEX or URL=sha512:HEX"
+
 // parseDownloads reads each --download as <url>=<sha256|sha512>:<hex>. Only
 // the shape is judged here; the URL, the checksum's length and the rest are
 // config.ValidateCatalog's, so the refusal is the one a config file gets.
@@ -1008,12 +1012,15 @@ func parseDownloads(vals []string) ([]config.Download, error) {
 	for _, v := range vals {
 		i := strings.LastIndex(v, "=")
 		if i < 0 {
-			return nil, userErr("--download takes <url>=<sha256|sha512>:<hex>, not %s", pluginwire.Printable(v))
+			return nil, userErr(downloadShape)
 		}
 		u, pin := v[:i], v[i+1:]
 		alg, hex, ok := strings.Cut(pin, ":")
 		if !ok || u == "" || hex == "" || (alg != "sha256" && alg != "sha512") {
-			return nil, userErr("--download takes <url>=<sha256|sha512>:<hex>, not %s", pluginwire.Printable(v))
+			return nil, userErr(downloadShape)
+		}
+		if hex != strings.ToLower(hex) {
+			return nil, userErr("--download wants lower-case hex")
 		}
 		d := config.Download{URL: u}
 		if alg == "sha256" {
