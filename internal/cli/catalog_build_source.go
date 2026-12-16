@@ -22,9 +22,12 @@ func (s catalogBuildSource) Line() string {
 	if s.Branch != "" {
 		repo += "@" + pluginwire.Printable(s.Branch)
 	}
-	sha := s.Commit
-	if len(sha) > 7 {
-		sha = sha[:7]
+	return fmt.Sprintf("%s: building %s at %s (%s)", s.Entry, repo, shortSha(s.Commit), s.Why)
+}
+
+func shortSha(c string) string {
+	if len(c) > 7 {
+		return c[:7]
 	}
-	return fmt.Sprintf("%s: building %s at %s (%s)", s.Entry, repo, sha, s.Why)
+	return c
 }

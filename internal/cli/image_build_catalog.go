@@ -502,6 +502,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			}
 			return failStep(rep.rep, rep.rep.Step(e.Name), err)
 		}
+		var source catalogBuildSource
 		if rep == nil {
 			sr = stepRunFor(cmd, "image-build", cmd.OutOrStdout())
 			rep = sr
@@ -640,6 +641,11 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			spec.GitUser, spec.GitHubAppID = t.spec.GitUser, t.appID()
 			spec.Base, spec.Image = base, imageRef
 			spec.Definition = gcp.CatalogDefinition{SourceCommit: commit, Generation: gen, SHA256: hex.EncodeToString(sum[:])}
+			source = catalogBuildSource{Entry: e.Name, Repo: cmp.Or(e.Source.Repo, t.spec.Repo), Branch: t.source().Source.Branch, Why: catalogWhyBranchHead}
+			if t.pinsTheCheckoutHead() {
+				source.Why = catalogWhyCheckoutHead
+				source.Branch, _ = gitRead(ctx, checkout.root, "rev-parse", "--abbrev-ref", "HEAD")
+			}
 			// The copy is the definition the build runs, so what it bakes is
 			// read from the copy's own bytes and not from the plan above: the
 			// clone step clones the checkouts its stages copy
@@ -687,6 +693,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				spec.ContextCommit, spec.ContextSHA256 = string(stagedCommit), string(stagedHash)
 				spec.Definition.SourceCommit = spec.ContextCommit
 			}
+			source.Commit = spec.Definition.SourceCommit
 			// The smoke is rendered from the commit this build bakes — the
 			// entry's own where it names a context, the checkout's HEAD
 			// otherwise — because the smoke checks the baked checkout against
@@ -735,6 +742,13 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			// still running (UP2, D3465), and it is only useful while the
 			// build runs.
 			o.submitted(res.ID)
+		}
+		from := ""
+		if source.Commit != "" {
+			from = " from " + shortSha(source.Commit)
+			rep.rep.Pause()
+			fmt.Fprintln(cmd.ErrOrStderr(), source.Line())
+			rep.rep.Resume()
 		}
 		// The submission IS the write this build's record is about: once it is
 		// out the build happened and keeps billing, so the record is written
@@ -800,19 +814,19 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			if prebuilt {
 				what = "smoking"
 			}
-			step.Done(fmt.Sprintf("submitted Cloud Build build %s %s %s; log: %s", oneLine(res.ID), what, oneLine(res.Image), oneLine(res.LogURL)))
+			step.Done(fmt.Sprintf("submitted Cloud Build build %s %s %s%s; log: %s", oneLine(res.ID), what, oneLine(res.Image), from, oneLine(res.LogURL)))
 		case res.Digest == "":
 			// SUCCESS covers the promotion, so the content tag and latest
 			// are there; only the digest report is missing.
 			if prebuilt {
 				step.Done(fmt.Sprintf("smoked %s, digest unknown: Cloud Build reported no digest for the reference (Cloud Build build %s)", oneLine(res.Image), oneLine(res.ID)))
 			} else {
-				step.Done(fmt.Sprintf("built %s, digest unknown: Cloud Build reported no pushed image (Cloud Build build %s)", oneLine(res.Image), oneLine(res.ID)))
+				step.Done(fmt.Sprintf("built %s%s, digest unknown: Cloud Build reported no pushed image (Cloud Build build %s)", oneLine(res.Image), from, oneLine(res.ID)))
 			}
 		case prebuilt:
 			step.Done(fmt.Sprintf("smoked %s@%s (Cloud Build build %s)", oneLine(res.Image), oneLine(res.Digest), oneLine(res.ID)))
 		default:
-			step.Done(fmt.Sprintf("built %s@%s (Cloud Build build %s)", oneLine(strings.TrimSuffix(res.Image, ":latest")), oneLine(res.Digest), oneLine(res.ID)))
+			step.Done(fmt.Sprintf("built %s@%s%s (Cloud Build build %s)", oneLine(strings.TrimSuffix(res.Image, ":latest")), oneLine(res.Digest), from, oneLine(res.ID)))
 		}
 	}
 	return nil
