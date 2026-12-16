@@ -1551,3 +1551,17 @@ func TestCatalogCheckJobRebuildsAnEntryWhoseSecretMountIsOnlyACache(t *testing.T
 		t.Fatalf("runtime line = %+v, want a rebuild", l)
 	}
 }
+
+// TestCatalogCheckNotesNameTheSource: a submitted rebuild's notes in the job's
+// log name the commit it was pinned to.
+func TestCatalogCheckNotesNameTheSource(t *testing.T) {
+	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
+	f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch-1)
+	_, stderr, err := executeJob(t, "image", "check", "--job", "--catalog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "runtime: building acme/other at 0123456 (last build's commit)"; !strings.Contains(stderr, want) {
+		t.Errorf("the job's notes lack %q:\n%s", want, stderr)
+	}
+}

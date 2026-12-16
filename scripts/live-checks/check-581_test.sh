@@ -198,7 +198,7 @@ image)
       digest-other)
         printf 'built us-east5-docker.pkg.dev/fugaro-chk581-test/fugaro/%s@sha256:9999999999 (Cloud Build build fake-build-1)\n' "$entry"
         ;;
-      *) printf 'built us-east5-docker.pkg.dev/fugaro-chk581-test/fugaro/%s@sha256:3333333333 (Cloud Build build fake-build-1)\n' "$entry" ;;
+      *) printf 'built us-east5-docker.pkg.dev/fugaro-chk581-test/fugaro/%s@sha256:3333333333 from 3f2b1c0 (Cloud Build build fake-build-1)\n' "$entry" ;;
       esac
     fi
     case "$mode" in

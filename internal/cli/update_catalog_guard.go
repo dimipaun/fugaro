@@ -290,11 +290,22 @@ func (g *catalogGuard) copyBehind(ctx context.Context, ent config.Entry, head st
 		return
 	}
 	rec, err := catalogEntryRecord(ctx, g.rb, jobModelRecordSlugs(lc), ent.Name)
-	if err != nil || rec == nil || rec.SourceCommit == "" || rec.SourceCommit == head {
+	if err != nil || rec == nil || !validGitHead(rec.SourceCommit) {
 		return
 	}
-	g.e.r.warn(fmt.Sprintf("image catalog: %s is at a different commit than its last build; run `fugaro image build %s`",
-		pluginwire.Printable(ent.Name), pluginwire.Printable(ent.Name)))
+	// A context is rebuilt from a staged tree, not from this commit.
+	if ent.Source.Context == "" {
+		if g.e.catalogBuiltAt == nil {
+			g.e.catalogBuiltAt = map[string]string{}
+		}
+		g.e.catalogBuiltAt[ent.Name] = rec.SourceCommit
+	}
+	if rec.SourceCommit == head {
+		return
+	}
+	name := pluginwire.Printable(ent.Name)
+	g.e.r.warn(fmt.Sprintf("image catalog: %s was last built at %s, its branch is at %s; run fugaro image build %s",
+		name, shortGitHead(rec.SourceCommit), shortGitHead(head), name))
 }
 
 func (g *catalogGuard) closeRecords() {

@@ -151,7 +151,7 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	o := verify.Options{
 		StateDir: r.d.StateDir, Kind: q.Kind, Rerun: q.Rerun, Final: q.Final, Pick: q.Shard,
 		Fence: r.childFence(), Env: env, Settings: r.verifySettings, Held: r.runnerVerifyRecords(), Runner: true,
-		Stdout: out, Stderr: out,
+		Stdout: out, Stderr: out, BeforeShards: r.lazyRestore,
 	}
 	if err := verify.Validate(o); err != nil {
 		return verifyRefusal(err.Error())
@@ -160,7 +160,7 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	if !r.budget.Now().Before(deadline) {
 		return verifyRefusal("no time is left for a verify")
 	}
-	vctx, cancel := context.WithDeadline(s.ctx, deadline)
+	vctx, cancel := context.WithDeadline(s.ctx, r.widenForLazy(deadline))
 	defer cancel()
 
 	pid := int(s.pid.Load())

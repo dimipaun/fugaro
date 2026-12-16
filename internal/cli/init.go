@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/basepin"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/image"
@@ -1382,6 +1384,9 @@ func (r *initRun) lockTheDoor(ctx context.Context, lc *localcfg.Config) (func(),
 		if err := r.gateTerraform(); err != nil {
 			return nil, err
 		}
+		if err := r.gateCosign(lc); err != nil {
+			return nil, err
+		}
 	}
 	return r.lockDoor(ctx, lc, true)
 }
@@ -2333,6 +2338,32 @@ func (r *initRun) gateTerraform() error {
 	}
 	_, err := r.terraformVersion()
 	return err
+}
+
+// cosignOnPath is a variable so the hermetic runs, which verify through a fake,
+// do not need a cosign binary.
+var cosignOnPath = func() bool { return basepin.CosignPath() != "" }
+
+// gateCosign refuses, before any write, a run that will verify the credentials
+// service's image with no cosign on PATH: the service this machine's config
+// records is then left out of the plan and the update fails mid-way. A run that
+// resolves nothing (an agent's session, a development build, a tfvars already
+// on this release's image) and a machine that never had the service pass.
+func (r *initRun) gateCosign(lc *localcfg.Config) error {
+	ver := releaseVersion()
+	if ver == "" || (lc.CredentialsService == nil && lc.Intake == nil) || agentMarker(os.Getenv, r.stdinTerminal()) != "" || cosignOnPath() {
+		return nil
+	}
+	if doc, _, err := installationCredentialsImage(lc); err == nil && doc != nil {
+		if stale, err := servicesImageStale(ver, doc); err == nil && !stale {
+			return nil
+		}
+	}
+	fix := "install cosign"
+	if runtime.GOOS == "darwin" {
+		fix = "brew install cosign"
+	}
+	return userErr("%s verifies the credentials service's image and cosign is not on PATH: %s, then run it again; nothing was changed", r.o.doorProgram(), fix)
 }
 
 // terraform prepares the workdir dir for root and a terraform that runs
@@ -4313,6 +4344,14 @@ func prepare(wd *infra.Workdir, spec infra.InstallationSpec, im infra.Imports, v
 			return nil, userErr("reading the installation's tfvars: %v", err)
 		}
 	}
+	// The mobile service's switch is carried as found, an explicit false
+	// included: no run writes it, and keepStateHeldBlocks only fills it in
+	// where the previous document recorded nothing.
+	for _, prev := range documents {
+		if vars, err = infra.CarriedMobileService(vars, prev); err != nil {
+			return nil, userErr("reading the installation's tfvars: %v", err)
+		}
+	}
 	// The other key this spec never carries, and for a sharper reason than the
 	// opt-in above: it is the deployer's scope, which is what creates the seven
 	// scoped roles and their seven conditioned bindings, and a document that
@@ -4920,6 +4959,9 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 	if err := r.keepVoiceHop(wd, prior, havePrior); err != nil {
 		return outs, false, err
 	}
+	if err := r.keepStateHeldBlocks(ctx, wd, t, lc); err != nil {
+		return outs, false, err
+	}
 	if err := checkInstallationName(r.o.name, lc.Name, prior, havePrior); err != nil {
 		return outs, false, err
 	}
@@ -5209,6 +5251,69 @@ func (r *initRun) keepVoiceHop(wd *infra.Workdir, prior infra.InstallationOutput
 		return userErr("setting the voice hop in the installation's %s: %v", infra.VarsFile, err)
 	}
 	return wd.WriteVars(next)
+}
+
+// keepStateHeldBlocks is keepVoiceHop for what only the state still knows after
+// a machine loses its tfvars (a new one, or a wiped state directory): the
+// resident orchestrator's block, written once and carried from the workdir, and
+// the mobile service's switch, which no run writes at all. Without them the plan
+// deletes the account, the service, the pairing key and the mailbox key, which
+// prevent_destroy then fails as a Terraform stack. The state's resources and not
+// the outputs say what the installation holds: the root forwards neither
+// module output.
+func (r *initRun) keepStateHeldBlocks(ctx context.Context, wd *infra.Workdir, t *tf.TF, lc *localcfg.Config) error {
+	st, err := t.ShowState(ctx)
+	if err != nil {
+		return nil
+	}
+	holds := func(prefix string) bool {
+		return slices.ContainsFunc(st.Addresses(), func(a string) bool { return strings.HasPrefix(a, "module.installation."+prefix+"[") })
+	}
+	orchestrator, mobile := holds("google_service_account.orchestrator"), holds("google_service_account.mobile")
+	if !orchestrator && !mobile {
+		return nil
+	}
+	doc, err := wd.Vars()
+	if err != nil {
+		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	image, ok, err := infra.CredentialsServiceImageOf(doc)
+	if err != nil {
+		return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	}
+	if orchestrator {
+		held, err := infra.OrchestratorRecorded(doc)
+		if err != nil {
+			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+		}
+		if !held {
+			if !ok {
+				return userErr("this run composed no credentials service block, so it cannot keep the resident orchestrator; the owner's own fugaro update does")
+			}
+			spec, err := infra.Orchestrator(lc, image)
+			if err != nil {
+				return userErr("cannot keep the resident orchestrator: %s", oneLineCLI(err.Error()))
+			}
+			if doc, err = infra.SetOrchestrator(doc, spec); err != nil {
+				return userErr("setting the resident orchestrator in the installation's %s: %v", infra.VarsFile, err)
+			}
+		}
+	}
+	if mobile {
+		recorded, err := infra.MobileServiceRecorded(doc)
+		if err != nil {
+			return userErr("reading the installation's %s: %v", infra.VarsFile, err)
+		}
+		if !recorded {
+			if !ok {
+				return userErr("the state holds the mobile service and this run composed no credentials service block for it, so the plan would delete it")
+			}
+			if doc, err = infra.SetMobileServiceOn(doc); err != nil {
+				return userErr("setting the mobile service in the installation's %s: %v", infra.VarsFile, err)
+			}
+		}
+	}
+	return wd.WriteVars(doc)
 }
 
 // runsBucketViewers offers to remove project Viewers' read access to the
