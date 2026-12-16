@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -74,6 +75,56 @@ func TestPersonCheckClientRefusesBeforeSending(t *testing.T) {
 	plain := &ServicePersonCheck{URL: "http://example.invalid", IDToken: c.IDToken}
 	if _, err := plain.BitbucketTokens(ctx); !errors.Is(err, ErrPersonCheck) {
 		t.Errorf("a plain-http service URL: %v", err)
+	}
+	if len(f.seen()) != 0 {
+		t.Errorf("the service saw %d calls, want none", len(f.seen()))
+	}
+}
+
+// TestPersonCheckBitbucketRepositoriesDecodesTwoThousand: a workspace at the
+// listing's bound (20 pages of 100), every name longer than Bitbucket allows,
+// is one answer the client reads whole.
+func TestPersonCheckBitbucketRepositoriesDecodesTwoThousand(t *testing.T) {
+	f := newServiceFake(t)
+	ws := strings.Repeat("w", 62)
+	names := make([]string, 2000)
+	for i := range names {
+		names[i] = "bitbucket/" + ws + "/" + strings.Repeat("r", 124) + fmt.Sprintf("%04d", i)
+	}
+	raw, err := json.Marshal(PersonCheckAnswer{
+		BitbucketProjects: []PersonCheckBitbucketProject{{Key: "PROJ", UUID: "{u1}", Repositories: names}},
+		NotAdmitted:       3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) <= personCheckMaxAnswer {
+		t.Fatalf("the fixture is %d bytes, under the default cap: it proves nothing", len(raw))
+	}
+	f.answer = string(raw)
+	projects, notAdmitted, err := personCheckClient(f).BitbucketRepositories(context.Background(), ws)
+	if err != nil {
+		t.Fatalf("BitbucketRepositories: %v", err)
+	}
+	if len(projects) != 1 || len(projects[0].Repositories) != 2000 || projects[0].UUID != "{u1}" || notAdmitted != 3 {
+		t.Errorf("the answer = %d projects, %d not admitted", len(projects), notAdmitted)
+	}
+	var req PersonCheckRequest
+	if err := json.Unmarshal([]byte(f.seen()[0].body), &req); err != nil || req.Check != PersonCheckBitbucketRepos || req.Workspace != ws {
+		t.Errorf("the request = %+v, %v", req, err)
+	}
+}
+
+func TestPersonCheckBitbucketRepositoriesRefusesBeforeSending(t *testing.T) {
+	f := newServiceFake(t)
+	c := personCheckClient(f)
+	for _, ws := range []string{"", "acme/app", "a b"} {
+		if _, _, err := c.BitbucketRepositories(context.Background(), ws); !errors.Is(err, ErrPersonCheck) {
+			t.Errorf("workspace %q: %v", ws, err)
+		}
+	}
+	if _, err := c.call(context.Background(), PersonCheckRequest{Check: PersonCheckTokens, Workspace: "acme"}); !errors.Is(err, ErrPersonCheck) {
+		t.Errorf("a workspace on the token check: %v", err)
 	}
 	if len(f.seen()) != 0 {
 		t.Errorf("the service saw %d calls, want none", len(f.seen()))

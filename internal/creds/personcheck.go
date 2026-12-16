@@ -1,9 +1,9 @@
 package creds
 
-// The person check client (G3, D3902): the two diagnostics a person's CLI asks
-// the installation's credentials service for instead of opening the bundle. The
+// The person check client (G3, D3902): the checks a person's CLI asks the
+// installation's credentials service for instead of opening the bundle. The
 // SERVICE signs as the GitHub App and presents the Bitbucket tokens; what comes
-// back is a verdict and never a value. Like the act client it presents one
+// back is a verdict or a listing and never a value. Like the act client it presents one
 // Google ID token for the service's URL and nothing else, and its request and
 // answer are the service's own decode and encode targets
 // (credsvc/personcheck.go).
@@ -23,7 +23,7 @@ import (
 // spells it (credsvc.PersonCheckPath).
 const PersonCheckPath = "/v1/git/check"
 
-// The two checks the route answers.
+// The three checks the route answers.
 const (
 	// PersonCheckApp lists the repositories the App is installed on, or, with a
 	// repository, what that installation grants.
@@ -31,10 +31,16 @@ const (
 	// PersonCheckTokens asks Bitbucket whether it accepts each token of the
 	// bundle and what it covers.
 	PersonCheckTokens = "bitbucket-tokens"
+	// PersonCheckBitbucketRepos lists one Bitbucket workspace with the
+	// installation's token: every project, and only the names allow_repos admits.
+	PersonCheckBitbucketRepos = "bitbucket-repositories"
 )
 
 const (
-	personCheckMaxAnswer  = 256 << 10
+	personCheckMaxAnswer = 256 << 10
+	// personCheckMaxListing is the workspace listing's cap: 2000 long names
+	// pass the default one.
+	personCheckMaxListing = 1 << 20
 	personCheckMaxMessage = 240
 )
 
@@ -50,6 +56,8 @@ type PersonCheckRequest struct {
 	// Repository.
 	AppID      string `json:"app_id,omitempty"`
 	Repository string `json:"repository,omitempty"`
+	// Workspace is the Bitbucket workspace the listing check names.
+	Workspace string `json:"workspace,omitempty"`
 }
 
 // PersonCheckInstallation is what one repository's installation grants,
@@ -75,12 +83,15 @@ type PersonCheckToken struct {
 	ReadScopes []string `json:"read_scopes,omitempty"`
 }
 
-// PersonCheckAnswer is what the service answers; one of its three fields is set
-// by the check asked.
+// PersonCheckAnswer is what the service answers; the check asked sets its own
+// fields.
 type PersonCheckAnswer struct {
 	Repositories []string                 `json:"repositories,omitempty"`
 	Installation *PersonCheckInstallation `json:"installation,omitempty"`
 	Tokens       []PersonCheckToken       `json:"tokens,omitempty"`
+	// BitbucketProjects and NotAdmitted answer the workspace listing.
+	BitbucketProjects []PersonCheckBitbucketProject `json:"bitbucket_projects,omitempty"`
+	NotAdmitted       int                           `json:"not_admitted,omitempty"`
 }
 
 // ServicePersonCheck is the check route reached over HTTP at the installation's
@@ -123,6 +134,9 @@ func (s *ServicePersonCheck) call(ctx context.Context, req PersonCheckRequest) (
 	if s.URL == "" || s.IDToken == nil {
 		return PersonCheckAnswer{}, fmt.Errorf("%w: there is no credentials service to ask", ErrPersonCheck)
 	}
+	if req.Check != PersonCheckBitbucketRepos && req.Workspace != "" {
+		return PersonCheckAnswer{}, fmt.Errorf("%w: only the workspace listing takes a workspace", ErrPersonCheck)
+	}
 	switch req.Check {
 	case PersonCheckApp:
 		if req.Repository != "" && !repoShape(req.Repository) {
@@ -134,6 +148,10 @@ func (s *ServicePersonCheck) call(ctx context.Context, req PersonCheckRequest) (
 	case PersonCheckTokens:
 		if req.AppID != "" || req.Repository != "" {
 			return PersonCheckAnswer{}, fmt.Errorf("%w: the token check takes no App and no repository", ErrPersonCheck)
+		}
+	case PersonCheckBitbucketRepos:
+		if req.AppID != "" || req.Repository != "" || !workspaceShape(req.Workspace) {
+			return PersonCheckAnswer{}, fmt.Errorf("%w: the listing takes one workspace slug and nothing else", ErrPersonCheck)
 		}
 	default:
 		return PersonCheckAnswer{}, fmt.Errorf("%w: the call names no check this route answers", ErrPersonCheck)
@@ -164,8 +182,12 @@ func (s *ServicePersonCheck) call(ctx context.Context, req PersonCheckRequest) (
 		return PersonCheckAnswer{}, fmt.Errorf("%w: the credentials service could not be reached", ErrPersonCheck)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, personCheckMaxAnswer+1))
-	if err != nil || len(data) > personCheckMaxAnswer {
+	limit := personCheckMaxAnswer
+	if req.Check == PersonCheckBitbucketRepos {
+		limit = personCheckMaxListing
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	if err != nil || len(data) > limit {
 		return PersonCheckAnswer{}, fmt.Errorf("%w: the service's answer could not be read", ErrPersonCheck)
 	}
 	if resp.StatusCode != http.StatusOK {
