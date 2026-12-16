@@ -523,3 +523,24 @@ func TestUpdateOnAFreshWorkdirKeepsEveryBlockTheStateHolds(t *testing.T) {
 		}
 	}
 }
+
+// TestTheDoorRefusesAMissingTerraformBeforeTakingTheLease proves the door's own
+// check: the lease is a cloud write, so a run that cannot run terraform must be
+// refused before it.
+func TestTheDoorRefusesAMissingTerraformBeforeTakingTheLease(t *testing.T) {
+	r, _ := applyWorld(t)
+	fakeTerminal(t)
+	t.Setenv("PATH", t.TempDir())
+	e := rigEngine(t, r, &initOptions{yes: true, door: updateDoor.name})
+	unlock, err := e.r.lockTheDoor(t.Context(), e.lc)
+	if err == nil {
+		unlock()
+		t.Fatal("the door opened with no terraform on PATH")
+	}
+	if !strings.Contains(ErrorText(err), "needs terraform") {
+		t.Errorf("the refusal is %q", ErrorText(err))
+	}
+	if _, _, ok := leaseOf(t, r); ok {
+		t.Error("the door took the update lease before it checked for terraform")
+	}
+}
