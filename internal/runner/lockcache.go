@@ -49,12 +49,12 @@ const writebackFloor = 20 * time.Second
 var restoreBound = func(total time.Duration) time.Duration { return min(10*time.Minute, total/6) }
 
 // restoreCache restores one cache; tests may replace it.
-var restoreCache = func(ctx context.Context, s *cache.Store, key string, roots []string) (bool, error) {
+var restoreCache = func(ctx context.Context, s *cache.Store, key string, roots []cache.Root) (bool, error) {
 	return s.Restore(ctx, key, roots)
 }
 
 // restoreNewestCache restores an entry's latest archive; tests may replace it.
-var restoreNewestCache = func(ctx context.Context, s *cache.Store, roots []string) (string, bool, error) {
+var restoreNewestCache = func(ctx context.Context, s *cache.Store, roots []cache.Root) (string, bool, error) {
 	return s.RestoreNewest(ctx, roots)
 }
 
@@ -71,7 +71,7 @@ const unpinnedBase = "unpinned"
 // entry and period however long the run took (R3).
 type cacheSlot struct {
 	entry  config.CacheEntry
-	roots  []string
+	roots  []cache.Root
 	period string
 	id     string // the entry ID the archives live under
 	// startKey is the key read before the restore, and missed whether the exact
@@ -349,7 +349,7 @@ func (r *run) restoreCaches(ctx context.Context) {
 // restoreFallback restores the entry's latest archive after an exact miss. It
 // reports whether the restore bound ended it; a failure only warns, and the
 // run carries on cold.
-func (r *run) restoreFallback(ctx context.Context, store *cache.Store, roots []string) (bounded bool) {
+func (r *run) restoreFallback(ctx context.Context, store *cache.Store, roots []cache.Root) (bounded bool) {
 	from, hit, err := restoreNewestCache(ctx, store, roots)
 	switch {
 	case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -405,7 +405,7 @@ func (r *run) writeback(ctx context.Context) {
 			if !ok {
 				continue
 			}
-			r.saveCacheLogged(wctx, store, key, s.roots, "cache written")
+			r.saveCacheLogged(wctx, store, key, cache.Paths(s.roots), "cache written")
 		}
 	}
 	// On a context of its own: the uploads may have used up writeback's

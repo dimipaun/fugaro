@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -52,7 +53,7 @@ func TestRestoreRefusesSymlinkedRoot(t *testing.T) {
 	}
 	root := filepath.Join(t.TempDir(), "node_modules")
 	target := linkedRoot(t, root)
-	if _, err := s.Restore(ctx, "k1", []string{root}); !errors.Is(err, ErrLinkedRoot) || errors.Is(err, ErrBadArchive) {
+	if _, err := s.Restore(ctx, "k1", Roots(root)); !errors.Is(err, ErrLinkedRoot) || errors.Is(err, ErrBadArchive) {
 		t.Fatalf("Restore = %v, want ErrLinkedRoot (and not a bad archive)", err)
 	}
 	if _, err := os.Stat(filepath.Join(target, "hooks")); err == nil {
@@ -99,5 +100,114 @@ func TestCheckLinksTrustsTheBase(t *testing.T) {
 	}
 	if err := CheckLinks([]string{"node_modules"}, base, t.TempDir()); err != nil {
 		t.Fatalf("CheckLinks under a linked base = %v", err)
+	}
+}
+
+// TestExtractRefusesALinkPlantedAfterTheCheck: a directory above a root
+// becomes a link after the first link check, to somewhere inside the base
+// and to somewhere outside it; nothing lands there (R3).
+func TestExtractRefusesALinkPlantedAfterTheCheck(t *testing.T) {
+	for name, outside := range map[string]bool{"inside the base": false, "outside the base": true} {
+		t.Run(name, func(t *testing.T) {
+			base, away := t.TempDir(), t.TempDir()
+			write(t, base, map[string]string{"a/keep": "", "sensitive/keep": ""})
+			target := filepath.Join(base, "sensitive")
+			if outside {
+				target = away
+			}
+			planted := false
+			t.Cleanup(SetExtractHook(func(string) {
+				if planted {
+					return
+				}
+				planted = true
+				if err := os.RemoveAll(filepath.Join(base, "a")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, filepath.Join(base, "a")); err != nil {
+					t.Fatal(err)
+				}
+			}))
+			src := t.TempDir()
+			write(t, src, map[string]string{"pkg/lib.js": "x"})
+			var buf bytes.Buffer
+			if _, err := Write(&buf, []string{src}, 1<<20); err != nil {
+				t.Fatal(err)
+			}
+			err := Extract(&buf, []Root{{Path: filepath.Join(base, "a", "node_modules"), Base: base}}, 1<<20)
+			if !errors.Is(err, ErrLinkedRoot) {
+				t.Fatalf("Extract = %v, want ErrLinkedRoot", err)
+			}
+			for _, dir := range []string{target, away} {
+				if _, err := os.Stat(filepath.Join(dir, "node_modules")); err == nil {
+					t.Fatalf("the extraction followed the planted link into %s", dir)
+				}
+			}
+		})
+	}
+}
+
+// TestExtractNeverLeavesItsRoot: a link above a root that is already there
+// is refused, missing directories are made inside the base, and a base
+// behind a link still works.
+func TestExtractNeverLeavesItsRoot(t *testing.T) {
+	src := t.TempDir()
+	write(t, src, map[string]string{"pkg/lib.js": "x"})
+	archive := func() *bytes.Reader {
+		var buf bytes.Buffer
+		if _, err := Write(&buf, []string{src}, 1<<20); err != nil {
+			t.Fatal(err)
+		}
+		return bytes.NewReader(buf.Bytes())
+	}
+	base := t.TempDir()
+	linkedRoot(t, filepath.Join(base, "up"))
+	if err := Extract(archive(), []Root{{Path: filepath.Join(base, "up", "nm"), Base: base}}, 1<<20); !errors.Is(err, ErrLinkedRoot) {
+		t.Fatalf("a link above the root: Extract = %v, want ErrLinkedRoot", err)
+	}
+	if err := Extract(archive(), []Root{{Path: filepath.Join(base, "x", "y", "nm"), Base: base}}, 1<<20); err != nil {
+		t.Fatalf("missing parents: Extract = %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(base, "x", "y", "nm", "pkg", "lib.js")); err != nil || string(b) != "x" {
+		t.Fatalf("restored file = %q, %v", b, err)
+	}
+	linkedBase := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(t.TempDir(), linkedBase); err != nil {
+		t.Fatal(err)
+	}
+	if err := Extract(archive(), []Root{{Path: filepath.Join(linkedBase, ".cache", "t"), Base: linkedBase}}, 1<<20); err != nil {
+		t.Fatalf("a base behind a link: Extract = %v", err)
+	}
+	if err := Extract(archive(), []Root{{Path: filepath.Join(t.TempDir(), "elsewhere"), Base: base}}, 1<<20); err == nil {
+		t.Fatal("a root outside its base was extracted")
+	}
+}
+
+// TestExtractPinsEachDirectory: a directory swapped for another between the
+// check and the open is not the one that was judged.
+func TestExtractPinsEachDirectory(t *testing.T) {
+	base := t.TempDir()
+	write(t, base, map[string]string{"a/keep": ""})
+	swapped := false
+	t.Cleanup(SetExtractHook(func(string) {
+		if swapped {
+			return
+		}
+		swapped = true
+		if err := os.Rename(filepath.Join(base, "a"), filepath.Join(base, "old")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(base, "a"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}))
+	src := t.TempDir()
+	write(t, src, map[string]string{"pkg/lib.js": "x"})
+	var buf bytes.Buffer
+	if _, err := Write(&buf, []string{src}, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if err := Extract(&buf, []Root{{Path: filepath.Join(base, "a", "nm"), Base: base}}, 1<<20); !errors.Is(err, ErrLinkedRoot) {
+		t.Fatalf("Extract = %v, want ErrLinkedRoot", err)
 	}
 }

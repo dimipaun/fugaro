@@ -173,6 +173,11 @@ var excludedEntries = map[string]string{
 // excludedEntry is the entry under root that is never archived, or "".
 func excludedEntry(root string) string { return excludedEntries[filepath.Base(root)] }
 
+// extractHook, when set, runs in openRoot after a component was found to be
+// a real directory and before it is opened. Tests use it to plant a link in
+// that gap.
+var extractHook func(component string)
+
 // walkHook, when set, runs before writeRoot handles each entry. Tests use
 // it to change the tree mid-walk.
 var walkHook func(rel string)
@@ -392,24 +397,21 @@ func (x *extractor) readErr(what string, err error) error {
 // ErrLinkedRoot before anything is written. ctx bounds the final link
 // check; the read itself is bounded by the reader, which Restore opens
 // under ctx.
-func extract(ctx context.Context, r io.Reader, roots []string, maxBytes int64) (err error) {
+func extract(ctx context.Context, r io.Reader, roots []Root, maxBytes int64) (err error) {
 	x := &extractor{src: &trackedReader{r: r}, linkSet: map[link]bool{}, realDirs: map[link]bool{}}
 	defer func() {
 		for _, rt := range x.roots {
 			rt.Close()
 		}
 	}()
-	for _, dir := range roots {
-		// Checked before MkdirAll and OpenRoot, which would both follow it.
-		if err := refuseLinkedRoot(dir); err != nil {
+	for _, root := range roots {
+		// Checked before the walk: the cheap refusal, and the archive is kept.
+		if err := refuseLinkedRoot(root.Path); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("creating cache root: %w", err)
-		}
-		rt, err := os.OpenRoot(dir)
+		rt, err := openRoot(root)
 		if err != nil {
-			return fmt.Errorf("opening cache root: %w", err)
+			return err
 		}
 		x.roots = append(x.roots, rt)
 	}
@@ -421,6 +423,67 @@ func extract(ctx context.Context, r io.Reader, roots []string, maxBytes int64) (
 		}
 	}()
 	return x.extract(maxBytes)
+}
+
+// openRoot opens root.Path inside root.Base, creating what is missing, one
+// component at a time through the handle of the one above, so nothing is
+// followed: a link at or above the root is ErrLinkedRoot, even one planted
+// after the check. Each directory is pinned by comparing what was opened with
+// what Lstat saw, since os.Root alone allows a link that stays inside the
+// base. The base is trusted, as it is in CheckLinks.
+func openRoot(root Root) (*os.Root, error) {
+	rel, err := filepath.Rel(root.Base, root.Path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, fmt.Errorf("cache root %s is not under %s", root.Path, root.Base)
+	}
+	cur, err := os.OpenRoot(root.Base)
+	if err != nil {
+		return nil, fmt.Errorf("opening cache base: %w", err)
+	}
+	for _, c := range strings.Split(rel, string(filepath.Separator)) {
+		next, err := openDir(cur, c)
+		cur.Close()
+		if err != nil {
+			return nil, err
+		}
+		cur = next
+	}
+	return cur, nil
+}
+
+// openDir opens the real directory name under rt, making it if missing.
+func openDir(rt *os.Root, name string) (*os.Root, error) {
+	before, err := rt.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err = rt.Mkdir(name, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, fmt.Errorf("creating cache root: %w", err)
+		}
+		before, err = rt.Lstat(name)
+	}
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("opening cache root: %w", err)
+	case before.Mode()&fs.ModeSymlink != 0:
+		return nil, ErrLinkedRoot
+	case !before.IsDir():
+		return nil, fmt.Errorf("opening cache root: %s is not a directory", name)
+	}
+	if extractHook != nil {
+		extractHook(name)
+	}
+	next, err := rt.OpenRoot(name)
+	if err != nil {
+		// os.Root refuses a link it was swapped for since the Lstat.
+		if now, lerr := rt.Lstat(name); lerr == nil && now.Mode()&fs.ModeSymlink != 0 {
+			return nil, ErrLinkedRoot
+		}
+		return nil, fmt.Errorf("opening cache root: %w", err)
+	}
+	if after, err := next.Stat("."); err != nil || !os.SameFile(before, after) {
+		next.Close()
+		return nil, ErrLinkedRoot
+	}
+	return next, nil
 }
 
 func (x *extractor) extract(maxBytes int64) error {
