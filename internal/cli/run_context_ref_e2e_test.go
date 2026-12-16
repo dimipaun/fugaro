@@ -26,12 +26,16 @@ func TestContextRefEndToEndLauncherPins(t *testing.T) {
 	testutil.WriteFiles(t, w, map[string]string{"a.txt": "two"})
 	testutil.Git(t, w, "commit", "--quiet", "-am", "move")
 	testutil.Git(t, w, "push", "--quiet", "origin", "HEAD:refs/heads/main")
-	if remoteSHA(t, remote, "main") == pinned {
+	tip := remoteSHA(t, remote, "main")
+	if tip == pinned {
 		t.Fatal("the fixture's branch did not move")
 	}
 	spec := readSpec(t, f.cloudFixture, budgetRun)
 	if len(spec.ContextRepos) != 1 || spec.ContextRepos[0] != "acme/lib@"+pinned {
 		t.Fatalf("the stored task names %v after the branch moved, want [acme/lib@%s]", spec.ContextRepos, pinned)
+	}
+	if strings.Contains(spec.ContextRepos[0], tip) {
+		t.Fatalf("the stored task names the moved tip %s", tip)
 	}
 }
 
