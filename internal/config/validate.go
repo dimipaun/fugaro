@@ -281,6 +281,7 @@ func Validate(c *Config) []Problem {
 			add(p+".commands.test", "is required")
 		}
 		ps = append(ps, validateShards(p+".commands.test", w.Commands.Shards)...)
+		ps = append(ps, validateBuildShards(p+".commands.build", w.Commands.BuildShards)...)
 		if strings.TrimSpace(w.Commands.Fix) != "" && strings.TrimSpace(w.Commands.Lint) == "" {
 			add(p+".commands.fix", "needs commands.lint (the check step runs fix, then lint)")
 		}
@@ -828,16 +829,20 @@ func Check(c *Config, root string) []Problem {
 		}
 		// Every item of build and test, not the joined text: at version 2 the
 		// join's own first word is only the first item's, so a ./script a later
-		// item names would go unchecked (F7). A test written as shards has no
+		// item names would go unchecked (F7). A key written as shards has no
 		// Items entry — the fallback string starts with "(" — so each shard's
 		// own lines are read too.
 		for _, key := range []string{"build", "test"} {
 			items := w.Commands.Items(key)
-			if key == "test" && len(w.Commands.Shards) > 0 {
-				// Test was written as shards, whose joined fallback string
-				// begins "(": read each shard's own lines instead.
+			shards := w.Commands.Shards
+			if key == "build" {
+				shards = w.Commands.BuildShards
+			}
+			if len(shards) > 0 {
+				// Written as shards, whose joined fallback string begins
+				// "(": read each shard's own lines instead.
 				items = nil
-				for _, s := range w.Commands.Shards {
+				for _, s := range shards {
 					items = append(items, s.Run...)
 				}
 			}

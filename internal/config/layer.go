@@ -1301,6 +1301,7 @@ func validateProfile(p string, pr Profile) []Problem {
 	// T2): the same rules a workflow's shards are held to (R2), one function
 	// judging both.
 	ps = append(ps, validateShards(p+".commands.test", pr.Commands.Shards)...)
+	ps = append(ps, validateBuildShards(p+".commands.build", pr.Commands.BuildShards)...)
 	for i, ce := range pr.Cache {
 		ps = append(ps, validateCacheEntry(fmt.Sprintf("%s.cache[%d]", p, i), ce)...)
 	}
