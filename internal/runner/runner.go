@@ -650,10 +650,15 @@ type run struct {
 	// owned is whether this execution owns result.json: it created the
 	// first record, or found one naming itself. Until then the record is
 	// only ever created if absent, never overwritten (design §4.7).
-	owned     bool
-	caches    []cacheSlot // the cache entries restored at bootstrap, for writeback
-	cacheBase string      // the base-image part of every cache key
-	toolchain string      // the toolchain part of every cache key (toolchainHash)
+	owned  bool
+	caches []cacheSlot // the cache entries restored, for writeback
+	// lazy holds the entries with shards, restored when a shard runs
+	// (cachelazy.go); lazyMu guards it and caches against the hook.
+	lazy      []cacheSlot
+	lazyMu    sync.Mutex
+	runCtx    context.Context // the run's own context, which a lazy restore's bound derives from
+	cacheBase string          // the base-image part of every cache key
+	toolchain string          // the toolchain part of every cache key (toolchainHash)
 	// sessionID is the session the latest implement or fix stage's result
 	// reported: the one the next fix resumes, and the one saveSession
 	// uploads as the run's session.
@@ -1346,6 +1351,7 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 	}
 	runCtx, stopWatch := WatchCancel(ctx, d.Store.CancelRequested, d.CancelPoll, r.markCancelled)
 	defer stopWatch()
+	r.runCtx = runCtx
 	if err := r.bootstrap(runCtx); err != nil {
 		var halt *HaltError
 		switch {
@@ -4870,6 +4876,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := r.cloneContextRepos(ctx); err != nil {
 		return err
 	}
+	r.warmCaches(ctx)
 	r.save(ctx)
 	return nil
 }

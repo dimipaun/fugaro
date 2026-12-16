@@ -1030,6 +1030,10 @@ func (a *contextAdmission) Error() string { return a.message }
 // WS17's acceptance that binds. The claim and the member's policy are this
 // route's two fences, and a workspace's policy is the member's own.
 func (s *Server) admitContextRepos(ctx context.Context, sc Scope, claims identitywire.RunScope, repos []string) error {
+	if claims.Forge == identitywire.ForgeBitbucket {
+		return &contextAdmission{status: StatusRequestRefused, typ: ErrorRequestRefused,
+			message: requestRefused + "this run's context repositories are Bitbucket's, which this route does not mint a token for"}
+	}
 	claimed := make(map[string]bool, len(claims.ContextRepos))
 	for _, repo := range claims.ContextRepos {
 		claimed[repo] = true

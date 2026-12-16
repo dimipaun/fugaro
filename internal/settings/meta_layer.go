@@ -699,6 +699,12 @@ func registerLayerMeta() {
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
+	each("layer.profiles.*.cache.*.shards", Meta{
+		Label:       "Cache shards",
+		Description: "The test shards that use the cache: it is restored just before the first of them runs.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
+	})
 	each("layer.profiles.*.resources.cpu", Meta{
 		Label:       "Profile CPU",
 		Description: "The number of CPUs a job of this profile's workflows runs with.",

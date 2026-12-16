@@ -158,7 +158,7 @@ func registerWorkflowMeta() {
 	})
 	each("workflows.*.cache", Meta{
 		Label:       "Dependency caches",
-		Description: "The dependency caches this workflow's jobs restore and write back.",
+		Description: "The dependency caches this workflow's jobs restore and write back; an entry may set warm (a command) and rollover.",
 		Group:       GroupWorkflows,
 		Type:        TypeString,
 	})

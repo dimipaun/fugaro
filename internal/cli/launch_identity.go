@@ -498,7 +498,7 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 	repoClaim, _ := accessRunRepo(slug, spec.Repo)
 	req := identitywire.TicketRequest{
 		Slug: slug, Run: spec.RunID, Repo: repoClaim, Account: account, Launcher: me,
-		Branch: branch, PullRequests: budgetPRs(spec), ContextRepos: spec.ContextRepos,
+		Branch: branch, PullRequests: budgetPRs(spec), ContextRepos: contextBareNames(spec.ContextRepos),
 		MaxRuntimeSeconds: int(window / time.Second), Attempt: e.issuerAttempt,
 		// RS7: the workflow the run implements, and whether it codes or
 		// reviews. The purpose is decided by the branch this ask names and by
