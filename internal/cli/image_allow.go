@@ -276,11 +276,17 @@ func scanAllowCatalog(ctx context.Context, lc *localcfg.Config) (config.Catalog,
 	if node == nil || node.ImageCatalog == nil {
 		return config.Catalog{}, nil
 	}
+	// The node's downloads were dropped for a wrong shape: a seed would publish
+	// over them, so it refuses.
+	if len(node.Warnings) > 0 {
+		return config.Catalog{}, userErr("the published downloads of the image catalog cannot be read: nothing was written")
+	}
 	cat := *node.ImageCatalog
 	cat.Entries = slices.Clone(cat.Entries)
 	for i, e := range cat.Entries {
 		cat.Entries[i].Services = node.ServicesFor(e.Name)
 		cat.Entries[i].Egress = node.EgressFor(e.Name)
+		cat.Entries[i].Downloads = node.DownloadsFor(e.Name)
 	}
 	cat.ScanAllow = slices.Clone(node.ImageScanAllow)
 	return cat, nil

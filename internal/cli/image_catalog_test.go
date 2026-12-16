@@ -160,6 +160,50 @@ func TestImageLsListsCatalogEntriesAndTheDefault(t *testing.T) {
 	}
 }
 
+// TestImageLsDownloads: an entry's downloads list with whether a copy is in
+// the mirror; an entry with none omits the member, and the text row counts.
+func TestImageLsDownloads(t *testing.T) {
+	f := newCloudFixture(t)
+	downloadsNode(t, f, `{"tools":[{"url":"`+dlKafka+`","sha512":"`+dlHex512+`"},{"url":"`+dlMock+`","sha256":"`+dlHex256+`"}]}`)
+	writeBucketFile(t, f, config.MirrorPrefix+"sha256/"+dlHex256, "x")
+
+	out, _, err := execute(t, "image", "ls", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Entries []map[string]json.RawMessage `json:"entries"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Entries) != 2 {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if _, ok := got.Entries[1]["downloads"]; ok {
+		t.Errorf("an entry with no downloads carries the member: %s", out)
+	}
+	var dl []struct {
+		URL      string `json:"url"`
+		SHA256   string `json:"sha256"`
+		SHA512   string `json:"sha512"`
+		Mirrored bool   `json:"mirrored"`
+	}
+	if err := json.Unmarshal(got.Entries[0]["downloads"], &dl); err != nil || len(dl) != 2 {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if dl[0].URL != dlKafka || dl[0].SHA512 != dlHex512 || dl[0].Mirrored {
+		t.Errorf("first = %+v", dl[0])
+	}
+	if dl[1].SHA256 != dlHex256 || !dl[1].Mirrored {
+		t.Errorf("second = %+v", dl[1])
+	}
+	text, _, err := execute(t, "image", "ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text, "2 downloads, 1 mirrored") {
+		t.Errorf("text lacks the count:\n%s", text)
+	}
+}
+
 // TestImageLsSharedListsTheLockEntries: `--shared` lists the shared-image
 // lock's entries instead of the catalog (D1143), the C8c design's columns.
 func TestImageLsSharedListsTheLockEntries(t *testing.T) {
