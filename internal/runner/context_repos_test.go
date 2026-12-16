@@ -479,3 +479,30 @@ func TestPRBodyNamesPinnedContext(t *testing.T) {
 		t.Errorf("an unpinned entry added a footer: %q", body)
 	}
 }
+
+// TestContextEntriesRefuseTamperedEntriesBeforeAnyMint: a task read from the
+// bucket may carry any entry, and one that is not owner/name or
+// owner/name@<40 lowercase hex> is refused before the service is asked.
+func TestContextEntriesRefuseTamperedEntriesBeforeAnyMint(t *testing.T) {
+	for _, entry := range []string{
+		"acme/lib@HEAD~1", "acme/lib@--orphan=x", "acme/lib@",
+		"acme/lib@" + strings.Repeat("a", 39), "acme/lib@" + strings.Repeat("A", 40),
+	} {
+		now := time.Date(2026, 10, 22, 10, 0, 0, 0, time.UTC)
+		svc := newGitServiceFake(t, now)
+		r := gitServiceRun(t, svc, gitMetadataFake(t, gitServiceIDToken), gitRunIdentity(t), func(r *run) {
+			r.providerKind = gitprov.KindGitHub
+			r.spec.ContextRepos = []string{entry}
+		})
+		r.d.Now = func() time.Time { return now }
+		if err := r.cloneContextRepos(context.Background()); err == nil {
+			t.Errorf("entry %q was accepted", entry)
+		}
+		if n := len(svc.mintCalls()); n != 0 {
+			t.Errorf("entry %q reached the service with %d mint calls", entry, n)
+		}
+		if lines := r.contextRepoLines(); len(lines) != 0 {
+			t.Errorf("entry %q still produced prompt lines %q", entry, lines)
+		}
+	}
+}

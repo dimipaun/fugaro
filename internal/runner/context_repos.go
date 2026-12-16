@@ -254,9 +254,9 @@ func contextCloneAt(ctx context.Context, dir, url string, env []string) (*gitops
 // The path is computed and not remembered from the clone, because the clone and
 // the prompt have to agree on it and the one rule for it is ContextRepoDir: a
 // prompt built from a second copy of the layout would point at a directory the
-// clone did not make. A name that is not a canonical repository is skipped —
+// clone did not make. One bad entry drops every line —
 // cloneContextRepos refuses such a task before any stage runs, so a run that
-// reaches a prompt holds no such name.
+// reaches a prompt holds no such entry.
 func (r *run) contextRepoLines() []string {
 	entries, _ := r.contextEntries()
 	out := make([]string, 0, len(entries))
