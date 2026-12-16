@@ -5,16 +5,19 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/report"
 )
 
@@ -230,8 +233,8 @@ func TestTokenInArgvIsRedacted(t *testing.T) {
 }
 
 func TestRedactArgv(t *testing.T) {
-	got := redactArgv([]string{"workspace", "add", "--assertion-key=K1", "--token", "T1", "--env", "A=B", "--env=C=D", "a b", "x\n# exit 0", ""})
-	want := []string{"workspace", "add", "--assertion-key=<redacted>", "--token", "<redacted>", "--env", "A=<redacted>", "--env=C=<redacted>", `"a b"`, `"x\n# exit 0"`, `""`}
+	got := redactArgv([]string{"workspace", "add", "--assertion-key=K1", "--token", "T1", "--env", "A=B", "--env=C=D", "a b", "x\n# exit 0", "", "a\x1bb"})
+	want := []string{"workspace", "add", "--assertion-key=<redacted>", "--token", "<redacted>", "--env", "A=<redacted>", "--env=C=<redacted>", `"a b"`, `"x\n# exit 0"`, `""`, `"a\x1bb"`}
 	if !slices.Equal(got, want) {
 		t.Errorf("redactArgv = %q, want %q", got, want)
 	}
@@ -274,19 +277,58 @@ func TestSecretValuedFlagsAreRedactedInArgv(t *testing.T) {
 }
 
 func TestAValueReadFromStdinNeverReachesTheLog(t *testing.T) {
-	secret := "STDINVALUE" + strings.Repeat("x", 12)
-	for _, args := range [][]string{
-		{"secrets", "shared", "set", "NAME"},
-		{"secrets", "user", "set", "NAME"},
-		{"accounts", "pool", "contribute", "--pool", "p"},
-	} {
-		isolateState(t)
-		runLogged(t, secret+"\n", args...)
-		for name, body := range logFiles(t) {
-			if strings.Contains(body, secret) {
-				t.Errorf("%v: %s holds the stdin value", args, name)
-			}
+	isolateState(t)
+	intakeFixture(t)
+	seen := fakeIntakeCalls(t, intakeAnswerFor(intake.ScopeUser))
+	_, errOut, code := runLogged(t, intakeTestValue+"\n", "accounts", "pool", "contribute", "--to", "team", "--member", "alice")
+	// The command got past the read: the intake received the value.
+	if code != 0 || len(*seen) != 1 || (*seen)[0].Call.Body.(intake.CreateRequest).Value != base64.StdEncoding.EncodeToString([]byte(intakeTestValue)) {
+		t.Fatalf("the command did not read its value (code %d, %d calls):\n%s", code, len(*seen), errOut)
+	}
+	logs := logFiles(t)
+	if len(logs) != 1 {
+		t.Fatalf("want the one root log, got %v", logs)
+	}
+	for name, text := range logs {
+		if strings.Contains(text, intakeTestValue) {
+			t.Errorf("%s holds the stdin value:\n%s", name, text)
 		}
+	}
+}
+
+func TestEveryHiddenCommandRunnableOrNotIsInTheNoLogSet(t *testing.T) {
+	n := 0
+	for p, c := range cliRefEveryCommand(cliRefRoot()) {
+		if !c.Hidden {
+			continue
+		}
+		n++
+		if _, no := noLogCommands[strings.TrimPrefix(p, "fugaro ")]; !no {
+			t.Errorf("hidden `%s` is not in noLogCommands: a bare call logs its help", p)
+		}
+	}
+	if n < 12 {
+		t.Errorf("the walk found %d hidden commands", n)
+	}
+}
+
+func TestAProjectReadThatHangsCostsTheProjectLineOnly(t *testing.T) {
+	isolateState(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := headerProjectTimeout
+	headerProjectTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { headerProjectTimeout = old })
+	start := time.Now()
+	_, _, code := runLogged(t, "", "version")
+	if d := time.Since(start); code != 0 || d > 10*time.Second {
+		t.Errorf("code %d after %s", code, d)
+	}
+	if _, body := onlyLog(t, "version"); !strings.Contains(body, "\n# project: -\n") {
+		t.Errorf("the header is:\n%s", body)
 	}
 }
 

@@ -32,6 +32,10 @@ var activeInvocationSink atomic.Pointer[invocationSink]
 // TestSecretValuedFlagsAreRedactedInArgv holds this to the command tree.
 var secretFlags = map[string]bool{"assertion-key": true, "token": true, "secret": true}
 
+// headerProjectTimeout bounds the header's git read: a stuck git costs the
+// project line, never the command.
+var headerProjectTimeout = 2 * time.Second
+
 const redactedArg = "<redacted>"
 
 // OpenInvocationLog opens the log of the command args resolve to, behind the
@@ -57,9 +61,11 @@ func OpenInvocationLog(root *cobra.Command, args []string) *InvocationLog {
 	}
 	cwd, _ := os.Getwd()
 	project := ""
-	if lc := selectedProjectConfigReadOnly(context.Background()); lc != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), headerProjectTimeout)
+	if lc := selectedProjectConfigReadOnly(ctx); lc != nil {
 		project = logQuote(lc.Name)
 	}
+	cancel()
 	// Past the filter: argv is redacted here, and the sink ends at its first Raw.
 	_, _ = io.WriteString(file, report.InvocationHeader(Version, redactArgv(args), logQuote(cwd), project))
 	s, out, errw := newInvocationSink(file)
