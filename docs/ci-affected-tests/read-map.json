@@ -7706,8 +7706,12 @@
       "reads": [
         "*",
         "**",
+        "***",
+        "*****",
+        "*******",
         "**SEC**",
         "*.md",
+        "*/*",
         ".*",
         ".agents/LICENSE",
         ".agents/skills/golang-swagger/references/swag-cli.md",
@@ -7876,6 +7880,7 @@
         "docs/credentials-service/reconciliation.md",
         "docs/credentials-service/runbook.md",
         "docs/credentials-service/spec.md",
+        "docs/cross-repo-context/context-ref-grammar.md",
         "docs/design/**",
         "docs/design/*.md",
         "docs/design/update-in-flight.md",
@@ -8257,10 +8262,14 @@
         "internal/claudeplugin/**",
         "internal/cli/*",
         "internal/cli/**",
+        "internal/cli/***",
+        "internal/cli/*****",
+        "internal/cli/*******",
         "internal/cli/**new**",
         "internal/cli/**one**",
         "internal/cli/**refused**",
         "internal/cli/*.go",
+        "internal/cli/*/*",
         "internal/cli/*_test.go",
         "internal/cli/*prod*",
         "internal/cli/accounts.go",
@@ -8341,6 +8350,7 @@
         "internal/cli/issue_mine.go",
         "internal/cli/launch_batch.go",
         "internal/cli/launch_budget.go",
+        "internal/cli/ma*",
         "internal/cli/mailbox.go",
         "internal/cli/managed_flag.go",
         "internal/cli/orchestrator_launcher.go",
@@ -22988,7 +22998,8 @@
         "internal/workspace/**",
         "internal/yamledit/**",
         "testdata/fixture-repo/**"
-      ]
+      ],
+      "any": true
     },
     {
       "package": "./internal/verify/gotestjunit",
