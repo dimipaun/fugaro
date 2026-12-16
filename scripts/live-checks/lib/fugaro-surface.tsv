@@ -98,6 +98,7 @@ cmd	image prune
 cmd	image refresh
 cmd	image render
 cmd	image rm
+cmd	image set
 cmd	image status
 cmd	image survey
 cmd	issue
@@ -705,6 +706,7 @@ flag	image add	value		--branch
 flag	image add	value		--config
 flag	image add	value		--description
 flag	image add	value		--dockerfile
+flag	image add	value		--download
 flag	image add	value		--gcp-project
 flag	image add	value		--image
 flag	image add	value		--inline
@@ -777,6 +779,7 @@ flag	image promote	value		--project
 flag	image promote	value		--region
 flag	image prune	bool		--dry-run
 flag	image prune	bool		--json
+flag	image prune	bool		--verify
 flag	image prune	bool	-h	--help
 flag	image prune	value		--config
 flag	image prune	value		--gcp-project
@@ -806,6 +809,16 @@ flag	image rm	value		--config
 flag	image rm	value		--gcp-project
 flag	image rm	value		--project
 flag	image rm	value		--region
+flag	image set	bool		--dry-run
+flag	image set	bool		--json
+flag	image set	bool		--no-apply
+flag	image set	bool		--no-downloads
+flag	image set	bool	-h	--help
+flag	image set	value		--config
+flag	image set	value		--download
+flag	image set	value		--gcp-project
+flag	image set	value		--project
+flag	image set	value		--region
 flag	image status	bool		--json
 flag	image status	bool	-h	--help
 flag	image status	value		--config
@@ -1291,6 +1304,7 @@ flag	run	bool		--allow-duplicate
 flag	run	bool		--change-set
 flag	run	bool		--code-only
 flag	run	bool		--commit-reports
+flag	run	bool		--fan-out
 flag	run	bool		--json
 flag	run	bool		--no-budget-check
 flag	run	bool		--no-compression
@@ -1322,6 +1336,7 @@ flag	run	value		--recipe
 flag	run	value		--ref
 flag	run	value		--region
 flag	run	value		--repo
+flag	run	value		--repo-glob
 flag	run	value		--retry
 flag	run	value		--review-levels
 flag	run	value		--review-run

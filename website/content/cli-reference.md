@@ -4243,6 +4243,7 @@ Subcommands:
 - `fugaro image refresh` -- Move a repository onto this release's base image: pin it, point the daily image check job at it, rebuild what is stale
 - `fugaro image render` -- Print the Dockerfile that builds the workflow's derived image
 - `fugaro image rm` -- Remove an image catalog entry from this machine's project config
+- `fugaro image set` -- Replace an image catalog entry's downloads
 - `fugaro image status` -- Show each workflow's image: when it was built and from what, and its last daily check
 - `fugaro image survey` -- Report the project's repositories and the image signals each one carries (read-only)
 
@@ -4268,6 +4269,10 @@ An entry's source decides where the project's jobs are built from, and a
 coding agent's session may write one like any other (D3425): --inline,
 --image, --default and --branch are all admitted, as --dockerfile is.
 
+--download <url>=<sha256|sha512>:<hex> (repeatable) names an external file the
+Dockerfile reads, kept in the project's bucket; fugaro image set changes the
+list of an entry that exists.
+
 --dry-run prints what the add would do and writes nothing: no catalog entry,
 no build, and no step recorded for fugaro apply. --json prints that document,
 in the shape schemas/image-add-plan.schema.json describes, and is accepted
@@ -4284,6 +4289,7 @@ Flags:
 | `--default` | bool | `false` | no | the entry a job whose repositories name no needs runs (one entry, or none) |
 | `--description` | string | "" | no | what the entry is for, printed by fugaro image ls |
 | `--dockerfile` | string | "" | no | a Dockerfile in one of the project's repositories, as owner/name:path |
+| `--download` | stringArray | `[]` | no | an external file the Dockerfile reads, as <url>=<sha256\|sha512>:<hex>; repeatable |
 | `--dry-run` | bool | `false` | no | print what the add would do and write nothing |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for add |
@@ -4672,6 +4678,11 @@ An image a job still points at is never removed, whatever its age, so a pinned
 image stays. --dry-run prints the list and removes nothing, and --json prints
 the same list as one document instead of one line an image.
 
+It also removes each mirror/ copy of a download that no catalog entry of the
+published policy names, from a listing alone; --verify also reads every copy
+and removes those whose bytes do not match their name. A policy that cannot
+be read removes no copy.
+
 Nothing is asked: the eligibility is a rule, so read the list with --dry-run and
 then run it.
 
@@ -4688,6 +4699,7 @@ Flags:
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--verify` | bool | `false` | no | also read each mirror/ copy and remove those whose bytes do not match their name |
 
 Subcommands:
 
@@ -4812,6 +4824,38 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for rm |
 | `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro image set`
+
+Replace an image catalog entry's downloads
+
+Replace the external files an existing catalog entry's Dockerfile reads, in
+this machine's project config, and make the change live as fugaro image add
+does: the image is rebuilt and the catalog published. --download
+<url>=<sha256|sha512>:<hex> (repeatable) is the whole new list;
+--no-downloads empties it. --no-apply saves the change and leaves those
+steps to fugaro apply; --dry-run prints the plan and writes nothing.
+
+Usage: `fugaro image set <name>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--download` | stringArray | `[]` | no | an external file the Dockerfile reads, as <url>=<sha256\|sha512>:<hex>; repeatable |
+| `--dry-run` | bool | `false` | no | print what the change would do and write nothing |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for set |
+| `--json` | bool | `false` | no | print the dry run's document (with --dry-run) |
+| `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
+| `--no-downloads` | bool | `false` | no | empty the entry's list of downloads |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -9354,10 +9398,11 @@ Flags:
 | `--code-only` | bool | `false` | no | review the pull request's code alone: the reviewer is given no task and judges the diff on its own merits (the per-launch switch beside the repository's agent.review_against_task and the project's published key). Needs a mode: review recipe and --pr, and refused with --spec |
 | `--commit-reports` | bool | `false` | no | hand the project's stored reports (reports/ of the runs bucket) to the run this launch starts: reads them with your own account, uploads every one the checkout's mirror folder does not already hold byte for byte into the run's own reports/, and names them in the task for the commit_reports step to commit. Needs --recipe commit-reports (the step is what reads them), is refused together with --attach, and is refused on a run ID that already has a task |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
-| `--context` | stringArray | `[]` | no | a repository this run reads and never writes, as owner/name: repeatable, at most 5, each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository |
+| `--context` | stringArray | `[]` | no | a repository this run reads and never writes, as owner/name or owner/name@ref (a branch or tag, pinned to the commit it names at launch): repeatable, at most 5, each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the credentials service serves the read: on GitHub it needs the App installed on the repository. Refused where the installation's credentials service does not serve the repository |
 | `--continues` | string | "" | no | continue the chain of RUN (a run ID, or <repo-slug>/<run-id>): this launch inherits the chain's remaining limits, for a chain with no pull request — the run you name opened nothing to follow up. The chain's limit is read from the run that began it, and what it has spent from the chain's runs' budget ledgers; this launch's own --max-* may only tighten the remaining. Refused with --pr, --retry and --attempts, which name a chain's previous run themselves |
 | `--engine` | string | "" | no | start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models and is beaten only by a grade. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given |
 | `--env` | stringArray | `[]` | no | set a variable for a sharded workflow's test, as NAME=VALUE: repeatable. Each name is matched against a shard's when.env, and each value is handed to the shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own |
+| `--fan-out` | bool | `false` | no | launch one independent run of the brief per repository --repo and --repo-glob select, under one batch label (--batch, else fanout-<first run id>): every member is judged before the first run starts, and a refused one stops the launch. Each --context ref is pinned once, so every run reads the same commit. Refused with --change-set, --pr, --attempts, --run-id, --retry, --continues and --plan-task |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for run |
 | `--json` | bool | `false` | no | print machine-readable output |
@@ -9379,7 +9424,8 @@ Flags:
 | `--recipe` | string | "" | no | the recipe (task loop) to run: .fugaro/recipes/NAME.yaml, the project's, or the catalog's (ab-judge, commit-reports, default, escalate, lint-fix, merge-judge, pick, premium, rebase, review-only, run-digest, solo, standard, test-and-fix, troubleshoot); default: agent.recipe in fugaro.yaml, else default; a follow-up (--pr) keeps its previous run's |
 | `--ref` | string | "" | no | base branch or ref the run is cut from (default: the branch this checkout is on, when origin has it and it is not the base branch; else the base branch (fugaro.yaml git.base_branch, then the local config's, then the project's base_branch, then main)) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
-| `--repo` | stringArray | `[]` | no | repository as owner/name, or a path inside its checkout (default: this checkout's origin); repeatable only with --change-set, which launches one run per repository named, 2 to 5 |
+| `--repo` | stringArray | `[]` | no | repository as owner/name, or a path inside its checkout (default: this checkout's origin); repeatable only with --change-set, which launches one run per repository named, 2 to 5, or --fan-out |
+| `--repo-glob` | stringArray | `[]` | no | with --fan-out, every repository of the project matching this pattern (x/* is every repository of owner x); repeatable |
 | `--retry` | string | "" | no | launch the stored task of RUN (a full run ID, or <repo-slug>/<run-id>) that never started: a run that already started is refused with nothing launched, which names the way on from the run's own record — the pull request to continue, a new run once it has ended without one, or the wait while it is still going; a run an ending names is never launched, since the bucket cannot vouch for which run an ending means |
 | `--review-levels` | string | "" | no | read the run's own review levels from this YAML file, or - for stdin: the block the task stores as review_levels (l1, l2, l3, each of model, effort, none and focus), decoded strictly, with no key on no level meaning the configuration decides it. Asking for levels needs a job image whose runner acts on them, so a launch on an older one is refused and names fugaro image refresh; without the flag the run resolves its levels from its configuration and its mode alone |
 | `--run-id` | string | "" | no | run ID to use; repeating one reports its launch instead of starting another |

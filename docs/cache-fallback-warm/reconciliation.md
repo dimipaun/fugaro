@@ -104,6 +104,6 @@ None. D3971 as amended and D3975 agree: an entry with `warm` is written once, ea
 
 ## UNVERIFIED
 
-- That live runs log "cache restore failed" today (F1). Verified in code only; Check 1130's first step reads it live.
-- That a boundary token lists `cache2/<slug>/<workflow>/<entry>/` on live GCS, and that `ListObject.As` yields `Created` on that route. Check 1130.
+- That live runs log "cache restore failed" today (F1). Verified in code only; Check 1131's first step reads it live.
+- That a boundary token lists `cache2/<slug>/<workflow>/<entry>/` on live GCS, and that `ListObject.As` yields `Created` on that route. Check 1131.
 - That `fugaro update` raises the required-CLI stamp to its own release, and not to an earlier one (R7).

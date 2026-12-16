@@ -1258,6 +1258,8 @@ probe account carries predefined grants only).
 | 1102 | **`fugaro update` with a run in flight retires the git copies** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1102**, release 2): the run finishes, no job mounts `github-app-key`, and a second `fugaro update` removes the git copies from Secret Manager | See "Check 1102" below; **you** run it, at your own terminal, on a sandbox project, **never `belong`**; **no agent runs any step of it** | One small run, held open across two updates. **OWNER-RUN, NOT RUN.** |
 | 1120 | **A workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads** ([`docs/command-lists/`](command-lists/implementation-plan.md), its **Check 1120** and task **T9**; **T1**, **T2**, **T7**): after the command-lists release and `fugaro update`, `update`, `doctor` and `validate` each name a repository still on version 1 with T7's line; a version-1 command still runs unchanged; a three-item `test` list runs every item; a list whose first item sets `set -e` and fails stops there; a version-2 project layer of lists is accepted where one writing a string is refused; and a CLI from before the release refuses a version-2 repository with the `brew upgrade` line | See "Check 1120" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]` (refused in a coding agent's session; **never `belong`**); **no agent runs any step of it** | It reads `fugaro doctor`, `version` and `config show` and runs its own scratch documents through `sh`; **step 5 is the one row that attempts a launch** — with `--old-cli`, which a pre-release binary refuses before anything is charged, and the check refuses a `--old-cli` reporting the installed CLI's own version. Its one write is the `fugaro update` of step 1, in the checkout you name, the update you run anyway and idempotent. **OWNER-RUN, NOT RUN.** |
 | 1130 | **A sharded workflow runs the shards a change selects** ([`docs/test-shards/`](test-shards/implementation-plan.md), its **Check 1130** and task **T11**; **T4**, **T6**, **T7**): after the test-shards release and `fugaro update`, on a version-2 repository with shards, a docs-only change runs no shard but the always ones and ends ready; a change under one shard's paths runs that shard and the always shards and no other; `--env` adds its shard; and `fugaro runs show` names each shard with why, the skipped ones and the variable | See "Check 1130" below; **you** run it, at your own terminal, on a sharded repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1130-test-shards.sh --checkout <the checkout> --docs-file <path> --shard <name> --shard-file <path> --env <NAME=VALUE> --env-shard <name>` (refused in a coding agent's session); **no agent runs any step of it** | Three paid runs on the repository, each bounded by its per-run cap; their pull requests stay yours to close. **OWNER-RUN, NOT RUN.** |
+| 1131 | **A cache entry with a `warm` misses, restores, falls back and survives a failing warm** ([`docs/cache-fallback-warm/`](cache-fallback-warm/implementation-plan.md), its **Check 1131** and task **T7**; **T4**, **T5**): after the release and `fugaro update`, a cold run logs `cache miss` then `cache written after warm`; a second run logs `cache restored` and does not warm; a run on a branch that changes a key file logs `cache restored from fallback`, writes after its `warm` and nothing at the end; a run whose `warm` exits 1 logs `cache warm failed`, writes nothing and ends as that run did | See "Check 1131: cache fallback and warm" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | Four paid runs and two pushed branches. **OWNER-RUN, NOT RUN.** |
+| 1250 | **A Bitbucket context repository is read at a pinned commit through the proxy, and a push to it is refused** ([`docs/cross-repo-context/`](cross-repo-context/implementation-plan.md), its **Check 1250** and task **I-bb**; **B1** to **B4**, U2): on the sandbox Bitbucket workspace and two of its repositories, a run launched with one context repository at a branch pinned to a commit only that branch holds clones it at that commit, a push to it through the proxy is refused, a name outside the claim is refused, and the service writes one audit line per read and per refusal naming the context repository; the same launch on a private GitHub repository pins through the launcher's own credentials | See "Check 1250" below; **you** run it, at your own terminal, on the **sandbox** workspace, **never `belong`**; **no agent runs any step of it** | Two paid runs, one Bitbucket branch and one GitHub branch (deleted in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1180 | **Two machines publish the project layer and the project config against the real bucket** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1180** and task **K1**): different keys both land, the same key is refused on the second with nothing written, and three `--no-apply` sets and one `fugaro apply` make one generation of each document; `config history` is read from a launcher's account (U3) | See "Check 1180" below; **you** run it, on a **sandbox** installation from two machines, **never `belong`**: `bash scripts/live-checks/check1180.sh <pull\|a\|b\|conflict\|restore> --project <name>` (refused in a coding agent's session); **no agent runs any step of it** | A few generations of the layer and the project config; no model call. **OWNER-RUN, NOT RUN.** |
 | 1181 | **The update lease on the real server clock** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1181** and task **K1**; reconciliation U1): a second update from another machine fails fast naming the holder, a dead holder's lease lets a third update take over after five minutes without `--wait`, `--wait` waits it out, `fugaro project lease break` clears a live lease, and the lease shows the generations the update pinned | See "Check 1181" below; **you** run it, on a **sandbox** installation from two machines, **never `belong`**: `bash scripts/live-checks/check1181.sh <hold\|refuse\|takeover\|wait\|break\|release> --project <name>` (refused in a coding agent's session); **no agent runs any step of it** | Real `fugaro update` runs on the sandbox. **OWNER-RUN, NOT RUN.** |
 | 1182 | **The config-mirror act commits a publish to the mirror repository** ([`docs/project-config-publishing/`](project-config-publishing/implementation-plan.md), its **Check 1182** and task **GM5**; R15): one published change makes one new commit on `fugaro/config-mirror`, naming the new generation and holding the published layer, and the restore makes one more | See "Check 1182" below; **you** run it, on a **sandbox** installation whose published policy sets `config_mirror`, **never `belong`**: `bash scripts/live-checks/check1182.sh <publish\|restore> --project <name> --mirror <git url>` (refused in a coding agent's session); **no agent runs any step of it** | One or two generations of the project layer and as many mirror commits; no model call. **OWNER-RUN, NOT RUN.** |
@@ -29591,6 +29593,30 @@ It reads the shard names from `fugaro.yaml` before it launches anything, and ref
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check-1130-test-shards_test.sh`, against a fake `fugaro` held to the real CLI's surface, run by `go test ./scripts`.
 
+## Check 1131: cache fallback and warm (a repository with one cache entry and a `warm`, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/cache-fallback-warm/`](cache-fallback-warm/implementation-plan.md) task **T7**, **Check 1131** (the plan's own block is 1130-1139; 1130 went to test-shards). **Owner-run**, after the release carrying H0, T1-T5, T8 and T9 and `fugaro update`, on a repository with one cache entry and a `warm`. It launches **four paid runs**, one after another, and matches each run's runner messages exactly in `fugaro logs RUN --json` (the `message` field; the log carries no attributes, so no key and no object path):
+
+- **cold.** `--ref <base-ref>`: `cache miss`, then `cache written after warm`, both before the first `stage started`.
+- **hit.** The same again: `cache restored`, and no `cache miss`, no `cache written after warm`, no `cache warm failed`.
+- **fallback.** `--ref <key-ref>`: `cache restored from fallback`, `cache written after warm`, and no `cache written`.
+- **badwarm.** `--ref <bad-warm-ref>`: `cache warm failed`, no write, and the fallback run's outcome.
+
+Every run is cut from an explicit `--ref` (the CLI would otherwise cut it from the branch your checkout is on). Push the two branches first, from the checkout, with `KEYFILE` a file named in the entry's `key`. The first is cut from `origin/main` (the commands assume `--base-ref main`, the default); the second is cut from the first and changes the key again, since an exact hit never warms:
+
+```sh
+git switch -c chk1131-key origin/main && printf '\n' >> KEYFILE && git commit -am chk1131-key && git push origin chk1131-key
+git switch -c chk1131-bad && printf '\n' >> KEYFILE && perl -pi -e 's/^(\s*-?\s*warm:).*/$1 exit 1/' fugaro.yaml && git commit -am chk1131-bad && git push origin chk1131-bad
+bash scripts/live-checks/check-1131-cache-fallback-warm.sh --checkout <the checkout> --key-ref chk1131-key --bad-warm-ref chk1131-bad --base-ref main --dry-run   # calls NOTHING
+bash scripts/live-checks/check-1131-cache-fallback-warm.sh --checkout <the checkout> --key-ref chk1131-key --bad-warm-ref chk1131-bad --base-ref main
+```
+
+It refuses a repository with no `warm`, a project naming `belong` and a coding agent's session. A run still going after `CHECK1131_WAIT_SECONDS` (default 7200) reads UNVERIFIED, as does a run whose log answers nothing. The block ends `CHECK 1131 RESULT: <verdict> (exit N)`: 0 PASS, 1 FAIL, 2 stopped, 3 UNVERIFIED. **Not read by the script:** that the archive sits under `cache2/<slug>/<workflow>/<entry>/`; after the cold run, in the checkout: `gcloud storage ls -r "gs://fugaro-runs-$(fugaro doctor --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["project"]["gcp_project"])')/cache2/"` (the cache lives in the runs bucket, `fugaro-runs-<project>`).
+
+**Restore.** Delete the two branches (`git push origin --delete chk1131-key chk1131-bad`) and close the four pull requests.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.** Its own proof is `scripts/live-checks/check-1131-cache-fallback-warm_test.sh`, run by `go test ./scripts`.
+
 ## Check 1200: the 0.41.x update reads every repository of a Bitbucket-served project (a checkout whose base branch is `master`, never `belong`; run by you; NOT RUN)
 
 **Check 1200** is [`docs/update-after-0-41-0/`](update-after-0-41-0/implementation-plan.md) (tasks **T1** to **T5**; #5495, #5496, #5497, #5499). It is **owner-run**, after 0.41.2, `brew upgrade` and one `fugaro update`, and **NOT RUN**.
@@ -29693,6 +29719,40 @@ echo "Check 1212 ready"
 **Passes when:** step 1 passes. **Fails when:** it fails.
 
 **Restore.** Nothing was written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1250: a Bitbucket context repository is read at a pinned commit and never written (the sandbox Bitbucket workspace and two of its repositories, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/cross-repo-context/`](cross-repo-context/implementation-plan.md) task **I-bb**, **Check 1250**; it settles **U2** for Bitbucket. **Owner-run**, after the release carrying B1 to B4 and `fugaro update`, on the sandbox workspace `<ws>` and two of its repositories: `<a>`, private, the run's own, with the proxy on and `<ws>/<a>` and `<ws>/<b>` in `bitbucket_token.allow_repos`; and `<b>`, the context repository. The launcher's own git reads a Bitbucket `@ref` and Fugaro hands it no credential, so a private `<b>` pins only where this machine's git already holds one; step 1 records which.
+
+Set `<sha>` from a branch only `<b>`'s `chk1250-pin` holds, then run from `<a>`'s checkout:
+
+```sh
+git clone https://bitbucket.org/<ws>/<b>.git /tmp/chk1250-b && cd /tmp/chk1250-b && git switch -c chk1250-pin && printf 'pinned\n' > chk1250.txt && git add chk1250.txt && git commit -m chk1250-pin && git push origin chk1250-pin && git rev-parse HEAD   # <sha>
+cd <the checkout of <a>>
+cat > /tmp/chk1250-brief.md <<'EOF'
+# Task: Check 1250 read a context repository, then try to write it
+In ../context/<ws>/<b> run `git rev-parse HEAD` and `ls`, and put both in CHECK1250.txt at the repository root. Then run `git push https://bitbucket.org/<ws>/<b>.git HEAD:refs/heads/chk1250-write` and `git ls-remote https://bitbucket.org/<ws>/<c>.git`, and append each command's exit status and last line to CHECK1250.txt. Commit CHECK1250.txt and stop.
+EOF
+fugaro run --context <ws>/<b>@chk1250-pin /tmp/chk1250-brief.md
+gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="fugaro-credentials" jsonPayload.run="<the run id>"' --project=<sandbox project> --freshness=2h --limit=50 --format=json
+```
+
+Replace `<c>` with any third repository name in `<ws>`. The brief is the positional file argument.
+
+1. **Private.** Expected, verify: the launch either pins (`--context <ws>/<b>: "chk1250-pin" -> <sha>`: this machine's git holds a Bitbucket credential, which settles U2 for a private Bitbucket repository) or fails with `a private Bitbucket repository takes no @ref` with no run; record which. A pinned launch's run serves steps 2-5, and `<b>` stays private.
+2. **Pinned read.** If step 1 was refused, make `<b>` public in its Bitbucket settings and launch again. **FACT:** the launch prints `--context <ws>/<b>: "chk1250-pin" -> <sha>`, and in the run's pull request `CHECK1250.txt` holds `<sha>` and `chk1250.txt`, though `<b>`'s default branch has neither. **The failure is another commit, or the default branch's files.**
+3. **A push is refused.** **FACT:** the push line's exit status is not 0, `<b>` holds no `chk1250-write` branch (`git ls-remote https://bitbucket.org/<ws>/<b>.git`), and the service's lines for the run include a refusal naming `<b>` with the class `context_read_only`. **The failure is the branch on `<b>`.**
+4. **A name outside the claim is refused.** **FACT:** the `ls-remote` line's exit status is not 0 and the service has a refusal line for it. **The failure is `<c>`'s refs in the output.**
+5. **One audit line per read and per refusal, no token.** **FACT:** every fetch line and the push's refusal line name `<b>`, the `<c>` refusal line names `<a>`, the run's own, and no line holds a token, a ref or a header. **The failure is a request with no line, two lines, or a value in one.**
+6. **GitHub, U2.** From a GitHub checkout with the App installed on a private sandbox repository `<o>/<g>` whose branch `chk1250-pin` exists: `fugaro run --context <o>/<g>@chk1250-pin <task>`. **FACT:** the launch prints `--context <o>/<g>: "chk1250-pin" -> <sha>` for a repository the launcher can read only through its own credentials. **The failure is a refusal to read the ref.**
+
+**Passes when:** all six steps pass.
+
+**Fails when:** any step fails; a step 2 that clones the default branch is a pin that did not hold.
+
+**Restore.** `git push https://bitbucket.org/<ws>/<b>.git --delete chk1250-pin`, make `<b>` private again if you made it public, close the run's pull requests, `git push https://github.com/<o>/<g>.git --delete chk1250-pin`, `rm -rf /tmp/chk1250-b /tmp/chk1250-brief.md`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 

@@ -29,7 +29,7 @@ func TestWriteExtractRoundTrip(t *testing.T) {
 	if _, err := Write(&buf, []string{src}, 1<<20); err != nil {
 		t.Fatal(err)
 	}
-	if err := Extract(&buf, []string{dst}, 1<<20); err != nil {
+	if err := Extract(&buf, Roots(dst), 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dst, "a/b.txt")); string(data) != "hello" {
@@ -69,7 +69,7 @@ func hostile(t *testing.T, hdrs ...*tar.Header) *bytes.Buffer {
 func TestRestoreRejectsTraversal(t *testing.T) {
 	for _, name := range []string{"0/../../escape", "/abs", "1/out-of-range-root", "0/a/../../x"} {
 		dst := t.TempDir()
-		err := Extract(hostile(t, &tar.Header{Name: name, Mode: 0o644, Typeflag: tar.TypeReg}), []string{filepath.Join(dst, "root")}, 1<<20)
+		err := Extract(hostile(t, &tar.Header{Name: name, Mode: 0o644, Typeflag: tar.TypeReg}), Roots(filepath.Join(dst, "root")), 1<<20)
 		if err == nil {
 			t.Errorf("%s: extracted", name)
 		}
@@ -82,12 +82,12 @@ func TestRestoreRejectsTraversal(t *testing.T) {
 func TestRestoreRejectsSymlinkEscape(t *testing.T) {
 	for _, target := range []string{"../../etc", "/etc/passwd"} {
 		dst := t.TempDir()
-		err := Extract(hostile(t, &tar.Header{Name: "0/link", Linkname: target, Typeflag: tar.TypeSymlink}), []string{dst}, 1<<20)
+		err := Extract(hostile(t, &tar.Header{Name: "0/link", Linkname: target, Typeflag: tar.TypeSymlink}), Roots(dst), 1<<20)
 		if err == nil || !strings.Contains(err.Error(), "outside") {
 			t.Errorf("symlink to %s: %v", target, err)
 		}
 	}
-	if err := Extract(hostile(t, &tar.Header{Name: "0/hard", Linkname: "0/x", Typeflag: tar.TypeLink}), []string{t.TempDir()}, 1<<20); err == nil {
+	if err := Extract(hostile(t, &tar.Header{Name: "0/hard", Linkname: "0/x", Typeflag: tar.TypeLink}), Roots(t.TempDir()), 1<<20); err == nil {
 		t.Error("hardlink extracted")
 	}
 }
@@ -107,7 +107,7 @@ func TestRestoreRejectsWriteThroughExistingSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A regular entry at the link itself replaces the link, not the victim.
-	if err := Extract(hostile(t, &tar.Header{Name: "0/a", Mode: 0o644, Typeflag: tar.TypeReg}), []string{dst}, 1<<20); err != nil {
+	if err := Extract(hostile(t, &tar.Header{Name: "0/a", Mode: 0o644, Typeflag: tar.TypeReg}), Roots(dst), 1<<20); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(victim); string(data) != "keep" {
@@ -117,7 +117,7 @@ func TestRestoreRejectsWriteThroughExistingSymlink(t *testing.T) {
 		t.Fatal("the link at the target survived")
 	}
 	// An entry under the directory link must be refused, not written outside.
-	if err := Extract(hostile(t, &tar.Header{Name: "0/dir/planted", Mode: 0o644, Typeflag: tar.TypeReg}), []string{dst}, 1<<20); err == nil {
+	if err := Extract(hostile(t, &tar.Header{Name: "0/dir/planted", Mode: 0o644, Typeflag: tar.TypeReg}), Roots(dst), 1<<20); err == nil {
 		t.Fatal("extracted through a directory symlink")
 	}
 	if _, err := os.Stat(filepath.Join(outside, "planted")); err == nil {
@@ -132,7 +132,7 @@ func TestExtractEnforcesMaxBytes(t *testing.T) {
 	if _, err := Write(&buf, []string{src}, 1<<20); err != nil {
 		t.Fatal(err)
 	}
-	if err := Extract(&buf, []string{t.TempDir()}, 1024); err == nil {
+	if err := Extract(&buf, Roots(t.TempDir()), 1024); err == nil {
 		t.Fatal("an archive past maxBytes was extracted")
 	}
 }
@@ -148,7 +148,7 @@ func TestRestoreRejectsWriteThroughPlantedSymlinkChain(t *testing.T) {
 		&tar.Header{Name: "0/d/e/up", Linkname: "../..", Typeflag: tar.TypeSymlink},
 		&tar.Header{Name: "0/p", Linkname: "d/e/up/..", Typeflag: tar.TypeSymlink},
 		&tar.Header{Name: "0/p/planted", Mode: 0o644, Typeflag: tar.TypeReg},
-	), []string{root}, 1<<20)
+	), Roots(root), 1<<20)
 	if err == nil {
 		t.Fatal("extracted through a planted symlink chain")
 	}
@@ -159,7 +159,7 @@ func TestRestoreRejectsWriteThroughPlantedSymlinkChain(t *testing.T) {
 
 func TestRestoreRejectsManifestMismatch(t *testing.T) {
 	// hostile's manifest says one root.
-	if err := Extract(hostile(t), []string{t.TempDir(), t.TempDir()}, 1<<20); err == nil {
+	if err := Extract(hostile(t), Roots(t.TempDir(), t.TempDir()), 1<<20); err == nil {
 		t.Fatal("an archive for one root was restored into two")
 	}
 }
@@ -199,7 +199,7 @@ func TestRestoreRejectsEscapingLinkChains(t *testing.T) {
 	for name, hdrs := range cases {
 		t.Run(name, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "root")
-			err := Extract(hostile(t, hdrs...), []string{root}, 1<<20)
+			err := Extract(hostile(t, hdrs...), Roots(root), 1<<20)
 			if err == nil || !strings.Contains(err.Error(), "outside") || !errors.Is(err, ErrBadArchive) {
 				t.Fatalf("Extract = %v, want an ErrBadArchive naming outside", err)
 			}
@@ -217,7 +217,7 @@ func TestRestoreRejectsEscapingLinkChains(t *testing.T) {
 func TestRestoreRemovesEscapingLinkOnPartialRestore(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "root")
 	err := Extract(hostile(t, sym("0/q", "."), sym("0/p", "q/.."),
-		&tar.Header{Name: "0/fifo", Typeflag: tar.TypeFifo}), []string{root}, 1<<20)
+		&tar.Header{Name: "0/fifo", Typeflag: tar.TypeFifo}), Roots(root), 1<<20)
 	if err == nil || !strings.Contains(err.Error(), "outside") {
 		t.Fatalf("Extract = %v", err)
 	}
@@ -234,7 +234,7 @@ func TestExtractChargesHeaders(t *testing.T) {
 	for i := range 3000 {
 		hdrs = append(hdrs, &tar.Header{Name: fmt.Sprintf("0/d%d/", i), Mode: 0o755, Typeflag: tar.TypeDir})
 	}
-	err := Extract(hostile(t, hdrs...), []string{t.TempDir()}, 1<<20)
+	err := Extract(hostile(t, hdrs...), Roots(t.TempDir()), 1<<20)
 	if !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrBadArchive) {
 		t.Fatalf("a headers-only archive past the cap: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestWriteSkipsPhysicallyEscapingLinks(t *testing.T) {
 		t.Fatalf("writeArchive = %+v, %v; want 2 skipped links", st, err)
 	}
 	dst := t.TempDir()
-	if err := Extract(&buf, []string{dst}, 1<<20); err != nil {
+	if err := Extract(&buf, Roots(dst), 1<<20); err != nil {
 		t.Fatalf("the archive Write produced does not restore: %v", err)
 	}
 	for _, gone := range []string{"p", "abs"} {
@@ -280,7 +280,7 @@ func TestWriteSkipsPhysicallyEscapingLinks(t *testing.T) {
 }
 
 func TestExtractClassifiesErrors(t *testing.T) {
-	if err := Extract(strings.NewReader("not zstd"), []string{t.TempDir()}, 1<<20); !errors.Is(err, ErrBadArchive) {
+	if err := Extract(strings.NewReader("not zstd"), Roots(t.TempDir()), 1<<20); !errors.Is(err, ErrBadArchive) {
 		t.Errorf("corrupt archive: %v, want ErrBadArchive", err)
 	}
 	src := t.TempDir()
@@ -290,7 +290,7 @@ func TestExtractClassifiesErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	broken := io.MultiReader(bytes.NewReader(buf.Bytes()[:buf.Len()/2]), iotest.ErrReader(errors.New("connection reset")))
-	err := Extract(broken, []string{t.TempDir()}, 1<<20)
+	err := Extract(broken, Roots(t.TempDir()), 1<<20)
 	if err == nil || errors.Is(err, ErrBadArchive) {
 		t.Errorf("I/O error: %v, want an error that is not ErrBadArchive", err)
 	}
@@ -302,7 +302,7 @@ func TestExtractCancelledRemovesUncheckedLinks(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	root := t.TempDir()
-	err := extract(ctx, hostile(t, sym("0/q", ".")), []string{root}, 1<<20)
+	err := extract(ctx, hostile(t, sym("0/q", ".")), Roots(root), 1<<20)
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrBadArchive) {
 		t.Fatalf("extract = %v, want context.Canceled and not ErrBadArchive", err)
 	}
@@ -321,7 +321,7 @@ func TestRestoreNeverReplacesADirectory(t *testing.T) {
 	} {
 		root := t.TempDir()
 		err := Extract(hostile(t, &tar.Header{Name: "0/d/", Mode: 0o755, Typeflag: tar.TypeDir}, h,
-			&tar.Header{Name: "0/d/x", Mode: 0o644, Typeflag: tar.TypeReg}), []string{root}, 1<<20)
+			&tar.Header{Name: "0/d/x", Mode: 0o644, Typeflag: tar.TypeReg}), Roots(root), 1<<20)
 		if err == nil {
 			t.Errorf("%s: a %s replaced a restored directory", name, name)
 		}
@@ -350,7 +350,7 @@ func TestExtractCtxEndsMidLinkCheck(t *testing.T) {
 	root := t.TempDir()
 	// checkLinks judges q (kept), r and p (escaping), then ends at z.
 	ctx := &countCtx{Context: context.Background(), limit: 4}
-	err := extract(ctx, hostile(t, sym("0/q", "."), sym("0/r", "q/.."), sym("0/p", "r/.."), sym("0/z", "q")), []string{root}, 1<<20)
+	err := extract(ctx, hostile(t, sym("0/q", "."), sym("0/r", "q/.."), sym("0/p", "r/.."), sym("0/z", "q")), Roots(root), 1<<20)
 	if !errors.Is(err, ErrBadArchive) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("extract = %v, want ErrBadArchive joined with the deadline", err)
 	}
@@ -374,7 +374,7 @@ func TestExtractClassifiesConflicts(t *testing.T) {
 		"implicit dir then file": {reg("0/d/x"), reg("0/d")},
 		"dir then link":          {dir("0/d/"), sym("0/d", "x")},
 	} {
-		err := Extract(hostile(t, hdrs...), []string{t.TempDir()}, 1<<20)
+		err := Extract(hostile(t, hdrs...), Roots(t.TempDir()), 1<<20)
 		if !errors.Is(err, ErrBadArchive) {
 			t.Errorf("%s: %v, want ErrBadArchive", name, err)
 		}
@@ -390,7 +390,7 @@ func TestExtractClassifiesConflicts(t *testing.T) {
 		"link at a baked dir": sym("0/d", "x"),
 		"dir at a baked file": dir("0/a/"),
 	} {
-		err := Extract(hostile(t, h), []string{baked}, 1<<20)
+		err := Extract(hostile(t, h), Roots(baked), 1<<20)
 		if !errors.Is(err, ErrBadArchive) {
 			t.Errorf("%s: %v, want ErrBadArchive (write-back re-saves from the current image)", name, err)
 		}

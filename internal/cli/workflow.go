@@ -570,6 +570,10 @@ func workflowExecutableChanges(name string, old, next []byte) []string {
 	var out []string
 	for _, pattern := range config.ExecutableKeys {
 		key := workflowKeyOf(pattern, name)
+		if pattern == "workflows.*.cache.warm" {
+			out = append(out, cacheWarmChanges(name, old, next)...)
+			continue
+		}
 		path := strings.Split(key, ".")
 		// Decoded, not joined: a list joined with "," reads the same as the
 		// list re-split at a comma, and each item runs as its own line.
@@ -579,6 +583,62 @@ func workflowExecutableChanges(name string, old, next []byte) []string {
 		before, after := settingsValueIn(old, path), settingsValueIn(next, path)
 		out = append(out, fmt.Sprintf("%s: %q -> %q", key, before, after))
 	}
+	return out
+}
+
+// cacheWarmChanges compares the warm commands of a workflow's cache list per
+// entry, labelled by the %q of its key list as the profile side is (so a shared
+// key list or a comma in a key hides nothing) with the warms of entries sharing
+// one sorted. An entry with no warm adds nothing, so a plain cache edit is no change.
+func cacheWarmChanges(name string, old, next []byte) []string {
+	warms := func(data []byte) map[string]string {
+		by := map[string][]string{}
+		entries, _ := settingsNodeIn(data, []string{"workflows", name, "cache"}).([]any)
+		for _, e := range entries {
+			m, _ := e.(map[string]any)
+			// Not a string assertion: the loader reads 123, true or a date as the
+			// command text too.
+			warm := ""
+			if v := m["warm"]; v != nil {
+				warm = fmt.Sprint(v)
+			}
+			if warm == "" {
+				continue
+			}
+			var keys []string
+			switch k := m["key"].(type) {
+			case []any:
+				for _, v := range k {
+					keys = append(keys, fmt.Sprint(v))
+				}
+			case string:
+				keys = []string{k}
+			}
+			l := fmt.Sprintf("cache%q.warm", keys)
+			by[l] = append(by[l], warm)
+		}
+		out := map[string]string{}
+		for l, w := range by {
+			slices.Sort(w)
+			out[l] = fmt.Sprintf("%q", w)
+		}
+		return out
+	}
+	before, after := warms(old), warms(next)
+	labels := map[string]bool{}
+	for l := range before {
+		labels[l] = true
+	}
+	for l := range after {
+		labels[l] = true
+	}
+	var out []string
+	for l := range labels {
+		if before[l] != after[l] {
+			out = append(out, fmt.Sprintf("workflows.%s.%s: %s -> %s", name, l, before[l], after[l]))
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 

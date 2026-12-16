@@ -102,7 +102,26 @@ workflows:
 // vendor -> .git, so the cache root vendor/cache lies under a link into
 // the checkout's git metadata. A restore must not write there.
 func TestCommittedLinkAboveCacheRootIsNotRestored(t *testing.T) {
+	for _, fallback := range []bool{false, true} {
+		name := "exact"
+		if fallback {
+			name = "fallback"
+		}
+		t.Run(name, func(t *testing.T) { committedLinkNotRestored(t, fallback) })
+	}
+}
+
+// committedLinkNotRestored plants the archive under the run's exact key, or,
+// with fallback, under another key of the same entry on the token route.
+func committedLinkNotRestored(t *testing.T, fallback bool) {
 	h := newHarness(t, linkCacheYAML, nil)
+	clk := newClock()
+	h.deps.Now = clk.Now
+	root := ""
+	if fallback {
+		root = "cache2/"
+		h.deps.CacheRoot = root
+	}
 	b := withBucket(h)
 	var logs bytes.Buffer
 	h.deps.Log = slog.New(slog.NewTextHandler(&logs, nil))
@@ -120,9 +139,14 @@ func TestCommittedLinkAboveCacheRootIsNotRestored(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(keyRoot, "README.md"), []byte(h.files["README.md"]), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	key, ok, err := cache.KeyOf(context.Background(), keyRoot, cacheEntry(t, linkCacheYAML), "unpinned", runner.ToolchainHash(config.Image{}), nil)
+	e := cacheEntry(t, linkCacheYAML)
+	tc, period := runner.ToolchainHash(config.Image{}), cache.Period(e.RolloverOrDefault(), clk.Now())
+	key, ok, err := cache.KeyOfPeriod(context.Background(), keyRoot, e, "unpinned", tc, period, nil)
 	if err != nil || !ok {
 		t.Fatal(err)
+	}
+	if fallback {
+		key = "another-key"
 	}
 	src := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(src, "hooks"), 0o755); err != nil {
@@ -131,7 +155,7 @@ func TestCommittedLinkAboveCacheRootIsNotRestored(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "hooks", "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	store := &cache.Store{Bucket: b, Slug: h.store.Slug(), Workflow: "app"}
+	store := &cache.Store{Bucket: b, Slug: h.store.Slug(), Workflow: "app", Root: root, Entry: cache.EntryOf(e, "unpinned", tc, period)}
 	if saved, err := store.Save(context.Background(), key, []string{src}); err != nil || !saved {
 		t.Fatalf("planting the archive: %v, %v", saved, err)
 	}

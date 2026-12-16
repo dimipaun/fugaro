@@ -1,0 +1,3 @@
+# Fence note (U1)
+
+The verify fence (`internal/fence`: `unshare -Urnpf --mount-proc` plus the entry) confines the network, the PID space and `/proc`, and no directory: it mounts a fresh `/proc` and bind-mounts copies of `/etc/hosts` and `/etc/passwd`, and the work and context trees are the caller's. A command run in or against `context/<owner>/<name>` is therefore not refused, and its build output lands in that directory like any other. What stops is a push: the checkout's push URL is the unreachable `NoPushURL` and no runner push names it. Network use by such a command is the image's egress list, as for the run's own commands. Whether this is the rule the owner wants stays the owner's question (U1).

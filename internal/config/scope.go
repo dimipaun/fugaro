@@ -374,6 +374,7 @@ var ExecutableKeys = []string{
 	"workflows.*.commands.render", "workflows.*.commands.probe",
 	"workflows.*.commands.rerun_failed", "workflows.*.image.apt", "workflows.*.image.setup", "workflows.*.image.tools",
 	"workflows.*.image.skip_build_scripts",
+	"workflows.*.cache.warm",
 }
 
 // ShardRerunExecutableKey is the --executable-changes label of a sharded

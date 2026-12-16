@@ -1347,6 +1347,9 @@ type CacheEntry struct {
 	// Warm is the one command that fetches what the entry holds, run on a miss
 	// before the first stage; a 0 exit writes the archive. "" is unset.
 	Warm string `yaml:"warm"`
+	// Shards names the test shards that use the entry: it is restored just
+	// before the first of them runs, not at bootstrap. Nil restores at bootstrap.
+	Shards []string `yaml:"shards"`
 }
 
 // RolloverOrDefault answers the entry's rollover with its default applied: an

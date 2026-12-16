@@ -12,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // Thresholds (fixed, design §6.5; not configuration).
@@ -597,7 +598,8 @@ func (v View) Runs() []RunRow {
 func allRepos(repo string, context []string) []string {
 	names := make([]string, 0, len(context))
 	for _, c := range context {
-		names = append(names, clean(c))
+		bare, _ := task.SplitContextEntry(c)
+		names = append(names, clean(bare))
 	}
 	return orderedRepos(clean(repo), names)
 }
