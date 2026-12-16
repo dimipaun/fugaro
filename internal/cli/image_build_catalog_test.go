@@ -2670,3 +2670,150 @@ func TestCatalogBuildRecordsTheEpoch(t *testing.T) {
 		t.Fatalf("the record step's env %v does not carry %s, so the record says nothing about the epoch it was built from", env, want)
 	}
 }
+
+// headAndBranch is the checkout's commit and branch as the source line names them.
+func headAndBranch(t *testing.T) (string, string) {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testutil.Git(t, dir, "rev-parse", "HEAD"), testutil.Git(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+}
+
+func TestImageBuildSourceLineCheckoutHead(t *testing.T) {
+	catalogBuildWorld(t)
+	head, branch := headAndBranch(t)
+	out, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	want := "base: building acme/app@" + branch + " at " + head[:7] + " (checkout HEAD)"
+	if !strings.Contains(stderr, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, stderr)
+	}
+	if !strings.Contains(out, "@sha256:") || !strings.Contains(out, " from "+head[:7]+" (Cloud Build build") {
+		t.Errorf("the end line does not name the sha:\n%s", out)
+	}
+}
+
+func TestImageBuildSourceLineBranchHead(t *testing.T) {
+	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildContextYAML)
+	const sha = "3f2b1c0d9e8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c"
+	atCommit := map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched, "ci/Dockerfile": "FROM example.invalid/base\n"}
+	stubCatalogProviderState(t, fake.State{
+		Branches: map[string]map[string]string{"main": {".fugaro/base.Dockerfile": catalogBuildFetched}},
+		Commits:  map[string]string{"main": sha},
+		Trees:    map[string]map[string]string{sha: atCommit},
+	})
+	f.sm.AllowAccess()
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	out, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if want := "base: building acme/app@main at 3f2b1c0 (branch head)"; !strings.Contains(stderr, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, stderr)
+	}
+	if !strings.Contains(out, " from 3f2b1c0 (Cloud Build build") {
+		t.Errorf("the end line does not name the sha:\n%s", out)
+	}
+}
+
+func TestImageBuildSourceLineNoWait(t *testing.T) {
+	catalogBuildWorld(t)
+	head, _ := headAndBranch(t)
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1", "--no-wait")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if !strings.Contains(stderr, "tools: building acme/app@") || !strings.Contains(stderr, " at "+head[:7]+" (checkout HEAD)") {
+		t.Errorf("stderr lacks the source line:\n%s", stderr)
+	}
+	if !strings.Contains(out, " from "+head[:7]+"; log:") {
+		t.Errorf("the submitted line does not name the sha:\n%s", out)
+	}
+}
+
+func TestImageBuildSourceLineRef(t *testing.T) {
+	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	const pinned = "5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b"
+	atRef := "FROM example.invalid/base\nRUN echo pinned\n"
+	stubCatalogProviderState(t, fake.State{
+		Branches: map[string]map[string]string{"release": {".fugaro/base.Dockerfile": atRef}},
+		Commits:  map[string]string{"release": pinned},
+		Trees:    map[string]map[string]string{pinned: {".fugaro/base.Dockerfile": atRef}},
+	})
+	f.sm.AllowAccess()
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	_, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1", "--ref", "release")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if want := "base: building acme/app@release at 5a4b3c2 (branch head)"; !strings.Contains(stderr, want) {
+		t.Errorf("stderr lacks %q:\n%s", want, stderr)
+	}
+}
+
+func TestImageBuildDigestUnknownNamesTheSha(t *testing.T) {
+	fb, _, _ := catalogBuildWorld(t)
+	head, _ := headAndBranch(t)
+	fb.NoResults = true
+	out, _, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, " from "+head[:7]+", digest unknown") {
+		t.Errorf("output = %q", out)
+	}
+}
+
+func TestImageBuildPrebuiltHasNoSourceLine(t *testing.T) {
+	catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	out, stderr, err := executeBuild(t, "image", "build", "prebuilt", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if strings.Contains(stderr, "building ") || strings.Contains(out, " from ") {
+		t.Errorf("a prebuilt entry names a source:\n%s\n%s", out, stderr)
+	}
+}
+
+func TestImageBuildSourceLineDoesNotMoveThePin(t *testing.T) {
+	fb, _, _ := catalogBuildWorld(t)
+	head, _ := headAndBranch(t)
+	if _, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if env := catalogRecordEnv(t, fb); !slices.Contains(env, "COMMIT="+head) {
+		t.Errorf("the record's env is %v, want the checkout's commit %s", env, head)
+	}
+}
+
+func TestImageBuildSourceLineNamesTheCheckoutsBranch(t *testing.T) {
+	for _, tc := range []struct{ name, args, want string }{
+		{"a branch other than main", "feature-x", "feature-x"},
+		{"a detached HEAD", "--detach", "HEAD"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			catalogBuildWorld(t)
+			dir, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.args == "--detach" {
+				testutil.Git(t, dir, "checkout", "-q", "--detach")
+			} else {
+				testutil.Git(t, dir, "checkout", "-q", "-b", tc.args)
+			}
+			head, _ := headAndBranch(t)
+			_, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
+			if err != nil {
+				t.Fatalf("%v (%s)", err, stderr)
+			}
+			if want := "base: building acme/app@" + tc.want + " at " + head[:7] + " (checkout HEAD)"; !strings.Contains(stderr, want) {
+				t.Errorf("stderr lacks %q:\n%s", want, stderr)
+			}
+		})
+	}
+}

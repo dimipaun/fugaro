@@ -332,13 +332,13 @@ step_status() { # step_status FILE ID
 
 # build_digest FILE... — the digest the build's own output says it made, out of
 # the two sentences the CLI prints when a build ends: `built <image>@<digest>
-# (Cloud Build build <id>)`, and `smoked <image>@<digest> (…)` for a prebuilt
+# [from <sha7>] (Cloud Build build <id>)`, and `smoked <image>@<digest> (…)` for a prebuilt
 # entry. "" is a build that reported no digest of its own (its "digest unknown"
 # sentence), which is what a row cannot attribute a catalog digest to.
 build_digest() { # build_digest FILE...
   local text
   text=$(cat "$@" 2>/dev/null || true)
-  printf '%s\n' "$text" | sed -n 's/.*[^ ]*@\([^ ]*\) (Cloud Build build .*/\1/p' | head -n 1 || true
+  printf '%s\n' "$text" | sed -n 's/.*[^ ]*@\([^ ]*\)\( from [^ ]*\)\{0,1\} (Cloud Build build .*/\1/p' | head -n 1 || true
 }
 
 # repos_on_entry FILE ENTRY — the repositories the project's map puts on one
