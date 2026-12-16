@@ -131,6 +131,17 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 	var recBase *string
 
 	switch {
+	case o.AllShards:
+		// The gate checks the repository, not a change: no earlier failure or pick
+		// narrows it, and the record keeps a since scope (R10).
+		scope = ScopeSince
+		b, err := lastPassingHead(ctx, repo, o, sha)
+		if err != nil {
+			return Record{}, err
+		}
+		base = b
+		selection = sinceSelection(base)
+		plans = allPlans(s)
 	case o.Rerun:
 		p, err := previousTest(o)
 		if err != nil {

@@ -354,7 +354,7 @@ type Options struct {
 	// memory, so a record file the agent wrote cannot decide what is re-run
 	// (R8). nil reads the newest test record as before.
 	Prev *Record
-	// AllShards runs every build shard whatever the change, why "all": the check
+	// AllShards runs every build or test shard whatever the change, why "all": the check
 	// gate checks the repository, not a change (build-shards R4). Only the
 	// runner sets it; neither Request nor a flag carries it.
 	AllShards bool
