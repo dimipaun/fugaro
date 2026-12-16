@@ -382,6 +382,7 @@ gives it a command — with the converge flag that changes it when the two doors
 | `name` | `--name` |
 | `orchestrator_daemon` | — |
 | `policy_generation` | — |
+| `project_config_generation` | — |
 | `region` | `--region` |
 | `registry` | — |
 | `registry_host` | — |
