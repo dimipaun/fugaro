@@ -81,7 +81,7 @@
         "required": ["n", "kind", "head_sha", "clean_tree", "exit_code", "passed", "tests", "failures", "skipped", "started_at", "duration_s"],
         "properties": {
           "n": { "type": "integer" },
-          "kind": { "enum": ["build", "test"] },
+          "kind": { "enum": ["build", "test", "lint"] },
           "rerun": { "type": "boolean" },
           "scope": { "enum": ["since", "run", "retry", "failed"], "description": "How far back the test verify measured the change it ran (D3501, docs/in-run-targeted-verify): `since` is an in-between verify, which ran what changed since the commit it was handed in FUGARO_VERIFY_BASE; `run` is the verify before the run decides its outcome, which ran today's whole selection against the base branch, even after an earlier verify failed; `retry` is an explicit rerun of a failure on the current commit, which re-ran that record's failed tests and stands for the whole change — unless the record it re-ran was itself `since` or `failed`, whose scope it keeps, because clearing those failures leaves the rest of the change unaccounted for; `failed` is a between-rounds verify after a failure on an earlier head, which re-ran only that record's failed tests and does not stand for the whole change (a record of scope `failed` is never the final commit's verified test). Absent on a build or lint record, neither of which makes a selection of its own, and in every record written before the field existed." },
           "base_sha": { "type": "string", "description": "The commit this test verify measured its change against, the one its command was handed in FUGARO_VERIFY_BASE (D3503, docs/in-run-targeted-verify): the base branch commit for the verify before the run decides its outcome, the head of the last passing record for an in-between one, and, for a rerun, what the record whose failures it cleared was handed. A `since` verify with no passing record to measure from is handed the base the run froze; an empty value, from an older record, meant the whole change. A commit is verified when a passing record on it chains, base by base through this field, to a record that measured the whole change: a record whose `base_sha` is absent, written before the field existed, breaks that chain. Absent on a build and a lint, which select nothing, and in every record written before the field existed." },
@@ -100,7 +100,7 @@
           "scope_filter": { "type": "string", "description": "The launch's verify scope, in one line: the -run expression and the packages it applies to (docs/test-level-selection/verify-scope.md, `fugaro run --verify-run --verify-packages`). It says a run's tests were narrowed by the launcher, and by what, which the counts do not. Absent on a build and a lint, which select nothing, on a test verify whose task named no scope, and in every record written before the field existed." },
           "shards": {
             "type": "array",
-            "description": "The workflow's shards at this verify, each whether it ran and why (`changed`, `env`, `always`, `picked`, `failed`), with its own result beside the record's flat `failed` list (test-shards R5). A skipped shard is recorded with `ran: false`. Absent for a workflow without shards, and in every record written before the field existed.",
+            "description": "The workflow's shards at this verify, each whether it ran and why (`changed`, `env`, `always`, `picked`, `failed`, `all`), with its own result beside the record's flat `failed` list (test-shards R5); a build record has them too. A skipped shard is recorded with `ran: false`. Absent for a workflow without shards, and in every record written before the field existed.",
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -121,7 +121,7 @@
             }
           },
           "picked": { "type": "boolean", "description": "Whether the agent narrowed this verify with `--shard` (F5, F15): such a record ran only the shards it named, so it is never the final commit's verified test and is no base for a later `since` verify. Absent on every verify the agent did not pick." },
-          "shard_env": { "type": "array", "items": { "type": "string" }, "description": "The launch's variables this verify ran under, as sorted NAME=VALUE (test-shards R5): what a shard's `when.env` matched and what every shard's command was handed. Absent when the launch set none, and in every record written before the field existed." },
+          "shard_env": { "type": "array", "items": { "type": "string" }, "description": "The launch's variables this verify ran under, as sorted NAME=VALUE (test-shards R5): what a shard's `when.env` matched and what every shard's command was handed. Absent when the launch set none, on a build, and in every record written before the field existed." },
           "runner": { "type": "boolean", "description": "Set by the runner, and only by the runner, when it uploads a record its own verify returned in this process (R8): readiness counts those records and never one the agent's own `fugaro verify` wrote to the state directory. Absent on a record the runner did not mark." },
           "warning": { "type": "string" },
           "started_at": { "type": "string", "format": "date-time" },
