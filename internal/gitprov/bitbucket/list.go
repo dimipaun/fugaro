@@ -64,11 +64,62 @@ type ListOptions struct {
 // itself would answer with, and every call here is scoped to the workspace
 // the caller named.
 func ListRepositories(ctx context.Context, o ListOptions) ([]string, error) {
+	var out []string
+	err := walkRepositories(ctx, o, func(r listedRepo) {
+		if name := repoName(r.FullName, r.Slug, o.Workspace); name != "" {
+			out = append(out, name)
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// RepositoryProject is one listed repository with the project that holds it.
+type RepositoryProject struct {
+	// Name is "<workspace>/<slug>", as ListRepositories names it.
+	Name string
+	// ProjectKey and ProjectUUID are the repository's project.key and
+	// project.uuid as the listing answers them (Bitbucket's repository object).
+	ProjectKey  string
+	ProjectUUID string
+}
+
+// ListRepositoryProjects is ListRepositories with each repository's project:
+// the same paging, bound and scoping, sorted by name and deduplicated.
+func ListRepositoryProjects(ctx context.Context, o ListOptions) ([]RepositoryProject, error) {
+	var out []RepositoryProject
+	err := walkRepositories(ctx, o, func(r listedRepo) {
+		if name := repoName(r.FullName, r.Slug, o.Workspace); name != "" {
+			out = append(out, RepositoryProject{Name: name, ProjectKey: r.Project.Key, ProjectUUID: r.Project.UUID})
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(out, func(a, b RepositoryProject) int { return strings.Compare(a.Name, b.Name) })
+	return slices.Compact(out), nil
+}
+
+type listedRepo struct {
+	Slug     string `json:"slug"`
+	FullName string `json:"full_name"`
+	Project  struct {
+		Key  string `json:"key"`
+		UUID string `json:"uuid"`
+	} `json:"project"`
+}
+
+// walkRepositories pages through the workspace's listing and hands each
+// repository to each.
+func walkRepositories(ctx context.Context, o ListOptions, each func(listedRepo)) error {
 	if o.Workspace == "" {
-		return nil, errors.New("bitbucket: a workspace is required to list its repositories")
+		return errors.New("bitbucket: a workspace is required to list its repositories")
 	}
 	if o.Token == "" {
-		return nil, errors.New("bitbucket: an access token is required to list a workspace's repositories")
+		return errors.New("bitbucket: an access token is required to list a workspace's repositories")
 	}
 	if o.BaseURL == "" {
 		o.BaseURL = DefaultBaseURL
@@ -88,25 +139,19 @@ func ListRepositories(ctx context.Context, o ListOptions) ([]string, error) {
 		q.Set("q", `project.key="`+escapeBBQL(o.Project)+`"`)
 	}
 	path := "/repositories/" + url.PathEscape(o.Workspace) + "?" + q.Encode()
-	var out []string
 	for pages := 0; path != ""; pages++ {
 		if pages == maxListPages {
-			return nil, fmt.Errorf("listing the repositories of %s: more than %d pages", o.Workspace, maxListPages)
+			return fmt.Errorf("listing the repositories of %s: more than %d pages", o.Workspace, maxListPages)
 		}
 		var page struct {
-			Values []struct {
-				Slug     string `json:"slug"`
-				FullName string `json:"full_name"`
-			} `json:"values"`
-			Next string `json:"next"`
+			Values []listedRepo `json:"values"`
+			Next   string       `json:"next"`
 		}
 		if err := api.Do(ctx, "GET", path, nil, &page); err != nil {
-			return nil, fmt.Errorf("listing the repositories of %s: %w", o.Workspace, err)
+			return fmt.Errorf("listing the repositories of %s: %w", o.Workspace, err)
 		}
 		for _, r := range page.Values {
-			if name := repoName(r.FullName, r.Slug, o.Workspace); name != "" {
-				out = append(out, name)
-			}
+			each(r)
 		}
 		path = ""
 		if page.Next != "" {
@@ -115,13 +160,12 @@ func ListRepositories(ctx context.Context, o ListOptions) ([]string, error) {
 			// request, and a next page anywhere else would take it there.
 			next, err := api.PagePath(page.Next)
 			if err != nil {
-				return nil, fmt.Errorf("listing the repositories of %s: %w", o.Workspace, err)
+				return fmt.Errorf("listing the repositories of %s: %w", o.Workspace, err)
 			}
 			path = next
 		}
 	}
-	slices.Sort(out)
-	return slices.Compact(out), nil
+	return nil
 }
 
 // repoName is one listed repository's name, "<workspace>/<slug>".
