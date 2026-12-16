@@ -46,8 +46,43 @@ func ContextRepoDir(workDir, repo string) string {
 // they can be exercised without a service and without a GitHub host.
 type contextClone struct {
 	repo  string
+	sha   string // "" is the default branch tip
 	url   string
 	token string
+}
+
+// contextEntry is one entry of the task's context_repos, split: the canonical
+// bare name and the pinned commit ("" for the default branch).
+type contextEntry struct {
+	repo string
+	sha  string
+}
+
+func (e contextEntry) String() string {
+	if e.sha == "" {
+		return e.repo
+	}
+	return e.repo + "@" + e.sha
+}
+
+// contextEntries splits each entry and only then canonicalises the bare part,
+// so a `.git` or upper-case name that passes task.ContextEntryProblem reaches
+// the mint, the clone and the prompt in one form. The task is a document read
+// from the bucket, so an entry is checked again here rather than trusted.
+func (r *run) contextEntries() ([]contextEntry, error) {
+	out := make([]contextEntry, 0, len(r.spec.ContextRepos))
+	for _, entry := range r.spec.ContextRepos {
+		if p := task.ContextEntryProblem(entry); p != "" {
+			return nil, fmt.Errorf("this run's task names %q as a read-only context repository: %s", entry, p)
+		}
+		bare, sha := task.SplitContextEntry(entry)
+		canonical, err := task.CanonicalRepo(bare)
+		if err != nil {
+			return nil, fmt.Errorf("this run's task names %q as a read-only context repository: %w", entry, err)
+		}
+		out = append(out, contextEntry{repo: canonical, sha: sha})
+	}
+	return out, nil
 }
 
 // cloneContextRepos clones the read-only context repositories this run's task
@@ -77,7 +112,16 @@ func (r *run) cloneContextRepos(ctx context.Context) error {
 		return fmt.Errorf("this run's task names the read-only context repositories %s and this job's environment names no credentials service (%s): the read-only token a context repository is cloned with is the service's mint, and the job's own App key is the run's write credential, so the run reads none of them rather than one with a credential that writes",
 			strings.Join(r.spec.ContextRepos, ", "), providers.EnvCredentialsServiceURL)
 	}
-	tokens, err := src.ContextTokens(ctx, r.spec.ContextRepos)
+	entries, err := r.contextEntries()
+	if err != nil {
+		return err
+	}
+	// Names only: the service's claim never carries a commit.
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.repo
+	}
+	tokens, err := src.ContextTokens(ctx, names)
 	if err != nil {
 		return fmt.Errorf("minting the read-only credentials for this run's context repositories: %w", err)
 	}
@@ -105,12 +149,13 @@ func (r *run) contextClonePlan(tokens []github.ContextToken) ([]contextClone, er
 			byRepo[repo] = t.Token
 		}
 	}
-	plan := make([]contextClone, 0, len(r.spec.ContextRepos))
-	for _, repo := range r.spec.ContextRepos {
-		canonical, err := task.CanonicalRepo(repo)
-		if err != nil {
-			return nil, fmt.Errorf("this run's task names %q as a read-only context repository: %w", repo, err)
-		}
+	entries, err := r.contextEntries()
+	if err != nil {
+		return nil, err
+	}
+	plan := make([]contextClone, 0, len(entries))
+	for _, e := range entries {
+		canonical := e.repo
 		token, ok := byRepo[canonical]
 		if !ok {
 			return nil, fmt.Errorf("the credentials service minted no token naming the read-only context repository %s: the run reads none of them rather than one it holds no read-only token for, which is what the service's own refusal would leave it with anyway",
@@ -126,7 +171,7 @@ func (r *run) contextClonePlan(tokens []github.ContextToken) ([]contextClone, er
 		if err != nil {
 			return nil, fmt.Errorf("the clone URL of the read-only context repository %s: %w", canonical, err)
 		}
-		plan = append(plan, contextClone{repo: canonical, url: url, token: token})
+		plan = append(plan, contextClone{repo: canonical, sha: e.sha, url: url, token: token})
 	}
 	return plan, nil
 }
@@ -160,10 +205,14 @@ func (r *run) cloneContexts(ctx context.Context, plan []contextClone) error {
 		if err := repo.DisablePush(ctx); err != nil {
 			return fmt.Errorf("disabling the push URL of the read-only context repository %s: %w", c.repo, err)
 		}
-		if err := repo.CheckoutRef(ctx, "HEAD"); err != nil {
-			return fmt.Errorf("checking out the read-only context repository %s: %w", c.repo, err)
+		rev := "HEAD"
+		if c.sha != "" {
+			rev = c.sha
 		}
-		r.d.Log.Info("read-only context repository cloned", "repo", c.repo, "dir", dir)
+		if err := repo.CheckoutRef(ctx, rev); err != nil {
+			return fmt.Errorf("checking out the read-only context repository %s: %w", contextEntry{c.repo, c.sha}, err)
+		}
+		r.d.Log.Info("read-only context repository cloned", "repo", c.repo, "commit", c.sha, "dir", dir)
 	}
 	return nil
 }
@@ -205,19 +254,29 @@ func contextCloneAt(ctx context.Context, dir, url string, env []string) (*gitops
 // The path is computed and not remembered from the clone, because the clone and
 // the prompt have to agree on it and the one rule for it is ContextRepoDir: a
 // prompt built from a second copy of the layout would point at a directory the
-// clone did not make. A name that is not a canonical repository is skipped —
+// clone did not make. One bad entry drops every line —
 // cloneContextRepos refuses such a task before any stage runs, so a run that
-// reaches a prompt holds no such name.
+// reaches a prompt holds no such entry.
 func (r *run) contextRepoLines() []string {
-	out := make([]string, 0, len(r.spec.ContextRepos))
-	for _, repo := range r.spec.ContextRepos {
-		canonical, err := task.CanonicalRepo(repo)
-		if err != nil {
-			continue
-		}
-		out = append(out, fmt.Sprintf("%s (%s)", ContextRepoDir(r.d.WorkDir, canonical), canonical))
+	entries, _ := r.contextEntries()
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, fmt.Sprintf("%s (%s)", ContextRepoDir(r.d.WorkDir, e.repo), e))
 	}
 	return out
+}
+
+// contextFooter is the pull request's `Context: owner/name@<sha>` line per
+// pinned entry (D4258): what a reviewer needs to read the same commit.
+func (r *run) contextFooter() string {
+	entries, _ := r.contextEntries()
+	var lines []string
+	for _, e := range entries {
+		if e.sha != "" {
+			lines = append(lines, "Context: "+e.String())
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // contextCloneVars are the git credentials one context clone is made with: the
