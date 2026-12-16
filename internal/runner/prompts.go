@@ -46,6 +46,9 @@ type PromptData struct {
 	// `fugaro verify test --shard` (R7). Nil for a workflow whose test is one
 	// command, and the build rule is then the one every run had before shards.
 	Shards []config.Shard
+	// BuildShards is the workflow's build written as shards; the build rule
+	// names them and `--shard` (build-shards R7).
+	BuildShards []config.Shard
 	// ContextRepos names the read-only context repositories this run's task
 	// was launched with, each as the path it is checked out at outside this
 	// working tree and the repository that path holds (C5c, D613), and adds
@@ -188,6 +191,16 @@ func shardRule(shards []config.Shard) string {
 	return "This workflow's test runs as shards: " + strings.Join(names, ", ") + ". `fugaro verify test --shard <name>` narrows an intermediate verify; the final verify runs the whole selection."
 }
 
+// buildShardRule names the workflow's build shards and the one way the agent
+// narrows `fugaro verify build`.
+func buildShardRule(shards []config.Shard) string {
+	names := make([]string, len(shards))
+	for i, s := range shards {
+		names[i] = s.Name
+	}
+	return "This workflow's build runs as shards: " + strings.Join(names, ", ") + ". `fugaro verify build --shard <name>` narrows a build."
+}
+
 // SystemPrompt is appended to Claude Code's system prompt for implement and
 // fix stages. persona is the coder text of the level the run has reached
 // (persona.go), which leads the brief.
@@ -206,6 +219,9 @@ func SystemPrompt(d PromptData, instructions, persona string) string {
 		if d.LintConfigured {
 			buildRule = "- Test and lint only through `fugaro verify test` and `fugaro verify lint`; this workflow has no build. They run this repository's configured commands and record the results."
 		}
+	}
+	if len(d.BuildShards) > 0 {
+		buildRule += " " + buildShardRule(d.BuildShards)
 	}
 	if len(d.Shards) > 0 {
 		buildRule += " " + shardRule(d.Shards)

@@ -684,7 +684,7 @@ func applyCatalogBuild(cmd *cobra.Command, lc *localcfg.Config, run *stepRun) er
 	// checkout disagree, which is a fact about this command's aim and not about
 	// the repository the Dockerfile is read out of.
 	//
-	// It runs inside this command's own run as well (D1352, D1354): the build's
+	// It runs inside this command's own run as well (D1354): the build's
 	// steps and their output are this run's account and this run's one log, not
 	// a second `image-build` log filed beside it.
 	return runImageBuildFromCatalog(cmd, "", imageBuildOptions{lc: lc, run: run})
