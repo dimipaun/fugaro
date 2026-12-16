@@ -306,7 +306,7 @@ func TestWorkflowAddRefusesABlockThatWouldNotReadBack(t *testing.T) {
 	if err == nil {
 		t.Fatal("workflow add wrote a block no run can use")
 	}
-	if !strings.Contains(err.Error(), "would not read back") || !strings.Contains(err.Error(), "commands.build") {
+	if !strings.Contains(err.Error(), "would not read back") || !strings.Contains(err.Error(), "commands.test") {
 		t.Errorf("the refusal is not the loader's own, naming what the block lacks: %v", err)
 	}
 	if readFileString(t, path) != before {
