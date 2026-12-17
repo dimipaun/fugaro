@@ -190,7 +190,7 @@ Subcommands:
 - `fugaro accounts clear` -- Clear one account's broken or exhausted credential mark, after replacing its token
 - `fugaro accounts craft` -- Point a craft at the credential or pool its calls go out on
 - `fugaro accounts grade` -- Point an escalation grade at the credential its rung's calls go out on
-- `fugaro accounts ls` -- List the named Claude accounts (claude_accounts in the local config) a repository may use with fugaro run --token
+- `fugaro accounts ls` -- List the named Claude accounts (claude_accounts in the local config) and the credentials a pool may list
 - `fugaro accounts pool` -- List, declare and remove the named pools a craft's access may name
 - `fugaro accounts rm` -- Remove a named Claude account, its secret and the job that served it
 - `fugaro accounts switch` -- Move every key of this machine's config that names FROM as an account choice to TO
@@ -674,10 +674,9 @@ This command has no subcommands.
 
 ## `fugaro accounts ls`
 
-List the named Claude accounts (claude_accounts in the local config) a repository may use with fugaro run --token
+List the named Claude accounts (claude_accounts in the local config) and the credentials a pool may list
 
-List the names fugaro run --token NAME (and a repository's own agent.oauth_token)
-accept for a repository: "default" (the repository's own unnamed
+List the account names: "default" (the repository's own unnamed
 claude-oauth-token secret, always allowed) first, then every claude_accounts
 name in the local config, sorted (config.AllowedClaudeAccounts, the one place
 that decides the question) and less every name the credentials block declares a key credential
