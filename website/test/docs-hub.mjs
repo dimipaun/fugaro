@@ -72,6 +72,7 @@ const LINKED = [
   'docs/gcp-setup.md',
   'docs/recipes.md',
   'docs/project-layer.md',
+  'docs/run-env.md',
   'docs/multi-model.md',
   'docs/git-providers.md',
   REFERENCE,
