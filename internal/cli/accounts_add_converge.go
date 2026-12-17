@@ -500,7 +500,7 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 		fmt.Fprintf(w, "%s\n", accountsAddBundleServingLine(name))
 		return
 	}
-	fmt.Fprintf(w, "Nothing else to run: fugaro run --token %s is ready.\n", pluginwire.Printable(name))
+	fmt.Fprintf(w, "Nothing else to run: %s is ready; a run draws on it through its pool (fugaro run --pool).\n", pluginwire.Printable(name))
 }
 
 // accountsAddBundleServingLine is the last line for a Claude account whose

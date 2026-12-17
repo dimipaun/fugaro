@@ -34,9 +34,9 @@ func TestReposAddPrintsTheAnchorLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("project repos add %s: %v\nstdout:\n%s\nstderr:\n%s", enrolRepo, err, out, errOut)
 	}
-	conf := strings.Index(out, "⚠ CONFIRM")
+	conf := strings.Index(out, enrolNoteLine)
 	if conf < 0 {
-		t.Fatalf("the one confirmation was not asked:\n%s", out)
+		t.Fatalf("the enrolment was not named before its writes:\n%s", out)
 	}
 	want := "writes gcp_project: " + initProject + " (so teammates use this installation without setup)"
 	if plan := out[:conf]; !strings.Contains(plan, "\n     "+want+"\n") {
@@ -50,8 +50,8 @@ func TestReposAddPrintsTheAnchorLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the second run: %v\nstdout:\n%s\nstderr:\n%s", err, second, errOut)
 	}
-	if secondConf := strings.Index(second, "⚠ CONFIRM"); secondConf < 0 {
-		t.Fatalf("the second run asked no confirmation:\n%s", second)
+	if secondConf := strings.Index(second, enrolNoteLine); secondConf < 0 {
+		t.Fatalf("the second run did not name the enrolment:\n%s", second)
 	} else if plan := second[:secondConf]; strings.Contains(plan, "writes gcp_project:") || strings.Contains(plan, "note: gcp_project") {
 		t.Errorf("the second run offers an anchor line the checkout's fugaro.yaml already holds:\n%s", plan)
 	}

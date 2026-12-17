@@ -32,162 +32,32 @@ func aliasBlock(alias, target string) string {
 	return "claude_account_aliases:\n  " + alias + ": " + target + "\n"
 }
 
-// TestRepeatRefusesAStoredAccountTheRepositoryMayNoLongerUse is the allow-list
-// read at the one place a launch reuses a stored task as it is (F6, F4): a run
-// ID's task is bucket data nobody vouches for, and the account it mounts was
-// judged when it was written — an account taken out of claude_accounts since
-// must not let a repeat start a job on that credential (a list no longer
-// narrows an account, so the declaration is the whole of what is re-checked). The
-// check is storedRepeat's, the funnel every reuse shape passes through
-// (--continues, --pr, a review recipe, --retry), and it is asked about the
-// account the stored task carries rather than about the one this call resolves.
-func TestRepeatRefusesAStoredAccountTheRepositoryMayNoLongerUse(t *testing.T) {
+// TestRepeatOfAStoredAccountNoLongerDeclaredRuns: a repeat reuses a stored task
+// whose account was taken out of claude_accounts since, and it is not refused:
+// the routing table picks a run's credential, so the recorded name chooses
+// nothing and a repeat never fails on its history. storedRepeat is the funnel
+// every reuse shape passes through (--continues, --pr, a review recipe, --retry).
+//
+// Mutation (run, restore): hold a recorded name to the allow-list again in
+// claudeAccountChoice — the repeat is refused and the test fails.
+func TestRepeatOfAStoredAccountNoLongerDeclaredRuns(t *testing.T) {
 	f := newCloudFixture(t)
-	f.appendConfig(t, "claude_accounts:\n  acme-overflow: { allow_data_to: [\"acme/app\"] }\n")
 	otherCheckout(t, f)
 	const id = "20261113-120000-c1c1"
 	spec := firstRunSpec(id)
 	spec.OAuthToken = "acme-overflow"
 	seedSpec(t, f, spec, false)
 
-	// The account is taken out of the declaration.
-	path := os.Getenv("FUGARO_CONFIG")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	updated := strings.Replace(string(data), "claude_accounts:\n  acme-overflow: { allow_data_to: [\"acme/app\"] }\n", "", 1)
-	if updated == string(data) {
-		t.Fatal("the fixture's claude_accounts block names no acme-overflow")
-	}
-	if err := os.WriteFile(path, []byte(updated), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	b, err := blobx.Open(context.Background(), f.bucket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = storedRepeat(context.Background(), envOn(t, f, b), appSlug, &runOptions{runID: id}, 0, "x", 0)
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the repeat refused on an account no longer declared", err)
-	}
-	if !strings.Contains(err.Error(), "acme-overflow") {
-		t.Errorf("the refusal does not name acme-overflow: %v", err)
-	}
-}
-
-// aliasRenameFixture is the installation the rename cases below are measured
-// on: acme/app checked out, one account that admits it,
-// and — where a launch's own name was an account once — that name defined as an
-// alias of it, which ValidateAccountAliases admits exactly because the two are
-// not in claude_accounts together any more.
-func aliasRenameFixture(t *testing.T) *cloudFixture {
-	t.Helper()
-	f := newCloudFixture(t)
-	f.appendConfig(t, "claude_accounts:\n  acme-personal: { allow_data_to: [\"acme/app\"] }\n"+
-		aliasBlock("acme-overflow", "acme-personal"))
-	baseBranchCheckout(t, "acme/app", aliasChainYAML, "main")
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	// Both variants exist, so a launch that resolved the recorded name through
-	// the alias block would start on the other one rather than fail for a job
-	// the installation does not have: the refusal below is the alias rule's and
-	// not a missing job's.
-	f.run.AddJob(testutil.JobNamed(appSlug, "web"), "2", "4Gi")
-	return f
-}
-
-// The owner's rename, and the one shape that must not follow it: a name a
-// *record* carries is the account itself — a task's OAuthToken and the account
-// a follow-up inherits were written down after a launch resolved them (F4) — so
-// it stands as written and is never read through the alias block again. The
-// block may still take the name over (the account is gone from claude_accounts,
-// so there is no clash to refuse): what is refused is the launch, because the
-// checks it makes would then be asked about the alias' target while the job the
-// task starts still mounts the recorded name's token — the allow-list judging
-// one account and the credential being another. The three tests below are the
-// three places a recorded name reaches the walk: the repeat funnel
-// (storedRepeat), --retry's stored task, and the account a follow-up inherits.
-
-// TestRepeatRefusesAStoredNameThatIsAnAliasNow is the repeat funnel's own case:
-// a stored task naming an account the file no longer has.
-func TestRepeatRefusesAStoredNameThatIsAnAliasNow(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, "claude_accounts:\n  acme-personal: { allow_data_to: [\"acme/app\"] }\n"+
-		aliasBlock("acme-overflow", "acme-personal"))
-	otherCheckout(t, f)
-	const id = "20261113-120000-c2c2"
-	spec := firstRunSpec(id)
-	spec.OAuthToken = "acme-overflow"
-	seedSpec(t, f, spec, false)
-
-	b, err := blobx.Open(context.Background(), f.bucket)
+	got, err := storedRepeat(context.Background(), envOn(t, f, b), appSlug, &runOptions{runID: id}, 0, "x", 0)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a repeat of a task recorded on an undeclared account: %v", err)
 	}
-	_, err = storedRepeat(context.Background(), envOn(t, f, b), appSlug, &runOptions{runID: id}, 0, "x", 0)
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the repeat refused on the stored name the alias block answers", err)
-	}
-	for _, want := range []string{"acme-overflow", "acme-personal"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-}
-
-// TestRetryRefusesAStoredNameThatIsAnAliasNow is the same name at --retry,
-// which launches a stored task as it stands (retrySpec): the job it starts is
-// the stored name's variant, so the name is judged as written and the launch is
-// refused rather than moved to the account the name means today.
-func TestRetryRefusesAStoredNameThatIsAnAliasNow(t *testing.T) {
-	f := aliasRenameFixture(t)
-	const id = "20261113-120000-c3c3"
-	spec := firstRunSpec(id)
-	spec.OAuthToken = "acme-overflow"
-	seedSpec(t, f, spec, false)
-
-	_, _, err := execute(t, "run", "--retry", id)
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the retry refused on the stored name the alias block answers", err)
-	}
-	for _, want := range []string{"acme-overflow", "acme-personal"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want the refusal to start nothing", n)
-	}
-}
-
-// TestFollowUpRefusesAnInheritedNameThatIsAnAliasNow is the third place, and
-// the one the launch line would otherwise lie about: a follow-up inherits its
-// previous run's account (D2098), and that name is the account the previous run
-// resolved and wrote down. Reading it through the alias block now would switch
-// the follow-up to whatever the name means today, silently and on a credential
-// nobody judged, so it is refused — --token is where the operator says which
-// account they want, and that flag may name the alias.
-func TestFollowUpRefusesAnInheritedNameThatIsAnAliasNow(t *testing.T) {
-	f := aliasRenameFixture(t)
-	spec := firstRunSpec(rootID)
-	spec.OAuthToken = "acme-overflow"
-	seedSpec(t, f, spec, false)
-	rec := prRecord(rootID, "", 7, 1)
-	rec.StartedAt = time.Now().Add(-time.Hour)
-	writeRecord(t, f, rootID, rec)
-
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "A follow-up")
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want the follow-up refused on the inherited name the alias block answers", err)
-	}
-	for _, want := range []string{"acme-overflow", "acme-personal"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want the refusal to start nothing", n)
+	if got == nil || got.OAuthToken != "acme-overflow" {
+		t.Errorf("the repeat answers %+v, want the stored task with the account it recorded", got)
 	}
 }
 

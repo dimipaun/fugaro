@@ -15,7 +15,6 @@ import (
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -809,28 +808,6 @@ func TestPrecheckSkippedForAnAlreadyLaunchedRun(t *testing.T) {
 func askedWindow(t *testing.T, f *launchBudgetFixture, launch time.Time) time.Time {
 	t.Helper()
 	return launch.Add(time.Duration(oneAskedTicket(t, f.cloudFixture).MaxRuntimeSeconds) * time.Second)
-}
-
-// TestANamedAccountNeverLaunchesTheRetiredVariantJob is JX6's audit of the
-// launch a named account used to make: a Claude account is a run's credential
-// and no job axis, so a launch naming one targets no per-account variant job —
-// it runs on the workflow's profile job (J5d-a), and the retired variant the
-// release behind deployed is never started.
-func TestANamedAccountNeverLaunchesTheRetiredVariantJob(t *testing.T) {
-	f := newLaunchBudget(t, "enforce")
-	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n")
-	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
-	const variant = "web_acme-personal"
-	f.run.AddJob(testutil.JobNamed(appSlug, variant), "4", "8Gi")
-	f.run.SetJobTimeout(testutil.JobNamed(appSlug, variant), 6*time.Hour)
-
-	if _, _, err := runBudget(t, "--token", "acme-personal"); err != nil {
-		t.Fatalf("launch: %v", err)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 || calls[0].Job != gcp.ProfileJobName("standard", projectJobMappedEntry) {
-		t.Fatalf("the launch asked Cloud Run for %+v, want the one profile job and never the retired variant %q", calls, variant)
-	}
 }
 
 // TestLaunchWarnsAtEightyPercent: a launch whose repository or project daily

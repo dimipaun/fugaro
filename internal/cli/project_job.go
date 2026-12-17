@@ -74,29 +74,17 @@ type launchProjectJob struct {
 	// where the mapping names none (D4193). It is what the launch's pre-claim
 	// existence read names when the job it computed is not deployed (D4194).
 	Entry string
-	// Provider and Account are the run's own provider and the account axis of
-	// its credential: the account every execution on the job calls as, and the
-	// account the credentials service checks a run's slip claim against
-	// (D1937). A review is a run on the same profile job as any other run of
-	// the profile (spec item 7), so no second name and no second account are
-	// derived for it.
+	// Provider is the run's own git provider. The job derives no account: a
+	// run's credential is the routing table's (D4383), and a review runs on the
+	// same profile job as any other run of the profile (spec item 7).
 	Provider string
-	Account  string
-	// Timeout is the job's own task timeout: on the job a switched installation
-	// deployed for (profile, entry) it is the workflow's own timeouts.total
-	// plus the slack every job's template carries, and on the per-account job
-	// of a workflow the project's mapping does not name it is the profile's
-	// timeout_class plus that slack, which is what the job was deployed with
-	// (internal/infra's ProjectJobs). It bounds this run's execution, and it is
-	// the budget token's window: a launch on a long job gets a token that
-	// outlives it, and the same launch on a short one does not.
+	// Timeout is the job's own task timeout: the workflow's timeouts.total plus
+	// the slack every job's template carries. It bounds this run's execution,
+	// and it is the budget token's window, so the token outlives the run.
 	Timeout time.Duration
 	// RunTimeout is the per-execution timeout this launch sends with the
-	// request, and it is the workflow's own timeouts.total: the job a switched
-	// installation deployed for (profile, entry) carries Cloud Run's maximum,
-	// so that override is the run's only limit (F7). It is zero on a job whose
-	// deployed template is the bound, where an override would replace the job's
-	// own answer for nothing.
+	// request: the workflow's timeouts.total. A profile job is deployed with
+	// Cloud Run's maximum, so this override is the run's only limit (F7).
 	RunTimeout time.Duration
 }
 
@@ -365,14 +353,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	// resolution, which a repeated run's stored layer can legitimately
 	// disagree with — and a credential that cannot be resolved is refused
 	// rather than guessed at (projectJobAgentAuth).
-	auth, err := e.projectJobAgentAuth(ctx, spec)
-	if err != nil {
-		return nil, err
-	}
-	// The account axis of the job this launch targets, and the gate on a run
-	// that selects an account of its own (projectJobAccountFor).
-	account, err := projectJobAccountFor(profile, auth, spec.OAuthToken)
-	if err != nil {
+	if _, err := e.projectJobAgentAuth(ctx, spec); err != nil {
 		return nil, err
 	}
 	// The job a switched installation deployed for this pair (J2b, F13), on
@@ -390,7 +371,6 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		Profile:    profile,
 		Entry:      entry,
 		Provider:   provider,
-		Account:    account,
 		Timeout:    total + backend.TaskTimeoutSlack,
 		RunTimeout: total,
 	}, nil
@@ -1181,31 +1161,6 @@ func resolveRepoConfig(ctx context.Context, data []byte) (*config.Config, error)
 	return rf.Cfg, nil
 }
 
-// projectJobAccountFor is the account axis of the job a launch targets, and
-// the launch's gate on the run's own credential. A profile names no Claude
-// account (job-model P5) and a profile job holds no token, so every run lands
-// on the profile's no-account job ("") and a run that selects an account of
-// its own is refused: an OAuth run, or one naming an axis value that is not an
-// account (config.AxisNonAccountValue).
-func projectJobAccountFor(profile, auth, selected string) (string, error) {
-	switch {
-	case config.AxisNonAccountValue(selected) && auth != "api-key":
-		authText := "could not be read"
-		if auth != "" {
-			authText = fmt.Sprintf("is %q", auth)
-		}
-		return "", userErr("this run's credential is %s, %s, which only an api-key workflow reads, and this run's auth %s; nothing was launched",
-			selected, nonAccountPhrase(selected), authText)
-	case config.AxisNonAccountValue(selected), auth == "oauth":
-		name := selected
-		if name == "" {
-			name = config.DefaultClaudeAccount
-		}
-		return "", userErr("this run selects %s, and the job profile %q serves no account of its own; nothing was launched", name, profile)
-	}
-	return "", nil
-}
-
 // nonAccountPhrase is how a refusal names one of the account axis's non-account
 // values (config.AxisNonAccountValue): the project's own Anthropic API key, or
 // the project's provider key. The sentences that refuse them are one rule with
@@ -1240,9 +1195,8 @@ func projectJobAccount(name string) string {
 //
 // The launch reads no auth (R1, D3762), so this answers the arm a launch that
 // could read no document has always answered, the `""` one (F21), for every
-// document: projectJobAccountFor judges a selection on it exactly as it judged
-// one for a launch that could read none, and no launch places a run on an
-// account by the auth its file names any more. What the resolution below is kept
+// document, and no launch places a run on an account at all: a run's credential
+// is the routing table's (D4383). What the resolution below is kept
 // for is its refusals: a document or a layer that cannot be resolved, or cannot
 // be read at all, is refused here rather than past the claim and the budget
 // token, and the run's own bootstrap refuses the rest.
@@ -1442,15 +1396,10 @@ func gitFailure(err error, out []byte) string {
 var errNoConfigAtRef = errors.New("no fugaro.yaml at it")
 
 // checkProjectJobAuthUnknown refuses a launch onto a shared project job whose
-// own Claude credential the launcher cannot resolve, with the same guarantee
-// the account gate's refusals make (projectJobAccountFor): nothing of the
-// launch happened.
+// own documents the launcher cannot resolve: nothing of the launch happened.
 //
-// Refusing rather than launching is the conservative direction, and it is the
-// only one that keeps the account gate's promise: a launch whose credential
-// cannot be told may be an OAuth one, whose account decides which job it lands
-// on and which token that job holds (projectJobAccountFor), so a guess could
-// start it on a job holding another account's token, or none. The launch is where the job is decided (launchProjectJobFor),
+// Refusing rather than launching is the conservative direction: the run would
+// fail its own bootstrap on the same documents. The launch is where the job is decided (launchProjectJobFor),
 // so this runs before the claim, before the budget token and before any Cloud
 // Run call — an unknown credential costs a refusal here, not a run that stops
 // inside a job that cannot hold it.

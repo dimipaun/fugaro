@@ -7844,7 +7844,7 @@ Flags:
 
 Subcommands:
 
-- `fugaro project repos add` -- Enroll a repository: one confirmation for the whole enrolment
+- `fugaro project repos add` -- Enroll a repository: one plan for the whole enrolment
 - `fugaro project repos ls` -- List the allow-list and the repositories that have run here
 - `fugaro project repos rm` -- Un-enroll a repository: remove its enrolment and its jobs
 - `fugaro project repos set` -- Write a repository's workflow selection or a job profile, in this machine's project config
@@ -7852,17 +7852,16 @@ Subcommands:
 
 ## `fugaro project repos add`
 
-Enroll a repository: one confirmation for the whole enrolment
+Enroll a repository: one plan for the whole enrolment
 
-Enrol a repository in the project, behind one confirmation. The command
+Enrol a repository in the project, in one step. The command
 reads what it can and never guesses one: the provider from this machine's
 config, then the checkout's own fugaro.yaml, then its origin remote; the
 workflows and the base branch from that fugaro.yaml; the image its job runs
 from the workflow's catalog reference, then this project's effective image
 map, then the catalog's default; the GitHub App ID and the Claude accounts
 from the project's other repositories. It prints the whole list of what it
-will change, asks once for the project's name, and then does each step as
-far as it can:
+will change, and then does each step as far as it can, asking nothing:
 
   1. the repository's own fugaro.yaml: read for its workflows and its
      base branch, and written only for the anchor line, through the gate,
@@ -9399,7 +9398,7 @@ Flags:
 | `--task-file` | string | "" | no | read the task from this file, or - for stdin |
 | `--tier` | string | "" | no | the expectation tier to dispatch this run at: trivial, small, medium, large. It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all |
 | `--title` | string | "" | no | the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title unless the agent wrote its own pr.md (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title |
-| `--token` | string | "" | no | retired: name the pool this run should draw on with --pool. It still names the Claude account a run draws on where no chain of the run's models names the launcher's pool — the accounts a pool is made of — and is refused where one does; default: agent.oauth_token in fugaro.yaml, else the repository's default account, and a follow-up (--pr) keeps its previous run's account unless this is given explicitly |
+| `--token` | string | "" | no | retired for --pool: the routing table picks a run's credential, and a value is refused |
 | `--total-timeout` | string | "" | no | override the workflow's timeouts.total for this run, such as 45m |
 | `--used-review-rounds` | string | "" | no | state that the chain has already spent N review rounds, such as 2: tighten-only like --used-usd |
 | `--used-time` | string | "" | no | state that the chain has already used this much wall time, as a duration such as 45m: tighten-only like --used-usd |
