@@ -16,7 +16,7 @@ workflow secrets), **RS3** (the storage route) and **RS7** (the launcher and the
 claims) are written against this document in parallel; **RS4** reads the storage answer's shape from
 it. A side that finds this contract wrong or incomplete raises a change request
 ([docs/contract-first-decoupling](../contract-first-decoupling/spec.md)) rather than working around
-it; **R-RS-claims** is the one already anticipated, and it is named [below](#what-a-change-request-may-amend).
+it. The two change requests it anticipated are [settled](#what-a-change-request-may-amend).
 
 ## Why a run's scope is its identity
 
@@ -125,8 +125,9 @@ file and wires the real source, which is why the deletion is a deletion and not 
 
 ## What a change request may amend
 
-- **R-RS-claims** (raised by RS3, reaching RS3 and RS4): if RS0's spike shows the storage answer needs
-  another field — a second boundary form, a quota id, a different lifetime — the field is added to
-  `StorageTokenAnswer` and this document, and the two sides rebase. A field added here is an addition
-  and never a change of meaning.
+- **R-RS-claims** (raised by RS3, reaching RS3 and RS4) was not raised: RS0's spike passed on
+  2026-11-29 ([spike-rs0.md](spike-rs0.md)), and RS3 and RS4 shipped `StorageTokenAnswer` with its
+  four prefixes and no other field. A field added here is still an addition, never a change of meaning.
+- **R-RS-review-names** is done: J5d-b14a3 (#5582) deleted `credsvc.ReviewJobName` and
+  `ReviewServiceAccountID`, and `runscope.go`'s comment no longer names them.
 - The route's path and its refusals are RS3's and are not part of this contract.
