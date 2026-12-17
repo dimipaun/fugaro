@@ -96,7 +96,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	if err != nil {
 		return err
 	}
-	listed, projects, notAdmitted, err := bulkList(ctx, lc, node, patterns)
+	listed, malformed, projects, notAdmitted, err := bulkList(ctx, lc, node, patterns)
 	if err != nil {
 		return err
 	}
@@ -161,6 +161,9 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	}
 
 	var lines []initflow.RepoLine
+	for _, m := range malformed {
+		lines = append(lines, bulkRepoLine(m, initflow.RepoSkipped, bulkMalformedDetail))
+	}
 	var toRead []string
 	for _, c := range slices.Sorted(maps.Keys(candidates)) {
 		provider, ownerName, _ := strings.Cut(c, "/")
@@ -257,22 +260,23 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 }
 
 // starEnrolRefusal is the refusal of `*` as a repository to enrol (D2404).
-const starEnrolRefusal = "`*` is the allow-list's entry for every repository and not a repository, so there is nothing here to enrol: no provider, no checkout, no workflow list and no image mapping. `fugaro project repos add * --allow-list-only` writes the wide list and nothing else"
+const starEnrolRefusal = "`*` is not a repository to enrol: `fugaro project repos add * --allow-list-only` writes the wide allow-list entry"
 
 // bulkList lists the patterns: GitHub through the App's installation, each
 // Bitbucket workspace once through the service (R4). projects is each listed
 // workspace's projects; notAdmitted counts listed names allow_repos does not
 // admit.
-func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy, patterns []string) ([]bulkListed, map[string][]creds.PersonCheckBitbucketProject, int, error) {
+func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Policy, patterns []string) ([]bulkListed, []string, map[string][]creds.PersonCheckBitbucketProject, int, error) {
 	var out []bulkListed
+	var malformed []string
 	projects := map[string][]creds.PersonCheckBitbucketProject{}
 	notAdmitted := 0
 	if len(patterns) == 0 {
-		return nil, projects, 0, nil
+		return nil, nil, projects, 0, nil
 	}
 	pc, err := appPersonCheck(lc)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, nil, 0, err
 	}
 	matches := func(c string) bool {
 		return slices.ContainsFunc(patterns, func(p string) bool { return projectpolicy.MatchRepo(p, c) })
@@ -280,11 +284,11 @@ func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Poli
 	if slices.ContainsFunc(patterns, func(p string) bool { return strings.HasPrefix(p, gitprov.KindGitHub+"/") }) {
 		appID, ok := projectGitHubAppID(lc, "")
 		if !ok {
-			return nil, nil, 0, userErr("a GitHub pattern needs one GitHub App ID: set repos.<owner/name>.github_app_id on one repository")
+			return nil, nil, nil, 0, userErr("a GitHub pattern needs one GitHub App ID: set repos.<owner/name>.github_app_id on one repository")
 		}
 		names, err := pc.Repositories(ctx, appID)
 		if err != nil {
-			return nil, nil, 0, bulkListErr(err)
+			return nil, nil, nil, 0, bulkListErr(err)
 		}
 		for _, n := range names {
 			c, err := projectpolicy.Canonical(gitprov.KindGitHub, n)
@@ -309,18 +313,25 @@ func bulkList(ctx context.Context, lc *localcfg.Config, node *projectpolicy.Poli
 		}
 		ps, n, err := pc.BitbucketRepositories(ctx, ws)
 		if err != nil {
-			return nil, nil, 0, bulkListErr(err)
+			return nil, nil, nil, 0, bulkListErr(err)
 		}
 		projects[ws], notAdmitted = ps, notAdmitted+n
 		for _, proj := range ps {
 			for _, c := range proj.Repositories {
+				// The service is a separate binary: its names are checked, not trusted.
+				if got, err := projectpolicy.Canonical(providerBitbucket, strings.TrimPrefix(c, providerBitbucket+"/")); err != nil || got != c {
+					if matches(c) {
+						malformed = append(malformed, c)
+					}
+					continue
+				}
 				if matches(c) {
 					out = append(out, bulkListed{canonical: c, key: proj.Key, uuid: proj.UUID})
 				}
 			}
 		}
 	}
-	return out, projects, notAdmitted, nil
+	return out, malformed, projects, notAdmitted, nil
 }
 
 // bulkListErr is a listing refusal. An older service refuses the new kind as
@@ -380,7 +391,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 		skip := func(state initflow.RepoState, why string) { lines = append(lines, bulkRepoLine(c, state, why)) }
 		r, ok := byName[c]
 		if !ok {
-			skip(initflow.RepoUnread, "the read returned nothing for it")
+			skip(initflow.RepoUnread, bulkNothingRead(c, toRead))
 			continue
 		}
 		v := enrolledView(r, layerFor(r, lc, layer), layerErrFor(r, lc, layerErr))
@@ -525,6 +536,7 @@ func bulkUnresolvedMsg(entry string) string {
 const (
 	bulkNotAdmittedDetail = "not on the allow-list: add it with --allow-list-only"
 	bulkOwnRootDetail     = "keeps its own root: add it alone from its checkout"
+	bulkMalformedDetail   = "the service listed a malformed name: not enrolled"
 )
 
 func bulkImageDetail(workflow string) string {
@@ -564,4 +576,15 @@ const bulkNoAppIDDetail = "no App ID: set github_app_id with fugaro settings set
 
 func bulkUnbuiltDetail(entry string) string {
 	return "image not built: fugaro image build " + pluginwire.Printable(entry)
+}
+
+// bulkNothingRead is why a listed name has no read: one owner/name listed under
+// two providers is read once, under the first.
+func bulkNothingRead(c string, toRead []string) string {
+	for _, o := range toRead {
+		if o != c && projectpolicy.RepoName(o) == projectpolicy.RepoName(c) {
+			return "same owner/name as " + o + ", which is read instead"
+		}
+	}
+	return "the read returned nothing for it"
 }

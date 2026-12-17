@@ -610,3 +610,47 @@ func TestReposAddBulkMatchesARecordedUUIDInAnyCase(t *testing.T) {
 		t.Errorf("the UUID was recorded a second time:\n%s", readFileString(t, w.cfg))
 	}
 }
+
+// A name the service lists that is no canonical Bitbucket name is refused on
+// its own line and never read or enrolled.
+func TestReposAddBulkRefusesAMalformedListedName(t *testing.T) {
+	w := newBulkWorld(t, "bitbucket/ws/*")
+	w.serve(t, nil, []creds.PersonCheckBitbucketProject{{Key: "ONE", UUID: "{00000000-0000-0000-0000-000000000001}",
+		Repositories: []string{"bitbucket/ws/app-one", "bitbucket/ws/bad name", "bitbucket/ws/App-Three"}}}, 0)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "bitbucket/ws/app-one: done: enrolled") {
+		t.Errorf("the well-formed name was not enrolled:\n%s", out)
+	}
+	for _, n := range []string{"bitbucket/ws/bad name", "bitbucket/ws/App-Three"} {
+		if !strings.Contains(out, n+": skipped: "+bulkMalformedDetail) {
+			t.Errorf("no refusal line for %q:\n%s", n, out)
+		}
+		if w.openedOf(n) != 0 {
+			t.Errorf("%q was read", n)
+		}
+	}
+}
+
+// One owner/name listed under both providers enrols once; the line of the one
+// skipped says which provider's repository it is and why.
+func TestReposAddBulkSaysWhichProviderOfACollisionWasSkipped(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/repo-b", "bitbucket/owner/repo-b")
+	w.serve(t, []string{"owner/repo-b"}, []creds.PersonCheckBitbucketProject{{Key: "ONE", UUID: "{00000000-0000-0000-0000-000000000001}",
+		Repositories: []string{"bitbucket/owner/repo-b"}}}, 0)
+	out, _, _ := w.bulk(t, "github/owner/*", "bitbucket/owner/*")
+	var line string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "github/owner/repo-b:") {
+			line = l
+		}
+	}
+	if !strings.Contains(line, "bitbucket/owner/repo-b") || !strings.Contains(line, "same owner/name") {
+		t.Errorf("the github line does not say the bitbucket repository of that name was read instead: %q\n%s", line, out)
+	}
+	if n := len([]rune(line)); n > 140 {
+		t.Errorf("the line is %d characters: %s", n, line)
+	}
+}
