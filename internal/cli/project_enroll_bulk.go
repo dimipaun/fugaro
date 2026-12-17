@@ -63,9 +63,16 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	if err := requirePolicyRules(ctx, db, lc); err != nil {
 		return err
 	}
+	node, err := reposEnrolmentPolicyNode(ctx, lc, db)
+	if err != nil {
+		return err
+	}
+	if node == nil {
+		return userErr("no policy is published for project %s: run `fugaro project policy publish` first", pluginwire.Printable(lc.Name))
+	}
 	var named, patterns []string
 	for _, a := range args {
-		c, err := canonicalRepoArg(lc, a)
+		c, err := canonicalEnrolArg(lc, node, a)
 		if err != nil {
 			return err
 		}
@@ -83,13 +90,6 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 			return userErr("%s: only GitHub and Bitbucket repositories can be listed by a pattern", pluginwire.Printable(c))
 		}
 		patterns = append(patterns, c)
-	}
-	node, err := reposEnrolmentPolicyNode(ctx, lc, db)
-	if err != nil {
-		return err
-	}
-	if node == nil {
-		return userErr("no policy is published for project %s: run `fugaro project policy publish` first", pluginwire.Printable(lc.Name))
 	}
 	path, local, old, err := catalogConfig(ctx, o.cloud)
 	if err != nil {

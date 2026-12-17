@@ -679,3 +679,46 @@ func TestReposAddBulkSaysWhichProviderOfACollisionWasSkipped(t *testing.T) {
 		t.Errorf("the line is %d characters: %s", n, line)
 	}
 }
+
+// TestReposAddBulkSettlesOwnerNameFromTheAllowList is issue 5789 for the
+// batch: each bare owner/name settles its provider as a single name does.
+func TestReposAddBulkSettlesOwnerNameFromTheAllowList(t *testing.T) {
+	w := newBulkWorld(t, "bitbucket/ws/app-one", "github/owner/repo-b")
+	out, errOut, err := w.bulk(t, "ws/app-one", "owner/repo-b")
+	if err != nil {
+		t.Fatalf("repos add: %v\n%s\n%s", err, out, errOut)
+	}
+	for _, n := range []string{"bitbucket/ws/app-one", "github/owner/repo-b"} {
+		if w.openedOf(n) != 1 || !strings.Contains(out, n+": done: enrolled") {
+			t.Errorf("%s opened %d times, want once and enrolled:\n%s", n, w.openedOf(n), out)
+		}
+	}
+
+	w = newBulkWorld(t, "bitbucket/acme/dup", "github/acme/dup", "github/owner/repo-b")
+	before := readFileString(t, w.cfg)
+	if _, _, err := w.bulk(t, "acme/dup", "owner/repo-b"); err == nil || !strings.Contains(err.Error(), "bitbucket/acme/dup") || !strings.Contains(err.Error(), "github/acme/dup") {
+		t.Errorf("err = %v, want the refusal naming both spellings", err)
+	}
+	if _, _, err := w.bulk(t, "bitbucket/owner/repo-a", "owner/repo-b"); err == nil || !strings.Contains(err.Error(), "github") {
+		t.Errorf("err = %v, want the prefix the entry contradicts refused", err)
+	}
+	if _, _, err := w.bulk(t, "nobody/here", "owner/repo-b"); err == nil || !strings.Contains(err.Error(), "provider/nobody/here") {
+		t.Errorf("err = %v, want the name no provider admits refused", err)
+	}
+	if got := readFileString(t, w.cfg); got != before || len(w.opened) != 0 {
+		t.Errorf("a refused batch wrote the config or opened %v", w.opened)
+	}
+}
+
+// TestReposRmOwnerNameUnchanged: `repos rm` never asks the allow-list, which
+// is what it edits; a bare name with no entry and no checkout is refused.
+func TestReposRmOwnerNameUnchanged(t *testing.T) {
+	w := newBulkWorld(t, "bitbucket/ws/solo")
+	_, _, err := executeStdinReader(t, enrolNoStdin{t}, "project", "repos", "rm", "ws/solo")
+	if err == nil || !strings.Contains(err.Error(), "cannot tell which git provider") {
+		t.Fatalf("err = %v, want the provider refusal", err)
+	}
+	if !slices.Contains(w.allowRepos(t), "bitbucket/ws/solo") {
+		t.Errorf("allow_repos = %v after a refused rm", w.allowRepos(t))
+	}
+}

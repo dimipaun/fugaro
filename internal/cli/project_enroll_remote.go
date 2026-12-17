@@ -16,7 +16,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // reposEnrolmentRemote reads a repository's fugaro.yaml from its remote when
@@ -28,15 +27,6 @@ import (
 // one that keeps a root of its own is deployed from its checkout, so it is
 // refused naming it.
 func reposEnrolmentRemote(ctx context.Context, out io.Writer, configPath string, lc *localcfg.Config, db *rtdb.Client, arg, ownerName string, entry localcfg.Repo, known bool) (*repoView, string, bool, error) {
-	provider := entry.Provider
-	typed, _ := splitProviderPrefix(arg)
-	// The entry's provider is admitted below, so it may not overrule the one typed.
-	if typed != "" && known && provider != "" && typed != task.ASCIILower(provider) {
-		return nil, "", false, userErr("this machine's config has %s on %s, not %s: fix one of the two and run this again", pluginwire.Printable(ownerName), pluginwire.Printable(provider), typed)
-	}
-	if !known || provider == "" {
-		provider = typed
-	}
 	// One read: the provider settled, shared-ness judged and the admission written against it.
 	etag, found, raw, err := readPolicyNode(ctx, db, lc)
 	if err != nil {
@@ -48,19 +38,12 @@ func reposEnrolmentRemote(ctx context.Context, out io.Writer, configPath string,
 			return nil, "", false, err
 		}
 	}
+	provider, err := enrolProvider(node, arg, ownerName, entry, known)
+	if err != nil {
+		return nil, "", false, err
+	}
 	if provider == "" {
-		switch admits := allowListProviders(node, ownerName); len(admits) {
-		case 0:
-			return nil, "", false, userErr("cannot tell which git provider %s is on: write it as provider/%s, or run this from its checkout", pluginwire.Printable(ownerName), ownerName)
-		case 1:
-			provider = admits[0]
-		default:
-			spellings := make([]string, len(admits))
-			for i, p := range admits {
-				spellings[i], _ = projectpolicy.Canonical(p, ownerName)
-			}
-			return nil, "", false, userErr("the allow-list admits %s as %s: write the one you mean", pluginwire.Printable(ownerName), pluginwire.Printable(strings.Join(spellings, " and ")))
-		}
+		return nil, "", false, userErr("cannot tell which git provider %s is on: write it as provider/%s, or run this from its checkout", pluginwire.Printable(ownerName), ownerName)
 	}
 	canonical, err := projectpolicy.Canonical(provider, ownerName)
 	if err != nil {
