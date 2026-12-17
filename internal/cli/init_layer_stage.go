@@ -307,9 +307,20 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 		}
 		p.l = l
 	}
-	data, gen, exists, rerr := pinnedLayerRead(ctx, lc, p.url)
+	bucketNote := projectLayerBucketNote(lc)
+	var (
+		pub    []byte
+		gen    int64
+		exists bool
+		perr   error
+	)
+	if bucketNote == "" {
+		pub, gen, exists, perr = pinnedLayerRead(ctx, lc, p.url)
+	} else {
+		perr = errors.New(bucketNote)
+	}
 	switch {
-	case rerr != nil:
+	case perr != nil:
 		// The bucket this run would publish into cannot be read, so nothing of
 		// this stage can be decided: the published bytes are what a seed writes
 		// and what a publish is compared against. It is a skip and not the
@@ -335,17 +346,25 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 			if err := p.rigorAnswer(lc, mode, base, writeBase); err != nil {
 				return nil, err
 			}
-			p.pubSkip = fmt.Sprintf("the project layer's bucket (%s) could not be read: %s", p.url, oneLineCLI(rerr.Error()))
+			p.pubSkip = fmt.Sprintf("the project layer's bucket (%s) could not be read: %s", p.url, oneLineCLI(perr.Error()))
+			if bucketNote != "" {
+				p.pubSkip = bucketNote
+			}
 			return p, nil
 		}
-		p.skip = fmt.Sprintf("the project layer's bucket (%s) could not be read, so this run leaves the project layer and its local layer file as they are: %s", p.url, oneLineCLI(rerr.Error()))
+		p.skip = fmt.Sprintf("the project layer's bucket (%s) could not be read, so this run leaves the project layer and its local layer file as they are: %s", p.url, oneLineCLI(perr.Error()))
+		if bucketNote != "" {
+			// Not a read that failed: nothing will ever be read here, so no step is owed.
+			p.skip = bucketNote
+			return p, nil
+		}
 		// Nothing of this stage was decided, so nothing of it is answered: a
 		// step run for this stage stays owed until a run reads the bucket
 		// (Check's Undone).
 		p.skipUndone = true
 		return p, nil
 	case exists:
-		p.published, p.pubExists, p.gen = data, true, gen
+		p.published, p.pubExists, p.gen = pub, true, gen
 	}
 	recorded, rerr := strconv.ParseInt(p.recorded, 10, 64)
 	hasRecord := p.recorded != "" && rerr == nil
