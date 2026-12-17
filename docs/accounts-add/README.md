@@ -30,7 +30,7 @@ takes the token from it and stores it, so the owner types nothing.
 
 One command, `fugaro accounts add <name>`, that does everything the page's seven steps do — takes the
 token, stores it project-wide, declares the account and its repositories in the owner's local config,
-puts it on a profile, and converges the published policy so the next `fugaro run --token <name>`
+puts it on a profile, and converges the published policy so the next `fugaro run --pool <name>`
 works:
 
 ```console
@@ -40,7 +40,7 @@ account   team-a            claude-oauth-token-team-a (project-wide, version 1)
 repos     owner/repo-a      claude_accounts.team-a.allow_data_to
 profile   standard          profiles.standard.claude_accounts += team-a
 publish   policy node       accounts.team-a.allow_repos = [github/owner/repo-a]
-Nothing else to run: fugaro run --token team-a is ready.
+Nothing else to run: team-a is ready; a run draws on it through its pool (fugaro run --pool).
 ```
 
 and a login first, when the owner prefers it to hunting for a token:

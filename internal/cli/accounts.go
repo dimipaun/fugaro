@@ -96,7 +96,7 @@ type accountsListDoc struct {
 	// Credentials is the credentials block, each entry with the half that serves
 	// it: what a pool's members may list and a craft's access may name, which is
 	// exactly what the names above are NOT (config.ClaudeAccountTokenNames drops
-	// a key credential's name, because it is no account a --token run may name).
+	// a key credential's name, because it is no Claude account).
 	// A read that listed the accounts alone therefore left the block invisible,
 	// and which of a project's two halves — the credentials service or a run's
 	// own gateway — carries a credential is decided by the entry's type alone
@@ -135,9 +135,8 @@ func newAccountsLsCmd() *cobra.Command {
 	var o accountsOptions
 	cmd := &cobra.Command{
 		Use:   "ls",
-		Short: "List the named Claude accounts (claude_accounts in the local config) a repository may use with fugaro run --token",
-		Long: `List the names fugaro run --token NAME (and a repository's own agent.oauth_token)
-accept for a repository: "default" (the repository's own unnamed
+		Short: "List the named Claude accounts (claude_accounts in the local config) and the credentials a pool may list",
+		Long: `List the account names: "default" (the repository's own unnamed
 claude-oauth-token secret, always allowed) first, then every claude_accounts
 name in the local config, sorted (config.AllowedClaudeAccounts, the one place
 that decides the question) and less every name the credentials block declares a key credential
@@ -484,9 +483,8 @@ func printCredentials(w io.Writer, doc accountsListDoc) error {
 }
 
 // printAliases writes each alias and the account it stands for, one line each,
-// after the names: an alias is a NAME a launch may hand to `fugaro run --token`
-// or a key may hold, so a read that listed the accounts and not the aliases
-// would leave the operator to open the file for the one thing that decides what
+// after the names: an alias is a NAME a choice key may hold, so a read that listed the
+// accounts and not the aliases would leave the operator to open the file for the one thing that decides what
 // a choice key does. A machine with no aliases prints nothing here and the read
 // is byte-identical to what it always was.
 func printAliases(w io.Writer, doc accountsListDoc) error {

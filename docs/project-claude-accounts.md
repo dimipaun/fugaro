@@ -20,7 +20,7 @@ machines with different files:
   `fugaro secrets set … --project-wide`). An owner's machine, usually; a teammate's machine holds
   the same file but not the rights.
 - **per repository checkout** — inside a checkout of the repository, in your own terminal
-  (`fugaro update`, `fugaro run --token …`, `fugaro image refresh`).
+  (`fugaro update`, `fugaro run`, `fugaro image refresh`).
 
 Neither is the agent's: `fugaro secrets set` reads a value only from stdin or a hidden prompt, and
 never from an argument, a flag or the environment.
@@ -41,7 +41,7 @@ The Claude OAuth credential was one secret per repository: `claude-oauth-token`,
 job as `CLAUDE_CODE_OAUTH_TOKEN`
 ([named-oauth-tokens/spec.md](named-oauth-tokens/spec.md) §1). Named accounts
 ([named-oauth-tokens/spec.md](named-oauth-tokens/spec.md)) made *which* token a repository
-uses a choice: `agent.oauth_token` in `fugaro.yaml`, or `fugaro run --token`.
+uses a choice: `agent.oauth_token` in `fugaro.yaml`, or the former `fugaro run --token`.
 [project-named-oauth-tokens/spec.md](project-named-oauth-tokens/spec.md) carries that choice to
 the project job, where the credential is a fact of the **job** and not of the run.
 
@@ -383,12 +383,13 @@ agent:
 
 ```bash
 # per repository checkout
-fugaro run --token acme-team
+fugaro run --pool acme-team
 ```
 
-`--token` overrides `agent.oauth_token`; with neither, the repository's `default` account is used.
-A follow-up (`--pr N`) keeps its previous run's account unless `--token` is given explicitly, and an
-explicit one overrides it. The selection is checked the same way as a first run's.
+The name chooses no credential: a run's credential is the routing table's (§17), and the task records
+the name, or `default` with none. `fugaro run --token` is refused naming `--pool`, which picks the pool a
+chain's `launcher-pool` source resolves to (`fugaro accounts add` writes a pool of one named after the
+account). A follow-up (`--pr N`) of a run that recorded an account launches on the table with one note.
 
 The `fugaro.yaml` that name is read from is the one **at the ref the run checks out** — the launcher
 reads it out of its own checkout's git objects and fetches nothing — and never the working tree's
@@ -416,8 +417,8 @@ Manager call and no value):
 fugaro accounts ls
 ```
 
-It prints `default` first, then every `claude_accounts` name, sorted — that is the list `--token` accepts. A name the `credentials` block declares a
-key credential is not in that list: it is no Claude account's token, so `--token` may not name it.
+It prints `default` first, then every `claude_accounts` name, sorted — that is the list `agent.oauth_token` may name. A name the `credentials` block declares a
+key credential is not in that list: it is no Claude account's token.
 
 After the names it prints the `credentials` block, one line per entry, as
 `NAME (TYPE, served by HALF)` — the half that carries a credential of that type to a call, which is
@@ -429,8 +430,8 @@ which of a project's two halves serves a credential is readable offline, without
 once one of the runs it lists has an account, and `fugaro diagnose` prints an `Account:` line when
 that account is not `default`.
 
-A named account is selected by a workflow's `agent.oauth_token` (or by `--token` on the launch).
-Naming one the project does not declare is refused.
+A workflow's `agent.oauth_token` names an account the task records; naming one the project does not
+declare is refused.
 
 ## 7. How a refusal reads, and what to do
 
@@ -516,8 +517,8 @@ account. A name nothing declares is refused with the declared names; every decla
 every repository the project admits, so no other check applies.
 `unset` is the way back — the stage then runs on `default_claude_account`, the account every stage
 uses when nothing more specific does (§3). This is the command that repoints a stage when the
-account it runs on has run out; §6's `--token` and the committed `agent.oauth_token` stay the run's
-own and the repository's own ways of naming an account.
+account it runs on has run out; the committed `agent.oauth_token` stays the repository's own way of
+naming an account.
 
 **Changing which repositories an account may reach** is an edit to the project's `allow_repos` in
 its local config (per installation), followed by a publish:
@@ -818,7 +819,7 @@ alias once nothing names it. `fugaro accounts rm <account>` is refused the same 
 stands for the account, naming the `alias set` that moves it (D2101).
 
 **What may name an alias (D2091):** `default_claude_account`, every `stages.<stage>.claude_account`
-(§8), and `fugaro run --token`. Nothing else does: a committed
+(§8). Nothing else does: a committed
 `agent.oauth_token` in `fugaro.yaml` names an account and never an alias, because a repository's own
 file may not depend on a name only your config holds, and neither may the lists that decide which jobs
 exist — `profiles.<p>.claude_accounts` and `job_profiles.*.claude_accounts`.
@@ -838,8 +839,7 @@ carries is the resolved account — the task's account, the job variant it lands
 `oauth_account` and `stage_accounts` all name the account, and no alias field is added anywhere
 (D2099). **A run already in flight keeps the account its launch resolved**: its job mounts that
 account's token, and the runner reads the account choice once, at bootstrap, so a repoint never rewrites
-a record, a ledger or a counter. A follow-up keeps its previous run's account too, as it does today;
-`--pr N --token <alias>` is what moves one, and it takes the alias's current target (D2098).
+a record, a ledger or a counter. A follow-up keeps its previous run's account name too; `--token` is refused.
 
 **What the reads show (D2099).**
 
@@ -851,8 +851,7 @@ fugaro accounts ls --json
 alias after the account names, and `--json` gains an additive `aliases` member (alias to account) — a
 field added within the document's own version, so a reader of an older release sees exactly the
 document it always did. `fugaro settings` shows the `claude_account_aliases.<alias>` rows, owned by the
-`accounts` family. A launch whose account came through an alias prints the pair, `ALIAS -> ACCOUNT`, on
-its own line. The run record names the resolved account only.
+`accounts` family. The run record names the resolved account only.
 
 **What an alias is not.** `claude_account_auto`'s walk is a walk over the accounts, and an alias is
 never one of its candidates; a pool may not list an alias, and a craft's access may name one only in a
