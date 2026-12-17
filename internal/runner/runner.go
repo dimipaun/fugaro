@@ -4744,6 +4744,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// A review or evaluate run's rec.Branch is only its lock key: it pushes no branch.
 		set["FUGARO_BRANCH"] = r.rec.Branch
 	}
+	if r.cfg.Agent.CI {
+		// In Set, so it wins over an image's own CI; never set without the opt-in.
+		set["CI"] = "true"
+	}
 	if len(r.spec.Inputs) > 0 {
 		// The directory the task's attachments were downloaded into, for
 		// the run that has them (design §4 step 5). It is absolute, so a

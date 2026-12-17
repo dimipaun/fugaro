@@ -336,6 +336,7 @@ var yamlMeta = map[string]Row{
 	"agent.recipe":      {Owner: "models", Default: unset("the built-in recipe"), Doc: "docs/recipes.md"},
 	"agent.oauth_token": {Default: unset("the job's own credential")},
 	"agent.compression": {Default: unset("inherit")},
+	"agent.ci":          {Default: unset("off: Fugaro sets no CI")},
 
 	"budget.mode":           {Merge: Tighten, Default: unset("observe")},
 	"budget.per_run_usd":    {Merge: Tighten, Default: unset("the deployed ceiling")},

@@ -43,6 +43,12 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeString,
 	}},
+	{"agent.ci", Meta{
+		Label:       "CI variable",
+		Description: "Whether every stage of a run sees CI=true, as a CI system's steps do.",
+		Group:       GroupRuns,
+		Type:        TypeBool,
+	}},
 	{"agent.compression", Meta{
 		Label:       "Context compression",
 		Description: "Reserved for the context-compression proxy a workflow's model calls route through, which no release accepts yet.",
