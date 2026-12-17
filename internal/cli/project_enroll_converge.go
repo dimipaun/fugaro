@@ -178,6 +178,11 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 		fmt.Fprintf(cmd.OutOrStdout(), "fugaro.yaml for %s: pull request %s\nmerge it, then run `fugaro project repos add %s` again to finish\n", pluginwire.Printable(arg), safetext.Field(plan.starterPR), arg)
 		return nil
 	}
+	// The anchor write refuses an agent's session (reposAnchorGate), so an
+	// enrolment that needs it is refused here, before any write (D4384).
+	if m := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); m != "" && plan.anchor != nil {
+		return userErr("%s must be added to fugaro.yaml at your own terminal; nothing was enrolled: %s", plan.anchor.line(), initflow.AgentRefusal(m))
+	}
 	// A job on an image no build has produced is refused by Cloud Run only
 	// after the converge; say the real cause first. An unreadable record is
 	// not a refusal.
@@ -193,7 +198,7 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 	// Said, never asked: no command waits for input (docs/no-prompt-policy),
 	// and enrolment is an agent's too (D3425). Safe while runs are in flight:
 	// the allow-list write is ETag-guarded and the stages are `fugaro update`'s.
-	fmt.Fprintf(cmd.OutOrStdout(), "note: %s\n", reposEnrolmentWhat(lc, plan, *o.noApply))
+	fmt.Fprintln(cmd.OutOrStdout(), reposEnrolmentNote(*o.noApply))
 	return reposEnrolmentApply(ctx, cmd, o, lc, db, configPath, plan)
 }
 
@@ -773,16 +778,14 @@ func workflowNames(row reposViewRepo) []string {
 	return names
 }
 
-// reposEnrolmentWhat is the line that names the enrolment before its writes;
-// the plan above it says what the steps are. noApply is --no-apply (D1565):
-// the publish and the deploy are saved for `fugaro apply`, and the line must
-// not name a run this invocation does not make.
-func reposEnrolmentWhat(lc *localcfg.Config, plan reposEnrolment, noApply bool) string {
-	tail := "the steps above run now"
+// reposEnrolmentNote is the line between the plan and the writes. It names
+// no repository or project, so it stays short. noApply is --no-apply (D1565):
+// the publish and the deploy are saved for `fugaro apply`.
+func reposEnrolmentNote(noApply bool) string {
 	if noApply {
-		tail = "steps 2-4 run now, the publish and deploy are saved for fugaro apply"
+		return "note: steps 1-4 run now; 5 and 6 are saved for fugaro apply"
 	}
-	return fmt.Sprintf("enrol %s in project %s: %s", pluginwire.Printable(plan.canonical), pluginwire.Printable(lc.Name), tail)
+	return "note: nothing is asked; the steps above run now"
 }
 
 // reposEnrolmentApply runs the steps the plan printed, in that order. Each is

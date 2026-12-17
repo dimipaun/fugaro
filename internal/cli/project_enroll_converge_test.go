@@ -36,7 +36,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/yamledit"
@@ -915,7 +914,7 @@ func TestReposAddHasNoYesFlag(t *testing.T) {
 
 // enrolNoteLine opens the line that names the enrolment before its writes: said,
 // never asked (docs/no-prompt-policy).
-const enrolNoteLine = "note: enrol "
+const enrolNoteLine = "note: nothing is asked; the steps above run now"
 
 // enrolNoStdin is the run's input: a read of it fails the test, which is how
 // "asks nothing" is measured rather than inferred from the output.
@@ -938,7 +937,7 @@ func enrolAsksNothing(t *testing.T, r *addRig) {
 	if strings.Contains(out, "to confirm: ") {
 		t.Errorf("the run asked for the project's name:\n%s", out)
 	}
-	if !strings.Contains(out, enrolNoteLine+enrolEntry) {
+	if !strings.Contains(out, enrolNoteLine) {
 		t.Errorf("the run did not name the enrolment before its writes:\n%s", out)
 	}
 	if p := r.policy(t); !slices.Contains(p.AllowRepos, enrolEntry) {
@@ -970,11 +969,13 @@ func TestReposAddNeedsNoTerminal(t *testing.T) {
 }
 
 // TestReposAddEnrolsInAnAgentSession is D3425: enrolment is a coding agent's
-// too, so a session with no terminal is not stopped by a question. Its writes
+// too, so a session with no terminal is not stopped by a question. The
+// checkout already carries the anchor, which an agent may not add. Its writes
 // land; the stages after them refuse the session and save the publish and the
 // deploy for `fugaro apply`.
 func TestReposAddEnrolsInAnAgentSession(t *testing.T) {
 	r := enrolRig(t)
+	enrolCheckoutAt(t, enrolCheckoutYAML+"gcp_project: proj-1234\n", true)
 	noTerminal(t)
 	t.Setenv(agentMarkers[0], "1")
 	out, _, err := executeStdinReader(t, enrolNoStdin{t}, "project", "repos", "add", enrolRepo)
@@ -987,27 +988,11 @@ func TestReposAddEnrolsInAnAgentSession(t *testing.T) {
 	if !strings.Contains(out, "saved, not live yet") {
 		t.Errorf("the refused stages were not saved for fugaro apply:\n%s", out)
 	}
-	if !strings.Contains(out, enrolNoteLine+enrolEntry) {
+	if !strings.Contains(out, enrolNoteLine) {
 		t.Errorf("the run did not name the enrolment before its writes:\n%s", out)
 	}
 	if p := r.policy(t); !slices.Contains(p.AllowRepos, enrolEntry) {
 		t.Errorf("allow_repos = %v, want %s on it", p.AllowRepos, enrolEntry)
-	}
-}
-
-// TestReposAddNoteLineIsShort: the note line is read by a person, so it stays
-// within 140 characters for a long but realistic repository and project name.
-func TestReposAddNoteLineIsShort(t *testing.T) {
-	lc := &localcfg.Config{Name: "aurora-prod"}
-	plan := reposEnrolment{canonical: "github/acme-corp/payments-service"}
-	for _, noApply := range []bool{false, true} {
-		line := "note: " + reposEnrolmentWhat(lc, plan, noApply)
-		if !strings.HasPrefix(line, enrolNoteLine+plan.canonical) {
-			t.Errorf("the line lost its prefix: %q", line)
-		}
-		if n := len([]rune(line)); n > 140 {
-			t.Errorf("no-apply %v: the note line is %d characters, over 140: %q", noApply, n, line)
-		}
 	}
 }
 
@@ -1074,5 +1059,28 @@ func TestReposAddPlansTheNodesDefaultJobWhenConfigStatesNoCatalog(t *testing.T) 
 	}
 	if _, ok := doc.ProfileJobs[gcp.ProfileJobName("standard", "base")]; ok {
 		t.Errorf("the spec declares a base job beside the node's marked default: the apply would retire team's")
+	}
+}
+
+// TestReposAddAgentNeedingTheAnchorIsRefusedBeforeAnyWrite is D4384: the
+// anchor write refuses an agent's session, so an enrolment that needs it is
+// refused before any write and no repository is left half enrolled.
+func TestReposAddAgentNeedingTheAnchorIsRefusedBeforeAnyWrite(t *testing.T) {
+	r := enrolRig(t)
+	noTerminal(t)
+	t.Setenv(agentMarkers[0], "1")
+	beforeCfg, beforeNode := readFileString(t, r.cfg), r.nodeText(t)
+	out, _, err := executeStdinReader(t, enrolNoStdin{t}, "project", "repos", "add", enrolRepo)
+	if err == nil || !strings.Contains(err.Error(), "gcp_project: proj-1234") || !strings.Contains(err.Error(), "nothing was enrolled") {
+		t.Fatalf("err = %v, want the refusal naming the anchor line\n%s", err, out)
+	}
+	if got := readFileString(t, r.cfg); got != beforeCfg {
+		t.Errorf("the refused run wrote the local config:\n%s", got)
+	}
+	if got := r.nodeText(t); got != beforeNode {
+		t.Errorf("the refused run rewrote the policy node:\n--- before\n%s\n--- after\n%s", beforeNode, got)
+	}
+	if strings.Contains(readFileString(t, enrolCheckoutFile(t)), "gcp_project") {
+		t.Error("the refused run wrote the anchor")
 	}
 }
