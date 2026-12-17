@@ -135,6 +135,7 @@ As of 2026-12-16 (US Eastern), read from `main` at `c24fad0baa`.
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
+| fixes-after-0-42-2 | plan only, 0/22 merged; D4380–D4393 answered 2026-12-17; no task approved; docs/fixes-after-0-42-2 |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
