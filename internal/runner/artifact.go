@@ -310,7 +310,7 @@ func (r *run) runRender(ctx context.Context) (runstore.RenderRecord, error) {
 	tail := logtail.New(logtail.DefaultLines, logtail.DefaultLineBytes)
 	out := agent.NewRedactor(tail, r.secretList())
 	code, err := procgroup.Run(stageCtx, procgroup.Cmd{
-		Name: "sh", Args: []string{"-c", command}, Fence: r.childFence(), Dir: r.d.WorkDir, Env: r.env, Stdout: out, Stderr: out,
+		Name: "sh", Args: []string{"-c", command}, Fence: r.childFence(), Dir: r.d.WorkDir, Env: r.stageVars(r.env, "render", ""), Stdout: out, Stderr: out,
 	})
 	// Flushed before the tail is read: the redactor holds a line until a
 	// newline arrives, so a render whose last line has none — a failure
@@ -539,11 +539,13 @@ func (r *run) runProbe(ctx context.Context, set artifactSet) (runstore.ProbeResu
 	// What names the probe in a failed run is the reason ("commands.probe
 	// timed out after 20s"), which is the reader's account of the step.
 	//
-	// A fresh slice rather than append(r.env, …): append writes into r.env's
-	// own backing array when it has room, and the probe's two names would then
-	// be sitting in the array the next caller appends to.
-	env := make([]string, 0, len(r.env)+2)
-	env = append(env, r.env...)
+	// The render's own stage variables: the probe stands where the render does,
+	// and it is not a verify, so it carries no FUGARO_VERIFY. A fresh slice
+	// rather than append(base, …), so the probe's two names never sit in a
+	// backing array another caller appends to.
+	base := r.stageVars(r.env, "render", "")
+	env := make([]string, 0, len(base)+2)
+	env = append(env, base...)
 	env = append(env, "FUGARO_OUT_DIR="+set.dir, "FUGARO_ARTIFACTS_FILE="+namesPath)
 	deadline, cutByReserve := r.budget.StepDeadline(r.wf.Timeouts.Verify.Duration)
 	probeCtx, cancel := context.WithDeadline(ctx, deadline)

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/agent"
@@ -414,14 +415,72 @@ func (r *run) stageAccount(stage string) string { return r.mixedStages[stage] }
 func (r *run) stageAgentEnv(stage string, pins map[string]string) ([]string, error) {
 	account := r.stageAccount(stage)
 	if account == "" {
-		return gitops.WithVars(r.env, pins), nil
+		return r.stageVars(gitops.WithVars(r.env, pins), stage, ""), nil
 	}
 	env, err := agent.OAuthStageEnv(r.env, envLookup(r.d.Env, config.ReservedSecrets[config.ClaudeOAuthToken]))
 	if err != nil {
 		return nil, err
 	}
 	r.recordStageAccount(stage, account)
-	return gitops.WithVars(env, pins), nil
+	return r.stageVars(gitops.WithVars(env, pins), stage, ""), nil
+}
+
+// The per-stage variable names and their values are a contract a repository's
+// scripts read: never renamed, never given a new meaning.
+const (
+	envStage           = "FUGARO_STAGE"
+	envVerify          = "FUGARO_VERIFY"
+	envPR              = "FUGARO_PR"
+	verifyIntermediate = "intermediate"
+	verifyFinal        = "final"
+)
+
+// verifyScope is FUGARO_VERIFY's value for a verify that is or is not final.
+func verifyScope(final bool) string {
+	if final {
+		return verifyFinal
+	}
+	return verifyIntermediate
+}
+
+// publicStage is FUGARO_STAGE's value for a runner stage: the internal names
+// are free to change, the public set is not. A stage outside it gets none.
+func publicStage(stage string) string {
+	switch stage {
+	case "implement", "fix", "plan", "render":
+		return stage
+	case stageTriage, stageMergeJudge:
+		return "review"
+	}
+	if _, ok := reviewStageOf(stage); ok {
+		return "review"
+	}
+	return ""
+}
+
+// stageVars is env with the per-stage variables laid on last, so nothing set
+// before can shadow them: FUGARO_STAGE for stage, FUGARO_VERIFY for a verify's
+// scope, and FUGARO_PR once the record holds a pull request (unset before). A
+// nil env stays nil, since a command reads nil as the runner's own environment.
+func (r *run) stageVars(env []string, stage, scope string) []string {
+	if env == nil {
+		return nil
+	}
+	vars := map[string]string{}
+	if v := publicStage(stage); v != "" {
+		vars[envStage] = v
+	}
+	if scope != "" {
+		vars[envVerify] = scope
+	}
+	if r.rec != nil && r.rec.PR != nil && r.rec.PR.Number > 0 {
+		vars[envPR] = strconv.Itoa(r.rec.PR.Number)
+	}
+	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return k == envStage || k == envVerify || k == envPR
+	})
+	return gitops.WithVars(out, vars)
 }
 
 // stagePins are the pins of a stage's role: its model, the background model
