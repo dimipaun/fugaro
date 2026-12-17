@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -26,51 +27,75 @@ import (
 // Only a repository on the project's shared jobs can be enrolled this way:
 // one that keeps a root of its own is deployed from its checkout, so it is
 // refused naming it.
-func reposEnrolmentRemote(ctx context.Context, lc *localcfg.Config, db *rtdb.Client, arg, ownerName string, entry localcfg.Repo, known bool) (*repoView, string, error) {
+func reposEnrolmentRemote(ctx context.Context, out io.Writer, configPath string, lc *localcfg.Config, db *rtdb.Client, arg, ownerName string, entry localcfg.Repo, known bool) (*repoView, string, bool, error) {
 	provider := entry.Provider
+	typed, _ := strings.CutSuffix(task.ASCIILower(strings.Trim(arg, "/")), "/"+ownerName)
+	// The entry's provider is admitted below, so it may not overrule the one typed.
+	if _, ok := providerKind(typed); ok && known && provider != "" && typed != task.ASCIILower(provider) {
+		return nil, "", false, userErr("this machine's config has %s on %s, not %s: fix one of the two and run this again", pluginwire.Printable(ownerName), pluginwire.Printable(provider), typed)
+	}
 	if !known || provider == "" {
-		provider, _ = strings.CutSuffix(task.ASCIILower(strings.Trim(arg, "/")), "/"+ownerName)
+		provider = typed
 		if _, ok := providerKind(provider); !ok {
-			return nil, "", userErr("cannot tell which git provider %s is on: write it as provider/%s, or run this from its checkout", pluginwire.Printable(ownerName), ownerName)
+			return nil, "", false, userErr("cannot tell which git provider %s is on: write it as provider/%s, or run this from its checkout", pluginwire.Printable(ownerName), ownerName)
 		}
 	}
 	canonical, err := projectpolicy.Canonical(provider, ownerName)
 	if err != nil {
-		return nil, "", userErr("the repository %s: %v", pluginwire.Printable(ownerName), err)
+		return nil, "", false, userErr("the repository %s: %v", pluginwire.Printable(ownerName), err)
 	}
 	needCheckout := userErr("no profile serves %s: run this from its checkout, or use `fugaro project repos add %s --allow-list-only`", pluginwire.Printable(canonical), pluginwire.Printable(canonical))
-	node, err := reposEnrolmentPolicyNode(ctx, lc, db)
+	// One read: shared-ness is judged and the admission written against it.
+	etag, found, raw, err := readPolicyNode(ctx, db, lc)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
-	if node == nil {
-		return nil, "", needCheckout
+	if !found {
+		return nil, "", false, needCheckout
 	}
-	// The read mint refuses a repository the published list does not admit, and
-	// this command publishes the entry only after the read.
-	if !projectpolicy.AdmitRepo(node.AllowRepos, canonical) {
-		return nil, "", userErr("%s is not on the allow-list: run `fugaro project repos add %s --allow-list-only`, then this again", pluginwire.Printable(canonical), pluginwire.Printable(canonical))
+	node, err := publishedPolicyOf(raw, true)
+	if err != nil {
+		return nil, "", false, err
 	}
-	if !infra.SharedRepo(node, provider, ownerName) {
-		return nil, "", needCheckout
+	// Shared-ness is judged as if admitted: the admission below is this run's own.
+	admitted := projectpolicy.AdmitRepo(node.AllowRepos, canonical)
+	asAdmitted := *node
+	asAdmitted.AllowRepos = append(slices.Clone(node.AllowRepos), canonical)
+	if !infra.SharedRepo(&asAdmitted, provider, ownerName) {
+		return nil, "", false, needCheckout
 	}
 	if agentMarker(os.Getenv, processTerminal()) != "" {
-		return nil, "", userErr("a coding agent's session may not read a repository's fugaro.yaml: run this in your own terminal window")
+		return nil, "", false, userErr("a coding agent's session may not read a repository's fugaro.yaml: run this in your own terminal window")
 	}
+	// The read mint refuses a repository the published list does not admit, so
+	// the plan's allow-list step is taken first. A later failure leaves it, as
+	// `--allow-list-only` would have.
+	if !admitted {
+		if err := allowEntryPut(ctx, out, configPath, lc, db, etag, raw, node, canonical); err != nil {
+			return nil, "", false, err
+		}
+	}
+	v, err := reposEnrolmentRemoteRead(ctx, lc, provider, canonical, ownerName)
+	return v, provider, !admitted, err
+}
+
+// reposEnrolmentRemoteRead is the read itself, through the credentials
+// service's read mint.
+func reposEnrolmentRemoteRead(ctx context.Context, lc *localcfg.Config, provider, canonical, ownerName string) (*repoView, error) {
 	read, _, err := repofiles.Read(ctx, repofiles.Input{Repos: []repofiles.Listed{{Repo: projectpolicy.RepoName(canonical), Provider: provider}}}, enrolledReadOpener(&cloudEnv{lc: lc}))
 	if err != nil || len(read) != 1 {
-		return nil, "", userErr("reading %s's fugaro.yaml from its remote was cancelled", pluginwire.Printable(ownerName))
+		return nil, userErr("reading %s's fugaro.yaml from its remote was cancelled", pluginwire.Printable(ownerName))
 	}
 	layer, layerErr := enrolledLayer(ctx, enrolledIn{LC: lc, PublishedLayer: true})
 	v := enrolledView(read[0], layerFor(read[0], lc, layer), layerErrFor(read[0], lc, layerErr))
 	if !v.Read() {
 		why := cutRunes(v.Unread, 60)
 		if v.Unread == enrolledNoYAMLReason || strings.HasPrefix(v.Unread, enrolledInvalidYAML) {
-			return nil, "", userErr("cannot read %s's fugaro.yaml (%s): commit a valid one to its default branch", pluginwire.Printable(ownerName), why)
+			return nil, userErr("cannot read %s's fugaro.yaml (%s): commit a valid one to its default branch", pluginwire.Printable(ownerName), why)
 		}
-		return nil, "", userErr("cannot read %s's fugaro.yaml from its remote: %s", pluginwire.Printable(ownerName), why)
+		return nil, userErr("cannot read %s's fugaro.yaml from its remote: %s", pluginwire.Printable(ownerName), why)
 	}
-	return &v, provider, nil
+	return &v, nil
 }
 
 // remoteRowSource is what the remote's fugaro.yaml gives a row, in the shape a
