@@ -98,8 +98,8 @@ func TestReposAddOpensAPullRequestForTheStarterFugaroYAML(t *testing.T) {
 				t.Errorf("the output lacks %q:\n%s", want, out)
 			}
 		}
-		if strings.Contains(out, "⚠ CONFIRM") {
-			t.Errorf("the run asked the confirmation:\n%s", out)
+		if strings.Contains(out, enrolNoteLine) {
+			t.Errorf("the run planned the enrolment:\n%s", out)
 		}
 		if _, err := os.Stat(file); !os.IsNotExist(err) {
 			t.Errorf("the checkout was written to: %v", err)
@@ -120,7 +120,7 @@ func TestReposAddOpensAPullRequestForTheStarterFugaroYAML(t *testing.T) {
 		if len(host.got) != 0 {
 			t.Errorf("a repository with a fugaro.yaml had a pull request opened: %+v", host.got)
 		}
-		if !strings.Contains(out, "⚠ CONFIRM") {
+		if !strings.Contains(out, enrolNoteLine) {
 			t.Errorf("the enrolment did not run:\n%s", out)
 		}
 	})
@@ -154,8 +154,8 @@ func TestReposAddFindsTheStarterPullRequestAlreadyOpen(t *testing.T) {
 			t.Errorf("the output lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "⚠ CONFIRM") {
-		t.Errorf("the run asked the confirmation:\n%s", out)
+	if strings.Contains(out, enrolNoteLine) {
+		t.Errorf("the run planned the enrolment:\n%s", out)
 	}
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Errorf("the checkout was written to: %v", err)

@@ -132,16 +132,15 @@ func newProjectReposAddCmd() *cobra.Command {
 	var o projectReposOptions
 	cmd := &cobra.Command{
 		Use:   "add <provider/owner/name | owner/name | pattern>...",
-		Short: "Enroll a repository: one confirmation for the whole enrolment",
-		Long: "Enrol a repository in the project, behind one confirmation. The command\n" +
+		Short: "Enroll a repository: one plan for the whole enrolment",
+		Long: "Enrol a repository in the project, in one step. The command\n" +
 			"reads what it can and never guesses one: the provider from this machine's\n" +
 			"config, then the checkout's own fugaro.yaml, then its origin remote; the\n" +
 			"workflows and the base branch from that fugaro.yaml; the image its job runs\n" +
 			"from the workflow's catalog reference, then this project's effective image\n" +
 			"map, then the catalog's default; the GitHub App ID and the Claude accounts\n" +
 			"from the project's other repositories. It prints the whole list of what it\n" +
-			"will change, asks once for the project's name, and then does each step as\n" +
-			"far as it can:\n" +
+			"will change, and then does each step as far as it can, asking nothing:\n" +
 			"\n" +
 			"  1. the repository's own fugaro.yaml: read for its workflows and its\n" +
 			"     base branch, and written only for the anchor line, through the gate,\n" +
