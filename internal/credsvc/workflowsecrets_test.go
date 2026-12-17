@@ -768,6 +768,9 @@ func TestWorkflowSecretsIgnoresTheRunJobHeader(t *testing.T) {
 func TestWorkflowSecretsRefusesSharedReviewLauncherAndPersonCallers(t *testing.T) {
 	sharedReads := newWorkflowReads(t)
 	shared := newSharedCodingSvc(t, sharedReads.wire)
+	// The claim names a profile job the policy does not map the repository to;
+	// the fixture's own base job is admitted since b14b20c0ff and would be served.
+	withClaims(t, testClaimSet(testSlug(t, testRepoPath)))
 	resp, body := fetchWorkflowSecrets(t, shared, testWorkflowEnv, shared.sharedRunToken(), shared.sharedJobToken(), shared.job)
 	assertRefused(t, "a shared project job", resp, body, shared, sharedReads, 1, ErrorUnverifiedRunIdentity)
 
@@ -1321,6 +1324,9 @@ func TestWorkflowSecretsV2RefusesEachOtherClass(t *testing.T) {
 	t.Run("a shared project job", func(t *testing.T) {
 		reads := newWorkflowReads(t)
 		shared := newSharedCodingSvc(t, reads.wire)
+		// The claim names a profile job the policy does not map the repository to;
+		// the fixture's own base job is admitted since b14b20c0ff and would be served.
+		withClaims(t, testClaimSet(testSlug(t, testRepoPath)))
 		resp, body := fetchWorkflowSecretsBody(t, shared, workflowBodyV2(testSharedName), shared.sharedRunToken(), shared.sharedJobToken(), shared.job)
 		assertRefusedV2(t, "a shared project job", resp, body, shared, reads, StatusUnverified, 1, ErrorUnverifiedRunIdentity)
 	})
