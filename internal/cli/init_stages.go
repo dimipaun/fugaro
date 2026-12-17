@@ -1773,23 +1773,6 @@ const (
 	credentialsDevBuildHeld = "a development build resolves no released image"
 )
 
-// repoClaimSince is the release that ships phase 1 of
-// docs/credentials-identity-repo: the credentials service that signs the
-// repository claim (T2) and the `fugaro update` that writes down the time it
-// first deployed one (T13). It is the release the phase-2 gate below sends an
-// operator to, and it is named rather than derived because the record cannot
-// be written by a later release in the missing one's place: a run writes it
-// only when the service it finds is not on an image older than its own release
-// (init_credentials.go's recordRepoClaimDeploy), so a machine whose update of
-// this release finds a service from before that release must run the phase-1
-// release's update first — and no run of this one, however often it is
-// repeated, will ever write the record for it.
-//
-// A release that carries the record itself moves this constant with it, as
-// docs/release.md has every `*Since` constant verified against the release
-// actually cut.
-const repoClaimSince = "0.36.0"
-
 // credentialsClaimHeld is T9's phase-2 gate, as the reason the credentials
 // service's image is not moved (or the service not deployed), and "" when the
 // move may go ahead: the release that drops the repository table (T8) may only
@@ -1810,10 +1793,12 @@ const repoClaimSince = "0.36.0"
 // error:
 //
 //   - No record: this machine has never run an update of a release that signs
-//     the claim (a second machine of one installation, U6 — the record is a
-//     fact of the machine that deployed, never published). The refusal names
-//     the release to update to first, which is the only way the record is ever
-//     written.
+//     the claim (a second machine of one installation, U6, or a service from
+//     before 0.36.0 — the record is a fact of the machine that deployed, never
+//     published). No run can then be dated, so every run in flight counts, and
+//     with none the move goes ahead: recordRepoClaimDeploy stamps the record
+//     once the service runs this release. Sending the operator to an older
+//     release instead would be a step beyond `fugaro update`.
 //   - Runs in flight started before the record: the count, and no wait of days
 //     (D3820) — the check is exact and not a clock, because a run older than
 //     the identity's own lifetime cannot exist.
@@ -1831,13 +1816,14 @@ const repoClaimSince = "0.36.0"
 // (run.go's launchTicketFor) and not when the run's own bootstrap writes its
 // registry entry.
 func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
-	rec := e.repoClaimDeployRecord()
-	if rec == "" {
-		return fmt.Sprintf("no claim-signing deploy is recorded here — update to %s first", repoClaimSince)
-	}
-	at, err := time.Parse(time.RFC3339, rec)
-	if err != nil {
-		return fmt.Sprintf("the recorded claim-signing deploy is not an RFC3339 instant: fix credentials_service.repo_claim_deployed_at")
+	// No record dates no run: the zero instant counts every run in flight, and
+	// with none in flight there is no pre-claim run left to strand.
+	var at time.Time
+	if rec := e.repoClaimDeployRecord(); rec != "" {
+		var err error
+		if at, err = time.Parse(time.RFC3339, rec); err != nil {
+			return fmt.Sprintf("the recorded claim-signing deploy is not an RFC3339 instant: fix credentials_service.repo_claim_deployed_at")
+		}
 	}
 	if _, err := e.readRunsInFlight(ctx); err != nil {
 		return runsUnreadable(err)
@@ -1849,7 +1835,11 @@ func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
 	if err != nil {
 		return runsUnreadable(err)
 	}
-	if n := runsBeforeTheClaimDeploy(e.inFlightAgents, launched, at) + e.inFlightPaused; n > 0 {
+	n := runsBeforeTheClaimDeploy(e.inFlightAgents, launched, at) + e.inFlightPaused
+	switch {
+	case n > 0 && at.IsZero():
+		return fmt.Sprintf("%s in flight and no claim-signing deploy recorded: update once they end", runsPhrase(n))
+	case n > 0:
 		return fmt.Sprintf("%s in flight started before the claim-signing deploy", runsPhrase(n))
 	}
 	return ""
@@ -1924,7 +1914,7 @@ func runsBeforeTheClaimDeploy(agents map[string]map[string]budget.AgentEntry, la
 	seen := map[string]bool{}
 	for slug, runs := range agents {
 		for runID, entry := range runs {
-			if entry.StartedAt != 0 && !time.UnixMilli(entry.StartedAt).Before(at) {
+			if !at.IsZero() && entry.StartedAt != 0 && !time.UnixMilli(entry.StartedAt).Before(at) {
 				continue
 			}
 			seen[slug+"/"+runID] = true
@@ -1935,7 +1925,7 @@ func runsBeforeTheClaimDeploy(agents map[string]map[string]budget.AgentEntry, la
 		if seen[l.slug+"/"+l.runID] {
 			continue
 		}
-		if !l.at.IsZero() && !l.at.Before(at) {
+		if !at.IsZero() && !l.at.IsZero() && !l.at.Before(at) {
 			continue
 		}
 		n++
@@ -2365,14 +2355,8 @@ func (e *initEngine) intakeBlock(image string) infra.IntakeSpec {
 	return spec
 }
 
-// credentialsDeployedHere and intakeDeployedHere are what this machine's own
-// config says it deployed (a claim-deploy time; the intake's address): the
-// shared config alone carries the credentials address to a machine that never
-// deployed it, and that machine's fixtures and first runs keep going.
-func (e *initEngine) credentialsDeployedHere() bool {
-	return e.credentialsServiceRecorded() && e.lc.CredentialsService.RepoClaimDeployedAt != ""
-}
-
+// intakeDeployedHere is whether this machine's config records the intake: its
+// tfvars block may then never be left out.
 func (e *initEngine) intakeDeployedHere() bool { return e.lc != nil && e.lc.Intake != nil }
 
 // notDeployed says why a service block was not written. When this machine's
@@ -2413,12 +2397,16 @@ func (e *initEngine) notDeployed(what string, deployed bool, cause string) error
 // (ensureIntakeBlock). The same for a resolve this run cannot make: nothing is
 // left stale, and the next run tries again.
 //
+// Every one of these refusals STOPS the run where this machine's config records
+// a service (a fresh workdir on a second machine, or one whose tfvars were
+// lost): tfvars with no block plan the live service and its bundle away.
+//
 // The one refusal that is not about the installation's facts is T9's phase-2
 // gate (credentialsClaimHeld), asked where this machine's config says the
 // installation ALREADY has a service: the block this run composes then carries
 // this release's image, so the apply would be the phase-2 service arriving at
-// an installation whose claim-signing deploy is unrecorded or whose runs from
-// before it are still in flight. An installation that has no service yet is
+// an installation where a run from before the claim-signing deploy may still
+// be in flight. An installation that has no service yet is
 // not gated at all: nothing was ever minted by it, so there is no run of it
 // the dropped table could strand.
 func (e *initEngine) deployCredentialsService(ctx context.Context) error {
@@ -2427,7 +2415,7 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// exactly the one this run must not replace the image of.
 	if e.credentialsServiceRecorded() {
 		if why := e.credentialsClaimHeld(ctx); why != "" {
-			return e.notDeployed("the credentials service", e.credentialsDeployedHere(), why)
+			return e.notDeployed("the credentials service", true, why)
 		}
 	}
 	// The installation's own facts, and before the resolve: an
@@ -2435,7 +2423,7 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// on its behalf. This is the same question infra.Credentials asks with its
 	// own image in hand (CredentialsInstallationFacts), so the two agree.
 	if err := infra.CredentialsInstallationFacts(e.lc); err != nil {
-		return e.notDeployed("the credentials service", e.credentialsDeployedHere(), err.Error())
+		return e.notDeployed("the credentials service", e.credentialsServiceRecorded(), err.Error())
 	}
 	// The run's one resolve (credentialsResolve, memoized) and not a second
 	// read of the same question: the intake's block was written off it a moment
@@ -2444,7 +2432,7 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// an answer this run already has.
 	pinned, err := e.credentialsResolve(ctx)
 	if err != nil {
-		return e.notDeployed("the credentials service", e.credentialsDeployedHere(), err.Error())
+		return e.notDeployed("the credentials service", e.credentialsServiceRecorded(), err.Error())
 	}
 	// The installation this run is turning into one that HAS the service, which
 	// the local config does not say yet: it records the block from this run's
@@ -2460,7 +2448,7 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	// database call (see its own doc comment).
 	svc, err := infra.Credentials(optedIn, pinned, nil)
 	if err != nil {
-		return e.notDeployed("the credentials service", e.credentialsDeployedHere(), err.Error())
+		return e.notDeployed("the credentials service", e.credentialsServiceRecorded(), err.Error())
 	}
 	// The address a previous run recorded, when this machine's config carries
 	// one: a second machine of one installation holds no tfvars for the service

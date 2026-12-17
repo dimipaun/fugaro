@@ -681,6 +681,9 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
 		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
 	})
+	// The tfvars below carry no service block, so the run composes it from the
+	// config at this release rather than plan the recorded service away.
+	publishCredentialsImage(t, r.imagesRig, r.version)
 	registerInstallation(t, r.initRig)
 	slug, err := task.Slug("github", "acme/app")
 	if err != nil {
