@@ -872,8 +872,6 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 	// they end the step with a cross (credsStepFailed).
 	run := stepRunFor(cmd, "creds-set", cmd.OutOrStdout())
 	defer run.close()
-	st := run.rep.Step("Writing " + safetext.Field(store.id))
-	defer st.Abandon()
 	// A typed Bitbucket token's own facts (T2) are asked for BEFORE its value:
 	// a record the config's own rule refuses — a type and a coverage that state
 	// different things (R1) — is refused without a secret ever being typed at a
@@ -905,6 +903,10 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 	// The value this run read is held for the rest of it, so an echo of it
 	// reaches neither the run's own output nor its log (F6).
 	run.hold(value)
+	// The step starts once every input is read: a line drawn in flight would
+	// be written over a prompt.
+	st := run.rep.Step("Writing " + safetext.Field(store.id))
+	defer st.Abandon()
 	// The add-time check (T7, D2352) runs here, with the value read and nothing
 	// written yet: a token that does not work, or that does not reach what its
 	// record states, is refused in front of the operator with the check's own

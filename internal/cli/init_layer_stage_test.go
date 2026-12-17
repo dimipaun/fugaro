@@ -1193,3 +1193,46 @@ func TestUpdateLayerStageVerifiesTheReseedItWrote(t *testing.T) {
 		t.Errorf("the refusal is not the re-seed one: %v", err)
 	}
 }
+
+// TestUpdateLayerStageSkipsANonDefaultRunsBucket: a layer lives only in the
+// default-named runs bucket, so update neither publishes to nor seeds from any
+// other, and says the sentence findLayer says.
+func TestUpdateLayerStageSkipsANonDefaultRunsBucket(t *testing.T) {
+	r := newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	cfg, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.cfg, []byte(strings.Replace(string(cfg), "runs_bucket: "+initRunsBucket, "runs_bucket: fugaro-runs-custom", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	all := out + errOut + newestLog(t, "update")
+	if row := planRowOf(all, "layer"); !strings.HasPrefix(row, markSkipped+" skipped") || !strings.Contains(row, "needs the default runs bucket name") {
+		t.Errorf("the layer row is not the default-bucket skip: %q\n%s", row, all)
+	}
+	if _, rerr := os.Stat(localLayerPath(t)); !errors.Is(rerr, os.ErrNotExist) {
+		t.Errorf("a local layer file was seeded: %v", rerr)
+	}
+	if !strings.Contains(all, "checkout") {
+		t.Errorf("the stage after the layer did not run:\n%s", all)
+	}
+}
+
+// TestConfigPublishNamesTheDefaultBucketRule: the refusal is the sentence
+// findLayer prints, from the one helper.
+func TestConfigPublishNamesTheDefaultBucketRule(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	noAgentSession(t)
+	want := projectLayerBucketNote(fileEnv(t, f).lc)
+	_, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer))
+	if want == "" || err == nil || !strings.Contains(err.Error(), "nothing was published: "+want) {
+		t.Fatalf("got %v, want the note %q", err, want)
+	}
+}

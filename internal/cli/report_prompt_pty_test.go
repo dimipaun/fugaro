@@ -47,10 +47,9 @@ func TestCredsSetPromptIsNeverDrawnOver(t *testing.T) {
 	if strings.Contains(shown[at+len(prompt):], " Writing ") {
 		t.Errorf("a frame was drawn over the prompt the person is answering:\n%q", shown)
 	}
-	// And it was taken down for the prompt rather than left behind: the frame
-	// of the step in flight, then the clear, then the prompt.
-	if before := shown[:at]; !strings.Contains(before, " Writing ") || !strings.HasSuffix(before, "\r\x1b[K") {
-		t.Errorf("the line in flight was not taken down before the prompt:\n%q", before)
+	// The step has not started: no frame was ever drawn before the prompt.
+	if before := shown[:at]; strings.Contains(before, " Writing ") {
+		t.Errorf("a line was in flight before the prompt:\n%q", before)
 	}
 	if _, err := tty.master.WriteString(credsValue(t, "typed") + "\n"); err != nil {
 		t.Fatal(err)
