@@ -323,19 +323,8 @@ type runOptions struct {
 	// run's title unless this is given, and, with no title and no task of
 	// its own, is refused (newFollowUpSpec).
 	title string
-	// token is the named Claude account (docs/named-oauth-tokens/spec.md)
-	// this run uses: fugaro run --token. A follow-up (--pr) inherits its
-	// previous run's account when this is empty; an explicit value overrides
-	// it instead (owner ruling, 2026-10-12, task 9b review), through the
-	// same allow-list, credential and version-gate checks a first run's does.
-	// Either name may be an alias of the owner's local config, and what the
-	// launch resolves it to is account below.
-	//
-	// It is retired where the project's routing table serves this run's models
-	// (D3176 as amended, CS12): such a run's calls go out on the table's
-	// chains, so the account this flag names is one no stage of it holds. The
-	// refusal is the launch's own gate (poolGate), and an installation that has
-	// not migrated keeps the flag it always had (R25, D3196).
+	// token is the retired --token: a run's credential is the routing table's
+	// (D4383), so any value is refused naming --pool (claudeAccountChoice).
 	token string
 	// pool is --pool: the pool "the launcher's pool" resolves to for this run,
 	// which the launcher carries on the run's grant as C2's `named_pool` and
@@ -629,7 +618,7 @@ func newRunCmd() *cobra.Command {
 	addChainContinueFlags(cmd, &o)
 	f.IntSliceVar(&o.pr, "pr", nil, "continue Fugaro PR N: act on its trusted review comments (TEXT adds instructions); with a mode: review --recipe, review PR N instead (repeatable, 1 to 4, any open PR)")
 	f.StringVar(&o.recipe, "recipe", "", "the recipe (task loop) to run: .fugaro/recipes/NAME.yaml, the project's, or the catalog's ("+strings.Join(recipe.CatalogNames(), ", ")+"); default: agent.recipe in fugaro.yaml, else default; a follow-up (--pr) keeps its previous run's")
-	f.StringVar(&o.token, "token", "", "retired: name the pool this run should draw on with --pool. It still names the Claude account a run draws on where no chain of the run's models names the launcher's pool — the accounts a pool is made of — and is refused where one does; default: agent.oauth_token in fugaro.yaml, else the repository's default account, and a follow-up (--pr) keeps its previous run's account unless this is given explicitly")
+	f.StringVar(&o.token, "token", "", "retired for --pool: the routing table picks a run's credential, and a value is refused")
 	f.StringVar(&o.pool, "pool", "", "the pool \"the launcher's pool\" resolves to for this run, from a pool you own or are allowed on (`fugaro accounts pool ls` lists them): the run's grant carries the name and the credentials service holds it to the pools you are entitled to. Refused where no chain of the run's models names the launcher's pool; a follow-up (--pr) names its own pool, and only a resume keeps the pool its launch named")
 	f.StringArrayVar(&o.attach, "attach", nil, "attach a file to the run: repeatable, uploaded to the run's own inputs/ and downloaded by a mode: artifact run into the checkout's inputs/ (needs a mode: artifact recipe; refused on a run ID that already has a task)")
 	f.BoolVar(&o.commitReports, "commit-reports", false, "hand the project's stored reports (reports/ of the runs bucket) to the run this launch starts: reads them with your own account, uploads every one the checkout's mirror folder does not already hold byte for byte into the run's own reports/, and names them in the task for the commit_reports step to commit. Needs --recipe commit-reports (the step is what reads them), is refused together with --attach, and is refused on a run ID that already has a task")
@@ -3520,107 +3509,42 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 	return slug, spec, nil
 }
 
-// claudeAccountFor is the named Claude account a first run uses: flag
-// (fugaro run --token), else agent.oauth_token of the fugaro.yaml at the ref the
-// run checks out, else the project's default_claude_account, else the unsuffixed
-// default (config.DefaultClaudeAccount). That is the accounts design's chain
-// (docs/accounts-add/spec.md §11.2, D873) without its stage rung, which is
-// retired with the stage keys (config.RetiredStageAccounts): stage is kept for
-// the callers that still pass one, and every launch passes "". A non-default
-// name is refused (claudeAccountAllowed)
-// unless config.AllowedClaudeAccounts (the local config's claude_accounts)
-// lists it for repo, before any launch (design
-// docs/named-oauth-tokens/spec.md §3 T7) — checked whether or not a checkout
-// is available here, so --repo X --token N outside any checkout is held to the
-// same rule a checkout's own resolution would be.
+// claudeAccountFor is the Claude account name a launch records in its task:
+// a recorded name (a follow-up's, a retry's, a repeat's) as written, else
+// agent.oauth_token of the fugaro.yaml at the ref the run checks out, else the
+// unsuffixed default (config.DefaultClaudeAccount). The name chooses no
+// credential: the routing table picks it (D4383). A written --token is refused
+// naming --pool, and a recorded name launches with one note and no check
+// (D4391). The declared stage accounts and the project default are still held
+// to the repository's allow-list, as config checks every launch meets.
 //
-// Every name this function reads out of the local config, and that a person
-// wrote there — a --token given to this invocation (nameOrigin's nameWritten,
-// and only that one: a name a record carries is the account's own and stands as
-// written) and the project default —
-// resolves through the file's aliases first (localcfg.Config.ResolveAccount,
-// D2091, D2092), and before any rule is asked of it: the account the run is
-// given is the account the alias stands for, the allow-list is asked about that
-// account and never the alias (F6), and the task carries the account rather
-// than the name the key holds (F4). A repo's own committed fugaro.yaml names an
-// account and never an alias — an alias lives in the owner's local config alone
-// (D2090) — so rung 3 has nothing to resolve.
-//
-// The project default (default_claude_account) was rung 4 of that chain, read
-// for an oauth run; it goes with the oauth arm the launch no longer reads (R1,
-// D3762), so no launch takes it as its own credential. A launch that could read
-// no document is still held to it (claudeAccountAllowed's `""` arm, F21): the
-// key is checked against the repository's allow-list, and it decides no run's
-// account any more.
-//
-// The account is the run's, and it is not the working tree's. It is read at the
-// ref the run checks out, out of this checkout's git objects
-// (agentAtRef/checkoutFugaroYAMLAtRef), because the committed fugaro.yaml is
-// the only place that may name an account (docs/named-oauth-tokens/spec.md
-// T2) — a working tree left on another branch, or carrying an uncommitted
-// edit, would otherwise select the account the launch runs as: the job it
-// lands on holds that account's token, and that account's allow_repos is what
-// decides whether this repository may use it. Nothing else is read there: the
-// launch reads no auth any more (R1, D3762), so a name is judged against
-// whether a document could be read at all, never against the auth it carries
-// (agentAtRef, and claudeAccountAllowed's own `""` arm).
-//
-// ref is "" when the launch has no ref yet — the pre-check runRun makes with
-// --pr and an explicit --recipe, before the previous run's ref is known (which
-// reviewSpec repeats with the ref in hand) — and reading it may also fail for a
-// ref this checkout does not hold. Both leave the working tree's own value
-// standing, which is what every launch had before this read existed: the run
-// itself resolves the ref's fugaro.yaml after cloning it, and a launch onto a
-// shared project job whose own credential cannot be resolved is refused
-// outright (projectJobAgentAuth) rather than judged on a guess.
+// The document is read at the ref the run checks out, out of this checkout's
+// git objects (agentAtRef), never the working tree. ref is "" when the launch
+// has no ref yet (the --pr --recipe pre-check), which leaves the working
+// tree's own value standing; a shared job whose documents cannot be resolved is
+// refused outright (projectJobAgentAuth).
 func claudeAccountFor(ctx context.Context, env *cloudEnv, repo, flag, stage, ref string, co *config.Config, origin nameOrigin) (string, error) {
 	account, _, err := claudeAccountChoice(ctx, env, repo, flag, stage, ref, co, origin)
 	return account, err
 }
 
-// nameOrigin is where the name a launch hands the account walk came from, and
-// it decides one thing: whether the owner's alias block may answer it.
-//
-// The two are not the same kind of name. --token is written in this invocation,
-// a choice key of the local config like the stage keys and the project default
-// the walk reads beside it, so an alias resolves to the account it stands for
-// exactly as it does for those (D2091, D2092). A name a *record* carries — a
-// stored task's OAuthToken, the account a follow-up inherits from the run it
-// continues — is the account's own name: a launch resolved it before it was
-// written down, the format holds no alias at all (F4), and a name the alias
-// block answers to is a name this file has no account for any more (D2103).
-//
-// Reading such a name through the block again is wrong in both shapes that
-// carry one, and neither is a missing check: a task launched as it stands — a
-// repeat, a --retry — is placed on its repository's per-repository job
-// (JobName(slug, workflow)), so the checks
-// would be asked about the alias' target while the credential mounted is the
-// recorded name's, and a follow-up would be moved onto that target, off the
-// account its previous run resolved, which is exactly what a follow-up may not
-// do on its own (D2098).
+// nameOrigin is where the name a launch hands the account walk came from: a
+// name written in this invocation (--token), which is refused naming --pool, or
+// a name a record carries (a stored task's OAuthToken, the account a follow-up
+// inherits), which chooses nothing and launches as written with one note.
 type nameOrigin int
 
 const (
-	// nameWritten is a name a person wrote in this invocation (--token), which
-	// may name an alias as any other key of the local config may.
+	// nameWritten is a name a person wrote in this invocation (--token).
 	nameWritten nameOrigin = iota
-	// nameRecorded is a name a task or a chain record holds, which stands as
-	// written: the alias block may not answer it, and a name it answers to is
-	// refused at the walk below rather than resolved.
+	// nameRecorded is a name a task or a chain record holds.
 	nameRecorded
 )
 
 // claudeAccountChoice is claudeAccountFor with the alias the account was read
-// through: "" when the name was the account's own, a committed
-// agent.oauth_token (D2090 — no alias lives outside the owner's local config)
-// or the unsuffixed default, and the alias itself when a written --token named
-// one — never for a recorded name, which
-// resolves to nothing but itself (nameOrigin). It is the resolution's own
-// answer, carried out of the walk rather than read again from the keys: the
-// launch's line prints the pair the account was really read through
-// (docs/account-aliases/spec.md §7, D2099), and a second reading of the same
-// keys could name an alias the walk never consulted. Callers that only need the
-// account keep calling claudeAccountFor.
+// through, which is always "" now: no written name is accepted, and a recorded
+// name is the account's own. The second answer stays for its callers' launch
+// line (docs/account-aliases/spec.md §7).
 func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, ref string, co *config.Config, origin nameOrigin) (string, string, error) {
 	a, read := agentAtRef(ctx, repo, ref)
 	// The stage accounts are retired (config.RetiredStageAccounts): a key
@@ -3668,26 +3592,23 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 			return "", "", err
 		}
 	}
-	// The flag is the name the walk starts from, and its origin decides whether
-	// the alias block may answer it (nameOrigin): --token is a name a person
-	// wrote, so it resolves before every check below, which is the same step and
-	// the same order the keys take above. A name a record carries is the account
-	// itself and stands as written (D2103), and a name the alias block answers
-	// to is then not an account of this file at all: the launch is refused here,
-	// where the record's own name is still the one being judged, rather than
-	// resolved into an account the record does not name.
-	//
-	// alias is the alias the walk answers with, and it is set exactly where a
-	// name of the owner's local config decides the account — a written --token
-	// here — so no other rung can leave one standing (rung 3 is a committed
-	// file's name, and a recorded name is no name of that config at all, D2090).
-	name, alias := flag, ""
-	if origin == nameWritten {
-		name, alias = env.lc.ResolveAccount(flag)
-	} else if target, viaAlias := env.lc.ResolveAccount(flag); viaAlias != "" {
-		return "", "", userErr("the Claude account %s this launch carries is an alias of this machine's config now, and a name a record carries is the account itself and never an alias: resolving it again would hold this launch to %s while the record still names %s — a task launched as it stands keeps the job that mounts the recorded account's token, and a follow-up would be moved off the account its previous run resolved, which is what a follow-up must not do on its own (D2098). Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Launch a new run, or name the account with --token, which may name an alias and resolves it to the account it stands for",
-			pluginwire.Printable(flag), pluginwire.Printable(target), pluginwire.Printable(flag))
+	// A run's credential is the routing table's (D4383), so a run selects no
+	// account of its own. A name written now (--token) is refused naming what
+	// replaced it. A name a record carries (a follow-up, a retry, a repeated
+	// --run-id) launches as written, on the table, with one note (D4391): a
+	// follow-up never fails on its history, and its task keeps the name. The
+	// alias answer is therefore always "": no name of this config decides one.
+	switch {
+	case flag == "":
+	case origin == nameWritten && config.AxisNonAccountValue(flag):
+		return "", "", userErr("--token %s: the routing table serves that key, so drop --token", pluginwire.Printable(flag))
+	case origin == nameWritten:
+		return "", "", tokenRetiredErr()
+	case flag != config.DefaultClaudeAccount:
+		fmt.Fprint(launchWarn, noteLine("the account "+flag+" this run recorded is not used: the routing table picks its credential"))
+		return flag, "", nil
 	}
+	name, alias := flag, ""
 	if name == "" {
 		switch {
 		case read:
@@ -3700,6 +3621,12 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 		name = config.DefaultClaudeAccount
 	}
 	return name, alias, claudeAccountAllowed(env, repo, name, read)
+}
+
+// tokenRetiredErr is the refusal of a written --token, wherever a launch
+// path meets one first.
+func tokenRetiredErr() error {
+	return userErr("--token is retired: name the pool this run should draw on with --pool")
 }
 
 // stageAccountsOf is the local config's stage accounts as the rules read them:
@@ -3841,43 +3768,27 @@ func defaultBranchPolicyLayer(ctx context.Context, repo string) policy.Layer {
 		AllowedModels: p.AllowedModels, MaxOutputCoder: p.MaxOutputTokens.Coder, MaxOutputReviewer: p.MaxOutputTokens.Reviewer}
 }
 
-// claudeAccountAllowed refuses name (already resolved: flag, agent.oauth_token
-// or an inherited follow-up value) unless it is the repository's default
-// account. Checked before any network call, build-record read or task.json
-// write (design §3 T7), and regardless of whether a local checkout exists:
-// fugaro run --repo X --token N run from outside any checkout, and a
-// follow-up's inherited name (bucket data a launcher can write directly),
-// must both be checked exactly as a fresh resolution from a checkout would
-// be — review finding: skipping the check just because there is no checkout
-// here let either one through with its shape checked but never its
-// membership in config.AllowedClaudeAccounts.
-//
-// read is whether the launch could read the document the name came from
-// (agentAtRef's second answer). A launch that read one takes the `vertex` arm of
-// this rule — the arm every document takes now (R1, D3762), and the reason a
-// named account is refused outright: no secret is mounted for it, so the name
-// would be silently unused. A launch that read none is judged on membership
-// alone, which is the rule the two pre-check callers (a follow-up's inherited
-// account, --retry's stored task) depend on and the `""` arm the plan keeps
-// (F21).
+// claudeAccountAllowed judges the name a launch read from its document
+// (agent.oauth_token) or the default; a written --token and a recorded name
+// never reach it (claudeAccountChoice). read is whether the launch could read
+// the document (agentAtRef's second answer): a launch that read one refuses a
+// named account, because the routing table picks the credential and the name
+// would be silently unused; a launch that read none is judged on membership
+// alone (F21).
 func claudeAccountAllowed(env *cloudEnv, repo, name string, read bool) error {
 	if name == config.DefaultClaudeAccount {
 		return nil
 	}
 	// The axis's non-account values (config.AnthropicKeyAccount,
 	// config.ProviderKeyAccount) are admitted here for a launch that read no
-	// document, and judged where they can be: the profile's own claude_accounts
-	// list is what deploys the job each one names and its review-only variant
-	// (internal/infra's ProjectJobs and ProjectReviewJobs), and the first thing
-	// the launch does with such a name is ask that list (project_job.go's
-	// projectJobAccountFor). They cannot be judged HERE, by the allow-list:
+	// document: the routing table serves those keys. They cannot be judged
+	// HERE, by the allow-list:
 	// neither is a Claude account and config.ValidateClaudeAccounts refuses to
 	// define either in claude_accounts, so config.AllowedClaudeAccounts — the
 	// list this function's membership half reads — can never hold them, and a
 	// refusal here would name a claude_accounts entry the operator may not
 	// write. A launch that DID read its document is refused below, as it always
-	// was under vertex: the class path is where such a pair is admitted or
-	// refused (projectJobAccountFor).
+	// was under vertex.
 	if config.AxisNonAccountValue(name) && !read {
 		return nil
 	}
@@ -4700,22 +4611,11 @@ func retrySpec(ctx context.Context, env *cloudEnv, ref string) (string, *task.Sp
 			return "", nil, err
 		}
 	}
-	// spec is stored bucket data nobody vouches for (review finding A): its
-	// OAuthToken's shape was checked when it was first written (task.Parse),
-	// but whether this repository may still use that account was never
-	// re-checked here, the one place --retry resolves what it is about to
-	// launch, before any build-record read or the launch itself.
-	//
-	// It is the whole resolver a fresh launch's account goes through
-	// (claudeAccountFor) and not the allow-list check alone, exactly as the
-	// repeated --run-id path asks it (storedFollowUp). Nothing but that
-	// resolver's own answer is admitted here: its refusals still stand, the
-	// allow-list among them. What it
-	// resolves is deliberately not written back: --retry launches the stored
-	// task as it stands (createTask does not run for one), and task.json is
-	// what the runner places itself in the job by (matchJobName), so a task
-	// carrying no account is a run of the plain job the resolver's answer
-	// must not silently disagree with.
+	// The stored account is a recorded name, which chooses nothing (the routing
+	// table picks the run's credential): the resolver launches it with one note
+	// and still holds the launch to the config checks every launch meets. What
+	// it resolves is not written back: --retry launches the stored task as it
+	// stands.
 	if _, err := claudeAccountFor(ctx, env, spec.Repo, spec.OAuthToken, "", spec.Ref, checkout(), nameRecorded); err != nil {
 		return "", nil, err
 	}
@@ -6874,44 +6774,25 @@ func chainNamesTheLaunchersPool(table routing.Table, models []string, repo strin
 	return slices.Contains(chainGrantSources(table, models, repo), creds.GrantSource{Kind: string(routing.KindLauncherPool)})
 }
 
-// poolGate is the two refusals this flag change makes (CS12, D3176 as amended).
-//
-// `--pool` needs a chain to resolve in: where no chain of the run's models
-// names the launcher's pool the name resolves to nothing, so the launch is
-// refused with the fix rather than started on a pool no chain holds
-// (contract-pools, D3176). The entitlement to the name is the service's, and
-// never a question this launcher answers.
-//
-// `--token` is retired exactly where `--pool` replaces it, which is the one
-// place the account stops being what a workflow runs as: a chain that names the
-// launcher's pool. Where no chain does — an installation whose table does not
-// serve the repository, and every `oauth` chain the migration writes, whose
-// sources are the account pools and never the launcher's (R4, D3182) — the flag
-// keeps its meaning, because refusing it there would leave the account switch
-// with no command at all: the launch would hold neither a pool name to resolve
-// nor an account. Such a run goes out on the release-1 bridge besides, which is
-// what an installation no migration has reached runs on (R25, D3196). A review
-// launch keeps the flag until CS15 retires it: the review job's account is that
-// task's subject, not this one's.
+// poolGate refuses a `--pool` no chain can resolve (CS12, D3176 as amended):
+// where no chain of the run's models names the launcher's pool the name
+// resolves to nothing, so the launch is refused with the fix rather than
+// started on a pool no chain holds. The entitlement to the name is the
+// service's, and never a question this launcher answers. `--token` is refused
+// earlier, wherever it is written (claudeAccountChoice).
 //
 // It runs after chainRoutingGate, which refuses a model no entry of the table
-// matches: the two read one table and one set of models (launchRunModels), so
-// every model left here has a chain, and a chain that names no launcher-pool
-// source is the flag's own answer and not a gap in the table.
+// matches: the two read one table and one set of models (launchRunModels).
 func (e *cloudEnv) poolGate(ctx context.Context, o *runOptions, spec *task.Spec) error {
-	if o == nil || (o.token == "" && o.pool == "") {
+	if o == nil || o.pool == "" {
 		return nil
 	}
 	var table routing.Table
 	if e.lc != nil {
 		table = e.lc.ModelRouting
 	}
-	launchers := chainNamesTheLaunchersPool(table, launchRunModels(ctx, e, spec), spec.Repo)
-	if o.token != "" && launchers && spec.Mode != recipe.ModeReview {
-		return userErr("--token is retired: name the pool this run should draw on with --pool")
-	}
-	if o.pool != "" && !launchers {
-		return userErr("--pool %s: no chain of this run's models names the launcher's pool: name the account with --token, or add a %s source with fugaro routing set", oneLineCLI(o.pool), routing.KindLauncherPool)
+	if !chainNamesTheLaunchersPool(table, launchRunModels(ctx, e, spec), spec.Repo) {
+		return userErr("--pool %s: no chain of this run's models names the launcher's pool: add a %s source with fugaro routing set", oneLineCLI(o.pool), routing.KindLauncherPool)
 	}
 	return nil
 }

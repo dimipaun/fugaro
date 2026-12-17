@@ -840,64 +840,24 @@ func fixturePublishedPolicy(t *testing.T, f *launchBudgetFixture) *projectpolicy
 	return p
 }
 
-// TestNonOAuthNeverTargetsAccountJob is the other half of the axis (design §4.4
-// row 6): a run whose own credential is not a Claude OAuth account never
-// targets an account job — the job it has always run on is the profile's
-// no-account one, whatever the profile serves — so adopting Claude accounts
-// changes nothing about an api-key or Vertex installation's launches.
+// TestNonOAuthNeverTargetsAccountJob: a launch derives no account for its job,
+// so a run lands on the profile's one job whatever accounts the project serves.
 //
-// Mutation (run, restore): derive the account from the profile's accounts
-// rather than from the run's own credential (the first account the profile
-// lists, say) — every api-key launch then runs on an account's job, holding
-// that account's token in a container whose run never uses it.
+// Mutation (run, restore): name the launched job by an account the profile's
+// project serves (acme-personal, say) — the launch then runs on an account's job
+// and the test fails.
 func TestNonOAuthNeverTargetsAccountJob(t *testing.T) {
 	f := newProjectJobServingFixture(t)
-	projectJobCheckout(t) // the repository's own fugaro.yaml: agent.auth: api-key
+	projectJobCheckout(t)
 
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261018-160000-cccc", "Add a feature"); err != nil {
-		t.Fatalf("an api-key launch on a profile that serves Claude accounts: %v", err)
+		t.Fatalf("a launch on a project that serves Claude accounts: %v", err)
 	}
 	profile, provider, account := launchedProjectJob(t, f)
 	if profile != "standard" || provider != "github" || account != "" {
-		t.Errorf("the api-key launch ran the project job of (%s, %s, %q), want (standard, github, \"\") — the profile's no-account job", profile, provider, account)
-	}
-
-	// And no selection can put a non-OAuth run on an account job: the gate
-	// reads the run's own credential, not the name a task.json or a flag
-	// carries. `--token` is refused before the gate for an api-key workflow
-	// (claudeAccountAllowed), so that half is tested at the value level.
-	for _, auth := range []string{"api-key", "vertex", "fake", ""} {
-		got, err := projectJobAccountFor("standard", auth, "acme-personal")
-		if err != nil {
-			t.Fatalf("a run whose credential is %q: %v", auth, err)
-		}
-		if got != "" {
-			t.Errorf("a run whose agent.auth is %q targets the account %q, want the no-account job", auth, got)
-		}
+		t.Errorf("the launch ran the project job of (%s, %s, %q), want (standard, github, \"\") — the profile's one job", profile, provider, account)
 	}
 }
-
-// projectJobSentinelProfile is the profiles block of a project whose standard
-// profile serves the account axis's one non-account value: the project's own
-// Anthropic API key (config.AnthropicKeyAccount, D1417/D1422). A profile that
-// lists it deploys one more job — the account segment of the job's name is the
-// sentinel itself and nothing is mounted on it (config.ProjectJobTokenAccount
-// answers no token for it, internal/infra's projectAccountMount mounts nothing)
-// — and that job's review-only variant is the pairing a review served by the key
-// runs in. The list is exact, as a profile that names accounts must write it
-// (D3), and the sentinel's own policy list is that same list, which is where
-// projectpolicy derives it from (anthropicKeySlugs).
-const projectJobSentinelProfile = "profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, allow_repos: [github/acme/app], claude_accounts: [" + config.AnthropicKeyAccount + "] } }\n"
-
-// projectJobSentinelPolicy is the node that project publishes: the profile
-// above, and the accounts block entry the sentinel must have for any of this to
-// be reachable — the credentials service intersects a repository's admission
-// with accounts.<name>.allow_repos (credsvc's admittedAccounts), so a sentinel
-// with no entry there is one no review call could ever be served by.
-const projectJobSentinelPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
-	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
-	`"allow_repos":["github/acme/app"],"claude_accounts":["` + config.AnthropicKeyAccount + `"]}},` +
-	`"accounts":{"` + config.AnthropicKeyAccount + `":{"allow_repos":["github/acme/app"]}}}`
 
 // projectJobLegacyPolicy is the node a project publishes while it is still on
 // jobs of its own: the allow-list and nothing else, with no profiles block at
@@ -908,40 +868,6 @@ const projectJobSentinelPolicy = `{"version":9,"allow_repos":["github/acme/*"],`
 // `fugaro update` writes its default profile (S5), and the one a launch has to
 // keep invisible.
 const projectJobLegacyPolicy = `{"version":9,"allow_repos":["github/acme/*"]}`
-
-// newProjectJobSentinelFixture is the project that serves the key: the fixture's
-// standard profile rewritten to list the sentinel, that policy published, and
-// the job the installation would have deployed for it registered in the fake —
-// one job per (profile, provider, account), the sentinel being the account
-// segment of this one (gcp.ProjectJobName).
-func newProjectJobSentinelFixture(t *testing.T) *projectJobFixture {
-	t.Helper()
-	return newProjectJobSentinelFixtureMode(t, "off")
-}
-
-// newProjectJobSentinelFixtureMode is newProjectJobSentinelFixture on a budget
-// installation whose local mode is mode, as newProjectJobFixtureMode is to
-// newProjectJobFixture: the mix's own conditions are read in the mode that
-// admits a mix at all (enforce), so the one test about a mixed run spells it.
-func newProjectJobSentinelFixtureMode(t *testing.T, mode string) *projectJobFixture {
-	t.Helper()
-	f := newProjectJobFixtureMode(t, mode)
-	rewriteProfileLine(t, f.cloudFixture, projectJobSentinelProfile)
-	publishPolicy(t, f.launchBudgetFixture, projectJobSentinelPolicy)
-	job := testutil.ProjectJobNamed("standard", "github", config.AnthropicKeyAccount)
-	f.run.AddProjectJob(job, "standard", "github", config.AnthropicKeyAccount, "2", "4Gi")
-	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
-	f.run.AddJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
-	return f
-}
-
-// projectJobSentinelMixConfig is the sentinel's fixture with a mix declared:
-// one Claude account named for each of the two stages the ruling admits, which
-// is rung 2 (stageAccountOf) — the rung a launch resolves without reading a
-// provider route. The fixture itself carries the budget mode a mix is declared
-// under (enforce), so no key for it is written here.
-var projectJobSentinelMixConfig = "claude_accounts:\n  acme-overflow:\n    allow_data_to: [\"acme/app\"]\n" +
-	stagesBlock("review", "acme-overflow", "adversarial", "acme-overflow")
 
 // projectJobProviderKeyProfile is the profiles block of a project whose
 // standard profile serves the account axis's SECOND non-account value: the

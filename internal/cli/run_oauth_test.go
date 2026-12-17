@@ -12,7 +12,6 @@ import (
 
 	"gocloud.dev/blob"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -96,7 +95,7 @@ func TestFollowUpTokenOverrideRefusedWhenNotAllowed(t *testing.T) {
 	// No claude_accounts configured at all: evil-name is disallowed.
 	seedAppFollowUpRoot(t, f, "")
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "evil-name", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "evil-name") || !strings.Contains(err.Error(), "claude_accounts") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--pool") {
 		t.Fatalf("err = %v", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {
@@ -119,7 +118,7 @@ func TestFollowUpTokenOverrideRefusedWhenTheRefIsReadable(t *testing.T) {
 	commitRef(t, dir, "main")
 	seedAppFollowUpRoot(t, f, "")
 	_, _, err = execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-personal") || !strings.Contains(err.Error(), "the routing table picks it") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--pool") {
 		t.Fatalf("err = %v", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {
@@ -127,30 +126,13 @@ func TestFollowUpTokenOverrideRefusedWhenTheRefIsReadable(t *testing.T) {
 	}
 }
 
-// TestFollowUpTokenOverrideRefusedWhenVariantJobMissing: the override never
-// falls back to the default job when the new account's variant was never
-// deployed: there is no variant job any more (J5d-a), so the follow-up runs on
-// the workflow's profile job and neither the default nor the variant is started.
-func TestFollowUpTokenOverrideRefusedWhenVariantJobMissing(t *testing.T) {
-	f := newCloudFixture(t)
-	f.appendConfig(t, appClaudeAccountsConfig)
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	seedAppFollowUpRoot(t, f, "")
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work"); err != nil {
-		t.Fatalf("launch: %v", err)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 || calls[0].Job != gcp.ProfileJobName("standard", projectJobMappedEntry) {
-		t.Fatalf("the follow-up asked Cloud Run for %+v, want the one profile job", calls)
-	}
-}
-
-// TestFollowUpRepeatRunIDUnlaunchedRefusesDifferentToken is the more
-// dangerous half of the same bug: a stored-but-never-launched follow-up
-// (the probe the review comment gave) repeated with a different --token
-// must never actually launch — under the stored (old) account or any
-// other — before being refused.
-func TestFollowUpRepeatRunIDUnlaunchedRefusesDifferentToken(t *testing.T) {
+// TestFollowUpRepeatRunIDRefusesAWrittenToken: a repeated --run-id of a stored
+// follow-up compares its flags with the stored task and resolves no account, so
+// a written --token is refused there too, naming --pool, before anything starts.
+//
+// Mutation (run, restore): drop the --token refusal from storedRepeat — the
+// repeat is refused as a different task instead and the test fails.
+func TestFollowUpRepeatRunIDRefusesAWrittenToken(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig)
 	writeBuildRecord(t, f, appSlug, "web", release065)
@@ -160,11 +142,11 @@ func TestFollowUpRepeatRunIDUnlaunchedRefusesDifferentToken(t *testing.T) {
 	fu.OAuthToken = "acme-personal"
 	seedSpec(t, f, fu, false) // stored but never launched
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-overflow", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "different task") {
-		t.Fatalf("err = %v", err)
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--pool") {
+		t.Fatalf("err = %v, want the --token refusal naming --pool", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none: must never launch under the stored (old) account", n)
+		t.Fatalf("%d executions, want none", n)
 	}
 }
 
