@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
 	"reflect"
 	"slices"
 	"strings"
@@ -34,7 +35,7 @@ func TestUpdateRemovesRetiredProfileKeys(t *testing.T) {
 		t.Fatalf("the update published no profiles, so this test may not have run the step it is about:\n%s", out)
 	}
 	for name, members := range profiles {
-		for _, key := range projectpolicy.RetiredProfileKeys {
+		for _, key := range config.RetiredJobProfileKeys {
 			if _, ok := members[key]; ok {
 				t.Errorf("profiles.%s still writes %s after the update: the retired keys are the update's to remove in place, with no version bump\n%s",
 					name, key, out)
@@ -58,9 +59,9 @@ func TestReleaseNReaderAfterRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RemoveRetiredProfileKeys: %v", err)
 	}
-	if got, want := sortedStrings(removed), sortedStrings(projectpolicy.RetiredProfileKeys); !reflect.DeepEqual(got, want) {
+	if got, want := sortedStrings(removed), sortedStrings(config.RetiredJobProfileKeys); !reflect.DeepEqual(got, want) {
 		t.Fatalf("removed %v, want every retired key %v: the fixture writes them all, so the removal is wrong",
-			removed, projectpolicy.RetiredProfileKeys)
+			removed, config.RetiredJobProfileKeys)
 	}
 	if _, found, err := projectpolicy.Decode(stripped); err != nil || !found {
 		t.Fatalf("the reader refuses the node after the removal (found=%v): %v\n%s", found, err, stripped)
@@ -192,7 +193,7 @@ func TestUpdatePreviousVersionWithRetiredProfileKeysConverges(t *testing.T) {
 	if !ok {
 		t.Fatalf("the migration left profiles.%s out of the node the same update published:\n%s", projectpolicy.DefaultProfileName, out)
 	}
-	for _, key := range projectpolicy.RetiredProfileKeys {
+	for _, key := range config.RetiredJobProfileKeys {
 		if _, ok := members[key]; ok {
 			t.Errorf("profiles.%s still writes %s after the update: the retired keys are the update's to remove in place, with no version bump\n%s",
 				projectpolicy.DefaultProfileName, key, out)
@@ -453,5 +454,46 @@ func TestForgeDefaultUsersKeepsForAnUnreadRepository(t *testing.T) {
 	users := forgeDefaultUsers([]repoView{{Repo: "acme/dark", Unread: "no fugaro.yaml on the default branch"}}, []string{"standard-bitbucket"})
 	if got := users["standard-bitbucket"]; !slices.Equal(got, []string{"acme/dark (unread)"}) {
 		t.Errorf("users = %v, want the unread repository", got)
+	}
+}
+
+func localKeysEngine(t *testing.T, yaml string, o *initOptions) (*initEngine, string) {
+	t.Helper()
+	r := newInitRig(t)
+	r.appendConfig(t, yaml)
+	o.door = updateDoor.name
+	e := rigEngine(t, r, o)
+	return e, r.cfg
+}
+
+// TestUpdatePlanOnlyKeepsRetiredLocalProfileKeys: --plan-only writes nothing,
+// so the keys stay in the file and the run says so.
+func TestUpdatePlanOnlyKeepsRetiredLocalProfileKeys(t *testing.T) {
+	e, path := localKeysEngine(t, retiredLocalKeysYAML, &initOptions{planOnly: true})
+	before := readFileString(t, path)
+	e.removeRetiredLocalProfileKeys()
+	if got := readFileString(t, path); got != before {
+		t.Errorf("--plan-only changed the local config:\n%s", got)
+	}
+	if w := strings.Join(e.r.res.Warnings, "\n"); !strings.Contains(w, "--plan-only writes nothing") || !strings.Contains(w, "secrets") {
+		t.Errorf("warnings = %q, want the kept keys named with --plan-only writes nothing", w)
+	}
+}
+
+// TestUpdateRemovesRetiredKeysFromFlowStyleProfile: a profile spelled as a flow
+// mapping loses its retired keys through the step, and keeps cpu.
+func TestUpdateRemovesRetiredKeysFromFlowStyleProfile(t *testing.T) {
+	e, path := localKeysEngine(t, "profiles:\n  big: { provider: github, cpu: 4, secrets: [a] }\n", &initOptions{})
+	e.removeRetiredLocalProfileKeys()
+	data := readFileString(t, path)
+	if pairs := retiredLocalProfileKeys([]byte(data)); len(pairs) > 0 {
+		t.Errorf("the local config's profiles keep %v:\n%s", pairs, data)
+	}
+	lc, err := localcfg.Parse([]byte(data))
+	if err != nil {
+		t.Fatalf("the rewrite does not parse: %v\n%s", err, data)
+	}
+	if got := lc.Profiles["big"]; got.CPU != 4 {
+		t.Errorf("profiles.big = %+v, want cpu kept:\n%s", got, data)
 	}
 }

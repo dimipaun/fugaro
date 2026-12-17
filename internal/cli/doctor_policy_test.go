@@ -1670,7 +1670,7 @@ func TestDoctorBudgetDatabaseWithoutCredentials(t *testing.T) {
 	}
 
 	found := false
-	for _, c := range classifyDoctorChecks(doctorPolicyChecks(context.Background(), lc, doctorRoutingLayer{})) {
+	for _, c := range classifyDoctorChecks(doctorPolicyChecks(context.Background(), lc, nil, doctorRoutingLayer{})) {
 		if c.ID != "policy-published" {
 			continue
 		}
