@@ -216,7 +216,7 @@ func TestReposAddBulkSkipsNotAdmittedAndLeavesTheNode(t *testing.T) {
 	if !strings.Contains(out, "3 listed repositories are not on the allow-list") {
 		t.Errorf("no count line for the repositories the list does not admit:\n%s", out)
 	}
-	if !strings.Contains(out, "github/owner/zzz: skipped") || !strings.Contains(out, "repos add github/owner/zzz --allow-list-only") {
+	if !strings.Contains(out, "github/owner/zzz: skipped: "+bulkNotAdmittedDetail) {
 		t.Errorf("the named repository the list does not admit is not skipped with its fix:\n%s", out)
 	}
 	if w.openedOf("github/owner/zzz") != 0 {
@@ -523,5 +523,28 @@ func TestReposAddBulkBitbucketEndToEnd(t *testing.T) {
 	}
 	if strings.Contains(out+errOut, value) || strings.Contains(audit.text(), value) {
 		t.Error("the token's value reached the output or the audit log")
+	}
+}
+
+// TestReposAddBulkMessagesFitALine holds each message the batch builds to 140
+// characters with realistic long names, as a person reads it.
+func TestReposAddBulkMessagesFitALine(t *testing.T) {
+	const (
+		project = "acme-platform-prod"
+		repo    = "bitbucket/acme-workspace/payments-reconciliation-service"
+		entry   = "bitbucket/acme-workspace/@ARCHIVE/*"
+	)
+	line := func(detail string) string { return repo + ": skipped: " + detail }
+	for name, msg := range map[string]string{
+		"confirm":          "⚠ CONFIRM (project " + project + "): " + bulkConfirmWhat(12, false),
+		"confirm no-apply": "⚠ CONFIRM (project " + project + "): " + bulkConfirmWhat(12, true),
+		"unresolved":       bulkUnresolvedMsg(entry, "acme-workspace"),
+		"not admitted":     line(bulkNotAdmittedDetail),
+		"own root":         line(bulkOwnRootDetail),
+		"image":            line(bulkImageDetail("integration-tests")),
+	} {
+		if n := len([]rune(msg)); n > 140 {
+			t.Errorf("%s: %d characters: %s", name, n, msg)
+		}
 	}
 }

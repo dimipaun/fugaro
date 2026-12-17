@@ -108,7 +108,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	}
 	if u := local.UnresolvedExclusions(wsKeys); len(u) > 0 {
 		ws, _, _ := localcfg.ProjectForm(u[0])
-		return userErr("exclude_repos: %s names no project of %s with a repository (an empty project is never listed); fix or remove it", pluginwire.Printable(u[0]), pluginwire.Printable(ws))
+		return userErr("%s", bulkUnresolvedMsg(u[0], ws))
 	}
 	var notes []string
 	newUUIDs := map[string]string{}
@@ -167,11 +167,11 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 		provider, ownerName, _ := strings.Cut(c, "/")
 		switch {
 		case candidates[c] && !projectpolicy.AdmitRepo(node.AllowRepos, c):
-			lines = append(lines, newRepoLine(c, initflow.RepoSkipped, "not on the allow-list: run `fugaro project repos add "+c+" --allow-list-only`"))
+			lines = append(lines, newRepoLine(c, initflow.RepoSkipped, bulkNotAdmittedDetail))
 		case configRepoKey(local, ownerName) != "":
 			lines = append(lines, newRepoLine(c, initflow.RepoDone, "already enrolled"))
 		case !infra.SharedRepo(node, provider, ownerName):
-			lines = append(lines, newRepoLine(c, initflow.RepoSkipped, "keeps its own root: run `fugaro project repos add "+c+"` from its checkout"))
+			lines = append(lines, newRepoLine(c, initflow.RepoSkipped, bulkOwnRootDetail))
 		default:
 			toRead = append(toRead, c)
 		}
@@ -196,12 +196,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	}
 	imageMap, imageNew := bulkImageMap(plans)
 	bulkPlanPrint(out, lc, plans, imageNew, newUUIDs)
-	what := fmt.Sprintf("enrol %d repositories in project %s: write their repos: entries and image mappings, publish the node from this machine's config, and converge the project's jobs",
-		len(plans), pluginwire.Printable(lc.Name))
-	if *o.noApply {
-		what = fmt.Sprintf("enrol %d repositories in project %s: write their repos: entries and image mappings, and save the publish for fugaro apply to run later", len(plans), pluginwire.Printable(lc.Name))
-	}
-	if err := confirmTyped(cmd, bufio.NewReader(cmd.InOrStdin()), lc, false, what); err != nil {
+	if err := confirmTyped(cmd, bufio.NewReader(cmd.InOrStdin()), lc, false, bulkConfirmWhat(len(plans), *o.noApply)); err != nil {
 		return err
 	}
 	next := *local
@@ -406,7 +401,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 			continue
 		}
 		if i := slices.IndexFunc(p.row.Workflows, func(w reposViewWorkflow) bool { return w.State != "" }); i >= 0 {
-			skip(initflow.RepoSkipped, "cannot read the image "+p.row.Workflows[i].Name+"'s job runs: run `fugaro project repos add "+c+"` for the fix")
+			skip(initflow.RepoSkipped, bulkImageDetail(p.row.Workflows[i].Name))
 			continue
 		}
 		if p.entry, err = reposEnrolmentEntry(lc, ownerName, p.row); err != nil {
@@ -506,4 +501,28 @@ func printBulkLines(w io.Writer, lines []initflow.RepoLine) {
 	for _, ln := range lines {
 		fmt.Fprintf(w, "%s: %s: %s\n", ln.Repo, ln.State, ln.Detail)
 	}
+}
+
+// The batch's messages, built here so a test holds each to 140 characters.
+
+func bulkConfirmWhat(n int, noApply bool) string {
+	if noApply {
+		return fmt.Sprintf("enrol %d repositories: write their entries and image maps, save the publish for fugaro apply", n)
+	}
+	return fmt.Sprintf("enrol %d repositories: write their entries and image maps, publish the node, converge the jobs", n)
+}
+
+func bulkUnresolvedMsg(entry, ws string) string {
+	return fmt.Sprintf("exclude_repos: %s names no project of %s (an empty project is never listed): fix it", pluginwire.Printable(entry), pluginwire.Printable(ws))
+}
+
+// The per-repository details follow the repository's name on their line, so
+// they do not repeat it.
+const (
+	bulkNotAdmittedDetail = "not on the allow-list: admit it alone with --allow-list-only first"
+	bulkOwnRootDetail     = "keeps its own root: add it alone from its checkout"
+)
+
+func bulkImageDetail(workflow string) string {
+	return "workflow " + workflow + ": image unreadable; add it alone for the fix"
 }

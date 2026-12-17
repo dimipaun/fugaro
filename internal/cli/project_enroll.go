@@ -192,7 +192,7 @@ func newProjectReposAddCmd() *cobra.Command {
 			"exclude_repos drops what it lists before anything is read, and each\n" +
 			"repository is read from its remote. One plan, one confirmation, one write\n" +
 			"and one publish cover the batch, and the allow-list is never widened: a\n" +
-			"repository it does not admit is skipped. Each repository gets one line:\n" +
+			"repository it does not admit is skipped. Each one read gets a line:\n" +
 			"enrolled, already enrolled, skipped with its fix, or unread. A batch is\n" +
 			"refused in a coding agent's session.",
 		Args: cobra.MinimumNArgs(1),
