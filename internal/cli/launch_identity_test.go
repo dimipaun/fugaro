@@ -159,8 +159,10 @@ func ticketAnswers(expires time.Time) map[string]ticketAnswer {
 var ticketNotServed = ticketAnswer{Status: http.StatusServiceUnavailable, Body: `{"error":"` + identitywire.RefusalNotServed + `"}`}
 
 // ticketRefused is the answer of a service that admits the caller and refuses
-// the ask itself.
-var ticketRefused = ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalIdentityRefused + `"}`}
+// the ask itself, for the run's record (the service's own sentence).
+var ticketRefused = ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalIdentityRefused + `","message":"` + ticketRecordReason + `"}`}
+
+const ticketRecordReason = "this run is another caller's record, and a run's ticket is re-issued to the caller on the record alone (R5): a new attempt takes a new run id"
 
 // ticketAskOf reads one recorded call as this contract's ask.
 func ticketAskOf(t *testing.T, a ticketAsked) identitywire.TicketRequest {
@@ -401,7 +403,7 @@ func TestLaunchRefusesEveryAnswerThatIsNotATicket(t *testing.T) {
 		{
 			name:    "the service refuses the ask",
 			answers: map[string]ticketAnswer{identitywire.TicketPath: ticketRefused},
-			want:    []string{identitywire.RefusalIdentityRefused, "another launcher's record for the same run"},
+			want:    []string{identitywire.RefusalIdentityRefused, "another caller's record", "Launch a new run"},
 		},
 	}
 	for _, tc := range cases {
@@ -506,7 +508,7 @@ func TestLaunchRefusalNamesAnotherCallersRun(t *testing.T) {
 	if got := ExitCode(err); got != ExitUserError {
 		t.Fatalf("exit %d for %v, want %d: the fix is a run id nobody holds", got, err, ExitUserError)
 	}
-	for _, want := range []string{identitywire.RefusalIdentityRefused, "another launcher's record for the same run", task.ShortRun(ticketRun), "fugaro doctor"} {
+	for _, want := range []string{identitywire.RefusalIdentityRefused, ticketRecordReason, task.ShortRun(ticketRun), "Launch a new run"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the refusal %q does not name %q", err, want)
 		}
@@ -922,5 +924,45 @@ func TestTicketAskNamesTheProfileJobItLandsOn(t *testing.T) {
 		if req.ProfileJob != arm.want {
 			t.Errorf("ask names the profile job %q, want %q", req.ProfileJob, arm.want)
 		}
+	}
+}
+
+// TestTicketRefusalPrintsTheServiceReason: an identity_refused ask is told the
+// service's own reason, one sanitised line, and is sent to a new run id only
+// where that reason is the run's record.
+func TestTicketRefusalPrintsTheServiceReason(t *testing.T) {
+	req := identitywire.TicketRequest{Slug: "acme", Run: ticketRun}
+	refuse := func(msg string) string {
+		t.Helper()
+		body, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: msg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := launchTicketRefusal(req, http.StatusForbidden, body)
+		if e == nil {
+			t.Fatal("a refusal was answered as success")
+		}
+		return e.Error()
+	}
+
+	account := "the account the ask names is not a job account the runs of this repository are launched as"
+	got := refuse(credsvc.RequestRefusedPrefix + account)
+	if !strings.Contains(got, account) || strings.Contains(got, credsvc.RequestRefusedPrefix) {
+		t.Errorf("the refusal %q does not print the service's reason alone", got)
+	}
+	if strings.Contains(got, "new run") {
+		t.Errorf("an account refusal sends the person to a new run id: %q", got)
+	}
+
+	if got := refuse(credsvc.RequestRefusedPrefix + ticketRecordReason); !strings.Contains(got, "Launch a new run") {
+		t.Errorf("a record refusal does not name a new run: %q", got)
+	}
+
+	if got := refuse("bad\x1b[31m\nreason"); strings.ContainsAny(got, "\x1b\n") {
+		t.Errorf("the service's reason reaches the terminal unsanitised: %q", got)
+	}
+
+	if got := refuse(""); !strings.Contains(got, "no reason given") {
+		t.Errorf("a refusal with no message says nothing of it: %q", got)
 	}
 }

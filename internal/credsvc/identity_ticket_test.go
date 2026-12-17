@@ -40,6 +40,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
@@ -772,8 +773,8 @@ var (
 
 // rs1Catalog is the fixture's catalog, with the default mark on its first entry
 // exactly when marked: the entry a repository the map does not name runs is the
-// one CatalogDefaultEntry answers, and an installation that marks none has no
-// entry at all for such a repository.
+// one the catalog marks, and `base` (config.DefaultCatalogEntry) where it marks
+// none, which is the job the deployer deploys for it.
 func rs1Catalog(marked bool) string {
 	def := ""
 	if marked {
@@ -889,7 +890,7 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 	// mapped entry's Dockerfiles and no others (implementation-plan.md's
 	// constraint for RS1) — while a repository the map does not name runs the
 	// default entry's job (spec item 3), and one whose catalog marks no default
-	// has no entry at all and so no job. Every profile serves every forge
+	// runs `base`, the job the deployer deploys then. Every profile serves every forge
 	// (job-model P4), so the one a release behind wrote for Bitbucket is one too.
 	for _, tc := range []struct {
 		name    string
@@ -908,8 +909,9 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 			[]profileJob{{Profile: "elsewhere", Entry: testProfileDefault}, {Profile: "standard", Entry: testProfileDefault}, {Profile: "strict", Entry: testProfileDefault}},
 		},
 		{
-			"nothing, for a repository the map does not name and a catalog that marks no default",
-			rs1NoMapping, false, nil,
+			"base, for a repository the map does not name and a catalog that marks no default",
+			rs1NoMapping, false,
+			[]profileJob{{Profile: "elsewhere", Entry: config.DefaultCatalogEntry}, {Profile: "standard", Entry: config.DefaultCatalogEntry}, {Profile: "strict", Entry: config.DefaultCatalogEntry}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -972,8 +974,7 @@ func TestTicketAdmitsProfileJobAccountOnAConvergedInstallation(t *testing.T) {
 // profile job is refused like any other foreign account.
 //
 // Each subtest is one way the repository can be the wrong one for the ask: the
-// policy admits no profile on it, its catalog gives it no entry, the project is
-// not this installation's, or the node could not be read at all — which is the
+// policy admits no profile on it, the project is not this installation's, or the node could not be read at all — which is the
 // service's own failure and never a verdict about the caller (D143,
 // pairShared's own reading of an unreadable node). What the ask names beyond
 // its account is not judged here: the JOB on it is RS7's, and until a ticket
@@ -999,18 +1000,6 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 		if !strings.Contains(e.Message, "account") {
 			t.Errorf("the refusal does not name the account: %s", e.Message)
 		}
-		f.nothingWritten(t)
-	})
-
-	t.Run("a repository the catalog gives no entry", func(t *testing.T) {
-		// The map does not name this repository and the catalog marks no
-		// default, so it has no entry and no job: a service that admitted the
-		// account by its class alone would serve it.
-		f := newTickets(t, rs1PolicyFrom(t, rs1NoMapping, false))
-		ask := f.goodAsk()
-		ask.Account = profileAccount()
-		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
 		f.nothingWritten(t)
 	})
 
@@ -1229,5 +1218,83 @@ func TestTicketRefusesAnAskOverTheCap(t *testing.T) {
 	f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
 	if _, found, err := f.store.Get(context.Background(), f.slug, overCapRun); err != nil || found {
 		t.Errorf("the refused ask wrote a record (found=%v, err=%v): a claim set that does not fit the cap is refused before anything is stored", found, err)
+	}
+}
+
+// rs1NoCatalogNode is the fixture's node with no image_catalog at all: the
+// state of an installation that has published none (the owner's sandbox).
+func rs1NoCatalogNode(mapping string) string {
+	return strings.Replace(rs1PolicyNode(mapping, false), `"image_catalog": {"entries": [`+rs1Catalog(false)+`]},`, "", 1)
+}
+
+// TestTicketAdmitsProfileJobOnAnInstallationWithNoCatalog is the sandbox's
+// launch: no catalog, an admitted github repository, profile `standard`. The
+// deployer deploys the `base` profile job there (ProfileJobEntries), so the
+// service admits the ask onto it; before the fix it refused every such launch.
+func TestTicketAdmitsProfileJobOnAnInstallationWithNoCatalog(t *testing.T) {
+	doc := rs1NoCatalogNode(rs1NoMapping)
+	p := decodeTestPolicy(t, doc)
+	if p.ImageCatalog != nil {
+		t.Fatalf("the fixture still carries a catalog")
+	}
+	f := newTickets(t, func(s *svc, _ *Config) { s.policy.shared = decodeTestPolicy(t, doc) })
+	ask := f.goodAsk()
+	ask.Account = profileAccount()
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.issued(t, rec, body)
+	if !slices.Contains(profileJobsFor(p, testRepo), profileJob{Profile: "standard", Entry: config.DefaultCatalogEntry}) {
+		t.Errorf("the jobs the policy gives %s are %v, want standard on %s among them", testRepo, profileJobsFor(p, testRepo), config.DefaultCatalogEntry)
+	}
+}
+
+// TestProfileJobsForAreDeployedJobs holds the service's admission to the
+// deployer's job set (projectpolicy.ProfileJobEntries × the policy's profiles,
+// what infra.ProfileJobs deploys): every pair the service admits for a
+// repository is a deployed job, an admitted repository is admitted on exactly
+// the profiles that admit it, and a repository the project does not admit gets
+// none. A pair admitted and not deployed is a launch onto no job; a deployed
+// job never admitted is the refusal the sandbox hit.
+func TestProfileJobsForAreDeployedJobs(t *testing.T) {
+	notAdmitted := strings.ReplaceAll(rs1PolicyNode(rs1Mapping, true),
+		`["`+testRepo+`", "`+testOtherRepo+`"]`, `["`+testRepo+`"]`)
+	for _, tc := range []struct {
+		name, doc string
+		repo      string
+		entry     string // the one entry the repository runs; "" for none
+	}{
+		{"no catalog", rs1NoCatalogNode(rs1NoMapping), testRepo, config.DefaultCatalogEntry},
+		{"no catalog, mapped", rs1NoCatalogNode(rs1Mapping), testRepo, testProfileEntry},
+		{"a catalog with no default", rs1PolicyNode(rs1NoMapping, false), testRepo, config.DefaultCatalogEntry},
+		{"a catalog with a default", rs1PolicyNode(rs1NoMapping, true), testRepo, testProfileDefault},
+		{"repo_images names the repository", rs1PolicyNode(rs1Mapping, true), testRepo, testProfileEntry},
+		{"repo_images names another repository", rs1PolicyNode(rs1Mapping, true), testOtherRepo, testProfileDefault},
+		{"a repository the project does not admit", notAdmitted, testOtherRepo, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := decodeTestPolicy(t, tc.doc)
+			deployed := map[profileJob]bool{}
+			for _, name := range p.ProfileNames() {
+				for _, entry := range p.ProfileJobEntries() {
+					deployed[profileJob{Profile: name, Entry: entry}] = true
+				}
+			}
+			var want []profileJob
+			if tc.entry != "" {
+				for _, name := range p.ProfileNames() {
+					if ok, err := p.Admits(name, tc.repo); err == nil && ok {
+						want = append(want, profileJob{Profile: name, Entry: tc.entry})
+					}
+				}
+			}
+			got := profileJobsFor(p, tc.repo)
+			if !slices.Equal(got, want) {
+				t.Errorf("the service admits %v for %s, want %v", got, tc.repo, want)
+			}
+			for _, j := range got {
+				if !deployed[j] {
+					t.Errorf("the service admits %v, which the deployer does not deploy (%v)", j, p.ProfileJobEntries())
+				}
+			}
+		})
 	}
 }

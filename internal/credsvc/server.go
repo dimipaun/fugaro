@@ -1762,6 +1762,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // in either.
 const requestRefused = "the request is refused before any credential is read: "
 
+// RequestRefusedPrefix is requestRefused for a reader that prints the reason
+// alone (the launcher's ticket refusal).
+const RequestRefusedPrefix = requestRefused
+
 // refuse writes one typed refusal. It is the only way this service answers a
 // call it does not forward, so every refusal carries a type the runner
 // switches on and a sentence that names no credential value.

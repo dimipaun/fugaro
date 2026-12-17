@@ -172,7 +172,7 @@ func (p *Policy) ProfileJobEntries() []string {
 	if p == nil {
 		return []string{config.DefaultCatalogEntry}
 	}
-	out := []string{catalogDefaultEntry(p.ImageCatalog)}
+	out := []string{p.DefaultEntry()}
 	for _, entry := range p.RepoImages {
 		if !slices.Contains(out, entry) {
 			out = append(out, entry)
@@ -187,14 +187,16 @@ func (p *Policy) ProfileJobEntries() []string {
 	return out
 }
 
-// catalogDefaultEntry is the entry a catalog marks as its default, and
+// DefaultEntry is the entry the catalog marks as its default, and
 // config.DefaultCatalogEntry when it marks none or there is no catalog. It is
 // the entry every workflow that names none runs, so it is the entry the
 // fallback profile job carries: catalog.Default's rule, spelled here because
 // this package cannot import internal/catalog (that package reads this one).
-func catalogDefaultEntry(c *config.Catalog) string {
-	if c != nil {
-		for _, e := range c.Entries {
+// The deployer (ProfileJobEntries) and the credentials service's admission
+// both read it, so the job a launch is admitted onto is a job that is deployed.
+func (p *Policy) DefaultEntry() string {
+	if p != nil && p.ImageCatalog != nil {
+		for _, e := range p.ImageCatalog.Entries {
 			if e.Default {
 				return e.Name
 			}

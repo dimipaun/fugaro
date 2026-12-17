@@ -720,25 +720,29 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		if field, unknown := unknownTicketField(e.Message); unknown {
 			return fmt.Errorf("%w: %s — the service knows no %s field of this ask, so this CLI is newer than the service its installation runs: '%s update' converges them", errLaunchTicketRefused, code, field, selfCommand())
 		}
-		// The one refusal a person acts on by launching something else: the run
-		// already holds an identity record this ask cannot take — another
-		// caller's record for the same run, an account that is not this run's
-		// job's account, a ticket already claimed, or a runtime beyond the
-		// installation's maximum (LM1, LM2, LM24). A run id is one identity, so
-		// the fix is a run id that is nobody's yet.
-		//
 		// An ask that NAMES a job has one cause more, and it is the
 		// installation's own rather than the run's (BR22, R17, D3112): the
 		// service refuses an ask that names a job where its deploy input says
 		// the installation has not opted in to Batch, and the fix for that is
 		// the operator's — the fact, and the update that renders it into the
-		// service — so it is named FIRST, before the run's own causes, because
-		// a person sent to launch another run id by an installation that has
-		// not opted in would launch again and be refused again.
+		// service — so it is named FIRST, because a person sent to launch
+		// another run id by an installation that has not opted in would launch
+		// again and be refused again.
 		if req.Job != "" {
 			return fmt.Errorf("%w: %s — %s's ticket was refused: no Batch opt-in (an operator runs '%s backends use cloud-batch' then '%s update'), or the record is taken", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand(), selfCommand())
 		}
-		return fmt.Errorf("%w: %s — run %s cannot be given an identity: its record already names one this ask cannot take (another launcher's record for the same run, an account that is not this run's job's account, a ticket already claimed, or a runtime beyond the installation's maximum). Launch a new run — a new run id is a new identity, and a follow-up to this run is what continues its work — and '%s doctor' prints the record if the refusal stays", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand())
+		// The service's own reason is what a person acts on: a fixed list of
+		// guesses sends them to launch new run ids when the cause is the
+		// account. Only the record refusals are fixed by a new run id, and the
+		// service's message says so.
+		reason := safetext.Field(strings.TrimPrefix(e.Message, credsvc.RequestRefusedPrefix))
+		if reason == "" {
+			return fmt.Errorf("%w: %s — run %s was refused with no reason given: '%s doctor' reads the service", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand())
+		}
+		if strings.Contains(reason, "new run id") {
+			return fmt.Errorf("%w: %s — run %s: %s. Launch a new run", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), reason)
+		}
+		return fmt.Errorf("%w: %s — run %s: %s", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), reason)
 	default:
 		return fmt.Errorf("%w: %s, which this release knows no ticket refusal by: run '%s update', which converges a CLI and the service its installation runs — they are two halves of one release — and the service's own log has the refusal it wrote", errLaunchTicketRefused, code, selfCommand())
 	}
