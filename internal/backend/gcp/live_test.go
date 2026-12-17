@@ -1133,6 +1133,86 @@ if [ "$$rc" = 0 ]; then echo "LIVE build-context accepted"; else echo "LIVE buil
 	}
 }
 
+// TestLiveCatalogDownloadsMount settles U1 of the catalog-downloads-mirror
+// plan (Check 1170): that the worker's `docker build` resolves
+// `RUN --mount=from=fugaro-downloads` from its own image store, as it does
+// `COPY --from=fugaro-checkout`. The image name exists nowhere but the worker,
+// so a build that resolved it remotely fails here rather than passing.
+func TestLiveCatalogDownloadsMount(t *testing.T) {
+	e := openLive(t)
+	if e.lc.BaseImage("base") == "" {
+		t.Fatal("the local config needs base_images.base (fugaro update --base-image writes it)")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	bld, err := gcp.NewBuilder(ctx, e.opts, e.lc.BuildRegion())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sa, _ := e.probeBuildTarget(t)
+	const script = `set -euo pipefail
+base=$$(docker image inspect --format '{{index .RepoDigests 0}}' "$$FUGARO_BASE") \
+  || { echo "the base image $$FUGARO_BASE is not on this worker" >&2; exit 1; }
+install -d -m 0700 /workspace/dl/files /workspace/entry
+printf 'mirrored\n' > /workspace/dl/files/probe.txt
+printf 'FROM scratch\nCOPY . /\n' > /workspace/dl/Dockerfile
+docker build --progress plain --file /workspace/dl/Dockerfile --tag fugaro-downloads /workspace/dl/files 2>&1 | sed 's/^/LIVE dl: /'
+{ printf '%s\n' "$$DOCKERFILE_SYNTAX"
+  printf 'FROM %s\n' "$$base"
+  printf 'RUN --mount=from=fugaro-downloads,target=/downloads test -s /downloads/probe.txt && echo LIVE mounted-the-downloads\n'
+} > /workspace/entry/Dockerfile
+docker build --progress plain --file /workspace/entry/Dockerfile --tag fugaro-live-entry /workspace/entry 2>&1 | sed 's/^/LIVE entry: /'
+`
+	req := &cloudbuild.Build{
+		Steps: []*cloudbuild.BuildStep{
+			{Id: "pull", Name: e.lc.BaseImage("base"), Entrypoint: "true"},
+			{Id: "downloads", Name: "gcr.io/cloud-builders/docker", Entrypoint: "bash",
+				Env:  []string{"DOCKER_BUILDKIT=1", "FUGARO_BASE=" + e.lc.BaseImage("base"), "DOCKERFILE_SYNTAX=" + dockerfileSyntax},
+				Args: []string{"-c", script}},
+		},
+		ServiceAccount: "projects/" + liveProject + "/serviceAccounts/" + sa,
+		Options:        &cloudbuild.BuildOptions{Logging: "CLOUD_LOGGING_ONLY"},
+		Timeout:        probeBuildTime,
+		Tags:           []string{"fugaro-live"},
+	}
+	var buildID string
+	t.Cleanup(func() {
+		if buildID == "" {
+			return
+		}
+		cctx, ccancel := context.WithTimeout(context.Background(), time.Minute)
+		defer ccancel()
+		name := bld.ParentForLive() + "/builds/" + buildID
+		if bd, err := bld.SvcForLive().Projects.Locations.Builds.Get(name).Context(cctx).Do(); err == nil && (bd.Status == "QUEUED" || bd.Status == "WORKING" || bd.Status == "PENDING") {
+			_, err := bld.SvcForLive().Projects.Locations.Builds.Cancel(name, &cloudbuild.CancelBuildRequest{Name: name, ProjectId: liveProject, Id: buildID}).Context(cctx).Do()
+			t.Logf("CLEANUP: cancel build %s: %v", buildID, err)
+		}
+	})
+	op, err := bld.SvcForLive().Projects.Locations.Builds.Create(bld.ParentForLive(), req).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("submitting the downloads mount build: %v", err)
+	}
+	var md cloudbuild.BuildOperationMetadata
+	if err := json.Unmarshal(op.Metadata, &md); err != nil || md.Build == nil || md.Build.Id == "" {
+		t.Fatalf("the build operation %s names no build: %v", op.Name, err)
+	}
+	buildID = md.Build.Id
+	res, werr := bld.Wait(ctx, buildID, 10*time.Second)
+	fact(t, "downloads mount build %s ended %s (log %s)", buildID, res.Status, res.LogURL)
+	mounted := false
+	for _, l := range buildLogLines(t, ctx, buildID) {
+		if strings.Contains(l, "LIVE mounted-the-downloads") {
+			mounted = true
+		}
+	}
+	if werr != nil {
+		t.Fatalf("the downloads mount build failed: %v", werr)
+	}
+	if !mounted {
+		t.Error("the entry's build succeeded without printing LIVE mounted-the-downloads")
+	}
+}
+
 // probeBuildTarget is the account and the image a probe build runs as and
 // pushes to: the project's build identity, and a throwaway entry in the
 // project's shared registry. Both are the catalog build's (D3817): the
