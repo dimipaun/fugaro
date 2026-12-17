@@ -9,7 +9,6 @@ package cli
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -28,7 +27,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"gopkg.in/yaml.v3"
@@ -676,111 +674,46 @@ func TestAccountsRmAsksNothing(t *testing.T) {
 	}
 }
 
-// TestAccountsRmRefusesACodingAgentsSession is spec §4's last line: this
-// command deletes a credential, and a session the managed gate did not admit
-// is refused outright — --yes included — with nothing written and the secret
-// still there.
-//
-// The refusal asserted here is THIS command's and not the settings write
-// path's. The two are not interchangeable: the write path refuses the same
-// input on its own fence (applySettingsEdit, which every settings write goes
-// through), and every assertion about the file, the secret and the words
-// "coding agent's session" holds just as well when that fence answers instead
-// — which is why the sentences that are only this command's are pinned too,
-// and why the diff is pinned as absent. A run that reached the write path
-// prints the removal before it refuses it, and says nothing about what it read
-// off the session.
+// TestAccountsRmRefusesACodingAgentsSession: this command deletes a credential
+// and rewrites the credentials bundle, so a coding agent's session is refused
+// before anything is read, in this command's own words, with no diff shown and
+// nothing written or deleted.
 func TestAccountsRmRefusesACodingAgentsSession(t *testing.T) {
-	// The account declared and the profile serving it — what `accounts add`
-	// leaves — written into the fixture's file rather than made by that command:
-	// the run this test is about is the one that reads the file as it is. What
-	// the refusal asserts is this command's own, and its subject is the account
-	// a profile serves.
-	//
-	// The project is a managed one whose marks cannot be read: the fence warns
-	// and goes on (D2218), so no gate speaks, and the session reaches this
-	// command's own refusal — accountsRmSession, whose words are what a session
-	// reads when a mark could not be read, and never a permission. An ordinary
-	// installation answers with the fence instead, which is a sentence about
-	// the project rather than about the session.
 	r := newManagedAddRig(t, rotationLocal(t), addMarksManaged)
-	r.gcs.RefusePath("managed.json", 500, "InternalServerError", "", "the creation fact did not answer")
-	before, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-	t.Setenv("CLAUDECODE", "1") // a coding agent's session
+	before := readFileString(t, r.cfg)
+	t.Setenv("CLAUDECODE", "1")
 
-	out, _, rmErr := executeStdin(t, "", "accounts", "rm", "team-a")
-	if rmErr == nil {
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
+	if err == nil {
 		t.Fatalf("a coding agent's session removed the account:\n%s", out)
 	}
-	if !strings.Contains(rmErr.Error(), "coding agent's session") {
-		t.Errorf("the refusal does not name the session it refused: %v", rmErr)
-	}
-	if !strings.Contains(rmErr.Error(), "fugaro accounts rm") {
-		t.Errorf("the refusal does not name the command the person runs at their own terminal: %v", rmErr)
-	}
-	if !strings.Contains(rmErr.Error(), "nothing was read off this session") || !strings.Contains(rmErr.Error(), id) {
-		t.Errorf("the refusal is not this command's own — it does not say that nothing was read off the session and that the secret %s is still there: %v", id, rmErr)
-	}
-	// The reason, and not an admission this command does not have: a session's
-	// removal is refused whatever the referrer walk found, because every
-	// document that walk reads is one the session writes.
-	if !strings.Contains(rmErr.Error(), "no read a session makes is evidence about origin") {
-		t.Errorf("the refusal does not give the reason a session is refused whatever the walk found (the gate's own rule, %q): %v", accountsRmSessionRule, rmErr)
-	}
-	// A4's withdrawn rule read the other way round: it said a gate admits a
-	// session's removal once the walk comes back clean, which is an admission a
-	// check the session writes its own answer into cannot make.
-	if strings.Contains(rmErr.Error(), "no profile and no repository may still name the account") || strings.Contains(rmErr.Error(), "only a managed project's gate admits") {
-		t.Errorf("the refusal states the withdrawn rule that a clean referrer walk admits a session's removal: %v", rmErr)
-	}
-	if strings.Contains(rmErr.Error(), "refusing to write") {
-		t.Errorf("the settings write path refused this run and this command's own refusal never fired: %v", rmErr)
-	}
-	if strings.Contains(out, "CONFIRM") {
-		t.Errorf("the refused session was asked to confirm the removal it may not make:\n%s", out)
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "- ") {
-			t.Errorf("the refused session was shown the removal's diff before the refusal: %q\n%s", line, out)
+	for _, want := range []string{"agent session", "nothing read or written", "fugaro accounts rm team-a"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
 	}
-	after, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
+	if strings.Contains(err.Error(), "fugaro creds") {
+		t.Errorf("the refusal is the creds commands' and not this command's own: %v", err)
 	}
-	if !bytes.Equal(before, after) {
+	if out != "" {
+		t.Errorf("the refused session printed before the refusal:\n%s", out)
+	}
+	if after := readFileString(t, r.cfg); after != before {
 		t.Errorf("the refused session wrote %s:\n%s", r.cfg, after)
 	}
 	if got := r.sm.Deleted(); len(got) != 0 {
 		t.Errorf("the refused session deleted %v", got)
 	}
+	if recs := r.audits(t); len(recs) != 0 {
+		t.Errorf("the refused session reached the managed gate: %+v", recs)
+	}
 }
 
-// TestAccountsRmRefusesAnAgentSession is G9's third red step (spec §3.3,
-// D1172): the removal is refused in a coding agent's session, whatever the
-// referrer walk it just made found — the account below is one no profile and no
-// repository names, which is the cleanest walk there is, and the refusal stands
-// anyway, because the refs and the records that walk reads are documents the
-// session writes. --yes does not answer it and nothing is read off the session.
-//
-// TestAccountsRmRefusesACodingAgentsSession beside it is A4's own reading of
-// this fence, on an account a profile serves. This one is the plan's claim at
-// its sharpest — a clean walk is still no evidence — and it loops
-// agentenv.Markers itself rather than one variable, so a marker the tree adds
-// is one this command is held to (accounts_add_agent_test.go's own loop).
+// TestAccountsRmRefusesAnAgentSession loops agentenv.Markers, so a marker the
+// tree adds is one this command is held to.
 func TestAccountsRmRefusesAnAgentSession(t *testing.T) {
-	// A managed project whose marks cannot be read, for the same reason as
-	// TestAccountsRmRefusesACodingAgentsSession above: the fence warns and goes
-	// on (D2218), and what refuses the session is this command's own sentence —
-	// the only one that names the marker, which is what this loop is about.
 	r := newManagedAddRig(t, accountsRmDeclaredLocal, addMarksManaged)
-	r.gcs.RefusePath("managed.json", 500, "InternalServerError", "", "the creation fact did not answer")
 	before := readFileString(t, r.cfg)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
 	for _, marker := range agentenv.Markers {
 		t.Run(marker, func(t *testing.T) {
@@ -788,22 +721,13 @@ func TestAccountsRmRefusesAnAgentSession(t *testing.T) {
 
 			out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 			if err == nil {
-				t.Fatalf("a coding agent's session removed an account its own walk read cleanly:\n%s", out)
+				t.Fatalf("a coding agent's session removed the account:\n%s", out)
 			}
 			if ExitCode(err) != ExitUserError {
 				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
 			}
-			if !strings.Contains(err.Error(), marker) {
-				t.Errorf("the refusal does not name %s, so nobody knows which variable to unset: %v", marker, err)
-			}
-			if !strings.Contains(err.Error(), "fugaro accounts rm") {
-				t.Errorf("the refusal does not print the command to run at a terminal: %v", err)
-			}
-			if !strings.Contains(err.Error(), "no read a session makes is evidence about origin") {
-				t.Errorf("the refusal does not give the reason a clean walk is still no evidence (%q): %v", accountsRmSessionRule, err)
-			}
-			if !strings.Contains(err.Error(), id) {
-				t.Errorf("the refusal does not name the secret %s it left in place: %v", id, err)
+			if !strings.Contains(err.Error(), marker) || !strings.Contains(err.Error(), "fugaro accounts rm team-a") {
+				t.Errorf("the refusal does not name %s and the command to run: %v", marker, err)
 			}
 			if after := readFileString(t, r.cfg); after != before {
 				t.Errorf("the session wrote %s:\n%s", r.cfg, after)
@@ -927,33 +851,6 @@ func TestAccountsRmRemovesAnAccountWhoseSecretIsAlreadyGone(t *testing.T) {
 	}
 }
 
-// TestAccountsRmManagedRefusesTheRemovalInAnAgentSession is the accounts row's
-// own shape: in a session nothing this command reads is evidence about origin —
-// the ref a clean read resolves lives in the session's own checkout, the record
-// of this machine's checkouts and the installation's list of enrolled
-// repositories are the session's own documents — so the gate refuses the
-// removal outright rather than admitting it on a check the session answered
-// itself, and the rule it refuses by names the owner's own terminal window as
-// the way to remove the account.
-func TestAccountsRmManagedRefusesTheRemovalInAnAgentSession(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	accountsRmAssertSessionRefused(t, r, before, out, err, accountsRmSessionRule)
-	if err == nil || !strings.Contains(err.Error(), "in your own terminal window") {
-		t.Errorf("the refusal does not leave the removal to the person at their terminal: %v", err)
-	}
-	if strings.Contains(errOut, "fugaro accounts rm: project ") {
-		t.Errorf("a refused removal ran the converge it was refused for:\nstderr:\n%s", errOut)
-	}
-	if strings.Contains(out, "Nothing else to run") {
-		t.Errorf("the command ended on its ready line, which is only true of a converge that ran:\n%s", out)
-	}
-}
-
 func TestAccountsRmNamesItselfOnTheOwnersPath(t *testing.T) {
 	r := newAddRig(t)
 	r.add(t, "team-a")
@@ -975,53 +872,6 @@ func TestAccountsRmNamesItselfOnTheOwnersPath(t *testing.T) {
 	}
 	if strings.Contains(errOut, "accounts add") || strings.Contains(out, "accounts add") {
 		t.Errorf("the removal run names the inverse command:\nstderr:\n%s\nstdout:\n%s", errOut, out)
-	}
-}
-
-// TestAccountsRmManagedRefusesWhileARepositoryStillNamesIt is the other half of
-// that rule: a repository this machine can read whose committed fugaro.yaml
-// names the account in agent.oauth_token is a referrer, and it refuses the
-// removal BY THE GATE, before the file is written and before the secret is
-// touched — with the refusal, and the record of it, naming the repository that
-// was found rather than the key that would have been removed.
-//
-// The checkout's working tree has the line deleted and its commit still has it,
-// which is the state a coding agent's session is in before it commits anything:
-// the referrer is the COMMIT, so the uncommitted edit may not flip this refusal
-// into an admission — the next run of that repository resolves its account out
-// of the commit and would still stop at launch.
-func TestAccountsRmManagedRefusesWhileARepositoryStillNamesIt(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmCheckoutDirty(t, "owner/repo-a", accountsRmRepoYAML, accountsRmRepoYAMLWithoutToken)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if err == nil {
-		t.Fatalf("a repository that still names the account did not stop the removal:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "owner/repo-a") || !strings.Contains(err.Error(), "agent.oauth_token") {
-		t.Errorf("the refusal does not name the repository and the key that still reference the account: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Errorf("the refused removal deleted %v", got)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 {
-		t.Fatalf("%d gate records, want the one refusal: %+v", len(recs), recs)
-	}
-	if recs[0].Verdict != managedmode.AuditRefused {
-		t.Errorf("the record's verdict is %q, want %q: the step was refused", recs[0].Verdict, managedmode.AuditRefused)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "owner/repo-a") }) {
-		t.Errorf("the record's rules (%v) do not name the repository that refused the removal", recs[0].Rules)
 	}
 }
 
@@ -1077,50 +927,6 @@ func TestAccountsRmWarnsAboutACheckoutThatIsGone(t *testing.T) {
 	}
 }
 
-// TestAccountsRmManagedRefusesAnUncommittedBaseBranchSwitch is the hole the
-// working-tree fallback left open, pinned: an uncommitted edit can point
-// git.base_branch at a ref this checkout does not hold, and while the ref came
-// out of the working tree the committed read failed there, the edited file was
-// scored clean, the gate admitted the removal and the one-way delete ran while
-// the branch the runs use still named the account.
-//
-// The ref is the local config's now, so the commit is read whatever the
-// checkout's file says, and the removal is refused with the referrer named.
-func TestAccountsRmManagedRefusesAnUncommittedBaseBranchSwitch(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmCheckoutDirty(t, "owner/repo-a", accountsRmRepoYAML, accountsRmRepoYAMLBogusBranch)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Fatalf("the one-way delete ran while the commit still names the account (%v):\n%s", got, out)
-	}
-	if err == nil {
-		t.Fatalf("a session pointed the read at a ref this checkout does not hold and the removal went through:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "owner/repo-a") || !strings.Contains(err.Error(), "agent.oauth_token") {
-		t.Errorf("the refusal does not name the repository and the key that still reference the account: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 {
-		t.Fatalf("%d gate records, want the one refusal: %+v", len(recs), recs)
-	}
-	if recs[0].Verdict != managedmode.AuditRefused {
-		t.Errorf("the record's verdict is %q, want %q: the step was refused", recs[0].Verdict, managedmode.AuditRefused)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "owner/repo-a") }) {
-		t.Errorf("the record's rules (%v) do not name the repository that refused the removal", recs[0].Rules)
-	}
-}
-
 // TestAccountsRmWarnsOnlyWhenTheCommitItselfIsUnread is the other half of that
 // rule, and the decision this round took on it: with no committed fugaro.yaml to
 // read at all, a working tree that names the account is NOT a referrer this
@@ -1148,106 +954,6 @@ func TestAccountsRmWarnsOnlyWhenTheCommitItselfIsUnread(t *testing.T) {
 	}
 }
 
-// TestAccountsRmManagedRefusesTheRefALaunchWouldUse is the hole the base branch
-// alone left open, pinned: a run with no --ref launched from a checkout of a
-// pushed branch is cut from THAT branch (run_ref.go), so a repository whose
-// base-branch file is clean while the branch this checkout is on names the
-// account is a repository every run launched from here stops on. Judging the
-// base alone scored it clean, admitted a session's removal and ran the one-way
-// delete while origin/feature still named the account.
-func TestAccountsRmManagedRefusesTheRefALaunchWouldUse(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmCheckoutOnBranch(t, "owner/repo-a", "feature", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Fatalf("the one-way delete ran while the branch the runs use still names the account (%v):\n%s", got, out)
-	}
-	if err == nil {
-		t.Fatalf("a branch whose runs name the account did not stop the removal:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "owner/repo-a") || !strings.Contains(err.Error(), "agent.oauth_token") {
-		t.Errorf("the refusal does not name the repository and the key that still reference the account: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 {
-		t.Fatalf("%d gate records, want the one refusal: %+v", len(recs), recs)
-	}
-	if recs[0].Verdict != managedmode.AuditRefused {
-		t.Errorf("the record's verdict is %q, want %q: the step was refused", recs[0].Verdict, managedmode.AuditRefused)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "owner/repo-a") }) {
-		t.Errorf("the record's rules (%v) do not name the repository that refused the removal", recs[0].Rules)
-	}
-}
-
-// TestAccountsRmManagedRefusesThePolicyBaseBranch is layer 3 of the base a run
-// of a repository is cut from: an installation whose local config names no
-// base_branch for the repository and whose own top level names none either, so
-// the published policy node is the only place a launch of it reads one from
-// (basebranch.go's projectBaseBranch). The check resolved the base out of the
-// local config alone before, so it read main while every run of the repository
-// was cut from the policy's branch: the committed file at that branch was never
-// read, the repository was scored clean, the gate admitted the session and the
-// one-way delete ran while those runs kept stopping at launch.
-func TestAccountsRmManagedRefusesThePolicyBaseBranch(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmPolicyBaseBranch(t, r, "release")
-	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Fatalf("the one-way delete ran while the base branch the policy names still names the account (%v):\n%s", got, out)
-	}
-	if err == nil {
-		t.Fatalf("the branch the project's own default points at was not read:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "owner/repo-a") || !strings.Contains(err.Error(), "agent.oauth_token") {
-		t.Errorf("the refusal does not name the repository and the key that still reference the account: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 {
-		t.Fatalf("%d gate records, want the one refusal: %+v", len(recs), recs)
-	}
-	if recs[0].Verdict != managedmode.AuditRefused {
-		t.Errorf("the record's verdict is %q, want %q: the step was refused", recs[0].Verdict, managedmode.AuditRefused)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "owner/repo-a") }) {
-		t.Errorf("the record's rules (%v) do not name the repository that refused the removal", recs[0].Rules)
-	}
-}
-
-// TestAccountsRmManagedRefusesARefTheSessionMoved is the hole every local read
-// leaves open, pinned: the refs a committed read resolves live in the checkout
-// the session owns — refs/remotes/origin/<ref> and the branch of the same name
-// (project_job.go's checkoutFugaroYAMLAtRef) — and a session can point one of
-// them at a commit of its own that does not name the account. The local read
-// then says clean, and while it was evidence the gate admitted the removal and
-// the one-way delete ran, with every run from origin still stopping at launch.
-//
-// Nothing this command can read locally tells origin's copy from a session's
-// forged one, so the read is an unresolved value in a session and the gate
-// refuses it (managed spec §4.1). The move below is byte for byte the one such a
-// session makes: the edit that takes the name out, committed, and the
-// remote-tracking ref moved onto that commit.
 // TestAccountsRmWarnsWhenThePolicyBaseBranchCannotBeRead is the owner's half of
 // that value: the node the project's default would come from is one this machine
 // cannot read, so the refs the committed file has to be read at are unknown. It
@@ -1275,204 +981,6 @@ func TestAccountsRmWarnsWhenThePolicyBaseBranchCannotBeRead(t *testing.T) {
 	}
 }
 
-func TestAccountsRmManagedRefusesARefTheSessionMoved(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	dir := accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
-	before := readFileString(t, r.cfg)
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": accountsRmRepoYAMLWithoutToken})
-	testutil.Git(t, dir, "commit", "-qam", "the session's own edit")
-	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Fatalf("the one-way delete ran on a ref the session moved to a commit that hides the name (%v):\n%s", got, out)
-	}
-	if err == nil {
-		t.Fatalf("a ref the session moved did not stop the removal:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "owner/repo-a") || !strings.Contains(err.Error(), "update-ref") {
-		t.Errorf("the refusal does not name the checkout whose read it could not resolve, nor the move that makes that read unprovable: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the gate records are %+v, want the one refusal", recs)
-	}
-}
-
-// accountsRmAssertSessionRefused is the shape every removal from a session
-// answers: the gate refused, nothing was written, nothing was deleted, one
-// record carries the refusal, and the refusal names the rule it refused by
-// (want).
-func accountsRmAssertSessionRefused(t *testing.T, r *addRig, before, out string, err error, want string) {
-	t.Helper()
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Fatalf("the one-way delete ran on a check the session answered itself (%v):\n%s", got, out)
-	}
-	if err == nil || !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v\n%s", err, out)
-	}
-	if !strings.Contains(err.Error(), want) {
-		t.Errorf("the refusal does not name the value it could not resolve (%q): %v", want, err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the gate records are %+v, want the one refusal", recs)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, want) }) {
-		t.Errorf("the record's rules (%v) do not carry the rule %q", recs[0].Rules, want)
-	}
-}
-
-// accountsRmSessionRule is the sentence a session's removal is refused by,
-// named once here because every test below asserts the same one: the rule is
-// not per move, and a test that pinned it per move would be the per-move
-// rule-making this fix removes.
-const accountsRmSessionRule = "no read a coding agent's session makes is evidence about origin"
-
-// TestAccountsRmManagedRefusesACheckoutTheSessionMovedAway is the first of the
-// moves a rule per document cannot cover: a row whose directory is gone is the
-// owner's warning (accountsRmWarn, D783) — there is no checkout here to read —
-// and a session reaches that state with one mv of the checkout the row names.
-// While "no checkout here" was only ever a warning, the walk asked no question
-// about the repository, the gate found no referrer and no unread document and
-// admitted the removal, and the one-way delete ran with the committed file at
-// origin still naming the account.
-func TestAccountsRmManagedRefusesACheckoutTheSessionMovedAway(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	dir := accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
-	before := readFileString(t, r.cfg)
-	if err := os.Rename(dir, dir+"-moved-aside"); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	accountsRmAssertSessionRefused(t, r, before, out, err, accountsRmSessionRule)
-}
-
-// TestAccountsRmManagedRefusesAMissingCheckoutsRecord is the second, and it is
-// one rm of the document the first move only has to edit: LoadCheckouts answers
-// a file that is not there with an empty record rather than with an error
-// (checkouts.go), so every enrolled repository becomes one this machine holds
-// no checkout of — the warning again, and the same admission and the same
-// one-way delete behind it.
-func TestAccountsRmManagedRefusesAMissingCheckoutsRecord(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
-	before := readFileString(t, r.cfg)
-	accountsRmForgetCheckouts(t)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	accountsRmAssertSessionRefused(t, r, before, out, err, accountsRmSessionRule)
-}
-
-// TestAccountsRmManagedRefusesARepositoryTheSessionUnenrolled is the third, and
-// it is the one no per-bucket rule reaches at all: the walk is over the
-// installation's own list of enrolled repositories, so a repository the session
-// takes off that list is a repository no question is asked about — the buckets
-// are all empty and every one of them is telling the truth. It is why the rule
-// the two tests above assert is the session's and not "no checkout here": the
-// list, the record and the checkout are one class, and a rule per member of it
-// is a rule for whichever member the next finding names.
-func TestAccountsRmManagedRefusesARepositoryTheSessionUnenrolled(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
-	accountsRmUnenroll(t, r, "owner/repo-a")
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	accountsRmAssertSessionRefused(t, r, before, out, err, accountsRmSessionRule)
-}
-
-// TestAccountsRmManagedRefusesAnUnreadablePolicyBaseBranch is the base branch's
-// own unresolved value. The project's default is the policy node's only when
-// neither the installation's config nor the repository's entry names one, and a
-// node this Fugaro could not read used to leave the base at main (basebranch.go's
-// projectBaseBranch): the check then read a branch no run of the repository is
-// cut from, scored it clean and admitted a session to the one-way delete, while
-// the file at the branch the policy names still named the account.
-//
-// A launch may fall back to main — its own policy gate reports a node it has to
-// satisfy, and a base it cannot read is not worth stopping a launch over — but a
-// verdict about a file may not: the refs are unknown, so the repository is unread
-// and the gate refuses (managed spec §4.1).
-func TestAccountsRmManagedRefusesAnUnreadablePolicyBaseBranch(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmBreakPolicyBaseBranch(t, r, "release")
-	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Fatalf("the one-way delete ran while the base branch the policy names could not be read (%v):\n%s", got, out)
-	}
-	if err == nil {
-		t.Fatalf("a base branch this machine could not resolve did not stop the removal:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "owner/repo-a") || !strings.Contains(err.Error(), "could not read the committed fugaro.yaml") {
-		t.Errorf("the refusal does not name the checkout whose committed file could not be reached: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-}
-
-// TestAccountsRmManagedRefusesABranchItCannotRead is the other half of that ref,
-// and the same split the base branch already answers: a document that was not
-// read is never scored clean, whichever ref it sits at. The branch this checkout
-// is on is a ref a launch uses, so a committed file there that this machine
-// cannot read is the unresolved value that refuses a session (managed spec §4.1)
-// and warns the owner, exactly as the base branch's is.
-func TestAccountsRmManagedRefusesABranchItCannotRead(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmCheckoutOnBranch(t, "owner/repo-a", "feature", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAMLUnreadable)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Fatalf("the one-way delete ran while a ref the runs use could not be read (%v):\n%s", got, out)
-	}
-	if err == nil {
-		t.Fatalf("a branch whose committed file could not be read did not stop the removal:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "owner/repo-a") {
-		t.Errorf("the refusal does not name the checkout whose file could not be read: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the gate records are %+v, want the one refusal", recs)
-	}
-}
-
 // TestAccountsRmWarnsAboutACheckoutItCannotRead is the other half: a checkout
 // this machine HAS, whose own committed fugaro.yaml it could not read, is unknown
 // in a different way — the question was asked and the answer could not be read —
@@ -1496,98 +1004,6 @@ func TestAccountsRmWarnsAboutACheckoutItCannotRead(t *testing.T) {
 	}
 	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
 		t.Errorf("the secret deletes were %v, want %v: on the owner's own path an unread checkout is a warning and not a block", got, id)
-	}
-}
-
-// TestAccountsRmManagedRefusesACheckoutItCannotRead is the gate's half of that
-// split, and the decision this round took on it: a repository with no checkout
-// here stays a warning (accountsRmWarn), while a checkout whose own file did not
-// resolve is a refusal — "a value the gate cannot resolve at plan time" is "a
-// refusal, never a pass" (managed spec §4.1). Without it, a file this machine
-// could not parse would be scored as a clean referrer and a session would take
-// the one-way delete while the repository may still name the account.
-func TestAccountsRmManagedRefusesACheckoutItCannotRead(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAMLUnreadable)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if err == nil {
-		t.Fatalf("a checkout this machine could not read did not stop the removal:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "owner/repo-a") {
-		t.Errorf("the refusal does not name the checkout whose file could not be read: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Errorf("the refused removal deleted %v", got)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 {
-		t.Fatalf("%d gate records, want the one refusal: %+v", len(recs), recs)
-	}
-	if recs[0].Verdict != managedmode.AuditRefused {
-		t.Errorf("the record's verdict is %q, want %q: the step was refused", recs[0].Verdict, managedmode.AuditRefused)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool { return strings.Contains(rule, "owner/repo-a") }) {
-		t.Errorf("the record's rules (%v) do not name the checkout that refused the removal", recs[0].Rules)
-	}
-}
-
-// TestAccountsRmManagedRefusesAnUnreadableCheckoutsRecord is the third way the
-// read comes up short, and the one that is not about a repository at all: the
-// document that says which checkouts this machine holds is there and wrong.
-// Taken for an empty one — localcfg.EmptyCheckouts, which is what this command
-// did with the error — every enrolled repository becomes one this machine does
-// not hold, which is the warning and not a refusal: the gate found no referrer
-// and no unread checkout, admitted the session and ran the one-way delete having
-// asked its question of nothing. LoadCheckouts refuses to read its own document
-// that way (checkouts.go: a file that is there and wrong is not "nothing
-// recorded"), and the sibling read of the same file in settings_set.go is a hard
-// refusal; here the document is the unknown, so nothing is scored clean and the
-// session is refused on it.
-func TestAccountsRmManagedRefusesAnUnreadableCheckoutsRecord(t *testing.T) {
-	r := newManagedAddRig(t, addRigLocal, addMarksManaged)
-	r.add(t, "team-a")
-	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
-	accountsRmBreakCheckouts(t)
-	before := readFileString(t, r.cfg)
-	t.Setenv(accountsAddAgent, "1")
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Fatalf("the one-way delete ran with this machine's record of its checkouts unreadable (%v):\n%s", got, out)
-	}
-	if err == nil {
-		t.Fatalf("a session whose checkout record could not be read removed the account:\n%s", out)
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Fatalf("the removal was not refused by the gate, so nothing says which control refused it: %v", err)
-	}
-	if !strings.Contains(err.Error(), "record of its own checkouts could not be read") {
-		t.Errorf("the refusal does not say which read did not answer: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the file changed under a removal the gate refused:\n%s", after)
-	}
-	recs := r.audits(t)
-	if len(recs) != 1 {
-		t.Fatalf("%d gate records, want the one refusal: %+v", len(recs), recs)
-	}
-	if recs[0].Verdict != managedmode.AuditRefused {
-		t.Errorf("the record's verdict is %q, want %q: the step was refused", recs[0].Verdict, managedmode.AuditRefused)
-	}
-	if !slices.ContainsFunc(recs[0].Rules, func(rule string) bool {
-		return strings.Contains(rule, "record of its own checkouts could not be read")
-	}) {
-		t.Errorf("the record's rules (%v) do not name the read that refused the removal", recs[0].Rules)
 	}
 }
 
@@ -2002,11 +1418,23 @@ func (r *addRig) rm(t *testing.T, name string, args ...string) string {
 // accountsRmRefuseSecrets points the config's Secret Manager endpoint at a
 // server that refuses every call, which is how a delete fails hermetically: the
 // fake in internal/gcpfake answers a delete truthfully, so the installation
-// that says no is one of this test's.
+// that says no is one of this test's. A read answers 404, so the bundle step
+// finds no container and the delete is the call that fails.
 func accountsRmRefuseSecrets(t *testing.T, cfg string) {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	accountsRmAnswerSecrets(t, cfg, http.StatusNotFound)
+}
+
+// accountsRmAnswerSecrets is that server with the status a read answers.
+func accountsRmAnswerSecrets(t *testing.T, cfg string, read int) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if req.Method == http.MethodGet {
+			w.WriteHeader(read)
+			fmt.Fprintf(w, `{"error":{"code":%d,"message":"answered"}}`, read)
+			return
+		}
 		w.WriteHeader(http.StatusInternalServerError)
 		fmt.Fprint(w, `{"error":{"code":500,"message":"injected failure"}}`)
 	}))
