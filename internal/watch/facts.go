@@ -33,18 +33,10 @@ func RunKeyOf(slug, run string) RunKey {
 }
 
 // JobRef is what is known about the Cloud Run job a run is in: the job's own
-// name, and the (profile, provider, account) it was computed from.
-//
-// Job alone is the common case for a run the reader could place but whose name
-// is not a project job's — a per-repository job (design §4.4: every baked
-// workflow, and every repository of a project that has not migrated), or a
-// project job of a policy that has since changed. The three are then empty,
-// which is what the JSON's absent fields say.
+// name. A profile's job name does not spell out a provider or an account, and
+// a profile names neither (job-model P5), so the name is all there is.
 type JobRef struct {
-	Job      string
-	Profile  string
-	Provider string
-	Account  string
+	Job string
 }
 
 // RunFacts is what a run's own records say about it that its row cannot carry
@@ -142,8 +134,7 @@ func MergeFacts(v View, facts Facts) View {
 				if !ok {
 					continue
 				}
-				rows[j].Job, rows[j].Profile = clean(f.Job), clean(f.Profile)
-				rows[j].Provider, rows[j].Account = clean(f.Provider), clean(f.Account)
+				rows[j].Job = clean(f.Job)
 				rows[j].LaunchedBy = safetext.Field(f.LaunchedBy)
 				rows[j].Engine = clean(f.Engine)
 				rows[j].PlanTask = ""

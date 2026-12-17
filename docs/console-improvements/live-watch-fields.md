@@ -105,9 +105,6 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `runs[].failed` | `live-run-chip` (the state word `failed`, drawn when the row's runner died before it wrote anything: `queued` stays on such a row, so this is the one fact that tells a run still waiting from one nothing is waiting for; the alarm flag's reason goes in the chip's `title`, and the fleet's ACTIVE and QUEUED figures read this key) |
 | `runs[].reason` | not drawn — decoded and never drawn: the chip's `title` is this console's own sentence about the same fact (`FAILED_FLAG`), never the document's word |
 | `runs[].job` | not drawn — the decoder does not read the key |
-| `runs[].profile` | not drawn — the decoder does not read the key |
-| `runs[].provider` | not drawn — the decoder does not read the key |
-| `runs[].account` | not drawn — the decoder does not read the key |
 | `runs[].launched_by` | `live-run-started-by` |
 | `runs[].plan_task` | not drawn — the decoder does not read the key |
 | `runs[].pr_number` | not drawn — decoded and never read by the Live screen; the number a reader sees is a finished run's (`live-review-number`) |
@@ -132,9 +129,6 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `finished[].pr_number` | not drawn — the number a reader sees on this pane is a ready run's (`live-review-number`) |
 | `finished[].age_seconds` | not drawn — a paused row draws no age; a ready run's is `live-review-age` |
 | `finished[].job` | not drawn — the decoder (`FinishedView`) does not read the key |
-| `finished[].profile` | not drawn — the decoder does not read the key |
-| `finished[].provider` | not drawn — the decoder does not read the key |
-| `finished[].account` | not drawn — the decoder does not read the key |
 | `finished[].launched_by` | not drawn — the decoder does not read the key |
 | `finished[].plan_task` | not drawn — the decoder does not read the key |
 | `finished[].resume_at` | `live-paused-resume-at` (or the `n/a` mark and its reason in `title`, when the row carries none) |
@@ -153,9 +147,6 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `ready[].pr_number` | `live-review-number` |
 | `ready[].age_seconds` | `live-review-age` |
 | `ready[].job` | not drawn — the decoder (`FinishedView`) does not read the key |
-| `ready[].profile` | not drawn — the decoder does not read the key |
-| `ready[].provider` | not drawn — the decoder does not read the key |
-| `ready[].account` | not drawn — the decoder does not read the key |
 | `ready[].launched_by` | not drawn — the decoder does not read the key |
 | `ready[].plan_task` | not drawn — the decoder does not read the key |
 | `ready[].resume_at` | not drawn — the decoder does not read the key |
@@ -170,8 +161,8 @@ candidate for a task by amendment rather than something this table lets pass.
 
 1. **Not decoded at all** — the CLI writes it and the console never reads the key: the whole of
    `drift[]`; `total.runs` and `total.run_hours`; `runs[]`'s `mode`, `from`, `source`, `job`,
-   `profile`, `provider`, `account`, `plan_task`, `credential` and `waiting_until`; and `ready[]`'s
-   `job`, `profile`, `provider`, `account`, `launched_by`, `plan_task`, `resume_at` and `resumed_by`.
+   `plan_task`, `credential` and `waiting_until`; and `ready[]`'s
+   `job`, `launched_by`, `plan_task`, `resume_at` and `resumed_by`.
    A screen that wants one of these needs the decoder first. (A **paused** row's `resume_at` and
    `resumed_by` are no longer in this kind: VS3's section is why the decoder reads them on
    `finished[]` at all — `ready[]`'s stay unread, since a ready run is not a pause.)

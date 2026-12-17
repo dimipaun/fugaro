@@ -698,7 +698,7 @@ func TestScreenAppliesRunFacts(t *testing.T) {
 	}
 	job := "fugaro-aurora-1a2b3c4d"
 	facts = Facts{RunKeyOf("acme/app", "r1"): RunFacts{
-		JobRef:     JobRef{Job: job, Profile: "work", Provider: "github", Account: "work"},
+		JobRef:     JobRef{Job: job},
 		LaunchedBy: "dana@example.com",
 	}}
 	// A scan lands between two frames: no update arrives and no row changes.

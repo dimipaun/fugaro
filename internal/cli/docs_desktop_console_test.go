@@ -7627,46 +7627,6 @@ func TestDocsDesktopConsoleContractHeadingsStandAlone(t *testing.T) {
 	}
 }
 
-// TestDocsDesktopConsoleContractStatesTheAccountAxis: the `account` row of both
-// run shapes used to say the field could not appear on a project job at all —
-// "in phase 3 **never**, because a profile may not mount a Claude OAuth token"
-// — and internal/watch/json.go's own comment carried the same claim. The
-// release this contract documents made it false: a profile lists
-// claude_accounts, the deployer builds one job per (profile, provider,
-// account), and a row's account is the axis the run's job name was computed
-// from, which is exactly what a console shows a screen from. The stale sentence
-// is the dangerous half — a console that believes the key can never appear never
-// renders one — so it is banned by name in both files, and the row is held to
-// the axis the code computes rather than to a hand-kept paraphrase.
-//
-// Mutation (verified, run and restored): restore the sentence to either file —
-// this fails naming it.
-func TestDocsDesktopConsoleContractStatesTheAccountAxis(t *testing.T) {
-	const path = "console/docs/json-contract.md"
-	const code = "internal/watch/json.go"
-	doc := readDoc(t, path)
-	for _, stale := range []string{
-		"in phase 3 **never**",
-		"a profile may not mount a Claude OAuth token",
-		"absent on every phase-3 project job",
-		"which in phase 3 is every project job",
-	} {
-		for _, where := range []struct{ path, text string }{{path, doc}, {code, readDoc(t, code)}} {
-			if strings.Contains(where.text, stale) {
-				t.Errorf("%s still says %q: a project job's row can carry an account, and a console reading either document would never render one", where.path, stale)
-			}
-		}
-	}
-	for _, want := range []string{
-		"a run on a profile's job carries none",
-		"never a claim about the run's credential",
-	} {
-		if !strings.Contains(doc, want) {
-			t.Errorf("%s's `account` row does not say %q", path, want)
-		}
-	}
-}
-
 // TestDocsDesktopConsoleNormalFixtureMatchesTheGoTypes: console/test/fixtures/
 // normal.ndjson is the shape of one real 0.8.6 `watch --json` document with
 // every value invented, so its shape is the one thing in it that must stay the

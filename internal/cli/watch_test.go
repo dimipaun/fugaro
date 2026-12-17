@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -408,7 +409,7 @@ func TestWatchTUIPassesTheRunFacts(t *testing.T) {
 		t.Fatalf("err %v deps %+v", err, st.deps)
 	}
 	want := watch.Facts{watch.RunKeyOf("acme/app", "20261002-090000-aaaa"): watch.RunFacts{
-		JobRef:     watch.JobRef{Job: "fugaro-aurora-1a2b3c4d", Profile: "work", Provider: "github", Account: "work"},
+		JobRef:     watch.JobRef{Job: "fugaro-aurora-1a2b3c4d"},
 		LaunchedBy: "dana@example.com"}}
 	queued := []watch.QueuedRun{{Run: "r9", Slug: appSlug, Workflow: "web"}}
 	st.deps.Facts = func() watch.Facts { return want }
@@ -474,5 +475,35 @@ func TestWatchIntervalFloor(t *testing.T) {
 	seedWatch(f, "fix the bug")
 	if _, _, err := execute(t, "watch", "--once", "--json", "--interval", "0"); err != nil {
 		t.Fatalf("watch --interval 0: %v", err)
+	}
+}
+
+// A run row names its job alone: nothing writes a profile, provider or account
+// any more, so the keys leave the contract. Every exported field is set, so a
+// key the struct still carries shows up whatever its omitempty.
+func TestWatchJSONRunRowHasNoProfileProviderAccount(t *testing.T) {
+	for _, v := range []any{&watch.JSONRun{}, &watch.JSONFinished{}} {
+		rv := reflect.ValueOf(v).Elem()
+		for i := 0; i < rv.NumField(); i++ {
+			if f := rv.Field(i); f.Kind() == reflect.String && f.CanSet() {
+				f.SetString("x")
+			}
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys map[string]any
+		if err := json.Unmarshal(b, &keys); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"profile", "provider", "account"} {
+			if _, ok := keys[k]; ok {
+				t.Errorf("%T marshals %q: %s", v, k, b)
+			}
+		}
+		if keys["job"] != "x" {
+			t.Errorf("%T lost its job: %s", v, b)
+		}
 	}
 }

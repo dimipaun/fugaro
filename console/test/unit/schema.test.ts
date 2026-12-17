@@ -73,6 +73,7 @@ import type {
 import type { LiveDocument } from '../../src/shared/schema'
 import type { JSONDoc } from '../../src/source/source'
 import { loadFixture } from '../../src/source/fixture'
+import { createRedactor } from '../../src/source/redact'
 
 const FIXTURE = readFileSync(join('test', 'fixtures', 'synthetic.ndjson'), 'utf8')
 
@@ -600,12 +601,9 @@ const FULL_LIVE_RUN: JSONDoc = Object.freeze({
   // one of those.
   failed: false,
   reason: '',
-  // 0.9.0: the Cloud Run job the run is in, the (profile, provider, account)
-  // its name was computed from, and who launched it (task 3.5; `launched_by`).
+  // 0.9.0: the Cloud Run job the run is in, and who launched it (task 3.5;
+  // `launched_by`).
   job: 'fugaro-proj-web',
-  profile: 'web',
-  provider: 'github',
-  account: 'redacted@example.invalid',
   launched_by: 'redacted@example.invalid',
   // GV1.2 (decision GD5): the plan task the run was launched to work on, as
   // its own `launch.json` recorded it. `JSONRun` and `JSONFinished` carry it;
@@ -625,7 +623,7 @@ const FULL_LIVE_RUN: JSONDoc = Object.freeze({
 })
 
 /** FULL_FINISHED_RUN is a `JSONFinished` as `watch --json` writes one: every key
- * of that struct, 0.9.0's five among them -- a reader that follows a run out of
+ * of that struct, 0.9.0's `job` and `launched_by` among them -- a reader that follows a run out of
  * `runs[]` into `finished[]` lands on this shape. */
 const FULL_FINISHED_RUN: JSONDoc = Object.freeze({
   run: '20261015-113000-aa02',
@@ -643,9 +641,6 @@ const FULL_FINISHED_RUN: JSONDoc = Object.freeze({
   pr_number: 411,
   age_seconds: 3600,
   job: 'fugaro-proj-web',
-  profile: 'web',
-  provider: 'github',
-  account: 'redacted@example.invalid',
   launched_by: 'redacted@example.invalid',
   // GV1.2: a finished run does not stop having been asked to work on a task.
   plan_task: 'setup-wizard/W1.3',
@@ -784,6 +779,19 @@ describe('both document shapes decode', () => {
     expect(wireTextClass('plan_task')).toBe('label')
   })
 
+  it('older CLI account is still redacted', () => {
+    // A CLI before 2026-12-17 could send `profile`, `provider` and `account` on
+    // a run row. The decoder ignores the keys, and the classes stay, so the
+    // recorder still writes no account it was sent.
+    const older = patched(patched(LIVE_REAL, ['runs', 0, 'account'], 'zora-work'), ['finished', 0, 'account'], 'zora-work')
+    const result = decodeDocument(older, 'an older CLI document')
+    expect(result.ok, result.ok ? '' : result.skew.because).toBe(true)
+    expect(wireTextClass('account')).toBe('person')
+    expect(wireTextClass('profile')).toBe('label')
+    expect(wireTextClass('provider')).toBe('label')
+    expect(JSON.stringify(createRedactor().redactDocument(older))).not.toContain('zora-work')
+  })
+
   it('decodes a live document carrying every key `JSONRun` and `JSONFinished` can write', () => {
     // The same finding, on the shape the console actually consumes: `runs[]`,
     // `finished[]` and `ready[]` are closed too, and 0.9.0's five new keys on
@@ -821,10 +829,14 @@ describe('both document shapes decode', () => {
       const fromTheStruct = structTags(WATCH_SOURCE, name).map((tag) => tag.key)
       expect([...list].sort(), name).toEqual([...fromTheStruct].sort())
       expect(list.length, name).toBe(fromTheStruct.length)
-      // The five keys the 0.9.0 pin exists for, named: a struct that lost one
+      // The keys the 0.9.0 pin exists for, named: a struct that lost one
       // would otherwise make the comparison agree with a list that lost it too.
-      for (const found of ['job', 'profile', 'provider', 'account', 'launched_by']) {
+      // `profile`, `provider` and `account` left both once no CLI wrote them.
+      for (const found of ['job', 'launched_by']) {
         expect(fromTheStruct, `${name} carries ${found}`).toContain(found)
+      }
+      for (const gone of ['profile', 'provider', 'account']) {
+        expect(fromTheStruct, `${name} no longer carries ${gone}`).not.toContain(gone)
       }
     }
     // GV1.2's `plan_task` is named too, on both shapes: it was the third key
@@ -1466,8 +1478,8 @@ describe('every wire string is classified', () => {
     expect(unclassified(patched(first, ['queued_note'], 'a note'))).toEqual([])
     // Every key of a realistic `runview.Row` is classified too.
     expect(unclassified(DEGRADED_REAL)).toEqual([])
-    // And every key of a realistic `JSONRun`/`JSONFinished`: 0.9.0's `job`,
-    // `profile`, `provider`, `account` and `launched_by` are in no document of
+    // And every key of a realistic `JSONRun`/`JSONFinished`: 0.9.0's `job` and
+    // `launched_by` are in no document of
     // the corpus, so without this row the map could claim to be total over the
     // wire while missing exactly the keys a 0.9.0 CLI writes. 0.10.0's
     // `credential` and `waiting_until` are in no document of the corpus either,
