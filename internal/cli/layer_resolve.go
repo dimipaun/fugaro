@@ -189,8 +189,8 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 	// for every other caller of config.Resolve (such as the runner,
 	// against a different ref), config.Resolve's own anchorProblems.
 	if lc != nil && lc.Name == project && lc.GCPProject == gcp {
-		if lc.RunsBucketName() != bucketName {
-			return foundLayer{Note: fmt.Sprintf("the project layer needs the default runs bucket name %s (this installation's is %q), so none applies", bucketName, lc.RunsBucketName())}, nil
+		if note := projectLayerBucketNote(lc); note != "" {
+			return foundLayer{Note: note}, nil
 		}
 		bucketURL = lc.BucketURL()
 	}
@@ -485,4 +485,13 @@ func layerProblemsText(ps []config.Problem) string {
 		msgs[i] = p.String()
 	}
 	return strings.Join(msgs, "; ")
+}
+
+// projectLayerBucketNote is why lc's project layer is neither read nor
+// published, or "": the layer lives only in the default-named runs bucket.
+func projectLayerBucketNote(lc *localcfg.Config) string {
+	if want := "fugaro-runs-" + lc.GCPProject; lc.RunsBucketName() != want {
+		return fmt.Sprintf("the project layer needs the default runs bucket name %s (this installation's is %q), so none applies", want, lc.RunsBucketName())
+	}
+	return ""
 }

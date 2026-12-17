@@ -146,6 +146,7 @@ func (s *verifyServer) serve(q verify.Request) verify.Response {
 	var env []string
 	if r.env != nil {
 		env = slices.DeleteFunc(slices.Clone(r.env), func(e string) bool { return strings.HasPrefix(e, verify.SocketEnv+"=") })
+		env = r.stageVars(env, "", verifyScope(q.Final))
 	}
 	out := &cappedBuffer{max: verifyMaxOutput}
 	o := verify.Options{

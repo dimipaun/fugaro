@@ -51,3 +51,16 @@ func TestReservedEnvIgnoresCase(t *testing.T) {
 		}
 	}
 }
+
+// TestReservedEnvHoldsBareFugaro: every stage sees FUGARO=true, so a workflow
+// secret, an image ENV or a launch --env may not name it.
+func TestReservedEnvHoldsBareFugaro(t *testing.T) {
+	for _, env := range []string{"FUGARO", "fugaro"} {
+		if !ReservedEnv(env) {
+			t.Errorf("ReservedEnv(%q) = false", env)
+		}
+	}
+	if !ShardEnvReserved("FUGARO") {
+		t.Error("ShardEnvReserved(FUGARO) = false")
+	}
+}

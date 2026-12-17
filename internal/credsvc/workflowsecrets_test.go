@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
@@ -1666,6 +1667,8 @@ type fileHost struct {
 	ctype  string
 	body   string
 	src    int
+	// auth is the Authorization header the last file read carried.
+	auth string
 }
 
 func (h *fileHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -1675,6 +1678,7 @@ func (h *fileHost) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"mainbranch":{"name":"main"}}`)
 	case "/2.0/repositories/acme/web/src/main/fugaro.yaml":
 		h.src++
+		h.auth = r.Header.Get("Authorization")
 		if h.ctype != "" {
 			w.Header().Set("Content-Type", h.ctype)
 		}
@@ -1953,5 +1957,111 @@ func TestRepoFilesReadsWithATypedBitbucketToken(t *testing.T) {
 				t.Errorf("a refusal was read as unreachable: %v", err)
 			}
 		})
+	}
+}
+
+// readBitbucketFileWith reads bitbucketRepo's file over a bundle holding the
+// untyped entry (when legacy) and a typed workspace token covering the
+// repository (when typed), with the status store given, and answers which of
+// the two values the read went out with.
+func readBitbucketFileWith(t *testing.T, legacy, typed bool, status bbtokens.StatusStore) string {
+	t.Helper()
+	h := &fileHost{status: http.StatusOK, ctype: "text/plain", body: "workflows: {}\n"}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	legacyValue, typedValue := fakeCred(t, "legacy"), fakeCred(t, "typed")
+	var doc, entries string
+	if legacy {
+		doc += string(bbtokens.LegacyName) + ": " + legacyValue + "\n"
+	}
+	if typed {
+		doc += config.BitbucketTokenKey("ws") + ": " + typedValue + "\n"
+		entries = `{"name": "` + config.BitbucketTokenKey("ws") + `", "type": "workspace", "coverage": ["bitbucket/acme/*"]}`
+	}
+	r := &repoFiles{
+		bundles: &BundleLoader{Source: &dynReader{doc: []byte(doc)}},
+		client:  srv.Client(),
+		baseURL: srv.URL + "/2.0",
+	}
+	pol := decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`,
+		"allow_repos": ["`+bitbucketRepo+`"],
+		"bitbucket_tokens": {"entries": [`+entries+`]}}`)
+	if _, err := r.Read(context.Background(), RepoFileQuery{
+		Provider: gitprov.KindBitbucket, Repo: bitbucketRepo, Path: fugaroYAMLPath, Policy: pol, Status: status,
+	}); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	switch {
+	case strings.Contains(h.auth, typedValue):
+		return "typed"
+	case strings.Contains(h.auth, legacyValue):
+		return "legacy"
+	}
+	return "neither"
+}
+
+func TestRepoFilesPrefersACoveringTypedTokenOverTheLegacyEntry(t *testing.T) {
+	if got := readBitbucketFileWith(t, true, true, &tokenStub{}); got != "typed" {
+		t.Fatalf("read went out with the %s token, want the covering typed one", got)
+	}
+}
+
+func TestRepoFilesLegacyOnlyStillReads(t *testing.T) {
+	if got := readBitbucketFileWith(t, true, false, &tokenStub{}); got != "legacy" {
+		t.Fatalf("read went out with %s, want the legacy entry", got)
+	}
+	if got := readBitbucketFileWith(t, true, false, nil); got != "legacy" {
+		t.Fatalf("with no status store, read went out with %s, want the legacy entry", got)
+	}
+}
+
+func TestRepoFilesBrokenTypedTokenFallsBackToLegacy(t *testing.T) {
+	st := &tokenStub{Marks: map[bbtokens.Name]bbtokens.Status{
+		bbtokens.Name(config.BitbucketTokenKey("ws")): {State: bbtokens.StateBroken},
+	}}
+	if got := readBitbucketFileWith(t, true, true, st); got != "legacy" {
+		t.Fatalf("read went out with %s, want the legacy entry past a broken typed token", got)
+	}
+}
+
+func TestRepoFilesExhaustedTypedTokenStillReads(t *testing.T) {
+	for _, state := range []bbtokens.State{bbtokens.StateExhausted, bbtokens.StateBackedOff} {
+		st := &tokenStub{Marks: map[bbtokens.Name]bbtokens.Status{
+			bbtokens.Name(config.BitbucketTokenKey("ws")): {State: state, Until: time.Now().Add(time.Hour)},
+		}}
+		if got := readBitbucketFileWith(t, true, true, st); got != "typed" {
+			t.Fatalf("%s: read went out with %s, want the typed token (only broken is honoured)", state, got)
+		}
+	}
+}
+
+// queryRecorder keeps the last query the route asked its reader.
+type queryRecorder struct {
+	RepoFileReader
+	got *RepoFileQuery
+}
+
+func (r queryRecorder) Read(ctx context.Context, q RepoFileQuery) ([]byte, error) {
+	*r.got = q
+	return r.RepoFileReader.Read(ctx, q)
+}
+
+// TestRepoFilesQueryCarriesTheProxysStatusStore holds the route to handing the
+// reader the store the git proxy reads its marks from, so a broken mark the
+// proxy wrote is the one the file read honours.
+func TestRepoFilesQueryCarriesTheProxysStatusStore(t *testing.T) {
+	srv := httptest.NewServer(&fileHost{status: http.StatusOK, ctype: "text/plain", body: "workflows: {}\n"})
+	defer srv.Close()
+	store := &tokenStub{}
+	var got RepoFileQuery
+	extra := bitbucketRepoFiles(t, srv)
+	f := newWorkflowSvc(t, func(s *svc, cfg *Config) {
+		extra(s, cfg)
+		cfg.Selector = store
+		cfg.RepoFiles = queryRecorder{RepoFileReader: cfg.RepoFiles, got: &got}
+	})
+	f.fetch(t, testWorkflowEnv)
+	if got.Status != bbtokens.StatusStore(store) {
+		t.Fatalf("the reader was asked with status store %T, want the proxy's own", got.Status)
 	}
 }

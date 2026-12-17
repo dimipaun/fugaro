@@ -949,6 +949,16 @@ func (e *cloudEnv) localRepoProvider(repo string) string {
 	return ""
 }
 
+// providerFix is what supplies the provider of a repository that has none:
+// an entry, when the config has none for it, and the entry's provider when it
+// has one with no provider.
+func (e *cloudEnv) providerFix(repo string) string {
+	if _, ok := e.localRepo(repo); !ok {
+		return "it is not in the local config, add it with fugaro project repos add"
+	}
+	return "set provider in its repos entry of the local config"
+}
+
 // repoSlug is repo's storage slug. Its git provider kind comes from the
 // local config's entry for repo and from the checkout's fugaro.yaml (only
 // when the checkout's origin is repo; see checkoutOf). Either may be
@@ -968,7 +978,7 @@ func (e *cloudEnv) repoSlug(repo string, checkout func() *config.Config) (string
 		provider = fromCheckout
 	}
 	if provider == "" {
-		return "", userErr("cannot tell the git provider of %s: set provider in its repos entry of the local config, or run from its checkout", repo)
+		return "", userErr("cannot tell the git provider of %s: %s, or run from its checkout", repo, e.providerFix(repo))
 	}
 	slug, err := task.Slug(provider, repo)
 	if err != nil {

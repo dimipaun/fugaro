@@ -583,7 +583,9 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// the enable task, so the block is the one signal that an operator intends
 	// this backend, and Task 10 is what turns these into the enable's gate.
 	o.Checks = append(o.Checks, doctorBatchChecks(ctx, lc, crmSvc)...)
-	o.Checks = append(o.Checks, doctorPolicyChecks(ctx, lc, doctorRoutingLayerOf(ctx, rf))...)
+	// A retired profile allow_repos is read off the file: the struct drops it.
+	localSrc, _ := os.ReadFile(sel.Path)
+	o.Checks = append(o.Checks, doctorPolicyChecks(ctx, lc, retiredProfileAllowRepos(localSrc), doctorRoutingLayerOf(ctx, rf))...)
 	// The breaker question nobody has answered (the same read `orchestrator
 	// state` makes): the pause that holds the resume pass and every launch, and
 	// which prints nothing anywhere else. It reads the project's own state node
@@ -2272,7 +2274,7 @@ func policyNewerThanBinaryCheck(ve *projectpolicy.VersionError, shared string) d
 // resolved, for the routing checks at the end (doctorRoutingChecks): the
 // routes a run resolves the switch over carry them, and doctorRun resolves the
 // checkout before this, so they travel in rather than being read here.
-func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, layer doctorRoutingLayer) []doctorCheck {
+func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, retired []string, layer doctorRoutingLayer) []doctorCheck {
 	shared := projectpolicy.PathShared()
 	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
 		// The state of every installation that has not run update --firebase-project:
@@ -2423,7 +2425,7 @@ func doctorPolicyChecks(ctx context.Context, lc *localcfg.Config, layer doctorRo
 			Problem: fmt.Sprintf("the policy published at %s admits no repository: every run's repository is refused before it mints a git token", shared),
 			Fix:     "fugaro project repos add owner/name enrolls one ('fugaro project repos add github/acme/app')"})
 	}
-	if c := doctorAllowListUncovered(lc, p); c != nil {
+	if c := doctorAllowListUncovered(lc, retired, p); c != nil {
 		checks = append(checks, *c)
 	}
 	// The mobile block's own line (P6 of docs/mobile-identity-pairing, D2796):
@@ -2990,22 +2992,18 @@ func doctorCanonicalRepos(lc *localcfg.Config) []string {
 // The names come from the machine's own `repos:` map, the one `update`
 // fills, converted with Canonical exactly as the publish seed converts them
 // (project_cmd.go's seedAllowRepos), so the two cannot spell a repository
-// differently. A repository with no provider recorded is skipped rather than
+// differently. A retired profiles.<p>.allow_repos entry (retired) counts too: P5
+// deletes it from the file, and it is what the owner meant to admit. A repository with no provider recorded is skipped rather than
 // guessed: the checkout's fugaro.yaml decides it, and doctor does not read a
 // repository's file to answer a question about the project's policy.
-func doctorAllowListUncovered(lc *localcfg.Config, p *projectpolicy.Policy) *doctorCheck {
-	var refused []string
-	for _, c := range doctorCanonicalRepos(lc) {
-		if !projectpolicy.AdmitRepo(p.AllowRepos, c) {
-			refused = append(refused, c)
-		}
-	}
+func doctorAllowListUncovered(lc *localcfg.Config, retired []string, p *projectpolicy.Policy) *doctorCheck {
+	refused := policyRefusedRepos(lc, retired, p.AllowRepos)
 	if len(refused) == 0 {
 		return nil
 	}
 	return &doctorCheck{ID: "allow-list-uncovered", Severity: "warning",
 		Problem: fmt.Sprintf("the policy published at %s does not admit %s, which this machine's config names (allow_repos is %q): a run of one of those repositories is refused before it mints a git token", projectpolicy.PathShared(), oneLine(strings.Join(refused, ", ")), p.AllowRepos),
-		Fix:     fmt.Sprintf("fugaro project repos add %s enrolls it; 'fugaro project policy show' prints the allow-list as it stands", refused[0])}
+		Fix:     fmt.Sprintf("%s enrolls it; 'fugaro project policy show' prints the allow-list as it stands", enrolCommand(refused[0], lc.Name))}
 }
 
 // doctorPolicyVsJobs is 12a item 6's trap: a policy is published, and the

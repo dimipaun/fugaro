@@ -81,6 +81,8 @@ var (
 		"CLAUDE_CONFIG_DIR", "CLAUDE_ENV_FILE",
 		// The image build step's own variables (images/derived/cloudbuild.yaml).
 		"IMAGE", "SECRET_ENVS", "WORKFLOW", "REPO_URL", "BASE_BRANCH",
+		// Every stage sees FUGARO=true (the FUGARO_ family is a prefix above).
+		"FUGARO",
 	}
 )
 

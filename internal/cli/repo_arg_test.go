@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -278,5 +280,59 @@ func TestRepoArgQuotesThePathItNames(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "no-such-") {
 		t.Errorf("the refusal does not name the path at all: %v", err)
+	}
+}
+
+func repoArgProjectConfig(t *testing.T, repo string) cloudOptions {
+	t.Helper()
+	path := filepath.Join(isolateProjects(t, t.TempDir()))
+	writeRepoArgConfig(t, path, "aurora", repo)
+	t.Setenv("FUGARO_CONFIG", path)
+	return cloudOptions{}
+}
+
+// TestRepoArgStripsAProviderPrefix: github/acme/app names acme/app when the
+// config lists it on github, and a nested group path is not a prefixed name.
+func TestRepoArgStripsAProviderPrefix(t *testing.T) {
+	testutil.IsolateGit(t)
+	o := repoArgProjectConfig(t, "acme/app")
+	got, err := repoArg(context.Background(), o, "github/acme/app")
+	if err != nil || got != "acme/app" {
+		t.Fatalf("repoArg(github/acme/app) = %q, %v; want acme/app", got, err)
+	}
+	for _, v := range []string{"group/sub/app", "github/acme"} {
+		if got, err := repoArg(context.Background(), o, v); err != nil || got != v {
+			t.Fatalf("%s changed: %q, %v", v, got, err)
+		}
+	}
+	if _, err := repoArg(context.Background(), o, "github/acme/other"); err == nil || !strings.Contains(err.Error(), "fugaro project repos add") {
+		t.Fatalf("a prefixed name with no entry: %v", err)
+	}
+}
+
+// TestRepoArgRefusesAPrefixTheEntryContradicts: the entry is on github, the
+// prefix says bitbucket.
+func TestRepoArgRefusesAPrefixTheEntryContradicts(t *testing.T) {
+	testutil.IsolateGit(t)
+	o := repoArgProjectConfig(t, "acme/app")
+	_, err := repoArg(context.Background(), o, "bitbucket/acme/app")
+	if err == nil || !strings.Contains(err.Error(), "bitbucket") || !strings.Contains(err.Error(), "github") {
+		t.Fatalf("want a refusal naming both providers, got %v", err)
+	}
+}
+
+// TestRepoSlugNamesAMissingEntry: no entry and an entry with no provider are
+// told apart.
+func TestRepoSlugNamesAMissingEntry(t *testing.T) {
+	lc := &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/bare": {}}}
+	env := &cloudEnv{lc: lc}
+	none := func() *config.Config { return nil }
+	_, err := env.repoSlug("acme/app", none)
+	if err == nil || !strings.Contains(err.Error(), "fugaro project repos add") {
+		t.Errorf("no entry: %v", err)
+	}
+	_, err = env.repoSlug("acme/bare", none)
+	if err == nil || !strings.Contains(err.Error(), "set provider in its repos entry") {
+		t.Errorf("entry with no provider: %v", err)
 	}
 }
