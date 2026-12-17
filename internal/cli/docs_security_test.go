@@ -1032,14 +1032,13 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 		"so **coverage never widens what a run may reach** (D2354)",
 		"A repository no usable token covers is refused **naming the repository** (`token_not_covered`), never served by a wider token that does not admit it.",
 		// A failing token is marked, and the mark is a limit of this release:
-		// the state store is the operator's to clear, no command here clears
-		// it, and the mark is a node of its own so no reader takes a token for
-		// a model account (R4, R12).
+		// no command clears it and keeps the token, and the mark is a node of
+		// its own so no reader takes a token for a model account (R4, R12).
 		"**A token that fails is marked, not trusted, and the node's facts are readable by every run.**",
 		"a 403 or a 404 marks nothing and evicts the cached project match",
 		"the **legacy** untyped `bitbucket-token` entry is never marked, because an installation holding only it keeps today's behaviour with no step (R3)",
 		"the mark lives under the token's own subtree of the credential state store (`creds/tokens/<name>`)",
-		"**No Fugaro command clears a Bitbucket token's mark in this release**",
+		"**`fugaro creds rm bitbucket-token--<name>` clears a Bitbucket token's mark only by removing the token**",
 		// What the published node says, who may read it, and whom it is
 		// trusted to (F21, R5, R12), including the skew the new top-level key
 		// brings to a CLI of the release behind.
@@ -1358,6 +1357,25 @@ func TestDocsSecurityNamesTheConfigMirrorAct(t *testing.T) {
 			if !strings.Contains(s, want) {
 				t.Errorf("%s: missing %q", rel, want)
 			}
+		}
+	}
+}
+
+// `fugaro creds rm` writes the bundle too, so the documents that name the
+// bundle's writers name it, and none still says no command clears a mark.
+func TestDocsSecurityNamesCredsRm(t *testing.T) {
+	for _, c := range []struct{ doc, want string }{
+		{"SECURITY.md", "The bundle is written by `fugaro creds set` and `fugaro creds rm`, listed by `fugaro creds ls`, and never printed by any of them."},
+		{"SECURITY.md", "`fugaro creds rm bitbucket-token--<name>` clears a Bitbucket token's mark only by removing the token"},
+		{"docs/credentials-service/runbook.md", "`fugaro creds rm bitbucket-token--<name>` removes the token with its mark"},
+	} {
+		if !strings.Contains(flattenDoc(readDoc(t, c.doc)), c.want) {
+			t.Errorf("%s does not say %q", c.doc, c.want)
+		}
+	}
+	for _, doc := range []string{"SECURITY.md", "docs/credentials-service/runbook.md"} {
+		if s := flattenDoc(readDoc(t, doc)); strings.Contains(strings.ToLower(s), "no fugaro command clears a bitbucket token's mark") {
+			t.Errorf("%s still says no command clears a Bitbucket token's mark", doc)
 		}
 	}
 }
