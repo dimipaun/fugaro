@@ -180,8 +180,8 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 	}
 	// The anchor write refuses an agent's session (reposAnchorGate), so an
 	// enrolment that needs it is refused here, before any write (D4384).
-	if m := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); m != "" && plan.anchor != nil {
-		return userErr("%s must be added to fugaro.yaml at your own terminal; nothing was enrolled: %s", plan.anchor.line(), initflow.AgentRefusal(m))
+	if agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())) != "" && plan.anchor != nil {
+		return userErr("%s must be added to fugaro.yaml at your own terminal, not by an agent; nothing was enrolled", plan.anchor.line())
 	}
 	// A job on an image no build has produced is refused by Cloud Run only
 	// after the converge; say the real cause first. An unreadable record is

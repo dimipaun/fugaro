@@ -1074,6 +1074,14 @@ func TestReposAddAgentNeedingTheAnchorIsRefusedBeforeAnyWrite(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "gcp_project: proj-1234") || !strings.Contains(err.Error(), "nothing was enrolled") {
 		t.Fatalf("err = %v, want the refusal naming the anchor line\n%s", err, out)
 	}
+	if n := len([]rune(err.Error())); n > 140 {
+		t.Errorf("the refusal is %d characters, over 140: %v", n, err)
+	}
+	// A GCP project ID is at most 30 characters: the longest anchor line.
+	long := strings.Replace(err.Error(), "proj-1234", strings.Repeat("p", 30), 1)
+	if n := len([]rune(long)); n > 140 {
+		t.Errorf("with a 30-character project ID the refusal is %d characters, over 140: %s", n, long)
+	}
 	if got := readFileString(t, r.cfg); got != beforeCfg {
 		t.Errorf("the refused run wrote the local config:\n%s", got)
 	}
