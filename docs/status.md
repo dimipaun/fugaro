@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-16 (US Eastern), read from `main` at `92681eb54b`.
+As of 2026-12-16 (US Eastern), read from `main` at `c24fad0baa`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -119,22 +119,22 @@ As of 2026-12-16 (US Eastern), read from `main` at `92681eb54b`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| catalog-downloads-mirror | 8/11 | T5 next, then T6 and T10 by plan edges; a catalog entry's pinned downloads are copied once to `mirror/<alg>/<hex>` and reach the Dockerfile as the local image `fugaro-downloads`; decisions D4070–D4077; all 11 approved by the owner 2026-12-12; docs/catalog-downloads-mirror |
 | credsrv-on-exhausted | 10/12 | plan merged (#5090); T3a, T3b and T3c merged (#5160, #5162, #5163); I1 not launched; D3850 to D3853 answered 2026-12-09; T6 (slice 2, `continue:<token>`) is deferred to 0.39.0 and waits on owner Check 1040 and open items O1, O2; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
+| repos-add-bulk | 3/4 | T4 (`repos add` takes several names and patterns) in review; D4370–D4375 answered; all 4 approved by the owner 2026-12-16; docs/repos-add-bulk |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| catalog-downloads-mirror | 7/11 | T4 (held on owner Check 1170), then T5, T6 and T10 by plan edges; a catalog entry's pinned downloads are copied once to `mirror/<alg>/<hex>` and reach the Dockerfile as the local image `fugaro-downloads`; decisions D4070–D4077; all 11 approved by the owner 2026-12-12; docs/catalog-downloads-mirror |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| repos-add-bulk | plan only: 0/4 merged; no task approved; D4370–D4375 answered; owner Check 1340 after release; docs/repos-add-bulk |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
