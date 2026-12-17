@@ -1,5 +1,7 @@
 # The shared-job contract (C1)
 
+> This describes the shapes before the job model. Profiles no longer carry a provider; see [docs/job-model/](../job-model/).
+
 The Go half was `internal/sharedjob` (`Pairing`, `RunIdentity`, `JobChoice` and `BitbucketProfile`). It declared shapes
 nothing imported, and it is deleted: the shapes below are gone, and the code each side wrote is the contract. This document is the prose half, and it is the half the sides are held to: it says what each side
 may rely on, what none of them may, and what changing the contract costs.
@@ -14,8 +16,7 @@ and I1 deleted exactly those two files when it wired the sides.
 The contract rests on the owner's answers of 2026-11-13 ([reconciliation.md](reconciliation.md)): the pairing is the
 verified run identity paired against the profile's repositories, and a shared Bitbucket job holds no token at all
 (D2302); a baked workflow runs on a shared job like any other, so the checkout mode no longer chooses the job model
-(D2304); and a project that mixes providers gets one default profile per provider, `standard` for the first and
-`standard-<provider>` for another (D2310, R8).
+(D2304); and a project's default profile is `standard`, whatever the forge (job-model P4; D2310's per-provider defaults are gone).
 
 ## The shapes
 
@@ -91,7 +92,7 @@ name for name, because the launcher computes the job's name from the choice and 
 against the same computation. The name each computes is `gcp.ProjectJobName(name, provider, account)` — the chosen
 profile's own `Name` and `Provider` and an entry of its `Accounts` — so the account axis is read off the projection and
 neither side keeps a list of accounts, or a rule for spelling one, of its own. A workflow that names no profile
-resolves to the default profile of its repository's provider (D2310, R8); a choice of no profile means the launch keeps
+runs on `standard` (job-model P4); a choice of no profile means the launch keeps
 its per-repository job, which is the only job there is on an installation that publishes no profiles, and the checkout
 mode (`clone` or `baked`) no longer decides between them (D2304).
 

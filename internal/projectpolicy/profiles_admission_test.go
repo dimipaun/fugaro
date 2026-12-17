@@ -36,8 +36,8 @@ func TestAdmitsIgnoresProfileAllowRepos(t *testing.T) {
 	}
 }
 
-func TestAdmitsStillGatesProviderAndProjectList(t *testing.T) {
-	p := admissionPolicy(t, `{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["github/acme/one"]}`)
+func TestAdmitsStillGatesTheProjectList(t *testing.T) {
+	p := admissionPolicy(t, `{"cpu":2,"memory":"4Gi"}`)
 	for _, repo := range []string{"bitbucket/acme/one", "github/other/one"} {
 		if ok, err := p.Admits("backends", repo); err != nil || ok {
 			t.Errorf("Admits(%s) = %v, %v; want a refusal", repo, ok, err)
