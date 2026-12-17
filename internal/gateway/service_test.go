@@ -972,12 +972,10 @@ func TestServiceRefusalIsNeverRelayed(t *testing.T) {
 // never relayed (D143), so for the service's request refusal the halt's detail
 // is the only place an operator can learn what happened. It is pinned here, and
 // not only read back from refusalDetail: it names the refusal type and it points
-// at the project's published budget.allowed_models -- the allow-list a project
-// that publishes none is refused for, and the first thing to look at for the
-// check's other rules too. The service's own sentence is not echoed into it
+// at the project's published budget.allowed_models, the likeliest cause. The service's own sentence is not echoed into it
 // either, so a detail built from the answer instead of from the type is red.
 func TestServiceRequestRefusedDetailNamesTheWayOut(t *testing.T) {
-	const serviceSaid = "the project publishes no budget.allowed_models; add the allow-list to the project layer"
+	const serviceSaid = "model claude-opus-5-5 is not pinned for the project's model allow-list"
 	h, _ := newServiceStub(t, func(*http.Request, []byte) anthropicfake.Reply {
 		return anthropicfake.Reply{Status: http.StatusBadRequest,
 			Body:   `{"error":"request_refused","message":"` + serviceSaid + `"}`,

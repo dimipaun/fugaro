@@ -476,6 +476,8 @@ The downgrade is not only something an older binary may do of its own accord —
 **Depends on.** C1.2, C1.8, C1.9, C1.10. **Reviewer.** opus + **MANDATORY** independent review.
 **Commit.** `credsvc: one bundle secret with a strict schema, the stop flag, and forwarding with the selected credential, switch before the first byte, exhausted and broken marks, wait-or-switch (Q6)`
 
+Superseded by the owner's ruling of 2026-12-17: an absent list applies no model rule.
+
 ### Task C1.12: The probe — SECURITY-SENSITIVE (TIER A parts marked)
 
 **Files.** `internal/credsvc/probe.go` (**new**), tests.
@@ -571,6 +573,8 @@ The downgrade is not only something an older binary may do of its own accord —
 **Verification.** `GOFLAGS=-p=2 go test ./internal/runner/... ./internal/agent/... ./internal/cli -run 'Cascade|Routing|Gateway|Account' -count=1`.
 **Depends on.** C1.1, C1.2, C1.15, C1.17. **Reviewer.** opus + **MANDATORY** independent review.
 **Commit.** `runner: wire agent.auth cascade — the service upstream, the policy switch (O2), the record`
+
+Superseded by the owner's ruling of 2026-12-17: an absent list applies no model rule.
 
 ### Task C1.20: The mounts and the owner-run init stage — SECURITY-SENSITIVE
 

@@ -281,8 +281,7 @@ func (s *svc) callAs(t *testing.T, repo, path, body string, mutate ...func(*http
 // and the foreign field — are forwarded instead, which is the escape D3003 is
 // about; drop the models-list claim check and the "a model the named provider
 // does not serve" case forwards another provider's model with this provider's
-// key; drop requestNoAllowListRefusal and a project that publishes no allow-list
-// is forwarded under no ceiling; read the provider's name off the request's body
+// key; read the provider's name off the request's body
 // or a header readCall keeps, and the header cases stop being refused.
 func TestAHandBuiltCallOutsideThePolicyIsRefused(t *testing.T) {
 	s, auditLog := routedSvcWithAudit(t)
@@ -428,23 +427,24 @@ func TestAHandBuiltCallOutsideThePolicyIsRefused(t *testing.T) {
 		}
 	})
 
-	// A project that publishes no model allow-list refuses every provider call:
-	// this service has no ceiling to hold the call to and will not forward under
-	// none (the owner's ruling of 2026-10-22, requestNoAllowListRefusal).
-	t.Run("a model under a project that publishes no allow-list", func(t *testing.T) {
+	// A project that publishes no model allow-list applies no model rule (the
+	// owner's ruling of 2026-12-17): a model the named provider claims is
+	// forwarded, and one it does not claim is still refused.
+	t.Run("a project that publishes no allow-list", func(t *testing.T) {
 		s := newSvcWith(t, func(s *svc, _ *Config) {
 			s.policy.shared = decodeTestPolicy(t, routedPolicyDoc(t, `{"mode": "enforce", "per_run_usd": 5}`))
 			s.src.docs = [][]byte{routedBundleDoc(t)}
 		})
 		resp, body := s.callPath(t, ProviderRoutePath, routedCallBody(routedOtherModel), routedName(routedOther))
-		if resp.StatusCode != StatusRequestRefused {
-			t.Fatalf("the call is answered %d, want %d: %s", resp.StatusCode, StatusRequestRefused, body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the call is answered %d, want %d: %s", resp.StatusCode, http.StatusOK, body)
 		}
+		resp, body = s.callPath(t, ProviderRoutePath, routedCallBody(routedModel), routedName(routedOther))
 		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorProviderNotAllowed {
-			t.Errorf("the refusal is %q, want %q: a project that publishes no allow-list refuses the call rather than forwarding under none", e.Error, ErrorProviderNotAllowed)
+			t.Errorf("the refusal is %q, want %q: the provider's own models list still binds", e.Error, ErrorProviderNotAllowed)
 		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the provider saw %d requests, want none", n)
+		if n := s.up.Count(); n != 1 {
+			t.Errorf("the provider saw %d requests, want 1", n)
 		}
 	})
 }

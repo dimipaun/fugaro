@@ -196,9 +196,8 @@ func newDeleteKeysRig(t *testing.T, doc []byte, grants []string) *retireRig {
 	// carries is the service the installation has, the record on the
 	// repository's entry is what this repository's runs were served from
 	// (the switch reads the two together), and the published
-	// node is the allow-list R12's third condition reads (F32) -- without it the
-	// record's writer answers "the project publishes no allowed models" and
-	// holds the mounts, however ready the bundle is.
+	// node is the policy R12's third condition reads -- without it the
+	// record's writer answers that the policy could not be read.
 	db := buildBudgetForRig(t, r.initRig)
 	db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	db.Set(projectpolicy.PathShared(), currentPolicyNodeServing())

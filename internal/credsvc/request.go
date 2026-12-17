@@ -44,39 +44,6 @@ import (
 // project's model allow-list".
 const requestPinWhere = "the project's model allow-list"
 
-// requestNoAllowList is the refusal a project that publishes no model
-// allow-list gets (the owner's ruling of 2026-10-22): this service has no model
-// rule to pin the call to, and it will not forward under none, so it refuses —
-// fail closed — and says the one thing the caller can act on, which is where
-// the allow-list belongs. The project layer is the only layer that publishes
-// it (docs/project-layer.md: `budget.allowed_models` is policy, and the
-// repository may only tighten it), so naming it is naming the way out.
-//
-// It is a sentence and not a value: nothing of the request and no credential
-// value is in it.
-const requestNoAllowList = "the project publishes no budget.allowed_models; add the allow-list to the project layer"
-
-// requestNoAllowListRefusal is the model rule this service applies when the
-// project's published policy carries none: the refusal above, and "" when the
-// policy does publish a list.
-//
-// It is the service's own rule and not the gateway's: the gateway's check takes
-// an empty pin as "no model rule" (gateway.RequestPin) and that reading is
-// unchanged, because the gateway's path has the stage's own pins and never the
-// project's. This service has only the project's, so an empty list here is not
-// a caller that pins nothing — it is a ceiling nobody published, which is
-// exactly the call an agent holding the job's own ID token could make past the
-// in-runner gateway.
-//
-// The list is read the one way requestPin reads it, so the refusal and the pin
-// can never disagree about which projects publish a model rule.
-func requestNoAllowListRefusal(p *projectpolicy.Policy) string {
-	if len(requestModels(p)) > 0 {
-		return ""
-	}
-	return requestNoAllowList
-}
-
 // requestRefusal is the gateway's own request check over this call's body:
 // the model pin, the server-tool refusal, the shape refusal, the variant
 // refusal and the max_tokens bounds, as internal/gateway spells them.
@@ -203,17 +170,15 @@ func (s *Server) providerRequestRefusal(shared *projectpolicy.Policy, body []byt
 // here narrows or widens the list — a rule invented here would be a second
 // allow-list, which is the thing this file exists to avoid.
 //
-// It is only ever built for a policy that publishes a list:
-// requestNoAllowListRefusal refuses the call before this pin is used, so the
-// empty list the gateway reads as "no model rule" is never handed to it from
-// here.
+// A policy that publishes no list gives an empty pin, which the gateway reads
+// as "no model rule": the call is forwarded (the owner's ruling of 2026-12-17,
+// reversing the fail-closed rule of 2026-10-22).
 func requestPin(p *projectpolicy.Policy) gateway.RequestPin {
 	return gateway.RequestPin{Models: requestModels(p), Where: requestPinWhere}
 }
 
 // requestModels is the project's published model allow-list, and nil for a
-// policy that publishes none. It is the one reader of the field, so the pin and
-// the refusal above are about the same list.
+// policy that publishes none. It is the one reader of the field.
 func requestModels(p *projectpolicy.Policy) []string {
 	if p == nil {
 		return nil

@@ -160,9 +160,8 @@ const (
 	// own request check (credsvc.ErrorRequestRefused, C1.11's follow-up): a
 	// model the project's published allow-list does not name, a server tool,
 	// a shape the budget cannot bound, a max_tokens above the model's own
-	// bound — and, since the owner's ruling of 2026-10-22, a project that
-	// publishes no budget.allowed_models at all, which the service refuses
-	// fail-closed rather than pinning no model. A refusal, so the run halts
+	// bound. A project that publishes no budget.allowed_models applies no model
+	// rule (the owner's ruling of 2026-12-17). A refusal, so the run halts
 	// (D143), and the halt's detail names what to look at.
 	ErrorRequestRefused = "request_refused"
 	// ErrorNoCandidateCredentials is a call the service had no credential to
@@ -1605,11 +1604,9 @@ func refusalDetail(typ string) string {
 	case ErrorRequestRefused:
 		// The service's request check refused the call, and its own sentence
 		// is never relayed (D143): this is the sentence the agent and the
-		// run's record get instead. It names the way out first, because the
-		// cause a forwarded call really has is a project that publishes no
-		// budget.allowed_models (the owner's ruling of 2026-10-22) — and it
-		// does not claim that is the only one, because the same type answers
-		// for a server tool, an unbounded shape and a max_tokens bound.
+		// run's record get instead. It names the published allow-list first,
+		// the likeliest cause, and the other rules the same type answers for:
+		// a server tool, an unbounded shape and a max_tokens bound.
 		return "the credentials service refused this request (request_refused: check the project's published budget.allowed_models and this call's model, tools and max_tokens)"
 	case ErrorProviderNotServed:
 		// The provider route's own refusal (C1, KS5), and the operator's two

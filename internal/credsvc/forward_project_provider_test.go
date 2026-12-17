@@ -116,17 +116,21 @@ func assertProviderRefusedBeforeTheBundle(t *testing.T, s *svc, auditLog *logBuf
 	}
 }
 
-// TestTheProjectEntryIsNotReadWithoutAnAllowList: a project that publishes no
-// model allow-list refuses every provider call (requestNoAllowListRefusal), and
-// it does so before the bundle — the project entry a switched-on repository
-// would otherwise be served is never read.
-func TestTheProjectEntryIsNotReadWithoutAnAllowList(t *testing.T) {
-	s, auditLog := projectEntrySvc(t,
+// TestTheProjectEntryServesWithoutAnAllowList: a project that publishes no
+// model allow-list applies no model rule (the owner's ruling of 2026-12-17), so
+// the project entry serves a model the provider claims.
+func TestTheProjectEntryServesWithoutAnAllowList(t *testing.T) {
+	s, _ := projectEntrySvc(t,
 		projectEntryPolicy(`{"mode": "enforce", "per_run_usd": 5}`,
 			projectEntryProvider(routedProvider, `, "allow_data_to": ["`+testRepoPath+`"]`)),
 		projectEntryBundle(t, routedProvider))
 	resp, body := s.callPath(t, ProviderRoutePath, routedCallBody(routedModel), routedName(routedProvider))
-	assertProviderRefusedBeforeTheBundle(t, s, auditLog, resp, body, ErrorProviderNotAllowed)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the call is answered %d, want %d: %s", resp.StatusCode, http.StatusOK, body)
+	}
+	if n := s.up.Count(); n != 1 {
+		t.Errorf("the provider saw %d requests, want 1", n)
+	}
 }
 
 // TestTheProjectEntryIsNotReadForAProviderTheBlockDoesNotName: the published

@@ -410,7 +410,7 @@ func withoutRepoCredentials(raw []byte) (held map[string]bool, stripped []byte) 
 // credentialsProviderEntries is R12's first fact for this repository: whether
 // the bundle holds an entry for every provider credential the repository's
 // config names, whether the deployed service can read that entry kind, and
-// whether the project publishes an allow-list (F32). It is what the owner's
+// whether the project's policy could be read. It is what the owner's
 // own `fugaro update` records, and a run's gateway then sends a routed provider
 // call through the service instead of using the key its job mounts (KS5).
 //
@@ -446,14 +446,10 @@ func withoutRepoCredentials(raw []byte) (held map[string]bool, stripped []byte) 
 //     no image (installationServiceRelease's "not known") — is not "at or
 //     after" it, and the fact stays false: the direction this fails in is the
 //     one that changes nothing, the run keeping the key its job mounts.
-//   - the allow-list (F32): the service pins a routed call to the project's
-//     published budget.allowed_models and refuses a call under none
-//     (credsvc's requestNoAllowListRefusal, fail closed), so a project that
-//     publishes no list is served no routed call at all and the fact would
-//     send the run to a refusal. An unread policy (pol nil) is the same answer
-//     for the same reason, and the two are told apart in the line: a machine
-//     whose config names no database has read no node, while one that has a
-//     database and a nil node had a read fail.
+//   - the policy: an unread policy (pol nil) holds the mounts, and the line
+//     tells apart a machine whose config names no database from one whose
+//     read failed. An absent allow-list is no condition: the service applies
+//     no model rule then (the owner's ruling of 2026-12-17).
 //
 // A repository whose config names no provider is not a hole: the set is empty,
 // every credential of it is held by construction, and the fact then says the
@@ -466,9 +462,6 @@ func credentialsProviderEntries(lc *localcfg.Config, pol *projectpolicy.Policy, 
 			return false, "this installation has no budget database, so the project's allowed models could not be read"
 		}
 		return false, "the project's policy could not be read"
-	}
-	if len(pol.Budget.AllowedModels) == 0 {
-		return false, "the project publishes no allowed models, and a routed call under none is refused"
 	}
 	// The universal's empty case holds, and it is asked BEFORE the deployed
 	// service's release: a repository whose config names no provider credential

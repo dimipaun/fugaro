@@ -1677,10 +1677,8 @@ func providerServedEntry(b *Bundle, slug, name string) (Entry, creds.Credential,
 //   - the project's published policy. It is a policy read and not a credential,
 //     and it is the document one of the two refusals this route has comes from.
 //   - the policy's rules over the provider and the model: the block must NAME
-//     the provider, it must publish a model allow-list at all (a project that
-//     publishes none refuses every provider call — requestNoAllowListRefusal's
-//     rule, F32 — rather than being forwarded under no ceiling), the call must
-//     name a model, and the named provider's own models list must claim it. The
+//     the provider, the call must name a model (a project that publishes no
+//     allow-list applies no model rule: the owner's ruling of 2026-12-17), and the named provider's own models list must claim it. The
 //     last one is the tie the whole route exists for: one provider's key is
 //     never sent to another provider's model, and which models a provider claims
 //     is what its block says (config.PatternMatches, the primitive the gateway's
@@ -1764,10 +1762,6 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 		s.refuseCall(ctx, w, id, purpose, "", "", StatusRequestRefused, ErrorProviderNotAllowed,
 			requestRefused+"the project's published providers block names no provider "+strconv.Quote(name)+
 				", so a call to this route has no provider to be served by")
-		return
-	}
-	if noAllowList := requestNoAllowListRefusal(shared); noAllowList != "" {
-		s.refuseCall(ctx, w, id, purpose, "", "", StatusRequestRefused, ErrorProviderNotAllowed, requestRefused+noAllowList)
 		return
 	}
 	cl, err := readCall(r, callScrubs(ctx, req))
