@@ -568,25 +568,18 @@ func TestPruneFinishedCacheDropsStaleEntries(t *testing.T) {
 	}
 }
 
-// A finished run keeps its job — and the (profile, provider, account) behind
-// it — on every poll after the one that read it.
+// A finished run keeps its job on every poll after the one that read it.
 //
 // A reader follows a run from runs[] into finished[] and must not lose the job
 // it ran on (the contract JSONFinished's own comment states, watch/json.go):
-// watch.MergeFacts stamps a row's job, profile, provider and account from the
-// scan's facts map, which the scan rebuilds from the runs it *read*. The
-// finished cache exists so a later scan does not re-read an object it has
-// already read — and a cache hit rebuilt the row as {IsFinished, Finished} with
-// no Facts, so the scan that first saw a run finish yielded a row with all four
-// fields and every scan afterwards yielded the same row with all four gone, for
+// watch.MergeFacts stamps a row's job from the scan's facts map, which the scan
+// rebuilds from the runs it *read*. The finished cache exists so a later scan
+// does not re-read an object it has already read — and a cache hit rebuilt the row as {IsFinished, Finished} with
+// no Facts, so the scan that first saw a run finish yielded a row with its job
+// and every scan afterwards yielded the same row with the job gone, for
 // the whole 24h finishedLookback (this round's high finding). The row is
 // user-visible while it happens: watch.go treats a change to the facts map as a
 // dirty frame, so the job chip disappears on the next frame and stays gone.
-//
-// The four fields are asserted, not just the job: the job is what the cache
-// loses, and the triple is what the scan resolves from it (projectJobIndex.ref)
-// — the same resolution for a row it read and a row it cached, which this
-// checks holds for both.
 //
 // Mutation (run, restored): cache the entry without its job (the cache hit
 // rebuilding the scanResult with no Facts) — scan 2's finished row is left
@@ -598,9 +591,7 @@ func TestFinishedCacheKeepsTheJob(t *testing.T) {
 	at := time.Now().Add(-time.Minute)
 	id := at.UTC().Format("20060102-150405") + "-aaaa"
 
-	// The published policy the scan resolves a job through: the profile and
-	// provider are the job's own axes, and the account is the one its mount
-	// names — "" here, for a profile that mounts no Claude token.
+	// The published policy the scan resolves a job through.
 	pol := &projectpolicy.Policy{Version: projectpolicy.Version, Profiles: map[string]projectpolicy.Profile{
 		"pmain": {JobProfile: config.JobProfile{}},
 	}}
@@ -612,7 +603,7 @@ func TestFinishedCacheKeepsTheJob(t *testing.T) {
 	sc.slugs = func(context.Context, *cloudEnv) ([]string, error) { return []string{"acme-a"}, nil }
 	sc.index = &projectJobIndex{p: pol}
 
-	stamped := func(scan int, fin []watch.FinishedRun) [4]string {
+	stamped := func(scan int, fin []watch.FinishedRun) string {
 		t.Helper()
 		if len(fin) != 1 {
 			t.Fatalf("scan %d: finished = %+v, want the one finished run", scan, fin)
@@ -622,22 +613,22 @@ func TestFinishedCacheKeepsTheJob(t *testing.T) {
 		v := watch.MergeFinished(watch.View{}, watch.Config{}, fin, time.Now())
 		v = watch.MergeFacts(v, sc.Facts())
 		row := v.Repos[0].Finished[0]
-		return [4]string{row.Job, row.Profile, row.Provider, row.Account}
+		return row.Job
 	}
-	want := [4]string{job, "", "", ""} // a profile job's name carries no provider or account (projectJobIndex.ref)
+	want := job
 	_, fin1, _, err := sc.scan(ctx)
 	if err != nil {
 		t.Fatalf("scan 1: %v", err)
 	}
 	if got := stamped(1, fin1); got != want {
-		t.Fatalf("scan 1: the finished row's (job, profile, provider, account) = %q, want %q: the scan read launch.json and the policy resolves its name", got, want)
+		t.Fatalf("scan 1: the finished row's job = %q, want %q: the scan read launch.json and the policy resolves its name", got, want)
 	}
 	_, fin2, _, err := sc.scan(ctx)
 	if err != nil {
 		t.Fatalf("scan 2: %v", err)
 	}
 	if got := stamped(2, fin2); got != want {
-		t.Fatalf("scan 2: the finished row's (job, profile, provider, account) = %q, want %q: a cached finished row must carry what the read one carried, or every poll after the first drops a finished run's job, profile, provider and account (watch.MergeFacts, the contract JSONFinished states)", got, want)
+		t.Fatalf("scan 2: the finished row's job = %q, want %q: a cached finished row must carry what the read one carried, or every poll after the first drops a finished run's job (watch.MergeFacts, the contract JSONFinished states)", got, want)
 	}
 }
 

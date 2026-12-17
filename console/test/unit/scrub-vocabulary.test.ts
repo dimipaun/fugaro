@@ -519,8 +519,12 @@ describe('the scrub: the keys the live run shapes write', () => {
    * value through would publish it. `waiting_until` is a stamp and must be
    * shifted with the rest of the clock, which is what the `src/shared/schema.ts`
    * comment beside it claims.
+   *
+   * OLDER_TEXT_KEYS left both shapes once no CLI wrote them (2026-12-17), but an
+   * older CLI's recording can still carry them, so the scrub keeps their rules.
    */
-  const NEWER_TEXT_KEYS = ['job', 'profile', 'provider', 'account', 'launched_by', 'credential'] as const
+  const NEWER_TEXT_KEYS = ['job', 'launched_by', 'credential'] as const
+  const OLDER_TEXT_KEYS = ['profile', 'provider', 'account'] as const
   const NEWER_STAMP_KEYS = ['waiting_until'] as const
   const SHIFT = 30 * 60 * 1000
   const WAITING = '2026-03-01T13:00:00Z'
@@ -581,13 +585,13 @@ describe('the scrub: the keys the live run shapes write', () => {
   it('scrubs a run carrying every key of JSONRun, rather than refusing one as unknown', () => {
     const doc = raw()
     const row = at(doc, 'runs', 0)
-    fill(row, RUN_KEYS)
+    fill(row, [...RUN_KEYS, ...OLDER_TEXT_KEYS])
     const out = at(scrubDocument(doc, SHIFT), 'runs', 0)
     // every key the shape writes comes out the other side: a rule the scrub has
     // not got is a key it refuses, and one it has but the shape does not is a
     // key this assertion would see as extra
-    expect(Object.keys(out).sort()).toEqual([...RUN_KEYS].sort())
-    for (const key of NEWER_TEXT_KEYS) expect(out[key], key).not.toBe(row[key])
+    expect(Object.keys(out).sort()).toEqual([...RUN_KEYS, ...OLDER_TEXT_KEYS].sort())
+    for (const key of [...NEWER_TEXT_KEYS, ...OLDER_TEXT_KEYS]) expect(out[key], key).not.toBe(row[key])
     expect(out['waiting_until']).toBe('2026-03-01T13:30:00Z')
   })
 
@@ -600,9 +604,9 @@ describe('the scrub: the keys the live run shapes write', () => {
     const finished: Record<string, unknown> = {}
     for (const key of FINISHED_KEYS) if (key in run) finished[key] = run[key]
     doc['finished'] = [finished]
-    fill(finished, FINISHED_KEYS)
+    fill(finished, [...FINISHED_KEYS, ...OLDER_TEXT_KEYS])
     const out = at(scrubDocument(doc, SHIFT), 'finished', 0)
-    expect(Object.keys(out).sort()).toEqual([...FINISHED_KEYS].sort())
+    expect(Object.keys(out).sort()).toEqual([...FINISHED_KEYS, ...OLDER_TEXT_KEYS].sort())
     for (const key of ['job', 'profile', 'provider', 'account', 'launched_by', 'resumed_by']) {
       expect(out[key], key).not.toBe(finished[key])
     }
