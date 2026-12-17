@@ -323,9 +323,9 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 	// it reaches no run, and the run above keeps its record, its ledger and its
 	// counters (laterWrites below) while the file the next run of this machine
 	// reads carries the profile the policy this same run published names.
-	if pr := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; pr.Provider != "github" {
-		t.Errorf("the update wrote profiles.%s = %+v while a run was in flight, want the default profile of the project's github repositories",
-			projectpolicy.DefaultProfileName, pr)
+	if _, ok := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; !ok {
+		t.Errorf("the update wrote no profiles.%s while a run was in flight, want the project's default profile",
+			projectpolicy.DefaultProfileName)
 	}
 
 	// TN1's stop over the same two runs (T3), and the reason it is placed here:

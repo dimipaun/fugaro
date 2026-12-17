@@ -55,8 +55,7 @@ func newProjectReposSetCmd() *cobra.Command {
 machine's project config:
 
     fugaro project repos set acme/app --workflows web,docs
-    fugaro project repos set --job-profile gpu --provider github --cpu 4 \
-        --memory 8Gi
+    fugaro project repos set --job-profile gpu --cpu 4 --memory 8Gi
 
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
@@ -66,13 +65,11 @@ list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
 A job profile is what a Cloud Run job is deployed as, addressed by name
-(D1163): the keys are provider, cpu and memory, and the flags below write them. The block is
-created when the config does not hold one under that name, and a NEW profile
-must name its own --provider: a profile with no provider is one no job of it can
-be deployed, and fugaro project policy publish refuses such a policy.
+(D1163): the keys are cpu and memory, and the flags below write them. A profile
+serves every forge. The block is created when the config does not hold one
+under that name, and a NEW profile names both --cpu and --memory.
 
-What a profile's values owe — a known provider and a cpu/memory shape Cloud
-Run serves — is the policy's own rule
+What a profile's values owe — a cpu/memory shape Cloud Run serves — is the policy's own rule
 (projectpolicy.validProfiles), applied by fugaro project policy publish and read
 back by every run; this command writes the file and refuses only what the file
 itself would not read.
@@ -100,7 +97,6 @@ managed project by that project's gate.`,
 	f := cmd.Flags()
 	settingsAimFlags(cmd, &o.project, &o.config)
 	f.StringVar(&o.jobProfile, "job-profile", "", "the job profile to write, by name; with it, the members below write the block's keys")
-	f.StringVar(&o.provider, "provider", "", "profiles.NAME.provider: the git provider the profile's job holds a credential for (required for a new profile)")
 	f.IntVar(&o.cpu, "cpu", 0, "profiles.NAME.cpu: the Cloud Run cpu count the job is deployed with")
 	f.StringVar(&o.memory, "memory", "", "profiles.NAME.memory: the Cloud Run memory the job is deployed with, e.g. 4Gi")
 	f.StringSliceVar(&o.workflows, "workflows", nil, "repos.REPO.workflows: which of the repository's own workflows this project runs, comma-separated; the selection is written whole")
@@ -122,7 +118,6 @@ type projectReposSetOptions struct {
 	// the block's keys, and without it the one argument is a repository whose
 	// workflows --workflows replaces.
 	jobProfile string
-	provider   string
 	cpu        int
 	memory     string
 	workflows  []string
@@ -151,15 +146,15 @@ func runProjectReposSet(cmd *cobra.Command, args []string, o projectReposSetOpti
 	target := settingsTarget{layer: settingsLayerLocal, kind: settingsDocLocal, path: sel.Path, project: lc.Name}
 	if o.jobProfile == "" {
 		if len(args) != 1 {
-			return userErr("fugaro project repos set writes one of two shapes: a repository's workflow selection (`fugaro project repos set owner/name --workflows web,docs`) or a job profile (`fugaro project repos set --job-profile NAME --provider github`)")
+			return userErr("fugaro project repos set writes one of two shapes: a repository's workflow selection (`fugaro project repos set owner/name --workflows web,docs`) or a job profile (`fugaro project repos set --job-profile NAME --cpu 2 --memory 4Gi`)")
 		}
 		return runProjectReposSetWorkflows(cmd, args[0], o, sel, lc, target)
 	}
 	if len(args) > 0 {
-		return userErr("--job-profile addresses a job profile by name, so it takes no repository argument: `fugaro project repos set %s --workflows web` writes that repository's selection and `fugaro project repos set --job-profile NAME --provider github` writes a profile", quoteWord(args[0]))
+		return userErr("--job-profile addresses a job profile by name, so it takes no repository argument: `fugaro project repos set %s --workflows web` writes that repository's selection and `fugaro project repos set --job-profile NAME --cpu 2 --memory 4Gi` writes a profile", quoteWord(args[0]))
 	}
 	if len(o.workflows) > 0 {
-		return userErr("--workflows is a repository's selection; a job profile takes --provider, --cpu and --memory")
+		return userErr("--workflows is a repository's selection; a job profile takes --cpu and --memory")
 	}
 	return runProjectReposSetProfile(cmd, o, sel, lc, target)
 }
@@ -177,18 +172,12 @@ func runProjectReposSetProfile(cmd *cobra.Command, o projectReposSetOptions, sel
 		return err
 	}
 	if len(members) == 0 {
-		return userErr("--job-profile %s: name at least one of --provider, --cpu and --memory", pluginwire.Printable(name))
+		return userErr("--job-profile %s: name --cpu, --memory or both", pluginwire.Printable(name))
 	}
-	// A name the config does not define is a profile this write CREATES, and a
-	// profile is whole only with its provider: the key is required by the
-	// policy's own rules (projectpolicy.validProfiles), so a create that leaves
-	// it out writes a block whose every publish is refused and whose every run
-	// is one no job exists for. The refusal names the profiles the file holds,
-	// as the accounts family's --profile does for the same block. It asks the
-	// value and not the flag: --provider "" is a create with no provider, and
-	// the empty value is refused above, before this.
-	if _, defined := lc.Profiles[name]; !defined && strings.TrimSpace(o.provider) == "" {
-		return userErr("profiles.%s is not a profile this project defines (it defines %s): a new profile is created with the keys that make it whole, --provider first — a profile with no provider is one no job of it can be deployed, and `fugaro project policy publish` refuses it",
+	// A create that leaves cpu or memory out writes a block every publish
+	// refuses (projectpolicy.validProfiles), so a new profile names both.
+	if _, defined := lc.Profiles[name]; !defined && (!cmd.Flags().Changed("cpu") || !cmd.Flags().Changed("memory")) {
+		return userErr("profiles.%s is new: name both --cpu and --memory (this project defines %s)",
 			pluginwire.Printable(name), projectReposProfileNames(lc))
 	}
 	target.keyPath = []string{"profiles", name}
@@ -307,9 +296,6 @@ func projectReposProfileMembers(cmd *cobra.Command, o projectReposSetOptions) ([
 		out = append(out, projectReposMember{field: field, path: field, value: value})
 		return nil
 	}
-	if err := add("provider", "provider", o.provider); err != nil {
-		return nil, err
-	}
 	if f.Changed("cpu") {
 		out = append(out, projectReposMember{field: "cpu", path: "cpu", value: strconv.Itoa(o.cpu)})
 	}
@@ -319,17 +305,11 @@ func projectReposProfileMembers(cmd *cobra.Command, o projectReposSetOptions) ([
 	return out, nil
 }
 
-// projectReposEmptyScalar is the refusal an empty scalar flag gets, in that
-// key's own words: what the flag would write is the empty string, which the file
-// then holds and every run reads — and for the provider it is the profile the
-// new-profile guard exists to keep out.
+// projectReposEmptyScalar is the refusal an empty memory flag gets: the empty
+// string is a value the file then holds and every run reads, not the key's
+// absence.
 func projectReposEmptyScalar(field, flag string) error {
-	switch field {
-	case "provider":
-		return userErr("--%s was given no value, and a profile's provider is what its job's credential is for: an empty one is a value the file then holds, and `fugaro project policy publish` refuses such a profile. Name the provider, or leave --%s off to keep what the file holds", flag, flag)
-	default:
-		return userErr("--%s was given no value, and the memory is what the profile's job is deployed with: an empty one is a value the file then holds and every run reads, not the key's absence. Name the memory (e.g. 4Gi), or leave --%s off to keep what the file holds", flag, flag)
-	}
+	return userErr("--%s was given no value: name the memory (e.g. 4Gi), or leave --%s off to keep what the file holds", flag, flag)
 }
 
 // projectReposSetMembers applies one profile's keys to the document: the

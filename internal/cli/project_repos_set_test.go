@@ -19,7 +19,7 @@ import (
 //   - a job profile's block, addressed by name (D1163), which is the seven keys
 //     the registry spells job_profiles.* and this file spells profiles.*
 //     (TestProjectReposSetWritesAJobProfileBlock), and the refusal of a name
-//     that is neither defined nor given the provider a new profile owes
+//     that is neither defined nor given the cpu and memory a new profile owes
 //     (TestProjectReposSetRefusesAnUnknownProfile);
 //   - a repository's workflow selection, written whole rather than one item at
 //     a time (TestProjectReposSetWritesAWorkflowSelection), which is the shape
@@ -36,8 +36,7 @@ import (
 //
 // Every fixture is a file localcfg.Parse accepts, because the write path holds
 // the edited bytes against that loader before writing them (settingsReparse).
-// What a profile's VALUES owe — a known provider, a Cloud Run cpu/memory shape,
-// a duration timeout_class — is projectpolicy.validProfiles' at the next
+// What a profile's VALUES owe — a Cloud Run cpu/memory shape — is projectpolicy.validProfiles' at the next
 // `fugaro project policy publish`, which is stated in the command's own help.
 
 // projectReposLocalConfig is the local config these tests write into: one job
@@ -91,7 +90,7 @@ func TestProjectReposSetWritesAJobProfileBlock(t *testing.T) {
 	path := os.Getenv("FUGARO_CONFIG")
 
 	out, _, err := execute(t, "project", "repos", "set", "--job-profile", "gpu",
-		"--provider", "github", "--cpu", "4", "--memory", "8Gi",
+		"--cpu", "4", "--memory", "8Gi",
 		"--no-apply")
 	if err != nil {
 		t.Fatalf("project repos set --job-profile: %v\n%s", err, out)
@@ -116,7 +115,7 @@ func TestProjectReposSetWritesAJobProfileBlock(t *testing.T) {
 	if !ok {
 		t.Fatalf("profiles.gpu is not in the config after the write:\n%s", after)
 	}
-	if pr.Provider != "github" || pr.CPU != 4 || pr.Memory != "8Gi" {
+	if pr.CPU != 4 || pr.Memory != "8Gi" {
 		t.Errorf("profiles.gpu = %+v", pr)
 	}
 	if r := lc.Repos["acme/app"]; r.BaseBranch != "main" || !slices.Equal(r.Workflows, []string{"web"}) {
@@ -175,9 +174,9 @@ func TestProjectReposSetWritesAWorkflowSelection(t *testing.T) {
 
 // TestProjectReposSetRefusesAnUnknownProfile: an address that names neither a
 // profile the config defines nor a new one the write makes whole is refused,
-// and the file is left byte for byte as it was. A profile with no provider is
-// one no job of it can be deployed (projectpolicy.validProfiles), which is what
-// the sentence says beside the profiles the file does define.
+// and the file is left byte for byte as it was. A profile with no memory is one
+// every publish refuses (projectpolicy.validProfiles), which is what the
+// sentence says beside the profiles the file does define.
 func TestProjectReposSetRefusesAnUnknownProfile(t *testing.T) {
 	settingsWriteHomeWith(t, projectReposLocalConfig)
 	path := os.Getenv("FUGARO_CONFIG")
@@ -190,7 +189,7 @@ func TestProjectReposSetRefusesAnUnknownProfile(t *testing.T) {
 	if !strings.Contains(err.Error(), "nosuch") || !strings.Contains(err.Error(), "standard") {
 		t.Errorf("the refusal names neither the profile nor the ones the file defines: %v", err)
 	}
-	if !strings.Contains(err.Error(), "--provider") {
+	if !strings.Contains(err.Error(), "--memory") {
 		t.Errorf("the refusal does not say how a profile is made whole: %v", err)
 	}
 	if readFileString(t, path) != before {
@@ -290,17 +289,14 @@ func TestProjectReposSetRefusesAnEmptyListFlag(t *testing.T) {
 
 // TestProjectReposSetRefusesAnEmptyScalar: a scalar flag given an empty value is
 // refused too, and for the same reason the empty list is: the value is what the
-// file then holds, not the key's absence. --provider is the one the
-// new-profile guard is about — `--job-profile brandnew --provider ""` is a
-// profile with no provider, which is the state the guard's sentence exists to
-// keep out — and a guard that asks whether the flag was given answers yes to it.
+// file then holds, not the key's absence.
 func TestProjectReposSetRefusesAnEmptyScalar(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		flag string
 		args []string
 	}{
-		{"a new profile's provider", "provider", []string{"--job-profile", "brandnew", "--provider", "", "--cpu", "4"}},
+		{"a new profile's memory", "memory", []string{"--job-profile", "brandnew", "--memory", "", "--cpu", "4"}},
 		{"an existing profile's memory", "memory", []string{"--job-profile", "standard", "--memory", ""}},
 		{"an existing profile's timeout class", "timeout-class", []string{"--job-profile", "standard", "--timeout-class", ""}},
 	} {
@@ -333,7 +329,7 @@ func TestProjectReposSetIsRefusedInACodingAgentsSession(t *testing.T) {
 	path := os.Getenv("FUGARO_CONFIG")
 	before := readFileString(t, path)
 
-	out, _, err := execute(t, "project", "repos", "set", "--job-profile", "gpu", "--provider", "github")
+	out, _, err := execute(t, "project", "repos", "set", "--job-profile", "gpu", "--cpu", "4", "--memory", "8Gi")
 	if err == nil {
 		t.Fatalf("a coding agent's session wrote the project's job profiles:\n%s", out)
 	}

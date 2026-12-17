@@ -939,9 +939,7 @@ func TestUnservedRepoRunsOnDefault(t *testing.T) {
 		})
 		p := &projectpolicy.Policy{
 			AllowRepos: []string{canonicalOf(t, enrolledRootsSibling), canonicalOf(t, repo)},
-			Profiles: map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {
-				Provider: "bitbucket",
-			}},
+			Profiles:   map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {}},
 		}
 		if !infra.SharedRepo(p, "bitbucket", repo) {
 			t.Fatalf("%s is not admitted by the project's default profile, so nothing runs its workflows once its own root is retired", repo)
@@ -986,19 +984,15 @@ func TestDerivedProfileScopeIsNotAGate(t *testing.T) {
 	held := map[string]projectpolicy.Profile{
 		// The derived list: what the profile admits through is the project's
 		// own allow_repos.
-		projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
-			Provider: "bitbucket"}},
+		projectpolicy.DefaultProfileName: {},
 		// A profile that names an account writes the repositories it serves
 		// exactly, and every account it names must cover them (D3).
-		"standard-b": {JobProfile: config.JobProfile{
-			Provider: "bitbucket"}},
+		"standard-b": {},
 		// A profile that mounts the credential writes them exactly too: the
 		// token's own block is what bounds it, never the project's list.
-		"standard-c": {JobProfile: config.JobProfile{
-			Provider: "bitbucket"}},
+		"standard-c": {},
 		// The operator's own profile, whatever it is named.
-		"backends": {JobProfile: config.JobProfile{
-			Provider: "bitbucket"}},
+		"backends": {},
 	}
 	p := &projectpolicy.Policy{AllowRepos: []string{list, enrolled}, Profiles: held}
 

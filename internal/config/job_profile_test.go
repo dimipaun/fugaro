@@ -124,15 +124,15 @@ func TestJobProfileClaudeAccountsShape(t *testing.T) {
 	}
 }
 
-// TestLocalProfileIsCPUAndMemory: a profile is cpu and memory (job-model P5),
-// with provider the one retired key left until P4. The mutation is a retired
+// TestLocalProfileIsCPUAndMemory: a profile is cpu and memory (job-model P5,
+// P4). The mutation is a retired
 // key put back on the struct: a reader could then decide something from it.
 func TestLocalProfileIsCPUAndMemory(t *testing.T) {
 	var got []string
 	for f := range reflect.TypeOf(JobProfile{}).Fields() {
 		got = append(got, f.Tag.Get("yaml"))
 	}
-	if want := []string{"provider", "cpu", "memory"}; !slices.Equal(got, want) {
+	if want := []string{"cpu", "memory"}; !slices.Equal(got, want) {
 		t.Fatalf("JobProfile carries %v, want %v", got, want)
 	}
 	var pr JobProfile
@@ -140,10 +140,25 @@ func TestLocalProfileIsCPUAndMemory(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(src), &pr); err != nil {
 		t.Fatalf("a profile with the retired keys does not load: %v", err)
 	}
-	if pr != (JobProfile{Provider: "github", CPU: 2, Memory: "4Gi"}) {
+	if pr != (JobProfile{CPU: 2, Memory: "4Gi"}) {
 		t.Errorf("profile = %+v", pr)
 	}
 	if err := yaml.Unmarshal([]byte("cpu: 2\nmemroy: 4Gi\n"), &pr); err == nil {
 		t.Error("a misspelt key loaded: only the retired keys are ignored")
+	}
+}
+
+// TestLocalConfigWithProviderLoads: a profile a release behind wrote with a
+// provider loads with the key ignored (job-model P4), so `fugaro update` can
+// read the file it then rewrites.
+func TestLocalConfigWithProviderLoads(t *testing.T) {
+	for _, src := range []string{"provider: github\ncpu: 2\nmemory: 4Gi\n", "provider: bitbucket\n"} {
+		var pr JobProfile
+		if err := yaml.Unmarshal([]byte(src), &pr); err != nil {
+			t.Errorf("%q does not load: %v", src, err)
+		}
+	}
+	if !slices.Contains(RetiredJobProfileKeys, "provider") {
+		t.Errorf("RetiredJobProfileKeys = %v, want provider among them", RetiredJobProfileKeys)
 	}
 }

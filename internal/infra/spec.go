@@ -1084,11 +1084,8 @@ func (c *repoCtx) checkMountServed() bool {
 // images stage and the refresh behind it, which decide by it whether a checkout
 // still converges per-repository images (M7, docs/shared-jobs-default).
 //
-// A deployed profile is one the published node defines for a provider a shared
-// job is deployed for (SharedJobProvider, the same predicate the deployer skips
-// a profile by and the launcher refuses a shared job with), and it admits the
-// repository when projectpolicy.Admits says so — the profile's own provider,
-// the project's allow_repos and the profile's own list, all three. The profiles
+// Every profile the published node defines is deployed and serves every forge,
+// and it admits the repository when projectpolicy.Admits says so. The profiles
 // are walked in name order and the first admission answers, so a node answers
 // the same way on every read.
 //
@@ -1106,9 +1103,6 @@ func SharedRepo(p *projectpolicy.Policy, provider, repo string) bool {
 		return false
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.Profiles)) {
-		if !SharedJobProvider(p.Profiles[name].Provider) {
-			continue
-		}
 		if ok, err := p.Admits(name, canonical); err == nil && ok {
 			return true
 		}

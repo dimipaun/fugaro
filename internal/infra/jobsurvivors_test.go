@@ -111,20 +111,19 @@ func TestProjectJobDeletesThisRunDidNotRetireAreRefused(t *testing.T) {
 }
 
 // TestServesProfileIgnoresProfileAllowRepos: a profile's own list no longer
-// decides whether the service serves it (D4190); a recorded repository of the
-// profile's provider does.
+// decides whether the service serves it (D4190), and a profile serves every
+// forge (job-model P4): a recorded repository of any forge does.
 func TestServesProfileIgnoresProfileAllowRepos(t *testing.T) {
 	lc := &localcfg.Config{
 		CredentialsService: &localcfg.CredentialsService{},
-		Repos:              map[string]localcfg.Repo{"acme/three": {Provider: "github"}},
+		Repos:              map[string]localcfg.Repo{"acme/three": {Provider: "bitbucket"}},
 	}
-	pr := config.JobProfile{Provider: "github"}
-	if !CredentialsServiceServesProfile(lc, pr) {
-		t.Error("a profile whose list omits the recorded repository is not served")
+	if !CredentialsServiceServesProfile(lc) {
+		t.Error("a profile is not served for a recorded repository of another forge")
 	}
-	pr.Provider = "bitbucket"
-	if CredentialsServiceServesProfile(lc, pr) {
-		t.Error("a profile of another provider than any recorded repository is served")
+	lc.Repos = nil
+	if CredentialsServiceServesProfile(lc) {
+		t.Error("a profile is served with no recorded repository")
 	}
 }
 

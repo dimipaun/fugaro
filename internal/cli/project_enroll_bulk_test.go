@@ -361,11 +361,11 @@ func TestReposAddBulkSkipsNoFugaroYAMLWithoutAStarter(t *testing.T) {
 
 func TestReposAddBulkSkipsOwnRoot(t *testing.T) {
 	w := newBulkWorld(t, "github/owner/repo-b", "bitbucket/ws/app-one")
-	w.db.Set(projectpolicy.PathShared()+"/profiles/standard-bitbucket", nil)
-	out, errOut, err := w.bulk(t, "github/owner/repo-b", "bitbucket/ws/app-one")
-	if err != nil {
-		t.Fatalf("%v\n%s\n%s", err, out, errOut)
-	}
+	// A profile serves every forge (job-model P4), so a repository keeps its own
+	// root only where the node defines no profile at all.
+	w.db.Set(projectpolicy.PathShared()+"/profiles", nil)
+	out, errOut, _ := w.bulk(t, "github/owner/repo-b", "bitbucket/ws/app-one")
+	out += errOut
 	if !strings.Contains(out, "bitbucket/ws/app-one: skipped: keeps its own root") || !strings.Contains(out, "from its checkout") {
 		t.Errorf("the own-root repository is not skipped with its fix:\n%s", out)
 	}

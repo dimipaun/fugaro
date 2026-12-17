@@ -169,15 +169,14 @@ func catalogEntryImage(registryHost, sharedRegistry string, e config.Entry) stri
 // at all, and a run whose auth the service does not serve is told nothing
 // whatever the profile says, because it reads none of the service's credentials
 // and the address would move its git traffic onto a mint it does not need.
-func CredentialsServiceServesProfile(lc *localcfg.Config, pr config.JobProfile) bool {
+//
+// A profile serves every forge, so any recorded repository is one it serves.
+func CredentialsServiceServesProfile(lc *localcfg.Config) bool {
 	if lc == nil || lc.CredentialsService == nil {
 		return false
 	}
 	for _, key := range slices.Sorted(maps.Keys(lc.Repos)) {
 		entry := lc.Repos[key]
-		if entry.Provider != pr.Provider {
-			continue
-		}
 		if _, err := projectpolicy.Canonical(entry.Provider, key); err != nil {
 			continue
 		}

@@ -4012,22 +4012,15 @@ func objectMemberNames(raw json.RawMessage) ([]string, error) {
 
 // RetiredProfileKeys is every profile key `fugaro update` takes out of the
 // published policy in place (docs/job-model/spec.md §What goes), in the order
-// the spec names them.
-//
-// `provider` is deliberately not here. The spec retires it with the other
-// five, but release N's validProfiles requires it,
-// and so does the credentials service of this same release, which reads the
-// node live on every cascade call: taking the provider out would refuse the
-// node to a runner and a service in flight — the halt the HARD RULE forbids —
-// and the job name still carries the provider segment until JX9. It leaves with
-// the release whose reader stops requiring it, not with this one
-// (docs/job-model/reconciliation.md F8).
-var RetiredProfileKeys = []string{"secrets", "allow_repos", "claude_accounts", "timeout_class"}
+// the spec names them. `provider` came last (job-model P4): the owner accepted,
+// on 2026-12-16, that a 0.42.x runner or launcher reading a node without it
+// refuses every repository until it is upgraded (docs/design/update-in-flight.md).
+var RetiredProfileKeys = []string{"secrets", "allow_repos", "claude_accounts", "timeout_class", "provider"}
 
 // RemoveRetiredProfileKeys returns the published node raw with every retired
 // profile key (RetiredProfileKeys) taken out of every profile object in place,
 // and the DISTINCT names it removed. Every other byte — the node's other
-// members, a profile's cpu, memory and provider, the document's own spacing —
+// members, a profile's cpu and memory, the document's own spacing —
 // is kept as it was, and the version is left alone: the removal is no version
 // bump's business (F8), because a bump would refuse the release N runners and
 // services still in flight.
@@ -4056,6 +4049,26 @@ func RemoveRetiredProfileKeys(raw json.RawMessage) (json.RawMessage, []string, e
 		return raw, nil, nil
 	}
 	return spliceMember(raw, start, end, out), distinctStrings(met), nil
+}
+
+// RemoveProfiles returns the published node raw with the named profiles taken
+// out of its profiles block in place, and the names it removed. Every other
+// byte is kept and the version is left alone, as RemoveRetiredProfileKeys does.
+// DefaultProfileName is never removed: every node with profiles defines it.
+func RemoveProfiles(raw json.RawMessage, names []string) (json.RawMessage, []string, error) {
+	names = slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == DefaultProfileName })
+	start, end, ok := memberValueSpan(raw, "profiles")
+	if !ok || len(names) == 0 || IsNull(raw[start:end]) {
+		return raw, nil, nil
+	}
+	out, met, err := stripObjectMembers(raw[start:end], names)
+	if err != nil {
+		return raw, nil, fmt.Errorf("projectpolicy: profiles: %w", err)
+	}
+	if len(met) == 0 {
+		return raw, nil, nil
+	}
+	return spliceMember(raw, start, end, out), met, nil
 }
 
 // distinctStrings is s with later duplicates dropped, first-seen order kept.

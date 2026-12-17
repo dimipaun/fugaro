@@ -889,7 +889,8 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 	// mapped entry's Dockerfiles and no others (implementation-plan.md's
 	// constraint for RS1) — while a repository the map does not name runs the
 	// default entry's job (spec item 3), and one whose catalog marks no default
-	// has no entry at all and so no job.
+	// has no entry at all and so no job. Every profile serves every forge
+	// (job-model P4), so the one a release behind wrote for Bitbucket is one too.
 	for _, tc := range []struct {
 		name    string
 		mapping string
@@ -899,12 +900,12 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 		{
 			"the mapped entry alone, and not the catalog's default beside it",
 			rs1Mapping, true,
-			[]profileJob{{Profile: "standard", Entry: testProfileEntry}, {Profile: "strict", Entry: testProfileEntry}},
+			[]profileJob{{Profile: "elsewhere", Entry: testProfileEntry}, {Profile: "standard", Entry: testProfileEntry}, {Profile: "strict", Entry: testProfileEntry}},
 		},
 		{
 			"the catalog's default, for a repository the map does not name",
 			rs1NoMapping, true,
-			[]profileJob{{Profile: "standard", Entry: testProfileDefault}, {Profile: "strict", Entry: testProfileDefault}},
+			[]profileJob{{Profile: "elsewhere", Entry: testProfileDefault}, {Profile: "standard", Entry: testProfileDefault}, {Profile: "strict", Entry: testProfileDefault}},
 		},
 		{
 			"nothing, for a repository the map does not name and a catalog that marks no default",

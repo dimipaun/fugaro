@@ -29,8 +29,7 @@
 // docs/shared-jobs-default/reconciliation.md: the pairing is the verified
 // identity paired against the profile's allow_repos and the job holds no token
 // at all (D2302), a baked workflow runs on a shared job like any other (D2304),
-// and a project that mixes providers gets one default profile per provider
-// (D2310, R8). The prose half — what each side may rely on, and what none of
+// and a profile serves every forge (job-model P4). The prose half — what each side may rely on, and what none of
 // them may — is docs/shared-jobs-default/contract.md.
 //
 // Two rules hold for everything in this package. Nothing here carries a
@@ -129,11 +128,9 @@ type Pairing struct {
 // It is what the launcher and the runner's candidate logic both answer, over
 // the same two facts, and they must agree: the launcher computes the job's
 // name from this choice, and the runner matches CLOUD_RUN_JOB against the same
-// name. A workflow that names no profile resolves to the default profile of
-// its repository's provider — "standard" for the project's first provider and
-// "standard-<provider>" for another (D2310, R8) — so "none" here means the
-// profile of no provider admits the repository, and the launch keeps its
-// per-repository job (the pre-shared-job path, which is the only job there is
+// name. A workflow that names no profile resolves to "standard" whatever its
+// forge (job-model P4), so "none" here means no profile admits the
+// repository, and the launch keeps its per-repository job (the pre-shared-job path, which is the only job there is
 // on an installation that publishes no profile).
 type JobChoice struct {
 	// Repo is the canonical repository the launch names.

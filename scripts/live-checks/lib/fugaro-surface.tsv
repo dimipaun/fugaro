@@ -1106,7 +1106,6 @@ flag	project profile	bool	-v	--verbose
 flag	project profile add	bool	-h	--help
 flag	project profile add	value		--cpu
 flag	project profile add	value		--memory
-flag	project profile add	value		--provider
 flag	project profile ls	bool		--json
 flag	project profile ls	bool	-h	--help
 flag	project profile rm	bool	-h	--help
@@ -1141,7 +1140,6 @@ flag	project repos set	value		--cpu
 flag	project repos set	value		--job-profile
 flag	project repos set	value		--memory
 flag	project repos set	value		--project
-flag	project repos set	value		--provider
 flag	project repos set	value		--workflows
 flag	project repos status	bool		--json
 flag	project repos status	bool	-h	--help

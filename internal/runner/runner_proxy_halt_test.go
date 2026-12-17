@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -14,7 +13,7 @@ import (
 // `--proxy` flag, which no command reads (G12b).
 func TestProxyHaltNamesNoFlag(t *testing.T) {
 	p := &projectpolicy.Policy{Version: projectpolicy.Version, BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/app"}}}
-	p.Profiles = map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{Provider: gitprov.KindBitbucket}}}
+	p.Profiles = map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{}}}
 	r := sharedBitbucketRunIn(t, sharedBitbucketJob(), p, true, nil)
 	admitProjectProxyRun(t, r, "")
 	err := r.startProxiedGit(context.Background())

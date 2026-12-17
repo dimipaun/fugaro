@@ -52,7 +52,7 @@ func projectProfileLocal(t *testing.T, path string) *localcfg.Config {
 func TestProjectProfileAddWritesAJobProfile(t *testing.T) {
 	_, path := modelsWriteHomeWith(t, "")
 	out, _, err := execute(t, "project", "profile", "add", "standard",
-		"--provider", "github", "--cpu", "2", "--memory", "4Gi")
+		"--cpu", "2", "--memory", "4Gi")
 	if err != nil {
 		t.Fatalf("project profile add: %v\n%s", err, out)
 	}
@@ -60,7 +60,7 @@ func TestProjectProfileAddWritesAJobProfile(t *testing.T) {
 	if !ok {
 		t.Fatalf("the write left no standard profile:\n%s", readFileString(t, path))
 	}
-	if pr.Provider != "github" || pr.CPU != 2 || pr.Memory != "4Gi" {
+	if pr.CPU != 2 || pr.Memory != "4Gi" {
 		t.Errorf("profiles.standard = %+v", pr)
 	}
 	if !strings.Contains(out, "next: fugaro update") {
@@ -141,9 +141,9 @@ func TestProjectProfileLsListsTheProfiles(t *testing.T) {
 		t.Fatalf("project profile ls: %v\n%s", err, out)
 	}
 	for _, want := range []string{
-		"profile standard: provider github, cpu 2, memory 4Gi",
-		"profile svc: provider github, cpu 4, memory 8Gi",
-		"profile svc jobs: one job per (profile, provider, account): (svc, github, <account>)",
+		"profile standard: cpu 2, memory 4Gi",
+		"profile svc: cpu 4, memory 8Gi",
+		"profile svc jobs: one job per (profile, catalog entry): (svc, <entry>)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the read does not print %q:\n%s", want, out)

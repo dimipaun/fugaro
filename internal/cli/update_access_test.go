@@ -1263,7 +1263,7 @@ func heldDefaultProfileRig(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	lc.Repos["acme/app"] = localcfg.Repo{Provider: "github", BaseBranch: "main", Workflows: []string{"ci"}, GitHubAppID: "111111111"}
 	lc.Repos["acme/other"] = localcfg.Repo{Provider: "github", BaseBranch: "main", Workflows: []string{"ci"}, GitHubAppID: "222222222"}
 	lc.Profiles = map[string]config.JobProfile{
-		projectpolicy.DefaultProfileName: {Provider: "github", CPU: 2, Memory: "8Gi"},
+		projectpolicy.DefaultProfileName: {CPU: 2, Memory: "8Gi"},
 	}
 	data, err := lc.Marshal()
 	if err != nil {

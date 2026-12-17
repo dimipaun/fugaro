@@ -36,9 +36,8 @@ func decodeBitbucketNode(t *testing.T, parts ...string) (*Policy, error) {
 // the token has to be, as a config carrier.
 func bitbucketProfile() config.JobProfile {
 	return config.JobProfile{
-		Provider: "bitbucket",
-		CPU:      2,
-		Memory:   "4Gi",
+		CPU:    2,
+		Memory: "4Gi",
 	}
 }
 

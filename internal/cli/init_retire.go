@@ -2231,6 +2231,10 @@ func (r *initRun) noteUnservedRepo(policy *projectpolicy.Policy, repo, provider 
 	if policy != nil {
 		profiles = policy.Profiles
 	}
-	name := projectpolicy.ProfileToAdd(profiles, provider)
+	name := projectpolicy.ProfileToAdd(profiles)
+	if name == "" {
+		r.warn(fmt.Sprintf("note: %s runs on no shared profile: the project's allow_repos does not admit it", oneLineCLI(repo)))
+		return
+	}
 	r.warn(fmt.Sprintf("note: %s runs on no shared profile: add profiles.%s (its resources and image) to the project's settings and update again", oneLineCLI(repo), name))
 }

@@ -64,7 +64,7 @@ func TestProfileLaunchStillCarriesServedEnv(t *testing.T) {
 	lc := &localcfg.Config{
 		CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL},
 		Repos:              map[string]localcfg.Repo{"acme/app": {Provider: "github"}},
-		Profiles:           map[string]config.JobProfile{"standard": {Provider: "github"}},
+		Profiles:           map[string]config.JobProfile{"standard": {}},
 	}
 	got := credentialsServiceLaunchEnv(lc, "standard", "acme/app", "", false)
 	want := []string{

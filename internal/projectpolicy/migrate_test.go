@@ -72,12 +72,8 @@ func TestMigrateFromTheOldestNodePreservesHandEditedAllowList(t *testing.T) {
 	if p.Routing == nil || p.Routing.Claude == nil || p.Routing.Claude.Via != "auto" || !p.Routing.Claude.Names("claude-sonnet-5-5") {
 		t.Errorf("routing = %+v, want the claude switch the node carries", p.Routing)
 	}
-	pr, ok := p.Profiles[DefaultProfileName]
-	if !ok {
+	if _, ok := p.Profiles[DefaultProfileName]; !ok {
 		t.Fatalf("the migrated node defines no %s profile: %v", DefaultProfileName, p.ProfileNames())
-	}
-	if pr.Provider != "github" {
-		t.Errorf("profiles.%s = %+v, want the github profile", DefaultProfileName, pr)
 	}
 	if got := p.Accounts["ops"].Reach(); !slices.Equal(got, []string{"github/owner/repo-a"}) {
 		t.Errorf("accounts.ops.allow_data_to = %v, want the account the node carries", got)

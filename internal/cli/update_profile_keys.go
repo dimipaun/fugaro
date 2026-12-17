@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/yamledit"
@@ -30,20 +32,19 @@ import (
 // one reader against the node's own bytes, one guarded write, and no state of it
 // may fail the update (the HARD RULE).
 //
-// `provider` stays in the node, and that is the whole of the difference between
-// this step and the spec's "five keys": a reader of this same release still
-// requires it (projectpolicy.RetiredProfileKeys documents why). What leaves is
-// the four keys whose absence every reader this release ships already tolerates.
+// job-model P4 added `provider` to the keys (projectpolicy.RetiredProfileKeys),
+// and removeUnnamedForgeDefaults, below, takes out the per-forge default
+// profiles it made necessary.
 //
-// removeRetiredLocalProfileKeys, below, is job-model P5: the same four keys out
-// of this machine's local config, which P2 left in place.
+// removeRetiredLocalProfileKeys, below, is job-model P5: the same keys out of
+// this machine's local config, which P2 left in place.
 
 // The step's line and warnings, each a constant because a person reads them.
 const (
 	// profileKeysStep is the name the step's own line is reported under.
 	profileKeysStep = "Removing retired policy keys"
 	// profileKeysLine is what a run that removed some says.
-	profileKeysLine = "removed %s from the published policy: no run reads them"
+	profileKeysLine = "removed %s from the published policy: no run of this release reads them"
 	// localProfileKeysLine is what a run that removed some from the local
 	// config says.
 	localProfileKeysLine = "removed %s from the local config's profiles: no run reads them (backup at %s)"
@@ -103,6 +104,14 @@ func (e *initEngine) removeRetiredProfileKeys(ctx context.Context) {
 	if err != nil {
 		r.warn(fmt.Sprintf(profileKeysWarn, profileKeysNames(), safetext.FieldErr(err)))
 		return
+	}
+	out, gone, err := projectpolicy.RemoveProfiles(out, e.forgeDefaultsGone)
+	if err != nil {
+		r.warn(fmt.Sprintf(profileKeysWarn, profileKeysNames(), safetext.FieldErr(err)))
+		return
+	}
+	for _, name := range gone {
+		removed = append(removed, "profiles."+name)
 	}
 	// Nothing to say on the second run over this installation: the node carries
 	// none of the keys, so the step is a silent no-op after the removal.
@@ -191,8 +200,8 @@ func (e *initEngine) removeRetiredLocalProfileKeys() {
 }
 
 // rewriteFlowProfile writes a profile spelled as a flow mapping again as a block
-// of the three keys a profile still has: yamledit does not splice inside a flow
-// collection, and those three are all a profile the loader accepts can hold
+// of the two keys a profile still has: yamledit does not splice inside a flow
+// collection, and those two are all a profile the loader accepts can hold
 // beside the retired keys, so nothing but the flow's own spelling is lost.
 func rewriteFlowProfile(src []byte, name string) ([]byte, error) {
 	lc, err := localcfg.Parse(src)
@@ -202,7 +211,7 @@ func rewriteFlowProfile(src []byte, name string) ([]byte, error) {
 	pr := lc.Profiles[name]
 	out, err := yamledit.RemoveKey(src, []string{"profiles", name})
 	kept := false
-	for _, kv := range [][2]string{{"provider", pr.Provider}, {"cpu", strconv.Itoa(pr.CPU)}, {"memory", pr.Memory}} {
+	for _, kv := range [][2]string{{"cpu", strconv.Itoa(pr.CPU)}, {"memory", pr.Memory}} {
 		if err != nil {
 			return src, err
 		}
@@ -248,6 +257,80 @@ func retiredLocalProfileKeys(src []byte) [][2]string {
 		for j := 0; j+1 < len(pr.Content); j += 2 {
 			if k := pr.Content[j].Value; slices.Contains(config.RetiredJobProfileKeys, k) {
 				out = append(out, [2]string{profiles.Content[i].Value, k})
+			}
+		}
+	}
+	return out
+}
+
+// forgeDefaultKeptLine is the line for a per-forge default a workflow still
+// names: it stays until those workflows name another profile.
+const forgeDefaultKeptLine = "kept profiles.%s: named by %s"
+
+// removeUnnamedForgeDefaults is job-model P4's: a per-forge default profile
+// (`standard-<provider>`, D2310) out of the local config when no workflow of
+// the project names it. A profile serves every forge now, so `standard` is the
+// default of every repository and the other one is a second job nobody chose.
+//
+// Which workflows name it is read from each enrolled repository's default
+// branch, never a checkout: a repository that cannot be read may name it, so
+// the profile is kept and the unread repository named. The node loses the
+// same profiles in the tail step (removeRetiredProfileKeys), which a publish
+// does not do: profiles are no member the policy stage compares.
+// It returns what it removed from the local config, so the caller can put it
+// back.
+func (e *initEngine) removeUnnamedForgeDefaults(ctx context.Context) map[string]config.JobProfile {
+	r, o := e.r, e.r.o
+	if o.doorName() != updateDoor.name || e.lc == nil {
+		return nil
+	}
+	var defaults []string
+	for _, p := range config.Providers {
+		name := projectpolicy.DefaultProfileName + "-" + p
+		_, local := e.lc.Profiles[name]
+		published := false
+		if node := o.publishedPolicy; node != nil {
+			_, published = node.Profiles[name]
+		}
+		if local || published {
+			defaults = append(defaults, name)
+		}
+	}
+	if len(defaults) == 0 {
+		return nil
+	}
+	views, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, InRun: true, PublishedLayer: true})
+	users := forgeDefaultUsers(views, defaults)
+	removed := map[string]config.JobProfile{}
+	for _, name := range defaults {
+		if len(users[name]) > 0 {
+			r.warn(fmt.Sprintf(forgeDefaultKeptLine, name, nameList(users[name], withheldLineMax-len(forgeDefaultKeptLine)-len(name))))
+			continue
+		}
+		e.forgeDefaultsGone = append(e.forgeDefaultsGone, name)
+		if pr, ok := e.lc.Profiles[name]; ok {
+			removed[name] = pr
+			delete(e.lc.Profiles, name)
+		}
+	}
+	return removed
+}
+
+// forgeDefaultUsers is, per profile name, the workflows that name it as
+// "<repository> (<workflow>)", and every unread repository as
+// "<repository> (unread)": a repository update cannot read may name it.
+func forgeDefaultUsers(views []repoView, names []string) map[string][]string {
+	out := map[string][]string{}
+	for _, v := range views {
+		if !v.Read() || v.Cfg == nil {
+			for _, name := range names {
+				out[name] = append(out[name], pluginwire.Printable(v.Repo)+" (unread)")
+			}
+			continue
+		}
+		for _, w := range slices.Sorted(maps.Keys(v.Cfg.Workflows)) {
+			if name := v.Cfg.Workflows[w].JobProfile; slices.Contains(names, name) {
+				out[name] = append(out[name], pluginwire.Printable(v.Repo)+" ("+pluginwire.Printable(w)+")")
 			}
 		}
 	}

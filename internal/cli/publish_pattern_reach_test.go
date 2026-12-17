@@ -227,7 +227,7 @@ func TestPublishDropsAListedKeyTheBlockOmits(t *testing.T) {
 		ProjectSecrets: map[string]config.ProjectSecret{config.AnthropicSecret: {AllowDataTo: []string{"acme/*"}}},
 		Repos:          map[string]localcfg.Repo{"acme/app": {Provider: "github"}},
 		Profiles: map[string]config.JobProfile{
-			"standard": {Provider: "github", CPU: 2, Memory: "4Gi"},
+			"standard": {CPU: 2, Memory: "4Gi"},
 		},
 	}
 	pol, _, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, nil, false, nil)

@@ -42,6 +42,10 @@ type initEngine struct {
 	path string
 	old  []byte
 
+	// forgeDefaultsGone are the per-forge default profiles no workflow names,
+	// which the tail step takes out of the published node (job-model P4).
+	forgeDefaultsGone []string
+
 	bin    string
 	envErr error // the environment check's refusal, kept as the error init always returned
 	envRan bool

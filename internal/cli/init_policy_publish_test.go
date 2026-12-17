@@ -1961,9 +1961,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		return &localcfg.Config{
 			Budget:         &localcfg.Budget{Mode: "enforce", PerRunUSD: 5},
 			ClaudeAccounts: map[string]config.ClaudeAccount{"team-a": {AllowDataTo: []string{"owner/repo-a"}}},
-			Profiles: map[string]config.JobProfile{"standard": {
-				Provider: "github",
-			}},
+			Profiles:       map[string]config.JobProfile{"standard": {}},
 			// The enrollment is what makes the account's own list publishable: a
 			// repository's repos entry is the only place the local config names its
 			// provider, and an account whose allow_data_to names a repository the
@@ -1973,7 +1971,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		}
 	}
 	profile := func(mut func(*projectpolicy.Profile)) map[string]projectpolicy.Profile {
-		pr := projectpolicy.Profile{JobProfile: config.JobProfile{Provider: "github"}}
+		pr := projectpolicy.Profile{JobProfile: config.JobProfile{}}
 		if mut != nil {
 			mut(&pr)
 		}

@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -15,14 +16,14 @@ import (
 )
 
 // update_profile_keys_test.go holds the job-model pins (docs/job-model,
-// implementation-plan.md P2 and P5): `fugaro update` takes the retired profile
+// implementation-plan.md P2, P4 and P5): `fugaro update` takes the retired profile
 // keys out of the published policy and the local config in place, and the node
 // it leaves is one a release N reader still reads, so the removal carries no
 // version bump (reconciliation F8).
 
 // TestUpdateRemovesRetiredProfileKeys: a node an older release published still
 // carries the retired keys, and this release's tail step takes them out in
-// place, leaving the provider, cpu and memory every reader still needs.
+// place, leaving the cpu and memory every reader still needs.
 func TestUpdateRemovesRetiredProfileKeys(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
@@ -38,7 +39,7 @@ func TestUpdateRemovesRetiredProfileKeys(t *testing.T) {
 					name, key, out)
 			}
 		}
-		for _, key := range []string{"provider", "cpu", "memory"} {
+		for _, key := range []string{"cpu", "memory"} {
 			if _, ok := members[key]; !ok {
 				t.Errorf("profiles.%s lost %s: only the retired keys leave the node, and every reader this release ships still needs these\n%s",
 					name, key, out)
@@ -47,16 +48,9 @@ func TestUpdateRemovesRetiredProfileKeys(t *testing.T) {
 	}
 }
 
-// TestReleaseNReaderAfterRemoval: the node the removal leaves is the node a
-// release N reader still reads. The removal carries no version bump precisely
-// because a bump would refuse a release N runner in flight (reconciliation
-// F8), so the check is the real reader: the stripped node decodes.
-//
-// The provider is the key that makes this true, and it is why the step removes
-// four keys and not the spec's five: release N's reader refuses a profile
-// without one, so taking it out would halt the very runs the removal exists to
-// spare. The provider check above fails a change that swept it into
-// RetiredProfileKeys.
+// TestReleaseNReaderAfterRemoval: the node the removal leaves is a node this
+// release's reader reads, with no version bump (reconciliation F8): the check
+// is the real reader, and cpu and memory are the document's own still.
 func TestReleaseNReaderAfterRemoval(t *testing.T) {
 	raw := releaseNNode(t)
 	stripped, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
@@ -68,18 +62,39 @@ func TestReleaseNReaderAfterRemoval(t *testing.T) {
 			removed, projectpolicy.RetiredProfileKeys)
 	}
 	if _, found, err := projectpolicy.Decode(stripped); err != nil || !found {
-		t.Fatalf("a release N reader refuses the node after the removal (found=%v): %v\n%s", found, err, stripped)
+		t.Fatalf("the reader refuses the node after the removal (found=%v): %v\n%s", found, err, stripped)
 	}
-	// The provider, cpu and memory are the document's own still.
-	for _, key := range []string{"provider", "cpu", "memory"} {
+	for _, key := range []string{"cpu", "memory"} {
 		if !bytes.Contains(stripped, []byte(`"`+key+`"`)) {
 			t.Errorf("the removal took %s out of the profile, and it is not a retired key:\n%s", key, stripped)
 		}
 	}
-	// A profile naming no provider is valid since P3, but the removal still
-	// leaves `provider` in place: a release N reader refuses a node without it.
-	if _, found, err := projectpolicy.Decode(releaseNNodeWithoutProvider(t)); err != nil || !found {
-		t.Errorf("a profile naming no provider is refused (found=%v): %v", found, err)
+}
+
+// TestReleaseN1ReaderAfterProviderRemoval: the node P4's removal leaves still
+// validates under the rules release N+1 (0.42.x) reads a node with, which
+// stopped requiring a provider (P3), so its runner and service decode it; what
+// that release's Admits then answers is the window the owner accepted
+// (docs/design/update-in-flight.md). The removal names provider, and the node
+// carries no version bump.
+func TestReleaseN1ReaderAfterProviderRemoval(t *testing.T) {
+	raw := releaseNNode(t)
+	stripped, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(removed, "provider") {
+		t.Fatalf("removed %v, want provider among them", removed)
+	}
+	if bytes.Contains(stripped, []byte(`"provider"`)) {
+		t.Fatalf("the node still writes provider:\n%s", stripped)
+	}
+	p, found, err := projectpolicy.Decode(stripped)
+	if err != nil || !found {
+		t.Fatalf("the stripped node is refused (found=%v): %v", found, err)
+	}
+	if p.Version != projectpolicy.Version {
+		t.Errorf("the node is version %d, want %d: the removal bumps nothing", p.Version, projectpolicy.Version)
 	}
 }
 
@@ -114,7 +129,7 @@ func publishedProfiles(t *testing.T, r *convergeRig) map[string]map[string]json.
 	return profiles
 }
 
-// releaseNNode is a policy node whose one profile writes all five retired keys,
+// releaseNNode is a policy node whose one profile writes every retired key,
 // each as a reader of the release behind reads it: the fixture the removal is
 // asked to strip whole.
 func releaseNNode(t *testing.T) json.RawMessage {
@@ -219,32 +234,6 @@ func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
 	}
 }
 
-// releaseNNodeWithoutProvider is the same node with the provider left out, the
-// one key a release N reader still requires.
-func releaseNNodeWithoutProvider(t *testing.T) json.RawMessage {
-	t.Helper()
-	raw := releaseNNode(t)
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &top); err != nil {
-		t.Fatal(err)
-	}
-	var profiles map[string]map[string]json.RawMessage
-	if err := json.Unmarshal(top["profiles"], &profiles); err != nil {
-		t.Fatal(err)
-	}
-	delete(profiles[projectpolicy.DefaultProfileName], "provider")
-	block, err := json.Marshal(profiles)
-	if err != nil {
-		t.Fatal(err)
-	}
-	top["profiles"] = block
-	out, err := json.Marshal(top)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
-
 // retiredLocalKeysYAML is a local config whose standard profile still writes
 // every retired key: the file of an installation of the release behind.
 const retiredLocalKeysYAML = "profiles:\n" +
@@ -259,7 +248,7 @@ const retiredLocalKeysYAML = "profiles:\n" +
 	"    claude_accounts: [default]\n"
 
 // TestUpdateRemovesRetiredLocalProfileKeys is job-model P5's update half: the
-// four keys a profile no longer has leave every profile of the local config in
+// keys a profile no longer has leave every profile of the local config in
 // place, in one line naming them, and what the profile is stays. The red step
 // is the local config keeping claude_accounts.
 func TestUpdateRemovesRetiredLocalProfileKeys(t *testing.T) {
@@ -268,11 +257,11 @@ func TestUpdateRemovesRetiredLocalProfileKeys(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
-	if !strings.Contains(out, "removed secrets, allow_repos, claude_accounts, timeout_class from the local config's profiles") {
+	if !strings.Contains(out, "removed secrets, allow_repos, claude_accounts, timeout_class, provider from the local config's profiles") {
 		t.Errorf("the update does not name the keys it removed:\n%s", out)
 	}
 	data := readFileString(t, installationConfigPath())
-	for _, line := range []string{"timeout_class: 6h", "secrets: [deploy-key]", "allow_repos: [github/acme/app]", "claude_accounts: [default]"} {
+	for _, line := range []string{"    provider: github\n    cpu", "timeout_class: 6h", "secrets: [deploy-key]", "allow_repos: [github/acme/app]", "claude_accounts: [default]"} {
 		if strings.Contains(data, line) {
 			t.Errorf("%q is still in the local config:\n%s", line, data)
 		}
@@ -280,7 +269,7 @@ func TestUpdateRemovesRetiredLocalProfileKeys(t *testing.T) {
 	if strings.Contains(data, "# the job's timeout") {
 		t.Errorf("the comment above a removed key stayed behind:\n%s", data)
 	}
-	if pr := updatedConfig(t).Profiles["standard"]; pr.Provider != "github" || pr.CPU != 1 || pr.Memory != "2Gi" {
+	if pr := updatedConfig(t).Profiles["standard"]; pr.CPU != 1 || pr.Memory != "2Gi" {
 		t.Errorf("profiles.standard = %+v, want what the profile is kept", pr)
 	}
 }
@@ -303,12 +292,123 @@ func TestRewriteFlowProfileKeepsTheProfile(t *testing.T) {
 	if _, ok := lc.Profiles["only"]; !ok {
 		t.Errorf("profiles.only is gone:\n%s", out)
 	}
-	if got := lc.Profiles["big"]; got.Provider != "github" || got.CPU != 4 {
-		t.Errorf("profiles.big = %+v, want provider and cpu kept:\n%s", got, out)
+	if got := lc.Profiles["big"]; got.CPU != 4 {
+		t.Errorf("profiles.big = %+v, want cpu kept:\n%s", got, out)
 	}
-	for _, key := range []string{"secrets", "timeout_class"} {
+	for _, key := range []string{"secrets", "timeout_class", "provider"} {
 		if strings.Contains(string(out), key) {
 			t.Errorf("%s is still in the file:\n%s", key, out)
 		}
+	}
+}
+
+// forgeDefaultsYAML is the local config of an installation a release behind
+// left: the per-forge default beside standard, both naming a provider.
+const forgeDefaultsYAML = "profiles:\n" +
+	"  standard:\n" +
+	"    provider: github\n" +
+	"    cpu: 1\n" +
+	"    memory: 2Gi\n" +
+	"  standard-bitbucket:\n" +
+	"    provider: bitbucket\n" +
+	"    cpu: 1\n" +
+	"    memory: 2Gi\n"
+
+// forgeDefaultsNode is the node that release published for that config.
+func forgeDefaultsNode() map[string]any {
+	n := currentNode()
+	n["profiles"] = map[string]any{
+		"standard":           map[string]any{"provider": "github", "cpu": 1, "memory": "2Gi"},
+		"standard-bitbucket": map[string]any{"provider": "bitbucket", "cpu": 1, "memory": "2Gi"},
+	}
+	return n
+}
+
+// forgeDefaultsRig is the converge rig over that installation, with the
+// project's repositories read as their default branches serve them and the
+// workflow app naming jobProfile ("" names none).
+func forgeDefaultsRig(t *testing.T, jobProfile string) *convergeRig {
+	t.Helper()
+	r := newConvergeRig(t, forgeDefaultsNode())
+	r.appendConfig(t, forgeDefaultsYAML)
+	registerInstallation(t, r.initRig)
+	stubEnrolledRepos(t, func(ctx context.Context, in enrolledIn) ([]repoView, []string) {
+		views, patterns := checkoutView(ctx, in)
+		for _, v := range views {
+			if v.Cfg == nil {
+				continue
+			}
+			w := v.Cfg.Workflows["app"]
+			w.JobProfile = jobProfile
+			v.Cfg.Workflows["app"] = w
+		}
+		return views, patterns
+	})
+	return r
+}
+
+// TestUpdateRemovesProfileProvider is P4's red step: a node and a local config
+// a release behind wrote carry provider on every profile, and the update takes
+// it out of both in place.
+func TestUpdateRemovesProfileProvider(t *testing.T) {
+	r := forgeDefaultsRig(t, "")
+	out := convergeOn(t, r, []string{"policy-vs-jobs"})
+	for name, members := range publishedProfiles(t, r) {
+		if _, ok := members["provider"]; ok {
+			t.Errorf("profiles.%s still writes provider in the published policy:\n%s", name, out)
+		}
+	}
+	if pairs := retiredLocalProfileKeys([]byte(readFileString(t, installationConfigPath()))); len(pairs) > 0 {
+		t.Errorf("the local config's profiles keep %v:\n%s", pairs, readFileString(t, installationConfigPath()))
+	}
+	if got := convergeNode(t, r).Version; got != projectpolicy.Version {
+		t.Errorf("the node is version %d, want %d: the removal bumps nothing", got, projectpolicy.Version)
+	}
+}
+
+// TestUpdateRemovesUnnamedForgeDefault: standard-bitbucket, which no workflow
+// of the project names, leaves the local config and the published policy, and
+// standard stays.
+func TestUpdateRemovesUnnamedForgeDefault(t *testing.T) {
+	r := forgeDefaultsRig(t, "")
+	out := convergeOn(t, r, []string{"policy-vs-jobs"})
+	if _, ok := updatedConfig(t).Profiles["standard-bitbucket"]; ok {
+		t.Errorf("the local config keeps standard-bitbucket, which no workflow names:\n%s", out)
+	}
+	profiles := publishedProfiles(t, r)
+	if _, ok := profiles["standard-bitbucket"]; ok {
+		t.Errorf("the published policy keeps standard-bitbucket, which no workflow names:\n%s", out)
+	}
+	if _, ok := profiles["standard"]; !ok {
+		t.Errorf("the published policy lost standard:\n%s", out)
+	}
+	if !strings.Contains(out, "removed standard-bitbucket from the local config") {
+		t.Errorf("the update does not say what it removed:\n%s", out)
+	}
+}
+
+// TestUpdateKeepsNamedForgeDefault: a workflow that names standard-bitbucket
+// keeps it in both documents, and one short line names that workflow.
+func TestUpdateKeepsNamedForgeDefault(t *testing.T) {
+	r := forgeDefaultsRig(t, "standard-bitbucket")
+	out := convergeOn(t, r, []string{"policy-vs-jobs"})
+	if _, ok := updatedConfig(t).Profiles["standard-bitbucket"]; !ok {
+		t.Errorf("the local config lost standard-bitbucket, which a workflow names:\n%s", out)
+	}
+	if _, ok := publishedProfiles(t, r)["standard-bitbucket"]; !ok {
+		t.Errorf("the published policy lost standard-bitbucket, which a workflow names:\n%s", out)
+	}
+	line := "kept profiles.standard-bitbucket: named by acme/app (app)"
+	if !strings.Contains(out, line) {
+		t.Errorf("the update does not print %q:\n%s", line, out)
+	}
+}
+
+// TestForgeDefaultUsersKeepsForAnUnreadRepository: a repository the update
+// cannot read may name the profile, so it counts as a user.
+func TestForgeDefaultUsersKeepsForAnUnreadRepository(t *testing.T) {
+	users := forgeDefaultUsers([]repoView{{Repo: "acme/dark", Unread: "no fugaro.yaml on the default branch"}}, []string{"standard-bitbucket"})
+	if got := users["standard-bitbucket"]; !slices.Equal(got, []string{"acme/dark (unread)"}) {
+		t.Errorf("users = %v, want the unread repository", got)
 	}
 }

@@ -1511,25 +1511,23 @@ type Resources struct {
 // config file (localcfg.Config.Profiles) and the project policy
 // (projectpolicy.Profile, which embeds this type) — so the two cannot drift.
 //
-// A profile is cpu and memory (docs/job-model/spec.md item 1). Provider is the
-// last retired key still carried, until job-model P4 takes it out; no reader
-// requires it (P3).
+// A profile is cpu and memory (docs/job-model/spec.md item 1), and it serves
+// every forge: the repository's own canonical name says which one a run is on.
 //
 // CPU and Memory are the same two fields Resources carries, and Cloud Run's
 // own limits are checked against them (internal/backend/gcp.CheckResources):
 // a profile naming a job the API would refuse must be refused here, where the
 // operator can see it.
 type JobProfile struct {
-	Provider string `yaml:"provider" json:"provider"`
-	CPU      int    `yaml:"cpu" json:"cpu"`
-	Memory   string `yaml:"memory" json:"memory"`
+	CPU    int    `yaml:"cpu" json:"cpu"`
+	Memory string `yaml:"memory" json:"memory"`
 }
 
-// RetiredJobProfileKeys are the keys a profile no longer has (job-model P5).
+// RetiredJobProfileKeys are the keys a profile no longer has (job-model P5, P4).
 // A document that still carries one loads with the key ignored, because an
 // installation's files are rewritten by `fugaro update` and not by hand, and
 // the update that does it must first be able to read them.
-var RetiredJobProfileKeys = []string{"secrets", "allow_repos", "claude_accounts", "timeout_class"}
+var RetiredJobProfileKeys = []string{"secrets", "allow_repos", "claude_accounts", "timeout_class", "provider"}
 
 // jobProfileType is JobProfile's own type name, for the unknown-field refusal
 // below: UnmarshalYAML has to build the message yaml.v3's strict mode would
