@@ -17,11 +17,8 @@ package credsvc
 // never reach this service; the ceiling the run's pins are themselves held to
 // is the project's published policy (budget.allowed_models, config.CheckAllowed
 // — H1), and that is what a call is pinned to here. A project that publishes no
-// allow-list leaves this service no model rule at all, and the ceiling the run
-// is then held to is the job's own configuration — which this service cannot
-// read — so the call is REFUSED rather than pinned to nothing (the owner's
-// ruling of 2026-10-22): the service fails closed, and the refusal names the
-// way out. Everything else in the check — the server-tool refusal, the shape
+// allow-list applies no model rule (the owner's ruling of 2026-12-17).
+// Everything else in the check — the server-tool refusal, the shape
 // refusal, the model's own max_tokens bound — applies to every call this
 // service does serve, alongside the pin. The gateway's
 // own behaviour for an empty list is unchanged: its path pins a call to the

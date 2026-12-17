@@ -201,8 +201,7 @@ func chainCheckoutAtRef(t *testing.T, dir, yaml, origin string) string {
 
 // chainAllowList puts the model this installation calls into the project's
 // published `budget.allowed_models`, which is the list the credentials service
-// holds every model call to and refuses a project that publishes none of (the
-// owner's ruling of 2026-10-22). It is written into the local config before the
+// holds every model call to. It is written into the local config before the
 // migration, so the node the update publishes carries it — a real project's
 // file names it, and the publish builds the node from the file.
 func chainAllowList(t *testing.T, f *projectFixture) {
