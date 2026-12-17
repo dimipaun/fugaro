@@ -78,6 +78,9 @@ func contextTestRun(t *testing.T) (*run, string, string) {
 // minted for it.
 func contextRemote(t *testing.T) *testutil.HTTPRemote {
 	t.Helper()
+	// The fixture commits before some callers isolate git: a machine with no
+	// global identity (CI) must not decide the test.
+	testutil.IsolateGit(t)
 	return testutil.NewHTTPRemote(t, map[string]string{"lib.go": "package lib\n"},
 		testutil.Token(github.GitUsername, contextToken))
 }
