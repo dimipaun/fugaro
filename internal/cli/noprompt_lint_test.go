@@ -790,8 +790,7 @@ var pendingSites = map[string]string{
 	// deletions that keep it in the same family are data loss, which the ruling
 	// of 2026-11-06 leaves typed where --yes does not stand in, so no task of
 	// the plan removes them and this entry is not theirs.
-	"project_cmd.go:confirmRemoval":                    "T6's file, whose callers T6 and T15 remove",
-	"project_enroll_bulk.go:runProjectReposEnrollBulk": "T15 (the non-money Typed steps, whose fence replaces this confirmation)",
+	"project_cmd.go:confirmRemoval": "T6's file, whose callers T6 and T15 remove",
 }
 
 // forms is the shapes found at one site, in a stable order, for a failure's
