@@ -1366,26 +1366,14 @@ func TestResidentLauncherAcceptsTheDefaultRecipeTheItemNamed(t *testing.T) {
 	}
 }
 
-// TestResidentLauncherRefusesANamedAccountThisDeploymentCannotSee pins a
-// LIMITATION of this deployment rather than a property to be proud of, so that
-// it is a known refusal with a test behind it instead of a surprise in a log:
-// the account a stored task names is judged against the operator's own
-// `claude_accounts` (retrySpec asks claudeAccountFor with a recorded name), and
-// a resident container is told six names and holds no project file. So a
-// re-issue of a task that names a NAMED Claude account is refused, every tick,
-// with the command's own sentence — and the run is NOT started on some other
-// account to make the tick quiet: the credential a run mounts is the one its
-// stored task names, so a launcher that substituted an account would start a
-// run whose review stages are refused inside the run, for a token nothing
-// mounted.
+// TestResidentLauncherRunsATaskRecordedOnANamedAccount: a resident container
+// holds no project file and cannot see the operator's claude_accounts, and a
+// re-issued task that recorded a named account still launches: the routing
+// table picks a run's credential, so the recorded name chooses nothing.
 //
-// The person's fix is the command's own, from a machine whose config knows the
-// account (`fugaro run --retry acme/app/<run>`), which is the same fix the
-// empty requested_by refusal names. Until then the node's attempt stays open and
-// the tick writes one warning line per pass, which is a thing an operator can
-// see. The plain account and a task naming no account are unaffected: they are
-// answered without the key at all.
-func TestResidentLauncherRefusesANamedAccountThisDeploymentCannotSee(t *testing.T) {
+// Mutation (run, restore): hold a recorded name to the allow-list again in
+// claudeAccountChoice — every tick refuses the task and the test fails.
+func TestResidentLauncherRunsATaskRecordedOnANamedAccount(t *testing.T) {
 	f := newLauncherFixture(t)
 	ctx := context.Background()
 	const runID = "20261117-050000-abcd"
@@ -1395,22 +1383,10 @@ func TestResidentLauncherRefusesANamedAccountThisDeploymentCannotSee(t *testing.
 	seedTaskRun(t, f.cloudFixture, runID, ts)
 	l := f.resident(t)
 
-	_, err := l.Launch(ctx, spec, runID)
-	if err == nil {
-		t.Fatal("a resident launch started a task whose named account this deployment cannot judge: the account walk has to answer for the name the task carries")
+	if _, err := l.Launch(ctx, spec, runID); err != nil {
+		t.Fatalf("a resident launch of a task recorded on a named account: %v", err)
 	}
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error: the fix is the operator's (retry it from their own machine)", err)
-	}
-	for _, want := range []string{"acme-overflow", "claude_accounts"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q, so a person cannot tell which account or which key to fix: %v", want, err)
-		}
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Errorf("the run was started %d time(s) on an account its stored task does not name", n)
-	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("a refused launch asked the credentials service for a run's identity %d time(s), want none", n)
+	if n := len(f.run.Executions()); n != 1 {
+		t.Errorf("the resident launch started %d executions, want one", n)
 	}
 }

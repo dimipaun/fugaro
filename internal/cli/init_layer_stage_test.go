@@ -1193,3 +1193,171 @@ func TestUpdateLayerStageVerifiesTheReseedItWrote(t *testing.T) {
 		t.Errorf("the refusal is not the re-seed one: %v", err)
 	}
 }
+
+// TestUpdateLayerStageSkipsANonDefaultRunsBucket: a layer lives only in the
+// default-named runs bucket, so update neither publishes to nor seeds from any
+// other, and says the sentence findLayer says.
+func TestUpdateLayerStageSkipsANonDefaultRunsBucket(t *testing.T) {
+	r := newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	cfg, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.cfg, []byte(strings.Replace(string(cfg), "runs_bucket: "+initRunsBucket, "runs_bucket: fugaro-runs-custom", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	all := out + errOut + newestLog(t, "update")
+	if row := planRowOf(all, "layer"); !strings.HasPrefix(row, markSkipped+" skipped") || !strings.Contains(row, "needs the default runs bucket name") {
+		t.Errorf("the layer row is not the default-bucket skip: %q\n%s", row, all)
+	}
+	if _, rerr := os.Stat(localLayerPath(t)); !errors.Is(rerr, os.ErrNotExist) {
+		t.Errorf("a local layer file was seeded: %v", rerr)
+	}
+	if !strings.Contains(all, "checkout") {
+		t.Errorf("the stage after the layer did not run:\n%s", all)
+	}
+}
+
+// TestConfigPublishNamesTheDefaultBucketRule: the refusal is the sentence
+// findLayer prints, from the one helper.
+func TestConfigPublishNamesTheDefaultBucketRule(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	noAgentSession(t)
+	want := projectLayerBucketNote(fileEnv(t, f).lc)
+	_, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer))
+	if want == "" || err == nil || !strings.Contains(err.Error(), "nothing was published: "+want) {
+		t.Fatalf("got %v, want the note %q", err, want)
+	}
+}
+
+const (
+	layerGateOperator = "user:operator@example.com"
+	layerGateAdmin    = "user:admin@example.com"
+)
+
+// layerGateRoles gives the stage's installation roles from its own config's
+// two lists: an operator and an admin, both at project scope.
+func layerGateRoles(r *layerStageRig) {
+	r.s.e.lc.Terraform.Operators = []string{layerGateOperator}
+	r.s.e.lc.Terraform.Admins = []string{layerGateAdmin}
+}
+
+// layerGateNeverAsked fails the test if the stage asks who the caller is.
+func layerGateNeverAsked(t *testing.T) {
+	t.Helper()
+	old := userCallerLookup
+	userCallerLookup = func(context.Context) (string, error) {
+		t.Error("the stage asked the access gate for a write that publishes nothing")
+		return "", errors.New("asked")
+	}
+	t.Cleanup(func() { userCallerLookup = old })
+}
+
+// TestUpdateLayerStageSkipsThePublishForACallerTheRolesRefuse: the stage asks
+// the gate config publish asks; a refused caller gets one warning line, the
+// object stays, and the stage returns no error so the rest of update runs.
+func TestUpdateLayerStageSkipsThePublishForACallerTheRolesRefuse(t *testing.T) {
+	ctx := context.Background()
+	t.Run("edit", func(t *testing.T) {
+		r := newLayerStageRig(t, testProjectLayer, localEdit, "0")
+		layerGateRoles(r)
+		userPairAs(t, layerGateOperator)
+		if _, err := r.s.Apply(ctx, initflow.Env{Yes: true}); err != nil {
+			t.Fatalf("a refused publish failed the stage: %v\n%s", err, r.out)
+		}
+		if got, _ := rigorObject(t, r); got != testProjectLayer {
+			t.Errorf("the refused caller's edit was published:\n%s", got)
+		}
+		if r.s.published {
+			t.Error("the stage says it published")
+		}
+		out := r.out.String()
+		if strings.Count(out, "warning: ") != 1 || !strings.Contains(out, "admin at project scope") || !strings.Contains(out, "fugaro config publish") {
+			t.Errorf("no single warning carrying the gate's refusal:\n%s", out)
+		}
+		if err := r.s.Verify(ctx); err != nil {
+			t.Errorf("verify after the skip: %v", err)
+		}
+	})
+	t.Run("rigor answer", func(t *testing.T) {
+		r := newRigorStageRig(t, testProjectLayer, "", "", string(rigor.Critical))
+		layerGateRoles(r)
+		userPairAs(t, layerGateOperator)
+		if _, err := r.s.Apply(ctx, initflow.Env{Yes: true}); err != nil {
+			t.Fatalf("a refused publish failed the stage: %v\n%s", err, r.out)
+		}
+		if got, _ := rigorObject(t, r); got != testProjectLayer {
+			t.Errorf("the refused caller's rigor answer was published:\n%s", got)
+		}
+		if !strings.Contains(readFileString(t, localLayerPath(t)), "critical") {
+			t.Error("the rigor answer was not written into the local layer file")
+		}
+		if err := r.s.Verify(ctx); err != nil {
+			t.Errorf("verify after the skip: %v", err)
+		}
+	})
+}
+
+// TestUpdateLayerStagePublishesForAProjectAdmin: the gate admits a project
+// admin, and the publish lands as before.
+func TestUpdateLayerStagePublishesForAProjectAdmin(t *testing.T) {
+	r := newLayerStageRig(t, testProjectLayer, localEdit, "0")
+	layerGateRoles(r)
+	userPairAs(t, layerGateAdmin)
+	ctx := context.Background()
+	if _, err := r.s.Apply(ctx, initflow.Env{Yes: true}); err != nil {
+		t.Fatalf("apply: %v\n%s", err, r.out)
+	}
+	if got, _ := rigorObject(t, r); got != localEdit {
+		t.Errorf("the project admin's edit was not published:\n%s", got)
+	}
+	if strings.Contains(r.out.String(), "warning: ") {
+		t.Errorf("a warning for an admitted caller:\n%s", r.out)
+	}
+}
+
+// TestUpdateLayerStageSeedAsksNoRole: seed, shell and the generation record
+// publish nothing, so they ask the gate nothing.
+func TestUpdateLayerStageSeedAsksNoRole(t *testing.T) {
+	ctx := context.Background()
+	for name, mk := range map[string]func(t *testing.T) *layerStageRig{
+		"seed":   func(t *testing.T) *layerStageRig { return newLayerStageRig(t, testProjectLayer, "", "") },
+		"shell":  func(t *testing.T) *layerStageRig { return newLayerStageRig(t, "", "", "") },
+		"record": func(t *testing.T) *layerStageRig { return newLayerStageRig(t, testProjectLayer, testProjectLayer, "7") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mk(t)
+			layerGateRoles(r)
+			layerGateNeverAsked(t)
+			out, err := r.s.Apply(ctx, initflow.Env{Yes: true})
+			if err != nil || !out.Changed {
+				t.Fatalf("apply: %v %+v\n%s", err, out, r.out)
+			}
+		})
+	}
+}
+
+// TestUpdateLayerStageSkipLineCarriesTheGateCause: a caller the gate cannot
+// read is warned with that cause, and not told the roles refused them.
+func TestUpdateLayerStageSkipLineCarriesTheGateCause(t *testing.T) {
+	r := newLayerStageRig(t, testProjectLayer, localEdit, "0")
+	layerGateRoles(r)
+	settingsAccessCallerFails(t)
+	if _, err := r.s.Apply(context.Background(), initflow.Env{Yes: true}); err != nil {
+		t.Fatalf("apply: %v\n%s", err, r.out)
+	}
+	if got, _ := rigorObject(t, r); got != testProjectLayer {
+		t.Errorf("published with an unreadable caller:\n%s", got)
+	}
+	out := r.out.String()
+	if !strings.Contains(out, "no credential in this test") || strings.Contains(out, "refus") || strings.Contains(out, "admin at project scope") {
+		t.Errorf("the warning does not carry the gate's own cause:\n%s", out)
+	}
+}

@@ -223,6 +223,8 @@ claude_accounts is written.
 --pool NAME puts the token in the named pool: the pool is declared with this
 account's credential as its one member where the config defines no pool of that
 name, and the credential joins the members the pool already has where it does.
+A pool declared here is the project's (principal project, no owner), so every
+run is served from it; a pool joined is left as it was.
 A subscription token lives in a pool (a single token is a pool of one), and a
 pool is what a craft's access, a launcher's designation and a run's --pool name,
 so this is the flag that makes a new account usable by them. Without it a
@@ -267,7 +269,7 @@ Flags:
 | `--claude` | bool | `false` | no | run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt |
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--personal` | bool | `false` | no | with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --type, --ask and --yes |
-| `--pool` | string | "" | no | put the token in the named pool: declare the pool with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
+| `--pool` | string | "" | no | put the token in the named pool: declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
 | `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, the name is declared in claude_accounts alone, as it always was) |
 
 Subcommands:
@@ -7842,7 +7844,7 @@ Flags:
 
 Subcommands:
 
-- `fugaro project repos add` -- Enroll a repository: one confirmation for the whole enrolment
+- `fugaro project repos add` -- Enroll a repository: one plan for the whole enrolment
 - `fugaro project repos ls` -- List the allow-list and the repositories that have run here
 - `fugaro project repos rm` -- Un-enroll a repository: remove its enrolment and its jobs
 - `fugaro project repos set` -- Write a repository's workflow selection or a job profile, in this machine's project config
@@ -7850,17 +7852,16 @@ Subcommands:
 
 ## `fugaro project repos add`
 
-Enroll a repository: one confirmation for the whole enrolment
+Enroll a repository: one plan for the whole enrolment
 
-Enrol a repository in the project, behind one confirmation. The command
+Enrol a repository in the project, in one step. The command
 reads what it can and never guesses one: the provider from this machine's
 config, then the checkout's own fugaro.yaml, then its origin remote; the
 workflows and the base branch from that fugaro.yaml; the image its job runs
 from the workflow's catalog reference, then this project's effective image
 map, then the catalog's default; the GitHub App ID and the Claude accounts
 from the project's other repositories. It prints the whole list of what it
-will change, asks once for the project's name, and then does each step as
-far as it can:
+will change, and then does each step as far as it can, asking nothing:
 
   1. the repository's own fugaro.yaml: read for its workflows and its
      base branch, and written only for the anchor line, through the gate,
@@ -9397,7 +9398,7 @@ Flags:
 | `--task-file` | string | "" | no | read the task from this file, or - for stdin |
 | `--tier` | string | "" | no | the expectation tier to dispatch this run at: trivial, small, medium, large. It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all |
 | `--title` | string | "" | no | the run's title, one line: what fugaro watch and runs ls list the run by, and the pull request's title unless the agent wrote its own pr.md (default: the task's first line); a follow-up (--pr) keeps its run's title unless this is given, and one whose chain names nothing and which has no task of its own is refused, naming --title |
-| `--token` | string | "" | no | retired: name the pool this run should draw on with --pool. It still names the Claude account a run draws on where no chain of the run's models names the launcher's pool — the accounts a pool is made of — and is refused where one does; default: agent.oauth_token in fugaro.yaml, else the repository's default account, and a follow-up (--pr) keeps its previous run's account unless this is given explicitly |
+| `--token` | string | "" | no | retired for --pool: the routing table picks a run's credential, and a value is refused |
 | `--total-timeout` | string | "" | no | override the workflow's timeouts.total for this run, such as 45m |
 | `--used-review-rounds` | string | "" | no | state that the chain has already spent N review rounds, such as 2: tighten-only like --used-usd |
 | `--used-time` | string | "" | no | state that the chain has already used this much wall time, as a duration such as 45m: tighten-only like --used-usd |

@@ -617,6 +617,8 @@ same local config, in a `credentials:` block. The types Fugaro reads are:
 always written (§3), and that is what makes the name one a pool (§13) may list. It also puts the
 token in a **pool of one named after the account** — `pools.<name>.members = [<name>]` — unless
 `--pool <name>` names another pool, which the token joins with the members that pool already has. A
+pool the command declares is the project's: `principal: {kind: project, id: <project>}` and no owner,
+so it publishes as legacy-open and serves every run; a pool it joins is left as it was. A
 key credential gets no pool: no pool walks a provider key. The pool takes the credential's own name,
 which is the one collision §13's namespace rule admits. Without the flag the command writes exactly
 what it always wrote — `claude_accounts` and the profile — so nothing on this page changes for an

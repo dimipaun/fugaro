@@ -2,6 +2,8 @@ package runner_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -134,6 +136,36 @@ func TestRecipeRebaseResolvesAndPushes(t *testing.T) {
 	}
 	if len(h.agent.calls) != 1 {
 		t.Fatalf("%d conflict-resolution stages, want one for the one conflict", len(h.agent.calls))
+	}
+}
+
+// TestRebaseVerifySaysFinal: the rebase step ends the run, so the verify of
+// the commit it pushes carries FUGARO_VERIFY=final.
+func TestRebaseVerifySaysFinal(t *testing.T) {
+	scope := filepath.Join(t.TempDir(), "scope.txt")
+	cfg := followUpYAML(t, "")
+	withScope := strings.Replace(cfg, "      test: sh test.sh\n",
+		"      test: "+yamlQuote(`printf '%s\n' "$FUGARO_VERIFY" >> `+scope+`; sh test.sh`)+"\n", 1)
+	if withScope == cfg {
+		t.Fatal("fixture has no commands.test line")
+	}
+	h := followUpHarness(t, withScope, nil, commitOnly("feature"), review("ship", 0))
+	commitToRemote(t, h.harness, func(dir string) {
+		testutil.WriteFiles(t, dir, map[string]string{"feature.txt": "the base's side\n"})
+	})
+	if err := os.Remove(scope); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	h.followUpRecipe(t, followID, runID, "Put it back on main.", rebaseTask(t))
+	if rec, err := h.run(t, resolveTheConflict); err != nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("rec = %+v, err = %v; want succeeded", rec, err)
+	}
+	b, err := os.ReadFile(scope)
+	if err != nil {
+		t.Fatalf("the rebase step ran no verify: %v", err)
+	}
+	if got := strings.TrimSpace(string(b)); got != "final" {
+		t.Fatalf("FUGARO_VERIFY in the rebase verify = %q, want final", got)
 	}
 }
 

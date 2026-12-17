@@ -279,6 +279,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		// in docs/project-layer.md, which TestScopeTableMatchesDocs keeps equal
 		// to config.Scopes.
 		"agent.review_against_task": InRepo,
+		"agent.ci":                  InRepo,
 
 		"budget.mode":           InRepo,
 		"budget.per_run_usd":    InRepo,

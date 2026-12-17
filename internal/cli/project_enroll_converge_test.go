@@ -2,7 +2,7 @@ package cli
 
 //fugaro:labels project
 
-// RE3's tests: one command enrols a repository behind one confirmation, and
+// RE3's tests: one command enrols a repository in one step, and
 // every one of them is about a step of the converge rather than about the
 // command having run.
 //
@@ -13,14 +13,14 @@ package cli
 // enrolled — which is where the provider, the workflow list and the base branch
 // are read from, and nothing else in the command may invent any of them.
 //
-// The confirmation is the owner's own (D2403): `--yes` is gone, so every run
-// below stands at both streams and types the project's name, which is the only
-// answer the command takes.
+// Nothing is asked (docs/no-prompt-policy): the enrolment names what it does
+// in one line and does it.
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -294,9 +294,9 @@ func TestReposAddPrintsTheSixStepsInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("project repos add %s: %v\nstdout:\n%s\nstderr:\n%s", enrolRepo, err, out, errOut)
 	}
-	conf := strings.Index(out, "⚠ CONFIRM")
+	conf := strings.Index(out, enrolNoteLine)
 	if conf < 0 {
-		t.Fatalf("the one confirmation was not asked:\n%s", out)
+		t.Fatalf("the enrolment was not named before its writes:\n%s", out)
 	}
 	plan := out[:conf]
 	for i, want := range []string{
@@ -321,7 +321,7 @@ func TestReposAddPrintsTheSixStepsInOrder(t *testing.T) {
 		t.Errorf("the plan names the build and not the command that makes it:\n%s", out[build:])
 	}
 	if build > conf {
-		t.Errorf("the confirmation was asked before the list named the build it does not cover:\n%s", out)
+		t.Errorf("the enrolment was named before the list named the build it does not cover:\n%s", out)
 	}
 }
 
@@ -342,8 +342,8 @@ func TestReposAddRefusesWithTheFixingCommand(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "--allow-list-only") {
 			t.Fatalf("project repos add %s without a checkout: err = %v, want the refusal that names --allow-list-only\nstdout:\n%s", enrolRepo, err, out)
 		}
-		if strings.Contains(out, "⚠ CONFIRM") {
-			t.Errorf("the refused run asked the confirmation:\n%s", out)
+		if strings.Contains(out, enrolNoteLine) {
+			t.Errorf("the refused run planned the enrolment:\n%s", out)
 		}
 		if got := readFileString(t, r.cfg); got != before {
 			t.Errorf("the refused run wrote the local config:\n%s", got)
@@ -529,8 +529,8 @@ func TestReposAddGuardsHoldOnTheConvergePath(t *testing.T) {
 			if got := r.nodeText(t); got != beforeNode {
 				t.Errorf("the refused run rewrote the published node:\n--- before\n%s\n--- after\n%s", beforeNode, got)
 			}
-			if strings.Contains(out, "⚠ CONFIRM") {
-				t.Errorf("the refused run asked the one question:\n%s", out)
+			if strings.Contains(out, enrolNoteLine) {
+				t.Errorf("the refused run named the enrolment:\n%s", out)
 			}
 			if strings.Contains(out, "1. the repository's own fugaro.yaml:") {
 				t.Errorf("the refused run printed the plan it was never going to run:\n%s", out)
@@ -862,7 +862,7 @@ func TestReposAddAllowListOnlyWritesOnlyTheList(t *testing.T) {
 	if p := r.policy(t); !slices.Contains(p.AllowRepos, enrolEntry) {
 		t.Errorf("allow_repos = %v, want %s on it", p.AllowRepos, enrolEntry)
 	}
-	if strings.Contains(out, "⚠ CONFIRM") || strings.Contains(out, "the first image build is not part of this") {
+	if strings.Contains(out, enrolNoteLine) || strings.Contains(out, "the first image build is not part of this") {
 		t.Errorf("--allow-list-only ran the converge's plan:\n%s", out)
 	}
 	// And the wildcard, which has no converge at all, is reachable through it.
@@ -885,8 +885,8 @@ func TestReposAddRefusesStar(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "--allow-list-only") {
 		t.Fatalf("project repos add *: err = %v, want the refusal that names --allow-list-only\nstdout:\n%s", err, out)
 	}
-	if strings.Contains(out, "⚠ CONFIRM") {
-		t.Errorf("the refused run asked the confirmation:\n%s", out)
+	if strings.Contains(out, enrolNoteLine) {
+		t.Errorf("the refused run planned the enrolment:\n%s", out)
 	}
 	if got := readFileString(t, r.cfg); got != before {
 		t.Errorf("the refused run wrote the local config:\n%s", got)
@@ -894,9 +894,7 @@ func TestReposAddRefusesStar(t *testing.T) {
 }
 
 // TestReposAddHasNoYesFlag is D2403: `--yes` was removed by the no-prompt
-// policy's T11 and this task does not bring it back, so the one question is
-// answered by the project's name typed at a terminal and by nothing on the
-// command line.
+// policy's T11 and stays gone; there is no question left for it to answer.
 func TestReposAddHasNoYesFlag(t *testing.T) {
 	cmd, _, err := NewRootCmd().Find([]string{"project", "repos", "add"})
 	if err != nil {
@@ -912,45 +910,89 @@ func TestReposAddHasNoYesFlag(t *testing.T) {
 	if !strings.Contains(f.Usage, "allow-list") {
 		t.Errorf("--allow-list-only's own text does not say what it writes: %q", f.Usage)
 	}
-	// Nothing on the command line answers the question: with no terminal the run
-	// refuses rather than confirming itself.
-	r := enrolRig(t)
-	noTerminal(t)
+}
+
+// enrolNoteLine opens the line that names the enrolment before its writes: said,
+// never asked (docs/no-prompt-policy).
+const enrolNoteLine = "note: nothing is asked; the steps above run now"
+
+// enrolNoStdin is the run's input: a read of it fails the test, which is how
+// "asks nothing" is measured rather than inferred from the output.
+type enrolNoStdin struct{ t *testing.T }
+
+func (r enrolNoStdin) Read([]byte) (int, error) {
+	r.t.Error("project repos add read its stdin")
+	return 0, io.EOF
+}
+
+// enrolAsksNothing runs the enrolment over an input it must not read and
+// holds the result: no question, no refusal, the repository admitted.
+func enrolAsksNothing(t *testing.T, r *addRig) {
+	t.Helper()
 	before := readFileString(t, r.cfg)
-	out, _, err := r.enrolOwnerAt(t, enrolRepo)
-	if err == nil || !strings.Contains(err.Error(), "terminal") {
-		t.Fatalf("with no terminal: err = %v, want the refusal that needs one\nstdout:\n%s", err, out)
+	out, errOut, err := executeStdinReader(t, enrolNoStdin{t}, "project", "repos", "add", enrolRepo)
+	if err != nil {
+		t.Fatalf("project repos add %s: %v\nstdout:\n%s\nstderr:\n%s", enrolRepo, err, out, errOut)
 	}
-	if got := readFileString(t, r.cfg); got != before {
-		t.Errorf("the unconfirmed run wrote the local config:\n%s", got)
+	if strings.Contains(out, "to confirm: ") {
+		t.Errorf("the run asked for the project's name:\n%s", out)
 	}
-	// The plan was printed, and the question it could not ask was not answered
-	// on its behalf.
-	if !strings.Contains(out, "1. the repository's own fugaro.yaml:") {
-		t.Errorf("the refusal came before the plan:\n%s", out)
+	if !strings.Contains(out, enrolNoteLine) {
+		t.Errorf("the run did not name the enrolment before its writes:\n%s", out)
+	}
+	if p := r.policy(t); !slices.Contains(p.AllowRepos, enrolEntry) {
+		t.Errorf("allow_repos = %v, want %s on it", p.AllowRepos, enrolEntry)
+	}
+	if readFileString(t, r.cfg) == before {
+		t.Error("the run did not write this machine's repos: entry")
 	}
 }
 
-// TestReposAddStopsAtItsConfirmationInAnAgentSession is D3425: the coding
-// agent's refusal SD8 carried here is gone, and what stands in front of the
-// converge now is its own step — the typed confirmation, which no session
-// without a terminal can answer. The plan is printed and nothing is written.
-func TestReposAddStopsAtItsConfirmationInAnAgentSession(t *testing.T) {
+// TestReposAddAsksNothing is issue 5810: at the owner's terminal the
+// enrolment prints its plan and runs it, and nobody types the project's name.
+//
+// Mutation (run, restored): put confirmTyped back in runProjectReposEnroll —
+// this fails, the run reading its stdin and refusing.
+func TestReposAddAsksNothing(t *testing.T) {
 	r := enrolRig(t)
-	before := readFileString(t, r.cfg)
+	ownerAtTheTerminal(t)
+	enrolAsksNothing(t, r)
+}
+
+// TestReposAddNeedsNoTerminal: a closed or piped stdin neither hangs the run
+// nor refuses it for want of a terminal.
+func TestReposAddNeedsNoTerminal(t *testing.T) {
+	r := enrolRig(t)
+	noAgentSession(t)
+	noTerminal(t)
+	enrolAsksNothing(t, r)
+}
+
+// TestReposAddEnrolsInAnAgentSession is D3425: enrolment is a coding agent's
+// too, so a session with no terminal is not stopped by a question. The
+// checkout already carries the anchor, which an agent may not add. Its writes
+// land; the stages after them refuse the session and save the publish and the
+// deploy for `fugaro apply`.
+func TestReposAddEnrolsInAnAgentSession(t *testing.T) {
+	r := enrolRig(t)
+	enrolCheckoutAt(t, enrolCheckoutYAML+"gcp_project: proj-1234\n", true)
+	noTerminal(t)
 	t.Setenv(agentMarkers[0], "1")
-	out, _, err := r.enrolOwnerAt(t, enrolRepo)
-	if err == nil {
-		t.Fatalf("with no terminal the converge was not stopped at its confirmation:\n%s", out)
+	out, _, err := executeStdinReader(t, enrolNoStdin{t}, "project", "repos", "add", enrolRepo)
+	if err == nil || !strings.Contains(err.Error(), "not through a coding agent") {
+		t.Fatalf("err = %v, want the stages' refusal of the session\n%s", err, out)
 	}
-	if strings.Contains(err.Error(), "nothing was written: fugaro project repos add") {
-		t.Fatalf("the SD8 refusal is still in front of the converge: %v", err)
+	if strings.Contains(err.Error(), "confirmation") {
+		t.Fatalf("the session was stopped at a confirmation: %v", err)
 	}
-	if !strings.Contains(err.Error(), "needs a real terminal") {
-		t.Errorf("the refusal is not the confirmation's own: %v", err)
+	if !strings.Contains(out, "saved, not live yet") {
+		t.Errorf("the refused stages were not saved for fugaro apply:\n%s", out)
 	}
-	if got := readFileString(t, r.cfg); got != before {
-		t.Errorf("the refused run wrote the local config:\n%s", got)
+	if !strings.Contains(out, enrolNoteLine) {
+		t.Errorf("the run did not name the enrolment before its writes:\n%s", out)
+	}
+	if p := r.policy(t); !slices.Contains(p.AllowRepos, enrolEntry) {
+		t.Errorf("allow_repos = %v, want %s on it", p.AllowRepos, enrolEntry)
 	}
 }
 
@@ -1017,5 +1059,36 @@ func TestReposAddPlansTheNodesDefaultJobWhenConfigStatesNoCatalog(t *testing.T) 
 	}
 	if _, ok := doc.ProfileJobs[gcp.ProfileJobName("standard", "base")]; ok {
 		t.Errorf("the spec declares a base job beside the node's marked default: the apply would retire team's")
+	}
+}
+
+// TestReposAddAgentNeedingTheAnchorIsRefusedBeforeAnyWrite is D4384: the
+// anchor write refuses an agent's session, so an enrolment that needs it is
+// refused before any write and no repository is left half enrolled.
+func TestReposAddAgentNeedingTheAnchorIsRefusedBeforeAnyWrite(t *testing.T) {
+	r := enrolRig(t)
+	noTerminal(t)
+	t.Setenv(agentMarkers[0], "1")
+	beforeCfg, beforeNode := readFileString(t, r.cfg), r.nodeText(t)
+	out, _, err := executeStdinReader(t, enrolNoStdin{t}, "project", "repos", "add", enrolRepo)
+	if err == nil || !strings.Contains(err.Error(), "gcp_project: proj-1234") || !strings.Contains(err.Error(), "nothing was enrolled") {
+		t.Fatalf("err = %v, want the refusal naming the anchor line\n%s", err, out)
+	}
+	if n := len([]rune(err.Error())); n > 140 {
+		t.Errorf("the refusal is %d characters, over 140: %v", n, err)
+	}
+	// A GCP project ID is at most 30 characters: the longest anchor line.
+	long := strings.Replace(err.Error(), "proj-1234", strings.Repeat("p", 30), 1)
+	if n := len([]rune(long)); n > 140 {
+		t.Errorf("with a 30-character project ID the refusal is %d characters, over 140: %s", n, long)
+	}
+	if got := readFileString(t, r.cfg); got != beforeCfg {
+		t.Errorf("the refused run wrote the local config:\n%s", got)
+	}
+	if got := r.nodeText(t); got != beforeNode {
+		t.Errorf("the refused run rewrote the policy node:\n--- before\n%s\n--- after\n%s", beforeNode, got)
+	}
+	if strings.Contains(readFileString(t, enrolCheckoutFile(t)), "gcp_project") {
+		t.Error("the refused run wrote the anchor")
 	}
 }

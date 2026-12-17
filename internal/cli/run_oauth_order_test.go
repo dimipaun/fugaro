@@ -5,7 +5,6 @@ package cli
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 // TestRunTokenCheckedBeforeRecipeResolution is review finding E (round 2):
@@ -35,40 +34,11 @@ func TestRunTokenCheckedBeforeRecipeResolution(t *testing.T) {
 	f := newCloudFixture(t)
 	projectRecipesFixture(t, f, nil) // no claude_accounts: evil-name is disallowed
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--token", "evil-name", "--recipe", "nope", "x")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "evil-name") || !strings.Contains(err.Error(), "claude_accounts") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--pool") {
 		t.Fatalf("err = %v, want the disallowed-account refusal, checked before recipe resolution", err)
 	}
 	if strings.Contains(err.Error(), "recipe nope") {
 		t.Fatalf("err = %v: chooseRecipe ran (and so fetchProjectRecipe's bucket read was attempted) before the account check", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestFollowUpTokenCheckedBeforeRecipeResolution mirrors the fix above for
-// newFollowUpSpec, which had the identical ordering bug: resolveRecipe/
-// carryChosenRecipe ran before claudeAccountAllowed for the inherited
-// account. The root run's OAuthToken ("acme-personal") is disallowed (no
-// claude_accounts configured); --recipe nope would otherwise reach
-// fetchProjectRecipe's bucket read (projectRecipesFixture makes this
-// installation's runs bucket the one that check requires).
-func TestFollowUpTokenCheckedBeforeRecipeResolution(t *testing.T) {
-	f := newCloudFixture(t)
-	projectRecipesFixture(t, f, nil) // no claude_accounts: acme-personal is disallowed
-	root := firstRunSpec(rootID)
-	root.OAuthToken = "acme-personal"
-	seedSpec(t, f, root, false)
-	rec := prRecord(rootID, "", 7, 1)
-	rec.StartedAt = time.Now().Add(-time.Hour)
-	writeRecord(t, f, rootID, rec)
-
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--recipe", "nope", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-personal") || !strings.Contains(err.Error(), "claude_accounts") {
-		t.Fatalf("err = %v, want the disallowed-account refusal, checked before recipe resolution", err)
-	}
-	if strings.Contains(err.Error(), "recipe nope") {
-		t.Fatalf("err = %v: the recipe lookup ran before the account check", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {
 		t.Fatalf("%d executions, want none", n)
@@ -93,7 +63,7 @@ func TestRunReviewModeTokenCheckedBeforeRecipeResolution(t *testing.T) {
 	f := newCloudFixture(t)
 	projectRecipesFixture(t, f, nil) // no claude_accounts: evil-name is disallowed
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--token", "evil-name", "--pr", "7", "--recipe", "nope")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "evil-name") || !strings.Contains(err.Error(), "claude_accounts") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--pool") {
 		t.Fatalf("err = %v, want the disallowed-account refusal, checked before recipe resolution", err)
 	}
 	if strings.Contains(err.Error(), "recipe nope") {

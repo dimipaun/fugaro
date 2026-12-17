@@ -32,7 +32,7 @@ import (
 // one reader against the node's own bytes, one guarded write, and no state of it
 // may fail the update (the HARD RULE).
 //
-// job-model P4 added `provider` to the keys (projectpolicy.RetiredProfileKeys),
+// job-model P4 added `provider` to the keys (config.RetiredJobProfileKeys),
 // and removeUnnamedForgeDefaults, below, takes out the per-forge default
 // profiles it made necessary.
 //
@@ -62,8 +62,8 @@ const (
 	profileKeysAgentWarn = "the policy still writes %s: a coding agent's session makes no cloud writes. Run `%s update` in your own terminal"
 )
 
-// profileKeysNames is RetiredProfileKeys as one person reads them.
-func profileKeysNames() string { return strings.Join(projectpolicy.RetiredProfileKeys, ", ") }
+// profileKeysNames is config.RetiredJobProfileKeys as one person reads them.
+func profileKeysNames() string { return strings.Join(config.RetiredJobProfileKeys, ", ") }
 
 // removeRetiredProfileKeys is the step: the retired profile keys out of the
 // published node, in place and undated. It asks nothing, it is the update
