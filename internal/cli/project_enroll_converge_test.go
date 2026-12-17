@@ -36,6 +36,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 	"github.com/dimipaun/fugaro/internal/yamledit"
@@ -970,21 +971,43 @@ func TestReposAddNeedsNoTerminal(t *testing.T) {
 
 // TestReposAddEnrolsInAnAgentSession is D3425: enrolment is a coding agent's
 // too, so a session with no terminal is not stopped by a question. Its writes
-// land; the apply after them meets the after-write fence, which is that
-// fence's own refusal and not a confirmation.
+// land; the stages after them refuse the session and save the publish and the
+// deploy for `fugaro apply`.
 func TestReposAddEnrolsInAnAgentSession(t *testing.T) {
 	r := enrolRig(t)
 	noTerminal(t)
 	t.Setenv(agentMarkers[0], "1")
 	out, _, err := executeStdinReader(t, enrolNoStdin{t}, "project", "repos", "add", enrolRepo)
-	if err != nil && strings.Contains(err.Error(), "confirmation") {
-		t.Fatalf("the session was stopped at a confirmation: %v\n%s", err, out)
+	if err == nil || !strings.Contains(err.Error(), "not through a coding agent") {
+		t.Fatalf("err = %v, want the stages' refusal of the session\n%s", err, out)
+	}
+	if strings.Contains(err.Error(), "confirmation") {
+		t.Fatalf("the session was stopped at a confirmation: %v", err)
+	}
+	if !strings.Contains(out, "saved, not live yet") {
+		t.Errorf("the refused stages were not saved for fugaro apply:\n%s", out)
 	}
 	if !strings.Contains(out, enrolNoteLine+enrolEntry) {
 		t.Errorf("the run did not name the enrolment before its writes:\n%s", out)
 	}
 	if p := r.policy(t); !slices.Contains(p.AllowRepos, enrolEntry) {
 		t.Errorf("allow_repos = %v, want %s on it", p.AllowRepos, enrolEntry)
+	}
+}
+
+// TestReposAddNoteLineIsShort: the note line is read by a person, so it stays
+// within 140 characters for a long but realistic repository and project name.
+func TestReposAddNoteLineIsShort(t *testing.T) {
+	lc := &localcfg.Config{Name: "aurora-prod"}
+	plan := reposEnrolment{canonical: "github/acme-corp/payments-service"}
+	for _, noApply := range []bool{false, true} {
+		line := "note: " + reposEnrolmentWhat(lc, plan, noApply)
+		if !strings.HasPrefix(line, enrolNoteLine+plan.canonical) {
+			t.Errorf("the line lost its prefix: %q", line)
+		}
+		if n := len([]rune(line)); n > 140 {
+			t.Errorf("no-apply %v: the note line is %d characters, over 140: %q", noApply, n, line)
+		}
 	}
 }
 

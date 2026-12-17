@@ -9,8 +9,8 @@ package cli
 // entry, the published allow-list, the publish, and the repository's own root
 // for the job and its run.invoker grant — and the HARD RULE (CLAUDE.md,
 // "Things that bite") says the documented commands do the whole job. One
-// confirmation, six steps, each of them idempotent, is that promise kept for
-// enrolment.
+// command, six steps, each of them idempotent, nothing asked, is that promise
+// kept for enrolment.
 //
 // What this half does NOT do is invent a second copy of the reads or of the
 // steps. "What is this repository made of" is RE0's enrolment view
@@ -127,17 +127,18 @@ type reposEnrolment struct {
 	starterPR string
 }
 
-// runProjectReposEnroll is the convergent path: read, show, ask once, write.
+// runProjectReposEnroll is the convergent path: read, show, write. Nothing is
+// asked (docs/no-prompt-policy).
 //
-// The order is D2414's and every refusal precedes the confirmation, so a yes
-// is never followed by a failure that should have come first: the wildcard's,
-// the budget and the project's admin gate, the deployed-rules read, then the
-// reads the plan is made of, then the one question. A coding agent's session
-// carries no refusal of its own here — D3425 lifted it, the write being an edit
-// (D3424) — and the confirmation is what it meets. The one exception is the
-// starter: it opens a pull request in the operator's own repository, and this
-// confirmation is never reached on that path, so it keeps a refusal of its own
-// (enrolOpenStarter).
+// The order is D2414's and every refusal precedes the first write: the
+// wildcard's, the budget and the project's admin gate, the deployed-rules read,
+// then the reads the plan is made of. A coding agent's session carries no
+// refusal of its own here — D3425 lifted it, the write being an edit (D3424) —
+// so its local and allow-list writes land, and the stages refuse it before
+// `yes` is read, leaving the publish and deploy saved for `fugaro apply`. A
+// session with no terminal that is not an agent's (a pipe, CI) runs the
+// Terraform stages. The starter keeps a refusal of its own (enrolOpenStarter):
+// it opens a pull request in the operator's own repository.
 func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg string) error {
 	ctx := cmd.Context()
 	// `*` is the allow-list's own entry for every repository and not a
@@ -314,7 +315,7 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	}
 	// The anchor last of the reads, and before the plan: it is the one write
 	// this command makes into the checkout it stands in, and a file it may not
-	// edit refuses here, before a person has answered for the enrolment.
+	// edit refuses here, before anything is written.
 	if plan.remote != nil {
 		plan.anchorNote = reposEnrolmentRemoteAnchor(lc, plan.remote)
 		return plan, nil
@@ -334,9 +335,9 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 // (byHandError) — the two answers `fugaro project repos add` prints as notes too.
 //
 // Both halves of the step call it: the read, so the plan prints the line before
-// the question, and the write, for the file as it is when the question has been
-// answered and the repository step — deployed from this same checkout — has
-// run.
+// any write, and the write, for the file as it is after the earlier steps
+// and the repository step — deployed from this same checkout —
+// have run.
 func reposEnrolmentAnchor(lc *localcfg.Config, checkout string) (*anchorEdit, string, error) {
 	if note := customBucketNote(lc); note != "" {
 		return nil, note, nil
@@ -726,9 +727,8 @@ func allowStepWhy(have []string, canonical string) string {
 // local config's entry, the image map, the allow-list, the publish, and the
 // job with its invoker grant (D2400).
 //
-// It is printed BEFORE the one question and it is the whole of what the
-// question is about: a plan that named fewer steps than the command runs would
-// make the yes it asks for a yes to something else.
+// It is printed BEFORE the first write and it is the whole of what the run
+// does: a plan that named fewer steps than the command runs would hide one.
 func reposEnrolmentPlan(w io.Writer, lc *localcfg.Config, plan reposEnrolment) {
 	fmt.Fprintf(w, "enrolling %s in project %s: this will change\n", pluginwire.Printable(plan.canonical), pluginwire.Printable(lc.Name))
 	lines := []string{
@@ -757,7 +757,7 @@ func reposEnrolmentPlan(w io.Writer, lc *localcfg.Config, plan reposEnrolment) {
 		}
 	}
 	// The build is named because it is the one thing enrolment needs and this
-	// command does NOT do: the question above covers the six steps, and a
+	// command does NOT do: the plan above covers the six steps, and a
 	// person who read "the job" as "its image too" would be surprised by a
 	// bill nobody approved. `fugaro update` leaves the same build for
 	// the same reason.
@@ -773,20 +773,16 @@ func workflowNames(row reposViewRepo) []string {
 	return names
 }
 
-// reposEnrolmentWhat is the line that names the enrolment before its writes.
-// noApply is --no-apply (D1565), and it changes the last clause only: under the
-// flag the publish and the deploy are saved for `fugaro apply` rather than run
-// here, and the line must not name a run this invocation does not make.
+// reposEnrolmentWhat is the line that names the enrolment before its writes;
+// the plan above it says what the steps are. noApply is --no-apply (D1565):
+// the publish and the deploy are saved for `fugaro apply`, and the line must
+// not name a run this invocation does not make.
 func reposEnrolmentWhat(lc *localcfg.Config, plan reposEnrolment, noApply bool) string {
-	tail := "publish the node from this machine's config, and converge and deploy its own root"
-	if plan.remote != nil {
-		tail = "publish the node from this machine's config, and converge the project's jobs"
-	}
+	tail := "the steps above run now"
 	if noApply {
-		tail = "and save the publish of the node and the deploy for fugaro apply to run later"
+		tail = "steps 2-4 run now, the publish and deploy are saved for fugaro apply"
 	}
-	return fmt.Sprintf("enrol %s in project %s: write its repos: entry and its image mapping, add it to the published allow-list, %s",
-		pluginwire.Printable(plan.canonical), pluginwire.Printable(lc.Name), tail)
+	return fmt.Sprintf("enrol %s in project %s: %s", pluginwire.Printable(plan.canonical), pluginwire.Printable(lc.Name), tail)
 }
 
 // reposEnrolmentApply runs the steps the plan printed, in that order. Each is
@@ -956,10 +952,9 @@ func reposEnrolmentWriteAllow(ctx context.Context, out io.Writer, configPath str
 // reposEnrolmentStages is steps 5 and 6: the publish and the deploy, through
 // `fugaro update`'s own registered stages and nothing else.
 //
-// The image build is off (noBuild), and that is the whole of the reason the one
-// confirmation is about what it is: `fugaro update` offers the first
-// build behind its own billable confirmation, and a single question about
-// enrolment may not stand for a bill (D2400).
+// The image build is off (noBuild): the first build is billable and it is
+// `fugaro image build <entry>`'s, so an enrolment that asks nothing may not
+// start a bill (D2400).
 func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectReposOptions, lc *localcfg.Config, plan reposEnrolment, queued *apply.Pending, names []string) error {
 	run := stepRunFor(cmd, "project-repos-add", cmd.ErrOrStderr())
 	defer run.close()
@@ -1097,8 +1092,10 @@ const reposAddDoorName = "project repos add"
 // converged, and the policy node — which every run of the project is admitted
 // by — is published last, after the installation it is read against.
 //
-// The run's own confirmation is this command's, which the person has already
-// answered, which is why the loop is given Yes; it carries asJSON so the stages
+// Nothing is asked: the loop is given Yes so a stage asks no question, a coding
+// agent's session is refused by the stages before that Yes is read, and a
+// session with no terminal that is not an agent's (a pipe, CI) runs the
+// Terraform stages. It carries asJSON so the stages
 // and the loop print through the run's own writer, and the command's stdout is
 // pointed at stderr for the length of the run, so a stage that prints to
 // cmd.OutOrStdout() directly — the policy stage's diff — cannot land on the
