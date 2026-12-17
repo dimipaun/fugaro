@@ -28,6 +28,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -68,6 +69,11 @@ type catalogCheckSpec struct {
 	// (projectpolicy's image_scan_allow, F20). Each entry's rebuild runs the
 	// allowances that cover it (config.ScanAllowForEntry).
 	ImageScanAllow []config.ScanAllowance `json:"image_scan_allow,omitempty"`
+	// ImageDownloads are the entries' downloads by entry name (R1a): the
+	// catalog above drops them, as the node's block does, so they travel
+	// beside it and readCatalogJobEnv puts them back on their entries. A spec
+	// an older update wrote has none, and its entries build without.
+	ImageDownloads projectpolicy.ImageDownloads `json:"image_downloads,omitempty"`
 	// Repositories are the project's repositories, each with the entries it
 	// builds. That assignment is what makes the same-repo guard
 	// (catalogBuildEntryGuard) load-bearing here: an entry whose Dockerfile
@@ -172,6 +178,11 @@ func readCatalogJobEnv() (catalogJobEnv, error) {
 		return e, fmt.Errorf("%s: %w", catalogCheckSpecEnv, err)
 	}
 	s := e.spec
+	if s.Catalog != nil {
+		for i, en := range s.Catalog.Entries {
+			s.Catalog.Entries[i].Downloads = s.ImageDownloads[en.Name]
+		}
+	}
 	if s.Version < 1 || s.Catalog == nil || len(s.Repositories) == 0 || len(s.BaseImages) == 0 || s.MachineType == "" || s.BuildRegion == "" {
 		return e, fmt.Errorf("%s is incomplete: %s", catalogCheckSpecEnv, catalogNotInstalledReason)
 	}
@@ -497,6 +508,8 @@ func (t *catalogCheckTarget) evaluate(ctx context.Context, e config.Entry, r cat
 	ev.inputs = imagecheck.CatalogInputs{
 		Entry: e.Name, Record: ev.rec, LastCheck: ev.prev, LastBuildStatus: ev.lastStatus,
 		DefinitionSHA256: ev.definitionSHA256, ContextSHA256: ev.contextSHA256,
+		// The entry's own list, digested as the build's record step digests it.
+		DownloadsSHA256: gcp.DownloadsSHA256(e.Downloads),
 		// The template this job's own binary would build with: a change to how
 		// the engine builds reaches the entries built by the release behind,
 		// which is the blind spot the check closes with the same salt (F33,
@@ -608,6 +621,7 @@ func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catal
 		// reads, so the nightly rebuild scans with the allowances the project
 		// published.
 		ScanAllow: config.ScanAllowForEntry(t.spec.ImageScanAllow, e.Name),
+		Downloads: e.Downloads,
 	}
 	if e.Source.Context != "" {
 		commit = ev.contextCommit
