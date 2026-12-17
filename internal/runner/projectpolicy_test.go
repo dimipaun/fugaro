@@ -430,23 +430,15 @@ func TestPolicyParseErrorHaltsTheRun(t *testing.T) {
 	}
 }
 
-// A policy carrying a profile that mounts a Claude OAuth token is the same
-// class: projectpolicy refuses the node (validProfiles — the rule publish, init
-// and both readers share), because the job that profile names is one
-// `fugaro update` refuses to deploy. Without that refusal the run computes the
-// profile's job name with the default account where the deployer deploys the
-// empty one, matches no candidate of its own and halts with cannotPlaceJob,
-// which blames a stale module version instead of the profile — on every run of
-// that profile.
-func TestPolicyWithAClaudeOAuthTokenProfileHaltsTheRun(t *testing.T) {
+// A profile's secrets are a retired key (job-model P5): a policy that still
+// lists one, the reserved claude-oauth-token included, mounts nothing through
+// it, so the run reads the node and goes on rather than refusing it.
+func TestPolicyProfileRetiredSecretsAreIgnored(t *testing.T) {
 	b := policyRun(t, gwConfig(t, ""), "enforce", "50",
-		`{"version":9,"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":["claude-oauth-token"]}}}`, capScript(3)...)
-	rec, err := b.run(t, implement("feature"))
-	if err == nil || !strings.Contains(err.Error(), projectpolicy.PathShared()) || !strings.Contains(err.Error(), "person-owned") {
-		t.Fatalf("a profile mounting the reserved claude-oauth-token must stop the run naming the node: err = %v, rec = %+v", err, rec)
-	}
-	if len(b.agent.calls) != 0 || rec.Status == runstore.StatusSucceeded {
-		t.Fatalf("%d stages ran", len(b.agent.calls))
+		`{"version":9,"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","secrets":["claude-oauth-token"]}}}`, capScript(1)...)
+	rec, err := b.run(t, calling(new([]int), implement("feature"), call{sonnet, 4000}), review("ship", 0))
+	if err != nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("a profile's retired secrets key stopped the run: rec = %+v, err = %v", rec, err)
 	}
 }
 

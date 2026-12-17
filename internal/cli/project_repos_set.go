@@ -146,12 +146,12 @@ func runProjectReposSet(cmd *cobra.Command, args []string, o projectReposSetOpti
 	target := settingsTarget{layer: settingsLayerLocal, kind: settingsDocLocal, path: sel.Path, project: lc.Name}
 	if o.jobProfile == "" {
 		if len(args) != 1 {
-			return userErr("fugaro project repos set writes one of two shapes: a repository's workflow selection (`fugaro project repos set owner/name --workflows web,docs`) or a job profile (`fugaro project repos set --job-profile NAME --cpu 2 --memory 4Gi`)")
+			return userErr("fugaro project repos set takes one repository (with --workflows) or --job-profile NAME (with --cpu, --memory)")
 		}
 		return runProjectReposSetWorkflows(cmd, args[0], o, sel, lc, target)
 	}
 	if len(args) > 0 {
-		return userErr("--job-profile addresses a job profile by name, so it takes no repository argument: `fugaro project repos set %s --workflows web` writes that repository's selection and `fugaro project repos set --job-profile NAME --cpu 2 --memory 4Gi` writes a profile", quoteWord(args[0]))
+		return userErr("--job-profile names a profile, so it takes no repository: `fugaro project repos set %s --workflows web` writes its selection", quoteWord(args[0]))
 	}
 	if len(o.workflows) > 0 {
 		return userErr("--workflows is a repository's selection; a job profile takes --cpu and --memory")
