@@ -25820,7 +25820,7 @@ number is reused.
   request for the starter instead, and the check stops: merge it, then run the check again) and the check reads its own output: one
   numbered line per step — the repository's own `fugaro.yaml`, this machine's config entry, its image map, the
   allow-list, the publish and the job with its `roles/run.invoker` grant — the sentence that names the first image
-  build as **billable and not part of it**, the question it asks for the project's name, and the closing
+  build as **billable and not part of it**, the note that it asks nothing, and the closing
   `enrolled ... is ready` line (**D2400**). A converge that ran fewer steps than it printed is what this row is
   for.
 - **F11: the empty `github-app-key` container** (step 2). The container is left **empty** on the first attempt —
@@ -25875,8 +25875,8 @@ repository is enrolled, and a container that already holds a version blocks with
 `mktemp` and `python3` on PATH (a missing one stops the run with one line naming it); a `gcloud` login that may
 read the installation's project (Artifact Registry, Secret Manager, Cloud Run) and the runs bucket; a `gh` login
 that may read the repository's installation and pull requests; and the installation at the release or later. **The
-script asks you nothing of its own**: the two confirmations are the CLI's own (`add` and `rm` each ask for the
-project's name) and their output is printed on your terminal as it happens.
+script asks you nothing of its own**: the one confirmation is the CLI's own (`rm` asks for the
+project's name) and its output is printed on your terminal as it happens.
 
 **Reading the `CHECK 670 RESULT` block.** Progress goes to stderr; ONE block on stdout, headed `CHECK 670 RESULT`
 and ending `CHECK 670 RESULT END (exit N)`, is what you copy back. Its keys, in the order it prints them, are
@@ -29933,7 +29933,7 @@ echo "Check 1340 ready"
 Pick the workspace `<ws>` that `allow_repos` admits as `bitbucket/<ws>/*`, and its archive project's key `<KEY>`.
 
 1. Add `exclude_repos: [bitbucket/<ws>/@<KEY>/*]` to this machine's project file (`~/.config/fugaro/projects/<project>.yaml`).
-2. `fugaro project repos add 'bitbucket/<ws>/*'`. **FACT:** one line per listed repository outside `<KEY>`: `done: enrolled`, `done: already enrolled`, or `skipped` with its fix; one `excluded N listed repositories` line naming the entry; one plan and one confirmation. Type the project's name.
+2. `fugaro project repos add 'bitbucket/<ws>/*'`. **FACT:** one line per listed repository outside `<KEY>`: `done: enrolled`, `done: already enrolled`, or `skipped` with its fix; one `excluded N listed repositories` line naming the entry; one plan, and no question.
 3. **FACT:** the project file now holds `exclude_project_uuids` with `<KEY>`'s UUID.
 4. `fugaro project repos status bitbucket/<ws>/<one of the enrolled>`. **Passes when** no row names a missing project-config entry.
 5. Record which tokens the bundle holds (workspace or project) and whether the listing named every project: that is U2's answer.

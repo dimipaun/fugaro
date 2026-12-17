@@ -7947,8 +7947,8 @@ record, and `fugaro apply` runs them later.
 Several names, or a pattern such as bitbucket/<ws>/* or github/<owner>/*,
 enrol in one batch: a pattern is listed through the credentials service,
 exclude_repos drops what it lists before anything is read, and each
-repository is read from its remote. One plan, one confirmation, one write
-and one publish cover the batch, and the allow-list is never widened: a
+repository is read from its remote. One plan, one write and one
+publish cover the batch, and the allow-list is never widened: a
 repository it does not admit is skipped. Each one read gets a line:
 enrolled, already enrolled, skipped with its fix, or unread. A batch is
 refused in a coding agent's session.

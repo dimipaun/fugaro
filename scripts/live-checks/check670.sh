@@ -26,7 +26,7 @@
 #     to run, one numbered line each — the repository's own fugaro.yaml, its
 #     local config entry, its image map, the allow-list, the publish and the job
 #     with its invoker grant — names the first image build as billable and NOT
-#     part of it, asks for the project's name, and then closes with the
+#     part of it, says it asks nothing, and then closes with the
 #     `enrolled ... is ready` line. Every one of those lines is a row: it is the
 #     plan's step (1), and a converge that ran fewer steps than it printed is the
 #     thing this check exists to catch;
@@ -96,8 +96,8 @@
 #             and the pull request) and fugaro (the release you have installed:
 #             this check drives IT, it does not build one).
 # Where:      your own machine, at YOUR terminal, against a THROWAWAY installation
-#             and the GitHub sandbox repository. The typed confirmations are the
-#             CLI's own (`add` asks for the project's name) and they stand in for
+#             and the GitHub sandbox repository. The typed confirmation is the
+#             CLI's own (`rm` asks for the project's name) and it stands in for
 #             everything this script does not ask: it asks you NOTHING of its own,
 #             and it prints their output on your terminal as it happens. A value
 #             naming belong is refused by name, and so is a coding agent's session.
@@ -272,7 +272,8 @@ run_bounded_in() { # run_bounded_in DIR SECONDS KEY CMD...
 }
 
 # run_tee KEY CMD...: run a command that TALKS TO THE PERSON in front of it —
-# `add`, which asks for the project's name — from the checkout, with its output on
+# `add`, whose plan you read, and `rm`, which asks for the project's name — from
+# the checkout, with its output on
 # your own terminal (descriptor 4, the stderr this check was started with) and a
 # copy in $SCRATCH/KEY.out for the rows. It is not bounded: the thing it waits for
 # is you, and a bound would end a converge the instant you were slow. Nothing of it
@@ -846,12 +847,12 @@ step_checkout() {
 }
 
 # step_enrol: the order itself. `add` prints the six steps it is about to run,
-# names the first image build as billable and NOT part of it, asks for the
-# project's name, and then converges each one. It talks to the person at the
+# names the first image build as billable and NOT part of it, says it asks
+# nothing, and then converges each one. It talks to the person at the
 # terminal, so its output goes to your stderr (descriptor 4) and a copy stays
 # here for the rows.
 step_enrol() {
-  say "enrolling $REPO in project $INSTALLATION — the CLI asks you for the project's name at your terminal"
+  say "enrolling $REPO in project $INSTALLATION — it asks nothing"
   run_tee enrol "$FUGARO_BIN" project repos add "$REPO" --project "$INSTALLATION" || true
   local status=$BOUNDED_STATUS out="$SCRATCH/enrol.out"
   if [ "$status" != 0 ]; then
@@ -871,7 +872,7 @@ step_enrol() {
     "  5. publish: the policy node config/policy/shared" \
     "  6. job: the repository's job set and its roles/run.invoker grant on the credentials service" \
     "the first image build is not part of this: it is billable and it waits for " \
-    "⚠ CONFIRM (project $INSTALLATION): " \
+    "note: nothing is asked; the steps above run now" \
     "enrolled $CANONICAL in project $INSTALLATION: "; do
     if ! grep -qF -- "$want" "$out" 2>/dev/null; then missing="$missing [$want]"; fi
   done
@@ -884,7 +885,7 @@ step_enrol() {
   if ! grep -q 'fugaro image build' "$out" 2>/dev/null; then
     stop "the enrolment does not name 'fugaro image build' as the one step it does NOT do: the build is billable and it is deliberately outside this command ($out)"
   fi
-  fact enrol PASS "the six steps were printed in the order the plan fixes — fugaro.yaml, the local config entry, the image map, the allow-list, the publish and the job with its roles/run.invoker grant — the first image build was named as billable and NOT part of this, the project's name was confirmed and the report closed with 'enrolled $CANONICAL in project $INSTALLATION: ' (all of it in $out; D2400's order read from its own output)"
+  fact enrol PASS "the six steps were printed in the order the plan fixes — fugaro.yaml, the local config entry, the image map, the allow-list, the publish and the job with its roles/run.invoker grant — the first image build was named as billable and NOT part of this, nothing was asked and the report closed with 'enrolled $CANONICAL in project $INSTALLATION: ' (all of it in $out; D2400's order read from its own output)"
 }
 
 # step_empty_container: F11 — the failure this whole order answers. A container
