@@ -296,10 +296,10 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, configPath string, o
 			continue
 		}
 		if d := defs[w.Name]; d.ImageName != "" || len(d.Needs) > 0 {
-			return plan, userErr("cannot read the image %s's job runs: %s. The entry is the one the repository's own fugaro.yaml names, so `fugaro image add <entry>` adds it to this project's catalog%s",
+			return plan, userErr("cannot read the image %s's job runs: %s. Add the entry its fugaro.yaml names: `fugaro image add <entry>`%s",
 				w.Name, w.State, plan.aloneHint("; ", " writes the allow-list entry alone"))
 		}
-		return plan, userErr("cannot read the image %s's job runs: %s. `fugaro image map set %s <entry>` is how this project maps a repository to an entry it holds%s",
+		return plan, userErr("cannot read the image %s's job runs: %s. Map it to an entry: `fugaro image map set %s <entry>`%s",
 			w.Name, w.State, ownerName, plan.aloneHint("; ", " writes the allow-list entry alone"))
 	}
 	plan.entry, err = reposEnrolmentEntry(lc, ownerName, row)
