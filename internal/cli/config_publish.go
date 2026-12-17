@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -189,8 +188,8 @@ func newConfigPublishCmd() *cobra.Command {
 				}
 				configPublishRace(ctx, env.bucket)
 			}
-			if note := projectRecipesNote(env.lc); note != "" {
-				return userErr("nothing was published: %s", strings.Replace(note, "project recipes need", "the project layer needs", 1))
+			if note := projectLayerBucketNote(env.lc); note != "" {
+				return userErr("nothing was published: %s", note)
 			}
 			if fakeEndpointsOnGS(env.lc, env.lc.BucketURL()) {
 				return userErr("nothing was published: the project's storage endpoint is a fake")
