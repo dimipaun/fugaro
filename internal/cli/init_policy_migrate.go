@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"slices"
 	"strings"
 
@@ -157,6 +158,12 @@ type policyMigration struct {
 	// own warnings (m.pub.warns), deduplicated, so the two halves of one write
 	// cannot say the same thing twice.
 	derivedWarns []string
+
+	// raw is the published node as read, before anything is derived into it:
+	// what withoutEdit migrates for a caller the access gate refuses.
+	raw []byte
+	// refused is the access gate's cause when this run was cut to withoutEdit.
+	refused string
 }
 
 // policyNodeUnreachable is whether this project has no published policy node to
@@ -296,7 +303,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	_ = json.Unmarshal(raw, &head)
 	m = &policyMigration{lc: lc, db: db, etag: etag, moved: moved, changes: changes,
 		from: head.Version, path: configPath, recorded: lc.PolicyGeneration,
-		derived: derivedMembers(base, raw), identities: identities, derivedWarns: derivedWarns}
+		derived: derivedMembers(base, raw), identities: identities, derivedWarns: derivedWarns, raw: raw}
 	// The publish half reads the same node, through the same ownership gate and
 	// the same ETag: the stage is one writer, and a publish that opened a second
 	// read path would be the second writer — with its own, weaker gate — that
@@ -1279,6 +1286,10 @@ func (m *policyMigration) payload() []byte {
 // doneDetail is the line both doors report the write with.
 func (m *policyMigration) doneDetail() string {
 	switch {
+	case m.refused != "" && !m.writesNode():
+		return "left the policy node as it is: " + m.refused
+	case m.refused != "":
+		return fmt.Sprintf("migrated the published policy from version %d to %d in place, without the local edits: %s", m.from, projectpolicy.Version, m.refused)
 	case m.firstPublish:
 		return "published the project's first policy node, carrying what the local config states"
 	case m.sameVersion() && m.pub != nil:
@@ -1399,6 +1410,102 @@ func (m *policyMigration) printGenerationState(w io.Writer) {
 		projectpolicy.PathShared(), m.generations.text())
 	printReseedDrift(w, m.drift)
 	fmt.Fprintf(w, "  re-seeding writes the published node's values into %s instead (the file is backed up first); publishing stays yours to do afterwards\n", m.path)
+}
+
+// cutForRefusal turns this plan into withoutEdit's write for a caller the
+// access gate refused with err, and prints the one warning. It reports whether
+// a node write is left.
+func (m *policyMigration) cutForRefusal(w io.Writer, err error) bool {
+	cause := oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: "))
+	next := m.withoutEdit()
+	if next == nil {
+		*m = policyMigration{refused: cause}
+		fmt.Fprintf(w, "warning: the policy node is left as it is: %s; a project admin's %s migrates it\n", cause, selfCommand()+" update")
+		return false
+	}
+	next.refused = cause
+	*m = *next
+	fmt.Fprintf(w, "warning: the policy node is migrated without your local edits: %s; ask a project admin to publish them\n", cause)
+	return true
+}
+
+// withoutEdit is the write left to a caller the access gate refuses: the
+// release's migration of the published node plus the two mobile constants, and
+// nothing from the local config (no publish, no derived member, no re-seed). It
+// is nil when there is no migration, or when the migrated node needs a block
+// only the local config can derive (policyNodeNeedsDerived).
+//
+// A file behind the node's generation records nothing (path empty): recording
+// the node it did not read would make its older keys look like the node's own.
+func (m *policyMigration) withoutEdit() *policyMigration {
+	if m.moved == nil || m.raw == nil {
+		return nil
+	}
+	node := m.raw
+	for _, member := range []struct {
+		key string
+		v   any
+	}{
+		{mobileKey, projectpolicy.DefaultMobile()},
+		{projectpolicy.MobileCrashReportsKey, projectpolicy.MobileCrashReportsForPublish(nil)},
+	} {
+		if b, was, err := jsonMember(node, member.key); err == nil && was && !projectpolicy.IsNull(b) {
+			continue
+		}
+		var err error
+		if node, err = patchPolicyJSON(node, member.key, member.v); err != nil {
+			return nil
+		}
+	}
+	moved, changes, err := projectpolicy.Migrate(node)
+	if err != nil || len(changes) == 0 || policyNodeNeedsDerived(moved, m.from) {
+		return nil
+	}
+	out := &policyMigration{lc: m.lc, db: m.db, etag: m.etag, from: m.from, moved: moved, changes: changes,
+		identities: m.identities, raw: m.raw, path: m.path, recorded: m.recorded, importCloneURLs: m.importCloneURLs}
+	if m.generations != nil {
+		out.path, out.importCloneURLs = "", nil
+	}
+	return out
+}
+
+// policyNodeNeedsDerived is whether a node, judged from the node alone, needs a
+// block a publish derives from the local config and does not carry it: an
+// allow-list that reaches Bitbucket with no token block, or an account named
+// with no accounts block. The local config is never asked: the caller this
+// guards controls it. from is the published node's version: from
+// ShapeFreeFloor up the migration leaves the Bitbucket block as the node had it.
+func policyNodeNeedsDerived(raw []byte, from int) bool {
+	p, _, err := projectpolicy.Decode(raw)
+	if err != nil || p == nil {
+		return true
+	}
+	if from < projectpolicy.ShapeFreeFloor && p.BitbucketToken == nil && p.BitbucketTokens == nil {
+		for _, pattern := range p.AllowRepos {
+			if seg, _, _ := strings.Cut(pattern, "/"); matchesSegment(seg, "bitbucket") {
+				return true
+			}
+		}
+	}
+	if len(p.Accounts) > 0 {
+		return false
+	}
+	if p.DefaultClaudeAccount != "" && p.DefaultClaudeAccount != config.DefaultClaudeAccount {
+		return true
+	}
+	for _, name := range p.ClaudeAccountStages {
+		if name != "" && name != config.DefaultClaudeAccount {
+			return true
+		}
+	}
+	return p.ModelRouting != nil && len(p.ModelRouting.Pools) > 0
+}
+
+// matchesSegment is one allow-list segment against a value: "*" within a
+// segment never crosses a "/", as projectpolicy.MatchRepo reads it.
+func matchesSegment(pattern, value string) bool {
+	ok, err := path.Match(pattern, value)
+	return err == nil && ok
 }
 
 // derivedMembers is the top-level members the node gained on the way from raw
@@ -2110,6 +2217,14 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 		}
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
+	// The role project policy publish asks (#5825), before the managed gate
+	// judges the document: a refused caller gets the release's migration and
+	// nothing from their own local config, which they control.
+	if m.writesNode() {
+		if err := settingsAccessGate(ctx, m.lc, s.e.r.cmd.CommandPath()+" publishing the policy node"); err != nil && !m.cutForRefusal(s.e.r.w, err) {
+			return initflow.Outcome{Detail: m.doneDetail(), Warned: true}, nil
+		}
+	}
 	// The write's own precondition, before the gate is asked and before the
 	// confirmation: a node whose version rises is written by a run that will
 	// replace the service reading it, and the image that replacement pins is
@@ -2161,7 +2276,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 			return initflow.Outcome{}, err
 		}
 	}
-	return initflow.Outcome{Changed: true, Detail: m.doneDetail()}, nil
+	return initflow.Outcome{Changed: m.refused == "" || m.writesNode(), Detail: m.doneDetail(), Warned: m.refused != ""}, nil
 }
 
 // inflightAnswer is what the door this run was opened by does about the runs in

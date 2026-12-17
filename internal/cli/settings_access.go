@@ -42,12 +42,13 @@ import (
 //     write edits is the project's own copy of its guardrails and is judged
 //     with it, because F19 names the project layer itself.
 //
-// What this gate does NOT reach is stated here rather than left to be found:
-// the policy node `fugaro update` publishes from its own stage
-// (`init_policy_publish.go`) asks no role, so a caller this gate refuses in
-// front of `project policy publish` still reaches that write through `update`
-// — under whatever cloud permissions that caller holds. Its layer stage asks
-// this gate before it publishes (`init_layer_stage.go`) and skips on refusal.
+// `fugaro update`'s two publishing stages ask this gate too: the layer stage
+// (`init_layer_stage.go`) skips its publish on refusal, and the policy stage
+// (`policyMigrateStage.Apply`, also run by `setup` and the `accounts` doors)
+// writes only the release's migration of the published node, nothing from the
+// refused caller's local config. Its own limit is below: with no grants node
+// and empty lists in this machine's config, which the caller edits, nobody is
+// judged.
 // The published policy node's two other writers are not a gap in it:
 // `fugaro project repos add|rm` and `fugaro project sync` edit its allow_repos
 // through the same ETag-guarded write `project policy publish` uses
