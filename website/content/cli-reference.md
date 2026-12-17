@@ -8014,7 +8014,7 @@ Remove a repository's enrolment in one step, the way `fugaro project repos add`
 writes it: the published allow-list entry, this machine's repos: entry, this
 machine's image mapping, the repository's Cloud Run jobs (its workflow job
 and its check job) and its Cloud Scheduler job. Every step is the writer the
-enrolment used, one confirmation covers them all, and a store that holds
+enrolment used, it asks nothing, and a store that holds
 nothing says so rather than failing. The allow-list entry is written last,
 because it is the store this command reads to know the repository is enrolled
 at all — so a removal left half done by an earlier failure is finished by
@@ -8027,21 +8027,19 @@ registry. Neither is this command's to take away: the state is what an apply
 of that root plans from, and the grants are members only such an apply
 deletes. There is no command that does it: the root goes by hand,
 docs/how-to/offboarding.md lays the sequence out, and the state goes in its
-last step, `fugaro update --forget`. It says so before the
-confirmation and after the write.
+last step, `fugaro update --forget`. It says so before and after the write.
 
 Removing an allowed repository stops its runs — a run of a repository the list
 does not admit is refused before it mints a git token — unless another entry on
 the list still admits it, which is the case a pattern makes (github/acme/app
-stays admitted while github/acme/* is there); the confirmation says which of
-the two it is. It also names, before the confirmation and after the write, what
+stays admitted while github/acme/* is there); it says which of the two it
+is. It also names, before and after the write, what
 it deliberately leaves: the provider's App installation, the built images, the
 secrets and their versions, the run history, every pull request a run opened and
 the remote branch. Nothing here deletes a secret, an image or a run's history.
 
-So it asks you to type the project's name, and while a run is in flight only
-that typing confirms it: the sentence names the run, which keeps its job, its
-record and its ledger until it ends.
+It is refused, with nothing written, while a live run reads a repository the
+removal would stop admitting: it names the runs; run it again once they end.
 
 `*` and a pattern such as github/acme/* are allow-list entries and not
 repositories: neither has a provider, a repos: entry, a job or a state of its
