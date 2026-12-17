@@ -712,6 +712,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	e.rewriteLocalPauseMode()
 	// And the Bitbucket proxy key, which admits nothing any more (D3905).
 	e.removeProxyKey()
+	// What the policy does not admit is named before P5 deletes a profile's
+	// allow_repos, the last local trace of it.
+	e.nameUnadmittedRepos(ctx)
 	// And the profile keys a profile no longer has (job-model P5).
 	e.removeRetiredLocalProfileKeys()
 	// The routing migration's own report, and it is here for the reason the
