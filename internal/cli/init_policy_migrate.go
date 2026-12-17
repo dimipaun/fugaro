@@ -2404,8 +2404,13 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 			e.lc.Profiles = nil
 		}
 		for name, pr := range dropped {
+			if e.lc.Profiles == nil {
+				e.lc.Profiles = map[string]config.JobProfile{}
+			}
 			e.lc.Profiles[name] = pr
 		}
+		// The node keeps what the local config kept, so the two agree.
+		e.forgeDefaultsGone = nil
 		if len(created) == 0 {
 			r.warn("kept " + strings.Join(slices.Sorted(maps.Keys(dropped)), ", ") + ": " + oneLineCLI(err.Error()))
 			return

@@ -267,6 +267,10 @@ func retiredLocalProfileKeys(src []byte) [][2]string {
 // names: it stays until those workflows name another profile.
 const forgeDefaultKeptLine = "kept profiles.%s: named by %s"
 
+// forgeDefaultBusyLine is said for a forge default kept because a run may still
+// be on its job; a later update removes it.
+const forgeDefaultBusyLine = "kept profiles.%s: %s; a later update removes it"
+
 // removeUnnamedForgeDefaults is job-model P4's: a per-forge default profile
 // (`standard-<provider>`, D2310) out of the local config when no workflow of
 // the project names it. A profile serves every forge now, so `standard` is the
@@ -299,12 +303,45 @@ func (e *initEngine) removeUnnamedForgeDefaults(ctx context.Context) map[string]
 	if len(defaults) == 0 {
 		return nil
 	}
-	views, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, InRun: true, PublishedLayer: true})
+	views, unexpanded := enrolledRepos(ctx, enrolledIn{LC: e.lc, InRun: true, PublishedLayer: true})
 	users := forgeDefaultUsers(views, defaults)
+	// A pattern nobody expanded is repositories nobody read, which may name it.
+	for _, pat := range unexpanded {
+		for _, name := range defaults {
+			users[name] = append(users[name], pluginwire.Printable(pat)+" (unread)")
+		}
+	}
+	var live []infra.LiveProjectJob
+	liveWhy := ""
+	if e.c == nil {
+		if c, err := newInitClients(ctx, e.lc); err != nil {
+			liveWhy = "its jobs could not be read"
+		} else {
+			e.c = c
+		}
+	}
+	for _, list := range []func(context.Context, *infra.Clients, string, string) ([]infra.LiveProjectJob, bool, string){infra.LiveProfileJobs, infra.LiveProjectJobs} {
+		if liveWhy != "" {
+			break
+		}
+		jobs, answered, why := list(ctx, e.c, r.gcpProject, e.lc.Region)
+		if !answered {
+			liveWhy = why
+		}
+		live = append(live, jobs...)
+	}
 	removed := map[string]config.JobProfile{}
 	for _, name := range defaults {
 		if len(users[name]) > 0 {
 			r.warn(fmt.Sprintf(forgeDefaultKeptLine, name, nameList(users[name], withheldLineMax-len(forgeDefaultKeptLine)-len(name))))
+			continue
+		}
+		why := liveWhy
+		if why == "" {
+			why = e.forgeDefaultBusy(ctx, name, live)
+		}
+		if why != "" {
+			r.warn(fmt.Sprintf(forgeDefaultBusyLine, name, why))
 			continue
 		}
 		e.forgeDefaultsGone = append(e.forgeDefaultsGone, name)
@@ -314,6 +351,26 @@ func (e *initEngine) removeUnnamedForgeDefaults(ctx context.Context) map[string]
 		}
 	}
 	return removed
+}
+
+// forgeDefaultBusy is why a forge default stays while a run may be on one of
+// its jobs, "" when none is: the credentials service re-reads the node's
+// profiles on every call, so removing the profile would refuse that run's next
+// call. A read that fails keeps it too.
+func (e *initEngine) forgeDefaultBusy(ctx context.Context, name string, live []infra.LiveProjectJob) string {
+	for _, j := range live {
+		if j.Profile != name {
+			continue
+		}
+		busy, read, why := infra.JobInFlight(ctx, e.c, e.r.gcpProject, j.Region, j.Name)
+		if !read {
+			return why
+		}
+		if busy {
+			return "a run is on " + j.Name
+		}
+	}
+	return ""
 }
 
 // forgeDefaultUsers is, per profile name, the workflows that name it as

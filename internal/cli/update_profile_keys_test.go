@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"reflect"
 	"slices"
 	"strings"
@@ -400,6 +401,48 @@ func TestUpdateKeepsNamedForgeDefault(t *testing.T) {
 	}
 	line := "kept profiles.standard-bitbucket: named by acme/app (app)"
 	if !strings.Contains(out, line) {
+		t.Errorf("the update does not print %q:\n%s", line, out)
+	}
+}
+
+// TestUpdateKeepsForgeDefaultWithARunOnItsJob: a run a release behind placed on
+// standard-bitbucket's job is still served by the credentials service, which
+// re-reads the node's profiles on every call, so the profile stays in both
+// documents until a later update finds its job idle.
+//
+// Mutation (run, restored): skip forgeDefaultBusy — the profile leaves both.
+func TestUpdateKeepsForgeDefaultWithARunOnItsJob(t *testing.T) {
+	r := forgeDefaultsRig(t, "")
+	job := gcp.ProfileJobName("standard-bitbucket", "app")
+	r.run.SetJob(job, map[string]string{
+		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: "standard-bitbucket", gcp.LabelEntry: "app",
+	}, "")
+	r.run.Start(job)
+	out := convergeOn(t, r, []string{"policy-vs-jobs"})
+	if _, ok := updatedConfig(t).Profiles["standard-bitbucket"]; !ok {
+		t.Errorf("the local config lost standard-bitbucket while a run is on its job:\n%s", out)
+	}
+	if _, ok := publishedProfiles(t, r)["standard-bitbucket"]; !ok {
+		t.Errorf("the published policy lost standard-bitbucket while a run is on its job:\n%s", out)
+	}
+	if line := "kept profiles.standard-bitbucket: a run is on " + job; !strings.Contains(out, line) {
+		t.Errorf("the update does not print %q:\n%s", line, out)
+	}
+}
+
+// TestForgeDefaultKeptForAnUnexpandedPattern: an allow-list pattern the update
+// could not expand is repositories nobody read, which may name the profile.
+func TestForgeDefaultKeptForAnUnexpandedPattern(t *testing.T) {
+	r := forgeDefaultsRig(t, "")
+	stubEnrolledRepos(t, func(ctx context.Context, in enrolledIn) ([]repoView, []string) {
+		views, _ := checkoutView(ctx, in)
+		return views, []string{"bitbucket/ws/*"}
+	})
+	out := convergeOn(t, r, []string{"policy-vs-jobs"})
+	if _, ok := updatedConfig(t).Profiles["standard-bitbucket"]; !ok {
+		t.Errorf("the local config lost standard-bitbucket, which an unread repository may name:\n%s", out)
+	}
+	if line := "kept profiles.standard-bitbucket: named by bitbucket/ws/* (unread)"; !strings.Contains(out, line) {
 		t.Errorf("the update does not print %q:\n%s", line, out)
 	}
 }
