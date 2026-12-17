@@ -298,7 +298,6 @@ flag	accounts add	bool		--claude
 flag	accounts add	bool		--personal
 flag	accounts add	bool	-h	--help
 flag	accounts add	value		--pool
-flag	accounts add	value		--profile
 flag	accounts add	value		--type
 flag	accounts alias	bool	-h	--help
 flag	accounts alias	bool	-v	--verbose
@@ -384,7 +383,6 @@ flag	accounts pool withdraw	value		--project
 flag	accounts pool withdraw	value		--region
 flag	accounts rm	bool		--no-apply
 flag	accounts rm	bool	-h	--help
-flag	accounts rm	value		--profile
 flag	accounts switch	bool		--dry-run
 flag	accounts switch	bool	-h	--help
 flag	apply	bool		--json
@@ -1109,7 +1107,6 @@ flag	project profile add	bool	-h	--help
 flag	project profile add	value		--cpu
 flag	project profile add	value		--memory
 flag	project profile add	value		--provider
-flag	project profile add	value		--timeout-class
 flag	project profile ls	bool		--json
 flag	project profile ls	bool	-h	--help
 flag	project profile rm	bool	-h	--help
@@ -1139,16 +1136,12 @@ flag	project repos rm	value		--region
 flag	project repos set	bool		--ask
 flag	project repos set	bool		--no-apply
 flag	project repos set	bool	-h	--help
-flag	project repos set	value		--allow-repos
-flag	project repos set	value		--claude-accounts
 flag	project repos set	value		--config
 flag	project repos set	value		--cpu
 flag	project repos set	value		--job-profile
 flag	project repos set	value		--memory
 flag	project repos set	value		--project
 flag	project repos set	value		--provider
-flag	project repos set	value		--secrets
-flag	project repos set	value		--timeout-class
 flag	project repos set	value		--workflows
 flag	project repos status	bool		--json
 flag	project repos status	bool	-h	--help
