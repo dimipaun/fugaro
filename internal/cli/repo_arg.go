@@ -47,6 +47,9 @@ func repoArg(ctx context.Context, o cloudOptions, value string) (string, error) 
 		return "", nil
 	}
 	if _, err := task.CanonicalRepo(value); err == nil {
+		if provider, ownerName := splitProviderPrefix(value); provider != "" {
+			return repoArgPrefixed(ctx, o, value, provider, ownerName)
+		}
 		return value, nil
 	}
 	dir := value
@@ -71,6 +74,35 @@ func repoArg(ctx context.Context, o cloudOptions, value string) (string, error) 
 		}
 	}
 	return repo, nil
+}
+
+// splitProviderPrefix is value as provider and owner/name when it starts with
+// a provider segment and has more than two segments, and "" and value
+// otherwise: github/acme/app is a prefixed name, group/sub/app is not.
+func splitProviderPrefix(value string) (provider, ownerName string) {
+	parts := strings.Split(strings.Trim(value, "/"), "/")
+	if len(parts) > 2 {
+		if kind, ok := providerKind(task.ASCIILower(parts[0])); ok {
+			return kind, strings.Join(parts[1:], "/")
+		}
+	}
+	return "", value
+}
+
+// repoArgPrefixed strips a provider prefix. The prefix never supplies a
+// provider by itself: the repository must be in the config, with that provider.
+func repoArgPrefixed(ctx context.Context, o cloudOptions, value, provider, ownerName string) (string, error) {
+	opts := o
+	opts.sharedOK = false
+	lc, _ := selectedProjectErr(ctx, opts, resolveCheckout)
+	entry, known := lc.RepoFor(ownerName)
+	if !known {
+		return "", userErr("--repo %s: %s is not in the project's repositories: add it with fugaro project repos add", safetext.Field(value), safetext.Field(ownerName))
+	}
+	if entry.Provider != "" && entry.Provider != provider {
+		return "", userErr("--repo %s says %s, but %s is on %s in the local config", safetext.Field(value), provider, safetext.Field(ownerName), entry.Provider)
+	}
+	return ownerName, nil
 }
 
 // repoArgRoot is the checkout the path dir names: its git toplevel, or the
