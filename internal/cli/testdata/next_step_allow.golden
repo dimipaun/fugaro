@@ -35,6 +35,7 @@ credentials_serve.go	fugaro update is what publishes it
 creds.go	Run fugaro update
 creds.go	run fugaro update
 creds_bitbucket.go	run fugaro update
+creds_rm.go	runs process. Run fugaro update
 doctor.go	fugaro project policy publish writes this
 doctor.go	fugaro update publishes your
 doctor.go	re-run fugaro update
@@ -90,6 +91,7 @@ init.go	run fugaro update
 init_firebase.go	next fugaro update
 init_firebase.go	then run fugaro update
 init_images.go	then fugaro update
+init_layer_stage.go	with fugaro config publish
 init_new_machine.go	run fugaro update
 init_plugin_stage.go	then fugaro update
 init_policy_publish.go	fugaro update publishes it
