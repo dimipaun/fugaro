@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -281,5 +282,33 @@ func TestUpdateRemovesRetiredLocalProfileKeys(t *testing.T) {
 	}
 	if pr := updatedConfig(t).Profiles["standard"]; pr.Provider != "github" || pr.CPU != 1 || pr.Memory != "2Gi" {
 		t.Errorf("profiles.standard = %+v, want what the profile is kept", pr)
+	}
+}
+
+// TestRewriteFlowProfileKeepsTheProfile: a flow-style profile loses only its
+// retired keys, and one that held nothing else stays defined, empty.
+func TestRewriteFlowProfileKeepsTheProfile(t *testing.T) {
+	src := []byte("name: aurora\ngcp_project: proj-1234\nregion: us-east5\nruns_bucket: fugaro-runs-proj-1234\nprofiles:\n  big: { provider: github, cpu: 4, secrets: [a] }\n  only: { secrets: [a], timeout_class: 6h }\n")
+	out, err := rewriteFlowProfile(src, "big")
+	if err == nil {
+		out, err = rewriteFlowProfile(out, "only")
+	}
+	if err != nil {
+		t.Fatalf("rewriting the flow profiles: %v\n%s", err, src)
+	}
+	lc, err := localcfg.Parse(out)
+	if err != nil {
+		t.Fatalf("the rewrite does not parse: %v\n%s", err, out)
+	}
+	if _, ok := lc.Profiles["only"]; !ok {
+		t.Errorf("profiles.only is gone:\n%s", out)
+	}
+	if got := lc.Profiles["big"]; got.Provider != "github" || got.CPU != 4 {
+		t.Errorf("profiles.big = %+v, want provider and cpu kept:\n%s", got, out)
+	}
+	for _, key := range []string{"secrets", "timeout_class"} {
+		if strings.Contains(string(out), key) {
+			t.Errorf("%s is still in the file:\n%s", key, out)
+		}
 	}
 }

@@ -201,13 +201,19 @@ func rewriteFlowProfile(src []byte, name string) ([]byte, error) {
 	}
 	pr := lc.Profiles[name]
 	out, err := yamledit.RemoveKey(src, []string{"profiles", name})
+	kept := false
 	for _, kv := range [][2]string{{"provider", pr.Provider}, {"cpu", strconv.Itoa(pr.CPU)}, {"memory", pr.Memory}} {
 		if err != nil {
 			return src, err
 		}
 		if kv[1] != "" && kv[1] != "0" {
 			out, err = yamledit.SetScalar(out, []string{"profiles", name, kv[0]}, kv[1])
+			kept = true
 		}
+	}
+	if err == nil && !kept {
+		// A profile of retired keys alone still names a profile a workflow may select.
+		out, err = yamledit.SetEmptyMapping(out, []string{"profiles", name})
 	}
 	if err != nil {
 		return src, err

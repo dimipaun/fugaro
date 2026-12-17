@@ -26,8 +26,7 @@ import (
 // Why this command is in the set, and why it is the command whose rules have
 // to be written rather than assumed. The node it writes is what every run of
 // the project is admitted by: allow_repos decides which repositories may run
-// at all, a profile's allow_repos decides which repositories the job it
-// selects serves, the accounts block decides which repositories may hold which
+// at all, the accounts block decides which repositories may hold which
 // token, the routing block decides where a Claude call goes, and the budget
 // block is the ceiling a run is held to. So the step is the shape the gate
 // exists for — a document the command builds before it writes, whose whole
@@ -335,12 +334,9 @@ func policyCapRefusal(old, pol *projectpolicy.Policy) string {
 // The comparison is over the two documents and never over the two Go values: a
 // policy decoded from the database and a policy built from the config file are
 // the same document, and they are not the same struct. config's carriers keep
-// unexported mirrors of what the FILE wrote (`allowReposWritten`,
-// `allowDataToWritten`), a decode off the node sets none of them and a load of
-// a file that writes `allow_repos` in a profile sets it, so a reflect.DeepEqual
-// of the two structs would refuse a publish whose nodes are byte for byte the
-// same — every publish from a config that writes a profile's allow_repos, the
-// routine case, refused as a change nobody made. What is compared instead is
+// unexported mirrors of what the FILE wrote (`allowDataToWritten`), a decode
+// off the node sets none of them, so a reflect.DeepEqual of the two structs
+// would refuse a publish whose nodes are byte for byte the same. What is compared instead is
 // the member map of each node's own JSON, which is what the record's digest is
 // taken over (D1022) and what a run reads: the document is the artifact.
 func policyUnjudgedRefusal(old, pol *projectpolicy.Policy) string {
@@ -394,8 +390,7 @@ func unjudgedMemberChanges(old, pol *projectpolicy.Policy) ([]string, error) {
 // policyWithoutJudgedMembers is a node with every member the rules above judge
 // replaced by its zero value, so that what is left is exactly what no rule of
 // this gate reads: the budget block (the four ceilings policyLoosening
-// compares), the node's own allow_repos, each profile's allow_repos, the
-// accounts block (an entry carries nothing but the list that rule reads), the
+// compares), the node's own allow_repos, the accounts block (an entry carries nothing but the list that rule reads), the
 // bitbucket token's allow_repos — and not its proxy switch, which no rule reads
 // and which is therefore still held to equality below — the routing block, the
 // credentials block and the orchestrator block (its five counts and the two
