@@ -38,7 +38,7 @@ Subcommands:
 - `fugaro config` -- Work with fugaro.yaml
 - `fugaro coordinator` -- The coordinator's project view: what is in flight, and what collides
 - `fugaro craft` -- Show the model each craft runs and the chain it goes out on
-- `fugaro creds` -- Set and list the credentials service's one bundle secret (the owner)
+- `fugaro creds` -- Set, list and remove the credentials service's one bundle secret (the owner)
 - `fugaro diagnose` -- Explain how a run went: status, tests, review findings, the agent's last word, logs
 - `fugaro doctor` -- Check that Fugaro is set up and ready, without changing anything
 - `fugaro engines` -- Show and edit the project's engines: named lineups of craft models a run is started with
@@ -3399,7 +3399,7 @@ This command has no subcommands.
 
 ## `fugaro creds`
 
-Set and list the credentials service's one bundle secret (the owner)
+Set, list and remove the credentials service's one bundle secret (the owner)
 
 Usage: `fugaro creds`
 
@@ -3412,6 +3412,7 @@ Flags:
 Subcommands:
 
 - `fugaro creds ls` -- List the credentials the bundle secret holds: names and metadata, never a value
+- `fugaro creds rm` -- Remove a Bitbucket token from the credentials service's bundle secret (the owner)
 - `fugaro creds set` -- Set or replace one credential in the credentials service's bundle secret (the owner)
 
 ## `fugaro creds ls`
@@ -3466,6 +3467,42 @@ Flags:
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for ls |
 | `--json` | bool | `false` | no | print machine-readable output |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro creds rm`
+
+Remove a Bitbucket token from the credentials service's bundle secret (the owner)
+
+Remove one Bitbucket token: bitbucket-token or bitbucket-token--<name>.
+
+The bundle entry goes first, in one verified write that disables the version it
+replaced; then the token's bitbucket_tokens record in this machine's project
+config and its node in the project's credential state.
+
+Refused, with nothing removed, when the removal would leave a Bitbucket
+repository with no covering token (one this config lists, or one the published
+allow_repos names), and while a Secret Manager copy that fugaro update would
+copy back into the bundle still holds a version. A token marked broken still
+counts as covering. A wildcard in the published allow_repos cannot be listed,
+so it is named instead.
+
+It reads no value and asks nothing. It is refused from a coding agent's session
+and from a run's process. Run fugaro update afterwards to publish the change.
+
+Usage: `fugaro creds rm NAME`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for rm |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
