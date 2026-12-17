@@ -62,10 +62,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice B: `creds-rm`
 
 #### B1: the workflow-secrets reader selects a Bitbucket token like the git proxy
-- Acceptance: `repoFiles.bitbucketToken` takes the token the selector chooses over `bundleTokensOf`, reading the broken marks the proxy reads (not `allAvailable`), and reads the untyped `bitbucket-token` only when no unmarked typed token covers the repository. A stale untyped entry beside a covering typed token is not read; a covering typed token marked broken falls back to the untyped entry, as today.
+- Acceptance: `repoFiles.bitbucketToken` takes the token the selector chooses over `bundleTokensOf`, honouring only the `broken` mark the proxy reads (an exhausted or backed-off state stays ignored, as `allAvailable` does today), and reads the untyped `bitbucket-token` only when no unmarked typed token covers the repository. A stale untyped entry beside a covering typed token is not read; a covering typed token marked broken falls back to the untyped entry, as today.
 - Files: `internal/credsvc/workflowsecrets.go`, `internal/credsvc/workflowsecrets_test.go`.
 - Interfaces: consumes `bundleTokensOf`, the selector and the status store as `bitbucketproxy.go` calls them.
-- Tests: `TestRepoFilesPrefersACoveringTypedTokenOverTheLegacyEntry`, `TestRepoFilesLegacyOnlyStillReads`, `TestRepoFilesBrokenTypedTokenFallsBackToLegacy`; kept: `TestRepoFilesReadsWithATypedBitbucketToken`.
+- Tests: `TestRepoFilesPrefersACoveringTypedTokenOverTheLegacyEntry`, `TestRepoFilesLegacyOnlyStillReads`, `TestRepoFilesBrokenTypedTokenFallsBackToLegacy`, `TestRepoFilesExhaustedTypedTokenStillReads`; kept: `TestRepoFilesReadsWithATypedBitbucketToken`.
 - Command: `go test ./internal/credsvc/ -run 'TestRepoFiles' -count=1`
 - Red step: the first test fails today: the legacy value is returned.
 - Depends on: none.
@@ -74,7 +74,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### B2: `fugaro creds rm` removes a Bitbucket token
 - Acceptance: `creds rm bitbucket-token` and `creds rm bitbucket-token--<name>` remove the bundle entry through `bundleAddVerified` (one verified write), then the local `bitbucket_tokens` record and the state node `creds/tokens/<name>`, and print what was removed plus the `fugaro update` line. Refused, naming the cause: a removal that leaves with no covering token a Bitbucket repository this config lists or a concrete name the published `allow_repos` holds (a wildcard admission cannot be listed: when one is published, the line says so and names it); a typed token marked broken still counts as covering, so removing the untyped entry when the only covering typed token is marked broken prints a warning that B1's fallback goes with it; a Secret Manager container `update`'s git copy would copy back (named); any name outside the Bitbucket family (naming its own command); an agent session or a run (`credsOwnerOnly`); the managed fence. It reads no value and asks nothing.
-- Files: `internal/cli/creds_rm.go` (new), `internal/cli/creds.go` (registration and the unknown-subcommand text), `internal/cli/root.go` (`managedFencedCommands`, the parent's "set and ls" text), `internal/cli/report_exempt.go`, `internal/cli/creds_rm_test.go` (new, `//fugaro:labels`), and the regenerated `website/content/cli-reference.md`.
+- Files: `internal/cli/creds_rm.go` (new), `internal/cli/creds.go` (registration and the unknown-subcommand text), `internal/cli/root.go` (`managedFencedCommands`, the parent's "set and ls" text), `internal/cli/report_exempt.go` (also its stale "behind one confirmation" comment, after C1), `internal/cli/creds_rm_test.go` (new, `//fugaro:labels`), and the regenerated `website/content/cli-reference.md`.
 - Interfaces: consumes `openBundleStore`, `deleteBundleNode`, `bundleAddVerified`, `credsvc.ParseBundle`, `proxiedBitbucketRepos`/`bitbucketTokenAsks` widened by the published node's concrete `allow_repos` names (U5 settles non-proxied repositories), `bitbucketStateWriters`.
 - Tests: `TestCredsRmRemovesOneEntryInOneVerifiedWrite`, `TestCredsRmRemovesTheEntryFirst`, `TestCredsRmRemovesTheRecordAndTheStateNode`, `TestCredsRmRefusesLeavingAnAdmittedRepositoryUncovered` (a config repository and a concrete published `allow_repos` name), `TestCredsRmNamesAWildcardAdmission`, `TestCredsRmWarnsWhenOnlyABrokenTokenCovers`, `TestCredsRmRefusesWhileACopySourceExists`, `TestCredsRmRefusesANameOutsideTheBitbucketFamily`, `TestCredsRmRefusesInAnAgentSession`.
 - Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestCredsRm|TestCredsSet|ClosedStdin|TestCliReference|TestEveryCommandIsFencedOrExempt|TestEveryCommandIsOnTheReporterOrExempt|TestEveryCommandAcceptsVerbose' -count=1 && go test ./ee/clidoc/ -count=1`
@@ -99,7 +99,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Acceptance: `runProjectReposEnroll` and `runProjectReposEnrollBulk` print their plan and proceed, with no `confirmTyped` and no stdin read; the lint's `pendingSites` entry for `runProjectReposEnroll` goes, and no entry is added for the bulk caller (which clears main's red lint, F21). An agent session whose enrolment needs the anchor line (`reposEnrolmentAnchorWrite`, which `reposAnchorGate` refuses to an agent) is refused before any write, naming the line for the owner, so no agent run ends half-enrolled; the comment above the removed read is rewritten. The tests that asserted `⚠ CONFIRM` lose that assertion.
 - Files: `internal/cli/project_enroll_converge.go`, `internal/cli/project_enroll_bulk.go`, `internal/cli/noprompt_lint_test.go`, `internal/cli/project_enroll_converge_test.go`, `internal/cli/project_enroll_bulk_test.go`, `internal/cli/project_enroll_anchor_test.go`, `internal/cli/project_enroll_starter_test.go`. Seven files, but four are tests that each lose one assertion; splitting single from bulk would leave the lint red between them.
 - Tests: `TestReposAddAsksNothing`, `TestReposAddBulkAsksNothing` (stdin closed, a terminal faked through `stdinIsTerminal`, no `to confirm` in the output, the write happens), `TestReposAddAgentNeedingTheAnchorIsRefusedBeforeAnyWrite`, `TestNoDecisionReadOutsideTheTwoHelpers`; the bulk goldens lose their `confirm` rows.
-- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestReposAdd|TestNoDecisionRead|ClosedStdin|TestProjectEnroll' -count=1`
+- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestReposAdd|TestNoDecisionRead|ClosedStdin|TestEnrolStarter' -count=1`
 - Red step: `TestReposAddAsksNothing` fails today: the output asks `Type <name> to confirm:`.
 - Depends on: none.
 - Commit: `repos add: print the plan and proceed, no typed confirmation (#5810)`
@@ -143,7 +143,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `internal/cli/project_enroll_remote.go`, `internal/cli/project_enroll_converge.go`, `internal/cli/repo_images_migrate.go`, `internal/cli/project_enroll_remote_test.go`.
 - Interfaces: consumes `splitProviderPrefix` (D1); produces `allowListProviders(node, ownerName) []string`.
 - Tests: `TestReposAddWithoutCheckoutTakesTheProviderFromTheAllowList`, `TestReposAddWithoutCheckoutRefusesAnAmbiguousAllowList`, `TestReposAddRefusesAPrefixTheEntryContradicts`; kept: the repo-images migrate tests.
-- Command: `go test ./internal/cli/ -run 'TestReposAdd|TestRepoImage' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestReposAdd|TestRepoImage|TestMigrateImageMap' -count=1`
 - Red step: the first test fails today: "cannot tell which git provider".
 - Depends on: D1 (its helper), C1 (one file, `project_enroll_converge.go`).
 - Commit: `repos add: owner/name takes its provider from the allow-list (#5789)`
@@ -163,7 +163,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### E1: the run's fixed variables in every stage
 - Acceptance: the bootstrap set carries `FUGARO=true`, `FUGARO_RUN_ID`, `FUGARO_REPO` (owner/name), `FUGARO_WORKFLOW`, `FUGARO_BASE_BRANCH`, `FUGARO_BRANCH`, so every stage, the agent's Bash, verify, gate, shards and render see them; an image `ENV` or a launch `--env` can't shadow them. Bare `FUGARO` joins `config.ReservedEnvNames` and both schemas that copy it.
-- Files: `internal/runner/runner.go`, `internal/runner/runenv_test.go` (new), `internal/config/validate.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`.
+- Files: `internal/runner/runner.go`, `internal/runner/runenv_test.go` (new), `internal/config/validate.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/schemas_test.go`, `internal/config/reservedenv_test.go`.
 - Interfaces: produces the names D4388 fixes; E4 documents them.
 - Tests: `TestStageEnvCarriesRunVars`, `TestStageEnvRunVarsCannotBeShadowed`, `TestReservedEnvHoldsBareFugaro`, `TestProjectLayerSchemaReservesTheSameEnv` (new, in `schemas/schemas_test.go`: the project-layer copy is pinned too).
 - Command: `go test ./internal/runner/ -run 'TestStageEnv' -count=1 -timeout 20m && go test ./internal/config/ -run 'TestReservedEnv' -count=1 && go test ./schemas/ -run 'TestFugaroSchemaReservesTheSameEnv|TestProjectLayerSchemaReservesTheSameEnv' -count=1`
@@ -177,7 +177,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `internal/runner/agentenv.go`, `internal/runner/gate.go`, `internal/runner/verifyserve.go`, `internal/runner/rebase.go`, `internal/runner/artifact.go` (the render command runs on `r.env`, not an agent stage), `internal/runner/stageenv_test.go` (new).
 - Interfaces: consumes `r.env`; produces the overlay.
 - Tests: `TestStageAgentEnvNamesTheStage`, `TestVerifyEnvSaysFinal`, `TestPRUnsetBeforeThePullRequest`, `TestRenderCommandSaysRender`. The artifact probe gets no `FUGARO_VERIFY` (it is not a verify).
-- Command: `go test ./internal/runner/ -run 'TestStageAgentEnv|TestVerifyEnv|TestPRUnset' -count=1 -timeout 20m`
+- Command: `go test ./internal/runner/ -run 'TestStageAgentEnv|TestVerifyEnv|TestPRUnset|TestRenderCommand' -count=1 -timeout 20m`
 - Red step: the first test fails today.
 - Depends on: none (its own test file; it reads `r.env`, not E1's values).
 - Commit: `runner: FUGARO_STAGE, FUGARO_VERIFY and FUGARO_PR (#5791)`
@@ -257,8 +257,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### H2: stale comments and the dead `sharedjob` package go
-- Acceptance: `launchIdentityWindow`'s comment and `internal/projectpolicy/version.go`'s Version 2 and 3 paragraphs say what was true then and claim no present enforcement; `internal/sharedjob` is deleted.
-- Files: `internal/cli/launch_budget.go`, `internal/projectpolicy/version.go`, `internal/sharedjob/sharedjob.go` (deleted).
+- Acceptance: `launchIdentityWindow`'s comment and `internal/projectpolicy/version.go`'s Version 2 and 3 paragraphs say what was true then and claim no present enforcement; `internal/sharedjob` is deleted, and `docs/shared-jobs-default/README.md` and `contract.md` say the shapes it declared are gone.
+- Files: `internal/cli/launch_budget.go`, `internal/projectpolicy/version.go`, `internal/sharedjob/sharedjob.go` (deleted), `docs/shared-jobs-default/README.md`, `docs/shared-jobs-default/contract.md`.
 - Command: `go build ./... && go vet ./... && go test ./internal/projectpolicy/ -count=1`
 - Red step: none (comments and dead code).
 - Depends on: none.
@@ -313,6 +313,7 @@ Edges broken: none. The pass found no edge that pays. Every kept edge is a share
 | `internal/cli/project_enroll_remote.go`, `repo_images_migrate.go` | D2 |
 | `internal/cli/project_enroll.go` | C2, then D3 |
 | `internal/runner/runner.go`, `runenv_test.go`, `schemas/fugaro.schema.json` | E1, then E3 |
+| `internal/config/reservedenv_test.go` | E1 |
 | `schemas/project-layer.schema.json`, `schemas/schemas_test.go` | E1 |
 | `internal/settings/` | E3 |
 | `internal/config/validate.go` | E1, then E3 |
@@ -324,7 +325,7 @@ Edges broken: none. The pass found no edge that pays. Every kept edge is a share
 | `internal/cli/project_job.go`, `run.go`, `project_job_test.go`, `launch_no_auth_test.go` | G1 |
 | `internal/cli/accounts.go`, `docs_project_layer_test.go` | G2 |
 | `internal/cli/project_policy_managed_test.go` | H1 |
-| `internal/cli/launch_budget.go`, `internal/projectpolicy/version.go`, `internal/sharedjob/` | H2 |
+| `internal/cli/launch_budget.go`, `internal/projectpolicy/version.go`, `internal/sharedjob/`, `docs/shared-jobs-default/` | H2 |
 | `internal/projectpolicy/policy.go`, `internal/cli/update_profile_keys.go` | H3 |
 | `internal/credsvc/workflowsecrets_test.go` | B1 |
 | `internal/cli/docs_security_creds_rm_test.go` | B3 |

@@ -213,7 +213,8 @@
      "internal/config/validate.go",
      "schemas/fugaro.schema.json",
      "schemas/project-layer.schema.json",
-     "schemas/schemas_test.go"
+     "schemas/schemas_test.go",
+     "internal/config/reservedenv_test.go"
     ]
    }
   },
@@ -372,7 +373,9 @@
     "paths": [
      "internal/cli/launch_budget.go",
      "internal/projectpolicy/version.go",
-     "internal/sharedjob/sharedjob.go"
+     "internal/sharedjob/sharedjob.go",
+     "docs/shared-jobs-default/README.md",
+     "docs/shared-jobs-default/contract.md"
     ]
    }
   },
