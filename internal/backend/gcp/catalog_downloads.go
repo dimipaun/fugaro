@@ -32,7 +32,8 @@ const (
 // registry's writer and a token sent to an agent-chosen URL would let it
 // poison every catalog image (R2). Every byte that enters the packed directory
 // is hashed in place first, copy or upstream, and the hash is of the very file
-// that is packed (R4).
+// that is packed (R4). The header file is removed before docker build, so no
+// RUN of the pack can read it.
 const catalogDownloadsScript = `set -eu
 export LC_ALL=C
 work=` + catalogDownloadsWork + `
@@ -67,7 +68,8 @@ while [ "$i" -lt "$DL_COUNT" ]; do
   dest=$work/files/$name
   obj=mirror%2F$alg%2F$want
   api=https://storage.googleapis.com/storage/v1/b/$bucket/o/$obj
-  code=$(gcs --output "$dest" --write-out '%{http_code}' "$api?alt=media")
+  code=$(gcs --output "$dest" --write-out '%{http_code}' "$api?alt=media") \
+    || die "reading the mirror copy of $url failed"
   have=0
   case "$code" in
     200) have=1 ;;
@@ -89,12 +91,13 @@ while [ "$i" -lt "$DL_COUNT" ]; do
     [ "$(sum_of "$alg" "$dest")" = "$want" ] || die "the download $url does not match its $alg checksum"
     if [ "$stale" = 0 ]; then
       code=$(gcs --output /dev/null --write-out '%{http_code}' --request POST \
-        --header "Content-Type: application/octet-stream" --data-binary "@$dest" \
-        "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&ifGenerationMatch=0&name=$obj")
+        --header "Content-Type: application/octet-stream" --upload-file "$dest" \
+        "https://storage.googleapis.com/upload/storage/v1/b/$bucket/o?uploadType=media&ifGenerationMatch=0&name=$obj") \
+        || die "writing the mirror copy of $url failed"
       case "$code" in
         200|412) ;;
         401) expired ;;
-    403) nofix ;;
+        403) nofix ;;
         *) die "writing the mirror copy of $url answered $code" ;;
       esac
     fi
@@ -102,6 +105,7 @@ while [ "$i" -lt "$DL_COUNT" ]; do
   chmod 0644 "$dest"
   i=$((i + 1))
 done
+rm -f "$hdr"
 printf 'FROM scratch\nCOPY . /\n' > "$work/Dockerfile"
 docker build --progress plain --file "$work/Dockerfile" --tag ` + catalogDownloadsImage + ` "$work/files"
 `

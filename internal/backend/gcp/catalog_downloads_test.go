@@ -96,10 +96,12 @@ case "$url" in
     echo META >> "$STUB/log"
     echo '{"access_token":"tok-abc.123","expires_in":3599,"token_type":"Bearer"}'; exit 0 ;;
   https://storage.googleapis.com/upload/*)
-    echo "UPLOAD hdr=$hdr post=$post url=$url" >> "$STUB/log"
+    echo "UPLOAD hdr=$hdr post=$post url=$url args=${args[*]}" >> "$STUB/log"
+    [ -n "${STUB_UP_DROP:-}" ] && { echo "curl: (56) Recv failure: Connection reset by peer" >&2; exit 56; }
     [ -n "$wo" ] && printf '%s' "${STUB_UP_CODE:-200}"; exit 0 ;;
   https://storage.googleapis.com/*)
     echo "READ hdr=$hdr url=$url args=${args[*]}" >> "$STUB/log"
+    [ -n "${STUB_READ_DROP:-}" ] && { echo "curl: (56) Recv failure: Connection reset by peer" >&2; exit 56; }
     if [ -n "${STUB_READ_CODE:-}" ]; then printf '%s' "$STUB_READ_CODE"; exit 0; fi
     if [ -f "$STUB/copy" ]; then cp "$STUB/copy" "$out"; printf 200; else echo '{"error":404}' > "$out"; printf 404; fi
     exit 0 ;;
@@ -108,7 +110,7 @@ echo "UPSTREAM hdr=$hdr args=${args[*]}" >> "$STUB/log"
 [ -f "$STUB/upstream" ] || exit 22
 cp "$STUB/upstream" "$out"
 `,
-		"docker": "#!/bin/bash\necho \"DOCKER $*\" >> \"$STUB/log\"\n",
+		"docker": "#!/bin/bash\n[ -e \"$STUB/work/auth\" ] && echo TOKEN-FILE-AT-BUILD >> \"$STUB/log\"\necho \"DOCKER $*\" >> \"$STUB/log\"\n",
 	}
 	for name, body := range stubs {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
@@ -286,6 +288,62 @@ func TestDownloadsStepScript(t *testing.T) {
 			if err == nil || !strings.Contains(stderr, "retry the build") || strings.Contains(stderr, "fugaro update") {
 				t.Fatalf("%s: err=%v %q", extra, err, stderr)
 			}
+		}
+	})
+
+	t.Run("the upload streams the checked file", func(t *testing.T) {
+		r := newDownloadsRig(t, d)
+		r.put("upstream", downloadBody)
+		log, stderr, err := r.run()
+		if err != nil {
+			t.Fatalf("%v %s", err, stderr)
+		}
+		up := ""
+		for _, l := range strings.Split(log, "\n") {
+			if strings.HasPrefix(l, "UPLOAD") {
+				up = l
+			}
+		}
+		dest := filepath.Join(r.dir, "work", "files", "tool-1.2.tgz")
+		if !strings.Contains(up, "--upload-file "+dest) || strings.Contains(up, "--data-binary") ||
+			!strings.Contains(up, "post=POST") || !strings.Contains(up, "Content-Type: application/octet-stream") {
+			t.Fatalf("the upload does not stream the file as a POST of octets: %q", up)
+		}
+	})
+
+	t.Run("a network drop names the URL", func(t *testing.T) {
+		for _, extra := range []string{"STUB_READ_DROP=1", "STUB_UP_DROP=1"} {
+			r := newDownloadsRig(t, d)
+			r.put("upstream", downloadBody)
+			log, stderr, err := r.run(extra)
+			if err == nil || strings.Contains(log, "DOCKER") {
+				t.Fatalf("%s: err=%v\n%s", extra, err, log)
+			}
+			named := false
+			for _, l := range strings.Split(strings.TrimSpace(stderr), "\n") {
+				if strings.Contains(l, downloadURL) && len(l) <= 140 {
+					named = true
+				}
+			}
+			if !named {
+				t.Fatalf("%s: no line of at most 140 characters names %s: %q", extra, downloadURL, stderr)
+			}
+		}
+	})
+
+	t.Run("the token file is gone before docker build", func(t *testing.T) {
+		r := newDownloadsRig(t, d)
+		r.put("upstream", downloadBody)
+		log, stderr, err := r.run()
+		if err != nil || !strings.Contains(log, "DOCKER build") {
+			t.Fatalf("err=%v %s\n%s", err, stderr, log)
+		}
+		if strings.Contains(log, "TOKEN-FILE-AT-BUILD") {
+			t.Fatalf("docker build ran with the token file present:\n%s", log)
+		}
+		rendered := catalogDownloadsStep(downloadSpec(t, d)).Args[1]
+		if rm, b := strings.Index(rendered, `rm -f "$$hdr"`+"\n"), strings.Index(rendered, "docker build"); rm < 0 || rm > b {
+			t.Fatalf("the rendered script does not remove the token file before docker build:\n%s", rendered)
 		}
 	})
 
