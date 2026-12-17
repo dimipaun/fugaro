@@ -839,7 +839,22 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// table the operator is about to publish and the fix the check carries.
 	pol.ModelRouting = modelRoutingForPublish(lc, old, pol.CraftPools, pol.AllowRepos)
 	if problems, _ := pol.ModelRoutingProblems(); len(problems) > 0 {
-		return nil, nil, nil, nil, userErr("the routing table this publish would write is not one a run can be served by, so nothing was written: %s %s", problems[0].Path, problems[0].Message)
+		// A pool the publish left out is the usual cause, and its line is
+		// otherwise printed only after a build that succeeded. A 0.42.2 pool of
+		// one gets its own fix: an owner alone serves nobody, and the file
+		// never publishes legacy_open.
+		_, lines := publishedCraftPools(lc, old, pol.CraftCredentials)
+		_, shaped := givePoolsOfOneTheProject(lc, old)
+		var dropped strings.Builder
+		for _, name := range shaped {
+			fmt.Fprintf(&dropped, "\ncraft_pools %s not published: run %s update, or give it principal: {kind: project}", name, selfCommand())
+		}
+		for _, line := range lines {
+			if !slices.ContainsFunc(shaped, func(name string) bool { return strings.HasPrefix(line, "  craft_pools "+name+" not published:") }) {
+				dropped.WriteString("\n" + line)
+			}
+		}
+		return nil, nil, nil, nil, userErr("the routing table this publish would write is not one a run can be served by, so nothing was written: %s %s%s", problems[0].Path, problems[0].Message, dropped.String())
 	}
 	// The engines are the one block whose models the routing check above cannot
 	// see: publishedModels reads the crafts and the grades, and a catalog is

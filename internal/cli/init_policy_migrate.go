@@ -126,6 +126,10 @@ type policyMigration struct {
 	// generation refusal has to read (migratesTheNodesOwnMap) and what a re-seed
 	// has no value of the node's to write for (reseedDrift).
 	migratedMap bool
+	// poolsGiven is the 0.42.2 pools of one this run gives the project
+	// principal (givePoolsOfOneTheProject): the publish carries them, and the
+	// file is written after the node's write (writeLocalPoolPrincipals).
+	poolsGiven []string
 
 	// importCloneURLs is the published node's clone_urls block, when this
 	// machine's file states none of its own and there is a file to write it
@@ -336,6 +340,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	// repository the run could not finish. The pin is on the config the publish
 	// is built from and never on m.next, which is this machine's own file.
 	lc = carryHeldRepoImages(lc, old, held)
+	lc, m.poolsGiven = givePoolsOfOneTheProject(lc, old)
 	m.lc = lc
 	m.importCloneURLs = cloneURLsToImport(lc, old, configPath)
 	m.drift = policyConfigDrift(lc, old, identities)
@@ -1093,6 +1098,9 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 	if err := m.writeLocalImageMap(cmd); err != nil {
 		return err
 	}
+	if err := m.writeLocalPoolPrincipals(cmd); err != nil {
+		return err
+	}
 	if err := m.recordGeneration(ctx, cmd); err != nil {
 		return err
 	}
@@ -1367,6 +1375,9 @@ func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command,
 		return err
 	}
 	if err := m.writeLocalImageMap(cmd); err != nil {
+		return err
+	}
+	if err := m.writeLocalPoolPrincipals(cmd); err != nil {
 		return err
 	}
 	// The migration is the write that moved the generation: the one recorded is
@@ -1729,6 +1740,7 @@ func (m *policyMigration) print(w io.Writer) {
 	for _, line := range m.dropped {
 		fmt.Fprintln(w, line)
 	}
+	m.printPoolsGiven(w)
 }
 
 // writeLocalImageMap rewrites this machine's local config as the map's
