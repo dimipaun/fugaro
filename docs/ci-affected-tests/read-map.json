@@ -12403,6 +12403,7 @@
         "internal/cli/gitcred_build.go",
         "internal/cli/init_credentials.go",
         "internal/cli/init_firebase.go",
+        "internal/cli/init_policy_migrate.go",
         "internal/cli/init_repo_target.go",
         "internal/cli/init_retire.go",
         "internal/cli/orchestrator_issuesync.go",
