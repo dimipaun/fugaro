@@ -3,6 +3,7 @@ package cli
 //fugaro:labels unplaced
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -62,26 +63,6 @@ var bitbucketWorkspaceRegisterChecks = []bitbucketWorkspaceCheck{
 		named: []string{
 			bitbucketWorkspaceCheck180Command,
 			"scripts/live-checks/check180_test.sh",
-		},
-	},
-	{
-		number: "181",
-		named: []string{
-			// The script the owner types, and the test that drives it dry, as
-			// 180's row and section name its own: T2.7 turned T2.6's steps into
-			// one command, and a registration that still sent the reader to a
-			// list of commands they have to run by hand would be a check whose
-			// registration and whose script disagree.
-			"scripts/live-checks/check181.sh",
-			"scripts/live-checks/check181_test.sh",
-			// The three commands the script's steps are, in the order T2.7's
-			// steps give them: the publish that refuses a profile admitting a
-			// repository the allow-list does not name, the deploy that creates
-			// the one shared job, and the two runs on it. A section that gave
-			// the script without them would be a check a reader cannot follow.
-			"`fugaro project policy publish`",
-			"`fugaro update`",
-			"`fugaro run --repo <owner/name>`",
 		},
 	},
 }
@@ -179,6 +160,33 @@ func TestDocsChecks180181AreRegistered(t *testing.T) {
 			continue
 		}
 		at += i
+	}
+}
+
+// TestDocsCheck181IsRetired: Check 181 measured profile keys and two publish-side
+// refusals that are gone, so the register keeps its row and section as one
+// retired line and the script and its dry driver are deleted.
+func TestDocsCheck181IsRetired(t *testing.T) {
+	register := readDoc(t, liveChecksDoc)
+	row := bitbucketWorkspaceCheckRowRE("181").FindString(register)
+	if !strings.Contains(row, "**RETIRED.**") || strings.Contains(strings.ToUpper(row), "NOT RUN") {
+		t.Errorf("Check 181's row is not the retired line: %q", row)
+	}
+	i := strings.Index(register, "\n## Check 181:")
+	if i < 0 {
+		t.Fatalf("%s has no `## Check 181:` section to say it is retired", liveChecksDoc)
+	}
+	section := register[i+1:]
+	if end := strings.Index(section, "\n## "); end >= 0 {
+		section = section[:end]
+	}
+	if !strings.Contains(section, "**RETIRED.**") || strings.Contains(strings.ToUpper(section), "NOT RUN") || strings.Contains(section, "check181.sh") {
+		t.Errorf("Check 181's section is not the retired line: %q", section)
+	}
+	for _, f := range []string{"check181.sh", "check181_test.sh"} {
+		if _, err := os.Stat("../../scripts/live-checks/" + f); err == nil {
+			t.Errorf("scripts/live-checks/%s still exists: Check 181 is retired", f)
+		}
 	}
 }
 
