@@ -1,7 +1,7 @@
 # The shared-job contract (C1)
 
-The Go half is [`internal/sharedjob`](../../internal/sharedjob/sharedjob.go): `Pairing`, `RunIdentity`, `JobChoice` and
-`BitbucketProfile`. This document is the prose half, and it is the half the sides are held to: it says what each side
+The Go half was `internal/sharedjob` (`Pairing`, `RunIdentity`, `JobChoice` and `BitbucketProfile`). It declared shapes
+nothing imported, and it is deleted: the shapes below are gone, and the code each side wrote is the contract. This document is the prose half, and it is the half the sides are held to: it says what each side
 may rely on, what none of them may, and what changing the contract costs.
 
 C1 is a contract and not an implementation (plan C1, slice `bb-shared-jobs`). It exists because four tasks are written

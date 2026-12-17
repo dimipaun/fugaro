@@ -158,6 +158,10 @@ func runBacklogAdd(cmd *cobra.Command, o *backlogAddOptions) error {
 		defer func() { _ = sink.Close() }()
 	}
 	step := rep.Step("filed")
+	repo, err = repoArg(ctx, o.cloudOptions, repo)
+	if err != nil {
+		return failStep(rep, step, err)
+	}
 	// The standing backlog belongs to the project's own orchestrator, and this
 	// family takes no --name: a named orchestrator's backlog is filed by naming
 	// its node in a patch, and an item filed here is the default one's.

@@ -620,7 +620,7 @@ func TestPolicyPublishManagedRefusesARaisedGuardrail(t *testing.T) {
 // without --seed-repos keeps, and the accounts rule is the one that fires.
 func TestPolicyPublishManagedRefusesAWidenedAccountScope(t *testing.T) {
 	one := "claude_accounts:\n  ops: { allow_data_to: [acme/app] }\n" +
-		"profiles:\n  standard: { provider: github, cpu: 1, memory: 512Mi, timeout_class: 6h, claude_accounts: [ops], allow_repos: [github/acme/app] }\n"
+		"profiles:\n  standard: { cpu: 1, memory: 512Mi }\n"
 	f := newManagedPolicyFixture(t, one)
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
@@ -787,6 +787,13 @@ func TestPolicyPublishManagedRefusesAWidenedBitbucketAPIRoot(t *testing.T) {
 // the ones a review then reads.
 func TestPolicyPublishManagedRefusesAChangedBaseBranch(t *testing.T) {
 	refusedMemberChange(t, "base_branch", "", rewriteWith("base_branch: develop\n"))
+}
+
+// profiles: a job profile's size is what every run of it is given, so a raised
+// cpu is more compute spent in the project's name, and no rule reads it.
+func TestPolicyPublishManagedRefusesAChangedProfile(t *testing.T) {
+	refusedMemberChange(t, "profiles", "profiles:\n  standard: { cpu: 1, memory: 512Mi }\n",
+		rewriteWith("profiles:\n  standard: { cpu: 2, memory: 512Mi }\n"))
 }
 
 // model_prices: the owner's price overrides, which are the figures a run is

@@ -212,7 +212,7 @@ func surveyRepo(ctx context.Context, env *cloudEnv, open gitprov.Opener, repo st
 	}
 	row.Provider = env.repoProvider(repo, co)
 	if row.Provider == "" {
-		row.Unread = "this machine cannot tell which git provider it is on: set provider in its repos entry of the local config, or run the survey from its checkout"
+		row.Unread = "this machine cannot tell which git provider it is on: " + env.providerFix(repo) + ", or run the survey from its checkout"
 		return row, nil
 	}
 	// catalog.Readable is the offline list of the kinds whose adapter can read
