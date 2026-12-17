@@ -1226,6 +1226,9 @@ func TestProjectPolicyDeleteRefusesWhileARunIsInFlight(t *testing.T) {
 	if strings.Contains(err.Error(), "--yes") {
 		t.Errorf("the refusal names --yes, which no longer exists and would not get past the gate: %v", err)
 	}
+	if !strings.Contains(err.Error(), "project aurora") || strings.Contains(err.Error(), "keeps the policy") {
+		t.Errorf("the refusal must name the project and must not claim a run keeps the policy: %v", err)
+	}
 	if f.db.Value(projectpolicy.PathShared()) == nil {
 		t.Fatal("the policy was removed although a run is in flight")
 	}
@@ -1262,6 +1265,30 @@ func TestProjectPolicyDeleteRefusesTheTypedNameWhileARunIsInFlight(t *testing.T)
 	}
 	if f.db.Value(projectpolicy.PathShared()) == nil {
 		t.Fatal("the policy was removed although a run is in flight")
+	}
+}
+
+// TestPolicyPublishDeleteAsksNothingAtTheOwnersTerminal: at the owner's own
+// terminal, with nothing typed and nothing in flight, --delete removes the
+// policy and its line names the project it removed it from.
+func TestPolicyPublishDeleteAsksNothingAtTheOwnersTerminal(t *testing.T) {
+	f := newProjectFixture(t, "")
+	typed(t)
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := executeStdin(t, "", "project", "policy", "publish", "--delete")
+	if err != nil {
+		t.Fatalf("--delete at the owner's terminal was refused: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "Type aurora") || strings.Contains(out, "CONFIRM") {
+		t.Errorf("--delete asked for a typed name:\n%s", out)
+	}
+	if !strings.Contains(out, "project aurora") {
+		t.Errorf("the line does not name the project the policy is removed from:\n%s", out)
+	}
+	if f.db.Value(projectpolicy.PathShared()) != nil {
+		t.Fatal("the policy is still published")
 	}
 }
 
