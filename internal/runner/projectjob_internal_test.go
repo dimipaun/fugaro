@@ -427,7 +427,7 @@ func TestCheckJobProfileHoldsTheRunToTheJobItIsIn(t *testing.T) {
 	}
 }
 
-// TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault: a
+// TestCheckJobProfileRunsAnUnnamedWorkflowOnStandard: a
 // workflow that names no job profile runs on `standard` whatever its
 // repository's forge (job-model P4), the answer the launcher computes with the
 // same function, so a run in `standard`'s job is not halted, and one in a
@@ -435,7 +435,7 @@ func TestCheckJobProfileHoldsTheRunToTheJobItIsIn(t *testing.T) {
 //
 // Mutation (run, restored): read the omission as the forge's default again —
 // the Bitbucket row halts in the job the launcher placed it in.
-func TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault(t *testing.T) {
+func TestCheckJobProfileRunsAnUnnamedWorkflowOnStandard(t *testing.T) {
 	policy := policyOf(map[string]config.JobProfile{
 		"standard":        profileOf("bitbucket"),
 		"standard-github": profileOf("github"),

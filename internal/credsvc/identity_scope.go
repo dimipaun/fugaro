@@ -479,10 +479,10 @@ type profileJob struct {
 // one.
 //
 // The profiles are the ones the policy ADMITS the repository on, which is
-// pairShared's own gate — projectpolicy.Admits, the provider and the project's
-// allow_repos and the profile's list as ONE verdict — and not the profile's own
-// list read alone, which "would admit every repository the project denies while
-// the profile's own list is the wider of the two" (ProfileAllowRepos' words).
+// pairShared's own gate — projectpolicy.Admits, the profile defined and the
+// project's allow_repos as ONE verdict — and not the profile's own list read
+// alone, which "would admit every repository the project denies while the
+// profile's own list is the wider of the two" (ProfileAllowRepos' words).
 // The reading is live from the node the service already serves calls from, for
 // pairShared's reason: a repository the project never enrolled is not one any
 // profile job of this installation runs.
