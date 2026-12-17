@@ -213,8 +213,7 @@ func (s RunScope) Validate() error {
 // this address (J2a) and the credentials service ADMITS a claim from it by
 // comparing the caller's verified address with ProfileJobAccount (RS1). Two
 // spellings would be a service that admits an account nobody deployed, or
-// refuses the one that exists — the reason ReviewServiceAccountID and
-// ReviewJobName live beside the service that admits them.
+// refuses the one that exists.
 const ProfileJobAccountID = "fugaro-profile-job"
 
 // ProfileJobAccount is that account's address in one installation:

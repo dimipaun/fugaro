@@ -44,15 +44,14 @@ The default entry's own name must be **stable across `fugaro update`** (R-JOBNAM
 plan): the jobs are named after it, and a name an update changes is a job a run in flight cannot be
 found on, so the entry moves onto an existing name only by keeping it.
 
-## The triple is another namespace
+## The old names are gone
 
-`ProjectJobName(profile, provider, account)` keeps its shape for as long as the per-account jobs
-live: the per-account jobs until J5, and the Batch backend (F11). It hashes
-`<profile>\0<provider>\0<account>`; the profile job's name hashes the pair under its own `profile\0`
-domain, so the two namespaces cannot collide even for a caller whose bytes could be read either way.
-The provider, the account and the `-review` variant (`ReviewVariantSuffix` on the account segment)
-belong to that name and not to this one: a profile job carries no forge, no account, no repository
-and no review twin — a review is a run on an ordinary profile job, not a job (spec item 7).
+J5d-b21 (#5680) deleted `gcp.JobName` and `gcp.ProjectJobName`, the per-repository and the
+(profile, provider, account) names; `gcp.ProfileJobName(profile, entry)` is the only job name
+`names.go` derives. `internal/infra` keeps the review variant's old spelling (`reviewJobName`,
+`jobsurvivors.go`) only to find and retire the jobs an earlier release deployed; `retirejobs.go`
+reads the others' names from Terraform's state. A profile job carries no forge, no account, no
+repository and no review twin: a review is a run on an ordinary profile job, not a job (spec item 7).
 
 ## Who computes it
 
@@ -73,8 +72,7 @@ launcher, the runner and the installer compute one name for one (profile, entry)
 `TestLauncherRunnerInfraAgree` (`internal/cli`).
 
 I-JOBNAME also took the credentials service's own spelling: `credsvc.ProfileJobName` computed
-`gcp.ProjectJobName(profile, entry, "")` — the entry where the provider goes, a different string,
-which `TestProfileJobNameCarriesEntry` holds apart from the real name. The service compares the
+the old triple name with the entry where the provider goes, a different string. The service compares the
 launcher's claim against that and refuses the run, so a second rule there is an honest run refused
 at bootstrap; the service now calls `gcp.ProfileJobName` at the one place it compares
 (`internal/credsvc/github.go`, `profileJobScope`), and `internal/cli/runscope_e2e_test.go` builds

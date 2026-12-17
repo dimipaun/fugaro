@@ -676,9 +676,9 @@ J5d-b's own contract, J5d-b10, breaks one edge: J5d-b15 (the writer of the crede
 
 ### Contract changes anticipated
 
-- **R-JOBNAME-old-names** (J5d-b): `jobname_test.go` names `JobName` and `ProjectJobName`, which J5d-b21 deletes; reaches J5d-b21.
-- **R-RS-review-names** (J5d-b): J5d-b14a3 deletes `ReviewJobName` and `ReviewServiceAccountID`, which a comment in `runscope.go` names; reaches J5d-b14a3.
-- **R-RS-claims**: if RS0 shows the storage answer needs another field; reaches RS3, RS4.
+- **R-JOBNAME-old-names** (J5d-b): done (#5814): J5d-b21 (#5680) deleted `JobName` and `ProjectJobName` and fixed `jobname_test.go`; the contract now names `ProfileJobName` alone.
+- **R-RS-review-names** (J5d-b): done (#5814): J5d-b14a3 (#5582) deleted `ReviewJobName` and `ReviewServiceAccountID`, and `runscope.go`'s comment no longer names them.
+- **R-RS-claims**: dropped, not raised: RS0 passed (2026-11-29) and RS3/RS4 shipped with the four prefixes and no other field.
 - **R-JOBNAME-default**: if the default entry's name is not stable across `update`; reaches J1, J2b, J3.
 
 ## The graph read
