@@ -24,7 +24,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 ## Global constraints and review focus
 
-- `creds rm` never leaves an admitted Bitbucket repository with no covering token, and removes the bundle entry before the records that point at it (B2's `TestCredsRmRefusesLeavingAnAdmittedRepositoryUncovered`, `TestCredsRmRemovesTheEntryFirst`).
+- `creds rm` never leaves an admitted Bitbucket repository with no covering token, and removes the bundle entry before the records that point at it (B2's `TestCredsRmRefusesLeavingAnAdmittedRepositoryUncovered`, `TestCredsRmRemovesTheEntryFirst`). A wildcard admission cannot be listed, so B2 names it rather than guaranteeing it.
 - The workflow-secrets reader still serves a legacy-only installation (B1's `TestRepoFilesLegacyOnlyStillReads`).
 - A non-admin's `fugaro update` finishes every other stage when the layer publish is refused (A2's `TestUpdateLayerStageSkipsThePublishForACallerTheRolesRefuse`).
 - `repos add` reads nothing from stdin at a terminal or without one (C1's `TestReposAddAsksNothing`, `TestReposAddBulkAsksNothing`).
@@ -49,10 +49,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard. First read U1.
 
 #### A2: the layer stage asks the access gate before it publishes an edit
-- Acceptance: where the stage would publish a local edit or a rigor answer, it asks `settingsAccessGate` first; a refused caller gets one warning line naming `fugaro config publish` for a project admin, nothing is written, and every later stage runs. Seed, shell, reseed and the generation record ask nothing. `settings_access.go`'s header and `docs/roles-scopes/spec.md` then name only the policy node as ungated.
+- Acceptance: where the stage would publish a local edit or a rigor answer, it asks `settingsAccessGate` first; a refused caller, or a failed roles read, gets one warning line carrying the gate's own cause; nothing is published (the rigor answer's local write and `RigorPending` stay as today), and every later stage runs. Seed, shell, reseed and the generation record ask nothing. `settings_access.go`'s header and `docs/roles-scopes/spec.md` then name only the policy node as ungated.
 - Files: `internal/cli/init_layer_stage.go`, `internal/cli/init_layer_stage_test.go`, `internal/cli/settings_access.go` (comment), `docs/roles-scopes/spec.md`.
 - Interfaces: consumes `settingsAccessGate` and the `userCallerLookup` fake `TestAccessSettings*` use.
-- Tests: `TestUpdateLayerStageSkipsThePublishForACallerTheRolesRefuse`, `TestUpdateLayerStagePublishesForAProjectAdmin`, `TestUpdateLayerStageSeedAsksNoRole`.
+- Tests: `TestUpdateLayerStageSkipsThePublishForACallerTheRolesRefuse`, `TestUpdateLayerStagePublishesForAProjectAdmin`, `TestUpdateLayerStageSeedAsksNoRole`, `TestUpdateLayerStageSkipLineCarriesTheGateCause` (a failed roles read is not called a refusal).
 - Command: `go test ./internal/cli/ -run 'TestUpdateLayerStage|TestAccessSettings|TestTheLayerStage|Docs' -count=1`
 - Red step: the first test fails today: the stage publishes for a caller the gate refuses.
 - Depends on: A1 (one file, `init_layer_stage.go`).
@@ -62,10 +62,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice B: `creds-rm`
 
 #### B1: the workflow-secrets reader selects a Bitbucket token like the git proxy
-- Acceptance: `repoFiles.bitbucketToken` takes the token the selector chooses over `bundleTokensOf`, and reads the untyped `bitbucket-token` only when no typed token covers the repository. A stale untyped entry beside a covering typed token is not read.
+- Acceptance: `repoFiles.bitbucketToken` takes the token the selector chooses over `bundleTokensOf`, reading the broken marks the proxy reads (not `allAvailable`), and reads the untyped `bitbucket-token` only when no unmarked typed token covers the repository. A stale untyped entry beside a covering typed token is not read; a covering typed token marked broken falls back to the untyped entry, as today.
 - Files: `internal/credsvc/workflowsecrets.go`, `internal/credsvc/workflowsecrets_test.go`.
-- Interfaces: consumes `bundleTokensOf` and the selector as `bitbucketproxy.go` calls them.
-- Tests: `TestRepoFilesPrefersACoveringTypedTokenOverTheLegacyEntry`, `TestRepoFilesLegacyOnlyStillReads`; kept: `TestRepoFilesReadsWithATypedBitbucketToken`.
+- Interfaces: consumes `bundleTokensOf`, the selector and the status store as `bitbucketproxy.go` calls them.
+- Tests: `TestRepoFilesPrefersACoveringTypedTokenOverTheLegacyEntry`, `TestRepoFilesLegacyOnlyStillReads`, `TestRepoFilesBrokenTypedTokenFallsBackToLegacy`; kept: `TestRepoFilesReadsWithATypedBitbucketToken`.
 - Command: `go test ./internal/credsvc/ -run 'TestRepoFiles' -count=1`
 - Red step: the first test fails today: the legacy value is returned.
 - Depends on: none.
@@ -73,10 +73,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (the credentials service).
 
 #### B2: `fugaro creds rm` removes a Bitbucket token
-- Acceptance: `creds rm bitbucket-token` and `creds rm bitbucket-token--<name>` remove the bundle entry through `bundleAddVerified` (one verified write), then the local `bitbucket_tokens` record and the state node `creds/tokens/<name>`, and print what was removed plus the `fugaro update` line. Refused, naming the cause: a removal that leaves a repository the allow-list admits with no covering token; a Secret Manager container `update`'s git copy would copy back (named); any name outside the Bitbucket family (naming its own command); an agent session or a run (`credsOwnerOnly`); the managed fence. It reads no value and asks nothing.
-- Files: `internal/cli/creds_rm.go` (new), `internal/cli/creds.go` (registration and the unknown-subcommand text), `internal/cli/managed_require.go` (`managedFencedCommands`), `internal/cli/report_exempt.go`, `internal/cli/creds_rm_test.go` (new, `//fugaro:labels`), and the regenerated `website/content/cli-reference.md`.
-- Interfaces: consumes `openBundleStore`, `deleteBundleNode`, `bundleAddVerified`, `credsvc.ParseBundle`, `proxiedBitbucketRepos`/`bitbucketTokenAsks` (U5 picks which repositories), `bitbucketStateWriters`.
-- Tests: `TestCredsRmRemovesOneEntryInOneVerifiedWrite`, `TestCredsRmRemovesTheEntryFirst`, `TestCredsRmRemovesTheRecordAndTheStateNode`, `TestCredsRmRefusesLeavingAnAdmittedRepositoryUncovered`, `TestCredsRmRefusesWhileACopySourceExists`, `TestCredsRmRefusesANameOutsideTheBitbucketFamily`, `TestCredsRmRefusesInAnAgentSession`.
+- Acceptance: `creds rm bitbucket-token` and `creds rm bitbucket-token--<name>` remove the bundle entry through `bundleAddVerified` (one verified write), then the local `bitbucket_tokens` record and the state node `creds/tokens/<name>`, and print what was removed plus the `fugaro update` line. Refused, naming the cause: a removal that leaves with no covering token a Bitbucket repository this config lists or a concrete name the published `allow_repos` holds (a wildcard admission cannot be listed: when one is published, the line says so and names it); a Secret Manager container `update`'s git copy would copy back (named); any name outside the Bitbucket family (naming its own command); an agent session or a run (`credsOwnerOnly`); the managed fence. It reads no value and asks nothing.
+- Files: `internal/cli/creds_rm.go` (new), `internal/cli/creds.go` (registration and the unknown-subcommand text), `internal/cli/root.go` (`managedFencedCommands`, the parent's "set and ls" text), `internal/cli/report_exempt.go`, `internal/cli/creds_rm_test.go` (new, `//fugaro:labels`), and the regenerated `website/content/cli-reference.md`.
+- Interfaces: consumes `openBundleStore`, `deleteBundleNode`, `bundleAddVerified`, `credsvc.ParseBundle`, `proxiedBitbucketRepos`/`bitbucketTokenAsks` widened by the published node's concrete `allow_repos` names (U5 settles non-proxied repositories), `bitbucketStateWriters`.
+- Tests: `TestCredsRmRemovesOneEntryInOneVerifiedWrite`, `TestCredsRmRemovesTheEntryFirst`, `TestCredsRmRemovesTheRecordAndTheStateNode`, `TestCredsRmRefusesLeavingAnAdmittedRepositoryUncovered` (a config repository and a concrete published `allow_repos` name), `TestCredsRmNamesAWildcardAdmission`, `TestCredsRmRefusesWhileACopySourceExists`, `TestCredsRmRefusesANameOutsideTheBitbucketFamily`, `TestCredsRmRefusesInAnAgentSession`.
 - Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestCredsRm|TestCredsSet|ClosedStdin|TestCliReference' -count=1 && go test ./ee/clidoc/ -count=1`
 - Red step: every test fails today: no `rm` subcommand.
 - Depends on: C3 (one file, `creds.go`).
@@ -85,10 +85,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### B3: the documents name `creds rm`
 - Acceptance: SECURITY.md says the bundle is written by `creds set` and `creds rm` (regenerated where `internal/clidoc` writes it); `docs/credentials-service/runbook.md` replaces "no Fugaro command clears a Bitbucket token's mark" with `creds rm`; Check 590's restore and Check 591's line (`docs/gcp-live-checklist.md`) are now true and stay as written.
-- Files: `SECURITY.md`, `docs/credentials-service/runbook.md`, `website/content/security.md` if `internal/clidoc` mirrors it.
-- Tests: the Docs tests and `internal/clidoc`'s.
+- Files: `SECURITY.md`, `docs/credentials-service/runbook.md`, `website/content/security.md` if `internal/clidoc` mirrors it, `internal/cli/docs_security_creds_rm_test.go` (new, `//fugaro:labels`).
+- Tests: `TestDocsSecurityNamesCredsRm` (new, pins SECURITY.md's sentence), the Docs tests and `internal/clidoc`'s.
 - Command: `go test ./internal/cli/ -run Docs -count=1 && go test ./internal/clidoc/... -count=1`
-- Red step: none (documents); the Docs tests pass before and after.
+- Red step: `TestDocsSecurityNamesCredsRm` fails until the sentence is written.
 - Depends on: B2 (a doc states a command that exists).
 - Commit: `docs: creds rm in SECURITY.md and the runbook (#5786)`
 - Reviewer tier: opus (SECURITY.md).
@@ -96,22 +96,22 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice C: `no-prompts`
 
 #### C1: `repos add` asks nothing
-- Acceptance: `runProjectReposEnroll` and `runProjectReposEnrollBulk` print their plan and proceed, with no `confirmTyped` and no stdin read; the lint's `pendingSites` entry for `runProjectReposEnroll` goes, and no entry is added for the bulk caller (which clears main's red lint, F21). The `repos add` Short no longer says "one confirmation".
-- Files: `internal/cli/project_enroll_converge.go`, `internal/cli/project_enroll_bulk.go`, `internal/cli/noprompt_lint_test.go`, `internal/cli/project_enroll_converge_test.go`, `internal/cli/project_enroll_bulk_test.go`, and the regenerated `website/content/cli-reference.md`.
+- Acceptance: `runProjectReposEnroll` and `runProjectReposEnrollBulk` print their plan and proceed, with no `confirmTyped` and no stdin read; the lint's `pendingSites` entry for `runProjectReposEnroll` goes, and no entry is added for the bulk caller (which clears main's red lint, F21). The tests that asserted `⚠ CONFIRM` lose that assertion.
+- Files: `internal/cli/project_enroll_converge.go`, `internal/cli/project_enroll_bulk.go`, `internal/cli/noprompt_lint_test.go`, `internal/cli/project_enroll_converge_test.go`, `internal/cli/project_enroll_bulk_test.go`, `internal/cli/project_enroll_anchor_test.go`, `internal/cli/project_enroll_starter_test.go`. Seven files, but four are tests that each lose one assertion; splitting single from bulk would leave the lint red between them.
 - Tests: `TestReposAddAsksNothing`, `TestReposAddBulkAsksNothing` (stdin closed, a terminal faked through `stdinIsTerminal`, no `to confirm` in the output, the write happens), `TestNoDecisionReadOutsideTheTwoHelpers`; the bulk goldens lose their `confirm` rows.
-- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestReposAdd|TestNoDecisionRead|ClosedStdin|TestCliReference' -count=1 && go test ./ee/clidoc/ -count=1`
+- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestReposAdd|TestNoDecisionRead|ClosedStdin|TestProjectEnroll' -count=1`
 - Red step: `TestReposAddAsksNothing` fails today: the output asks `Type <name> to confirm:`.
 - Depends on: none.
 - Commit: `repos add: print the plan and proceed, no typed confirmation (#5810)`
 - Reviewer tier: opus with an independent review (agents may now enrol: D3425's lift takes effect).
 
 #### C2: the documents stop promising a confirmation
-- Acceptance: `plugin/skills/working/reference/repos.md`, `docs/checkout.md`, `docs/project-layer.md` (the repos add row), `docs/release.md` step 5 and `docs/gcp-live-checklist.md` Check 1340 step 2 no longer say `repos add` asks; D2403's cell in `docs/repos-management/reconciliation.md` gets a dated line "amended by D4384".
-- Files: those six.
-- Tests: the Docs tests and the plugin's.
-- Command: `go test ./internal/cli/ -run Docs -count=1 && (cd plugin && go test ./...)`
+- Acceptance: the `repos add` Short and Long (`internal/cli/project_enroll.go`) no longer say "one confirmation", and `website/content/cli-reference.md` is regenerated; `plugin/skills/working/reference/repos.md`, `docs/checkout.md`, `docs/project-layer.md` (the repos add row), `docs/release.md` step 5 and `docs/gcp-live-checklist.md` Check 1340 step 2 no longer say `repos add` asks; D2403's cell in `docs/repos-management/reconciliation.md` gets a dated line "amended by D4384".
+- Files: `internal/cli/project_enroll.go` (help text), the regenerated `website/content/cli-reference.md`, and the six documents above.
+- Tests: the Docs tests, the plugin's and `TestCliReferenceIsCurrent`.
+- Command: `go test ./internal/cli/ -run 'Docs|TestCliReference' -count=1 && go test ./ee/clidoc/ -count=1 && (cd plugin && go test ./...)`
 - Red step: none (documents).
-- Depends on: C1 (the documents describe shipped behaviour).
+- Depends on: C1 (the documents describe shipped behaviour). Between C1 and C2 the help text still says "one confirmation" for one level.
 - Commit: `docs: repos add asks nothing (#5810)`
 - Reviewer tier: opus (a plugin skill).
 
@@ -128,7 +128,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice D: `repo-spelling`
 
 #### D1: `--repo` takes `provider/owner/name`
-- Acceptance: `repoArg` strips a leading segment `providerKind` recognises when the value has more than two segments, matches the repos entry, and refuses a prefix that contradicts the entry's provider, naming both; with no entry it names `fugaro project repos add`. `repoSlug` and its siblings (`followups.go`, `reviewverify.go`, `image_survey.go`) tell "no entry" from "an entry with no provider". The split is one helper in `repo_arg.go`.
+- Acceptance: `repoArg` strips a leading segment `providerKind` recognises when the value has more than two segments, matches the repos entry, and refuses a prefix that contradicts the entry's provider, naming both; a prefixed value with no entry is refused naming `fugaro project repos add`. A plain `owner/name` reads no config here, as today. `repoSlug` and its siblings (`followups.go`, `reviewverify.go`, `image_survey.go`) tell "no entry" from "an entry with no provider". The split is one helper in `repo_arg.go`.
 - Files: `internal/cli/repo_arg.go`, `internal/cli/cloud.go`, `internal/cli/followups.go`, `internal/cli/reviewverify.go`, `internal/cli/image_survey.go`, `internal/cli/repo_arg_test.go`.
 - Interfaces: produces `splitProviderPrefix(value) (provider, ownerName string)`.
 - Tests: `TestRepoArgStripsAProviderPrefix`, `TestRepoArgRefusesAPrefixTheEntryContradicts`, `TestRepoSlugNamesAMissingEntry`; kept: `TestRepoArgPassesOwnerNameThrough`.
@@ -155,17 +155,17 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Tests: `TestReposAddBulkSettlesOwnerNameFromTheAllowList`, `TestReposRmOwnerNameUnchanged`.
 - Command: `go test ./internal/cli/ -run 'TestReposAddBulk|TestReposRm' -count=1`
 - Red step: the first test fails today.
-- Depends on: D2 (`allowListProviders`), C1 (one file, `project_enroll_bulk.go`).
+- Depends on: D2 (`allowListProviders`), C1 (one file, `project_enroll_bulk.go`), C2 (one file, `project_enroll.go`).
 - Commit: `repos add: bulk names settle owner/name from the allow-list (#5789)`
 - Reviewer tier: standard.
 
 ### Slice E: `run-env`
 
 #### E1: the run's fixed variables in every stage
-- Acceptance: the bootstrap set carries `FUGARO=true`, `FUGARO_RUN_ID`, `FUGARO_REPO` (owner/name), `FUGARO_WORKFLOW`, `FUGARO_BASE_BRANCH`, `FUGARO_BRANCH`, so every stage, the agent's Bash, verify, gate, shards and render see them; an image `ENV` or a launch `--env` can't shadow them. Bare `FUGARO` joins `config.ReservedEnvNames` and the schema.
-- Files: `internal/runner/runner.go`, `internal/runner/runenv_test.go` (new), `internal/config/validate.go` (or wherever `ReservedEnvNames` lives), `schemas/fugaro.schema.json`.
+- Acceptance: the bootstrap set carries `FUGARO=true`, `FUGARO_RUN_ID`, `FUGARO_REPO` (owner/name), `FUGARO_WORKFLOW`, `FUGARO_BASE_BRANCH`, `FUGARO_BRANCH`, so every stage, the agent's Bash, verify, gate, shards and render see them; an image `ENV` or a launch `--env` can't shadow them. Bare `FUGARO` joins `config.ReservedEnvNames` and both schemas that copy it.
+- Files: `internal/runner/runner.go`, `internal/runner/runenv_test.go` (new), `internal/config/validate.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`.
 - Interfaces: produces the names D4388 fixes; E4 documents them.
-- Tests: `TestStageEnvCarriesRunVars`, `TestStageEnvRunVarsCannotBeShadowed`, `TestReservedEnvHoldsBareFugaro`.
+- Tests: `TestStageEnvCarriesRunVars`, `TestStageEnvRunVarsCannotBeShadowed`, `TestReservedEnvHoldsBareFugaro`, `TestProjectLayerSchemaReservesTheSameEnv` (new: the project-layer copy is pinned too).
 - Command: `go test ./internal/runner/ -run 'TestStageEnv' -count=1 -timeout 20m && go test ./internal/config/ -run 'TestReservedEnv' -count=1`
 - Red step: `TestStageEnvCarriesRunVars` fails today: none is set.
 - Depends on: none. First read U7.
@@ -173,7 +173,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (the agent's environment).
 
 #### E2: the per-stage variables
-- Acceptance: agent stages carry `FUGARO_STAGE` ∈ {implement, fix, review, plan, render}; verify, gate and shard commands carry `FUGARO_VERIFY` = `intermediate` or `final`; `FUGARO_PR` is set once a pull request exists and unset before. One overlay helper, called where a stage's env is built.
+- Acceptance: agent stages carry `FUGARO_STAGE` ∈ {implement, fix, review, plan, render}; verify, gate and shard commands carry `FUGARO_VERIFY` = `intermediate` or `final`; `FUGARO_PR` is set once a pull request exists and unset before. One overlay helper, called where a stage's env is built; `FUGARO_PR` is read from the record when the overlay runs, so E2 does not touch `runner.go` (E1's).
 - Files: `internal/runner/agentenv.go`, `internal/runner/gate.go`, `internal/runner/verifyserve.go`, `internal/runner/rebase.go`, `internal/runner/stageenv_test.go` (new).
 - Interfaces: consumes `r.env`; produces the overlay.
 - Tests: `TestStageAgentEnvNamesTheStage`, `TestVerifyEnvSaysFinal`, `TestPRUnsetBeforeThePullRequest`.
@@ -185,9 +185,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### E3: `CI=true` by opt-in
 - Acceptance: a `fugaro.yaml` key (name settled in the task, under the existing env or agent section) sets `CI=true` in every stage, last, so it wins; unset by default. `CI` stays unreserved (F38).
-- Files: `internal/config/config.go`, `internal/config/validate.go`, `schemas/fugaro.schema.json`, `internal/runner/runner.go`, `internal/runner/runenv_test.go`.
-- Tests: `TestCIUnsetByDefault`, `TestCIOptInSetsIt`, the schema round-trip test.
-- Command: `go test ./internal/runner/ -run 'TestCI' -count=1 -timeout 20m && go test ./internal/config/ -count=1`
+- Files: `internal/config/config.go`, `internal/config/validate.go`, `schemas/fugaro.schema.json`, `internal/settings/` (the registry row `TestRegistryHasARowForEveryRealConfigField` asks for), `internal/runner/runner.go`, `internal/runner/runenv_test.go`.
+- Tests: `TestCIUnsetByDefault`, `TestCIOptInSetsIt`, the schema round-trip test, `TestRegistryHasARowForEveryRealConfigField`.
+- Command: `go test ./internal/runner/ -run 'TestCI' -count=1 -timeout 20m && go test ./internal/config/ ./internal/settings/ -count=1`
 - Red step: `TestCIOptInSetsIt` fails today: no key.
 - Depends on: E1 (`runner.go`, `runenv_test.go`, the schema).
 - Commit: `config: CI=true in a run's stages by opt-in (#5791)`
@@ -205,17 +205,17 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice F: `accounts-add-pool`
 
 #### F1: `accounts add` writes a pool that publishes and is served
-- Acceptance: a new pool of one, or a new `--pool`, gets `principal: {kind: project, id: <project>}` and no owner; joining an existing pool leaves it alone; help text says so. A config `accounts add` writes publishes through `policyNodeForPublish` with the pool in `craft_pools` (legacy-open) and `model_routing`. D3198's cell in `docs/model-credentials-routing/reconciliation.md` gets a dated line "amended by D4382".
-- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_pool_rule_test.go`, `internal/cli/accounts_add_converge_test.go`, `docs/model-credentials-routing/reconciliation.md`.
+- Acceptance: a new pool of one, or a new `--pool`, gets `principal: {kind: project, id: <project>}` and no owner; joining an existing pool leaves it alone; help text says so, and `website/content/cli-reference.md` is regenerated. A config `accounts add` writes publishes through `policyNodeForPublish` with the pool in `craft_pools` (legacy-open) and `model_routing`. D3198's cell in `docs/model-credentials-routing/reconciliation.md` gets a dated line "amended by D4382".
+- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_pool_rule_test.go`, `internal/cli/accounts_add_converge_test.go`, `docs/model-credentials-routing/reconciliation.md`, the regenerated `website/content/cli-reference.md`.
 - Tests: `TestAccountsAddDefaultsToAPoolOfOneNamedAfterTheAccount` (tightened: the principal), `TestAConfigAccountsAddWritesPublishes`, `TestAccountsAddJoinsAPoolUnchanged`.
-- Command: `go test ./internal/cli/ -run 'TestAccountsAdd|TestAConfigAccountsAdd|TestPublishAdmitsAPoolOfOne|TestAPoolTheProjectOwnsIsPublishedLegacyOpen' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestAccountsAdd|TestAConfigAccountsAdd|TestPublishAdmitsAPoolOfOne|TestAPoolTheProjectOwnsIsPublishedLegacyOpen|TestCliReference' -count=1 && go test ./ee/clidoc/ -count=1`
 - Red step: `TestAConfigAccountsAddWritesPublishes` fails today with the issue's routing refusal.
 - Depends on: none. U3 is proved here.
 - Commit: `accounts add: the pool of one is the project's, so it publishes (#5803)`
 - Reviewer tier: opus with an independent review (credential routing).
 
 #### F2: `update` repairs 0.42.2's pool and names a dropped one
-- Acceptance: before the policy publish, `update` gives the project principal to a local pool with no owner, principal or allowed users whose only member is the same-named claude-oauth credential, saying so in one line. When the routing check refuses, the refusal carries the `craft_pools <name> not published` line and its fix.
+- Acceptance: before the policy publish, `update` gives the project principal to a local pool with no owner, principal or allowed users whose only member is the same-named claude-oauth credential, saying in one line that the pool is now served to every run (it served nobody before). When the routing check refuses, the refusal carries the `craft_pools <name> not published` line and its fix.
 - Files: `internal/cli/init_policy_publish.go`, the converge step U2 picks (`internal/cli/init_policy_migrate.go` or a new `internal/cli/update_pool_principal.go`), their `_test.go`.
 - Tests: `TestUpdateGivesAnOwnerlessPoolOfOneTheProjectPrincipal` (the `rkt` shape converges and publishes), `TestPolicyPublishRefusalNamesTheDroppedPool`, `TestUpdateLeavesAnOwnedPoolAlone`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateGives|TestPolicyPublishRefusal|TestUpdateLeavesAnOwnedPool|TestUpdateStageAndTheExplicitDoorBuildTheSameNode' -count=1`
@@ -228,7 +228,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### G1: the launch stops deriving an account
 - Acceptance: `projectJobAccountFor` and `launchProjectJob.Account` go; `--token <account>` is refused naming `--pool`; a sentinel is refused saying the routing table serves that key; a follow-up, retry or resume whose task recorded an account or sentinel launches with one info line. `launchProjectJob`'s stale `Timeout`/`RunTimeout` comments are rewritten (F56). The `--token` help says it is retired for `--pool`. `task.Spec.OAuthToken` keeps its name and meaning.
-- Files: `internal/cli/project_job.go`, `internal/cli/run.go`, `internal/cli/run_oauth_shared_test.go`, `internal/cli/project_job_test.go` (also its retired-key fixture and the misnamed comment, F62), and the regenerated `website/content/cli-reference.md`.
+- Files: `internal/cli/project_job.go`, `internal/cli/run.go`, `internal/cli/run_oauth_shared_test.go`, `internal/cli/project_job_test.go` (also its retired-key fixture and the misnamed comment, F62), `internal/cli/launch_no_auth_test.go` (its `ra4GateFuncs` names `projectJobAgentAuth`: keep the function or change the sweep), and the regenerated `website/content/cli-reference.md`.
 - Tests: `TestTokenOnAProfileJobNamesPool`, `TestSentinelSelectionRefusedWithItsRealCause`, `TestFollowUpOfAnAccountRunLaunches`; kept: `TestNonOAuthNeverTargetsAccountJob`.
 - Command: `go test ./internal/cli/ -run 'TestTokenOnAProfileJob|TestSentinelSelection|TestFollowUpOfAnAccountRun|TestNonOAuthNeverTargetsAccountJob|TestCliReference' -count=1 && go test ./ee/clidoc/ -count=1`
 - Red step: `TestSentinelSelectionRefusedWithItsRealCause` fails today: the refusal names an auth that can't be read.
@@ -241,7 +241,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `docs/project-layer.md`, `internal/cli/docs_project_layer_test.go`, `internal/cli/accounts.go`, the regenerated `website/content/cli-reference.md`.
 - Command: `go test ./internal/cli/ -run 'Docs|TestCliReference' -count=1 && go test ./ee/clidoc/ -count=1`
 - Red step: none (documents and help).
-- Depends on: G1 (states shipped behaviour); C2 (one file, `docs/project-layer.md`).
+- Depends on: G1 (states shipped behaviour); C2 (one file, `docs/project-layer.md`). Between G1 and G2 `docs/project-layer.md` names the deleted `projectJobAccountFor` for one level; its pin still passes.
 - Commit: `docs: a profile job's credential is the routing table's (#5804)`
 - Reviewer tier: standard.
 
@@ -282,7 +282,7 @@ Edges kept (each has its reason in the graph):
 - B2 needs C3: one file, `creds.go`.
 - B3 needs B2; C2 needs C1; G2 needs G1; E4 needs E1, E2 and E3: a document states shipped behaviour.
 - D2 needs D1: it calls D1's helper (a few lines; a contract would be the helper itself).
-- D2 and D3 need C1: one file each (`project_enroll_converge.go`, `project_enroll_bulk.go`).
+- D2 and D3 need C1: one file each (`project_enroll_converge.go`, `project_enroll_bulk.go`). D3 needs C2: one file, `project_enroll.go`.
 - D3 needs D2: it calls `allowListProviders`.
 - E3 needs E1: `runner.go`, `runenv_test.go` and the schema.
 - E4 needs B3: one file, `SECURITY.md`. G2 needs C2: one file, `docs/project-layer.md`.
@@ -300,33 +300,37 @@ Edges broken: none. The pass found no edge that pays. Every kept edge is a share
 | `internal/cli/settings_access.go`, `docs/roles-scopes/spec.md` | A2 |
 | `internal/credsvc/workflowsecrets.go` | B1 |
 | `internal/cli/creds.go` | C3, then B2 |
-| `internal/cli/creds_rm.go`, `managed_require.go`, `report_exempt.go` | B2 |
+| `internal/cli/creds_rm.go`, `root.go`, `report_exempt.go` | B2 |
 | `SECURITY.md` | B3, then E4 |
 | `docs/credentials-service/runbook.md` | B3 |
 | `internal/cli/project_enroll_converge.go` | C1, then D2 |
 | `internal/cli/project_enroll_bulk.go`, `project_enroll_bulk_test.go` | C1, then D3 |
-| `internal/cli/noprompt_lint_test.go` | C1 |
+| `internal/cli/noprompt_lint_test.go`, `project_enroll_anchor_test.go`, `project_enroll_starter_test.go` | C1 |
 | `docs/project-layer.md` | C2, then G2 |
 | `plugin/skills/working/reference/repos.md`, `docs/checkout.md`, `docs/release.md`, `docs/gcp-live-checklist.md`, `docs/repos-management/reconciliation.md` | C2 |
 | `internal/cli/creds_pty_test.go` | C3 |
 | `internal/cli/repo_arg.go`, `cloud.go`, `followups.go`, `reviewverify.go`, `image_survey.go` | D1 |
 | `internal/cli/project_enroll_remote.go`, `repo_images_migrate.go` | D2 |
-| `internal/cli/project_enroll.go` | D3 |
+| `internal/cli/project_enroll.go` | C2, then D3 |
 | `internal/runner/runner.go`, `runenv_test.go`, `schemas/fugaro.schema.json` | E1, then E3 |
+| `schemas/project-layer.schema.json` | E1 |
+| `internal/settings/` | E3 |
 | `internal/config/validate.go` | E1, then E3 |
 | `internal/runner/agentenv.go`, `gate.go`, `verifyserve.go`, `rebase.go` | E2 |
 | `internal/config/config.go` | E3 |
 | `docs/run-env.md`, website config page | E4 |
 | `internal/cli/accounts_add.go`, `docs/model-credentials-routing/reconciliation.md` | F1 |
 | `internal/cli/init_policy_publish.go`, `init_policy_migrate.go` | F2 |
-| `internal/cli/project_job.go`, `run.go`, `project_job_test.go` | G1 |
+| `internal/cli/project_job.go`, `run.go`, `project_job_test.go`, `launch_no_auth_test.go` | G1 |
 | `internal/cli/accounts.go`, `docs_project_layer_test.go` | G2 |
 | `internal/cli/project_policy_managed_test.go` | H1 |
 | `internal/cli/launch_budget.go`, `internal/projectpolicy/version.go`, `internal/sharedjob/` | H2 |
 | `internal/projectpolicy/policy.go`, `internal/cli/update_profile_keys.go` | H3 |
-| `website/content/cli-reference.md` (generated) | C1, G1 (level 1), B2 (level 2), G2 (level 3) |
+| `internal/credsvc/workflowsecrets_test.go` | B1 |
+| `internal/cli/docs_security_creds_rm_test.go` | B3 |
+| `website/content/cli-reference.md` (generated) | F1, G1 (level 1), B2, C2 (level 2), G2 (level 3) |
 
-One exception, kept on purpose: `website/content/cli-reference.md` is generated from the command tree, and C1 and G1 both regenerate it in level 1. A merge conflict there is resolved by rerunning `go run ./ee/clidoc`, never by hand; ordering two unrelated slices over a generated file would lengthen the path for nothing. Every other file has one writer per level.
+One exception, kept on purpose: `website/content/cli-reference.md` is generated from the command tree, and F1 and G1 both regenerate it in level 1, B2 and C2 in level 2. A merge conflict there is resolved by rerunning `go run ./ee/clidoc`, never by hand; ordering two unrelated slices over a generated file would lengthen the path for nothing. Every other file has one writer per level.
 
 ## Checks the plan takes
 

@@ -64,7 +64,7 @@
     "paths": [
      "internal/cli/creds_rm.go",
      "internal/cli/creds.go",
-     "internal/cli/managed_require.go",
+     "internal/cli/root.go",
      "internal/cli/report_exempt.go",
      "internal/cli/creds_rm_test.go",
      "website/content/cli-reference.md"
@@ -83,7 +83,8 @@
     "paths": [
      "SECURITY.md",
      "docs/credentials-service/runbook.md",
-     "website/content/security.md"
+     "website/content/security.md",
+     "internal/cli/docs_security_creds_rm_test.go"
     ]
    }
   },
@@ -102,7 +103,8 @@
      "internal/cli/noprompt_lint_test.go",
      "internal/cli/project_enroll_converge_test.go",
      "internal/cli/project_enroll_bulk_test.go",
-     "website/content/cli-reference.md"
+     "internal/cli/project_enroll_anchor_test.go",
+     "internal/cli/project_enroll_starter_test.go"
     ]
    }
   },
@@ -116,6 +118,8 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/cli/project_enroll.go",
+     "website/content/cli-reference.md",
      "plugin/skills/working/reference/repos.md",
      "docs/checkout.md",
      "docs/project-layer.md",
@@ -205,7 +209,8 @@
      "internal/runner/runner.go",
      "internal/runner/runenv_test.go",
      "internal/config/validate.go",
-     "schemas/fugaro.schema.json"
+     "schemas/fugaro.schema.json",
+     "schemas/project-layer.schema.json"
     ]
    }
   },
@@ -240,6 +245,7 @@
      "internal/config/config.go",
      "internal/config/validate.go",
      "schemas/fugaro.schema.json",
+     "internal/settings/**",
      "internal/runner/runner.go",
      "internal/runner/runenv_test.go"
     ]
@@ -275,7 +281,8 @@
      "internal/cli/accounts_add.go",
      "internal/cli/accounts_pool_rule_test.go",
      "internal/cli/accounts_add_converge_test.go",
-     "docs/model-credentials-routing/reconciliation.md"
+     "docs/model-credentials-routing/reconciliation.md",
+     "website/content/cli-reference.md"
     ]
    }
   },
@@ -311,6 +318,7 @@
      "internal/cli/run.go",
      "internal/cli/run_oauth_shared_test.go",
      "internal/cli/project_job_test.go",
+     "internal/cli/launch_no_auth_test.go",
      "website/content/cli-reference.md"
     ]
    }
@@ -419,6 +427,11 @@
    "task": "D3",
    "needs": "C1",
    "reason": "one file: project_enroll_bulk.go"
+  },
+  {
+   "task": "D3",
+   "needs": "C2",
+   "reason": "one file: project_enroll.go"
   },
   {
    "task": "E3",
