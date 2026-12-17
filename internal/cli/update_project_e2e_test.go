@@ -143,8 +143,12 @@ func newPU2ProjectUpdateRig(t *testing.T) *pu2ProjectUpdateRig {
 	// clears the block the read needs.
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
 		"credentials_service": map[string]any{"name": infra.CredentialsServiceName, "region": "us-east5", "url": mint.url},
+		"intake":              intakeServiceOutput(),
 	})}
 	r.save(t)
+	// The settling run reads a fresh state home, so its workdir holds no tfvars:
+	// the run composes both blocks from the config, at this release.
+	publishCredentialsImage(t, r.imagesRig, r.version)
 	// Each repository's secrets are stored, as an installation that has run
 	// once already holds them: the secrets stage reads every repository the
 	// project lists, and one with none would leave the run needing its owner.
@@ -247,7 +251,7 @@ func pu2ProjectConfig(t *testing.T, url string) {
 	if !strings.Contains(text, pu2ConfigRepos) {
 		t.Fatalf("the fixture's config does not carry the repositories it replaces:\n%s", text)
 	}
-	text += pu2CatalogYAML() + "credentials_service: { url: " + url + " }\n"
+	text += pu2CatalogYAML() + "credentials_service: { url: " + url + " }\n" + "intake: { url: " + intakeServiceURL + " }\n"
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}

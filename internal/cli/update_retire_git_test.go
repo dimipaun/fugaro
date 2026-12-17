@@ -30,7 +30,7 @@ type gitRetireRig struct {
 func newGitRetireRig(t *testing.T, tokenInBundle string) *gitRetireRig {
 	t.Helper()
 	r := newConvergeRigYAML(t, v7Node(), retireCopiesYAML)
-	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
+	recordServicesAtThisRelease(t, r.imagesRig)
 	registerInstallation(t, r.initRig)
 	dropProjectCopies(t, true)
 	h := &gitRetireRig{convergeRig: r, app: credsValue(t, "app"), token: credsValue(t, "token")}
@@ -49,10 +49,6 @@ func newGitRetireRig(t *testing.T, tokenInBundle string) *gitRetireRig {
 	}
 	h.repoApp = gcp.SecretID(slug, config.GitHubAppKeySecret)
 	r.sm.Seed(h.repoApp, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelSecret: config.GitHubAppKeySecret}, []byte(h.app))
-	// The installation's outputs name the service, as the module's do: a run
-	// that read none would drop the block the bundle is read through.
-	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"credentials_service": credentialsServiceOutput()})}
-	r.save(t)
 	return h
 }
 
