@@ -452,3 +452,25 @@ func imageSkillSection(t *testing.T, body, title string) string {
 	}
 	return rest
 }
+
+// TestImagesSkillDeclaresDownloads: the skill says how an entry's external
+// files are declared and read, and that the copies are pruned by the user.
+// The mount is named, the local build is not: Cloud Build, never local.
+func TestImagesSkillDeclaresDownloads(t *testing.T) {
+	skill := imagesSkillFile(t)
+	for _, want := range []string{
+		"RUN --mount=from=fugaro-downloads,target=/downloads",
+		"`--download <url>=<sha256|sha512>:<hex>`",
+		"`image set` replaces the whole list",
+		"until `fugaro image prune` removes it",
+		"with `--verify` also one whose bytes do not match",
+		"A build of an entry removed while it runs can lose its copy to a prune",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("the skill never says %q", want)
+		}
+	}
+	if strings.Contains(skill, "buildx") {
+		t.Error("the skill names a buildx build, and an image is built by Cloud Build and never on the user's machine")
+	}
+}
