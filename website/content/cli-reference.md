@@ -7929,7 +7929,8 @@ is mapped and never built — the first image build is billable and it is
 `fugaro image build <entry>`'s — and the map step starts from the map the
 published node holds, so enrolling one repository cannot take another's
 mapping away. Without a checkout, a repository the allow-list does not
-admit is refused until `--allow-list-only` admits it. The next
+admit is added to it before its fugaro.yaml is read, and stays there if
+that read fails. The next
 `fugaro update` deletes none of the jobs it deployed. Nothing here asks a
 run to finish, and nothing rewrites what a run in flight holds.
 

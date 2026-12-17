@@ -125,6 +125,9 @@ type reposEnrolment struct {
 	// starterPR is the pull request this run opened for a missing fugaro.yaml;
 	// the enrolment stops there.
 	starterPR string
+	// admittedNow is whether this run published the allow-list entry ahead of
+	// the remote read: a refusal after it says the entry stays.
+	admittedNow bool
 }
 
 // runProjectReposEnroll is the convergent path: read, show, write. Nothing is
@@ -170,9 +173,9 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 	if err := requirePolicyRules(ctx, db, lc); err != nil {
 		return err
 	}
-	plan, err := reposEnrolmentRead(ctx, cmd.OutOrStdout(), o, lc, db, arg)
+	plan, err := reposEnrolmentRead(ctx, cmd.OutOrStdout(), configPath, o, lc, db, arg)
 	if err != nil {
-		return err
+		return plan.kept(cmd.OutOrStdout(), err)
 	}
 	if plan.starterPR != "" {
 		fmt.Fprintf(cmd.OutOrStdout(), "fugaro.yaml for %s: pull request %s\nmerge it, then run `fugaro project repos add %s` again to finish\n", pluginwire.Printable(arg), safetext.Field(plan.starterPR), arg)
@@ -191,7 +194,7 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 		case err != nil:
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: whether the images of %s are built is not checked: %s\n", pluginwire.Printable(strings.Join(plan.imageEntries, ", ")), oneLineCLI(err.Error()))
 		case entry != "":
-			return userErr("the image of %s is not built yet, so its job would not start: run `%s image build %s`, then add the repository again; nothing was enrolled", pluginwire.Printable(entry), selfCommand(), pluginwire.Printable(entry))
+			return plan.kept(cmd.OutOrStdout(), userErr("the image of %s is not built yet, so its job would not start: run `%s image build %s`, then add the repository again; nothing was enrolled", pluginwire.Printable(entry), selfCommand(), pluginwire.Printable(entry)))
 		}
 	}
 	reposEnrolmentPlan(cmd.OutOrStdout(), lc, plan)
@@ -202,14 +205,15 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 	return reposEnrolmentApply(ctx, cmd, o, lc, db, configPath, plan)
 }
 
-// reposEnrolmentRead reads everything the plan is built from. It writes
-// nothing, and that is the order it exists for: every refusal lands before the
-// operator is shown a plan.
+// reposEnrolmentRead reads everything the plan is built from: every refusal
+// lands before the operator is shown a plan. It writes one thing: the
+// allow-list entry a repository with no checkout needs before its remote can
+// be read (reposEnrolmentRemote), and only after that path's refusals.
 //
-// out is the command's own standard output, and the one thing that reaches it
-// from here is the line the starter's Bitbucket token read prints before it
-// reads (enrolOpenStarter); the plan and the report are printed by the caller.
-func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptions, lc *localcfg.Config, db *rtdb.Client, arg string) (reposEnrolment, error) {
+// out is the command's own standard output: the starter's Bitbucket token read
+// prints its line there (enrolOpenStarter), and that allow-list write its own;
+// the plan and the report are printed by the caller.
+func reposEnrolmentRead(ctx context.Context, out io.Writer, configPath string, o *projectReposOptions, lc *localcfg.Config, db *rtdb.Client, arg string) (reposEnrolment, error) {
 	var plan reposEnrolment
 	ownerName, err := reposEnrolmentName(arg)
 	if err != nil {
@@ -228,7 +232,8 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	// before a person reads a plan built from half of it (D2401).
 	var provider string
 	if plan.checkout = checkoutRoot(ctx, ownerName); plan.checkout == "" {
-		if plan.remote, provider, err = reposEnrolmentRemote(ctx, lc, db, arg, ownerName, plan.entryNow, plan.entryKnown); err != nil {
+		if plan.remote, provider, plan.admittedNow, err = reposEnrolmentRemote(ctx, out, configPath, lc, db, arg, ownerName, plan.entryNow, plan.entryKnown); err != nil {
+			plan.canonical, _ = projectpolicy.Canonical(provider, ownerName)
 			return plan, err
 		}
 	} else {
@@ -267,8 +272,8 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 	// is no selection for a run of it to be built from, and D2401 refuses
 	// rather than letting the plan show a job that serves nothing.
 	if len(row.Workflows) == 0 {
-		return plan, userErr("%s: no workflow list in fugaro.yaml: add one and run this again, or use `fugaro project repos add %s --allow-list-only`",
-			pluginwire.Printable(ownerName), ownerName)
+		return plan, userErr("%s: no workflow list in fugaro.yaml: add one and run this again%s",
+			pluginwire.Printable(ownerName), plan.aloneHint(", or use ", ""))
 	}
 	// A workflow whose image the resolver refused is a refusal and not a
 	// warning (D2401): what a run of it would be is a question nothing here
@@ -291,11 +296,11 @@ func reposEnrolmentRead(ctx context.Context, out io.Writer, o *projectReposOptio
 			continue
 		}
 		if d := defs[w.Name]; d.ImageName != "" || len(d.Needs) > 0 {
-			return plan, userErr("cannot read the image %s's job runs: %s. The entry is the one the repository's own fugaro.yaml names, so `fugaro image add <entry>` adds it to this project's catalog; `fugaro project repos add %s --allow-list-only` writes the allow-list entry alone",
-				w.Name, w.State, ownerName)
+			return plan, userErr("cannot read the image %s's job runs: %s. The entry is the one the repository's own fugaro.yaml names, so `fugaro image add <entry>` adds it to this project's catalog%s",
+				w.Name, w.State, plan.aloneHint("; ", " writes the allow-list entry alone"))
 		}
-		return plan, userErr("cannot read the image %s's job runs: %s. `fugaro image map set %s <entry>` is how this project maps a repository to an entry it holds; `fugaro project repos add %s --allow-list-only` writes the allow-list entry alone",
-			w.Name, w.State, ownerName, ownerName)
+		return plan, userErr("cannot read the image %s's job runs: %s. `fugaro image map set %s <entry>` is how this project maps a repository to an entry it holds%s",
+			w.Name, w.State, ownerName, plan.aloneHint("; ", " writes the allow-list entry alone"))
 	}
 	plan.entry, err = reposEnrolmentEntry(lc, ownerName, row)
 	if err != nil {
@@ -935,19 +940,25 @@ func reposEnrolmentWriteAllow(ctx context.Context, out io.Writer, configPath str
 	if !exists {
 		return userErr("the policy node %s is gone: %s and this machine's config were written, and the allow-list entry was not — publish one ('fugaro project policy publish') and run this again", projectpolicy.PathShared(), pluginwire.Printable(plan.ownerName))
 	}
-	if err := refuseNewerPolicy(raw); err != nil {
-		return err
-	}
 	p, err := publishedPolicyOf(raw, true)
 	if err != nil {
 		return err
 	}
+	return allowEntryPut(ctx, out, configPath, lc, db, etag, raw, p, plan.canonical)
+}
+
+// allowEntryPut adds canonical to the allow-list of the node p, read as raw
+// under etag: the write is conditioned on the very read p was judged from.
+func allowEntryPut(ctx context.Context, out io.Writer, configPath string, lc *localcfg.Config, db *rtdb.Client, etag string, raw []byte, p *projectpolicy.Policy, canonical string) error {
+	if err := refuseNewerPolicy(raw); err != nil {
+		return err
+	}
 	before := append([]string{}, nonNil(p.AllowRepos)...)
-	if slices.Contains(p.AllowRepos, plan.canonical) {
-		fmt.Fprintf(out, "%s is already on the allow-list; nothing changed\n", plan.canonical)
+	if slices.Contains(p.AllowRepos, canonical) {
+		fmt.Fprintf(out, "%s is already on the allow-list; nothing changed\n", canonical)
 		return nil
 	}
-	allow := append(nonNil(p.AllowRepos), plan.canonical)
+	allow := append(nonNil(p.AllowRepos), canonical)
 	slices.Sort(allow)
 	return putAllowRepos(ctx, out, configPath, lc, db, etag, raw, before, nonNil(allow))
 }
@@ -1223,4 +1234,22 @@ func enrolStageLine(st initflow.StageResult, applied func() string) string {
 		return "not run: the stage reported no result"
 	}
 	return string(st.State) + ": " + oneLine(st.Detail)
+}
+
+// kept is err, after the line that says the allow-list entry this run
+// published stays: nothing undoes it, as nothing undoes `--allow-list-only`.
+func (p reposEnrolment) kept(out io.Writer, err error) error {
+	if p.admittedNow {
+		fmt.Fprintf(out, "%s stays on the allow-list\n", pluginwire.Printable(p.canonical))
+	}
+	return err
+}
+
+// aloneHint names `--allow-list-only` around pre and post, and nothing once
+// this run has already published the entry.
+func (p reposEnrolment) aloneHint(pre, post string) string {
+	if p.admittedNow {
+		return ""
+	}
+	return pre + "`fugaro project repos add " + p.ownerName + " --allow-list-only`" + post
 }
