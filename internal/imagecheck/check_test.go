@@ -2,10 +2,12 @@ package imagecheck
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -717,5 +719,96 @@ func TestCatalogCheckStateRoundTrips(t *testing.T) {
 	}
 	if got, want := CatalogCheckKey("s", "agent"), "builds/s/catalog/agent/check.json"; got != want {
 		t.Errorf("CatalogCheckKey = %q, want %q", got, want)
+	}
+}
+
+// The downloads digests of two lists of an entry's external files, as
+// gcp.DownloadsSHA256 writes them.
+var (
+	downloadsA = strings.Repeat("5", 64)
+	downloadsB = strings.Repeat("6", 64)
+)
+
+func TestCatalogStaleOnDownloadsChange(t *testing.T) {
+	now := time.Date(2026, 11, 3, 5, 30, 0, 0, time.UTC)
+	in := catalogInputs(now)
+	in.DownloadsSHA256, in.Record.DownloadsSHA256 = downloadsA, downloadsA
+	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
+		t.Fatalf("unchanged downloads: %s %v", got.Decision, got.Reasons)
+	}
+	for name, mod := range map[string]func(*CatalogInputs){
+		"changed":  func(in *CatalogInputs) { in.DownloadsSHA256 = downloadsB },
+		"added":    func(in *CatalogInputs) { in.Record.DownloadsSHA256 = "" },
+		"all gone": func(in *CatalogInputs) { in.DownloadsSHA256 = "" },
+	} {
+		in := catalogInputs(now)
+		in.DownloadsSHA256, in.Record.DownloadsSHA256 = downloadsA, downloadsA
+		mod(&in)
+		if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonDownloads}) {
+			t.Errorf("downloads %s: %s %v, want %s %v", name, got.Decision, got.Reasons, Rebuild, []string{ReasonDownloads})
+		}
+	}
+}
+
+func TestCatalogStaleRecordWithoutDownloadsFieldFresh(t *testing.T) {
+	// A record the release before wrote: every field this check read then,
+	// and no downloads_sha256.
+	old := []byte(`{"version":1,"entry":"agent","source_commit":"c1","context_commit":"","context_sha256":"","definition_generation":7,"definition_sha256":"` +
+		strings.Repeat("a", 64) + `","template_salt":"","epoch":` + strconv.Itoa(BaseEpoch) +
+		`,"base_ref":"base:1","base_digest":"` + digestA + `","image":"img","content_tag":"t","image_digest":"` + digestB +
+		`","build_id":"b0","built_at":"2026-11-03T03:30:00Z"}`)
+	rec, err := ParseCatalogRecordState(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 3, 5, 30, 0, 0, time.UTC)
+	in := catalogInputs(now)
+	in.Record = rec
+	if got := DecideCatalog(in); got.Decision != Skip || len(got.Reasons) != 0 {
+		t.Fatalf("an old record for an entry with no downloads: %s %v, want a skip", got.Decision, got.Reasons)
+	}
+	in.DownloadsSHA256 = downloadsA
+	if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonDownloads}) {
+		t.Fatalf("an old record for an entry that now has downloads: %s %v", got.Decision, got.Reasons)
+	}
+}
+
+func TestCatalogStaleRetriesAfterDownloadsChange(t *testing.T) {
+	now := time.Date(2026, 11, 3, 5, 30, 0, 0, time.UTC)
+
+	// The last build of these inputs failed: backed off.
+	in := catalogInputs(now)
+	in.DownloadsSHA256 = downloadsA
+	catalogLastCheck(&in, "FAILURE")
+	if got := DecideCatalog(in); got.Decision != RebuildFailedLast {
+		t.Fatalf("a failed build of the same downloads: %s %v, want %s", got.Decision, got.Reasons, RebuildFailedLast)
+	}
+	// Only the downloads moved since: a build of other inputs, retried.
+	in.DownloadsSHA256 = downloadsB
+	if got := DecideCatalog(in); got.Decision != Rebuild || !slices.Equal(got.Reasons, []string{ReasonDownloads}) {
+		t.Fatalf("a downloads-only change after a failed build: %s %v, want %s", got.Decision, got.Reasons, Rebuild)
+	}
+
+	// A check.json the release before wrote stays the same inputs for an
+	// entry with no downloads, so its back-off still holds.
+	oldCheck := []byte(`{"version":1,"checked_at":"2026-11-03T03:30:00Z","decision":"rebuild","reasons":["max-age"],"build_id":"b1","build_inputs":{"definition_sha256":"` +
+		strings.Repeat("a", 64) + `","base_ref":"base:1","base_digest":"` + digestA + `"},"last_build_status":"FAILURE"}`)
+	st, err := ParseCatalogCheckState(oldCheck)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in = catalogInputs(now)
+	in.Record.BuiltAt = now.Add(-25 * time.Hour)
+	in.LastCheck, in.LastBuildStatus = st, "FAILURE"
+	got := DecideCatalog(in)
+	if !got.Inputs.Equal(*st.BuildInputs) || got.Decision != RebuildFailedLast {
+		t.Fatalf("an old check.json: %s %v, inputs %+v, want backed off on %+v", got.Decision, got.Reasons, got.Inputs, *st.BuildInputs)
+	}
+	b, err := json.Marshal(got.Inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"definition_sha256":"` + strings.Repeat("a", 64) + `","base_ref":"base:1","base_digest":"` + digestA + `"}`; string(b) != want {
+		t.Fatalf("the inputs of an entry with no downloads encode as\n%s\nwant\n%s", b, want)
 	}
 }

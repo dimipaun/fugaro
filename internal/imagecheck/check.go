@@ -251,6 +251,11 @@ const ReasonCatalogContext = "catalog-context"
 // definition and the context it builds are the same bytes (F33, D1402).
 const ReasonCatalogTemplate = "catalog-template"
 
+// ReasonDownloads is the catalog trigger for changed downloads: the digest of
+// the external files the entry lists is not the one its last build recorded
+// (R6).
+const ReasonDownloads = "downloads"
+
 // CatalogRecordState is one catalog entry's build record, as
 // internal/backend/gcp's record step writes it (gcp.CatalogLegacyRecordKey,
 // the per-repository key, until D3812's build task writes the project's own,
@@ -297,6 +302,10 @@ type CatalogRecordState struct {
 	ImageDigest string    `json:"image_digest"`
 	BuildID     string    `json:"build_id"`
 	BuiltAt     time.Time `json:"built_at"`
+	// DownloadsSHA256 is gcp.DownloadsSHA256 of the downloads the build read. A
+	// record written before the field reads "", which is what an entry with no
+	// downloads states, so that entry stays fresh (R6).
+	DownloadsSHA256 string `json:"downloads_sha256"`
 }
 
 // CatalogRecordVersion is the CatalogRecordState schema version the catalog
@@ -341,6 +350,9 @@ type CatalogInputs struct {
 	// carries "" too, which is not the same as an unchanged one: the entry is
 	// rebuilt once and records it.
 	ContextSHA256 string
+	// DownloadsSHA256 is gcp.DownloadsSHA256 of the downloads the entry lists
+	// now, "" for none.
+	DownloadsSHA256 string
 	// TemplateSalt is gcp.TemplateSalt of the build a rebuild would run — the
 	// caller's own binary. "" leaves the template out of the trigger, which is
 	// what a caller that knows no template states, the way the workflow
@@ -408,9 +420,13 @@ type CatalogInputsFingerprint struct {
 	// new one, and a template that moved and moved back is the inputs the last
 	// build already ran with.
 	TemplateSalt string `json:"template_salt,omitempty"`
-	BaseRef      string `json:"base_ref"`
-	BaseDigest   string `json:"base_digest"`
-	Lockfiles    bool   `json:"lockfiles,omitempty"`
+	// DownloadsSHA256 is the downloads the build would read, so a
+	// downloads-only change after a failed build is retried; omitted when empty
+	// so a check.json written before it stays equal for an entry with none.
+	DownloadsSHA256 string `json:"downloads_sha256,omitempty"`
+	BaseRef         string `json:"base_ref"`
+	BaseDigest      string `json:"base_digest"`
+	Lockfiles       bool   `json:"lockfiles,omitempty"`
 }
 
 // Equal reports whether f and o are the same inputs.
@@ -430,8 +446,8 @@ type CatalogDecision struct {
 
 // DecideCatalog evaluates one catalog entry's triggers, in the order the
 // workflow check evaluates them: force, the definition the last build read,
-// the build context it read, the template the build would run, the base image's
-// epoch, the record's base release against the base a rebuild would use, the
+// the build context it read, its downloads, the template the build would run,
+// the base image's epoch, the record's base release against the base a rebuild would use, the
 // baked repository's dependency files, then the image's age. Every
 // trigger that fires is recorded, and the reasons keep that order, so a night
 // when both the definition and the epoch moved records catalog-definition
@@ -448,8 +464,8 @@ func DecideCatalog(in CatalogInputs) CatalogDecision {
 	d := CatalogDecision{Entry: in.Entry, Decision: Skip}
 	d.Inputs = CatalogInputsFingerprint{
 		DefinitionSHA256: in.DefinitionSHA256, ContextSHA256: in.ContextSHA256,
-		TemplateSalt: in.TemplateSalt,
-		BaseRef:      in.BaseRef, BaseDigest: in.BaseDigest, Lockfiles: in.Lockfiles,
+		DownloadsSHA256: in.DownloadsSHA256, TemplateSalt: in.TemplateSalt,
+		BaseRef: in.BaseRef, BaseDigest: in.BaseDigest, Lockfiles: in.Lockfiles,
 	}
 	var fired, notes []string
 	if in.Force {
@@ -467,6 +483,9 @@ func DecideCatalog(in CatalogInputs) CatalogDecision {
 		}
 		if in.ContextSHA256 != rec.ContextSHA256 {
 			fired = append(fired, ReasonCatalogContext)
+		}
+		if in.DownloadsSHA256 != rec.DownloadsSHA256 {
+			fired = append(fired, ReasonDownloads)
 		}
 		// The salt is left out when the caller states none, so a caller that
 		// knows no template never fires this trigger on a record it cannot
