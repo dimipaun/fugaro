@@ -46,3 +46,19 @@ func projectImageCatalogMustContain(t *testing.T, got, path, part string, want [
 		}
 	}
 }
+
+// TestDocsProjectImageCatalogDownloads: the catalog's index says how an entry's
+// external files are declared, read, built outside Fugaro and pruned.
+func TestDocsProjectImageCatalogDownloads(t *testing.T) {
+	const path = "docs/project-image-catalog/README.md"
+	projectImageCatalogMustContain(t, readDoc(t, path), path, "downloads section", []string{
+		"`fugaro image add <name> --download <url>=<sha256|sha512>:<hex>`",
+		"`fugaro image set <name> --download …` replaces an existing entry's list",
+		"`RUN --mount=from=fugaro-downloads,target=/downloads`",
+		"`docker buildx build --build-context fugaro-downloads=<dir> .`",
+		"**Copies stay** until `fugaro image prune` removes them",
+		"with `--verify` also a copy whose bytes do not match its checksum",
+		"**A build of an entry removed while it runs** can lose its copy to a prune",
+		"**A check job one release behind the CLI** reads no downloads for an entry",
+	})
+}

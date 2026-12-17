@@ -59,6 +59,29 @@ and the nightly rebuild read the same one (`fugaro image allow add|rm|ls` writes
 excuse: an allowance names one scan rule at one path, and a pattern that covers every path or names
 no rule is refused where it is written.
 
+## Mirrored downloads
+
+An entry that builds names the external files its Dockerfile reads, each by an https URL and a
+checksum. The build keeps a copy of each in the project's bucket, so a rebuild reads the copy instead
+of the upstream server.
+
+- **Declare** them with `fugaro image add <name> --download <url>=<sha256|sha512>:<hex>`
+  (repeatable); `fugaro image set <name> --download …` replaces an existing entry's list, and
+  `--no-downloads` empties it. Both rebuild the entry and publish the catalog. In the project config
+  they are the entry's `downloads` list, each with `url` and one of `sha256` or `sha512`.
+- **Read** them in the Dockerfile from the mounted context: `RUN --mount=from=fugaro-downloads,target=/downloads`;
+  each file is at `/downloads/<name>`, the URL's last path segment. The file is never a layer.
+- **Build elsewhere** with that context supplied: `docker buildx build --build-context fugaro-downloads=<dir> .`,
+  where `<dir>` holds the files.
+- **Check** with `fugaro image ls`: it counts each entry's downloads and how many are mirrored.
+- **Copies stay** until `fugaro image prune` removes them: it removes a copy no published entry names,
+  and with `--verify` also a copy whose bytes do not match its checksum. A build never uses a
+  mismatching copy; it fetches upstream and warns.
+- **A build of an entry removed while it runs** can lose its copy to a prune; the next build fetches
+  it again.
+- **A check job one release behind the CLI** reads no downloads for an entry; its rebuild fails
+  loudly and backs off, and `fugaro update` ends the window.
+
 ## How this relates to `docs/forge-authorship-images/`
 
 That folder's **shared-images** design ([shared-images.md](../forge-authorship-images/shared-images.md),
