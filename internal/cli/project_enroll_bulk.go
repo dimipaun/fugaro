@@ -1,11 +1,10 @@
 package cli
 
 // Bulk `fugaro project repos add` (docs/repos-add-bulk, R1-R6): several names
-// or patterns enrolled behind one plan, one confirmation, one local write and
+// or patterns enrolled behind one plan, nothing asked, one local write and
 // one run of the stages. A single exact name still takes the converge path.
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -198,9 +197,8 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	}
 	imageMap, imageNew := bulkImageMap(plans)
 	bulkPlanPrint(out, lc, plans, imageNew, newUUIDs)
-	if err := confirmTyped(cmd, bufio.NewReader(cmd.InOrStdin()), lc, false, bulkConfirmWhat(len(plans), *o.noApply)); err != nil {
-		return err
-	}
+	// Said, never asked (docs/no-prompt-policy); an agent's session was refused above.
+	fmt.Fprintln(out, bulkEnrolmentNote(*o.noApply))
 	next := *local
 	next.Repos = maps.Clone(local.Repos)
 	if next.Repos == nil {
@@ -520,11 +518,12 @@ func bulkLineText(ln initflow.RepoLine) string {
 
 // The batch's messages, built here so a test holds each to 140 characters.
 
-func bulkConfirmWhat(n int, noApply bool) string {
+// bulkEnrolmentNote is the line between the batch's plan and its writes.
+func bulkEnrolmentNote(noApply bool) string {
 	if noApply {
-		return fmt.Sprintf("enrol %d repositories: write their entries and image maps, save the publish for fugaro apply", n)
+		return "note: the project config is written now; the publish and the jobs are saved for fugaro apply"
 	}
-	return fmt.Sprintf("enrol %d repositories: write their entries and image maps, publish the node, converge the jobs", n)
+	return reposEnrolmentNote(false)
 }
 
 func bulkUnresolvedMsg(entry string) string {
