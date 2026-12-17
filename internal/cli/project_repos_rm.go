@@ -17,8 +17,8 @@ package cli
 //
 // What this file deliberately does NOT do is delete anything the design says
 // Fugaro never deletes (D2406): a secret or a secret version, a built image, a
-// run's history. Those are named, twice — before the confirmation and after the
-// write — and never reached.
+// run's history. Those are named, twice — before and after the write — and
+// never reached.
 //
 // So is what the owner's ruling of 2026-11-17 keeps (amending D2405, D2406
 // standing): the repository's Terraform state and the repository root's own IAM
@@ -101,11 +101,9 @@ type reposRemoval struct {
 	imageKey     string
 	imageDropped []string
 	imageWhy     string
-	// inflight is every run the registry holds, runs the runs of this
-	// repository. D2407: a run in flight is never disturbed, so the removal
-	// asks the strict confirmation and names the run.
-	inflight int
-	runs     []reposRemovalRun
+	// runs are the runs of this repository the registry holds, fresh or
+	// stale: a job one of them may be executing is kept (D2407).
+	runs []reposRemovalRun
 	// stateBucket is the state bucket this machine's project config records:
 	// the sign that this machine has converged the installation and knows where
 	// the repository's jobs live, and the one condition under which this command
@@ -128,14 +126,13 @@ var reposRemovalLeaves = []string{
 	"the remote branch",
 }
 
-// runProjectReposRm is the whole removal: read, warn, ask once, remove.
+// runProjectReposRm is the whole removal: read, refuse or warn, remove. It
+// asks nothing.
 //
 // The order is the group's (runProjectReposEdit) and every refusal precedes the
-// confirmation, so a yes is never followed by a failure that should have come
-// first: the coding agent's refusal, the budget and the project's admin gate,
-// the deployed-rules read, then the reads the warning is made of, then the one
-// question — and the same question is the strict one while a run is in flight
-// (D2407), with nothing on the command line standing in for it.
+// first write: the budget and the project's admin gate, the deployed-rules
+// read, the reads the warning is made of, and the refusal while a live run
+// reads the repository (D2407: a run in flight is never disturbed).
 func runProjectReposRm(cmd *cobra.Command, o *projectReposOptions, arg string) error {
 	ctx := cmd.Context()
 	// An entry that is not a repository is the entry alone: `*` is the
@@ -157,9 +154,7 @@ func runProjectReposRm(cmd *cobra.Command, o *projectReposOptions, arg string) e
 	}
 	// D3425 lifted the refusal this command used to carry: removing an entry is
 	// an edit to the published allow-list and not an update (D3424), so a coding
-	// agent makes it as it makes any other. What still stands in its way is the
-	// confirmation below, which a session with no terminal cannot answer
-	// (docs/no-prompt-policy).
+	// agent makes it as it makes any other.
 	// openProjectBudget, not openBudget: this writes the published policy node
 	// and is a writer like `policy publish`, so it takes the same two refusals
 	// — the shared config is not an operator's own installation, and the
@@ -185,34 +180,24 @@ func runProjectReposRm(cmd *cobra.Command, o *projectReposOptions, arg string) e
 	if err != nil {
 		return err
 	}
-	// The cloud clients the cloud step uses, built before the warning and
-	// before the question: a machine whose credentials cannot be minted is
+	// The cloud clients the cloud step uses, built before the warning: a machine whose credentials cannot be minted is
 	// refused with nothing written rather than halfway through the removal.
 	// Nothing is read with them here — the step deletes the repository's jobs
 	// and nothing else in the project.
+	rest := entriesExcept(plan.allow, plan.canonical)
+	if err := refuseRemovalWhileLive(ctx, db, lc, plan.allow, rest, plan.slug, plan.canonical); err != nil {
+		return err
+	}
 	c, err := reposRemovalClients(ctx, lc, plan)
 	if err != nil {
 		return err
 	}
-	out := cmd.OutOrStdout()
-	what := reposRemovalWarning(plan)
-	fmt.Fprintln(out, what)
-	// One question for the whole removal. Nothing on the command line answers
-	// it — --yes is gone (F5, D2403) — and while a run is going only the typed
-	// name does (confirmRemovalStrict), because a removal takes away the job
-	// that run is executing.
-	if plan.inflight > 0 {
-		if err := confirmRemovalStrict(cmd, lc, what+"\n"+reposRemovalInflight(plan)); err != nil {
-			return err
-		}
-	} else if err := confirmRemoval(cmd, lc, o.yes, what); err != nil {
-		return err
-	}
+	fmt.Fprintln(cmd.OutOrStdout(), reposRemovalWarning(plan))
 	return reposRemovalApply(ctx, cmd, o, lc, db, configPath, c, plan)
 }
 
 // reposRemovalClients builds the clients the cloud step uses, before the
-// warning and before the question, so a machine whose credentials cannot be
+// warning, so a machine whose credentials cannot be
 // minted is refused with nothing written rather than halfway through a
 // removal — the property that makes this command resumable is that everything
 // it writes is written after this returns, and one `rm` reads its credentials
@@ -296,7 +281,7 @@ func reposRemovalRead(ctx context.Context, o *projectReposOptions, lc *localcfg.
 	plan.entryWhy = reposRemovalEntryWhy(plan)
 	reposRemovalImage(ctx, &plan, p)
 	plan.stateBucket = lc.Terraform.StateBucket
-	if plan.inflight, plan.runs, err = reposRemovalRuns(ctx, db, lc, plan.slug, ownerName); err != nil {
+	if plan.runs, err = reposRemovalRuns(ctx, db, lc, plan.slug, ownerName); err != nil {
 		return plan, err
 	}
 	return plan, nil
@@ -435,35 +420,30 @@ func reposRemovalImage(ctx context.Context, plan *reposRemoval, p *projectpolicy
 }
 
 // reposRemovalRun is one run of this repository the registry holds: its ID,
-// which the strict confirmation names, and the workflow it is executing, which
+// and the workflow it is executing, which
 // is what says which of the repository's jobs it is holding.
 type reposRemovalRun struct {
 	ID       string
 	Workflow string
 }
 
-// reposRemovalRuns reads the run registry once: every entry the `agents` node
-// holds is a run that is going, which is the same source `fugaro budget show`
-// lists as running. The count is the whole registry's, the way the group's own
-// removal reads it (runsInFlight), and the named runs are this repository's, so
-// the strict sentence can name the run it is protecting without claiming a run
-// of another repository is this one's.
-func reposRemovalRuns(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, slug, ownerName string) (int, []reposRemovalRun, error) {
+// reposRemovalRuns reads this repository's runs from the registry once, stale
+// entries included, so a job a run may still be executing is kept.
+func reposRemovalRuns(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, slug, ownerName string) ([]reposRemovalRun, error) {
 	var agents map[string]map[string]budget.AgentEntry
 	if _, err := db.Get(ctx, "agents", &agents); err != nil {
-		return 0, nil, dbErr(lc, err, false)
+		return nil, dbErr(lc, err, false)
 	}
-	n, mine := 0, []reposRemovalRun{}
+	mine := []reposRemovalRun{}
 	for at, runs := range agents {
 		for run, e := range runs {
-			n++
 			if at == slug || task.ASCIILower(e.Repo) == ownerName {
 				mine = append(mine, reposRemovalRun{ID: run, Workflow: e.Workflow})
 			}
 		}
 	}
 	slices.SortFunc(mine, func(a, b reposRemovalRun) int { return strings.Compare(a.ID, b.ID) })
-	return n, mine, nil
+	return mine, nil
 }
 
 // reposRemovalRunIDs are the runs' IDs, which is what the sentences name.
@@ -475,20 +455,7 @@ func reposRemovalRunIDs(runs []reposRemovalRun) []string {
 	return out
 }
 
-// reposRemovalInflight is the clause the strict confirmation carries: which run
-// is going, and what it keeps until it ends. A run of another repository is
-// named as that — the removal takes nothing away from it — while the
-// confirmation stays the strict one for both, because a removal is never a
-// flag's to answer (D2407).
-func reposRemovalInflight(plan reposRemoval) string {
-	if len(plan.runs) > 0 {
-		return fmt.Sprintf("run(s) %s are going on %s: its job, its record and its ledger stay until they end (fugaro runs ls), and nothing here rewrites what they hold",
-			strings.Join(reposRemovalRunIDs(plan.runs), ", "), pluginwire.Printable(plan.ownerName))
-	}
-	return fmt.Sprintf("%d run(s) of other repositories are in flight: nothing here rewrites what they hold, and this removal asks no run to finish", plan.inflight)
-}
-
-// reposRemovalWarning is what `rm` prints before the confirmation and, in its
+// reposRemovalWarning is what `rm` prints before the write and, in its
 // kept half, again after the write (D2406): removalWarning's own sentence about
 // what the removal stops — which depends on whether another entry of the list
 // still admits the repository — and then the six things it deliberately leaves.
@@ -496,9 +463,7 @@ func reposRemovalInflight(plan reposRemoval) string {
 // The third part is what the removal keeps by the owner's ruling of
 // 2026-11-17 — the repository's Terraform state and the repository root's own
 // IAM members — with the hand-run sequence that does remove them, and it is
-// printed here, before the question, for the same reason the six are: the
-// operator is deciding about a removal whose leftovers they should know before
-// they type their project's name, not after.
+// printed here, before the write, for the same reason the six are.
 func reposRemovalWarning(plan reposRemoval) string {
 	return removalWarning(plan.allow, plan.canonical) + "\n" + reposRemovalKept(plan) + "\n" + reposRemovalOffboarding(plan)
 }
@@ -732,7 +697,7 @@ func reposRemovalCloud(ctx context.Context, cmd *cobra.Command, out io.Writer, c
 	// grants plan from it, so a removal that deleted it would leave those
 	// resources untracked and steps 1 and 3 of docs/how-to/offboarding.md
 	// unrunnable. It is named, with the sequence that does remove it, before
-	// the confirmation and again after the write (reposRemovalOffboarding).
+	// and again after the write (reposRemovalOffboarding).
 	return nil
 }
 
@@ -773,8 +738,7 @@ func reposRemovalHeld(ctx context.Context, c *infra.Clients, spec infra.RepoSpec
 		// A run whose workflow the registry does not record cannot be attributed
 		// to a job, and this is a workflow job, so it may be that run's. The
 		// registry's own sweep reads an entry with no workflow the same way
-		// (budget.Sweeper.isLive: "errs towards keeping"), and the promise the
-		// confirmation made is about the run's job, not about the runs this
+		// (budget.Sweeper.isLive: "errs towards keeping"), and the promise is about the run's job, not about the runs this
 		// command could name.
 		if run.Workflow == "" {
 			return fmt.Sprintf("kept: the %s %s is a workflow job run(s) %s may be executing — this machine's registry records no workflow for one of them — and it stays until they end (fugaro runs ls)",
