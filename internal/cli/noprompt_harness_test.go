@@ -421,6 +421,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro cancel":           {args: []string{"run-1"}},
 	"fugaro pause":            {args: []string{"run-1"}},
 	"fugaro tell":             {args: []string{"run-1", "check the flaky test"}},
+	"fugaro creds rm":         {args: []string{"bitbucket-token"}},
 	"fugaro creds set":        {args: []string{"NAME"}},
 	"fugaro diagnose":         {args: []string{"run-1"}},
 	"fugaro estimate":         {args: []string{"--run", "run-1", "--model", "claude-opus-5-5"}},
