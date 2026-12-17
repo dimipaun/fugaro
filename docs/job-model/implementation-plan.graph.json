@@ -1143,7 +1143,7 @@
   },
   {
    "id": "P4",
-   "title": "provider leaves the profile (release N+2, F31)",
+   "title": "provider leaves the profile, and the per-forge defaults go (release N+2, F31, F32)",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -1155,6 +1155,9 @@
      "internal/cli/update_profile_keys.go",
      "internal/cli/update_profile_keys_test.go",
      "internal/config/config.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/projectpolicy/profiles.go",
+     "internal/runner/projectjob.go",
      "schemas/project-layer.schema.json",
      "docs/releases/**"
     ]
