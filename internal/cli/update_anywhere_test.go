@@ -94,12 +94,13 @@ func newAnywhereRig(t *testing.T, node map[string]any) *anywhereRig {
 	// an installation whose outputs carry no service is one whose update CLEARS
 	// the block — and then doctor, which reads every repository's default branch
 	// through that same service (R15, R16), reads none of them and every
-	// per-repository check goes missing. The tfvars carry no block, so the
-	// credentials-service stage still reports what a fixture with no deploy says.
+	// per-repository check goes missing.
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
 		"credentials_service": map[string]any{"name": infra.CredentialsServiceName, "region": "us-east5", "url": mint.url},
+		"intake":              intakeServiceOutput(),
 	})}
 	r.save(t)
+	seedRecordedServices(t, r, mint.url)
 	// Both repositories' secrets are stored, as an installation that has run
 	// once already holds them: the secrets stage reads every repository the
 	// project lists, and a sibling with none would leave the run needing its
@@ -133,6 +134,21 @@ func anywhereProjectConfig(t *testing.T, url string) {
 		text += block
 	}
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedRecordedServices writes the installation's tfvars as the machine that
+// deployed the credentials service and the intake holds them, on this release:
+// a config that records the service over a workdir with no block is a fresh
+// machine, and that run may not plan the service away.
+func seedRecordedServices(t *testing.T, r *convergeRig, url string) {
+	t.Helper()
+	publishCredentialsImage(t, r.imagesRig, r.version)
+	seedBothServices(t, r.imagesRig, r.credentialsRef(), nil)
+	vars := filepath.Join(r.imagesRig.root(), infra.VarsFile)
+	seeded := strings.Replace(readFileString(t, vars), credentialsServiceURL, url, 1)
+	if err := os.WriteFile(vars, []byte(seeded), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
