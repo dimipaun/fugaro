@@ -1,0 +1,483 @@
+{
+ "schema_version": 3,
+ "plan": "docs/fixes-after-0-42-2/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "A1",
+   "title": "a non-default runs bucket gets no layer from update either",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/layer_resolve.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/init_layer_stage_test.go"
+    ]
+   }
+  },
+  {
+   "id": "A2",
+   "title": "the layer stage asks the access gate before it publishes an edit",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/init_layer_stage_test.go",
+     "internal/cli/settings_access.go",
+     "docs/roles-scopes/spec.md"
+    ]
+   }
+  },
+  {
+   "id": "B1",
+   "title": "the workflow-secrets reader selects a Bitbucket token like the git proxy",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/workflowsecrets.go",
+     "internal/credsvc/workflowsecrets_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B2",
+   "title": "fugaro creds rm removes a Bitbucket token",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 2.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/creds_rm.go",
+     "internal/cli/creds.go",
+     "internal/cli/root.go",
+     "internal/cli/report_exempt.go",
+     "internal/cli/creds_rm_test.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "B3",
+   "title": "the documents name creds rm",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "docs/credentials-service/runbook.md",
+     "website/content/security.md",
+     "internal/cli/docs_security_creds_rm_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C1",
+   "title": "repos add asks nothing",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_bulk.go",
+     "internal/cli/noprompt_lint_test.go",
+     "internal/cli/project_enroll_converge_test.go",
+     "internal/cli/project_enroll_bulk_test.go",
+     "internal/cli/project_enroll_anchor_test.go",
+     "internal/cli/project_enroll_starter_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C2",
+   "title": "the documents stop promising a confirmation",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll.go",
+     "website/content/cli-reference.md",
+     "plugin/skills/working/reference/repos.md",
+     "docs/checkout.md",
+     "docs/project-layer.md",
+     "docs/release.md",
+     "docs/gcp-live-checklist.md",
+     "docs/repos-management/reconciliation.md",
+     "scripts/live-checks/check670.sh",
+     "scripts/live-checks/check670_test.sh"
+    ]
+   }
+  },
+  {
+   "id": "C3",
+   "title": "creds set draws no spinner over its prompts",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/creds.go",
+     "internal/cli/creds_pty_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D1",
+   "title": "--repo takes provider/owner/name",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/repo_arg.go",
+     "internal/cli/cloud.go",
+     "internal/cli/followups.go",
+     "internal/cli/reviewverify.go",
+     "internal/cli/image_survey.go",
+     "internal/cli/repo_arg_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D2",
+   "title": "repos add settles owner/name from the allow-list",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_remote.go",
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/repo_images_migrate.go",
+     "internal/cli/project_enroll_remote_test.go"
+    ]
+   }
+  },
+  {
+   "id": "D3",
+   "title": "bulk repos add names use the same rule",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_bulk.go",
+     "internal/cli/project_enroll.go",
+     "internal/cli/project_enroll_bulk_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E1",
+   "title": "the run's fixed variables in every stage",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/runner.go",
+     "internal/runner/runenv_test.go",
+     "internal/config/validate.go",
+     "schemas/fugaro.schema.json",
+     "schemas/project-layer.schema.json",
+     "schemas/schemas_test.go",
+     "internal/config/reservedenv_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E2",
+   "title": "the per-stage variables",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/agentenv.go",
+     "internal/runner/gate.go",
+     "internal/runner/verifyserve.go",
+     "internal/runner/rebase.go",
+     "internal/runner/artifact.go",
+     "internal/runner/stageenv_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E3",
+   "title": "CI=true by opt-in",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/validate.go",
+     "schemas/fugaro.schema.json",
+     "internal/settings/**",
+     "internal/runner/runner.go",
+     "internal/runner/runenv_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E4",
+   "title": "the run variables are documented and pinned",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/run-env.md",
+     "SECURITY.md",
+     "website/content/**",
+     "internal/cli/docs_run_env_test.go"
+    ]
+   }
+  },
+  {
+   "id": "F1",
+   "title": "accounts add writes a pool that publishes and is served",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_add.go",
+     "internal/cli/accounts_pool_rule_test.go",
+     "internal/cli/accounts_add_converge_test.go",
+     "docs/model-credentials-routing/reconciliation.md",
+     "docs/project-claude-accounts.md",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "F2",
+   "title": "update repairs 0.42.2's pool and names a dropped one",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/update_pool_principal.go",
+     "internal/cli/init_policy_publish_test.go",
+     "internal/cli/init_policy_migrate_test.go",
+     "internal/cli/update_pool_principal_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G1",
+   "title": "the launch stops deriving an account",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_job.go",
+     "internal/cli/run.go",
+     "internal/cli/run_oauth_shared_test.go",
+     "internal/cli/project_job_test.go",
+     "internal/cli/launch_no_auth_test.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "G2",
+   "title": "the documents follow",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/project-layer.md",
+     "internal/cli/docs_project_layer_test.go",
+     "internal/cli/accounts.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "H1",
+   "title": "the managed gate's refusal of a changed profile is pinned",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_policy_managed_test.go"
+    ]
+   }
+  },
+  {
+   "id": "H2",
+   "title": "stale comments and the dead sharedjob package go",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/launch_budget.go",
+     "internal/projectpolicy/version.go",
+     "internal/sharedjob/sharedjob.go",
+     "docs/shared-jobs-default/README.md",
+     "docs/shared-jobs-default/contract.md"
+    ]
+   }
+  },
+  {
+   "id": "H3",
+   "title": "one retired-keys list, and the update step's untested branches",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/policy.go",
+     "internal/cli/update_profile_keys.go",
+     "internal/cli/update_profile_keys_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "A2",
+   "needs": "A1",
+   "reason": "one file: init_layer_stage.go"
+  },
+  {
+   "task": "B2",
+   "needs": "C3",
+   "reason": "one file: creds.go"
+  },
+  {
+   "task": "B3",
+   "needs": "B2",
+   "reason": "the documents state a command that exists"
+  },
+  {
+   "task": "C2",
+   "needs": "C1",
+   "reason": "the documents describe shipped behaviour"
+  },
+  {
+   "task": "D2",
+   "needs": "D1",
+   "reason": "D2 calls D1's prefix helper, a few lines"
+  },
+  {
+   "task": "D2",
+   "needs": "C1",
+   "reason": "one file: project_enroll_converge.go"
+  },
+  {
+   "task": "D3",
+   "needs": "D2",
+   "reason": "D3 calls allowListProviders"
+  },
+  {
+   "task": "D3",
+   "needs": "C1",
+   "reason": "one file: project_enroll_bulk.go"
+  },
+  {
+   "task": "D3",
+   "needs": "C2",
+   "reason": "one file: project_enroll.go"
+  },
+  {
+   "task": "E3",
+   "needs": "E1",
+   "reason": "runner.go, runenv_test.go and the schema"
+  },
+  {
+   "task": "E4",
+   "needs": "E1",
+   "reason": "the page states shipped variables"
+  },
+  {
+   "task": "E4",
+   "needs": "E2",
+   "reason": "the page states shipped variables"
+  },
+  {
+   "task": "E4",
+   "needs": "E3",
+   "reason": "the page states the shipped key"
+  },
+  {
+   "task": "E4",
+   "needs": "B3",
+   "reason": "one file: SECURITY.md"
+  },
+  {
+   "task": "G2",
+   "needs": "G1",
+   "reason": "the documents state shipped behaviour"
+  },
+  {
+   "task": "G2",
+   "needs": "C2",
+   "reason": "one file: docs/project-layer.md"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

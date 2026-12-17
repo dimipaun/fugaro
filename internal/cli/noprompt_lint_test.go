@@ -790,10 +790,8 @@ var pendingSites = map[string]string{
 	// deletions that keep it in the same family are data loss, which the ruling
 	// of 2026-11-06 leaves typed where --yes does not stand in, so no task of
 	// the plan removes them and this entry is not theirs.
-	"project_cmd.go:confirmRemoval": "T6's file, whose callers T6 and T15 remove",
-	// The batch enrolment's one typed confirmation (repos-add-bulk T4), which
-	// the single-repository enrolment no longer has (issue 5810).
-	"project_enroll_bulk.go:runProjectReposEnrollBulk": "the batch's typed confirmation, owed like the single enrolment's",
+	"project_cmd.go:confirmRemoval":                    "T6's file, whose callers T6 and T15 remove",
+	"project_enroll_bulk.go:runProjectReposEnrollBulk": "T15 (the non-money Typed steps, whose fence replaces this confirmation)",
 }
 
 // forms is the shapes found at one site, in a stable order, for a failure's

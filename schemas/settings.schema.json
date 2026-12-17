@@ -834,6 +834,12 @@
           "$comment": "localcfg.DefaultEscalationReadyDrafts",
           "default": "true"
         },
+        "exclude_project_uuids": {
+          "default": "unset = none: a project-form entry matches by its key until a bulk repos add records the project's UUID"
+        },
+        "exclude_repos": {
+          "default": "unset = none: a bulk repos add leaves no repository out"
+        },
         "followup.allow_public": {
           "default": "unset = false"
         },

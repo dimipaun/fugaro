@@ -183,7 +183,6 @@ intake.url	label:plumbing
 issue_sync	open:no-writer
 job_profiles.conformance.cpu	open:no-writer
 job_profiles.conformance.memory	open:no-writer
-job_profiles.conformance.provider	open:no-writer
 layer.ab.challengers	open:no-writer
 layer.ab.exchange_rate	open:no-writer
 layer.ab.judge_model	open:no-writer
