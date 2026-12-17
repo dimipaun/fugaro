@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -174,6 +175,10 @@ type CatalogCheckJobSpec struct {
 	// `fugaro image build` does. Empty for a project that excuses nothing,
 	// which is the node it wrote before this key existed.
 	ImageScanAllow []config.ScanAllowance `json:"image_scan_allow,omitempty"`
+	// ImageDownloads are the entries' downloads by entry name (R1a): Catalog
+	// drops them (config.Entry.Downloads is json:"-"), so they travel beside
+	// it. Absent when no entry has any, which is the spec written before.
+	ImageDownloads projectpolicy.ImageDownloads `json:"image_downloads,omitempty"`
 	// Repositories are the repositories the catalog's entries build in, each
 	// with the facts a build of one of them is submitted with.
 	Repositories []CatalogCheckRepoSpec `json:"repositories"`
@@ -314,6 +319,7 @@ func catalogCheckSpec(lc *localcfg.Config, bucket string, paused bool, container
 		Version:         CatalogCheckSpecVersion,
 		Catalog:         cat,
 		ImageScanAllow:  cat.ScanAllow,
+		ImageDownloads:  projectpolicy.ImageDownloadsFromCatalog(cat),
 		Repositories:    repos,
 		BaseImages:      maps.Clone(lc.BaseImages),
 		MachineType:     lc.Build.MachineType,

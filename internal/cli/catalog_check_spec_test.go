@@ -123,7 +123,10 @@ func installationCatalogCheck(t *testing.T, yaml string, o infra.InstallOptions)
 // Mutation (run, restore): change infra.CatalogCheckSpecVersion — or the
 // producer's `version` tag — and this test fails on the version it read back.
 func TestCatalogCheckSpecRoundTripsThroughItsReader(t *testing.T) {
-	cc, lc := installationCatalogCheck(t, catalogProducerLocal, infra.InstallOptions{})
+	// The tools entry pins a download: the catalog drops it on the wire, and
+	// image_downloads is what carries it back onto the entry (R1a).
+	withDownloads := strings.Replace(catalogProducerLocal, "path: .fugaro/tools.Dockerfile }\n", "path: .fugaro/tools.Dockerfile }\n"+e2eDownloadsYAML, 1)
+	cc, lc := installationCatalogCheck(t, withDownloads, infra.InstallOptions{})
 	if cc == nil {
 		t.Fatal("the installation tfvars carry no catalog_check, and this project's image catalog has entries to build: without the job, nothing refreshes them (D1148), and this run is the producer that writes its FUGARO_CATALOG_CHECK_SPEC")
 	}
@@ -153,6 +156,20 @@ func TestCatalogCheckSpecRoundTripsThroughItsReader(t *testing.T) {
 	}
 	if e.spec.Catalog == nil || len(e.spec.Catalog.Entries) != 4 {
 		t.Fatalf("the reader read the catalog %+v, want the four entries of the local config", e.spec.Catalog)
+	}
+	for _, en := range e.spec.Catalog.Entries {
+		want := 0
+		if en.Name == "tools" {
+			want = 1
+		}
+		if len(en.Downloads) != want || (want == 1 && en.Downloads[0] != e2eDownload) {
+			t.Errorf("the reader read the entry %s with downloads %+v, want %d of the local config's", en.Name, en.Downloads, want)
+		}
+	}
+	// A catalog with no downloads writes no image_downloads key: the spec an
+	// older job reads is the one it read before.
+	if plain, _ := installationCatalogCheck(t, catalogProducerLocal, infra.InstallOptions{}); plain == nil || strings.Contains(plain.Env[infra.CatalogCheckSpecEnv], "image_downloads") {
+		t.Errorf("a catalog with no downloads wrote image_downloads into the spec")
 	}
 	if e.name != lc.Name || e.gcpProject != lc.GCPProject || e.region != lc.Region {
 		t.Fatalf("the reader read %s/%s/%s, want the installation's %s/%s/%s", e.name, e.gcpProject, e.region, lc.Name, lc.GCPProject, lc.Region)

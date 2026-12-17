@@ -544,6 +544,9 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			// come from the catalog this command resolved — the same one the
 			// nightly rebuild's spec carries — so the two agree.
 			ScanAllow: config.ScanAllowForEntry(cat.ScanAllow, e.Name),
+			// The entry's own downloads: the build fetches them and its record
+			// carries their digest, which the nightly check compares.
+			Downloads: e.Downloads,
 			// The record carries the template this build ran, so a release that
 			// changes how catalog images are built reaches the entry the next
 			// time the check reads it (F33, D1402).
