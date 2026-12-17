@@ -82,7 +82,12 @@ func (f *checkFake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		var values []map[string]any
 		for _, l := range lists[bearer] {
-			values = append(values, map[string]any{"slug": l.slug, "full_name": testWorkspace + "/" + l.slug,
+			// "ws:slug" is a repository Bitbucket names under another workspace.
+			slug, full := l.slug, testWorkspace+"/"+l.slug
+			if ws, rest, ok := strings.Cut(l.slug, ":"); ok {
+				slug, full = rest, ws+"/"+rest
+			}
+			values = append(values, map[string]any{"slug": slug, "full_name": full,
 				"project": map[string]any{"key": l.key, "uuid": l.uuid}})
 		}
 		page := map[string]any{"values": values}
@@ -693,5 +698,73 @@ func TestPersonCheckBitbucketListRefusesANonSlugWorkspace(t *testing.T) {
 	}
 	if n := len(f.calls()); n != 0 {
 		t.Errorf("Bitbucket or GitHub was asked %d times for a malformed listing", n)
+	}
+}
+
+// A token whose coverage names another workspace (or only part of this one)
+// is never used to list this one, whatever its type or the spelling.
+func TestPersonCheckBitbucketListIgnoresATokenOfAnotherWorkspace(t *testing.T) {
+	for name, tc := range map[string]struct{ project, coverage string }{
+		"workspace token":  {"", "bitbucket/other-ws/*"},
+		"project token":    {"{u1}", "bitbucket/other-ws/*"},
+		"other case":       {"", "bitbucket/" + strings.ToUpper(testWorkspace) + "/*"},
+		"prefix workspace": {"", "bitbucket/workspace-/*"},
+		"part of it":       {"", "bitbucket/" + testWorkspace + "/app-*"},
+		"part, project":    {"{u1}", "bitbucket/" + testWorkspace + "/app-*"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f, values := bbListSvc(t, "bitbucket/*/*", [2]string{"tok", tc.project})
+			f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("tok")]: bbWorkspaceRepos}
+			s.policy.shared.BitbucketTokens.Entries[0].Coverage = []string{tc.coverage}
+			resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+			proxyRefused(t, resp, body, StatusUnavailable, ErrorStateUnavailable, "fugaro creds set")
+			if n := len(f.calls()); n != 0 {
+				t.Errorf("a token covering %q listed the workspace (%d calls)", tc.coverage, n)
+			}
+		})
+	}
+}
+
+// Of two tokens, only the one that covers the workspace lists it.
+func TestPersonCheckBitbucketListUsesOnlyTheTokenOfTheWorkspace(t *testing.T) {
+	s, f, values := bbListSvc(t, "bitbucket/*/*", [2]string{"other", ""}, [2]string{"mine", ""})
+	other, mine := values[config.BitbucketTokenKey("other")], values[config.BitbucketTokenKey("mine")]
+	f.lists = map[string][]bbListed{other: nil, mine: bbWorkspaceRepos}
+	s.policy.shared.BitbucketTokens.Entries[0].Coverage = []string{"bitbucket/other-ws/*"}
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	checkAnswer(t, resp, body)
+	if len(f.auths) != 1 || f.auths[0] != "Bearer "+mine {
+		t.Errorf("the listing used %v, want only the token of the workspace", f.auths)
+	}
+	if got := auditField(s.onlyAuditLine(t), "credential"); got != config.BitbucketTokenKey("mine") {
+		t.Errorf("the line's credential = %q", got)
+	}
+}
+
+// A repository Bitbucket lists under another workspace is never answered.
+func TestPersonCheckBitbucketListDropsAForeignRepository(t *testing.T) {
+	s, f, values := bbListSvc(t, "bitbucket/*/app-*", [2]string{"ws", ""})
+	f.lists = map[string][]bbListed{values[config.BitbucketTokenKey("ws")]: {
+		{"app-one", "ONE", "{u1}"}, {"other-ws:app-evil", "ONE", "{u1}"},
+		{testWorkspace + "b:app-evil", "ONE", "{u1}"}, {"x" + testWorkspace + ":app-evil2", "ONE", "{u1}"},
+	}}
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	ans := checkAnswer(t, resp, body)
+	want := []creds.PersonCheckBitbucketProject{{Key: "ONE", UUID: "{u1}", Repositories: []string{"bitbucket/" + testWorkspace + "/app-one"}}}
+	if !reflect.DeepEqual(ans.BitbucketProjects, want) || ans.NotAdmitted != 3 {
+		t.Errorf("the answer = %+v, %d not admitted", ans.BitbucketProjects, ans.NotAdmitted)
+	}
+}
+
+// A project token of another workspace after one of this workspace's is not used.
+func TestPersonCheckBitbucketListSkipsAProjectTokenOfAnotherWorkspace(t *testing.T) {
+	s, f, values := bbListSvc(t, "bitbucket/*/*", [2]string{"m1", "{u1}"}, [2]string{"m2", "{u2}"}, [2]string{"other", "{u3}"})
+	m1, m2, other := values[config.BitbucketTokenKey("m1")], values[config.BitbucketTokenKey("m2")], values[config.BitbucketTokenKey("other")]
+	f.lists = map[string][]bbListed{m1: bbWorkspaceRepos[:1], m2: bbWorkspaceRepos[1:3], other: bbWorkspaceRepos[3:]}
+	s.policy.shared.BitbucketTokens.Entries[2].Coverage = []string{"bitbucket/other-ws/*"}
+	resp, body := s.personCheckCall(t, bbListReq(testWorkspace), s.personToken(testPersonAccount))
+	checkAnswer(t, resp, body)
+	if len(f.auths) != 2 || strings.Contains(strings.Join(f.auths, " "), other) {
+		t.Errorf("the listing used %v, want only the two tokens of the workspace", f.auths)
 	}
 }
