@@ -125,7 +125,9 @@
      "docs/project-layer.md",
      "docs/release.md",
      "docs/gcp-live-checklist.md",
-     "docs/repos-management/reconciliation.md"
+     "docs/repos-management/reconciliation.md",
+     "scripts/live-checks/check670.sh",
+     "scripts/live-checks/check670_test.sh"
     ]
    }
   },
@@ -210,7 +212,8 @@
      "internal/runner/runenv_test.go",
      "internal/config/validate.go",
      "schemas/fugaro.schema.json",
-     "schemas/project-layer.schema.json"
+     "schemas/project-layer.schema.json",
+     "schemas/schemas_test.go"
     ]
    }
   },
@@ -228,6 +231,7 @@
      "internal/runner/gate.go",
      "internal/runner/verifyserve.go",
      "internal/runner/rebase.go",
+     "internal/runner/artifact.go",
      "internal/runner/stageenv_test.go"
     ]
    }
@@ -282,6 +286,7 @@
      "internal/cli/accounts_pool_rule_test.go",
      "internal/cli/accounts_add_converge_test.go",
      "docs/model-credentials-routing/reconciliation.md",
+     "docs/project-claude-accounts.md",
      "website/content/cli-reference.md"
     ]
    }
@@ -300,6 +305,7 @@
      "internal/cli/init_policy_migrate.go",
      "internal/cli/update_pool_principal.go",
      "internal/cli/init_policy_publish_test.go",
+     "internal/cli/init_policy_migrate_test.go",
      "internal/cli/update_pool_principal_test.go"
     ]
    }
