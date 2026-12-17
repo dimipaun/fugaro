@@ -84,6 +84,8 @@ claude_accounts is written.
 --pool NAME puts the token in the named pool: the pool is declared with this
 account's credential as its one member where the config defines no pool of that
 name, and the credential joins the members the pool already has where it does.
+A pool declared here is the project's (principal project, no owner), so every
+run is served from it; a pool joined is left as it was.
 A subscription token lives in a pool (a single token is a pool of one), and a
 pool is what a craft's access, a launcher's designation and a run's --pool name,
 so this is the flag that makes a new account usable by them. Without it a
@@ -125,7 +127,7 @@ byte is written. A coding agent's session is refused on a managed project.`,
 	f := cmd.Flags()
 	f.BoolVar(&o.claude, "claude", false, "run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt")
 	f.StringVar(&o.typ, "type", "", "declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, the name is declared in claude_accounts alone, as it always was)")
-	f.StringVar(&o.pool, "pool", "", "put the token in the named pool: declare the pool with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
+	f.StringVar(&o.pool, "pool", "", "put the token in the named pool: declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
 	f.BoolVar(&o.personal, "personal", false, "with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --type, --ask and --yes")
 	f.BoolVar(&o.ask, "ask", false, "in a project whose marks say it is managed, ask the confirmation this declaration would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed")
 	return cmd
@@ -272,11 +274,12 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// no pool holds is declared with this credential as its one member.
 	if poolName != "" {
 		members := []string{name}
-		listed := false
+		listed, exists := false, false
 		for _, p := range lc.Pools {
 			if p.Name != poolName {
 				continue
 			}
+			exists = true
 			listed = slices.Contains(p.Members, name)
 			if !listed {
 				members = append(slices.Clone(p.Members), name)
@@ -286,6 +289,14 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		if !listed {
 			if next, err = yamledit.UpsertSeqItemListByKey(next, []string{"pools"}, "name", poolName, "members", members); err != nil {
 				return userErr("pools.%s.members: %v", pluginwire.Printable(poolName), err)
+			}
+		}
+		// A new pool is the project's: its principal serves every run, and with
+		// no owner it publishes as legacy-open. A pool that exists is the owner's.
+		if !exists {
+			if next, err = yamledit.UpsertSeqItemMapByKey(next, []string{"pools"}, "name", poolName, "principal",
+				map[string]string{"kind": config.PrincipalProject, "id": lc.Name}); err != nil {
+				return userErr("pools.%s.principal: %v", pluginwire.Printable(poolName), err)
 			}
 		}
 		// A pool declared here is not a removed one, the same clearing

@@ -265,7 +265,7 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 		// The gate checks the repository, not a change: every build and test shard runs,
 		// from the settings bootstrap resolved, not a file the agent could write.
 		kind := gateVerifyKind(s.Command)
-		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Settings: r.verifySettings, AllShards: kind != verify.KindLint, Fence: r.childFence(), Env: r.env, Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore})
+		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Settings: r.verifySettings, AllShards: kind != verify.KindLint, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyIntermediate), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore})
 		if err != nil {
 			return gateResult{}, err
 		}
@@ -349,7 +349,7 @@ func (r *run) runAutofix(ctx context.Context) (autofixOutcome, error) {
 	fctx, cancel := context.WithTimeout(ctx, r.wf.Timeouts.Verify.Duration)
 	defer cancel()
 	code, err := procgroup.Run(fctx, procgroup.Cmd{
-		Name: "sh", Args: []string{"-c", r.wf.Commands.Fix}, Fence: r.childFence(), Dir: r.d.WorkDir, Env: r.env,
+		Name: "sh", Args: []string{"-c", r.wf.Commands.Fix}, Fence: r.childFence(), Dir: r.d.WorkDir, Env: r.stageVars(r.env, "", verifyIntermediate),
 	})
 	timedOut := errors.Is(err, context.DeadlineExceeded)
 	if err != nil && !timedOut {
@@ -484,7 +484,7 @@ func (r *run) endHalted(ctx context.Context, h *runstore.Halt) {
 // here: its step's commit is the commit its pull request carries
 // (deterministicFinalize, digest.go), so the step's verify is the run's last.
 func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string, final bool) {
-	r.verifyRecord(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Fence: r.childFence(), Final: final, Env: r.env, Settings: r.verifySettings}, what)
+	r.verifyRecord(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Fence: r.childFence(), Final: final, Env: r.stageVars(r.env, "", verifyScope(final)), Settings: r.verifySettings}, what)
 }
 
 // verifyRecord runs one verify.Options and answers its record; false when the
@@ -521,7 +521,8 @@ func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) 
 	}
 	actx, cancel := context.WithDeadline(ctx, r.widenForLazy(deadline))
 	defer cancel()
-	o.StateDir, o.Fence, o.Env = r.d.StateDir, r.childFence(), r.env
+	// finalVerify is its one caller, its reruns included, so the scope is final.
+	o.StateDir, o.Fence, o.Env = r.d.StateDir, r.childFence(), r.stageVars(r.env, "", verifyFinal)
 	return r.verifyRecord(actx, o, what)
 }
 
