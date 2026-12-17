@@ -219,7 +219,7 @@ func TestChecklistHasCheck52(t *testing.T) {
 	// it names the rulings and points at the work's own folder instead. What it
 	// must not do is leave the record reading as the live one — the 2026-10-15
 	// ruling was amended on 2026-11-16, the later rulings are D460–D462 and
-	// D2302, and the shared job those settled is Check 181.
+	// D2302, and the shared job those settled had Check 181, now retired.
 	flatU1 := strings.Join(strings.Fields(u1), " ")
 	for _, want := range []string{
 		"**Amended 2026-11-16: the ruling's second half has moved, and the first has not.**",
@@ -227,7 +227,7 @@ func TestChecklistHasCheck52(t *testing.T) {
 		"**D2302**",
 		"(bitbucket-workspace-token/reconciliation-secrets-brokering.md)",
 		"(shared-jobs-default/spec.md)",
-		"**Check 181**",
+		"was **Check 181**, now retired",
 		"no project-wide credential is scoped to a set of repositories",
 	} {
 		if !strings.Contains(flatU1, strings.Join(strings.Fields(want), " ")) {

@@ -167,7 +167,8 @@ func newProjectReposAddCmd() *cobra.Command {
 			"`fugaro image build <entry>`'s — and the map step starts from the map the\n" +
 			"published node holds, so enrolling one repository cannot take another's\n" +
 			"mapping away. Without a checkout, a repository the allow-list does not\n" +
-			"admit is refused until `--allow-list-only` admits it. The next\n" +
+			"admit is added to it before its fugaro.yaml is read, and stays there if\n" +
+			"that read fails. The next\n" +
 			"`fugaro update` deletes none of the jobs it deployed. Nothing here asks a\n" +
 			"run to finish, and nothing rewrites what a run in flight holds.\n" +
 			"\n" +
