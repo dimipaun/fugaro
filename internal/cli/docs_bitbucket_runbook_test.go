@@ -85,11 +85,11 @@ func TestDocsBitbucketRunbookTokenTypes(t *testing.T) {
 		"That step is the `For operators` line of the release that carries the publisher (`docs/releases/v0.26.0.md`)",
 		"the rule is v0.25.0's, recorded under that release's `Known limits` heading (`docs/releases/v0.25.0.md`), because v0.25.0's own `fugaro update` cannot publish the key",
 		// The mark: where it lives, what shows it, and the two ways out of one
-		// no command clears.
+		// creds rm clears only with the token.
 		"A 401 that a read of a repository the token covers confirms marks **that one token** `broken`; a 429 marks it `exhausted` until `Retry-After`; a 403 or a 404 marks nothing.",
 		"a **different node from the model half's** `creds/marks/<name>`, so `fugaro accounts clear` clears a model credential and never a Bitbucket token",
 		"`credential` names the token that served the call and `status` carries the reaction it took",
-		"**a token a 401 marked broken stays out of service, and no Fugaro command clears a Bitbucket token's mark in this release**",
+		"**a token a 401 marked broken stays out of service, and `fugaro creds rm bitbucket-token--<name>` removes the token with its mark**",
 		"**store the replacement under a name of its own**",
 		"**clear the node by hand** — remove `creds/tokens/<name>` from the database",
 		// What that node holds besides the hold, and what puts it back: the

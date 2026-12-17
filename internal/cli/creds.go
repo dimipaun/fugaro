@@ -81,7 +81,7 @@ import (
 func newCredsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "creds",
-		Short: "Set and list the credentials service's one bundle secret (the owner)",
+		Short: "Set, list and remove the credentials service's one bundle secret (the owner)",
 		// Set so cobra doesn't answer an unknown subcommand by quoting it:
 		// `fugaro creds <value>` must not echo the value.
 		Args: cobra.ArbitraryArgs,
@@ -89,7 +89,7 @@ func newCredsCmd() *cobra.Command {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return userErr("unknown creds subcommand; want set or ls (see fugaro creds --help)")
+			return userErr("unknown creds subcommand; want set, ls or rm (see fugaro creds --help)")
 		},
 	}
 	// pflag quotes an unknown flag, and a value pasted in the wrong place
@@ -97,7 +97,7 @@ func newCredsCmd() *cobra.Command {
 	cmd.SetFlagErrorFunc(func(*cobra.Command, error) error {
 		return userErr("unknown or malformed flag; creds commands take --json, --config, --project, --gcp-project and --region, and never the value")
 	})
-	cmd.AddCommand(newCredsSetCmd(), newCredsLsCmd())
+	cmd.AddCommand(newCredsSetCmd(), newCredsLsCmd(), newCredsRmCmd())
 	return cmd
 }
 

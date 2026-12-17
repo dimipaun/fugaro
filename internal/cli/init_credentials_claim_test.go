@@ -29,9 +29,7 @@ import (
 //
 // The rigs are the credentials ones and their version scale is the fixtures': a
 // rig at 1.2.4 whose installation carries 1.2.3's credentials image is the
-// update this gate is about, and the release it names — the phase-1 one — is
-// the constant itself (repoClaimSince), asserted as the rig's own record is
-// read back.
+// update this gate is about.
 //
 // What the gate must also never do is in here: it refuses neither the run nor
 // the installation, asks nothing and waits for nothing (CLAUDE.md's HARD RULE;
@@ -103,72 +101,186 @@ func TestCredentialsPhaseTwoGateLetsTheFirstDeployThrough(t *testing.T) {
 	}
 }
 
-// TestCredentialsPhaseTwoGateRefusesAMachineWithNoClaimDeployRecord is T9's second
-// case: a machine whose config records no claim-signing deploy is refused the
-// service's move and told which release to update to first. The record is one
-// machine's own fact (T13) and is never published, so a second machine of one
-// installation (U6) — this rig's config, which carries the service's address
-// from the shared config and no time beside it — is exactly the state that has
-// to go through the phase-1 release first.
-//
-// The refusal is a line and not a failure, and it is asked before the resolve:
-// the tfvars keep the image they have, the rest of the update converges, and
-// the operator's own ADC is not spent on cosign and the registry for a move
-// that will not be made.
-func TestCredentialsPhaseTwoGateRefusesAMachineWithNoClaimDeployRecord(t *testing.T) {
+// TestCredentialsPhaseTwoGateMovesAServiceWithNoClaimRecordWhenNoRunIsInFlight
+// is the migration of a service from before 0.36.0, or one a second machine
+// updates (U6): no claim-signing deploy is recorded here, so no run can be
+// dated, and the gate counts every run in flight. With none, nothing minted
+// before the claim can be stranded, so the image moves and the record is
+// stamped after the move — with no older release to run first.
+func TestCredentialsPhaseTwoGateMovesAServiceWithNoClaimRecordWhenNoRunIsInFlight(t *testing.T) {
 	r := credentialsRigAt(t, "1.2.4")
 	r.setPlanAt(t, "installation", append(
 		installationCredentialsPlan("update", r.credentialsRefAt("1.2.4")),
 		installationServicePlan(intakeServiceShape(), "update", r.credentialsRefAt("1.2.4"))...)...)
 	credentialsOutputs(t, r)
-	// The installation this machine finds: the service its teammate deployed, on
-	// the phase-1 release's image, with the intake the same pin moves beside it —
-	// so the move this gate refuses is the run's only resolve.
 	seedBothServices(t, r, oldCredentialsRef("1.2.3"), nil)
 	seedNoRepoClaimRecord(t, r)
 
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
-		t.Fatalf("the refusal of the phase-2 gate is a line and not a failure of the run: %v\n%s", err, s)
+		t.Fatalf("the update of a service with no claim record and no run in flight failed: %v\n%s", err, s)
 	}
-	want := "the credentials service's image is not moved: no claim-signing deploy is recorded here — update to " + repoClaimSince + " first"
-	if !strings.Contains(s, want) {
-		t.Errorf("the update does not refuse the move with the release to update to first:\nwant: %s\n%s", want, s)
+	if strings.Contains(s, "is not moved") {
+		t.Errorf("the move was refused with no run in flight:\n%s", s)
 	}
-	if got := credentialsServiceEntry(t, r)["image"]; got != oldCredentialsRef("1.2.3") {
-		t.Errorf("credentials_service.image = %v, want %s left as it stands: the write this gate refuses is the desired state, and writing it would deploy the phase-2 service on this run's own apply\n%s", got, oldCredentialsRef("1.2.3"), s)
+	if got := credentialsServiceEntry(t, r)["image"]; got != r.credentialsRefAt("1.2.4") {
+		t.Errorf("credentials_service.image = %v, want %s\n%s", got, r.credentialsRefAt("1.2.4"), s)
 	}
-	if r.resolveCalls != 0 || r.arCalls != 0 {
-		t.Errorf("the update resolved %d image(s) and read %d back, want none: the gate is asked before the resolve\n%s", r.resolveCalls, r.arCalls, s)
-	}
+	assertClaimStamped(t, r)
 }
 
-// TestCredentialsPhaseTwoGateRefusesAMachineThatNeverRanPhaseOne is the same refusal
-// where the service is not yet in the installation's tfvars: a machine whose
-// config says the installation HAS a service (the block a previous run of this
-// machine wrote) and whose own files carry none — the state in which this
-// release's deploy would be the phase-2 service arriving at an installation
-// another machine already deployed.
-func TestCredentialsPhaseTwoGateRefusesAMachineThatNeverRanPhaseOne(t *testing.T) {
+// TestCredentialsPhaseTwoGateHoldsTheMoveWithNoClaimRecordAndRunsInFlight: with
+// no record, every run in flight may predate the claim, so the move is held —
+// a line, not a failure, and the tfvars keep the image they have.
+func TestCredentialsPhaseTwoGateHoldsTheMoveWithNoClaimRecordAndRunsInFlight(t *testing.T) {
 	r := credentialsRigAt(t, "1.2.4")
-	r.setPlanAt(t, "installation", append(
-		installationCredentialsPlan("create", r.credentialsRefAt("1.2.4")),
-		installationServicePlan(intakeServiceShape(), "create", r.credentialsRefAt("1.2.4"))...)...)
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
 	credentialsOutputs(t, r)
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
 	seedNoRepoClaimRecord(t, r)
+	seedRunsInFlight(t, r, map[string]budget.AgentEntry{
+		// Dated far after any deploy: with no record, it still counts.
+		"20261101-040000-1111": {Repo: "acme/sandbox", Stage: "implement", StartedAt: time.Now().UnixMilli(), UpdatedAt: time.Now().UnixMilli()},
+	})
 
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
 		t.Fatalf("the refusal of the phase-2 gate is a line and not a failure of the run: %v\n%s", err, s)
 	}
-	want := "the credentials service is not deployed: no claim-signing deploy is recorded here — update to " + repoClaimSince + " first"
+	want := "the credentials service's image is not moved: 1 run in flight and no claim-signing deploy recorded: update once they end"
 	if !strings.Contains(s, want) {
-		t.Errorf("the update does not refuse the deploy with the release to update to first:\nwant: %s\n%s", want, s)
+		t.Errorf("want: %s\n%s", want, s)
 	}
-	if _, ok := r.tfvars(t)["credentials_service"]; ok {
-		t.Errorf("the installation's tfvars carry a credentials service this run deployed against its own gate:\n%v", r.tfvars(t)["credentials_service"])
+	if got := credentialsServiceEntry(t, r)["image"]; got != oldCredentialsRef("1.2.3") {
+		t.Errorf("credentials_service.image = %v, want %s left as it stands\n%s", got, oldCredentialsRef("1.2.3"), s)
+	}
+	if rec := localConfigOf(t, r).CredentialsService.RepoClaimDeployedAt; rec != "" {
+		t.Errorf("a claim deploy was recorded (%s) for a service that did not move", rec)
+	}
+}
+
+// TestUpdateOnAFreshWorkdirWithNoClaimRecordDeploysTheRecordedService is Check
+// 980's failure: no saved tfvars, a config that records the service and no
+// claim time. The run used to print "not deployed" and plan the service and its
+// bundle away (prevent_destroy then failed the apply). With no run in flight it
+// now composes the block from the config, every apply carries it, and the
+// claim time is stamped after the move.
+func TestUpdateOnAFreshWorkdirWithNoClaimRecordDeploysTheRecordedService(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", append(
+		installationCredentialsPlan("update", r.credentialsRefAt("1.2.4")),
+		installationServicePlan(intakeServiceShape(), "update", r.credentialsRefAt("1.2.4"))...)...)
+	credentialsOutputs(t, r)
+	seedNoRepoClaimRecord(t, r)
+	applies := r.captureApplies(t)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("the update from a fresh workdir failed: %v\n%s", err, s)
+	}
+	if strings.Contains(s, "the credentials service is not deployed") {
+		t.Errorf("the update skipped a service the config records:\n%s", s)
+	}
+	ran := capturedApplies(t, applies, "installation")
+	if len(ran) == 0 {
+		t.Fatalf("no apply of the installation root:\n%s", s)
+	}
+	for i, doc := range ran {
+		if m, _ := doc["credentials_service"].(map[string]any); m == nil {
+			t.Errorf("apply %d carries no credentials_service block: the plan destroys the service", i+1)
+		}
+	}
+	svc := credentialsServiceEntry(t, r)
+	if got := svc["image"]; got != r.credentialsRefAt("1.2.4") {
+		t.Errorf("credentials_service.image = %v, want %s\n%s", got, r.credentialsRefAt("1.2.4"), s)
+	}
+	if got := svc["url"]; got != credentialsServiceURL {
+		t.Errorf("credentials_service.url = %v, want the recorded %s", got, credentialsServiceURL)
+	}
+	assertClaimStamped(t, r)
+}
+
+// TestUpdateOnAFreshWorkdirWithNoClaimRecordStopsOverRunsInFlight: the block
+// cannot be composed while a run from before the claim may be in flight, and
+// leaving it out would destroy the service, so the run stops before any apply.
+func TestUpdateOnAFreshWorkdirWithNoClaimRecordStopsOverRunsInFlight(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+	credentialsOutputs(t, r)
+	seedNoRepoClaimRecord(t, r)
+	seedRunsInFlight(t, r, map[string]budget.AgentEntry{
+		"20261101-040000-1111": {Repo: "acme/sandbox", Stage: "implement", UpdatedAt: time.Now().UnixMilli()},
+		"20261101-050000-2222": {Repo: "acme/sandbox", Stage: "review", UpdatedAt: time.Now().UnixMilli()},
+	})
+	assertFreshWorkdirStops(t, r, "cannot update the credentials service: 2 runs in flight and no claim-signing deploy recorded: update once they end; nothing was changed")
+}
+
+// TestUpdateOnAFreshWorkdirWithNoClaimRecordStopsOnAnUnreadableCount: a count
+// that could not be read is not zero (unknown is not older), so the run stops
+// naming the failed read.
+func TestUpdateOnAFreshWorkdirWithNoClaimRecordStopsOnAnUnreadableCount(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+	credentialsOutputs(t, r)
+	seedNoRepoClaimRecord(t, r)
+	blockRunsBucketReads(t)
+	assertFreshWorkdirStops(t, r, "cannot update the credentials service: the runs in flight could not be read: the runs bucket could not be opened")
+}
+
+// TestUpdateOnAFreshWorkdirStopsWhenTheRecordedServiceCannotBeComposed is (a):
+// every refusal of the deploy path on a machine whose config records the
+// service stops the run, with or without a claim time — here a resolve that
+// failed for a reason other than cosign, which used to be "not deployed".
+func TestUpdateOnAFreshWorkdirStopsWhenTheRecordedServiceCannotBeComposed(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+	credentialsOutputs(t, r)
+	seedNoRepoClaimRecord(t, r)
+	r.resolveErr = errors.New("the registry refused the read")
+	assertFreshWorkdirStops(t, r, "cannot update the credentials service: the credentials service's image: the registry refused the read; nothing was changed")
+}
+
+// recordServicesAtThisRelease makes a rig whose config records the credentials
+// service over a workdir with no block one that can converge: the run composes
+// both blocks from the config at this release, with the addresses the outputs
+// report. Call it before registerInstallation copies the config.
+func recordServicesAtThisRelease(t *testing.T, r *imagesRig) {
+	t.Helper()
+	publishCredentialsImage(t, r, r.version)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+		lc.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
+	})
+	credentialsOutputs(t, r)
+}
+
+func assertFreshWorkdirStops(t *testing.T, r *imagesRig, want string) {
+	t.Helper()
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err == nil {
+		t.Fatalf("the update went on with no block for a recorded service:\n%s", s)
+	}
+	got := ErrorText(err)
+	if !strings.Contains(got, want) {
+		t.Errorf("the refusal is %q, want %q\n%s", got, want, s)
+	}
+	if n := len([]rune(strings.SplitN(got, "\n", 2)[0])); n > 140 {
+		t.Errorf("the refusal is %d characters, want 140 at most: %q", n, got)
+	}
+	if n := len(r.ran(t, "apply")); n != 0 {
+		t.Errorf("terraform applied %d time(s) before the refusal:\n%s", n, s)
+	}
+}
+
+func assertClaimStamped(t *testing.T, r *imagesRig) {
+	t.Helper()
+	rec := localConfigOf(t, r).CredentialsService.RepoClaimDeployedAt
+	if _, err := time.Parse(time.RFC3339, rec); err != nil {
+		t.Errorf("credentials_service.repo_claim_deployed_at = %q, want the time of this move: %v", rec, err)
 	}
 }
 

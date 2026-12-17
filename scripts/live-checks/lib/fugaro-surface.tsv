@@ -67,6 +67,7 @@ cmd	craft
 cmd	craft ls
 cmd	creds
 cmd	creds ls
+cmd	creds rm
 cmd	creds set
 cmd	diagnose
 cmd	doctor
@@ -598,6 +599,11 @@ flag	creds ls	value		--config
 flag	creds ls	value		--gcp-project
 flag	creds ls	value		--project
 flag	creds ls	value		--region
+flag	creds rm	bool	-h	--help
+flag	creds rm	value		--config
+flag	creds rm	value		--gcp-project
+flag	creds rm	value		--project
+flag	creds rm	value		--region
 flag	creds set	bool		--generate
 flag	creds set	bool		--json
 flag	creds set	bool	-h	--help

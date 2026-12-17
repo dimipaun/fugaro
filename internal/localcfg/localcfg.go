@@ -1552,7 +1552,8 @@ type CredentialsService struct {
 	// forward would hold the table back for as long as the installation is
 	// updated. An absent value is "no such deploy is recorded here" — the state
 	// of a machine that has not run an update of this release or a later one,
-	// and one the release above refuses rather than guesses at (U6) — and it is
+	// in which the gate counts every run in flight rather than guess at their
+	// dates (U6) — and it is
 	// never published: it is a fact of the machine that deployed, not of the
 	// installation's service, whose age every other machine's own record dates
 	// from its own first update.
