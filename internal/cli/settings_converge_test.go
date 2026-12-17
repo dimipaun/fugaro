@@ -108,6 +108,11 @@ func settingsConvergeFixture(t *testing.T) *settingsConvergeRig {
 	}
 	f := newProjectFixture(t, "")
 	blockBudgetConfig(t, f)
+	// The project layer lives only in the default-named runs bucket
+	// (projectLayerBucketNote), so the layer half needs that name.
+	setConfig(t, f, func(s string) string {
+		return strings.Replace(s, "runs_bucket: unused-bucket", "runs_bucket: fugaro-runs-proj-1234", 1)
+	})
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatalf("the fixture publishes no node: %v", err)
 	}
