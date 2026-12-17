@@ -802,6 +802,7 @@ var pendingSites = map[string]string{
 	// confirmations back rather than standing in for one — so what is read here
 	// is the project's name and nothing that could be defaulted.
 	"project_enroll_converge.go:runProjectReposEnroll": "T15 (the non-money Typed steps, whose fence replaces this confirmation)",
+	"project_enroll_bulk.go:runProjectReposEnrollBulk": "T15 (the non-money Typed steps, whose fence replaces this confirmation)",
 }
 
 // forms is the shapes found at one site, in a stable order, for a failure's

@@ -1612,7 +1612,7 @@ var localRows = []Row{
 	// execute.
 	locLocal("clone_urls", "none: a run clones from its provider's own URL for its repository (https://github.com/owner/name.git)", "project clone-url", docCloneURLs),
 	// The bulk-enrolment exclude list (docs/gcp-setup.md): a person types the list, and `fugaro project repos add` records the UUID of each project-form entry beside it.
-	locLocal("exclude_repos", "none: a bulk repos add leaves no repository out", "config", docSetup),
+	locLocal("exclude_repos", "none: a bulk repos add leaves no repository out", "setup", docSetup),
 	locLocal("exclude_project_uuids", "none: a project-form entry matches by its key until a bulk repos add records the project's UUID", "project", docSetup),
 
 	// The binaries block is the owner's grant of the paths a run may add a
