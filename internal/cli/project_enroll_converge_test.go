@@ -1092,3 +1092,14 @@ func TestReposAddAgentNeedingTheAnchorIsRefusedBeforeAnyWrite(t *testing.T) {
 		t.Error("the refused run wrote the anchor")
 	}
 }
+
+// TestDocsCheck670ExpectsTheEnrolmentNote: Check 670 reads `add`'s output for
+// the note line, so a reworded note would fail the owner's live check alone.
+func TestDocsCheck670ExpectsTheEnrolmentNote(t *testing.T) {
+	want := `"` + reposEnrolmentNote(false) + `"`
+	for _, p := range []string{"scripts/live-checks/check670.sh", "scripts/live-checks/check670_test.sh"} {
+		if !strings.Contains(readRepoFile(t, p), want) {
+			t.Errorf("%s does not expect %s", p, want)
+		}
+	}
+}

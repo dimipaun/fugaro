@@ -80,8 +80,7 @@ type projectReposOptions struct {
 	cloud cloudOptions
 	// yes is the field the no-prompt policy's T11 left behind when it removed
 	// the flag: `rm` still passes it to confirmRemoval, and no constructor
-	// registers it any more. `add`'s confirmation is its own and nothing on
-	// the command line answers it (D2403).
+	// registers it any more. `add` asks nothing (D4384).
 	yes bool
 	// allowListOnly is `add`'s way back to what it did before the whole
 	// enrolment converged: one entry in the published allow-list and nothing
@@ -189,8 +188,8 @@ func newProjectReposAddCmd() *cobra.Command {
 			"Several names, or a pattern such as bitbucket/<ws>/* or github/<owner>/*,\n" +
 			"enrol in one batch: a pattern is listed through the credentials service,\n" +
 			"exclude_repos drops what it lists before anything is read, and each\n" +
-			"repository is read from its remote. One plan, one confirmation, one write\n" +
-			"and one publish cover the batch, and the allow-list is never widened: a\n" +
+			"repository is read from its remote. One plan, one write and one\n" +
+			"publish cover the batch, and the allow-list is never widened: a\n" +
 			"repository it does not admit is skipped. Each one read gets a line:\n" +
 			"enrolled, already enrolled, skipped with its fix, or unread. A batch is\n" +
 			"refused in a coding agent's session.",

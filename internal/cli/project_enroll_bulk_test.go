@@ -127,7 +127,7 @@ func (w *bulkWorld) openedOf(name string) int {
 
 func (w *bulkWorld) bulk(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
-	return executeOwnerStdin(t, "aurora\n", append([]string{"project", "repos", "add"}, args...)...)
+	return executeStdinReader(t, enrolNoStdin{t}, append([]string{"project", "repos", "add"}, args...)...)
 }
 
 func (w *bulkWorld) allowRepos(t *testing.T) []string {
@@ -161,8 +161,8 @@ func TestReposAddBulkEnrolsEveryAdmittedRepositoryOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repos add %v: %v\n%s\n%s", names, err, out, errOut)
 	}
-	if n := strings.Count(out, "⚠ CONFIRM"); n != 1 {
-		t.Errorf("%d confirmations, want one for the batch:\n%s", n, out)
+	if n := strings.Count(out, enrolNoteLine); n != 1 {
+		t.Errorf("%d note lines, want one for the batch:\n%s", n, out)
 	}
 	local := readFileString(t, w.cfg)
 	for _, n := range names {
@@ -174,6 +174,32 @@ func TestReposAddBulkEnrolsEveryAdmittedRepositoryOnce(t *testing.T) {
 		}
 		if !strings.Contains(out, n+": done: enrolled") {
 			t.Errorf("no done line for %s:\n%s", n, out)
+		}
+	}
+}
+
+// TestReposAddBulkAsksNothing is issue 5810 for the batch: at the owner's
+// terminal it prints its plan and runs it, reading nothing from stdin.
+func TestReposAddBulkAsksNothing(t *testing.T) {
+	names := []string{"github/owner/repo-b", "github/owner/repo-c"}
+	for _, noApply := range []bool{false, true} {
+		w := newBulkWorld(t, names...)
+		args := names
+		if noApply {
+			args = append([]string{"--no-apply"}, names...)
+		}
+		out, errOut, err := w.bulk(t, args...)
+		if err != nil {
+			t.Fatalf("repos add %v: %v\n%s\n%s", args, err, out, errOut)
+		}
+		if strings.Contains(out, "to confirm") {
+			t.Errorf("the batch asked for the project's name:\n%s", out)
+		}
+		if !strings.Contains(out, bulkEnrolmentNote(noApply)) {
+			t.Errorf("no note line before the writes:\n%s", out)
+		}
+		if local := readFileString(t, w.cfg); !strings.Contains(local, "owner/repo-c:") {
+			t.Errorf("the batch wrote no entry:\n%s", local)
 		}
 	}
 }
@@ -531,9 +557,8 @@ func TestReposAddBulkBitbucketEndToEnd(t *testing.T) {
 // characters with realistic long names, as a person reads it.
 func TestReposAddBulkMessagesFitALine(t *testing.T) {
 	const (
-		project = "acme-platform-prod"
-		ws      = "acme-engineering-platform"
-		entry   = "bitbucket/" + ws + "/@ARCHIVE/*"
+		ws    = "acme-engineering-platform"
+		entry = "bitbucket/" + ws + "/@ARCHIVE/*"
 	)
 	// A 25-character workspace and a 76-character repository name.
 	repo := "bitbucket/" + ws + "/payments-reconciliation-service-" + strings.Repeat("x", 76-len("bitbucket/")-len(ws)-1-len("payments-reconciliation-service-"))
@@ -543,19 +568,19 @@ func TestReposAddBulkMessagesFitALine(t *testing.T) {
 	entries := []string{entry, "bitbucket/" + ws + "/@LEGACY/*", "bitbucket/" + ws + "/old-*", "bitbucket/" + ws + "/@SANDBOX/*"}
 	line := func(detail string) string { return bulkLineText(bulkRepoLine(repo, initflow.RepoSkipped, detail)) }
 	for name, msg := range map[string]string{
-		"confirm":          "⚠ CONFIRM (project " + project + "): " + bulkConfirmWhat(12, false),
-		"confirm no-apply": "⚠ CONFIRM (project " + project + "): " + bulkConfirmWhat(12, true),
-		"unresolved":       bulkUnresolvedMsg(entry),
-		"not admitted":     line(bulkNotAdmittedDetail),
-		"own root":         line(bulkOwnRootDetail),
-		"image":            line(bulkImageDetail("integration-tests")),
-		"unread":           bulkLineText(bulkRepoLine(repo, initflow.RepoUnread, strings.Repeat("the provider answered 502 Bad Gateway ", 5))),
-		"skipped cause":    line(strings.Repeat("workflow integration-tests: unknown catalog entry ", 4)),
-		"no app id":        line(bulkNoAppIDDetail),
-		"not built":        line(bulkUnbuiltDetail("payments-builder")),
-		"no fugaro.yaml":   line("no fugaro.yaml on the base branch: commit one"),
-		"excluded":         bulkEntriesNote("excluded 40 listed repositories: ", entries),
-		"matched nothing":  bulkEntriesNote("exclude_repos entries that matched nothing: ", entries),
+		"note":            bulkEnrolmentNote(false),
+		"note no-apply":   bulkEnrolmentNote(true),
+		"unresolved":      bulkUnresolvedMsg(entry),
+		"not admitted":    line(bulkNotAdmittedDetail),
+		"own root":        line(bulkOwnRootDetail),
+		"image":           line(bulkImageDetail("integration-tests")),
+		"unread":          bulkLineText(bulkRepoLine(repo, initflow.RepoUnread, strings.Repeat("the provider answered 502 Bad Gateway ", 5))),
+		"skipped cause":   line(strings.Repeat("workflow integration-tests: unknown catalog entry ", 4)),
+		"no app id":       line(bulkNoAppIDDetail),
+		"not built":       line(bulkUnbuiltDetail("payments-builder")),
+		"no fugaro.yaml":  line("no fugaro.yaml on the base branch: commit one"),
+		"excluded":        bulkEntriesNote("excluded 40 listed repositories: ", entries),
+		"matched nothing": bulkEntriesNote("exclude_repos entries that matched nothing: ", entries),
 	} {
 		if n := len([]rune(msg)); n > 140 {
 			t.Errorf("%s: %d characters: %s", name, n, msg)
