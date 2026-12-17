@@ -12,48 +12,11 @@ import (
 // version this code does not understand is a node it must not use (fail
 // closed, §5(3)).
 //
-// Version 2 (plan task 3.3) is the first whose runner enforces a profile's
-// allow_repos and binds a run of a project job to the profile it serves. A
-// version-1 runner decodes the profiles block and ignores it, so a launcher
-// that pointed a run of a profile's job (FUGARO_REMOTE, FUGARO_RUN) at another
-// repository of the project's allow_repos would run it with that profile's
-// secrets: project jobs run the installation's base image, which can lag the
-// CLI that published the policy. The bump makes that runner refuse the node
-// (RunnerSkew) instead of running past a gate it does not know. The shape is
-// version 1's; only what a runner must enforce changed.
-//
-// Version 3 (project-named-oauth-tokens, plan task 1) is the node that names
-// Claude accounts: profiles.<p>.claude_accounts (the accounts a profile
-// serves, one job per (profile, provider, account)) and the accounts block it
-// is gated by (accounts.<name>.allow_repos, the repositories that account's
-// token may be used by). What a version-3 runner enforces and a version-2 one
-// does not is that second list, and the pair of rules that hold a profile to
-// it: the profile writes exact allow_repos, every account it lists covers
-// every repository on that list, and no Anthropic API key is mounted beside
-// them. Such a node carries two keys a version-2 reader does not know, and
-// they are worth telling apart because only one of them is tolerated: the
-// accounts block is a top-level key, which it would merely list in
-// UnknownKeys and decode past (P8), and claude_accounts is a member INSIDE a
-// profile entry, which its Profile carrier does not have and which its own
-// profile decode refuses — entries are decoded with DisallowUnknownFields, the
-// rule the decoder states for a new profile field ("a newer profile field
-// bumps Version, which is what refuses a node this binary cannot read"), and
-// the rule the design's schema section cites for this bump. So a node whose
-// profile names accounts is unreadable to a version-2 reader whether or not
-// its version field said 3: the field is what makes it unreadable, and the
-// bump is what makes that refusal the documented one. The version check
-// answers first, with a VersionError and therefore with the remedy that fits
-// the direction (RunnerSkew on the job side, CLISkew on the operator's),
-// instead of an unknown-field decode error that names a field and no move. It
-// also states in the node which enforcement a reader must have, which is what
-// a version is for. The rules themselves ship in the
-// same release as this constant, and they have two doors: what admits an OAuth
-// launch onto such a job, or refuses it before the claim and before the token,
-// is internal/cli's projectJobAccountFor, and the runner re-decides it from
-// the policy it read itself, in
-// internal/runner's own checkProjectJobAccount, before any stage, lease or
-// budget spend. The shape is version 2's; only what a runner must enforce
-// changed.
+// Version 2 was the node whose runner enforced a profile's allow_repos and
+// bound a run of a project job to its profile. Version 3 named Claude accounts
+// (profiles.<p>.claude_accounts and the accounts block's allow_repos). Both
+// profile keys are retired (config.RetiredJobProfileKeys) and nothing reads
+// them now; the numbers stay so a node at 2 or 3 still migrates forward.
 //
 // Version 4 (bitbucket-workspace-token, plan task T2.1 as amended by
 // docs/secrets-brokering D493) is the node that carries the project's Bitbucket
