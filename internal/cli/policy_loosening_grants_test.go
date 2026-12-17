@@ -12,14 +12,14 @@ import (
 )
 
 // policy_loosening_grants_test.go is the gate's half of N4: which members are
-// the grants a publish hands a run (D2617), and the one widening that keeps its
-// typed name beside them (D1542, D1552, reconciliation.md F24).
+// the grants a publish hands a run (D2617), and the widenings beside them that
+// wait for a terminal (D1542, D1552, reconciliation.md F24).
 //
 // The members are read one by one, because the gate's decision is this
 // comparison and nothing else: `loosening()` is what makes the step one no plan
 // gate judges (gateStep's ConvergeUnjudged), what refuses a coding agent's
-// session, and what the door asks a typed name for — unless the grants are the
-// whole of it, which is the case a grant is published without one.
+// session, and what a run with no terminal leaves for the owner — unless the
+// grants are the whole of it, which is the case a grant is published anyway.
 
 // TestGrantMembersAreLoosening: every member of the cascade and every grade's
 // access is a grant of the gate's own list, so a publish that adds one or
@@ -99,16 +99,15 @@ func TestGrantMembersAreLoosening(t *testing.T) {
 	}
 }
 
-// TestFollowupWideningKeepsItsTypedName: a widened follow-up trust is a
-// loosening and not a grant, so neither waiver covers it — not grantOnly's,
-// which is every door's, and not accountChoiceOnly's, which is the door the
-// owner typed at their own terminal. Both doors therefore reach
-// confirmTypedStrict with the widening (init_policy_migrate.go), which asks the
-// project's name at a terminal and refuses a run with none.
+// TestFollowupWideningIsNotWaived: a widened follow-up trust is a loosening
+// and not a grant, so neither waiver covers it — not grantOnly's, which is
+// every door's, and not accountChoiceOnly's, which is the door the owner typed
+// at their own terminal. A run with no terminal therefore leaves it for the
+// owner (init_policy_migrate.go).
 //
 // The last case is the control the other three are read against: a craft grant
 // alone is still waived, so a guard that stopped waiving anything fails here.
-func TestFollowupWideningKeepsItsTypedName(t *testing.T) {
+func TestFollowupWideningIsNotWaived(t *testing.T) {
 	budget := projectpolicy.Budget{Mode: policy.ModeEnforce, PerRunUSD: 5}
 	none := &projectpolicy.Policy{Budget: budget}
 	trust := func(f config.Followup) *projectpolicy.Policy {
@@ -157,17 +156,15 @@ func TestFollowupWideningKeepsItsTypedName(t *testing.T) {
 	}
 }
 
-// TestCeilingRaisedWithAGrantKeepsItsTypedName: the waiver a grant gets is the
-// grant and nothing else (D1542, D1552, F24). A publish that raises the
-// project's ceiling in the same breath keeps the typed name D846 reserves for
-// it, and --yes does not stand in: the widening the name guards is a cap every
-// run of the project is admitted by, and the grant beside it is what would
-// otherwise let the pair through on the grant's own exemption.
+// TestCeilingRaisedWithAGrantIsNotWaived: the waiver a grant gets is the grant
+// and nothing else (D1542, D1552, F24). A publish that raises the project's
+// ceiling in the same breath waits for a terminal, grant included, and --yes
+// does not stand in.
 //
-// The grant alone is TestUpdatePublishesAnOwnedLocalPoolAskingNothing's case,
-// and the two together are what pins the condition: widen the waiver to cover a
-// ceiling and this test fails, because the node moves.
-func TestCeilingRaisedWithAGrantKeepsItsTypedName(t *testing.T) {
+// The grant alone is TestUpdatePolicyGrantStaysWaived's case, and the two
+// together pin the condition: widen the waiver to cover a ceiling and this test
+// fails, because the node moves.
+func TestCeilingRaisedWithAGrantIsNotWaived(t *testing.T) {
 	f := looserPublishFixture(t)
 	setConfig(t, f, func(s string) string {
 		return s + "pools:\n  - { name: acme-pool, members: [vertex], owner: owner@example.com }\n"
@@ -176,29 +173,51 @@ func TestCeilingRaisedWithAGrantKeepsItsTypedName(t *testing.T) {
 	h := newMigrationRig(t, f, &initOptions{})
 
 	out, err := h.apply(t, true)
-	if err == nil {
-		t.Fatalf("a publish that raised the ceiling with a grant went through on --yes alone:\n%s", out)
+	if err != nil {
+		t.Fatalf("a widening with no terminal stopped the run: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "CONFIRM") {
-		t.Errorf("the refusal is not the typed confirmation:\n%s", out)
+	if !strings.Contains(out, "a widening needs a terminal") {
+		t.Errorf("the widening was not left for the owner:\n%s", out)
 	}
 	if got := nodeCeiling(t, f); got != 5 {
-		t.Errorf("the node's ceiling is %v, want the 5 it carried: the refusal wrote it anyway", got)
+		t.Errorf("the node's ceiling is %v, want the 5 it carried", got)
 	}
 	if got := publishedPolicy(t, f).CraftPools; len(got) != 0 {
-		t.Errorf("craft_pools = %+v, want the grant unpublished beside the refused ceiling", got)
+		t.Errorf("craft_pools = %+v, want the grant unpublished beside the ceiling", got)
 	}
 
-	// And the name the door asks for is the whole of it: typed, the same
-	// publish writes both the ceiling and the grant.
-	typedOut, err := typedRig(t, f).apply(t, false)
+	// At a terminal the same publish writes both, with nothing typed.
+	typed(t)
+	termOut, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
 	if err != nil {
-		t.Fatalf("the typed confirmation was not accepted: %v\n%s", err, typedOut)
+		t.Fatalf("the publish at a terminal was refused: %v\n%s", err, termOut)
+	}
+	if strings.Contains(termOut, "CONFIRM") {
+		t.Errorf("the publish at a terminal asked for a typed name:\n%s", termOut)
 	}
 	if got := nodeCeiling(t, f); got != 7 {
-		t.Errorf("the node's ceiling is %v after the typed confirmation, want the file's 7", got)
+		t.Errorf("the node's ceiling is %v at a terminal, want the file's 7", got)
 	}
 	if got := publishedPolicy(t, f).CraftPools; len(got) != 1 || got[0].Name != "acme-pool" {
 		t.Errorf("craft_pools = %+v, want the grant the same publish carries", got)
+	}
+}
+
+// TestUpdatePolicyGrantStaysWaived: a grant is published with no terminal, as
+// the owner's own update publishes it; only a widening beside it waits.
+func TestUpdatePolicyGrantStaysWaived(t *testing.T) {
+	noTerminal(t)
+	f := newProjectFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+	rewriteProjectConfig(t, f, "pools:\n  - { name: acme-pool, members: [vertex], owner: owner@example.com }\n")
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true)
+	if err != nil {
+		t.Fatalf("a grant with no terminal was refused: %v\n%s", err, out)
+	}
+	if got := publishedPolicy(t, f).CraftPools; len(got) != 1 || got[0].Name != "acme-pool" {
+		t.Errorf("craft_pools = %+v, want the grant published", got)
+	}
+	if strings.Contains(out, "a widening needs a terminal") {
+		t.Errorf("a grant alone was left for the owner's update:\n%s", out)
 	}
 }

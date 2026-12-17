@@ -149,16 +149,22 @@ func TestPolicyMovedMidRunIsOwed(t *testing.T) {
 }
 
 func TestRefusedPulledRaiseLeavesOnlyPolicyOwed(t *testing.T) {
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
 	h, f := pinnedMigrationRig(t, staleBudgetNodeAt(3))
 	out, err := h.apply(t, true)
 	if err != nil {
-		t.Fatalf("a refused pulled raise failed the update: %v\n%s", err, out)
+		t.Fatalf("a pulled raise with no terminal failed the update: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, policyRaiseLine) || len(policyRaiseLine) > 140 {
+	if !strings.Contains(out, "a widening needs a terminal; run fugaro update at a terminal") {
 		t.Errorf("the owed step is not named in one line:\n%s", out)
 	}
 	if got := nodeCeiling(t, f); got != 3 {
-		t.Errorf("the refused raise was written: ceiling %v", got)
+		t.Errorf("the raise was written with no terminal: ceiling %v", got)
+	}
+	if got := nodeVersionOn(t, f.db); got != projectpolicy.Version {
+		t.Errorf("the node is at version %d, want the migration written: %d", got, projectpolicy.Version)
 	}
 	h2 := newMigrationRig(t, f, &initOptions{})
 	if st, err := h2.s.Check(context.Background()); err != nil || st.State != initflow.Todo {
@@ -170,12 +176,12 @@ func TestPulledCeilingRaiseMeetsTheLooseningCheck(t *testing.T) {
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNodeAt(3))
 	h := newMigrationRig(t, f, &initOptions{})
-	h.s.e.r.pin = nil // no pulled document: the typed confirmation still refuses --yes
-	if _, err := h.apply(t, true); err == nil {
-		t.Error("a ceiling raise was written without the typed confirmation")
+	h.s.e.r.pin = nil // no pulled document: the loosening check alone keeps the raise off the node
+	if out, err := h.apply(t, true); err != nil {
+		t.Fatalf("a ceiling raise with no terminal failed the update: %v\n%s", err, out)
 	}
 	if got := nodeCeiling(t, f); got != 3 {
-		t.Errorf("the raise was written: ceiling %v", got)
+		t.Errorf("the raise was written with no terminal: ceiling %v", got)
 	}
 }
 

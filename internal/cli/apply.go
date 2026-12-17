@@ -606,8 +606,16 @@ func (o applyOptions) answered(st initflow.StageResult) bool {
 // checkout of the repository the change was made for — the step did not run and
 // stays owed, with the sentence that says where to run it, whichever door asked
 // for it. Every other step's skip is the run's own rule's to read.
+//
+// The policy step is the other: a warned policy outcome left the local edit
+// unpublished (a caller the roles refuse, no terminal for a widening, or a node
+// that moved), so the step stays owed even where the migration was written
+// (D1575).
 func applyStepAnswered(step string, st initflow.StageResult, o applyOptions) bool {
 	if step == initflow.Repository && st.State == initflow.Skipped {
+		return false
+	}
+	if step == initflow.Policy && st.Warned {
 		return false
 	}
 	return o.answered(st)

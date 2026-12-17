@@ -200,10 +200,9 @@ func repointedAliasFixture(t *testing.T) *projectFixture {
 
 // TestRepointIsAPublishWidening: a repoint moves which account the project's
 // runs go out on — the review credential, chosen for every run of the project
-// and mounted into the job from this machine's file — so it is the widening the
-// typed name guards (F10, D846). --yes alone is refused and the refusal names
-// each member and both accounts, the node keeps the account it published, and
-// the project's own name at a terminal is what confirms it.
+// and mounted into the job from this machine's file — so it is a widening (F10,
+// D846). With no terminal --yes alone leaves it for the owner and the node keeps
+// the account it published; at a terminal it is written with nothing typed.
 func TestRepointIsAPublishWidening(t *testing.T) {
 	old := selfCommand
 	selfCommand = func() string { return "fugaro" }
@@ -215,25 +214,25 @@ func TestRepointIsAPublishWidening(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := h.apply(t, true)
-	if err == nil {
-		t.Fatalf("--yes alone repointed the project's runs onto another account:\n%s", out)
+	if err != nil {
+		t.Fatalf("a repoint with no terminal stopped the run: %v\n%s", err, out)
 	}
-	for _, want := range []string{
-		"default_claude_account team-b -> team-c",
-		"claude_account_stages.review team-b -> team-c",
-		"fugaro update",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
+	if !strings.Contains(out, "a widening needs a terminal; run fugaro update") {
+		t.Errorf("the repoint was not left for the owner's own update:\n%s", out)
 	}
 	if p := publishedPolicy(t, f); p.DefaultClaudeAccount != "team-b" || p.ClaudeAccountStages["review"] != "team-b" {
-		t.Errorf("the refused publish wrote the repointed accounts anyway: %q / %v", p.DefaultClaudeAccount, p.ClaudeAccountStages)
+		t.Errorf("--yes alone wrote the repointed accounts: %q / %v", p.DefaultClaudeAccount, p.ClaudeAccountStages)
 	}
 
-	h = typedRig(t, f)
-	if out, err := h.apply(t, false); err != nil {
-		t.Fatalf("the project's name typed at a terminal did not confirm the repoint: %v\n%s", err, out)
+	typed(t)
+	out, err = newMigrationRig(t, f, &initOptions{}).apply(t, false)
+	if err != nil {
+		t.Fatalf("the repoint at a terminal was refused: %v\n%s", err, out)
+	}
+	for _, want := range []string{"default_claude_account team-b -> team-c", "claude_account_stages.review team-b -> team-c"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the line does not say %q:\n%s", want, out)
+		}
 	}
 	p := publishedPolicy(t, f)
 	if p.DefaultClaudeAccount != "team-c" || p.ClaudeAccountStages["review"] != "team-c" {
