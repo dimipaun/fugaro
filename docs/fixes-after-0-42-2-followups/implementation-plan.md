@@ -44,8 +44,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: light.
 
 #### S2: the run row's three dead fields go, on both sides of the contract
-- Acceptance: `watch.JobRef` is `Job` alone. `JSONRun`, `JSONFinished` and `RunRow` lose `Profile`, `Provider` and `Account`, and `MergeFacts` copies the job only. The JSON a fixed view produces is byte-identical before and after. `RUN_KEYS`/`FINISHED_KEYS` and the schema test's full-row fixture drop the three. The redaction classes in `schema.ts` stay, and a test feeds an older CLI's row carrying `account` and finds it redacted. `json-contract.md` loses the three rows and names the removal as an exception in its compatibility section (no byte on the wire changed). `live-watch-fields.md` follows. `TestDocsDesktopConsoleContractStatesTheAccountAxis` is retired with the row it pins; `scrub-vocabulary.test.ts` stops expecting the three keys on rows built from `RUN_KEYS`/`FINISHED_KEYS` and keeps them as older-CLI keys. `console/tools/scrub-fixture/scrub.ts` keeps its three rules, unedited, so an older CLI's document still scrubs. One atomic change: tests on each side read the other side's files (F5a), so it is twelve files and is not split.
-- Files: `internal/watch/facts.go`, `internal/watch/json.go`, `internal/watch/build.go`, `internal/watch/tui_test.go`, `internal/cli/watch_test.go`, `internal/cli/docs_release_notes_test.go`, `internal/cli/docs_desktop_console_test.go`, `console/src/shared/schema.ts`, `console/test/unit/schema.test.ts`, `console/test/unit/scrub-vocabulary.test.ts`, `console/docs/json-contract.md`, `docs/console-improvements/live-watch-fields.md`.
+- Acceptance: `watch.JobRef` is `Job` alone. `JSONRun`, `JSONFinished` and `RunRow` lose `Profile`, `Provider` and `Account`, and `MergeFacts` copies the job only. The JSON a fixed view produces is byte-identical before and after. `RUN_KEYS`/`FINISHED_KEYS` and the schema test's full-row fixture drop the three. The redaction classes in `schema.ts` stay, and a test feeds an older CLI's row carrying `account` and finds it redacted. `json-contract.md` loses the three rows and names the removal as an exception in its compatibility section (no byte on the wire changed). `live-watch-fields.md` follows. `TestDocsDesktopConsoleContractStatesTheAccountAxis` is retired with the row it pins; `scrub-vocabulary.test.ts` stops expecting the three keys on rows built from `RUN_KEYS`/`FINISHED_KEYS` and keeps them as older-CLI keys. `console/tools/scrub-fixture/scrub.ts` keeps its three rules, unedited, so an older CLI's document still scrubs. One atomic change: tests on each side read the other side's files (F5a), so it is thirteen files and is not split.
+- Files: `internal/watch/facts.go`, `internal/watch/json.go`, `internal/watch/build.go`, `internal/watch/tui_test.go`, `internal/cli/watch_test.go`, `internal/cli/docs_release_notes_test.go`, `internal/cli/docs_desktop_console_test.go`, `internal/cli/watch_queued_scan_test.go`, `console/src/shared/schema.ts`, `console/test/unit/schema.test.ts`, `console/test/unit/scrub-vocabulary.test.ts`, `console/docs/json-contract.md`, `docs/console-improvements/live-watch-fields.md`.
 - Interfaces: `RunFacts.JobRef` keeps its name; `projectJobIndex.ref` (`project_job.go`) compiles unchanged and is not edited.
 - Tests: `TestWatchJSONRunRowHasNoProfileProviderAccount` (new), the schema test's `older CLI account is still redacted` (new), existing `TestWatch*`, `internal/watch`, `schema.test.ts`, `live-watch-fields.test.ts`, the release-notes and desktop-console Docs pins.
 - Command: `go test ./internal/watch/ -count=1 && go test ./internal/cli/ -run 'TestWatch|Docs' -count=1 && go test ./ee/coordinator/cli/ -count=1 && cd console && npm run typecheck && npm run test:unit -- --maxWorkers=2 schema live-watch-fields scrub-vocabulary`
@@ -57,8 +57,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice K: live checks (#5817, and #5826's Check 670)
 
 #### K1: Check 181 is retired
-- Acceptance: `scripts/live-checks/check181.sh` and `check181_test.sh` are deleted, with their pair in `scripts/live_checks_test.go`. `docs/ci-affected-tests/read-map.json` is regenerated (`go run ./scripts/ci-readmap`), not hand-edited. Check 181's row and section in `docs/gcp-live-checklist.md` say **RETIRED**, in one line: the profile keys and the two publish-side checks it measured are gone, and a Bitbucket shared-job check is future work. `docs_checks_180_181_test.go` keeps Check 180's pins and pins the retired line.
-- Files: `scripts/live-checks/check181.sh` (deleted), `scripts/live-checks/check181_test.sh` (deleted), `scripts/live_checks_test.go`, `docs/ci-affected-tests/read-map.json` (generated), `docs/gcp-live-checklist.md`, `internal/cli/docs_checks_180_181_test.go`.
+- Acceptance: `scripts/live-checks/check181.sh` and `check181_test.sh` are deleted, with their pair in `scripts/live_checks_test.go`. `docs/ci-affected-tests/read-map.json` is regenerated (`go run ./scripts/ci-readmap`), not hand-edited. Check 181's row and section in `docs/gcp-live-checklist.md` say **RETIRED**, in one line: the profile keys and the two publish-side checks it measured are gone, and a Bitbucket shared-job check is future work. `docs_checks_180_181_test.go` keeps Check 180's pins and pins the retired line. Check 52's amended note and the numbering note stop pointing at Check 181 as live.
+- Files: `scripts/live-checks/check181.sh` (deleted), `scripts/live-checks/check181_test.sh` (deleted), `scripts/live_checks_test.go`, `docs/ci-affected-tests/read-map.json` (generated), `docs/gcp-live-checklist.md`, `internal/cli/docs_checks_180_181_test.go`, `internal/cli/docs_project_centric_test.go` (Check 52's pin).
 - Tests: `TestDocsCheck181IsRetired` (new), existing Check 180 pins, the read-map test.
 - Command: `go test ./scripts/ ./internal/ciselect/ -count=1 && go test ./internal/cli/ -run 'Docs' -count=1`
 - Red step: `TestDocsCheck181IsRetired` fails today: the checklist says NOT RUN.
@@ -67,7 +67,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: light.
 
 #### K2: Check 670 reads the refusal, not a typed name
-- Acceptance: Check 670's step for a removal during a live run expects the refusal (D4403: the run IDs, nothing written), then a removal after the run ends that proceeds with no prompt. Its dry driver and its checklist section say the same. It stays NOT RUN.
+- Acceptance: Check 670's step for a removal during a live run expects the refusal (D4403: the run IDs, nothing written), then a removal after the run ends that proceeds with no prompt. Its dry driver, its checklist row and its section say the same. It stays NOT RUN.
 - Files: `scripts/live-checks/check670.sh`, `scripts/live-checks/check670_test.sh`, `docs/gcp-live-checklist.md`.
 - Tests: `check670_test.sh` through `scripts/live_checks_test.go`; the checklist Docs pins.
 - Command: `go test ./scripts/ -count=1 && go test ./internal/cli/ -run Docs -count=1`
@@ -79,13 +79,13 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice P: `policy-stage-gate` (#5825)
 
 #### P1: the policy stage asks the access gate, and a refused caller gets only the migration
-- Acceptance: before any node write, the publish and the reseed alike, `policyMigrationConfirm` asks `settingsAccessGate` with the running command's name (`update`, `setup` or the `accounts` door). When the gate refuses, the stage writes `Migrate` of the published node plus the two mobile constants, and nothing from the local config: no `pub` and none of the five config-derived members. If a member `withDerivedMembers` would add from the local config is absent from the node (U2), it writes nothing. It prints one warning, with the gate's cause, saying a project admin's `fugaro update` finishes it, and every later stage runs. A project admin's run is unchanged. `settings_access.go`'s header and `docs/roles-scopes/spec.md` name no ungated door.
+- Acceptance: before any node write, the publish and the reseed alike, `policyMigrationConfirm` asks `settingsAccessGate` with the running command's name (`update`, `setup` or the `accounts` door). When the gate refuses, the stage writes `Migrate` of the published node plus the two mobile constants, and nothing from the local config: no `pub` and none of the five config-derived members. If the node needs a derived block it lacks, judged from the node and never from the local config (U2), it writes nothing. It prints one warning, with the gate's cause, saying a project admin's `fugaro update` finishes it, and every later stage runs. A project admin's run is unchanged. `settings_access.go`'s header and `docs/roles-scopes/spec.md` name no ungated door and state the gate's own limit (F37).
 - Files: `internal/cli/init_policy_migrate.go`, `internal/cli/init_policy_access_test.go` (new, `//fugaro:labels`), `internal/cli/settings_access.go` (comment), `docs/roles-scopes/spec.md`.
 - Interfaces: consumes `settingsAccessGate` and the `userCallerLookup` fake `TestAccessSettings*` use. Produces `policyMigration.withoutEdit()` (the `Migrate`-only write), which T3 calls.
-- Tests: `TestUpdatePolicyStageMigratesForACallerTheRolesRefuse` (the mobile constants carried), `TestUpdatePolicyStageRefusedCallerPublishesNothingDerived` (`accounts` and `bitbucket_api_roots` cases), `TestUpdatePolicyStageRefusedCallerWritesNothingWhenABlockIsNeeded` (`bitbucket_token`), `TestUpdatePolicyStageReseedIsGated`, `TestUpdatePolicyStagePublishesForAProjectAdmin`, `TestUpdatePolicyStageSkipLineNamesUpdate`; kept: `TestUpdateLeavesARunInFlightRunning`.
+- Tests: `TestUpdatePolicyStageMigratesForACallerTheRolesRefuse` (the mobile constants carried), `TestUpdatePolicyStageRefusedCallerPublishesNothingDerived` (`accounts` and `bitbucket_api_roots` cases), `TestUpdatePolicyStageRefusedCallerWritesNothingWhenABlockIsNeeded` (`bitbucket_token`, with the caller's local config stripped of its Bitbucket token), `TestUpdatePolicyStageReseedIsGated`, `TestUpdatePolicyStagePublishesForAProjectAdmin`, `TestUpdatePolicyStageSkipLineNamesUpdate`; kept: `TestUpdateLeavesARunInFlightRunning`.
 - Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestUpdatePolicyStage|TestAccessSettings|TestUpdateLeavesARunInFlightRunning|TestUpdatePublish|Docs' -count=1`
 - Red step: the first two tests fail today: the stage publishes the edit for a refused caller.
-- Depends on: none in this plan. **External:** fixes-after-0-42-2 A2 (`settings_access.go`, `docs/roles-scopes/spec.md`) and F2 (`init_policy_migrate.go`) merge first.
+- Depends on: none in this plan. **External:** fixes-after-0-42-2 A2 (`settings_access.go`, `docs/roles-scopes/spec.md`) merges first (F2 merged as #5842).
 - Commit: `update: the policy stage asks the same role as policy publish, and always migrates (#5825)`
 - Reviewer tier: opus with an independent review (a write guard and the HARD RULE). First read U2, F14–F14c.
 
@@ -93,32 +93,31 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### T1: `repos rm` and the allow-list removal ask nothing, and refuse while a run they would stop is live
 - Acceptance: neither reads stdin. Both refuse, writing nothing, while a fresh registry entry (`inFlightRegistry`'s filter) is a run whose own repository or one of whose `ContextRepos` the removal stops admitting. A run's `owner/name` is matched against the remaining entries under each provider the allow-list names. The line names the run short IDs and `fugaro runs ls`. Runs that stay admitted do not refuse, and a stale entry does not. Otherwise both proceed after printing the warning, and no warning says a run in flight keeps the policy. The `rm` help text and the plugin's `repos.md` promise no confirmation and let an agent run `rm`.
-- Files: `internal/cli/project_repos_rm.go`, `internal/cli/project_enroll.go`, `internal/cli/project_repos_rm_test.go`, `internal/cli/project_policy_test.go` (its removal assertions), `plugin/skills/working/reference/repos.md`, `website/content/cli-reference.md` (generated). Six files: the skill moves with the CLI (CLAUDE.md, Plugin).
+- Files: `internal/cli/project_repos_rm.go`, `internal/cli/project_enroll.go`, `internal/cli/project_repos_rm_test.go`, `internal/cli/project_policy_test.go` (its removal assertions), `internal/cli/project_enroll_test.go` (`TestAgentMayEnrol`'s `rm` case), `plugin/skills/working/reference/repos.md`, `website/content/cli-reference.md` (generated). Seven files: the skill moves with the CLI (CLAUDE.md, Plugin), and two tests change one assertion each.
 - Interfaces: consumes `inFlightRegistry`, `admittedBy`.
 - Tests: `TestReposRmRefusesWhileItsRunIsLive` (replaces `TestReposRmIsStrictWhileARunIsGoing`), `TestReposRmRefusesWhileARunReadsItAsContext`, `TestReposRmIgnoresAStaleEntry`, `TestReposRmIgnoresOtherRepositoriesRuns`, `TestReposRmAsksNothingWithNoTerminal`, `TestReposAllowListRemovalRefusesWhileItsRunIsLive`, `TestReposAllowListRemovalAsksNothing`.
-- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestReposRm|TestReposAllowList|TestProjectPolicy|ClosedStdin' -count=1 && go test ./ee/clidoc/ ./plugin/... -count=1`
+- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestReposRm|TestReposAllowList|TestProjectReposRm|TestProjectReposEdit|TestProjectPolicy|TestAgentMayEnrol|ClosedStdin' -count=1 && go test ./ee/clidoc/ ./plugin/... -count=1`
 - Red step: `TestReposRmAsksNothingWithNoTerminal` fails today: no terminal is refused.
 - Depends on: none in this plan. **External:** fixes-after-0-42-2 C2 (`project_enroll.go`, `plugin/skills/working/reference/repos.md`) and D3 (`project_enroll.go`) merge first.
 - Commit: `repos rm: no typed confirmation; refused while the repository's run is live (#5826)`
-- Reviewer tier: standard.
+- Reviewer tier: opus with an independent review (a plugin skill).
 
 #### T2: `policy publish --delete` is the owner's own session
-- Acceptance: `--delete` is refused in a coding agent's session, in the `raiseOwnerOnly` shape: the reason and the owner's command, naming the project, with nothing written. At the owner's terminal it proceeds with no prompt, and its line names the project. The in-flight refusal no longer reads the dead `o.yes` and no longer claims a run keeps the policy. The harness's `fugaro project policy publish` marker entry goes with the call site.
+- Acceptance: the existing agent-session refusal (D3430) is unchanged. At the owner's terminal `--delete` proceeds with no prompt, and its line names the project. The in-flight refusal no longer reads the dead `o.yes` and no longer claims a run keeps the policy. The harness's `fugaro project policy publish` marker entry goes with the call site.
 - Files: `internal/cli/project_cmd.go` (the call site only), `internal/cli/project_policy_test.go`, `internal/cli/noprompt_harness_test.go`.
-- Interfaces: consumes `agentMarker`, `initflow.AgentRefusal`.
-- Tests: `TestPolicyPublishDeleteRefusedInAnAgentSession`, `TestPolicyPublishDeleteAsksNothingAtTheOwnersTerminal`; kept: the in-flight refusal test.
-- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestPolicyPublishDelete|TestProjectPolicy|ClosedStdin|TestNoDecisionReadOutsideTheTwoHelpers' -count=1`
+- Tests: `TestPolicyPublishDeleteAsksNothingAtTheOwnersTerminal`; kept: `TestAgentPolicyDeleteRefused`, `TestPolicyPublishManagedRefusesDelete`, the in-flight refusal test.
+- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestPolicyPublishDelete|TestAgentPolicyDeleteRefused|TestPolicyPublishManagedRefusesDelete|TestProjectPolicy|ClosedStdin|TestNoDecisionReadOutsideTheTwoHelpers' -count=1`
 - Red step: `TestPolicyPublishDeleteAsksNothingAtTheOwnersTerminal` fails today: it reads the name.
 - Depends on: T1 (one file, `project_policy_test.go`).
 - Commit: `policy publish --delete: the owner's own session, no prompt (#5826)`
 - Reviewer tier: opus with an independent review (the allow-list's off switch).
 
 #### T3: D846's typed name in `update` goes
-- Acceptance: at a terminal, a loosening publishes with no prompt. With no terminal, the stage writes `withoutEdit()` (P1), prints one line naming `fugaro update` at the owner's terminal, and every later stage runs. The grant and the owner's own account-choice waivers stay. `init_policy_migrate.go` no longer calls `confirmTypedStrict`, and the harness's `fugaro update` marker entry goes. The existing typed-name tests become the two below.
-- Files: `internal/cli/init_policy_migrate.go`, `internal/cli/init_policy_access_test.go`, `internal/cli/init_policy_publish_test.go`, `internal/cli/policy_loosening_grants_test.go`, `internal/cli/noprompt_harness_test.go`.
+- Acceptance: at a terminal, a loosening publishes with no prompt. With no terminal, the stage writes `withoutEdit()` (P1), prints one line naming `fugaro update` at the owner's terminal, and every later stage runs. The grant and the owner's own account-choice waivers stay. `init_policy_migrate.go` no longer calls `confirmTypedStrict`; `policyRaiseLine` and its `policyOwedError` branch go; the harness's `fugaro update` marker entry goes. The existing typed-name tests become the two below.
+- Files: `internal/cli/init_policy_migrate.go`, `internal/cli/init_policy_access_test.go`, `internal/cli/init_policy_publish_test.go`, `internal/cli/policy_loosening_grants_test.go`, `internal/cli/update_pin_stages_test.go`, `internal/cli/noprompt_harness_test.go`. Six files: the existing tests break with the code.
 - Interfaces: consumes `policyMigration.withoutEdit()` (P1), `stdinIsTerminal`.
-- Tests: `TestUpdatePolicyLooseningAsksNothingAtATerminal`, `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (no marker set: the cron case), `TestUpdatePolicyGrantStaysWaived`; replaced: `TestUpdatePublishLooserNodeNeedsTheTypedName`, `TestUpdatePublishRaisedGuardrailNeedsTheTypedName`; reworded: `TestFollowupWideningKeepsItsTypedName`, `TestCeilingRaisedWithAGrantKeepsItsTypedName`, `TestGrantMembersAreLoosening`.
-- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestUpdatePolicy|TestUpdatePublish|TestFollowupWidening|TestCeilingRaisedWithAGrant|TestGrantMembersAreLoosening|TestUpdateLeavesARunInFlightRunning|ClosedStdin|TestNoDecisionReadOutsideTheTwoHelpers' -count=1`
+- Tests: `TestUpdatePolicyLooseningAsksNothingAtATerminal`, `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (no marker set: the cron case), `TestUpdatePolicyGrantStaysWaived`; replaced: `TestUpdatePublishLooserNodeNeedsTheTypedName`, `TestUpdatePublishRaisedGuardrailNeedsTheTypedName`; reworded: `TestRefusedPulledRaiseLeavesOnlyPolicyOwed`, `TestPulledCeilingRaiseMeetsTheLooseningCheck`, `TestFollowupWideningKeepsItsTypedName`, `TestCeilingRaisedWithAGrantKeepsItsTypedName`, `TestGrantMembersAreLoosening`.
+- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestUpdatePolicy|TestUpdatePublish|TestRefusedPulledRaise|TestPulledCeilingRaise|TestFollowupWidening|TestCeilingRaisedWithAGrant|TestGrantMembersAreLoosening|TestUpdateLeavesARunInFlightRunning|ClosedStdin|TestNoDecisionReadOutsideTheTwoHelpers' -count=1`
 - Red step: `TestUpdatePolicyLooseningAsksNothingAtATerminal` fails today.
 - Depends on: P1 (one file, `init_policy_migrate.go`, and its `withoutEdit()`), T2 (one file, `noprompt_harness_test.go`).
 - Commit: `update: a loosening publish asks no typed name; with no terminal the migration lands alone (#5826)`
@@ -147,11 +146,11 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice A: `accounts-rm-bundle` (#5827)
 
 #### A1: `accounts rm` removes the account's bundle entry
-- Acceptance: in a coding agent's session `accounts rm` is refused before any read or write, naming the command to run at the owner's terminal (`credsOwnerOnly`). A caller `settingsAccessGate` refuses is refused next, before any write, naming a project admin. Before the config write it refuses, writing nothing, while `inFlightRegistry` holds a live entry whose `credential` is the account; the line names the run short IDs and `fugaro runs ls`. Otherwise its first write removes the account's bundle entry (`claude-oauth-token-<acct>` for an account; for a key credential, an entry under its name if the bundle holds one, U4) with `deleteBundleNode` then `bundleAddVerified`, one verified version. An absent entry is not an error. Then the config write, the secret delete and the converge run as today, and the pool rule is unchanged. The help text says the bundle entry goes too and that the command is the owner's. The stated limits (F32) are in a comment where the registry is read.
-- Files: `internal/cli/accounts_rm.go`, `internal/cli/accounts_rm_bundle_test.go` (new, `//fugaro:labels`), `internal/cli/accounts_managed_test.go` (its agent-session `rm` case now refuses), `internal/cli/accounts_rm_test.go` (the bundle fake its existing cases need), `website/content/cli-reference.md` (generated).
+- Acceptance: the existing agent-session refusal (D3425) moves before any read, in its own words (not `credsOwnerOnly`'s "fugaro creds" text). A caller `settingsAccessGate` refuses is refused next, before any write, naming a project admin. Before the config write it refuses, writing nothing, while `inFlightRegistry` holds a live entry whose `credential` is the account; the line names the run short IDs and `fugaro runs ls`. Otherwise its first write removes the account's bundle entry (`claude-oauth-token-<acct>` for an account; for a key credential, an entry under its name if the bundle holds one, U4) with `deleteBundleNode` then `bundleAddVerified`, one verified version. An absent entry is not an error; an unreadable bundle refuses, naming the cause, with nothing written. Then the config write, the secret delete and the converge run as today, and the pool rule is unchanged. The help text says the bundle entry goes too and that the command is the owner's. The stated limits (F32) are in a comment where the registry is read.
+- Files: `internal/cli/accounts_rm.go`, `internal/cli/accounts_rm_bundle_test.go` (new, `//fugaro:labels`), `internal/cli/accounts_rm_test.go` (its agent-session cases, and the bundle fake set once in its shared helper so other files that run `rm` need no edit), `website/content/cli-reference.md` (generated).
 - Interfaces: consumes `credsOwnerOnly`, `settingsAccessGate`, `openBundleStore`, `deleteBundleNode`, `bundleAddVerified`, `inFlightRegistry`, `config.ClaudeAccountSecret`, `config.CredentialValueSecret`. No new helper in `creds.go`.
-- Tests: `TestAccountsRmRemovesTheBundleEntry`, `TestAccountsRmRemovesAKeyCredentialsBundleEntry`, `TestAccountsRmRemovesTheBundleEntryFirst` (a failed config write leaves the bundle without it, and a re-run converges), `TestAccountsRmRefusesWhileARunIsServedByTheAccount`, `TestAccountsRmRefusedInAnAgentSession`, `TestAccountsRmRefusesACallerTheRolesRefuse`, `TestAccountsRmWithNoBundleEntryStillRemoves`; kept: the `accountsRmPoolMember` tests and `TestAccountsRmTakesAKeyCredentialsOwnContainer`.
-- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestAccountsRm|TestAccountsManaged|TestAccountsAlias|TestAKeyCredential|TestTheAccountsDoor|TestAccountsPool|ClosedStdin' -count=1 && go test ./ee/clidoc/ -count=1`
+- Tests: `TestAccountsRmRemovesTheBundleEntry`, `TestAccountsRmRemovesAKeyCredentialsBundleEntry`, `TestAccountsRmRemovesTheBundleEntryFirst` (a failed config write leaves the bundle without it, and a re-run converges), `TestAccountsRmRefusesWhileARunIsServedByTheAccount`, `TestAccountsRmRefusesAnAgentSessionBeforeAnyRead`, `TestAccountsRmRefusesAnUnreadableBundle`, `TestAccountsRmRefusesACallerTheRolesRefuse`, `TestAccountsRmWithNoBundleEntryStillRemoves`; kept: the `accountsRmPoolMember` tests and `TestAccountsRmTakesAKeyCredentialsOwnContainer`.
+- Command: `GOFLAGS=-p=2 go test ./internal/cli/ -run 'TestAccountsRm|TestAccountsAlias|TestAKeyCredential|TestTheAccountsDoor|TestAccountsPool|TestApply|TestConverge|ClosedStdin' -count=1 && go test ./ee/clidoc/ -count=1`
 - Red step: `TestAccountsRmRemovesTheBundleEntry` fails today.
 - Depends on: none.
 - Commit: `accounts rm: the account's token leaves the credentials bundle too (#5827)`
@@ -162,9 +161,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Files: `docs/project-claude-accounts.md`, `SECURITY.md`, `website/content/security.md` (generated).
 - Command: `go test ./internal/cli/ -run Docs -count=1 && go test ./ee/clidoc/ ./internal/clidoc/ -count=1`
 - Red step: none (documentation).
-- Depends on: A1. **External:** fixes-after-0-42-2 F1 (`docs/project-claude-accounts.md`), B3 and E4 (`SECURITY.md`) merge first.
+- Depends on: A1. **External:** fixes-after-0-42-2 B3 and E4 (`SECURITY.md`) merge first (F1 merged as #5840).
 - Commit: `docs: accounts rm removes the bundle entry (#5827)`
-- Reviewer tier: standard (`SECURITY.md`, credentials-service rule).
+- Reviewer tier: opus with an independent review (`SECURITY.md`).
 
 ## Parallel execution
 
@@ -179,7 +178,7 @@ Levels: **1** S1, S2, K1, P1, T1, A1. **2** T2, K2, A2. **3** T3. **4** T4. **5*
 
 Edges broken: none. Every kept edge is a shared file before it is an interface, so a contract would not let the two sides run side by side. T4 and T5 delete or describe what the others finish. Contract changes anticipated: none.
 
-External waits (approved tasks of `docs/fixes-after-0-42-2/`, not merged): P1 after A2 and F2; T1 after C2 and D3; K1, K2 and T5 after C2; T4 after C1; A2 after F1, B3 and E4. So the critical path really starts when those merge.
+External waits (approved tasks of `docs/fixes-after-0-42-2/`, not merged): P1 after A2; T1 after C2 and D3; K1, K2 and T5 after C2; T4 after C1; A2 after B3 and E4. F1 and F2 merged after the base (#5840, #5842). So the critical path really starts when those merge.
 
 ### Shared files
 
@@ -192,20 +191,20 @@ External waits (approved tasks of `docs/fixes-after-0-42-2/`, not merged): P1 af
 | `internal/cli/project_cmd.go` | T2, then T4 |
 | `internal/cli/project_enroll.go` | T1, then T4 |
 | `internal/cli/managed_untrusted_test.go` | T4 |
-| `internal/cli/init_policy_publish_test.go`, `policy_loosening_grants_test.go` | T3 |
-| `internal/cli/project_repos_rm.go`, `project_repos_rm_test.go`, `plugin/skills/working/reference/repos.md` | T1 |
+| `internal/cli/init_policy_publish_test.go`, `policy_loosening_grants_test.go`, `update_pin_stages_test.go` | T3 |
+| `internal/cli/project_repos_rm.go`, `project_repos_rm_test.go`, `project_enroll_test.go`, `plugin/skills/working/reference/repos.md` | T1 |
 | `internal/cli/budget.go`, `noprompt_lint_test.go`, `init_report_test.go`, comment lines in `init.go`, `rigor_floor.go`, `budget_kill_workspace.go`, `update_workspace.go` | T4 |
 | `docs/policy-migration.md`, `docs/repos-management/reconciliation.md`, `docs/config-management/reconciliation.md` | T5 |
-| `internal/cli/accounts_rm.go`, `accounts_rm_bundle_test.go`, `accounts_managed_test.go`, `accounts_rm_test.go` | A1 |
+| `internal/cli/accounts_rm.go`, `accounts_rm_bundle_test.go`, `accounts_rm_test.go` | A1 |
 | `docs/project-claude-accounts.md`, `SECURITY.md`, `website/content/security.md` (generated) | A2 |
 | `internal/credsvc/identity_scope.go`, `docs/shared-jobs-default/contract.md`, `internal/projectpolicy/profiles_admission_test.go`, `internal/runner/projectjob_internal_test.go` | S1 |
-| `internal/watch/facts.go`, `json.go`, `build.go`, `tui_test.go`, `internal/cli/watch_test.go`, `docs_release_notes_test.go`, `docs_desktop_console_test.go`, `console/src/shared/schema.ts`, `console/test/unit/schema.test.ts`, `scrub-vocabulary.test.ts`, `console/docs/json-contract.md`, `docs/console-improvements/live-watch-fields.md` | S2 |
-| `scripts/live-checks/check181*.sh`, `scripts/live_checks_test.go`, `docs/ci-affected-tests/read-map.json`, `internal/cli/docs_checks_180_181_test.go` | K1 |
+| `internal/watch/facts.go`, `json.go`, `build.go`, `tui_test.go`, `internal/cli/watch_test.go`, `docs_release_notes_test.go`, `docs_desktop_console_test.go`, `watch_queued_scan_test.go`, `console/src/shared/schema.ts`, `console/test/unit/schema.test.ts`, `scrub-vocabulary.test.ts`, `console/docs/json-contract.md`, `docs/console-improvements/live-watch-fields.md` | S2 |
+| `scripts/live-checks/check181*.sh`, `scripts/live_checks_test.go`, `docs/ci-affected-tests/read-map.json`, `internal/cli/docs_checks_180_181_test.go`, `docs_project_centric_test.go` | K1 |
 | `docs/gcp-live-checklist.md` | K1, then K2 |
 | `scripts/live-checks/check670.sh`, `check670_test.sh` | K2 |
 | `website/content/cli-reference.md` (generated) | T1, A1 (level 1) |
 
-One exception, kept on purpose: `website/content/cli-reference.md` is generated, and T1 and A1 both regenerate it in level 1. A conflict there is resolved by rerunning `go run ./ee/clidoc`, never by hand. `docs/ci-affected-tests/read-map.json` is generated too, by `go run ./scripts/ci-readmap`.
+One exception, kept on purpose: `website/content/cli-reference.md` is generated, and T1 and A1 both regenerate it in level 1. A conflict there, including with fixes-after-0-42-2's B2, G1 and G2, is resolved by rerunning `go run ./ee/clidoc`, never by hand. `docs/ci-affected-tests/read-map.json` is generated too, by `go run ./scripts/ci-readmap`.
 
 ## Checks the plan takes
 
