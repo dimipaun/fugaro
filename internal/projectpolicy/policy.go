@@ -4010,15 +4010,8 @@ func objectMemberNames(raw json.RawMessage) ([]string, error) {
 	return names, nil
 }
 
-// RetiredProfileKeys is every profile key `fugaro update` takes out of the
-// published policy in place (docs/job-model/spec.md §What goes), in the order
-// the spec names them. `provider` came last (job-model P4): the owner accepted,
-// on 2026-12-16, that a 0.42.x runner or launcher reading a node without it
-// refuses every repository until it is upgraded (docs/design/update-in-flight.md).
-var RetiredProfileKeys = []string{"secrets", "allow_repos", "claude_accounts", "timeout_class", "provider"}
-
 // RemoveRetiredProfileKeys returns the published node raw with every retired
-// profile key (RetiredProfileKeys) taken out of every profile object in place,
+// profile key (config.RetiredJobProfileKeys) taken out of every profile object in place,
 // and the DISTINCT names it removed. Every other byte — the node's other
 // members, a profile's cpu and memory, the document's own spacing —
 // is kept as it was, and the version is left alone: the removal is no version
@@ -4086,7 +4079,7 @@ func distinctStrings(s []string) []string {
 }
 
 // stripProfileKeys rewrites the profiles block: every profile object loses
-// RetiredProfileKeys, and every profile name, every kept member and the block's
+// config.RetiredJobProfileKeys, and every profile name, every kept member and the block's
 // own bytes are kept as the document wrote them.
 func stripProfileKeys(block []byte) ([]byte, []string, error) {
 	dec := json.NewDecoder(bytes.NewReader(block))
@@ -4124,7 +4117,7 @@ func stripProfileKeys(block []byte) ([]byte, []string, error) {
 		out = append(out, block[prev:valStart]...)
 		value := block[valStart:valEnd]
 		if len(value) > 0 && value[0] == '{' {
-			stripped, names, err := stripObjectMembers(value, RetiredProfileKeys)
+			stripped, names, err := stripObjectMembers(value, config.RetiredJobProfileKeys)
 			if err != nil {
 				return nil, nil, fmt.Errorf("projectpolicy: profiles: %w", err)
 			}

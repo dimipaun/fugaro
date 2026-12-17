@@ -808,8 +808,8 @@ func budgetPRs(spec *task.Spec) []int {
 // The window is the target job's own timeout (a long job elsewhere must not
 // lengthen it). The launch resolved it already (project_job.go: the workflow's
 // own timeouts.total on the job the installation deployed for (profile, entry),
-// the profile's timeout_class on the per-account one — the number each job is
-// bounded by, so there is nothing to read back from the API). A launch that
+// the number each job is bounded by, so there is nothing to read back from the
+// API). A launch that
 // resolved no job is refused before this (launchProjectJobFor, J5d-a), so there
 // is no repository job to read a timeout from either.
 func (e *cloudEnv) launchIdentityWindow(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob) (time.Duration, error) {
