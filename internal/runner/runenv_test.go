@@ -128,3 +128,41 @@ func TestStageEnvBranchOnlyWhereARunHasOne(t *testing.T) {
 		}
 	})
 }
+
+// TestCIUnsetByDefault: a repository that does not opt in gets no CI from
+// Fugaro in any stage, and an image's own CI arrives untouched, so no
+// repository's runs change on upgrade.
+func TestCIUnsetByDefault(t *testing.T) {
+	h := newHarness(t, "", nil)
+	h.deps.Env = append(h.deps.Env, runner.ImageNameEnv+"=base", "CI=false")
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.agent.calls) == 0 {
+		t.Fatal("no stage ran")
+	}
+	for i, req := range h.agent.calls {
+		if got := envValue(req.Env, "CI"); got != "false" {
+			t.Errorf("call %d: CI = %q, want the image's own false", i, got)
+		}
+	}
+}
+
+// TestCIOptInSetsIt: agent.ci: true sets CI=true in every stage, over an
+// image's own CI.
+func TestCIOptInSetsIt(t *testing.T) {
+	cfg := strings.Replace(testutil.FixtureFiles(t)["fugaro.yaml"], "  triage: false\n", "  triage: false\n  ci: true\n", 1)
+	h := newHarness(t, cfg, nil)
+	h.deps.Env = append(h.deps.Env, runner.ImageNameEnv+"=base", "CI=false")
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.agent.calls) == 0 {
+		t.Fatal("no stage ran")
+	}
+	for i, req := range h.agent.calls {
+		if got := envValue(req.Env, "CI"); got != "true" {
+			t.Errorf("call %d: CI = %q, want true", i, got)
+		}
+	}
+}

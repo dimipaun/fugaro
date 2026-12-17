@@ -19,7 +19,7 @@ project config** — a sentence it prints and exits on — so the figures below
 are counted from the registry in this tree through the same predicate the write path uses, which is
 what the guard at the end of this section re-runs.
 
-- **F1 — the registry is 582 rows and the generic writer carries 254 of them.** 129 by name
+- **F1 — the registry is 583 rows and the generic writer carries 255 of them.** 129 by name
   (`internal/cli/settings_set.go:117`), made of the thirteen §4.4 names (the four budget scalars,
   `base_branch`, `max_parallel`, `update_check`, `commit_name`, `commit_email`, `layer.default_profile`,
   and D873's three account keys — `default_claude_account`, `claude_account_auto` and the wildcard
@@ -38,7 +38,7 @@ what the guard at the end of this section re-runs.
   `.credentials_service_ready` and the two facts KS19 records beside that switch,
   `.provider_keys_served` and `.stage_account_served`, are what `fugaro update` records and stay the
   `project` family's) —
-  and 125 through the ten prefixes
+  and 126 through the ten prefixes
   (`internal/cli/settings_set.go:315`: `agent.`, `git.`, `followup.`, `governance.`, `watch.`,
   `layer.defaults.`, `layer.governance.`, `credentials.`, `clone_urls.`, `escalation.`):
   13 + 7 + 2 + 1 + 37 + 38 + 1 + 4 + 4 = 107, the last four being the ladder's per-mode override rows
@@ -173,8 +173,8 @@ what the guard at the end of this section re-runs.
   its Dockerfile reads, each pinned by a checksum (R8), one row per member of a download
   (`image_catalog.entries.*.downloads.*.url`, `.sha256` and `.sha512`), whose owner is the `project`
   family — the catalog's own — so no name in the allowlist and no prefix of it reaches the three. P4 of
-  docs/job-model/ took one row out and none of the allowlist: a job profile's `provider`. So the
-  registry is 582 rows, the generic writer carries 254 of them, and the rows without one are 328.
+  docs/job-model/ took one row out and none of the allowlist: a job profile's `provider`. docs/fixes-after-0-42-2/ added `agent.ci`, which the `agent.` prefix carries. So the
+  registry is 583 rows, the generic writer carries 255 of them, and the rows without one are 328.
 - **F2 — `fugaro rigor` does not exist.** There is no `newRigorCmd` in `internal/cli`, no `rigor` cobra
   command and no `floor` subcommand, while the registry names `rigor` (`internal/settings/registry.go:278`)
   and `rigor floor` (`:701`) as the owners of keys. Two of the registry's owner strings name a command a
