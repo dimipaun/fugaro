@@ -324,9 +324,9 @@ func (e *initEngine) removeUnnamedForgeDefaults(ctx context.Context) map[string]
 		if liveWhy != "" {
 			break
 		}
-		jobs, answered, why := list(ctx, e.c, r.gcpProject, e.lc.Region)
+		jobs, answered, _ := list(ctx, e.c, r.gcpProject, e.lc.Region)
 		if !answered {
-			liveWhy = why
+			liveWhy = "its jobs could not be read"
 		}
 		live = append(live, jobs...)
 	}
@@ -362,9 +362,9 @@ func (e *initEngine) forgeDefaultBusy(ctx context.Context, name string, live []i
 		if j.Profile != name {
 			continue
 		}
-		busy, read, why := infra.JobInFlight(ctx, e.c, e.r.gcpProject, j.Region, j.Name)
+		busy, read, _ := infra.JobInFlight(ctx, e.c, e.r.gcpProject, j.Region, j.Name)
 		if !read {
-			return why
+			return "its jobs could not be read"
 		}
 		if busy {
 			return "a run is on " + j.Name

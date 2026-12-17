@@ -2412,7 +2412,7 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 		// The node keeps what the local config kept, so the two agree.
 		e.forgeDefaultsGone = nil
 		if len(created) == 0 {
-			r.warn("kept " + strings.Join(slices.Sorted(maps.Keys(dropped)), ", ") + ": " + oneLineCLI(err.Error()))
+			r.warn("kept " + strings.Join(slices.Sorted(maps.Keys(dropped)), ", ") + ": this config cannot compose its jobs")
 			return
 		}
 		r.withheld(

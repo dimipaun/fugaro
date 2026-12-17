@@ -1095,7 +1095,8 @@ func (c *repoCtx) checkMountServed() bool {
 // provider could address (which task.Slug refuses long before) and Admits' own
 // error, which is a name the node itself defines.
 func SharedRepo(p *projectpolicy.Policy, provider, repo string) bool {
-	if p == nil {
+	// A forge no shared job serves keeps its own job, as the launcher does.
+	if p == nil || !SharedJobProvider(provider) {
 		return false
 	}
 	canonical, err := projectpolicy.Canonical(provider, repo)
