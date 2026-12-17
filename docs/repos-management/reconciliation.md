@@ -248,7 +248,7 @@ Each decision carries its **recommendation** and **what the alternatives cost**.
 
 **What the alternatives cost.** *Keep `--yes`* — it contradicts a merged ruling, it re-introduces the flag on a command that writes the published policy and the cloud, and it loads a flag the next release's no-prompt sweep would have to remove again. *Drop the confirmation instead* — a converge that writes four stores with no confirmation is the shape `confirmTypedStrict` exists to prevent.
 
-**Answer: Answered 2026-11-15** -- the owner took the recommendation (recommended): `--yes` is dropped; `--ask` is the only knob.
+**Answer: Answered 2026-11-15** -- the owner took the recommendation (recommended): `--yes` is dropped; `--ask` is the only knob. 2026-12-17: amended by D4384 (`docs/fixes-after-0-42-2/reconciliation.md`): `add` asks nothing, so it has no confirmation to answer.
 
 ### D2404. The allow-list-only behaviour survives as one flag, because a pattern has no converge
 

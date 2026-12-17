@@ -15,7 +15,7 @@
 # --json`, `project repos status`, `runs ls --all --json`, `image ls --shared
 # --json`, `project show --json`, `update --json`) and performs the writes the
 # check drives as writes on the case's own files: `project repos add` prints the
-# six steps, asks for the project's name and reads it from stdin; `secrets set
+# six steps and says it asks nothing; `secrets set
 # github-app-key` READS ITS STDIN (which is where the check redirects the App's
 # .pem) and marks the container filled, so the same `secrets ls` and `status`
 # answer differently afterwards — the reading F11 is about, and the second
@@ -251,17 +251,10 @@ REFUSED
   if [ ! -f "$state/add.nobuild" ]; then
     printf 'what it does not do: the first image build is not part of this: it is billable and it waits for `fugaro image build %s`\n' "${r//\//-}"
   fi
-  printf '%s\n' "⚠ CONFIRM (project $installation): enrolling github/$r in project $installation: the six steps above, in that order"
+  printf '%s\n' "note: nothing is asked; the steps above run now"
   if [ -f "$state/add.noclose" ] && [ "$(cat "$state/add.count" 2>/dev/null || printf '0')" = "$(knob add.noclose)" ]; then
     printf 'enrolling github/%s in project %s\n' "$r" "$installation"
     return 0
-  fi
-  printf 'Type %s to confirm: ' "$installation"
-  local line=""
-  IFS= read -r line || line=""
-  if [ "$line" != "$installation" ]; then
-    printf '%s\n' "not confirmed (the project's name was not typed); nothing was changed" >&2
-    exit 1
   fi
   printf 'enrolled github/%s in project %s: its job set is deployed, its check job and its schedule are there, and it may run\n' "$r" "$installation"
 }
@@ -637,9 +630,8 @@ prepare() { # prepare DIR
   : >"$dir/state/logs/git.calls"
   : >"$dir/state/logs/gcloud.calls"
   : >"$dir/state/logs/gh.calls"
-  # The typed confirmations the check's own commands ask for: `add` twice (the
-  # enrolment and the converge after the fill) and `rm` once, at the terminal.
-  printf '%s\n%s\n%s\n' "$install" "$install" "$install" >"$dir/stdin"
+  # The typed confirmation the check's own `rm` asks for, at the terminal.
+  printf '%s\n' "$install" >"$dir/stdin"
   # The App's private key, as the check insists on finding it: a 0600 file that
   # begins with a PEM header and is not a key. The sentinel's bytes are what the
   # cases assert never reach the block, the output or the scratch directory.

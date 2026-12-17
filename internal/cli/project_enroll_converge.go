@@ -204,7 +204,7 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 
 // reposEnrolmentRead reads everything the plan is built from. It writes
 // nothing, and that is the order it exists for: every refusal lands before the
-// operator is shown a plan and asked about it.
+// operator is shown a plan.
 //
 // out is the command's own standard output, and the one thing that reaches it
 // from here is the line the starter's Bitbucket token read prints before it
