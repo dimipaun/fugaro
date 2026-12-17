@@ -17,7 +17,7 @@ import (
 func baseBesideADefaultRig(t *testing.T) (r *convergeRig, base, team string) {
 	t.Helper()
 	r, _, kept := retireJobsRig(t)
-	declaring(t, r, "team-a", "team-b")
+	registerInstallation(t, r.initRig)
 	r.appendConfig(t, "image_catalog:\n  entries:\n    - name: team\n      default: true\n      tags: [node]\n      source: { kind: inline, inline: \"FROM scratch\\n\" }\n")
 	registerInstallation(t, r.initRig)
 	base = gcp.ProfileJobName("standard", "base")

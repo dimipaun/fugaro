@@ -14,17 +14,15 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
-// update_profile_keys_test.go holds P2's two pins (docs/job-model,
-// implementation-plan.md §profile): `fugaro update` takes the retired profile
-// keys out of the published policy in place, and the node it leaves is one a
-// release N reader still reads — which is the whole reason the removal carries
-// no version bump (reconciliation F8).
+// update_profile_keys_test.go holds the job-model pins (docs/job-model,
+// implementation-plan.md P2 and P5): `fugaro update` takes the retired profile
+// keys out of the published policy and the local config in place, and the node
+// it leaves is one a release N reader still reads, so the removal carries no
+// version bump (reconciliation F8).
 
-// TestUpdateRemovesRetiredProfileKeys: the update door publishes the node with
-// the retired keys (P1's Profile.MarshalJSON writes them, so a release N−1
-// reader validates), and this release's tail step takes them out again — in
-// place, leaving the provider, cpu and memory every reader still needs. The
-// red step fails here because the keys are written and nothing removes them.
+// TestUpdateRemovesRetiredProfileKeys: a node an older release published still
+// carries the retired keys, and this release's tail step takes them out in
+// place, leaving the provider, cpu and memory every reader still needs.
 func TestUpdateRemovesRetiredProfileKeys(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
@@ -96,7 +94,7 @@ func sortedStrings(s []string) []string {
 
 // publishedProfiles is the profiles block of the node the fixture's
 // installation carries, read raw: the keys each profile object writes, before
-// any decode that would put a retired key back (Profile.MarshalJSON).
+// any decode drops a key the struct no longer carries.
 func publishedProfiles(t *testing.T, r *convergeRig) map[string]map[string]json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(r.db.Value(projectpolicy.PathShared()))
@@ -184,27 +182,21 @@ func TestUpdatePreviousVersionWithRetiredProfileKeysConverges(t *testing.T) {
 				projectpolicy.DefaultProfileName, key, out)
 		}
 	}
-	if lc := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; len(lc.ClaudeAccounts) == 0 {
-		t.Errorf("the local config lost its claude_accounts: the retired key leaves the published node, and the operator's own file is the operator's")
-	}
 }
 
 // TestUpdateStopsRepublishingRetiredProfileKeys: the second update right after
-// the first finds nothing to publish for the retired keys. The first update
-// republishes the node whole — Profile.MarshalJSON writes claude_accounts back
-// for a release N−1 reader (P1) — and the tail step takes it out again, so a
-// drift that compared the file's list against the node the run leaves behind
-// would fire on every later update and never converge (the second command the
-// HARD RULE forbids). The fix is the drift's: a retired key the node is
-// correctly missing is not a difference.
+// the first finds nothing to publish for the retired keys: the first takes them
+// out of the node and the local config, so a drift that compared the two would
+// otherwise fire on every later update and never converge (the second command
+// the HARD RULE forbids).
 func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
 	r := newConvergeRig(t, staleNode(t))
 	r.appendConfig(t, retiredProfileKeysYAML)
 	registerInstallation(t, r.initRig)
 	first := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-	// The precondition: the first update really did publish the key and take it
-	// out, so the node the second update reads is one the retired key has left.
-	if !strings.Contains(first, "from the published policy") {
+	// The precondition: the first update really did take the keys out of the
+	// local config, so neither file nor node holds one for the second update.
+	if !strings.Contains(first, "from the local config's profiles") {
 		t.Fatalf("the first update removed no retired key, so this test may not have run the step it is about:\n%s", first)
 	}
 
@@ -253,50 +245,70 @@ func releaseNNodeWithoutProvider(t *testing.T) json.RawMessage {
 	return out
 }
 
-// profileAllowReposYAML is a local config whose standard profile still writes
-// allow_repos — the state the file of an installation of the release behind is
-// in, and the key D4190 retires.
-const profileAllowReposYAML = "profiles:\n" +
-	"  standard: { provider: github, cpu: 1, memory: 2Gi, timeout_class: 6h, allow_repos: [github/acme/app] }\n"
+// retiredLocalKeysYAML is a local config whose standard profile still writes
+// every retired key: the file of an installation of the release behind.
+const retiredLocalKeysYAML = "profiles:\n" +
+	"  standard:\n" +
+	"    provider: github\n" +
+	"    cpu: 1\n" +
+	"    memory: 2Gi\n" +
+	"    # the job's timeout\n" +
+	"    timeout_class: 6h\n" +
+	"    secrets: [deploy-key]\n" +
+	"    allow_repos: [github/acme/app]\n" +
+	"    claude_accounts: [default]\n"
 
-// TestUpdateSaysProfileAllowReposNoLongerLimits is T2's update half (D4190): a
-// local config that still holds profiles.<p>.allow_repos gets one line saying
-// the key no longer limits which repositories the profile serves, and the
-// update never refuses over it — the key is retired for the reader, and the
-// writer is unchanged so a release behind still reads it (F16).
-func TestUpdateSaysProfileAllowReposNoLongerLimits(t *testing.T) {
+// TestUpdateRemovesRetiredLocalProfileKeys is job-model P5's update half: the
+// four keys a profile no longer has leave every profile of the local config in
+// place, in one line naming them, and what the profile is stays. The red step
+// is the local config keeping claude_accounts.
+func TestUpdateRemovesRetiredLocalProfileKeys(t *testing.T) {
 	r := newConvergeRig(t, currentNode())
-	r.appendConfig(t, profileAllowReposYAML)
+	r.appendConfig(t, retiredLocalKeysYAML)
 	registerInstallation(t, r.initRig)
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
-	if !strings.Contains(out, "profiles.standard.allow_repos no longer limits which repositories the profile serves") {
-		t.Errorf("the update does not say the profile's allow_repos no longer limits what it serves:\n%s", out)
+	if !strings.Contains(out, "removed secrets, allow_repos, claude_accounts, timeout_class from the local config's profiles") {
+		t.Errorf("the update does not name the keys it removed:\n%s", out)
+	}
+	data := readFileString(t, installationConfigPath())
+	for _, line := range []string{"timeout_class: 6h", "secrets: [deploy-key]", "allow_repos: [github/acme/app]", "claude_accounts: [default]"} {
+		if strings.Contains(data, line) {
+			t.Errorf("%q is still in the local config:\n%s", line, data)
+		}
+	}
+	if strings.Contains(data, "# the job's timeout") {
+		t.Errorf("the comment above a removed key stayed behind:\n%s", data)
+	}
+	if pr := updatedConfig(t).Profiles["standard"]; pr.Provider != "github" || pr.CPU != 1 || pr.Memory != "2Gi" {
+		t.Errorf("profiles.standard = %+v, want what the profile is kept", pr)
 	}
 }
 
-// TestProfileAllowReposNoteExemptsABitbucketTokenProfile: the one profile whose
-// own exact allow_repos the decoder still requires (F16) gets no line, because
-// it would send its operator to remove a key the next publish refuses to lose.
-func TestProfileAllowReposNoteExemptsABitbucketTokenProfile(t *testing.T) {
-	const head = "version: 1\nname: aurora\ngcp_project: my-project\nregion: us-central1\nruns_bucket: my-runs\n"
-	line := "profiles.standard.allow_repos no longer limits which repositories the profile serves"
-
-	plain, err := localcfg.Parse([]byte(head + profileAllowReposYAML))
+// TestRewriteFlowProfileKeepsTheProfile: a flow-style profile loses only its
+// retired keys, and one that held nothing else stays defined, empty.
+func TestRewriteFlowProfileKeepsTheProfile(t *testing.T) {
+	src := []byte("name: aurora\ngcp_project: proj-1234\nregion: us-east5\nruns_bucket: fugaro-runs-proj-1234\nprofiles:\n  big: { provider: github, cpu: 4, secrets: [a] }\n  only: { secrets: [a], timeout_class: 6h }\n")
+	out, err := rewriteFlowProfile(src, "big")
+	if err == nil {
+		out, err = rewriteFlowProfile(out, "only")
+	}
 	if err != nil {
-		t.Fatalf("the fixture a profile writes allow_repos in: %v", err)
+		t.Fatalf("rewriting the flow profiles: %v\n%s", err, src)
 	}
-	if got := profileAllowReposLines(plain); !slices.Equal(got, []string{line}) {
-		t.Errorf("profileAllowReposLines = %v, want the one line %q", got, line)
-	}
-
-	bitbucket := head + "profiles:\n" +
-		"  standard: { provider: bitbucket, cpu: 1, memory: 2Gi, timeout_class: 6h, secrets: [bitbucket-token], allow_repos: [bitbucket/workspace-a/repo-a] }\n"
-	lc, err := localcfg.Parse([]byte(bitbucket))
+	lc, err := localcfg.Parse(out)
 	if err != nil {
-		t.Fatalf("the fixture a profile mounts the Bitbucket token in: %v", err)
+		t.Fatalf("the rewrite does not parse: %v\n%s", err, out)
 	}
-	if got := profileAllowReposLines(lc); len(got) != 0 {
-		t.Errorf("profileAllowReposLines = %v, want none: a profile that mounts bitbucket-token must keep its own exact list, so the update says nothing about it", got)
+	if _, ok := lc.Profiles["only"]; !ok {
+		t.Errorf("profiles.only is gone:\n%s", out)
+	}
+	if got := lc.Profiles["big"]; got.Provider != "github" || got.CPU != 4 {
+		t.Errorf("profiles.big = %+v, want provider and cpu kept:\n%s", got, out)
+	}
+	for _, key := range []string{"secrets", "timeout_class"} {
+		if strings.Contains(string(out), key) {
+			t.Errorf("%s is still in the file:\n%s", key, out)
+		}
 	}
 }

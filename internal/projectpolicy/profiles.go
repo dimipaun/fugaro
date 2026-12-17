@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 )
@@ -68,20 +67,6 @@ func ProfileToAdd(profiles map[string]Profile, provider string) string {
 // The embedded carrier's json tags are what the node decodes.
 type Profile struct{ config.JobProfile }
 
-// MarshalJSON writes a profile the way the policy node carries it — the retired
-// keys at their current or default values (config.JobProfile.WithRetiredDefaults).
-// It is here rather than in a step of the writer because there are two writers
-// and no third place to forget it in: `fugaro project policy publish` and
-// `fugaro update` both build the node by marshalling a Policy (internal/cli's
-// policyNodeBytes), and F22's promise — every profile this release holds,
-// including one created after P1, is one a release N−1 reader validates — is a
-// property of what this type writes, not of who writes it.
-func (p Profile) MarshalJSON() ([]byte, error) {
-	type plain Profile // no methods: marshals the embedded carrier's fields, without recursing into this one
-	p.JobProfile = p.JobProfile.WithRetiredDefaults()
-	return json.Marshal(plain(p))
-}
-
 // ValidProfileName checks a profile name: 1 to 40 of a-z, 0-9 and '-',
 // starting and ending with a letter or digit (config.ProjectNameRE). It is
 // the same rule the operator's config file holds its own profile names to, so
@@ -117,13 +102,6 @@ func (p *Policy) ProfileFor(name string) (Profile, error) {
 		name = DefaultProfileName
 	}
 	if pr, ok := p.Profiles[name]; ok {
-		// The profile is handed over with the retired keys at their read
-		// defaults (config.JobProfile.WithRetiredDefaults): a node published
-		// after those keys leave carries no class, and the two readers that
-		// build a job's timeout off this call — internal/infra's ProjectJobs and
-		// internal/cli's launcher — would otherwise read "" as a job with no
-		// class at all.
-		pr.JobProfile = pr.JobProfile.WithRetiredDefaults()
 		return pr, nil
 	}
 	defined := p.ProfileNames()
@@ -212,25 +190,9 @@ func providerOf(canonical string) string {
 
 // validProfiles checks the profiles block of a node, entry by entry: the
 // default profile must be defined, every name a profile name, every profile
-// that names a provider name one config.Providers has, its cpu/memory
-// be a shape Cloud Run accepts, its timeout_class — when the profile names one
-// — a duration Cloud Run's ceiling admits (validTimeoutClass), and every
-// allow_repos pattern name a repository of that one provider — a pattern of
-// another provider could never match and is refused here instead of silently
-// admitting nothing. A secret entry must be a
-// name (CheckSecretName), never a Claude OAuth token, which no profile may
-// mount (isClaudeOAuthSecret), and never a Codex OAuth token, whose name is
-// reserved ahead of the harness that would read it (config.CodexOAuthSecret):
-// the rule `fugaro update` deploys by, stated here so that the two cannot
-// disagree about one profile.
-//
-// The accounts block is the fourth thing a profile is judged against, and the
-// rules that hold a profile listing accounts to it are validProfileAccounts':
-// every listed account is an account the policy defines, and no Anthropic API
-// key is mounted beside them (D4). The subset rule that once paired a profile's
-// own allow_repos with the accounts it serves is gone from both paths (D4191),
-// so nothing here reads the profile's list against the account's.
-func validProfiles(profiles map[string]Profile, accounts map[string]Account) error {
+// that names a provider name one config.Providers has, and its cpu/memory be
+// a shape Cloud Run accepts.
+func validProfiles(profiles map[string]Profile) error {
 	if len(profiles) == 0 {
 		// A block that carries nothing defines nothing — not even the profile
 		// every workflow defaults to. Leaving the key out is how a policy says
@@ -256,253 +218,11 @@ func validProfiles(profiles map[string]Profile, accounts map[string]Account) err
 			}
 			return fmt.Errorf("%s: %s", at, strings.Join(msgs, "; "))
 		}
-		if err := validTimeoutClass(at, pr.TimeoutClass); err != nil {
-			return err
-		}
-		// A secret entry is a NAME. It is held to config's own rule for one
-		// (CheckSecretName: a lower-case name, and never something that looks
-		// like a pasted key), because this document is readable by every run
-		// token of the job and printed by `policy show` — a value written
-		// here would be a value published. Neither refusal below echoes the
-		// entry: the thing being refused may be the value itself.
-		seen := make(map[string]bool, len(pr.Secrets))
-		for i, secret := range pr.Secrets {
-			if msg := config.CheckSecretName(secret); msg != "" {
-				return fmt.Errorf("%s.secrets[%d]: %s", at, i, msg)
-			}
-			// A Claude OAuth token is refused here, and this is where the
-			// deployer's refusal is too: ProjectJobs runs CheckProfiles over
-			// the local config's profiles before it builds any job, so
-			// publish, the deployer and both readers of this node hold a
-			// profile to ONE rule rather than to a copy of it each. Without
-			// it the documents can disagree about one profile: publish copies
-			// the operator's profiles verbatim, so a policy can mount the
-			// reserved claude-oauth-token and name a job `fugaro update` never
-			// deployed — its account segment is the default
-			// account on the launcher's and the runner's side and empty on the
-			// deployer's. The launcher then reaches Cloud Run on that job and
-			// reads a 404, after the claim and the budget token, and the runner
-			// matches no candidate of its own and halts every run of the profile
-			// with cannotPlaceJob, which blames a stale module version. Like the
-			// two refusals above, it never echoes the entry.
-			if isClaudeOAuthSecret(secret) {
-				return fmt.Errorf("%s.secrets[%d]: a Claude OAuth token is person-owned (design D2), and its allow_data_to is a per-repository list a shared job cannot honour — a profile is shared by every repository admitted to it — so no profile mounts one until phase 5 decides how an account reaches a shared job. `fugaro update` refuses to deploy the job such a profile names, and this node must not name one either", at, i)
-			}
-			// The Codex harness's OAuth credential is the same KIND of name,
-			// reserved ahead of the harness itself (config.CodexOAuthToken,
-			// owner ruling of 2026-10-18): Fugaro does not drive Codex, so
-			// nothing mints a value for it and `fugaro secrets set` refuses to
-			// store one — a profile naming it would mount a container that can
-			// never have a version, and would name the credential the harness
-			// reads the day it lands. Refused here by the same rule the
-			// deployer holds a profile to, rather than by one of its own.
-			if config.CodexOAuthSecret(secret) {
-				return fmt.Errorf("%s.secrets[%d]: %s and the names starting %s are reserved for the Codex harness's OAuth credential, which Fugaro does not drive yet: no job mounts one, so no profile may name it", at, i, config.CodexOAuthToken, config.CodexOAuthTokenPrefix)
-			}
-			// A typed credential's own derived secret name is the third
-			// namespace, and the same rule: `fugaro accounts add --type
-			// openrouter|anthropic` declares a credential whose value is stored
-			// under credential-<name>-key (config.CredentialSecret, MC22), and a
-			// shared job mounts a name Fugaro reserves or a configured model
-			// provider's key (internal/infra's projectSecretEnv) and nothing
-			// else — so the deployer refuses a profile carrying this entry. This
-			// reader accepting it is what the rule above exists to prevent: a
-			// policy would publish a profile `fugaro update` then refuses to
-			// deploy, and the two readers of one profile would be telling
-			// different stories about it. A credential's value reaches a run by
-			// its own type's path and never as a shared job's mount (D1670).
-			if config.KeyCredentialSecret(secret) {
-				return fmt.Errorf("%s.secrets[%d]: the names starting %s are a typed credential's own derived secret name (credentials in the local config), where that credential's value is stored, and no job mounts one as a secret of its own: a shared job's secret_env is a name Fugaro reserves or a configured model provider's key, which is why the deployer refuses a profile carrying this entry. A credential reaches a run by its own type's path and not as a shared job's mount — `fugaro accounts add` declares it and stores its value; take the entry off the profile", at, i, config.CredentialSecretPrefix)
-			}
-			if seen[secret] {
-				return fmt.Errorf("%s.secrets[%d]: a secret is listed twice; list each secret once", at, i)
-			}
-			seen[secret] = true
-		}
-		for i, pattern := range pr.AllowRepos {
-			if err := ValidPattern(pattern); err != nil {
-				return fmt.Errorf("%s.allow_repos[%d]: %w", at, i, err)
-			}
-			// A pattern of another provider can never match a repository this
-			// profile's job is given (task 3.2 mints one job per provider), so
-			// it is refused rather than read as "admits nothing": the owner
-			// wrote a list they believe admits something.
-			if head := patternProvider(pattern); pr.Provider != "" && head != "" && head != pr.Provider {
-				return fmt.Errorf("%s.allow_repos[%d]: %q names the %s provider, and this profile serves %s; a profile admits only its own provider's repositories",
-					at, i, pattern, head, pr.Provider)
-			}
-		}
-		// The Bitbucket token's two profile-side rules, judged here because
-		// they read the mount and the profile's own allow_repos — the same
-		// list the pattern rule above has just checked, so a refusal about a
-		// pattern is about the pattern and not about the token.
-		if err := validBitbucketProfile(at, pr); err != nil {
-			return err
-		}
-		// The accounts the profile serves, judged last: a name the block does
-		// not define is a job whose account nothing describes.
-		if err := validProfileAccounts(at, pr, accounts); err != nil {
-			return err
-		}
 	}
 	if _, ok := profiles[DefaultProfileName]; !ok {
 		return fmt.Errorf("projectpolicy: profiles: %s must be defined: it is the profile every workflow that names none runs on", DefaultProfileName)
 	}
 	return nil
-}
-
-// validBitbucketProfile holds a profile that mounts the Bitbucket token to the
-// two rules that read the profile alone (T2.1): the mount is a bitbucket
-// profile's, and the profile writes its own list, exactly.
-//
-// The mount is a *shared job's* credential (D473): bitbucket-token is the one
-// reserved name a project may store once for a whole workspace or project and
-// mount from every repository its entry allow-lists, and the job it lands on
-// serves one provider. A github profile mounting it would put a Bitbucket
-// credential on a job that clones github repositories and holds the github git
-// credential, where nothing could use it — and the mount would name the
-// profile as a Bitbucket shared job to a reader of this node
-// (SharedBitbucketProfile). It is refused here rather than deployed as a job
-// whose second credential is dead weight, and the deployer gets the same rule
-// because it holds a profile to these rules through CheckProfiles before it
-// builds a job.
-//
-// The list is the profile's own and it is exact: bitbucket_token.allow_repos is
-// what the token may reach, and a profile's list is the narrower per-job half of
-// that decision
-// (Admits intersects the two). An absent list would fall back to the project's
-// wider enrollment, which this token is not bounded by, and a wildcard would
-// make the subset rule against the block undecidable — so neither is a state
-// this node can express.
-func validBitbucketProfile(at string, pr Profile) error {
-	i := slices.Index(pr.Secrets, config.BitbucketSecret)
-	if i < 0 || pr.Provider == "" {
-		return nil
-	}
-	if pr.Provider != "bitbucket" {
-		// The sentence is the deployer's own (internal/infra's ProjectJobs
-		// refuses `%q is the Bitbucket credential` before it builds any job),
-		// worded here so the two readers of one profile are not told different
-		// things about it.
-		return fmt.Errorf("%s.secrets[%d]: %q is the Bitbucket credential, and only a bitbucket profile mounts it: this profile serves %s, so its job holds that provider's git credential and could not use the token. Serve bitbucket, or drop the entry",
-			at, i, config.BitbucketSecret, pr.Provider)
-	}
-	if len(pr.AllowRepos) == 0 {
-		return fmt.Errorf("%s.secrets[%d]: a profile that mounts %s must write its own allow_repos: an absent list falls back to the project's own enrollment, and bitbucket_token.allow_repos — not the project's — is what this token is bounded by. Write the repositories this profile admits, exactly",
-			at, i, config.BitbucketSecret)
-	}
-	for j, pattern := range pr.AllowRepos {
-		if strings.Contains(pattern, "*") {
-			return fmt.Errorf("%s.allow_repos[%d]: %q carries a wildcard, and a profile that mounts %s must write exact repositories: whether this profile admits a repository is decided repository by repository against bitbucket_token.allow_repos, and a wildcard makes that undecidable. Write the repositories themselves",
-				at, j, pattern, config.BitbucketSecret)
-		}
-	}
-	return nil
-}
-
-// validBitbucketProfileRepos is the other half of that rule, and the half that
-// needs the node's whole policy: every repository a profile that mounts the
-// token admits is one the bitbucket_token block admits, matched with MatchRepo
-// — the one matcher the runner, the launcher and the credentials service use.
-// A node that carries no block bounds no repository, so a profile mounting the
-// token is refused: the token's reach is the block's, never the project's
-// allow_repos, which is what makes this a refusal rather than a fallback. The
-// block comes from project_secrets.bitbucket-token.allow_data_to in the
-// project's local config (DeriveBitbucketTokenFor), and the publisher that derives
-// it is BW-T2.3's; a profile that mounts the token before that lands cannot
-// state its reach, and is refused rather than read as the project's width.
-//
-// The message names the profile, the repository and the block, and never a
-// value: there is none in either document, and the operator's remedy is to
-// edit the local config and publish again.
-func validBitbucketProfileRepos(profiles map[string]Profile, token *BitbucketToken) error {
-	for _, name := range profileMapNames(profiles) {
-		pr := profiles[name]
-		if !slices.Contains(pr.Secrets, config.BitbucketSecret) {
-			continue
-		}
-		at := "projectpolicy: profiles." + name
-		for _, repo := range pr.AllowRepos {
-			if token == nil {
-				return fmt.Errorf("%s.allow_repos: the profile mounts %s, and this policy carries no bitbucket_token block: that block is the token's whole reach, and the project's own allow_repos is not a list this credential is bounded by — so a node without the block is one this profile cannot state its reach in. The block is derived from project_secrets.%s.allow_data_to in the project's local config; publish a policy that carries it, or take the entry off the profile until it does",
-					at, config.BitbucketSecret, config.BitbucketSecret)
-			}
-			if !AdmitRepo(token.AllowRepos, repo) {
-				return fmt.Errorf("%s.allow_repos: the profile admits %s, and bitbucket_token.allow_repos is %s, which does not: the token's reach is the block's, and a profile's list can only narrow it. Add the repository to project_secrets.%s.allow_data_to in the project's local config and publish again, or take it off the profile's allow_repos",
-					at, repo, strings.Join(token.AllowRepos, ", "), config.BitbucketSecret)
-			}
-		}
-	}
-	return nil
-}
-
-// isClaudeOAuthSecret reports whether name is a Claude account's OAuth secret:
-// the reserved claude-oauth-token (config.ClaudeAccountSecret of the default
-// account) or any name in the claude-oauth-token-<account> namespace. The whole
-// namespace rather than the names a claude_accounts block happens to define,
-// because config.ClaudeOAuthTokenPrefix reserves it for the derived secret IDs
-// of accounts: a name merely shaped like one is never a secret of a profile's
-// own, and the deployer refuses it by this rule rather than by one of its own
-// (internal/infra's ProjectJobs calls CheckProfiles before it builds a job, so
-// a profile mounting one never reaches the job it would name).
-func isClaudeOAuthSecret(name string) bool {
-	return name == config.ClaudeAccountSecret(config.DefaultClaudeAccount) ||
-		strings.HasPrefix(name, config.ClaudeOAuthTokenPrefix)
-}
-
-// validTimeoutClass checks a profile's task timeout. Cloud Run's own ceiling
-// is the authority (gcp.MaxTaskTimeout, 168h) exactly as its cpu and memory
-// limits are: a form the API would refuse must be refused where the owner can
-// read it.
-//
-// A profile that names no class is read as one with the default, never refused
-// (F8): timeout_class is a retired key, release N+1 removes it from the policy
-// with no version bump, and the reader that has to keep reading the node that
-// removal leaves behind is this one — a release N runner still in flight, or an
-// installation that has not updated, whose refusal would stop every run of it.
-// The class a reader gets instead is config.DefaultProfileTimeoutClass, put
-// there by ProfileFor and by the writer (Profile.MarshalJSON), so what bounds a
-// run is the same number whether the profile named it or not.
-//
-// The figure compared against the ceiling is the one the job is *deployed*
-// with, and that is the class plus backend.TaskTimeoutSlack — the job's
-// task_timeout_s is the sum (internal/infra/projectjobs.go's TaskTimeoutS,
-// and the launch override writes the same sum), so a class at 168h deploys at
-// 604920 s against Cloud Run's 604800 and the apply is refused. The bound is
-// therefore the ceiling minus the slack, which is what internal/cli's
-// parseTotalTimeout takes for the same quantity (R15): a class at the bound
-// deploys at exactly the ceiling, and one second more does not.
-//
-// The spelling is config.ParseDuration's — the one timeouts.total is read with
-// in fugaro.yaml, day counts and all — so "14d" is a timeout here because it is
-// a timeout there, rather than a form this package refused and that one
-// accepted.
-func validTimeoutClass(at, class string) error {
-	if class == "" {
-		return nil
-	}
-	d, err := config.ParseDuration(class)
-	if err != nil {
-		return fmt.Errorf("%s.timeout_class: %q is not a duration, for example \"90m\", \"6h\" or \"7d\"", at, class)
-	}
-	if d <= 0 {
-		return fmt.Errorf("%s.timeout_class: %q is not a positive duration", at, class)
-	}
-	if limit := gcp.MaxTaskTimeout - backend.TaskTimeoutSlack; d > limit {
-		return fmt.Errorf("%s.timeout_class: %q is longer than a Cloud Run task allows, %s: the job's task timeout is this class plus %s, and Cloud Run's ceiling is %s",
-			at, class, limit, backend.TaskTimeoutSlack, gcp.MaxTaskTimeout)
-	}
-	return nil
-}
-
-// patternProvider is the provider a repository pattern names, or "" when the
-// pattern names none ("*", which admits every provider's repositories).
-func patternProvider(pattern string) string {
-	head, _, _ := strings.Cut(pattern, "/")
-	if head == "*" {
-		return ""
-	}
-	return head
 }
 
 // profileMapNames is a stable order for error messages (a map's range is
@@ -535,88 +255,9 @@ func sortedProfileNames(entries map[string]json.RawMessage) []string {
 
 // CheckProfiles is validProfiles for a caller outside this package, which
 // needs the same rules and must not carry a second copy of them: infra's
-// project-job layout (plan task 3.2) validates the local config's profiles
-// with it before it deploys a job, so a profile `fugaro project policy
-// publish` would refuse can never be deployed as one nobody can select.
-//
-// accounts is the policy's accounts block, derived from the same local config
-// by the same function publish uses (DeriveOwnAccountsAdmitting): a caller that
-// passed an empty one would make every profile listing an account fail the
-// membership rule below, with a sentence about a policy that was never
-// published, on a `fugaro update` that has the account in hand.
-func CheckProfiles(profiles map[string]Profile, accounts map[string]Account) error {
-	return validProfiles(profiles, accounts)
-}
-
-// CheckBitbucketProfileRepos is validBitbucketProfileRepos for the same kind of
-// caller: the half of a profile's rules that is a property of the two blocks
-// together — a profile mounting the token admits only what the token block
-// admits — and therefore the half CheckProfiles cannot apply, because the
-// token is not one of its arguments. Decode applies both to every published
-// node; a caller that builds the node from a local config derives the two
-// blocks the same way publish does (DeriveOwnAccounts, DeriveBitbucketTokenFor) and
-// asks both halves here, so what it refuses and what a publish refuses are one
-// rule rather than two that can drift.
-//
-// token is the block as DeriveBitbucketTokenFor answers it, nil when the project's
-// config derives none: a profile mounting the token with no block at all is
-// refused, which is the state that rule is written for.
-func CheckBitbucketProfileRepos(profiles map[string]Profile, token *BitbucketToken) error {
-	return validBitbucketProfileRepos(profiles, token)
-}
-
-// CheckSharedJobProfile holds a profile a shared project job is deployed for to
-// the one rule that is about the shared job itself (plan S1): it mounts no
-// Bitbucket credential.
-//
-// It is the opposite of SharedBitbucketProfile, and the two must not be read
-// for each other. That predicate is the per-repository Bitbucket job's — the
-// bitbucket provider AND a mount of the token (D473) — while a profile a shared
-// job serves mounts no token at all (D2302), because the job is shared by every
-// repository the profile admits and the token's reach is a per-repository list
-// such a job cannot honour; a run on one reaches git through the installation's
-// credentials service instead. A caller that asked the predicate would deploy a
-// tokenless shared job for exactly the profiles this function refuses one
-// (docs/shared-jobs-default/contract.md's hazard).
-//
-// at is the profile's path in the document that holds it, "profiles.<name>"
-// when that document is the published policy, so the sentence names the entry
-// the way the node's own refusals do; it is the caller's because only the
-// caller knows which document it is holding a profile of.
-//
-// The provider is deliberately not judged here. Whether a shared job serves a
-// provider at all is SharedJobProvider's answer (internal/infra), and a caller
-// asks this function about a profile that decision has already admitted — so a
-// github profile mounting the token is refused by validBitbucketProfile, which
-// owns the "only a bitbucket profile mounts it" half, and a bitbucket profile
-// mounting it is refused here.
-//
-// The two callers are the doors that own the decision: `fugaro project policy
-// publish` (internal/cli's refuseAProfileMountingTheBitbucketCredential, since
-// the owner's ruling of 2026-11-14 that the rule holds at the publish as well as
-// at the deploy) and the deployer (internal/infra's ProjectJobs). A publish
-// asks it of the config it is about to write, so the entry is refused at the
-// file that owns it rather than at the deploy — in this one sentence, because
-// both doors call this function.
-//
-// What deliberately does not ask it is `fugaro update`'s policy stage, which
-// builds its node through the same shared build the publish command takes
-// (policyNodeForPublish). A stage that refused would stop the update whole for
-// an installation whose local config already mounts the credential — a config
-// this repository published without complaint before the ruling — and an update
-// that cannot converge is the one thing the project's hard rule forbids. The
-// stage writes the node the config states, and the deployer's door below is
-// what refuses the job.
-//
-// What this rule does not reach is a node already published: the reader that
-// decodes one (Decode) does not ask it, so a node written before the ruling is
-// still read, and its own profile is refused when the next publish or the
-// deployer reaches it.
-func CheckSharedJobProfile(at string, pr Profile) error {
-	i := slices.Index(pr.Secrets, config.BitbucketSecret)
-	if i < 0 {
-		return nil
-	}
-	return fmt.Errorf("%s.secrets[%d]: %q is the Bitbucket credential, and a shared project job holds no credential of the provider it serves: the job is shared by every repository the profile admits, and this token reaches a per-repository list it cannot be bounded by. A run on a shared job reaches git through the installation's credentials service instead. Take the entry off the profile, or keep this profile's repositories on per-repository jobs",
-		at, i, config.BitbucketSecret)
+// project-job layout validates the local config's profiles with it before it
+// deploys a job, so a profile `fugaro project policy publish` would refuse can
+// never be deployed as one nobody can select.
+func CheckProfiles(profiles map[string]Profile) error {
+	return validProfiles(profiles)
 }

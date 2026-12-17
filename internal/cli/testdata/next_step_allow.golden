@@ -126,14 +126,12 @@ project_cmd.go	now is one the runs it bounds cannot read; run fugaro update
 project_cmd.go	re-run fugaro update
 project_cmd.go	run fugaro update
 project_cmd.go	then run fugaro update
-project_job.go	run fugaro project policy publish
 project_job.go	run fugaro update
 project_job.go	with fugaro update
 project_profile.go	fugaro update, which publishes it
 project_profile.go	with fugaro update
 project_repos_rm.go	Run jobs are — fugaro update
 project_repos_set.go	run would ever read this selection: fugaro update
-project_repos_set.go	then holds and fugaro project policy publish
 project_repos_set.go	then holds, and fugaro project policy publish
 project_routing.go	run through fugaro update
 recipes_resolve.go	then run fugaro update

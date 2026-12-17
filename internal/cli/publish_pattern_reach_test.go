@@ -152,9 +152,6 @@ func TestPublishProfileAccountWithWorkspacePattern(t *testing.T) {
 				t.Fatalf("publishing a profile that lists an account with %s: %v", name, err)
 			}
 			p := publishedPolicy(t, f)
-			if got := p.Profiles["standard"].ClaudeAccounts; !slices.Equal(got, []string{"ops"}) {
-				t.Errorf("profiles.standard.claude_accounts = %v, want the account the operator listed", got)
-			}
 			if _, ok := p.Accounts["ops"]; !ok {
 				t.Errorf("accounts.ops was not published: %v", p.Accounts)
 			}
@@ -214,54 +211,8 @@ func TestReleaseBehindDecodesTheNodeWithAnUnservedAccount(t *testing.T) {
 		t.Fatalf("the publish stalled: %v", err)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Profiles["standard"].ClaudeAccounts; !slices.Equal(got, []string{"ops"}) {
-		t.Errorf("profiles.standard.claude_accounts = %v, want [ops]", got)
-	}
 	if len(p.Accounts["ops"].Reach()) == 0 {
 		t.Errorf("accounts.ops is not published")
-	}
-}
-
-// TestPublishDropsTheProfileAccountNoJobServes: the two doors read one block.
-// The publish writes the accounts block with the project's allow_repos in hand,
-// so an account whose own allow_data_to is a workspace pattern the allow-list
-// qualifies (D3934) reaches the node as `bitbucket/ws/*` even where the config
-// enrolls no repository under ws; the deploy gate has no allow-list to qualify
-// with (lc.GateAccounts), reads the pattern as the concrete enrolled
-// repositories it admits — none — and leaves the account off its block. The
-// publish must drop the name from the profile's claude_accounts against THAT
-// block and not against the one it writes: a profile naming an account no job
-// serves is a job no installation has, and a run selecting it computes a name
-// the launcher answers with a 404.
-//
-// The mutation is dropping against the block the publish writes: the name stays
-// on the profile, and this test fails on a profile that serves no job.
-func TestPublishDropsTheProfileAccountNoJobServes(t *testing.T) {
-	lc := &localcfg.Config{
-		Name:           "acme",
-		Budget:         &localcfg.Budget{Mode: "observe"},
-		ClaudeAccounts: map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"ws/*"}}},
-		Profiles: map[string]config.JobProfile{
-			"standard": {Provider: "bitbucket", CPU: 2, Memory: "4Gi", TimeoutClass: "6h", ClaudeAccounts: []string{"ops"}},
-		},
-	}
-	pol, warns, _, err := buildProjectPolicy(lc, []string{"bitbucket/ws/*"}, nil, false, nil)
-	if err != nil {
-		t.Fatalf("building the project's policy: %v", err)
-	}
-	acct, ok := pol.Accounts["ops"]
-	if !ok {
-		t.Fatalf("accounts.ops was not published: %v", pol.Accounts)
-	}
-	if want := []string{"bitbucket/ws/*"}; !slices.Equal(acct.Reach(), want) {
-		t.Errorf("accounts.ops reach = %v, want %v: the allow-list qualifies the owner, enrolled or not", acct.Reach(), want)
-	}
-	if got := pol.Profiles["standard"].ClaudeAccounts; len(got) != 0 {
-		t.Errorf("profiles.standard.claude_accounts = %v, want the account left off: the gate's block carries none, so the deploy builds no job for it", got)
-	}
-	want := "account ops serves no repository: run fugaro project repos add <repo>"
-	if !slices.Contains(warns, want) {
-		t.Errorf("warnings = %v, want %q", warns, want)
 	}
 }
 
@@ -276,7 +227,7 @@ func TestPublishDropsAListedKeyTheBlockOmits(t *testing.T) {
 		ProjectSecrets: map[string]config.ProjectSecret{config.AnthropicSecret: {AllowDataTo: []string{"acme/*"}}},
 		Repos:          map[string]localcfg.Repo{"acme/app": {Provider: "github"}},
 		Profiles: map[string]config.JobProfile{
-			"standard": {Provider: "github", CPU: 2, Memory: "4Gi", TimeoutClass: "6h", ClaudeAccounts: []string{config.AnthropicKeyAccount}},
+			"standard": {Provider: "github", CPU: 2, Memory: "4Gi"},
 		},
 	}
 	pol, _, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, nil, false, nil)
@@ -285,8 +236,5 @@ func TestPublishDropsAListedKeyTheBlockOmits(t *testing.T) {
 	}
 	if _, ok := pol.Accounts[config.AnthropicKeyAccount]; ok {
 		t.Fatalf("the block carries the key: the fixture no longer exercises the gap")
-	}
-	if got := pol.Profiles["standard"].ClaudeAccounts; len(got) != 0 {
-		t.Errorf("profiles.standard.claude_accounts = %v, want the key left off", got)
 	}
 }

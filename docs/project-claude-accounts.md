@@ -9,6 +9,9 @@ of the docs hub on the site until the hub lists it, and every command below is a
 `fugaro` binary. The design it documents is
 [project-named-oauth-tokens/spec.md](project-named-oauth-tokens/spec.md).
 
+**Retired since job-model P5:** a profile is cpu and memory. `profiles.<p>.claude_accounts` is
+ignored and `fugaro update` removes it; the account rules below that name a profile are history.
+
 Every command on this page is labelled with **where it runs**, because the two are different
 machines with different files:
 
@@ -91,9 +94,7 @@ the policy node published, the account's job deployed, this checkout's repositor
 through the stages `fugaro update` runs, behind one confirmation. Its last line says what is left,
 which is a `fugaro run` and never an update.
 
-`--profile NAME` names the profile whose jobs serve the account (the default
-is the only profile, when the config holds exactly one). The rules §4 states are applied to the
-config this would write, before anything is written.
+The rules §4 states are applied to the config this would write, before anything is written.
 
 **The token is read from stdin or at one hidden prompt, and neither is an argument, a flag or an
 environment variable:** the same read `fugaro secrets set` performs — the echo-free prompt on a
@@ -152,9 +153,7 @@ prompt, never from an argument, a flag or the environment.
   fugaro secrets ls --project-wide
   ```
 - **Removing an account.** `fugaro accounts rm <name>` is the inverse and converges the same way: it
-  refuses while a profile still lists the account — `fugaro accounts rm <name> --profile PROFILE`
-  takes the name out of one profile's list alone — and once no profile lists it, the declaration,
-  the secret and the job go together. A committed `fugaro.yaml` that still names the account in
+  takes the declaration and the secret together. A committed `fugaro.yaml` that still names the account in
   `agent.oauth_token` is warned about rather than edited — that file belongs to the repository, not
   to this installation.
 
@@ -279,7 +278,7 @@ they are about to deploy against the same block. The rules, and what a refusal s
 The subset rule is an **intersection, not a union**: a profile is not "some account of mine carries
 this repository" — the repositories it admits are the ones **every** account it lists carries. So a
 profile whose list names a repository that even one of its accounts does not carry is refused at
-publish (`projectpolicy`'s `validProfileAccounts`), with a refusal naming both lists and the
+publish, with a refusal naming both lists and the
 repository in one and not the other: the repair is the profile's `allow_repos`, and the operator
 meets that decision where they make it rather than at a run. The project's `allow_repos` is the
 bound either way: nothing a profile or a repository names widens the published
@@ -498,8 +497,7 @@ gcloud secrets versions disable <version> --secret=claude-oauth-token-<name>
 ```
 
 Runs of that job then start without a usable credential. `gcloud secrets versions enable` puts it
-back. `fugaro doctor`'s `project-account-stored` check (§9) reports a token with no enabled
-version, which is the state a disabled-last-version leaves.
+back.
 
 **Changing which account a stage runs on** is a setting, not an edit of the local config by hand.
 The local config keys one account per stage — `stages.<stage>.claude_account`, one key for each
@@ -535,22 +533,8 @@ below the profile's list is refused.
 
 ## 9. What `fugaro doctor` reports
 
-Per repository checkout, `fugaro doctor` carries three checks for this feature:
+Per repository checkout, `fugaro doctor` carries these checks for this feature:
 
-- **`project-account-stored`** — every account job the installation serves has a stored project-wide
-  version of its token. A missing one is a failing check naming the job, the profile, the account
-  and the token, with the fix on the line `fugaro accounts add <name> --profile <profile>` for a
-  named account a profile serves — §2's one command, spelled with the profile that already
-  serves it, so pasting it does not pick a profile for itself — `claude setup-token; fugaro secrets set claude-oauth-token-<name>` for a
-  named account no profile's `claude_accounts` lists, where `accounts add` would refuse in a project
-  with several profiles and otherwise serve the account from a profile that did not — and
-  `claude setup-token; fugaro secrets set claude-oauth-token --project-wide` for
-  the default account, whose name is reserved and which no `accounts add` form takes. The OK line
-  lists each account job with the repositories its token may be used by, and says that the mount is
-  static — so the container holds the *project-wide* copy, and a repository copy does not reach it.
-  It prints **no line at all** when the installation serves no account job — there is nothing to
-  check, so the check returns nothing rather than a line saying so — and a warning when the
-  project's secrets could not be listed at all.
 - **`claude-accounts-stored`** — every named account this repository may choose has a stored token,
   in either scope (the project's copy where it has one, the repository's own otherwise). It is
   silent when this repository may choose no named account, and a warning — never silence — when
@@ -655,10 +639,6 @@ credentials service reads the bundle and nothing else, so an `anthropic` key is 
 `fugaro creds set credential-<name>-key` — the bundle's one writer, refused in a coding agent's
 session — has written the value there, and the run's own gateway mounts the key in the job of the
 provider of the same name, so an `openrouter` key is served once a `providers.<name>` entry exists.
-So `--profile` is **refused** with the two key types, and so
-is a name a profile already lists — that list is what deploys the job mounting the account's token,
-and the job would read a container nothing writes. Take the name off the list first
-(`fugaro accounts rm <name> --profile <profile>`) or declare the key credential under another name.
 `vertex` stays **built in** and is refused as such, and `openai` and `codex-oauth` keep refusing as
 **not yet**: Claude Code speaks the Anthropic Messages API and the gateway never rewrites a request
 body, so a type whose provider does not answer that API needs a design of its own. Nothing stops the

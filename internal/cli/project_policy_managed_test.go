@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"net/http"
@@ -612,38 +611,6 @@ func TestPolicyPublishManagedRefusesARaisedGuardrail(t *testing.T) {
 	}
 }
 
-// And the widening rule the spec states with this example: a layer change that
-// adds a repository to a profile's scope (spec §4.1 rule 5). The first publish
-// is a person's and leaves a node whose default profile admits one repository;
-// the second is a coding agent's, from a file whose profile admits a second
-// one, which is one more repository whose runs hold whatever that profile
-// mounts.
-func TestPolicyPublishManagedRefusesAWidenedProfileScope(t *testing.T) {
-	one := "profiles:\n  standard: { provider: github, cpu: 1, memory: 512Mi, timeout_class: 6h, allow_repos: [github/acme/app] }\n"
-	two := "profiles:\n  standard: { provider: github, cpu: 1, memory: 512Mi, timeout_class: 6h, allow_repos: [github/acme/app, github/acme/lib] }\n"
-	f := newManagedPolicyFixture(t, one)
-	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
-	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
-		t.Fatalf("a person's own publish was refused: %v\n%s", err, out)
-	}
-	if got := f.policyOf(t).Profiles["standard"].AllowRepos; len(got) != 1 {
-		t.Fatalf("the first publish wrote the profile's allow_repos %v, want the file's one entry", got)
-	}
-	f.rewriteConfig(t, two)
-	before := nodeOf(t, f.db)
-	t.Setenv("CLAUDECODE", "1")
-
-	out, _, err := execute(t, "project", "policy", "publish")
-	if err == nil {
-		t.Fatalf("a coding agent's session widened a profile's scope:\n%s", out)
-	}
-	gateRefusal(t, err, policyProfileRule)
-	if after := nodeOf(t, f.db); after != before {
-		t.Errorf("the refused publish wrote something:\nbefore %s\nafter  %s", before, after)
-	}
-	refusalRecord(t, f, policyProfileRule)
-}
-
 // The same rule over the accounts block, which is the other list a layer change
 // can grow: an account's reach is which repositories may hold that token. Every
 // account serves every admitted repository (D4206), so a reach the node's own
@@ -820,16 +787,6 @@ func TestPolicyPublishManagedRefusesAWidenedBitbucketAPIRoot(t *testing.T) {
 // the ones a review then reads.
 func TestPolicyPublishManagedRefusesAChangedBaseBranch(t *testing.T) {
 	refusedMemberChange(t, "base_branch", "", rewriteWith("base_branch: develop\n"))
-}
-
-// A profile's secrets: the mounts its job carries, and no rule above reads
-// them. One name more is one more credential in the hands of every job that
-// serves the profile, and the name is enough — the value is read from the
-// project's own store at deploy time.
-func TestPolicyPublishManagedRefusesAChangedProfileSecrets(t *testing.T) {
-	const profile = "profiles:\n  standard: { provider: github, cpu: 1, memory: 512Mi, timeout_class: 6h, allow_repos: [github/acme/app], secrets: [%s] }\n"
-	refusedMemberChange(t, "profiles", fmt.Sprintf(profile, "openrouter-key"),
-		rewriteWith(fmt.Sprintf(profile, "openrouter-key, npm-token")))
 }
 
 // model_prices: the owner's price overrides, which are the figures a run is

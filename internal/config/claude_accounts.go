@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -68,9 +67,7 @@ const MaxClaudeAccountNameLen = 31
 // installation that publishes the sentinel and lists no Claude account at all
 // therefore has a review job, which is the shape D1422 exists for. The readers
 // of the account axis on the way to that job each answer for the one value of
-// the axis that is no credential: this file's ProjectJobTokenAccount returns no
-// token (which is a claim about a credential — there is none — and not a
-// refusal), modules/project's job.account validation admits the literal, and a
+// the axis that is no credential: modules/project's job.account validation admits the literal, and a
 // task's oauth_token admits it too (internal/task and schemas/task.schema.json),
 // because a review launch names it as the run's own credential: the class's
 // pairing is `spec.oauth_token == the sentinel` over the variant whose account
@@ -182,10 +179,8 @@ const ProviderKeyAccount = ProviderKeySecret + "--project"
 // (AnthropicKeyAccount) or the project's provider key (ProviderKeyAccount).
 //
 // It is spelled once because the axis now holds two such values and every
-// reader of the axis answers both the same way — no token is mounted for
-// either (ProjectJobTokenAccount), neither is defined in claude_accounts
-// (ValidateClaudeAccounts) and neither is resolved against the account blocks
-// (ValidateProfileClaudeAccounts) — while a third value added here must be
+// reader of the axis answers both the same way — neither is defined in
+// claude_accounts (ValidateClaudeAccounts) — while a third value added here must be
 // judged by every one of those readers without anyone remembering to list it,
 // which is the failure this predicate exists to prevent.
 func AxisNonAccountValue(account string) bool {
@@ -230,99 +225,6 @@ func ClaudeAccountSecret(name string) string {
 	return ClaudeOAuthTokenPrefix + name
 }
 
-// ProjectJobAccounts is the account axis of every project job a profile
-// serves, sorted, the empty account first: the profile's own no-account job
-// (""), which every profile keeps whatever it lists, plus one entry per
-// account the profile lists other than the default.
-//
-// The default account is deliberately not an entry of its own. Its token is
-// the unsuffixed claude-oauth-token and it rides the profile's no-account job
-// (design project-named-oauth-tokens D5): that is the job every profile has,
-// so a profile listing `default` serves it there and a profile listing
-// nothing serves no token on that same job. That is also why the no-account
-// job's name never moves when a profile gains an account (D9): a job's name is
-// a function of its (profile, provider, account) triple and of no mount.
-//
-// It is the ONE function the three sides of a project job compute a profile's
-// job set with (the plan's review focus 2): internal/infra deploys one job per
-// entry, internal/runner recomputes the names it matches CLOUD_RUN_JOB against
-// (its retired per-account candidates), and internal/cli picks the entry a launch targets
-// (projectJobAccountFor). A second copy of this rule would let one side build
-// or launch a job another would not recompute, and the run would halt on the
-// name it is in (the runner's cannotPlaceJob).
-//
-// The input is the profile's own field and nothing else. The account used to
-// be read out of the profile's secrets:, which was the same answer while no
-// profile could mount a Claude token at all; the field is what a profile
-// states now (config.JobProfile.ClaudeAccounts), and a Claude token in
-// secrets: is still refused (projectpolicy's isClaudeOAuthSecret), so the two
-// readings cannot disagree.
-func ProjectJobAccounts(pr JobProfile) []string {
-	// A fresh slice: the caller's list is never written to, and "default" is
-	// spelled as the empty account here because that is what the axis of a
-	// job's name holds for it.
-	out := append([]string{""}, pr.ClaudeAccounts...)
-	for i, name := range out {
-		if name == DefaultClaudeAccount {
-			out[i] = ""
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
-// ProjectJobTokenAccount is the account whose token a profile's job holds, for
-// the account a job's name is built from (ProjectJobAccounts: "" is the
-// profile's no-account job, and the account axis spells the default account
-// that way too) — the account as the policy's accounts block spells it, which
-// is where the list of repositories that may use the token lives — and whether
-// the profile serves a token on that job at all.
-//
-// It is the join the launcher's gate and the runner's re-check are both made of
-// (design project-named-oauth-tokens §4.4, plan task 3): which credential a run
-// holds is not a fact of the run but of the job it is in, and a job holds the
-// token of exactly one account (or none). A profile's jobs are its no-account
-// one plus one per account it lists, so:
-//
-//   - an account the profile lists is a job of its own, and the job holds that
-//     account's token — unless it is one of the axis's non-account values,
-//     which are no account's token at all (AnthropicKeyAccount,
-//     ProviderKeyAccount): a profile that lists one adds a job name and no
-//     mount;
-//   - the no-account job holds the default account's token when the profile
-//     lists "default" — D5's one case of an account riding a job that is not
-//     its own, the job every profile has — and no token at all when it does
-//     not. The default account is a thing a profile states, never a thing it
-//     gets: a profile that lists only named accounts mounts no unsuffixed
-//     token anywhere, which is why an OAuth run whose own credential is the
-//     default account has no credential on such a profile's job (the runner
-//     refuses it rather than running it with none).
-//
-// The account it returns is never "" (no job that holds a token holds an
-// unnamed one) and is spelled the way accounts entries are keyed, because that
-// is the block its allow_repos is read from.
-func ProjectJobTokenAccount(pr JobProfile, account string) (string, bool) {
-	name := account
-	if name == "" {
-		name = DefaultClaudeAccount
-	}
-	// The axis's two non-account values name no token, whichever profile lists
-	// them: the credential under each is held by the credentials service (the
-	// project's own Anthropic API key, and the provider key) and reaches a
-	// review caller by the class's pairing, and the review-only variant that
-	// carries it mounts nothing at all (O1). So the job whose account segment
-	// is one of them holds no Claude token — the answer the launcher's gate and
-	// the runner's re-check are built on, a job holding no token being one an
-	// OAuth run must not land on.
-	if AxisNonAccountValue(name) {
-		return "", false
-	}
-	if !slices.Contains(pr.ClaudeAccounts, name) {
-		return "", false
-	}
-	return name, true
-}
-
 // ClaudeAccountBySecret is the account name whose secret is secret, the
 // mirror of ProviderBySecret: used where a secret ID must be traced back
 // to the name a human chose (fugaro secrets set's validation, Task 5).
@@ -336,26 +238,6 @@ func ClaudeAccountBySecret(accounts map[string]ClaudeAccount, secret string) (na
 		}
 	}
 	return "", false
-}
-
-// ClaudeAccountProfile is the profile whose claude_accounts already lists
-// account: the first in name order when several do, and "" when none does.
-//
-// The profile is what `fugaro accounts add` serves an account through
-// (accountsAddProfile): it adds the name to one profile's list, or — in a
-// project with several profiles — refuses, because picking one would be that
-// command choosing which jobs may serve a credential. So a message that hands
-// an owner `accounts add` for an account the project already serves has to name
-// the profile, and naming one whose list already holds the account leaves that
-// half of the command a no-op: the account is declared, the token is stored,
-// and no profile and no job of the job set changes.
-func ClaudeAccountProfile(profiles map[string]JobProfile, account string) string {
-	for _, name := range profileNames(profiles) {
-		if slices.Contains(profiles[name].ClaudeAccounts, account) {
-			return name
-		}
-	}
-	return ""
 }
 
 // AllowedClaudeAccounts are the names repo may choose among: "default"
@@ -431,15 +313,11 @@ const anthropicKeyAccountNameMessage = `this is the account axis's value for the
 const providerKeyAccountNameMessage = `this is the account axis's value for the project's provider key, not a Claude account: its credential is the credentials service's own, held once for the project, so there is no token to store under this name — pick a different account name`
 
 // AnthropicKeyAccountChoiceMessage is the one sentence every account-CHOICE key
-// answers AnthropicKeyAccount with. A profile's claude_accounts entry names the
-// account a repository's runs may use, which is why ValidClaudeAccountRef
-// admits the sentinel there; a choice key names the account a run's stages
+// answers AnthropicKeyAccount with. A choice key names the account a run's stages
 // choose — the local config's default_claude_account and
 // stages.<s>.claude_account, the project layer's default_claude_account and
 // claude_account_stages — and the project's own key is no such account: no job
-// mounts it, as a Claude token, for a stage to read (ProjectJobTokenAccount
-// answers no token for it, and the job a profile that names the sentinel
-// deploys, plus its review variant, mount nothing at all). A stage's account is
+// mounts it, as a Claude token, for a stage to read. A stage's account is
 // a token the job's environment already carries; this credential reaches a run
 // by the class's own pairing instead (D1417), which is why the value is refused
 // here even now that the sentinel deploys. So the move the sentence names is the
@@ -646,128 +524,6 @@ func ValidClaudeAccountRef(name string) string {
 		return reviewAccountNameMessage
 	}
 	return ""
-}
-
-// MountsAnthropicKey reports whether a profile's secrets: entry means the
-// Anthropic API key, in either spelling of it: the reserved secret's name
-// (anthropic-api-key, mounted as ANTHROPIC_API_KEY), or that variable's name
-// itself — an operator who writes the variable where the name goes means the
-// same credential, and reading it as a name of some other secret would let the
-// key ride in beside a profile's Claude accounts.
-//
-// It is the predicate of D4's rule that a profile listing Claude accounts may
-// not also carry an API key (design project-named-oauth-tokens §4.1): an
-// account job's container would then hold a key no OAuth run of it can use,
-// and "which credential does this job serve" would stop being answerable from
-// the profile.
-//
-// The design words the same rule as "a provider whose key variable is
-// ANTHROPIC_API_KEY", and no profile can be written with that spelling in this
-// release: a provider's key is mounted as FUGARO_PROVIDER_KEY_<SECRET>
-// (ProviderKeyEnv), which is never the bare Anthropic variable, a secrets:
-// entry is held to CheckSecretName (and "ANTHROPIC_API_KEY" is not a
-// lower-case secret name), and a provider's secret may never be a reserved
-// secret's name (reservedSecretName) — so the two spellings below are the ones
-// reachable, and the variable's own is the one that stands in for the
-// provider case (it is refused by CheckSecretName before this predicate, on
-// every profile and not only one that lists accounts; internal/projectpolicy's
-// TestProfileAccountWithAnthropicKeyRefused pins that ordering). The
-// comparison is kept because this is the function that answers "is this entry
-// the Anthropic key", and an entry spelling it that way is the key whether or
-// not another rule refuses it first.
-func MountsAnthropicKey(secret string) bool {
-	return secret == AnthropicSecret || secret == ReservedSecrets[AnthropicSecret]
-}
-
-// ValidateProfileClaudeAccounts reports every rule the local config's
-// profiles break in their claude_accounts entries, the same shape as
-// ValidateClaudeAccounts and ValidateModelProviders.
-//
-// AnthropicKeyAccount is the third case and the only one that resolves to
-// neither block: it names the project's own Anthropic API key, whose
-// credential the platform holds, so an installation states it and never
-// defines it — a file that demanded a claude_accounts entry for it would
-// refuse the one shape the sentinel exists for. Stating it is what this
-// function allows; whether an installation can then deploy the profile is not
-// this file's question, and it can — the value rides the account axis to a job
-// like every other one (AnthropicKeyAccount's comment names the job and its
-// review variant).
-//
-// What it does NOT check is the key's reach, and that is deliberate: the key
-// is stored project-wide (D2's sweep) rather than for a list of repositories,
-// so there is no entry here for a repository to be missing from. Which
-// repositories it may serve on the review path is the policy's accounts list,
-// derived from the key's own reach — the project_secrets entry
-// ProjectSecretReaches answers for it (projectpolicy.DeriveOwnAccounts) — a
-// refusal of this file's would be a second copy of that rule, and the two
-// would disagree.
-//
-// It resolves each entry against the two blocks an account can be defined in,
-// because that is the question this document alone can answer: "default" is
-// the unsuffixed claude-oauth-token, whose project-wide copy exists only when
-// project_secrets carries the entry that says so (ProjectScopeByDefault
-// refuses the bare name as a swept-in reserved secret, deliberately), and any
-// other name must be a claude_accounts entry — an account's token is derived
-// from its name (ClaudeAccountSecret) and its repositories are the account's
-// own allow_data_to, so a profile that names one the file does not define
-// names no credential at all. The refusal names the entry, the account and
-// where it belongs (design §4.4 row 1).
-//
-// A name that is not a name is reported by ValidClaudeAccountRef and not
-// resolved: the resolution's question is about a name, and asking it about
-// arbitrary text would answer with a sentence about the wrong thing.
-func ValidateProfileClaudeAccounts(profiles map[string]JobProfile, accounts map[string]ClaudeAccount, projectSecrets map[string]ProjectSecret) []Problem {
-	var ps []Problem
-	for _, name := range profileNames(profiles) {
-		seen := map[string]bool{}
-		for i, ref := range profiles[name].ClaudeAccounts {
-			at := fmt.Sprintf("profiles.%s.claude_accounts[%d]", pluginwire.Printable(name), i)
-			if msg := ValidClaudeAccountRef(ref); msg != "" {
-				ps = append(ps, Problem{Path: at, Message: msg})
-				continue
-			}
-			if seen[ref] {
-				ps = append(ps, Problem{Path: at, Message: "an account is listed twice; list each account once"})
-				continue
-			}
-			seen[ref] = true
-			if AxisNonAccountValue(ref) {
-				// The axis's non-account values name no account of either block
-				// and must not be resolved against one: each is a credential
-				// the platform or the credentials service holds rather than one
-				// derived from an entry here (AnthropicKeyAccount's and
-				// ProviderKeyAccount's comments), so there is nothing this file
-				// could define for them. Listing one twice is still refused
-				// above — that rule is about the entry and not about what it
-				// names.
-				continue
-			}
-			if ref == DefaultClaudeAccount {
-				if _, ok := projectSecrets[ClaudeAccountSecret(DefaultClaudeAccount)]; !ok {
-					ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("the default account is not stored project-wide here: its token is %s, and a project job mounts it only when project_secrets carries a %s entry with the repositories that may use it — add project_secrets: {%s: {allow_data_to: [owner/name]}} to this file, or drop the entry from the profile",
-						ClaudeAccountSecret(DefaultClaudeAccount), ClaudeAccountSecret(DefaultClaudeAccount), ClaudeAccountSecret(DefaultClaudeAccount))})
-				}
-				continue
-			}
-			if _, ok := accounts[ref]; !ok {
-				ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("the account %q is not defined here: a profile may serve only an account of this file's claude_accounts block, where the account's own allow_data_to decides which repositories may use its token — define it as claude_accounts: {%s: {allow_data_to: [owner/name]}}, or drop the entry from the profile", pluginwire.Printable(ref), pluginwire.Printable(ref))})
-			}
-		}
-	}
-	return ps
-}
-
-// profileNames is a stable order for error messages (a map's range is random,
-// so a file with two bad entries would otherwise name a different one on each
-// read). localcfg keeps its own copy for its own messages; this one is here so
-// the validation above is deterministic on its own.
-func profileNames(profiles map[string]JobProfile) []string {
-	names := make([]string, 0, len(profiles))
-	for name := range profiles {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
 }
 
 // hasDotSegment reports whether repo's owner or name half is "." or "..":

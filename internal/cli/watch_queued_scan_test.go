@@ -602,7 +602,7 @@ func TestFinishedCacheKeepsTheJob(t *testing.T) {
 	// provider are the job's own axes, and the account is the one its mount
 	// names — "" here, for a profile that mounts no Claude token.
 	pol := &projectpolicy.Policy{Version: projectpolicy.Version, Profiles: map[string]projectpolicy.Profile{
-		"pmain": {JobProfile: config.JobProfile{Provider: "github", Secrets: []string{"api-token"}}},
+		"pmain": {JobProfile: config.JobProfile{Provider: "github"}},
 	}}
 	job := gcp.ProfileJobName("pmain", config.DefaultCatalogEntry)
 	putQueuedJob(t, put, "acme-a", id, job, at)

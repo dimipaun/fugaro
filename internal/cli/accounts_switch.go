@@ -49,7 +49,6 @@ The keys are the whole of what may name an account as a choice:
 
   default_claude_account
   stages.<stage>.claude_account
-  profiles.<profile>.claude_accounts
 
 A craft's access is not one of them: which credential a craft's calls go out on
 is the project's routing table now, so a switch leaves that key where it is and
@@ -124,17 +123,6 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 	if err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
-	// The jobs this switch stops declaring, asked of the installation before a
-	// byte is written and before a line of the plan is printed: a job a run is
-	// in flight on cannot be retired, and the write may not land before that is
-	// known (issue #3686's own failure, and update_retire_jobs.go's
-	// accountsSwitchJobRefusal). --dry-run asks nothing of the cloud, because it
-	// writes nothing.
-	if !o.dryRun {
-		if err := accountsSwitchJobRefusal(cmd.Context(), lc, keys, from, command); err != nil {
-			return err
-		}
-	}
 	accountsSwitchLines(cmd, keys, from, to)
 	accountsSwitchRetiredLines(cmd, lc, from)
 	if o.dryRun {
@@ -162,27 +150,16 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 }
 
 // accountsSwitchKey is one key the switch rewrites: the path the editor is given,
-// the spelling a person reads, and what the key is about besides the rewrite.
-//
-// items is the list a list key holds — nil for the two scalar keys — which is
-// what settingsSetList compares the written list against. profile names the
-// profile a profiles.<profile> list belongs to, whose job triple stops being
-// declared by the rewrite (accountsSwitchJobRefusal). It is carried here rather
-// than read back off the key's own spelling. A repository names no account of
-// its own any more (D3806), so no repos.<repo> key is a key of this plan.
+// and the spelling a person reads. A repository names no account of its own any
+// more (D3806), and a profile none either (job-model P5), so neither is a key of
+// this plan.
 type accountsSwitchKey struct {
-	key     string
-	path    []string
-	items   []string
-	profile string
+	key  string
+	path []string
 }
 
 // accountsSwitchPlan is every key of the config that names from as an account
-// choice, in the order the file writes its blocks: the default, the stages and
-// the profiles. The list key is rewritten as a list and the two scalar keys as
-// scalars, and the order is the plan's own rather than the file's, because a key
-// the file writes under another block than it is named in would make the lines a
-// person reads harder to follow while changing nothing.
+// choice, in the order the file writes its blocks: the default, then the stages.
 //
 // A craft's access is not a key of this plan (MG4 of
 // docs/model-credentials-routing/implementation-plan.md): the project's routing
@@ -200,60 +177,17 @@ func accountsSwitchPlan(lc *localcfg.Config, from string) []accountsSwitchKey {
 		}
 		out = append(out, accountsSwitchKey{key: "stages." + stage + ".claude_account", path: []string{"stages", stage, "claude_account"}})
 	}
-	for _, profile := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		items := lc.Profiles[profile].ClaudeAccounts
-		if !slices.Contains(items, from) {
-			continue
-		}
-		out = append(out, accountsSwitchKey{
-			key:   "profiles." + profile + ".claude_accounts",
-			path:  []string{"profiles", profile, "claude_accounts"},
-			items: slices.Clone(items), profile: profile,
-		})
-	}
 	return out
 }
 
 // accountsSwitchEdit is the file this run would write: each key taken over, one
-// at a time.
-//
-// The two scalar keys are written through yamledit.SetScalar, which is what
-// every scalar writer here uses. The list key goes through settingsSetList —
-// FROM taken out and TO appended, every other entry keeping its place — because
-// the editor has no in-place item replacement, and none is needed: an account
-// list is a SET everywhere it is read (config.AllowedClaudeAccounts sorts it,
-// projectpolicy.DeriveOwnAccounts sorts it, config.ProjectJobAccounts sorts it),
-// so where TO lands among the entries is not a fact about the config.
-//
-// settingsSetList rewrites a list written as a flow sequence (["team-a"]) by
-// taking the whole key away and writing its items back in block style, which is
-// the one re-formatting every list writer here does. A list written inside a
-// one-line flow mapping is a shape no edit goes into: yamledit refuses every
-// flow shape it cannot splice into rather than re-formatting the line, and this
-// command refuses with it rather than writing a file with the block's other
-// members rearranged. The sentence names the style the fix is in, because
-// yamledit's own reason class is not something a person can act on.
+// at a time, through yamledit.SetScalar, which is what every scalar writer here
+// uses.
 func accountsSwitchEdit(old []byte, keys []accountsSwitchKey, from, to string) ([]byte, error) {
 	next := old
 	for _, k := range keys {
 		var err error
-		if k.items == nil {
-			next, err = yamledit.SetScalar(next, k.path, to)
-		} else {
-			want := slices.Clone(k.items)
-			for i, item := range want {
-				if item == from {
-					want[i] = to
-				}
-			}
-			next, err = settingsSetList(next, k.path, k.items, want)
-		}
-		if err != nil {
-			if k.items != nil && yamledit.ReasonOf(err) == yamledit.ReasonFlowCollection {
-				return nil, userErr("%s is written as a one-line flow mapping, and a list inside one is a shape no edit goes into: this command rewrites a list by taking its items out and adding them back, and it will not re-format an entry of yours to do it — write %s in block style, as docs/project-claude-accounts.md writes it, then run this again; nothing was written",
-					pluginwire.Printable(strings.TrimSuffix(k.key, ".claude_accounts")),
-					pluginwire.Printable(strings.TrimSuffix(k.key, ".claude_accounts")))
-			}
+		if next, err = yamledit.SetScalar(next, k.path, to); err != nil {
 			return nil, userErr("%s: %v", pluginwire.Printable(k.key), err)
 		}
 	}

@@ -235,8 +235,7 @@ func TestUpdateLeavesTheEntryAndSaysWhyForAnUnadmittedRepo(t *testing.T) {
 	// (R1), so the update writes no GitHub default to admit it with.
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
 		lc.Profiles = map[string]config.JobProfile{projectpolicy.DefaultProfileName: {
-			Provider: "github", CPU: 2, Memory: "4Gi", TimeoutClass: "2h",
-			AllowRepos: []string{"github/acme/app"},
+			Provider: "github", CPU: 2, Memory: "4Gi",
 		}}
 		lc.Repos["acme/other"] = localcfg.Repo{Provider: "github", Workflows: []string{"app"}, GitHubAppID: "12345"}
 	})
@@ -274,8 +273,7 @@ func TestUpdateLeavesTheEntryAndSaysWhyForARepositoryTheProjectDoesNotAdmit(t *t
 	// checkout's repository alone (currentNode).
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
 		lc.Profiles = map[string]config.JobProfile{projectpolicy.DefaultProfileName: {
-			Provider: "github", CPU: 2, Memory: "4Gi", TimeoutClass: "2h",
-			AllowRepos: []string{"github/acme/app", unadmitted},
+			Provider: "github", CPU: 2, Memory: "4Gi",
 		}}
 		lc.Repos["acme/other"] = localcfg.Repo{Provider: "github", Workflows: []string{"app"}, GitHubAppID: "12345"}
 	})

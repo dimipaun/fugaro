@@ -19,8 +19,8 @@ const doctorMobileID = "mobile-sync"
 // It is a measurement and not a finding — sync on is the default, and the
 // operator has nothing to do about it — so its severity is "info" with OK set,
 // which is the pair the class rules file as a measurement: printed by --all and
-// --json, and counted as no finding by the one screen (project-account-stored's
-// shape, which reports what a project's token reaches when nothing is wrong).
+// --json, and counted as no finding by the one screen (the shape a
+// check takes that reports a fact when nothing is wrong).
 // A project with no block at all says nothing here: that node was published
 // before the key existed, mobile pairing is off, and nothing is stored.
 //

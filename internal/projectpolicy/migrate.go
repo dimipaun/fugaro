@@ -729,9 +729,8 @@ func DecodeCarriedForward(raw []byte) (*Policy, bool, error) {
 // DERIVED at publish from the project's local config (DeriveBitbucketTokenFor), so
 // a version-3 node carried forward in memory becomes a version-4 document
 // claiming an enforcement the operator never published, with the list its
-// Bitbucket credential is bounded by absent. The move for such a node is the
-// republish migrateV3ToV4's own note names (bitbucketRepublishNote), and only
-// the operator's `fugaro update` can make it.
+// Bitbucket credential is bounded by absent. The move for such a node is a
+// republish, and only the operator's `fugaro update` can make it.
 //
 // From 4 up, every step's whole input is the node — migrateV4ToV5 reads the
 // pools it marks out of the node it was handed, and is told nothing — so a
@@ -828,7 +827,6 @@ func migrateV3ToV4(raw json.RawMessage) (json.RawMessage, Change, error) {
 		To:      4,
 		Changed: "the version field: 3 to 4",
 		Kept:    keptKeys(doc, "version"),
-		Note:    bitbucketRepublishNote(doc),
 	}, nil
 }
 
@@ -1175,44 +1173,6 @@ func withObjectMember(el []byte, name, member string) ([]byte, bool) {
 	out = append(out, insert...)
 	out = append(out, rest...)
 	return out, true
-}
-
-// bitbucketRepublishNote is the move that finishes the migration when the node
-// carries a profile mounting the project's Bitbucket credential.
-//
-// Version 4 is the version that reads bitbucket_token, and that block is
-// derived at publish from project_secrets.bitbucket-token.allow_data_to in the
-// project's local config (DeriveBitbucketTokenFor). A step whose only input is the
-// node cannot derive it, and a profile mounting the token without the block is
-// a node the current reader refuses — so the step leaves the block absent and
-// says so, rather than writing a node nothing reads or taking the mount off a
-// profile, which would change the policy.
-//
-// A node with no such profile gets no note, and that is a limit of what the
-// node can say rather than a claim that the block is not needed: whether this
-// project has a Bitbucket credential at all lives in the local config, which a
-// migrator never reads. Such a node migrates to one without the block, and
-// what fails closed on that is downstream — internal/gitproxy refuses a nil
-// block — rather than here.
-func bitbucketRepublishNote(doc map[string]json.RawMessage) string {
-	praw, ok := doc["profiles"]
-	if !ok || IsNull(praw) {
-		return ""
-	}
-	var profiles map[string]struct {
-		Secrets []string `json:"secrets"`
-	}
-	if err := json.Unmarshal(praw, &profiles); err != nil {
-		return ""
-	}
-	for _, name := range sortedStringKeys(profiles) {
-		if !slices.Contains(profiles[name].Secrets, config.BitbucketSecret) {
-			continue
-		}
-		return fmt.Sprintf("republish to derive the Bitbucket block: profiles.%s mounts %s, and bitbucket_token.allow_repos — the list that token is bounded by — is derived at publish from project_secrets.%s.allow_data_to in the project's local config, so the node alone cannot state it",
-			name, config.BitbucketSecret, config.BitbucketSecret)
-	}
-	return ""
 }
 
 // MalformedError is the refusal of a node Migrate cannot read at all: one that

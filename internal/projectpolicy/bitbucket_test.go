@@ -36,11 +36,9 @@ func decodeBitbucketNode(t *testing.T, parts ...string) (*Policy, error) {
 // the token has to be, as a config carrier.
 func bitbucketProfile() config.JobProfile {
 	return config.JobProfile{
-		Provider:     "bitbucket",
-		CPU:          2,
-		Memory:       "4Gi",
-		TimeoutClass: "6h",
-		Secrets:      []string{config.BitbucketSecret},
+		Provider: "bitbucket",
+		CPU:      2,
+		Memory:   "4Gi",
 	}
 }
 
@@ -193,27 +191,6 @@ func TestBitbucketTokenBlockCarriesProxy(t *testing.T) {
 	// A member this Fugaro does not know is refused, like every other block's.
 	if _, err := decodeBitbucketNode(t, `"bitbucket_token":{"allow_repos":["bitbucket/workspace-a/*"],"allow_repo":[]}`); err == nil {
 		t.Error("a misspelt member inside the block was accepted")
-	}
-}
-
-// TestSharedBitbucketProfileNeedsTheTokenMount: D473 — a profile is a
-// Bitbucket shared job when it serves bitbucket AND mounts the token. Both
-// halves are load-bearing: the provider alone is any Bitbucket job, and the
-// mount alone is the shape validProfiles refuses on a github profile.
-func TestSharedBitbucketProfileNeedsTheTokenMount(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		p    config.JobProfile
-		want bool
-	}{
-		{"bitbucket with the token", bitbucketProfile(), true},
-		{"bitbucket without it", config.JobProfile{Provider: "bitbucket"}, false},
-		{"github with it", config.JobProfile{Provider: "github", Secrets: []string{config.BitbucketSecret}}, false},
-		{"github without it", config.JobProfile{Provider: "github"}, false},
-	} {
-		if got := SharedBitbucketProfile(tc.p); got != tc.want {
-			t.Errorf("%s: SharedBitbucketProfile = %v, want %v", tc.name, got, tc.want)
-		}
 	}
 }
 

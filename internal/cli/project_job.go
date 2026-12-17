@@ -54,10 +54,7 @@ import (
 // runner matches CLOUD_RUN_JOB against (internal/runner's profileJobCandidates)
 // — and never from the local config's profiles: a launcher that resolved the
 // profile from anywhere else could launch a job the runner would then refuse
-// to place, halting every run of it. The profile's own provider and the Claude
-// account it serves are part of that name (plan task 3.2), and
-// config.ProjectJobAccounts is the one function the deployer, the runner and
-// this launcher compute the account with.
+// to place, halting every run of it.
 
 // launchProjectJob is the profile job a launch runs on, and the things about it
 // a launch needs.
@@ -376,13 +373,9 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	if err != nil {
 		return nil, err
 	}
-	// The account axis of the job this launch targets, which is also the gate
-	// on the Claude credential a shared job holds (plan task 3, design §4.4):
-	// an OAuth run lands on the job of the account its own credential selects —
-	// and on no other — while every other kind of run targets the profile's
-	// no-account job, and whichever job that is, the token its container holds
-	// must be one whose own policy list covers this repository.
-	account, err := projectJobAccountFor(p, profile, pr, auth, spec.OAuthToken, provider, spec.Repo)
+	// The account axis of the job this launch targets, and the gate on a run
+	// that selects an account of its own (projectJobAccountFor).
+	account, err := projectJobAccountFor(profile, auth, spec.OAuthToken)
 	if err != nil {
 		return nil, err
 	}
@@ -1209,193 +1202,29 @@ func resolveRepoConfig(ctx context.Context, data []byte) (*config.Config, error)
 	return rf.Cfg, nil
 }
 
-// projectJobAccountFor is the account axis of the job a launch on profile pr
-// targets, and the launch's gate on the Claude credential that job holds (plan
-// task 3, design §4.4 rows 4 to 6).
-//
-// The account is the run's own credential's, and only two kinds of run have
-// one: a named Claude account, selected by an oauth workflow
-// and by nothing else (claudeAccountAllowed, run.go, before any launch), and
-// the axis's values that are not Claude accounts at all — the project's own
-// Anthropic API key and the project's provider key
-// (config.AnthropicKeyAccount, config.ProviderKeyAccount) — which are the
-// account of their own job for the api-key workflow D1417 pairs them with. Every other run — Vertex,
-// cascade, fake — has no account to place and targets the profile's no-account
-// job, which is the job every profile keeps whatever it serves (D9). The
-// account axis is therefore spelled the way the job's own name spells it: a
-// named account is that account, and the default account and no selection at
-// all are both the empty account, which is the profile's no-account job
-// (projectJobAccount).
-//
-// Three rules then decide whether that job may serve this run:
-//
-//   - an OAuth run may only target a job of the account it selects, so a
-//     selection the profile serves no job for is refused (checkProjectJobAccount).
-//     The set it is judged against is config.ProjectJobAccounts, the one
-//     function the deployer built the deployed jobs with and the runner
-//     recomputes the names it matches against with: a launch can therefore
-//     only ever target a job those two know, which is what keeps a run from
-//     being started on a name nothing deployed (a 404 that would blame the
-//     converge for a job it was never asked for) or on a job the runner would
-//     refuse to place.
-//   - the job's container holds one account's token — or none — and that
-//     account's own policy list must cover this repository
-//     (checkProjectJobAccountCovers). This is asked of the *job's* account and
-//     not of the run's selection, because on the no-account job it is the
-//     profile's `default` entry that decides which token the run holds (D5),
-//     whatever the run's own credential is.
-//   - the axis's non-account values are that job's account for an api-key run
-//     and for no other run, whatever the task's oauth_token says
-//     (claudeAccountAllowed admits them for api-key, and for "" — a pre-check
-//     with no document to read an auth from — and leaves the judgement to
-//     here). A run whose own workflow resolves any other auth is refused
-//     rather than placed on the profile's no-account job: it would start on a
-//     job its own credential does not name, which the runner halts on.
-func projectJobAccountFor(p *projectpolicy.Policy, profile string, pr projectpolicy.Profile, auth, selected, provider, repo string) (string, error) {
-	// The account is the run's own credential's: a named account is only ever
-	// selected by an oauth workflow (claudeAccountAllowed,
-	// run.go, before any launch), the axis's non-account values only by an
-	// api-key workflow (the arm below), and the default account and no
-	// selection at all are both the empty account — the profile's no-account
-	// job (projectJobAccount). Every other kind of run has no Claude account to
-	// place and targets that same no-account job, whatever its task.json or a
-	// stale selection says.
-	account := ""
+// projectJobAccountFor is the account axis of the job a launch targets, and
+// the launch's gate on the run's own credential. A profile names no Claude
+// account (job-model P5) and a profile job holds no token, so every run lands
+// on the profile's no-account job ("") and a run that selects an account of
+// its own is refused: an OAuth run, or one naming an axis value that is not an
+// account (config.AxisNonAccountValue).
+func projectJobAccountFor(profile, auth, selected string) (string, error) {
 	switch {
-	case auth == "api-key" && config.AxisNonAccountValue(selected):
-		// The axis's values that are not Claude accounts (D1417, D1422, AK6a):
-		// they name the project's own Anthropic API key and the project's
-		// provider key, and a profile that lists one deploys a job whose account
-		// segment is the value itself (internal/infra's ProjectJobs, mounting no
-		// token on it). A launch that names it targets that job, and it is what
-		// the review class needs: the review-only variant of THAT job is the
-		// pairing the credential is served from, so a launch resolving the
-		// profile's no-account job instead would run in a variant the run
-		// refuses as a pairing that names no credential. It is no second way
-		// onto an account's job — such a job holds no token for a run to pick
-		// up, and api-key is the one auth these values survive
-		// claudeAccountAllowed under, which is the auth D1417 pairs them with.
-		account = selected
-	case config.AxisNonAccountValue(selected):
-		// The same values under every other auth, and the arm that makes
-		// claudeAccountAllowed's promise true: it admits them for api-key, and
-		// for "" — the pre-check callers that resolve with no document to read
-		// an auth from (a stored task repeated or retried) — and it is this
-		// function that re-judges them at the launch that can read one. Without
-		// this arm a value falls to the no-account job below and the run starts
-		// on it carrying an account its own configuration does not use: a vertex
-		// or cascade run has no Claude account to place, and these values are no
-		// account under any auth but the one D1417 pairs them with, so the
-		// launch would take the claim, mint the budget token and start Cloud Run
-		// on a job the run's own credential does not name — and, on a profile
-		// whose no-account job mounts the default account's token, hold a token
-		// the run never asked for.
-		//
-		// The refusal is not checkProjectJobAccount's: that one's move — add
-		// the value to profiles.<p>.claude_accounts and publish again — is the
-		// move for a job the profile does not serve, and it cannot answer this
-		// one, where the value is refused for the auth the run's own workflow
-		// names however the profile's list is written (and is false besides for
-		// a profile that already lists the sentinel: its job is deployed).
+	case config.AxisNonAccountValue(selected) && auth != "api-key":
 		authText := "could not be read"
 		if auth != "" {
 			authText = fmt.Sprintf("is %q", auth)
 		}
-		return "", userErr("this run's own credential is %s, %s, and that credential is a job's account only for a run whose own workflow reads it (api-key, D1417): the account axis is spelled from the run's own credential, and the credential this run's workflow resolves %s, so the value is no account this run can be placed by — the job it names is not the job this run's own credential names, and the run would start on a job its own configuration does not read. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Launch the run without the value, which is where the account its own workflow names is resolved, or, if this repository is meant to run on the project's own credential, keep it on the api-key workflow — the one whose job and review variant the value names",
+		return "", userErr("this run's credential is %s, %s, which only an api-key workflow reads, and this run's auth %s; nothing was launched",
 			selected, nonAccountPhrase(selected), authText)
-	case auth == "oauth":
-		account = projectJobAccount(selected)
-	}
-	// The job that account names, and the token it holds. Both are the
-	// profile's own claude_accounts list, read by the two functions the
-	// deployer and the runner read it with: config.ProjectJobAccounts says a
-	// job with this account segment exists at all (the no-account job every
-	// profile has, plus one per account it lists), and
-	// config.ProjectJobTokenAccount says that job's container holds this
-	// account's token. An OAuth run needs both — a job nothing deployed is a
-	// 404, and a job holding another account's token, or none, is a run whose
-	// own credential is not the credential it holds — while every other run
-	// targets the no-account job, which holds a token only when the profile
-	// lists the default account.
-	servesJob := slices.Contains(config.ProjectJobAccounts(pr.JobProfile), account)
-	tokenAccount, servesToken := config.ProjectJobTokenAccount(pr.JobProfile, account)
-	if !servesJob || (auth == "oauth" && !servesToken) {
-		return "", checkProjectJobAccount(profile, pr, selected)
-	}
-	// And the token the job holds must be one whose own policy list covers
-	// this repository — asked of the job's token account rather than of the
-	// run's selection, because on the no-account job the two differ whenever
-	// the profile lists `default` (D5).
-	if servesToken {
-		if err := checkProjectJobAccountCovers(p, profile, provider, tokenAccount, repo); err != nil {
-			return "", err
+	case config.AxisNonAccountValue(selected), auth == "oauth":
+		name := selected
+		if name == "" {
+			name = config.DefaultClaudeAccount
 		}
+		return "", userErr("this run selects %s, and the job profile %q serves no account of its own; nothing was launched", name, profile)
 	}
-	return account, nil
-}
-
-// checkProjectJobAccount refuses a launch whose run selects a Claude account
-// the selected profile serves no job for (plan task 3, design §4.4 row 5).
-//
-// A project job's Claude credential is fixed where the job is deployed, one job
-// per profile and catalog entry, and its container holds the account's token and
-// no other, whatever the run's own task.json says. So a
-// run that selects an account the profile serves no job for would either run —
-// and be recorded, and be shown by `runs ls` — as an account its own
-// fugaro.yaml did not choose, or land on a job that holds no token at all; and
-// the credential the job holds is not the one this launch's allow_data_to
-// check was made for (that check validates the selected name,
-// agent.oauth_token or --token). The launch stops instead, as the rest of this
-// release's selections do: a repository that must run as another account
-// belongs on a profile that serves it.
-//
-// The three cases the caller reaches this with are the run's own credential
-// being the default account on a profile that does not list it — including a
-// profile that lists nothing, which is every profile of an installation that has
-// not adopted accounts — a named account the profile does not list, and the
-// account axis's non-account values, the project's own Anthropic API key and the
-// project's provider key (config.AnthropicKeyAccount, config.ProviderKeyAccount),
-// which no claude_accounts entry may define and which have a sentence of their
-// own below. The first two are refusals of the same
-// rule, and both name the token and the account: an OAuth run on a profile that
-// serves no Claude account would start with no credential at all, and the runner
-// refuses exactly that, so the launch stops here, before the claim and before
-// the token, rather than at a run that halts.
-//
-// The default account is spelled the way the model spells it everywhere: the
-// default account (config.DefaultClaudeAccount) and a profile that serves no
-// Claude account are both the empty account on a job's axis
-// (config.ProjectJobAccounts, config.ProjectJobTokenAccount).
-func checkProjectJobAccount(profile string, pr projectpolicy.Profile, selected string) error {
-	// The axis's values that are no account at all, and the sentence for them
-	// cannot be the one below: that one names the account's token and the
-	// claude_accounts entry whose allow_data_to list bounds it, while these
-	// values have no token and config.ValidateClaudeAccounts refuses to define
-	// them in claude_accounts — so the move it names would be a key the operator
-	// may not write. What this says instead is what each value is and where its
-	// job comes from (D1417, D1422, AK6a): the profile's own claude_accounts
-	// list is what deploys it, and where its published list is derived from is
-	// the value's own reach — the project's own key's project_secrets entry, or
-	// the service's own hold on the provider key, which no entry narrows.
-	if config.AxisNonAccountValue(selected) {
-		reach := "the profile's own allow_repos are then the repositories the key serves, and project_secrets." + config.AnthropicSecret + ".allow_data_to must reach them"
-		if selected == config.ProviderKeyAccount {
-			reach = "the profile's own allow_repos are then the repositories the provider key serves — the credential is the credentials service's, held once for the project, so no project_secrets entry narrows the list"
-		}
-		return userErr("this run's own credential is %s, %s, which is not a Claude account and is no job of the profile %q: a project job's Claude credential is fixed where the job is deployed — one job per (profile, provider, account), the account segment of the job's own name — and the value's job is the one a profile deploys by listing it, whose review-only variant is what a review of such a repository runs on. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Add %s to profiles.%s.claude_accounts in the project's local config — %s — and run fugaro update to deploy the job and its review variant",
-			selected, nonAccountPhrase(selected), profile, selected, profile, reach)
-	}
-	secret := config.ClaudeAccountSecret(projectJobAccount(selected))
-	chose := fmt.Sprintf("the default Claude OAuth account, whose token is %s", secret)
-	if selected != "" {
-		chose = fmt.Sprintf("the Claude OAuth account %q, whose token is %s", selected, secret)
-	}
-	serves := fmt.Sprintf("lists no Claude account at all (profiles.%s.claude_accounts in the project's local config is not written)", profile)
-	if n := len(pr.ClaudeAccounts); n > 0 {
-		serves = fmt.Sprintf("lists the Claude accounts %s, and not that one (profiles.%s.claude_accounts in the project's local config)", strings.Join(pr.ClaudeAccounts, ", "), profile)
-	}
-	return userErr("this run's own credential is %s, and the job profile %q %s: a project job's Claude account is fixed where the job is deployed — one job per (profile, provider, account), the account segment of the job's own name, and its container holds that account's token (mounted as CLAUDE_CODE_OAUTH_TOKEN) and no other — so an OAuth run can only be launched on a profile that serves the account its own credential selects, and on that account's job. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Add the account to profiles.%s.claude_accounts in the project's local config, store its token (%s) and publish the policy again, or run this repository on a profile that serves the account it selects",
-		chose, profile, serves, profile, secret)
+	return "", nil
 }
 
 // nonAccountPhrase is how a refusal names one of the account axis's non-account
@@ -1414,59 +1243,13 @@ func nonAccountPhrase(account string) string {
 // projectJobAccount is a Claude account name as a job's account axis spells it:
 // the default account and no account at all are both "". They are one selection
 // everywhere the axis is computed — the account axis joins no segment for
-// either, and config.ProjectJobAccounts spells the default account as the empty
-// one because it rides the profile's no-account job — so a comparison of two
+// either — so a comparison of two
 // accounts is a comparison of what each names beyond the default.
 func projectJobAccount(name string) string {
 	if name == config.DefaultClaudeAccount {
 		return ""
 	}
 	return name
-}
-
-// checkProjectJobAccountCovers refuses a launch whose repository is not on the
-// list of the Claude account whose token the job it targets holds (design §4.4
-// rows 3 and 4, plan task 3).
-//
-// A project job's container holds one account's token — the platform mounts it
-// from the job's own definition (internal/infra's secret_env carrier), so no run
-// can be without it and no run can decline it — and every run of that job
-// therefore holds it: the account is the blast radius of a hostile run
-// (design §6.1). The list of repositories whose runs may use that token is the
-// account's own record, read through Account.Reach(): the account's own
-// allow_data_to where the published node carries it, else the allow_repos mirror
-// it was derived from (D3800, D3801; DeriveOwnAccounts), and it is the rule the
-// runner re-checks at run start: this is the same comparison, on the same list,
-// made where the job is chosen rather than only where the run starts.
-//
-// The question is the *job's* token account, not the run's own selection: the
-// profile's no-account job holds the default account's token whenever the
-// profile lists `default` (D5), so an api-key or Vertex run of such a profile
-// holds it too and is held to its list — which the subset rule makes true by
-// construction, both lists being exact and the account's being the wider one
-// (projectpolicy.validProfileAccounts).
-//
-// A policy that describes no list for the account the profile serves is refused
-// rather than passed through: the list is the whole of the gate, and an absent
-// one is a gate that is not there. It is unreachable through a decoded policy —
-// validProfileAccounts refuses a profile naming an account the block does not
-// define — but the two readings differ by more than a message: this is defence
-// in depth on the one rule that bounds the token, so it fails closed.
-func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, tokenAccount, repo string) error {
-	canonical, err := launchCanonical(provider, repo)
-	if err != nil {
-		return err
-	}
-	acct, ok := p.Accounts[tokenAccount]
-	if !ok {
-		return userErr("profile %q: account %q is unpublished; run `fugaro project policy publish`; nothing was launched",
-			profile, tokenAccount)
-	}
-	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
-		return nil
-	}
-	return userErr("%s: not reached by %q; run `fugaro project repos add` or add a literal-owner allow_repos; nothing was launched",
-		canonical, tokenAccount)
 }
 
 // projectJobAgentAuth resolved the credential a launch on a shared project job
@@ -1681,7 +1464,7 @@ var errNoConfigAtRef = errors.New("no fugaro.yaml at it")
 
 // checkProjectJobAuthUnknown refuses a launch onto a shared project job whose
 // own Claude credential the launcher cannot resolve, with the same guarantee
-// the account gate's refusals make (checkProjectJobAccount): nothing of the
+// the account gate's refusals make (projectJobAccountFor): nothing of the
 // launch happened.
 //
 // Refusing rather than launching is the conservative direction, and it is the

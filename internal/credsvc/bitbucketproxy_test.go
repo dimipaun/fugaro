@@ -2041,30 +2041,6 @@ func proxySharedSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUp
 	}, mutate...)...)
 }
 
-// sharedProfileAdmitsTheSibling widens the fixture's shared job to the
-// fixture's other repository, which is the state a shared job exists for: one
-// job serving every repository its profile names (D2302, F40). The project's
-// enrollment and the token's block already name both, so the profile's own list
-// is the only published gate that moves — and it is the gate the pairing reads
-// (projectpolicy.Admits).
-//
-// The class's own row moves with it, and deliberately: the row is the
-// deployment's statement of what the job was deployed for and mirrors the
-// published profile's allow_repos (SharedJobAccountFor), so a deployment that
-// serves both repositories hands both lists the same two. Widening the profile
-// alone would leave the pairing's ROW gate closing first, and the test would be
-// about the row rather than about the profile the acceptance names.
-func sharedProfileAdmitsTheSibling(t *testing.T) func(*svc, *Config) {
-	t.Helper()
-	both := []string{testCanonical(t, testBitbucketRepo), testCanonical(t, proxySiblingRepo)}
-	return func(_ *svc, cfg *Config) {
-		pol := cfg.Policy.(*fakePolicy)
-		pr := pol.shared.Profiles[sharedCodingProfile]
-		pr.AllowRepos = append([]string{}, both...)
-		pol.shared.Profiles[sharedCodingProfile] = pr
-	}
-}
-
 // proxySharedCall is one call of this route as the fixture's shared project
 // job: the class's own account (sharedJobToken, review_test.go) beside a run
 // identity of the repository given.
@@ -2425,7 +2401,7 @@ func TestBitbucketProxyPairsASharedJob(t *testing.T) {
 	})
 
 	t.Run("the profile's other repository", func(t *testing.T) {
-		s, up, token := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
+		s, up, token := proxySharedSvc(t)
 		up.answerWith(http.StatusOK, "001e# service=git-upload-pack\n0000")
 		sibling := bitbucketSlug(t, proxySiblingRepo)
 
@@ -2710,7 +2686,7 @@ func repoClaimSet(repo string) identitywire.RunScope {
 // job whose class says nothing about it.
 func TestBitbucketScopeFromClaims(t *testing.T) {
 	t.Run("the claims' repository is the scope", func(t *testing.T) {
-		s, up, token := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
+		s, up, token := proxySharedSvc(t)
 		up.answerWith(http.StatusOK, "001e# service=git-upload-pack\n0000")
 		sibling := bitbucketSlug(t, proxySiblingRepo)
 		withRunScope(t, repoClaimSet(sibling))
@@ -2735,7 +2711,7 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 	})
 
 	t.Run("a review run's push is refused for its purpose alone", func(t *testing.T) {
-		s, up, token := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
+		s, up, token := proxySharedSvc(t)
 		sibling := bitbucketSlug(t, proxySiblingRepo)
 		claims := repoClaimSet(sibling)
 		claims.Purpose = identitywire.PurposeReview
@@ -2761,7 +2737,7 @@ func TestBitbucketScopeFromClaims(t *testing.T) {
 	})
 
 	t.Run("the identity's claim is the whole of what the call may reach", func(t *testing.T) {
-		s, up, _ := proxySharedSvc(t, sharedProfileAdmitsTheSibling(t))
+		s, up, _ := proxySharedSvc(t)
 
 		// The run-scope source answers the zero scope — the claims no launcher
 		// has minted yet, which is every job of the release behind — so the

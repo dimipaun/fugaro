@@ -3877,8 +3877,7 @@ func claudeAccountAllowed(env *cloudEnv, repo, name string, read bool) error {
 	// refusal here would name a claude_accounts entry the operator may not
 	// write. A launch that DID read its document is refused below, as it always
 	// was under vertex: the class path is where such a pair is admitted or
-	// refused (projectJobAccountFor, and the runner's own
-	// checkProjectJobAccount after it).
+	// refused (projectJobAccountFor).
 	if config.AxisNonAccountValue(name) && !read {
 		return nil
 	}

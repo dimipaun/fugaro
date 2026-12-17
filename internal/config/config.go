@@ -1505,102 +1505,40 @@ type Resources struct {
 	Memory string `yaml:"memory"`
 }
 
-// DefaultProfileTimeoutClass is the task timeout class a profile that names
-// none is read and written with. Six hours is the class the docs, the fixtures
-// and every profile an operator has carry, and it is the value internal/cli's
-// defaultProfileTimeoutClass writes where `fugaro update` creates a profile.
-//
-// It exists because the key is on its way out and a profile must not stop
-// stating it before the release that reads profiles without it (F8, F22 —
-// docs/job-model/reconciliation.md): release N writes timeout_class for every
-// profile it publishes, so a release N−1 reader — whose validTimeoutClass
-// refuses a profile naming no class — validates the policy of an installation
-// that has not updated.
-const DefaultProfileTimeoutClass = "6h"
-
 // JobProfile is the shape of one project job (design project-centric §4.1):
 // what Cloud Run fixes per job and one workflow's selection picks by name.
 // It is declared once, here, and carried in two documents — the operator's
 // config file (localcfg.Config.Profiles) and the project policy
 // (projectpolicy.Profile, which embeds this type) — so the two cannot drift.
 //
-// A profile is cpu and memory (docs/job-model/spec.md item 1). The other five
-// keys are retired: timeout_class, provider, secrets, allow_repos and
-// claude_accounts describe the job per (profile, provider, account) that this
-// shape grew around, and the job becomes (profile, catalog entry) with the
-// run's own timeouts.total as the bound. Until that switch lands this release
-// still reads the provider (it names the job and the git credential the job
-// holds) and the class (the job's task timeout) — and it keeps WRITING all
-// five at their current or default values for as long as a release N−1 reader
-// is out there, which is what WithRetiredDefaults is for.
+// A profile is cpu and memory (docs/job-model/spec.md item 1). Provider is the
+// last retired key still carried, until job-model P4 takes it out; no reader
+// requires it (P3).
 //
 // CPU and Memory are the same two fields Resources carries, and Cloud Run's
 // own limits are checked against them (internal/backend/gcp.CheckResources):
 // a profile naming a job the API would refuse must be refused here, where the
-// operator can see it. TimeoutClass is the task timeout, a duration in Go
-// syntax ("90m", "6h") through the same spelling timeouts.total uses; it
-// becomes the job's task timeout — plus backend.TaskTimeoutSlack, the same
-// sum internal/infra deploys the job with — so Cloud Run's 168h ceiling
-// applies to the sum, which is what projectpolicy.validTimeoutClass bounds.
-// A profile that names none is not refused: it reads and writes
-// DefaultProfileTimeoutClass.
-// Secrets are logical secret NAMES the job mounts, never values — the policy
-// node is readable by every run token. AllowRepos is the profile's admission
-// list (design §4.1): the key absent means the project's allow_repos applies,
-// and a key written with no repository under it is refused (localcfg, from
-// allowReposWritten) rather than read as the same statement — a blank list
-// would widen the profile to the project's enrollment, and admission is the one
-// thing a profile's list must never widen.
-//
-// The provider is not optional (finding 4): one job serves one provider,
-// because the provider is part of the slug, the job's identity and the git
-// credential the job holds.
+// operator can see it.
 type JobProfile struct {
-	Provider     string   `yaml:"provider" json:"provider"`
-	CPU          int      `yaml:"cpu" json:"cpu"`
-	Memory       string   `yaml:"memory" json:"memory"`
-	TimeoutClass string   `yaml:"timeout_class" json:"timeout_class"`
-	Secrets      []string `yaml:"secrets,omitempty" json:"secrets,omitempty"`
-	AllowRepos   []string `yaml:"allow_repos,omitempty" json:"allow_repos,omitempty"`
-	// ClaudeAccounts are the Claude accounts this profile serves, by name
-	// ("default" for the unnamed claude-oauth-token, or a name of the local
-	// config's claude_accounts block). An empty list is the profile that
-	// serves no account, which is every profile today.
-	//
-	// It is a NEW field rather than a secrets: entry, and that is the point
-	// (design project-named-oauth-tokens §4.1, D4): a Claude OAuth token is
-	// never something an operator lists among a profile's mounts — the
-	// secrets: refusal for one stays in force, unchanged
-	// (projectpolicy's isClaudeOAuthSecret) — and the deployer adds the one
-	// mount an account's job carries. So this field names an ACCOUNT, and the
-	// job it selects is one per (profile, provider, account): the account
-	// decides which job a run lands on, and the job's own service account is
-	// the only thing that may read that account's token (D2).
-	//
-	// What it does not say is which repositories the token may be used by:
-	// that is the account's own allow_data_to in the local config, and the
-	// policy's accounts.<name>.allow_repos derived from it. A profile that
-	// names an account admits only repositories that account covers, which
-	// publish and `fugaro update` refuse to violate (§4.1's subset rule).
-	ClaudeAccounts []string `yaml:"claude_accounts,omitempty" json:"claude_accounts,omitempty"`
-	// allowReposWritten records that the document gave allow_repos at all. It
-	// exists because a key written with nothing under it (`allow_repos:`, or
-	// `~`, with every entry commented out) decodes to the same nil slice as an
-	// absent key, and the two mean opposite things here: absent is "the
-	// project's allow_repos applies", written is a list the operator wrote and
-	// left empty. Only the mapping node can tell them apart (UnmarshalYAML),
-	// the way ModelProvider.allowDataToWritten does for allow_data_to.
-	allowReposWritten bool
+	Provider string `yaml:"provider" json:"provider"`
+	CPU      int    `yaml:"cpu" json:"cpu"`
+	Memory   string `yaml:"memory" json:"memory"`
 }
+
+// RetiredJobProfileKeys are the keys a profile no longer has (job-model P5).
+// A document that still carries one loads with the key ignored, because an
+// installation's files are rewritten by `fugaro update` and not by hand, and
+// the update that does it must first be able to read them.
+var RetiredJobProfileKeys = []string{"secrets", "allow_repos", "claude_accounts", "timeout_class"}
 
 // jobProfileType is JobProfile's own type name, for the unknown-field refusal
 // below: UnmarshalYAML has to build the message yaml.v3's strict mode would
 // have built, and that mode names the type it was decoding into.
 var jobProfileType = reflect.TypeOf(JobProfile{})
 
-// jobProfileKeys are the yaml keys a profiles entry accepts, read from the
-// struct's own tags so a new field is picked up without a second list (the
-// same thing providerKeys does for a providers entry).
+// jobProfileKeys are the yaml keys a profiles entry accepts: the struct's own
+// tags, so a new field is picked up without a second list (the same thing
+// providerKeys does for a providers entry), and the retired keys.
 var jobProfileKeys = func() map[string]bool {
 	out := map[string]bool{}
 	t := reflect.TypeOf(JobProfile{})
@@ -1609,14 +1547,15 @@ var jobProfileKeys = func() map[string]bool {
 			out[tag] = true
 		}
 	}
+	for _, k := range RetiredJobProfileKeys {
+		out[k] = true
+	}
 	return out
 }()
 
 // UnmarshalYAML decodes one profiles entry, and refuses a key it does not know.
-// That second job is normally the decoder's own (Decoder.KnownFields), but
-// known fields are a property of a Decoder while decoding through a Node — the
-// only way to see a key that was written with nothing under it — is always
-// lenient, so the check is repeated here, with the same message.
+// That is normally the decoder's own job (Decoder.KnownFields), but the retired
+// keys must be accepted and not decoded, which strict mode cannot express.
 func (p *JobProfile) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.MappingNode {
 		return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: a profile must be a mapping of field to value", node.Line)}}
@@ -1631,43 +1570,8 @@ func (p *JobProfile) UnmarshalYAML(node *yaml.Node) error {
 	if err := node.Decode(&v); err != nil {
 		return err
 	}
-	// The profile is read with the retired keys at their default values: a
-	// reader of this config takes the class straight off it (internal/infra's
-	// ProjectJobs parses it to build the job, internal/cli's launcher to override
-	// its timeout), so a profile that names none must not read as "" — and the
-	// node this config publishes carries what a release N−1 reader needs.
-	*p = JobProfile(v).WithRetiredDefaults()
-	// A null value is short-circuited by yaml.v3 before any unmarshaler sees
-	// it, so the key's presence is read off the node itself: written with
-	// nothing under it is not the same state as absent.
-	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Value == "allow_repos" {
-			p.allowReposWritten = true
-			break
-		}
-	}
+	*p = JobProfile(v)
 	return nil
-}
-
-// AllowReposWritten reports whether the document gave allow_repos at all, so a
-// reader can refuse a written list with nothing in it instead of reading it as
-// the absent key (localcfg, and projectpolicy's node-side check for the same
-// value written as JSON).
-func (p JobProfile) AllowReposWritten() bool { return p.allowReposWritten }
-
-// WithRetiredDefaults returns the profile with the retired keys at the values
-// this release writes for a release N−1 reader (F8, F22). One key needs a
-// value put back: timeout_class, which DefaultProfileTimeoutClass fills when
-// the profile names none. The other four need nothing — provider is still
-// required by release N's reader,
-// so it is written at the value the profile names — and the three lists'
-// absence IS their default, because the node refuses a list written with
-// nothing in it.
-func (p JobProfile) WithRetiredDefaults() JobProfile {
-	if p.TimeoutClass == "" {
-		p.TimeoutClass = DefaultProfileTimeoutClass
-	}
-	return p
 }
 
 // Timeouts bound a run (design §4.5).
@@ -1749,10 +1653,7 @@ var daysRE = regexp.MustCompile(`^([0-9]+)d(.*)$`)
 // ParseDuration parses a duration the way fugaro.yaml writes one: Go syntax
 // such as "90m" or "1h30m", optionally led by whole days, as in "14d" or
 // "1d12h". It is the one parser for that spelling, so a duration accepted in
-// one document is accepted in every document: the project policy's
-// profile timeout_class is held to it too (projectpolicy.validTimeoutClass),
-// where bare time.ParseDuration would refuse a "14d" the same installation
-// accepts for timeouts.total.
+// one document is accepted in every document.
 func ParseDuration(s string) (time.Duration, error) {
 	var days time.Duration
 	rest, hasDays := s, false

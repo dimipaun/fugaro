@@ -34,69 +34,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestAccountsRmRefusesWhileAProfileListsIt is spec §4 step 1, and it is the
-// step the whole order exists for. A profile's claude_accounts names a job the
-// installation has deployed, so an account removed under a live job leaves a
-// job the policy cannot describe: the config such a command would write is one
-// ValidateProfileClaudeAccounts refuses, and the owner would be holding a file
-// their own CLI will not read. The test asserts both halves — that the command
-// refuses, and that the file it would otherwise leave is one its own reader
-// refuses — because a refusal is only worth its text if the state behind it is
-// a real one.
-func TestAccountsRmRefusesWhileAProfileListsIt(t *testing.T) {
-	r := newAddRig(t)
-	r.add(t, "team-a")
-	before, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, _, rmErr := executeStdin(t, "", "accounts", "rm", "team-a")
-
-	after, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(before, after) {
-		t.Errorf("the command wrote %s while a profile still listed the account:\n%s", r.cfg, after)
-	}
-	if _, err := localcfg.Load(r.cfg); err != nil {
-		t.Fatalf("the config that command left is one its own next load refuses: %v", err)
-	}
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Errorf("the command deleted %v while a profile still listed the account", got)
-	}
-	if rmErr == nil {
-		t.Fatalf("the account was removed while profiles.standard still listed it")
-	}
-	if !strings.Contains(rmErr.Error(), "standard") {
-		t.Errorf("the refusal does not name the profile that lists the account: %v", rmErr)
-	}
-	if !strings.Contains(rmErr.Error(), "--profile") {
-		t.Errorf("the refusal does not say how to take the name out of the profile: %v", rmErr)
-	}
-}
-
-// TestAccountsRmRemovesTheDeclarationAndTheProfileEntry is spec §4 step 2's
+// TestAccountsRmRemovesTheDeclaration is spec §4 step 2's
 // first half, and it is the pair of edits this command's local-config side is:
 // the name leaves the profile's list, and the declaration leaves the
 // claude_accounts block. Both through internal/yamledit, so the file that is
 // left is the file a person would have written by hand.
-func TestAccountsRmRemovesTheDeclarationAndTheProfileEntry(t *testing.T) {
+func TestAccountsRmRemovesTheDeclaration(t *testing.T) {
 	r := newAddRig(t)
 	r.add(t, "team-a")
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	lc := r.addLocal(t)
 	if _, ok := lc.ClaudeAccounts["team-a"]; ok {
 		t.Errorf("claude_accounts.team-a is still declared: %v", slices.Sorted(maps.Keys(lc.ClaudeAccounts)))
-	}
-	if got := lc.Profiles["standard"].ClaudeAccounts; len(got) != 0 {
-		t.Errorf("profiles.standard.claude_accounts = %v, want no entry", got)
-	}
-	if got := accountsAddRow(t, out, "profile"); !strings.Contains(got, "profiles.standard.claude_accounts -= team-a") {
-		t.Errorf("the block's profile line reads %q, want the entry it removed named", got)
 	}
 	if got := accountsAddRow(t, out, "account"); !strings.Contains(got, "claude_accounts.team-a removed") {
 		t.Errorf("the block's account line reads %q, want the declaration it removed named", got)
@@ -105,50 +56,6 @@ func TestAccountsRmRemovesTheDeclarationAndTheProfileEntry(t *testing.T) {
 	// the refusal above is about not breaking.
 	if _, err := localcfg.Load(r.cfg); err != nil {
 		t.Fatalf("the config this command wrote does not load: %v", err)
-	}
-}
-
-// TestAccountsRmRefusesWhileAProfileReferencesTheAccount is the red step
-// docs/config-management/implementation-plan.md's G9 names (D1172, spec §3.3):
-// while a profile still names the account the removal is refused, and what the
-// refusal names is the REFERRER it found — the profile the person has to edit —
-// rather than only the key it would remove. Two profiles is the fixture because
-// one name could be a sentence about the key; two is a list of referrers.
-//
-// TestAccountsRmRefusesWhileAProfileListsIt above is the A4 half of the same
-// contract — the refusal, the file that is not written and the state the
-// command would have left — and this is the plan's own claim read off it. The
-// two are held apart on purpose: one asks whether the command refuses at all,
-// this asks what the person reading the refusal is told.
-func TestAccountsRmRefusesWhileAProfileReferencesTheAccount(t *testing.T) {
-	r := newAddRigWith(t, accountsRmLocalShared)
-	before := readFileString(t, r.cfg)
-
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
-	if err == nil {
-		t.Fatalf("the account was removed while two profiles still named it:\n%s", out)
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-	}
-	for _, referrer := range []string{"ops", "standard"} {
-		if !strings.Contains(err.Error(), referrer) {
-			t.Errorf("the refusal does not name the profile %s it found, so the person told to edit one cannot see which: %v", referrer, err)
-		}
-	}
-	if !strings.Contains(err.Error(), "claude_accounts.team-a") {
-		t.Errorf("the refusal does not name the key it refused to remove: %v", err)
-	}
-	// The step out of the refusal, and not just the reason: the flag that takes
-	// the name out of one profile at a time.
-	if !strings.Contains(err.Error(), "--profile") {
-		t.Errorf("the refusal does not name the flag that takes the name out of a profile: %v", err)
-	}
-	if after := readFileString(t, r.cfg); after != before {
-		t.Errorf("the refused removal wrote %s:\n%s", r.cfg, after)
-	}
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Errorf("the refused removal deleted %v", got)
 	}
 }
 
@@ -235,7 +142,7 @@ func TestAccountsRmRefusesUnmanagedWithoutABudgetURL(t *testing.T) {
 // `claude_accounts` block at all afterwards, and the sentence printed before it
 // goes names the list it took away.
 //
-// TestAccountsRmRemovesTheDeclarationAndTheProfileEntry beside it is A4's own
+// TestAccountsRmRemovesTheDeclaration beside it is A4's own
 // removal; this is the allow-list half, and the sentence is where it is read.
 func TestAccountsRmRemovesTheDefinitionAndItsAllowListEntry(t *testing.T) {
 	r := newAddRigWith(t, accountsRmDeclaredLocal)
@@ -347,7 +254,7 @@ func TestAccountsRmTakesTheTypedEntryWithTheAccount(t *testing.T) {
 	lc := r.addLocal(t)
 	assertPoolMemberAdmitted(t, lc, "team-a", true)
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	if got := r.addLocal(t).Credentials; len(got) != 0 {
 		t.Errorf("credentials.team-a is still declared after the removal: %v", got)
@@ -429,7 +336,7 @@ func TestAccountsRmTakesThePoolTheEntryWasTheWholeOf(t *testing.T) {
 	// the command leaves: the follow-up publish spends it once the node no
 	// longer holds the name (clearReconciledRemovals, D2607), as
 	// TestCredentialRmWritesTheExplicitUnset's own comment says.
-	plan, next, _, err := accountsRmResolve(r.cfg, r.addLocal(t), "team-a", "", []byte(readFileString(t, r.cfg)))
+	plan, next, _, err := accountsRmResolve(r.cfg, r.addLocal(t), "team-a", []byte(readFileString(t, r.cfg)))
 	if err != nil {
 		t.Fatalf("the removal refused the fixture it is meant to make: %v", err)
 	}
@@ -525,7 +432,7 @@ func TestAccountsRmDeletesTheSecretAndConverges(t *testing.T) {
 		t.Fatalf("the fixture's secret %s holds no value, so the delete has nothing to take away", id)
 	}
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	if got, want := r.sm.Deleted(), []string{id}; !slices.Equal(got, want) {
 		t.Errorf("the secret deletes were %v, want %v", got, want)
@@ -581,7 +488,7 @@ func TestAccountsRmLeavesAnotherAccountsSecretAlone(t *testing.T) {
 		t.Fatalf("the fixture's secret %s holds no value", bID)
 	}
 
-	r.rm(t, "team-a", "--profile", "standard")
+	r.rm(t, "team-a")
 
 	if got, want := r.sm.Deleted(), []string{aID}; !slices.Equal(got, want) {
 		t.Errorf("the secret deletes were %v, want only %v", got, want)
@@ -592,9 +499,6 @@ func TestAccountsRmLeavesAnotherAccountsSecretAlone(t *testing.T) {
 	lc := r.addLocal(t)
 	if _, ok := lc.ClaudeAccounts["team-b"]; !ok {
 		t.Errorf("claude_accounts.team-b went with team-a: %v", slices.Sorted(maps.Keys(lc.ClaudeAccounts)))
-	}
-	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-b") {
-		t.Errorf("profiles.standard.claude_accounts = %v, and team-b still has to be on it", lc.Profiles["standard"].ClaudeAccounts)
 	}
 	if jobs := r.projectJobs(t); len(jobs) != 0 {
 		t.Errorf("the job set holds %v: the installation declares no project job", slices.Sorted(maps.Keys(jobs)))
@@ -624,7 +528,7 @@ func TestAccountsRmKeepsTheOtherRepositoriesComments(t *testing.T) {
 	r := newAddRigWith(t, accountsAddLocal)
 	r.add(t, "team-a")
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "+ ") {
 			t.Errorf("the removal's diff adds a line, so the edit did not go through internal/yamledit: %q\n%s", line, out)
@@ -647,12 +551,9 @@ func TestAccountsRmKeepsTheOtherRepositoriesComments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("accountsRmLocalCommented does not parse: %v", err)
 	}
-	served := here.Profiles["standard"]
-	served.ClaudeAccounts = nil
-	here.Profiles["standard"] = served
 	delete(here.ClaudeAccounts, "team-a")
 	if !reflect.DeepEqual(base, here) {
-		t.Errorf("accountsRmLocalCommented is no longer accountsAddLocal with claude_accounts.team-a and the profile's entry added:\nthe rig's fixture: %+v\nthis one:          %+v", base, here)
+		t.Errorf("accountsRmLocalCommented is no longer accountsAddLocal with claude_accounts.team-a added:\nthe rig's fixture: %+v\nthis one:          %+v", base, here)
 	}
 
 	// The bytes of the edit, read off the resolver on the hand-written file: the
@@ -669,12 +570,9 @@ func TestAccountsRmKeepsTheOtherRepositoriesComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, next, _, err := accountsRmResolve(path, lc, "team-a", "standard", old)
+	_, next, _, err := accountsRmResolve(path, lc, "team-a", old)
 	if err != nil {
 		t.Fatalf("the resolver refused a config it is written for: %v", err)
-	}
-	if !plan.drop || !plan.entry {
-		t.Errorf("the resolver planned entry=%v drop=%v, want the entry and the declaration", plan.entry, plan.drop)
 	}
 	for _, want := range []string{
 		"# aurora's own config, kept in the owner's own order.",
@@ -692,10 +590,8 @@ func TestAccountsRmKeepsTheOtherRepositoriesComments(t *testing.T) {
 }
 
 // accountsRmLocalCommented is accountsAddLocal with the account this test
-// removes written by hand beside the one the 2026 migration left behind: the
-// account a profile serves — so the removal is the entry and the declaration
-// both — with a second repository of its own, which is the other line the edit
-// moves.
+// removes written by hand beside the one the 2026 migration left behind, with a
+// second repository of its own, which is the other line the edit moves.
 const accountsRmLocalCommented = `# aurora's own config, kept in the owner's own order.
 version: 1
 name: aurora
@@ -719,11 +615,6 @@ profiles:
     provider: github
     cpu: 2
     memory: 8Gi
-    timeout_class: 6h
-    allow_repos:
-      - github/acme/app
-    claude_accounts:
-      - team-a
 
 repos:
   acme/app: { provider: github, github_app_id: "12345", workflows: [web] }
@@ -741,7 +632,7 @@ func TestAccountsRmSaysTheTokenIsNotRevokedAtTheProvider(t *testing.T) {
 	r.add(t, "team-a")
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -769,7 +660,7 @@ func TestAccountsRmAsksNothing(t *testing.T) {
 	r.add(t, "team-a")
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -821,7 +712,7 @@ func TestAccountsRmRefusesACodingAgentsSession(t *testing.T) {
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 	t.Setenv("CLAUDECODE", "1") // a coding agent's session
 
-	out, _, rmErr := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, rmErr := executeStdin(t, "", "accounts", "rm", "team-a")
 	if rmErr == nil {
 		t.Fatalf("a coding agent's session removed the account:\n%s", out)
 	}
@@ -944,7 +835,7 @@ func TestAccountsRmPutsTheConfigBackWhenTheDeleteFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, _, rmErr := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, rmErr := executeStdin(t, "", "accounts", "rm", "team-a")
 	if rmErr == nil {
 		t.Fatalf("the delete was refused and the command succeeded:\n%s", out)
 	}
@@ -965,9 +856,6 @@ func TestAccountsRmPutsTheConfigBackWhenTheDeleteFails(t *testing.T) {
 	lc := r.addLocal(t)
 	if _, ok := lc.ClaudeAccounts["team-a"]; !ok {
 		t.Errorf("claude_accounts.team-a was not restored: %v", slices.Sorted(maps.Keys(lc.ClaudeAccounts)))
-	}
-	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-a") {
-		t.Errorf("profiles.standard.claude_accounts = %v, and the entry was not restored", lc.Profiles["standard"].ClaudeAccounts)
 	}
 	// Nothing converged: the node still carries the account, which is the
 	// state the restore is meant to leave.
@@ -1014,56 +902,6 @@ func TestAccountsRmRestoreRefusesAFileThatMoved(t *testing.T) {
 	}
 }
 
-// TestAccountsRmTakesTheNameOutOfOneProfileAtATime is the shape two profiles
-// sharing an account need: the entry leaves the named profile alone, the
-// declaration, the secret and the other profile's job stay, and the block says
-// so rather than reporting an account it did not remove.
-func TestAccountsRmTakesTheNameOutOfOneProfileAtATime(t *testing.T) {
-	r := newAddRigWith(t, accountsRmLocalShared)
-	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
-	// The secret the declaration implies, stored the way the command stores it:
-	// a secret seeded by hand carries no labels, and the converge refuses a
-	// project secret that is not this installation's (infra's own discovery), so
-	// the store is the command's own door. The entry the add writes is already
-	// on both profiles, which makes it the rotation it is and nothing else.
-	r.add(t, "team-a", "--profile", "standard")
-
-	out := r.rm(t, "team-a", "--profile", "ops")
-
-	if got := r.sm.Deleted(); len(got) != 0 {
-		t.Errorf("the secret of an account another profile still serves was deleted: %v", got)
-	}
-	if r.sm.Latest(id) == nil {
-		t.Errorf("the secret %s was deleted, and profiles.standard still serves the account", id)
-	}
-	lc := r.addLocal(t)
-	if _, ok := lc.ClaudeAccounts["team-a"]; !ok {
-		t.Errorf("the declaration went with one profile's entry: %v", slices.Sorted(maps.Keys(lc.ClaudeAccounts)))
-	}
-	if slices.Contains(lc.Profiles["ops"].ClaudeAccounts, "team-a") {
-		t.Errorf("profiles.ops.claude_accounts = %v, want the name gone", lc.Profiles["ops"].ClaudeAccounts)
-	}
-	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-a") {
-		t.Errorf("profiles.standard.claude_accounts = %v, want the name kept", lc.Profiles["standard"].ClaudeAccounts)
-	}
-	if jobs := r.projectJobs(t); len(jobs) != 0 {
-		t.Errorf("the job set holds %v: the installation declares no project job", slices.Sorted(maps.Keys(jobs)))
-	}
-	if p := r.policy(t); len(p.Accounts) == 0 {
-		t.Errorf("the published node dropped an account profiles.standard still serves")
-	}
-	if got := accountsAddRow(t, out, "account"); !strings.Contains(got, "stays") {
-		t.Errorf("the block's account line reads %q, and the account stays", got)
-	}
-	if got := accountsAddRow(t, out, "secret"); !strings.Contains(got, "kept, not deleted") {
-		t.Errorf("the block's secret line reads %q, and the secret was not deleted: a row that is missing reads as a deletion that printed nothing", got)
-	}
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if last := lines[len(lines)-1]; !strings.Contains(last, "standard still does") {
-		t.Errorf("the command's last line is %q, and it names what is left", last)
-	}
-}
-
 // TestAccountsRmRemovesAnAccountWhoseSecretIsAlreadyGone is the delete that
 // 404s: the state this step exists for is reached, so the command reports the
 // secret as already gone and goes on with the converge rather than failing an
@@ -1103,7 +941,7 @@ func TestAccountsRmManagedRefusesTheRemovalInAnAgentSession(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	accountsRmAssertSessionRefused(t, r, before, out, err, accountsRmSessionRule)
 	if err == nil || !strings.Contains(err.Error(), "in your own terminal window") {
 		t.Errorf("the refusal does not leave the removal to the person at their terminal: %v", err)
@@ -1120,7 +958,7 @@ func TestAccountsRmNamesItselfOnTheOwnersPath(t *testing.T) {
 	r := newAddRig(t)
 	r.add(t, "team-a")
 
-	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, errOut, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if err != nil {
 		t.Fatalf("accounts rm: %v\nstderr:\n%s", err, errOut)
 	}
@@ -1159,7 +997,7 @@ func TestAccountsRmManagedRefusesWhileARepositoryStillNamesIt(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if err == nil {
 		t.Fatalf("a repository that still names the account did not stop the removal:\n%s", out)
 	}
@@ -1199,7 +1037,7 @@ func TestAccountsRmWarnsAboutARepositoryWithNoCheckoutHere(t *testing.T) {
 	r.add(t, "team-a")
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	if !strings.Contains(out, "warning: this machine has no checkout of owner/repo-a") {
 		t.Errorf("the run does not say which repository it has no checkout of:\n%s", out)
@@ -1226,7 +1064,7 @@ func TestAccountsRmWarnsAboutACheckoutThatIsGone(t *testing.T) {
 	}
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	if !strings.Contains(out, "warning: this machine has no checkout of owner/repo-a") {
 		t.Errorf("the run does not say which repository it has no checkout of:\n%s", out)
@@ -1255,7 +1093,7 @@ func TestAccountsRmManagedRefusesAnUncommittedBaseBranchSwitch(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if got := r.sm.Deleted(); len(got) != 0 {
 		t.Fatalf("the one-way delete ran while the commit still names the account (%v):\n%s", got, out)
 	}
@@ -1297,7 +1135,7 @@ func TestAccountsRmWarnsOnlyWhenTheCommitItselfIsUnread(t *testing.T) {
 	accountsRmCheckoutNoFugaroYAML(t, "owner/repo-a", accountsRmRepoYAML)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	if !strings.Contains(out, "warning: this machine could not read the committed fugaro.yaml of owner/repo-a") {
 		t.Errorf("a checkout whose commit holds no fugaro.yaml is not reported as a document that could not be read:\n%s", out)
@@ -1324,7 +1162,7 @@ func TestAccountsRmManagedRefusesTheRefALaunchWouldUse(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if got := r.sm.Deleted(); len(got) != 0 {
 		t.Fatalf("the one-way delete ran while the branch the runs use still names the account (%v):\n%s", got, out)
 	}
@@ -1369,7 +1207,7 @@ func TestAccountsRmManagedRefusesThePolicyBaseBranch(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if got := r.sm.Deleted(); len(got) != 0 {
 		t.Fatalf("the one-way delete ran while the base branch the policy names still names the account (%v):\n%s", got, out)
 	}
@@ -1424,7 +1262,7 @@ func TestAccountsRmWarnsWhenThePolicyBaseBranchCannotBeRead(t *testing.T) {
 	accountsRmCheckoutBranched(t, "owner/repo-a", accountsRmRepoYAMLWithoutToken, accountsRmRepoYAML)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	if !strings.Contains(out, "warning: this machine could not read the committed fugaro.yaml of owner/repo-a") {
 		t.Errorf("the run does not say that the committed fugaro.yaml could not be read at the base the policy names:\n%s", out)
@@ -1447,7 +1285,7 @@ func TestAccountsRmManagedRefusesARefTheSessionMoved(t *testing.T) {
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if got := r.sm.Deleted(); len(got) != 0 {
 		t.Fatalf("the one-way delete ran on a ref the session moved to a commit that hides the name (%v):\n%s", got, out)
 	}
@@ -1520,7 +1358,7 @@ func TestAccountsRmManagedRefusesACheckoutTheSessionMovedAway(t *testing.T) {
 	}
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	accountsRmAssertSessionRefused(t, r, before, out, err, accountsRmSessionRule)
 }
 
@@ -1538,7 +1376,7 @@ func TestAccountsRmManagedRefusesAMissingCheckoutsRecord(t *testing.T) {
 	accountsRmForgetCheckouts(t)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	accountsRmAssertSessionRefused(t, r, before, out, err, accountsRmSessionRule)
 }
 
@@ -1558,7 +1396,7 @@ func TestAccountsRmManagedRefusesARepositoryTheSessionUnenrolled(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	accountsRmAssertSessionRefused(t, r, before, out, err, accountsRmSessionRule)
 }
 
@@ -1582,7 +1420,7 @@ func TestAccountsRmManagedRefusesAnUnreadablePolicyBaseBranch(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if got := r.sm.Deleted(); len(got) != 0 {
 		t.Fatalf("the one-way delete ran while the base branch the policy names could not be read (%v):\n%s", got, out)
 	}
@@ -1613,7 +1451,7 @@ func TestAccountsRmManagedRefusesABranchItCannotRead(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if got := r.sm.Deleted(); len(got) != 0 {
 		t.Fatalf("the one-way delete ran while a ref the runs use could not be read (%v):\n%s", got, out)
 	}
@@ -1648,7 +1486,7 @@ func TestAccountsRmWarnsAboutACheckoutItCannotRead(t *testing.T) {
 	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAMLUnreadable)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	if !strings.Contains(out, "warning: this machine could not read the committed fugaro.yaml of owner/repo-a") {
 		t.Errorf("the run does not say whose committed file it could not read:\n%s", out)
@@ -1675,7 +1513,7 @@ func TestAccountsRmManagedRefusesACheckoutItCannotRead(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if err == nil {
 		t.Fatalf("a checkout this machine could not read did not stop the removal:\n%s", out)
 	}
@@ -1723,7 +1561,7 @@ func TestAccountsRmManagedRefusesAnUnreadableCheckoutsRecord(t *testing.T) {
 	before := readFileString(t, r.cfg)
 	t.Setenv(accountsAddAgent, "1")
 
-	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-a")
 	if got := r.sm.Deleted(); len(got) != 0 {
 		t.Fatalf("the one-way delete ran with this machine's record of its checkouts unreadable (%v):\n%s", got, out)
 	}
@@ -1769,7 +1607,7 @@ func TestAccountsRmWarnsWhenTheCheckoutsRecordCannotBeRead(t *testing.T) {
 	accountsRmBreakCheckouts(t)
 	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
 
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	if !strings.Contains(out, "warning: this machine's record of its own checkouts could not be read") {
 		t.Errorf("the run does not say which read did not answer:\n%s", out)
@@ -2216,7 +2054,7 @@ func TestAccountsRmDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	}
 
 	secondAppRepoInConfig(t, r.cfg)
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	if kept := r.projectJobs(t); len(kept) != 0 {
 		t.Errorf("the door composed jobs %v for a config with two App IDs:\n%s", slices.Sorted(maps.Keys(kept)), out)

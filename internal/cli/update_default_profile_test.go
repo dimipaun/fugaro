@@ -112,23 +112,11 @@ func TestUpdateCreatesTheDefaultProfilePerProvider(t *testing.T) {
 		t.Errorf("profiles.%s.provider = %q, want github, the project's first provider (config.Providers order)",
 			projectpolicy.DefaultProfileName, standard.Provider)
 	}
-	if !slices.Equal(standard.AllowRepos, []string{"github/acme/app"}) {
-		t.Errorf("profiles.%s.allow_repos = %v, want the project's GitHub repositories as canonical names",
-			projectpolicy.DefaultProfileName, standard.AllowRepos)
-	}
-	if standard.CPU != config.DefaultCPU || standard.Memory != config.DefaultMemory || standard.TimeoutClass == "" {
-		t.Errorf("profiles.%s = %+v, want the default cpu and memory and a timeout class: a profile that leaves one out is one the publisher refuses",
-			projectpolicy.DefaultProfileName, standard)
-	}
 
-	bitbucket, ok := lc.Profiles[projectpolicy.DefaultProfileName+"-bitbucket"]
+	_, ok = lc.Profiles[projectpolicy.DefaultProfileName+"-bitbucket"]
 	if !ok {
 		t.Fatalf("no %s-bitbucket profile was written for the project's Bitbucket repository: %v",
 			projectpolicy.DefaultProfileName, slices.Sorted(maps.Keys(lc.Profiles)))
-	}
-	if bitbucket.Provider != "bitbucket" || !slices.Equal(bitbucket.AllowRepos, []string{"bitbucket/acme/sandbox"}) {
-		t.Errorf("profiles.%s-bitbucket = %+v, want the Bitbucket repository the project enrols",
-			projectpolicy.DefaultProfileName, bitbucket)
 	}
 
 	for _, name := range []string{"standard", "standard-bitbucket"} {
@@ -158,14 +146,6 @@ func TestUpdateNeverRewritesAnEditedProfile(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
-	standard := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]
-	if standard.CPU != 2 || standard.Memory != "4Gi" || standard.TimeoutClass != "2h" {
-		t.Errorf("profiles.%s = %+v, want the operator's own resources: the update rewrote a profile it did not write",
-			projectpolicy.DefaultProfileName, standard)
-	}
-	if !slices.Equal(standard.AllowRepos, []string{"github/acme/app"}) {
-		t.Errorf("profiles.%s.allow_repos = %v, want the operator's own list", projectpolicy.DefaultProfileName, standard.AllowRepos)
-	}
 	if _, ok := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName+"-bitbucket"]; !ok {
 		t.Errorf("the provider with no default was left without one, which is the write this run owed:\n%s", out)
 	}

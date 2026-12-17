@@ -771,7 +771,7 @@ func managementWorldAccountsRm(t *testing.T) managementRun {
 	r := newAddRig(t)
 	r.add(t, "team-a")
 	return managementRun{
-		args: []string{"accounts", "rm", "team-a", "--profile", "standard"},
+		args: []string{"accounts", "rm", "team-a"},
 		check: func(t *testing.T, out, _ string, err error) {
 			if err != nil {
 				return

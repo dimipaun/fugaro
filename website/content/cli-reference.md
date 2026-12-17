@@ -202,25 +202,15 @@ Declare a named Claude account
 Declare a named Claude OAuth account in this project, and converge the
 installation on it.
 
-It declares claude_accounts.<name> and adds the name to one profile's
-claude_accounts, so the profile's jobs may serve it. The account serves every
-repository the project admits (allow_repos). A key
-credential (--type openrouter or anthropic) is added to no profile's list and
-gets no job of its own: that list is what serves an account's Claude OAuth
-token, and the credentials service serves a key credential's value, so no job
-of the account's own carries it.
+It declares claude_accounts.<name>. The account serves every repository the
+project admits (allow_repos), through the credentials service.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
 (fugaro accounts pool add). claude-oauth is the type this command's token step
 serves; openrouter and anthropic are the two key types, and a key is read the
 same way the token is — from stdin, or at the hidden prompt on your terminal —
-and served by the credentials service rather than by a job of the account's
-own, so --profile is refused with them, and so is a name a profile already
-lists: a profile's list is what deploys the job mounting the account's token,
-and that job would read a container nothing writes. Take the name off that list
-first (fugaro accounts rm <name> --profile <profile>) or declare the key
-credential under another name. An openrouter key is served by the credentials
+and served by the credentials service. An openrouter key is served by the credentials
 service through providers.<name>, which must already be declared: the key is
 entered once for the project under provider-key--<provider>, and providers.<name>
 carries the address and auth a routed call is served with. An OpenRouter model
@@ -228,8 +218,7 @@ gets its route with fugaro models add <model id>. An anthropic key is stored
 under the credential's own derived secret name (credential-<name>-key). vertex
 is built in and is never defined, and the two types the spec lists as future
 work are refused in words that say so. Without the flag nothing but
-claude_accounts and the profile is written, which is what this command has
-always done.
+claude_accounts is written.
 
 --pool NAME puts the token in the named pool: the pool is declared with this
 account's credential as its one member where the config defines no pool of that
@@ -277,9 +266,8 @@ Flags:
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this declaration would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
 | `--claude` | bool | `false` | no | run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt |
 | `-h`, `--help` | bool | `false` | no | help for add |
-| `--personal` | bool | `false` | no | with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --profile, --type, --ask and --yes |
+| `--personal` | bool | `false` | no | with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --type, --ask and --yes |
 | `--pool` | string | "" | no | put the token in the named pool: declare the pool with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
-| `--profile` | string | "" | no | the profile whose claude_accounts gains the name (default: the only profile, when there is exactly one); refused for a key credential, which is added to no profile's list |
 | `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, the name is declared in claude_accounts alone, as it always was) |
 
 Subcommands:
@@ -1087,14 +1075,6 @@ Remove a named Claude account, its secret and the job that served it
 Remove a named Claude OAuth account from this project and converge the
 installation on its absence.
 
-The account is removed in the order that cannot strand a running job. While a
-profile still lists it, the command refuses — naming each profile — because a
-profile's claude_accounts is a job this installation has deployed, and removing
-the account under a live job leaves a job the policy cannot describe:
-fugaro accounts rm NAME --profile PROFILE takes the name out of that profile's
-list alone, and this command removes the declaration, the secret and the job
-once no profile lists it.
-
 If a repository's committed fugaro.yaml still names the account in
 agent.oauth_token, the command warns instead, naming the repository and the run
 that stops at launch: that file belongs to the repository and not to this
@@ -1132,7 +1112,6 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for rm |
 | `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
-| `--profile` | string | "" | no | the profile whose claude_accounts loses the name (a profile that lists accounts is taken out of it one at a time) |
 
 Subcommands:
 
@@ -1149,7 +1128,6 @@ The keys are the whole of what may name an account as a choice:
 
   default_claude_account
   stages.<stage>.claude_account
-  profiles.<profile>.claude_accounts
 
 A craft's access is not one of them: which credential a craft's calls go out on
 is the project's routing table now, so a switch leaves that key where it is and
@@ -7702,8 +7680,7 @@ Define a job profile: the shape a workflow's job is deployed as
 
 Define a job profile in this project's own config.
 
-The four values are the job's whole shape and all four are required: one
-Cloud Run job per (profile, provider, account) is deployed with them, and a
+The three values are the job's whole shape and all three are required: a
 profile missing one of them describes no job at all. The provider is one of
 the git providers Fugaro has a path for, because it is part of the job's
 identity, of the slug its runs are stored under and of the credential the job
@@ -7711,9 +7688,9 @@ holds.
 
 The profile is checked against the same rules the publisher applies to the
 published policy, so what it writes is what `fugaro update` will deploy: the
-name, the provider, the Cloud Run shape of cpu and memory, and the timeout
-within Cloud Run's ceiling. A config that carries a profiles: block must
-define standard, which is the profile every workflow that names none runs on.
+name, the provider and the Cloud Run shape of cpu and memory. A config that
+carries a profiles: block must define standard, which is the profile every
+workflow that names none runs on.
 
 The block reaches a run through the published policy, so the change is
 deployed by `fugaro update`, which publishes it and deploys the jobs.
@@ -7721,7 +7698,7 @@ deployed by `fugaro update`, which publishes it and deploys the jobs.
 Only the keys it writes are rewritten: every comment and every other key of
 the file is kept.
 
-Usage: `fugaro project profile add NAME --provider P --cpu N --memory M --timeout-class C`
+Usage: `fugaro project profile add NAME --provider P --cpu N --memory M`
 
 Flags:
 
@@ -7731,7 +7708,6 @@ Flags:
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--memory` | string | "" | no | the memory the job's task gets, for example 4Gi |
 | `--provider` | string | "" | no | the git provider the profile's job serves (github, gitlab, bitbucket or fake) |
-| `--timeout-class` | string | "" | no | the job's task timeout, for example 6h |
 
 Subcommands:
 
@@ -7744,9 +7720,7 @@ List this project's job profiles, and the jobs each one maps to
 List the job profiles this project's own config defines.
 
 Each line is one profile: the provider and the Cloud Run shape its job is
-deployed as, the secrets the job mounts (by NAME — a config carries no value),
-the repositories it admits, and the Claude accounts it serves. The line after
-it says which jobs it maps to: one per (profile, provider, account).
+deployed as. The line after it says which jobs it maps to.
 
 A config with no profiles: block defines none, and a policy built from it
 sets no profile at all — every workflow then runs on the job its own
@@ -7804,19 +7778,12 @@ Change one key of one job profile
 
 Change one key of one job profile in this project's own config.
 
-KEY is one of the profile's own keys — provider, cpu, memory, timeout_class,
-secrets, allow_repos, claude_accounts — and VALUE is what it becomes. The
-three list keys take a comma-separated list, and an empty VALUE removes the
-key rather than writing a list with nothing in it: absent secrets mount
-nothing, and an absent allow_repos falls back to the project's own list,
-where a written empty one is ambiguous and refused.
+KEY is one of the profile's own keys — provider, cpu, memory — and VALUE is
+what it becomes.
 
 Every other key and every comment of the file is kept. The edited block is
 held to the rules the publisher applies to the published policy, so a profile
-this writes is one `fugaro update` publishes. The deployer then holds the
-jobs it builds to rules of its own beyond those — a secret a job mounts has
-to be one stored project-wide, which project_secrets decides — so a profile
-that publishes is not always one whose job deploys.
+this writes is one `fugaro update` publishes.
 
 Usage: `fugaro project profile set NAME KEY VALUE`
 
@@ -8069,7 +8036,7 @@ machine's project config:
 
     fugaro project repos set acme/app --workflows web,docs
     fugaro project repos set --job-profile gpu --provider github --cpu 4 \
-        --memory 8Gi --timeout-class 12h --secrets acme-db
+        --memory 8Gi
 
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
@@ -8079,14 +8046,13 @@ list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
 A job profile is what a Cloud Run job is deployed as, addressed by name
-(D1163): the keys are provider, cpu, memory, timeout_class, secrets and
-claude_accounts, and the flags below write them. The block is
+(D1163): the keys are provider, cpu and memory, and the flags below write them. The block is
 created when the config does not hold one under that name, and a NEW profile
 must name its own --provider: a profile with no provider is one no job of it can
 be deployed, and fugaro project policy publish refuses such a policy.
 
-What a profile's values owe — a known provider, a cpu/memory shape Cloud Run
-serves, a duration timeout_class — is the policy's own rule
+What a profile's values owe — a known provider and a cpu/memory shape Cloud
+Run serves — is the policy's own rule
 (projectpolicy.validProfiles), applied by fugaro project policy publish and read
 back by every run; this command writes the file and refuses only what the file
 itself would not read.
@@ -8114,7 +8080,6 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--ask` | bool | `false` | no | in a project whose marks say it is managed, ask the confirmation this write would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed |
-| `--claude-accounts` | stringSlice | `[]` | no | profiles.NAME.claude_accounts: the Claude accounts the profile serves, comma-separated; the list is written whole |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--cpu` | int | `0` | no | profiles.NAME.cpu: the Cloud Run cpu count the job is deployed with |
 | `-h`, `--help` | bool | `false` | no | help for set |
@@ -8123,8 +8088,6 @@ Flags:
 | `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
 | `--provider` | string | "" | no | profiles.NAME.provider: the git provider the profile's job holds a credential for (required for a new profile) |
-| `--secrets` | stringSlice | `[]` | no | profiles.NAME.secrets: the Secret Manager names the profile's job mounts, comma-separated; the list is written whole |
-| `--timeout-class` | string | "" | no | profiles.NAME.timeout_class: the job's task timeout as a duration, e.g. 6h or 90m |
 | `--workflows` | stringSlice | `[]` | no | repos.REPO.workflows: which of the repository's own workflows this project runs, comma-separated; the selection is written whole |
 
 Subcommands:

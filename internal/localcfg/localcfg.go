@@ -1349,10 +1349,7 @@ type StageChoice struct {
 // choiceRefProblem is why name may not stand as the value of an account-choice
 // key here, or "" when it may: the name's own rule first, then the two values
 // that rule admits but this key cannot take, then whether this file actually
-// defines the account. An undefined name is refused in the sentence
-// config.ValidateProfileClaudeAccounts already gives the same name in a
-// profile, because the two are the same reference and a second wording for
-// one rule is a second rule; a name no run can use would leave the key silently
+// defines the account. A name no run can use would leave the key silently
 // never applying, which is what the keys are specified to refuse.
 func (c *Config) choiceRefProblem(name string) string {
 	if msg := config.ValidClaudeAccountRef(name); msg != "" {
@@ -2497,103 +2494,6 @@ func (c *Config) PolicyRepos() map[string]projectpolicy.RepoAccount {
 	return out
 }
 
-// GateAccounts is the accounts block the policy's profile rules are judged
-// against, at publish and at `fugaro update`: the account's own record alone
-// (projectpolicy.DeriveOwnAccountsAdmitting, D3800/D3805). No profile widens it
-// any more — the union the retired subset rule (D3805) read is gone with the
-// rule (D4191) — and no repos entry widens it either: a repository names no
-// account of its own (D3806).
-//
-// The record carries a repository only while the config enrolls one — the
-// provider is read off the repos entry, the only place the local config says
-// which provider a repository is on — so an account whose allow_data_to names
-// only repositories the config no longer enrolls comes out with no reach and is
-// left off the block. The writer leaves that account off every profile that
-// names it, in the same sweep (DropUnservedProfileAccounts), so the membership
-// rule never meets a name the block cannot answer for.
-//
-// The project's allow_repos is not known here: it lives in the published node,
-// where a `fugaro project repos add` pattern may sit, and this file's own repos
-// are all concrete — which patternProviderOwner reads as no qualifier at all
-// (F19). Handing the derivation that half would leave a workspace-pattern
-// account (D3937) out of the gate's block while the publish keeps it, and the
-// deploy would then build no job for an account the node's profile still names.
-// With no allow-list the pattern is carried as the concrete enrolled
-// repositories its own matcher admits, the account stays in the block, and the
-// membership rule — the only rule the gate applies to a profile's accounts
-// (D4191) — answers the same either way.
-//
-// This block is the one both doors build a profile's account list from: the
-// deploy gate filters the profiles it deploys with it (infra.projectJobs), and
-// so does the publish, which drops against THIS block and not against the
-// accounts block it writes — that one is derived with the allow-list, so it can
-// carry an account no enrolled repository reaches, and a profile naming one
-// would be a job no installation has (DropUnservedProfileAccounts).
-//
-// Both the write guard (`project profile`) and the deploy gate (`fugaro update`)
-// read it here rather than each deriving its own, so the two cannot disagree
-// about one config.
-func (c *Config) GateAccounts() (map[string]projectpolicy.Account, error) {
-	accounts, _, err := projectpolicy.DeriveOwnAccountsAdmitting(c.ClaudeAccounts, c.ProjectSecrets, c.PolicyRepos(), nil)
-	return accounts, err
-}
-
-// DropUnservedProfileAccounts returns profiles with every account whose own
-// reach came out empty left off each profile's claude_accounts, and one line per
-// account left off (F21, D4191). An account the config defines but the derived
-// block does not carry is one whose allow_data_to reaches no enrolled repository
-// — every repository removed, or a workspace pattern no allow_repos entry
-// qualifies — and the block cannot state it (a policy's accounts entry may not
-// be empty). The profile must not name it either: one job is deployed per
-// (profile, provider, account), and a job whose account nothing describes is
-// what the membership rule refuses. So the writer takes the name off the profile
-// rather than land a node the release behind refuses whole.
-//
-// An account ref the config defines nowhere is left in the list: it is the typo
-// the membership rule refuses, and dropping it here would hide it.
-func (c *Config) DropUnservedProfileAccounts(profiles map[string]projectpolicy.Profile, accounts map[string]projectpolicy.Account) (map[string]projectpolicy.Profile, []string) {
-	if len(profiles) == 0 {
-		return profiles, nil
-	}
-	known := c.knownAccountRefs()
-	out := make(map[string]projectpolicy.Profile, len(profiles))
-	var warns []string
-	for name, pr := range profiles {
-		kept := make([]string, 0, len(pr.ClaudeAccounts))
-		for _, ref := range pr.ClaudeAccounts {
-			if _, served := accounts[ref]; served || !known[ref] {
-				kept = append(kept, ref)
-				continue
-			}
-			warns = append(warns, fmt.Sprintf("account %s serves no repository: %s", ref, unservedFix(ref)))
-		}
-		pr.ClaudeAccounts = kept
-		out[name] = pr
-	}
-	slices.Sort(warns)
-	return out, slices.Compact(warns)
-}
-
-// unservedFix is the one edit that serves an account: every account reaches
-// every enrolled repository, so an unserved one has none enrolled.
-func unservedFix(string) string { return "run fugaro project repos add <repo>" }
-
-// knownAccountRefs is the account refs this config can publish: every
-// claude_accounts key, plus the axis's two non-account values and the default
-// account, whose reach comes from project_secrets and not from a claude_accounts
-// entry (D3804, D5).
-func (c *Config) knownAccountRefs() map[string]bool {
-	out := map[string]bool{
-		config.DefaultClaudeAccount: true,
-		config.AnthropicKeyAccount:  true,
-		config.ProviderKeyAccount:   true,
-	}
-	for name := range c.ClaudeAccounts {
-		out[name] = true
-	}
-	return out
-}
-
 // UsesVertex reports whether any repository the config records uses
 // Vertex AI.
 func (c *Config) UsesVertex() bool {
@@ -3696,44 +3596,18 @@ func (c *Config) validate() error {
 			bad("secret_expires.%s %q is not a date (YYYY-MM-DD)", name, c.SecretExpires[name])
 		}
 	}
-	// Profile names, and the one value rule only this document can apply: what
-	// a profile holds is otherwise refused where it is used and published
-	// (projectpolicy.validProfiles, which `fugaro project policy publish`
-	// runs), so that a profile missing its provider is a publish refusal with
-	// the profile's name in it rather than a parse error here.
+	// Profile names: what a profile holds is otherwise refused where it is used
+	// and published (projectpolicy.validProfiles, which `fugaro project policy
+	// publish` runs).
 	//
 	// The name rule is config.ProjectNameRE, the same one projectpolicy's
 	// ValidProfileName applies to a policy's own profile names (that package
 	// is not imported here: it is the reader of the published node, and this
 	// is the file it is published from).
-	//
-	// The value rule is allow_repos written with nothing under it. The key
-	// absent means the project's allow_repos applies (§4.1), and a list written
-	// empty is refused there too (projectpolicy checkWrittenProfileFields), but
-	// the carrier's omitempty means a blank list never reaches the node: it
-	// arrives at the publisher as the nil slice that means the same thing as
-	// the absent key, and the profile silently widens to every repository the
-	// project enrolls — the one direction admission must never move. Only this
-	// document can tell the two spellings apart (config.JobProfile's
-	// allowReposWritten).
 	for _, name := range profileNames(c.Profiles) {
 		if !config.ProjectNameRE.MatchString(name) {
 			bad("profiles.%s: a profile name must be 1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit", name)
 		}
-		if pr := c.Profiles[name]; pr.AllowReposWritten() && len(pr.AllowRepos) == 0 {
-			bad("profiles.%s.allow_repos: a written list with no repository in it is ambiguous: remove the key to fall back to the project's allow_repos, or write the repositories this profile admits (the project's allow_repos is still required, so a profile's list can only narrow it)", name)
-		}
-	}
-	// A profile's claude_accounts entries are resolved here against the two
-	// blocks an account can be defined in, because this file is where both are
-	// written, and an account a profile names but this file does not define
-	// names no credential at all (design project-named-oauth-tokens §4.4 row 1,
-	// plan Task 1). The one question only the published node can answer —
-	// whether the profile's own allow_repos covers every repository the
-	// account's allow_data_to does — is projectpolicy's, where both lists are
-	// in hand.
-	for _, p := range config.ValidateProfileClaudeAccounts(c.Profiles, c.ClaudeAccounts, c.ProjectSecrets) {
-		bad("%s: %s", p.Path, p.Message)
 	}
 	if c.ImageSource != "" {
 		if err := mirror.ValidSourcePrefix(c.ImageSource); err != nil {

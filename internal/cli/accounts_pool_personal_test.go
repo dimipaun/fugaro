@@ -281,7 +281,6 @@ func TestNobodyElseFillsAPersonalPool(t *testing.T) {
 	// writes no config at all.
 	for _, args := range [][]string{
 		{"accounts", "add", "two", "--personal"},
-		{"accounts", "add", "two", "--pool", "mine", "--personal", "--profile", "standard"},
 		{"accounts", "add", "two", "--pool", "mine", "--personal", "--type", "claude-oauth"},
 		{"accounts", "add", "two", "--pool", "mine", "--personal", "--yes"},
 	} {

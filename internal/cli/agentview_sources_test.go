@@ -192,6 +192,7 @@ var loaderReadAllow = map[string]string{
 	"update_model_prices.go:renameModelPriceKeys":         "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"update_pin.go:agentMinimalWrite":                     "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"update_proxy_key.go:removeProxyKey":                  "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
+	"update_profile_keys.go:rewriteFlowProfile":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"update_routing_migrate.go:migrateRouting":            "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"update_routing_migrate.go:routingMigrationFor":       "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"user.go:userEdit":                                    "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",

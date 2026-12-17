@@ -26,12 +26,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
-// This file is `fugaro accounts rm`: the inverse of `accounts add`, in the
-// order that cannot strand a running job (spec §4). A profile's
-// claude_accounts is a job the installation has deployed, so the account is
-// taken out of the profile first and removed only once no profile lists it —
-// the state ValidateProfileClaudeAccounts refuses at publish, and therefore the
-// one state this command must never write. Then the declaration goes, the
+// This file is `fugaro accounts rm`: the inverse of `accounts add` (spec §4).
+// The declaration goes, the
 // secret goes through the store's own Delete, and the same stages as add are
 // converged, so the job the account owned is gone from the installation.
 //
@@ -43,9 +39,8 @@ import (
 // leaving a file whose declaration is gone while the credential is still there.
 //
 // Both worlds judge the same thing before anything moves (spec §4 step 1, and
-// the managed plan's accounts handoff row): a profile that still lists the
-// account refuses the removal, and so does a repository whose COMMITTED
-// fugaro.yaml names it in agent.oauth_token — read out of the commit the next
+// the managed plan's accounts handoff row): whether a repository's COMMITTED
+// fugaro.yaml names the account in agent.oauth_token — read out of the commit the next
 // run of that repository resolves its account from, never out of the working
 // tree, which a coding agent's session owns and may have edited without
 // committing. What differs is who acts on the answer. A person's own run warns
@@ -66,8 +61,7 @@ import (
 // no flag that carries a value: the whole output is the diff and the block a
 // person reads (spec §4).
 type accountsRmOptions struct {
-	profile string
-	yes     bool
+	yes bool
 	// noApply is --no-apply (D1565): the change is written — the declaration
 	// goes and the secret with it — and the steps that make it live are saved
 	// for `fugaro apply` instead of run here.
@@ -86,14 +80,6 @@ func newAccountsRmCmd() *cobra.Command {
 		Short: "Remove a named Claude account, its secret and the job that served it",
 		Long: `Remove a named Claude OAuth account from this project and converge the
 installation on its absence.
-
-The account is removed in the order that cannot strand a running job. While a
-profile still lists it, the command refuses — naming each profile — because a
-profile's claude_accounts is a job this installation has deployed, and removing
-the account under a live job leaves a job the policy cannot describe:
-fugaro accounts rm NAME --profile PROFILE takes the name out of that profile's
-list alone, and this command removes the declaration, the secret and the job
-once no profile lists it.
 
 If a repository's committed fugaro.yaml still names the account in
 agent.oauth_token, the command warns instead, naming the repository and the run
@@ -128,23 +114,16 @@ carries.`,
 			return runAccountsRm(cmd, args[0], o)
 		},
 	}
-	f := cmd.Flags()
-	f.StringVar(&o.profile, "profile", "", "the profile whose claude_accounts loses the name (a profile that lists accounts is taken out of it one at a time)")
 	o.noApply = addNoApplyFlag(cmd)
 	return cmd
 }
 
 // accountsRmPlan is what one run removes, resolved from the config before
-// anything is written: the profile whose list loses the name, whether the
-// declaration and the secret go with it, and the profiles that still list the
-// account afterwards. Resolving it first is what lets every refusal fire before
+// anything is written. Resolving it first is what lets every refusal fire before
 // the file is touched, and what lets the sentence this run prints name the
 // secret's ID.
 type accountsRmPlan struct {
-	name    string
-	profile string
-	entry   bool // the profile's list loses the name
-	drop    bool // the declaration, its secret and its job go too
+	name string
 	// typed is the account's own entry in the credentials block: the one
 	// `accounts add --type` declares beside the account, whatever type this
 	// release can define, which is what lets a craft or a pool spend the name.
@@ -160,7 +139,6 @@ type accountsRmPlan struct {
 	// one it really deleted.
 	secretName string
 	secretID   string
-	rest       []string // the profiles that still list the account after the edit
 	// crafts is the crafts whose access names the typed entry this removal
 	// takes away. They are cleared with it rather than refused over, which is
 	// the order the pair was written in and the one a removal keeps: the access
@@ -215,7 +193,7 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	if err != nil {
 		return err
 	}
-	plan, next, after, err := accountsRmResolve(sel.Path, lc, name, o.profile, old)
+	plan, next, after, err := accountsRmResolve(sel.Path, lc, name, old)
 	if err != nil {
 		return err
 	}
@@ -297,11 +275,9 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	// them finds the published policy still naming an account whose secret is
 	// gone, which is a failed run, while the other order would leave a deleted
 	// job's credential live for the length of the converge.
-	secret := ""
-	if plan.drop {
-		if secret, err = accountsRmDelete(cmd, lc, sel.Path, next, old, plan); err != nil {
-			return err
-		}
+	secret, err := accountsRmDelete(cmd, lc, sel.Path, next, old, plan)
+	if err != nil {
+		return err
 	}
 	// The change's own follow-up (AP6), recorded after the delete and before the
 	// converge: what the record remembers is the steps that make the removal
@@ -324,41 +300,20 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 }
 
 // accountsRmResolve reads the config as it is and answers what this run
-// removes, or refuses. Nothing is written here, and the two refusals that
-// matter are spec §4 step 1's: a name a profile still lists is not removed,
-// because a profile's claude_accounts is a job this installation has deployed
-// and the state such a removal would write — a profile serving an account the
-// config does not define — is the one ValidateProfileClaudeAccounts refuses.
-func accountsRmResolve(path string, lc *localcfg.Config, name, want string, old []byte) (accountsRmPlan, []byte, *localcfg.Config, error) {
+// removes, or refuses. Nothing is written here.
+func accountsRmResolve(path string, lc *localcfg.Config, name string, old []byte) (accountsRmPlan, []byte, *localcfg.Config, error) {
 	if _, ok := lc.ClaudeAccounts[name]; !ok {
 		return accountsRmPlan{}, nil, nil, userErr("claude_accounts.%s is not declared in %s, so there is nothing to remove; `fugaro accounts ls` lists the accounts this project's repositories may use", pluginwire.Printable(name), path)
 	}
 	// An alias standing for this account is the reference this command may not
 	// answer for (docs/account-aliases, D2101): the removal takes the
 	// declaration away, and the alias would be left standing for a name this
-	// file no longer defines — the state the loader refuses. It is refused
-	// whatever --profile says, and the remedy is one edit of the alias's own
+	// file no longer defines — the state the loader refuses. The remedy is one edit of the alias's own
 	// entry rather than an edit per key, which is what the sentence names.
 	if aliases := accountsAliasTargeting(lc, name); len(aliases) > 0 {
 		return accountsRmPlan{}, nil, nil, userErr("claude_account_aliases.%s stands for %s, so removing the account would leave the alias pointing at a name this config does not define; point it at the account it should choose instead (`fugaro accounts alias set %s ACCOUNT`), or drop it (`fugaro accounts alias rm %s`), and remove the account once nothing stands for it; nothing was written",
 			pluginwire.Printable(aliases[0]), pluginwire.Printable(name), pluginwire.Printable(aliases[0]), pluginwire.Printable(aliases[0]))
 	}
-	if want != "" {
-		// --profile means what it means in add, and a profile this project does
-		// not define is the same refusal (accountsAddProfile): the two commands
-		// are one pair, and the same flag may not answer two ways.
-		if _, err := accountsAddProfile(want, lc); err != nil {
-			return accountsRmPlan{}, nil, nil, err
-		}
-	}
-	serving := accountsRmServing(lc, name)
-	switch {
-	case want != "" && !slices.Contains(serving, want):
-		return accountsRmPlan{}, nil, nil, accountsRmNoEntry(name, want, serving)
-	case want == "" && len(serving) > 0:
-		return accountsRmPlan{}, nil, nil, accountsRmServed(name, serving)
-	}
-
 	// The container the account's value is really in, named by the one function
 	// that decides it (config.CredentialValueSecret): a key credential's value
 	// is the key its provider issued, under the credential's own derived secret
@@ -368,44 +323,25 @@ func accountsRmResolve(path string, lc *localcfg.Config, name, want string, old 
 	valueSecret := config.CredentialValueSecret(lc.Credentials, name)
 	plan := accountsRmPlan{
 		name:       name,
-		profile:    want,
-		entry:      want != "",
 		typed:      accountsRmTyped(lc, name),
 		secretName: valueSecret,
 		secretID:   gcp.ProjectSecretID(lc.Name, valueSecret),
 	}
-	// The declaration goes when nothing lists it any more: after the entry
-	// above, or at once for an account no profile ever listed.
-	plan.drop = !plan.entry || len(serving) == 1
-	for _, p := range serving {
-		if p != plan.profile {
-			plan.rest = append(plan.rest, p)
-		}
-	}
-	if plan.drop && plan.typed {
+	if plan.typed {
 		plan.crafts = craftsNaming(lc, name)
 	}
 
 	next := old
-	if plan.entry {
-		n, err := yamledit.RemoveListItemWithOptions(next, []string{"profiles", plan.profile, "claude_accounts"}, name, yamledit.RemoveOptions{DropEmptyParents: true})
-		if err != nil {
-			return accountsRmPlan{}, nil, nil, userErr("profiles.%s.claude_accounts: %v", pluginwire.Printable(plan.profile), err)
-		}
-		next = n
+	n, err := yamledit.RemoveKeyWithOptions(next, []string{"claude_accounts", name}, yamledit.RemoveOptions{DropEmptyParents: true})
+	if err != nil {
+		return accountsRmPlan{}, nil, nil, userErr("claude_accounts.%s: %v", pluginwire.Printable(name), err)
 	}
-	if plan.drop {
-		n, err := yamledit.RemoveKeyWithOptions(next, []string{"claude_accounts", name}, yamledit.RemoveOptions{DropEmptyParents: true})
-		if err != nil {
-			return accountsRmPlan{}, nil, nil, userErr("claude_accounts.%s: %v", pluginwire.Printable(name), err)
-		}
-		next = n
-	}
+	next = n
 	// The typed half goes with the declaration, on the same bytes: the entry the
 	// account was declared as is the account's, and a name left in the
 	// credentials block by this removal is a credential whose secret and job are
 	// gone that a pool would still be admitted to list.
-	if plan.drop && plan.typed {
+	if plan.typed {
 		poolsGone, err := accountsRmPoolMember(lc, name)
 		if err != nil {
 			return accountsRmPlan{}, nil, nil, err
@@ -482,8 +418,7 @@ func accountsRmResolve(path string, lc *localcfg.Config, name, want string, old 
 	}
 	// The edit is read back strictly before it is written, as add's is: a file
 	// this Fugaro cannot load is a file the owner's very next command refuses,
-	// and this command is the one that can leave one — a declaration removed
-	// under a profile that still lists it is exactly that file.
+	// and this command is the one that can leave one.
 	after, err := localcfg.Parse(next)
 	if err != nil {
 		return accountsRmPlan{}, nil, nil, userErr("the local config this would write does not read back: %v", err)
@@ -575,18 +510,6 @@ func craftAccessKeys(crafts []string) string {
 		keys = append(keys, "crafts."+craft+".access")
 	}
 	return strings.Join(keys, " and ")
-}
-
-// accountsRmServing is the profiles that list the account, in the order every
-// refusal and every line of the block names them.
-func accountsRmServing(lc *localcfg.Config, name string) []string {
-	var out []string
-	for _, p := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		if slices.Contains(lc.Profiles[p].ClaudeAccounts, name) {
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 // accountsRmReferrers is what that walk answered, bucketed by the kind of
@@ -869,9 +792,6 @@ func accountsRmCommittedYAML(ctx context.Context, dir, ref string) ([]byte, stri
 // The session-only bucket is not read here: a session holding one was refused
 // by the gate before this point, and the owner's own run never fills it.
 func accountsRmWarn(cmd *cobra.Command, plan accountsRmPlan, read accountsRmReferrers) {
-	if !plan.drop {
-		return
-	}
 	referrers, unseen, unread, state := read.referrers, read.unseen, read.unread, read.state
 	out := cmd.OutOrStdout()
 	if len(referrers) > 0 {
@@ -892,28 +812,6 @@ func accountsRmWarn(cmd *cobra.Command, plan accountsRmPlan, read accountsRmRefe
 		fmt.Fprintf(out, "warning: this machine's record of its own checkouts could not be read (%s), so no repository's committed fugaro.yaml was checked for %s and a reference in any of them is unknown: run `fugaro accounts ls` in the checkout of each to see it\n",
 			state, pluginwire.Printable(plan.name))
 	}
-}
-
-// accountsRmServed is spec §4 step 1's refusal, and it is the reason this
-// command is not one edit: a profile's claude_accounts names a job the
-// installation has deployed, so the account is taken out of the profile first,
-// with the same command and the same flag add takes.
-func accountsRmServed(name string, serving []string) error {
-	return userErr("claude_accounts.%s is still served by %s: a profile's claude_accounts names a job this installation has deployed, and removing the account under a live job leaves a job the policy cannot describe, which a publish refuses. Take the name out of the profile first — %s — and this command removes the declaration, the secret and the job once no profile lists it; nothing was written",
-		pluginwire.Printable(name), accountsAddProfiles(serving), accountsRmProfileCommand(name, serving[0]))
-}
-
-// accountsRmNoEntry is the --profile whose profile does not list the account:
-// naming a profile is naming the entry to remove, and a flag answered with a
-// removal nothing asked for would be this command guessing which profile the
-// person meant.
-func accountsRmNoEntry(name, want string, serving []string) error {
-	if len(serving) == 0 {
-		return userErr("--profile %s: no profile of this project lists %s, so there is no entry to remove; run `fugaro accounts rm %s`, which removes the declaration, the secret and the job the account owned — nothing was written",
-			pluginwire.Printable(want), pluginwire.Printable(name), quoteWord(name))
-	}
-	return userErr("--profile %s: profiles.%s.claude_accounts does not list %s, and the flag takes the name out of the profile it names alone; this project's profiles that list it are %s — nothing was written",
-		pluginwire.Printable(want), pluginwire.Printable(want), pluginwire.Printable(name), accountsAddProfiles(serving))
 }
 
 // accountsRmSession is this command's own refusal in a coding agent's session
@@ -995,8 +893,7 @@ func accountsRmGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config
 // (D1021).
 //
 // The rule is the design's whole content for this command (managed spec §4.2,
-// D1172, D1180's row): a removal is admitted only when no profile names the
-// account and no repository this machine can read names it in its committed
+// D1172, D1180's row): a removal is admitted only when no repository this machine can read names it in its committed
 // agent.oauth_token — and never from a coding agent's session, whatever those
 // reads say, for the reason the last rule below gives. Each refusal names the
 // referrer it found rather than the key it would remove, and the ways the read
@@ -1043,11 +940,6 @@ func accountsRmGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config
 // owner reads the same buckets as warnings, and the sentence the write prints.
 func accountsRmRules(plan accountsRmPlan, read accountsRmReferrers) (applied, refused []string) {
 	referrers, unread, state := read.referrers, read.unread, read.state
-	if plan.drop {
-		applied = append(applied, "no profile lists claude_accounts."+pluginwire.Printable(plan.name)+" once this step has run")
-	} else {
-		refused = append(refused, accountsAddProfiles(plan.rest)+" still lists claude_accounts."+pluginwire.Printable(plan.name)+" after this step, and a profile's claude_accounts names a job this installation has deployed: taking the account out from under a live job leaves a job the policy cannot describe, which only the owner can answer for (spec §4 step 1)")
-	}
 	if len(referrers) > 0 {
 		refused = append(refused, "the committed fugaro.yaml of "+strings.Join(referrers, ", ")+" names "+pluginwire.Printable(plan.name)+" in agent.oauth_token, so the next run of each stops at launch: that file belongs to a repository this command cannot write, and repairing it is the owner's own edit (D783)")
 	}
@@ -1090,7 +982,7 @@ func accountsRmRules(plan accountsRmPlan, read accountsRmReferrers) (applied, re
 
 // accountsRmWhat is the sentence the run prints before it makes any of them
 // (spec §4 step 2): every change
-// this command makes — the profile entry, the declaration, the secret it
+// this command makes — the declaration, the secret it
 // deletes, the publish and the deploy behind them — and, because a deleted
 // secret is the change the provider knows nothing about, the sentence that says
 // what deleting it does NOT do (D866). The secret's ID is here for the same
@@ -1098,18 +990,6 @@ func accountsRmRules(plan accountsRmPlan, read accountsRmReferrers) (applied, re
 // credential this is.
 func accountsRmWhat(plan accountsRmPlan) string {
 	parts := []string{}
-	if plan.entry {
-		parts = append(parts, fmt.Sprintf("remove %s from profiles.%s.claude_accounts",
-			pluginwire.Printable(plan.name), pluginwire.Printable(plan.profile)))
-	}
-	if !plan.drop {
-		parts = append(parts,
-			fmt.Sprintf("keep claude_accounts.%s: %s still lists it, and its secret is not touched",
-				pluginwire.Printable(plan.name), accountsAddProfiles(plan.rest)),
-			fmt.Sprintf("publish and deploy, so the job %s served for %s is gone",
-				pluginwire.Printable(plan.profile), pluginwire.Printable(plan.name)))
-		return strings.Join(parts, "; ")
-	}
 	parts = append(parts, fmt.Sprintf("remove claude_accounts.%s",
 		pluginwire.Printable(plan.name)))
 	if plan.typed {
@@ -1141,14 +1021,7 @@ func accountsRmWhat(plan accountsRmPlan) string {
 // for the person to run at their own terminal: this same removal, spelled
 // whole, because nothing they type here is remembered.
 func accountsRmCommand(plan accountsRmPlan) string {
-	if plan.entry {
-		return accountsRmProfileCommand(plan.name, plan.profile)
-	}
 	return "fugaro accounts rm " + quoteWord(plan.name)
-}
-
-func accountsRmProfileCommand(name, profile string) string {
-	return "fugaro accounts rm " + quoteWord(name) + " --profile " + quoteWord(profile)
 }
 
 // accountsRmDelete deletes the account's secret through the store's own Delete
@@ -1317,27 +1190,16 @@ func accountsRmReport(cmd *cobra.Command, stages map[string]initflow.StageResult
 	row := func(label, value, rest string) {
 		fmt.Fprintf(w, "%-10s%-18s%s\n", label, pluginwire.Printable(value), rest)
 	}
-	if plan.entry {
-		row("profile", plan.profile, "profiles."+pluginwire.Printable(plan.profile)+".claude_accounts -= "+pluginwire.Printable(plan.name))
+	gone := "claude_accounts." + pluginwire.Printable(plan.name) + " removed"
+	if plan.typed {
+		gone += ", and credentials." + pluginwire.Printable(plan.name) + " with it"
 	}
-	if plan.drop {
-		gone := "claude_accounts." + pluginwire.Printable(plan.name) + " removed"
-		if plan.typed {
-			gone += ", and credentials." + pluginwire.Printable(plan.name) + " with it"
-		}
-		row("account", plan.name, gone)
-		// The account's name is the value column and the secret's ID opens the
-		// rest, as add's report has it: the ID is longer than that column, so
-		// naming it there would run into the sentence that says what happened to
-		// it ("credential-team-a-keydeleted: …").
-		row("secret", plan.name, plan.secretName+" "+secret)
-	} else {
-		row("account", plan.name, "claude_accounts."+pluginwire.Printable(plan.name)+" stays: "+accountsAddProfiles(plan.rest)+" still lists it")
-		// The secret's row is here too, and says the step did not run: a block
-		// that leaves it out reads as a deletion that printed nothing, and this
-		// is the one row a reader checks for whether the credential is gone.
-		row("secret", plan.name, plan.secretName+" kept, not deleted: "+accountsAddProfiles(plan.rest)+" still serves the account, so its value is untouched")
-	}
+	row("account", plan.name, gone)
+	// The account's name is the value column and the secret's ID opens the
+	// rest, as add's report has it: the ID is longer than that column, so
+	// naming it there would run into the sentence that says what happened to
+	// it ("credential-team-a-keydeleted: …").
+	row("secret", plan.name, plan.secretName+" "+secret)
 	row("publish", "policy node", accountsRmPublishLine(plan, stages[initflow.Policy], carried, why))
 	fmt.Fprintln(w, accountsRmLastLine(plan))
 }
@@ -1353,14 +1215,10 @@ func accountsRmPublishLine(plan accountsRmPlan, st initflow.StageResult, carried
 	switch {
 	case why != "":
 		return "not read: " + why
-	case plan.drop && carried:
-		return "the node still carries accounts." + pluginwire.Printable(plan.name) + ", and a publish of the config this wrote should have dropped it: run `fugaro update`"
-	case plan.drop:
-		return "accounts." + pluginwire.Printable(plan.name) + " is gone from " + projectpolicy.PathShared()
 	case carried:
-		return "accounts." + pluginwire.Printable(plan.name) + " stays (still served by " + accountsAddProfiles(plan.rest) + ")"
+		return "the node still carries accounts." + pluginwire.Printable(plan.name) + ", and a publish of the config this wrote should have dropped it: run `fugaro update`"
 	}
-	return "accounts." + pluginwire.Printable(plan.name) + " is gone from the node while " + accountsAddProfiles(plan.rest) + " still lists it: run `fugaro update`"
+	return "accounts." + pluginwire.Printable(plan.name) + " is gone from " + projectpolicy.PathShared()
 }
 
 // accountsRmLastLine is the command's last line: the thing the owner does next,
@@ -1369,10 +1227,6 @@ func accountsRmPublishLine(plan accountsRmPlan, st initflow.StageResult, carried
 // the installation no longer names the account, and the provider still does
 // until the token expires or they revoke it there.
 func accountsRmLastLine(plan accountsRmPlan) string {
-	if !plan.drop {
-		return fmt.Sprintf("Nothing else to run: %s no longer serves %s; %s still does, and the account's secret is untouched.\n",
-			pluginwire.Printable(plan.profile), pluginwire.Printable(plan.name), accountsAddProfiles(plan.rest))
-	}
 	return fmt.Sprintf("Nothing else to run: %s is gone from this installation (the token is not revoked at the provider).\n",
 		pluginwire.Printable(plan.name))
 }

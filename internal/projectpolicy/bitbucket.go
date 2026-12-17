@@ -47,17 +47,6 @@ type BitbucketToken struct {
 // so a field this type gains is held to its spelling without a second list.
 var bitbucketTokenMembers = carrierMembers(reflect.TypeOf(BitbucketToken{}))
 
-// SharedBitbucketProfile reports whether a profile is a Bitbucket shared job:
-// it serves the bitbucket provider and mounts the Bitbucket token (D473).
-// The provider half is what makes the mount meaningful — a github profile
-// mounting the token is refused where the profiles block is judged
-// (validProfiles) — and both halves are read off the carrier
-// `fugaro update` deploys a job from, so the deployer and the node agree
-// about which profile is one.
-func SharedBitbucketProfile(p config.JobProfile) bool {
-	return p.Provider == "bitbucket" && slices.Contains(p.Secrets, config.BitbucketSecret)
-}
-
 // DeriveBitbucketTokenFor is the policy's bitbucket_token block, derived from the
 // operator's local config: the one anchor, one edit rule, as DeriveOwnAccounts is
 // for the accounts block.

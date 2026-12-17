@@ -39,12 +39,6 @@
 // anything by being empty: the zero value of every shape here is the
 // fail-closed one, because the sides are written in parallel and a shape that
 // is not yet a decision must never read as one.
-//
-// One hazard is named here rather than left to be discovered: the predicate
-// that answers "is this profile a Bitbucket shared job?" elsewhere in the tree
-// says the opposite of what the sides here need, and it is the name a side is
-// likeliest to reach for. BitbucketProfile's own comment says what it is and
-// what becomes of it.
 package sharedjob
 
 // RunIdentity is the run identity the credentials service verified for a call
@@ -166,17 +160,6 @@ type JobChoice struct {
 // published document would have let each side quietly read whichever field it
 // liked. A side that needs a field the projection does not carry amends this
 // file; it does not read around it.
-//
-// It is not projectpolicy.SharedBitbucketProfile, and the two rules point
-// opposite ways. That predicate is the per-repository Bitbucket job's — the
-// bitbucket provider AND a mount of the Bitbucket token (D473, pinned by
-// TestSharedBitbucketProfileNeedsTheTokenMount) — while a profile a shared job
-// is deployed for is the provider the job serves and no Bitbucket token mount
-// at all (D2302). So the name that is easiest to reach for is the wrong test in
-// the most expensive direction: a side that used it as the shared-job test
-// would deploy a tokenless shared job for exactly the profiles this contract
-// refuses one, which is why the hazard is named here and in contract.md. What
-// becomes of the predicate is S1's call, not this package's.
 type BitbucketProfile struct {
 	// Name is the name the policy holds the profile under (the key of its
 	// profiles block). It is an axis of the job's name and what JobChoice
@@ -191,8 +174,7 @@ type BitbucketProfile struct {
 	Provider string
 	// Accounts is the account axis of the profile's jobs, one entry per job:
 	// the "" no-account job and one entry per account the profile lists, with
-	// "default" spelled "" — exactly config.ProjectJobAccounts' answer over the
-	// published profile, which is the one function that derives it. It is
+	// "default" spelled "". It is
 	// carried and not left to each side because a profile's jobs are one per
 	// (profile, provider, account): the deployer names each job the way the
 	// launcher computes the name it launches, so a side that derived this axis

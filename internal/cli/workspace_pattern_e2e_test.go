@@ -53,7 +53,7 @@ func patternOnlyPolicy(t *testing.T) (*projectpolicy.Policy, []byte) {
 		Budget:         &localcfg.Budget{Mode: "observe"},
 		ClaudeAccounts: map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"ws/*"}}},
 		Profiles: map[string]config.JobProfile{"standard": {
-			Provider: "bitbucket", CPU: 2, Memory: "4Gi", TimeoutClass: "6h",
+			Provider: "bitbucket", CPU: 2, Memory: "4Gi",
 		}},
 	}
 	pol, warns, _, err := buildProjectPolicy(lc, []string{patternOnlyAllow}, nil, false, nil)

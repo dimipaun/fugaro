@@ -51,7 +51,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/plan"
@@ -7658,20 +7657,12 @@ func TestDocsDesktopConsoleContractStatesTheAccountAxis(t *testing.T) {
 			}
 		}
 	}
-	if got := config.ProjectJobAccounts(config.JobProfile{ClaudeAccounts: []string{config.DefaultClaudeAccount, "work"}}); len(got) != 2 {
-		t.Fatalf("ProjectJobAccounts(default, work) = %v, want the two entries the row's presence rule is about", got)
-	}
-	// And the row says it, naming the code that decides it: the symbols are in
-	// the row rather than only in this test, so a reader of the contract can
-	// check the claim.
 	for _, want := range []string{
-		"**one job per account**",
-		"`config.ProjectJobAccounts`",
-		"`config.ProjectJobTokenAccount`",
-		"the profile's no-account job",
+		"a run on a profile's job carries none",
+		"never a claim about the run's credential",
 	} {
 		if !strings.Contains(doc, want) {
-			t.Errorf("%s's `account` row does not say %q: the axis is config.ProjectJobAccounts's, and the row is what a console reads to know whether to render one", path, want)
+			t.Errorf("%s's `account` row does not say %q", path, want)
 		}
 	}
 }

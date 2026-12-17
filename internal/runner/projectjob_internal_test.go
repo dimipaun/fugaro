@@ -86,7 +86,7 @@ func identitySlug(t *testing.T, provider, repo string) string {
 // config.ProjectJobAccounts — a profile's secrets: can never carry a Claude
 // token, so it never names an account).
 func profileOf(provider string, accounts ...string) config.JobProfile {
-	return config.JobProfile{Provider: provider, ClaudeAccounts: accounts}
+	return config.JobProfile{Provider: provider}
 }
 
 // policyOf is a published policy carrying these profiles, by name. It is built

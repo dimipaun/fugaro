@@ -389,9 +389,7 @@ type Policy struct {
 	// the project's local config (DeriveBitbucketTokenFor) and is derived whether
 	// or not a profile mounts the token, because a proxied run's whole
 	// admission is this block — the job it runs in does not hold the
-	// credential. A profile that mounts the token is held to it:
-	// validProfiles and validBitbucketProfileRepos are the two halves of that
-	// rule.
+	// credential.
 	BitbucketToken *BitbucketToken `json:"bitbucket_token,omitempty"`
 
 	// BitbucketTokens are the project's TYPED Bitbucket tokens (R5): one entry
@@ -2646,18 +2644,9 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.Profiles = ps
-		if err := validProfiles(p.Profiles, p.Accounts); err != nil {
+		if err := validProfiles(p.Profiles); err != nil {
 			return nil, true, err
 		}
-	}
-	// The profile-side half of the Bitbucket rule, after both blocks have been
-	// decoded and judged: a profile mounting the token admits only what the
-	// block admits. A profile with no block at all is refused here rather than
-	// read as covered by the project's allow_repos — the token's reach is the
-	// block's, and the project's enrollment is not a list that token is
-	// bounded by.
-	if err := validBitbucketProfileRepos(p.Profiles, p.BitbucketToken); err != nil {
-		return nil, true, err
 	}
 	if rraw, ok := doc["bitbucket_api_roots"]; ok && !IsNull(rraw) {
 		if err := json.Unmarshal(rraw, &p.BitbucketAPIRoots); err != nil {
@@ -3505,15 +3494,14 @@ func sortedStringKeys[V any](m map[string]V) []string {
 }
 
 // decodeProfileBlock reads the profiles block off the node, refusing a key inside
-// an entry this Fugaro does not know. A profile is what a job is deployed as —
-// its cpu, memory, task timeout, provider and the secrets it mounts — so a
-// misspelt key is not a dropped field: a misspelt timeout_class would deploy a
-// job with no timeout, a misspelt allow_repos would deploy it with the
-// project's wider list, and a misspelt secrets entry would mount nothing where
-// the owner listed a secret. The node tolerates unknown *top-level* keys so a
-// newer Fugaro's field does not brick an older runner (P8); inside this block
-// the same tolerance fails open, and a newer profile field bumps Version,
-// which is what refuses a node this binary cannot read.
+// an entry this Fugaro does not know. A profile is what a job is deployed as, so
+// a misspelt key is not a dropped field: a misspelt memory would deploy the job
+// at the default. The node tolerates unknown *top-level* keys so a newer
+// Fugaro's field does not brick an older runner (P8); inside this block the
+// same tolerance fails open, and a newer profile field bumps Version, which is
+// what refuses a node this binary cannot read. The retired keys
+// (config.RetiredJobProfileKeys) are the exception: a node published before
+// `fugaro update` took them out is read with them ignored.
 //
 // A name written twice is refused (checkNoDuplicateNames, the same rule
 // validProviders applies to the providers block): profiles are looked up by
@@ -3535,7 +3523,18 @@ func decodeProfileBlock(raw json.RawMessage) (map[string]Profile, error) {
 	}
 	out := make(map[string]Profile, len(entries))
 	for _, name := range sortedProfileNames(entries) {
-		dec := json.NewDecoder(bytes.NewReader(entries[name]))
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(entries[name], &fields); err != nil {
+			return nil, fmt.Errorf("projectpolicy: profiles.%s: %w", name, err)
+		}
+		for _, k := range config.RetiredJobProfileKeys {
+			delete(fields, k)
+		}
+		kept, err := json.Marshal(fields)
+		if err != nil {
+			return nil, fmt.Errorf("projectpolicy: profiles.%s: %w", name, err)
+		}
+		dec := json.NewDecoder(bytes.NewReader(kept))
 		dec.DisallowUnknownFields()
 		var pr Profile
 		if err := dec.Decode(&pr); err != nil {
@@ -3590,31 +3589,16 @@ func decodeProviders(raw json.RawMessage) (map[string]Provider, error) {
 }
 
 // checkWrittenProfileFields applies the profile rules that read the written
-// document rather than the decoded value: a member written twice, the spelling
-// of a profile's members, and an explicitly empty allow_repos.
-//
-// A profile that names no list falls back to the project's allow_repos
-// (§4.1), and the carrier's `omitempty` means the node cannot carry an empty
-// list at all — so `"allow_repos": []` and `"allow_repos": null` would both be
-// read as "the project's list applies". That is the ambiguity
-// providers.allow_data_to is refused for, in the wider direction: an operator
-// who wrote "[]" believing it admits nobody would get every repository the
-// project enrolls, with nothing in the node to show the difference. Leaving
-// the key out is how a profile says the project's list applies.
-//
-// The member spelling is checked first, and it is what makes the second check
-// hold: encoding/json matches a member to its field case-insensitively, so
-// `"Allow_Repos": []` decodes into AllowRepos while the `fields["allow_repos"]`
-// lookup below — which reads the name as written — never sees it, and the
-// empty list becomes the nil slice that means the project's list. It is the
-// same guard, and the same reason, as validProviders' member check: a name
-// that differs only in case is read by the decoder and by nothing else here.
+// document rather than the decoded value: a member written twice, and the
+// spelling of a profile's members. encoding/json matches a member to its field
+// case-insensitively, so a name that differs only in case is read by the
+// decoder and by nothing else here; it is the same guard, and the same reason,
+// as validProviders' member check.
 func checkWrittenProfileFields(name string, raw json.RawMessage) error {
 	// A member written twice is read off the document as written, before the map
 	// below folds the repeat away: encoding/json keeps the last one it reads, so
-	// `"cpu": 2, "cpu": 4` is 4 and `"allow_repos": ["github/acme/*"]` followed by
-	// `["github/*/*"]` admits every repository, either way with nothing left in
-	// the decoded value to refuse. Every other carrier of this document refuses a
+	// `"cpu": 2, "cpu": 4` is 4, with nothing left in the decoded value to
+	// refuse. Every other carrier of this document refuses a
 	// repeat the same way (checkNoDuplicateNames).
 	names, err := objectMemberNames(raw)
 	if err != nil {
@@ -3638,28 +3622,7 @@ func checkWrittenProfileFields(name string, raw json.RawMessage) error {
 			// is refused there. Kept so this function holds on its own too.
 			return fmt.Errorf("projectpolicy: profiles.%s: unknown field %q", name, member)
 		}
-		// The consequence is named only where it is that member's: an
-		// "Allow_Repos" the check never saw is the silent fall-back to the
-		// project's list, and any other member is the same silence without
-		// that particular effect. A refusal that promised the fall-back for
-		// "Provider" would be describing something that cannot happen.
-		why := "so the decoder would read the entry this check never saw"
-		if known == "allow_repos" {
-			why = "so an \"" + member + "\": [] would fall back to the project's allow_repos instead of being refused"
-		}
-		return fmt.Errorf("projectpolicy: profiles.%s.%s: a profile's members are spelled as fugaro.yaml spells them — write %s. A name that differs only in case is read by the decoder and not by this document's own checks, %s", name, member, known, why)
-	}
-	v, ok := fields["allow_repos"]
-	if !ok {
-		return nil
-	}
-	var patterns []string
-	empty := IsNull(v)
-	if err := json.Unmarshal(v, &patterns); err == nil && len(patterns) == 0 {
-		empty = true
-	}
-	if empty {
-		return fmt.Errorf("projectpolicy: profiles.%s.allow_repos: an explicit empty list is ambiguous: remove the key to fall back to the project's allow_repos, or write the repositories this profile admits (the project's allow_repos is still required, so a profile's list can only narrow it)", name)
+		return fmt.Errorf("projectpolicy: profiles.%s.%s: a profile's members are spelled as fugaro.yaml spells them — write %s. A name that differs only in case is read by the decoder and not by this document's own checks", name, member, known)
 	}
 	return nil
 }
@@ -3711,7 +3674,7 @@ func carrierMembers(t reflect.Type) []string {
 // with the first.
 var (
 	providerMembers = carrierMembers(reflect.TypeOf(Provider{}))
-	profileMembers  = carrierMembers(reflect.TypeOf(Profile{}))
+	profileMembers  = slices.Sorted(slices.Values(append(carrierMembers(reflect.TypeOf(Profile{})), config.RetiredJobProfileKeys...)))
 )
 
 // memberNames is a stable order for error messages (a map's range is random).

@@ -376,7 +376,7 @@ type CredentialsServiceSpec struct {
 	// second derivation that can drift from the accounts the deployer creates.
 	// Account is the value of the account axis the variant's calls are served
 	// by, which the service cannot derive from the triple alone: it is the published
-	// policy's own spelling (config.ProjectJobAccounts' mapping, never empty),
+	// policy's own spelling (never empty),
 	// and a revision reads no policy at start-up (D143).
 	//
 	// It is left out of an installation that deploys no review job at all — no
@@ -428,7 +428,7 @@ type CredentialsServiceSpec struct {
 	// (profile, provider, account), and a list of addresses here would be a
 	// second derivation that can drift from the accounts the deployer creates.
 	// Account is the axis's OWN spelling, in which the empty string is the
-	// profile's no-account job (config.ProjectJobAccounts), and it is NOT
+	// profile's no-account job, and it is NOT
 	// ReviewVariantAccount's mapping: this class's caller is the coding job,
 	// which the axis spells as it is.
 	//
@@ -651,8 +651,7 @@ type CredentialsReviewJob struct {
 // profile serves.
 //
 // It is the review row's shape one axis over and it is not that row: Account
-// is the axis' own spelling (the empty string is the profile's no-account job,
-// config.ProjectJobAccounts) and never ReviewVariantAccount's mapping, because
+// is the axis' own spelling (the empty string is the profile's no-account job) and never ReviewVariantAccount's mapping, because
 // the caller this row admits holds the CODING job — the same job the launcher
 // launches a repository of an admitted profile onto (internal/cli's
 // launchProjectJobFor). Repos is what the call's admission is read through
@@ -2924,7 +2923,7 @@ func Installation(lc *localcfg.Config, o InstallOptions) (InstallationSpec, erro
 // key unconditionally (§3a: a provider's key is eligible for project storage
 // whether or not its allow_data_to list exists, and an absent list is a
 // valid "every repository" state, not a reason to leave the container out)
-// every declared Claude account, with no list (D4203), and the default one when a profile names it. A
+// every declared Claude account, with no list (D4203). A
 // reserved name with no project_secrets entry has no container at all.
 //
 // A workflow_secrets entry is no longer one of them (IS6, D3324): its value
@@ -2955,14 +2954,6 @@ func projectSecretContainers(lc *localcfg.Config) map[string]string {
 	for _, name := range slices.Sorted(maps.Keys(lc.ClaudeAccounts)) {
 		s := config.ClaudeAccountSecret(name)
 		out[s] = gcp.ProjectSecretID(lc.Name, s)
-	}
-	// The default account is never a claude_accounts key, so a profile naming
-	// it is what declares it.
-	for _, pr := range lc.Profiles {
-		if slices.Contains(pr.ClaudeAccounts, config.DefaultClaudeAccount) {
-			s := config.ClaudeAccountSecret(config.DefaultClaudeAccount)
-			out[s] = gcp.ProjectSecretID(lc.Name, s)
-		}
 	}
 	return out
 }

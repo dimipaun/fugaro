@@ -839,224 +839,6 @@ func fixturePublishedPolicy(t *testing.T, f *launchBudgetFixture) *projectpolicy
 	return p
 }
 
-// TestProjectJobOAuthAllowedWhenAccountCovered is the gate's admit case (plan
-// task 3, design §4.4 row 4): an OAuth run whose own credential is an account
-// the profile serves, and whose repository is on that account's policy list,
-// targets the account's own job — and the account it resolves is one the
-// deployer built a job for and whose token the gate judged
-// (config.ProjectJobAccounts, config.ProjectJobTokenAccount: the one rule all
-// three sides compute the axis with).
-//
-// Mutation (run, restore): refuse auth == "oauth" outright, as task 3.4a's
-// checkProjectJobOAuth did (the owner's ruling of 2026-10-17, which Task 3
-// replaces) — every account launch is then refused for every profile, and the
-// account jobs task 2 deploys can never be used by anyone.
-func TestProjectJobOAuthAllowedWhenAccountCovered(t *testing.T) {
-	serving := projectpolicy.Profile{JobProfile: config.JobProfile{
-		Provider:       "github",
-		ClaudeAccounts: []string{"acme-personal", config.DefaultClaudeAccount},
-	}}
-	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/app"}},
-	}}
-	for _, tc := range []struct {
-		why      string
-		selected string
-		want     string
-	}{
-		{"the default account rides the profile's no-account job", config.DefaultClaudeAccount, ""},
-		{"no selection at all is the default account", "", ""},
-		{"a named account the profile serves is a job of its own", "acme-personal", "acme-personal"},
-	} {
-		got, err := projectJobAccountFor(p, "standard", serving, "oauth", tc.selected, "github", "acme/app")
-		if err != nil {
-			t.Fatalf("%s: %v", tc.why, err)
-		}
-		if got != tc.want {
-			t.Errorf("%s: projectJobAccountFor(%q) = %q, want %q", tc.why, tc.selected, got, tc.want)
-		}
-		if !slices.Contains(config.ProjectJobAccounts(serving.JobProfile), got) {
-			t.Errorf("%s: the launcher targets the account %q, which the profile's job set %v does not hold — the job it names is one nothing deployed",
-				tc.why, got, config.ProjectJobAccounts(serving.JobProfile))
-		}
-		if tokenAccount, serves := config.ProjectJobTokenAccount(serving.JobProfile, got); !serves || tokenAccount == "" {
-			t.Errorf("%s: the job of the account %q holds no token the gate could have judged (config.ProjectJobTokenAccount = %q, %v): an OAuth run on it starts with no credential",
-				tc.why, got, tokenAccount, serves)
-		}
-	}
-	// The same run on a profile that serves neither is refused: an OAuth run
-	// whose own credential is the default account has no credential on a job
-	// that mounts no token (design §4.4 row 9). The end-to-end refusal is
-	// TestOAuthLaunchOntoASharedProjectJobIsRefusedBeforeLaunch
-	// (run_oauth_shared_test.go).
-	plain := projectpolicy.Profile{JobProfile: config.JobProfile{Provider: "github"}}
-	if _, err := projectJobAccountFor(p, "standard", plain, "oauth", "", "github", "acme/app"); err == nil || !strings.Contains(err.Error(), "claude-oauth-token") {
-		t.Errorf("an OAuth run on a profile that serves no account: %v", err)
-	}
-}
-
-// TestLauncherAccountDerivationSharedFunction: the launcher's account axis is
-// the profile's own job set, config.ProjectJobAccounts — the function
-// internal/infra built the deployed jobs with and internal/runner recomputes
-// the names it matches CLOUD_RUN_JOB against — spelled the way a launch selects
-// from it. A launch can therefore only ever target a job those two know: not a
-// name nothing deployed, and not one the runner would refuse to place.
-//
-// Mutation (run, restore): derive the account from the profile's secrets
-// (config.ClaudeAccountOfSecrets, the pre-task reading) — a profile serving
-// accounts by its claude_accounts field then refuses every account it serves,
-// and a launch naming one never reaches the job the deployer built.
-func TestLauncherAccountDerivationSharedFunction(t *testing.T) {
-	serving := projectpolicy.Profile{JobProfile: config.JobProfile{
-		Provider:       "github",
-		ClaudeAccounts: []string{"acme-personal", config.DefaultClaudeAccount},
-	}}
-	plain := projectpolicy.Profile{JobProfile: config.JobProfile{Provider: "github"}}
-	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/app"}},
-	}}
-	for _, tc := range []struct {
-		why      string
-		selected string
-		want     string
-	}{
-		{"no selection is the profile's no-account job", "", ""},
-		{"the default account is the profile's no-account job", config.DefaultClaudeAccount, ""},
-		{"a named account the profile serves is a job of its own", "acme-personal", "acme-personal"},
-	} {
-		got, err := projectJobAccountFor(p, "standard", serving, "oauth", tc.selected, "github", "acme/app")
-		if err != nil {
-			t.Fatalf("%s: %v", tc.why, err)
-		}
-		if got != tc.want {
-			t.Errorf("%s: projectJobAccountFor(%q) = %q, want %q", tc.why, tc.selected, got, tc.want)
-		}
-		if !slices.Contains(config.ProjectJobAccounts(serving.JobProfile), got) {
-			t.Errorf("%s: the launcher targets the account %q, which the profile's job set %v does not hold — the job it names is one nothing deployed",
-				tc.why, got, config.ProjectJobAccounts(serving.JobProfile))
-		}
-	}
-	// A profile that serves nothing has no job holding a Claude token, so an
-	// OAuth run selects nothing it may run as — not even the no-account job it
-	// does have (checkProjectJobAccount).
-	if _, err := projectJobAccountFor(p, "standard", plain, "oauth", "", "github", "acme/app"); err == nil || !strings.Contains(err.Error(), "standard") {
-		t.Errorf("an OAuth run on a profile that serves no Claude account: %v", err)
-	}
-	// And an account the profile serves no job for is refused, naming the
-	// account and the profile. The launch's own gate, end to end, is
-	// TestProjectJobOAuthRefusedAccountNotListed.
-	if _, err := projectJobAccountFor(p, "standard", serving, "oauth", "acme-work", "github", "acme/app"); err == nil || !strings.Contains(err.Error(), "acme-work") || !strings.Contains(err.Error(), "standard") {
-		t.Errorf("a launch selecting acme-work on a profile serving acme-personal: %v", err)
-	}
-	if _, err := projectJobAccountFor(p, "standard", plain, "oauth", "acme-personal", "github", "acme/app"); err == nil || !strings.Contains(err.Error(), "acme-personal") {
-		t.Errorf("a launch selecting an account on a profile serving none: %v", err)
-	}
-}
-
-// TestProjectJobOAuthRefusedRepoNotAllowed is the gate's coverage refusal
-// (design §4.4 rows 3 and 4): the job's container holds one account's token for
-// every run of it, and the account's own policy list is what bounds which
-// repositories may use that token. A repository it does not cover is refused
-// where the job is chosen, before the claim and before the token.
-//
-// It is a values-level test by necessity: a *published* policy cannot reach
-// this refusal, because the publisher's gate holds a profile listing accounts
-// to a list every one of its accounts covers exactly (validProfileAccounts on
-// the write path, DecodeStrict) — so a repository the profile admits is one the
-// account covers. The read path has dropped that rule (D3805), so a decoded
-// policy can carry such a pair, which is why the value this test hands the
-// function is one the writer would have refused. The refusal is the second door
-// on the one rule that bounds the token, and this is the test that it is still
-// a door.
-//
-// Mutation (run, restore): return nil instead of refusing when the account's
-// list does not admit the repository — the launch is admitted onto a job whose
-// token this repository is not on the list of, which is exactly the state the
-// accounts block exists to prevent.
-func TestProjectJobOAuthRefusedRepoNotAllowed(t *testing.T) {
-	serving := projectpolicy.Profile{JobProfile: config.JobProfile{
-		Provider:       "github",
-		ClaudeAccounts: []string{"acme-personal"},
-	}}
-	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal": {AllowDataTo: []string{"github/acme/other"}},
-	}}
-	_, err := projectJobAccountFor(p, "standard", serving, "oauth", "acme-personal", "github", "acme/app")
-	if err == nil {
-		t.Fatal("a launch onto the job of an account whose list does not cover this repository was admitted")
-	}
-	for _, want := range []string{"acme-personal", "github/acme/app", "repos add", "nothing was launched"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	// The account's job with the token's own list on it is admitted: the same
-	// run, on a list that covers the repository.
-	p.Accounts["acme-personal"] = projectpolicy.Account{AllowDataTo: []string{"github/acme/app"}}
-	if _, err := projectJobAccountFor(p, "standard", serving, "oauth", "acme-personal", "github", "acme/app"); err != nil {
-		t.Errorf("the same launch on an account that covers the repository: %v", err)
-	}
-}
-
-// TestProjectJobNonOAuthRefusedWhereTheJobTokenIsNotAllowed is the coverage
-// refusal's other half (design §4.4 rows 3 and 4, D5): a profile that lists
-// `default` mounts that token into its no-account job, and every run of that
-// job holds it — including a run whose own credential selects no account at
-// all, which the axis rule above admits onto that job precisely because it is
-// not an OAuth one. The job's token is what has a list, so the rule is asked of
-// the *job's* token account and not of the run's selection: a non-OAuth launch
-// is refused where the default account's list does not cover the repository it
-// runs for, exactly as an OAuth one is. Without this, a check that asked the
-// coverage question only of OAuth runs would leave an api-key or Vertex run
-// holding a token its account's list does not admit this repository to.
-//
-// Values-level, for the reason its sibling above is: the subset rule
-// (projectpolicy.validProfileAccounts, kept on the write path) means no
-// *published* policy can state a profile admitting a repository its default
-// account does not cover, so this is the backstop's own door.
-//
-// Mutation (run, restore): ask the coverage rule only of an OAuth run
-// (`if servesToken && auth == "oauth"` in projectJobAccountFor, or an early
-// return for every other auth) — the launches below are admitted onto a job
-// whose container hands them the default account's token, for a repository that
-// token's list does not cover.
-func TestProjectJobNonOAuthRefusedWhereTheJobTokenIsNotAllowed(t *testing.T) {
-	serving := projectpolicy.Profile{JobProfile: config.JobProfile{
-		Provider:       "github",
-		ClaudeAccounts: []string{"acme-personal", config.DefaultClaudeAccount},
-	}}
-	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/other"}},
-	}}
-	for _, auth := range []string{"api-key", "vertex", "fake", ""} {
-		got, err := projectJobAccountFor(p, "standard", serving, auth, "", "github", "acme/app")
-		if err == nil {
-			t.Fatalf("a launch whose agent.auth is %q was admitted as the account %q onto the no-account job, which holds the default account's token for a repository its list does not cover", auth, got)
-		}
-		for _, want := range []string{config.DefaultClaudeAccount, "github/acme/app", "repos add", "nothing was launched"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal of an agent.auth %q launch does not name %q: %v", auth, want, err)
-			}
-		}
-	}
-	// The same launches on a default account that covers the repository are
-	// admitted, onto the profile's no-account job: the refusal is the uncovered
-	// repository's, not the run's.
-	p.Accounts[config.DefaultClaudeAccount] = projectpolicy.Account{AllowDataTo: []string{"github/acme/app"}}
-	for _, auth := range []string{"api-key", "vertex", "fake", ""} {
-		got, err := projectJobAccountFor(p, "standard", serving, auth, "", "github", "acme/app")
-		if err != nil {
-			t.Fatalf("a launch whose agent.auth is %q, on a default account that covers the repository: %v", auth, err)
-		}
-		if got != "" {
-			t.Errorf("a launch whose agent.auth is %q targets the account %q, want the no-account job", auth, got)
-		}
-	}
-}
-
 // TestNonOAuthNeverTargetsAccountJob is the other half of the axis (design §4.4
 // row 6): a run whose own credential is not a Claude OAuth account never
 // targets an account job — the job it has always run on is the profile's
@@ -1083,16 +865,8 @@ func TestNonOAuthNeverTargetsAccountJob(t *testing.T) {
 	// reads the run's own credential, not the name a task.json or a flag
 	// carries. `--token` is refused before the gate for an api-key workflow
 	// (claudeAccountAllowed), so that half is tested at the value level.
-	serving := projectpolicy.Profile{JobProfile: config.JobProfile{
-		Provider:       "github",
-		ClaudeAccounts: []string{"acme-personal", config.DefaultClaudeAccount},
-	}}
-	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/app"}},
-	}}
 	for _, auth := range []string{"api-key", "vertex", "fake", ""} {
-		got, err := projectJobAccountFor(p, "standard", serving, auth, "acme-personal", "github", "acme/app")
+		got, err := projectJobAccountFor("standard", auth, "acme-personal")
 		if err != nil {
 			t.Fatalf("a run whose credential is %q: %v", auth, err)
 		}
@@ -1158,46 +932,6 @@ func newProjectJobSentinelFixtureMode(t *testing.T, mode string) *projectJobFixt
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	f.run.AddJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
 	return f
-}
-
-// TestProjectJobSentinelResolvesToTheJobItDeploys is the account axis's
-// placement half for the project's own Anthropic API key (AK5's Interfaces:
-// run.go's claudeAccountFor and mixedRunAccount resolve the sentinel to the
-// account segment of the job the installation deploys for it). The value the
-// axis places on is the sentinel itself, and the two readers of that value
-// agree, which is the whole of what makes a run served by the key placeable:
-//
-//   - the deployer builds a coding job whose account segment is the sentinel,
-//     mounting nothing on it (internal/infra's ProjectJobs);
-//   - the runner resolves that job's name back to the sentinel
-//     (the runner's job placement), which is what its pairing test compares
-//     spec.oauth_token against.
-//
-// Mutation (run, restore): place the sentinel on the profile's no-account job
-// (drop the `case auth == "api-key" && selected == config.AnthropicKeyAccount`
-// arm) — the value-level placement below answers "" and this fails on it, and a
-// run of such a repository then resolves the no-account job, whose account
-// segment is not the sentinel: the runner refuses the pairing and the run halts
-// inside Cloud Run, past the claim and the budget token.
-func TestProjectJobSentinelResolvesToTheJobItDeploys(t *testing.T) {
-	newProjectJobSentinelFixture(t)
-	p, found, err := projectpolicy.Decode([]byte(projectJobSentinelPolicy))
-	if err != nil || !found {
-		t.Fatalf("the test's own policy document is not one Decode accepts: %v", err)
-	}
-	pr := p.Profiles["standard"]
-
-	account, err := projectJobAccountFor(p, "standard", pr, "api-key", config.AnthropicKeyAccount, "github", "acme/app")
-	if err != nil {
-		t.Fatalf("an api-key launch naming the project's own key, which the profile serves: %v", err)
-	}
-	if account != config.AnthropicKeyAccount {
-		t.Fatalf("the launch's account axis = %q, want %q: the sentinel is a job's own account segment and not a name that resolves to the profile's no-account job", account, config.AnthropicKeyAccount)
-	}
-	if tokenAccount, serves := config.ProjectJobTokenAccount(pr.JobProfile, account); serves || tokenAccount != "" {
-		t.Errorf("the sentinel's job holds the token of %q (%v): the key's job holds no Claude token at all, and a job that did would be one an OAuth run could be placed on", tokenAccount, serves)
-	}
-
 }
 
 // projectJobSentinelMixConfig is the sentinel's fixture with a mix declared:
@@ -1297,20 +1031,6 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 		t.Errorf("the derived block = %v, want an entry keyed by %s beside %s: the axis's two non-account values are two credentials, each published under its own name (D3804)", accounts, config.AnthropicKeyAccount, config.ProviderKeyAccount)
 	}
 
-	// The launcher: the value is placed on the job the deployer built for it.
-	p, found, err := projectpolicy.Decode([]byte(projectJobProviderKeyPolicy))
-	if err != nil || !found {
-		t.Fatalf("the test's own policy document is not one Decode accepts: %v", err)
-	}
-	pr := p.Profiles["standard"]
-	account, err := projectJobAccountFor(p, "standard", pr, "api-key", config.ProviderKeyAccount, "github", "acme/app")
-	if err != nil {
-		t.Fatalf("an api-key launch naming the provider key, which the profile serves: %v", err)
-	}
-	if account != config.ProviderKeyAccount {
-		t.Fatalf("the launch's account axis = %q, want %q", account, config.ProviderKeyAccount)
-	}
-
 }
 
 // projectJobReservedTokenPolicy is the node an owner can write by hand (the
@@ -1325,34 +1045,6 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 const projectJobReservedTokenPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
 	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 	`"secrets":["claude-oauth-token"]}}}`
-
-// TestLaunchRefusesAPolicyMountingAClaudeOAuthToken is the reserved token end
-// to end, on the launcher's side: the node is written straight to the database
-// (as an owner's own write, or an earlier CLI's publish, leaves it), and the
-// launch of a repository the profile admits is refused where the node is read —
-// projectpolicy.validProfiles, the one rule publish, init and both readers
-// share — rather than on a job the converge refused to deploy. Nothing was
-// launched: no claim, no budget token, no Cloud Run call.
-func TestLaunchRefusesAPolicyMountingAClaudeOAuthToken(t *testing.T) {
-	f := newProjectJobFixture(t)
-	projectJobCheckout(t)
-	publishPolicy(t, f.launchBudgetFixture, projectJobReservedTokenPolicy)
-
-	const run = "20261016-150000-aaaa"
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "Add a feature")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "person-owned") || !strings.Contains(err.Error(), "phase 5") {
-		t.Fatalf("a launch on a policy mounting the reserved claude-oauth-token: %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Errorf("%d executions, want none", n)
-	}
-	if calls := f.run.RunRequests(); len(calls) != 0 {
-		t.Errorf("the refused launch made %d jobs.run calls (%+v), want none", len(calls), calls)
-	}
-	if n := len(askedTickets(t, f.service)); n != 0 {
-		t.Errorf("the refused launch asked the credentials service for a run's identity %d time(s), want none", n)
-	}
-}
 
 // TestReadViewsRefuseAGoneExecution is the #460 review's D1: a run's own
 // service account can write the result.json that names its execution, and an

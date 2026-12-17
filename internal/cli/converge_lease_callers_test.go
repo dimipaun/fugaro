@@ -190,7 +190,7 @@ func TestConvergeDoorsAreRefusedAtTheDoorBesideALease(t *testing.T) {
 		ownerAtTheTerminal(t)
 		out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "team-b")
 		refused(t, out, errOut, err)
-		out, errOut, err = executeStdin(t, "", "accounts", "rm", "team-a", "--profile", "standard")
+		out, errOut, err = executeStdin(t, "", "accounts", "rm", "team-a")
 		refused(t, out, errOut, err)
 	})
 	t.Run("project repos add", func(t *testing.T) {

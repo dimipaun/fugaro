@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // An OAuth launch onto a shared project job (plan task 3.4a, the owner's ruling
@@ -33,83 +32,53 @@ import (
 // job, not the workflow's checkout) — launches an OAuth run exactly as it
 // always has.
 
-// TestOAuthAccountRefusalNamesTokenProfileAndFix is the gate's text: one
-// function decides both halves — the account a launch may target and the
-// refusal of the ones it may not — and every refusal names the account, the
-// token and the profile it is about, while nothing else is refused at all.
+// TestOAuthAccountRefusalNamesTokenProfileAndFix is the gate's text: a profile
+// serves no account of its own (job-model P5), so an oauth run and an axis
+// value are refused where the job is decided, naming the account and the
+// profile, and every other run targets the profile's one job.
 //
-// Mutation (run, restore): read the run's selection without the profile's own
-// job set — `if !slices.Contains(...)` dropped from projectJobAccountFor — and
-// the oauth rows naming an account the profile serves no job for stop being
-// refused: the launch is admitted onto a job whose token the run's own
-// configuration did not choose.
+// Mutation (run, restore): drop the `auth == "oauth"` arm from
+// projectJobAccountFor, and the oauth rows are admitted onto a job whose
+// credential the run's own configuration did not choose.
 func TestOAuthAccountRefusalNamesTokenProfileAndFix(t *testing.T) {
-	serving := projectpolicy.Profile{JobProfile: config.JobProfile{
-		Provider:       "github",
-		ClaudeAccounts: []string{"acme-personal", config.DefaultClaudeAccount},
-	}}
-	plain := projectpolicy.Profile{JobProfile: config.JobProfile{Provider: "github"}}
-	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/app"}},
-	}}
 	cases := []struct {
-		name    string
-		auth    string
-		acct    string
-		profile projectpolicy.Profile
-		want    string // the account the launch targets; "" is the no-account job
-		refuse  bool
+		name   string
+		auth   string
+		acct   string
+		refuse bool
 	}{
-		{name: "an oauth workflow on the default account, which the profile serves", auth: "oauth", profile: serving},
-		{name: "an oauth workflow on a named account the profile serves", auth: "oauth", acct: "acme-personal", profile: serving, want: "acme-personal"},
-		{name: "an oauth workflow on the default account of a profile that does not list it", auth: "oauth", profile: plain, refuse: true},
-		{name: "an oauth workflow on a named account of a profile that serves none", auth: "oauth", acct: "acme-personal", profile: plain, refuse: true},
-		// A named account is only ever selected by a workflow whose auth is
-		// oauth (claudeAccountAllowed, run.go), and spec.OAuthToken is empty
-		// for the default account (run.go sets it only for another one), so a
-		// selected name on a non-oauth run is refused before this gate. What
-		// the gate itself must not do is put such a run on an account job: the
-		// job a run is launched on is chosen by the run's own credential, and
-		// nothing a task.json or a flag carries can move it there.
-		{name: "an api-key workflow", auth: "api-key", profile: serving},
-		{name: "a vertex workflow with a stale selection", auth: "vertex", acct: "acme-personal", profile: serving},
-		{name: "no auth resolved", auth: "", profile: serving},
+		{name: "an oauth workflow on the default account", auth: "oauth", refuse: true},
+		{name: "an oauth workflow on a named account", auth: "oauth", acct: "acme-personal", refuse: true},
+		{name: "an api-key workflow naming the project key", auth: "api-key", acct: config.AnthropicKeyAccount, refuse: true},
+		{name: "a vertex workflow naming the project key", auth: "vertex", acct: config.AnthropicKeyAccount, refuse: true},
+		{name: "an api-key workflow", auth: "api-key"},
+		{name: "a vertex workflow with a stale selection", auth: "vertex", acct: "acme-personal"},
+		{name: "no auth resolved", auth: ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := projectJobAccountFor(p, "standard", c.profile, c.auth, c.acct, "github", "acme/app")
+			got, err := projectJobAccountFor("standard", c.auth, c.acct)
 			if !c.refuse {
-				if err != nil {
-					t.Fatalf("no Claude account is refused here, so the launch is admitted: %v", err)
-				}
-				if got != c.want {
-					t.Fatalf("the launch targets the account %q, want %q", got, c.want)
+				if err != nil || got != "" {
+					t.Fatalf("projectJobAccountFor = %q, %v; want the profile's one job", got, err)
 				}
 				return
 			}
 			if ExitCode(err) != ExitUserError {
 				t.Fatalf("err = %v (%d), want a user error", err, ExitCode(err))
 			}
-			msg := err.Error()
-			for _, want := range []string{"standard", "claude_accounts", "CLAUDE_CODE_OAUTH_TOKEN", "no claim was taken"} {
-				if !strings.Contains(msg, want) {
-					t.Errorf("the refusal does not name %q: %v", want, err)
-				}
-			}
 			account := c.acct
 			if account == "" {
 				account = config.DefaultClaudeAccount
 			}
-			if !strings.Contains(msg, account) || !strings.Contains(msg, config.ClaudeAccountSecret(account)) {
-				t.Errorf("the refusal does not name the account %q and its token %s: %v", account, config.ClaudeAccountSecret(account), err)
+			msg := err.Error()
+			for _, want := range []string{account, "nothing was launched"} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("the refusal does not name %q: %v", want, err)
+				}
 			}
-			// It names the setting, never the file that carries it: the profile
-			// a launch runs on is the published policy's, and the account list
-			// is the project's local config's, so blaming fugaro.yaml would
-			// send the operator to the wrong place.
-			if strings.Contains(msg, "fugaro.yaml") {
-				t.Errorf("the refusal blames a file for a setting it cannot attribute: %v", err)
+			if len(msg) > 200 {
+				t.Errorf("the refusal is %d characters: %v", len(msg), err)
 			}
 		})
 	}

@@ -50,7 +50,7 @@ func TestAccountsRmChain(t *testing.T) {
 	// rm's helper fails the test on a non-zero exit, which is the first half of
 	// this test: a removal whose steps this machine can converge must not end
 	// on D1563's sentence.
-	out := r.rm(t, "team-a", "--profile", "standard")
+	out := r.rm(t, "team-a")
 
 	for _, forbidden := range []string{"saved, not live yet", "still owed", "fugaro apply", "next:"} {
 		if strings.Contains(out, forbidden) {

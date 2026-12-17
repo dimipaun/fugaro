@@ -277,16 +277,6 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			// of it, which is the one thing a record exists to prevent.
 			return gate.recorded(ctx)
 		}
-		// The shared-job rule, at the operator's own door and nowhere else in
-		// this run's path: a profile that mounts the Bitbucket credential is
-		// refused here, before a node is built from this config, so the
-		// operator reads it with the file in hand rather than meeting it at the
-		// update's deploy, one step away from the entry
-		// (refuseAProfileMountingTheBitbucketCredential says why the update's
-		// policy stage is not a door of it).
-		if err := refuseAProfileMountingTheBitbucketCredential(lc); err != nil {
-			return err
-		}
 		old, err := publishedPolicyOf(raw, exists)
 		if err != nil {
 			return err
@@ -1032,31 +1022,6 @@ func sharedRepos(ctx context.Context, lc *localcfg.Config) (map[string]localcfg.
 	return sc.Repos, nil
 }
 
-// refuseAProfileMountingTheBitbucketCredential is the operator's door on the
-// shared-job rule, and it does not copy the rule's sentence: the sentence is
-// projectpolicy.CheckSharedJobProfile's, the function the deployer asks too, so
-// the two doors refuse the entry in one wording rather than in two that can
-// drift.
-//
-// The rule is asked here, at the command a person writes a policy with, and not
-// inside buildProjectPolicy, which `fugaro update`'s policy stage builds its
-// node through as well (policyNodeForPublish): an installation whose local
-// config already mounts the credential is one this repository published without
-// complaint before the owner's ruling of 2026-11-14, and the HARD RULE is that
-// `fugaro update` converges it — a refusal at the shared build would stop the
-// update whole and leave the operator editing the file by hand, which is the one
-// step an update must never need. What the stage writes is the config's own
-// node, and internal/infra's ProjectJobs is where a job for such a profile is
-// refused.
-func refuseAProfileMountingTheBitbucketCredential(lc *localcfg.Config) error {
-	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		if err := projectpolicy.CheckSharedJobProfile("profiles."+name, projectpolicy.Profile{JobProfile: lc.Profiles[name]}); err != nil {
-			return userErr("%s would not publish as a policy: %v", lc.Name, err)
-		}
-	}
-	return nil
-}
-
 // buildProjectPolicy is the node the publisher writes, from the operator's
 // config. The version is this binary's (P8: a beta cannot publish a shape
 // main cannot read), and the budget block always names a mode — an empty mode
@@ -1134,41 +1099,6 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 				return nil, nil, false, userErr("profiles.%s: name a provider (%s): the release behind needs one", name, strings.Join(config.Providers, ", "))
 			}
 		}
-		for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-			// A profile's allow_repos is either written or not, and the node
-			// could not tell the two apart: the carrier's json omitempty drops
-			// an empty list on the way into the policy, so projectpolicy's own
-			// refusal for a written empty list (checkWrittenProfileFields)
-			// never sees this one — the profile would silently fall back to
-			// the project's wider allow_repos, which is the one direction a
-			// profile's list must never move (docs/project-layer.md §5).
-			// It is refused here, where the file still says which it was: a
-			// written empty list (`allow_repos: []`) and a written blank one
-			// (`allow_repos:` with nothing under it) both reach this function
-			// as an empty slice, and config.JobProfile's allowReposWritten is
-			// what tells them from the absent key. localcfg refuses both when
-			// the file is read (validate), so through the CLI this check is
-			// unreachable: it is defence in depth, the second door on the same
-			// rule for a config that reaches the publisher by another path.
-			// TestBuildProjectPolicyRefusesAnEmptyProfileAllowRepos tests it
-			// with a config built in code.
-			if pr := lc.Profiles[name]; pr.AllowReposWritten() && len(pr.AllowRepos) == 0 {
-				return nil, nil, false, userErr("this project's config sets profiles.%s.allow_repos to a written list with nothing in it, which is ambiguous: remove the key to fall back to the project's allow_repos, or write the repositories this profile admits (the project's own allow_repos is still required, so a profile's list can only narrow it)", name)
-			}
-			// A profile that mounts the Bitbucket credential is not this
-			// function's to refuse: the update's policy stage builds its node
-			// through it, and the stage must converge an installation whose
-			// local config already mounts the credential — one this repository
-			// published without complaint before the owner's ruling of
-			// 2026-11-14 — where a refusal would stop `fugaro update` whole and
-			// leave the operator editing the file by hand (CLAUDE.md's hard
-			// rule). The operator's own door asks the rule before it gets here
-			// (runProjectPolicyPublish, projectpolicy.CheckSharedJobProfile),
-			// and the deployer asks the same function of the node this build
-			// writes, which is what refuses the job (internal/infra's
-			// ProjectJobs): the entry is refused in one sentence at the two
-			// doors that own the decision, and neither is the stage.
-		}
 	}
 	silent := lc.Routing == nil || lc.Routing.Claude == nil
 	switch {
@@ -1205,13 +1135,6 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// `fugaro update` cannot stall on it (R4b). The refusal below is the
 	// operator's file being wrong about an account, and it is made here, before
 	// the node is built, so the sentence names the file rather than the node.
-	// The profiles are then judged against the block by the node's own rules
-	// (checkPolicyBytes decodes the document this function returns), which is
-	// the membership rule alone: a profile naming an account the block does not
-	// define is refused before anything is written. The write-side subset rule
-	// is gone (D4191), so a profile admitting a repository one of its accounts
-	// does not reach publishes: a profile is a job, and the account's own record
-	// is the whole of its reach (D3800/D3805).
 	// The project's allow_repos is handed to the derivation: an account whose
 	// allow_data_to is a workspace pattern (D3937) is published as the
 	// provider-qualified pattern the allow-list qualifies its owner with (D3934,
@@ -1223,37 +1146,6 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	if err != nil {
 		return nil, nil, false, userErr("%v", err)
 	}
-	// An account whose own reach came out empty is left off the block above (a
-	// policy's accounts entry may not be empty), so it must leave every profile
-	// that names it too: the node's membership rule refuses a profile naming an
-	// account the block does not define, and a job whose account nothing
-	// describes is what it refuses for (F21). The line names the fix, and the
-	// publish never stalls on it — the account is one the operator can still
-	// serve by enrolling a repository.
-	//
-	// The block the drop reads is the GATE's, not the block above: the gate is
-	// what `fugaro update` deploys the jobs from (lc.GateAccounts, and
-	// infra.projectJobs calls it), and it holds no project allow_repos — that
-	// list is the node's top-level member, which the local config does not
-	// carry (R7). So an account whose reach hangs on one — a workspace pattern
-	// the allow-list qualifies but no ENROLLED repository matches — is off the
-	// gate's block and off the deployed jobs, while the block above keeps its
-	// entry (the pattern and the allow-list that qualifies it reach the node
-	// together). Dropping against the block above would leave the node's
-	// profile naming an account no job serves, and a launch selecting it would
-	// compute the name of a job no installation has.
-	gate, err := lc.GateAccounts()
-	if err != nil {
-		return nil, nil, false, userErr("%v", err)
-	}
-	profiles, unserved := lc.DropUnservedProfileAccounts(profiles, gate)
-	// The gate serves a listed project Anthropic key by its own project_secrets
-	// list, which the allow-list's patterns do not widen, so an account the gate
-	// serves can still be off the block above; the node would then name an
-	// account its own block never defines and the membership rule refuses it.
-	profiles, notInBlock := lc.DropUnservedProfileAccounts(profiles, accounts)
-	warns = append(warns, unserved...)
-	warns = append(warns, notInBlock...)
 	// The Bitbucket block is derived the same way and for the same reason: it
 	// is the operator's project_secrets.bitbucket-token.allow_data_to, and no
 	// command writes it by hand (D473, D493). It is derived whether or not a
@@ -3651,31 +3543,9 @@ func profileLines(p *projectpolicy.Policy) map[string]string {
 	return out
 }
 
-// profileText is a profile as one line: everything the job is deployed as, and
-// the admission list a run of it is held to, which is always the project's
-// (a profile's own list is not read, D4190). The secrets are their NAMES — the
-// node carries no value (TestPolicyCarriesNoSecretValue is the guard).
+// profileText is a profile as one line: what the job is deployed as.
 func profileText(pr projectpolicy.Profile) string {
-	secrets := "none"
-	if len(pr.Secrets) > 0 {
-		secrets = strings.Join(pr.Secrets, ", ")
-	}
-	allow := "the project's allow_repos"
-	if len(pr.Secrets) > 0 {
-		allow += " (any admitted repository of the provider can select this profile and read its secrets)"
-	}
-	line := fmt.Sprintf("provider %s, cpu %d, memory %s, timeout %s, secrets %s, allow_repos %s",
-		pr.Provider, pr.CPU, pr.Memory, pr.TimeoutClass, secrets, allow)
-	// The accounts the profile serves, when it serves any: one job is
-	// deployed per (profile, provider, account), so a reader that cannot see
-	// this list cannot tell a profile that serves an account from one that
-	// serves none — and the accounts are what decides which job a run lands
-	// on. A profile that lists none reads exactly as it did before this
-	// release (the field is absent from the node).
-	if len(pr.ClaudeAccounts) > 0 {
-		line += fmt.Sprintf(", claude_accounts %s", strings.Join(pr.ClaudeAccounts, ", "))
-	}
-	return line
+	return fmt.Sprintf("provider %s, cpu %d, memory %s", pr.Provider, pr.CPU, pr.Memory)
 }
 
 // profileJobsText is the jobs a profile maps to. Design §4.1 deploys one job

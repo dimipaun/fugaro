@@ -188,7 +188,7 @@ func TestDoorsThatLockOnlyTheWorkdirsGiveTheLeaseBack(t *testing.T) {
 		if _, _, ok := leaseOf(t, r.initRig); ok {
 			t.Error("accounts add left the update lease behind")
 		}
-		r.rm(t, "team-a", "--profile", "standard")
+		r.rm(t, "team-a")
 		if _, _, ok := leaseOf(t, r.initRig); ok {
 			t.Error("accounts rm (chainApply) left the update lease behind")
 		}

@@ -159,13 +159,9 @@ type JSONRun struct {
 	// it out. The three are absent for a run on a per-repository job (its
 	// name is not a project job the published policy defines) and for a run
 	// whose launch.json the reader does not have. Account is present only for
-	// a job of a named Claude account: a profile that lists claude_accounts
-	// has one job per account beside its no-account job
-	// (config.ProjectJobAccounts), and an absent Account means the name's
-	// account axis is empty — the profile's no-account job, which holds the
-	// default account's token when the profile lists "default" and no token
-	// otherwise (config.ProjectJobTokenAccount) — never "this job mounts no
-	// credential". Job is launch.json's, which launchers and shared-job runs
+	// a job an earlier release deployed for a named Claude account; a profile
+	// names no account (job-model P5), so a run on its job carries none, and
+	// an absent Account is never a claim about the run's credential. Job is launch.json's, which launchers and shared-job runs
 	// can write: display text, never an authority. Runs are one flat list
 	// (D3704): a row's repository is its own Repo and AllRepos, never its
 	// position here.

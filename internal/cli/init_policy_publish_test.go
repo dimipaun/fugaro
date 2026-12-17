@@ -1962,7 +1962,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 			Budget:         &localcfg.Budget{Mode: "enforce", PerRunUSD: 5},
 			ClaudeAccounts: map[string]config.ClaudeAccount{"team-a": {AllowDataTo: []string{"owner/repo-a"}}},
 			Profiles: map[string]config.JobProfile{"standard": {
-				Provider: "github", ClaudeAccounts: []string{"team-a"},
+				Provider: "github",
 			}},
 			// The enrollment is what makes the account's own list publishable: a
 			// repository's repos entry is the only place the local config names its
@@ -1973,7 +1973,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		}
 	}
 	profile := func(mut func(*projectpolicy.Profile)) map[string]projectpolicy.Profile {
-		pr := projectpolicy.Profile{JobProfile: config.JobProfile{Provider: "github", ClaudeAccounts: []string{"team-a"}}}
+		pr := projectpolicy.Profile{JobProfile: config.JobProfile{Provider: "github"}}
 		if mut != nil {
 			mut(&pr)
 		}
@@ -2012,28 +2012,6 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		{
 			name: "the node's account list is what the config derives",
 			node: node(map[string]projectpolicy.Account{"team-a": projectpolicy.NewAccount([]string{"github/owner/repo-a"})}, profile(nil)),
-			want: nil,
-		},
-		{
-			name: "the node's profile list differs from the config's",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowDataTo: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = []string{"team-b"} })),
-			want: []string{"profiles.standard.claude_accounts"},
-		},
-		{
-			// The state this release's own tail step leaves: claude_accounts is
-			// retired (P2, update_profile_keys.go), so every profile of the node an
-			// update leaves behind carries none — and a file that still lists one
-			// is not a difference, because the publish would write the key back
-			// only for the tail to take it out again (reconciliation F8). The
-			// account itself still reaches the node: it is the derived block above
-			// that carries it, which is what the A2 red step is about.
-			name: "the node's profile is correctly missing the retired key",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowDataTo: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = nil })),
-			want: nil,
-		},
-		{
-			name: "the profile's own allow_repos is the node's, not the config's",
-			node: node(map[string]projectpolicy.Account{"team-a": projectpolicy.NewAccount([]string{"github/owner/repo-a"})}, profile(func(pr *projectpolicy.Profile) { pr.AllowRepos = []string{"github/owner/other"} })),
 			want: nil,
 		},
 	}

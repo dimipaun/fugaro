@@ -10,7 +10,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	runapi "google.golang.org/api/run/v2"
 )
@@ -630,60 +629,4 @@ func declaredOn(declared map[string]map[string]bool, axes []string, name string)
 		}
 	}
 	return false
-}
-
-// accountsSwitchJobRefusal is `accounts switch`'s own half of the same rule,
-// asked BEFORE the write: a switch takes the FROM account out of every
-// profile's list that names it, so the job of each of those profiles' (from)
-// triple stops being declared — and a job that cannot be retired leaves the
-// config half-switched if the write lands first (the failure issue #3686
-// records: nine keys written, then a refusal on two protected jobs, and the
-// block put back by hand).
-//
-// What makes a job one this command may not switch away from is the one thing
-// that stops the retirement: an execution still running on it, which deleting
-// the job would cancel. Everything else the retirement does by itself. The
-// read is of the CLOUD and never of the config: which jobs the installation
-// runs is a fact of the installation, and the profile's own list says nothing
-// about the job an earlier release deployed for it.
-//
-// A read that could not be made is the refusing direction too: what cannot be
-// seen cannot be promised, and this is the command whose whole point is that
-// nothing is half-written.
-func accountsSwitchJobRefusal(ctx context.Context, lc *localcfg.Config, keys []accountsSwitchKey, from, command string) error {
-	profiles := map[string]bool{}
-	for _, k := range keys {
-		if k.profile != "" {
-			profiles[k.profile] = true
-		}
-	}
-	if len(profiles) == 0 {
-		// No profile's list moves: the job axis of this installation is not
-		// this switch's business.
-		return nil
-	}
-	c, err := newInitClients(ctx, lc)
-	if err != nil {
-		return err
-	}
-	live, answered, warning := infra.LiveProjectJobs(ctx, c, lc.GCPProject, lc.Region)
-	if !answered {
-		return userErr("refusing to switch %s: this installation's shared jobs could not be read (%s); nothing was written", command, warning)
-	}
-	for _, j := range live {
-		if !profiles[j.Profile] || j.Account != from {
-			continue
-		}
-		busy, read, why := infra.JobInFlight(ctx, c, lc.GCPProject, j.Region, j.Name)
-		if read && !busy {
-			continue
-		}
-		if !read {
-			return userErr("refusing to switch %s: whether a run is on %s, the shared job of profile %s, could not be read (%s); nothing was written",
-				command, j.Name, j.Profile, why)
-		}
-		return userErr("refusing to switch %s: a run is in flight on %s, the shared job of profile %s; nothing was written. Rerun this once it finishes",
-			command, j.Name, j.Profile)
-	}
-	return nil
 }

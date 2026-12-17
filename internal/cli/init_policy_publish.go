@@ -515,8 +515,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		out = append(out, policyDrift{Member: "accounts", Lines: accountDiffText(p.Accounts, accounts)})
 	}
 	for _, name := range slices.Sorted(maps.Keys(profiles)) {
-		np, ok := p.Profiles[name]
-		if !ok {
+		if _, ok := p.Profiles[name]; !ok {
 			// The NAME is a difference a publish closes, and the only one in
 			// the block this comparison reports: a config that defines a
 			// profile the node does not carry is a profile nothing resolves —
@@ -530,25 +529,6 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 			// rewrite the node on every run without closing the gap it fired
 			// on.
 			out = append(out, policyDrift{Member: "profiles." + name, File: jsonText(profiles[name])})
-			continue
-		}
-		// A retired key the node is correctly missing is not a difference. This
-		// release's own tail step takes claude_accounts out of every profile of
-		// the published node right after this stage publishes it
-		// (update_profile_keys.go, P2), so a file that still lists an account on
-		// a profile would differ from the node the run leaves behind on every
-		// update: the publish writes the key back for a release N−1 reader
-		// (Profile.MarshalJSON, P1) and the tail takes it out again, and the run
-		// never converges — the second command the HARD RULE forbids, which is
-		// also why a pool the node cannot carry is printed rather than carried as
-		// a row (below). The key stays compared while the node still carries it,
-		// so an installation that has not had the removal run yet converges on
-		// the node this release publishes. What an account edit changes still
-		// reaches the node either way: the member above is compared, and a
-		// credential's own record moves the accounts block beside it
-		// (projectpolicy.DeriveOwnAccounts).
-		if len(np.ClaudeAccounts) > 0 {
-			add("profiles."+name+".claude_accounts", profiles[name].ClaudeAccounts, np.ClaudeAccounts, false)
 		}
 	}
 	// The account-choice keys are compared too — the project's
