@@ -147,7 +147,7 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 	// silently doing the narrow thing, and the flag that writes exactly that
 	// wide list is named — a person who typed `*` meant that list.
 	if arg == "*" {
-		return userErr("`*` is the allow-list's entry for every repository and not a repository, so there is nothing here to enrol: no provider, no checkout, no workflow list and no image mapping. `fugaro project repos add * --allow-list-only` writes the wide list and nothing else")
+		return userErr("%s", starEnrolRefusal)
 	}
 	// openProjectBudget, not openBudget: this writes the published policy
 	// node, so it is a writer like `policy publish` and takes the same two

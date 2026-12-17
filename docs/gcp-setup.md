@@ -46,7 +46,7 @@ Seven things an installation needs sooner or later, one page each:
 - [Cutting over to the orchestrator daemon](how-to/orchestrator-cutover.md) — `fugaro update` installs the login unit, and the switch hands orchestration back.
 - [Model A/B testing](how-to/model-ab-testing.md) — turn sampling on in the project layer, and read the pairs `fugaro ab` reports.
 
-Keeping repositories out of a bulk enrolment: `exclude_repos` in the project file lists provider-qualified patterns (`github/acme/old-*`), or on Bitbucket a project as `bitbucket/<workspace>/@<KEY>/*`. `exclude_project_uuids` holds the UUID of each project entry, recorded by `fugaro project repos add` once bulk enrolment lands, so a renamed key stays excluded (until then an entry matches by key). Both are published with the project config.
+Keeping repositories out of a bulk enrolment: `exclude_repos` in the project file lists provider-qualified patterns (`github/acme/old-*`), or on Bitbucket a project as `bitbucket/<workspace>/@<KEY>/*`. `exclude_project_uuids` holds the UUID of each project entry, recorded by the first `fugaro project repos add` that enrols from a listing, so a renamed key stays excluded (until then an entry matches by key). Both are published with the project config.
 
 <a id="not-an-owner"></a>
 

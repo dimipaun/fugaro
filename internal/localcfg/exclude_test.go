@@ -102,3 +102,26 @@ func TestUnresolvedExclusionsJudgesOnlyListedWorkspaces(t *testing.T) {
 		t.Errorf("got %v, want none: elsewhere is not listed and REC has a recorded UUID", got)
 	}
 }
+
+// A workspace is matched exactly against the lowercase listing, so an entry
+// spelled in another case would exclude nothing: it is refused instead.
+func TestExcludeRefusesAMixedCaseWorkspace(t *testing.T) {
+	for _, e := range []string{"bitbucket/WS/@ARCHIVE/*", "bitbucket/Acme/@ARCHIVE/*", "bitbucket/WS/*", "github/Acme/old-*"} {
+		_, err := excludeConfig(t, "exclude_repos:\n  - "+e+"\n")
+		if err == nil {
+			t.Errorf("%s: accepted, want refused", e)
+			continue
+		}
+		if strings.Contains(e, "/@") && !strings.Contains(err.Error(), strings.ToLower(strings.Split(e, "/")[1])) {
+			t.Errorf("%s: %v, want the lowercase workspace named", e, err)
+		}
+	}
+}
+
+// A UUID row edited by hand in upper case still names the same project.
+func TestExcludedMatchesARecordedUUIDInAnyCase(t *testing.T) {
+	c := mustExclude(t, "exclude_repos:\n  - bitbucket/acme/@OLD/*\nexclude_project_uuids:\n  bitbucket/acme/@OLD/*: \"{ABCDEF00-2222-3333-4444-555555555555}\"\n")
+	if e, ok := c.Excluded("bitbucket/acme/r", "OLD", "{abcdef00-2222-3333-4444-555555555555}"); !ok || e != "bitbucket/acme/@OLD/*" {
+		t.Errorf("uppercase recorded UUID: got %q, %v", e, ok)
+	}
+}
