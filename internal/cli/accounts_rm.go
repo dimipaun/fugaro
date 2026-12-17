@@ -17,12 +17,17 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/apply"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/report"
+	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -86,6 +91,11 @@ agent.oauth_token, the command warns instead, naming the repository and the run
 that stops at launch: that file belongs to the repository and not to this
 installation, so your own edit is not blocked by one this command cannot write.
 
+Its first write removes the account's entry from the credentials
+bundle, and it refuses, writing nothing, while a live run is served by the
+account. A key credential's provider-key--<provider> entry stays: the provider
+is still declared.
+
 Removing the declaration also deletes the secret claude-oauth-token-<name>
 through Secret Manager's own delete. That delete cannot be undone — Secret
 Manager keeps no grace period for a secret — and the copy of the credential
@@ -104,11 +114,10 @@ If the delete fails after the config was written, the config is put back the
 way it was and the command stops: an account whose declaration is gone while
 its secret is still there is the one state this command may not leave behind.
 
-Run it at your own terminal: this command deletes a credential, so a coding
-agent's session is refused — a managed project's gate refuses
-the removal too, because the refs and the checkouts record its referrer check
-reads are documents the session writes, so no read here answers for what origin
-carries.`,
+The command is the owner's: it deletes a credential and rewrites the
+credentials bundle, so a coding agent's session is refused before anything is
+read, and a caller who is not a project admin is refused before anything is
+written.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAccountsRm(cmd, args[0], o)
@@ -181,12 +190,26 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	if msg := config.ValidClaudeAccountRef(name); msg != "" {
 		return userErr("%s", msg)
 	}
+	// Before any read: the removal rewrites the credentials bundle, and writing
+	// it means reading every credential it holds.
+	if m := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); m != "" {
+		return userErr("agent session (%s): refused, nothing read or written; run `fugaro accounts rm %s` yourself",
+			m, quoteWord(name))
+	}
+	if err := credsOwnerOnly(os.Getenv, "removed"); err != nil {
+		return err
+	}
 
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
 	}
 	if err := accessGateProject(cmd.Context(), lc, nil, "nothing was written", "removing a model account"); err != nil {
+		return err
+	}
+	// The same check the policy stage asks, so the publish this removal
+	// converges through is not refused after the bundle entry is gone.
+	if err := settingsAccessGate(cmd.Context(), lc, "removing a model account"); err != nil {
 		return err
 	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
@@ -247,6 +270,15 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	// said in the same breath as the sentence that names what goes, since
 	// nothing here waits for an answer to either (D1540).
 	accountsRmWarn(cmd, plan, read)
+
+	if err := accountsRmInFlight(cmd.Context(), lc, plan.name); err != nil {
+		return err
+	}
+	// The bundle entry goes first: while the config still lists the account a
+	// failed run is safe to repeat, and the other order can orphan the entry.
+	if err := accountsRmBundle(cmd.Context(), cmd, lc, plan.name, plan.secretName); err != nil {
+		return err
+	}
 
 	if err := applySettingsEdit(cmd, lc, settingsEdit{
 		Path:    sel.Path,
@@ -1022,6 +1054,117 @@ func accountsRmWhat(plan accountsRmPlan) string {
 // whole, because nothing they type here is remembered.
 func accountsRmCommand(plan accountsRmPlan) string {
 	return "fugaro accounts rm " + quoteWord(plan.name)
+}
+
+// accountsRmInFlight refuses while a live run is served by the account: model
+// credentials are re-read on every call, so removing the entry fails its next
+// one. Stated limits: a run records its credential only after its first
+// answered call, so one not yet answered reads "" and is not seen, and a run
+// that starts between this read and the write below is not seen either.
+func accountsRmInFlight(ctx context.Context, lc *localcfg.Config, name string) error {
+	_, db, err := budgetDBFor(ctx, lc)
+	if err == nil {
+		var agents map[string]map[string]budget.AgentEntry
+		if agents, err = inFlightRegistry(ctx, db, lc); err == nil {
+			return accountsRmServed(agents, name)
+		}
+	}
+	return userErr("nothing was written: live runs unreadable: %s", safetext.Clip(oneLine(err.Error()), 96))
+}
+
+// accountsRmServed refuses when a registry entry is served by name.
+func accountsRmServed(agents map[string]map[string]budget.AgentEntry, name string) error {
+	var refs []task.Ref
+	for slug, runs := range agents {
+		for id, e := range runs {
+			if e.Credential == name {
+				refs = append(refs, task.Ref{Slug: slug, RunID: id})
+			}
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	shown := task.DisplayRuns(refs)
+	ids := make([]string, 0, len(refs))
+	for _, r := range refs {
+		ids = append(ids, shown[r])
+	}
+	slices.Sort(ids)
+	runs := "run"
+	if len(ids) > 1 {
+		runs = "runs"
+	}
+	return userErr("nothing was written: %s serves live %s %s; remove it once they end (fugaro runs ls)",
+		pluginwire.Printable(name), runs, strings.Join(ids, ", "))
+}
+
+// accountsRmBundle removes entry from the credentials bundle in one verified
+// version. An absent entry, container or version is not an error.
+func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, name, entry string) error {
+	store, err := openBundleStore(ctx, lc)
+	if err != nil {
+		return err
+	}
+	// No container holds no entry: Terraform creates it only for a config
+	// with a repository job (bundleNextStep).
+	if _, err := store.svc.Projects.Secrets.Get(store.parent()).Context(ctx).Do(); err != nil {
+		var ge *googleapi.Error
+		if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
+			return nil
+		}
+		return remoteErr(store.apiErr("read", err), nil)
+	}
+	before, err := store.access(ctx, "latest")
+	switch {
+	case errors.Is(err, errNoBundleVersion):
+		return nil
+	case errors.Is(err, errBundleDisabled):
+		return credsDisabledRefusal(store.id, "written")
+	case err != nil:
+		return remoteErr(err, nil)
+	}
+	if _, err := credsvc.ParseBundle(before.raw); err != nil {
+		return credsDocRefusal(store.id, err)
+	}
+	root, rootMap, err := bundleNodes(before.raw)
+	if err != nil {
+		return err
+	}
+	held := len(rootMap.Content)
+	if deleteBundleNode(rootMap, entry); len(rootMap.Content) == held {
+		return nil
+	}
+	if len(rootMap.Content) == 0 {
+		return userErr("nothing was written: %s is the bundle's last credential; set another with fugaro creds set first", pluginwire.Printable(name))
+	}
+	doc, err := marshalBundle(root)
+	if err != nil {
+		return err
+	}
+	if _, err := credsvc.ParseBundle(doc); err != nil {
+		return credsDocRefusal(store.id, err)
+	}
+	st := report.New(report.Options{}).Step("Removing " + safetext.Field(entry))
+	res, err := bundleAddVerified(ctx, cmd, st, store, before, doc, nil)
+	var ee *ExitError
+	if errors.As(err, &ee) {
+		// The lost-update refusals end on the retry a set makes. A removal's is
+		// this command again, after the lost entry is set back when another
+		// writer's version was dropped (credsLostUpdateBefore).
+		if msg, ok := strings.CutSuffix(ee.Err.Error(), "set the credential again"); ok {
+			retry := "run `fugaro accounts rm " + quoteWord(name) + "` again"
+			if strings.Contains(msg, "the entry it lost is not") {
+				retry = "set the lost credential again with fugaro creds set, then " + retry
+			}
+			return userErr("%s%s", msg, retry)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "removed %s from %s (version %s)\n", safetext.Field(entry), safetext.Field(store.id), safetext.Field(res.version))
+	return nil
 }
 
 // accountsRmDelete deletes the account's secret through the store's own Delete
