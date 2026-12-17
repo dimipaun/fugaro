@@ -56,30 +56,11 @@ import (
 // gate block here too is a change of behaviour over this one, and it belongs to
 // whoever owns the deployment that asks for it.
 //
-// THE ONE QUESTION A CONTAINER CANNOT ANSWER, AND WHY THE ANSWER IS A REFUSAL.
-// retrySpec asks the command's own questions of the stored task, and one of them
-// is a question about the OPERATOR'S LOCAL CONFIG: the account a recorded task
-// names is judged against `claude_accounts` (claudeAccountFor, with
-// retrySpec's own nameRecorded origin). A resident container is told six names
-// and holds no project file (orchestrator_serve.go), so that list is empty and
-// the walk answers `default` for every repository: a task naming no account at
-// all is admitted here exactly as it is on a machine whose config lists no
-// `claude_accounts`, and a task naming a NAMED Claude account is refused with
-// the command's own sentence every tick ("named Claude account <name> is not
-// one <repo> may use (allowed: default); ask the operator to add it to
-// claude_accounts in their local config"). That sentence sends a reader to a
-// key this deployment does not have, so the fix it means is the person's, and
-// it is the same fix the empty
-// requested_by refusal below names: `fugaro run --retry <slug>/<run>` from a
-// machine whose config knows the account. What the refusal deliberately is NOT
-// is a guess: the credential a run mounts is the account its stored task names
-// (the job variant is derived from it), so a launcher that resolved another
-// account here — the database node `policy publish` writes per repository, its
-// accounts' admissions under config/policy/repos/$slug, is what would answer it,
-// and this revision reads no policy node — would start a run whose review
-// stages are refused for a token nothing mounted. Fail-closed, loud, once per
-// tick, and TestResidentLauncherRefusesANamedAccountThisDeploymentCannotSee
-// pins it.
+// A recorded account is no question for a container: a resident container
+// holds no project file and sees no `claude_accounts`, and a task that recorded
+// a named account still launches, because the routing table picks a run's
+// credential and the recorded name chooses nothing (claudeAccountChoice;
+// TestResidentLauncherRunsATaskRecordedOnANamedAccount pins it).
 type residentLauncher struct {
 	// open is the environment each launch starts through, and it is opened
 	// per launch rather than once: the config it carries is written with the

@@ -5,7 +5,6 @@ package cli
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -22,8 +21,7 @@ import (
 func TestRunTokenOutsideACheckoutRefusesDisallowedName(t *testing.T) {
 	f := newCloudFixture(t) // acme/app, no local checkout anywhere in this test
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--token", "evil-name", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "evil-name") || !strings.Contains(err.Error(), "claude_accounts") ||
-		!strings.Contains(err.Error(), "local config") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--pool") {
 		t.Fatalf("err = %v", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {
@@ -55,31 +53,7 @@ func TestRunTokenRefusedWhenTheRefIsReadable(t *testing.T) {
 	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	_, _, err := execute(t, "run", "--ref", "main", "--run-id", "20261012-100000-b3b3", "--token", "acme-personal", "A task")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-personal") || !strings.Contains(err.Error(), "the routing table picks it") {
-		t.Fatalf("err = %v", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none", n)
-	}
-}
-
-// TestFollowUpOutsideACheckoutRefusesDisallowedInheritedAccount is review
-// finding #2's follow-up half: a follow-up's inherited account name comes
-// from the previous run's own task.json, bucket data a launcher can write
-// directly — forged, or simply naming an account claude_accounts no longer
-// (or never did) allow for this repository. With no local checkout present
-// (so there is no auth to read either), the allow-list must still
-// refuse it, not wave it through as "unknown, so unchecked".
-func TestFollowUpOutsideACheckoutRefusesDisallowedInheritedAccount(t *testing.T) {
-	f := newCloudFixture(t) // acme/app, no local checkout anywhere, no claude_accounts configured
-	root := firstRunSpec(rootID)
-	root.OAuthToken = "acme-personal"
-	seedSpec(t, f, root, false)
-	rec := prRecord(rootID, "", 7, 1)
-	rec.StartedAt = time.Now().Add(-time.Hour)
-	writeRecord(t, f, rootID, rec)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-personal") || !strings.Contains(err.Error(), "claude_accounts") {
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--pool") {
 		t.Fatalf("err = %v", err)
 	}
 	if n := len(f.run.Executions()); n != 0 {

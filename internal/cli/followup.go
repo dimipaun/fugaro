@@ -664,6 +664,11 @@ func storedFollowUp(ctx context.Context, env *cloudEnv, slug string, o *runOptio
 // spends or a run in flight ages, and refuse the repeated command as a
 // different task. The task is what the run reads; a repeat answers with it.
 func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions, pr int, text string, total time.Duration) (*task.Spec, error) {
+	// A repeat compares its flags with the stored task and resolves no account,
+	// so a written --token is refused here, where claudeAccountChoice never runs.
+	if o.token != "" {
+		return nil, tokenRetiredErr()
+	}
 	have, err := readTask(ctx, env, slug, o.runID)
 	if errors.Is(err, runstore.ErrNotFound) {
 		return nil, nil
@@ -739,16 +744,9 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 		(len(o.paths) > 0 && !slices.Equal(have.Paths, o.paths)) {
 		return nil, userErr("run ID %s already holds a different task", o.runID)
 	}
-	// have is stored bucket data nobody vouches for (review finding A): its
-	// OAuthToken's shape was checked when it was first written (task.Parse),
-	// but whether this repository may still use that account was never
-	// re-checked here, the one place a repeated --run-id reuses it as is,
-	// before any build-record read or the launch itself. It goes through the
-	// same resolver a fresh launch's account does (claudeAccountFor) rather
-	// than through the allow-list check alone, so this path is held to the
-	// whole rule every other launch is: the allow-list, the mix a config may not
-	// declare (the retired stage-account mix rule) and the budget mode that mix
-	// needs (config.CheckMixBudget).
+	// The stored account is a recorded name, which chooses nothing (the routing
+	// table picks the run's credential); the resolver is still asked, for the
+	// config checks every launch meets (the declared stage accounts' allow-list).
 	if _, err := claudeAccountFor(ctx, env, have.Repo, cmp.Or(have.OAuthToken, config.DefaultClaudeAccount), "", have.Ref, checkoutOf(ctx, have.Repo)(), nameRecorded); err != nil {
 		return nil, err
 	}
@@ -843,23 +841,13 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 			return nil, err
 		}
 	}
-	// Resolved before the recipe (review finding E, the same ordering bug
-	// newSpec had): resolveRecipe/carryChosenRecipe below can read a project
-	// or catalog recipe from the bucket, a network call a disallowed account
-	// (inherited or overridden) should never trigger.
+	// Resolved before the recipe (review finding E): resolveRecipe below can
+	// read the bucket, which a refused --token should never trigger.
 	//
-	// A follow-up inherits its previous run's account by default, but an
-	// EXPLICIT --token now overrides it (owner ruling, 2026-10-12, named
-	// oauth tokens task 9b review): switching accounts after a usage limit
-	// needs this, and it widens nothing a launcher could not already do with
-	// a fresh run — the override is resolved exactly like claudeAccountFor
-	// resolves a first run's (§6b), and goes through the identical resolution
-	// immediately below (claudeAccountFor, holding the flag as its top rung):
-	// the allow-list and the mix rule, and (via
-	// spec.OAuthToken below, the same field a first run sets) the
-	// job-variant-must-exist rule at launch. --token default is not
-	// special-cased: like a first run's empty default, it simply makes
-	// account the reserved name, which claudeAccountAllowed always allows.
+	// A follow-up inherits its previous run's account as a recorded name, and a
+	// recorded name chooses nothing: the routing table picks the run's
+	// credential, so claudeAccountChoice launches it with one note and the task
+	// keeps the name. A written --token is refused there, naming --pool.
 	account := c.OAuthToken
 	origin := nameRecorded
 	if account == "" {
@@ -868,53 +856,11 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 	if o.token != "" {
 		account, origin = o.token, nameWritten
 	}
-	// c.OAuthToken (the inherited case) came from the previous run's
-	// task.json, bucket data a launcher can write directly: its shape was
-	// already checked when readTask parsed it (task.Parse validates), but
-	// whether this repository may still use it
-	// (claude_accounts.<name>.allow_data_to) is not — a name that was
-	// allowed when the first run launched, or a forged record naming one
-	// that never was, must not let a follow-up launch under it. An explicit
-	// override (o.token, a launcher's own flag) gets the identical check,
-	// never a lesser one. The check is the whole resolver's
-	// (claudeAccountFor), so a follow-up launch is refused a mix its config
-	// may not declare exactly as a fresh one is.
-	//
-	// The two names are not read the same way (nameOrigin): the inherited
-	// account is the one its previous run resolved and wrote down, so it stands
-	// as written and the alias block may not answer it (D2103) — a name the
-	// block answers to is refused rather than followed, because a follow-up
-	// keeps the account its previous run resolved (D2098) and the task written
-	// below carries what this walk answers. Only --token, a name written now,
-	// may name an alias, and it is the one way to move a follow-up on purpose.
-	//
-	// What the walk resolves is what the follow-up launches as, the inherited
-	// name included: a mixed run starts on the job that mounts its account's
-	// token (claudeAccountFor's mixedRunAccount), and a follow-up of one has
-	// to land there too — its previous run's task may name no account at all
-	// (one stored before the mix reached the launch, or launched when this
-	// repository mixed nothing), and the name the run's review stages will be
-	// served by is still the config's.
 	resolved, alias, err := claudeAccountChoice(ctx, env, repo, account, "", c.Ref, checkout(), origin)
 	if err != nil {
 		return nil, err
 	}
-	// A follow-up names the pair only where this launch read an alias:
-	// `--pr N --token ALIAS` takes the alias' current target (D2098), while the
-	// account a follow-up inherits is one its previous run resolved, and the
-	// record carries no alias to name (F4).
 	o.account = launchAccount{Name: resolved, Alias: alias}
-	// The note is about the account the follow-up goes out on, not about the
-	// name the flag was written with: --token may name an alias (D2091), so a
-	// flag whose alias stands for the account the previous run used switches
-	// nothing (a note there would report a move that did not happen), and what
-	// a real switch lands on is the account the alias stands for — no job
-	// mounts an alias by its own name (F4).
-	if o.token != "" && resolved != cmp.Or(c.OAuthToken, config.DefaultClaudeAccount) {
-		fmt.Fprintf(warn, "note: --token %s switches this follow-up from %s's Claude account %s to %s\n",
-			pluginwire.Printable(o.token), pluginwire.Printable(task.ShortRun(oneLineCLI(c.Previous.Run))),
-			pluginwire.Printable(cmp.Or(c.OAuthToken, config.DefaultClaudeAccount)), pluginwire.Printable(resolved))
-	}
 	// Every arm but the inherited-YAML one resolves its name the launch's own
 	// way (resolveLaunchRecipe): the repository's own copy in the project store
 	// first, then the name itself, then the catalog. A follow-up and a first run
