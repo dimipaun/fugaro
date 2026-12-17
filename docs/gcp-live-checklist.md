@@ -28332,7 +28332,9 @@ another task.
 task **CK** writes it with Check 981 and proves it with `bash -n`, `shellcheck` and the docs tests, because
 what it measures — a real converge and the jobs real runs land on — has no offline stand-in.
 
-## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; NOT RUN)
+## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; RUN 2026-12-17: aborted, the sandbox not converged)
+
+**RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): aborted.** `fugaro budget show --all --json --project sandbox` did not answer, so nothing was measured; `restore` PASS (nothing minted, bound or launched). The sandbox's update had stopped part-way (Check 980's run of the same day); rerun once it converges.
 
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 981** is that plan's other owner-run half. It is the live proof of the two claims the job model is
