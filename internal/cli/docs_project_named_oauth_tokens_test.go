@@ -287,7 +287,7 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		"fugaro project policy publish --delete",
 		// Selection.
 		"oauth_token: acme-team",
-		"fugaro run --token acme-team",
+		"fugaro run --pool acme-team",
 		"fugaro accounts ls",
 		"`ACCOUNT` column",
 		// Which document the selection comes from: the same one the run
@@ -460,7 +460,7 @@ func TestDocsProjectClaudeAccountsOneCommand(t *testing.T) {
 // loop to require every command-shaped word to be consumed, which the secret
 // names above forbid.
 //
-// Mutation (verified, run and restored): change the guide's `fugaro run --token
+// Mutation (verified, run and restored): change the guide's `fugaro run --pool
 // acme-team` to `--account acme-team` — this fails naming the flag. The same
 // holds for a renamed first word (`fugaro accounts ls` → `fugaro account ls`).
 func TestDocsProjectClaudeAccountsCommandsExist(t *testing.T) {

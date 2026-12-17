@@ -37,9 +37,9 @@ first, or reject. The job is **read-only on the forge**: it can fetch the head a
 ## The shape in one paragraph
 
 The coder's job runs the cheap loop and the in-job reviewer exactly as it does today. **It is a
-coding run, so it holds whatever account it was launched on** — `fugaro run --token team-a` puts that
-account's subscription token on the shared project job, which is what `agent.oauth_token` means today
-(spec §7); what this design adds is a *second* job whose **model calls go through the credentials
+coding run, so it draws on the credential the routing table serves it** — `fugaro run --pool team-a`
+names the pool its `launcher-pool` source resolves to (spec §7 had `--token` put an account's token on
+the shared project job); what this design adds is a *second* job whose **model calls go through the credentials
 service** instead, so **the review container holds no OAuth token at all** (**O1**, the owner's ruling
 of 2026-11-01, spec §2). When the coder has pushed its branch and opened its pull request, the
 **coordinator** (the owner's own session, the console, or a script) launches that second job: the
