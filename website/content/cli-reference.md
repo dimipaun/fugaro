@@ -7842,7 +7842,7 @@ Flags:
 
 Subcommands:
 
-- `fugaro project repos add` -- Enroll a repository: one confirmation for the whole enrolment
+- `fugaro project repos add` -- Enroll a repository: one plan for the whole enrolment
 - `fugaro project repos ls` -- List the allow-list and the repositories that have run here
 - `fugaro project repos rm` -- Un-enroll a repository: remove its enrolment and its jobs
 - `fugaro project repos set` -- Write a repository's workflow selection or a job profile, in this machine's project config
@@ -7850,17 +7850,16 @@ Subcommands:
 
 ## `fugaro project repos add`
 
-Enroll a repository: one confirmation for the whole enrolment
+Enroll a repository: one plan for the whole enrolment
 
-Enrol a repository in the project, behind one confirmation. The command
+Enrol a repository in the project, in one step. The command
 reads what it can and never guesses one: the provider from this machine's
 config, then the checkout's own fugaro.yaml, then its origin remote; the
 workflows and the base branch from that fugaro.yaml; the image its job runs
 from the workflow's catalog reference, then this project's effective image
 map, then the catalog's default; the GitHub App ID and the Claude accounts
 from the project's other repositories. It prints the whole list of what it
-will change, asks once for the project's name, and then does each step as
-far as it can:
+will change, and then does each step as far as it can, asking nothing:
 
   1. the repository's own fugaro.yaml: read for its workflows and its
      base branch, and written only for the anchor line, through the gate,

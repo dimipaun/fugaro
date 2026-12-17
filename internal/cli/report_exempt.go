@@ -74,7 +74,7 @@ var reporterCommands = map[string]string{
 	"managed apply":      "managed-apply",
 	"managed flag":       "managed-flag",
 	"managed unflag":     "managed-unflag",
-	// The enrolment converged behind one confirmation (RE3): this command
+	// The enrolment converges in one step (RE3): this command
 	// writes this machine's entry, the image mapping, the allow-list, the
 	// publish and the repository's own root, and prints each as a step of its
 	// run rather than one row by hand — which is what keeps its siblings,

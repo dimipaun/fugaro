@@ -25,7 +25,6 @@ package cli
 // cannot survive: two writers of the same document, drifting apart.
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -190,18 +189,10 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 		}
 	}
 	reposEnrolmentPlan(cmd.OutOrStdout(), lc, plan)
-	// One question for the whole convergence. Nothing on the command line
-	// answers it — `--yes` is gone (F5, D2403) and `--allow-list-only` takes
-	// the other path entirely — and every refusal above already happened.
-	// Safe while runs are in flight (CLAUDE.md): this asks no run to finish and
-	// rewrites nothing a run holds — the allow-list write is the ETag-guarded
-	// one, and the stages are `fugaro update`'s.
-	// The sentence is the confirmation's own and it follows --no-apply: what the
-	// run is about to do is what the person answers for, and under the flag the
-	// publish and the deploy are not run (D1563, D1565).
-	if err := confirmTyped(cmd, bufio.NewReader(cmd.InOrStdin()), lc, false, reposEnrolmentWhat(lc, plan, *o.noApply)); err != nil {
-		return err
-	}
+	// Said, never asked: no command waits for input (docs/no-prompt-policy),
+	// and enrolment is an agent's too (D3425). Safe while runs are in flight:
+	// the allow-list write is ETag-guarded and the stages are `fugaro update`'s.
+	fmt.Fprintf(cmd.OutOrStdout(), "note: %s\n", reposEnrolmentWhat(lc, plan, *o.noApply))
 	return reposEnrolmentApply(ctx, cmd, o, lc, db, configPath, plan)
 }
 
@@ -782,11 +773,10 @@ func workflowNames(row reposViewRepo) []string {
 	return names
 }
 
-// reposEnrolmentWhat is the sentence the one question is about. noApply is
-// --no-apply (D1565), and it changes the last clause only: under the flag the
-// publish and the deploy are saved in this machine's record for `fugaro apply`
-// rather than run here, and a question that named them as things about to
-// happen would be asking about a run this invocation does not make.
+// reposEnrolmentWhat is the line that names the enrolment before its writes.
+// noApply is --no-apply (D1565), and it changes the last clause only: under the
+// flag the publish and the deploy are saved for `fugaro apply` rather than run
+// here, and the line must not name a run this invocation does not make.
 func reposEnrolmentWhat(lc *localcfg.Config, plan reposEnrolment, noApply bool) string {
 	tail := "publish the node from this machine's config, and converge and deploy its own root"
 	if plan.remote != nil {
