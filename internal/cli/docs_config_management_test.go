@@ -487,8 +487,12 @@ const (
 // T1 of docs/cache-shards/ then moved the registry and the named half of the allowlist by
 // one each: a cache entry gains `shards`, whose layer leaf
 // (`layer.profiles.*.cache.*.shards`) the generic writer names.
+//
+// T2 of docs/repos-add-bulk/ then moved the registry by two rows and the allowlist by none:
+// `exclude_repos` and `exclude_project_uuids` are the project file's own, and no name or
+// prefix in the allowlist reaches them.
 const (
-	cfmRegistryRows   = 585
+	cfmRegistryRows   = 587
 	cfmAllowlistNamed = 129
 )
 

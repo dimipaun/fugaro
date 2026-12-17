@@ -214,6 +214,9 @@ func (c *Config) Shared() *Config {
 	// dropped here besides so that a published file never carries it at all:
 	// internal/cli's ParseShared refuses the key by name.
 	s.MobileAllow = nil
+	// The exclude list travels in the project document, never the shared file.
+	s.ExcludeRepos = nil
+	s.ExcludeProjectUUIDs = nil
 	s.UpdateCheck = nil
 	// Issues is local-only for update_check's reason: the nudge is a line the
 	// section prints on the machine reading it, and no other machine acts on

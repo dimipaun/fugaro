@@ -211,9 +211,19 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 - Tests: `TestUpdateRemovesProfileProvider`, `TestLocalConfigWithProviderLoads`, `TestReleaseN1ReaderAfterProviderRemoval`.
 - Command: `go test ./internal/cli/ ./internal/config/ -run 'TestUpdateRemovesProfileProvider|TestLocalConfigWithProviderLoads|TestReleaseN1ReaderAfterProviderRemoval' -count=1`
 - Red step: `TestUpdateRemovesProfileProvider` fails: the key is kept.
-- Depends on: P3 (behaviour: no reader in flight requires it); P2 (one file: `update_profile_keys.go`).
+- Depends on: P3 (behaviour: no reader in flight requires it); P2 (one file: `update_profile_keys.go`); P5 (one file each: `JobProfile`, `update_profile_keys.go`, the schema).
 - Gate: not launched before release N+1 is cut.
 - Commit: `job-model P4: provider leaves the profile`
+- Reviewer tier: standard.
+
+#### P5: a local profile is cpu and memory too, and the per-forge defaults go (release N+2, F32)
+- Acceptance: `JobProfile` holds `cpu` and `memory` only: `timeout_class`, `secrets`, `allow_repos` and `claude_accounts` leave the struct, and a local config or policy that still carries them loads with the keys ignored (`jobProfileKeys` keeps accepting them). `fugaro update` removes the four keys from every profile of the local config in place, as P2 does for the published policy, in one line naming what it removed. `fugaro update` also removes a `standard-<provider>` profile from the local config and the published policy when no workflow of the project names it as `job_profile` (read from what the project has published, never from a checkout); one a workflow still names is kept, with one line naming the workflows. No code reads the four keys after this task: a reader that still decides something from one (an account's reach, a secret mount, a timeout, `doctor` or `project show` output) either loses that output or, where removing it would change what a run may do, the task stops and reports it as an owner decision instead of choosing a replacement. The schema drops the four keys; N+2's notes say "run `fugaro update`".
+- Files: `internal/config/config.go`, `internal/config/claude_accounts.go`, `internal/config/layer.go`, `internal/localcfg/localcfg.go`, `internal/projectpolicy/profiles.go`, `internal/projectpolicy/accounts.go`, `internal/projectpolicy/policy.go`, `internal/projectpolicy/bitbucket.go`, `internal/cli/update_profile_keys.go`, `internal/cli/update_profile_keys_test.go`, `internal/cli/project_profile.go`, `internal/cli/project_cmd.go`, `internal/cli/project_policy_managed.go`, `internal/cli/init_policy_publish.go`, `internal/cli/doctor.go`, `internal/infra/discover.go`, `internal/infra/retire.go`, `internal/credsvc/identity_ticket.go`, `identity_scope.go`, `dynamicsecrets.go`, `githubread.go`, `github.go`, `schemas/project-layer.schema.json`, `docs/project-layer.md`, `docs/releases/` (release N+2's notes); re-verified at launch by deleting the four fields and building, since the list above is a grep.
+- Tests: `TestLocalProfileIsCPUAndMemory`, `TestUpdateRemovesRetiredLocalProfileKeys`, `TestUpdateRemovesUnnamedForgeDefault`, `TestUpdateKeepsNamedForgeDefault`, `TestLocalConfigWithRetiredProfileKeysLoads`.
+- Command: `go build ./... && go vet ./... && go test ./internal/config/ ./internal/projectpolicy/ ./internal/cli/ -run 'TestLocalProfileIsCPUAndMemory|TestUpdateRemovesRetiredLocalProfileKeys|TestUpdateRemovesUnnamedForgeDefault|TestUpdateKeepsNamedForgeDefault|TestLocalConfigWithRetiredProfileKeysLoads|Docs' -count=1`
+- Red step: `TestUpdateRemovesRetiredLocalProfileKeys` fails: the local config keeps `claude_accounts`.
+- Depends on: P2 (behaviour: the policy no longer carries the keys). P4 follows it (one file each: `config.go`'s `JobProfile`, `update_profile_keys.go`, the schema).
+- Commit: `job-model P5: a local profile is cpu and memory, and the per-forge defaults go`
 - Reviewer tier: standard.
 
 ### images (resumes docs/repo-image-removal, D3605)
@@ -604,7 +614,7 @@ Split from J5d-b20 by the owner's ruling of 2026-12-15 (an earlier agent stopped
 | 6 | J4 |
 | 7 | J6a |
 | N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d-a; then J5d-b1 to J5d-b21 in ten levels below (J5d-b1; b2 to b10; b11; b12, b13, b14a1, b15; b14a2, b16; b14a3; b14b; b17 to b19 and b20a; b20b; b21), IM4, IM5 running beside them; then IM6, P3; then J6b |
-| N+2 | P4 |
+| N+2 | P5; then P4 |
 
 ### Edges broken and kept
 
