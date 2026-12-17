@@ -83,7 +83,7 @@ func (c *Config) Excluded(canonical, projectKey, projectUUID string) (string, bo
 			continue
 		}
 		if u := c.ExcludeProjectUUIDs[e]; u != "" {
-			if u == projectUUID {
+			if strings.EqualFold(u, projectUUID) {
 				return e, true
 			}
 		} else if strings.EqualFold(key, projectKey) {

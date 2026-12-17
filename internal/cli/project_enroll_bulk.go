@@ -107,8 +107,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 		}
 	}
 	if u := local.UnresolvedExclusions(wsKeys); len(u) > 0 {
-		ws, _, _ := localcfg.ProjectForm(u[0])
-		return userErr("%s", bulkUnresolvedMsg(u[0], ws))
+		return userErr("%s", bulkUnresolvedMsg(u[0]))
 	}
 	var notes []string
 	newUUIDs := map[string]string{}
@@ -121,7 +120,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 			switch rec := local.ExcludeProjectUUIDs[e]; {
 			case rec == "" && strings.EqualFold(p.Key, key):
 				newUUIDs[e] = p.UUID
-			case rec != "" && rec == p.UUID && !strings.EqualFold(p.Key, key):
+			case rec != "" && strings.EqualFold(rec, p.UUID) && !strings.EqualFold(p.Key, key):
 				notes = append(notes, fmt.Sprintf("exclude_repos: %s matches project %s by its UUID: write its new key", pluginwire.Printable(e), pluginwire.Printable(p.Key)))
 			}
 		}
@@ -146,7 +145,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 		for _, e := range slices.Sorted(maps.Keys(matched)) {
 			parts = append(parts, fmt.Sprintf("%s (%d)", pluginwire.Printable(e), matched[e]))
 		}
-		notes = append(notes, fmt.Sprintf("excluded %d listed repositories: %s", excluded, strings.Join(parts, ", ")))
+		notes = append(notes, bulkEntriesNote(fmt.Sprintf("excluded %d listed repositories: ", excluded), parts))
 	}
 	var unmatched []string
 	for _, e := range local.ExcludeRepos {
@@ -155,7 +154,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 		}
 	}
 	if len(unmatched) > 0 {
-		notes = append(notes, "exclude_repos entries that matched nothing: "+strings.Join(unmatched, ", "))
+		notes = append(notes, bulkEntriesNote("exclude_repos entries that matched nothing: ", unmatched))
 	}
 	if notAdmitted > 0 {
 		notes = append(notes, fmt.Sprintf("%d listed repositories are not on the allow-list: `fugaro project repos add <name> --allow-list-only` admits one", notAdmitted))
@@ -167,11 +166,11 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 		provider, ownerName, _ := strings.Cut(c, "/")
 		switch {
 		case candidates[c] && !projectpolicy.AdmitRepo(node.AllowRepos, c):
-			lines = append(lines, newRepoLine(c, initflow.RepoSkipped, bulkNotAdmittedDetail))
+			lines = append(lines, bulkRepoLine(c, initflow.RepoSkipped, bulkNotAdmittedDetail))
 		case configRepoKey(local, ownerName) != "":
-			lines = append(lines, newRepoLine(c, initflow.RepoDone, "already enrolled"))
+			lines = append(lines, bulkRepoLine(c, initflow.RepoDone, "already enrolled"))
 		case !infra.SharedRepo(node, provider, ownerName):
-			lines = append(lines, newRepoLine(c, initflow.RepoSkipped, bulkOwnRootDetail))
+			lines = append(lines, bulkRepoLine(c, initflow.RepoSkipped, bulkOwnRootDetail))
 		default:
 			toRead = append(toRead, c)
 		}
@@ -240,7 +239,7 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 	}
 	done := make([]initflow.RepoLine, 0, len(plans))
 	for _, p := range plans {
-		done = append(done, newRepoLine(p.canonical, initflow.RepoDone, "enrolled"))
+		done = append(done, bulkRepoLine(p.canonical, initflow.RepoDone, "enrolled"))
 	}
 	printBulkLines(out, done)
 	var entries []string
@@ -378,7 +377,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 	var lines []initflow.RepoLine
 	images := lc.WorkflowImages
 	for _, c := range toRead {
-		skip := func(state initflow.RepoState, why string) { lines = append(lines, newRepoLine(c, state, why)) }
+		skip := func(state initflow.RepoState, why string) { lines = append(lines, bulkRepoLine(c, state, why)) }
 		r, ok := byName[c]
 		if !ok {
 			skip(initflow.RepoUnread, "the read returned nothing for it")
@@ -387,17 +386,17 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 		v := enrolledView(r, layerFor(r, lc, layer), layerErrFor(r, lc, layerErr))
 		switch {
 		case v.Unread == enrolledNoYAMLReason:
-			skip(initflow.RepoSkipped, "no fugaro.yaml on the base branch: commit one, then run this again")
+			skip(initflow.RepoSkipped, "no fugaro.yaml on the base branch: commit one")
 			continue
 		case !v.Read():
-			skip(initflow.RepoUnread, bulkWhyDetail(v.Unread))
+			skip(initflow.RepoUnread, v.Unread)
 			continue
 		}
 		provider, ownerName, _ := strings.Cut(c, "/")
 		p := reposEnrolment{canonical: c, provider: provider, ownerName: ownerName, localKey: ownerName, local: local, path: path, old: old, remote: &v}
 		p.row = reposViewRowWith(lc, cat, imap, projectBase, c, ownerName, allow, remoteRowSource(&v))
 		if len(p.row.Workflows) == 0 {
-			skip(initflow.RepoSkipped, "no workflow list in fugaro.yaml: add one, then run this again")
+			skip(initflow.RepoSkipped, "no workflow list in fugaro.yaml: add one")
 			continue
 		}
 		if i := slices.IndexFunc(p.row.Workflows, func(w reposViewWorkflow) bool { return w.State != "" }); i >= 0 {
@@ -411,7 +410,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 		at := *lc
 		at.WorkflowImages = images
 		if err := reposEnrolmentImage(&p, &at, node, p.row); err != nil {
-			skip(initflow.RepoSkipped, bulkWhyDetail(err.Error()))
+			skip(initflow.RepoSkipped, err.Error())
 			continue
 		}
 		if len(p.imageEntries) > 0 {
@@ -499,8 +498,13 @@ func bulkStages(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, pa
 
 func printBulkLines(w io.Writer, lines []initflow.RepoLine) {
 	for _, ln := range lines {
-		fmt.Fprintf(w, "%s: %s: %s\n", ln.Repo, ln.State, ln.Detail)
+		fmt.Fprintln(w, bulkLineText(ln))
 	}
+}
+
+// bulkLineText is a line as printed: "<repo>: <state>: <detail>".
+func bulkLineText(ln initflow.RepoLine) string {
+	return fmt.Sprintf("%s: %s: %s", ln.Repo, ln.State, ln.Detail)
 }
 
 // The batch's messages, built here so a test holds each to 140 characters.
@@ -512,26 +516,52 @@ func bulkConfirmWhat(n int, noApply bool) string {
 	return fmt.Sprintf("enrol %d repositories: write their entries and image maps, publish the node, converge the jobs", n)
 }
 
-func bulkUnresolvedMsg(entry, ws string) string {
-	return fmt.Sprintf("exclude_repos: %s names no project of %s (an empty project is never listed): fix it", pluginwire.Printable(entry), pluginwire.Printable(ws))
+func bulkUnresolvedMsg(entry string) string {
+	return fmt.Sprintf("exclude_repos: %s names no project (an empty project is never listed): fix it", pluginwire.Printable(entry))
 }
 
 // The per-repository details follow the repository's name on their line, so
 // they do not repeat it.
 const (
-	bulkNotAdmittedDetail = "not on the allow-list: admit it alone with --allow-list-only first"
+	bulkNotAdmittedDetail = "not on the allow-list: add it with --allow-list-only"
 	bulkOwnRootDetail     = "keeps its own root: add it alone from its checkout"
 )
 
 func bulkImageDetail(workflow string) string {
-	return "workflow " + workflow + ": image not resolved; add it alone to see why"
+	return "image of " + workflow + " not resolved: add it alone"
 }
 
-// bulkWhyDetail is a cause read from elsewhere, cut to fit the line.
-func bulkWhyDetail(why string) string { return cutRunes(why, 68) }
+// bulkLineMax bounds every line the batch prints.
+const bulkLineMax = 140
 
-const bulkNoAppIDDetail = "no GitHub App ID: set its github_app_id with fugaro settings set"
+// bulkRepoLine is one repository's line, its detail cut so the whole line
+// fits: the fixed details are short enough for a 76-character name.
+func bulkRepoLine(c string, state initflow.RepoState, detail string) initflow.RepoLine {
+	ln := newRepoLine(c, state, "")
+	ln.Detail = fitRunes(newRepoLine("", state, detail).Detail, bulkLineMax-len([]rune(bulkLineText(ln))))
+	return ln
+}
+
+// bulkEntriesNote is head with the first entry and how many more.
+func bulkEntriesNote(head string, entries []string) string {
+	s := head + entries[0]
+	if len(entries) > 1 {
+		s += fmt.Sprintf(" +%d more", len(entries)-1)
+	}
+	return fitRunes(s, bulkLineMax)
+}
+
+// fitRunes is s cut to n runes, its last three an ellipsis when it is cut.
+func fitRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:max(n-3, 0)]) + "..."
+}
+
+const bulkNoAppIDDetail = "no App ID: set github_app_id with fugaro settings set"
 
 func bulkUnbuiltDetail(entry string) string {
-	return "image not built: `fugaro image build " + pluginwire.Printable(entry) + "`"
+	return "image not built: fugaro image build " + pluginwire.Printable(entry)
 }

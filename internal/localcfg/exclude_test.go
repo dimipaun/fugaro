@@ -117,3 +117,11 @@ func TestExcludeRefusesAMixedCaseWorkspace(t *testing.T) {
 		}
 	}
 }
+
+// A UUID row edited by hand in upper case still names the same project.
+func TestExcludedMatchesARecordedUUIDInAnyCase(t *testing.T) {
+	c := mustExclude(t, "exclude_repos:\n  - bitbucket/acme/@OLD/*\nexclude_project_uuids:\n  bitbucket/acme/@OLD/*: \"{ABCDEF00-2222-3333-4444-555555555555}\"\n")
+	if e, ok := c.Excluded("bitbucket/acme/r", "OLD", "{abcdef00-2222-3333-4444-555555555555}"); !ok || e != "bitbucket/acme/@OLD/*" {
+		t.Errorf("uppercase recorded UUID: got %q, %v", e, ok)
+	}
+}

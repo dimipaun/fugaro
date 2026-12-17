@@ -532,24 +532,37 @@ func TestReposAddBulkBitbucketEndToEnd(t *testing.T) {
 func TestReposAddBulkMessagesFitALine(t *testing.T) {
 	const (
 		project = "acme-platform-prod"
-		repo    = "bitbucket/acme-workspace/payments-reconciliation-service"
-		entry   = "bitbucket/acme-workspace/@ARCHIVE/*"
+		ws      = "acme-engineering-platform"
+		entry   = "bitbucket/" + ws + "/@ARCHIVE/*"
 	)
-	line := func(detail string) string { return repo + ": skipped: " + detail }
+	// A 25-character workspace and a 76-character repository name.
+	repo := "bitbucket/" + ws + "/payments-reconciliation-service-" + strings.Repeat("x", 76-len("bitbucket/")-len(ws)-1-len("payments-reconciliation-service-"))
+	if len(repo) != 76 {
+		t.Fatalf("repo is %d characters", len(repo))
+	}
+	entries := []string{entry, "bitbucket/" + ws + "/@LEGACY/*", "bitbucket/" + ws + "/old-*", "bitbucket/" + ws + "/@SANDBOX/*"}
+	line := func(detail string) string { return bulkLineText(bulkRepoLine(repo, initflow.RepoSkipped, detail)) }
 	for name, msg := range map[string]string{
 		"confirm":          "⚠ CONFIRM (project " + project + "): " + bulkConfirmWhat(12, false),
 		"confirm no-apply": "⚠ CONFIRM (project " + project + "): " + bulkConfirmWhat(12, true),
-		"unresolved":       bulkUnresolvedMsg(entry, "acme-workspace"),
+		"unresolved":       bulkUnresolvedMsg(entry),
 		"not admitted":     line(bulkNotAdmittedDetail),
 		"own root":         line(bulkOwnRootDetail),
 		"image":            line(bulkImageDetail("integration-tests")),
-		"unread":           repo + ": unread: " + bulkWhyDetail(strings.Repeat("the provider answered 502 Bad Gateway ", 5)),
-		"skipped cause":    line(bulkWhyDetail(strings.Repeat("workflow integration-tests: unknown catalog entry ", 4))),
+		"unread":           bulkLineText(bulkRepoLine(repo, initflow.RepoUnread, strings.Repeat("the provider answered 502 Bad Gateway ", 5))),
+		"skipped cause":    line(strings.Repeat("workflow integration-tests: unknown catalog entry ", 4)),
 		"no app id":        line(bulkNoAppIDDetail),
-		"not built":        line(bulkUnbuiltDetail("payments-reconciliation-builder")),
+		"not built":        line(bulkUnbuiltDetail("payments-builder")),
+		"no fugaro.yaml":   line("no fugaro.yaml on the base branch: commit one"),
+		"excluded":         bulkEntriesNote("excluded 40 listed repositories: ", entries),
+		"matched nothing":  bulkEntriesNote("exclude_repos entries that matched nothing: ", entries),
 	} {
 		if n := len([]rune(msg)); n > 140 {
 			t.Errorf("%s: %d characters: %s", name, n, msg)
+		}
+		// A fixed detail names its fix whole; only a cause read from elsewhere is cut.
+		if !slices.Contains([]string{"unread", "skipped cause"}, name) && strings.HasSuffix(msg, "...") {
+			t.Errorf("%s: cut: %s", name, msg)
 		}
 	}
 }
@@ -574,5 +587,26 @@ func TestReposAddBulkRefusesAMixedCaseExclusion(t *testing.T) {
 	}
 	if len(w.asked) != 0 {
 		t.Errorf("the workspace was listed before the refusal: %+v", w.asked)
+	}
+}
+
+// A recorded UUID that differs from the listing's only in case still excludes
+// the project, and is not recorded again.
+func TestReposAddBulkMatchesARecordedUUIDInAnyCase(t *testing.T) {
+	local := withExclude("bitbucket/ws/@ARCHIVE/*") + "exclude_project_uuids:\n  bitbucket/ws/@ARCHIVE/*: \"{ABCDEF00-0000-0000-0000-000000000003}\"\n"
+	w := newBulkWorldOver(t, local, "bitbucket/ws/*")
+	projects := append([]creds.PersonCheckBitbucketProject{{Key: "ARCHIVE", UUID: "{abcdef00-0000-0000-0000-000000000003}", Repositories: wsProjects[0].Repositories}}, wsProjects[1:]...)
+	w.serve(t, nil, projects, 0)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	for _, n := range []string{"bitbucket/ws/old-one", "bitbucket/ws/old-two"} {
+		if w.openedOf(n) != 0 {
+			t.Errorf("%s was read past its project's recorded UUID", n)
+		}
+	}
+	if strings.Contains(readFileString(t, w.cfg), "{abcdef00-0000-0000-0000-000000000003}") {
+		t.Errorf("the UUID was recorded a second time:\n%s", readFileString(t, w.cfg))
 	}
 }
