@@ -33,7 +33,7 @@ No arrows between modules. They share files only, and so do tasks from `docs/fix
 - **F5 (Wider than the issue).** No code path sets `watch.JobRef`'s `Profile`, `Provider` or `Account`. `projectJobIndex.ref` (`internal/cli/project_job.go`) returns `JobRef{Job: job}`, and `watch_queued.go` is the only place `RunFacts` is built. The issue named `provider` only; `profile` and `account` are dead too. All three are `omitempty`, so no document the CLI writes carries them today.
 - **F6 (Rule).** The contract rule (`console/docs/json-contract.md`, "Compatibility rule") says removing a field bumps the document's format version. Watch's `JSONDoc` (`internal/watch/json.go`) has no version member. Removing keys that are never written changes no byte on the wire, so there is nothing to bump (D4400).
 - **F7 (Consumers).** On the console side: `console/src/shared/schema.ts` classes `job`, `profile`, `provider` and `account` for redaction, and the comment beside them describes the (profile, provider) pair. No renderer reads `row.profile` or `row.provider`. `console/src/renderer/screens/run.ts` and `live.ts` already say the CLI names no provider.
-- **F8a (Keep the redaction class).** `schema.ts` gives `account` the `person` class, so the recorder redacts it. A CLI from before this release can still send `account`, and the console accepts it. The class stays even after the field leaves the contract, so an older CLI's value is still redacted.
+- **F28 (Keep the redaction class).** `schema.ts` gives `account` the `person` class, so the recorder redacts it. A CLI from before this release can still send `account`, and the console accepts it. The class stays even after the field leaves the contract, so an older CLI's value is still redacted.
 
 ### check181
 

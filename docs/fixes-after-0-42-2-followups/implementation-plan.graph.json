@@ -1,0 +1,241 @@
+{
+ "schema_version": 3,
+ "plan": "docs/fixes-after-0-42-2-followups/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "S1",
+   "title": "the comment, the contract doc and two test names stop naming a provider",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/identity_scope.go",
+     "docs/shared-jobs-default/contract.md",
+     "internal/projectpolicy/profiles_admission_test.go",
+     "internal/runner/projectjob_internal_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S2",
+   "title": "watch drops the three run-row fields nothing writes",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/watch/facts.go",
+     "internal/watch/json.go",
+     "internal/watch/build.go",
+     "internal/watch/tui_test.go",
+     "internal/cli/watch_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S3",
+   "title": "the console contract follows",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "console/docs/json-contract.md",
+     "console/src/shared/schema.ts"
+    ]
+   }
+  },
+  {
+   "id": "K1",
+   "title": "Check 181 is retired",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check181.sh",
+     "scripts/live-checks/check181_test.sh",
+     "scripts/live_checks_test.go",
+     "docs/ci-affected-tests/read-map.json",
+     "docs/gcp-live-checklist.md",
+     "internal/cli/docs_checks_180_181_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "the policy stage asks the access gate for an edit, and always migrates",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_access_test.go",
+     "internal/cli/settings_access.go",
+     "docs/roles-scopes/spec.md"
+    ]
+   }
+  },
+  {
+   "id": "T1",
+   "title": "repos rm and the allow-list removal ask nothing",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_repos_rm.go",
+     "internal/cli/project_enroll.go",
+     "internal/cli/project_repos_rm_test.go",
+     "internal/cli/project_policy_test.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "policy publish --delete is the owner's own session",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_cmd.go",
+     "internal/cli/project_policy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "D846's typed name in update becomes the owner fence",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_access_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the typed-confirmation helpers go",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_cmd.go",
+     "internal/cli/budget.go",
+     "internal/cli/noprompt_lint_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "the documents stop promising a typed name",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/policy-migration.md",
+     "internal/cli/docs_project_policy_reseed_test.go"
+    ]
+   }
+  },
+  {
+   "id": "A1",
+   "title": "accounts rm removes the account's bundle entry",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_rm.go",
+     "internal/cli/accounts_rm_bundle_test.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "A2",
+   "title": "the documents follow",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/project-claude-accounts.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T3",
+   "needs": "P1",
+   "reason": "one file: init_policy_migrate.go, and withoutEdit()"
+  },
+  {
+   "task": "T2",
+   "needs": "T1",
+   "reason": "one file: project_policy_test.go"
+  },
+  {
+   "task": "T4",
+   "needs": "T1",
+   "reason": "deletes the helpers its call sites used"
+  },
+  {
+   "task": "T4",
+   "needs": "T2",
+   "reason": "one file: project_cmd.go; deletes the helper its call site used"
+  },
+  {
+   "task": "T4",
+   "needs": "T3",
+   "reason": "deletes confirmTypedStrict, which T3 stops calling"
+  },
+  {
+   "task": "T5",
+   "needs": "T4",
+   "reason": "the documents state shipped behaviour"
+  },
+  {
+   "task": "A2",
+   "needs": "A1",
+   "reason": "the document states shipped behaviour"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
