@@ -243,6 +243,20 @@ func TestUpdateOnAFreshWorkdirStopsWhenTheRecordedServiceCannotBeComposed(t *tes
 	assertFreshWorkdirStops(t, r, "cannot update the credentials service: the credentials service's image: the registry refused the read; nothing was changed")
 }
 
+// recordServicesAtThisRelease makes a rig whose config records the credentials
+// service over a workdir with no block one that can converge: the run composes
+// both blocks from the config at this release, with the addresses the outputs
+// report. Call it before registerInstallation copies the config.
+func recordServicesAtThisRelease(t *testing.T, r *imagesRig) {
+	t.Helper()
+	publishCredentialsImage(t, r, r.version)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+		lc.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
+	})
+	credentialsOutputs(t, r)
+}
+
 func assertFreshWorkdirStops(t *testing.T, r *imagesRig, want string) {
 	t.Helper()
 	out, errOut, err := executeStdin(t, "", "update")
@@ -250,11 +264,12 @@ func assertFreshWorkdirStops(t *testing.T, r *imagesRig, want string) {
 	if err == nil {
 		t.Fatalf("the update went on with no block for a recorded service:\n%s", s)
 	}
-	if got := ErrorText(err); !strings.Contains(got, want) {
+	got := ErrorText(err)
+	if !strings.Contains(got, want) {
 		t.Errorf("the refusal is %q, want %q\n%s", got, want, s)
 	}
-	if len(want) > 140 {
-		t.Errorf("the refusal is %d characters, want 140 at most", len(want))
+	if n := len([]rune(strings.SplitN(got, "\n", 2)[0])); n > 140 {
+		t.Errorf("the refusal is %d characters, want 140 at most: %q", n, got)
 	}
 	if n := len(r.ran(t, "apply")); n != 0 {
 		t.Errorf("terraform applied %d time(s) before the refusal:\n%s", n, s)

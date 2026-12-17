@@ -26,6 +26,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backlog"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/tier"
@@ -262,6 +263,12 @@ func dropCredentialsServiceBlock(t *testing.T, r *anywhereRig) {
 	if err := os.WriteFile(path, []byte(strings.Replace(string(data), block, "", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Nor do its tfvars, nor its source, carry the service the rig seeds
+	// (seedRecordedServices): the run deploys none.
+	if err := os.Remove(filepath.Join(r.imagesRig.root(), infra.VarsFile)); err != nil {
+		t.Fatal(err)
+	}
+	delete(r.src.tags, "dimipaun/fugaro-credentials:"+r.version+"-pinned")
 }
 
 // TestUpdateFoldsTheMemoizedListAndNamesTheRead: the fold is a tail step, and

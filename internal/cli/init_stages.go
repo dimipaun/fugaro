@@ -1851,15 +1851,15 @@ func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
 // whole of the evidence this gate has, and a count that could not be read is a
 // refusal too (the function's own rule above).
 func runsUnreadable(err error) string {
-	return fmt.Sprintf("the runs in flight could not be read: %s", safetext.Clip(safetext.FieldErr(err).Error(), 60))
+	return fmt.Sprintf("the runs in flight could not be read: %s", safetext.Clip(safetext.FieldErr(err).Error(), 40))
 }
 
 // repoClaimDeployRecord is the time T13 recorded in this machine's own config
 // (localcfg.CredentialsService.RepoClaimDeployedAt): when this machine's
 // update last found the installation served by a release whose credentials
 // service signs the repository claim. Empty is "no such deploy is recorded
-// here", which is the state the release above refuses rather than guesses at
-// (U6), and it is read from the CONFIG and never from the installation's
+// here", in which the gate counts every run in flight rather than guess at
+// their dates (U6), and it is read from the CONFIG and never from the installation's
 // tfvars: the record dates one machine's deploy, and a second machine's copy
 // of it would be a fact about a deploy that machine never made.
 func (e *initEngine) repoClaimDeployRecord() string {
