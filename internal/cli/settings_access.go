@@ -43,12 +43,11 @@ import (
 //     with it, because F19 names the project layer itself.
 //
 // What this gate does NOT reach is stated here rather than left to be found:
-// the write a `--layer local` edit leads to is not judged either. `fugaro
-// update` publishes the layer (`init_layer_stage.go`) and the policy node
-// (`init_policy_publish.go`) from its own stages, and asks no role, so a caller
-// this gate refuses in front of `config publish` or `project policy publish`
-// still reaches both writes through `update` — under whatever cloud
-// permissions that caller holds, which is the boundary SD18 leaves in place.
+// the policy node `fugaro update` publishes from its own stage
+// (`init_policy_publish.go`) asks no role, so a caller this gate refuses in
+// front of `project policy publish` still reaches that write through `update`
+// — under whatever cloud permissions that caller holds. Its layer stage asks
+// this gate before it publishes (`init_layer_stage.go`) and skips on refusal.
 // The published policy node's two other writers are not a gap in it:
 // `fugaro project repos add|rm` and `fugaro project sync` edit its allow_repos
 // through the same ETag-guarded write `project policy publish` uses

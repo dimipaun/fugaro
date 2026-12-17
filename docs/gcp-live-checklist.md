@@ -28257,6 +28257,8 @@ when the pairing falls back to the role that no longer mints.
 
 **RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): FAIL (exit 1).** `premise`, `asked` and `restore` PASS. `before` and `after` FAIL: no run launched, because the published policy's `allow_repos` is empty and admits `github/dimipaun/fugaro-rehearsal` nowhere (the sandbox admitted it only through `profiles.standard.allow_repos`, which job-model P2 retired). `update` FAIL: exit 2 after 70 s, the plan refusing to destroy `credentials_bundle[0]`; `converged` UNVERIFIED for the same reason. `inflight` UNVERIFIED and `jobs` FAIL follow from no run. Both causes are under diagnosis; rerun after their fix.
 
+**RUN 2026-12-17, second (owner, 0.42.2, `sandbox`, after enrolling the repository and recording the claim time): FAIL (exit 1).** `update` PASS (exit 0, 204 s), `asked` PASS, `converged` PASS (empty plan, nothing left for you). `before` and `after` FAIL: the credentials service refused both launches' tickets (`identity_refused`); the CLI prints a generic list instead of the service's reason, so the cause is read from the service's log. `inflight` UNVERIFIED, `jobs` FAIL follow from no run.
+
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 980** is that plan's owner-run half, and whose other half is Check 981 below. Nothing offline
 settles it: whether the one documented upgrade step really moves a live installation onto the job model,

@@ -272,6 +272,9 @@ func TestAccountsAddClaudeOAuthWritesBundle(t *testing.T) {
 	if !strings.Contains(out, "Nothing else to run") {
 		t.Errorf("the command does not close on its ready line although the bundle was written:\n%s", out)
 	}
+	if !strings.Contains(out, "--pool") || strings.Contains(out, "--token") {
+		t.Errorf("the ready line names a retired --token rather than --pool:\n%s", out)
+	}
 	assertNoValue(t, out, addToken())
 }
 

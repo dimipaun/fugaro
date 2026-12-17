@@ -226,6 +226,7 @@ var Scopes = []ScopeRow{
 	// arrives as the runner's ceiling (policy.Layer.ReviewAgainstTask) and is
 	// not this table's.
 	{Key: "agent.review_against_task", In: InRepo, Why: keptWhy("it turns off the check every review stage makes of a run's own work, and a launcher writes the task and the project layer that travels in it; only the repository's own, PR-reviewed fugaro.yaml — read from the base branch — may set it, the reason agent.triage beside it and agent.compression are refused to a layer")},
+	{Key: "agent.ci", In: InRepo, Why: "it changes how the repository's own commands behave, so only its own fugaro.yaml opts in"},
 	{Key: "budget.mode", In: InRepo, Why: keptWhy(whyPolicy)},
 	{Key: "budget.per_run_usd", In: InRepo, Why: keptWhy(whyPolicy)},
 	{Key: "budget.allowed_models", In: InRepo, Why: keptWhy(whyPolicy)},

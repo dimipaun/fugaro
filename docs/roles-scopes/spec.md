@@ -67,10 +67,10 @@ The role check is in front of the commands that write a project's settings, poli
 `project policy publish`). The same three files are still written without asking, and these are the
 writers known not to ask yet:
 
-- `fugaro update` publishes the same project layer and the same policy node from its own stages, so a
-  caller those commands refuse still reaches both writes by running it, under whatever cloud
-  permissions that caller holds. That is the boundary the settings design leaves in place for a file
-  the user owns (SD18): the file is local, and the enforcement is the cloud IAM at publish.
+- `fugaro update` publishes the same policy node from its own stage, so a caller `project policy
+  publish` refuses still reaches that write by running it, under whatever cloud permissions that
+  caller holds. Its layer stage asks the same role as `config publish` and skips the publish on a
+  refusal.
 - the project layer file, which `settings set --layer project` writes: `fugaro rigor set`.
 - a repository's `fugaro.yaml`, which `settings set --layer repo` writes: `fugaro workflow add|rm`
   and `fugaro models use`.

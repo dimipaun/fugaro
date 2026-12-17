@@ -498,7 +498,7 @@ const (
 // P4 of docs/job-model/ then took one row out and none of the allowlist: a job
 // profile's provider.
 const (
-	cfmRegistryRows   = 582
+	cfmRegistryRows   = 583
 	cfmAllowlistNamed = 129
 )
 
@@ -776,6 +776,9 @@ func TestDocsConfigManagementRelativeCitationsResolve(t *testing.T) {
 // intake's own address is the local config's `intake.url` (D3770), where a
 // person's token goes, so the shared file never carries it and no name or
 // prefix in the allowlist reaches the row.
+//
+// E3 of docs/fixes-after-0-42-2/ is the last mover, by one row and by one:
+// `agent.ci`, which the `agent.` prefix carries.
 //
 // It counts through the same predicate the write path uses, so the test and the
 // command cannot disagree about what "the allowlist carries" means: the three

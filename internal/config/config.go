@@ -779,6 +779,10 @@ type Agent struct {
 	// is: the project layer and a profile are the same launcher-writable
 	// bucket object. Binaries before this key's release refuse it outright.
 	Compression string `yaml:"compression,omitempty" json:"Compression,omitempty"`
+	// CI sets CI=true in every stage when true. Off by default: package
+	// managers and test runners change behaviour under CI (a lockfile edit
+	// refused, retries on), so a repository opts in.
+	CI bool `yaml:"ci,omitempty" json:"CI,omitempty"`
 }
 
 // TriageOn reports whether the run's triage stage runs under mode: never in a

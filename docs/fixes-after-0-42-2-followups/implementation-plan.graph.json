@@ -1,0 +1,286 @@
+{
+ "schema_version": 3,
+ "plan": "docs/fixes-after-0-42-2-followups/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "S1",
+   "title": "the comment, the contract doc and two test names stop naming a provider",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/identity_scope.go",
+     "docs/shared-jobs-default/contract.md",
+     "internal/projectpolicy/profiles_admission_test.go",
+     "internal/runner/projectjob_internal_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S2",
+   "title": "the run row's three dead fields go, on both sides of the contract",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/watch/facts.go",
+     "internal/watch/json.go",
+     "internal/watch/build.go",
+     "internal/watch/tui_test.go",
+     "internal/cli/watch_test.go",
+     "internal/cli/docs_release_notes_test.go",
+     "console/src/shared/schema.ts",
+     "console/test/unit/schema.test.ts",
+     "console/docs/json-contract.md",
+     "docs/console-improvements/live-watch-fields.md",
+     "internal/cli/docs_desktop_console_test.go",
+     "console/test/unit/scrub-vocabulary.test.ts",
+     "internal/cli/watch_queued_scan_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K1",
+   "title": "Check 181 is retired",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check181.sh",
+     "scripts/live-checks/check181_test.sh",
+     "scripts/live_checks_test.go",
+     "docs/ci-affected-tests/read-map.json",
+     "docs/gcp-live-checklist.md",
+     "internal/cli/docs_checks_180_181_test.go",
+     "internal/cli/docs_project_centric_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K2",
+   "title": "Check 670 reads the refusal, not a typed name",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check670.sh",
+     "scripts/live-checks/check670_test.sh",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "the policy stage asks the access gate, and a refused caller gets only the migration",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_access_test.go",
+     "internal/cli/settings_access.go",
+     "docs/roles-scopes/spec.md"
+    ]
+   }
+  },
+  {
+   "id": "T1",
+   "title": "repos rm and the allow-list removal ask nothing, and refuse while a run they would stop is live",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_repos_rm.go",
+     "internal/cli/project_enroll.go",
+     "internal/cli/project_repos_rm_test.go",
+     "internal/cli/project_policy_test.go",
+     "internal/cli/project_enroll_test.go",
+     "plugin/skills/working/reference/repos.md",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "policy publish --delete is the owner's own session",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_cmd.go",
+     "internal/cli/project_policy_test.go",
+     "internal/cli/noprompt_harness_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "D846's typed name in update goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_access_test.go",
+     "internal/cli/init_policy_publish_test.go",
+     "internal/cli/policy_loosening_grants_test.go",
+     "internal/cli/update_pin_stages_test.go",
+     "internal/cli/noprompt_harness_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the typed-confirmation helpers go",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_cmd.go",
+     "internal/cli/budget.go",
+     "internal/cli/noprompt_lint_test.go",
+     "internal/cli/init_report_test.go",
+     "internal/cli/managed_untrusted_test.go",
+     "internal/cli/project_enroll.go",
+     "internal/cli/init.go",
+     "internal/cli/rigor_floor.go",
+     "internal/cli/budget_kill_workspace.go",
+     "internal/cli/update_workspace.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "the documents stop promising a typed name",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/policy-migration.md",
+     "docs/repos-management/reconciliation.md",
+     "docs/config-management/reconciliation.md",
+     "internal/cli/docs_project_policy_reseed_test.go",
+     "internal/cli/docs_upgrade_test.go"
+    ]
+   }
+  },
+  {
+   "id": "A1",
+   "title": "accounts rm removes the account's bundle entry",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_rm.go",
+     "internal/cli/accounts_rm_bundle_test.go",
+     "internal/cli/accounts_rm_test.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "A2",
+   "title": "the documents follow",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/project-claude-accounts.md",
+     "SECURITY.md",
+     "website/content/security.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T3",
+   "needs": "P1",
+   "reason": "one file: init_policy_migrate.go, and withoutEdit()"
+  },
+  {
+   "task": "T2",
+   "needs": "T1",
+   "reason": "one file: project_policy_test.go"
+  },
+  {
+   "task": "T3",
+   "needs": "T2",
+   "reason": "one file: noprompt_harness_test.go"
+  },
+  {
+   "task": "T4",
+   "needs": "T1",
+   "reason": "deletes the helper its call sites used; one file: project_enroll.go"
+  },
+  {
+   "task": "T4",
+   "needs": "T2",
+   "reason": "one file: project_cmd.go; deletes the helper its call site used"
+  },
+  {
+   "task": "T4",
+   "needs": "T3",
+   "reason": "deletes confirmTypedStrict, whose last caller T3 removes"
+  },
+  {
+   "task": "K2",
+   "needs": "T1",
+   "reason": "reads the behaviour T1 ships"
+  },
+  {
+   "task": "K2",
+   "needs": "K1",
+   "reason": "one file: docs/gcp-live-checklist.md"
+  },
+  {
+   "task": "T5",
+   "needs": "T4",
+   "reason": "the documents state shipped behaviour"
+  },
+  {
+   "task": "A2",
+   "needs": "A1",
+   "reason": "the document states shipped behaviour"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

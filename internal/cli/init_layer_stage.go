@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -804,6 +805,15 @@ func (s *layerStage) seed(env initflow.Env, p *layerPlan) (initflow.Outcome, err
 // still withholds the write afterwards, with the banner that names the keys.
 func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan) (initflow.Outcome, error) {
 	w := s.e.r.w
+	// The role config publish asks (#5784). A refusal skips only the publish,
+	// with no error, so the rest of update still runs; Verify then checks the
+	// local file alone.
+	if err := settingsAccessGate(ctx, p.lc, "publishing the project layer"); err != nil {
+		p.publish = false
+		cause := oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: "))
+		fmt.Fprintf(w, "warning: the project layer is left unpublished: %s; a project admin publishes it with fugaro config publish\n", cause)
+		return initflow.Outcome{Changed: p.rigor != nil, Detail: "left the project layer unpublished: " + cause}, nil
+	}
 	b, err := openRecordBucket(ctx, p.url)
 	if err != nil {
 		return initflow.Outcome{}, remote(fmt.Errorf("opening %s to publish the project layer: %w", p.url, err))

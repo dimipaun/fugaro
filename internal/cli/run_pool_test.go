@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -92,4 +93,38 @@ func stubSlipGrant(t *testing.T) (func() []credsvc.SlipGrantRequest, func() int)
 	}
 	t.Cleanup(func() { slipGrant = prev })
 	return func() []credsvc.SlipGrantRequest { return asked }, func() int { return len(asked) }
+}
+
+// TestPoolNoChainNamesTheLaunchersPoolIsRefused pins poolGate: a --pool that no
+// chain of the run's models can resolve is refused with the fix before Cloud
+// Run is called, and the same flag against a chain naming the launcher's pool
+// launches.
+//
+// Mutation (run, restore): make poolGate return nil — the refused arm launches
+// and the test fails.
+func TestPoolNoChainNamesTheLaunchersPoolIsRefused(t *testing.T) {
+	t.Run("no chain names it", func(t *testing.T) {
+		f := poolFixture(t, poolWithoutLauncherTableYAML)
+		stubSlipGrant(t)
+		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261217-110000-aaaa", "--pool", "team", "Add a feature")
+		if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--pool team") || !strings.Contains(err.Error(), "launcher-pool") {
+			t.Fatalf("err = %v, want the --pool refusal naming the launcher-pool source", err)
+		}
+		if strings.Contains(err.Error(), "--token") {
+			t.Errorf("the refusal points at the retired --token: %v", err)
+		}
+		if n := len(f.run.RunRequests()); n != 0 {
+			t.Fatalf("%d Cloud Run calls, want none", n)
+		}
+	})
+	t.Run("a chain names it", func(t *testing.T) {
+		f := poolFixture(t, poolEveryModelTableYAML)
+		stubSlipGrant(t)
+		if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261217-110000-bbbb", "--pool", "team", "Add a feature"); err != nil {
+			t.Fatalf("a --pool a chain resolves: %v", err)
+		}
+		if n := len(f.run.RunRequests()); n != 1 {
+			t.Fatalf("%d Cloud Run calls, want one", n)
+		}
+	})
 }
