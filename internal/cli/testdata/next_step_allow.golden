@@ -134,7 +134,6 @@ project_profile.go	fugaro update, which publishes it
 project_profile.go	with fugaro update
 project_repos_rm.go	Run jobs are — fugaro update
 project_repos_set.go	run would ever read this selection: fugaro update
-project_repos_set.go	then holds, and fugaro project policy publish
 project_routing.go	run through fugaro update
 recipes_resolve.go	then run fugaro update
 recipes_skew.go	Run fugaro update
