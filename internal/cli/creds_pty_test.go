@@ -208,3 +208,62 @@ func TestCredsSetGenerateReadsNothingAtATerminal(t *testing.T) {
 	}
 	assertNoValue(t, r.out+r.errOut, hex.EncodeToString(key))
 }
+
+// TestCredsSetBitbucketTokenPromptsWithNoLineInFlight: at a terminal, every
+// question of a typed token's write and the hidden value prompt appear on a
+// clean line, and the `Writing` step is drawn only once the value is read. The
+// output is the pty itself, so a frame drawn over a prompt would show here.
+func TestCredsSetBitbucketTokenPromptsWithNoLineInFlight(t *testing.T) {
+	t.Setenv("TERM", "xterm")
+	t.Setenv("NO_COLOR", "")
+	const name = "bitbucket-token--ci"
+	f := newBitbucketFixture(t, bitbucketTokenSince, repoTokenAnswers())
+	f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "existing")+"\n"))
+	tty := newTTY(t)
+
+	done := make(chan error, 1)
+	go func() {
+		cmd := NewRootCmd()
+		cmd.SetIn(tty.tty)
+		cmd.SetOut(tty.tty)
+		cmd.SetErr(tty.tty)
+		cmd.SetArgs(NormalizeRepoArgs([]string{"creds", "set", name}))
+		done <- cmd.Execute()
+	}()
+
+	answer := func(prompt, line string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !strings.Contains(tty.displayed(), prompt); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("never saw %q; the terminal shows %q", prompt, tty.displayed())
+			}
+		}
+		if strings.Contains(tty.displayed(), "Writing") {
+			t.Fatalf("a Writing line is in flight at the prompt %q: %q", prompt, tty.displayed())
+		}
+		if _, err := tty.master.WriteString(line + "\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer("the token's type", "repo")
+	answer("what the token reaches", "acme/fugaro")
+	answer("the day the token stops working", "")
+	tty.waitEcho(t, false)
+	answer("Paste the value for "+name, bitbucketTokenValue)
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("creds set did not finish")
+	}
+	shown := tty.displayed()
+	if !strings.Contains(shown, "Writing") {
+		t.Errorf("the write was never reported: %q", shown)
+	}
+	if n := f.writes(); n != 1 {
+		t.Fatalf("%d version(s) written, want one", n)
+	}
+}
