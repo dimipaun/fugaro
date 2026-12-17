@@ -38,6 +38,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -766,6 +767,61 @@ func configRepo(lc *localcfg.Config, arg string) (localcfg.Repo, bool) {
 		}
 	}
 	return localcfg.Repo{}, false
+}
+
+// enrolProvider is the provider `repos add` enrols a named repository at
+// without its checkout: the entry's, then a typed provider/ prefix, then the
+// one provider the allow-list admits it at. "" with no error: none of them says.
+func enrolProvider(node *projectpolicy.Policy, arg, ownerName string, entry localcfg.Repo, known bool) (string, error) {
+	typed, _ := splitProviderPrefix(arg)
+	if known && entry.Provider != "" {
+		// The entry's provider is the one admitted, so it may not overrule the one typed.
+		if typed != "" && typed != task.ASCIILower(entry.Provider) {
+			return "", userErr("this machine's config has %s on %s, not %s: fix one of the two and run this again", pluginwire.Printable(ownerName), pluginwire.Printable(entry.Provider), typed)
+		}
+		return entry.Provider, nil
+	}
+	if typed != "" {
+		return typed, nil
+	}
+	admits := allowListProviders(node, ownerName)
+	if len(admits) > 1 {
+		spellings := make([]string, len(admits))
+		for i, p := range admits {
+			spellings[i], _ = projectpolicy.Canonical(p, ownerName)
+		}
+		return "", userErr("the allow-list admits %s as %s: write the one you mean", pluginwire.Printable(ownerName), pluginwire.Printable(strings.Join(spellings, " and ")))
+	}
+	if len(admits) == 1 {
+		return admits[0], nil
+	}
+	return "", nil
+}
+
+// canonicalEnrolArg is a bulk `repos add` argument as a canonical allow-list
+// entry: a pattern as canonicalRepoArg reads it, a name as a single
+// `repos add` settles it (enrolProvider).
+func canonicalEnrolArg(lc *localcfg.Config, node *projectpolicy.Policy, arg string) (string, error) {
+	if strings.Contains(arg, "*") {
+		return canonicalRepoArg(lc, arg)
+	}
+	ownerName, err := reposEnrolmentName(arg)
+	if err != nil {
+		return "", err
+	}
+	entry, known := configRepo(lc, ownerName)
+	provider, err := enrolProvider(node, arg, ownerName, entry, known)
+	if err != nil {
+		return "", err
+	}
+	if provider == "" {
+		return "", userErr("cannot tell which git provider %s is on: write it as provider/%s", pluginwire.Printable(ownerName), ownerName)
+	}
+	canonical, err := projectpolicy.Canonical(provider, ownerName)
+	if err != nil {
+		return "", userErr("the repository %s: %v", pluginwire.Printable(ownerName), err)
+	}
+	return canonical, nil
 }
 
 // canonicalRepoArg is the operator's argument as a canonical allow-list
