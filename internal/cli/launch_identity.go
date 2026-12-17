@@ -665,10 +665,10 @@ func (i *launchIssuer) unanswered(err error) error { return &ticketUnanswered{er
 
 // launchTicketRefusal reads a refusal body and turns it into the sentence a
 // person is owed: what the service refused, and the fix. It is pairServiceRefusal's
-// shape for this route, and its rules are the same — the service's own message
-// is never repeated (another writer's text, reaching a terminal and a log line;
-// the code is what this CLI acts on), and the code is printed through safetext's
-// rule for another writer's text.
+// shape for this route: the code is what this CLI acts on, and it and any of
+// the service's own text are printed through safetext's rule for another
+// writer's text. Only identity_refused prints the service's message (one line,
+// safetext.Field), because that code covers causes only the message tells apart.
 //
 // The four codes branch exactly as C1's own note says this CLI may: not_served
 // is one of R7's three bridge answers and is answered as absence; every other
@@ -679,8 +679,7 @@ func (i *launchIssuer) unanswered(err error) error { return &ticketUnanswered{er
 // installation's own state: an ask that names a job met the service's Batch
 // opt-in (BR22, R17), and a launch that named none never did. That is the one
 // thing this CLI knows about the refusal that the code does not carry, and the
-// sentence for it is the only place the opt-in cause can reach a person — the
-// service's own text is another writer's and is never printed.
+// sentence for it is the only place the opt-in cause can reach a person.
 func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte) error {
 	slug, run := req.Slug, req.Run
 	e, err := credsvc.ReadWireError(status, body)

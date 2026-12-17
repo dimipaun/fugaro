@@ -974,8 +974,9 @@ func TestTicketAdmitsProfileJobAccountOnAConvergedInstallation(t *testing.T) {
 // profile job is refused like any other foreign account.
 //
 // Each subtest is one way the repository can be the wrong one for the ask: the
-// policy admits no profile on it, the project is not this installation's, or the node could not be read at all — which is the
-// service's own failure and never a verdict about the caller (D143,
+// policy admits no profile on it, the project is not this installation's, or
+// the node could not be read at all — which is the service's own failure and
+// never a verdict about the caller (D143,
 // pairShared's own reading of an unreadable node). What the ask names beyond
 // its account is not judged here: the JOB on it is RS7's, and until a ticket
 // carries one the account is held to the class and the repository to the
