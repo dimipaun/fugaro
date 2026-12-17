@@ -153,7 +153,13 @@ prompt, never from an argument, a flag or the environment.
   fugaro secrets ls --project-wide
   ```
 - **Removing an account.** `fugaro accounts rm <name>` is the inverse and converges the same way: it
-  takes the declaration and the secret together. A committed `fugaro.yaml` that still names the account in
+  takes the declaration and the secret together. Its first write removes the account's
+  `claude-oauth-token-<name>` entry (`credential-<name>-key` for a key credential) from the credentials
+  bundle, so a failed removal is safe to run again; a key credential's `provider-key--<provider>`
+  entry stays. The command is the owner's: a coding agent's session is refused before anything is read, a
+  caller who is not a project admin before anything is written, and it writes nothing while a live
+  run is served by the account, naming those runs (a run that has had no model answer yet is not
+  seen). The bundle's last credential is refused until another is set with `fugaro creds set`. A committed `fugaro.yaml` that still names the account in
   `agent.oauth_token` is warned about rather than edited — that file belongs to the repository, not
   to this installation.
 
@@ -639,7 +645,7 @@ credential is added to **no** profile's list and rides no job of its own: what s
 half its type names ([multi-model.md](multi-model.md) §"Crafts, credentials and pools"), which is
 also what the command's last line says. **What serves the key is not the `add` alone.** The
 credentials service reads the bundle and nothing else, so an `anthropic` key is served once
-`fugaro creds set credential-<name>-key` — the bundle's one writer, refused in a coding agent's
+`fugaro creds set credential-<name>-key` — a bundle writer, refused in a coding agent's
 session — has written the value there, and the run's own gateway mounts the key in the job of the
 provider of the same name, so an `openrouter` key is served once a `providers.<name>` entry exists.
 `vertex` stays **built in** and is refused as such, and `openai` and `codex-oauth` keep refusing as
