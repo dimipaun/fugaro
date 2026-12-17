@@ -250,7 +250,7 @@ func TestReposEnrolmentStageListDropsTheRepositoryStageWithoutACheckout(t *testi
 	}
 }
 
-func TestReposAddWithoutCheckoutRefusesAProviderTheEntryContradicts(t *testing.T) {
+func TestReposAddRefusesAPrefixTheEntryContradicts(t *testing.T) {
 	r, admitted := unadmittedRemoteRig(t, remoteYAML, nil)
 	_, _, err := r.enrolOwnerAt(t, "bitbucket/"+enrolRepo)
 	if err == nil || !strings.Contains(err.Error(), "not bitbucket") {
@@ -331,5 +331,36 @@ func TestReposAddWithoutCheckoutAlreadyAdmittedSaysNothingStays(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "--allow-list-only") {
 		t.Errorf("the refusal of an already admitted repository lost its --allow-list-only hint: %v", err)
+	}
+}
+
+func TestReposAddWithoutCheckoutTakesTheProviderFromTheAllowList(t *testing.T) {
+	r := remoteRig(t, remoteYAML)
+	out, _, err := r.enrolOwnerAt(t, enrolRepo)
+	if err != nil {
+		t.Fatalf("project repos add %s, admitted on github only: %v\n%s", enrolRepo, err, out)
+	}
+	if !strings.Contains(out, "enrolled "+enrolEntry) {
+		t.Errorf("the run did not end enrolled as %s:\n%s", enrolEntry, out)
+	}
+}
+
+func TestReposAddWithoutCheckoutRefusesAnAmbiguousAllowList(t *testing.T) {
+	r := remoteRig(t, remoteYAML)
+	r.db.Set(projectpolicy.PathShared()+"/allow_repos", []string{"bitbucket/" + enrolRepo, enrolEntry})
+	enrolledReadOpener = func(*cloudEnv) gitprov.Opener {
+		t.Error("a provider was opened for an ambiguous name")
+		return nil
+	}
+	before := readFileString(t, r.cfg)
+	_, _, err := r.enrolOwnerAt(t, enrolRepo)
+	if err == nil || !strings.Contains(err.Error(), "bitbucket/"+enrolRepo) || !strings.Contains(err.Error(), enrolEntry) {
+		t.Fatalf("err = %v, want the refusal naming both spellings", err)
+	}
+	if len(err.Error()) > 140 {
+		t.Errorf("the refusal is %d characters: %v", len(err.Error()), err)
+	}
+	if got := readFileString(t, r.cfg); got != before {
+		t.Errorf("the refused run wrote the local config:\n%s", got)
 	}
 }

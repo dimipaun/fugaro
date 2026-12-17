@@ -418,15 +418,9 @@ func configRepoKey(lc *localcfg.Config, ownerName string) string {
 // like any other, and it is what the allow-list matches and what the config
 // keys by.
 func reposEnrolmentName(arg string) (string, error) {
-	parts := strings.Split(strings.Trim(task.ASCIILower(arg), "/"), "/")
-	switch {
-	case len(parts) == 2 && parts[0] != "" && parts[1] != "":
-		return parts[0] + "/" + parts[1], nil
-	case len(parts) > 2:
-		if _, ok := providerKind(parts[0]); ok {
-			return strings.Join(parts[1:], "/"), nil
-		}
-		return strings.Join(parts, "/"), nil
+	_, name := splitProviderPrefix(strings.Trim(task.ASCIILower(arg), "/"))
+	if parts := strings.Split(name, "/"); len(parts) > 2 || len(parts) == 2 && parts[0] != "" && parts[1] != "" {
+		return name, nil
 	}
 	return "", userErr("%q is not a repository: write it as provider/owner/name (github/acme/app), or as owner/name for a repository this machine's config lists", arg)
 }

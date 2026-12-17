@@ -29,15 +29,37 @@ import (
 // refused naming it.
 func reposEnrolmentRemote(ctx context.Context, out io.Writer, configPath string, lc *localcfg.Config, db *rtdb.Client, arg, ownerName string, entry localcfg.Repo, known bool) (*repoView, string, bool, error) {
 	provider := entry.Provider
-	typed, _ := strings.CutSuffix(task.ASCIILower(strings.Trim(arg, "/")), "/"+ownerName)
+	typed, _ := splitProviderPrefix(arg)
 	// The entry's provider is admitted below, so it may not overrule the one typed.
-	if _, ok := providerKind(typed); ok && known && provider != "" && typed != task.ASCIILower(provider) {
+	if typed != "" && known && provider != "" && typed != task.ASCIILower(provider) {
 		return nil, "", false, userErr("this machine's config has %s on %s, not %s: fix one of the two and run this again", pluginwire.Printable(ownerName), pluginwire.Printable(provider), typed)
 	}
 	if !known || provider == "" {
 		provider = typed
-		if _, ok := providerKind(provider); !ok {
+	}
+	// One read: the provider settled, shared-ness judged and the admission written against it.
+	etag, found, raw, err := readPolicyNode(ctx, db, lc)
+	if err != nil {
+		return nil, "", false, err
+	}
+	var node *projectpolicy.Policy
+	if found {
+		if node, err = publishedPolicyOf(raw, true); err != nil {
+			return nil, "", false, err
+		}
+	}
+	if provider == "" {
+		switch admits := allowListProviders(node, ownerName); len(admits) {
+		case 0:
 			return nil, "", false, userErr("cannot tell which git provider %s is on: write it as provider/%s, or run this from its checkout", pluginwire.Printable(ownerName), ownerName)
+		case 1:
+			provider = admits[0]
+		default:
+			spellings := make([]string, len(admits))
+			for i, p := range admits {
+				spellings[i], _ = projectpolicy.Canonical(p, ownerName)
+			}
+			return nil, "", false, userErr("the allow-list admits %s as %s: write the one you mean", pluginwire.Printable(ownerName), pluginwire.Printable(strings.Join(spellings, " and ")))
 		}
 	}
 	canonical, err := projectpolicy.Canonical(provider, ownerName)
@@ -45,17 +67,8 @@ func reposEnrolmentRemote(ctx context.Context, out io.Writer, configPath string,
 		return nil, "", false, userErr("the repository %s: %v", pluginwire.Printable(ownerName), err)
 	}
 	needCheckout := userErr("no profile serves %s: run this from its checkout, or use `fugaro project repos add %s --allow-list-only`", pluginwire.Printable(canonical), pluginwire.Printable(canonical))
-	// One read: shared-ness is judged and the admission written against it.
-	etag, found, raw, err := readPolicyNode(ctx, db, lc)
-	if err != nil {
-		return nil, "", false, err
-	}
 	if !found {
 		return nil, "", false, needCheckout
-	}
-	node, err := publishedPolicyOf(raw, true)
-	if err != nil {
-		return nil, "", false, err
 	}
 	// Shared-ness is judged as if admitted: the admission below is this run's own.
 	admitted := projectpolicy.AdmitRepo(node.AllowRepos, canonical)

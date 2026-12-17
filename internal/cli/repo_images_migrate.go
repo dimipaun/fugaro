@@ -160,12 +160,18 @@ func imageKeySources(lc *localcfg.Config, node *projectpolicy.Policy, repo strin
 	if r, ok := lc.RepoFor(repo); ok {
 		local, listed = r.Provider, true
 	}
-	var allow []string
+	return local, listed, allowListProviders(node, repo)
+}
+
+// allowListProviders is the providers, in config.Providers' order, at which
+// the node's allow_repos admit ownerName, a bare owner/name; none for no node.
+func allowListProviders(node *projectpolicy.Policy, ownerName string) []string {
+	var allow, admits []string
 	if node != nil {
 		allow = node.AllowRepos
 	}
 	for _, p := range config.Providers {
-		canonical, err := projectpolicy.Canonical(p, repo)
+		canonical, err := projectpolicy.Canonical(p, ownerName)
 		if err != nil {
 			continue
 		}
@@ -173,7 +179,7 @@ func imageKeySources(lc *localcfg.Config, node *projectpolicy.Policy, repo strin
 			admits = append(admits, p)
 		}
 	}
-	return local, listed, admits
+	return admits
 }
 
 // imageKeyUnion is R1's union of the two sources, sorted and without repeats:
