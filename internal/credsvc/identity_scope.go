@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -496,10 +495,9 @@ type profileJob struct {
 // and what the service owes that word until the ask carries a name is the
 // policy's answer to whether the repository runs one of them at all.
 //
-// It answers nothing for a policy that is nil, defines no profile, admits no
-// repository or gives the repository no entry at all: no ask is admitted for it
-// through this arm, which is the fail-closed answer and the state of an
-// installation that has published no catalog.
+// It answers nothing for a policy that is nil, defines no profile or admits no
+// repository: no ask is admitted for it through this arm, which is the
+// fail-closed answer.
 func profileJobsFor(p *projectpolicy.Policy, canonical string) []profileJob {
 	if p == nil {
 		return nil
@@ -528,8 +526,10 @@ func profileJobsFor(p *projectpolicy.Policy, canonical string) []profileJob {
 
 // repoEntriesFor is the catalog entries the policy gives one repository: the
 // entry of its member of the repository-to-image map, or — for a repository the
-// map does not name — the catalog's default entry, which is what a workflow
-// that names none runs (spec item 3, F13). One entry or none, never two.
+// map does not name — the project's default entry (Policy.DefaultEntry: the
+// entry the catalog marks, else `base`), which is what a workflow that names
+// none runs and the job the deployer deploys for it (spec item 3, F13, D4195).
+// One entry, never two; none only for a nil policy.
 //
 // The default is NOT added beside a member. A repository mapped to `node` runs
 // `node`, and the plan's boundary is "a repository's runs trust the writers of
@@ -549,11 +549,8 @@ func profileJobsFor(p *projectpolicy.Policy, canonical string) []profileJob {
 // is the one difference between the two spellings of the lookup below.
 //
 // What is deliberately NOT here is the repository's own image: a workflow that
-// writes image: or dockerfile: runs an image of its own, and an installation
-// that publishes no catalog at all keeps every job where it is (O4 b, D1900).
-// No profile job is deployed for such a workflow, so no account of one is
-// admitted — fail-closed, and the reading F29 states: today's per-repository
-// selector is what those launches read.
+// writes image: or dockerfile: runs an image of its own, and no profile job is
+// deployed for it, so no pair of one is admitted.
 func repoEntriesFor(p *projectpolicy.Policy, canonical string) []string {
 	if p == nil {
 		return nil
@@ -569,12 +566,9 @@ func repoEntriesFor(p *projectpolicy.Policy, canonical string) []string {
 	if entry := images[key]; entry != "" {
 		return []string{entry}
 	}
-	if p.ImageCatalog != nil {
-		if e, ok := config.CatalogDefaultEntry(*p.ImageCatalog); ok && e.Name != "" {
-			return []string{e.Name}
-		}
-	}
-	return nil
+	// The deployer's own default (ProfileJobEntries): the marked entry, else
+	// `base`, which is deployed whether or not a catalog exists.
+	return []string{p.DefaultEntry()}
 }
 
 // The values and the interface are one contract: a check whose refusal the

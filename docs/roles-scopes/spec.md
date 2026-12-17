@@ -67,10 +67,6 @@ The role check is in front of the commands that write a project's settings, poli
 `project policy publish`). The same three files are still written without asking, and these are the
 writers known not to ask yet:
 
-- `fugaro update` publishes the same policy node from its own stage, so a caller `project policy
-  publish` refuses still reaches that write by running it, under whatever cloud permissions that
-  caller holds. Its layer stage asks the same role as `config publish` and skips the publish on a
-  refusal.
 - the project layer file, which `settings set --layer project` writes: `fugaro rigor set`.
 - a repository's `fugaro.yaml`, which `settings set --layer repo` writes: `fugaro workflow add|rm`
   and `fugaro models use`.
@@ -82,8 +78,15 @@ The published policy node's `allow_repos` is no longer one of these gaps: `fugar
 add|rm` and `fugaro project sync` write it through the same ETag-guarded write `project policy
 publish` uses, and RS6c put the same project-scope admin in front of both (F19), so a caller the
 publish refuses is refused there too and cannot widen the list of repositories the project admits
-(`fugaro project repos add '*'`). What a caller the gate refuses still reaches is the node itself,
-through `fugaro update`'s own publish stage, under whatever cloud permission that caller holds.
+(`fugaro project repos add '*'`).
+
+`fugaro update`'s two publishing stages ask the same role too. Its layer stage asks what `config
+publish` asks and skips the publish on a refusal. Its policy stage (also run by `setup` and the
+`accounts` doors) asks what `project policy publish` asks: a refused caller gets the release's
+migration of the published node and nothing from their own local config, or no write at all when the
+node needs a block only that config can supply. The gate's own limit holds for all of them: an
+installation with no grants node and empty operator and admin lists in this machine's config is not
+judged, and those lists are in a file the caller edits.
 
 **A `--layer local` write is not judged at all**, by design: it edits this machine's own config file,
 and SD18 answers that question as "anyone may edit their own file; the boundary stays IAM at
