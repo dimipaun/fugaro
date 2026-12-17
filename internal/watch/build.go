@@ -224,15 +224,10 @@ type RunRow struct {
 	Workflow    string
 	RequestedBy string
 
-	// Job is the Cloud Run job this run executes on, and Profile, Provider
-	// and Account are the (profile, provider, account) that job's name was
-	// computed from — the shared project job's identity, which its name does
-	// not spell out (MergeFacts, plan task 3.5 step 2). All four are "" for a
-	// run whose launch.json the reader does not have, for a run on a
-	// per-repository job (whose name is not a project job of the published
-	// policy), and in the interactive view, which groups by repository and
-	// reads none of them.
-	Job, Profile, Provider, Account string
+	// Job is the Cloud Run job this run executes on (MergeFacts). It is ""
+	// for a run whose launch.json the reader does not have, and in the
+	// interactive view, which groups by repository and reads none of it.
+	Job string
 	// LaunchedBy is who started the run, as its launch.json recorded it at
 	// launch: a person's address, or the identity an automated launch runs as
 	// (a service account, a CI runner). It comes from the same read as Job

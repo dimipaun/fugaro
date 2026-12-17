@@ -151,24 +151,12 @@ type JSONRun struct {
 	// `queued == false` must read `failed` too.
 	Failed bool   `json:"failed,omitempty"`
 	Reason string `json:"reason,omitempty"`
-	// Job is the Cloud Run job this run is in, and Profile, Provider and
-	// Account are the (profile, provider, account) its name was computed from
-	// (plan task 3.5 step 2): under the project-centric model a run's job is
-	// shared by every repository admitted to the profile, so the triple is
-	// what says which job a row came from, and the job's name does not spell
-	// it out. The three are absent for a run on a per-repository job (its
-	// name is not a project job the published policy defines) and for a run
-	// whose launch.json the reader does not have. Account is present only for
-	// a job an earlier release deployed for a named Claude account; a profile
-	// names no account (job-model P5), so a run on its job carries none, and
-	// an absent Account is never a claim about the run's credential. Job is launch.json's, which launchers and shared-job runs
-	// can write: display text, never an authority. Runs are one flat list
-	// (D3704): a row's repository is its own Repo and AllRepos, never its
-	// position here.
-	Job      string `json:"job,omitempty"`
-	Profile  string `json:"profile,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	Account  string `json:"account,omitempty"`
+	// Job is the Cloud Run job this run is in, absent for a run whose
+	// launch.json the reader does not have. It is launch.json's, which
+	// launchers and shared-job runs can write: display text, never an
+	// authority. Runs are one flat list (D3704): a row's repository is its own
+	// Repo and AllRepos, never its position here.
+	Job string `json:"job,omitempty"`
 	// LaunchedBy is who started the run, as the run's own launch.json recorded
 	// it at launch: a person's address, or the identity an automated launch
 	// runs as (a service account, a CI runner). It is the full recorded
@@ -263,13 +251,10 @@ type JSONFinished struct {
 	PRURL    string  `json:"pr_url,omitempty"`
 	PRNumber int     `json:"pr_number,omitempty"`
 	AgeSecs  float64 `json:"age_seconds"`
-	// Job and the (profile, provider, account) behind its name, as in JSONRun:
-	// a finished run's row is a run's row too, and a reader that follows a
-	// run from runs[] into finished[] must not lose the job it ran on.
-	Job      string `json:"job,omitempty"`
-	Profile  string `json:"profile,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	Account  string `json:"account,omitempty"`
+	// Job, as in JSONRun: a finished run's row is a run's row too, and a
+	// reader that follows a run from runs[] into finished[] must not lose the
+	// job it ran on.
+	Job string `json:"job,omitempty"`
 	// LaunchedBy is who started the run, as in JSONRun: a reader that follows a
 	// run into finished[] must not lose who launched it either. Absent when the
 	// launch record has none.
@@ -335,7 +320,7 @@ func jsonFinished(slug, repo string, r RunRow) JSONFinished {
 	j := JSONFinished{Run: r.Run, Slug: slug, Repo: repo, AllRepos: rowRepos(r, repo), Title: r.Title, Status: r.Stage, Outcome: r.Outcome,
 		Recipe: r.Recipe,
 		Failed: r.Failed, PRURL: r.PRURL, PRNumber: r.PRNumber, AgeSecs: r.Age.Seconds(),
-		Job: r.Job, Profile: r.Profile, Provider: r.Provider, Account: r.Account,
+		Job:        r.Job,
 		LaunchedBy: r.LaunchedBy, PlanTask: r.PlanTask, ResumedBy: r.ResumedBy, PauseReason: r.PauseReason}
 	if r.ResumeAt > 0 {
 		j.ResumeAt = time.UnixMilli(r.ResumeAt).UTC().Format(time.RFC3339)
@@ -424,9 +409,6 @@ func BuildJSON(project string, v View) JSONDoc {
 			Failed:      run.Failed,
 			Reason:      run.Reason,
 			Job:         run.Job,
-			Profile:     run.Profile,
-			Provider:    run.Provider,
-			Account:     run.Account,
 			LaunchedBy:  run.LaunchedBy,
 			PlanTask:    run.PlanTask,
 			PRNumber:    run.PRNumber,

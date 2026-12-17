@@ -138,7 +138,8 @@ export const WIRE_TEXT_CLASSES: Readonly<Record<string, TextClass>> = Object.fre
   // account a run used, and who started it, as its own `launch.json` recorded
   // them -- the same kind of value as `requested_by` above, and the class the
   // recorder already gives them (`account` by name, `launched_by` by its `_by`
-  // suffix, `src/source/redact.ts`).
+  // suffix, `src/source/redact.ts`). No CLI writes `profile`, `provider` or
+  // `account` any more; their classes stay for an older CLI's document.
   job: 'label',
   profile: 'label',
   provider: 'label',
@@ -1256,7 +1257,9 @@ export const REPO_KEYS = [
  * `WIRE_TEXT_CLASSES` all the same -- `job`, `profile` and `provider` as
  * labels, `account` and `launched_by` as people -- because a string this shape
  * may carry is a string the sanitizer must have a class for the moment a screen
- * draws it.
+ * draws it. **`profile`, `provider` and `account` left both lists** once no CLI
+ * wrote them (2026-12-17); their classes stay, so an older CLI's value is still
+ * redacted.
  *
  * **`credential` and `waiting_until` arrived with 0.10.0** (credentials-service
  * C1.21, the cascade's current credential and a held-up run's resume instant),
@@ -1370,9 +1373,6 @@ export const RUN_KEYS = [
   'failed',
   'reason',
   'job',
-  'profile',
-  'provider',
-  'account',
   'launched_by',
   'plan_task',
   'pr_number',
@@ -1381,7 +1381,7 @@ export const RUN_KEYS = [
 ]
 /** FINISHED_KEYS is **every** JSON key of `JSONFinished`
  * (`internal/watch/json.go`), in the struct's own order -- `finished[]` and
- * `ready[]`, the Live screen's other two lists. It carries 0.9.0's five new
+ * `ready[]`, the Live screen's other two lists. It carries 0.9.0's new
  * keys too, for `RUN_KEYS`'s reason and with the same classification: a reader
  * that follows a run out of `runs[]` must not be refused the row it lands on.
  * GV1.2's `plan_task` as well, for the same reason: a run that finishes does
@@ -1408,9 +1408,6 @@ export const FINISHED_KEYS = [
   'pr_number',
   'age_seconds',
   'job',
-  'profile',
-  'provider',
-  'account',
   'launched_by',
   'plan_task',
   'resume_at',
