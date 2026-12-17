@@ -773,9 +773,8 @@ func (e *initEngine) recordRepoClaimDeploy() {
 	// the block in the stage after the policy stage, so this reads what the
 	// whole run left). "Not known" — no workdir on this machine, no block, a
 	// reference an operator wrote by hand — is answered as no record rather
-	// than as an old one, which is the direction that cannot hurt: the gate
-	// refuses on an absent record, so a machine that cannot show one is a
-	// machine told to update first.
+	// than as an old one, which is the direction that cannot hurt: with no
+	// record the gate counts every run in flight, never fewer.
 	ver := releaseVersion()
 	_, image, ok := installationServiceRelease(e.lc)
 	if ver == "" || !ok || credentialsImageStale(ver, image) {

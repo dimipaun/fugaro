@@ -604,7 +604,10 @@ func TestDeclinedApplySaysTheIntakeIsPlanned(t *testing.T) {
 	r := credentialsRig(t)
 	withoutABudgetDatabase(t, r)
 	seedStandaloneIntake(t, r, r.credentialsRef(), intakeServiceURL, nil)
-	credentialsOutputs(t, r)
+	// The intake alone: outputs that also carried the credentials service would
+	// record a service this installation, with no database, cannot have.
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{"intake": intakeServiceOutput()})}
+	r.save(t)
 	r.setPlanAt(t, "installation")
 
 	out, errOut, err := executeStdin(t, "", "update")

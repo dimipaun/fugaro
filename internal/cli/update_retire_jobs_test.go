@@ -678,9 +678,9 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 	prev := config.ServiceHeldSecretNames
 	config.ServiceHeldSecretNames = []string{config.GitHubAppKeySecret}
 	t.Cleanup(func() { config.ServiceHeldSecretNames = prev })
-	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
-		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
-	})
+	// The tfvars below carry no service block, so the run composes it from the
+	// config at this release rather than plan the recorded service away.
+	recordServicesAtThisRelease(t, r.imagesRig)
 	registerInstallation(t, r.initRig)
 	slug, err := task.Slug("github", "acme/app")
 	if err != nil {
@@ -1163,13 +1163,24 @@ func seedJobTableRecord(t *testing.T, r *convergeRig, j switchedJobs) {
 		j.keptReview: twin(j.keptReview, "team-b"),
 	}
 	doc["credentials_service"] = map[string]any{
-		"url":                 credentialsServiceURL,
+		"url": credentialsServiceURL,
+		// This release's image: a block with none is one the run composes anew
+		// from the config, and the tables below would not be the ones it reads.
+		"image":               r.credentialsRef(),
 		"shared_job_accounts": []any{row("team-a", true), row("team-b", true)},
 		"review_job_accounts": []any{row("team-a", false), row("team-b", false)},
 		"job_accounts":        []any{map[string]any{"provider": "github", "repo": "acme/app", "workflow": "app"}},
 	}
 	b, err := json.Marshal(doc)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// And the intake beside it with its audience, as a converged installation
+	// holds it (seedConvergedInstallation).
+	if b, err = infra.SetIntake(b, infra.Intake(r.credentialsRef())); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = infra.SetIntakeURL(b, intakeServiceURL); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
