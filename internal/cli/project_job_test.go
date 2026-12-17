@@ -806,11 +806,12 @@ func launchedProjectJob(t *testing.T, f *projectJobFixture) (profile, provider, 
 	last := calls[len(calls)-1]
 	if p := fixturePublishedPolicy(t, f.launchBudgetFixture); p != nil {
 		if prof, _, ok := runner.ProfileJobOfPolicy(p, last.Job); ok {
-			pr, err := p.ProfileFor(prof)
-			if err != nil {
+			if _, err := p.ProfileFor(prof); err != nil {
 				t.Fatalf("the job the launch ran (%s) names the profile %s, which the fixture's policy does not define", last.Job, prof)
 			}
-			return prof, pr.Provider, ""
+			// A profile job serves every forge; the provider is the launched
+			// repository's, and every repository of these fixtures is GitHub's.
+			return prof, "github", ""
 		}
 	}
 	profile, provider, account, ok := f.run.ProjectJobOf(last.Job)
@@ -1457,28 +1458,15 @@ func TestLaunchProjectJobServesBitbucket(t *testing.T) {
 	}
 }
 
-// TestUnnamedWorkflowResolvesTheProfileOfItsProvider is D2310 and R8's rule in
-// the launcher: a workflow that names no job profile runs on the default
-// profile of its repository's provider — `standard` for the project's first
-// provider, and `standard-<provider>` for another — and never on a profile of
-// a provider the repository is not on. Four rows pin the rule where it can
-// differ from main's single default: a project whose first provider is the
-// repository's, a project whose first provider is the other one (both
-// directions of `standard`), and the silence of a workflow that writes no
-// job_profile key at all.
+// TestUnnamedWorkflowResolvesTheProfileOfItsProvider: a workflow that names no
+// job profile runs on `standard` whatever its repository's forge (job-model
+// P4), even where the policy still defines a `standard-<provider>` profile a
+// release behind wrote. The rule is the runner's too (internal/runner's
+// ProjectJobDefaultProfile, which this launcher calls and
+// TestRunnerCandidatesMatchTheLauncher holds to the candidate set).
 //
-// The rule is the runner's too (internal/runner's ProjectJobDefaultProfile,
-// which this launcher calls and TestRunnerCandidatesMatchTheLauncher holds to
-// the candidate set), so a launcher and a runner cannot resolve one
-// repository's workflow onto two profiles: the job's name is built from the
-// profile this resolves, and the runner places CLOUD_RUN_JOB against the
-// profiles the policy defines.
-//
-// Mutation (run, restore): resolve an unnamed workflow with
-// wf.JobProfileOrDefault() — main's rule, one default for every repository —
-// and the Bitbucket and `standard-github` rows resolve to `standard`, a
-// profile of the other provider, which the provider comparison then keeps on
-// the per-repository job: no jobs.run call is made on the shared job.
+// Mutation (run, restore): resolve an unnamed workflow to the forge's
+// `standard-<provider>` — the rows that policy defines one for launch on it.
 func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -1486,10 +1474,10 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 		repo   string
 		want   string
 	}{
-		{"the project's default serves the repository's provider", projectJobPolicy, "acme/app", "standard"},
-		{"another provider resolves to standard-<provider>", githubFirstPolicy, "acme/bb", bitbucketProfile},
-		{"the first provider's repository keeps the project's default", bitbucketFirstPolicy, "acme/bb", "standard"},
-		{"the second provider's repository does not", bitbucketFirstPolicy, "acme/app", "standard-github"},
+		{"a GitHub repository", projectJobPolicy, "acme/app", "standard"},
+		{"a Bitbucket repository, beside a standard-bitbucket", githubFirstPolicy, "acme/bb", "standard"},
+		{"a Bitbucket repository on standard", bitbucketFirstPolicy, "acme/bb", "standard"},
+		{"a GitHub repository, beside a standard-github", bitbucketFirstPolicy, "acme/app", "standard"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProjectJobFixture(t)
@@ -1519,7 +1507,7 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 			}
 			calls := f.run.RunRequests()
 			if len(calls) != 1 || calls[0].Job != job {
-				t.Fatalf("the launch made %d jobs.run calls (%+v), want one on %s: a workflow that names no profile runs on the default of its repository's provider (D2310, R8)", len(calls), calls, job)
+				t.Fatalf("the launch made %d jobs.run calls (%+v), want one on %s: a workflow that names no profile runs on standard", len(calls), calls, job)
 			}
 		})
 	}
@@ -1530,14 +1518,12 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 // "answer the same two facts and must agree name for name"): the name this
 // launcher computes is a name the runner's own computation places, on the same
 // (profile, entry) pair. Every launch runs on a profile job (J5d-a), named by
-// the profile the workflow resolves (the provider-default rule for a Bitbucket
-// repository whose workflow names no profile) and the catalog entry the
-// project's mapping gives it.
+// the profile the workflow resolves (`standard` for a workflow that names none,
+// whatever the forge) and the catalog entry the project's mapping gives it.
 //
-// Mutation (run, restore): make ProjectJobDefaultProfile answer the project's
-// default profile whatever the provider is — the Bitbucket launch is made on
-// a profile no published profile of its provider computes, and the runner's
-// own answer is false for it.
+// Mutation (run, restore): make the launcher resolve a Bitbucket repository's
+// unnamed workflow to `standard-bitbucket` — the runner places it on a
+// different profile than the one this test wants.
 func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -1547,7 +1533,7 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 		runID       string
 		wantProfile string
 	}{
-		{"bitbucket, no profile named", githubFirstPolicy, "acme/bb", "bitbucket", "20261114-130004-eeee", bitbucketProfile},
+		{"bitbucket, no profile named", githubFirstPolicy, "acme/bb", "bitbucket", "20261114-130004-eeee", "standard"},
 		{"github, a baked workflow", projectJobPolicy, "acme/app", "github", "20261114-130005-ffff", "standard"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3167,15 +3153,3 @@ func TestRecordedJobIsNotTrustedForItsProfile(t *testing.T) {
 // retiredBitbucketReadPath is the Bitbucket read mint the service no longer
 // serves: a call to it is the defect this fixture watches for.
 const retiredBitbucketReadPath = "/v1/bitbucket/read-token"
-
-// A profile naming no provider serves no forge: an explicit job_profile on it
-// keeps the repository on its own job rather than reading "" as any forge.
-func TestResolveProfileJobProfileWithNoProviderServesNoForge(t *testing.T) {
-	p, found, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/app"],"profiles":{"standard":{"cpu":2,"memory":"4Gi"}}}`))
-	if err != nil || !found {
-		t.Fatalf("fixture: %v", err)
-	}
-	if _, _, err := resolveProfileJob(nil, p, "ci", config.Workflow{JobProfile: "standard"}, "github", "acme/app"); err == nil {
-		t.Fatal("a repository resolved onto a profile that names no provider")
-	}
-}

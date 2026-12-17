@@ -1,8 +1,8 @@
 package projectpolicy
 
 import (
+	"bytes"
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 
@@ -49,8 +49,8 @@ func TestProfileForRefusesANamedProfileThatIsNotDefined(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ProfileFor(standard) = %v", err)
 	}
-	if pr.Provider != "github" || pr.CPU != 2 {
-		t.Errorf("ProfileFor(standard) = %+v, want the github profile", pr)
+	if pr.CPU != 2 {
+		t.Errorf("ProfileFor(standard) = %+v, want the cpu-2 profile", pr)
 	}
 	// "" is the default, and the policy defines it.
 	if _, err := p.ProfileFor(""); err != nil {
@@ -108,7 +108,7 @@ func TestProfileAllowReposFallsBackToTheProjectList(t *testing.T) {
 	// the enrolment of the project it was published with, and the project's
 	// own allow_repos is the list of record, so a repository enrolled after
 	// the node was published is admitted all the same.
-	p.Profiles["standard"] = Profile{Provider: "github", CPU: 2, Memory: "4Gi"}
+	p.Profiles["standard"] = Profile{JobProfile: config.JobProfile{CPU: 2, Memory: "4Gi"}}
 	p.AllowRepos = []string{"github/acme/app"}
 	if ok, err := p.Admits("standard", "github/acme/app"); err != nil || !ok {
 		t.Errorf("Admits(standard, github/acme/app) = %v, %v; want true from the project's list", ok, err)
@@ -180,15 +180,16 @@ func TestDecodeRefusesProfilesWithoutTheDefault(t *testing.T) {
 	}
 }
 
-// TestDecodeRefusesAnUnknownProvider: a provider a profile names must be
-// a kind Fugaro has a git path for (P3 made naming one optional).
-func TestDecodeRefusesAnUnknownProvider(t *testing.T) {
+// TestDecodeIgnoresAProfileProvider: `provider` is a retired key (job-model
+// P4), so a node a release behind wrote reads with it ignored, whatever value
+// it holds.
+func TestDecodeIgnoresAProfileProvider(t *testing.T) {
 	for _, doc := range []string{
-		`{"standard":{"provider":"gitlab","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`,
-		`{"standard":{"provider":"GITHUB","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`,
+		`{"standard":{"provider":"github","cpu":2,"memory":"4Gi"}}`,
+		`{"standard":{"provider":"gitlab","cpu":2,"memory":"4Gi"}}`,
 	} {
-		if _, err := decodeProfiles(t, doc); err == nil {
-			t.Errorf("%s was accepted without a provider kind", doc)
+		if _, err := decodeProfiles(t, doc); err != nil {
+			t.Errorf("%s was refused: %v", doc, err)
 		}
 	}
 }
@@ -324,10 +325,9 @@ func TestDecodeRefusesAProfileMemberWrittenTwice(t *testing.T) {
 // project's allow_repos instead of being refused. The guard is the one #402
 // added for provider entries (carrierMembers/spelledMember), applied to the
 // profile's members; the mutation is dropping it from checkWrittenProfileFields,
-// which lets the first two documents through.
+// which lets the first document through.
 func TestDecodeRefusesACaseVariantProfileMember(t *testing.T) {
 	for _, tc := range []struct{ what, doc string }{
-		{"a provider spelled Provider", `{"standard":{"Provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`},
 		{"cpu spelled CPU", `{"standard":{"provider":"github","CPU":2,"memory":"4Gi"}}`},
 	} {
 		p, err := decodeProfiles(t, tc.doc)
@@ -433,57 +433,31 @@ func TestProfileAdmitsAlsoRequiresTheProjectList(t *testing.T) {
 	}
 }
 
-// TestProfileAdmitsOnlyItsOwnProvider: one job serves one provider — the
-// provider is part of its slug and the git credential it holds — so a profile
-// never admits a repository of another provider, however the two lists are
-// spelled. The wildcard is the case that matters: `*` and `*/acme/*` admit
-// every provider's repositories by design, and a project's allow_repos may
-// enroll repositories of both providers, so without the provider gate a github
-// job would clone a bitbucket repository. The mutation is dropping the
-// providerOf check from Admits.
-func TestProfileAdmitsOnlyItsOwnProvider(t *testing.T) {
+// TestProfileAdmitsEveryForge: a profile serves every forge (job-model P4), so
+// the project's allow_repos is the whole verdict, whatever forge a repository
+// is on and whatever provider a node a release behind wrote. The mutation is
+// putting a forge match back into Admits.
+func TestProfileAdmitsEveryForge(t *testing.T) {
 	p, err := decodeProfiles(t, `{
-		"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["*"]},
-		"bb":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["*"]}
+		"standard":{"provider":"github","cpu":2,"memory":"4Gi"},
+		"bb":{"provider":"bitbucket","cpu":2,"memory":"4Gi"}
 	}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Both providers' repositories are enrolled in the project, which is what
-	// the provider gate has to hold against: the project's list is the widest
-	// gate, and it is not the one that decides this.
 	p.AllowRepos = []string{"github/acme/app", "bitbucket/acme/app"}
-	for _, tc := range []struct {
-		profile, repo string
-		want          bool
-	}{
-		{"standard", "github/acme/app", true},
-		{"standard", "bitbucket/acme/app", false},
-		{"bb", "bitbucket/acme/app", true},
-		{"bb", "github/acme/app", false},
-	} {
-		ok, err := p.Admits(tc.profile, tc.repo)
-		if err != nil {
-			t.Fatalf("Admits(%s, %s) = %v", tc.profile, tc.repo, err)
+	for _, profile := range []string{"standard", "bb"} {
+		for _, repo := range []string{"github/acme/app", "bitbucket/acme/app"} {
+			if ok, err := p.Admits(profile, repo); err != nil || !ok {
+				t.Errorf("Admits(%s, %s) = %v, %v; want true", profile, repo, ok, err)
+			}
 		}
-		if ok != tc.want {
-			t.Errorf("Admits(%s, %s) = %v, want %v", tc.profile, tc.repo, ok, tc.want)
+		if ok, err := p.Admits(profile, "bitbucket/other/app"); err != nil || ok {
+			t.Errorf("Admits(%s, bitbucket/other/app) = %v, %v; want false: not on the project's list", profile, ok, err)
 		}
 	}
-	// A profile that names its own list is held to the provider all the same:
-	// the gate is not the wildcard's, it is the profile's.
-	p, err = decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["github/acme/*"]}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.AllowRepos = []string{"bitbucket/acme/app"}
-	if ok, err := p.Admits("standard", "bitbucket/acme/app"); err != nil || ok {
-		t.Errorf("Admits on a bitbucket repository = %v, %v; want false", ok, err)
-	}
-	// A repository that is not canonical names no provider, so it matches no
-	// profile: fail closed rather than read the whole string as one.
-	if ok, err := p.Admits("standard", "acme/app"); err != nil || ok {
-		t.Errorf("Admits on a non-canonical repository = %v, %v; want false", ok, err)
+	if msg, err := p.AdmissionRefusal("standard", "bitbucket/other/app"); err != nil || msg == "" {
+		t.Errorf("AdmissionRefusal = %q, %v; want the project-list refusal", msg, err)
 	}
 }
 
@@ -512,7 +486,7 @@ func TestDecodeProfileErrorsCarryTheirPrefixOnce(t *testing.T) {
 }
 
 // TestAdmitsIntersectsABitbucketTokenProfile: admission is the project's
-// allow_repos and the provider; the profile's own list, written exactly for the
+// allow_repos; the profile's own list, written exactly for the
 // token's block, is not a gate (D4190).
 func TestAdmitsIntersectsABitbucketTokenProfile(t *testing.T) {
 	p, err := decodeBitbucketNode(t,
@@ -532,7 +506,7 @@ func TestAdmitsIntersectsABitbucketTokenProfile(t *testing.T) {
 		{"bitbucket/workspace-a/repo-b", true}, // not on the profile's list, which no longer gates
 		{"bitbucket/workspace-a/repo-c", true},
 		{"bitbucket/workspace-a/repo-d", false}, // not on the project's list
-		{"github/workspace-a/repo-a", false},    // another provider's, so another job's
+		{"github/workspace-a/repo-a", false},    // not on the project's list either
 	} {
 		ok, err := p.Admits("standard", tc.repo)
 		if err != nil {
@@ -582,49 +556,6 @@ func TestProfileIsCPUAndMemory(t *testing.T) {
 	}
 }
 
-// oldReaderAccepts holds one written profile to the keys a release N−1 reader
-// requires, in the release N−1 rules' own terms: providerRequired and
-// validTimeoutClass as they read before P1 relaxed them, and the node's own
-// refusal of a list written with nothing in it (a release N−1 reader refuses
-// `allow_repos: []` as an ambiguous statement, so a written list must have
-// something in it — the other two lists' absence is their default).
-func oldReaderAccepts(t *testing.T, raw []byte, wantProvider string) {
-	t.Helper()
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		t.Fatalf("the written profile %s: %v", raw, err)
-	}
-	for _, key := range []string{"provider", "timeout_class"} {
-		if _, ok := fields[key]; !ok {
-			t.Errorf("the written profile has no %s, and a release N−1 reader refuses a policy whose profile names none: %s", key, raw)
-		}
-	}
-	var named struct {
-		Provider     string `json:"provider"`
-		TimeoutClass string `json:"timeout_class"`
-	}
-	if err := json.Unmarshal(raw, &named); err != nil {
-		t.Fatal(err)
-	}
-	if named.Provider != wantProvider {
-		t.Errorf("the written profile serves %q, want %q: the provider is written at the value the profile names", named.Provider, wantProvider)
-	}
-	d, err := config.ParseDuration(named.TimeoutClass)
-	if err != nil || d <= 0 {
-		t.Errorf("the written timeout_class %q is not a positive duration a release N−1 reader reads: %v", named.TimeoutClass, err)
-	}
-	for _, key := range []string{"secrets", "allow_repos", "claude_accounts"} {
-		v, ok := fields[key]
-		if !ok {
-			continue // absent is the default, and the state release N writes
-		}
-		var list []string
-		if err := json.Unmarshal(v, &list); err != nil || len(list) == 0 {
-			t.Errorf("the written profile's %s is %s, and a release N−1 reader reads an empty list as a written one: %s", key, v, raw)
-		}
-	}
-}
-
 func TestProfileWithNoProviderIsValid(t *testing.T) {
 	p, err := decodeProfiles(t, `{"standard":{"cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["github/acme/*"]}}`)
 	if err != nil {
@@ -635,58 +566,10 @@ func TestProfileWithNoProviderIsValid(t *testing.T) {
 	}
 }
 
-// TestProfileWithNoProviderServesNoForge: the empty provider is never read as
-// "any forge", so a profile without one admits nothing until P4 decides what
-// admission reads.
-func TestProfileWithNoProviderServesNoForge(t *testing.T) {
-	p, err := decodeProfiles(t, `{"standard":{"cpu":2,"memory":"4Gi"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, repo := range []string{"github/acme/app", "bitbucket/acme/app"} {
-		if ok, err := p.Admits(DefaultProfileName, repo); err != nil || ok {
-			t.Errorf("Admits(%s) = %v, %v; a profile with no provider serves no forge", repo, ok, err)
-		}
-		if msg, err := p.AdmissionRefusal(DefaultProfileName, repo); err != nil || msg == "" {
-			t.Errorf("AdmissionRefusal(%s) = %q, %v; want a worded refusal", repo, msg, err)
-		}
-	}
-}
-
-// TestReleaseNReaderValidatesProfileAfterP3: a policy this release writes keeps
-// `provider` on every profile, so a release N reader in flight, which requires
-// a provider from config.Providers on each, still validates it.
-func TestReleaseNReaderValidatesProfileAfterP3(t *testing.T) {
-	p, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi"},"standard-bitbucket":{"provider":"bitbucket","cpu":2,"memory":"4Gi"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Profiles map[string]struct {
-			Provider string `json:"provider"`
-		} `json:"profiles"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
-	if len(doc.Profiles) != 2 {
-		t.Fatalf("the written policy has %d profiles, want 2: %s", len(doc.Profiles), raw)
-	}
-	for name, pr := range doc.Profiles {
-		if !slices.Contains(config.Providers, pr.Provider) {
-			t.Errorf("profile %s is written with provider %q: a release N reader refuses a profile without one of %v", name, pr.Provider, config.Providers)
-		}
-	}
-}
-
 // TestPerProviderProfilesSurviveAReadAndWrite: a node from the release behind
-// with standard-github and standard-bitbucket keeps both, each with its
-// provider, through the read and write an update makes, and a workflow may
-// still name either.
+// with standard-github and standard-bitbucket keeps both through a read and a
+// write, so a workflow may still name either (`fugaro update` removes only one
+// no workflow names).
 func TestPerProviderProfilesSurviveAReadAndWrite(t *testing.T) {
 	p, err := decodeProfiles(t, `{"standard":{"provider":"github","cpu":2,"memory":"4Gi"},"standard-github":{"provider":"github","cpu":2,"memory":"4Gi"},"standard-bitbucket":{"provider":"bitbucket","cpu":2,"memory":"4Gi"}}`)
 	if err != nil {
@@ -700,10 +583,12 @@ func TestPerProviderProfilesSurviveAReadAndWrite(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("the written node does not read back: %v", err)
 	}
-	for name, want := range map[string]string{"standard": "github", "standard-github": "github", "standard-bitbucket": "bitbucket"} {
-		pr, err := again.ProfileFor(name)
-		if err != nil || pr.Provider != want {
-			t.Errorf("profile %s after the round trip: %+v, %v; want provider %s", name, pr, err, want)
+	for _, name := range []string{"standard", "standard-github", "standard-bitbucket"} {
+		if _, err := again.ProfileFor(name); err != nil {
+			t.Errorf("profile %s after the round trip: %v", name, err)
 		}
+	}
+	if bytes.Contains(raw, []byte(`"provider"`)) {
+		t.Errorf("the written node still carries a provider: %s", raw)
 	}
 }

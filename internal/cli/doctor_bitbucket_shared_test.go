@@ -24,7 +24,7 @@ const bitbucketOwnTokenSharedConfig = "repos:\n  workspace-a/repo-a: { provider:
 func bitbucketOwnTokenSharedPolicy() *projectpolicy.Policy {
 	return doctorPolicy(func(p *projectpolicy.Policy) {
 		p.AllowRepos = []string{"bitbucket/workspace-a/*"}
-		p.Profiles = map[string]projectpolicy.Profile{"standard": {JobProfile: config.JobProfile{Provider: "bitbucket", CPU: 1, Memory: "512Mi"}}}
+		p.Profiles = map[string]projectpolicy.Profile{"standard": {JobProfile: config.JobProfile{CPU: 1, Memory: "512Mi"}}}
 	})
 }
 

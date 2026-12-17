@@ -360,10 +360,6 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	if err != nil {
 		return nil, err
 	}
-	pr, err := p.ProfileFor(profile)
-	if err != nil {
-		return nil, err
-	}
 	// The run's own credential, re-resolved over the layer the run itself
 	// carries rather than read off co — the checkout's own, leniently made
 	// resolution, which a repeated run's stored layer can legitimately
@@ -393,7 +389,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		ProfileJob: true,
 		Profile:    profile,
 		Entry:      entry,
-		Provider:   pr.Provider,
+		Provider:   provider,
 		Account:    account,
 		Timeout:    total + backend.TaskTimeoutSlack,
 		RunTimeout: total,
@@ -406,24 +402,20 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 // status row's job check both call it, so the row names the job a launch would
 // land on; gcp.ProfileJobName of the two results is that job's name.
 func resolveProfileJob(lc *localcfg.Config, p *projectpolicy.Policy, workflow string, w config.Workflow, provider, repo string) (profile, entry string, err error) {
-	// The repository's provider, first, because it decides more than the job's
-	// provider axis now: a workflow that names no job profile runs on the
-	// default profile of its repository's provider (D2310, R8). That is the
+	// A workflow that names no job profile runs on the default profile, the
 	// rule the runner's candidate logic answers with the same function
 	// (internal/runner's ProjectJobDefaultProfile), so the two cannot resolve
 	// one repository's workflow onto two profiles. A resolution of no profile
-	// — the policy defines no profile for this provider — is the choice of the
-	// per-repository job, which is what a project that has published none for
-	// its provider keeps giving, down to the request body (contract.md).
+	// — the policy defines no default — is the choice of the per-repository
+	// job (contract.md).
 	profile = w.JobProfile
 	if profile == "" {
-		profile = runner.ProjectJobDefaultProfile(p, provider)
+		profile = runner.ProjectJobDefaultProfile(p)
 	}
 	if profile == "" {
 		return "", "", noProfileJobRefusal(repo, workflow)
 	}
-	pr, err := p.ProfileFor(profile)
-	if err != nil {
+	if _, err := p.ProfileFor(profile); err != nil {
 		// A profile the policy does not define is refused here, at the job
 		// decision, with the same words a workflow no profile names gets: an
 		// explicit selection the policy does not define would otherwise halt
@@ -431,24 +423,11 @@ func resolveProfileJob(lc *localcfg.Config, p *projectpolicy.Policy, workflow st
 		// checkJobProfile, task 3.1), past the claim and the budget token.
 		return "", "", noProfileJobRefusal(repo, workflow)
 	}
-	// A project job serves exactly its profile's provider: the provider is an
-	// axis of the job's name, and the runner binds the run's slug — computed
-	// with the repository's own provider — against the job it runs on. A
-	// repository on another provider stays on its per-repository job, decided
-	// here before any claim is taken or budget token minted.
-	//
-	// And a profile of a provider no shared job serves is no job at all, so a
-	// repository that selects one — its provider agrees with the profile's, and
-	// the runner is content because the policy defines the profile — stays on
-	// its per-repository job too. internal/infra's ProjectJobs skips such a
-	// profile (a Bitbucket credential cannot be scoped to one project's
-	// repositories, the owner's ruling of 2026-10-15, so no shared job holds
-	// one), and sharedJobProvider is the one place both sides read that fact.
-	// Without it this launch computed the name of a job no installation has,
-	// spent the claim and the budget token, and had Cloud Run answer 404 — the
-	// backend's missing job — for a repository that is supposed to keep the job
-	// it has always had (design §4.5, D5 as amended; docs/project-layer.md).
-	if provider != pr.Provider || !sharedJobProvider(pr.Provider) {
+	// A profile serves every forge, but a repository on a forge no shared job
+	// serves keeps its per-repository job (sharedJobProvider, the one place
+	// the deployer and the launcher read that fact), decided here before any
+	// claim is taken or budget token minted.
+	if !sharedJobProvider(provider) {
 		return "", "", noProfileJobRefusal(repo, workflow)
 	}
 	// The repository must be admitted to the profile, not only to the

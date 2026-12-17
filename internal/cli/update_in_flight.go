@@ -433,6 +433,10 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: "policy: a cascade project's runs pick up the new policy at their next model call"})
 	}
+	if e.profileProviderGoes(ctx, db) {
+		steps = append(steps, inFlightStep{
+			line: "profiles: a run that starts on an image of an earlier release is refused until the rebuild"})
+	}
 	if e.credentialsWindowOpens(ctx, db) {
 		steps = append(steps, inFlightStep{
 			line: "credentials service: a call between the node's raise and its move is refused"})
@@ -629,6 +633,23 @@ func (e *initEngine) policyReadsLive(ctx context.Context, db *rtdb.Client) bool 
 		return false
 	}
 	return p.Routing.Claude.Via == projectpolicy.RouteCascade
+}
+
+// profileProviderGoes is whether this update takes a profile's provider, or a
+// per-forge default profile, out of the published node (job-model P4): a run of
+// the release behind that bootstraps after it matches no profile to its
+// repository's forge, and is refused at admission until its job's image is
+// rebuilt. A run past bootstrap is not reached.
+func (e *initEngine) profileProviderGoes(ctx context.Context, db *rtdb.Client) bool {
+	if len(e.forgeDefaultsGone) > 0 {
+		return true
+	}
+	_, found, raw, err := readPolicyNode(ctx, db, e.lc)
+	if err != nil || !found {
+		return false
+	}
+	_, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
+	return err == nil && slices.Contains(removed, "provider")
 }
 
 // credentialsWindowOpens is whether this update opens the window the credentials

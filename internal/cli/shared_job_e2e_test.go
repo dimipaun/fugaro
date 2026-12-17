@@ -227,7 +227,7 @@ func sharedJobE2EUp(t *testing.T, provider, repo, policy string) *sharedJobE2E {
 	if err != nil {
 		t.Fatalf("the deployer refused the fixture's installation: %v", err)
 	}
-	profile := projectpolicy.DefaultProfileNameFor(provider, provider == gitprov.KindGitHub)
+	profile := projectpolicy.DefaultProfileName
 	job, ok := jobs[gcp.ProfileJobName(profile, config.DefaultCatalogEntry)]
 	if !ok {
 		t.Fatalf("the installation deploys no profile job for %s (it deploys %v): a run has no job to be in",

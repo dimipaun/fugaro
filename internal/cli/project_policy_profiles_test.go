@@ -5,7 +5,6 @@ package cli
 import (
 	"encoding/json"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -55,9 +54,9 @@ func TestPublishWritesTheProfilesAndShowPrintsThemWithTheirJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"profile standard: provider github, cpu 2, memory 4Gi",
-		"profile standard jobs: one job per (profile, provider, account): (standard, github, <account>)",
-		"profile wide: provider github, cpu 4, memory 8Gi",
+		"profile standard: cpu 2, memory 4Gi",
+		"profile standard jobs: one job per (profile, catalog entry): (standard, <entry>)",
+		"profile wide: cpu 4, memory 8Gi",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("policy show does not print %q:\n%s", want, out)
@@ -68,7 +67,7 @@ func TestPublishWritesTheProfilesAndShowPrintsThemWithTheirJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "profile standard:") || !strings.Contains(out, "(standard, github, <account>)") {
+	if !strings.Contains(out, "profile standard:") || !strings.Contains(out, "(standard, <entry>)") {
 		t.Errorf("project show does not print the profiles and their jobs:\n%s", out)
 	}
 }
@@ -163,24 +162,6 @@ func TestPublishRefusesAnUndefinedProfile(t *testing.T) {
 	}
 }
 
-// TestPublishRefusesAProfileWithoutAProvider: finding 4, at the publisher. A
-// profile's provider decides which repositories its job serves and is part of
-// the job's identity (task 3.2), so it is required — and the refusal comes
-// from the policy's own rule, because the node is what the runner reads.
-func TestPublishRefusesAProfileWithoutAProvider(t *testing.T) {
-	f := newProjectFixture(t, "profiles:\n  standard: { cpu: 2, memory: 4Gi, timeout_class: 6h }\n")
-	out, _, err := execute(t, "project", "policy", "publish")
-	if err == nil {
-		t.Fatalf("publishing a profile with no provider succeeded:\n%s", out)
-	}
-	if !strings.Contains(err.Error(), "provider") {
-		t.Errorf("the refusal does not say a provider is required: %v", err)
-	}
-	if f.db.Value(projectpolicy.PathShared()) != nil {
-		t.Error("a refused publish wrote the node")
-	}
-}
-
 // TestPublishRefusesAnInvalidResourceForm: step 4, at the publisher. Cloud Run
 // cannot deploy a job the API would refuse, so the profile that names it is
 // refused where the operator reads the line, not at the deploy.
@@ -195,33 +176,17 @@ func TestPublishRefusesAnInvalidResourceForm(t *testing.T) {
 	}
 }
 
-// A policy the writer builds always carries a provider on every profile, the
-// release behind refuses the whole node otherwise. update's policy stage and
-// publish both build through buildProjectPolicy.
-func TestBuildProjectPolicyRefusesAProfileWithoutAProvider(t *testing.T) {
-	lc := &localcfg.Config{
-		Name:   "acme",
-		Budget: &localcfg.Budget{Mode: "observe"},
-		Profiles: map[string]config.JobProfile{
-			projectpolicy.DefaultProfileName: {Provider: "github", CPU: 2, Memory: "4Gi"},
-			"bare":                           {CPU: 2, Memory: "4Gi"},
-		},
-	}
-	if _, _, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, nil, false, nil); err == nil || !strings.Contains(err.Error(), "profiles.bare") {
-		t.Fatalf("a profile with no provider was built into a policy (err=%v)", err)
-	}
-}
-
 // TestEveryWrittenNodeDecodesUnderTheMergeBaseReader: the node this release
-// writes holds a provider from config.Providers on every profile, which is the
-// rule the 0.41.x reader applies to the whole node.
+// writes carries no provider on any profile (job-model P4). A 0.42.x reader
+// refuses admission on it, the window the owner accepted (F31); what it must
+// still do is decode the node, which an absent member lets it.
 func TestEveryWrittenNodeDecodesUnderTheMergeBaseReader(t *testing.T) {
 	lc := &localcfg.Config{
 		Name:   "acme",
 		Budget: &localcfg.Budget{Mode: "observe"},
 		Profiles: map[string]config.JobProfile{
-			projectpolicy.DefaultProfileName: {Provider: "github", CPU: 2, Memory: "4Gi"},
-			"standard-bitbucket":             {Provider: "bitbucket", CPU: 2, Memory: "4Gi"},
+			projectpolicy.DefaultProfileName: {CPU: 2, Memory: "4Gi"},
+			"standard-bitbucket":             {CPU: 2, Memory: "4Gi"},
 		},
 	}
 	pol, _, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, nil, false, nil)
@@ -233,9 +198,7 @@ func TestEveryWrittenNodeDecodesUnderTheMergeBaseReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	var doc struct {
-		Profiles map[string]struct {
-			Provider string `json:"provider"`
-		} `json:"profiles"`
+		Profiles map[string]map[string]json.RawMessage `json:"profiles"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
@@ -244,8 +207,8 @@ func TestEveryWrittenNodeDecodesUnderTheMergeBaseReader(t *testing.T) {
 		t.Fatalf("written profiles: %s", raw)
 	}
 	for name, pr := range doc.Profiles {
-		if !slices.Contains(config.Providers, pr.Provider) {
-			t.Errorf("profile %s is written with provider %q: the release behind refuses the node", name, pr.Provider)
+		if _, ok := pr["provider"]; ok {
+			t.Errorf("profile %s is written with a provider: %s", name, raw)
 		}
 	}
 }

@@ -1091,14 +1091,6 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 			return nil, nil, false, userErr("this project's config sets profiles: and does not define %q, the profile every workflow that names none runs on: a repository selecting it would have every run refused; define it in %s, or remove the profiles: block (a policy with no profiles block sets no profile at all)",
 				projectpolicy.DefaultProfileName, lc.Name)
 		}
-		// Readers accept a profile with no provider, but the release behind
-		// refuses the whole node over one, so every profile is still written
-		// with it (P3; the requirement leaves with P4).
-		for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-			if lc.Profiles[name].Provider == "" {
-				return nil, nil, false, userErr("profiles.%s: name a provider (%s): the release behind needs one", name, strings.Join(config.Providers, ", "))
-			}
-		}
 	}
 	silent := lc.Routing == nil || lc.Routing.Claude == nil
 	switch {
@@ -3538,24 +3530,22 @@ func profileLines(p *projectpolicy.Policy) map[string]string {
 	for _, name := range p.ProfileNames() {
 		pr := p.Profiles[name]
 		out["profile "+name] = profileText(pr)
-		out["profile "+name+" jobs"] = profileJobsText(name, pr)
+		out["profile "+name+" jobs"] = profileJobsText(name)
 	}
 	return out
 }
 
 // profileText is a profile as one line: what the job is deployed as.
 func profileText(pr projectpolicy.Profile) string {
-	return fmt.Sprintf("provider %s, cpu %d, memory %s", pr.Provider, pr.CPU, pr.Memory)
+	return fmt.Sprintf("cpu %d, memory %s", pr.CPU, pr.Memory)
 }
 
-// profileJobsText is the jobs a profile maps to. Design §4.1 deploys one job
-// and one job service account per (profile, provider, account): the provider
-// is the profile's, and the account is the Claude credential the run uses, so
-// a profile is as many jobs as the project has accounts. The Cloud Run job
-// name itself is Task 3.2's (gcp's own naming), and this prints the key it is
-// built from rather than a spelling this command would have to guess.
-func profileJobsText(name string, pr projectpolicy.Profile) string {
-	return fmt.Sprintf("one job per (profile, provider, account): (%s, %s, <account>)", name, pr.Provider)
+// profileJobsText is the jobs a profile maps to: one per (profile, catalog
+// entry), each serving every forge (gcp.ProfileJobName). This prints the key
+// the name is built from rather than a spelling this command would have to
+// guess.
+func profileJobsText(name string) string {
+	return fmt.Sprintf("one job per (profile, catalog entry): (%s, <entry>)", name)
 }
 
 // diffLines prints what a write changes, one line per key: the keys the write
@@ -4312,7 +4302,7 @@ func printPolicy(out io.Writer, p *projectpolicy.Policy) {
 	for _, name := range p.ProfileNames() {
 		pr := p.Profiles[name]
 		fmt.Fprintf(out, "  profile %s: %s\n", name, profileText(pr))
-		fmt.Fprintf(out, "  profile %s jobs: %s\n", name, profileJobsText(name, pr))
+		fmt.Fprintf(out, "  profile %s jobs: %s\n", name, profileJobsText(name))
 	}
 	// One line per account, then its repositories: what decides which
 	// repositories a run of an account's job may hold that account's token

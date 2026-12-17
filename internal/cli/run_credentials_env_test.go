@@ -291,7 +291,7 @@ func TestCredentialsServiceLaunchEnv(t *testing.T) {
 		return &localcfg.Config{
 			CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL},
 			Repos:              repos,
-			Profiles:           map[string]config.JobProfile{"standard": {Provider: "github"}},
+			Profiles:           map[string]config.JobProfile{"standard": {}},
 		}
 	}
 	appOn := map[string]localcfg.Repo{"acme/app": {Provider: "github"}}

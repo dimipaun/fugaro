@@ -1039,9 +1039,6 @@
         "job_profiles.*.memory": {
           "default": "unset = the workflow's own"
         },
-        "job_profiles.*.provider": {
-          "default": "unset = none"
-        },
         "kill.global.on": {
           "default": "unset = false: no run is stopped"
         },

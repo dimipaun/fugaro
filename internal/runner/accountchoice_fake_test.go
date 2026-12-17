@@ -69,9 +69,7 @@ func autoPolicyNode() *projectpolicy.Policy {
 			"team-b": {AllowDataTo: []string{"github/acme/app"}},
 		},
 		Profiles: map[string]projectpolicy.Profile{
-			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
-				Provider: "github",
-			}},
+			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{}},
 		},
 	}
 }

@@ -70,12 +70,11 @@ func TestUpdateDeploysTheDefaultProfilesJobInTheSameUpdate(t *testing.T) {
 		t.Fatalf("the same update deployed no %s job, so a GitHub run naming no profile has no shared job to land on: %v\n%s",
 			want, slices.Sorted(maps.Keys(jobs)), out)
 	}
-	if lc := updatedConfig(t); lc.Profiles[projectpolicy.DefaultProfileName].Provider != "github" {
-		t.Errorf("the local config carries %+v under %s, want the profile the job above was deployed from",
-			lc.Profiles[projectpolicy.DefaultProfileName], projectpolicy.DefaultProfileName)
+	if _, ok := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; !ok {
+		t.Errorf("the local config carries no %s, want the profile the job above was deployed from", projectpolicy.DefaultProfileName)
 	}
 	// The node's profile is the config's in the shape a run reads out of the
-	// policy (provider, cpu, memory), so a node that names the profile and
+	// policy (cpu, memory), so a node that names the profile and
 	// states something else is a node whose job the run would not be launched
 	// onto — the name alone says the profile exists, not what it is. The retired
 	// keys (timeout_class and the admissions) leave the node in the same update
@@ -86,50 +85,36 @@ func TestUpdateDeploysTheDefaultProfilesJobInTheSameUpdate(t *testing.T) {
 	if !ok {
 		t.Errorf("the policy this update published defines no %s profile, so the job it deployed and the node a run reads disagree:\n%s",
 			projectpolicy.DefaultProfileName, out)
-	} else if written := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; node.Provider != written.Provider ||
-		node.CPU != written.CPU || node.Memory != written.Memory {
+	} else if written := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; node.CPU != written.CPU || node.Memory != written.Memory {
 		t.Errorf("the node's profiles.%s is\n%+v\nwant the profile this same run wrote to the local config, in the shape a run reads:\n%+v\n%s",
 			projectpolicy.DefaultProfileName, node.JobProfile, written, out)
 	}
 }
 
-// TestUpdateCreatesTheDefaultProfilePerProvider: a project that mixes providers
-// gets one default profile per provider, named for it — `standard` for the first
-// and `standard-<provider>` for another (D2310, R8) — with the resources every
-// profile must state, no image field (R1. config.JobProfile has none, the job's
-// image is the installation's) and the canonical list of the repositories that
-// provider's runs are held to, and the run says what it created.
-func TestUpdateCreatesTheDefaultProfilePerProvider(t *testing.T) {
+// TestUpdateCreatesOneDefaultProfileForEveryForge: a project that mixes
+// forges gets one default profile, `standard`, which serves them all
+// (job-model P4), and no `standard-<provider>` beside it; the run says what it
+// created.
+func TestUpdateCreatesOneDefaultProfileForEveryForge(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 	lc := updatedConfig(t)
 
-	standard, ok := lc.Profiles[projectpolicy.DefaultProfileName]
-	if !ok {
+	if _, ok := lc.Profiles[projectpolicy.DefaultProfileName]; !ok {
 		t.Fatalf("no %s profile was written:\n%s", projectpolicy.DefaultProfileName, readFileString(t, installationConfigPath()))
 	}
-	if standard.Provider != "github" {
-		t.Errorf("profiles.%s.provider = %q, want github, the project's first provider (config.Providers order)",
-			projectpolicy.DefaultProfileName, standard.Provider)
+	if names := slices.Sorted(maps.Keys(lc.Profiles)); !slices.Equal(names, []string{projectpolicy.DefaultProfileName}) {
+		t.Errorf("the update wrote the profiles %v, want %s alone: a profile serves every forge", names, projectpolicy.DefaultProfileName)
 	}
-
-	_, ok = lc.Profiles[projectpolicy.DefaultProfileName+"-bitbucket"]
-	if !ok {
-		t.Fatalf("no %s-bitbucket profile was written for the project's Bitbucket repository: %v",
-			projectpolicy.DefaultProfileName, slices.Sorted(maps.Keys(lc.Profiles)))
-	}
-
-	for _, name := range []string{"standard", "standard-bitbucket"} {
-		if !strings.Contains(out, "wrote the default profile "+name+" ") {
-			t.Errorf("the update does not print the profile %q it wrote, and a write into the operator's own file says what it wrote:\n%s", name, out)
-		}
+	if !strings.Contains(out, "wrote the default profile standard ") {
+		t.Errorf("the update does not print the profile it wrote:\n%s", out)
 	}
 }
 
 // TestUpdateNeverRewritesAnEditedProfile: an existing profile is the operator's,
 // whatever it holds (R1). The fixture's standard profile is a smaller job than
-// the default and admits one repository; the run leaves it exactly as it was and
-// writes the provider that has no default yet beside it.
+// the default and admits one repository; the run leaves its shape as it was and
+// writes no per-forge default beside it (job-model P4).
 func TestUpdateNeverRewritesAnEditedProfile(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	r.appendConfig(t, "profiles:\n"+
@@ -146,8 +131,12 @@ func TestUpdateNeverRewritesAnEditedProfile(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
-	if _, ok := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName+"-bitbucket"]; !ok {
-		t.Errorf("the provider with no default was left without one, which is the write this run owed:\n%s", out)
+	lc := updatedConfig(t)
+	if pr := lc.Profiles[projectpolicy.DefaultProfileName]; pr.CPU != 2 || pr.Memory != "4Gi" {
+		t.Errorf("the operator's profile was rewritten to %+v:\n%s", pr, out)
+	}
+	if _, ok := lc.Profiles[projectpolicy.DefaultProfileName+"-bitbucket"]; ok {
+		t.Errorf("the update wrote a per-forge default beside standard, which serves every forge:\n%s", out)
 	}
 }
 
@@ -200,13 +189,12 @@ func TestUpdatePreviousVersionConverges(t *testing.T) {
 		t.Fatalf("the published node is version %d after one update, want this binary's %d", got, projectpolicy.Version)
 	}
 	lc := updatedConfig(t)
-	for _, name := range []string{projectpolicy.DefaultProfileName, projectpolicy.DefaultProfileName + "-bitbucket"} {
-		if _, ok := lc.Profiles[name]; !ok {
-			t.Errorf("the migrated installation carries no profiles.%s: %v", name, slices.Sorted(maps.Keys(lc.Profiles)))
-		}
-		if _, ok := convergeNode(t, r).Profiles[name]; !ok {
-			t.Errorf("the migration left profiles.%s out of the node the same update published:\n%s", name, out)
-		}
+	name := projectpolicy.DefaultProfileName
+	if got := slices.Sorted(maps.Keys(lc.Profiles)); !slices.Equal(got, []string{name}) {
+		t.Errorf("the migrated installation carries profiles %v, want only %s: it serves every forge", got, name)
+	}
+	if _, ok := convergeNode(t, r).Profiles[name]; !ok {
+		t.Errorf("the migration left profiles.%s out of the node the same update published:\n%s", name, out)
 	}
 }
 
@@ -266,7 +254,7 @@ func TestUpdateKeepsTheDefaultProfilesJobWhenTheConfigCannotComposeIt(t *testing
 		t.Errorf("the job the installation holds is\n%v\nwant it unchanged from\n%v\nthe job the record holds is the job the state holds, and a document that rewrites it is a plan that replaces it\n%s",
 			kept, deployed, s)
 	}
-	if pr, ok := localConfigOf(t, r).Profiles[projectpolicy.DefaultProfileName]; !ok || pr.Provider != "github" {
+	if pr, ok := localConfigOf(t, r).Profiles[projectpolicy.DefaultProfileName]; !ok {
 		t.Errorf("the update dropped profiles.%s from the local config: %+v. The profile is the operator's file's, and the job it deployed is kept, so the file keeps both",
 			projectpolicy.DefaultProfileName, pr)
 	}

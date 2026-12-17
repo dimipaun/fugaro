@@ -1097,73 +1097,38 @@ func refusedBeforeTheAgent(t *testing.T, b *bk, rec *runstore.Record, err error,
 	}
 }
 
-// TestProjectJobDefaultProfileIsTheProvidersOwn is D2310 and R8's rule as this
-// package answers it: the profile a workflow that names no job profile runs on
-// is the default profile of its *repository's own* provider — `standard` for
-// the project's first provider, and `standard-<provider>` for another — and
-// every job name a launcher computes from that answer is a name this package's
-// candidate set places, on the same (profile, provider, account) triple.
+// TestDefaultProfileServesEveryForge: a workflow that names no job profile
+// runs on standard whatever its repository's forge (job-model P4), and the job
+// name a launcher computes from that answer is one this package's candidate
+// set places. A node that still writes a provider, or a standard-<provider>
+// profile, changes nothing: the key is ignored and standard answers.
 //
 // It is the runner's half of the agreement C1 requires (contract.md: the
-// launcher and the runner's candidate logic "must agree name for name"), and
-// its other half is internal/cli's TestUnnamedWorkflowResolvesTheProfileOfItsProvider
-// and TestRunnerCandidatesMatchTheLauncher, which drive the launcher itself.
-// The rule lives here rather than in internal/cli because this package is
-// where a job name is computed from the published policy at run time: the
-// launcher reads it (internal/cli's launchProjectJobFor) and a second copy of
-// it on either side is one that can drift.
-//
-// The account loop is not decoration. The account segment of the job's name is
-// the axis config.ProjectJobAccounts derives for the profile, and a launcher
-// that derived it for itself — or read it off the profile's secrets, as the
-// runner once did — would compute the name of a job the deployer never built:
-// a 404 from Cloud Run after the claim and the budget token were spent. Every
-// account of the profile's axis is therefore placed here, not one of them.
-func TestProjectJobDefaultProfileIsTheProvidersOwn(t *testing.T) {
-	const (
-		bitbucketAndGitHub = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
-			`"profiles":{"standard":{"provider":"github",` + profileShape + `},` +
-			`"standard-bitbucket":{"provider":"bitbucket",` + profileShape + `}}}`
-		bitbucketFirst = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
-			`"profiles":{"standard":{"provider":"bitbucket",` + profileShape + `},` +
-			`"standard-github":{"provider":"github",` + profileShape + `}}}`
-	)
+// launcher and the runner's candidate logic "must agree name for name").
+func TestDefaultProfileServesEveryForge(t *testing.T) {
+	const legacy = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
+		`"profiles":{"standard":{"provider":"github",` + profileShape + `},` +
+		`"standard-bitbucket":{"provider":"bitbucket",` + profileShape + `}}}`
 	for _, tc := range []struct {
-		name     string
-		policy   string
-		provider string
-		want     string
+		name   string
+		policy string
 	}{
-		{"the project's default serves the repository's provider", projectPolicyFor(`["github/acme/*"]`, ""), "github", projectpolicy.DefaultProfileName},
-		{"another provider resolves to standard-<provider>", bitbucketAndGitHub, "bitbucket", projectpolicy.DefaultProfileName + "-bitbucket"},
-		{"the first provider's repository keeps the project's default", bitbucketFirst, "bitbucket", projectpolicy.DefaultProfileName},
-		{"the second provider's resolves to its own", bitbucketFirst, "github", projectpolicy.DefaultProfileName + "-github"},
-		{"a provider the policy serves no default for", projectPolicyFor(`["github/acme/*"]`, ""), "bitbucket", ""},
-		{"a name that lies about its provider", `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
-			`"profiles":{"standard":{"provider":"github",` + profileShape + `},` +
-			`"standard-bitbucket":{"provider":"github",` + profileShape + `}}}`, "bitbucket", ""},
+		{"a profile that names no provider", `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],"profiles":{"standard":{` + profileShape + `}}}`},
+		{"a node a release behind wrote", legacy},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, found, err := projectpolicy.Decode([]byte(tc.policy))
 			if err != nil || !found || p == nil {
 				t.Fatalf("the fixture's policy node does not decode: %v", err)
 			}
-			got := runner.ProjectJobDefaultProfile(p, tc.provider)
-			if got != tc.want {
-				t.Fatalf("the default profile of a repository on %s is %q, want %q", tc.provider, got, tc.want)
+			got := runner.ProjectJobDefaultProfile(p)
+			if got != projectpolicy.DefaultProfileName {
+				t.Fatalf("the default profile is %q, want %s", got, projectpolicy.DefaultProfileName)
 			}
-			if got == "" {
-				// The choice of no profile: the launch keeps the per-repository
-				// job, which is the same answer every launch of a project with
-				// no profile for the provider has always had.
-				return
-			}
-			pr, err := p.ProfileFor(got)
-			if err != nil {
-				t.Fatalf("the resolved profile is not one the policy defines: %v", err)
-			}
-			if pr.Provider != tc.provider {
-				t.Fatalf("the resolved profile %q serves %s, and the repository is on %s: a launch on it would run the repository's work on another provider's job", got, pr.Provider, tc.provider)
+			for _, c := range []string{"github/acme/app", "bitbucket/acme/app"} {
+				if ok, err := p.Admits(got, c); err != nil || !ok {
+					t.Errorf("%s does not admit %s (%v): a profile serves every forge", got, c, err)
+				}
 			}
 			name := gcp.ProfileJobName(got, config.DefaultCatalogEntry)
 			if profile, entry, ok := runner.ProfileJobOfPolicy(p, name); !ok || profile != got || entry != config.DefaultCatalogEntry {
@@ -1171,11 +1136,15 @@ func TestProjectJobDefaultProfileIsTheProvidersOwn(t *testing.T) {
 			}
 		})
 	}
-	if got := runner.ProjectJobDefaultProfile(nil, "github"); got != "" {
-		t.Fatalf("a project that published no policy resolves the default profile %q: a project with no profile has no job to run one on", got)
+	if got := runner.ProjectJobDefaultProfile(nil); got != "" {
+		t.Fatalf("a project that published no policy resolves the default profile %q", got)
 	}
-	if got := runner.ProjectJobDefaultProfile(nil, ""); got != "" {
-		t.Fatalf("a provider no repository is on resolves the default profile %q", got)
+	none, _, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/*"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := runner.ProjectJobDefaultProfile(none); got != "" {
+		t.Fatalf("a policy with no profiles resolves the default profile %q", got)
 	}
 }
 
@@ -1196,27 +1165,5 @@ func discardedAndRecloned(t *testing.T, b *bk, rec *runstore.Record, err error, 
 		if !strings.Contains(logs, w) {
 			t.Errorf("the discard's log line does not say %q:\n%s", w, logs)
 		}
-	}
-}
-
-// TestDefaultProfileStaysForgeAware pins P3's narrow scope: the default is still
-// the profile that serves the repository's forge, and a profile with no
-// provider serves none, so P4 changes this deliberately.
-func TestDefaultProfileStaysForgeAware(t *testing.T) {
-	p, found, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
-		`"profiles":{"standard":{"provider":"github",` + profileShape + `},` +
-		`"standard-bitbucket":{"provider":"bitbucket",` + profileShape + `}}}`))
-	if err != nil || !found {
-		t.Fatalf("fixture: %v", err)
-	}
-	if got := runner.ProjectJobDefaultProfile(p, "bitbucket"); got != "standard-bitbucket" {
-		t.Errorf("a bitbucket repository resolves %q, want standard-bitbucket", got)
-	}
-	bare, found, err := projectpolicy.Decode([]byte(`{"version":9,"allow_repos":["github/acme/*"],"profiles":{"standard":{` + profileShape + `}}}`))
-	if err != nil || !found {
-		t.Fatalf("fixture: %v", err)
-	}
-	if got := runner.ProjectJobDefaultProfile(bare, "github"); got != "" {
-		t.Errorf("a profile with no provider resolved as the default (%q): it serves no forge", got)
 	}
 }

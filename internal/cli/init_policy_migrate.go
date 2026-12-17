@@ -2247,23 +2247,17 @@ func (s *policyMigrateStage) Verify(ctx context.Context) error {
 	return nil
 }
 
-// defaultProfile is one default profile `fugaro update` writes: the provider it
-// serves, the name it is written under, and the canonical repositories of that
-// provider this project enrols.
+// defaultProfile is the default profile `fugaro update` writes: the name it is
+// written under and the canonical repositories this project enrols.
 type defaultProfile struct {
-	Provider string
-	Name     string
-	Repos    []string
+	Name  string
+	Repos []string
 }
 
-// jobProfile is the profile as it is written: the provider and the resources
-// every profile must state.
+// jobProfile is the profile as it is written: the resources every profile
+// must state.
 func (d defaultProfile) jobProfile() config.JobProfile {
-	return config.JobProfile{
-		Provider: d.Provider,
-		CPU:      config.DefaultCPU,
-		Memory:   config.DefaultMemory,
-	}
+	return config.JobProfile{CPU: config.DefaultCPU, Memory: config.DefaultMemory}
 }
 
 // usedProviders is the providers this project's repositories use, in
@@ -2301,89 +2295,23 @@ func usedProviders(lc *localcfg.Config) ([]string, map[string][]string) {
 	return order, repos
 }
 
-// servedProviders is the providers the config's profiles block serves, in
-// config.Providers order: every provider some profile in the block pins. It is
-// the second half of the providers a default profile is written for (below).
-func servedProviders(lc *localcfg.Config) []string {
-	served := map[string]bool{}
-	for _, pr := range lc.Profiles {
-		if pr.Provider != "" {
-			served[pr.Provider] = true
-		}
-	}
-	var order []string
-	for _, p := range config.Providers {
-		if served[p] {
-			order = append(order, p)
-		}
-	}
-	return order
-}
-
-// defaultProfileProviders is the providers this step writes a default profile
-// for, in config.Providers order: the ones the project's repositories use (R1)
-// and the ones the block already serves.
-//
-// The second half keeps a provider the block serves with its default (the
-// publisher no longer requires one). Its default is written with
-// no allow_repos at all: a provider with no repository of its own in this
-// project falls back to the project's own list, which is the only list that
-// could admit anything.
-func defaultProfileProviders(used, served []string) []string {
-	write := map[string]bool{}
-	for _, p := range used {
-		write[p] = true
-	}
-	for _, p := range served {
-		write[p] = true
-	}
-	var order []string
-	for _, p := range config.Providers {
-		if write[p] {
-			order = append(order, p)
-		}
-	}
-	return order
-}
-
-// firstDefaultProvider is the provider whose default profile carries the name
-// DefaultProfileName: the first of providers, unless the config already writes
-// a profile under that name, which is the provider that profile serves.
-//
-// R8 keeps `standard` where it is — "standard stays the first provider's
-// profile" — so a config whose standard profile is Bitbucket's gets its GitHub
-// default written beside it as standard-github and never on top of it, and an
-// operator's own standard profile is never the name a fresh default lands on.
-// A standard profile that names no provider states nothing this can read: the
-// publisher's refusal of a profile with no provider is the one to read, and the
-// name it holds is left alone (writtenDefaultProfiles only ever adds names the block
-// does not define).
-func firstDefaultProvider(lc *localcfg.Config, providers []string) string {
-	if pr, ok := lc.Profiles[projectpolicy.DefaultProfileName]; ok && pr.Provider != "" {
-		return pr.Provider
-	}
-	if len(providers) == 0 {
-		return ""
-	}
-	return providers[0]
-}
-
-// writtenDefaultProfiles is the default profile of every provider given that
-// the block does not define yet, in that order (R8, D2310): DefaultProfileName
-// for the project's first provider and DefaultProfileName-<provider> for
-// another. A name the config already defines is never returned, whatever it
-// holds (R1): an existing profile is the operator's.
+// writtenDefaultProfiles is the default profile the block does not define yet:
+// DefaultProfileName, which serves every forge, when the project enrols a
+// repository and the config has no profile of that name. A name the config
+// already defines is never returned, whatever it holds (R1): an existing
+// profile is the operator's.
 func writtenDefaultProfiles(lc *localcfg.Config, providers []string, repos map[string][]string) []defaultProfile {
-	first := firstDefaultProvider(lc, providers)
-	var out []defaultProfile
-	for _, p := range providers {
-		name := projectpolicy.DefaultProfileNameFor(p, p == first)
-		if _, ok := lc.Profiles[name]; ok {
-			continue
-		}
-		out = append(out, defaultProfile{Provider: p, Name: name, Repos: repos[p]})
+	if len(providers) == 0 {
+		return nil
 	}
-	return out
+	if _, ok := lc.Profiles[projectpolicy.DefaultProfileName]; ok {
+		return nil
+	}
+	var all []string
+	for _, p := range providers {
+		all = append(all, repos[p]...)
+	}
+	return []defaultProfile{{Name: projectpolicy.DefaultProfileName, Repos: all}}
 }
 
 // defaultProfileNames spells the profiles of a write as a person reads them in
@@ -2402,9 +2330,8 @@ func profileNames(defaults []defaultProfile) []string {
 	return names
 }
 
-// createDefaultProfiles writes the default profile of every provider this
-// project's repositories use and whose default profile the config does not
-// define yet, so that the installation stage — the one that turns profiles into
+// createDefaultProfiles writes the default profile when this project enrols a
+// repository and the config does not define it yet, so that the installation stage — the one that turns profiles into
 // project jobs — deploys its job in this same `fugaro update` (S5, R1, D2310).
 //
 // It is the update door's and the enrolment's (which applies the installation
@@ -2425,8 +2352,9 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	if e.lc == nil || !o.runsUpdatePreamble() || o.planOnly {
 		return
 	}
+	dropped := e.removeUnnamedForgeDefaults(ctx)
 	providers, repos := usedProviders(e.lc)
-	created := writtenDefaultProfiles(e.lc, defaultProfileProviders(providers, servedProviders(e.lc)), repos)
+	created := writtenDefaultProfiles(e.lc, providers, repos)
 	hadBlock := e.lc.Profiles != nil
 	if len(created) > 0 {
 		if !hadBlock {
@@ -2455,7 +2383,7 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	// token the bundle lacks is the credentials copy, later in the stage loop
 	// (D4150).
 	e.jobModelSwitch(ctx)
-	if len(created) == 0 {
+	if len(created) == 0 && len(dropped) == 0 {
 		return
 	}
 	// The written config is held to the deployer's own reading before it is
@@ -2475,6 +2403,18 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 		if !hadBlock {
 			e.lc.Profiles = nil
 		}
+		for name, pr := range dropped {
+			if e.lc.Profiles == nil {
+				e.lc.Profiles = map[string]config.JobProfile{}
+			}
+			e.lc.Profiles[name] = pr
+		}
+		// The node keeps what the local config kept, so the two agree.
+		e.forgeDefaultsGone = nil
+		if len(created) == 0 {
+			r.warn("kept " + strings.Join(slices.Sorted(maps.Keys(dropped)), ", ") + ": this config cannot compose its jobs")
+			return
+		}
 		r.withheld(
 			withheldLine("no default profile written: this config cannot compose ",
 				profileNames(created),
@@ -2488,9 +2428,13 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	// written (the rebuild init_members.go's defaultMembers does for the
 	// members it discovered).
 	e.spec = spec
+	if len(dropped) > 0 {
+		fmt.Fprintf(r.w, "%sremoved %s from the local config: no workflow names it, and standard serves every forge\n",
+			o.programPrefix(), strings.Join(slices.Sorted(maps.Keys(dropped)), ", "))
+	}
 	for _, d := range created {
-		fmt.Fprintf(r.w, "%swrote the default profile %s (%s) to the local config: it is the job a %s workflow that names no profile runs on, and it admits %s\n",
-			o.programPrefix(), d.Name, d.Provider, d.Provider, strings.Join(d.Repos, ", "))
+		fmt.Fprintf(r.w, "%swrote the default profile %s to the local config: a workflow that names no profile runs on it; it admits %s\n",
+			o.programPrefix(), d.Name, strings.Join(d.Repos, ", "))
 	}
 }
 
@@ -2895,8 +2839,8 @@ func (e *initEngine) defaultCatalogEntryRefusal(ctx context.Context, cat *config
 // profile of it admits, in the order the config names them: the repositories
 // whose runs are per-repository ones.
 //
-// A repository is admitted when the project admits it on a profile of its
-// provider — projectpolicy.Admits' answer, which is the gate a run of a shared
+// A repository is admitted when the project admits it on a profile —
+// projectpolicy.Admits' answer, which is the gate a run of a shared
 // job is held to (internal/runner's admissionCheck, and internal/credsvc's
 // pairShared on the serving side), read here on the config this run is about to
 // publish rather than on the node: the profile's own allow_repos when it names
@@ -2906,7 +2850,7 @@ func unadmittedRepos(lc *localcfg.Config, node *projectpolicy.Policy) []string {
 	var out []string
 	for _, name := range config.Providers {
 		for _, canonical := range used[name] {
-			if !admittedByAProfile(lc, node, name, canonical) {
+			if !admittedByAProfile(lc, node, canonical) {
 				out = append(out, canonical)
 			}
 		}
@@ -2970,8 +2914,9 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 }
 
 // admittedByAProfile reports whether the project admits the repository on a
-// profile of this provider, which is what projectpolicy.Admits answers: the
-// project's own enrolment (a profile's own list is not read, D4190).
+// profile, which is what projectpolicy.Admits answers: the project's own
+// enrolment (a profile's own list is not read, D4190), on any profile, since a
+// profile serves every forge.
 //
 // The enrolment is the node's allow_repos, and reading it is not a formality: a
 // publish keeps the list the node holds and never re-seeds it from this config
@@ -2980,20 +2925,12 @@ func unreadRepos(lc *localcfg.Config, views []repoView) []string {
 // reports as allow-list-uncovered — and it keeps the per-repository job its own
 // root deploys whatever the profiles say.
 //
-// The node's list decides for every profile. A node that is not there at all
-// has no list to read, and this run's own publish is what seeds one from the
-// repositories this config lists (publishAllowRepos seeds a node that is
-// absent): those are the repositories the caller walked, so the enrolment half
-// admits them.
-func admittedByAProfile(lc *localcfg.Config, node *projectpolicy.Policy, provider, canonical string) bool {
+// A node that is not there at all has no list to read, and this run's own
+// publish is what seeds one from the repositories this config lists
+// (publishAllowRepos seeds a node that is absent).
+func admittedByAProfile(lc *localcfg.Config, node *projectpolicy.Policy, canonical string) bool {
 	if node != nil && !projectpolicy.AdmitRepo(node.AllowRepos, canonical) {
 		return false
 	}
-	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		pr := lc.Profiles[name]
-		if pr.Provider == provider {
-			return true
-		}
-	}
-	return false
+	return len(lc.Profiles) > 0
 }

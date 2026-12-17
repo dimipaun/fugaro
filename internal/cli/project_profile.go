@@ -18,9 +18,8 @@ import (
 )
 
 // `fugaro project profile`: the project's job profiles, which are the shapes
-// its Cloud Run jobs are deployed as — one job per (profile, provider, account),
-// with the profile's cpu, memory, timeout and secrets on it (design
-// project-centric §4.1). The block lives in the operator's own config, reaches
+// its Cloud Run jobs are deployed as — one job per (profile, catalog entry),
+// with the profile's cpu and memory on it (docs/job-model/spec.md item 1). The block lives in the operator's own config, reaches
 // a run through the published policy, and is deployed by `fugaro update`
 // (spec §5, row G6).
 //
@@ -59,8 +58,7 @@ func newProjectProfileLsCmd() *cobra.Command {
 		Use:   "ls [--json]",
 		Short: "List this project's job profiles, and the jobs each one maps to",
 		Long: "List the job profiles this project's own config defines.\n\n" +
-			"Each line is one profile: the provider and the Cloud Run shape its job is\n" +
-			"deployed as. The line after it says which jobs it maps to.\n\n" +
+			"Each line is one profile: the Cloud Run shape its job is deployed as. The line after it says which jobs it maps to.\n\n" +
 			"A config with no profiles: block defines none, and a policy built from it\n" +
 			"sets no profile at all — every workflow then runs on the job its own\n" +
 			"environment names.\n\n" +
@@ -96,26 +94,22 @@ func newProjectProfileShowCmd() *cobra.Command {
 }
 
 type projectProfileAddOptions struct {
-	provider string
-	cpu      int
-	memory   string
-	yes      bool
+	cpu    int
+	memory string
+	yes    bool
 }
 
 func newProjectProfileAddCmd() *cobra.Command {
 	var o projectProfileAddOptions
 	cmd := &cobra.Command{
-		Use:   "add NAME --provider P --cpu N --memory M",
+		Use:   "add NAME --cpu N --memory M",
 		Short: "Define a job profile: the shape a workflow's job is deployed as",
 		Long: "Define a job profile in this project's own config.\n\n" +
-			"The three values are the job's whole shape and all three are required: a\n" +
-			"profile missing one of them describes no job at all. The provider is one of\n" +
-			"the git providers Fugaro has a path for, because it is part of the job's\n" +
-			"identity, of the slug its runs are stored under and of the credential the job\n" +
-			"holds.\n\n" +
+			"The two values are the job's whole shape and both are required: a profile\n" +
+			"missing one of them describes no job at all. A profile serves every forge.\n\n" +
 			"The profile is checked against the same rules the publisher applies to the\n" +
 			"published policy, so what it writes is what `fugaro update` will deploy: the\n" +
-			"name, the provider and the Cloud Run shape of cpu and memory. A config that\n" +
+			"name and the Cloud Run shape of cpu and memory. A config that\n" +
 			"carries a profiles: block must define standard, which is the profile every\n" +
 			"workflow that names none runs on.\n\n" +
 			"The block reaches a run through the published policy, so the change is\n" +
@@ -126,7 +120,6 @@ func newProjectProfileAddCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return runProjectProfileAdd(cmd, args[0], &o) },
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.provider, "provider", "", "the git provider the profile's job serves (github, gitlab, bitbucket or fake)")
 	f.IntVar(&o.cpu, "cpu", 0, "the vCPUs the job's Cloud Run task gets")
 	f.StringVar(&o.memory, "memory", "", "the memory the job's task gets, for example 4Gi")
 	return cmd
@@ -137,7 +130,7 @@ func newProjectProfileSetCmd() *cobra.Command {
 		Use:   "set NAME KEY VALUE",
 		Short: "Change one key of one job profile",
 		Long: "Change one key of one job profile in this project's own config.\n\n" +
-			"KEY is one of the profile's own keys — provider, cpu, memory — and VALUE is\n" +
+			"KEY is one of the profile's own keys — cpu, memory — and VALUE is\n" +
 			"what it becomes.\n\n" +
 			"Every other key and every comment of the file is kept. The edited block is\n" +
 			"held to the rules the publisher applies to the published policy, so a profile\n" +
@@ -173,12 +166,11 @@ func newProjectProfileRmCmd() *cobra.Command {
 
 // projectProfileEntry is one profile of the read's document.
 type projectProfileEntry struct {
-	Name     string `json:"name"`
-	Provider string `json:"provider"`
-	CPU      int    `json:"cpu"`
-	Memory   string `json:"memory"`
+	Name   string `json:"name"`
+	CPU    int    `json:"cpu"`
+	Memory string `json:"memory"`
 	// Jobs is the jobs the profile maps to, in the words the text form prints:
-	// one per (profile, provider, account), the key Task 3.2 deploys by.
+	// one per (profile, catalog entry), the key the deployer names a job by.
 	Jobs string `json:"jobs"`
 }
 
@@ -193,11 +185,10 @@ type projectProfileDoc struct {
 // carrier, copied whole into the document.
 func projectProfileEntryOf(name string, pr projectpolicy.Profile) projectProfileEntry {
 	return projectProfileEntry{
-		Name:     name,
-		Provider: pr.Provider,
-		CPU:      pr.CPU,
-		Memory:   pr.Memory,
-		Jobs:     profileJobsText(name, pr),
+		Name:   name,
+		CPU:    pr.CPU,
+		Memory: pr.Memory,
+		Jobs:   profileJobsText(name),
 	}
 }
 
@@ -253,7 +244,7 @@ func writeProjectProfileLines(out io.Writer, path string, profiles map[string]pr
 
 func writeProjectProfileLine(out io.Writer, name string, pr projectpolicy.Profile) {
 	fmt.Fprintf(out, "  profile %s: %s\n", name, profileText(pr))
-	fmt.Fprintf(out, "  profile %s jobs: %s\n", name, profileJobsText(name, pr))
+	fmt.Fprintf(out, "  profile %s jobs: %s\n", name, profileJobsText(name))
 }
 
 // projectProfileWhere names the file a read read, for a sentence or a header: a
@@ -279,7 +270,7 @@ func projectProfileDefined(lc *localcfg.Config) string {
 
 func runProjectProfileAdd(cmd *cobra.Command, name string, o *projectProfileAddOptions) error {
 	if missing := projectProfileAddMissing(cmd, o); len(missing) > 0 {
-		return userErr("%s missing: a profile needs --provider, --cpu and --memory",
+		return userErr("%s missing: a profile needs --cpu and --memory",
 			strings.Join(missing, ", "))
 	}
 	sel, lc, err := settingsLocalFile("project profile add")
@@ -298,7 +289,6 @@ func runProjectProfileAdd(cmd *cobra.Command, name string, o *projectProfileAddO
 	}
 	next := old
 	for _, kv := range [][2]string{
-		{"provider", o.provider},
 		{"cpu", strconv.Itoa(o.cpu)},
 		{"memory", o.memory},
 	} {
@@ -309,9 +299,9 @@ func runProjectProfileAdd(cmd *cobra.Command, name string, o *projectProfileAddO
 	e := settingsEdit{
 		Old:  old,
 		New:  next,
-		What: fmt.Sprintf("define job profile %s in %s: provider %s, cpu %d, memory %s; every workflow that selects it runs on its job", name, sel.Path, o.provider, o.cpu, o.memory),
-		Command: fmt.Sprintf("fugaro project profile add %s --provider %s --cpu %d --memory %s",
-			name, o.provider, o.cpu, o.memory),
+		What: fmt.Sprintf("define job profile %s in %s: cpu %d, memory %s; every workflow that selects it runs on its job", name, sel.Path, o.cpu, o.memory),
+		Command: fmt.Sprintf("fugaro project profile add %s --cpu %d --memory %s",
+			name, o.cpu, o.memory),
 		Yes: o.yes,
 	}
 	if err := projectConfigEditLocal(cmd, lc, sel, e); err != nil {
@@ -329,7 +319,6 @@ func projectProfileAddMissing(cmd *cobra.Command, o *projectProfileAddOptions) [
 		name  string
 		given bool
 	}{
-		{"--provider", o.provider != ""},
 		{"--cpu", cmd.Flags().Changed("cpu") && o.cpu > 0},
 		{"--memory", o.memory != ""},
 	} {
@@ -346,7 +335,7 @@ func runProjectProfileSet(cmd *cobra.Command, name, key, value string) error {
 		return err
 	}
 	if _, ok := lc.Profiles[name]; !ok {
-		return userErr("%s defines no profile %q: it defines %s; `fugaro project profile add %s --provider ... --cpu ... --memory ...` defines one", projectProfileWhere(sel.Path), name, projectProfileDefined(lc), name)
+		return userErr("%s defines no profile %q: it defines %s; `fugaro project profile add %s --cpu ... --memory ...` defines one", projectProfileWhere(sel.Path), name, projectProfileDefined(lc), name)
 	}
 	key, err = projectProfileKey(key)
 	if err != nil {

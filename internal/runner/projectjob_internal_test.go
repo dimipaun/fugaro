@@ -80,13 +80,11 @@ func identitySlug(t *testing.T, provider, repo string) string {
 	return slug
 }
 
-// profileOf is one profile of a policy fixture: the provider it pins and the
-// Claude accounts it serves, which are the two axes the identity is computed
-// from (the account axis is the profile's claude_accounts field,
-// config.ProjectJobAccounts — a profile's secrets: can never carry a Claude
-// token, so it never names an account).
+// profileOf is one profile of a policy fixture. Its arguments are the forge and
+// the accounts a release behind wrote on a profile, which a profile no longer
+// carries, so every call yields the same cpu-and-memory profile.
 func profileOf(provider string, accounts ...string) config.JobProfile {
-	return config.JobProfile{Provider: provider}
+	return config.JobProfile{}
 }
 
 // policyOf is a published policy carrying these profiles, by name. It is built
@@ -429,22 +427,15 @@ func TestCheckJobProfileHoldsTheRunToTheJobItIsIn(t *testing.T) {
 	}
 }
 
-// TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault is D2310
-// and R8 at run start: a workflow that names no job profile runs on the default
-// profile of its repository's provider — `standard` for the project's first
-// provider and `standard-<provider>` for another — so a run the launcher placed
-// on the second provider's own default job is not halted by a comparison with
-// `standard`, which serves the other provider. Before this the two sides
-// answered the same question differently — internal/cli's launchProjectJobFor
-// resolved the provider's default (ProjectJobDefaultProfile) while this check
-// read the omission as `standard` — and a repository of the second provider
-// stopped at its first decision, in the job it had just been launched onto.
+// TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault: a
+// workflow that names no job profile runs on `standard` whatever its
+// repository's forge (job-model P4), the answer the launcher computes with the
+// same function, so a run in `standard`'s job is not halted, and one in a
+// per-forge default's job a release behind placed it on is.
 //
-// Mutation (run, restored): read the omission as wf.JobProfileOrDefault()
-// again — the first row's run halts in the job the launcher placed it in.
+// Mutation (run, restored): read the omission as the forge's default again —
+// the Bitbucket row halts in the job the launcher placed it in.
 func TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault(t *testing.T) {
-	// The project's first provider is Bitbucket — `standard` serves it — and
-	// GitHub, enrolled second, has standard-github for its own repositories.
 	policy := policyOf(map[string]config.JobProfile{
 		"standard":        profileOf("bitbucket"),
 		"standard-github": profileOf("github"),
@@ -457,9 +448,10 @@ func TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault(t *testin
 		wf       config.Workflow
 		wantErr  bool
 	}{
-		{"the second provider's repository, which names no profile", "github", "acme/app", "standard-github", config.Workflow{}, false},
-		{"the first provider's repository, which names no profile", "bitbucket", "acme/bb", "standard", config.Workflow{}, false},
-		{"a workflow that names the other provider's default", "github", "acme/app", "standard-github", config.Workflow{JobProfile: "standard"}, true},
+		{"a GitHub repository, which names no profile", "github", "acme/app", "standard", config.Workflow{}, false},
+		{"a Bitbucket repository, which names no profile", "bitbucket", "acme/bb", "standard", config.Workflow{}, false},
+		{"no profile named, in a per-forge default's job", "github", "acme/app", "standard-github", config.Workflow{}, true},
+		{"a workflow that names standard, in another profile's job", "github", "acme/app", "standard-github", config.Workflow{JobProfile: "standard"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			slug := identitySlug(t, tc.provider, tc.repo)
@@ -471,14 +463,14 @@ func TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault(t *testin
 			err := r.checkJobProfile(context.Background(), identityWorkflow, tc.wf)
 			if !tc.wantErr {
 				if err != nil {
-					t.Fatalf("a workflow that names no job profile ran in the job of its own provider's default: %v", err)
+					t.Fatalf("a workflow that names no job profile was halted in standard's job: %v", err)
 				}
 				return
 			}
 			if err == nil {
 				t.Fatalf("a workflow selecting %q ran in the job %s", tc.wf.JobProfile, job)
 			}
-			for _, want := range []string{job, tc.wf.JobProfile} {
+			for _, want := range []string{job, tc.wf.JobProfileOrDefault()} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("the refusal %q lacks %q", err, want)
 				}

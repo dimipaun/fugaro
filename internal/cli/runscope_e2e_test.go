@@ -80,8 +80,9 @@ const (
 	rsE2EOtherProv = "bitbucket"
 
 	rsE2EAppProfile   = "standard"
-	rsE2EOtherProfile = "standard-bitbucket"
+	rsE2EOtherProfile = "standard"
 	rsE2EEntry        = "app"
+	rsE2EOtherEntry   = "other"
 
 	// rsE2EWorkflow is the workflow the run claims and rsE2EOtherWorkflow the
 	// sibling it does not: the record holds one variable under each, so which
@@ -103,9 +104,10 @@ const (
 )
 
 // rsE2EPolicyNode is the published node every one of these calls is judged by:
-// two profiles (one per provider, each admitting one repository) and a catalog
-// whose entry is the default, so the (profile, entry) pair a repository's run
-// may name is exactly one and differs between the two repositories.
+// one profile, which serves every forge (job-model P4), and a catalog whose
+// default entry is the app repository's while the other repository is mapped
+// to an entry of its own, so the (profile, entry) pair a repository's run may
+// name is exactly one and differs between the two repositories by the entry.
 //
 // It is a document this test writes rather than one a publish produced, because
 // what is under test is the service's READING of a node and not the publisher's
@@ -119,12 +121,13 @@ func rsE2EPolicyNode() string {
 		"accounts": {"default": {"allow_repos": ["bitbucket/acme/other", "github/acme/app"]}},
 		"credentials": {"fallback": "auto"},
 		"profiles": {
-			"standard": {"provider": "github", "cpu": 1, "memory": "2Gi", "timeout_class": "1h", "allow_repos": ["github/acme/app"]},
-			"standard-bitbucket": {"provider": "bitbucket", "cpu": 1, "memory": "2Gi", "timeout_class": "1h", "allow_repos": ["bitbucket/acme/other"]}
+			"standard": {"cpu": 1, "memory": "2Gi"}
 		},
 		"image_catalog": {"entries": [
-			{"name": "app", "default": true, "source": {"kind": "dockerfile", "repo": "acme/app", "path": ".fugaro/app.Dockerfile"}}
-		]}
+			{"name": "app", "default": true, "source": {"kind": "dockerfile", "repo": "acme/app", "path": ".fugaro/app.Dockerfile"}},
+			{"name": "other", "source": {"kind": "dockerfile", "repo": "acme/app", "path": ".fugaro/other.Dockerfile"}}
+		]},
+		"repo_images": {"bitbucket/acme/other": "other"}
 	}`
 }
 
@@ -488,7 +491,7 @@ func TestRunScopeEndToEnd(t *testing.T) {
 	w := rsE2EWorldUp(t)
 	otherSlug := w.slug(rsE2EOtherProv, rsE2EOtherRepo)
 	appJob := gcp.ProfileJobName(rsE2EAppProfile, rsE2EEntry)
-	otherJob := gcp.ProfileJobName(rsE2EOtherProfile, rsE2EEntry)
+	otherJob := gcp.ProfileJobName(rsE2EOtherProfile, rsE2EOtherEntry)
 	app := rsE2ERun{slug: w.appSlug(), repo: w.appCanonical(), run: "20261130-051158-aa11", claims: rsE2ECodeClaims(rsE2EWorkflow, appJob)}
 	appWeb := w.value(rsE2EAppProv, rsE2EAppRepo, rsE2EWorkflow)
 	appNightly := w.value(rsE2EAppProv, rsE2EAppRepo, rsE2EOtherWorkflow)

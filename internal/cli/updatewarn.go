@@ -374,7 +374,6 @@ func repoBoundJobs(lc *localcfg.Config) []repoBoundJob {
 	// alone, so a policy with no version and no allow_repos answers it exactly
 	// as the published node would.
 	profiles := &projectpolicy.Policy{Profiles: policyProfiles(lc)}
-	first := firstRepoProvider(lc)
 	var out []repoBoundJob
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		provider := lc.Repos[name].Provider
@@ -384,30 +383,12 @@ func repoBoundJobs(lc *localcfg.Config) []repoBoundJob {
 		if _, err := projectpolicy.Canonical(provider, name); err != nil {
 			continue
 		}
-		if runner.ProjectJobDefaultProfile(profiles, provider) != "" {
+		if runner.ProjectJobDefaultProfile(profiles) != "" {
 			continue
 		}
-		profile := projectpolicy.DefaultProfileName
-		if provider != first {
-			profile = projectpolicy.DefaultProfileName + "-" + provider
-		}
-		out = append(out, repoBoundJob{Repo: name, Profile: profile})
+		out = append(out, repoBoundJob{Repo: name, Profile: projectpolicy.DefaultProfileName})
 	}
 	return out
-}
-
-// firstRepoProvider is the provider R8 gives the bare default profile to: the
-// provider of the project's first repository, in the order every reader in this
-// package walks the config in (the sorted repository names). A project with one
-// provider — every project today — answers with that provider whatever the
-// order.
-func firstRepoProvider(lc *localcfg.Config) string {
-	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
-		if provider := lc.Repos[name].Provider; provider != "" {
-			return provider
-		}
-	}
-	return ""
 }
 
 // repoBoundJobLine is the one sentence both surfaces print for a repository

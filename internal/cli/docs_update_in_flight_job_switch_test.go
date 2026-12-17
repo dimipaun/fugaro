@@ -54,3 +54,33 @@ func TestDocsUpdateInFlightDefaultProfilesRowCarriesTheJobSwitch(t *testing.T) {
 		t.Errorf("internal/cli/update_in_flight.go prints no line for the job-model switch %s's default-profiles row names: the note is one short line per step that can reach a run (J4)", path)
 	}
 }
+
+// TestDocsUpdateInFlightRowNamesTheProviderWindow: the step that takes a
+// profile's provider out of the published node has a row, and the row names the
+// window the owner accepted (job-model P4, F31): which run it reaches, when it
+// ends, and that a run past bootstrap is untouched. The note prints a line for it.
+func TestDocsUpdateInFlightRowNamesTheProviderWindow(t *testing.T) {
+	const path = "docs/design/update-in-flight.md"
+	var row string
+	for _, line := range strings.Split(readDoc(t, path), "\n") {
+		if strings.HasPrefix(line, "| policy, the profile's provider and the per-forge defaults") {
+			row = line
+			break
+		}
+	}
+	if row == "" {
+		t.Fatalf("%s has no row for the provider's removal", path)
+	}
+	for _, want := range []string{"past bootstrap is untouched", "bootstraps", "0.42.x launcher", "catalog rebuild", "upgrade", "removeRetiredProfileKeys"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("%s's provider row does not say %q\n\nrow: %s", path, want, row)
+		}
+	}
+	src, err := os.ReadFile("../../internal/cli/update_in_flight.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "profiles: a run that starts on an image of an earlier release is refused until the rebuild") {
+		t.Errorf("internal/cli/update_in_flight.go prints no line for the provider's removal")
+	}
+}

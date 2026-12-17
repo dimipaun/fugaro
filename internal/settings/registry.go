@@ -1420,7 +1420,6 @@ var localRows = []Row{
 	loc("workflow_secrets.*.allow_data_to", "nobody", "secrets", docSetup),
 	loc("workflow_secrets.*.proxy", "none: read by nothing", "secrets", docSetup),
 
-	loc("job_profiles.*.provider", "none", "project", docSetup),
 	loc("job_profiles.*.cpu", "the workflow's own", "project", docSetup),
 	loc("job_profiles.*.memory", "the workflow's own", "project", docSetup),
 

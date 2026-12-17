@@ -88,7 +88,7 @@ type doctorBitbucketSharedRepo struct {
 // own order (the names are sorted, so two runs print the same lines).
 //
 // The two questions are asked of one repository at a time and in this order:
-// the provider's default profile (with no default the repository keeps its
+// the default profile (with no default the repository keeps its
 // per-repository job), and only then the node's admission.
 func doctorBitbucketSharedRepos(lc *localcfg.Config, p *projectpolicy.Policy) []doctorBitbucketSharedRepo {
 	if p == nil {
@@ -104,21 +104,10 @@ func doctorBitbucketSharedRepos(lc *localcfg.Config, p *projectpolicy.Policy) []
 		if err != nil {
 			continue
 		}
-		profile := runner.ProjectJobDefaultProfile(p, provider)
-		if profile == "" {
-			continue
-		}
-		pr, err := p.ProfileFor(profile)
-		if err != nil {
-			continue
-		}
-		if !sharedJobProvider(pr.Provider) {
-			// No shared job serves this provider at all, so the launcher keeps
-			// the repository on its per-repository job — the one that mounts the
-			// copy. internal/infra.SharedJobProvider is the same predicate the
-			// deployer skips a profile by and the launcher refuses a shared job
-			// with (every kind a repository may use since I1), and it is asked of
-			// the profile's provider, as the launcher asks it.
+		profile := runner.ProjectJobDefaultProfile(p)
+		if profile == "" || !sharedJobProvider(provider) {
+			// No shared job serves this repository, so the launcher keeps it on
+			// its per-repository job — the one that mounts the copy.
 			continue
 		}
 		admitted, err := p.Admits(profile, canonical)

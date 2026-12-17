@@ -7680,15 +7680,12 @@ Define a job profile: the shape a workflow's job is deployed as
 
 Define a job profile in this project's own config.
 
-The three values are the job's whole shape and all three are required: a
-profile missing one of them describes no job at all. The provider is one of
-the git providers Fugaro has a path for, because it is part of the job's
-identity, of the slug its runs are stored under and of the credential the job
-holds.
+The two values are the job's whole shape and both are required: a profile
+missing one of them describes no job at all. A profile serves every forge.
 
 The profile is checked against the same rules the publisher applies to the
 published policy, so what it writes is what `fugaro update` will deploy: the
-name, the provider and the Cloud Run shape of cpu and memory. A config that
+name and the Cloud Run shape of cpu and memory. A config that
 carries a profiles: block must define standard, which is the profile every
 workflow that names none runs on.
 
@@ -7698,7 +7695,7 @@ deployed by `fugaro update`, which publishes it and deploys the jobs.
 Only the keys it writes are rewritten: every comment and every other key of
 the file is kept.
 
-Usage: `fugaro project profile add NAME --provider P --cpu N --memory M`
+Usage: `fugaro project profile add NAME --cpu N --memory M`
 
 Flags:
 
@@ -7707,7 +7704,6 @@ Flags:
 | `--cpu` | int | `0` | no | the vCPUs the job's Cloud Run task gets |
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--memory` | string | "" | no | the memory the job's task gets, for example 4Gi |
-| `--provider` | string | "" | no | the git provider the profile's job serves (github, gitlab, bitbucket or fake) |
 
 Subcommands:
 
@@ -7719,8 +7715,7 @@ List this project's job profiles, and the jobs each one maps to
 
 List the job profiles this project's own config defines.
 
-Each line is one profile: the provider and the Cloud Run shape its job is
-deployed as. The line after it says which jobs it maps to.
+Each line is one profile: the Cloud Run shape its job is deployed as. The line after it says which jobs it maps to.
 
 A config with no profiles: block defines none, and a policy built from it
 sets no profile at all — every workflow then runs on the job its own
@@ -7778,7 +7773,7 @@ Change one key of one job profile
 
 Change one key of one job profile in this project's own config.
 
-KEY is one of the profile's own keys — provider, cpu, memory — and VALUE is
+KEY is one of the profile's own keys — cpu, memory — and VALUE is
 what it becomes.
 
 Every other key and every comment of the file is kept. The edited block is
@@ -8035,8 +8030,7 @@ Write one of the two shapes the generic writer cannot express, in this
 machine's project config:
 
     fugaro project repos set acme/app --workflows web,docs
-    fugaro project repos set --job-profile gpu --provider github --cpu 4 \
-        --memory 8Gi
+    fugaro project repos set --job-profile gpu --cpu 4 --memory 8Gi
 
 A repository's workflows selection says which of the repository's own workflows
 this project runs, and it is written WHOLE: the names given are the selection,
@@ -8046,13 +8040,11 @@ list is refused, because a selection stored under a name nothing looks up is a
 line nobody sees fail.
 
 A job profile is what a Cloud Run job is deployed as, addressed by name
-(D1163): the keys are provider, cpu and memory, and the flags below write them. The block is
-created when the config does not hold one under that name, and a NEW profile
-must name its own --provider: a profile with no provider is one no job of it can
-be deployed, and fugaro project policy publish refuses such a policy.
+(D1163): the keys are cpu and memory, and the flags below write them. A profile
+serves every forge. The block is created when the config does not hold one
+under that name, and a NEW profile names both --cpu and --memory.
 
-What a profile's values owe — a known provider and a cpu/memory shape Cloud
-Run serves — is the policy's own rule
+What a profile's values owe — a cpu/memory shape Cloud Run serves — is the policy's own rule
 (projectpolicy.validProfiles), applied by fugaro project policy publish and read
 back by every run; this command writes the file and refuses only what the file
 itself would not read.
@@ -8087,7 +8079,6 @@ Flags:
 | `--memory` | string | "" | no | profiles.NAME.memory: the Cloud Run memory the job is deployed with, e.g. 4Gi |
 | `--no-apply` | bool | `false` | no | save the change and run none of its follow-up steps: fugaro apply runs them later |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
-| `--provider` | string | "" | no | profiles.NAME.provider: the git provider the profile's job holds a credential for (required for a new profile) |
 | `--workflows` | stringSlice | `[]` | no | repos.REPO.workflows: which of the repository's own workflows this project runs, comma-separated; the selection is written whole |
 
 Subcommands:

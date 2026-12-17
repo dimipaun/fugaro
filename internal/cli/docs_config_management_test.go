@@ -494,8 +494,11 @@ const (
 //
 // P5 of docs/job-model/ then took four rows out and none of the allowlist: a
 // job profile's timeout_class, secrets, allow_repos and claude_accounts.
+//
+// P4 of docs/job-model/ then took one row out and none of the allowlist: a job
+// profile's provider.
 const (
-	cfmRegistryRows   = 583
+	cfmRegistryRows   = 582
 	cfmAllowlistNamed = 129
 )
 

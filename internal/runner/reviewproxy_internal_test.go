@@ -62,7 +62,7 @@ func reviewProxyPolicy() *projectpolicy.Policy {
 		Version:        projectpolicy.Version,
 		BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/app"}, Proxy: true},
 		Profiles: map[string]projectpolicy.Profile{
-			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{Provider: gitprov.KindBitbucket}},
+			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{}},
 		},
 	}
 }

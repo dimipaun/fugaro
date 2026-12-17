@@ -157,9 +157,8 @@ func TestPolicyShowReadsABitbucketProfileInsideTheBlock(t *testing.T) {
 		AllowRepos:     []string{"bitbucket/workspace-a/repo-a", "bitbucket/workspace-a/repo-b"},
 		BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/workspace-a/*"}},
 		Profiles: map[string]projectpolicy.Profile{projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
-			Provider: "bitbucket",
-			CPU:      1,
-			Memory:   "2Gi",
+			CPU:    1,
+			Memory: "2Gi",
 		}}},
 	})
 	out, _, err := execute(t, "project", "policy", "show")

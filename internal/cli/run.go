@@ -5660,8 +5660,7 @@ func projectJobMissingRefusal(ctx context.Context, env *cloudEnv, spec *task.Spe
 
 // unservedProfileFix is the profile to add for a repository no deployed
 // shared-job profile serves, the fix noteUnservedRepo names: the default
-// profile projectpolicy.ProfileToAdd says the project has yet to define for the
-// repository's provider. "" when a profile serves the repository — and "" when
+// profile projectpolicy.ProfileToAdd says the project has yet to define. "" when a profile serves the repository — and "" when
 // the policy or the provider cannot be read, so the caller names `fugaro
 // update`, the command that publishes the node the profiles are read from.
 func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) string {
@@ -5676,7 +5675,7 @@ func unservedProfileFix(ctx context.Context, env *cloudEnv, spec *task.Spec) str
 	if infra.SharedRepo(p, provider, spec.Repo) {
 		return ""
 	}
-	return projectpolicy.ProfileToAdd(p.Profiles, provider)
+	return projectpolicy.ProfileToAdd(p.Profiles)
 }
 
 // launchRun starts spec's execution, stored under slug, at most once, however many CLIs race
@@ -6339,10 +6338,10 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, mode 
 		if !installed {
 			return nil
 		}
-		pr, declared := lc.Profiles[sharedProfile]
+		_, declared := lc.Profiles[sharedProfile]
 		// Every job reaches the address (R1, G11): a profile the service does
 		// not serve is told where it is and keeps its own mounts.
-		if !declared || !infra.CredentialsServiceServesProfile(lc, pr) {
+		if !declared || !infra.CredentialsServiceServesProfile(lc) {
 			return []string{envCredentialsServiceURL + "=" + lc.CredentialsService.URL}
 		}
 		// The job's model mounts are gone, so the run must read its provider

@@ -327,7 +327,7 @@ func TestSharedBitbucketJobHaltsWhenTheProxyRefusesARepository(t *testing.T) {
 		if p.Profiles == nil {
 			p.Profiles = map[string]projectpolicy.Profile{}
 		}
-		p.Profiles[projectpolicy.DefaultProfileName] = projectpolicy.Profile{JobProfile: config.JobProfile{Provider: gitprov.KindBitbucket}}
+		p.Profiles[projectpolicy.DefaultProfileName] = projectpolicy.Profile{JobProfile: config.JobProfile{}}
 		return p
 	}
 	for _, tc := range []struct {
