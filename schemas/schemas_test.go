@@ -2486,6 +2486,29 @@ func TestFugaroSchemaReservesTheSameEnv(t *testing.T) {
 	}
 }
 
+// TestProjectLayerSchemaReservesTheSameEnv keeps the project layer's copy of
+// the reserved secret variables in step with config.ReservedEnv, as
+// TestFugaroSchemaReservesTheSameEnv keeps fugaro.schema.json's.
+func TestProjectLayerSchemaReservesTheSameEnv(t *testing.T) {
+	sch := compile(t, "project-layer.schema.json")
+	doc := func(env string) []byte {
+		return []byte("version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n" +
+			"    commands: { build: make, test: make test }\n    secrets: [{ name: tok, env: " + env + " }]\n")
+	}
+	if err := sch.Validate(yamlInstance(t, doc("NPM_TOKEN"))); err != nil {
+		t.Fatalf("schema rejects an ordinary secret variable: %v", err)
+	}
+	envs := slices.Clone(config.ReservedEnvNames)
+	for _, p := range config.ReservedEnvPrefixes {
+		envs = append(envs, p+"X")
+	}
+	for _, env := range envs {
+		if err := sch.Validate(yamlInstance(t, doc(env))); err == nil {
+			t.Errorf("schema accepts the reserved secret variable %s", env)
+		}
+	}
+}
+
 // TestFugaroSchemaReservesTheSameSecretNames keeps the schema's reserved
 // secret names equal to config.ReservedSecrets, and its providers equal to
 // config.Providers.

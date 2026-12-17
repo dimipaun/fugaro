@@ -1384,7 +1384,7 @@ func TestDoctorPolicyChecksJudgeTheLayersRigorNames(t *testing.T) {
 	ctx := context.Background()
 	// The admitted name is not reported and the one the node cannot admit is:
 	// the area that names it and the level it sets decide nothing.
-	c := layerCheck(doctorPolicyChecks(ctx, lc, doctorRoutingLayer{RigorRepos: []string{"acme/app", "acme/legacy-api"}}), "layer-rigor-repo-unadmitted")
+	c := layerCheck(doctorPolicyChecks(ctx, lc, nil, doctorRoutingLayer{RigorRepos: []string{"acme/app", "acme/legacy-api"}}), "layer-rigor-repo-unadmitted")
 	if c == nil || c.Severity != "warning" {
 		t.Fatalf("check = %+v; want the warning for acme/legacy-api", c)
 	}
@@ -1396,12 +1396,12 @@ func TestDoctorPolicyChecksJudgeTheLayersRigorNames(t *testing.T) {
 	}
 	// Every name admitted: the layer's rigor decides runs, and doctor says
 	// nothing.
-	if c := layerCheck(doctorPolicyChecks(ctx, lc, doctorRoutingLayer{RigorRepos: []string{"acme/app"}}), "layer-rigor-repo-unadmitted"); c != nil {
+	if c := layerCheck(doctorPolicyChecks(ctx, lc, nil, doctorRoutingLayer{RigorRepos: []string{"acme/app"}}), "layer-rigor-repo-unadmitted"); c != nil {
 		t.Errorf("the check fired for a name the policy admits: %+v", c)
 	}
 	// And a layer that names no repository — every layer published before LD4 —
 	// is not a layer whose names are all missing.
-	if c := layerCheck(doctorPolicyChecks(ctx, lc, doctorRoutingLayer{}), "layer-rigor-repo-unadmitted"); c != nil {
+	if c := layerCheck(doctorPolicyChecks(ctx, lc, nil, doctorRoutingLayer{}), "layer-rigor-repo-unadmitted"); c != nil {
 		t.Errorf("the check fired for a layer that names no repository: %+v", c)
 	}
 }

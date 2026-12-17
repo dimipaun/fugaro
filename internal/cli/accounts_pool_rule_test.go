@@ -116,6 +116,11 @@ func TestAccountsAddDefaultsToAPoolOfOneNamedAfterTheAccount(t *testing.T) {
 			if !strings.Contains(out, "declare pools."+tc.wantPool+".members = ["+tc.account+"]") {
 				t.Errorf("the sentence does not name the pool of one it wrote:\n%s", out)
 			}
+			// The project's own pool: served to every run, and published as
+			// legacy-open because no owner is named.
+			if want := (config.PoolPrincipal{Kind: config.PrincipalProject, ID: "aurora"}); pool.Principal == nil || *pool.Principal != want || pool.Owner != "" {
+				t.Errorf("pools.%s principal = %+v, owner = %q, want %+v and no owner", tc.wantPool, pool.Principal, pool.Owner, want)
+			}
 			// The name is the credential's own, so the run that spells it out
 			// makes the same edit.
 			explicit := accountsAddFixture(t, accountsAddLocal)
@@ -128,7 +133,7 @@ func TestAccountsAddDefaultsToAPoolOfOneNamedAfterTheAccount(t *testing.T) {
 				t.Fatalf("the file --pool wrote does not read back: %v", err)
 			}
 			explicitPool, ok := accountsPoolOf(other, tc.account)
-			if len(other.Pools) != len(lc.Pools) || !ok || !slices.Equal(explicitPool.Members, pool.Members) {
+			if len(other.Pools) != len(lc.Pools) || !ok || !slices.Equal(explicitPool.Members, pool.Members) || !reflect.DeepEqual(explicitPool.Principal, pool.Principal) {
 				t.Errorf("--pool %s wrote other pools than the default: %+v, want %+v", tc.account, other.Pools, lc.Pools)
 			}
 		})
@@ -720,5 +725,63 @@ func TestAccountsAddExplicitPoolStillWritesOnAReplace(t *testing.T) {
 	}
 	if pool, ok := accountsPoolOf(lc, "paid"); !ok || strings.Join(pool.Members, ",") != "legacy" {
 		t.Errorf("pools.paid was not written with the account: %+v", lc.Pools)
+	}
+}
+
+// TestAConfigAccountsAddWritesPublishes: the config `accounts add` leaves is
+// one the policy publish accepts on a project with a routing table, with the
+// new pool of one in craft_pools as a legacy-open pool (#5803).
+func TestAConfigAccountsAddWritesPublishes(t *testing.T) {
+	for _, tc := range []struct{ name, pool string }{
+		{"the default pool of one", ""},
+		{"a new --pool", "paid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := accountsAddFixture(t, accountsAddLocalTwoRepos+doctorRoutingServes)
+			ownerAtTheTerminal(t)
+			args := []string{"accounts", "add", "team-a", "--type", "claude-oauth"}
+			want := "team-a"
+			if tc.pool != "" {
+				args, want = append(args, "--pool", tc.pool), tc.pool
+			}
+			if out, _, err := executeStdin(t, addToken()+"\n", args...); err != nil {
+				t.Fatalf("accounts add: %v\n%s", err, out)
+			}
+			lc, err := localcfg.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, pol, _, _, err := policyNodeForPublish(t.Context(), lc, nil, nil, false, true, false, nil)
+			if err != nil {
+				t.Fatalf("the config accounts add wrote does not publish: %v", err)
+			}
+			if pol.ModelRouting == nil || len(pol.ModelRouting.Entries) == 0 ||
+				!slices.ContainsFunc(pol.ModelRouting.Pools, func(p config.Pool) bool { return p.Name == want }) {
+				t.Errorf("model_routing = %+v, want the table and pool %s", pol.ModelRouting, want)
+			}
+			pool, ok := publishedCraftPool(t, pol, want)
+			if !ok || !pool.LegacyOpen || pool.Owner != "" || !slices.Equal(pool.Members, []string{"team-a"}) {
+				t.Errorf("craft_pools %s = %+v (present %v), want a legacy-open pool of team-a", want, pool, ok)
+			}
+		})
+	}
+}
+
+// TestAccountsAddJoinsAPoolUnchanged: joining a pool the config already
+// defines adds the member and writes no principal or owner over the owner's.
+func TestAccountsAddJoinsAPoolUnchanged(t *testing.T) {
+	path := accountsAddFixture(t, accountsAddLocal+accountsPoolCredentials+accountsPoolPools)
+	ownerAtTheTerminal(t)
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "oauth-two",
+		"--type", "claude-oauth", "--pool", "claude"); err != nil {
+		t.Fatalf("accounts add --pool on an existing pool: %v\n%s", err, out)
+	}
+	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, ok := accountsPoolOf(lc, "claude")
+	if !ok || pool.Principal != nil || pool.Owner != "" {
+		t.Errorf("pools.claude = %+v, want the owner's pool with no principal or owner written", pool)
 	}
 }
