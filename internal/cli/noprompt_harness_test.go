@@ -716,7 +716,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro project clone-url ls":   "reads the selected project's own config, which this world's gives no repository a URL in, and prints that it gives none",
 	"fugaro project lease":          "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
 	"fugaro project lease break":    "prints the no-project-config refusal: this world selects no project, and the lease is read after the selection",
-	"fugaro project policy publish": "refuses before its ask: the deployed rules here carry no policy marker",
+	"fugaro project policy publish": "refuses: the deployed rules here carry no policy marker",
 	"fugaro project policy show":    "prints that this installation has published no policy",
 	"fugaro project profile ls":     "lists this world's config, which sets no profiles block, and says that it defines none",
 	"fugaro project profile show":   "refuses from inside its body: this world's config defines no standard profile for it to show",
@@ -817,12 +817,6 @@ var closedStdinUnreached = map[string]closedStdinUnreachedAsk{
 	"fugaro image refresh": {
 		file: "image_refresh_steps.go", marker: "r.confirm(",
 		task: "T7", why: "asks from the refresh's own plan, which needs the jobs this world does not fake",
-	},
-	// The published policy's own two writes ask before they replace rules
-	// nothing can read back after them; both stand behind a deployed-rules read.
-	"fugaro project policy publish": {
-		file: "project_cmd.go", marker: "confirmRemoval(cmd, lc, o.yes,",
-		task: "T7", why: "asks after a deployed-rules read, which this world refuses",
 	},
 	// update and setup ask from their stages: the policy step's loosening, the
 	// layer step, and the wizard's own confirmations. The workspace step asked

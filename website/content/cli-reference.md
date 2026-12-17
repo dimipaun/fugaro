@@ -7636,7 +7636,7 @@ can write.
 launch mid-delete still sees the policy and keeps its tighter ceiling) and
 puts the project back on the ceiling its jobs' environments carry. It goes
 through the same rules-marker gate as a publish, refuses while
-runs are in flight, and asks you to type the project's name otherwise. The
+runs are in flight, and asks nothing otherwise. The
 config/policy/repos children are removed too, shared node or not: a delete
 that failed on the shared node leaves them behind, and this is what clears
 them.

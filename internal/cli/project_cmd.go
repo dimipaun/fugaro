@@ -121,7 +121,7 @@ func newProjectPolicyPublishCmd() *cobra.Command {
 			"launch mid-delete still sees the policy and keeps its tighter ceiling) and\n" +
 			"puts the project back on the ceiling its jobs' environments carry. It goes\n" +
 			"through the same rules-marker gate as a publish, refuses while\n" +
-			"runs are in flight, and asks you to type the project's name otherwise. The\n" +
+			"runs are in flight, and asks nothing otherwise. The\n" +
 			"config/policy/repos children are removed too, shared node or not: a delete\n" +
 			"that failed on the shared node leaves them behind, and this is what clears\n" +
 			"them.\n\n" +
@@ -3803,8 +3803,8 @@ func accountsText(p *projectpolicy.Policy) string {
 // because the shared node's existence *is* project-centric mode, so deleting
 // it first and failing on a child would leave a $slug node behind that nothing
 // reads, while deleting the shared node last means a failure leaves a policy
-// that still governs. Runs in flight are what makes this ask: a repository
-// that is mid-run keeps the policy until it finishes.
+// that still governs. It refuses while runs are in flight, which would lose
+// the allow-list and ceiling they are admitted by mid-run.
 //
 // The children are removed whether or not the shared node is there: a delete
 // that failed on the shared node leaves them behind, and a later --delete that
@@ -3813,10 +3813,10 @@ func accountsText(p *projectpolicy.Policy) string {
 // config/policy/repos is policy text a later release may read.
 //
 // etag is the one readPolicyNode returned for that first read — the node
-// refuseNewerPolicy saw, the one the in-flight check and the confirmation were
+// refuseNewerPolicy saw, the one the in-flight check was
 // made about — and the shared node is deleted against it, not against a fresh
 // read. Reading it again here would delete whatever a publish landing in that
-// window wrote: an unconfirmed deletion of a node nobody read, and, if it
+// window wrote: a deletion of a node nobody read, and, if it
 // carries a version this binary refuses to overwrite (P8), of a node it must
 // not delete at all. A failed precondition is therefore a refusal, not a retry:
 // a deletion is not repeated behind an operator's back.
@@ -3841,12 +3841,10 @@ func deleteProjectPolicy(cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Clien
 		if err != nil {
 			return err
 		}
-		if inflight > 0 && !o.yes {
-			return userErr("%d run(s) are in flight: a run that is mid-flight keeps the policy until it finishes, so --delete is refused while they run; wait for them (fugaro runs ls), then repeat it", inflight)
+		if inflight > 0 {
+			return userErr("%d run(s) are in flight in project %s: --delete is refused while they run; wait for them (fugaro runs ls), then repeat it", inflight, safetext.Field(lc.Name))
 		}
-		if err := confirmRemoval(cmd, lc, o.yes, "this removes the published policy: every run falls back to the ceiling its job's environment carries, and the project's allow-list stops being enforced"); err != nil {
-			return err
-		}
+		fmt.Fprintf(out, "removing project %s's policy: runs fall back to their job's ceiling and the allow-list stops being enforced\n", safetext.Field(lc.Name))
 	}
 	// Each removal is printed as it happens: a deletion that stops at the last
 	// node must not leave the operator guessing which ones went.
