@@ -725,7 +725,33 @@ var errTemplateLabelMoved = errors.New("the embedded build template's label line
 func catalogInputsHash(s CatalogBuildSpec) string {
 	h := sha256.New()
 	h.Write([]byte(s.Definition.SHA256 + "\x00" + s.ContextSHA256 + "\x00" + strconv.Itoa(s.Epoch)))
+	// Mixed in only when there are downloads, so an entry with none keeps the
+	// label it had before the field (R6).
+	if d := DownloadsSHA256(s.Downloads); d != "" {
+		h.Write([]byte("\x00" + d))
+	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// DownloadsSHA256 is the digest of an entry's downloads the record carries and
+// the check compares (R6): the sha256 of their sorted alg:hex lines, each
+// ending in a newline, so the order the entry lists them in does not count.
+// It is "" for none, which is what a record written before the field reads.
+func DownloadsSHA256(ds []config.Download) string {
+	if len(ds) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(ds))
+	for _, d := range ds {
+		if d.SHA256 != "" {
+			lines = append(lines, "sha256:"+d.SHA256+"\n")
+		} else {
+			lines = append(lines, "sha512:"+d.SHA512+"\n")
+		}
+	}
+	slices.Sort(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "")))
+	return hex.EncodeToString(sum[:])
 }
 
 // catalogInputsLabelStep writes the inputs label into the build step's docker
@@ -1231,6 +1257,13 @@ func catalogRecordStep(s CatalogBuildSpec) *cloudbuild.BuildStep {
 	if s.Prebuilt != "" {
 		env = append(env, "PREBUILT=1")
 	}
+	// Only an entry with downloads writes the key, so the record step of one
+	// without stays the one it was before the field (R6).
+	field, arg := "", ""
+	if len(s.Downloads) > 0 {
+		env = append(env, "DOWNLOADS_SHA256="+DownloadsSHA256(s.Downloads))
+		field, arg = `,"downloads_sha256":"%s"`, ` "$$DOWNLOADS_SHA256"`
+	}
 	return &cloudbuild.BuildStep{
 		Id:         catalogRecordStepID,
 		Name:       "gcr.io/google.com/cloudsdktool/cloud-sdk:slim",
@@ -1249,8 +1282,8 @@ if [ -z "$${PREBUILT:-}" ]; then
   case "$$base_digest" in sha256:*) ;; *) echo "no base digest" >&2; exit 1 ;; esac
 fi
 record=$$(mktemp)
-printf '{"version":1,"entry":"%s","source_commit":"%s","context_commit":"%s","context_sha256":"%s","definition_generation":%s,"definition_sha256":"%s","template_salt":"%s","epoch":%s,"base_ref":"%s","base_digest":"%s","image":"%s","content_tag":"%s","image_digest":"%s","build_id":"%s","built_at":"%s"}' \
-  "$$ENTRY" "$$COMMIT" "$$CONTEXT_COMMIT" "$$CONTEXT_SHA256" "$$GENERATION" "$$SHA256" "$$TEMPLATE_SALT" "$$EPOCH" "$$BASE" "$$base_digest" "$$IMAGE" "$$TAG" "$$image_digest" "$BUILD_ID" "$$built_at" > "$$record"
+printf '{"version":1,"entry":"%s","source_commit":"%s","context_commit":"%s","context_sha256":"%s","definition_generation":%s,"definition_sha256":"%s","template_salt":"%s","epoch":%s,"base_ref":"%s","base_digest":"%s","image":"%s","content_tag":"%s","image_digest":"%s","build_id":"%s","built_at":"%s"` + field + `}' \
+  "$$ENTRY" "$$COMMIT" "$$CONTEXT_COMMIT" "$$CONTEXT_SHA256" "$$GENERATION" "$$SHA256" "$$TEMPLATE_SALT" "$$EPOCH" "$$BASE" "$$base_digest" "$$IMAGE" "$$TAG" "$$image_digest" "$BUILD_ID" "$$built_at"` + arg + ` > "$$record"
 case "$$BUCKET" in gs://*) ;; *) echo "the runs bucket must be a gs:// URL" >&2; exit 1 ;; esac
 export LC_ALL=C
 name=

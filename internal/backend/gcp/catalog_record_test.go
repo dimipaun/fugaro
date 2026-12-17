@@ -1,6 +1,8 @@
 package gcp_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/task"
 	cloudbuild "google.golang.org/api/cloudbuild/v1"
@@ -735,5 +738,105 @@ func TestCatalogRecordReadFallsBack(t *testing.T) {
 	// project's key is still tried, so the read is not lost over one.
 	if got, err := gcp.CatalogRecordReadKeys([]string{"../etc", slug}, "agent"); err != nil || !slices.Equal(got, []string{newKey, legacy}) {
 		t.Errorf("CatalogRecordReadKeys with a bad slug = %v, %v, want [%s %s]", got, err, newKey, legacy)
+	}
+}
+
+// The inputs label and the record step of recordSpec as the release before
+// downloads wrote them: an entry with no downloads keeps both, byte for byte,
+// so no entry is relabelled or rebuilt by the field's arrival.
+const (
+	noDownloadsInputsHash = "bd1470cfee96e12f28c7368e501077acd88f3662e68e8f5bd45857ef9337da9a"
+	noDownloadsRecordStep = "cee7501421e2124ab36095a5a8dd8992a6677c6cfcb12c32458bbfac2ff24dea"
+)
+
+var recordDownloads = []config.Download{
+	{URL: "https://example.com/b/tool.tar.gz", SHA512: strings.Repeat("7", 128)},
+	{URL: "https://example.com/a/lib.zip", SHA256: strings.Repeat("9", 64)},
+}
+
+// requestInputsHashAndRecord is the request's inputs label and a digest of its
+// record step's script and environment.
+func requestInputsHashAndRecord(t *testing.T, s gcp.CatalogBuildSpec) (string, string, *cloudbuild.BuildStep) {
+	t.Helper()
+	b, err := gcp.CatalogBuildRequest("proj-1234", s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const label = "dev.fugaro.inputs="
+	var hash, record string
+	var rec *cloudbuild.BuildStep
+	for _, st := range b.Steps {
+		if st.Id == catalogRecordStepID {
+			sum := sha256.Sum256([]byte(st.Args[1] + "\x00" + strings.Join(st.Env, "\x00")))
+			record, rec = hex.EncodeToString(sum[:]), st
+		}
+		for _, a := range st.Args {
+			if i := strings.Index(a, label); i >= 0 && len(a) >= i+len(label)+64 {
+				hash = a[i+len(label) : i+len(label)+64]
+			}
+		}
+	}
+	if hash == "" || rec == nil {
+		t.Fatalf("the request has no inputs label or no record step: %v", b.Steps)
+	}
+	return hash, record, rec
+}
+
+func TestCatalogInputsHashWithoutDownloads(t *testing.T) {
+	for _, ds := range [][]config.Download{nil, {}} {
+		s := recordSpec(t)
+		s.Downloads = ds
+		hash, record, _ := requestInputsHashAndRecord(t, s)
+		if hash != noDownloadsInputsHash {
+			t.Errorf("downloads %v: inputs hash %s, want the one before downloads %s", ds, hash, noDownloadsInputsHash)
+		}
+		if record != noDownloadsRecordStep {
+			t.Errorf("downloads %v: the record step changed (%s, want %s)", ds, record, noDownloadsRecordStep)
+		}
+	}
+	if gcp.DownloadsSHA256(nil) != "" || gcp.DownloadsSHA256([]config.Download{}) != "" {
+		t.Error("an entry with no downloads has a non-empty downloads digest")
+	}
+	s := recordSpec(t)
+	s.Downloads = recordDownloads
+	if hash, _, _ := requestInputsHashAndRecord(t, s); hash == noDownloadsInputsHash {
+		t.Error("an entry's downloads do not move its inputs hash")
+	}
+}
+
+func TestCatalogRecordDownloads(t *testing.T) {
+	want := gcp.DownloadsSHA256(recordDownloads)
+	sum := sha256.Sum256([]byte("sha256:" + strings.Repeat("9", 64) + "\nsha512:" + strings.Repeat("7", 128) + "\n"))
+	if want != hex.EncodeToString(sum[:]) {
+		t.Fatalf("DownloadsSHA256 = %s, want the sha256 of the sorted alg:hex lines", want)
+	}
+	if got := gcp.DownloadsSHA256([]config.Download{recordDownloads[1], recordDownloads[0]}); got != want {
+		t.Errorf("the digest depends on the downloads' order: %s, want %s", got, want)
+	}
+	if got := gcp.DownloadsSHA256(recordDownloads[:1]); got == want {
+		t.Error("a dropped download leaves the digest unchanged")
+	}
+
+	spec := recordSpec(t)
+	spec.Downloads = recordDownloads
+	_, _, st := requestInputsHashAndRecord(t, spec)
+	if !slices.Contains(st.Env, "DOWNLOADS_SHA256="+want) {
+		t.Fatalf("the record step's env does not carry the digest: %v", st.Env)
+	}
+	record := renderRecord(t, st.Args[1], map[string]string{
+		"ENTRY": spec.Entry, "COMMIT": spec.Definition.SourceCommit,
+		"CONTEXT_COMMIT": spec.ContextCommit, "CONTEXT_SHA256": spec.ContextSHA256,
+		"GENERATION": strconv.FormatInt(spec.Definition.Generation, 10),
+		"SHA256":     spec.Definition.SHA256, "TEMPLATE_SALT": spec.TemplateSalt,
+		"EPOCH": strconv.Itoa(spec.Epoch),
+		"BASE":  spec.Base, "IMAGE": spec.Image,
+		"TAG": spec.Definition.SHA256, "BUILD_ID": recordBuildID,
+		"image_digest": recordImageDigest, "base_digest": recordBaseDigest, "built_at": recordBuiltAt,
+		"DOWNLOADS_SHA256": want,
+	})
+	var got imagecheck.CatalogRecordState
+	strictDecode(t, record, &got)
+	if got.DownloadsSHA256 != want || got.Epoch != spec.Epoch || got.BuildID != recordBuildID {
+		t.Fatalf("the record decodes to %+v, want downloads_sha256 %s with the other fields\n%s", got, want, record)
 	}
 }
