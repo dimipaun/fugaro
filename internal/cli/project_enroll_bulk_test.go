@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -542,9 +543,36 @@ func TestReposAddBulkMessagesFitALine(t *testing.T) {
 		"not admitted":     line(bulkNotAdmittedDetail),
 		"own root":         line(bulkOwnRootDetail),
 		"image":            line(bulkImageDetail("integration-tests")),
+		"unread":           repo + ": unread: " + bulkWhyDetail(strings.Repeat("the provider answered 502 Bad Gateway ", 5)),
+		"skipped cause":    line(bulkWhyDetail(strings.Repeat("workflow integration-tests: unknown catalog entry ", 4))),
+		"no app id":        line(bulkNoAppIDDetail),
+		"not built":        line(bulkUnbuiltDetail("payments-reconciliation-builder")),
 	} {
 		if n := len([]rune(msg)); n > 140 {
 			t.Errorf("%s: %d characters: %s", name, n, msg)
 		}
+	}
+}
+
+// An exclusion spelled in another case than the listing is refused before any
+// listing or read, never silently matching nothing.
+func TestReposAddBulkRefusesAMixedCaseExclusion(t *testing.T) {
+	w := newBulkWorld(t, "bitbucket/ws/*")
+	// Written past the rig, as a person edits the file by hand.
+	if err := os.WriteFile(w.cfg, []byte("exclude_repos: [\"bitbucket/WS/@ARCHIVE/*\"]\n"+readFileString(t, w.cfg)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.serve(t, nil, wsProjects, 0)
+	out, _, err := w.bulk(t, "bitbucket/ws/*")
+	if err == nil || !strings.Contains(err.Error(), "lower case") {
+		t.Fatalf("err = %v, want the mixed-case exclusion refused:\n%s", err, out)
+	}
+	for _, n := range []string{"bitbucket/ws/old-one", "bitbucket/ws/old-two"} {
+		if w.openedOf(n) != 0 || strings.Contains(out, n+": done") {
+			t.Errorf("the archive repository %s was read or enrolled:\n%s", n, out)
+		}
+	}
+	if len(w.asked) != 0 {
+		t.Errorf("the workspace was listed before the refusal: %+v", w.asked)
 	}
 }

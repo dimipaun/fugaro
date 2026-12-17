@@ -390,7 +390,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 			skip(initflow.RepoSkipped, "no fugaro.yaml on the base branch: commit one, then run this again")
 			continue
 		case !v.Read():
-			skip(initflow.RepoUnread, cutRunes(v.Unread, 100))
+			skip(initflow.RepoUnread, bulkWhyDetail(v.Unread))
 			continue
 		}
 		provider, ownerName, _ := strings.Cut(c, "/")
@@ -405,13 +405,13 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 			continue
 		}
 		if p.entry, err = reposEnrolmentEntry(lc, ownerName, p.row); err != nil {
-			skip(initflow.RepoSkipped, "no GitHub App ID: set repos."+ownerName+".github_app_id, then run this again")
+			skip(initflow.RepoSkipped, bulkNoAppIDDetail)
 			continue
 		}
 		at := *lc
 		at.WorkflowImages = images
 		if err := reposEnrolmentImage(&p, &at, node, p.row); err != nil {
-			skip(initflow.RepoSkipped, cutRunes(err.Error(), 100))
+			skip(initflow.RepoSkipped, bulkWhyDetail(err.Error()))
 			continue
 		}
 		if len(p.imageEntries) > 0 {
@@ -419,7 +419,7 @@ func bulkReadPlans(ctx context.Context, warn io.Writer, lc *localcfg.Config, db 
 			case err != nil:
 				fmt.Fprintf(warn, "warning: whether the images of %s are built is not checked: %s\n", pluginwire.Printable(c), oneLineCLI(err.Error()))
 			case entry != "":
-				skip(initflow.RepoSkipped, "its image is not built: run `fugaro image build "+pluginwire.Printable(entry)+"`")
+				skip(initflow.RepoSkipped, bulkUnbuiltDetail(entry))
 				continue
 			}
 		}
@@ -524,5 +524,14 @@ const (
 )
 
 func bulkImageDetail(workflow string) string {
-	return "workflow " + workflow + ": image unreadable; add it alone for the fix"
+	return "workflow " + workflow + ": image not resolved; add it alone to see why"
+}
+
+// bulkWhyDetail is a cause read from elsewhere, cut to fit the line.
+func bulkWhyDetail(why string) string { return cutRunes(why, 68) }
+
+const bulkNoAppIDDetail = "no GitHub App ID: set its github_app_id with fugaro settings set"
+
+func bulkUnbuiltDetail(entry string) string {
+	return "image not built: `fugaro image build " + pluginwire.Printable(entry) + "`"
 }

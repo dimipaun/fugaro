@@ -39,6 +39,10 @@ func (c *Config) validateExcludeRepos(bad func(string, ...any)) {
 				bad("%s: %q: the @KEY project form is Bitbucket only", at, e)
 			case !ok || ws == "" || strings.Contains(ws, "*") || !projectKeyRE.MatchString(key):
 				bad("%s: %q must be bitbucket/<workspace>/@<KEY>/*, with a literal workspace and project key", at, e)
+			// The workspace is compared exactly with the lowercase listing, so
+			// another spelling would exclude nothing: refused, never ignored.
+			case projectpolicy.ValidPattern("bitbucket/"+ws+"/*") != nil:
+				bad("%s: %q: write the workspace as listed, in lower case: %s", at, e, strings.ToLower(ws))
 			}
 		default:
 			if err := projectpolicy.ValidPattern(e); err != nil {
