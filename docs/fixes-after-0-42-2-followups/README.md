@@ -7,8 +7,8 @@ Owner: Dimi Paun. `spec.md` holds issues #5816, #5817, #5825, #5826 and #5827, u
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | The capability map (five modules), findings F1–F28 and decisions D4400–D4406 with the owner's answers. It wins over the spec |
-| [implementation-plan.md](implementation-plan.md) | 12 tasks in four levels. Nothing is approved |
+| [reconciliation.md](reconciliation.md) | The capability map (five modules), findings F1–F34 and decisions D4400–D4406 with the owner's answers. It wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | 12 tasks in five levels. Nothing is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
 Numbers taken: decisions D4400–D4419 (D4400–D4406 used), Checks 1360–1369 (none used).

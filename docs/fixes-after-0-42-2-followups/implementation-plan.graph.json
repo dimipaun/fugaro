@@ -22,11 +22,11 @@
   },
   {
    "id": "S2",
-   "title": "watch drops the three run-row fields nothing writes",
+   "title": "the run row's three dead fields go, on both sides of the contract",
    "run": null,
    "version": null,
-   "tier": "small",
-   "size": 1.5,
+   "tier": "medium",
+   "size": 2,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -34,22 +34,12 @@
      "internal/watch/json.go",
      "internal/watch/build.go",
      "internal/watch/tui_test.go",
-     "internal/cli/watch_test.go"
-    ]
-   }
-  },
-  {
-   "id": "S3",
-   "title": "the console contract follows",
-   "run": null,
-   "version": null,
-   "tier": "small",
-   "size": 1,
-   "footprint": {
-    "prediction": true,
-    "paths": [
+     "internal/cli/watch_test.go",
+     "internal/cli/docs_release_notes_test.go",
+     "console/src/shared/schema.ts",
+     "console/test/unit/schema.test.ts",
      "console/docs/json-contract.md",
-     "console/src/shared/schema.ts"
+     "docs/console-improvements/live-watch-fields.md"
     ]
    }
   },
@@ -73,8 +63,24 @@
    }
   },
   {
+   "id": "K2",
+   "title": "Check 670 reads the refusal, not a typed name",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check670.sh",
+     "scripts/live-checks/check670_test.sh",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
    "id": "P1",
-   "title": "the policy stage asks the access gate for an edit, and always migrates",
+   "title": "the policy stage asks the access gate, and a refused caller gets only the migration",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -91,7 +97,7 @@
   },
   {
    "id": "T1",
-   "title": "repos rm and the allow-list removal ask nothing",
+   "title": "repos rm and the allow-list removal ask nothing, and refuse while a run they would stop is live",
    "run": null,
    "version": null,
    "tier": "small",
@@ -118,13 +124,14 @@
     "prediction": true,
     "paths": [
      "internal/cli/project_cmd.go",
-     "internal/cli/project_policy_test.go"
+     "internal/cli/project_policy_test.go",
+     "internal/cli/noprompt_harness_test.go"
     ]
    }
   },
   {
    "id": "T3",
-   "title": "D846's typed name in update becomes the owner fence",
+   "title": "D846's typed name in update goes",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -133,7 +140,11 @@
     "prediction": true,
     "paths": [
      "internal/cli/init_policy_migrate.go",
-     "internal/cli/init_policy_access_test.go"
+     "internal/cli/init_policy_access_test.go",
+     "internal/cli/init_policy_publish_test.go",
+     "internal/cli/policy_loosening_grants_test.go",
+     "internal/cli/managed_untrusted_test.go",
+     "internal/cli/noprompt_harness_test.go"
     ]
    }
   },
@@ -149,7 +160,14 @@
     "paths": [
      "internal/cli/project_cmd.go",
      "internal/cli/budget.go",
-     "internal/cli/noprompt_lint_test.go"
+     "internal/cli/noprompt_lint_test.go",
+     "internal/cli/init_report_test.go",
+     "internal/cli/managed_untrusted_test.go",
+     "internal/cli/project_enroll.go",
+     "internal/cli/init.go",
+     "internal/cli/rigor_floor.go",
+     "internal/cli/budget_kill_workspace.go",
+     "internal/cli/update_workspace.go"
     ]
    }
   },
@@ -164,6 +182,8 @@
     "prediction": true,
     "paths": [
      "docs/policy-migration.md",
+     "docs/repos-management/reconciliation.md",
+     "docs/config-management/reconciliation.md",
      "internal/cli/docs_project_policy_reseed_test.go"
     ]
    }
@@ -180,6 +200,8 @@
     "paths": [
      "internal/cli/accounts_rm.go",
      "internal/cli/accounts_rm_bundle_test.go",
+     "internal/cli/accounts_managed_test.go",
+     "internal/cli/accounts_rm_test.go",
      "website/content/cli-reference.md"
     ]
    }
@@ -211,9 +233,14 @@
    "reason": "one file: project_policy_test.go"
   },
   {
+   "task": "T3",
+   "needs": "T2",
+   "reason": "one file: noprompt_harness_test.go"
+  },
+  {
    "task": "T4",
    "needs": "T1",
-   "reason": "deletes the helpers its call sites used"
+   "reason": "deletes the helper its call sites used; one file: project_enroll.go"
   },
   {
    "task": "T4",
@@ -223,7 +250,17 @@
   {
    "task": "T4",
    "needs": "T3",
-   "reason": "deletes confirmTypedStrict, which T3 stops calling"
+   "reason": "deletes confirmTypedStrict; one file: managed_untrusted_test.go"
+  },
+  {
+   "task": "K2",
+   "needs": "T1",
+   "reason": "reads the behaviour T1 ships"
+  },
+  {
+   "task": "K2",
+   "needs": "K1",
+   "reason": "one file: docs/gcp-live-checklist.md"
   },
   {
    "task": "T5",
