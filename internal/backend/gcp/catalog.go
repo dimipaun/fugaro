@@ -186,7 +186,7 @@ const catalogContextRoot = "/workspace/src"
 // the entry's record already carries — is a follow-up, and nothing here
 // pretends to have one.
 var catalogBuildSteps = []string{
-	"prep", credentialStep, catalogDockerfileStepID, catalogCloneStepID, catalogPinStepID,
+	"prep", credentialStep, catalogDockerfileStepID, catalogCloneStepID, catalogDownloadsStepID, catalogPinStepID,
 	"build", "smoke", catalogScanStepID, "promote", catalogTagStepID, catalogRecordStepID, "untag",
 }
 
@@ -361,6 +361,11 @@ type CatalogBuildSpec struct {
 	// project excuses nothing of, and the scan then runs the embedded rules
 	// alone.
 	ScanAllow []config.ScanAllowance
+	// Downloads are the entry's external files, each pinned by checksum: the
+	// downloads step reads or fills their mirror copies and hands the checked
+	// files to the entry's build as the local image fugaro-downloads (R2). Empty
+	// for an entry with none, whose request has no such step.
+	Downloads []config.Download
 }
 
 // SharedCatalogImage is the entry's image in the installation's one shared
@@ -570,6 +575,9 @@ func CatalogBuildRequest(project string, s CatalogBuildSpec) (*cloudbuild.Build,
 	if err := s.check(project); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBadBuildSpec, err)
 	}
+	if err := s.checkDownloads(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadBuildSpec, err)
+	}
 	// PIC3's step derives the key from the entry's name and refuses one that
 	// is not a name, so a request cannot point a build at another object.
 	read, err := CatalogDockerfileStep(s.Bucket, s.Entry)
@@ -595,6 +603,9 @@ func CatalogBuildRequest(project string, s CatalogBuildSpec) (*cloudbuild.Build,
 		catalogScanStepID:       catalogScanStep(s),
 		catalogTagStepID:        catalogTagStep(s),
 		catalogRecordStepID:     catalogRecordStep(s),
+	}
+	if len(s.Downloads) > 0 {
+		own[catalogDownloadsStepID] = catalogDownloadsStep(s)
 	}
 	steps := make([]*cloudbuild.BuildStep, 0, len(catalogBuildSteps))
 	for _, id := range catalogBuildSteps {

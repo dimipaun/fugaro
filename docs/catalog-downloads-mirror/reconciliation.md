@@ -81,4 +81,4 @@ None: O1–O4, raised by the review rounds, are D4074–D4077.
 
 ## UNVERIFIED
 
-- **U1.** That `RUN --mount=from=<local image>` resolves the image from the daemon's own store under the template's `docker build` with `DOCKER_BUILDKIT=1`, as `COPY --from=fugaro-checkout` does. Settled by Check 1170 (owner-run, live), before T4 lands.
+- **U1.** That `RUN --mount=from=<local image>` resolves the image from the daemon's own store under the template's `docker build` with `DOCKER_BUILDKIT=1`, as `COPY --from=fugaro-checkout` does. Settled by Check 1170 (owner-run, live), before T4 lands: it passed on 2026-12-16 (Cloud Build a6ec7788, the worker mounts the local image).
