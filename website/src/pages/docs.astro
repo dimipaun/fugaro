@@ -158,6 +158,11 @@ const GUIDES: Guide[] = [
     answers: 'Project-wide defaults and named workflow profiles, and which layer wins for a key.',
   },
   {
+    path: 'docs/run-env.md',
+    anchor: null,
+    answers: 'What a repository\'s own commands can read about the run, and when each value is unset.',
+  },
+  {
     path: 'docs/multi-model.md',
     anchor: null,
     answers: 'Running a model served by OpenRouter through the gateway that prices and caps every call, and the credentials and pools a project names for the crafts whose calls its runs make.',
@@ -237,11 +242,11 @@ const entries = [...guides, compatibilityEntry, referenceEntry]
         gathered into one sentence, and the answers stay on their entries, where the reader is
         when they need them. The count is rendered rather than typed, so an entry added to the
         list above changes the sentence with it; the compatibility page's own subject is in the
-        list where its entry is, which is why the sentence is 38 of the 40 words and not more. */}
+        list where its entry is, which is why the sentence is 40 of the 40 words and not more. */}
     <p class="lead">
       {entries.length} entries, in the order a reader needs them: install the CLI, set up the
-      cloud, choose the run's loop, configure the layers, run another model, connect a provider,
-      check what is supported, and the generated command reference.
+      cloud, choose the run's loop, configure the layers, read stage variables, run another
+      model, connect a provider, check what is supported, and the command reference.
     </p>
   </div>
 

@@ -428,10 +428,11 @@ func TestDocsProjectLayerStatesTheFailClosedAdmission(t *testing.T) {
 func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	for _, want := range []string{
-		// A profile serves no account, and the launch gate that says so.
+		// A profile serves no account, and a launch selects none: the routing
+		// table picks the credential, and --token is refused naming --pool.
 		"**A job profile is cpu and memory** (job-model P5)",
-		"a run on a project job that selects an account is refused at launch",
-		"`projectJobAccountFor`",
+		"a launch selects no account: a run's credential is the routing table's",
+		"`fugaro run --token` is refused naming `--pool`",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("docs/project-layer.md lacks %q: the reference must name the shipped gate and the condition an OAuth launch is admitted on", want)
@@ -439,6 +440,9 @@ func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 	}
 	for _, notWant := range []string{
 		"checkProjectJobOAuth",
+		// The launch gate that is gone, and the refusal it made.
+		"projectJobAccountFor",
+		"selects an account is refused at launch",
 		"no profile may mount a Claude OAuth token",
 		"has no usable shared job",
 		"every project job runs as no account",
@@ -495,7 +499,7 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 				return err
 			}
 			if strings.Contains(string(b), retired) {
-				t.Errorf("%s names %s, which this release removed: name the gate that exists (internal/cli's projectJobAccountFor, checkProjectJobAccount and checkProjectJobAccountCovers, and internal/runner's checkProjectJobAccount)", path, retired)
+				t.Errorf("%s names %s, which this release removed: say what the code does now", path, retired)
 			}
 			return nil
 		})

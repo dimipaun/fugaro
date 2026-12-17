@@ -12392,6 +12392,7 @@
         "internal/cli/catalog_provider.go",
         "internal/cli/context_ref.go",
         "internal/cli/credentials_serve.go",
+        "internal/cli/creds_rm.go",
         "internal/cli/doctor.go",
         "internal/cli/doctor_brokering.go",
         "internal/cli/exec.go",
