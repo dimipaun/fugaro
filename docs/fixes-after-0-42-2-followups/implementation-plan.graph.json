@@ -26,7 +26,7 @@
    "run": null,
    "version": null,
    "tier": "medium",
-   "size": 2,
+   "size": 2.5,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -39,7 +39,9 @@
      "console/src/shared/schema.ts",
      "console/test/unit/schema.test.ts",
      "console/docs/json-contract.md",
-     "docs/console-improvements/live-watch-fields.md"
+     "docs/console-improvements/live-watch-fields.md",
+     "internal/cli/docs_desktop_console_test.go",
+     "console/test/unit/scrub-vocabulary.test.ts"
     ]
    }
   },
@@ -109,6 +111,7 @@
      "internal/cli/project_enroll.go",
      "internal/cli/project_repos_rm_test.go",
      "internal/cli/project_policy_test.go",
+     "plugin/skills/working/reference/repos.md",
      "website/content/cli-reference.md"
     ]
    }
@@ -143,7 +146,6 @@
      "internal/cli/init_policy_access_test.go",
      "internal/cli/init_policy_publish_test.go",
      "internal/cli/policy_loosening_grants_test.go",
-     "internal/cli/managed_untrusted_test.go",
      "internal/cli/noprompt_harness_test.go"
     ]
    }
@@ -212,11 +214,13 @@
    "run": null,
    "version": null,
    "tier": "small",
-   "size": 0.5,
+   "size": 1,
    "footprint": {
     "prediction": true,
     "paths": [
-     "docs/project-claude-accounts.md"
+     "docs/project-claude-accounts.md",
+     "SECURITY.md",
+     "website/content/security.md"
     ]
    }
   }
@@ -250,7 +254,7 @@
   {
    "task": "T4",
    "needs": "T3",
-   "reason": "deletes confirmTypedStrict; one file: managed_untrusted_test.go"
+   "reason": "deletes confirmTypedStrict, whose last caller T3 removes"
   },
   {
    "task": "K2",
