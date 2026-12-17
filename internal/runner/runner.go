@@ -4731,6 +4731,18 @@ func (r *run) bootstrap(ctx context.Context) error {
 		"FUGARO_STATE_DIR":        r.d.StateDir,
 		"BASH_DEFAULT_TIMEOUT_MS": bashMS,
 		"BASH_MAX_TIMEOUT_MS":     bashMS,
+		// The run's fixed variables, a contract for a repository's own
+		// commands: names and values never change. Set wins over an image's
+		// ENV, and the names are reserved, so a launch --env cannot reach them.
+		"FUGARO":             "true",
+		"FUGARO_RUN_ID":      r.rec.RunID,
+		"FUGARO_REPO":        r.rec.Repo,
+		"FUGARO_WORKFLOW":    r.rec.Workflow,
+		"FUGARO_BASE_BRANCH": r.rec.BaseBranch,
+	}
+	if !r.review && !r.evaluate {
+		// A review or evaluate run's rec.Branch is only its lock key: it pushes no branch.
+		set["FUGARO_BRANCH"] = r.rec.Branch
 	}
 	if len(r.spec.Inputs) > 0 {
 		// The directory the task's attachments were downloaded into, for

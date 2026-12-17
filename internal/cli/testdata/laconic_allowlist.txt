@@ -683,7 +683,6 @@
 "the project's configuration records no GitHub App ID for %s, and the installation's credentials service signs this read's token as that App: `fugaro doctor` reports what the project holds for the repository, and a setup run in its checkout records it"
 "%s with a token the installation's credentials service mints, and there is no read mint for the %s provider: only %s and %s have one, so no read is made"
 "the installation's credentials service's read mint did not mint the token %s with: the read presents your own Google ID token, and the service mints only for a person the installation lists (its people are the installation's operators) and only for a caller it admits on the service (roles/run.invoker on it). Ask the owner to add you to the installation's people and run fugaro update, then try again (%s)"
-"cannot tell the git provider of %s, so its pull request's head cannot be read: set provider in its repos entry of the local config, or run from its checkout"
 "this installation has no credentials service (credentials_service is not published in this project's config), and a fix round carries a review's verdict only after the service verifies its signature: no launch is started on a verdict nobody checked"
 "hotfix is not a mode a layer sets: it is a per-run mode, reached with `fugaro run --mode hotfix`, and no layer may set it as a default or as an area rule; nothing was written"
 "--name names an area rule's name, so it takes --area: a rule is addressed by its glob, and `fugaro rigor set %s` writes the layer's own default"

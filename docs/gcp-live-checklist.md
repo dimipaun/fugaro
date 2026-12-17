@@ -28253,7 +28253,9 @@ a run was going.
 update's line about the runs in flight is removed, when a ticket is served twice, when the second account's ask is
 answered with a ticket, when the older binary accepts the raised node, when the transcript carries a question, and
 when the pairing falls back to the role that no longer mints.
-## Check 980: the job model's migration on a live installation (the installation `fugaro`, never `belong`; run by you; NOT RUN)
+## Check 980: the job model's migration on a live installation (the installation `fugaro`, never `belong`; run by you; RUN 2026-12-17 on `sandbox`: FAIL)
+
+**RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): FAIL (exit 1).** `premise`, `asked` and `restore` PASS. `before` and `after` FAIL: no run launched, because the published policy's `allow_repos` is empty and admits `github/dimipaun/fugaro-rehearsal` nowhere (the sandbox admitted it only through `profiles.standard.allow_repos`, which job-model P2 retired). `update` FAIL: exit 2 after 70 s, the plan refusing to destroy `credentials_bundle[0]`; `converged` UNVERIFIED for the same reason. `inflight` UNVERIFIED and `jobs` FAIL follow from no run. Both causes are under diagnosis; rerun after their fix.
 
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 980** is that plan's owner-run half, and whose other half is Check 981 below. Nothing offline
@@ -28330,7 +28332,9 @@ another task.
 task **CK** writes it with Check 981 and proves it with `bash -n`, `shellcheck` and the docs tests, because
 what it measures — a real converge and the jobs real runs land on — has no offline stand-in.
 
-## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; NOT RUN)
+## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; RUN 2026-12-17: aborted, the sandbox not converged)
+
+**RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): aborted.** `fugaro budget show --all --json --project sandbox` did not answer, so nothing was measured; `restore` PASS (nothing minted, bound or launched). The sandbox's update had stopped part-way (Check 980's run of the same day); rerun once it converges.
 
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 981** is that plan's other owner-run half. It is the live proof of the two claims the job model is
