@@ -1,0 +1,212 @@
+{
+ "schema_version": 3,
+ "plan": "docs/one-project-file/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "P1",
+   "title": "prune Fugaro's own backups",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/backup_prune.go",
+     "internal/cli/backup_prune_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K1",
+   "title": "which file a key lives in",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/keyhome.go",
+     "internal/localcfg/keyhome_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O1",
+   "title": "the split and the overlay, as functions of a classifier",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localfile.go",
+     "internal/localcfg/localfile_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O2",
+   "title": "publish and pull move bytes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/config_status.go",
+     "internal/cli/sharedcfg.go",
+     "internal/cli/projectcfg_merge_test.go",
+     "internal/cli/config_status_test.go",
+     "internal/cli/projectcfg_bytes_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O3",
+   "title": "the agent's view and the update pin",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/agentview.go",
+     "internal/cli/init.go",
+     "internal/cli/init_compute.go",
+     "internal/cli/init_images.go",
+     "internal/cli/update_pin.go",
+     "internal/cli/update_pin_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O4",
+   "title": "the merge rules for the move",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/projectcfg_guard.go",
+     "internal/cli/projectcfg_guard_test.go",
+     "internal/cli/projectcfg_publish.go"
+    ]
+   }
+  },
+  {
+   "id": "O5",
+   "title": "docs, settings and the security text",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/project-layer.md",
+     "website/content/cli-reference.md",
+     "internal/cli/settings_read.go",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "F1",
+   "title": "wire Load and Save, retire the key classes, the upgrade",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/localcfg/projectkeys.go",
+     "internal/localcfg/projectkeys_test.go",
+     "internal/cli/config_mirror_test.go",
+     "internal/cli/publish_metadata_test.go",
+     "internal/cli/sharedcfg_legacy_test.go",
+     "internal/runner/followup_test.go",
+     "internal/cli/update_one_file_test.go",
+     "docs/releases/*.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "O2",
+   "needs": "K1",
+   "reason": "it reads IsLocalKey"
+  },
+  {
+   "task": "O2",
+   "needs": "O1",
+   "reason": "it calls SplitLocal"
+  },
+  {
+   "task": "O3",
+   "needs": "K1",
+   "reason": "it reads LocalFile"
+  },
+  {
+   "task": "O3",
+   "needs": "O1",
+   "reason": "it calls OverlayLocal"
+  },
+  {
+   "task": "O5",
+   "needs": "K1",
+   "reason": "the settings line names LocalFile"
+  },
+  {
+   "task": "O4",
+   "needs": "O2",
+   "reason": "both write projectcfg_publish.go, and O4 hooks O2's merge"
+  },
+  {
+   "task": "F1",
+   "needs": "K1",
+   "reason": "it wires the table into Load and Save"
+  },
+  {
+   "task": "F1",
+   "needs": "O1",
+   "reason": "it wires the split into Load and Save"
+  },
+  {
+   "task": "F1",
+   "needs": "O2",
+   "reason": "it retires ProjectPart once O2 stops calling it"
+  },
+  {
+   "task": "F1",
+   "needs": "O3",
+   "reason": "it retires WithProjectKeysOf once O3 stops calling it"
+  },
+  {
+   "task": "F1",
+   "needs": "O4",
+   "reason": "the upgrade test covers the guard"
+  },
+  {
+   "task": "F1",
+   "needs": "O5",
+   "reason": "the release notes follow the docs"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
