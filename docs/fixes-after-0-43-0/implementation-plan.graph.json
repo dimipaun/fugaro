@@ -21,6 +21,21 @@
    }
   },
   {
+   "id": "B4",
+   "title": "a 401 on a value cached before `creds set` does not re-mark",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/bitbucketproxy.go",
+     "internal/credsvc/bitbucketproxy_test.go"
+    ]
+   }
+  },
+  {
    "id": "B2",
    "title": "`creds rm` disables the copy it used to name",
    "run": null,
@@ -84,7 +99,13 @@
     "paths": [
      "internal/cli/init.go",
      "internal/cli/update_quiet_step_test.go",
-     "internal/cli/init_policy_publish_test.go"
+     "internal/cli/init_policy_publish_test.go",
+     "internal/cli/init_policy_migrate_test.go",
+     "internal/cli/init_report_test.go",
+     "internal/cli/config_ownership_e2e_test.go",
+     "internal/cli/init.go",
+     "internal/cli/init_review_test.go",
+     "internal/cli/update_test.go"
     ]
    }
   },
@@ -146,7 +167,7 @@
    "run": null,
    "version": null,
    "tier": "medium",
-   "size": 2,
+   "size": 2.5,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -155,8 +176,13 @@
      "internal/credsvc/identity_ticket.go",
      "internal/credsvc/batchclaim_register.go",
      "internal/credsvc/identity_claim.go",
+     "internal/credsvc/identity_record_taken_test.go",
      "internal/cli/launch_identity.go",
-     "internal/credsvc/identity_record_taken_test.go"
+     "internal/cli/launch_batch.go",
+     "internal/cli/pair_identity.go",
+     "internal/runner/identity_claim.go",
+     "internal/runner/identity_claim_test.go",
+     "docs/launcher-does-not-mint/contract.md"
     ]
    }
   },
@@ -302,7 +328,9 @@
     "prediction": true,
     "paths": [
      "internal/cli/init_review.go",
-     "internal/initflow/stage.go",
+     "internal/cli/init.go",
+     "internal/cli/update_managed.go",
+     "internal/cli/init_retire.go",
      "internal/cli/update_no_terminal_plan_test.go"
     ]
    }
@@ -337,6 +365,11 @@
    "reason": "the document states shipped behaviour"
   },
   {
+   "task": "B3",
+   "needs": "B4",
+   "reason": "the document states shipped behaviour"
+  },
+  {
    "task": "G3",
    "needs": "G1",
    "reason": "one file: internal/gateway/service.go"
@@ -355,6 +388,11 @@
    "task": "W1",
    "needs": "C6",
    "reason": "one file: internal/cli/init_stages.go"
+  },
+  {
+   "task": "C10",
+   "needs": "M2",
+   "reason": "one file: internal/cli/init.go"
   }
  ],
  "decoupling": [],
