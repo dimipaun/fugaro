@@ -120,7 +120,7 @@ func assertProviderRefusedBeforeTheBundle(t *testing.T, s *svc, auditLog *logBuf
 // model allow-list applies no model rule (the owner's ruling of 2026-12-17), so
 // the project entry serves a model the provider claims.
 func TestTheProjectEntryServesWithoutAnAllowList(t *testing.T) {
-	s, _ := projectEntrySvc(t,
+	s, auditLog := projectEntrySvc(t,
 		projectEntryPolicy(`{"mode": "enforce", "per_run_usd": 5}`,
 			projectEntryProvider(routedProvider, `, "allow_data_to": ["`+testRepoPath+`"]`)),
 		projectEntryBundle(t, routedProvider))
@@ -131,6 +131,8 @@ func TestTheProjectEntryServesWithoutAnAllowList(t *testing.T) {
 	if n := s.up.Count(); n != 1 {
 		t.Errorf("the provider saw %d requests, want 1", n)
 	}
+	assertServedAuditLine(t, auditLog, projectEntryKeyFor(t, routedProvider), TierC,
+		fakeCred(t, "project-"+routedProvider))
 }
 
 // TestTheProjectEntryIsNotReadForAProviderTheBlockDoesNotName: the published

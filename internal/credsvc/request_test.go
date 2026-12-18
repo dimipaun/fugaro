@@ -307,13 +307,15 @@ func TestImageRefusalNamesNoSlotForTheCredentialsService(t *testing.T) {
 // policy says and the second is red.
 func TestServiceForwardsAProjectWithNoAllowList(t *testing.T) {
 	t.Run("no allow-list at all", func(t *testing.T) {
-		s := newSvcWith(t, func(s *svc, _ *Config) {
+		s, auditLog := auditSvc(t, func(s *svc, _ *Config) {
 			s.policy.shared = decodeTestPolicy(t, testPolicyDocNoAllowList())
 		})
 		resp, body := s.call(t, `{"model":"claude-opus-5-5","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the call is answered %d, want 200: %s", resp.StatusCode, body)
 		}
+		assertServedAuditLine(t, auditLog, "default", TierA,
+			fixtureValues(t)...)
 		if n := s.up.Count(); n != 1 {
 			t.Errorf("the upstream saw %d requests, want 1", n)
 		}
