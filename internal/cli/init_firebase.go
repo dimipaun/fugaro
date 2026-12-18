@@ -297,7 +297,11 @@ func (r *initRun) initFirebase(ctx context.Context, c *infra.Clients, t *tf.TF, 
 		// apply of the root, the same database steps.
 		rootOwed := false
 		if lc.Budget != nil && lc.Budget.RTDBURL != "" {
-			rootOwed, _ = r.firebaseRootWait(ctx, c, bin, spec.StateBucket, fp, lc)
+			var why string
+			rootOwed, why = r.firebaseRootWait(ctx, c, bin, spec.StateBucket, fp, lc, r.issuerAccount(ctx, c, t, wd, lc, spec))
+			if rootOwed && why != "" {
+				fmt.Fprintln(r.w, why)
+			}
 		}
 		done := false
 		if !rootOwed {
@@ -781,27 +785,53 @@ func workspaceReadMissing(managed map[string]bool, lc *localcfg.Config) bool {
 // direction is not a preference: the read that failed is also the only thing
 // that could tell the root what it must not plan away, and a root handed a state
 // nobody saw plans the resources that are already there away.
-func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, lc *localcfg.Config) (wait bool, why string) {
+func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, lc *localcfg.Config, issuer string) (wait bool, why string) {
 	managed, ok := r.firebaseIndexesInState(ctx, c, bin, stateBucket, fp)
 	if !ok {
 		return false, " (the Firebase root's state could not be read, so the run index's composite indexes and the workspace's read wait for the update that can)"
 	}
 	indexes := len(runIndexIndexesMissing(managed)) > 0
 	read := workspaceReadMissing(managed, lc)
-	if !indexes && !read {
+	// The issuer's grant on the signer is the root's too, and only when the
+	// service's account is known (outputs); a state that cannot say is not read
+	// as missing.
+	grant := issuer != ""
+	for a := range managed {
+		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.issuer_minter") {
+			grant = false
+		}
+	}
+	if !indexes && !read && !grant {
 		return false, " (and the state already carries the run index's composite indexes and the workspace's read)"
 	}
+	var what []string
+	if indexes {
+		what = append(what, "the run index's composite indexes")
+	}
+	if read {
+		what = append(what, "the workspace's read of this project's database")
+	}
+	if grant {
+		what = append(what, "the issuer_minter grant on the token signer")
+	}
 	if may, err := infra.CanMakeIAMChanges(ctx, c, fp); err != nil || !may {
-		what := "the run index's composite indexes"
-		switch {
-		case read && !indexes:
-			what = "the workspace's read of this project's database"
-		case read && indexes:
-			what = "the run index's composite indexes and the workspace's read of this project's database"
-		}
-		return false, " (and " + what + " wait for an update that may make project " + fp + "'s IAM changes, which an apply of the Firebase root does)"
+		return false, " (and " + strings.Join(what, " and ") + " wait for an update that may make project " + fp + "'s IAM changes, which an apply of the Firebase root does)"
+	}
+	if grant {
+		return true, "The token signer lacks the issuer_minter grant for the credentials service: applying the Firebase root"
 	}
 	return true, ""
+}
+
+// issuerAccount is the credentials service's own account from the installation
+// root's outputs, "" where they cannot be read or name none: unreadable leaves
+// the skip as it was.
+func (r *initRun) issuerAccount(ctx context.Context, c *infra.Clients, t *tf.TF, wd *infra.Workdir, lc *localcfg.Config, spec infra.InstallationSpec) string {
+	outs, err := r.readOutputs(ctx, c, t, wd, lc, spec)
+	if err != nil || outs.CredentialsService == nil {
+		return ""
+	}
+	return outs.CredentialsService.Account
 }
 
 func runIndexIndexesManaged(managed map[string]bool) bool {
