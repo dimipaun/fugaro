@@ -68,9 +68,9 @@ The spec bundles three things that ship and are checked apart. The owner approve
 - **F7. Gap (R4).** `initRun.warn` (`internal/cli/init.go`) does no dedupe. The Bitbucket-token warnings print three
   times because `retireGitCopies` (`internal/cli/update_retire_copies.go`) runs at each of the three plans of the
   installation root (P2).
-- **F8. Gap (R5).** `printProjectHeader` (`internal/cli/project.go`) prints once per config load. Update loads the
-  config again in `loadInitConfig`, in the checkout stage's `loadRepoConfig` (`upgrade_cloud.go`) and in the nested
-  `image refresh`, hence four headers. The nested refresh prints its own step headings (`"step 2, base:"`,
+- **F8. Gap (R5).** `printProjectHeader` (`internal/cli/project.go`) prints once per config load. Update calls it
+  from `init.go`, and loads the config again through `loadInitConfig` and `loadRepoConfig` (both in `init.go`, the
+  latter for the checkout stage) and in the nested `image refresh`, hence four headers. The nested refresh prints its own step headings (`"step 2, base:"`,
   `internal/cli/image_refresh.go`) and `"fugaro image refresh of %s is done"`. `printStep` (`update_check.go`)
   prints the plugin's and checkout's `"<name>: done: …"` lines.
 - **F9. Gap (R6).** The update has no summary of what happened, by group. `left_for_you` covers steps the user must
@@ -91,16 +91,24 @@ The spec bundles three things that ship and are checked apart. The owner approve
 
 - **F14. Wrong (B1).** The catalog guard (`catalogGuard.copyBehind`, `internal/cli/update_catalog_guard.go`) warns
   `run fugaro image build <entry>` when the entry's build record (`SourceCommit`) is behind its branch.
-  The rebuild itself goes through `runCatalogResubmit` (`internal/cli/image_build_catalog_resubmit.go`), the
-  resubmitter the nightly check shares: it builds `rec.SourceCommit` (`internal/cli/image_check_catalog.go`) from the
+  The rebuild itself goes through `runCatalogResubmit` (`internal/cli/image_build_catalog_resubmit.go`) and
+  `catalogResubmitter.Resubmit` (`internal/cli/catalog_resubmit.go`), the resubmitter the nightly check shares: it builds `rec.SourceCommit` (`internal/cli/image_check_catalog.go`) from the
   definition copy in the runs bucket (and, for a context entry, the staged context), and reads no repository. So the
   rebuild builds **the recorded commit** (the paste's `go@9f94d55`; `catalogBuiltAt` only labels that line). After update,
   the entry is still behind and the advice is still a second command, which breaks the update HARD RULE. The nightly
   check (`internal/cli/image_check_catalog.go`) also builds `rec.SourceCommit`, so nothing ever catches the branch
   up. Answered by D4442 (amended after review): when update rebuilds an entry anyway, it takes a fresh copy of the
   definition and context at the branch head and builds that, through a commit override in the shared resubmitter.
+  Today only `image build` takes a fresh copy, from a checkout (`image_build_catalog.go`); update has none, so B1
+  reads the head through the forge, as update already reads every enrolled repository (update-from-anywhere I1).
+  The definition is one file, read with `gitprov.ContentsReader.Contents` at the head. A context entry's directory
+  is not one file; whether the forge can give it whole is U5, and until it can, a context entry keeps its recorded
+  commit and gets the info line. The repositories an entry bakes in (`bakedRepos`) stay at their recorded commits:
+  the owner's answer covers the entry's own branch.
   **Security consequence, accepted by the owner:** today only a person's `image build` chooses the commit a catalog
-  image is built from; after B1 any `fugaro update` does, including one an agent runs on an unmanaged project.
+  image is built from; after B1 an update does too, including one an agent runs. The build still passes
+  `admitCatalogResubmit` (the project-admin gate, and the managed gate's judgement on a managed project), so it is
+  open to whoever may already run a resubmit, not to any agent.
 - **F15. Wrong (B2): a real regression, not a reversed diff.** `lineDiff` (`internal/cli/init.go`) prints `+` for
   the new line and `-` for the old one. The write put back the generation pinned at the start (`…244632`) over this
   run's own publish (`…054950`, about 29 hours later as a GCS microsecond timestamp). `recordProjectConfig`
@@ -140,7 +148,10 @@ These have one defensible answer each, so they are stated rather than asked.
 - **D4445. A short result per stage.** `StageResult` and `Outcome` gain `summary` (a short sentence written for
   people, at most 60 characters) and `todo` (lines for the summary's To do list). The screen shows `summary`; a step
   that sets none shows its name and duration, **never** `Short(Detail)`. Steps whose result matters on a version
-  change get a written summary (S3a–S3d); the rest fall back to their name. `Detail` keeps its meaning
+  change get a written summary (S3a–S3d), the tail steps included (`tailStep` in `init_stages.go` draws its own line
+  and records no `StageResult` today; it gains a summary and To do lines the summary block reads). The rules,
+  project, login-unit and image-map-retire stages (`init_rules_stage.go`, `init_project.go`, `update_unit_stage.go`,
+  `repo_images_retire.go`) deliberately fall back to their name. `Detail` keeps its meaning
   for the log and `--json`. Additive only, so no format version moves.
 - **D4446. Six groups.** Preflight, Infrastructure, Images, Credentials & policy, Repositories, This machine. Each
   stage and tail step names its group in one map in `internal/initflow`; a test fails on a step with none.
@@ -151,13 +162,13 @@ These have one defensible answer each, so they are stated rather than asked.
   one). Advice an earlier
   line gave counts only if it is still true at the end. A failed run keeps today's "Rerun … to resume at …" line
   (G3) above the summary.
-- **D4448. Every line reaches the log.** `runWriter` tees into the reporter's log; lines written before the reporter
-  opens are held and written to it when it does. On the update screen, an `r.w` line moves to the log only unless it
-  is a warning, a prompt, a CONFIRM line, a left-for-you block or a "stopped at … fix:" line (G1), a line of a step
-  that failed (G8: an agent with a read-only home cannot read the log), or one of the in-flight lines the HARD RULE
-  requires.
+- **D4448. Every line reaches the log.** `runWriter` tees into the reporter's log, and so do the lines `r.notes()`
+  and `r.progress()` write; lines written before the reporter opens are held and written to it, through the same
+  redaction, when it does. On the update screen an `r.w` line moves to the log only, unless it is a warning, a
+  prompt, a CONFIRM line, a left-for-you block or a "stopped at … fix:" line (G1), a line of a step that failed (G8:
+  an agent with a read-only home cannot read the log), or one of the in-flight lines the HARD RULE requires.
 - **D4449. A warning prints once.** `initRun.warn` keys on the text. A repeat adds to a count shown as `(×3)` when the
-  step ends. Every warning on the update screen says what to do, or ends "no action needed".
+  step ends; it still lands in `res.Warnings` (so `--json` and a tail step's "warned" state are unchanged). Every warning on the update screen says what to do, or ends "no action needed".
 - **D4450. One project header per process.** `printProjectHeader` prints at most once; a nested command run inside
   update writes its own lines to the log and hands back one result.
 - **D4451. Short image names on screen**: `<name> <tag> @<7 hex of the digest>`; the full reference goes to the log.
@@ -184,3 +195,5 @@ These have one defensible answer each, so they are stated rather than asked.
   2026-12-18 12:58Z.
 - U3. How many pause nodes the owner's project holds (F16). Settled by Check 1381.
 - U4. The writer `jobModelLines` uses (F12). Settled by reading it in task S6b.
+- U5. Whether a context entry's whole context can be read at the head through the forge (F14). Settled in task B1a;
+  until then a context entry keeps its recorded commit.

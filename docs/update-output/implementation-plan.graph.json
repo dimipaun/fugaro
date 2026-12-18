@@ -4,20 +4,37 @@
   "plan": "docs/update-output/implementation-plan.md",
   "nodes": [
     {
-      "id": "B1",
-      "title": "the catalog rebuild builds the branch head",
+      "id": "B1a",
+      "title": "a fresh copy of the definition at the head",
       "run": null,
       "version": null,
       "tier": "large",
-      "size": 1.5,
+      "size": 1,
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/cli/update_catalog_head.go",
+          "internal/cli/image_build_catalog.go",
           "internal/cli/update_catalog_guard.go",
-          "internal/cli/image_build_catalog_resubmit.go",
+          "internal/cli/update_catalog_head_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B1b",
+      "title": "the rebuild builds the staged head",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/image.go",
+          "internal/cli/catalog_resubmit.go",
           "internal/cli/image_check_catalog.go",
           "internal/cli/init_images_catalog.go",
-          "internal/cli/update_catalog_guard_test.go"
+          "internal/cli/update_catalog_head_build_test.go"
         ]
       }
     },
@@ -111,7 +128,6 @@
         "prediction": true,
         "paths": [
           "internal/cli/init_stages.go",
-          "internal/cli/init_policy_publish.go",
           "internal/cli/init_policy_migrate.go",
           "internal/cli/update_summaries_engine_test.go"
         ]
@@ -200,7 +216,6 @@
         "paths": [
           "internal/cli/project.go",
           "internal/cli/image_refresh.go",
-          "internal/cli/update_check.go",
           "internal/cli/update_quiet_nested_test.go"
         ]
       }
@@ -235,6 +250,7 @@
           "internal/cli/update_pin.go",
           "internal/cli/update_job_model.go",
           "internal/cli/update_job_model_migrate.go",
+          "internal/cli/update_profile_keys.go",
           "internal/cli/update_preflight_fold_test.go"
         ]
       }
@@ -266,7 +282,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/update_summary.go",
+          "internal/cli/update_screen_summary.go",
           "internal/cli/report_flags.go",
           "internal/cli/init_stages.go",
           "internal/cli/update_screen_budget_test.go",
@@ -364,11 +380,6 @@
       "reason": "the same file, init_stages.go"
     },
     {
-      "task": "S7",
-      "needs": "B1",
-      "reason": "the same file, init_images_catalog.go"
-    },
-    {
       "task": "I1",
       "needs": "S1",
       "reason": "it counts the lines this task prints"
@@ -437,6 +448,21 @@
       "task": "P2b",
       "needs": "S6a",
       "reason": "the same file, init.go"
+    },
+    {
+      "task": "B1b",
+      "needs": "B1a",
+      "reason": "it builds what B1a stages"
+    },
+    {
+      "task": "S7",
+      "needs": "B1b",
+      "reason": "the same file, init_images_catalog.go"
+    },
+    {
+      "task": "S6b",
+      "needs": "S4",
+      "reason": "the same file, update_profile_keys.go"
     }
   ],
   "decoupling": [],
