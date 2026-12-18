@@ -417,11 +417,13 @@ func TestTheLaunchNamesTheServicesReason(t *testing.T) {
 		name string
 		ans  ticketAnswer
 		code string
+		fix  string
 	}{
-		{"a revision whose identity half is not configured", ticketNotServed, identitywire.RefusalNotServed},
-		{"a caller the roster does not admit", ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalCallerNotAdmitted + `","message":"` + freeText + `"}`}, identitywire.RefusalCallerNotAdmitted},
-		{"a repository this caller may not launch", ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalNoLaunchScope + `","message":"` + freeText + `"}`}, identitywire.RefusalNoLaunchScope},
-		{"an identity the run's record cannot take", ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalIdentityRefused + `","message":"` + freeText + `"}`}, identitywire.RefusalIdentityRefused},
+		{"a revision whose identity half is not configured", ticketNotServed, identitywire.RefusalNotServed, ""},
+		{"a caller the roster does not admit", ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalCallerNotAdmitted + `","message":"` + freeText + `"}`}, identitywire.RefusalCallerNotAdmitted, ""},
+		{"a repository this caller may not launch", ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalNoLaunchScope + `","message":"` + freeText + `"}`}, identitywire.RefusalNoLaunchScope, ""},
+		{"an identity the run's record cannot take", ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalIdentityRefused + `","message":"` + freeText + `"}`}, identitywire.RefusalIdentityRefused, ""},
+		{"a run id whose record is taken", ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalRecordTaken + `","message":"` + freeText + `"}`}, identitywire.RefusalRecordTaken, "Launch a new run"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute), identitywire.TicketPath, tc.ans))
@@ -435,7 +437,11 @@ func TestTheLaunchNamesTheServicesReason(t *testing.T) {
 			if strings.Contains(err.Error(), freeText) {
 				t.Errorf("the refusal repeats the service's own text, which this CLI never does: %v", err)
 			}
-			if !strings.Contains(err.Error(), selfCommand()) {
+			fix := tc.fix
+			if fix == "" {
+				fix = selfCommand()
+			}
+			if !strings.Contains(err.Error(), fix) {
 				t.Errorf("the refusal names no fix: %v", err)
 			}
 			if n := len(w.bf.Creates()); n != 0 {
@@ -461,7 +467,7 @@ func TestTheLaunchNamesTheServicesReason(t *testing.T) {
 // opt-in — a Cloud Run launch does not name one — so its sentence carries the
 // run's own causes and not the operator's.
 func TestTheLaunchPrintsTheServicesReasonAndFix(t *testing.T) {
-	w := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute), identitywire.TicketPath, ticketRefused))
+	w := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute), identitywire.TicketPath, ticketIdentityRefused))
 	_, err := w.launch(t)
 	if err == nil {
 		t.Fatal("a Batch launch whose ticket the service refused was admitted: the run it would start holds no identity (R18)")
@@ -499,7 +505,7 @@ func TestTheLaunchPrintsTheServicesReasonAndFix(t *testing.T) {
 // launch would start would hold no identity, and the launcher is the last place
 // that can be said while a person is watching.
 func TestAFailedTicketCreatesNothing(t *testing.T) {
-	w := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute), identitywire.TicketPath, ticketRefused))
+	w := newBatchLaunchWorld(t, batchAnswers(time.Now().Add(30*time.Minute), identitywire.TicketPath, ticketIdentityRefused))
 	if _, err := w.launch(t); err == nil {
 		t.Fatal("a Batch launch whose ticket the service refused was admitted")
 	}

@@ -672,11 +672,9 @@ func TestProxyOnlyLegacyTokenEndToEnd(t *testing.T) {
 // wired (R3, T8's legacy-only acceptance).
 //
 // It is the one record this route may not mark, and the reason is not that it
-// is special in what it is: a mark is a state this release has nothing to clear
-// with (`creds set` writes an added token's identity and verification time and
-// never its state, `accounts clear` touches the model credentials' marks), so a
-// token marked broken stays broken until an operator edits the state store by
-// hand. Every other record can be put out of the way by republishing the node
+// is special in what it is: it is implicit and cannot be republished away, so a
+// mark (which `creds set` or `creds rm` clears for a typed token) would have no
+// such way out here. Every other record can be put out of the way by republishing the node
 // without it; the legacy record is implicit and is therefore a candidate for
 // every repository its allow_repos list admits whatever the node says. Marked
 // once, an installation holding only it would refuse every Bitbucket call of
@@ -698,7 +696,7 @@ func TestProxyLegacyRecordIsNeverMarked(t *testing.T) {
 			t.Errorf("the 401 made %d reads of a repository, want none: a token this route does not mark is not confirmed either", len(reads))
 		}
 		if st, ok := w.mark(legacy); ok && !statusOf(st).Available() {
-			t.Errorf("the legacy record is marked %+v, and nothing in this release clears a mark", st)
+			t.Errorf("the legacy record is marked %+v, and a mark on it has no way out", st)
 		}
 
 		// The call after it is made again, and refused by bitbucket.org rather

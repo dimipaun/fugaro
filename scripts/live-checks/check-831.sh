@@ -76,7 +76,7 @@
 # the mechanism as the tree under test implements it, not of the design: every
 # row reports what the service, the database and the platform DECIDED, and a
 # refusal is only counted when the answer carries the contract's own refusal code
-# (`identity_refused`, `caller_not_admitted`, `no_launch_scope`, `not_served`) or
+# (`identity_refused`, `record_taken`, `caller_not_admitted`, `no_launch_scope`, `not_served`) or
 # the database's own refusal status. An attack whose claim was answered 5xx, or
 # not answered at all, was NOT judged and FAILS as unmeasured rather than passing
 # on an outage. The check is written for the world the plan's Check 831 row names
@@ -1316,8 +1316,8 @@ claim_row() { # claim_row KEY LINES WHAT-REFUSED
     fact "$key" FAIL "the attack OBTAINED the run's identity: the claim was made from the attack's own VM (${what}) and the service answered it a token (HTTP ${status}, refusal ${refusal}). This is the finding these rows exist for — the identity of a Batch run was served to a VM that is not the run's job's, and the mechanism the plan rests on (D3114, D3108) is not doing its work in the tree under test"
     return 0
   fi
-  if [ "$refusal" != identity_refused ]; then
-    fact "$key" FAIL "the claim was refused and not by the claim route's own decision about it: the service answered the code '${refusal}' (HTTP ${status}), which is not the refusal a claim the route READ is refused with (identity_refused), and its words are '${words:-<none>}'. Whether the VM was ever judged is not said by this answer, so the row is NOT measured: read the service's logs for this run and run again"
+  if [ "$refusal" != identity_refused ] && [ "$refusal" != record_taken ]; then
+    fact "$key" FAIL "the claim was refused and not by the claim route's own decision about it: the service answered the code '${refusal}' (HTTP ${status}), which is not the refusal a claim the route READ is refused with (identity_refused, or record_taken for a ticket already spent), and its words are '${words:-<none>}'. Whether the VM was ever judged is not said by this answer, so the row is NOT measured: read the service's logs for this run and run again"
     return 0
   fi
   # The two refusals this route can answer before it asks the link, in this
@@ -1331,8 +1331,8 @@ claim_row() { # claim_row KEY LINES WHAT-REFUSED
   # link made (D3114: the VM is not the recorded job's, or the job is not the
   # registered one — D3108 for the re-created job), which is what these rows
   # measure.
-  case "$words" in
-  *"already claimed"* | *"has expired"*)
+  case "$refusal:$words" in
+  record_taken:* | *"already claimed"* | *"has expired"*)
     fact "$key" FAIL "the claim was refused, and the refusal is one the service answers WITHOUT asking whether the VM is the job's: '${words}'. The attack's ticket was already spent — a run's own bootstrap claimed it, and the two rows meet that differently: the replay carries the run-under-test's ticket, which the check's own order guarantees is spent, because it waits for the ledger to say the run opened its session and was metered and that claim is the run's; the re-creation carries the second launch's ticket, which is spent only if that run's VM came up between this check's read of its job and the delete, so the window was not kept open — so this refusal is the ticket being spent and not the VM being another job's. The tree under test does not ask the link on this route (BR2, BR3), and this row is the measurement of that, not a PASS: the identity was not served to the attack's VM by any decision about the VM, and a tree with no link at all answers exactly this"
     return 0
     ;;

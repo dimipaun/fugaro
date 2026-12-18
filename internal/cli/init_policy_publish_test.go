@@ -1771,6 +1771,9 @@ func TestUpdatePolicyLooseningWithNoTerminalStillMigrates(t *testing.T) {
 	if !strings.Contains(out, "the policy node is migrated without your local edits: a widening needs a terminal; run fugaro update at a terminal to publish them") {
 		t.Errorf("no line names the owner's own update:\n%s", out)
 	}
+	if strings.Contains(out, "this publish loosens") {
+		t.Errorf("a banner naming the loosening printed:\n%s", out)
+	}
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "warning: ") && len(line) > 140 {
 			t.Errorf("the warning is %d characters, over 140: %s", len(line), line)

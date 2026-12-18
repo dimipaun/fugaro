@@ -364,7 +364,7 @@ func (s *Server) identityClaim(ctx context.Context, w http.ResponseWriter, r *ht
 			// R5's residual, detected and not prevented: the loser of a race is
 			// refused here, with the one line that names the run, and the run it
 			// was launched for halts on its own refusal.
-			s.refuseIdentityCall(ctx, w, run, slug, StatusUnverified, identitywire.RefusalIdentityRefused,
+			s.refuseIdentityCall(ctx, w, run, slug, StatusUnverified, identitywire.RefusalRecordTaken,
 				"the ticket was already claimed: a ticket is claimed once, and this claim is not the one that claimed it — the same nonce again is that claim's own retry, and a second attempt takes a new run id")
 			return
 		case errors.Is(err, identitywire.ErrNoRecord), errors.Is(err, identitywire.ErrAnotherCaller):

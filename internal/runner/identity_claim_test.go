@@ -1040,12 +1040,23 @@ func TestOpenRunBucketRerunsTheExchangeAndStorageAskSafely(t *testing.T) {
 // r.d.UpgradedDir left unset by OpenRunBucket -- this test fails, and the halt
 // reads "Start a new run".
 func TestOpenRunBucketAfterTheReexecNamesTheImage(t *testing.T) {
+	reexecNamesTheImage(t, identitywire.RefusalIdentityRefused)
+}
+
+// TestClaimRecordTakenKeepsThePreExecDiagnosis: the service answers the taken
+// ticket with its own code, and the pre-exec diagnosis reads it as it read the
+// generic one.
+func TestClaimRecordTakenKeepsThePreExecDiagnosis(t *testing.T) {
+	reexecNamesTheImage(t, identitywire.RefusalRecordTaken)
+}
+
+func reexecNamesTheImage(t *testing.T, code string) {
 	b := newCascade(t, cascadeConfig(t), &cascadeService{})
 	custom, err := mintClaimed(t, b, claimedClaims("app"), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+	refused, err := json.Marshal(credsvc.WireError{Error: code, Message: "the ticket was already claimed"})
 	if err != nil {
 		t.Fatal(err)
 	}

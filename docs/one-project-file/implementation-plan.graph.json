@@ -1,0 +1,297 @@
+{
+ "schema_version": 3,
+ "plan": "docs/one-project-file/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "P1",
+   "title": "prune Fugaro's own backups",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/backup_prune.go",
+     "internal/cli/backup_prune_test.go",
+     "internal/cli/update.go",
+     "docs/test-labels/map.json"
+    ]
+   }
+  },
+  {
+   "id": "K1",
+   "title": "which file a key lives in",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/keyhome.go",
+     "internal/localcfg/keyhome_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O1",
+   "title": "the split and the join, as functions of a classifier",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localfile.go",
+     "internal/localcfg/localfile_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S1",
+   "title": "the read and write seam, and the whole-config writers",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/localcfg/configfile.go",
+     "internal/localcfg/configfile_test.go",
+     "internal/cli/init.go",
+     "internal/cli/init_orchestrator_stage.go",
+     "internal/cli/user.go",
+     "internal/cli/restore.go",
+     "internal/cli/agentview_sources_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S2",
+   "title": "every other reader and writer through the seam",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_add.go",
+     "internal/cli/accounts_alias.go",
+     "internal/cli/accounts_craft.go",
+     "internal/cli/accounts_pool.go",
+     "internal/cli/accounts_rm.go",
+     "internal/cli/accounts_switch.go",
+     "internal/cli/backends.go",
+     "internal/cli/chain.go",
+     "internal/cli/config_list.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/creds_bitbucket.go",
+     "internal/cli/creds_rm.go",
+     "internal/cli/doctor.go",
+     "internal/cli/escalation.go",
+     "internal/cli/image_catalog.go",
+     "internal/cli/image_refresh_steps.go",
+     "internal/cli/init_credentials.go",
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/init_new_machine.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/init_project.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/models_add.go",
+     "internal/cli/models_write.go",
+     "internal/cli/orchestrator_all.go",
+     "internal/cli/project.go",
+     "internal/cli/project_enroll_bulk.go",
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_repos_rm.go",
+     "internal/cli/rigor_floor.go",
+     "internal/cli/routing.go",
+     "internal/cli/secrets.go",
+     "internal/cli/secrets_expiry.go",
+     "internal/cli/secrets_rm.go",
+     "internal/cli/settings_set.go",
+     "internal/cli/settings_write.go",
+     "internal/cli/update_budget_off.go",
+     "internal/cli/update_catalog_guard.go",
+     "internal/cli/update_layer_routing.go",
+     "internal/cli/update_model_prices.go",
+     "internal/cli/update_pool_principal.go",
+     "internal/cli/update_profile_keys.go",
+     "internal/cli/update_proxy_key.go",
+     "internal/cli/update_release13.go",
+     "internal/cli/update_routing_migrate.go",
+     "internal/cli/workspace.go",
+     "internal/cli/workspace_project_rm.go",
+     "internal/cli/workspace_wiring.go",
+     "internal/cli/agentview_sources_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O2",
+   "title": "publish and pull move bytes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/config_status.go",
+     "internal/cli/config_rollback.go",
+     "internal/cli/sharedcfg.go",
+     "internal/cli/projectcfg_merge_test.go",
+     "internal/cli/config_status_test.go",
+     "internal/cli/projectcfg_bytes_test.go",
+     "internal/cli/agentview_sources_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O3",
+   "title": "the agent's view and the update pin",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/agentview.go",
+     "internal/cli/init.go",
+     "internal/cli/init_compute.go",
+     "internal/cli/init_images.go",
+     "internal/cli/update_pin.go",
+     "internal/cli/update_pin_test.go",
+     "internal/cli/agentview_sources_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O4",
+   "title": "the merge rules for the move",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/projectcfg_guard.go",
+     "internal/cli/projectcfg_guard_test.go",
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/config_status.go"
+    ]
+   }
+  },
+  {
+   "id": "O5",
+   "title": "docs, settings and the security text",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/project-layer.md",
+     "website/content/cli-reference.md",
+     "internal/cli/settings_read.go",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "F1",
+   "title": "retire the key classes, and the upgrade",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/projectkeys.go",
+     "internal/localcfg/projectkeys_test.go",
+     "internal/localcfg/localcfg.go",
+     "internal/cli/config_mirror_test.go",
+     "internal/cli/publish_metadata_test.go",
+     "internal/cli/sharedcfg_legacy_test.go",
+     "internal/cli/update_one_file_test.go",
+     "docs/releases/*.md",
+     "docs/backlog/*.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "S1",
+   "needs": "K1",
+   "reason": "the seam splits by the table"
+  },
+  {
+   "task": "S1",
+   "needs": "O1",
+   "reason": "the seam calls the split and the join"
+  },
+  {
+   "task": "S2",
+   "needs": "S1",
+   "reason": "it routes readers and writers through the seam"
+  },
+  {
+   "task": "O5",
+   "needs": "S1",
+   "reason": "the settings line reads through the seam"
+  },
+  {
+   "task": "O2",
+   "needs": "S2",
+   "reason": "both write agentview_sources_test.go, and every writer must be on the seam before the publish writes the file whole"
+  },
+  {
+   "task": "O3",
+   "needs": "O2",
+   "reason": "both write agentview_sources_test.go"
+  },
+  {
+   "task": "O4",
+   "needs": "O2",
+   "reason": "both write projectcfg_publish.go and config_status.go, and O4 hooks O2's merge and pull"
+  },
+  {
+   "task": "F1",
+   "needs": "O3",
+   "reason": "it deletes WithProjectKeysOf once O3 stops calling it"
+  },
+  {
+   "task": "F1",
+   "needs": "O4",
+   "reason": "it deletes ProjectPart once O2 and O4 stop calling it; the upgrade test covers the guard"
+  },
+  {
+   "task": "F1",
+   "needs": "O5",
+   "reason": "it writes localcfg.go after S1, and the release notes follow the docs"
+  },
+  {
+   "task": "F1",
+   "needs": "P1",
+   "reason": "its upgrade test covers the update's prune"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

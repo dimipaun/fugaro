@@ -406,7 +406,7 @@ func TestTicketRefusedForAnotherCallersRun(t *testing.T) {
 	first := f.issued(t, firstRec, firstBody)
 
 	rec, body := f.ask(t, f.person(testOtherLauncher), f.goodAsk())
-	e := f.refused(t, rec, body, testOtherLauncher, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	e := f.refused(t, rec, body, testOtherLauncher, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused)
 	if !strings.Contains(e.Message, "run id") {
 		t.Errorf("the refusal does not name what to do about it: %s", e.Message)
 	}
@@ -455,7 +455,7 @@ func TestTicketRefusedAfterClaimOrOutcome(t *testing.T) {
 		}
 
 		rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
-		e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+		e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused)
 		if !strings.Contains(e.Message, "claimed") {
 			t.Errorf("the refusal does not say the ticket was claimed (nor that a new attempt takes a new run id): %s", e.Message)
 		}

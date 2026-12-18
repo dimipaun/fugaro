@@ -3651,9 +3651,9 @@ func (r *initRun) askBanner(what string) (bool, error) {
 // the generation the run read, and the policy node is written from the
 // operator's own local config behind the diff this caller prints first.
 //
-// The banner goes to the command's own output, where the typed confirmation's
-// went before it, and to the run's writer only through it: a --json run prints
-// its document on stdout, and the refusal below is the error cobra reports.
+// The line goes to the command's own output, and to the run's writer only
+// through it: a --json run prints its document on stdout, and the refusal below
+// is the error cobra reports. Only --ask prints the banner and asks.
 //
 // managed is whether the gate stands in for this write (initRun.gateStandsIn).
 // Where it does, the write is no question and no warning: the step's own record
@@ -3667,15 +3667,13 @@ func confirmStageWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Condi
 		fmt.Fprintf(out, "  %s\n", initflow.OwnerProceeded())
 		return nil
 	}
-	fmt.Fprintf(out, "⚠ CONFIRM (project %s): %s\n", safetext.Field(lc.Name), what)
 	switch {
 	case c.Ask:
 		// The owner asked for this step's question back: askConfirm asks it
 		// below and refuses in its own sentence where nobody can answer one.
-	case yes:
-		fmt.Fprintln(out, "  confirmed by this run's own answer")
-		return nil
-	case initflow.PersonAtTheTerminal(c):
+		fmt.Fprintf(out, "⚠ CONFIRM (project %s): %s\n", safetext.Field(lc.Name), what)
+	case yes, initflow.PersonAtTheTerminal(c):
+		fmt.Fprintf(out, "note: %s\n", what)
 		return nil
 	default:
 		return userErr("%s", initflow.NeedsTerminal("the confirmation of this step"))

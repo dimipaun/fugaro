@@ -160,9 +160,10 @@ var ticketNotServed = ticketAnswer{Status: http.StatusServiceUnavailable, Body: 
 
 // ticketRefused is the answer of a service that admits the caller and refuses
 // the ask itself, for the run's record (the service's own sentence).
-var ticketRefused = ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalIdentityRefused + `","message":"` + ticketRecordReason + `"}`}
+var ticketRefused = ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalRecordTaken + `","message":"` + ticketRecordReason + `"}`}
+var ticketIdentityRefused = ticketAnswer{Status: http.StatusForbidden, Body: `{"error":"` + identitywire.RefusalIdentityRefused + `","message":"` + ticketRecordReason + `"}`}
 
-const ticketRecordReason = "this run is another caller's record, and a run's ticket is re-issued to the caller on the record alone (R5): a new attempt takes a new run id"
+const ticketRecordReason = "this run is another caller's record, and a run's ticket is re-issued to the caller on the record alone: a new attempt takes a new run id"
 
 // ticketAskOf reads one recorded call as this contract's ask.
 func ticketAskOf(t *testing.T, a ticketAsked) identitywire.TicketRequest {
@@ -403,7 +404,7 @@ func TestLaunchRefusesEveryAnswerThatIsNotATicket(t *testing.T) {
 		{
 			name:    "the service refuses the ask",
 			answers: map[string]ticketAnswer{identitywire.TicketPath: ticketRefused},
-			want:    []string{identitywire.RefusalIdentityRefused, "another caller's record", "Launch a new run"},
+			want:    []string{identitywire.RefusalRecordTaken, "is taken", "Launch a new run"},
 		},
 	}
 	for _, tc := range cases {
@@ -508,7 +509,7 @@ func TestLaunchRefusalNamesAnotherCallersRun(t *testing.T) {
 	if got := ExitCode(err); got != ExitUserError {
 		t.Fatalf("exit %d for %v, want %d: the fix is a run id nobody holds", got, err, ExitUserError)
 	}
-	for _, want := range []string{identitywire.RefusalIdentityRefused, ticketRecordReason, task.ShortRun(ticketRun), "Launch a new run"} {
+	for _, want := range []string{identitywire.RefusalRecordTaken, "is taken", task.ShortRun(ticketRun), "Launch a new run"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("the refusal %q does not name %q", err, want)
 		}
@@ -954,8 +955,8 @@ func TestTicketRefusalPrintsTheServiceReason(t *testing.T) {
 		t.Errorf("an account refusal sends the person to a new run id: %q", got)
 	}
 
-	if got := refuse(credsvc.RequestRefusedPrefix + ticketRecordReason); !strings.Contains(got, "Launch a new run") {
-		t.Errorf("a record refusal does not name a new run: %q", got)
+	if got := refuse(credsvc.RequestRefusedPrefix + ticketRecordReason); strings.Contains(got, "Launch a new run") {
+		t.Errorf("a refusal is read for a new run id by its text, not its code: %q", got)
 	}
 
 	if got := refuse("bad\x1b[31m\nreason"); strings.ContainsAny(got, "\x1b\n") {
@@ -964,5 +965,25 @@ func TestTicketRefusalPrintsTheServiceReason(t *testing.T) {
 
 	if got := refuse(""); !strings.Contains(got, "no reason given") {
 		t.Errorf("a refusal with no message says nothing of it: %q", got)
+	}
+}
+
+// TestLaunchTicketRecordTakenSaysLaunchANewRun: the code alone sends the person
+// to a new run, whatever the message says.
+func TestLaunchTicketRecordTakenSaysLaunchANewRun(t *testing.T) {
+	req := identitywire.TicketRequest{Slug: "acme", Run: ticketRun}
+	err := launchTicketRefusal(req, http.StatusForbidden, []byte(`{"error":"`+identitywire.RefusalRecordTaken+`","message":"unrelated words"}`))
+	if err == nil || !strings.Contains(err.Error(), "Launch a new run") || strings.Contains(err.Error(), "unrelated words") {
+		t.Fatalf("a taken record is not answered with a new run: %v", err)
+	}
+}
+
+// TestLaunchTicketUnknownRefusalCodeStillRefuses: a CLI one release behind
+// meets a code it does not know and refuses with the generic line.
+func TestLaunchTicketUnknownRefusalCodeStillRefuses(t *testing.T) {
+	req := identitywire.TicketRequest{Slug: "acme", Run: ticketRun}
+	err := launchTicketRefusal(req, http.StatusForbidden, []byte(`{"error":"a_code_from_later","message":"x"}`))
+	if err == nil || !errors.Is(err, errLaunchTicketRefused) || !strings.Contains(err.Error(), "update") {
+		t.Fatalf("an unknown refusal code was not refused with the update line: %v", err)
 	}
 }

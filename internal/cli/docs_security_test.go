@@ -1031,14 +1031,13 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 		"carry **several bot identities**, because each token is a different author at Bitbucket (D472)",
 		"so **coverage never widens what a run may reach** (D2354)",
 		"A repository no usable token covers is refused **naming the repository** (`token_not_covered`), never served by a wider token that does not admit it.",
-		// A failing token is marked, and the mark is a limit of this release:
-		// no command clears it and keeps the token, and the mark is a node of
-		// its own so no reader takes a token for a model account (R4, R12).
+		// A failing token is marked, `creds set` with a good token clears it, and
+		// the mark is a node of its own so no reader takes a token for a model account (R4, R12).
 		"**A token that fails is marked, not trusted, and the node's facts are readable by every run.**",
 		"a 403 or a 404 marks nothing and evicts the cached project match",
 		"the **legacy** untyped `bitbucket-token` entry is never marked, because an installation holding only it keeps today's behaviour with no step (R3)",
 		"the mark lives under the token's own subtree of the credential state store (`creds/tokens/<name>`)",
-		"**`fugaro creds rm bitbucket-token--<name>` clears a Bitbucket token's mark only by removing the token**",
+		"**`fugaro creds set bitbucket-token--<name>` clears the mark of a token that passes the check**",
 		// What the published node says, who may read it, and whom it is
 		// trusted to (F21, R5, R12), including the skew the new top-level key
 		// brings to a CLI of the release behind.
@@ -1366,8 +1365,12 @@ func TestDocsSecurityNamesTheConfigMirrorAct(t *testing.T) {
 func TestDocsSecurityNamesCredsRm(t *testing.T) {
 	for _, c := range []struct{ doc, want string }{
 		{"SECURITY.md", "The bundle is written by `fugaro creds set` and `fugaro creds rm`, listed by `fugaro creds ls`, and never printed by any of them."},
-		{"SECURITY.md", "`fugaro creds rm bitbucket-token--<name>` clears a Bitbucket token's mark only by removing the token"},
-		{"docs/credentials-service/runbook.md", "`fugaro creds rm bitbucket-token--<name>` removes the token with its mark"},
+		{"SECURITY.md", "**`fugaro creds rm bitbucket-token--<name>` removes the token**"},
+		{"SECURITY.md", "and for 30 seconds after it a 401 does not mark the name again;"},
+		{"SECURITY.md", "disables the Secret Manager copy `fugaro update` would put back, never destroying a version"},
+		{"docs/credentials-service/runbook.md", "For 30 seconds after that `creds set`, a 401 does not mark the name again."},
+		{"docs/credentials-service/runbook.md", "is disabled first (the versions stay, disabled), then the bundle entry goes"},
+		{"docs/credentials-service/runbook.md", "`fugaro creds rm bitbucket-token--<name>` removes the token with its mark**"},
 	} {
 		if !strings.Contains(flattenDoc(readDoc(t, c.doc)), c.want) {
 			t.Errorf("%s does not say %q", c.doc, c.want)
