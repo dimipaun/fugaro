@@ -38,8 +38,8 @@ import (
 // The typed project name D1170 recommends is NOT built, and this paragraph is
 // the reconciliation the two designs needed (the plan's G7 against the owner's
 // no-prompt policy). The plan's section and D1170's recommendation put a removal
-// and a lowering through `confirmTypedStrict`, with no flag standing in for the
-// name; the owner's policy answers the other way — docs/no-prompt-policy, rule 1:
+// and a lowering through a typed project name, with no flag standing in for
+// it; the owner's policy answers the other way — docs/no-prompt-policy, rule 1:
 // "no command may wait for interactive input: no y/n questions, no typing the
 // project name", and "any confirmation prompt in Fugaro is a bug" — and the tree
 // already implements that answer for every other widening settings write: the

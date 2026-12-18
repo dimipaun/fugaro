@@ -386,24 +386,3 @@ func TestManagedFlagErrBoundsEveryValue(t *testing.T) {
 		})
 	}
 }
-
-// TestConfirmTypedStrictBoundsTheNameAndComparesTheNameItself: a typed
-// confirmation prints the project's name twice and compares the typed line
-// with the name itself — the bound is on the text and never on the comparison.
-func TestConfirmTypedStrictBoundsTheNameAndComparesTheNameItself(t *testing.T) {
-	terminal(t, true)
-	for name, v := range hostileCLIValues() {
-		t.Run(name, func(t *testing.T) {
-			lc := &localcfg.Config{Name: v}
-			cmd := newManagedApplyCmd()
-			var out strings.Builder
-			cmd.SetOut(&out)
-			cmd.SetIn(strings.NewReader(v + "\n"))
-			err := confirmTypedStrict(cmd, lc, "why", "what")
-			noRawHostile(t, name+" in the confirmation", out.String(), 2)
-			if want := !strings.ContainsAny(v, "\n\r"); (err == nil) != want {
-				t.Errorf("the typed name was confirmed=%v, want %v (err %v): the bound is not on the comparison", err == nil, want, err)
-			}
-		})
-	}
-}

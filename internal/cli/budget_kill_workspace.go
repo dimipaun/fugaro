@@ -144,8 +144,7 @@ func runBudgetKillWorkspace(cmd *cobra.Command, o *budgetKillOptions, kill bool)
 				// waits for nobody, and the direction that would need holding
 				// back is the one that lets them run again (D1542 as
 				// docs/no-prompt-policy/implementation-plan.md T3 states it,
-				// "Remove confirmTyped/confirmTypedStrict" and "List and fence
-				// every raise form").
+				// "List and fence every raise form").
 				return nil
 			}
 			// A resume is that raise, and this scope is fenced on exactly

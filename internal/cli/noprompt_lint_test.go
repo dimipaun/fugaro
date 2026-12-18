@@ -670,16 +670,9 @@ func TestNoDecisionReadOutsideTheTwoHelpers(t *testing.T) {
 	}
 }
 
-// TestT7sStagesAskNothingTyped is the half of the entry above that the four
-// lists cannot hold. The plan gives T7 the two stage files below, and each of
-// them used to confirm its write with confirmRemoval — the typed project name,
-// which the policy leaves to a deletion or a widening (D846). Both take
-// confirmStageWrite now, but the read the lint watches is the helper's own site
-// in a file T6 owns, and T5's and T15's callers keep it alive, so removing the
-// callers cannot show up as a stale entry. The removal is pinned here instead:
-// a helper that asks a person to type cannot come back into either file without
-// this failing, and the D846 widening T7 does keep typed (confirmTypedStrict,
-// for a policy node that loosens) is not one of the shapes named.
+// TestT7sStagesAskNothingTyped: the two stage files below used to confirm their
+// writes with a typed project name. Both take confirmStageWrite now, and the
+// typed-name helpers are gone; this keeps one from coming back into either file.
 func TestT7sStagesAskNothingTyped(t *testing.T) {
 	for _, name := range []string{"init_layer_stage.go", "init_policy_migrate.go"} {
 		src, err := os.ReadFile(name)
@@ -767,30 +760,9 @@ var notADecisionSites = map[string]string{
 // docs/no-prompt-policy/implementation-plan.md that removes it. It is the
 // allow-list of the transition and it is meant to reach empty: nothing here is
 // a decision the policy wants kept, and the task named beside a site deletes
-// its entry in the same commit that deletes the read. The files T15 took
-// (`update_workspace.go` and the `Typed` init stages of `init_credentials.go`
-// and `init_compute.go`) reach no site of their own: the workspace write's
-// confirmation is confirmStageWrite or the widening's own arm beside it, and
-// the converge loop's `askTyped` is a banner and confirmNow rather than a read
-// — so the entries below are the helpers' sites in `budget.go` and their
-// callers elsewhere, which is what the lint holds.
+// its entry in the same commit that deletes the read.
 var pendingSites = map[string]string{
-	"budget.go:confirmTyped":       "T3",
-	"budget.go:confirmTypedStrict": "T3",
-	"managed_apply.go:managedAsk":  "T9",
-	// T6 removed every read of this command family it could remove, and T7
-	// removed the two callers the plan gave it (init_layer_stage.go,
-	// init_policy_migrate.go: their writes take confirmStageWrite now, which
-	// asks nothing of a person and reads no line). This one stays because its
-	// callers do not: confirmRemoval is defined in a file T6 owns, and
-	// project_cmd.go's own `policy publish --delete` and project_enroll.go
-	// still call it — update_workspace.go's caller went with T15 and
-	// upgrade.go's with T5 — so the entry outlives T6 and belongs to the task
-	// that removes the last caller. Deleting it here would not compile. The
-	// deletions that keep it in the same family are data loss, which the ruling
-	// of 2026-11-06 leaves typed where --yes does not stand in, so no task of
-	// the plan removes them and this entry is not theirs.
-	"project_cmd.go:confirmRemoval": "T6's file, whose callers T6 and T15 remove",
+	"managed_apply.go:managedAsk": "T9",
 }
 
 // forms is the shapes found at one site, in a stable order, for a failure's

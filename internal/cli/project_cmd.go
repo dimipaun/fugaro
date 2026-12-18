@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -91,7 +90,6 @@ type projectPolicyPublishOptions struct {
 	cloud         cloudOptions
 	seedRepos     bool
 	delete        bool
-	yes           bool
 	removeRouting bool
 }
 
@@ -3935,24 +3933,6 @@ func runsInFlight(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) (in
 		return 0, err
 	}
 	return runsCount(agents), nil
-}
-
-// confirmRemovalStrict asks for the project's name before an un-enrollment,
-// and takes --yes out of the operator's hands: removing an allowed repository
-// stops its runs (a run of a repository the allow-list does not admit is
-// refused before it mints a git token), and a run that is in flight keeps the
-// policy until it finishes. A flag typed in advance must not be what stops a
-// run that is already running, so this asks for the name itself.
-func confirmRemovalStrict(cmd *cobra.Command, lc *localcfg.Config, what string) error {
-	return confirmTypedStrict(cmd, lc, "typing the project's name is the only thing that confirms this one while a run is in flight; wait for it (fugaro runs ls), then confirm it at your own terminal", what)
-}
-
-// confirmRemoval is confirmRemovalStrict where the run's own answer may stand
-// in for the typed name: the caller has checked that nothing is in flight. The
-// flag that once carried that answer is gone from the door (T11), so what
-// reaches here is the field the run itself holds.
-func confirmRemoval(cmd *cobra.Command, lc *localcfg.Config, yes bool, what string) error {
-	return confirmTyped(cmd, bufio.NewReader(cmd.InOrStdin()), lc, yes, what)
 }
 
 // ------------------------------------------------------- show, policy show
