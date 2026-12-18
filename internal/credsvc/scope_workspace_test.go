@@ -380,10 +380,7 @@ func wsPool(t *testing.T) *Bundle {
 }
 
 // allowModels publishes the member's model allow-list, which every Messages
-// call of a project is pinned to: a member that publishes none is refused
-// before a credential is read (requestNoAllowListRefusal), which is a rule of
-// the service and not of this task, so a test of a SERVED call has to publish
-// one. It is written beside the policy the fixture publishes and touches no
+// call of a project is pinned to. It is written beside the policy the fixture publishes and touches no
 // other block.
 func (s *ws2Scope) allowModels(member string, models ...string) {
 	s.t.Helper()

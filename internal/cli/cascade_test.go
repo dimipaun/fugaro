@@ -48,11 +48,7 @@ func cascadePolicyWithMode(mode string) string {
 
 // cascadePolicyAllowList is the policy a project that really serves cascade
 // runs publishes: O3's switch, and the model allow-list the credentials service
-// holds every call of such a run to (the owner's ruling of 2026-10-22 — the
-// service refuses a project that publishes none, `fugaro validate` reports it
-// to the author (cascadeProblems), and the run refuses it in bootstrap
-// (runner's applyRouting) — the launch's own refusal went with the auth it no
-// longer reads (R1, D3762)). A policy that carries a budget block must
+// holds every call of such a run to. A policy that carries a budget block must
 // name a mode (projectpolicy.validBudget), so the allow-list never arrives
 // alone: the mode is the caller's, because the node's mode is a layer the
 // gateway rule and the run's own merge judge, and a test about either has to

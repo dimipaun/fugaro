@@ -217,13 +217,6 @@ func TestARequestShapeRefusalIsAudited(t *testing.T) {
 		body  string
 	}{
 		{
-			name: "the project publishes no allow-list",
-			share: func(t *testing.T) string {
-				return testPolicyDocNoAllowList()
-			},
-			body: callBody("no-allow-list"),
-		},
-		{
 			name: "the model is not one the project pins",
 			share: func(t *testing.T) string {
 				return testPolicyDocAllowed(testModel)
@@ -757,7 +750,7 @@ func TestARefusalBelowTheMintBranchCarriesTheRoutesPurpose(t *testing.T) {
 			name: "the request is refused before any credential is read",
 			path: MessagesPath,
 			setup: func(_ *testing.T, s *svc) {
-				s.policy.shared = decodeTestPolicy(t, testPolicyDocNoAllowList())
+				s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowed("claude-opus-5-5"))
 			},
 		},
 		{

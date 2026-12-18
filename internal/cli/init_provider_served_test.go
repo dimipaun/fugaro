@@ -64,7 +64,8 @@ const providerServedProviders = `providers:
 `
 
 // providerServedPolicy is the published node R12's third condition reads: a
-// project that publishes an allow-list. The models are the ones the fixture's
+// project that publishes an allow-list (no longer a condition since the
+// owner's ruling of 2026-12-17; TestTheFactNeedsNoAllowList). The models are the ones the fixture's
 // provider serves, and the mode is one the service serves an api-key
 // repository under — the switch's own fourth condition, which the door is
 // handed the same way the repository stage hands it (policyBudgetMode of the
@@ -220,9 +221,7 @@ func providerServedProviderKey() string {
 
 // publishNode writes the project's policy node with the budget block given and
 // the rules marker that makes it visible to a reader (projectpolicy.Read): the
-// node a project published, as the repository door's own read finds it. The
-// allow-list is R12's third condition, so a node without one would answer this
-// test's question for the wrong reason.
+// node a project published, as the repository door's own read finds it.
 func publishNode(t *testing.T, r *imagesRig, mode string) {
 	t.Helper()
 	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
@@ -393,5 +392,14 @@ func TestTheRecordFollowsTheRoutingTableChain(t *testing.T) {
 	}
 	if !strings.Contains(why, "GitHub App key") {
 		t.Errorf("the reading answered why = %q, want the App key named: the person reads the cause of the mount that stayed", why)
+	}
+}
+
+// TestTheFactNeedsNoAllowList: a project that publishes no
+// budget.allowed_models is served routed calls (the owner's ruling of
+// 2026-12-17), so the fact does not hold the mounts for it.
+func TestTheFactNeedsNoAllowList(t *testing.T) {
+	if ok, why := credentialsProviderEntries(&localcfg.Config{}, &projectpolicy.Policy{}, nil, "acme/sandbox", ""); !ok {
+		t.Errorf("the fact is false for a project with no allow-list: %s", why)
 	}
 }

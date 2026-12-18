@@ -134,9 +134,7 @@ const (
 	// admission does not allow (R11, D3003). The service checks the route it
 	// builds against the policy before it attaches anything, so a hand-built
 	// call and an honest routed one are refused by one rule — the test that
-	// pins this is KS4's TestAHandBuiltCallOutsideThePolicyIsRefused — and a
-	// policy that names no models at all refuses every provider call
-	// (requestNoAllowListRefusal's rule, F32).
+	// pins this is KS4's TestAHandBuiltCallOutsideThePolicyIsRefused.
 	//
 	// StatusRequestRefused is its status: what the caller sent is refused by
 	// the policy it was sent under, which is an answer and not an outage, and
