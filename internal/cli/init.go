@@ -3646,8 +3646,7 @@ func (r *initRun) askBanner(what string) (bool, error) {
 // terminal, who is the whole of the confirmation (PersonAtTheTerminal reads
 // Ask), out of it.
 //
-// It is for the two writes that lose no data and take no secret value, which is
-// what leaves a deletion and a widening in confirmTypedStrict's hands (D846):
+// It is for the two writes that lose no data and take no secret value:
 // the layer's three writes keep what they replace beside it or write against
 // the generation the run read, and the policy node is written from the
 // operator's own local config behind the diff this caller prints first.

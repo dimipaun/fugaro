@@ -811,21 +811,22 @@ func TestTheRunsOwnWriterTakesTheLineInFlightDown(t *testing.T) {
 // (initRun.asking, G1). The step's line is drawn again once the answer is in.
 func TestTheLineStaysDownThroughAWholeQuestion(t *testing.T) {
 	t.Setenv("TERM", "xterm-256color")
+	clearAgentMarkers(t)
 	fakeTerminal(t)
 	var out bytes.Buffer
 	cmd := NewRootCmd()
 	cmd.SetOut(&out)
 	cmd.SetErr(io.Discard)
-	cmd.SetIn(strings.NewReader(initProjectName + "\n"))
+	cmd.SetIn(strings.NewReader("y\n"))
 	run := newInitRun(cmd, &initOptions{})
 	run.rep = report.New(report.Options{Out: &out, Getenv: os.Getenv,
 		IsTerminal: func(io.Writer) bool { return true }})
 	step := run.rep.Step("policy")
 
-	lc := &localcfg.Config{Name: initProjectName}
 	if err := run.asking(func() error {
 		fmt.Fprint(run.w, "the policy node this run writes:\n  allow_repos: [aurora]\n")
-		return confirmRemoval(cmd, lc, false, policyReseedWhat)
+		_, err := askAtTerminal(cmd, policyReseedWhat+"?", initflow.AskRefusal)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -836,8 +837,7 @@ func TestTheLineStaysDownThroughAWholeQuestion(t *testing.T) {
 		t.Fatalf("the question's block was not written on a line of its own:\n%q", got)
 	}
 	want := "\r\x1b[Kthe policy node this run writes:\n  allow_repos: [aurora]\n" +
-		"⚠ CONFIRM (project " + initProjectName + "): " + policyReseedWhat + "\n" +
-		"Type " + initProjectName + " to confirm: "
+		policyReseedWhat + "? [y/N]: "
 	if !strings.HasPrefix(got[at:], want) {
 		t.Errorf("the question is not one block with its prompt under it:\n got %q\nwant %q", got[at:], want)
 	}

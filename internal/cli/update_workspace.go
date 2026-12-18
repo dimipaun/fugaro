@@ -1523,7 +1523,7 @@ func (s *workspaceStage) Apply(ctx context.Context, env initflow.Env) (initflow.
 // terminal is told what it admits and what it writes and it is written, a
 // session that is not one keeps the refusal naming the terminal, and --ask puts
 // the question back for whoever asked for it. The typed project name it used to
-// take (confirmTypedStrict) is gone with D1540 — no command waits on stdin — and
+// take is gone with D1540 — no command waits on stdin — and
 // the coding agent's session was refused before this call: Apply's own marker
 // check where the gate is not underway, and gateStep's class sentence on a
 // managed project. --yes does not stand in for a widening (the stage is not a

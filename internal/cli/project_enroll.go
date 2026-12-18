@@ -80,8 +80,6 @@ func newProjectReposCmd() *cobra.Command {
 
 type projectReposOptions struct {
 	cloud cloudOptions
-	// yes is unread: the flag is gone, and neither `add` nor `rm` asks anything.
-	yes bool
 	// allowListOnly is `add`'s way back to what it did before the whole
 	// enrolment converged: one entry in the published allow-list and nothing
 	// else. It is a flag and not the absence of a flag because the converge is
