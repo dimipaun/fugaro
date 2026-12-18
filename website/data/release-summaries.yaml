@@ -114,3 +114,4 @@ summaries:
   v0.42.0: Engines pick a craft model lineup per repository or path, accounts and providers serve every admitted repository, and fugaro update retires the old jobs and their service accounts.
   v0.42.1: fugaro update no longer plans the credentials service, orchestrator or mobile service for deletion on a machine with no earlier inputs, and refuses a missing cosign or terraform up front.
   v0.42.2: fugaro update no longer stops while publishing the policy when a model cache price is written per million tokens, and fixes an installation already published that way.
+  v0.43.0: Adding a repository to a project is one command that asks nothing, removals and policy changes no longer ask you to type a name and are refused while a run needs them, a launch's credential comes from the project's routing table, and fugaro update repairs more of an installation by itself.
