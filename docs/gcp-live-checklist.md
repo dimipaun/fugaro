@@ -28064,11 +28064,19 @@ a run was going.
 update's line about the runs in flight is removed, when a ticket is served twice, when the second account's ask is
 answered with a ticket, when the older binary accepts the raised node, when the transcript carries a question, and
 when the pairing falls back to the role that no longer mints.
-## Check 980: the job model's migration on a live installation (the installation `fugaro`, never `belong`; run by you; RUN 2026-12-17 on `sandbox`: FAIL)
+## Check 980: the job model's migration on a live installation (the installation `fugaro`, never `belong`; run by you; RUN 2026-12-18 on `sandbox`: INCOMPLETE)
 
 **RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): FAIL (exit 1).** `premise`, `asked` and `restore` PASS. `before` and `after` FAIL: no run launched, because the published policy's `allow_repos` is empty and admits `github/dimipaun/fugaro-rehearsal` nowhere (the sandbox admitted it only through `profiles.standard.allow_repos`, which job-model P2 retired). `update` FAIL: exit 2 after 70 s, the plan refusing to destroy `credentials_bundle[0]`; `converged` UNVERIFIED for the same reason. `inflight` UNVERIFIED and `jobs` FAIL follow from no run. Both causes are under diagnosis; rerun after their fix.
 
 **RUN 2026-12-17, second (owner, 0.42.2, `sandbox`, after enrolling the repository and recording the claim time): FAIL (exit 1).** `update` PASS (exit 0, 204 s), `asked` PASS, `converged` PASS (empty plan, nothing left for you). `before` and `after` FAIL: the credentials service refused both launches' tickets (`identity_refused`); the CLI prints a generic list instead of the service's reason, so the cause is read from the service's log. `inflight` UNVERIFIED, `jobs` FAIL follow from no run.
+
+**RUN 2026-12-17, third (owner, 0.42.2, `sandbox`): FAIL (exit 1).** `update` FAIL: with no terminal it stopped on a plan of 3 updates and 1 delete (the signer grant missing); both launches still `identity_refused`, the service having no `base` fallback (fixed in #5854). Workarounds: `fugaro image add base … --default`, then `fugaro update` at the terminal (14 creates, 4 updates, 1 delete).
+
+**RUN 2026-12-17, fourth (owner, 0.42.2, `sandbox`): INCOMPLETE (exit 3).** `premise`, `update`, `asked`, `converged`, `jobs` and `restore` PASS. Both runs (f63e, 6008) placed on `fugaro-p-standard-base-cd48e4276865`, then halted at their first model call: `budget_unavailable` / `request_refused`.
+
+**RUN 2026-12-17, fifth (owner, 0.42.2, `sandbox`): INCOMPLETE (exit 3).** Same reading; runs 77bb and b356 halted the same way. The service's log named the cause: the project published no `budget.allowed_models`, and the service refused every call. Fixed by publishing the list; the fence itself is dropped by the owner's ruling of 2026-12-17 (#5874).
+
+**RUN 2026-12-18 (owner, 0.42.2, `sandbox`): INCOMPLETE (exit 3).** `premise`, `before` (run 1b04 read running, in flight across the update), `update` (exit 0, 74 s), `asked`, `converged` (empty plan), `after` (run 6252 read running), `jobs` (both on `fugaro-p-standard-base-cd48e4276865`) and `restore` PASS. `inflight` and `after` UNVERIFIED: both runs ended `failed` with `no_commits`, because the check's brief asked for a report and no commit, and named a file only the Fugaro repository has. The brief now asks for one new file and one commit; rerun.
 
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 980** is that plan's owner-run half, and whose other half is Check 981 below. Nothing offline
