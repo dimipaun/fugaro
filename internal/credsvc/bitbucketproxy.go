@@ -1502,14 +1502,9 @@ func (s *Server) confirmBitbucket401(ctx context.Context, canonical, token strin
 // the token a call was served with: false for the legacy untyped record alone
 // (R3), and nothing here reads the upstream to confirm it either.
 //
-// A mark is a state this release has nothing to clear with: `creds set` writes
-// an added token's identity and verification time and never its state, and
-// `accounts clear` touches the model credentials' marks alone, so a token
-// marked broken is out of service until an operator edits the state store by
-// hand (C1.21, R4). For every other record the plan takes that price knowingly
-// (R12), and an operator has a way around it: the mark is keyed by the token's
-// name, so a token stored under another name serves what the broken one
-// covered.
+// A mark is cleared by `creds set` with a token that passes the check, or by
+// `creds rm` with the token; `accounts clear` touches the model credentials'
+// marks alone.
 //
 // The legacy record is the one an installation may not be asked to route
 // around, because R3 promises that an installation holding only it keeps

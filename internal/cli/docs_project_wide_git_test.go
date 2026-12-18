@@ -600,7 +600,7 @@ func TestDocsStateTheBitbucketTokenTypesAndReach(t *testing.T) {
 		"The next request is served by the narrowest **usable** token, which can be a wider one",
 		"the service's own audit line carries the token that served the call (`credential`)",
 		"(`status`: `broken` or `exhausted`)",
-		"**Storing a working token under a name a failure already marked broken does not put that name back in service**",
+		"**Storing a working token under a name a failure marked broken puts that name back in service**",
 		// What the node publishes, and the skew the new top-level key brings to
 		// a CLI of the release behind (R5).
 		"`fugaro update` publishes the node's `bitbucket_tokens` key: each token's **name, type and coverage patterns**",
