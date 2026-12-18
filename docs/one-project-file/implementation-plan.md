@@ -11,7 +11,7 @@ the publish work.
 ## Conventions
 
 - CLAUDE.md and the path rules the touched files load: `.claude/rules/tests.md` (every `*_test.go`),
-  `.claude/rules/credentials-service.md` (`SECURITY.md`, `website/content/security.md`).
+  `.claude/rules/credentials-service.md` (`SECURITY.md`, `website/content/security.md`), `.claude/rules/website.md` (`website/**`).
 - `internal/cli` is opted into test labels (`docs/test-labels/map.json`): a new or changed test file
   there carries its `//fugaro:labels`, and a new source file with no glob gets a map entry.
 - **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`, and
@@ -96,16 +96,14 @@ the publish work.
   halves (the local one at mode 0600) and never writes a `NeverWritten` key (R13, R10). `localcfg.Load`
   reads through `ReadConfigFile`. The four whole-config writers (`initRun.writeLocalConfig`,
   `optProjectIn`, `userSave`, `restoreRun.writeConfig`) back up and write through `WriteConfigFile`. A
-  file from before the move has its local keys moved on its next write (R4). `validIntakeURL` also
-  requires a `.run.app` host (D4444).
+  file from before the move has its local keys moved on its next write (R4). The local half is written first (R18). Unknown top-level keys of the project half are set aside before the strict decode, with one warning line, and carried through on a write (R16). `init.go`'s `nameFromOutputs`, `newProjectConfig`, `refreshLocalOptIn` and `writeConfig` go through the seam. `validIntakeURL` also requires a `.run.app` host (D4444).
 - Files: `internal/localcfg/localcfg.go` (`Load`, `validIntakeURL`), `internal/localcfg/configfile.go`
   (new), `internal/localcfg/configfile_test.go` (new), `internal/cli/init.go` (`writeLocalConfig`),
   `internal/cli/init_orchestrator_stage.go`, `internal/cli/user.go`, `internal/cli/restore.go`.
 - Interfaces: consumes K1 and O1; produces `ReadConfigFile`, `WriteConfigFile`.
 - Tests: `TestLoadJoinsLocalFile`, `TestWriteConfigFileSplits`, `TestOldFileMovesLocalKeysOnWrite`,
-  `TestWriteDropsNeverWritten`, `TestLocalFileProjectKeyRefused`, `TestIntakeURLMustBeRunApp`, and the
-  existing `TestUser*`, `TestRestore*` and `TestOrchestratorStage*`.
-- Command: `go test ./internal/localcfg/ -run 'TestLoadJoins|TestWriteConfigFile|TestOldFileMoves|TestWriteDrops|TestLocalFileProjectKey|TestIntakeURL' -count=1 && go test ./internal/cli/ -run 'TestUser|TestRestore|TestOrchestratorStage' -count=1`
+  `TestWriteDropsNeverWritten`, `TestLocalFileProjectKeyRefused`, `TestIntakeURLMustBeRunApp`, `TestUnknownProjectKeyIgnoredOnLoad`, `TestWriteCarriesUnknownKeys`, `TestWriteLocalHalfFirst`, and the existing `TestUser*`, `TestRestore*` and `TestSetup*`.
+- Command: `go test ./internal/localcfg/ -run 'TestLoadJoins|TestWriteConfigFile|TestOldFileMoves|TestWriteDrops|TestLocalFileProjectKey|TestIntakeURL|TestUnknownProjectKey|TestWriteCarries|TestWriteLocalHalf' -count=1 && go test ./internal/cli/ -run 'TestUser|TestRestore|TestSetup' -count=1`
 - Red step: `TestWriteConfigFileSplits` fails while `user` is still written to `<project>.yaml`.
 - Depends on: K1 (the table), O1 (the split and the join).
 - Commit: `localcfg: one read and one write for the project file and its local half`
@@ -119,18 +117,13 @@ the publish work.
   `escalation` and `issues`. The exceptions are the files O2, O3 and O5 own (`projectcfg_publish.go`,
   `config_status.go`, `config_rollback.go`, `sharedcfg.go`, `agentview.go`, `init_compute.go`,
   `init_images.go`, `update_pin.go`, `settings_read.go`) and `init.go`, which S1 and O3 own.
-  `agentview_sources_test.go` names the seam and fails on a new direct read or write. A
-  `settings set commit_name` lands in the local file. Mechanical, and over five files: one reviewable
+  It also covers `applySettingsEdit` (`settings_write.go`) and the update steps in `update_budget_off.go`, `update_catalog_guard.go`, `update_release13.go` and `update_layer_routing.go` (F25). `agentview_sources_test.go` names the seam and fails on a new direct read or write, including a raw `os.ReadFile` or `writeFileAtomic` of the config path. A `settings set commit_name` lands in the local file. Mechanical, and over five files: one reviewable
   pattern applied file by file.
-- Files: `internal/cli/accounts_add.go`, `accounts_alias.go`, `accounts_craft.go`, `accounts_pool.go`,
-  `accounts_rm.go`, `config_publish.go`, `init_policy_publish.go`, `init_layer_stage.go`,
-  `init_credentials.go`, `init_project.go`, `settings_set.go`, `secrets_expiry.go`, `escalation.go`,
-  the remaining `loaderReadAllow` files, and `internal/cli/agentview_sources_test.go`.
+- Files (all under `internal/cli/`): `accounts_add.go`, `accounts_alias.go`, `accounts_craft.go`, `accounts_pool.go`, `accounts_rm.go`, `accounts_switch.go`, `backends.go`, `chain.go`, `config_list.go`, `config_publish.go`, `creds_bitbucket.go`, `creds_rm.go`, `doctor.go`, `escalation.go`, `image_catalog.go`, `image_refresh_steps.go`, `init_credentials.go`, `init_layer_stage.go`, `init_new_machine.go`, `init_policy_migrate.go`, `init_policy_publish.go`, `init_project.go`, `init_stages.go`, `models_add.go`, `models_write.go`, `orchestrator_all.go`, `project.go`, `project_enroll_bulk.go`, `project_enroll_converge.go`, `project_repos_rm.go`, `rigor_floor.go`, `routing.go`, `secrets.go`, `secrets_expiry.go`, `secrets_rm.go`, `settings_set.go`, `settings_write.go`, `update_budget_off.go`, `update_catalog_guard.go`, `update_layer_routing.go`, `update_model_prices.go`, `update_pool_principal.go`, `update_profile_keys.go`, `update_proxy_key.go`, `update_release13.go`, `update_routing_migrate.go`, `workspace.go`, `workspace_project_rm.go`, `workspace_wiring.go`, `agentview_sources_test.go`.
 - Interfaces: consumes S1.
-- Tests: `TestConfigReadsGoThroughTheSeam` (in `agentview_sources_test.go`),
-  `TestSettingsSetLocalKeyLandsInLocalFile`, and the existing tests of each touched command.
-- Command: `go test ./internal/cli/ -run 'TestConfigReadsGoThroughTheSeam|TestSettingsSetLocalKey|TestAccounts|TestSettingsSet|TestSecrets|TestEscalation|TestPolicyPublish|TestLayerStage|TestConfigPublish' -count=1`
-- Red step: `TestSettingsSetLocalKeyLandsInLocalFile` fails while `commit_name` is written to `<project>.yaml`.
+- Tests: `TestConfigReadsGoThroughTheSeam` (in `agentview_sources_test.go`), `TestSettingsSetLocalKeyLandsInLocalFile`, the existing `TestEveryStageReadGoesThroughTheLoader` and `TestEveryConfigWriteIsAllowlisted`, and the existing tests of each touched command.
+- Command: `go test ./internal/cli/ -run 'TestConfigReadsGoThroughTheSeam|TestEveryStageReadGoesThroughTheLoader|TestEveryConfigWriteIsAllowlisted|TestSettingsSet|TestAccounts|TestSecrets|TestEscalation|TestPolicyPublish|TestUpdate[A-Za-z]*Layer|TestConfigPublish' -count=1`
+- Red step: `TestSettingsSetLocalKeyLandsInLocalFile` fails while `applySettingsEdit` writes `commit_name` to `<project>.yaml`.
 - Depends on: S1 (the seam).
 - Commit: `cli: every reader and writer of the project file goes through one seam`
 - Reviewer tier: standard.
@@ -144,7 +137,7 @@ the publish work.
   bucket that carries a local key is refused by a pull or a publish, which writes no file and names the
   key; the job bootstrap drops the key with one warning line (R3). `projectFirstDocument`,
   `withoutUnknownKeys`, `projectKeyTexts` and `parseProjectDoc` use `KeyHome` instead of `ProjectPart`
-  or `ProjectKeyOf`. A file with YAML anchors or tags is a publish skip with one warning line (F19).
+  or `ProjectKeyOf`. A file with YAML anchors or tags is a publish skip with one warning line (F19). `projectOurs` no longer edits the document: `registry_host`, `batch.secrets` and `batch.opt_in` are the converge's edits to the file (R19). The tests' personal-key fixtures (`projPersonalKeys`) in `projectcfg_merge_test.go` and `config_status_test.go` move into a local file.
 - Files: `internal/cli/projectcfg_publish.go`, `internal/cli/config_status.go`,
   `internal/cli/config_rollback.go`, `internal/cli/sharedcfg.go`, `internal/cli/projectcfg_merge_test.go`,
   `internal/cli/config_status_test.go`, `internal/cli/projectcfg_bytes_test.go` (new),
@@ -152,9 +145,9 @@ the publish work.
 - Interfaces: consumes K1 and S1.
 - Tests: `TestPublishFileIsBucketBytes`, `TestPullWritesBucketBytes`, `TestPublishKeepsComments`,
   `TestDocumentLocalKeyRefusedOnPull`, `TestBootstrapDropsDocumentLocalKey`,
-  `TestPublishKeepsCacheSpelling`, `TestRollbackWritesBucketBytes`, and the existing
+  `TestPublishKeepsCacheSpelling`, `TestRollbackWritesBucketBytes`, `TestPublishUploadsFileUnchanged`, and the existing `TestStatus*`, `TestDiff*`, `TestPullMergesIntoTheWorkingCopy`,
   `TestProjectPublishCallsTheMirror`, `TestPublishWritesMetadata`, `TestBootstrap*`, `TestLegacy*`.
-- Command: `go test ./internal/cli/ -run 'TestPublishFileIsBucketBytes|TestPullWritesBucketBytes|TestPublishKeepsComments|TestDocumentLocalKey|TestBootstrap|TestPublishKeepsCacheSpelling|TestRollback|TestProjectConfig|TestConfigStatus|TestProjectPublishCallsTheMirror|TestPublishWritesMetadata|TestLegacy|TestConfigReadsGoThroughTheSeam' -count=1`
+- Command: `go test ./internal/cli/ -run 'TestPublishFileIsBucketBytes|TestPullWritesBucketBytes|TestPublishKeepsComments|TestDocumentLocalKey|TestBootstrap|TestPublishKeepsCacheSpelling|TestRollback|TestProjectConfig|TestStatus|TestDiff|TestPullMerges|TestPublishUploadsFileUnchanged|TestProjectPublishCallsTheMirror|TestPublishWritesMetadata|TestLegacy|TestConfigReadsGoThroughTheSeam' -count=1`
 - Red step: `TestPublishFileIsBucketBytes` fails while a comment in the file is dropped from the bucket.
 - Depends on: S2 (`agentview_sources_test.go`; every other writer must be on the seam before the
   publish writes the file whole).
@@ -164,16 +157,15 @@ the publish work.
 #### O3: the agent's view and the update pin
 - Acceptance: an agent session's converge, and `fugaro update`'s pinned read, use the bucket's current
   generation joined with this machine's local file through `JoinLocal` (R9, R14).
-  `unpublishedProjectKeys` (`update_pin.go`) compares project halves through `KeyHome`. No call to
+  `unpublishedProjectKeys` and `agentMinimalWrite` (`update_pin.go`) work on project halves through `KeyHome`. Until the bucket's document holds a newly shared key, the view keeps it from `<project>.yaml` (R17). The personal-key fixtures in `update_pin_test.go` move into a local file. No call to
   `WithProjectKeysOf` or `ProjectPart` is left in these files. The agent behaviour of D4104 and D4105
   is unchanged.
 - Files: `internal/cli/agentview.go`, `internal/cli/init.go` (the converge's view),
   `internal/cli/init_compute.go`, `internal/cli/init_images.go`, `internal/cli/update_pin.go`,
   `internal/cli/update_pin_test.go`, `internal/cli/agentview_sources_test.go` (the entries for these files).
 - Interfaces: consumes O1 (`JoinLocal`) and K1.
-- Tests: the existing `TestUpdatePin*` and agent-view tests, plus `TestAgentViewIsBucketPlusLocal` and
-  `TestAgentViewRefusesProjectKeyInLocalFile`.
-- Command: `go test ./internal/cli/ -run 'TestUpdatePin|TestAgentView|TestConfigReadsGoThroughTheSeam' -count=1`
+- Tests: the existing `TestUpdatePin*`, `TestAgent*Pull*`, `TestEveryStageReadGoesThroughTheLoader` and `TestEveryConfigWriteIsAllowlisted`, plus `TestAgentViewIsBucketPlusLocal`, `TestAgentViewRefusesProjectKeyInLocalFile` and `TestAgentViewKeepsUnpublishedSharedKey`.
+- Command: `go test ./internal/cli/ -run 'TestUpdatePin|TestAgent|TestEveryStageReadGoesThroughTheLoader|TestEveryConfigWriteIsAllowlisted|TestConfigReadsGoThroughTheSeam' -count=1`
 - Red step: `TestAgentViewRefusesProjectKeyInLocalFile` fails while a `budget` in the local file reaches the view.
 - Depends on: O2 (`agentview_sources_test.go`, one file).
 - Commit: `cli: an agent's view is the published document and its own local file`
@@ -186,14 +178,14 @@ the publish work.
   missing, or not a release, the key is kept from ours, with one line naming the key and the writer.
   This runs on the publish merge and on the clean pull. A deletion written at or after `moveRelease`
   stands. R5: a converge's publish resolves `locations`, `intake` and `credentials_service` as ours only
-  for a key it read from the cloud in this run.
+  for a key it read from the cloud in this run. R15: for the six keys, a base that lacks the key and two differing values resolve to theirs, with the value listed, never a conflict. When `ListVersions` fails, the guard keeps ours and prints one line naming the failure (R12).
 - Files: `internal/cli/projectcfg_guard.go` (new), `internal/cli/projectcfg_guard_test.go` (new),
   `internal/cli/projectcfg_publish.go` (the call in `mergeProject`), `internal/cli/config_status.go`
   (the call on the clean pull).
 - Interfaces: consumes O2's `mergeProject` and pull.
 - Tests: `TestOldWriterDeletionKept`, `TestOldWriterDeletionKeptOnPull`, `TestPostMoveDeletionStands`,
-  `TestUnknownWriterDeletionKept`, `TestDevWriterDeletionKept`, `TestConvergeKeysResolveOursOnlyWhenRead`.
-- Command: `go test ./internal/cli/ -run 'TestOldWriterDeletion|TestPostMoveDeletion|TestUnknownWriterDeletion|TestDevWriterDeletion|TestConvergeKeysResolve' -count=1`
+  `TestUnknownWriterDeletionKept`, `TestDevWriterDeletionKept`, `TestConvergeKeysResolveOursOnlyWhenRead`, `TestFirstSharedValueTheirsWins`, `TestGuardKeepsOursWhenListFails`.
+- Command: `go test ./internal/cli/ -run 'TestOldWriterDeletion|TestPostMoveDeletion|TestUnknownWriterDeletion|TestDevWriterDeletion|TestConvergeKeysResolve|TestFirstSharedValue|TestGuardKeepsOurs' -count=1`
 - Red step: `TestOldWriterDeletionKept` fails while the merge deletes `secret_expires`.
 - Depends on: O2 (two files, `projectcfg_publish.go` and `config_status.go`).
 - Commit: `cli: an older Fugaro's publish never deletes a newly shared key`
@@ -201,8 +193,7 @@ the publish work.
 
 #### O5: docs, settings and the security text
 - Acceptance: `SECURITY.md` and `website/content/security.md` say that the intake address is published
-  to the operator-only project document, must be a `.run.app` host, and is refused in the legacy file
-  (F9, D4444). `docs/project-layer.md` and `website/content/cli-reference.md` describe one file
+  to the operator-only project document, must be a `.run.app` host, and is refused in the legacy file (F9, D4444). They also say the limit: the rule does not tie the address to this installation's own service. `docs/project-layer.md` and `website/content/cli-reference.md` describe one file
   identical to the published document, `<project>.local.yaml`, and backup pruning, with no "personal
   key" wording left. `fugaro settings` names the file a local key was read from, and the `--json`
   layer stays `local` (R7). Check 1380 is added to `docs/gcp-live-checklist.md`.
@@ -222,16 +213,14 @@ the publish work.
   `KeyHome`. The `Intake` field comment says the key is published to the project document and never
   to the legacy file (F9). An installation at 0.43.x shape converges: `fugaro update` moves the local
   keys, publishes the newly shared keys and leaves `<project>.yaml` byte-equal to the published
-  document, with runs in flight untouched (R8). The release notes' `### For operators` says "run
-  `fugaro update`".
+  document, with runs in flight untouched (R8). A managed agent session's first update keeps the six keys in its view (R17), with a test. A backlog item records the removal of D4443's guard (R12). The release notes' `### For operators` says "run `fugaro update`".
 - Files: `internal/localcfg/projectkeys.go` and `projectkeys_test.go` (deleted),
   `internal/localcfg/localcfg.go` (the `Intake` comment), `internal/cli/config_mirror_test.go`,
-  `internal/cli/publish_metadata_test.go`, `internal/cli/sharedcfg_legacy_test.go`,
-  `internal/runner/followup_test.go`, `internal/cli/update_one_file_test.go` (new), the unreleased
+  `internal/cli/publish_metadata_test.go`, `internal/cli/sharedcfg_legacy_test.go`, `internal/cli/update_one_file_test.go` (new), a new `docs/backlog/` item, the unreleased
   release notes.
 - Interfaces: ends the old API.
-- Tests: `TestUpdateConvergesToOneFile`, `TestUpdateLeavesARunInFlightRunning`, and the moved tests.
-- Command: `go test ./internal/cli/ -run 'TestUpdateConvergesToOneFile|TestUpdateLeavesARunInFlightRunning|TestProjectPublishCallsTheMirror|TestPublishWritesMetadata|TestBootstrap|TestLegacy' -count=1 && go test ./internal/localcfg/ ./internal/runner/ -run 'KeyHome|Followup' -count=1`
+- Tests: `TestUpdateConvergesToOneFile`, `TestAgentUpdateKeepsSharedKeys`, `TestUpdateLeavesARunInFlightRunning`, and the moved tests.
+- Command: `go test ./internal/cli/ -run 'TestUpdateConvergesToOneFile|TestAgentUpdateKeepsSharedKeys|TestUpdateLeavesARunInFlightRunning|TestProjectPublishCallsTheMirror|TestPublishWritesMetadata|TestBootstrap|TestLegacy|Backlog' -count=1 && go test ./internal/localcfg/ -run 'KeyHome' -count=1`
 - Red step: `TestUpdateConvergesToOneFile` fails while `user` is still in `<project>.yaml` after the update.
 - Depends on: O3, O4, O5 (it deletes what they stop calling), P1 (the update prunes).
 - Commit: `one project file: retire the key classes, converge an older installation`
