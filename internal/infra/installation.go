@@ -50,26 +50,11 @@ type PlanCounts struct {
 	Replaces int `json:"replaces"`
 }
 
-// CountPlan counts p's changes.
+// CountPlan counts p's changes as terraform's summary does: a replace is
+// one create and one delete, and is also counted as a replace.
 func CountPlan(p *tf.Plan) PlanCounts {
-	var c PlanCounts
-	for _, rc := range p.ResourceChanges {
-		acts := rc.Change.Actions
-		if rc.Change.Importing != nil {
-			c.Imports++
-		}
-		switch {
-		case slices.Contains(acts, "delete") && slices.Contains(acts, "create"):
-			c.Replaces++
-		case slices.Equal(acts, []string{"delete"}):
-			c.Deletes++
-		case slices.Equal(acts, []string{"create"}):
-			c.Creates++
-		case slices.Equal(acts, []string{"update"}):
-			c.Updates++
-		}
-	}
-	return c
+	imports, creates, updates, deletes, replaces := tf.Totals(p)
+	return PlanCounts{Imports: imports, Creates: creates + replaces, Updates: updates, Deletes: deletes + replaces, Replaces: replaces}
 }
 
 // String is "N imports, M creates, K updates", with the deletes and

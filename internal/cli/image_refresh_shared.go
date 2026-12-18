@@ -247,7 +247,15 @@ func (s *sharedRefresh) writeLock(ctx context.Context, key string, extra func(*i
 // lock recorded for it, so the job runs the image the lock names and not
 // whatever a moving tag points at later.
 func digestRef(img imagecheck.LockedImage) string {
-	return img.Image + "@" + img.Digest
+	return refAtDigest(img.Image, img.Digest)
+}
+
+// refAtDigest leaves an image that already carries a digest as it is.
+func refAtDigest(image, digest string) string {
+	if strings.Contains(image, "@") {
+		return image
+	}
+	return image + "@" + digest
 }
 
 // onEntry finds the image the repository's job is on: the entry whose Jobs map

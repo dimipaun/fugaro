@@ -174,3 +174,17 @@ func TestThingLeavesTheModulesPlaceholderOut(t *testing.T) {
 		}
 	}
 }
+
+func TestBriefLabelsAGrantByItsMember(t *testing.T) {
+	p := mustPlan(t, `{"resource_changes":[
+	  {"address":"module.firebase.google_service_account_iam_member.issuer_minter[0]","type":"google_service_account_iam_member","change":{"actions":["delete"],"before":{"member":"user:old@example.com"},"after":null}},
+	  {"address":"module.firebase.google_project_iam_member.admin[1]","type":"google_project_iam_member","change":{"actions":["delete"],"before":{}, "after":null}}
+	]}`)
+	got := Brief(p)
+	if strings.Contains(got, "to 0") || strings.Contains(got, "to 1") {
+		t.Errorf("a grant is labelled by its count index:\n%s", got)
+	}
+	if !strings.Contains(got, "the issuer minter grant to user:old@example.com is removed") {
+		t.Errorf("the grant is not labelled by its member:\n%s", got)
+	}
+}
