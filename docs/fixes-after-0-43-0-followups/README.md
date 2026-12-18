@@ -8,7 +8,7 @@ Owner: Dimi Paun. `spec.md` holds issues #5891 to #5899, unchanged. It was recon
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
 | [reconciliation.md](reconciliation.md) | Nine modules, findings F1–F33 and decisions D4440–D4449 with the owner's answers. It wins over the spec |
-| [implementation-plan.md](implementation-plan.md) | 25 tasks in four levels. Nothing is approved |
+| [implementation-plan.md](implementation-plan.md) | 29 tasks in four levels. Nothing is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
 Numbers taken: decisions D4440–D4459 (D4440–D4449 used), Checks 1380–1389 (none used).

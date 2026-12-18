@@ -35,7 +35,7 @@
   },
   {
    "id": "N3",
-   "title": "a loosening reads `--ask` and `--json`",
+   "title": "a loosening reads `--ask` and the person's `--json`",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -68,7 +68,7 @@
   },
   {
    "id": "N5",
-   "title": "stale typed-confirmation comments",
+   "title": "stale typed-confirmation comments, part 1",
    "run": null,
    "version": null,
    "tier": "small",
@@ -85,6 +85,22 @@
    }
   },
   {
+   "id": "N6",
+   "title": "stale typed-confirmation comments, part 2",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/budget_kill_workspace_test.go",
+     "internal/cli/project_enroll_converge_test.go",
+     "internal/cli/update_version_stamp_gate_test.go"
+    ]
+   }
+  },
+  {
    "id": "R1",
    "title": "`access_gate.go`'s refusals fit a line",
    "run": null,
@@ -97,6 +113,7 @@
      "internal/cli/access_gate.go",
      "internal/cli/access_gate_test.go",
      "internal/cli/update_access_test.go",
+     "internal/cli/user_ls_me_test.go",
      "internal/cli/testdata/laconic_allowlist.txt",
      "internal/cli/laconic_census_test.go"
     ]
@@ -114,7 +131,6 @@
     "paths": [
      "internal/cli/settings_access.go",
      "internal/cli/settings_access_test.go",
-     "internal/cli/user_ls_me_test.go",
      "internal/cli/testdata/laconic_allowlist.txt",
      "internal/cli/laconic_census_test.go"
     ]
@@ -122,7 +138,7 @@
   },
   {
    "id": "R3",
-   "title": "`policy publish --delete`'s precondition says what happened",
+   "title": "preconditions and kept lines that name no confirmation",
    "run": null,
    "version": null,
    "tier": "small",
@@ -132,6 +148,8 @@
     "paths": [
      "internal/cli/project_cmd.go",
      "internal/cli/project_policy_test.go",
+     "internal/cli/apply.go",
+     "internal/cli/apply_test.go",
      "internal/cli/testdata/laconic_allowlist.txt",
      "internal/cli/laconic_census_test.go"
     ]
@@ -232,8 +250,48 @@
    }
   },
   {
-   "id": "S2",
-   "title": "`FUGARO_SHARED_JOB_ACCOUNTS` goes",
+   "id": "S2a",
+   "title": "`FUGARO_SHARED_JOB_ACCOUNTS` leaves the Terraform",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "deploy/terraform/gcp/modules/installation/credentials.tf",
+     "deploy/terraform/gcp/modules/installation/variables.tf",
+     "deploy/terraform/gcp/roots/installation/variables.tf",
+     "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
+     "deploy/terraform/terraform_test.go",
+     "internal/infra/tf/cover.go",
+     "internal/infra/tf/credentials_golden_test.go",
+     "internal/infra/tf/testdata/golden/installation-credentials.plan.json",
+     "internal/infra/tf/testdata/golden/installation-mobile.plan.json"
+    ]
+   }
+  },
+  {
+   "id": "S2b",
+   "title": "the tfvars field goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/tfvars.go",
+     "internal/infra/credentials_tables_test.go",
+     "internal/infra/testdata/installation-credentials.tfvars.json",
+     "internal/cli/update_retire_jobs.go",
+     "internal/cli/update_retire_jobs_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S2c",
+   "title": "the constant and its prose go",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -243,12 +301,9 @@
     "paths": [
      "internal/cli/credentials_serve.go",
      "internal/cli/credentials_serve_test.go",
-     "internal/infra/tf/cover.go",
-     "internal/infra/tfvars.go",
-     "deploy/terraform/gcp/modules/installation/credentials.tf",
-     "deploy/terraform/gcp/modules/installation/variables.tf",
-     "deploy/terraform/gcp/roots/installation/variables.tf",
-     "deploy/terraform/terraform_test.go"
+     "internal/cli/init_credentials_test.go",
+     "internal/cli/accounts_add_converge_test.go",
+     "internal/credsvc/tables_contract_test.go"
     ]
    }
   },
@@ -265,6 +320,24 @@
      "internal/credsvc/workflowsecrets_test.go",
      "internal/credsvc/review_test.go",
      "internal/credsvc/admission_restore_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S4",
+   "title": "Check 96 and the guides stop naming the variable",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check96.sh",
+     "internal/cli/docs_check96_test.go",
+     "docs/credentials-service/runbook.md",
+     "docs/multi-model.md",
+     "docs/git-providers.md"
     ]
    }
   },
@@ -428,14 +501,34 @@
    "reason": "one file: laconic_allowlist.txt and its census"
   },
   {
+   "task": "R3",
+   "needs": "N1",
+   "reason": "files: apply.go and apply_test.go"
+  },
+  {
    "task": "R4",
    "needs": "N3",
    "reason": "files: init_policy_migrate.go and both policy test files"
   },
   {
    "task": "S1",
-   "needs": "S2",
+   "needs": "S2a",
    "reason": "the document states shipped behaviour"
+  },
+  {
+   "task": "S1",
+   "needs": "S2b",
+   "reason": "the document states shipped behaviour"
+  },
+  {
+   "task": "S1",
+   "needs": "S2c",
+   "reason": "the document states shipped behaviour"
+  },
+  {
+   "task": "S4",
+   "needs": "S2a",
+   "reason": "the documents state shipped behaviour"
   },
   {
    "task": "E3",
