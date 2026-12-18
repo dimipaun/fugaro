@@ -26,9 +26,8 @@ package cli
 // versioning on or off, which is a property of the bucket this command no
 // longer has an opinion about.
 //
-// The confirmation is the owner's own: nothing on the command line answers it
-// (F5, D2403 — `--yes` is gone), so every run below stands at both streams and
-// types the project's name.
+// The removal asks nothing: it is refused while a live run reads the
+// repository, and otherwise proceeds.
 
 import (
 	"context"
@@ -40,6 +39,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -270,13 +270,11 @@ func (r *rmRig) seed(t *testing.T, gone rmGone) {
 	r.sm.Seed("fugaro-"+r.slugA+"-"+rmSecret, secret, []byte(strings.Repeat("s", 32)))
 }
 
-// rm is the command the way the owner runs it: a real terminal on both streams,
-// the project's name typed at the one question, and nothing on the command line
-// standing in for it.
+// rm is the command the way the owner runs it, at a terminal, typing nothing.
 func (r *rmRig) rm(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 	ownerAtTheTerminal(t)
-	return executeOwnerStdin(t, initProjectName+"\n", append([]string{"project", "repos", "rm"}, args...)...)
+	return executeStdin(t, "", append([]string{"project", "repos", "rm"}, args...)...)
 }
 
 // rmOut is rm for the runs that must succeed.
@@ -300,15 +298,18 @@ func (r *rmRig) rmLocal(t *testing.T) *localcfg.Config {
 	return lc
 }
 
-// rmWarning is what the run printed before the one question: the half of D2406
+// rmWarningEnd closes the warning printed before the first write.
+const rmWarningEnd = "is what you remove last"
+
+// rmWarning is what the run printed before its first write: the half of D2406
 // that has to be there before anything is written.
 func rmWarning(t *testing.T, out string) string {
 	t.Helper()
-	i := strings.Index(out, "⚠ CONFIRM")
+	i := strings.Index(out, rmWarningEnd)
 	if i < 0 {
-		t.Fatalf("the one confirmation was not asked:\n%s", out)
+		t.Fatalf("no warning before the write:\n%s", out)
 	}
-	return out[:i]
+	return out[:i+len(rmWarningEnd)]
 }
 
 // rmKeptPhrases are the six things D2406 says the removal leaves, each as the
@@ -351,7 +352,7 @@ func TestProjectReposRmRefusesUnmanaged(t *testing.T) {
 
 // TestReposRmRemovesTheSixAndNamesTheSixItLeaves is the red step of RE4
 // (D2405, D2406): the whole removal, store by store, and the whole list of what
-// it leaves, said twice — before the confirmation and after the write.
+// it leaves, said twice — before and after the write.
 //
 // Every removal is asserted on the fixture and not on the output: the published
 // node's allow_repos, this machine's `repos:` entry and its `image_map:` entry,
@@ -375,10 +376,10 @@ func TestReposRmRemovesTheSixAndNamesTheSixItLeaves(t *testing.T) {
 	warning := rmWarning(t, out)
 	for _, want := range rmKeptPhrases {
 		if !strings.Contains(warning, want) {
-			t.Errorf("the warning before the confirmation does not name %q:\n%s", want, warning)
+			t.Errorf("the warning before the write does not name %q:\n%s", want, warning)
 		}
 	}
-	after := out[strings.Index(out, "⚠ CONFIRM"):]
+	after := out[len(warning):]
 	for _, want := range rmKeptPhrases {
 		if !strings.Contains(after, want) {
 			t.Errorf("the output after the write does not name %q:\n%s", want, after)
@@ -534,8 +535,8 @@ func TestReposRmLeavesASchedulerJobThatTargetsSomethingElse(t *testing.T) {
 }
 
 // TestReposRmNamesTheDocumentedOffboardingForWhatItKeeps is the second half of
-// that sentence's claim, and it is the half a reader at the confirmation can
-// act on.
+// that sentence's claim, and it is the half a reader of the warning can act
+// on.
 //
 // Saying "the state and the grants stay" is not enough if the sentence also says
 // how to take them away and that door does not exist: the previous wording named
@@ -598,100 +599,134 @@ func TestReposRmNamesTheDocumentedOffboardingForWhatItKeeps(t *testing.T) {
 	}
 }
 
-// TestReposRmIsStrictWhileARunIsGoing is D2407: while a run is going, the
-// confirmation is the strict one, the sentence names the run, and no flag
-// answers it — the removal takes away the job that run is executing, so a
-// pre-typed answer must not be what stops it.
-func TestReposRmIsStrictWhileARunIsGoing(t *testing.T) {
+// TestReposRmRefusesWhileItsRunIsLive is D2407 under the no-prompt policy:
+// the credentials service re-reads the allow-list on every call, so removing a
+// repository while its run is live would fail that run. The removal is refused,
+// writing nothing, naming the run; no flag stands in.
+func TestReposRmRefusesWhileItsRunIsLive(t *testing.T) {
 	r := rmRigFor(t, "", rmGone{})
 	rmPutRunInFlight(t, r)
-	ownerAtTheTerminal(t)
-	// The run's own answer is what confirms the ordinary removal; while a run
-	// is going it is not an answer at all.
-	out, _, err := executeOwnerStdin(t, "yes\n", "project", "repos", "rm", rmEntryA)
-	if err == nil || !strings.Contains(err.Error(), "not confirmed (the project's name was not typed); nothing was changed") {
-		t.Fatalf("err = %v, want the refusal of an answer that is not the project's name\nstdout:\n%s", err, out)
+	out, _, err := r.rm(t, rmEntryA)
+	if err == nil || !strings.Contains(err.Error(), "run(s) 2a1c are live") || !strings.Contains(err.Error(), "fugaro runs ls") {
+		t.Fatalf("err = %v, want the refusal naming run 2a1c\nstdout:\n%s", err, out)
 	}
-	// The confirmation names the run and what it keeps, which is the whole of
-	// what makes it the strict one: the question is the same question, and
-	// what changed is that the answer above was not an answer.
-	if !strings.Contains(out, rmRunID) {
-		t.Errorf("the strict confirmation does not name the run %s:\n%s", rmRunID, out)
-	}
-	if !strings.Contains(out, "its job, its record and its ledger stay until they end") {
-		t.Errorf("the strict confirmation does not say what the run keeps:\n%s", out)
-	}
-	// With no terminal at all, the refusal is the strict one and names no flag:
-	// a refusal that named one would be read by whoever it refuses as the thing
-	// to pass next, and there is no such flag.
-	noTerminal(t)
-	out, _, err = executeStdin(t, "", "project", "repos", "rm", rmEntryA)
-	if err == nil || !strings.Contains(err.Error(), "typing the project's name is the only thing that confirms this one while a run is in flight") {
-		t.Fatalf("err = %v, want the strict refusal\nstdout:\n%s", err, out)
-	}
-	if strings.Contains(err.Error(), "--") {
-		t.Errorf("the strict refusal names a flag: %v", err)
-	}
-	// Nothing changed, in any of the six stores.
-	if allow := allowReposOf(t, r.db); len(allow) != 2 {
-		t.Errorf("allow_repos = %v after a refused confirmation", allow)
-	}
-	if lc := r.rmLocal(t); len(lc.Repos) != 2 || len(lc.ImageMap) != 2 {
-		t.Errorf("the local config changed after a refused confirmation: %d repos, %d image_map entries", len(lc.Repos), len(lc.ImageMap))
-	}
-	if r.db.Value(projectpolicy.PathRepo(r.slugA)) == nil {
-		t.Errorf("the admission of %s was removed after a refused confirmation", rmRepoA)
-	}
-	if !r.run.HasJob(testutil.JobNamed(r.slugA, "web")) || !r.run.HasJob(gcp.CheckJobName(r.slugA)) {
-		t.Errorf("a job was deleted after a refused confirmation")
-	}
-	if !rmHasObject(t, r.gcs, initStateBucket, infra.RepoStatePrefix(r.slugA)+"/default.tfstate") {
-		t.Errorf("the state was deleted after a refused confirmation")
-	}
+	rmNothingChanged(t, r)
 
 	// No flag stands in: not the answer T11 removed, and not the one D2408
-	// says this command does not have. Both are refused by the command line
-	// itself, before anything is read.
+	// says this command does not have.
 	for _, flag := range []string{"--yes", "--purge"} {
-		ownerAtTheTerminal(t)
-		out, _, err := executeOwnerStdin(t, initProjectName+"\n", "project", "repos", "rm", rmEntryA, flag)
+		_, _, err := r.rm(t, rmEntryA, flag)
 		if err == nil || !strings.Contains(err.Error(), "unknown flag: "+flag) {
-			t.Errorf("%s: err = %v, want an unknown flag\nstdout:\n%s", flag, err, out)
+			t.Errorf("%s: err = %v, want an unknown flag", flag, err)
 		}
 	}
-	// D2408's other half: the output names --purge nowhere, so nobody looks for
-	// it. The help is the one place an operator would read the name off, and a
-	// sentence saying the flag does not exist is how it comes back.
-	ownerAtTheTerminal(t)
-	help, _, err := executeOwnerStdin(t, "", "project", "repos", "rm", "--help")
+	help, _, err := r.rm(t, "--help")
 	if err != nil {
 		t.Fatalf("--help: %v\n%s", err, help)
 	}
 	if strings.Contains(help, "purge") {
 		t.Errorf("`project repos rm --help` names --purge:\n%s", help)
 	}
+}
 
-	// And the typed name still confirms it: the strict question is a question,
-	// not a refusal of the command.
-	r2 := rmRigFor(t, "", rmGone{})
-	rmPutRunInFlight(t, r2)
-	out2, _ := r2.rmOut(t, rmEntryA)
-	if !strings.Contains(out2, "run(s) "+rmRunID+" are going on "+rmRepoA) {
-		t.Errorf("the typed name did not carry the strict confirmation:\n%s", out2)
+// TestReposRmRefusalNamesAtMostThreeRuns: many live runs keep the refusal
+// one short line.
+func TestReposRmRefusalNamesAtMostThreeRuns(t *testing.T) {
+	r := rmRigFor(t, "", rmGone{})
+	runs := map[string]any{}
+	for i := range 12 {
+		runs[fmt.Sprintf("20261217-120000-%04d", i)] = budget.AgentEntry{Repo: rmRepoA, Workflow: "web", StartedAt: time.Now().UnixMilli()}
 	}
-	// The sentence is not the whole of D2407: the job the run is executing is
-	// still there, and the line says so. The check job is not held by anything —
-	// no run executes it — so the removal still takes it, which is what makes
-	// this an assertion about the run's job rather than about the whole cloud
-	// step having been skipped.
-	if !r2.run.HasJob(testutil.JobNamed(r2.slugA, "web")) {
-		t.Errorf("the removal deleted the job the in-flight run %s is executing", rmRunID)
+	r.db.Set("agents", map[string]any{r.slugA: runs})
+	_, _, err := r.rm(t, rmEntryA)
+	if err == nil || !strings.Contains(err.Error(), "0000, 0001, 0002 and 9 more are live") {
+		t.Fatalf("err = %v, want three runs named and the rest counted", err)
 	}
-	if r2.run.HasJob(gcp.CheckJobName(r2.slugA)) {
+	if n := len(err.Error()); n > 140 {
+		t.Errorf("the refusal is %d characters: %v", n, err)
+	}
+	rmNothingChanged(t, r)
+}
+
+// rmNothingChanged asserts that none of the six stores moved.
+func rmNothingChanged(t *testing.T, r *rmRig) {
+	t.Helper()
+	if allow := allowReposOf(t, r.db); len(allow) != 2 {
+		t.Errorf("allow_repos = %v after a refused removal", allow)
+	}
+	if lc := r.rmLocal(t); len(lc.Repos) != 2 || len(lc.ImageMap) != 2 {
+		t.Errorf("the local config changed after a refused removal: %d repos, %d image_map entries", len(lc.Repos), len(lc.ImageMap))
+	}
+	if r.db.Value(projectpolicy.PathRepo(r.slugA)) == nil {
+		t.Errorf("the admission of %s was removed after a refused removal", rmRepoA)
+	}
+	if !r.run.HasJob(testutil.JobNamed(r.slugA, "web")) || !r.run.HasJob(gcp.CheckJobName(r.slugA)) {
+		t.Errorf("a job was deleted after a refused removal")
+	}
+	if !rmHasObject(t, r.gcs, initStateBucket, infra.RepoStatePrefix(r.slugA)+"/default.tfstate") {
+		t.Errorf("the state was deleted after a refused removal")
+	}
+}
+
+// TestReposRmRefusesWhileARunReadsItAsContext: a run of another repository
+// that reads this one as context is stopped by the removal too.
+func TestReposRmRefusesWhileARunReadsItAsContext(t *testing.T) {
+	r := rmRigFor(t, "", rmGone{})
+	r.db.Set("agents", map[string]any{
+		r.slugB: map[string]any{rmRunID: budget.AgentEntry{Repo: rmRepoB, ContextRepos: []string{"Owner/Repo-A"}, Workflow: "web", StartedAt: time.Now().UnixMilli()}},
+	})
+	_, _, err := r.rm(t, rmEntryA)
+	if err == nil || !strings.Contains(err.Error(), "run(s) 2a1c are live") {
+		t.Fatalf("err = %v, want the refusal naming the run that reads %s", err, rmRepoA)
+	}
+	rmNothingChanged(t, r)
+}
+
+// TestReposRmIgnoresAStaleEntry: an entry whose heartbeat went cold is a run
+// that ended without deleting it, so it refuses nothing; the workflow job it
+// names is still kept.
+func TestReposRmIgnoresAStaleEntry(t *testing.T) {
+	r := rmRigFor(t, "", rmGone{})
+	r.db.Set("agents", map[string]any{
+		r.slugA: map[string]any{rmRunID: budget.AgentEntry{Repo: rmRepoA, Workflow: "web", StartedAt: time.Now().Add(-48 * time.Hour).UnixMilli()}},
+	})
+	out, _ := r.rmOut(t, rmEntryA)
+	if allow := allowReposOf(t, r.db); len(allow) != 1 || allow[0] != rmEntryB {
+		t.Errorf("allow_repos = %v, want [%s]", allow, rmEntryB)
+	}
+	if !r.run.HasJob(testutil.JobNamed(r.slugA, "web")) || !strings.Contains(out, "it stays until they end") {
+		t.Errorf("the removal did not keep the job the stale entry names:\n%s", out)
+	}
+	if r.run.HasJob(gcp.CheckJobName(r.slugA)) {
 		t.Errorf("the removal kept the check job of %s, which no run holds", rmRepoA)
 	}
-	if !strings.Contains(out2, "it stays until they end") {
-		t.Errorf("the removal does not say it kept the run's job:\n%s", out2)
+}
+
+// TestReposRmIgnoresOtherRepositoriesRuns: a live run the removal leaves
+// admitted refuses nothing.
+func TestReposRmIgnoresOtherRepositoriesRuns(t *testing.T) {
+	r := rmRigFor(t, "", rmGone{})
+	r.db.Set("agents", map[string]any{
+		r.slugB: map[string]any{rmRunID: budget.AgentEntry{Repo: rmRepoB, ContextRepos: []string{rmRepoC}, Workflow: "web", StartedAt: time.Now().UnixMilli()}},
+	})
+	r.rmOut(t, rmEntryA)
+	if allow := allowReposOf(t, r.db); len(allow) != 1 || allow[0] != rmEntryB {
+		t.Errorf("allow_repos = %v, want [%s]", allow, rmEntryB)
+	}
+}
+
+// TestReposRmAsksNothingWithNoTerminal: the removal reads no stdin, so a
+// session with no terminal (an agent's, cron) removes as the owner does.
+func TestReposRmAsksNothingWithNoTerminal(t *testing.T) {
+	r := rmRigFor(t, "", rmGone{})
+	noAgentSession(t)
+	noTerminal(t)
+	out, _, err := executeStdin(t, "", "project", "repos", "rm", rmEntryA)
+	if err != nil {
+		t.Fatalf("rm with no terminal: %v\n%s", err, out)
+	}
+	if allow := allowReposOf(t, r.db); len(allow) != 1 || allow[0] != rmEntryB {
+		t.Errorf("allow_repos = %v, want [%s]", allow, rmEntryB)
 	}
 }
 
@@ -757,7 +792,7 @@ func TestReposRmKeepsTheStateAndReadsNothingInTheBucket(t *testing.T) {
 // typed is not what was removed. The refusal has to land before anything is
 // read or written, so this test asserts the whole fixture afterwards: both
 // allow-list entries, both local entries, the admission, both Cloud Run jobs,
-// the Scheduler job and the state, and no confirmation asked.
+// the Scheduler job and the state, and no warning printed.
 func TestReposRmRefusesAProviderTheEntryDoesNotHave(t *testing.T) {
 	// One repository in the fixture, two entries of it on the allow-list: the
 	// github one this machine's config holds and the bitbucket one whose name is
@@ -770,8 +805,7 @@ func TestReposRmRefusesAProviderTheEntryDoesNotHave(t *testing.T) {
 		"allow_repos": []string{rmEntryA, rmEntryB, "bitbucket/" + rmRepoA},
 	})
 
-	ownerAtTheTerminal(t)
-	out, _, err := executeOwnerStdin(t, initProjectName+"\n", "project", "repos", "rm", "bitbucket/"+rmRepoA)
+	out, _, err := r.rm(t, "bitbucket/"+rmRepoA)
 	if err == nil {
 		t.Fatalf("the removal accepted a provider this machine's entry does not have:\n%s", out)
 	}
@@ -785,9 +819,9 @@ func TestReposRmRefusesAProviderTheEntryDoesNotHave(t *testing.T) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
 	}
-	// Before anything is read: no warning, no confirm, nothing asked.
-	if strings.Contains(out, "⚠ CONFIRM") {
-		t.Errorf("the removal asked for confirmation before refusing:\n%s", out)
+	// Before anything is read: no warning.
+	if strings.Contains(out, rmWarningEnd) {
+		t.Errorf("the removal warned before refusing:\n%s", out)
 	}
 	// And nothing was removed, in any of the stores: the wrong repository's
 	// enrolment and jobs would be the failure this refusal exists to prevent, and
@@ -1026,13 +1060,12 @@ func rmResolveCommand(root *cobra.Command, path []string) error {
 	return nil
 }
 
-// rmPutRunInFlight records one run of rmRepoA in the registry, which is what
-// `fugaro budget show` lists as running and what decides which confirmation
-// `rm` asks.
+// rmPutRunInFlight records one live run of rmRepoA in the registry, which is
+// what `fugaro budget show` lists as running and what refuses `rm`.
 func rmPutRunInFlight(t *testing.T, r *rmRig) {
 	t.Helper()
 	r.db.Set("agents", map[string]any{
-		r.slugA: map[string]any{rmRunID: budget.AgentEntry{Repo: rmRepoA, Workflow: "web", Stage: "implement"}},
+		r.slugA: map[string]any{rmRunID: budget.AgentEntry{Repo: rmRepoA, Workflow: "web", Stage: "implement", StartedAt: time.Now().UnixMilli()}},
 	})
 }
 
@@ -1101,11 +1134,11 @@ func TestReposRmDeletesNoSecret(t *testing.T) {
 	}
 	rmNoSecretTouched(t, r)
 
-	// The refused path: the confirmation is answered with something that is
-	// not the project's name, and the container is still untouched.
+	// The refused path: a live run of the repository, and the container is
+	// still untouched.
 	refused := rmRigFor(t, "", rmGone{})
-	ownerAtTheTerminal(t)
-	if _, _, err := executeOwnerStdin(t, "yes\n", "project", "repos", "rm", rmEntryA); err == nil {
+	rmPutRunInFlight(t, refused)
+	if _, _, err := refused.rm(t, rmEntryA); err == nil {
 		t.Fatal("the refusal did not fire")
 	}
 	rmNoSecretTouched(t, refused)

@@ -245,8 +245,8 @@ export function reposRemovalConsequence(
   if (match !== '' && by === '') return null
   const stops =
     by === ''
-      ? `removing ${name} from the allow-list: its runs are refused from now on, and a run in flight keeps the policy until it finishes`
-      : `removing ${name} from the allow-list, but ${by} still admits it: its runs are not refused, and a run in flight keeps the policy until it finishes`
+      ? `removing ${name} from the allow-list: its runs are refused from now on`
+      : `removing ${name} from the allow-list, but ${by} still admits it: its runs are not refused`
   return [
     `${stops}.`,
     `It removes the published allow-list entry, ${reposRemovalTakes}.`,

@@ -34,6 +34,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/firestore"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
@@ -79,9 +80,7 @@ func newProjectReposCmd() *cobra.Command {
 
 type projectReposOptions struct {
 	cloud cloudOptions
-	// yes is the field the no-prompt policy's T11 left behind when it removed
-	// the flag: `rm` still passes it to confirmRemoval, and no constructor
-	// registers it any more. `add` asks nothing (D4384).
+	// yes is unread: the flag is gone, and neither `add` nor `rm` asks anything.
 	yes bool
 	// allowListOnly is `add`'s way back to what it did before the whole
 	// enrolment converged: one entry in the published allow-list and nothing
@@ -226,7 +225,7 @@ func newProjectReposRmCmd() *cobra.Command {
 			"writes it: the published allow-list entry, this machine's repos: entry, this\n" +
 			"machine's image mapping, the repository's Cloud Run jobs (its workflow job\n" +
 			"and its check job) and its Cloud Scheduler job. Every step is the writer the\n" +
-			"enrolment used, one confirmation covers them all, and a store that holds\n" +
+			"enrolment used, it asks nothing, and a store that holds\n" +
 			"nothing says so rather than failing. The allow-list entry is written last,\n" +
 			"because it is the store this command reads to know the repository is enrolled\n" +
 			"at all — so a removal left half done by an earlier failure is finished by\n" +
@@ -239,21 +238,19 @@ func newProjectReposRmCmd() *cobra.Command {
 			"of that root plans from, and the grants are members only such an apply\n" +
 			"deletes. There is no command that does it: the root goes by hand,\n" +
 			"docs/how-to/offboarding.md lays the sequence out, and the state goes in its\n" +
-			"last step, `fugaro update --forget`. It says so before the\n" +
-			"confirmation and after the write.\n" +
+			"last step, `fugaro update --forget`. It says so before and after the write.\n" +
 			"\n" +
 			"Removing an allowed repository stops its runs — a run of a repository the list\n" +
 			"does not admit is refused before it mints a git token — unless another entry on\n" +
 			"the list still admits it, which is the case a pattern makes (github/acme/app\n" +
-			"stays admitted while github/acme/* is there); the confirmation says which of\n" +
-			"the two it is. It also names, before the confirmation and after the write, what\n" +
+			"stays admitted while github/acme/* is there); it says which of the two it\n" +
+			"is. It also names, before and after the write, what\n" +
 			"it deliberately leaves: the provider's App installation, the built images, the\n" +
 			"secrets and their versions, the run history, every pull request a run opened and\n" +
 			"the remote branch. Nothing here deletes a secret, an image or a run's history.\n" +
 			"\n" +
-			"So it asks you to type the project's name, and while a run is in flight only\n" +
-			"that typing confirms it: the sentence names the run, which keeps its job, its\n" +
-			"record and its ledger until it ends.\n" +
+			"It is refused, with nothing written, while a live run reads a repository the\n" +
+			"removal would stop admitting: it names the runs; run it again once they end.\n" +
 			"\n" +
 			"`*` and a pattern such as github/acme/* are allow-list entries and not\n" +
 			"repositories: neither has a provider, a repos: entry, a job or a state of its\n" +
@@ -504,8 +501,8 @@ func runProjectReposEdit(cmd *cobra.Command, o *projectReposOptions, repo string
 	ctx := cmd.Context()
 	// D3425 lifted the refusal this command used to carry: editing the published
 	// allow-list is an edit and not an update (D3424), so a coding agent makes it
-	// as it makes any other. A removal still meets the confirmation below, which
-	// a session with no terminal cannot answer (docs/no-prompt-policy).
+	// as it makes any other. A removal asks nothing, and is refused while a run
+	// it would stop is live.
 	//
 	// openProjectBudget, not openBudget: this writes the published policy node,
 	// so it is a writer like `policy publish` and takes the same two refusals —
@@ -580,24 +577,12 @@ func runProjectReposEdit(cmd *cobra.Command, o *projectReposOptions, repo string
 		return nil
 	}
 	if remove {
-		inflight, err := runsInFlight(ctx, db, lc)
-		if err != nil {
+		rest := entriesExcept(allow, canonical)
+		if err := refuseRemovalWhileLive(ctx, db, lc, before, rest, "", ""); err != nil {
 			return err
 		}
-		what := removalWarning(allow, canonical)
-		switch {
-		case inflight > 0:
-			// --yes was typed before the run started, so it is not the
-			// confirmation here: the project's name is.
-			if err := confirmRemovalStrict(cmd, lc, fmt.Sprintf("%s; %d run(s) are in flight", what, inflight)); err != nil {
-				return err
-			}
-		default:
-			if err := confirmRemoval(cmd, lc, o.yes, what); err != nil {
-				return err
-			}
-		}
-		allow = slices.DeleteFunc(allow, func(r string) bool { return r == canonical })
+		fmt.Fprintln(out, removalWarning(allow, canonical))
+		allow = rest
 	} else {
 		allow = append(allow, canonical)
 		slices.Sort(allow)
@@ -657,7 +642,7 @@ func putAllowRepos(ctx context.Context, out io.Writer, configPath string, lc *lo
 	return recordPublishedGeneration(ctx, out, db, lc, configPath, patched, nil)
 }
 
-// removalWarning is what `repos rm` asks the operator to confirm. Removing an
+// removalWarning is what `repos rm` prints before it removes. Removing an
 // entry refuses the repository's runs — a run of a repository the list does not
 // admit is stopped before it mints a git token — but only if nothing else on
 // the list still admits it: `github/acme/*` admits `github/acme/app` whatever
@@ -677,18 +662,88 @@ func removalWarning(allow []string, canonical string) string {
 		// would promise a stop the removal does not make.
 		rest := entriesExcept(allow, canonical)
 		if len(rest) == 0 {
-			return "this removes " + canonical + " from the allow-list: it was the only entry, so runs are refused from now on, and a run in flight keeps the policy until it finishes"
+			return "this removes " + canonical + " from the allow-list: it was the only entry, so runs are refused from now on"
 		}
 		owns := "their own"
 		if len(rest) == 1 {
 			owns = "its own"
 		}
-		return "this removes " + canonical + " from the allow-list: a repository is refused only if no other entry admits it, and " + strings.Join(rest, ", ") + " still admits " + owns + ", and a run in flight keeps the policy until it finishes"
+		return "this removes " + canonical + " from the allow-list: a repository is refused only if no other entry admits it, and " + strings.Join(rest, ", ") + " still admits " + owns + ""
 	}
 	if still, by := admittedBy(allow, canonical); still {
-		return "this removes " + canonical + " from the allow-list, but " + by + " still admits it: its runs are not refused, and a run in flight keeps the policy until it finishes"
+		return "this removes " + canonical + " from the allow-list, but " + by + " still admits it: its runs are not refused"
 	}
-	return "this removes " + canonical + " from the allow-list: its runs are refused from now on, and a run in flight keeps the policy until it finishes"
+	return "this removes " + canonical + " from the allow-list: its runs are refused from now on"
+}
+
+// refuseRemovalWhileLive refuses an allow-list removal from before to after
+// while a live run reads a repository the removal stops admitting: the
+// credentials service re-reads the list on every call, so the run's next call
+// would fail. A run's repositories are owner/name, so each is tried under every
+// provider kind and every provider the list names. Runs under ownSlug count as
+// the removed repository's own (ownCanonical), whatever their entry says.
+func refuseRemovalWhileLive(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, before, after []string, ownSlug, ownCanonical string) error {
+	agents, err := inFlightRegistry(ctx, db, lc)
+	if err != nil {
+		return err
+	}
+	providers := slices.Clone(config.Providers)
+	for _, e := range before {
+		if p := providerOf(e); p != "" && !strings.Contains(p, "*") && !slices.Contains(providers, p) {
+			providers = append(providers, p)
+		}
+	}
+	stops := func(canonical string) bool {
+		return projectpolicy.AdmitRepo(before, canonical) && !projectpolicy.AdmitRepo(after, canonical)
+	}
+	var stopped []string
+	for slug, runs := range agents {
+		for run, e := range runs {
+			hit := slug == ownSlug && ownCanonical != "" && stops(ownCanonical)
+			for _, r := range append([]string{e.Repo}, e.ContextRepos...) {
+				name, err := task.CanonicalRepo(r)
+				if err != nil {
+					continue
+				}
+				for _, p := range providers {
+					hit = hit || stops(p+"/"+name)
+				}
+			}
+			if hit {
+				stopped = append(stopped, run)
+			}
+		}
+	}
+	if len(stopped) == 0 {
+		return nil
+	}
+	return userErr("run(s) %s are live and this removal would stop them; nothing was removed: rerun once they end (fugaro runs ls)",
+		runIDList(shortRunIDs(stopped)))
+}
+
+// runIDList names at most three runs, so the refusal stays one short line.
+func runIDList(ids []string) string {
+	if len(ids) <= 3 {
+		return strings.Join(ids, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(ids[:3], ", "), len(ids)-3)
+}
+
+// shortRunIDs is each run's last four characters, longer where two would share them.
+func shortRunIDs(ids []string) []string {
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	for n := 4; ; n++ {
+		out, seen, clash := make([]string, len(ids)), map[string]bool{}, false
+		for i, id := range ids {
+			out[i] = id[max(0, len(id)-n):]
+			clash = clash || seen[out[i]]
+			seen[out[i]] = true
+		}
+		if !clash {
+			return out
+		}
+	}
 }
 
 // wildcardEntry is the allow-list's own entry for every repository

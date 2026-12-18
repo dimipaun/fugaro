@@ -1455,8 +1455,8 @@ func TestReposAddTakesTheLengthEnrollableArgBoundsAt(t *testing.T) {
 // the project's published `allow_repos` — and, through it, which repository a
 // run of the project may be — are a coding agent's too, so the refusal SD8
 // carried is gone. What is left in front of each is its own step: the project's
-// admin gate, the deployed-rules marker, and, for a removal, the typed
-// confirmation no session without a terminal can answer.
+// admin gate, the deployed-rules marker, and, for a removal, a live run it
+// would stop.
 func TestAgentMayEnrol(t *testing.T) {
 	t.Run("repos add", func(t *testing.T) {
 		f := newProjectFixture(t, "")
@@ -1489,22 +1489,16 @@ func TestAgentMayEnrol(t *testing.T) {
 
 	t.Run("repos rm", func(t *testing.T) {
 		f := newProjectFixture(t, "")
+		withStorageEndpoint(t, f)
 		f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
-		before := nodeOf(t, f.db)
 		t.Setenv("CLAUDECODE", "1")
 
-		_, _, err := executeStdin(t, "", "project", "repos", "rm", "github/acme/app")
-		if err == nil {
-			t.Fatal("a removal with no terminal was not stopped at its confirmation")
+		out, errOut, err := executeStdin(t, "", "project", "repos", "rm", "github/acme/app")
+		if err != nil {
+			t.Fatalf("a coding agent's session was refused the removal: %v\n%s%s", err, out, errOut)
 		}
-		if strings.Contains(err.Error(), "nothing was written or removed") {
-			t.Fatalf("the SD8 refusal is still in front of the removal: %v", err)
-		}
-		if !strings.Contains(err.Error(), "needs a real terminal") {
-			t.Errorf("the refusal is not the confirmation's own: %v", err)
-		}
-		if after := nodeOf(t, f.db); after != before {
-			t.Errorf("the refused removal wrote the database:\nbefore %s\nafter  %s", before, after)
+		if got := allowReposOf(t, f.db); slices.Contains(got, "github/acme/app") {
+			t.Errorf("allow_repos = %v, want the entry the session removed gone", got)
 		}
 	})
 

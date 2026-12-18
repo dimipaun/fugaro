@@ -1226,6 +1226,9 @@ func TestProjectPolicyDeleteRefusesWhileARunIsInFlight(t *testing.T) {
 	if strings.Contains(err.Error(), "--yes") {
 		t.Errorf("the refusal names --yes, which no longer exists and would not get past the gate: %v", err)
 	}
+	if !strings.Contains(err.Error(), "project aurora") || strings.Contains(err.Error(), "keeps the policy") {
+		t.Errorf("the refusal must name the project and must not claim a run keeps the policy: %v", err)
+	}
 	if f.db.Value(projectpolicy.PathShared()) == nil {
 		t.Fatal("the policy was removed although a run is in flight")
 	}
@@ -1262,6 +1265,30 @@ func TestProjectPolicyDeleteRefusesTheTypedNameWhileARunIsInFlight(t *testing.T)
 	}
 	if f.db.Value(projectpolicy.PathShared()) == nil {
 		t.Fatal("the policy was removed although a run is in flight")
+	}
+}
+
+// TestPolicyPublishDeleteAsksNothingAtTheOwnersTerminal: at the owner's own
+// terminal, with nothing typed and nothing in flight, --delete removes the
+// policy and its line names the project it removed it from.
+func TestPolicyPublishDeleteAsksNothingAtTheOwnersTerminal(t *testing.T) {
+	f := newProjectFixture(t, "")
+	typed(t)
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := executeStdin(t, "", "project", "policy", "publish", "--delete")
+	if err != nil {
+		t.Fatalf("--delete at the owner's terminal was refused: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "Type aurora") || strings.Contains(out, "CONFIRM") {
+		t.Errorf("--delete asked for a typed name:\n%s", out)
+	}
+	if !strings.Contains(out, "project aurora") {
+		t.Errorf("the line does not name the project the policy is removed from:\n%s", out)
+	}
+	if f.db.Value(projectpolicy.PathShared()) != nil {
+		t.Fatal("the policy is still published")
 	}
 }
 
@@ -1733,9 +1760,9 @@ func allowRewritten(t *testing.T, out string) string {
 }
 
 // TestProjectReposEditOnlyTheAllowList: add and rm rewrite allow_repos and
-// nothing else, canonicalize the argument, print the change, and ask for the
-// project's name to remove an entry — --yes does not stand in for it while a
-// run is in flight (removing an allowed repository stops its runs).
+// nothing else, canonicalize the argument, print the change, and remove an
+// entry with no prompt — refused while a run of it is live (removing an allowed
+// repository stops its runs).
 func TestProjectReposEditOnlyTheAllowList(t *testing.T) {
 	f := newProjectFixture(t, "")
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
@@ -1773,32 +1800,22 @@ func TestProjectReposEditOnlyTheAllowList(t *testing.T) {
 	if _, _, err := execute(t, "project", "repos", "add", "acme/stranger", "--allow-list-only"); err == nil {
 		t.Fatal("a bare owner/name the config does not list was accepted")
 	}
-	// rm asks for the project's name.
-	if _, _, err := execute(t, "project", "repos", "rm", "github/acme/new"); err == nil {
-		t.Fatal("rm without a terminal and without --yes was allowed")
-	}
-	if got := publishedPolicy(t, f).AllowRepos; len(got) != 3 {
-		t.Fatalf("allow_repos = %v: a refused rm changed the node", got)
-	}
-	// While a run is in flight --yes alone is not the confirmation.
+	// While a run of it is live, rm is refused and writes nothing.
 	slug, err := task.Slug("github", "acme/new")
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.db.Set(budget.PathAgent(slug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa", "startedAt": time.Now().UnixMilli()})
 	_, _, err = execute(t, "project", "repos", "rm", "github/acme/new")
-	if err == nil {
-		t.Fatal("--yes removed an allowed repository while a run of it is in flight")
-	}
-	if !strings.Contains(err.Error(), "in flight") {
-		t.Errorf("the refusal does not say why: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "aaaa are live") {
+		t.Fatalf("err = %v, want the refusal naming the live run", err)
 	}
 	if got := publishedPolicy(t, f).AllowRepos; len(got) != 3 {
 		t.Fatalf("allow_repos = %v: the refused rm changed the node", got)
 	}
-	// Typed at a terminal, it goes.
-	typed(t)
-	out, _, err = executeStdin(t, "aurora\n", "project", "repos", "rm", "github/acme/new")
+	// Once it ends, rm asks nothing, terminal or not.
+	f.db.Set(budget.PathAgent(slug, "20261015-120000-aaaa"), nil)
+	out, _, err = execute(t, "project", "repos", "rm", "github/acme/new")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3221,6 +3238,53 @@ func TestProjectReposRmOfAPatternWhoseNameCarriesAStarSaysSo(t *testing.T) {
 		if !projectpolicy.AdmitRepo(allow, r) {
 			t.Errorf("allow_repos = %v no longer admits %s, which the confirmation said it keeps", allow, r)
 		}
+	}
+}
+
+// TestReposAllowListRemovalRefusesWhileItsRunIsLive: removing a pattern is
+// refused while a live run reads a repository only that pattern admits, and
+// not for a run the rest of the list still admits.
+func TestReposAllowListRemovalRefusesWhileItsRunIsLive(t *testing.T) {
+	f := newProjectFixture(t, "")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := execute(t, "project", "repos", "add", "github/acme/*", "--allow-list-only"); err != nil {
+		t.Fatal(err)
+	}
+	before := publishedPolicy(t, f).AllowRepos
+	now := time.Now().UnixMilli()
+	f.db.Set(budget.PathAgent("app-slug", "20261015-120000-bbbb"), map[string]any{"repo": "acme/app", "startedAt": now})
+	f.db.Set(budget.PathAgent("other-slug", "20261015-120000-cccc"), map[string]any{"repo": "acme/other", "contextRepos": []string{"acme/zed"}, "startedAt": now})
+	_, _, err := execute(t, "project", "repos", "rm", "github/acme/*")
+	if err == nil || !strings.Contains(err.Error(), "run(s) cccc are live") || !strings.Contains(err.Error(), "fugaro runs ls") {
+		t.Fatalf("err = %v, want the refusal naming run cccc alone", err)
+	}
+	if got := publishedPolicy(t, f).AllowRepos; !slices.Equal(got, before) {
+		t.Errorf("allow_repos = %v, want it unchanged (%v)", got, before)
+	}
+}
+
+// TestReposAllowListRemovalAsksNothing: with no terminal the removal of an
+// allow-list entry proceeds, and no line says a run keeps the policy.
+func TestReposAllowListRemovalAsksNothing(t *testing.T) {
+	f := newProjectFixture(t, "")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := execute(t, "project", "repos", "add", "github/acme/*", "--allow-list-only"); err != nil {
+		t.Fatal(err)
+	}
+	noTerminal(t)
+	out, _, err := executeStdin(t, "", "project", "repos", "rm", "github/acme/*")
+	if err != nil {
+		t.Fatalf("rm with no terminal: %v\n%s", err, out)
+	}
+	if slices.Contains(publishedPolicy(t, f).AllowRepos, "github/acme/*") {
+		t.Error("the pattern is still on the list")
+	}
+	if strings.Contains(out, "keeps the policy") {
+		t.Errorf("the warning says a run in flight keeps the policy:\n%s", out)
 	}
 }
 

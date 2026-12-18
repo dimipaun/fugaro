@@ -658,9 +658,9 @@ describe('the consequences the two Copy-commands state', () => {
     // (`project_enroll.go`) and the six left behind are the CLI's list: the
     // sentence states both, which is D2909's requirement and D2413's.
     expect(REMOVAL_WARNING_GO).toContain('its runs are refused from now on')
-    expect(REMOVAL_WARNING_GO).toContain('a run in flight keeps the policy until it finishes')
+    expect(REMOVAL_WARNING_GO).not.toContain('a run in flight keeps the policy until it finishes')
     expect(consequence).toContain('its runs are refused from now on')
-    expect(consequence).toContain('a run in flight keeps the policy until it finishes')
+    expect(consequence).not.toContain('a run in flight keeps the policy until it finishes')
     for (const phrase of [reposRemovalTakes, ...reposLeaves, ...reposKeeps]) {
       expect(consequence, `the sentence omits: ${phrase}`).toContain(phrase)
     }
