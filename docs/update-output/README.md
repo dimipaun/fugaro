@@ -1,6 +1,6 @@
 # `fugaro update` output
 
-**Status: plan only; nothing is implemented; no task approved.** Every decision is answered; O2 asks the owner to confirm D4444's amendment.
+**Status: plan only; nothing is implemented; no task approved.** Every decision is answered (D4444's amendment confirmed 2026-12-18).
 
 **Spec owner:** Dimi Paun. Received, reconciled and planned on 2026-12-18, against `origin/main` at `c3250f7a74`.
 

@@ -143,7 +143,7 @@ The spec bundles three things that ship and are checked apart. The owner approve
 | D4441 | What prints live? | Only steps that changed, warned, failed or left something; a no-op step leaves no line; the summary has one line per group and "· N other steps, nothing to change". Retires `=` on the update screen (amends D3474 for update) | As recommended |
 | D4442 | B1: what update does with an entry whose branch moved | When update rebuilds the entry anyway (the base changed), it builds the branch head, as `image build` would. When it would not rebuild, the summary shows "go: N commits behind its branch" as info, with no command in it | As recommended. **Amended after review (2026-12-18):** the premise "at no extra cost, as `image build` would" was wrong (F14): the rebuild reuses the nightly resubmitter, which builds the recorded commit from a stored copy. Asked again, the owner chose **"keep, no fence"** (**not the recommendation**, which fenced agent sessions to the managed gate): update takes a fresh copy of the definition and context at the head and builds it, in any session. The info line names the two commits (`go: built at 9f94d55, its branch is at 625e272`), since a count needs a compare call per provider |
 | D4443 | P2: the three plans | The re-plan notice and the per-plan counts go to the log only now; rendering the installation root's inputs once, before the first plan, is a separate later task (P2b) | As recommended |
-| D4444 | R8's line budget | ≤12 lines for a repeat update with nothing to change, ≤25 for a version change, plus one per warning and per To do item | As recommended. **Amended after review:** the lines the HARD RULE requires while runs are in flight (the count, and one per step that can still reach a run, `update_in_flight.go`) are also outside the budget; the test runs with none in flight. To confirm (O2) |
+| D4444 | R8's line budget | ≤12 lines for a repeat update with nothing to change, ≤25 for a version change, plus one per warning and per To do item | As recommended. **Amended after review:** the lines the HARD RULE requires while runs are in flight (the count, and one per step that can still reach a run, `update_in_flight.go`) are also outside the budget; the test runs with none in flight. **Confirmed by the owner on 2026-12-18** (O2 closed) |
 
 ## Resolutions
 
@@ -186,7 +186,7 @@ These have one defensible answer each, so they are stated rather than asked.
 
 ## Open items
 
-- O2. D4444's amendment (in-flight lines outside the budget) is for the owner to confirm.
+- O2. Closed 2026-12-18: the owner confirmed D4444's amendment.
 - O1. The nightly check still builds the recorded commit (F14). D4442 only covers the rebuilds update does. Whether
   the nightly job should follow the branch is a separate decision, not in this spec. It is **not** planned here.
 
