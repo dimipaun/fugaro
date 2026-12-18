@@ -1,6 +1,6 @@
 # `fugaro update` output: reconciliation
 
-Checked against `origin/main` at `c3250f7a74` on 2026-12-18. **Where this file and [spec.md](spec.md) disagree, this
+Checked against `origin/main` at `c3250f7a74` on 2026-12-18; round-1 review fixes re-checked at `ef381e1abe`. **Where this file and [spec.md](spec.md) disagree, this
 file wins.** Every decision below was answered by the owner on 2026-12-18.
 
 ## Modules
@@ -53,13 +53,14 @@ The spec bundles three things that ship and are checked apart. The owner approve
 - **F3. Exists, contradicts (R2).** Every step leaves a line today, and the no-op mark is `=` (D3474). The owner chose
   that no-op steps leave no line at all (D4441). That retires `=` from the update screen and amends D3474 for
   update. The spinner still names each step while it runs.
-- **F4. Wrong (R2: "never a cut-off detail string").** `initflow.StageResult` (`internal/initflow/loop.go`) has
-  one text field, `Detail`, written for the log. The screen shows it cut by `report.Short`, which is where "this
+- **F4. Wrong (R2: "never a cut-off detail string").** `initflow.StageResult` (`internal/initflow/loop.go`) and the
+  stage's `Outcome` (`internal/initflow/stage.go`) carry one text for the step's result, `Detail`, written for the
+  log (plus `Repos` lines per repository). The screen shows it cut by `report.Short`, which is where "this
   stage…" comes from. Shortening it better is not enough. A stage needs a second field, a short result written for
   people. Adding `summary` to `StageResult` is additive in `--json` (the "field never changes meaning" rule holds);
   `Detail` keeps its meaning.
 - **F5. Gap (R2 groups).** No grouping exists: only `needs` edges and `DisplayName`. A map from each stage and tail
-  step to one of six groups is new. The 27 stages and 13 tail steps all need a group. A step with no group is a test
+  step to one of six groups is new. The 27 stages and 15 tail steps (`e.tailStep(` in `init_stages.go`) all need a group. A step with no group is a test
   failure, so one added later cannot drop off the summary.
 - **F6. Gap (R3).** Image references print whole in `imagesStage` (`internal/cli/init_images.go`: the "history:" lines,
   `show`'s "base: pin", `record`'s `base_images.base = …`) and in `reportCatalogBuilds`
@@ -89,17 +90,25 @@ The spec bundles three things that ship and are checked apart. The owner approve
 ### update-bugs
 
 - **F14. Wrong (B1).** The catalog guard (`catalogGuard.copyBehind`, `internal/cli/update_catalog_guard.go`) warns
-  `run fugaro image build <entry>` when the entry's build record (`SourceCommit`) is behind its branch. It also sets
-  `catalogBuiltAt`, so the catalog rebuild builds **the recorded commit** (the paste's `go@9f94d55`). After update,
+  `run fugaro image build <entry>` when the entry's build record (`SourceCommit`) is behind its branch.
+  The rebuild itself goes through `runCatalogResubmit` (`internal/cli/image_build_catalog_resubmit.go`), the
+  resubmitter the nightly check shares: it builds `rec.SourceCommit` (`internal/cli/image_check_catalog.go`) from the
+  definition copy in the runs bucket (and, for a context entry, the staged context), and reads no repository. So the
+  rebuild builds **the recorded commit** (the paste's `go@9f94d55`; `catalogBuiltAt` only labels that line). After update,
   the entry is still behind and the advice is still a second command, which breaks the update HARD RULE. The nightly
   check (`internal/cli/image_check_catalog.go`) also builds `rec.SourceCommit`, so nothing ever catches the branch
-  up. Answered by D4442: when update rebuilds an entry anyway, it builds the branch head.
+  up. Answered by D4442 (amended after review): when update rebuilds an entry anyway, it takes a fresh copy of the
+  definition and context at the branch head and builds that, through a commit override in the shared resubmitter.
+  **Security consequence, accepted by the owner:** today only a person's `image build` chooses the commit a catalog
+  image is built from; after B1 any `fugaro update` does, including one an agent runs on an unmanaged project.
 - **F15. Wrong (B2): a real regression, not a reversed diff.** `lineDiff` (`internal/cli/init.go`) prints `+` for
   the new line and `-` for the old one. The write put back the generation pinned at the start (`…244632`) over this
   run's own publish (`…054950`, about 29 hours later as a GCS microsecond timestamp). `recordProjectConfig`
   (`internal/cli/projectcfg_publish.go`) records a publish on the `*localcfg.Config` it is given and in the file.
-  `(*initRun).writeConfig` and `(*imagesStage).record` publish through a copy (`next`), so the engine's `e.lc` keeps
-  the old generation. A later writer that builds its write from that stale copy puts the old number back. The next
+  `(*initRun).writeConfig` and `(*imagesStage).record` publish through a copy (`next`), as do the other
+  `publishSharedConfig` call sites (`init.go`, `init_compute.go`), so the engine's `e.lc` keeps the old generation.
+  `writeLocalConfig` (`init.go`) then writes the whole file from a stale copy (`next.Marshal()`) and puts the old
+  number back. The next
   publish then merges against an older base. Which writer printed this diff is U1.
 
 ### update-speed
@@ -120,42 +129,49 @@ The spec bundles three things that ship and are checked apart. The owner approve
 | --- | --- | --- | --- |
 | D4440 | Split the spec into modules? | Three: `update-bugs`, `update-speed`, `update-screen`, so the fixes can ship as a hotfix | Three modules, as recommended |
 | D4441 | What prints live? | Only steps that changed, warned, failed or left something; a no-op step leaves no line; the summary has one line per group and "· N other steps, nothing to change". Retires `=` on the update screen (amends D3474 for update) | As recommended |
-| D4442 | B1: what update does with an entry whose branch moved | When update rebuilds the entry anyway (the base changed), it builds the branch head, as `image build` would. When it would not rebuild, the summary shows "go: N commits behind its branch" as info, with no command in it | As recommended |
+| D4442 | B1: what update does with an entry whose branch moved | When update rebuilds the entry anyway (the base changed), it builds the branch head, as `image build` would. When it would not rebuild, the summary shows "go: N commits behind its branch" as info, with no command in it | As recommended. **Amended after review (2026-12-18):** the premise "at no extra cost, as `image build` would" was wrong (F14): the rebuild reuses the nightly resubmitter, which builds the recorded commit from a stored copy. Asked again, the owner chose **"keep, no fence"** (**not the recommendation**, which fenced agent sessions to the managed gate): update takes a fresh copy of the definition and context at the head and builds it, in any session. The info line names the two commits (`go: built at 9f94d55, its branch is at 625e272`), since a count needs a compare call per provider |
 | D4443 | P2: the three plans | The re-plan notice and the per-plan counts go to the log only now; rendering the installation root's inputs once, before the first plan, is a separate later task (P2b) | As recommended |
-| D4444 | R8's line budget | ≤12 lines for a repeat update with nothing to change, ≤25 for a version change, plus one per warning and per To do item | As recommended |
+| D4444 | R8's line budget | ≤12 lines for a repeat update with nothing to change, ≤25 for a version change, plus one per warning and per To do item | As recommended. **Amended after review:** the lines the HARD RULE requires while runs are in flight (the count, and one per step that can still reach a run, `update_in_flight.go`) are also outside the budget; the test runs with none in flight. To confirm (O2) |
 
 ## Resolutions
 
 These have one defensible answer each, so they are stated rather than asked.
 
-- **D4445. A short result per stage.** `StageResult` gains `summary` (a short sentence written for people, at most 60
-  characters; empty for a no-op step). The screen shows `summary`, never `Short(Detail)`. `Detail` keeps its meaning
+- **D4445. A short result per stage.** `StageResult` and `Outcome` gain `summary` (a short sentence written for
+  people, at most 60 characters) and `todo` (lines for the summary's To do list). The screen shows `summary`; a step
+  that sets none shows its name and duration, **never** `Short(Detail)`. Steps whose result matters on a version
+  change get a written summary (S3a–S3d); the rest fall back to their name. `Detail` keeps its meaning
   for the log and `--json`. Additive only, so no format version moves.
 - **D4446. Six groups.** Preflight, Infrastructure, Images, Credentials & policy, Repositories, This machine. Each
   stage and tail step names its group in one map in `internal/initflow`; a test fails on a step with none.
 - **D4447. The summary block** replaces `closingLine` for update: a header (`fugaro update 0.42.2 → 0.43.0 · <project>
   (<GCP project>) · <elapsed> · <n> runs in flight`), one line per group that did something (glyph, group, its steps'
   summaries joined), one dim line for the rest, a numbered **To do** list, and `Log: <path>`. The To do list is built
-  at the end from `left_for_you`, the steps' `needs-you` states and the restart the plugin asks for. Advice an earlier
+  at the end from `left_for_you`, the steps' `needs-you` states and every step's `todo` (the plugin's restart is
+  one). Advice an earlier
   line gave counts only if it is still true at the end. A failed run keeps today's "Rerun … to resume at …" line
   (G3) above the summary.
-- **D4448. Every line reaches the log.** `runWriter` tees into the reporter's log. On the update screen, a line from
-  `r.w` that is not a warning, a prompt, a CONFIRM line or a left-for-you block (G1) moves to the log only.
+- **D4448. Every line reaches the log.** `runWriter` tees into the reporter's log; lines written before the reporter
+  opens are held and written to it when it does. On the update screen, an `r.w` line moves to the log only unless it
+  is a warning, a prompt, a CONFIRM line, a left-for-you block or a "stopped at … fix:" line (G1), a line of a step
+  that failed (G8: an agent with a read-only home cannot read the log), or one of the in-flight lines the HARD RULE
+  requires.
 - **D4449. A warning prints once.** `initRun.warn` keys on the text. A repeat adds to a count shown as `(×3)` when the
   step ends. Every warning on the update screen says what to do, or ends "no action needed".
 - **D4450. One project header per process.** `printProjectHeader` prints at most once; a nested command run inside
   update writes its own lines to the log and hands back one result.
 - **D4451. Short image names on screen**: `<name> <tag> @<7 hex of the digest>`; the full reference goes to the log.
 - **D4452. Catalog progress.** The rebuild's running line shows `n/N <entry>` and the time elapsed.
-- **D4453. B2's fix.** A write of the local config never puts back a generation older than the one on disk: every
-  publish records into the engine's own config as well as the copy, and `recordProjectConfig`'s write keeps the
-  newer of the two generations. A test publishes, runs a later writer from the stale copy, and reads the newer
+- **D4453. B2's fix.** A write of the local config never puts back a generation older than the one on disk:
+  `publishSharedConfig` records the new generation into the engine's own config as well as the copy it was given,
+  and `writeLocalConfig` keeps the newer of the on-disk and in-memory `project_config_generation`. A test publishes, runs a later writer from the stale copy, and reads the newer
   generation back.
 - **D4454. P1's fix.** The pause walk reads its records with at most 8 at once, and every GCS read in it takes the
   30-second timeout the RTDB calls already have. The step's line names the count it read when it takes over 10s.
 
 ## Open items
 
+- O2. D4444's amendment (in-flight lines outside the budget) is for the owner to confirm.
 - O1. The nightly check still builds the recorded commit (F14). D4442 only covers the rebuilds update does. Whether
   the nightly job should follow the branch is a separate decision, not in this spec. It is **not** planned here.
 
@@ -166,5 +182,5 @@ These have one defensible answer each, so they are stated rather than asked.
   test; the fix (D4453) does not depend on knowing which.
 - U2. Whether the owner's run printed a closing line (A3). Settled by the owner's next update, or the log of
   2026-12-18 12:58Z.
-- U3. How many pause nodes the owner's project holds (F16). Settled by Check 1351.
-- U4. The writer `jobModelLines` uses (F12). Settled by reading it in task S6.
+- U3. How many pause nodes the owner's project holds (F16). Settled by Check 1381.
+- U4. The writer `jobModelLines` uses (F12). Settled by reading it in task S6b.

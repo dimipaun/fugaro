@@ -8,12 +8,14 @@
       "title": "the catalog rebuild builds the branch head",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 1,
+      "tier": "large",
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/update_catalog_guard.go",
+          "internal/cli/image_build_catalog_resubmit.go",
+          "internal/cli/image_check_catalog.go",
           "internal/cli/init_images_catalog.go",
           "internal/cli/update_catalog_guard_test.go"
         ]
@@ -29,9 +31,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/projectcfg_publish.go",
           "internal/cli/init.go",
-          "internal/cli/init_images.go",
           "internal/cli/update_config_generation_test.go"
         ]
       }
@@ -54,7 +54,7 @@
     },
     {
       "id": "S0",
-      "title": "the stage summary field and the groups",
+      "title": "the stage summary, the To do lines and the groups",
       "run": null,
       "version": null,
       "tier": "small",
@@ -63,6 +63,7 @@
         "prediction": true,
         "paths": [
           "internal/initflow/loop.go",
+          "internal/initflow/stage.go",
           "internal/initflow/groups.go",
           "internal/initflow/groups_test.go"
         ]
@@ -101,40 +102,7 @@
     },
     {
       "id": "S3a",
-      "title": "Preflight and Infrastructure summaries",
-      "run": null,
-      "version": null,
-      "tier": "medium",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/cli/init_compute.go",
-          "internal/cli/init_firebase.go",
-          "internal/cli/init_rules_stage.go",
-          "internal/cli/update_summaries_infra_test.go"
-        ]
-      }
-    },
-    {
-      "id": "S3b",
-      "title": "Images and Repositories summaries",
-      "run": null,
-      "version": null,
-      "tier": "medium",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/cli/init_retire.go",
-          "internal/cli/upgrade_cloud.go",
-          "internal/cli/update_summaries_images_test.go"
-        ]
-      }
-    },
-    {
-      "id": "S3c",
-      "title": "Credentials, This machine and tail-step summaries",
+      "title": "engine stage and tail-step summaries",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -145,13 +113,67 @@
           "internal/cli/init_stages.go",
           "internal/cli/init_policy_publish.go",
           "internal/cli/init_policy_migrate.go",
-          "internal/cli/update_summaries_tail_test.go"
+          "internal/cli/update_summaries_engine_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S3b",
+      "title": "repository and this-machine summaries",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_repo_stage.go",
+          "internal/cli/init_checkout_upgrade.go",
+          "internal/cli/init_plugin_stage.go",
+          "internal/cli/initsecrets.go",
+          "internal/cli/update_summaries_repos_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S3c",
+      "title": "credentials summaries",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_keys.go",
+          "internal/cli/update_route.go",
+          "internal/cli/update_lift.go",
+          "internal/cli/update_model_prices.go",
+          "internal/cli/update_summaries_creds_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S3d",
+      "title": "policy and layer summaries",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_repos.go",
+          "internal/cli/update_workspace.go",
+          "internal/cli/update_version_stamp.go",
+          "internal/cli/init_layer_stage.go",
+          "internal/cli/update_summaries_layer_test.go"
         ]
       }
     },
     {
       "id": "S4",
-      "title": "a warning once, with what to do",
+      "title": "a warning once",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -184,8 +206,8 @@
       }
     },
     {
-      "id": "S6",
-      "title": "every line reaches the log; preflight lines fold",
+      "id": "S6a",
+      "title": "every line reaches the log",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -194,10 +216,26 @@
         "prediction": true,
         "paths": [
           "internal/cli/init.go",
+          "internal/cli/update_in_flight.go",
+          "internal/cli/update_log_tee_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S6b",
+      "title": "the preflight lines fold into the Preflight step",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_stages.go",
           "internal/cli/update_pin.go",
           "internal/cli/update_job_model.go",
           "internal/cli/update_job_model_migrate.go",
-          "internal/cli/update_log_tee_test.go"
+          "internal/cli/update_preflight_fold_test.go"
         ]
       }
     },
@@ -230,7 +268,9 @@
         "paths": [
           "internal/cli/update_summary.go",
           "internal/cli/report_flags.go",
-          "internal/cli/update_screen_budget_test.go"
+          "internal/cli/init_stages.go",
+          "internal/cli/update_screen_budget_test.go",
+          "internal/cli/update_warnings_census_test.go"
         ]
       }
     },
@@ -252,7 +292,7 @@
     },
     {
       "id": "P2b",
-      "title": "the installation root is rendered once (later)",
+      "title": "the installation root is planned once (later)",
       "run": null,
       "version": null,
       "tier": "large",
@@ -269,9 +309,64 @@
   ],
   "edges": [
     {
-      "task": "DOCU",
-      "needs": "I1",
-      "reason": "the docs describe what I1 prints"
+      "task": "S3a",
+      "needs": "S0",
+      "reason": "it writes the fields S0 adds"
+    },
+    {
+      "task": "S3b",
+      "needs": "S0",
+      "reason": "it writes the fields S0 adds"
+    },
+    {
+      "task": "S3c",
+      "needs": "S0",
+      "reason": "it writes the fields S0 adds"
+    },
+    {
+      "task": "S3d",
+      "needs": "S0",
+      "reason": "it writes the fields S0 adds"
+    },
+    {
+      "task": "S7",
+      "needs": "S0",
+      "reason": "it writes the fields S0 adds"
+    },
+    {
+      "task": "S6b",
+      "needs": "S0",
+      "reason": "it writes the fields S0 adds"
+    },
+    {
+      "task": "S4",
+      "needs": "B2",
+      "reason": "the same file, init.go"
+    },
+    {
+      "task": "S6a",
+      "needs": "B2",
+      "reason": "the same file, init.go"
+    },
+    {
+      "task": "S6a",
+      "needs": "S4",
+      "reason": "the same file, init.go"
+    },
+    {
+      "task": "S6a",
+      "needs": "P1",
+      "reason": "the same file, update_in_flight.go"
+    },
+    {
+      "task": "S6b",
+      "needs": "S3a",
+      "reason": "the same file, init_stages.go"
+    },
+    {
+      "task": "S7",
+      "needs": "B1",
+      "reason": "the same file, init_images_catalog.go"
     },
     {
       "task": "I1",
@@ -300,6 +395,11 @@
     },
     {
       "task": "I1",
+      "needs": "S3d",
+      "reason": "it counts the lines this task prints"
+    },
+    {
+      "task": "I1",
       "needs": "S4",
       "reason": "it counts the lines this task prints"
     },
@@ -310,7 +410,12 @@
     },
     {
       "task": "I1",
-      "needs": "S6",
+      "needs": "S6a",
+      "reason": "it counts the lines this task prints"
+    },
+    {
+      "task": "I1",
+      "needs": "S6b",
       "reason": "it counts the lines this task prints"
     },
     {
@@ -319,64 +424,19 @@
       "reason": "it counts the lines this task prints"
     },
     {
+      "task": "DOCU",
+      "needs": "I1",
+      "reason": "the docs describe what I1 prints"
+    },
+    {
       "task": "P2b",
       "needs": "I1",
       "reason": "the same files; the owner's later go"
     },
     {
       "task": "P2b",
-      "needs": "S6",
+      "needs": "S6a",
       "reason": "the same file, init.go"
-    },
-    {
-      "task": "S2",
-      "needs": "S0",
-      "reason": "the field and groups it lays out"
-    },
-    {
-      "task": "S3a",
-      "needs": "S0",
-      "reason": "the Summary field"
-    },
-    {
-      "task": "S3b",
-      "needs": "S0",
-      "reason": "the Summary field"
-    },
-    {
-      "task": "S3c",
-      "needs": "S0",
-      "reason": "the Summary field"
-    },
-    {
-      "task": "S4",
-      "needs": "B2",
-      "reason": "the same file, init.go"
-    },
-    {
-      "task": "S6",
-      "needs": "B2",
-      "reason": "the same file, init.go"
-    },
-    {
-      "task": "S6",
-      "needs": "S4",
-      "reason": "the same file, init.go"
-    },
-    {
-      "task": "S7",
-      "needs": "B1",
-      "reason": "the same file, init_images_catalog.go"
-    },
-    {
-      "task": "S7",
-      "needs": "B2",
-      "reason": "the same file, init_images.go"
-    },
-    {
-      "task": "S7",
-      "needs": "S0",
-      "reason": "the Summary field"
     }
   ],
   "decoupling": [],
