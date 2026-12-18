@@ -202,7 +202,7 @@ func newImageRecordCmd() *cobra.Command {
 			case err != nil:
 				return remote(fmt.Errorf("writing %s: %w", key, err))
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "recorded %s: %s@%s from commit %s\n", key, oneLine(rec.Image), rec.ImageDigest, oneLine(rec.SourceCommit))
+			fmt.Fprintf(cmd.OutOrStdout(), "recorded %s: %s from commit %s\n", key, oneLine(refAtDigest(rec.Image, rec.ImageDigest)), oneLine(rec.SourceCommit))
 			return nil
 		},
 	}

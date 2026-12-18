@@ -124,7 +124,7 @@ var ErrNoCredential = errors.New("creds: no candidate is usable and none becomes
 // the paid key and that only the routing table changes that. A subscription
 // token that has died is exactly the case where the difference matters most:
 // the run halts and says why, rather than quietly spending on the paid key.
-var ErrFallbackForbidden = errors.New("creds: no shared subscription credential can serve this call, and the project's paid key is served only through the routing chain (R4)")
+var ErrFallbackForbidden = errors.New("creds: no shared subscription credential can serve this call, and the project's paid key is served only through the routing chain")
 
 // ErrNoCandidates is what a selection answers when it was offered nothing to
 // select from. It is a refusal rather than an empty answer, because an empty

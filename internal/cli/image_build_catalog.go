@@ -829,9 +829,9 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				step.Done(fmt.Sprintf("built %s%s, digest unknown: Cloud Build reported no pushed image (Cloud Build build %s)", oneLine(res.Image), from, oneLine(res.ID)))
 			}
 		case prebuilt:
-			step.Done(fmt.Sprintf("smoked %s@%s (Cloud Build build %s)", oneLine(res.Image), oneLine(res.Digest), oneLine(res.ID)))
+			step.Done(fmt.Sprintf("smoked %s (Cloud Build build %s)", oneLine(refAtDigest(res.Image, res.Digest)), oneLine(res.ID)))
 		default:
-			step.Done(fmt.Sprintf("built %s@%s%s (Cloud Build build %s)", oneLine(strings.TrimSuffix(res.Image, ":latest")), oneLine(res.Digest), from, oneLine(res.ID)))
+			step.Done(fmt.Sprintf("built %s%s (Cloud Build build %s)", oneLine(refAtDigest(strings.TrimSuffix(res.Image, ":latest"), res.Digest)), from, oneLine(res.ID)))
 		}
 	}
 	return nil

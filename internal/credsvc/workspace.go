@@ -410,7 +410,7 @@ func NewWorkspace(cfg WorkspaceConfig) (*Workspace, error) {
 	case cfg.Open == nil:
 		return nil, fmt.Errorf("%w: no database opener, so no member's state could be read", ErrWorkspaceConfig)
 	case cfg.State == nil:
-		return nil, fmt.Errorf("%w: no store of its own, so the pool's marks and leases would be written into no database (R8)", ErrWorkspaceConfig)
+		return nil, fmt.Errorf("%w: no store of its own, so the pool's marks and leases would be written into no database", ErrWorkspaceConfig)
 	case cfg.Kills == nil:
 		return nil, fmt.Errorf("%w: no stop switch of its own, so a call this deployment serves would be held to the calling member's switches alone and `fugaro budget kill --workspace` would stop nothing (D1302)", ErrWorkspaceConfig)
 	case len(cfg.Members) == 0:
