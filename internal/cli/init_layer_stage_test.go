@@ -563,11 +563,46 @@ func TestUpdateLayerStageRefusesExecutableChangesWithoutTheFlag(t *testing.T) {
 		t.Fatalf("fugaro update published a command change without the gate: %v\n%s%s", err, out, errOut)
 	}
 	all := out + errOut + err.Error()
-	if !strings.Contains(all, "=== EXECUTABLE CHANGES") || !strings.Contains(all, "--executable-changes") {
+	if !strings.Contains(all, "=== EXECUTABLE CHANGES") || !strings.Contains(err.Error(), "config publish --executable-changes") ||
+		strings.Contains(err.Error(), "run again with") || len(err.Error()) >= 140 {
 		t.Errorf("the refusal is not the one the gate gives:\n%s", all)
 	}
 	if got, ok := layerObject(t, r); !ok || got != testProjectLayer {
 		t.Errorf("the object was written past the executable gate: %q", got)
+	}
+}
+
+func TestUpdateLayerStageLogsTheExecutableChangesBanner(t *testing.T) {
+	newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	recordLayer(t, executableEdit, "0")
+	if _, _, err := executeStdin(t, "", "update"); err == nil {
+		t.Fatal("fugaro update published a command change without the gate")
+	}
+	if log := newestLog(t, "update"); !strings.Contains(log, "=== EXECUTABLE CHANGES") || !strings.Contains(log, "commands.test") {
+		t.Errorf("the log lacks the banner and the changed key:\n%s", log)
+	}
+}
+
+func TestUpdateLayerStageHasNothingToDoAfterConfigPublishTakesTheChange(t *testing.T) {
+	r := newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	recordLayer(t, executableEdit, "0")
+	if _, _, err := executeStdin(t, "", "update"); err == nil {
+		t.Fatal("fugaro update published a command change without the gate")
+	}
+	if out, errOut, err := executeStdin(t, "", "config", "publish", "--executable-changes"); err != nil {
+		t.Fatalf("config publish: %v\n%s%s", err, out, errOut)
+	}
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	if row := planRowOf(out+errOut+newestLog(t, "update"), "layer"); !strings.HasPrefix(row, markDone+" done") {
+		t.Errorf("the layer stage has work after config publish: %q", row)
+	}
+	if got, ok := layerObject(t, r); !ok || !strings.Contains(got, "sh test-all.sh") {
+		t.Errorf("the object is not the edit: %q", got)
 	}
 }
 

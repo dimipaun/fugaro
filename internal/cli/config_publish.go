@@ -375,6 +375,11 @@ type layerRecord struct {
 // keeps moving under it (R3).
 const layerPublishTries = 3
 
+// errExecutableRefused is publishLayer's refusal of an executable change made
+// without the flag; a caller with no such flag matches it with errors.Is and
+// names the door that has one.
+var errExecutableRefused = userErr("nothing was published: the layer changes commands or image steps (shown above); review them, then run again with --executable-changes")
+
 // publishLayer writes l to config.LayerKey, showing on w what it replaces
 // and every executable change, and only if the object is still the one it
 // read (or still absent): a concurrent publisher is refused, never
@@ -458,7 +463,7 @@ func publishLayer(ctx context.Context, w io.Writer, b *blobx.Bucket, l *config.P
 				fmt.Fprintln(w, "  "+pluginwire.Printable(c))
 			}
 			if !executable {
-				return 0, userErr("nothing was published: the layer changes commands or image steps (shown above); review them, then run again with --executable-changes")
+				return 0, errExecutableRefused
 			}
 		}
 		if confirm != nil && try == 1 {

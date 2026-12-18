@@ -30,7 +30,8 @@ import (
 // publish is a confirmation of its own (the stage is SelfConfirming) and the
 // executable-key gate is the one publishLayer already holds: `fugaro update`
 // has no --executable-changes, exactly as the door that owns that flag is the
-// one that takes it.
+// one that takes it, so its refusal names `fugaro config publish
+// --executable-changes`.
 //
 // The seeding half exists for the same rule the policy stage does: `fugaro
 // update` is the whole upgrade. Without it, an installation whose project
@@ -804,7 +805,7 @@ func (s *layerStage) seed(env initflow.Env, p *layerPlan) (initflow.Outcome, err
 // m.print before policyMigrationConfirm). publishLayer's own executable-key gate
 // still withholds the write afterwards, with the banner that names the keys.
 func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan) (initflow.Outcome, error) {
-	w := s.e.r.w
+	w := loggedOut(s.e.r.w, s.e.r.repLog)
 	// The role config publish asks (#5784). A refusal skips only the publish,
 	// with no error, so the rest of update still runs; Verify then checks the
 	// local file alone.
@@ -823,6 +824,9 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	rec := layerRecord{path: p.configPath, lc: p.lc, file: p.path, resolve: s.e.r.o.layerMerge}
 	confirm := func() error { return s.e.r.asking(func() error { return s.confirmWrite(p.lc, env, layerPublishWhat) }) }
 	gen, err := publishLayer(ctx, w, b, p.l, false, at, rec, confirm)
+	if errors.Is(err, errExecutableRefused) {
+		return initflow.Outcome{}, userErr("nothing was published: commands or image steps change (shown above); review them, then run %s config publish --executable-changes", selfCommand())
+	}
 	if err != nil {
 		return initflow.Outcome{}, err
 	}

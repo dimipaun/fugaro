@@ -95,7 +95,7 @@ func TestPublishRefusesExecutableChangeWithoutFlag(t *testing.T) {
 	publishedLayer(t, f, "")
 	noAgentSession(t)
 	_, errOut, err := execute(t, "config", "publish", layerFile(t, testProjectLayer))
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "--executable-changes") ||
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "run again with --executable-changes") ||
 		!strings.Contains(errOut, "EXECUTABLE CHANGES") || !strings.Contains(errOut, `profile svc: commands.test: "" -> "sh test.sh"`) {
 		t.Fatalf("stderr %q, err %v", errOut, err)
 	}
