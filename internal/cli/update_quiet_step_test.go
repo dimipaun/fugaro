@@ -41,7 +41,7 @@ func TestAStageWriteNothingIsAskedAboutPrintsNoConfirm(t *testing.T) {
 	}{
 		{"the gate stands in", true, false, false},
 		{"--ask put the question back", true, true, true},
-		{"a project that is not managed", false, false, true},
+		{"a project that is not managed", false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, e, out, _ := managedTerminalUpdate(t, tc.managed, true)

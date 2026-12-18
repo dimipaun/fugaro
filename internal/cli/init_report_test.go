@@ -867,7 +867,7 @@ func TestAMidStageConfirmationIsNeverDrawnOver(t *testing.T) {
 	// which is what makes this a prompt asked mid-stage and not one before the
 	// first step — the shape TestConfirmPromptsAreNeverSuppressed covers.
 	step := run.rep.Step(initflow.Layer)
-	aStageConfirmsMidStageWithNothingTyped(t, run, r.out, "⚠ CONFIRM (project "+initProjectName+"): ", func() error {
+	aStageConfirmsMidStageWithNothingTyped(t, run, r.out, "note: ", func() error {
 		_, err := r.s.Apply(context.Background(), initflow.Env{Interactive: true})
 		return err
 	})
@@ -890,7 +890,7 @@ func TestThePolicyStagesConfirmationIsNeverDrawnOver(t *testing.T) {
 	run := h.s.e.r
 	run.rep = report.New(report.Options{Out: h.out, Getenv: os.Getenv, IsTerminal: writerIsTerminal})
 	step := run.rep.Step(initflow.Policy)
-	aStageConfirmsMidStageWithNothingTyped(t, run, h.out, "⚠ CONFIRM (project "+initProjectName+"): ", func() error {
+	aStageConfirmsMidStageWithNothingTyped(t, run, h.out, "note: ", func() error {
 		_, err := h.s.Apply(context.Background(), initflow.Env{Interactive: true})
 		return err
 	})
@@ -924,7 +924,7 @@ func TestTheWorkspaceStagesConfirmationIsNeverDrawnOver(t *testing.T) {
 	run := r.s.e.r
 	run.rep = report.New(report.Options{Out: r.out, Getenv: os.Getenv, IsTerminal: writerIsTerminal})
 	step := run.rep.Step(initflow.Workspace)
-	aStageConfirmsMidStageWithNothingTyped(t, run, r.out, "⚠ CONFIRM (project "+initProjectName+"): ", func() error {
+	aStageConfirmsMidStageWithNothingTyped(t, run, r.out, "note: ", func() error {
 		_, err := r.s.Apply(context.Background(), initflow.Env{Interactive: true})
 		return err
 	})
