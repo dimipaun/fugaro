@@ -588,11 +588,11 @@ func TestCountPlan(t *testing.T) {
 		{Address: "g", Change: tf.Change{Actions: []string{"no-op"}}},
 	}}
 	got := CountPlan(p)
-	want := PlanCounts{Imports: 2, Creates: 1, Updates: 2, Deletes: 1, Replaces: 1}
+	want := PlanCounts{Imports: 2, Creates: 2, Updates: 2, Deletes: 2, Replaces: 1}
 	if got != want {
 		t.Fatalf("counts = %+v, want %+v", got, want)
 	}
-	if s := got.String(); s != "2 imports, 1 creates, 2 updates, 1 deletes, 1 replaces" {
+	if s := got.String(); s != "2 imports, 2 creates, 2 updates, 2 deletes, 1 replaces" {
 		t.Errorf("String() = %q", s)
 	}
 	if s := (PlanCounts{Creates: 3}).String(); s != "0 imports, 3 creates, 0 updates" {
@@ -682,5 +682,16 @@ func TestInstallationManagedDeployerScopedIsOptIn(t *testing.T) {
 	}
 	if _, ok := rootVariables(t)["managed_deployer_scoped"]; !ok {
 		t.Error("managed_deployer_scoped is not a variable of the installation root")
+	}
+}
+
+func TestCountPlanReadsAReplaceAsTerraformDoes(t *testing.T) {
+	p := &tf.Plan{ResourceChanges: []tf.ResourceChange{
+		{Address: "a", Change: tf.Change{Actions: []string{"delete", "create"}}},
+		{Address: "b", Change: tf.Change{Actions: []string{"create", "delete"}}},
+	}}
+	got := CountPlan(p)
+	if got.Creates != 2 || got.Deletes != 2 {
+		t.Errorf("counts = %+v, want 2 creates and 2 deletes, as terraform's \"2 to add, 2 to destroy\"", got)
 	}
 }

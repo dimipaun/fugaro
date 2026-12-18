@@ -520,10 +520,16 @@ func reposEnrolmentEntry(lc *localcfg.Config, ownerName string, row reposViewRep
 	return next, nil
 }
 
-// projectGitHubAppID is the App ID the project's other GitHub repositories
-// are onboarded with, which is the only place this command may read one from.
-// Two different IDs is no answer: it reads one and picks between none.
+// projectGitHubAppID is the repository's own App ID, else the one the
+// project's other GitHub repositories are onboarded with: the only places this
+// command may read one from. Two different IDs is no answer: it reads one and
+// picks between none.
 func projectGitHubAppID(lc *localcfg.Config, ownerName string) (string, bool) {
+	for name, r := range lc.Repos {
+		if sameRepoName(name, ownerName) && r.GitHubAppID != "" {
+			return r.GitHubAppID, true
+		}
+	}
 	ids := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		r := lc.Repos[name]
