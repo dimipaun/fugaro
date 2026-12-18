@@ -282,7 +282,7 @@ Each decision carries its **recommendation** and **what the alternatives cost**.
 
 **What the alternatives cost.** *Refuse while a run is going* — the HARD RULE's in-flight property forbids exactly this: an update asks no run to finish first, and `rm` is the same class of convergence. *Remove anyway* — the job the run is executing is deleted under it, which is the one outcome the owner's "never disturb" is about.
 
-**Answer: Answered 2026-11-15** -- the owner took the recommendation (recommended): an in-flight run is never disturbed, and the confirmation is strict.
+**Answer: Answered 2026-11-15** -- the owner took the recommendation (recommended): an in-flight run is never disturbed, and the confirmation is strict. 2026-12-17: amended by D4403 (`docs/fixes-after-0-42-2-followups/reconciliation.md`): `rm` asks nothing, and is refused, writing nothing, while a live run reads a repository it would stop admitting.
 
 ### D2408. `--purge` is out of scope
 

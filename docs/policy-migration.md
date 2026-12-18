@@ -44,36 +44,31 @@ deleting it:
    cannot be read fails closed;
 5. it prints **one diff** — what each step changes, what is kept as it is, what
    was derived from the local config — and writes the node back with the ETag
-   it read, after the project's name is typed at a real terminal (a run that is still in
-   flight stops the write, exactly as `publish
-   --delete` does — except in a **managed** project, where the runs in
-   flight are printed as a note and the write proceeds, and in a coding agent's
-   session, which keeps the refusal). The one write `fugaro update` never
-   confirms is the one that leaves the node **looser** than the node it replaces
-   — a ceiling raised or removed, a wider `budget.allowed_models` — because that
-   is the node every run of the project is admitted by: the stage asks for the
-   project's name typed at a real terminal, names the member that loosens, and
-   refuses a script or a coding agent's session with the command to run at a
-   terminal instead (`fugaro update`). **In a managed project a person at a real
-   terminal is not asked for it**: the stage prints one line saying what the
-   write does and the member that loosens is read in the diff above it, because
-   the project manages itself without these prompts — the owner's ruling of
-   2026-11-06. A project's **first** node is that case too: the write replaces
-   and deletes nothing, its document is entirely the person's own local config,
-   and the diff above the note is the first publish's own, naming every member
-   the node is created with. The first publish that keeps the typed name is the
-   one whose allow-list admits no repository, because that node stops every run
-   of the project from the moment it lands. Every other session keeps the typed
-   name as well: `--ask` (the flag that puts the prompts back) and a coding
-   agent's session among them, an unmanaged project, and a run with no terminal,
-   which is refused as it always was. The comparison `settings set` makes
-   decides it, so a ceiling raised is asked about the same way whichever of the
-   two doors writes it — and `settings set|unset` themselves confirm that widening
-   at the owner's own real terminal outside a coding agent's session, the owner's ruling of
-   2026-11-01 (D1107, docs/console-settings-edit/spec.md): this command is the
-   one that still refuses it. A publish that tightens a ceiling, or that writes
-   a node already carrying what the config states, asks exactly the confirmation
-   it always asked.
+   it read. A person at a real terminal types nothing; on a managed project
+   `--ask` puts the question back for a write that does not loosen. In the
+   owner's own session `fugaro update` writes whatever runs are in flight
+   (`docs/design/update-in-flight.md`); a coding agent's session is refused
+   while runs are in flight. A write that leaves the node **looser**
+   than the node it replaces — a ceiling raised or removed, a wider
+   `budget.allowed_models` — is said apart, because that is the node every run
+   of the project is admitted by. At a real terminal the stage names the member
+   that loosens and writes it, with no prompt. With no terminal (cron, CI) it
+   writes only the release's migration of the published node and prints one
+   line naming `fugaro update` at a terminal, which publishes the rest; if the
+   migrated node needs a block only the local config can derive, it writes
+   nothing. A grant, and the account the owner just chose with the command they
+   typed, are written either way. **In a managed project** a person at a real
+   terminal reads one note line instead, and the member that loosens is read
+   in the diff above it — the owner's ruling of 2026-11-06. A project's
+   **first** node is that case too: the write replaces and deletes nothing, its
+   document is entirely the person's own local config, and the diff above the
+   note names every member the node is created with. The first publish that
+   keeps its own confirmation is the one whose allow-list admits no
+   repository, because that node stops every run of the project from the
+   moment it lands: only `--ask` asks it, and a session with no terminal, a
+   coding agent's, `--non-interactive` or `--json` is refused. The comparison
+   `settings set` makes decides what loosens, so a ceiling raised is judged the
+   same way whichever of the two doors writes it.
 
 ## Who publishes the node
 
@@ -134,7 +129,7 @@ from (`policy_generation`, the ETag the node was read at), and a
 and says so: it prints the three-way state — the generation this file was
 written from, the one the node carries now, and the members the two differ on —
 and offers to **re-seed** the file from the published node instead, under the
-same typed confirmation, with a backup of the
+stage's own confirmation, with a backup of the
 file it replaces. Nothing of the older file is published. An installation whose
 config records no generation adopts the one it reads: refusing once would ask a
 question with no information in it, since the machine has no baseline to compare
@@ -228,7 +223,7 @@ add`, `repos rm` and `sync`, which write its allow-list — a coding agent's
 session is refused before the read, so nothing is written and, for `sync`, no
 GitHub call is even made. And a
 concurrent writer — a publish landing between the read and the write — makes
-the write fail rather than overwrite: the operator confirmed a diff of a node
+the write fail rather than overwrite: the diff the operator read was of a node
 that is no longer there.
 
 ## When `--delete` is still the answer
@@ -248,12 +243,12 @@ that is no longer there.
   key is written twice, or the migrated document is one the current reader
   still refuses): `fugaro project policy show` prints what it can, and
   `fugaro project policy publish --delete` removes the node and the per-repo
-  children under it, after the typed confirmation.
+  children under it, with no prompt at the owner's terminal.
 - The project wants the policy gone: `--delete` is the removal, and it is
   unchanged by this work.
 
 Migrating is never a substitute for reading the diff: the node is what every
-run of the project is admitted by, and the confirmation is where the operator
+run of the project is admitted by, and the diff is where the operator
 sees what their policy becomes.
 
 ## For operators (draft for the 0.15.0 release notes)
@@ -264,12 +259,12 @@ sees what their policy becomes.
 Run `fugaro update`. It brings the installation, the repository and — new in
 this release — the published policy node up to this version: a node an earlier
 release wrote is migrated in place, after a diff of what changes and what is
-kept, and it asks for the project's name at the owner's own real terminal before writing. It also
+kept, with no prompt at the owner's own terminal. It also
 now publishes the policy node from the local config — a config edit reaches
 every run of the project through this one command, with no separate publish —
 and `fugaro project policy publish`, which writes the same node by hand, is
 refused in a coding agent's session. Nothing is deleted and nothing has to be
-published again. Expect the confirmation when the policy's version moved or when
-a member of the local config is not what the node carries; a project whose node
-is already current is told so and asked nothing.
+published again. Expect a write when the policy's version moved or when a
+member of the local config is not what the node carries; a project whose node
+is already current is told so and nothing is written.
 ```
