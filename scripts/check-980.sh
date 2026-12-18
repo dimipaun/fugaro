@@ -724,21 +724,18 @@ run_closed_stdin() { # run_closed_stdin SECONDS KEY CMD...
 
 # ------------------------------------------------------------- the check's rows
 
-# ONE task file, written once and used by both runs: the task asks for a report
-# and changes no file, because these runs exist to be placed on a job and to be
-# in flight, not to land a change.
+# ONE task file, written once and used by both runs: one new file and one
+# commit, which any repository takes, because a run with no commit ends failed
+# (no_commits) and these rows want a run that finished succeeded.
 write_task() {
   cat >"$SCRATCH/task.md" <<'TASK'
 # Task: Check 980: a run across the job model's update
 
 A live check launched this run to read which job a run of this installation is
-placed on, and to have a run in flight across `fugaro update`. The check writes
-no file and opens no pull request on your behalf: report only.
+placed on, and to have a run in flight across `fugaro update`.
 
-Read `internal/backend/gcp/names.go` and report, in your final message, the two
-name shapes that file derives — the per-repository job's and the profile job's —
-with the file and line of each. Change nothing, commit nothing, open no pull
-request.
+Create one new file, `check-980/$(date -u +%Y%m%dT%H%M%SZ).md`, holding one
+line: the output of `date -u`. Commit it. Change nothing else.
 TASK
 }
 
