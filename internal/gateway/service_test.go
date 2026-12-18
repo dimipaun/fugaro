@@ -1006,6 +1006,33 @@ func TestServiceRequestRefusedDetailNamesTheWayOut(t *testing.T) {
 	assertNoSecret(t, "the halt's detail", halt.Detail, secrets(h, t))
 }
 
+// TestRequestRefusedRecordsTheServiceReason: the service's own sentence goes on
+// the halt for the job log and the run record, bounded and made safe, and still
+// never into the agent's answer or the halt's Detail.
+func TestRequestRefusedRecordsTheServiceReason(t *testing.T) {
+	const serviceSaid = "model claude-opus-5-5 is not pinned for the project's model allow-list"
+	h, _ := newServiceStub(t, func(*http.Request, []byte) anthropicfake.Reply {
+		return anthropicfake.Reply{Status: http.StatusBadRequest,
+			Body:   `{"error":"request_refused","message":"` + serviceSaid + `\u001b[31m"}`,
+			Header: http.Header{"Content-Type": []string{"application/json"}}}
+	}, nil)
+
+	resp, body := h.post(msg(sonnet, 1000))
+	if resp.StatusCode != http.StatusForbidden || strings.Contains(body, serviceSaid) {
+		t.Fatalf("the agent's answer: %d %s, want a 403 without the service's sentence", resp.StatusCode, body)
+	}
+	halt := haltOf(t, h)
+	if !strings.HasPrefix(halt.ServiceReason, serviceSaid) {
+		t.Errorf("the halt's service reason is %q, want the service's sentence", halt.ServiceReason)
+	}
+	if strings.ContainsRune(halt.ServiceReason, 0x1b) {
+		t.Errorf("the service reason carries an escape: %q", halt.ServiceReason)
+	}
+	if strings.Contains(halt.Detail, serviceSaid) {
+		t.Errorf("the halt's detail carries the service's sentence: %q", halt.Detail)
+	}
+}
+
 // TestServiceNoCandidateCredentialsDetailNamesTheFilter: a call the service had
 // no credential to offer is the one refusal whose detail is built from the
 // answer, because which filter removed the candidates IS the diagnosis — the

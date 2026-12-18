@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // C1.15. Everything in this file exists for one thing: a run's model calls
@@ -991,10 +993,9 @@ func probedTiers(h http.Header) ([]string, error) {
 }
 
 // serviceRefusal is the JSON body of a refusal, the mirror of credsvc's
-// WireError. Message is decoded and never read: the contract's own reader
-// keeps the sentence out of the caller's hands, and this one does not even
-// hand it on — a sentence built from the validated fields is what a halt
-// says.
+// WireError. Message is read only for request_refused, onto
+// Halt.ServiceReason; it never reaches the agent or a halt's Detail, which is
+// built from the validated fields.
 type serviceRefusal struct {
 	Error   string         `json:"error"`
 	Message string         `json:"message,omitempty"`
@@ -1351,7 +1352,7 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 	// haltOn is the halt this refusal forces, with whatever the service said
 	// about itself recorded on it. Every halt below goes through it, so a
 	// refusal the workspace marked is marked wherever it was answered.
-	haltOn := func(detail string) int { return s.haltServiceMarked(w, detail, wsRefusal) }
+	haltOn := func(detail string) int { return s.haltServiceMarked(w, detail, wsRefusal, "") }
 	if rerr != nil {
 		// A body that broke mid-read, before any of it reached the agent:
 		// not a refusal this code can read, and not one to relay. A served
@@ -1476,8 +1477,9 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 		// run, or a tool, shape or max_tokens rule applies. The detail says
 		// so, because the service's own sentence never reaches the agent
 		// (D143): without it the operator reads a detail about a broken
-		// service.
-		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
+		// service. The sentence itself goes on the halt for the job log and
+		// the run record, never into the agent's answer or the detail.
+		return s.haltServiceMarked(w, refusalDetail(e.Error), wsRefusal, safetext.Clip(safetext.OneLine(e.Message), 300)), true, "", nil, chain
 	case ErrorSlipOwnerRemoved:
 		// D3146, R3: the workspace's scope, refusing a call under the slip of
 		// someone its roster no longer holds. The detail names the removal and
@@ -1711,7 +1713,7 @@ func triedLog(tried []serviceTried) string {
 // cancel the calls in flight, exactly as a run-cap halt does not: each of them
 // settles by its own answer.
 func (s *Server) haltService(w http.ResponseWriter, detail string) int {
-	return s.haltServiceMarked(w, detail, "")
+	return s.haltServiceMarked(w, detail, "", "")
 }
 
 // haltServiceMarked is haltService for an answer that carried the workspace's
@@ -1725,10 +1727,10 @@ func (s *Server) haltService(w http.ResponseWriter, detail string) int {
 // reason, the scope, the detail and the message are the ones a refusal the
 // service did not mark gets, so a run refused by a workspace stops exactly
 // where it stopped before and only its record says who refused it.
-func (s *Server) haltServiceMarked(w http.ResponseWriter, detail, workspace string) int {
+func (s *Server) haltServiceMarked(w http.ResponseWriter, detail, workspace, serviceReason string) int {
 	s.mu.Lock()
 	if s.halt == nil {
-		h := Halt{Reason: ReasonBudgetUnavailable, Scope: "run", Detail: detail, WorkspaceRefusal: workspace, At: time.Now().UTC()}
+		h := Halt{Reason: ReasonBudgetUnavailable, Scope: "run", Detail: detail, WorkspaceRefusal: workspace, ServiceReason: serviceReason, At: time.Now().UTC()}
 		s.haltLocked(h, "fugaro: budget halted: "+haltText(h), s.stageNameLocked(), true)
 	}
 	msg := s.haltMsg

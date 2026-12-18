@@ -1448,7 +1448,7 @@ func gatewayHalt(gh gateway.Halt) runstore.Halt {
 		// the service's statement about itself and not something the run
 		// inferred. It is carried into the record verbatim, and the runner
 		// decides nothing with it.
-		WorkspaceRefusal: gh.WorkspaceRefusal}
+		WorkspaceRefusal: gh.WorkspaceRefusal, ServiceReason: gh.ServiceReason}
 }
 
 // closeGateway stops the gateway, once, and takes the run's model cost from

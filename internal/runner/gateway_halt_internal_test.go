@@ -1,6 +1,9 @@
 package runner
 
 import (
+	"io"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,5 +50,14 @@ func TestGatewayHaltCarriesTheWorkspaceRefusalAndOnlyWhenThereIsOne(t *testing.T
 		if got.Reason != plain.Reason || got.Scope != plain.Scope || got.Detail != plain.Detail || !got.At.Equal(plain.At) {
 			t.Errorf("the workspace's %s refusal changed the halt itself: %+v, want %+v", reason, got, plain)
 		}
+	}
+}
+
+func TestHaltNowRedactsTheServiceReason(t *testing.T) {
+	r := &run{d: Deps{Env: []string{"ANTHROPIC_API_KEY=key-123"}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}}
+	r.registerModelCredentials()
+	r.haltNow(runstore.Halt{Reason: "budget_unavailable", Scope: "run", ServiceReason: "bad key-123 here"})
+	if r.halt == nil || strings.Contains(r.halt.ServiceReason, "key-123") {
+		t.Fatalf("the recorded halt: %+v", r.halt)
 	}
 }

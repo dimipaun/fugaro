@@ -470,7 +470,11 @@ type Halt struct {
 	// same way. Empty for every other halt, which is every halt this gateway
 	// wrote before the marker existed.
 	WorkspaceRefusal string
-	At               time.Time
+	// ServiceReason is the credentials service's own sentence for a
+	// request_refused answer, bounded and made safe. It is for the job log and
+	// the run record only: the agent's answer and Detail never carry it.
+	ServiceReason string
+	At            time.Time
 }
 
 // Ledger is the run's money: what the cap grants, what settled calls
