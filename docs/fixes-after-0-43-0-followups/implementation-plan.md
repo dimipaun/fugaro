@@ -2,17 +2,17 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. #5893's `creds rm` bullet is fixes-after-0-43-0 B2 (F17), and #5899's review notes are dropped (D4449): neither has a task. Answers that shaped the plan:
-- D4440 (amended after review): at a terminal, the `--json` the person typed cuts a loosening and `--ask` asks where it is honoured today; `apply`, the chain and the internal runs of `settings set`, `accounts add` and `repos add` publish as today (N3).
-- D4441: the after-write hook exits non-zero on a warned policy step only (N2).
-- D4442 (amended after review): `update`'s layer rewrite keeps `executable=true` only when everything outside `defaults:` is proven unchanged (U1).
-- D4443 (amended after review): `removeRetiredProfileKeys` stays ungated, and a test pins what it removes: retired keys and the unused forge-default profiles (U2).
-- D4444: `accounts rm` removes the token and both review-signing keys (U3).
-- D4450 (round 2, narrowed in round 3, to confirm): orphan keys of accounts removed earlier are named by `doctor` and `update` (U4) and removed by `accounts rm NAME` only when the account's token is gone (U3).
-- D4445: `FUGARO_SHARED_JOB_ACCOUNTS` is retired with the docs (S1, S2a, S2b, S2c, S4, S5).
-- D4446: a bulk add whose repositories are all outside the allow-list refuses (A1).
-- D4447: the nightly's live legs run untraced (the owner's copy-in) and the dry drivers' windows widen (F1).
-- D4448: an untyped `accounts add` is a `claude-oauth` add (E1).
+**Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. #5893's `creds rm` bullet is fixes-after-0-43-0 B2 (F17), and #5899's review notes are dropped (D4469): neither has a task. Answers that shaped the plan:
+- D4460 (amended after review): at a terminal, the `--json` the person typed cuts a loosening and `--ask` asks where it is honoured today; `apply`, the chain and the internal runs of `settings set`, `accounts add` and `repos add` publish as today (N3).
+- D4461: the after-write hook exits non-zero on a warned policy step only (N2).
+- D4462 (amended after review): `update`'s layer rewrite keeps `executable=true` only when everything outside `defaults:` is proven unchanged (U1).
+- D4463 (amended after review): `removeRetiredProfileKeys` stays ungated, and a test pins what it removes: retired keys and the unused forge-default profiles (U2).
+- D4464: `accounts rm` removes the token and both review-signing keys (U3).
+- D4470 (round 2, narrowed in round 3, to confirm): orphan keys of accounts removed earlier are named by `doctor` and `update` (U4) and removed by `accounts rm NAME` only when the account's token is gone (U3).
+- D4465: `FUGARO_SHARED_JOB_ACCOUNTS` is retired with the docs (S1, S2a, S2b, S2c, S4, S5).
+- D4466: a bulk add whose repositories are all outside the allow-list refuses (A1).
+- D4467: the nightly's live legs run untraced (the owner's copy-in) and the dry drivers' windows widen (F1).
+- D4468: an untyped `accounts add` is a `claude-oauth` add (E1).
 
 ## Conventions
 
@@ -46,7 +46,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### N2: the after-write hook exits non-zero on a warned policy step
-- Acceptance: `publishAfterWrite` takes the owed branch when the policy step warned (cut or refused): it exits non-zero, prints the "saved and is not live yet" line and records `chainSave`. A Repository skip keeps exit 0 and its own line (D4441).
+- Acceptance: `publishAfterWrite` takes the owed branch when the policy step warned (cut or refused): it exits non-zero, prints the "saved and is not live yet" line and records `chainSave`. A Repository skip keeps exit 0 and its own line (D4461).
 - Files: `internal/cli/write_publish.go`, `internal/cli/write_publish_policy_test.go` (new).
 - Tests: `TestAfterWriteExitsNonZeroOnACutPolicy` and `TestAfterWriteRepositorySkipStillExitsZero` (both new).
 - Command: `go test ./internal/cli/ -run 'TestAfterWrite' -count=1`
@@ -56,7 +56,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### N3: a loosening reads `--ask` and the person's `--json`
-- Acceptance: in `policyMigrationConfirm`'s `!admitted` arm, the `--json` the person typed (`boolFlag(cmd, "json")`, as `askAtTerminal` reads it, never `c.JSON`, which `settings set`, `accounts add` and `repos add` set for their internal runs) counts as no person and cuts the loosening. `--ask` asks y/N where it is honoured today (`restoreAsk(c, c.Ask && managed)`: a managed project); an unmanaged project's `--ask` behaves as today. `apply`, the chain and the internal runs at a terminal publish after the "loosens" line as today (D4440, amended). With no terminal and no `--yes`, the loosening is never published. A marked agent session is still refused with `AgentError` before this arm, nothing written; a test pins it. `cutForRefusal` names the refusal's cause in one short clause. The stale comments go (`typedRig` and its unread `"aurora\n"`, `policyEgressWidening`, the "typed at a terminal" comment). The 140-character test stubs `selfCommand` to a full path.
+- Acceptance: in `policyMigrationConfirm`'s `!admitted` arm, the `--json` the person typed (`boolFlag(cmd, "json")`, as `askAtTerminal` reads it, never `c.JSON`, which `settings set`, `accounts add` and `repos add` set for their internal runs) counts as no person and cuts the loosening. `--ask` asks y/N where it is honoured today (`restoreAsk(c, c.Ask && managed)`: a managed project); an unmanaged project's `--ask` behaves as today. `apply`, the chain and the internal runs at a terminal publish after the "loosens" line as today (D4460, amended). With no terminal and no `--yes`, the loosening is never published. A marked agent session is still refused with `AgentError` before this arm, nothing written; a test pins it. `cutForRefusal` names the refusal's cause in one short clause. The stale comments go (`typedRig` and its unread `"aurora\n"`, `policyEgressWidening`, the "typed at a terminal" comment). The 140-character test stubs `selfCommand` to a full path.
 - Files: `internal/cli/init_policy_migrate.go`, `internal/cli/init_policy_publish.go`, `internal/cli/init_policy_migrate_test.go`, `internal/cli/init_policy_publish_test.go`.
 - Tests: `TestPolicyLooseningAskAsksOnAManagedProject`, `TestPolicyLooseningTypedJSONCuts`, `TestPolicyLooseningFromSettingsSetStillPublishes`, `TestPolicyLooseningWithNoTerminalAndNoYesIsNotPublished`, `TestPolicyLooseningPrintsTheLoosensLine`, `TestPolicyLooseningInAMarkedSessionIsRefused`, `TestCutForRefusalWarningIsShort` (all new); `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (full-path stub), `TestUpdatePublishLooserNodeRefusesYesAlone`, `TestCeilingRaisedWithAGrantIsNotWaived`.
 - Command: `go test ./internal/cli/ -run 'Loosen|Looser|Widen|TestCutForRefusal|TestCeilingRaised' -count=1`
@@ -162,7 +162,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 ### Slice U: `ungated-writers` (#5893)
 
 #### U1: `update`'s layer rewrite proves no executable key changed
-- Acceptance: `rewriteTheLayer` publishes with `executable=true` only when the rewritten layer's generic YAML tree (aliases resolved, not `config.ParseProjectLayer`, which refuses the original) equals the original's everywhere outside `defaults:` (`profiles:` and `default_profile` included); otherwise it refuses as the layer stage does, naming `config publish --executable-changes`. The remover is reached through a package variable so a test can make it touch a profile. Its comment says why. No role check (D4442, amended).
+- Acceptance: `rewriteTheLayer` publishes with `executable=true` only when the rewritten layer's generic YAML tree (aliases resolved, not `config.ParseProjectLayer`, which refuses the original) equals the original's everywhere outside `defaults:` (`profiles:` and `default_profile` included); otherwise it refuses as the layer stage does, naming `config publish --executable-changes`. The remover is reached through a package variable so a test can make it touch a profile. Its comment says why. No role check (D4462, amended).
 - Files: `internal/cli/update_layer_routing.go`, `internal/cli/update_layer_routing_test.go`.
 - Tests: `TestUpdateRewritesThePublishedLayer`, `TestUpdateLayerRewriteRefusesAChangedProfile`, `TestUpdateLayerRewriteRefusesAChangedDefaultProfile` (both new).
 - Command: `go test ./internal/cli/ -run "$(grep -ho '^func Test[A-Za-z0-9_]*' internal/cli/update_layer_routing_test.go | sed 's/^func //' | paste -sd'|' -)" -count=1`
@@ -172,7 +172,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Reviewer tier: opus with an independent review (a write guard).
 
 #### U2: `removeRetiredProfileKeys` writes nothing else
-- Acceptance: a test pins that the node written differs from the node read only by retired keys and the whole profiles `forgeDefaultsGone` names; the function's comment names it a migration-only write that asks no role, as `withoutEdit` (D4443, amended).
+- Acceptance: a test pins that the node written differs from the node read only by retired keys and the whole profiles `forgeDefaultsGone` names; the function's comment names it a migration-only write that asks no role, as `withoutEdit` (D4463, amended).
 - Files: `internal/cli/update_profile_keys.go`, `internal/cli/update_profile_keys_test.go`.
 - Tests: `TestUpdateRetiredProfileKeysWriteNothingElse` (new), `TestUpdateRemovesRetiredProfileKeys`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateRetiredProfileKeys|TestUpdateRemovesRetiredProfileKeys|TestUpdateRemovesProfileProvider' -count=1`
@@ -182,7 +182,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Reviewer tier: opus with an independent review (a policy writer).
 
 #### U3: `accounts rm` removes the review-signing keys
-- Acceptance: `accountsRmBundle` removes the token, `…--review-signing` and `…--review-signing-previous` in one verified version, and no longer stops early when the token entry is already gone but a key remains. `accounts rm NAME` accepts a name undeclared in `claude_accounts` only when its token entry (`ClaudeAccountSecret(name)`) is absent from the bundle and a review-signing entry remains; that path removes only the two review-signing entries and skips the settings edit, `accountsRmDelete` and the converge. A name whose token is live is still refused (D4450, narrowed in round 3). The "last credential" refusal counts what is left after all three go; an account whose entries are the whole bundle is now refused, and the refusal says so. One line names the keys removed. An account with no keys behaves as today.
+- Acceptance: `accountsRmBundle` removes the token, `…--review-signing` and `…--review-signing-previous` in one verified version, and no longer stops early when the token entry is already gone but a key remains. `accounts rm NAME` accepts a name undeclared in `claude_accounts` only when its token entry (`ClaudeAccountSecret(name)`) is absent from the bundle and a review-signing entry remains; that path removes only the two review-signing entries and skips the settings edit, `accountsRmDelete` and the converge. A name whose token is live is still refused (D4470, narrowed in round 3). The "last credential" refusal counts what is left after all three go; an account whose entries are the whole bundle is now refused, and the refusal says so. One line names the keys removed. An account with no keys behaves as today.
 - Files: `internal/cli/accounts_rm.go`, `internal/cli/accounts_rm_bundle_test.go`.
 - Tests: `TestAccountsRmRemovesTheReviewSigningKeys`, `TestAccountsRmRemovesOrphanKeysOfAnUndeclaredName`, `TestAccountsRmRefusesAnUndeclaredNameWithALiveToken`, `TestAccountsRmLastCredentialCountsTheKeys` (all new), `TestAccountsRmRemovesTheBundleEntry`.
 - Command: `go test ./internal/cli/ -run 'TestAccountsRm' -count=1`
@@ -192,7 +192,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Reviewer tier: opus with an independent review (the credentials bundle).
 
 #### U4: `doctor` and `update` name orphan review-signing keys
-- Acceptance: a bundle entry `claude-oauth-token-<acct>--review-signing` or `…-previous` whose account has no token entry is named in one line by `doctor` and by a read-only `update` tail step, with `fugaro accounts rm <acct>` (D4450). Nothing is deleted, no value is printed (names through `safetext.Field`), and no secret is read twice: the entry names come from the one cached bundle read, which keeps them beside `b.Credentials()`. Nothing read, no line. No orphan, no line.
+- Acceptance: a bundle entry `claude-oauth-token-<acct>--review-signing` or `…-previous` whose account has no token entry is named in one line by `doctor` and by a read-only `update` tail step, with `fugaro accounts rm <acct>` (D4470). Nothing is deleted, no value is printed (names through `safetext.Field`), and no secret is read twice: the entry names come from the one cached bundle read, which keeps them beside `b.Credentials()`. Nothing read, no line. No orphan, no line.
 - Files: `internal/cli/review_signing_orphans.go` (new), `internal/cli/review_signing_orphans_test.go` (new), `internal/cli/doctor_account_bundle.go`, `internal/cli/init_stages.go`, `internal/cli/init_credentials.go`.
 - Tests: `TestReviewSigningOrphansAreNamed`, `TestNoOrphanNoLine`, `TestUpdateNamesOrphanReviewSigningKeys` (all new).
 - Command: `go test ./internal/cli/ -run "ReviewSigningOrphan|TestNoOrphanNoLine|$(grep -ho '^func Test[A-Za-z0-9_]*' internal/cli/doctor_account_bundle_test.go | sed 's/^func //' | paste -sd'|' -)" -count=1`
@@ -288,7 +288,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 ### Slice A: `bulk-add-tests` (#5896)
 
 #### A1: bulk add refuses zero admitted, and the gaps are tested
-- Acceptance: a pattern whose listed repositories are all outside the allow-list refuses, exit 1, naming `--allow-list-only` (D4446); the excluded-project exit 0 stays. Tests cover the zero-admitted refusal's sentence, a typed prefix beating the allow-list, the bulk "no policy is published", a nested name, and a pattern plus a bare `owner/name`.
+- Acceptance: a pattern whose listed repositories are all outside the allow-list refuses, exit 1, naming `--allow-list-only` (D4466); the excluded-project exit 0 stays. Tests cover the zero-admitted refusal's sentence, a typed prefix beating the allow-list, the bulk "no policy is published", a nested name, and a pattern plus a bare `owner/name`.
 - Files: `internal/cli/project_enroll_bulk.go`, `internal/cli/project_enroll_bulk_test.go`.
 - Tests: `TestReposAddBulkRefusesWhenNothingIsAdmitted`, `TestReposAddBulkTypedPrefixBeatsTheAllowList`, `TestReposAddBulkNoPolicyPublished`, `TestReposAddBulkNestedName`, `TestReposAddBulkPatternAndBareName` (all new), `TestReposAddBulkDoesNotRefuseAProjectWithNoAdmittedRepository`.
 - Command: `go test ./internal/cli/ -run 'TestReposAddBulk' -count=1`
@@ -423,11 +423,11 @@ A pin a message task finds in a file another task of its level writes makes it w
 
 ## Owner-run
 
-- D4447, F27: copy `docs/pending-workflows/ci-live-no-trace.yml.snippet` into `.github/workflows/ci.yml` as its README section says (the `if [ "$TRACE" = true ]` before `traced=(strace …` gains `&& [ "${ONLY:-}" != live ]`), commit, and read the next scheduled `ci`. Then delete the snippet and its section. No agent does this step.
+- D4467, F27: copy `docs/pending-workflows/ci-live-no-trace.yml.snippet` into `.github/workflows/ci.yml` as its README section says (the `if [ "$TRACE" = true ]` before `traced=(strace …` gains `&& [ "${ONLY:-}" != live ]`), commit, and read the next scheduled `ci`. Then delete the snippet and its section. No agent does this step.
 
 ## Checks the plan takes
 
-None new. Checks 1380–1389 are reserved and unused. Check 670's next owner run exercises K1.
+None new. Checks 1390–1399 are reserved and unused. Check 670's next owner run exercises K1.
 
 ## After-deploy steps
 
@@ -435,14 +435,14 @@ None new. Checks 1380–1389 are reserved and unused. Check 670's next owner run
 
 ## Considered and declined
 
-- `--ask` cutting a loosening like `--json`; reading `c.JSON`, which the internal runs set; `--ask` asking on an unmanaged project (D4440, amended). Leaving every flag unread (D4440).
-- A Repository skip exiting non-zero from the after-write hook (D4441).
-- A lenient `prev` in `publishLayer` for every caller; a role check on the layer rewrite; proving `profiles:` alone (D4442, amended).
-- Gating `removeRetiredProfileKeys`, or its profile removal alone, and warning (D4443, amended).
-- Keeping the review-signing keys after `accounts rm` (D4444). `update` deleting orphan keys itself, or leaving existing orphans as a known limit (D4450).
-- `SECURITY.md` alone, leaving the dead variable rendered (D4445).
-- Keeping exit 0 for a bulk add that admits nothing (D4446).
-- Fewer live legs or workers (D4447): slower CI, the cause untouched.
-- Refusing an untyped add on a routing project only (D4448).
+- `--ask` cutting a loosening like `--json`; reading `c.JSON`, which the internal runs set; `--ask` asking on an unmanaged project (D4460, amended). Leaving every flag unread (D4460).
+- A Repository skip exiting non-zero from the after-write hook (D4461).
+- A lenient `prev` in `publishLayer` for every caller; a role check on the layer rewrite; proving `profiles:` alone (D4462, amended).
+- Gating `removeRetiredProfileKeys`, or its profile removal alone, and warning (D4463, amended).
+- Keeping the review-signing keys after `accounts rm` (D4464). `update` deleting orphan keys itself, or leaving existing orphans as a known limit (D4470).
+- `SECURITY.md` alone, leaving the dead variable rendered (D4465).
+- Keeping exit 0 for a bulk add that admits nothing (D4466).
+- Fewer live legs or workers (D4467): slower CI, the cause untouched.
+- Refusing an untyped add on a routing project only (D4468).
 - Wiring `agent.oauth_token` as a rung: it contradicts D4383.
-- #5899's review notes (D4449) and #5893's `creds rm` bullet (fixes-after-0-43-0 B2).
+- #5899's review notes (D4469) and #5893's `creds rm` bullet (fixes-after-0-43-0 B2).
