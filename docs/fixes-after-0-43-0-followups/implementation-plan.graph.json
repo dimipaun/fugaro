@@ -206,7 +206,7 @@
   },
   {
    "id": "U1",
-   "title": "`update`'s layer rewrite proves the profiles unchanged",
+   "title": "`update`'s layer rewrite proves no executable key changed",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -246,6 +246,23 @@
     "paths": [
      "internal/cli/accounts_rm.go",
      "internal/cli/accounts_rm_bundle_test.go"
+    ]
+   }
+  },
+  {
+   "id": "U4",
+   "title": "`doctor` and `update` name orphan review-signing keys",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/review_signing_orphans.go",
+     "internal/cli/review_signing_orphans_test.go",
+     "internal/cli/doctor_account_bundle.go",
+     "internal/cli/init_stages.go"
     ]
    }
   },
@@ -319,13 +336,31 @@
     "paths": [
      "internal/credsvc/workflowsecrets_test.go",
      "internal/credsvc/review_test.go",
-     "internal/credsvc/admission_restore_test.go"
+     "internal/credsvc/admission_restore_test.go",
+     "internal/credsvc/bitbucketproxy_test.go"
     ]
    }
   },
   {
    "id": "S4",
-   "title": "Check 96 and the guides stop naming the variable",
+   "title": "Check 96 stops checking the variable",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check96.sh",
+     "scripts/live-checks/check96_test.sh",
+     "docs/gcp-live-checklist.md",
+     "internal/cli/docs_check96_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S5",
+   "title": "the guides stop naming the variable",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -333,11 +368,10 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "scripts/live-checks/check96.sh",
-     "internal/cli/docs_check96_test.go",
      "docs/credentials-service/runbook.md",
      "docs/multi-model.md",
-     "docs/git-providers.md"
+     "docs/git-providers.md",
+     "docs/project-layer.md"
     ]
    }
   },
@@ -445,7 +479,9 @@
     "paths": [
      "internal/cli/accounts_add.go",
      "internal/cli/accounts_add_test.go",
-     "internal/cli/accounts_routing_test.go"
+     "internal/cli/accounts_routing_test.go",
+     "internal/cli/accounts_managed.go",
+     "internal/cli/accounts_managed_test.go"
     ]
    }
   },
@@ -462,7 +498,9 @@
      "internal/cli/run.go",
      "internal/cli/launch_no_auth_test.go",
      "internal/runner/accountchoice.go",
-     "internal/runner/accountchoice_test.go"
+     "internal/runner/accountchoice_test.go",
+     "internal/cli/accounts_rm.go",
+     "internal/cli/accounts_rm_test.go"
     ]
    }
   },
@@ -528,7 +566,22 @@
   {
    "task": "S4",
    "needs": "S2a",
+   "reason": "the check states shipped behaviour"
+  },
+  {
+   "task": "S5",
+   "needs": "S2a",
    "reason": "the documents state shipped behaviour"
+  },
+  {
+   "task": "S5",
+   "needs": "R6",
+   "reason": "one file: docs/project-layer.md"
+  },
+  {
+   "task": "E2",
+   "needs": "U3",
+   "reason": "one file: internal/cli/accounts_rm.go"
   },
   {
    "task": "E3",

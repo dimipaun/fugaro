@@ -5,17 +5,18 @@ Builds `spec.md` as amended by `reconciliation.md`.
 **Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. #5893's `creds rm` bullet is fixes-after-0-43-0 B2 (F17), and #5899's review notes are dropped (D4449): neither has a task. Answers that shaped the plan:
 - D4440 (amended after review): at a terminal, the `--json` the person typed cuts a loosening and `--ask` asks where it is honoured today; `apply`, the chain and the internal runs of `settings set`, `accounts add` and `repos add` publish as today (N3).
 - D4441: the after-write hook exits non-zero on a warned policy step only (N2).
-- D4442: `update`'s layer rewrite keeps `executable=true` only when the profiles are proven unchanged (U1).
+- D4442 (amended after review): `update`'s layer rewrite keeps `executable=true` only when everything outside `defaults:` is proven unchanged (U1).
 - D4443 (amended after review): `removeRetiredProfileKeys` stays ungated, and a test pins what it removes: retired keys and the unused forge-default profiles (U2).
 - D4444: `accounts rm` removes the token and both review-signing keys (U3).
-- D4445: `FUGARO_SHARED_JOB_ACCOUNTS` is retired with the docs (S1, S2a, S2b, S2c, S4).
+- D4450 (round 2): orphan keys of accounts removed earlier are named by `doctor` and `update` (U4) and removed by `accounts rm NAME` (U3).
+- D4445: `FUGARO_SHARED_JOB_ACCOUNTS` is retired with the docs (S1, S2a, S2b, S2c, S4, S5).
 - D4446: a bulk add whose repositories are all outside the allow-list refuses (A1).
 - D4447: the nightly's live legs run untraced (the owner's copy-in) and the dry drivers' windows widen (F1).
 - D4448: an untyped `accounts add` is a `claude-oauth` add (E1).
 
 ## Conventions
 
-- `CLAUDE.md`, `.claude/rules/tests.md`. `.claude/rules/credentials-service.md` covers S1, S3 and S4. `.claude/rules/terraform.md` covers S2a. `internal/cli` is opted in to test labels: a new test file there carries its `//fugaro:labels` (`docs/test-labels/map.json`).
+- `CLAUDE.md`, `.claude/rules/tests.md`. `.claude/rules/credentials-service.md` covers S1, S3 and S5. `.claude/rules/terraform.md` covers S2a. `internal/cli` is opted in to test labels: a new test file there carries its `//fugaro:labels` (`docs/test-labels/map.json`).
 - A test name the plan gives that is not in the code today is a new test. Hermetic tests only: `internal/gcpfake`, `internal/testutil`, `t.TempDir()`. No secret-shaped literal.
 - Messages are one short line, under about 140 characters once filled, with no decision number or internal name. A shortened message leaves `internal/cli/testdata/laconic_allowlist.txt` and lowers `laconicAllowlistMax` in the same commit. Comments wrap at about 80 columns.
 - **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`, and `go test ./internal/cli/ -run Docs` when a doc changes. **Ask first:** a change to a wire field's meaning, a new dependency. **Never:** a `.github/workflows` edit, a live cloud action by an agent, a credential value in a log, message or test, or a confirmation prompt.
@@ -55,10 +56,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### N3: a loosening reads `--ask` and the person's `--json`
-- Acceptance: in `policyMigrationConfirm`'s `!admitted` arm, the `--json` the person typed (`boolFlag(cmd, "json")`, as `askAtTerminal` reads it, never `c.JSON`, which `settings set`, `accounts add` and `repos add` set for their internal runs) counts as no person and cuts the loosening. `--ask` asks y/N where it is honoured today (`restoreAsk(c, c.Ask && managed)`: a managed project); an unmanaged project's `--ask` behaves as today. `apply`, the chain and the internal runs at a terminal publish after the "loosens" line as today (D4440, amended). With no terminal and no `--yes`, the loosening is never published. `cutForRefusal` names the refusal's cause in one short clause. The stale comments go (`typedRig` and its unread `"aurora\n"`, `policyEgressWidening`, the "typed at a terminal" comment). The 140-character test stubs `selfCommand` to a full path.
+- Acceptance: in `policyMigrationConfirm`'s `!admitted` arm, the `--json` the person typed (`boolFlag(cmd, "json")`, as `askAtTerminal` reads it, never `c.JSON`, which `settings set`, `accounts add` and `repos add` set for their internal runs) counts as no person and cuts the loosening. `--ask` asks y/N where it is honoured today (`restoreAsk(c, c.Ask && managed)`: a managed project); an unmanaged project's `--ask` behaves as today. `apply`, the chain and the internal runs at a terminal publish after the "loosens" line as today (D4440, amended). With no terminal and no `--yes`, the loosening is never published. A session carrying the agent marker (`agentMarker`) at a terminal cuts it, as a typed `--json` does. `cutForRefusal` names the refusal's cause in one short clause. The stale comments go (`typedRig` and its unread `"aurora\n"`, `policyEgressWidening`, the "typed at a terminal" comment). The 140-character test stubs `selfCommand` to a full path.
 - Files: `internal/cli/init_policy_migrate.go`, `internal/cli/init_policy_publish.go`, `internal/cli/init_policy_migrate_test.go`, `internal/cli/init_policy_publish_test.go`.
-- Tests: `TestPolicyLooseningAskAsksOnAManagedProject`, `TestPolicyLooseningTypedJSONCuts`, `TestPolicyLooseningFromSettingsSetStillPublishes`, `TestPolicyLooseningWithNoTerminalAndNoYesIsNotPublished`, `TestPolicyLooseningPrintsTheLoosensLine`, `TestCutForRefusalWarningIsShort` (all new); `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (full-path stub), `TestUpdatePublishLooserNodeRefusesYesAlone`, `TestCeilingRaisedWithAGrantIsNotWaived`.
-- Command: `go test ./internal/cli/ -run 'TestPolicyLoosening|TestUpdatePolicyLoosening|TestCutForRefusal|TestUpdatePublishLooserNode|TestCeilingRaised' -count=1`
+- Tests: `TestPolicyLooseningAskAsksOnAManagedProject`, `TestPolicyLooseningTypedJSONCuts`, `TestPolicyLooseningFromSettingsSetStillPublishes`, `TestPolicyLooseningWithNoTerminalAndNoYesIsNotPublished`, `TestPolicyLooseningPrintsTheLoosensLine`, `TestPolicyLooseningInAMarkedSessionCuts`, `TestCutForRefusalWarningIsShort` (all new); `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (full-path stub), `TestUpdatePublishLooserNodeRefusesYesAlone`, `TestCeilingRaisedWithAGrantIsNotWaived`.
+- Command: `go test ./internal/cli/ -run 'Loosen|Widen|TestCutForRefusal|TestCeilingRaised' -count=1`
 - Red step: `TestPolicyLooseningTypedJSONCuts` fails today: `--json` at a terminal publishes.
 - Depends on: none.
 - Commit: `policy: a loosening at a terminal reads --ask and the typed --json (#5891)`
@@ -160,12 +161,12 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 
 ### Slice U: `ungated-writers` (#5893)
 
-#### U1: `update`'s layer rewrite proves the profiles unchanged
-- Acceptance: `rewriteTheLayer` publishes with `executable=true` only when the rewritten layer's `profiles:` part is byte-equal to the original's; otherwise it refuses as the layer stage does, naming `config publish --executable-changes`. Its comment says why. No role check (D4442).
+#### U1: `update`'s layer rewrite proves no executable key changed
+- Acceptance: `rewriteTheLayer` publishes with `executable=true` only when the rewritten layer, parsed, equals the original everywhere outside `defaults:` (`profiles:` and `default_profile` included); otherwise it refuses as the layer stage does, naming `config publish --executable-changes`. The remover is reached through a package variable so a test can make it touch a profile. Its comment says why. No role check (D4442, amended).
 - Files: `internal/cli/update_layer_routing.go`, `internal/cli/update_layer_routing_test.go`.
-- Tests: `TestUpdateRewritesThePublishedLayer`, `TestUpdateLayerRewriteRefusesAChangedProfile` (new).
-- Command: `go test ./internal/cli/ -run 'TestUpdateRewritesThePublishedLayer|TestUpdateLayerRewrite|TestUpdateStripsTheRetiredLayerKey|TestARetiredLayerKey' -count=1`
-- Red step: `TestUpdateLayerRewriteRefusesAChangedProfile` fails today: it publishes.
+- Tests: `TestUpdateRewritesThePublishedLayer`, `TestUpdateLayerRewriteRefusesAChangedProfile`, `TestUpdateLayerRewriteRefusesAChangedDefaultProfile` (both new).
+- Command: `go test ./internal/cli/ -run "$(grep -ho '^func Test[A-Za-z0-9_]*' internal/cli/update_layer_routing_test.go | sed 's/^func //' | paste -sd'|' -)" -count=1`
+- Red step: with the remover stubbed to change a profile, `TestUpdateLayerRewriteRefusesAChangedProfile` fails today: it publishes.
 - Depends on: none.
 - Commit: `update: the layer rewrite publishes only when no executable key changed (#5893)`
 - Reviewer tier: opus with an independent review (a write guard).
@@ -181,13 +182,23 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Reviewer tier: opus with an independent review (a policy writer).
 
 #### U3: `accounts rm` removes the review-signing keys
-- Acceptance: `accountsRmBundle` removes the token, `…--review-signing` and `…--review-signing-previous` in one verified version; the "last credential" refusal counts what is left after all three go. One line names the keys removed. Removing an account with no keys behaves as today.
+- Acceptance: `accountsRmBundle` removes the token, `…--review-signing` and `…--review-signing-previous` in one verified version, and no longer stops early when the token entry is already gone but a key remains. `accounts rm NAME` accepts an undeclared name whose keys remain and removes them (D4450). The "last credential" refusal counts what is left after all three go; an account whose entries are the whole bundle is now refused, and the refusal says so. One line names the keys removed. An account with no keys behaves as today.
 - Files: `internal/cli/accounts_rm.go`, `internal/cli/accounts_rm_bundle_test.go`.
-- Tests: `TestAccountsRmRemovesTheReviewSigningKeys` (new), `TestAccountsRmRemovesTheBundleEntry`.
+- Tests: `TestAccountsRmRemovesTheReviewSigningKeys`, `TestAccountsRmRemovesOrphanKeysOfAnUndeclaredName`, `TestAccountsRmLastCredentialCountsTheKeys` (all new), `TestAccountsRmRemovesTheBundleEntry`.
 - Command: `go test ./internal/cli/ -run 'TestAccountsRm' -count=1`
 - Red step: `TestAccountsRmRemovesTheReviewSigningKeys` fails today: the keys stay.
 - Depends on: none.
 - Commit: `accounts rm: remove the account's review-signing keys too (#5893)`
+- Reviewer tier: opus with an independent review (the credentials bundle).
+
+#### U4: `doctor` and `update` name orphan review-signing keys
+- Acceptance: a bundle entry `claude-oauth-token-<acct>--review-signing` or `…-previous` whose account has no token entry is named in one line by `doctor` and by a read-only `update` tail step, with `fugaro accounts rm <acct>` (D4450). Nothing is deleted. No orphan, no line.
+- Files: `internal/cli/review_signing_orphans.go` (new), `internal/cli/review_signing_orphans_test.go` (new), `internal/cli/doctor_account_bundle.go`, `internal/cli/init_stages.go`.
+- Tests: `TestReviewSigningOrphansAreNamed`, `TestNoOrphanNoLine`, `TestUpdateNamesOrphanReviewSigningKeys` (all new).
+- Command: `go test ./internal/cli/ -run "ReviewSigningOrphan|TestNoOrphanNoLine|$(grep -ho '^func Test[A-Za-z0-9_]*' internal/cli/doctor_account_bundle_test.go | sed 's/^func //' | paste -sd'|' -)" -count=1`
+- Red step: `TestReviewSigningOrphansAreNamed` fails today: nothing names them.
+- Depends on: none.
+- Commit: `doctor, update: name review-signing keys left by a removed account (#5893)`
 - Reviewer tier: opus with an independent review (the credentials bundle).
 
 ### Slice S: `security-shared-job` (#5894)
@@ -223,8 +234,8 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Reviewer tier: opus with an independent review (the credentials service).
 
 #### S3: credsvc tests say what they test
-- Acceptance: the tests and helpers of F21 are renamed and their docs say they refuse a caller whose claim does not map to the repository. No assertion changes.
-- Files: `internal/credsvc/workflowsecrets_test.go`, `internal/credsvc/review_test.go`, `internal/credsvc/admission_restore_test.go`.
+- Acceptance: the tests and helpers of F21 are renamed and their docs say they refuse a caller whose claim does not map to the repository; `bitbucketproxy_test.go`'s comment stops naming `AuthConfig.SharedJobAccounts`. No assertion changes.
+- Files: `internal/credsvc/workflowsecrets_test.go`, `internal/credsvc/review_test.go`, `internal/credsvc/admission_restore_test.go`, `internal/credsvc/bitbucketproxy_test.go`.
 - Tests: `go test ./internal/credsvc/`.
 - Command: `go test ./internal/credsvc/ -count=1`
 - Red step: none (names).
@@ -232,14 +243,24 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Commit: `credsvc: tests no longer name the retired shared class (#5894)`
 - Reviewer tier: opus with an independent review (`internal/credsvc`).
 
-#### S4: Check 96 and the guides stop naming the variable
-- Acceptance: `scripts/live-checks/check96.sh` no longer checks `FUGARO_SHARED_JOB_ACCOUNTS` (`shared_job_env_stop` goes or checks its absence), its pinned sentence follows, and `docs/credentials-service/runbook.md`, `docs/multi-model.md` and `docs/git-providers.md` no longer name it.
-- Files: `scripts/live-checks/check96.sh`, `internal/cli/docs_check96_test.go`, `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md`.
-- Tests: the Docs filter, `check96`'s dry driver if it has one.
-- Command: `go test ./internal/cli/ -run Docs -count=1 && (test ! -f scripts/live-checks/check96_test.sh || bash scripts/live-checks/check96_test.sh)`
+#### S4: Check 96 stops checking the variable
+- Acceptance: `check96.sh`'s `shared_job_env_stop` goes; its dry driver's `SVC_SHARED` fixture and "does not carry FUGARO_SHARED_JOB_ACCOUNTS" case go; the sentence in `docs/gcp-live-checklist.md` and its pin follow.
+- Files: `scripts/live-checks/check96.sh`, `scripts/live-checks/check96_test.sh`, `docs/gcp-live-checklist.md`, `internal/cli/docs_check96_test.go`.
+- Tests: `check96_test.sh`, the Docs filter.
+- Command: `bash scripts/live-checks/check96_test.sh && go test ./internal/cli/ -run Docs -count=1`
+- Red step: none (a removal).
+- Depends on: S2a (the check states shipped behaviour).
+- Commit: `check96: no shared-job variable to check (#5894)`
+- Reviewer tier: standard.
+
+#### S5: the guides stop naming the variable
+- Acceptance: `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md` and `docs/project-layer.md` no longer name `FUGARO_SHARED_JOB_ACCOUNTS` or a shared project job class.
+- Files: `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md`, `docs/project-layer.md`.
+- Tests: the Docs filter.
+- Command: `go test ./internal/cli/ -run Docs -count=1`
 - Red step: none (text).
-- Depends on: S2a (the documents state shipped behaviour). External: fixes-after-0-43-0 B3, which edits the runbook and `docs/git-providers.md`; S4 starts after B3 merges.
-- Commit: `docs: no shared-job variable in Check 96 or the guides (#5894)`
+- Depends on: S2a (the documents state shipped behaviour); R6 (one file, `docs/project-layer.md`). External: fixes-after-0-43-0 B3, which edits the runbook and `docs/git-providers.md`; S5 starts after B3 merges.
+- Commit: `docs: no shared-job variable in the guides (#5894)`
 - Reviewer tier: opus with an independent review (the credentials-service runbook).
 
 #### S1: `SECURITY.md` follows
@@ -279,7 +300,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 ### Slice F: `flaky-live-shards` (#5897)
 
 #### F1: the dry drivers' windows widen
-- Acceptance: no dry driver named in F28 sets a window under 30 seconds of wall time where a fake's fault must be seen within it; a poll interval of 0 becomes a short positive one. `live_checks_test.go`'s comment names CI's real `-timeout`. No check script's own logic changes.
+- Acceptance: no dry driver named in F28 sets a window under 30 seconds of wall time where a fake's fault must be seen within it; a poll interval of 0 becomes a short positive one. `live_checks_test.go`'s comment names CI's real `-timeout`. No check script's own logic changes. A case that tests a deadline expiring (`check341_test.sh`'s `CHECK341_WAIT_MINUTES=0`) stays short.
 - Files: `scripts/live-checks/check343_test.sh`, `scripts/live-checks/check341_test.sh`, `scripts/live-checks/check-740-run-messages_test.sh`, `scripts/live-checks/check-760-runs-ls-speed_test.sh`, `scripts/live_checks_test.go`.
 - Tests: the four dry drivers.
 - Command: `for t in check343 check341 check-740-run-messages check-760-runs-ls-speed; do bash scripts/live-checks/${t}_test.sh || exit 1; done`
@@ -305,7 +326,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Files: `console/test/unit/source-new-reads.test.ts`.
 - Tests: that file.
 - Command: `cd console && npm run test:unit -- --maxWorkers=2 test/unit/source-new-reads.test.ts`
-- Red step: `node --stack-size=4000` on the old test fails it.
+- Red step: the old test fails under `npx vitest run test/unit/source-new-reads.test.ts --pool=forks --poolOptions.forks.execArgv=--stack-size=4000`.
 - Depends on: none.
 - Commit: `console: the nested-depth test no longer depends on the stack size (#5898)`
 - Reviewer tier: standard.
@@ -313,22 +334,22 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 ### Slice E: `older-edges` (#5899)
 
 #### E1: an untyped `accounts add` is a `claude-oauth` add
-- Acceptance: with no `--type` and no existing credential for the name, `accounts add NAME` writes what `--type claude-oauth` writes: the credential and the pool of one. An existing credential's type is kept. On a project with a routing table the token is then served.
-- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_add_test.go`, `internal/cli/accounts_routing_test.go`.
-- Tests: `TestAccountsAddUntypedIsClaudeOAuth` and `TestAccountsAddUntypedOnARoutingProjectIsServed` (both new).
-- Command: `go test ./internal/cli/ -run 'TestAccountsAdd' -count=1`
+- Acceptance: with no `--type` and no existing credential for the name, `accounts add NAME` writes what `--type claude-oauth` writes: the credential and the pool of one; an untyped re-run on a declared account with no credential does the same. An existing credential's type is kept. On a project with a routing table the token is then served. `accountsAddRefusal`'s "Declare the account without --type" clause goes.
+- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_add_test.go`, `internal/cli/accounts_routing_test.go`, `internal/cli/accounts_managed.go`, `internal/cli/accounts_managed_test.go`.
+- Tests: `TestAccountsAddUntypedIsClaudeOAuth`, `TestAccountsAddUntypedOnARoutingProjectIsServed` and `TestAccountsAddUntypedRerunWritesThePool` (all new), every test in those files and `accounts_add_converge_fake_test.go`.
+- Command: `go test ./internal/cli/ -run "$(grep -ho '^func Test[A-Za-z0-9_]*' internal/cli/accounts_add_test.go internal/cli/accounts_routing_test.go internal/cli/accounts_managed_test.go internal/cli/accounts_add_converge_fake_test.go | sed 's/^func //' | paste -sd'|' -)" -count=1`
 - Red step: `TestAccountsAddUntypedIsClaudeOAuth` fails today: no credential, no pool.
 - Depends on: none.
 - Commit: `accounts add: no --type means claude-oauth (#5899)`
 - Reviewer tier: opus with an independent review (credentials).
 
 #### E2: the `agent.oauth_token` rung is retired
-- Acceptance: `claudeAccountChoice` no longer takes a name from `a.OAuthToken` or `co.Agent.OAuthToken`; the runner's dead read in `accountchoice.go` goes. A checkout that still writes the key picks the account as one that does not.
-- Files: `internal/cli/run.go`, `internal/cli/launch_no_auth_test.go`, `internal/runner/accountchoice.go`, `internal/runner/accountchoice_test.go`.
+- Acceptance: `claudeAccountChoice` no longer takes a name from `a.OAuthToken` or `co.Agent.OAuthToken`, and `run.go`'s comment naming the key goes; the runner's dead read in `accountchoice.go` goes; `accounts rm`'s referrer scan stops counting the key. A checkout that still writes the key picks the account, and is scanned by `accounts rm`, as one that does not.
+- Files: `internal/cli/run.go`, `internal/cli/launch_no_auth_test.go`, `internal/runner/accountchoice.go`, `internal/runner/accountchoice_test.go`, `internal/cli/accounts_rm.go`, `internal/cli/accounts_rm_test.go`.
 - Tests: `TestLaunchIgnoresARetiredOAuthTokenKey` (new), `go test ./internal/runner/ -run AccountChoice`.
-- Command: `go test ./internal/cli/ -run "$(grep -ho '^func Test[A-Za-z0-9_]*' internal/cli/launch_no_auth_test.go internal/cli/run_oauth_retry_test.go internal/cli/run_oauth_shared_test.go internal/cli/account_alias_launch_test.go | sed 's/^func //' | paste -sd'|' -)" -count=1 && go test ./internal/runner/ -count=1 -run "$(grep -ho '^func Test[A-Za-z0-9_]*' internal/runner/accountchoice_test.go | sed 's/^func //' | paste -sd'|' -)"`
+- Command: `go test ./internal/cli/ -run "$(grep -ho '^func Test[A-Za-z0-9_]*' internal/cli/launch_no_auth_test.go internal/cli/run_oauth_retry_test.go internal/cli/run_oauth_shared_test.go internal/cli/account_alias_launch_test.go internal/cli/accounts_rm_test.go | sed 's/^func //' | paste -sd'|' -)" -count=1 && go test ./internal/runner/ -count=1 -run "$(grep -ho '^func Test[A-Za-z0-9_]*' internal/runner/accountchoice_test.go | sed 's/^func //' | paste -sd'|' -)"`
 - Red step: `TestLaunchIgnoresARetiredOAuthTokenKey` fails today: the name is taken.
-- Depends on: none.
+- Depends on: U3 (one file, `accounts_rm.go`).
 - Commit: `run: the retired agent.oauth_token no longer picks an account (#5899)`
 - Reviewer tier: opus with an independent review (credential selection).
 
@@ -348,14 +369,16 @@ Edges kept (each has its reason in the graph):
 - R2 needs R1, R3 needs R2, R4 needs R3: one file, `laconic_allowlist.txt` (and its census).
 - R3 needs N1: `apply.go` and `apply_test.go`.
 - R4 needs N3: `init_policy_migrate.go` and both policy test files.
-- S1 needs S2a, S2b and S2c; S4 needs S2a: the documents state shipped behaviour.
+- S1 needs S2a, S2b and S2c; S4 and S5 need S2a: the documents state shipped behaviour.
+- S5 needs R6: one file, `docs/project-layer.md`.
+- E2 needs U3: one file, `accounts_rm.go`.
 - E3 needs E2: the documents state shipped behaviour.
 
-Levels: **1** N1, N2, N3, N4, N5, N6, R1, R5, R6, U1, U2, U3, S2a, S2b, S2c, S3, K1, A1, F1, F2, C1, E1, E2. **2** R2, S1, S4, E3. **3** R3. **4** R4. That is 29 tasks in four levels. Level 1 is 23, over the cap of 20 cloud runs: launch the security paths and the long ones first, and the comment-only N5, N6 and R6 with the next free slots. S1 and S4 also wait on fixes-after-0-43-0 B3. The critical path is R1, R2, R3, R4: four short message tasks on one file.
+Levels: **1** N1, N2, N3, N4, N5, N6, R1, R5, R6, U1, U2, U3, U4, S2a, S2b, S2c, S3, K1, A1, F1, F2, C1, E1. **2** R2, S1, S4, S5, E2. **3** R3, E3. **4** R4. That is 31 tasks in four levels. Level 1 is 23, over the cap of 20 cloud runs: launch the security paths and the long ones first, and the comment-only N5, N6 and R6 with the next free slots. S1 and S5 also wait on fixes-after-0-43-0 B3. The critical path is R1, R2, R3, R4: four short message tasks on one file.
 
 Edges broken: none. Every kept edge is a shared file or a document of shipped behaviour, not an interface, so a contract would not let the two sides run side by side. S2a, S2b and S2c were split by file, not by contract: Terraform drops the extra attribute (U1), so each side stands alone. Contract changes anticipated: none.
 
-If all 29 are launched, that is 29 runs. Fourteen are opus-reviewed security paths: N3, R1, R2, U1, U2, U3, S1, S2a, S2b, S2c, S3, S4, E1, E2.
+If all 31 are launched, that is 31 runs. Fifteen are opus-reviewed security paths: N3, R1, R2, U1, U2, U3, U4, S1, S2a, S2b, S2c, S3, S5, E1, E2.
 
 ### Shared files
 
@@ -374,23 +397,26 @@ If all 29 are launched, that is 29 runs. Fourteen are opus-reviewed security pat
 | `internal/cli/project_cmd.go`, `project_policy_test.go` | R3 |
 | `internal/cli/update_workspace.go`, `update_route.go` | R4 |
 | `internal/cli/init_layer_stage.go`, `init_layer_stage_test.go` | R5 |
-| `docs/project-layer.md` | R6 |
+| `docs/project-layer.md` | R6, then S5 |
 | `internal/cli/update_layer_routing.go`, `update_layer_routing_test.go` | U1 |
 | `internal/cli/update_profile_keys.go`, `update_profile_keys_test.go` | U2 |
-| `internal/cli/accounts_rm.go`, `accounts_rm_bundle_test.go` | U3 |
+| `internal/cli/accounts_rm.go` | U3, then E2 |
+| `internal/cli/accounts_rm_bundle_test.go` | U3 |
+| `internal/cli/review_signing_orphans.go`, `review_signing_orphans_test.go`, `doctor_account_bundle.go`, `init_stages.go` | U4 |
 | `deploy/terraform/gcp/modules/installation/credentials.tf`, `variables.tf`, `roots/installation/variables.tf`, `roots/installation/tests/installation.tftest.hcl`, `deploy/terraform/terraform_test.go`, `internal/infra/tf/cover.go`, `credentials_golden_test.go`, `testdata/golden/installation-credentials.plan.json`, `installation-mobile.plan.json` | S2a |
 | `internal/infra/tfvars.go`, `credentials_tables_test.go`, `testdata/installation-credentials.tfvars.json`, `internal/cli/update_retire_jobs.go`, `update_retire_jobs_test.go` | S2b |
 | `internal/cli/credentials_serve.go`, `credentials_serve_test.go`, `init_credentials_test.go`, `accounts_add_converge_test.go`, `internal/credsvc/tables_contract_test.go` | S2c |
-| `internal/credsvc/workflowsecrets_test.go`, `review_test.go`, `admission_restore_test.go` | S3 |
+| `internal/credsvc/workflowsecrets_test.go`, `review_test.go`, `admission_restore_test.go`, `bitbucketproxy_test.go` | S3 |
 | `SECURITY.md`, `website/content/security.md`, `internal/cli/docs_security_test.go` | S1 (after fixes-after-0-43-0 B3) |
-| `scripts/live-checks/check96.sh`, `internal/cli/docs_check96_test.go`, `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md` | S4 (after fixes-after-0-43-0 B3) |
+| `scripts/live-checks/check96.sh`, `check96_test.sh`, `docs/gcp-live-checklist.md`, `internal/cli/docs_check96_test.go` | S4 |
+| `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md` | S5 (after fixes-after-0-43-0 B3) |
 | `scripts/live-checks/check670.sh`, `check670_test.sh` | K1 |
 | `internal/cli/project_enroll_bulk.go`, `project_enroll_bulk_test.go` | A1 |
 | `scripts/live-checks/check343_test.sh`, `check341_test.sh`, `check-740-run-messages_test.sh`, `check-760-runs-ls-speed_test.sh`, `scripts/live_checks_test.go` | F1 |
 | `internal/cli/update_pin_test.go` | F2 |
 | `console/test/unit/source-new-reads.test.ts` | C1 |
-| `internal/cli/accounts_add.go`, `accounts_add_test.go`, `accounts_routing_test.go` | E1 |
-| `internal/cli/run.go`, `launch_no_auth_test.go`, `internal/runner/accountchoice.go`, `accountchoice_test.go` | E2 |
+| `internal/cli/accounts_add.go`, `accounts_add_test.go`, `accounts_routing_test.go`, `accounts_managed.go`, `accounts_managed_test.go` | E1 |
+| `internal/cli/run.go`, `launch_no_auth_test.go`, `accounts_rm_test.go`, `internal/runner/accountchoice.go`, `accountchoice_test.go` | E2 |
 | `docs/project-claude-accounts.md`, `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/docs_project_named_oauth_tokens_test.go` | E3 |
 
 A pin a message task finds in a file another task of its level writes makes it wait for that task.
@@ -411,9 +437,9 @@ None new. Checks 1380–1389 are reserved and unused. Check 670's next owner run
 
 - `--ask` cutting a loosening like `--json`; reading `c.JSON`, which the internal runs set; `--ask` asking on an unmanaged project (D4440, amended). Leaving every flag unread (D4440).
 - A Repository skip exiting non-zero from the after-write hook (D4441).
-- A lenient `prev` in `publishLayer` for every caller; a role check on the layer rewrite (D4442).
+- A lenient `prev` in `publishLayer` for every caller; a role check on the layer rewrite; proving `profiles:` alone (D4442, amended).
 - Gating `removeRetiredProfileKeys`, or its profile removal alone, and warning (D4443, amended).
-- Keeping the review-signing keys after `accounts rm` (D4444).
+- Keeping the review-signing keys after `accounts rm` (D4444). `update` deleting orphan keys itself, or leaving existing orphans as a known limit (D4450).
 - `SECURITY.md` alone, leaving the dead variable rendered (D4445).
 - Keeping exit 0 for a bulk add that admits nothing (D4446).
 - Fewer live legs or workers (D4447): slower CI, the cause untouched.
