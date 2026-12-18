@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -289,6 +290,9 @@ func (s selectionStatuses) CountRequest(ctx context.Context, name bbtokens.Name)
 // is in the bundle under.
 type tokenStatuses struct {
 	store creds.TokenStatusStore
+	// now and log are the service's; nil is time.Now and slog.Default.
+	now func() time.Time
+	log *slog.Logger
 }
 
 var _ bbtokens.StatusStore = tokenStatuses{}
@@ -321,8 +325,28 @@ func (s tokenStatuses) Read(ctx context.Context, name bbtokens.Name) (bbtokens.S
 // Status does not carry — when the hold began and the wait it doubles from: the
 // mark a 429 leaves is the creds store's own algebra, and a write that replaced
 // the node whole would drop the half of it this route cannot state.
+//
+// A broken mark is skipped when the token was verified within one
+// BundleCacheTTL: the 401 was confirmed with a value cached before `creds set`
+// replaced it. It is decided here, on the status the transaction reads, so a
+// verify landing after the request's snapshot is seen. VerifiedAt is the
+// operator's clock, so one in the future counts as just now.
 func (s tokenStatuses) Write(ctx context.Context, name bbtokens.Name, st bbtokens.Status) error {
 	_, err := s.store.UpdateTokenStatus(ctx, string(name), func(prev creds.TokenStatus, _ bool) (creds.TokenStatus, error) {
+		if creds.State(st.State) == creds.StateBroken && !prev.VerifiedAt.IsZero() {
+			now := time.Now
+			if s.now != nil {
+				now = s.now
+			}
+			if now().Sub(prev.VerifiedAt) < BundleCacheTTL {
+				log := s.log
+				if log == nil {
+					log = slog.Default()
+				}
+				log.Warn("credsvc: a 401 on a token verified moments ago was not marked", "token", name)
+				return prev, nil
+			}
+		}
 		prev.State, prev.Until = creds.State(st.State), st.Until
 		return prev, nil
 	})

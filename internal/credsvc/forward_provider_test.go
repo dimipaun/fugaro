@@ -136,6 +136,28 @@ func routedBundleDoc(t *testing.T) []byte {
 	return doc
 }
 
+// assertServedAuditLine is the one forward line a served call writes: the
+// shape, the credential's family name, its tier, and none of the values given.
+func assertServedAuditLine(t *testing.T, auditLog *logBuf, credential, tier string, values ...string) {
+	t.Helper()
+	lines := forwardLines(t, auditLog)
+	if len(lines) != 1 {
+		t.Fatalf("the served call wrote %d audit lines, want exactly 1: %v", len(lines), lines)
+	}
+	checkAuditShape(t, lines[0])
+	if got := auditField(lines[0], "credential"); got != credential {
+		t.Errorf("the audit line carries credential %q, want %q", got, credential)
+	}
+	if got := auditField(lines[0], "tier"); got != tier {
+		t.Errorf("the audit line carries tier %q, want %q", got, tier)
+	}
+	for _, v := range values {
+		if strings.Contains(auditLog.String(), v) {
+			t.Error("the audit line carries a credential value")
+		}
+	}
+}
+
 // routedBudget is the project's published allow-list, written out with the exact
 // model IDs the fixture's calls name.
 //
@@ -431,7 +453,7 @@ func TestAHandBuiltCallOutsideThePolicyIsRefused(t *testing.T) {
 	// owner's ruling of 2026-12-17): a model the named provider claims is
 	// forwarded, and one it does not claim is still refused.
 	t.Run("a project that publishes no allow-list", func(t *testing.T) {
-		s := newSvcWith(t, func(s *svc, _ *Config) {
+		s, auditLog := auditSvc(t, func(s *svc, _ *Config) {
 			s.policy.shared = decodeTestPolicy(t, routedPolicyDoc(t, `{"mode": "enforce", "per_run_usd": 5}`))
 			s.src.docs = [][]byte{routedBundleDoc(t)}
 		})
@@ -439,6 +461,8 @@ func TestAHandBuiltCallOutsideThePolicyIsRefused(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the call is answered %d, want %d: %s", resp.StatusCode, http.StatusOK, body)
 		}
+		assertServedAuditLine(t, auditLog, familyName(t, s.slug, routedOther), TierC,
+			routedValue(t, testRepoPath, routedOther))
 		resp, body = s.callPath(t, ProviderRoutePath, routedCallBody(routedModel), routedName(routedOther))
 		if e := refusal(t, resp.StatusCode, body); e.Error != ErrorProviderNotAllowed {
 			t.Errorf("the refusal is %q, want %q: the provider's own models list still binds", e.Error, ErrorProviderNotAllowed)

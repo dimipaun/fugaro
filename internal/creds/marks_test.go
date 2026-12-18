@@ -959,3 +959,25 @@ func keysOfMap[T any](m map[string]T) []string {
 	}
 	return out
 }
+
+func TestTokenReplacedClearsBrokenOnly(t *testing.T) {
+	at := now.Add(time.Minute)
+	got := TokenReplaced(TokenBroken(TokenStatus{Count: 3}, now), at, "uuid-ci")
+	if got.State != StateAvailable || !got.VerifiedAt.Equal(at) || got.Identity != "uuid-ci" || got.Count != 3 {
+		t.Fatalf("a broken token replaced = %+v; want available, verified now, count kept", got)
+	}
+	held := TokenThrottled(TokenStatus{}, now, now.Add(time.Hour), Settings{})
+	if got := TokenReplaced(held, at, "uuid-ci"); got.State != held.State || !got.Until.Equal(held.Until) {
+		t.Fatalf("a throttle hold = %+v after a replace; want it left alone (%+v)", got, held)
+	}
+}
+
+func TestTokenStatusProbeStillCannotClearBroken(t *testing.T) {
+	broken := TokenBroken(TokenStatus{}, now)
+	if got := TokenSucceeded(broken, now.Add(time.Hour), Settings{}); got.State != StateBroken {
+		t.Fatalf("a probe's yes left %q; want broken", got.State)
+	}
+	if got := TokenVerified(broken, now.Add(time.Hour), "uuid-ci"); got.State != StateBroken {
+		t.Fatalf("TokenVerified left %q; want broken", got.State)
+	}
+}

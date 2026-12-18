@@ -164,7 +164,7 @@ const (
 	personalPoolNoRunIdentity = "this route takes no run identity: a personal pool is its owner's own act, and a caller presenting one is a call of a shape it does not have"
 	personalPoolNotMigrated   = "this project publishes no pools yet: `fugaro update` migrates them, and a pool written before it would resolve nothing"
 	personalPoolNotAPerson    = "a personal pool is one person's own: a service account's runs are served from a project pool an admin fills (D3181)"
-	personalPoolMemberForeign = "a member of a personal pool is a container of your own: the name given is not one this caller's own containers could carry (R9)"
+	personalPoolMemberForeign = "a member of a personal pool is a container of your own: the name given is not one this caller's own containers could carry"
 	personalPoolStoreUnread   = "your personal pool could not be read"
 	personalPoolStoreUnwritt  = "your personal pool could not be written"
 	personalPoolNoSuchPool    = "you have no personal pool of that name in this project"
