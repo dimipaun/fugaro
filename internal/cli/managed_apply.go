@@ -469,9 +469,9 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 //
 // The command registers no --yes and no --non-interactive, so neither appears
 // here: a person at a terminal is asked nothing (D1540) and the apply goes on,
-// and a session with no marker and no terminal has no confirmation to give. That is the fail-closed
-// direction, and the refusal a person then reads is initflow's own
-// NoTerminalAdvice.
+// and a session with no marker and no terminal has no confirmation to give.
+// That is the fail-closed direction, and the refusal a person then reads is
+// initflow's own NoTerminalAdvice.
 func managedConditions(cmd *cobra.Command) initflow.Conditions {
 	return initflow.Conditions{Terminal: stdinIsTerminal(cmd.InOrStdin()), Agent: agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))}
 }

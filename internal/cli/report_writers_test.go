@@ -375,6 +375,15 @@ func managedApplyStream(t *testing.T, r *initRig) {
 	r.save(t)
 }
 
+// stubAuditIdentity names the account the audit record is written for, so an
+// apply that goes through ends without an error.
+func stubAuditIdentity(t *testing.T) {
+	t.Helper()
+	old := authenticatedUser
+	authenticatedUser = func(context.Context, *localcfg.Config) (string, error) { return managedGateUser, nil }
+	t.Cleanup(func() { authenticatedUser = old })
+}
+
 // TestManagedApplyAsksNothingAtTheTerminal: a person's managed apply reads no
 // line (D1540, T9): with stdin a reader that fails if read, the gated plan goes
 // on to the apply, whose own line names its hash and counts.
@@ -387,9 +396,13 @@ func TestManagedApplyAsksNothingAtTheTerminal(t *testing.T) {
 	}})
 	managedApplyStream(t, r)
 	terminal(t, true)
+	stubAuditIdentity(t)
 	watch, err := managedApplyOnScreen(t, root)
 	nothingDrawnOver(t, watch)
 	out := watch.String()
+	if err != nil {
+		t.Errorf("the apply failed: %v\n%s", err, out)
+	}
 	if strings.Contains(out, "to confirm") || (err != nil && strings.Contains(err.Error(), "read stdin")) {
 		t.Fatalf("the command asked the person at the terminal (err %v):\n%s", err, out)
 	}
@@ -398,6 +411,36 @@ func TestManagedApplyAsksNothingAtTheTerminal(t *testing.T) {
 	}
 	if !strings.Contains(out, tfStream) {
 		t.Errorf("terraform's own progress never reached the screen:\n%s", out)
+	}
+}
+
+// TestManagedApplyInfoLineIsShort: the line that names the plan carries a short
+// hash and fits 140 characters for a 30-character project name.
+func TestManagedApplyInfoLineIsShort(t *testing.T) {
+	noAgentSession(t)
+	r, root := inventoryApplyRig(t)
+	stubManagedAssets(t, &fakeManagedAssets{assets: []managedmode.Asset{
+		{Name: "//storage.googleapis.com/" + initRunsBucket, Type: "storage.googleapis.com/Bucket"},
+		{Name: "//storage.googleapis.com/fmgd-data", Type: "storage.googleapis.com/Bucket"},
+	}})
+	managedApplyStream(t, r)
+	terminal(t, true)
+	stubAuditIdentity(t)
+	watch, _ := managedApplyOnScreen(t, root)
+	line := ""
+	for _, l := range strings.Split(watch.String(), "\n") {
+		if i := strings.Index(l, "applying the saved plan of"); i >= 0 {
+			line = l[i:]
+		}
+	}
+	if line == "" {
+		t.Fatalf("no apply line:\n%s", watch.String())
+	}
+	if m := regexp.MustCompile(`sha256 [0-9a-f]+\)`).FindString(line); len(m) != len("sha256 )")+12 {
+		t.Errorf("the hash is not 12 characters (%q)", m)
+	}
+	if n := len(line) - len("aurora") + 30; n >= 140 {
+		t.Errorf("the line is %d characters with a 30-character project name: %s", n, line)
 	}
 }
 

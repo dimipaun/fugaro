@@ -482,7 +482,7 @@ func TestApplyAsksThePersonAtTheTerminalNothing(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Apply: %v", err)
 		}
-		for _, want := range []string{project, res.PlanHash, "1 to create", "0 to delete"} {
+		for _, want := range []string{project, res.PlanHash[:12], "1 to create"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("the output does not name %q:\n%s", want, out.String())
 			}
