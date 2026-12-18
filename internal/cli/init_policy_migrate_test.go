@@ -192,8 +192,8 @@ func TestUpdateMigratesAV3PolicyNodeAfterConfirmation(t *testing.T) {
 	if !strings.Contains(out, fmt.Sprintf("published (version 3) and rewritten in place as version %d", projectpolicy.Version)) {
 		t.Errorf("the confirmation diff does not say what it rewrote and as what:\n%s", out)
 	}
-	if !strings.Contains(out, "⚠ CONFIRM (project aurora)") {
-		t.Errorf("the write was not confirmed:\n%s", out)
+	if !strings.Contains(out, "note: this rewrites the published policy node") {
+		t.Errorf("the write was not noted:\n%s", out)
 	}
 	if p := publishedPolicy(t, f); !slices.Contains(p.AllowRepos, "github/acme/hand-added") {
 		t.Errorf("the migration dropped the owner's own allow-list entry: %v", p.AllowRepos)
@@ -220,8 +220,8 @@ func TestUpdateMigrationTakesNoTypedName(t *testing.T) {
 		if strings.Contains(out, "Type ") || strings.Contains(out, "[y/N]") {
 			t.Errorf("the person at the terminal was asked to type something:\n%s", out)
 		}
-		if !strings.Contains(out, "⚠ CONFIRM (project aurora)") {
-			t.Errorf("the write was not confirmed:\n%s", out)
+		if !strings.Contains(out, "note: this rewrites the published policy node") {
+			t.Errorf("the write was not noted:\n%s", out)
 		}
 		if got := nodeVersionOn(t, f.db); got == 3 {
 			t.Errorf("the node was not written (version %d)", got)
@@ -2345,8 +2345,8 @@ func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s confirmed the write:\n%s", why, h.out)
 		}
-		if !strings.Contains(h.out.String(), "⚠ CONFIRM (project aurora)") {
-			t.Errorf("%s was refused without the confirmation being shown:\n%s", why, h.out)
+		if strings.Contains(h.out.String(), "⚠ CONFIRM") {
+			t.Errorf("%s was shown a banner for a write it cannot confirm:\n%s", why, h.out)
 		}
 		if strings.Contains(h.out.String(), "[y/N]") {
 			t.Errorf("%s was asked a question it cannot answer:\n%s", why, h.out)
@@ -2379,10 +2379,10 @@ func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 		if err != nil {
 			t.Fatalf("a person on a project that is not managed was refused: %v\n%s", err, h.out)
 		}
-		if !strings.Contains(h.out.String(), "⚠ CONFIRM (project aurora)") {
-			t.Errorf("the write was not confirmed:\n%s", h.out)
+		if !strings.Contains(h.out.String(), "note: this rewrites the published policy node") {
+			t.Errorf("the write was not noted:\n%s", h.out)
 		}
-		if strings.Contains(h.out.String(), "note: ") || strings.Contains(h.out.String(), "Type ") {
+		if strings.Contains(h.out.String(), "Type ") {
 			t.Errorf("a project that is not managed was asked to type something:\n%s", h.out)
 		}
 		if got := nodeVersionOn(t, f.db); got == 3 {
