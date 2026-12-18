@@ -2409,6 +2409,9 @@ func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 	t.Run("a coding agent's session on a managed project", func(t *testing.T) {
 		refused(t, "a coding agent's session", true, true, false, "CLAUDECODE")
 	})
+	t.Run("a coding agent's session with no terminal", func(t *testing.T) {
+		refused(t, "a coding agent's session with no terminal", true, false, false, "CLAUDECODE")
+	})
 	t.Run("a managed project with no terminal", func(t *testing.T) {
 		// Nobody at the session (cron, a pipe) and no marker: the rewrite
 		// widens nothing, so it is written with one line (the owner's ruling
