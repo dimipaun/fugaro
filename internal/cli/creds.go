@@ -993,6 +993,7 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 	// and a failure of either is the step's own failure rather than a silent
 	// half-write.
 	var btJSON *credsSetBitbucketResult
+	var brokenCleared bool
 	if family {
 		recOut := w
 		if o.asJSON {
@@ -1003,9 +1004,11 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 		if err := btState.writeRecord(recOut, btRec); err != nil {
 			return credsStepFailed(st, err)
 		}
-		if err := btState.writeStatus(ctx, name, btRes.Identity, time.Now()); err != nil {
+		cleared, err := btState.writeStatus(ctx, name, btRes.Identity, time.Now())
+		if err != nil {
 			return credsStepFailed(st, err)
 		}
+		brokenCleared = cleared
 		btJSON = &credsSetBitbucketResult{
 			Name: name, Type: btRec.Type, Coverage: btRec.Coverage,
 			ProjectUUID: btRec.ProjectUUID, ProjectKey: btRec.ProjectKey, Expires: btRec.Expires,
@@ -1040,6 +1043,9 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 		// identity the check read, the scopes it could not prove and the
 		// republish the coverage needs (T11).
 		bitbucketWriteLines(w, name, btRec, btRes)
+		if brokenCleared {
+			fmt.Fprintf(w, "%s is back in service\n", safetext.Field(name))
+		}
 	}
 	// The bundle is this command's to write and the credential ROUTE is not:
 	// where each repository's credentials are served from is derived from the

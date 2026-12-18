@@ -3489,8 +3489,8 @@ config and its node in the project's credential state.
 
 Refused, with nothing removed, when the removal would leave a Bitbucket
 repository with no covering token (one this config lists, or one the published
-allow_repos names), and while a Secret Manager copy that fugaro update would
-copy back into the bundle still holds a version. A token marked broken still
+allow_repos names). A Secret Manager copy that fugaro update would copy back
+into the bundle is disabled first, never destroyed. A token marked broken still
 counts as covering. A wildcard in the published allow_repos cannot be listed,
 so it is named instead.
 
