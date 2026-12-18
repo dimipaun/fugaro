@@ -1222,6 +1222,22 @@ func TestImageCatalogDecodeRefusesWhatTheCarrierWould(t *testing.T) {
 	}
 }
 
+// TestPolicyDecodeRefusesAnEmptyCatalogEntryName pins that Decode refuses an
+// entry with no name (config.ValidateCatalog), which is why DefaultEntry needs
+// no empty-name guard of its own.
+func TestPolicyDecodeRefusesAnEmptyCatalogEntryName(t *testing.T) {
+	for _, body := range []string{
+		`{"entries": [{"name": "", "default": true, "source": {"kind": "image", "image": "ghcr.io/acme/agent:1.2"}}]}`,
+		`{"entries": [{"source": {"kind": "image", "image": "ghcr.io/acme/agent:1.2"}}]}`,
+	} {
+		raw := []byte(`{"version": 9, "image_catalog": ` + body + `}`)
+		_, _, err := Decode(raw)
+		if err == nil || !strings.Contains(err.Error(), "must be a catalog entry name") {
+			t.Errorf("Decode(%s) = %v, want the empty name refused as a catalog entry name", body, err)
+		}
+	}
+}
+
 // TestImageCatalogDecodeRefusesFoldedMemberNames: encoding/json folds a member
 // name before it matches it, so a block that names the same member twice in two
 // cases is one member this reader would take the last of — for the default
