@@ -32,7 +32,8 @@
     "paths": [
      "internal/credsvc/tokens_wire.go",
      "internal/credsvc/bitbucketproxy.go",
-     "internal/credsvc/bitbucketproxy_test.go"
+     "internal/credsvc/tokens_wire_test.go",
+     "internal/credsvc/probe.go"
     ]
    }
   },
@@ -170,7 +171,7 @@
    "run": null,
    "version": null,
    "tier": "large",
-   "size": 3,
+   "size": 3.5,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -188,7 +189,12 @@
      "docs/launcher-does-not-mint/contract.md",
      "docs/batch-run-identity/contract-batch-claim.md",
      "scripts/live-checks/check-831.sh",
-     "scripts/live-checks/check-831_test.sh"
+     "scripts/live-checks/check-831_test.sh",
+     "internal/credsvc/identity_ticket_test.go",
+     "internal/credsvc/batchclaim_register_test.go",
+     "internal/credsvc/identity_claim_test.go",
+     "internal/cli/launch_identity_test.go",
+     "internal/runner/batch_claim_test.go"
     ]
    }
   },
@@ -253,6 +259,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/project_enroll_converge.go",
+     "internal/cli/update_repos_read.go",
      "internal/cli/project_enroll_converge_test.go"
     ]
    }
@@ -422,6 +429,11 @@
    "task": "W1",
    "needs": "C10",
    "reason": "one file: internal/cli/init.go"
+  },
+  {
+   "task": "C3",
+   "needs": "C1",
+   "reason": "one file: internal/credsvc/identity_ticket_test.go"
   }
  ],
  "decoupling": [],
