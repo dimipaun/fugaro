@@ -57,12 +57,10 @@ import (
 // A `cascade` run is a review class run and nothing else (RA27, R1): a cloud
 // run's model path is the service's and its class is spelled cascade
 // (modelAuth), and no repository asks for the cascade any more, so the switch
-// O2 used to judge a coding run by is gone with the key. What the class is
-// judged here for is the model allow-list the credentials service holds every
-// call it carries to (the owner's ruling of 2026-10-22, C1.11), refused in
-// bootstrap before anything is opened. A local run is answered first and
-// separately (D149). The class's own refusal, which read the repository's file
-// for an auth the variant does not mount, is gone (RA10, R1): a cloud review
+// O2 used to judge a coding run by is gone with the key. A local cascade run
+// is refused (D149); a project that publishes no model allow-list is not (the
+// owner's ruling of 2026-12-17). The class's own refusal, which read the
+// repository's file for an auth the variant does not mount, is gone (RA10, R1): a cloud review
 // reads no auth of the file's own, and the launch's own gate is what admits a review to the
 // pairing the class is served from (checkReviewClassModelPath).
 func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
@@ -76,34 +74,12 @@ func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 			return err
 		}
 	}
-	if auth == "cascade" {
-		if r.d.Local {
-			// D149 first, before the switch is judged: `fugaro exec` is
-			// unchanged by the cascade, so the O2 refusal below — whose remedy
-			// is the operator publishing a policy — is no remedy here. This is
-			// the only place a local run's cascade file is answered *as* a
-			// local run: the other sentence for it (serviceUpstream, D149
-			// too) is behind the gateway, and a local run with the budget off
-			// or unset never reaches it (agent.BuildEnv answers instead).
-			return cascadeLocalRefusal()
-		}
-		// A cloud run spelled cascade is a review class run and nothing else
-		// (modelAuth, R1): no repository asks for the cascade any more, so the
-		// switch O2 used to judge a coding run by is gone with the key, and the
-		// class's own admission is the launch's (RA10, RA4's gate).
-		//
-		// What is left is the allow-list the credentials service holds this
-		// run's calls to (the owner's ruling of 2026-10-22): the service
-		// carries every call of a cascade run and refuses a project that
-		// publishes no budget.allowed_models (C1.11), so a run of such a
-		// project could make no call at all. It is refused here, in bootstrap,
-		// rather than left to halt on its first forwarded call — and judged on
-		// the *node's* list, which is the only one the service can read: the
-		// job environment's ceiling and the repository's file never reach it
-		// (H1).
-		if pp == nil || len(pp.Budget.AllowedModels) == 0 {
-			return fmt.Errorf("this run is a review and the credentials service carries every call it makes: the project's policy (%s) publishes no budget.allowed_models, and the service refuses a project that publishes none, so this review could make no call at all — add the allow-list to the project policy and publish it (fugaro project policy publish)", projectpolicy.PathShared())
-		}
+	if auth == "cascade" && r.d.Local {
+		// D149: `fugaro exec` is unchanged by the cascade. This is the only
+		// place a local run's cascade file is answered *as* a local run: the
+		// other sentence for it (serviceUpstream) is behind the gateway, and a
+		// local run with the budget off or unset never reaches it.
+		return cascadeLocalRefusal()
 	}
 	if !found || pp == nil || pp.Routing == nil || pp.Routing.Claude == nil {
 		return nil // absent means direct (D1b)

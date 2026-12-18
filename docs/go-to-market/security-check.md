@@ -63,7 +63,7 @@ row is folded into it.
 | `:107` unreachable halts, never falls back; no fallback path in the gateway | holds | The cascade upstream is built only from the service URL (`internal/runner/gateway.go:367-396`); no in-job key is reachable on a switched-on repository, because a `cascade` workflow mounts none (`internal/infra/spec.go:1063-1072`) — the sentence's own "a `cascade` workflow there has no model credential mounted to reach for" |
 | `:121` "the service is wired as of 0.10.1", `FUGARO_CREDENTIALS_SERVICE_URL` is the one name the runner's cascade upstream and the keyless GitHub path both read | holds | `internal/runner/gateway.go:100`; `internal/gitprov/providers/providers.go:37`, `:117` (the keyless open is `if vars[EnvCredentialsServiceURL] != ""`) |
 | `:122` the GitHub App key does not move off the job in this release: `config.ServiceHeldSecretNames` is empty until Check 96 | holds | `internal/config/providers.go:575` (`= []string{}`); the module mirrors it — `sa.tf:102`; the two spellings are held together by `deploy/terraform/terraform_test.go:4841` |
-| `:123` the five launch refusals for a `cascade` launch | holds | `internal/cli/run.go:3123` (`cascadeLaunchRefusal`), including "publishes no `budget.allowed_models`", which is the service's own fail-closed rule — `internal/credsvc/request.go:71-76` |
+| `:123` the five launch refusals for a `cascade` launch | holds | `internal/cli/run.go:3123` (`cascadeLaunchRefusal`), including "publishes no `budget.allowed_models`", which is the service's own fail-closed rule — `internal/credsvc/request.go:71-76` (superseded by the owner's ruling of 2026-12-17: an absent list applies no model rule) |
 | `:205` a `cascade` run has no model key in `/proc` to read, so its calls all go through the gateway | holds | As `:69`/`:103` above: nothing is mounted (`internal/infra/spec.go:1063-1072`) and no accessor is held (`sa.tf:148-151`) |
 
 ### The credentials service's database reach and its refusals
@@ -209,6 +209,8 @@ at `:135-139`, which returns `p.Budget.AllowedModels` and nothing else). The ser
 the gateway's own request check through the exported symbol rather than a copy (`:102-112`), so the
 shape, server-tool, variant and `max_tokens` refusals are the gateway's, unchanged. No other place
 in the package mentions a spend figure.
+
+Superseded by the owner's ruling of 2026-12-17: an absent list applies no model rule.
 
 **Proposed wording** — two shapes, because the owner may prefer to keep the ruling visible or to
 state the mechanism:

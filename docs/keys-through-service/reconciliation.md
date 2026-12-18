@@ -177,6 +177,8 @@ no token when the installation has no database (`internal/cli/launch_budget.go`;
 the rest of this sentence). The service also refuses a project that publishes no
 `budget.allowed_models`. Consequence: D3004 at first, withdrawn by D3009.
 
+Superseded by the owner's ruling of 2026-12-17: an absent list applies no model rule.
+
 **F19 — Rule (review round 1).** `CredentialsServiceServes` calls `ready` "the condition that
 makes the switch safe", and `credentialsBundleServes` (`internal/cli/init_credentials.go`) judges
 it. Consequence: R10 keeps it, and it comes to require each named provider entry.
@@ -259,6 +261,8 @@ credential wherever the repository's access record names it (that clause is cred
 models' CM6, F51); the fact is true only where the project publishes an
 allow-list; the refusal of a craft whose credential is not served is CM15's (KS6 is withdrawn,
 F48).
+
+Superseded by the owner's ruling of 2026-12-17: an absent list applies no model rule.
 
 **F33 — Wrong (review round 2), corrects R2.** The bundle loads `credential-<name>-key` as a tier B
 Anthropic key. Entering a provider's key under that name would change what the field means for the

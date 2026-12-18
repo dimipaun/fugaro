@@ -1647,6 +1647,8 @@ constant launches a run whose reviewer this task is what gives a model to reach.
   C3.9's live check, which is a person's, and **no agent performs it**.
 - **Commit:** `runner: a review run's model path is its class, not agent.auth`.
 
+Superseded by the owner's ruling of 2026-12-17: an absent list applies no model rule.
+
 ### CSR14. The installation creates the verifier service account, and one `fugaro update` names it (SEC)
 
 **Decisions:** **D1068** (the verify route answers one refusal bit, echoes no key and names no account, so

@@ -467,11 +467,7 @@ func TestGatewayOnForCascade(t *testing.T) {
 // a resolved cloud run whose job carries the service's address (R1), the
 // gateway on, and whatever switch the case hands it through the policy node.
 //
-// The node also publishes the model allow-list the credentials service holds
-// every call of such a run to (the owner's ruling of 2026-10-22): a run of a
-// project that publishes none is refused in bootstrap, so the fixture a test
-// uses to get *past* that arm has to carry one — the node is the only layer
-// that service reads.
+// The node also publishes a model allow-list, as an installation's does.
 func cascadeRun(t *testing.T, sw *config.RoutingClaude) *run {
 	t.Helper()
 	r := routedRun(t, sw, "claude-sonnet-5-5", "claude-opus-5")
@@ -662,43 +658,19 @@ func TestReviewClassRunNeedsNoSwitch(t *testing.T) {
 	}
 }
 
-// TestReviewRunIsStillHeldToTheAllowList (CSR13, C1.11): the arm O2's skip does
-// *not* carry with it. The credentials service holds every /v1/messages call it
-// carries to the project's budget.allowed_models and refuses a project that
-// publishes none — the node is read before the class is resolved
-// (internal/credsvc/server.go) — so a review class run of such a project could
-// make no call at all, whether its repository wrote oauth or cascade. Both are
-// refused in bootstrap rather than left to halt on the first forwarded call.
+// TestReviewRunNeedsNoAllowList: a review class run of a project that
+// publishes no budget.allowed_models is admitted (the owner's ruling of
+// 2026-12-17): the credentials service applies no model rule then and forwards.
 //
-// "The switch does not apply" and "no rule applies" are one word apart in the
-// wrong direction, which is why this is a test of its own.
-//
-// Mutation (run, restored): skip the allow-list arm along with O2's for a class
-// run. Both cases are admitted and the reviewer's first call is refused by the
-// service instead.
-func TestReviewRunIsStillHeldToTheAllowList(t *testing.T) {
+// Mutation (run, restored): put back the bootstrap refusal on an empty node
+// list, and both cases are red.
+func TestReviewRunNeedsNoAllowList(t *testing.T) {
 	for _, auth := range []string{"oauth", "cascade"} {
 		t.Run(auth, func(t *testing.T) {
 			r := reviewClassRun(t, auth, policy.ModeEnforce)
 			r.projPolicy.policy.Budget.AllowedModels = nil
-			err := r.applyRouting(r.projPolicy.policy, true)
-			if err == nil {
-				t.Fatal("a review class run whose policy publishes no allow-list was admitted: the credentials service would refuse its first call")
-			}
-			for _, want := range []string{"budget.allowed_models", "project policy publish"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal does not name %q: %v", want, err)
-				}
-			}
-			// The ceiling is another layer, and not the one the service reads.
-			r.spend.AllowedModels = []string{reviewClassModel}
-			if err := r.applyRouting(r.projPolicy.policy, true); err == nil {
-				t.Error("a review class run whose ceiling publishes the allow-list and whose policy does not was admitted: the ceiling never reaches the credentials service")
-			}
-			// The node's own list is the way out.
-			r.projPolicy.policy.Budget.AllowedModels = []string{reviewClassModel}
 			if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
-				t.Errorf("a review class run whose policy publishes the allow-list: %v", err)
+				t.Errorf("a review class run whose policy publishes no allow-list was refused: %v", err)
 			}
 		})
 	}

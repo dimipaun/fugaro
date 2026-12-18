@@ -1575,19 +1575,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// does not hold it to them either (its own forwardFree), so a check
 		// applied to it would refuse calls the gateway forwards.
 		//
-		// The project's own allow-list is read first, and a project that
-		// publishes none is refused here: with no list this service has no
-		// model rule to pin the call to, and the ceiling the run is held to
-		// instead is the job's own configuration, which the service cannot read
-		// (the owner's ruling of 2026-10-22 — fail closed, never "no rule").
-		// The refusal is the same typed 400 as the check's own, and like it,
-		// it is answered before the bundle is read: the sentence names the way
-		// out and no credential value is anywhere in it, because none was
-		// touched.
-		if noAllowList := requestNoAllowListRefusal(shared); noAllowList != "" {
-			s.refuseCall(ctx, w, id, purpose, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+noAllowList)
-			return
-		}
 		// The pin is the project's allow-list and there are no routes: this
 		// path forwards to the Anthropic upstream, where an accepted call goes
 		// whatever its model is called, so the two rules that are about a
