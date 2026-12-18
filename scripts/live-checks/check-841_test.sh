@@ -426,7 +426,7 @@ print(json.load(open(sys.argv[1])).get("caller", ""))' "$rec"); fi
       body=$(printf '{"ticket":"%s:%s:%s","expires_at":"2026-11-27T20:00:00Z"}' 'SENTINEL-841-ticket' "$slug" "$run")
     else
       status=403
-      body=$(printf '{"error":"%s","message":"%s"}' identity_refused "this run is another caller's record, and a run's ticket is re-issued to the caller on the record alone (R5): a new attempt takes a new run id")
+      body=$(printf '{"error":"%s","message":"%s"}' record_taken "this run is another caller's record, and a run's ticket is re-issued to the caller on the record alone (R5): a new attempt takes a new run id")
     fi
   else
     mkdir -p "$(dirname "$rec")"
@@ -452,7 +452,7 @@ print("true" if json.load(open(sys.argv[1])).get("claimed") else "false")' "$rec
     body=$(printf '{"error":"%s","message":"%s"}' identity_refused "no ticket was issued for this run")
   elif [ "$claimed" = true ] && ! knob claim-always-ok; then
     status=403
-    body=$(printf '{"error":"%s","message":"%s"}' identity_refused "this ticket was already claimed, and a claimed ticket is never re-issued: a second attempt takes a new run id (R6)")
+    body=$(printf '{"error":"%s","message":"%s"}' record_taken "this ticket was already claimed, and a claimed ticket is never re-issued: a second attempt takes a new run id (R6)")
   else
     python3 -c 'import json, sys
 path = sys.argv[1]
@@ -621,7 +621,7 @@ test_the_readings_hold() {
   expect_row "$out" session PASS "the six readings"
   expect_contains "$out" "reads claimed" "the session row reads the ticket's claim"
   expect_row "$out" second PASS "the six readings"
-  expect_contains "$out" "identity_refused" "the second row reads the service's own refusal"
+  expect_contains "$out" "record_taken" "the second row reads the service's own refusal"
   expect_row "$out" copy PASS "the six readings"
   expect_contains "$out" "the copy lost" "the copy row reads the second claim as refused"
   expect_contains "$out" "was removed (HTTP 200)" "the copy row removed the record it made"

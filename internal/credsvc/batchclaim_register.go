@@ -285,7 +285,7 @@ func (s *Server) identityJobRegister(ctx context.Context, w http.ResponseWriter,
 			requestRefused+"this run has no issuance record, and a job is registered on the record its ticket ask wrote: the launcher asks for the ticket before it creates the job")
 		return
 	case errors.Is(err, identitywire.ErrAnotherCaller):
-		s.refuseRegister(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
+		s.refuseRegister(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
 			requestRefused+"this run is another caller's record, and only the identity that asked for its ticket may register its job: a new attempt takes a new run id")
 		return
 	case errors.Is(err, ErrJobNotThisRuns):
@@ -293,11 +293,11 @@ func (s *Server) identityJobRegister(ctx context.Context, w http.ResponseWriter,
 			requestRefused+"the job this registration names is not the job this run's ticket ask named, and the VM that claims the run is held to the job the record carries")
 		return
 	case errors.Is(err, ErrJobAlreadyRegistered):
-		s.refuseRegister(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
+		s.refuseRegister(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
 			requestRefused+"this run's job was already registered, and a job's id is written once: a job created again under the same name is another job with another id, so a new attempt takes a new run id")
 		return
 	case errors.Is(err, identitywire.ErrClaimed):
-		s.refuseRegister(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
+		s.refuseRegister(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
 			requestRefused+"this run's ticket was already claimed, and a job is registered before the run claims: a new attempt takes a new run id")
 		return
 	default:

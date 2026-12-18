@@ -183,7 +183,7 @@ func TestRefusedClaimStops(t *testing.T) {
 	b := newCascade(t, cascadeConfig(t), &cascadeService{})
 	onBatch(t, b)
 	claimed(t, b)
-	body, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalIdentityRefused, Message: "the ticket was already claimed"})
+	body, err := json.Marshal(credsvc.WireError{Error: identitywire.RefusalRecordTaken, Message: "the ticket was already claimed"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestRefusedClaimStops(t *testing.T) {
 	if rec.Halt.Reason != runstore.HaltBudgetUnavailable {
 		t.Errorf("the halt is %+v, want %s", rec.Halt, runstore.HaltBudgetUnavailable)
 	}
-	for _, want := range []string{"already claimed", identitywire.RefusalIdentityRefused, "fugaro run"} {
+	for _, want := range []string{"already claimed", identitywire.RefusalRecordTaken, "fugaro run"} {
 		if !strings.Contains(rec.Halt.Detail, want) {
 			t.Errorf("the halt's detail does not name %q: %q", want, rec.Halt.Detail)
 		}

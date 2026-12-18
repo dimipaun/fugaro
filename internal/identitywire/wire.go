@@ -483,6 +483,12 @@ const (
 	// reason and the fix — and because a code a caller may act on differently
 	// is a code that would have to be a decision.
 	RefusalIdentityRefused = "identity_refused"
+	// RefusalRecordTaken is the refusal of an ask whose run already has a
+	// record that cannot take it: another caller's, a ticket already claimed,
+	// or a job already registered. The one fix is a new run id, which a caller
+	// reads off the code and never off the message. A reader of the release
+	// behind does not know it and refuses through its unknown-code arm.
+	RefusalRecordTaken = "record_taken"
 )
 
 // TicketEnv is the name of the execution variable the ticket travels in: the

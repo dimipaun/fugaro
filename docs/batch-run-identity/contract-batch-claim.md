@@ -130,10 +130,10 @@ a launcher that is told the entry was written has what it needs).
 - **The body**: `slug` and `run` (the record's two names, in `TicketRequest`'s spelling and not as
   one `<slug>/<run id>` ref), `job` (the full resource name, as the ask named it and as the
   launcher created it) and `job_id` (the platform's id, opaque to this service).
-- **The refusals** (`identity_refused`): a `slug`/`run` pair the record's own spelling could not
+- **The refusals** (`identity_refused`, and `record_taken` for an id written by another identity,
+  written twice, or a ticket already claimed): a `slug`/`run` pair the record's own spelling could not
   carry (`JobRequest.Record`, which is `checkRunRef` and refuses rather than escapes); a `job` that
-  is not the job the record names; an id written by another identity, or written twice; an
-  unregistered run (`ErrNoRecord`); and — where the installation has not opted in — the refusal
+  is not the job the record names; an unregistered run (`ErrNoRecord`); and — where the installation has not opted in — the refusal
   R17 states, below. Each is one audit line, as everywhere in this service.
 - **The mount is not this contract's.** C1 puts the route in the **table** (`identitywire.routes`),
   so `RouteFor` names it and no reader of the wire respells the path. Admitting the path at the

@@ -1,0 +1,599 @@
+{
+ "schema_version": 3,
+ "plan": "docs/fixes-after-0-43-0-followups/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "N1",
+   "title": "`update` keeps a warned policy step owed",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/apply.go",
+     "internal/cli/apply_test.go"
+    ]
+   }
+  },
+  {
+   "id": "N2",
+   "title": "the after-write hook exits non-zero on a warned policy step",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/write_publish.go",
+     "internal/cli/write_publish_policy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "N3",
+   "title": "a loosening reads `--ask` and the person's `--json`",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/init_policy_migrate_test.go",
+     "internal/cli/init_policy_publish_test.go"
+    ]
+   }
+  },
+  {
+   "id": "N4",
+   "title": "dead options and an unpinned `Pause()`",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll.go",
+     "internal/cli/init_report_test.go",
+     "internal/cli/project_enroll_test.go"
+    ]
+   }
+  },
+  {
+   "id": "N5",
+   "title": "stale typed-confirmation comments, part 1",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/managed_untrusted_test.go",
+     "internal/cli/noprompt_harness_test.go",
+     "internal/cli/update_repo_blocked_test.go",
+     "internal/cli/init_test.go",
+     "internal/cli/project_cmd_test.go"
+    ]
+   }
+  },
+  {
+   "id": "N6",
+   "title": "stale typed-confirmation comments, part 2",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/budget_kill_workspace_test.go",
+     "internal/cli/project_enroll_converge_test.go",
+     "internal/cli/update_version_stamp_gate_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R1",
+   "title": "`access_gate.go`'s refusals fit a line",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/access_gate.go",
+     "internal/cli/access_gate_test.go",
+     "internal/cli/update_access_test.go",
+     "internal/cli/user_ls_me_test.go",
+     "internal/cli/testdata/laconic_allowlist.txt",
+     "internal/cli/laconic_census_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R2",
+   "title": "`settings_access.go`'s refusals, and `--delete` by a repository admin",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/settings_access.go",
+     "internal/cli/settings_access_test.go",
+     "internal/cli/testdata/laconic_allowlist.txt",
+     "internal/cli/laconic_census_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R3",
+   "title": "preconditions and kept lines that name no confirmation",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_cmd.go",
+     "internal/cli/project_policy_test.go",
+     "internal/cli/apply.go",
+     "internal/cli/apply_test.go",
+     "internal/cli/testdata/laconic_allowlist.txt",
+     "internal/cli/laconic_census_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R4",
+   "title": "the other \"being confirmed\" messages",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/update_workspace.go",
+     "internal/cli/update_route.go",
+     "internal/cli/init_policy_migrate_test.go",
+     "internal/cli/init_policy_publish_test.go",
+     "internal/cli/testdata/laconic_allowlist.txt",
+     "internal/cli/laconic_census_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R5",
+   "title": "the layer refusal fits with a full path",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/init_layer_stage_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R6",
+   "title": "\u00a78 names every door",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/project-layer.md"
+    ]
+   }
+  },
+  {
+   "id": "U1",
+   "title": "`update`'s layer rewrite proves no executable key changed",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_layer_routing.go",
+     "internal/cli/update_layer_routing_test.go"
+    ]
+   }
+  },
+  {
+   "id": "U2",
+   "title": "`removeRetiredProfileKeys` writes nothing else",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_profile_keys.go",
+     "internal/cli/update_profile_keys_test.go"
+    ]
+   }
+  },
+  {
+   "id": "U3",
+   "title": "`accounts rm` removes the review-signing keys",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_rm.go",
+     "internal/cli/accounts_rm_bundle_test.go"
+    ]
+   }
+  },
+  {
+   "id": "U4",
+   "title": "`doctor` and `update` name orphan review-signing keys",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/review_signing_orphans.go",
+     "internal/cli/review_signing_orphans_test.go",
+     "internal/cli/doctor_account_bundle.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/init_credentials.go"
+    ]
+   }
+  },
+  {
+   "id": "S2a",
+   "title": "`FUGARO_SHARED_JOB_ACCOUNTS` leaves the Terraform",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "deploy/terraform/gcp/modules/installation/credentials.tf",
+     "deploy/terraform/gcp/modules/installation/variables.tf",
+     "deploy/terraform/gcp/roots/installation/variables.tf",
+     "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
+     "deploy/terraform/terraform_test.go",
+     "internal/infra/tf/cover.go",
+     "internal/infra/tf/credentials_golden_test.go",
+     "internal/infra/tf/testdata/golden/installation-credentials.plan.json",
+     "internal/infra/tf/testdata/golden/installation-mobile.plan.json"
+    ]
+   }
+  },
+  {
+   "id": "S2b",
+   "title": "the tfvars field goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/tfvars.go",
+     "internal/infra/credentials_tables_test.go",
+     "internal/infra/testdata/installation-credentials.tfvars.json",
+     "internal/cli/update_retire_jobs.go",
+     "internal/cli/update_retire_jobs_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S2c",
+   "title": "the constant and its prose go",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/credentials_serve.go",
+     "internal/cli/credentials_serve_test.go",
+     "internal/cli/init_credentials_test.go",
+     "internal/cli/accounts_add_converge_test.go",
+     "internal/credsvc/tables_contract_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S3",
+   "title": "credsvc tests say what they test",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/workflowsecrets_test.go",
+     "internal/credsvc/review_test.go",
+     "internal/credsvc/admission_restore_test.go",
+     "internal/credsvc/bitbucketproxy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S4",
+   "title": "Check 96 stops checking the variable",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check96.sh",
+     "scripts/live-checks/check96_test.sh",
+     "docs/gcp-live-checklist.md",
+     "internal/cli/docs_check96_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S5",
+   "title": "the guides stop naming the variable",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/credentials-service/runbook.md",
+     "docs/multi-model.md",
+     "docs/git-providers.md",
+     "docs/project-layer.md",
+     "internal/cli/docs_credentials_runbook_test.go",
+     "internal/cli/docs_credentials_auth_list_test.go",
+     "internal/cli/docs_credentials_github_tokens_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S1",
+   "title": "`SECURITY.md` follows",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "internal/cli/docs_security_test.go",
+     "internal/cli/docs_project_workflow_secrets_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K1",
+   "title": "Check 670 waits for run 1 and tests every refusal part",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check670.sh",
+     "scripts/live-checks/check670_test.sh"
+    ]
+   }
+  },
+  {
+   "id": "A1",
+   "title": "bulk add refuses zero admitted, and the gaps are tested",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_bulk.go",
+     "internal/cli/project_enroll_bulk_test.go"
+    ]
+   }
+  },
+  {
+   "id": "F1",
+   "title": "the dry drivers' windows widen",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check343_test.sh",
+     "scripts/live-checks/check341_test.sh",
+     "scripts/live-checks/check-740-run-messages_test.sh",
+     "scripts/live-checks/check-760-runs-ls-speed_test.sh",
+     "scripts/live_checks_test.go"
+    ]
+   }
+  },
+  {
+   "id": "F2",
+   "title": "`TestUpdateConvergesTheReleaseBehind` under load",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_pin_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C1",
+   "title": "the depth test asserts behaviour, not the stack",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "console/test/unit/source-new-reads.test.ts"
+    ]
+   }
+  },
+  {
+   "id": "E1",
+   "title": "an untyped `accounts add` is a `claude-oauth` add",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_add.go",
+     "internal/cli/accounts_add_test.go",
+     "internal/cli/accounts_routing_test.go",
+     "internal/cli/accounts_managed.go",
+     "internal/cli/accounts_managed_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E2",
+   "title": "the `agent.oauth_token` rung is retired",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/cli/launch_no_auth_test.go",
+     "internal/runner/accountchoice.go",
+     "internal/runner/accountchoice_test.go",
+     "internal/cli/accounts_rm.go",
+     "internal/cli/accounts_rm_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E3",
+   "title": "the texts follow",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/project-claude-accounts.md",
+     "internal/settings/registry.go",
+     "schemas/settings.schema.json",
+     "internal/cli/docs_project_named_oauth_tokens_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "R2",
+   "needs": "R1",
+   "reason": "one file: laconic_allowlist.txt and its census"
+  },
+  {
+   "task": "R3",
+   "needs": "R2",
+   "reason": "one file: laconic_allowlist.txt and its census"
+  },
+  {
+   "task": "R4",
+   "needs": "R3",
+   "reason": "one file: laconic_allowlist.txt and its census"
+  },
+  {
+   "task": "R3",
+   "needs": "N1",
+   "reason": "files: apply.go and apply_test.go"
+  },
+  {
+   "task": "R4",
+   "needs": "N3",
+   "reason": "files: init_policy_migrate.go and both policy test files"
+  },
+  {
+   "task": "S1",
+   "needs": "S2a",
+   "reason": "the document states shipped behaviour"
+  },
+  {
+   "task": "S1",
+   "needs": "S2b",
+   "reason": "the document states shipped behaviour"
+  },
+  {
+   "task": "S1",
+   "needs": "S2c",
+   "reason": "the document states shipped behaviour"
+  },
+  {
+   "task": "S4",
+   "needs": "S2a",
+   "reason": "the check states shipped behaviour"
+  },
+  {
+   "task": "S5",
+   "needs": "S2a",
+   "reason": "the documents state shipped behaviour"
+  },
+  {
+   "task": "S5",
+   "needs": "R6",
+   "reason": "one file: docs/project-layer.md"
+  },
+  {
+   "task": "E2",
+   "needs": "U3",
+   "reason": "one file: internal/cli/accounts_rm.go"
+  },
+  {
+   "task": "E3",
+   "needs": "E2",
+   "reason": "the documents state shipped behaviour"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

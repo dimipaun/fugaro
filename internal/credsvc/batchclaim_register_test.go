@@ -211,7 +211,7 @@ func TestAnotherIdentityCannotRegisterTheJob(t *testing.T) {
 
 	other := f.person(testOtherLauncher)
 	rec, body := f.register(t, other, identitywire.JobRequest{Slug: ask.Slug, Run: ask.Run, Job: testJobName, JobID: testJobID})
-	f.refused(t, rec, body, testOtherLauncher, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	f.refused(t, rec, body, testOtherLauncher, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused)
 	if got := f.jobID(t, ask.Slug, ask.Run); got != "" {
 		t.Errorf("another identity's registration wrote the id %q: only the identity that asked for the ticket may write it (R19, D3108)", got)
 	}
@@ -258,7 +258,7 @@ func TestTheJobIdIsWrittenOnce(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			lines := f.auditCount(t)
 			rec, body := f.register(t, caller, identitywire.JobRequest{Slug: ask.Slug, Run: ask.Run, Job: testJobName, JobID: tc.id})
-			f.refusedAnswer(t, rec, body, StatusRequestRefused, identitywire.RefusalIdentityRefused)
+			f.refusedAnswer(t, rec, body, StatusRequestRefused, identitywire.RefusalRecordTaken)
 			if got := f.auditCount(t); got != lines+1 {
 				t.Errorf("the second registration wrote %d audit lines, want exactly one: a refusal is one line, and a call that writes none is a refusal nobody can see", got-lines)
 			}
@@ -279,7 +279,7 @@ func TestTheJobIdIsWrittenOnce(t *testing.T) {
 	t.Run("a re-ask cannot move the id", func(t *testing.T) {
 		lines := f.auditCount(t)
 		rec, body := f.ask(t, caller, ask)
-		e := f.refusedAnswer(t, rec, body, StatusRequestRefused, identitywire.RefusalIdentityRefused)
+		e := f.refusedAnswer(t, rec, body, StatusRequestRefused, identitywire.RefusalRecordTaken)
 		if got := f.auditCount(t); got != lines+1 {
 			t.Errorf("the re-ask wrote %d audit lines, want exactly one: a refusal is one line, and a call that writes none is a refusal nobody can see", got-lines)
 		}
@@ -292,7 +292,7 @@ func TestTheJobIdIsWrittenOnce(t *testing.T) {
 		// And with the record still carrying the first id, the second one is
 		// refused exactly as it was before the ask.
 		rec, body = f.register(t, caller, identitywire.JobRequest{Slug: ask.Slug, Run: ask.Run, Job: testJobName, JobID: "job-9999"})
-		f.refusedAnswer(t, rec, body, StatusRequestRefused, identitywire.RefusalIdentityRefused)
+		f.refusedAnswer(t, rec, body, StatusRequestRefused, identitywire.RefusalRecordTaken)
 		if got := f.jobID(t, ask.Slug, ask.Run); got != testJobID {
 			t.Errorf("after the re-ask the record carries the id %q, want the registered one (%q): the id is written once", got, testJobID)
 		}
@@ -618,7 +618,7 @@ func TestEachRegistrationRefusalWritesOneAuditLine(t *testing.T) {
 				caller := f.person(testOtherLauncher)
 				return f, caller, body(t, identitywire.JobRequest{Slug: ask.Slug, Run: ask.Run, Job: testJobName, JobID: testJobID})
 			},
-			status: StatusRequestRefused, code: identitywire.RefusalIdentityRefused, audit: ErrorRequestRefused,
+			status: StatusRequestRefused, code: identitywire.RefusalRecordTaken, audit: ErrorRequestRefused,
 		},
 		{
 			name: "the job is not the one the ask named",
@@ -636,7 +636,7 @@ func TestEachRegistrationRefusalWritesOneAuditLine(t *testing.T) {
 				f.registered(t, rec, ans)
 				return f, caller, body(t, identitywire.JobRequest{Slug: ask.Slug, Run: ask.Run, Job: testJobName, JobID: "job-9999"})
 			},
-			status: StatusRequestRefused, code: identitywire.RefusalIdentityRefused, audit: ErrorRequestRefused,
+			status: StatusRequestRefused, code: identitywire.RefusalRecordTaken, audit: ErrorRequestRefused,
 		},
 		{
 			name: "the run's ticket was already claimed",
@@ -649,7 +649,7 @@ func TestEachRegistrationRefusalWritesOneAuditLine(t *testing.T) {
 				}
 				return f, caller, body(t, identitywire.JobRequest{Slug: ask.Slug, Run: ask.Run, Job: testJobName, JobID: testJobID})
 			},
-			status: StatusRequestRefused, code: identitywire.RefusalIdentityRefused, audit: ErrorRequestRefused,
+			status: StatusRequestRefused, code: identitywire.RefusalRecordTaken, audit: ErrorRequestRefused,
 		},
 	}
 

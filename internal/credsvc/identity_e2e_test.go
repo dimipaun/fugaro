@@ -369,7 +369,7 @@ func TestIdentityEndToEnd(t *testing.T) {
 	// exactly this answer, which is LM7's test.
 	lines := len(e.lines(t))
 	resp, body = e.claim(t, ticket.Ticket, testOtherNonce)
-	line := e.refused(t, lines, resp, body, http.StatusForbidden, identitywire.RefusalIdentityRefused)
+	line := e.refused(t, lines, resp, body, http.StatusForbidden, identitywire.RefusalRecordTaken)
 	if got := line["run"]; got != e.run {
 		t.Errorf("the line names run %v, want %q: the run is the fact R5's residual turns on", got, e.run)
 	}
@@ -382,7 +382,7 @@ func TestIdentityEndToEnd(t *testing.T) {
 	// refusal is the record's and not the roster's.
 	lines = len(e.lines(t))
 	resp, body = e.post(t, identitywire.TicketPath, mustBody(t, ask), e.launcherTokenOf(testOtherLauncher))
-	line = e.refused(t, lines, resp, body, http.StatusBadRequest, identitywire.RefusalIdentityRefused)
+	line = e.refused(t, lines, resp, body, http.StatusBadRequest, identitywire.RefusalRecordTaken)
 	if got := line["caller"]; got != testOtherLauncher {
 		t.Errorf("the line names caller %v, want %q: the verified caller is the one fact this line carries", got, testOtherLauncher)
 	}
