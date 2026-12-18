@@ -3,9 +3,9 @@
 # repos add` prints its six steps and converges them, the empty `github-app-key`
 # container is named by `status` with the command that fixes it and a nonzero
 # exit (F11, the failure the whole order answers), filling it turns the row green
-# and the exit zero, a run starts, a removal under a run in flight takes the
-# STRICT confirmation and the run finishes anyway, and the six things `rm`
-# deliberately leaves are still there afterwards.
+# and the exit zero, a run starts, a removal under a run in flight is refused
+# and the run finishes anyway, the removal after it ends asks nothing, and the
+# six things `rm` deliberately leaves are still there afterwards.
 #
 # Task RE6 of docs/repos-management/implementation-plan.md writes this check, and
 # the number is that work's own: it was written as Check 620 and the owner ruled
@@ -16,8 +16,7 @@
 # credential container is what makes an enrolment read as complete while the
 # readiness gate plans no job, and `status` says so and names the fix),
 # **D2405/D2406** (what `rm` leaves) and **D2407** (a run in flight is never
-# disturbed: the typed project name is the only thing that confirms the removal
-# while one is going).
+# disturbed: the removal is refused while one reads the repository).
 #
 # What it measures, in the order the plan fixes it:
 #
@@ -48,15 +47,10 @@
 #     billable runs;
 #   * (5) the removal under a run in flight: a second run is launched and watched
 #     until it is going, `fugaro project repos rm <repo>` is run WHILE it goes,
-#     and the removal must ask the STRICT confirmation — the sentence that says
-#     typing the project's name is the only thing that confirms it while a run is
-#     in flight, naming the run. That sentence is printed in the command's own
-#     REFUSAL and nowhere else, so the check reads it there: the same removal is
-#     run once with no terminal at all and must refuse, name the run and write
-#     nothing before the question. Then it is run at your terminal, where it
-#     prints the question itself — the project whose name it asks for, and the run
-#     it is about — and proceeds; and the run must END anyway (D2407: nothing
-#     rewrites what a run in flight holds);
+#     and it must refuse, name the run's short ID and `fugaro runs ls`, ask
+#     nothing and write nothing. The run must END anyway (D2407: nothing
+#     rewrites what a run in flight holds). Then the same removal is run once
+#     the run has ended, with no terminal, and proceeds with no prompt;
 #   * (6) the six things `rm` leaves (D2406), each read from the outside after
 #     the removal: the provider's **App installation** (`gh api
 #     /repos/<repo>/installation` — the one fact only the provider holds, and the
@@ -96,9 +90,8 @@
 #             and the pull request) and fugaro (the release you have installed:
 #             this check drives IT, it does not build one).
 # Where:      your own machine, at YOUR terminal, against a THROWAWAY installation
-#             and the GitHub sandbox repository. The typed confirmation is the
-#             CLI's own (`rm` asks for the project's name) and it stands in for
-#             everything this script does not ask: it asks you NOTHING of its own,
+#             and the GitHub sandbox repository. The `rm` asks nothing and
+#             neither does this script: it asks you NOTHING of its own,
 #             and it prints their output on your terminal as it happens. A value
 #             naming belong is refused by name, and so is a coding agent's session.
 # Costs:      TWO billable runs of the installed agent on the sandbox, plus the
@@ -219,10 +212,8 @@ on_error() {
 # trap inherited there would turn each of them into "an internal error".
 #
 # stdin on /dev/null is deliberate for two of these commands: every read here is
-# non-interactive (`--json` confirms nothing), and step (5) reads the STRICT
-# confirmation by running `rm` with no terminal at all — the sentence that says
-# typing the project's name is the only thing that confirms it is in THAT
-# refusal, and a run that fielded a prompt instead would hang here. The one
+# non-interactive, and step (5) runs `rm` with no terminal at all: a removal
+# that fielded a prompt would hang here and the bound would report it. The one
 # command that is FED rather than read is step (3)'s `secrets set`, which takes
 # the App's key on its stdin and refuses an empty one: a redirection written on
 # THAT call would land on run_bounded and be thrown away by the /dev/null below,
@@ -454,7 +445,7 @@ finish() {
 # recorded it.
 BLOCK_KEYS=(fugaro-version installation sandbox app-key checkout xtrace agent-session belong
   enrol empty-container status-screen status-fix status-exit filled status-green
-  run-started strict-confirmation confirmation removal run-finished
+  run-started live-refusal run-finished removal
   kept-app kept-image kept-secret kept-history kept-pull-request kept-branch kept-update
   restore scratch)
 
@@ -1096,11 +1087,11 @@ step_run() {
 
 # step_removal: the plan's step (5). A second run is launched and WATCHED until
 # it is going, the repository is removed from the installation while it goes, and
-# the removal has to ask the strict confirmation (D2407) and then the run has to
-# end anyway.
+# the removal has to be refused (D2407), the run has to end anyway and the
+# removal after it has to proceed with no prompt.
 step_removal() {
   if ! launch_run run2; then
-    unmeasured strict-confirmation "the second run could not be launched, so the removal could not be run under a run in flight"
+    unmeasured live-refusal "the second run could not be launched, so the removal could not be run under a run in flight"
     stop "the second run could not be launched"
   fi
   RUN2_ID=$LAUNCHED_ID
@@ -1117,95 +1108,43 @@ step_removal() {
     waited=$((waited + POLL_SECONDS))
   done
   if [ -z "$row" ]; then
-    unmeasured strict-confirmation "the run $RUN2_ID is not in the project's listing, so this check cannot say it was in flight when the removal ran (what the listing answered is in $SCRATCH/runs.txt)"
+    unmeasured live-refusal "the run $RUN2_ID is not in the project's listing, so this check cannot say it was in flight when the removal ran (what the listing answered is in $SCRATCH/runs.txt)"
     stop "the second run's own row was never read, so the removal was not run under it"
   fi
   if [ "$terminal" = true ]; then
-    unmeasured strict-confirmation "the run $RUN2_ID ended ('${status:-unknown}') before the removal could be run while it was going: the strict confirmation is the row this check exists for, and an installation where a run ends this fast cannot measure it. Run the check again"
-    stop "the second run ended before the removal, so the strict confirmation never had a run in flight to fire under"
+    unmeasured live-refusal "the run $RUN2_ID ended ('${status:-unknown}') before the removal could be run while it was going: the refusal is the row this check exists for, and an installation where a run ends this fast cannot measure it. Run the check again"
+    stop "the second run ended before the removal, so the refusal never had a run in flight to fire under"
   fi
 
-  # The strict confirmation is read from its REFUSAL, and that refusal is the
-  # only place it can be read from: at a terminal this command prints the
-  # question and nothing that names the strictness, while with no terminal at
-  # all it refuses and says why. That refusal is D2407 itself — the sentence
-  # saying the typed project name is the only thing that confirms this one while
-  # a run is in flight — and it is also the proof that nothing on the command
-  # line stands in for the typing (there is no flag here that could; F5/D2403
-  # took --yes away with the group's own edit). stdin is /dev/null for it, so it
-  # cannot wait for an answer, and its exit is nonzero with nothing written: the
-  # question comes after every read and before the first write.
-  say "reading the strict confirmation: the same removal, with no terminal at all, has to refuse it"
-  run_bounded "$CLI_TIMEOUT" rm-strict "$FUGARO_BIN" project repos rm "$REPO_CANON" --project "$INSTALLATION" || true
-  local status_strict=$BOUNDED_STATUS
-  local out="$SCRATCH/rm-strict.txt"
-  cat "$SCRATCH/rm-strict.out" "$SCRATCH/rm-strict.err" >"$out" 2>/dev/null || true
-  local missing=""
-  for want in \
-    "the typed confirmation of this step needs a real terminal" \
-    "typing the project's name is the only thing that confirms this one while a run is in flight" \
-    "wait for it (fugaro runs ls), then confirm it at your own terminal" \
-    "removes $CANONICAL from the allow-list" \
-    "are going on " \
-    "it leaves, and nothing here touches:" \
-    "the provider's App installation" \
-    "the built images" \
-    "the secrets and their versions" \
-    "the run history in the runs bucket" \
-    "every pull request a run opened" \
-    "the remote branch" \
-    "it keeps " \
-    "docs/how-to/offboarding.md"; do
+  # `rm` asks nothing: while a live run reads the repository it refuses, naming
+  # the run's short ID (its last four characters) and `fugaro runs ls`, and
+  # writes nothing. stdin is /dev/null, so a prompt would hang here and the
+  # bound would turn it into a finding.
+  say "removing $REPO from project $INSTALLATION while run $RUN2_ID is going: it has to refuse and write nothing"
+  run_bounded "$CLI_TIMEOUT" rm-live "$FUGARO_BIN" project repos rm "$REPO_CANON" --project "$INSTALLATION" || true
+  local status_live=$BOUNDED_STATUS
+  local out="$SCRATCH/rm-live.txt"
+  cat "$SCRATCH/rm-live.out" "$SCRATCH/rm-live.err" >"$out" 2>/dev/null || true
+  local short=${RUN2_ID: -4} missing=""
+  for want in "$short" "fugaro runs ls" "nothing was removed"; do
     if ! grep -qF -- "$want" "$out" 2>/dev/null; then missing="$missing [$want]"; fi
   done
-  if ! grep -qF -- "$RUN2_ID" "$out" 2>/dev/null; then missing="$missing [the run in flight, $RUN2_ID]"; fi
-  if [ "$status_strict" = 0 ]; then
-    missing="$missing [the refusal's exit status: it exited 0 with no terminal to confirm at]"
+  if [ "$status_live" = 0 ]; then
+    missing="$missing [the refusal's exit status: it exited 0 with $RUN2_ID going]"
   fi
-  if grep -qF -- ": removed" "$out" 2>/dev/null || grep -qF -- "allow_repos: " "$out" 2>/dev/null; then
-    missing="$missing [nothing was written before the confirmation — its output already names a store it took away]"
+  if grep -qF -- ": removed" "$out" 2>/dev/null || grep -qF -- "allow_repos: " "$out" 2>/dev/null || grep -qF -- "deleted the " "$out" 2>/dev/null; then
+    missing="$missing [nothing was written: its output already names a store it took away]"
+  fi
+  if grep -qF -- "to confirm" "$out" 2>/dev/null; then
+    missing="$missing [no question: it asked for a confirmation]"
   fi
   if [ -n "$missing" ]; then
-    fact strict-confirmation FAIL "the removal, run while $RUN2_ID was going and with no terminal to confirm at, is missing:$missing — D2407's confirmation is strict: it asks for the project's name at your terminal and nothing on the command line answers it, and it names the run it is about. What it printed is in $out"
+    fact live-refusal FAIL "the removal, run while $RUN2_ID was going, is missing:$missing: it must refuse, name the run and 'fugaro runs ls', and write nothing. What it printed is in $out"
   else
-    fact strict-confirmation PASS "the removal asked the STRICT confirmation — 'typing the project's name is the only thing that confirms this one while a run is in flight; wait for it (fugaro runs ls), then confirm it at your own terminal' — refused with no terminal to type it at, named run $RUN2_ID as the one going on $REPO, and wrote nothing before the question (D2407; the refusal, not the banner, is where the strictness is printed, and it is in $out)"
+    fact live-refusal PASS "the removal refused while $RUN2_ID was going on $REPO, named the run ($short) and 'fugaro runs ls', asked nothing and wrote nothing (the output is in $out)"
   fi
 
-  say "removing $REPO from project $INSTALLATION while run $RUN2_ID is going — the CLI asks you for the project's name at your terminal"
-  run_tee rm "$FUGARO_BIN" project repos rm "$REPO_CANON" --project "$INSTALLATION" || true
-  local status_rm=$BOUNDED_STATUS
-  out="$SCRATCH/rm.out"
-  missing=""
-  for want in \
-    "⚠ CONFIRM (project $INSTALLATION): " \
-    "Type $INSTALLATION to confirm: " \
-    "removes $CANONICAL from the allow-list" \
-    "are going on " \
-    "it leaves, and nothing here touches:"; do
-    if ! grep -qF -- "$want" "$out" 2>/dev/null; then missing="$missing [$want]"; fi
-  done
-  if ! grep -qF -- "$RUN2_ID" "$out" 2>/dev/null; then missing="$missing [the run in flight, $RUN2_ID]"; fi
-  if [ -n "$missing" ]; then
-    fact confirmation FAIL "the removal at your terminal is missing:$missing — the question names the project whose name it asks for and the run whose removal it is. What it printed is in $out"
-  else
-    fact confirmation PASS "the removal at your terminal asked for the project's name ('Type $INSTALLATION to confirm: ') and named run $RUN2_ID as the one going on $REPO, so what you typed is the removal of a repository whose run was in flight (D2407)"
-  fi
-
-  if [ "$status_rm" != 0 ]; then
-    fact removal FAIL "'fugaro project repos rm $REPO_CANON --project $INSTALLATION' exited $status_rm: $(last_lines "$out") — the removal is the whole of this step, and the six rows after it would be about a repository nothing removed"
-  else
-    local removed=""
-    if grep -qF -- ": removed" "$out" 2>/dev/null; then removed="$removed [this machine's config: the repos: entry and the image map]"; fi
-    if grep -qF -- "allow_repos: " "$out" 2>/dev/null; then removed="$removed [the published allow-list]"; fi
-    if grep -qF -- "deleted the " "$out" 2>/dev/null; then removed="$removed [the repository's Cloud Run jobs]"; fi
-    if [ -z "$removed" ]; then
-      fact removal FAIL "the removal exited 0 and its own output names none of the stores it took away (no ': removed', no 'allow_repos: ', no 'deleted the '): what it printed is in $out"
-    else
-      fact removal PASS "the removal exited 0 and its own report names what it took away —$removed — this machine's config entry and image map, the published allow-list and the repository's Cloud Run jobs (all of it in $out)"
-    fi
-  fi
-
-  say "waiting for run $RUN2_ID to end — the removal must not have stopped it"
+  say "waiting for run $RUN2_ID to end: the refused removal must not have stopped it"
   waited=0
   row=""
   terminal=""
@@ -1220,13 +1159,35 @@ step_removal() {
   done
   if [ "$terminal" != true ]; then
     unmeasured run-finished "run $RUN2_ID had not ended after ${RUN_SECONDS}s (its last row is in $SCRATCH/runs.txt): it is a real run and this check does not cancel it. Watch it with 'fugaro watch $RUN2_ID' and read its row again"
-    stop "the run under the removal had not ended when this check stopped waiting for it"
+    stop "the run under the refused removal had not ended when this check stopped waiting for it"
   fi
   status=$(row_field "$row" 4)
   local outcome
   outcome=$(row_field "$row" 9)
   RUN2_REF=$(row_field "$row" 3)
-  fact run-finished PASS "run $RUN2_ID ended '${status:-unknown}'${outcome:+, outcome $outcome} after the repository was removed from the installation while it was going: D2407 read from the outside — the removal took the repository's job away and the run that was executing it still finished"
+  fact run-finished PASS "run $RUN2_ID ended '${status:-unknown}'${outcome:+, outcome $outcome} after the removal was refused while it was going: the refusal left the run alone"
+
+  say "removing $REPO from project $INSTALLATION now that run $RUN2_ID has ended: it proceeds, with no prompt"
+  run_bounded "$CLI_TIMEOUT" rm "$FUGARO_BIN" project repos rm "$REPO_CANON" --project "$INSTALLATION" || true
+  local status_rm=$BOUNDED_STATUS
+  out="$SCRATCH/rm.txt"
+  cat "$SCRATCH/rm.out" "$SCRATCH/rm.err" >"$out" 2>/dev/null || true
+  cat "$out" >&2
+  if [ "$status_rm" != 0 ]; then
+    fact removal FAIL "'fugaro project repos rm $REPO_CANON --project $INSTALLATION' exited $status_rm with no run going and no terminal: $(last_lines "$out"). The six rows after it would be about a repository nothing removed"
+  else
+    local removed=""
+    if grep -qF -- ": removed" "$out" 2>/dev/null; then removed="$removed [this machine's config: the repos: entry and the image map]"; fi
+    if grep -qF -- "allow_repos: " "$out" 2>/dev/null; then removed="$removed [the published allow-list]"; fi
+    if grep -qF -- "deleted the " "$out" 2>/dev/null; then removed="$removed [the repository's Cloud Run jobs]"; fi
+    if [ -z "$removed" ]; then
+      fact removal FAIL "the removal exited 0 and its own output names none of the stores it took away (no ': removed', no 'allow_repos: ', no 'deleted the '): what it printed is in $out"
+    elif grep -qF -- "to confirm" "$out" 2>/dev/null || ! grep -qF -- "it leaves, and nothing here touches:" "$out" 2>/dev/null; then
+      fact removal FAIL "the removal took things away but asked for a confirmation, or did not print what it leaves ('it leaves, and nothing here touches:'): what it printed is in $out"
+    else
+      fact removal PASS "the removal ran with no prompt once the run had ended and its own report names what it took away —$removed — and what it leaves (all of it in $out)"
+    fi
+  fi
 
   # The first run's own row carries the branch and the pull request the rows
   # below are about, so it is read here rather than assumed.
@@ -1422,7 +1383,7 @@ plan() {
   say "  [cloud, WRITE] fugaro project repos add ${REPO} again, then status again — the row green and the exit 0"
   say "  [cloud, WRITE, BILLABLE] fugaro run <brief> --repo ${REPO} --json — the first run"
   say "  [cloud, WRITE, BILLABLE] a second run, watched until it is going"
-  say "  [cloud, WRITE] fugaro project repos rm ${REPO} --project ${INSTALLATION} while it goes — the strict confirmation, the removal, and the run finishing anyway"
+  say "  [cloud, WRITE] fugaro project repos rm ${REPO} --project ${INSTALLATION} while it goes — the refusal while it goes, the run finishing, then the removal with no prompt"
   say "  [read] gh api /repos/${REPO}/installation, fugaro image ls --shared --json then gcloud artifacts docker images list, gcloud secrets describe/versions list, gcloud storage ls ${RUNS_BUCKET}/runs/<ref>/, gh pr view and git ls-remote --heads — the six things rm leaves"
   say "  [cloud, read-mostly] fugaro project show --json, fugaro update --json --project ${INSTALLATION}, project show again — the update writes nothing new"
   fact dry-run PASS "the plan was printed and nothing was run: no clone, no converge, no secret, no run, no removal, no update, and no cloud tool was called"
