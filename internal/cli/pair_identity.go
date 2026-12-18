@@ -285,7 +285,7 @@ func pairServiceRefusal(status int, body []byte) error {
 		return pairIssuerAbsentRefusal("the service answered " + code + ", which is a revision that holds no issuer")
 	case identitywire.RefusalCallerNotAdmitted:
 		return fmt.Errorf("%w: %s — a pairing is asked for by this installation's own people, whom the roster the service verifies against names, and this machine's credential is not one of them; '%s update' is what renders that roster into the service, and '%s doctor' prints the service's own answer if the refusal stays", errPairIssuerRefused, code, selfCommand(), selfCommand())
-	case identitywire.RefusalIdentityRefused:
+	case identitywire.RefusalIdentityRefused, identitywire.RefusalRecordTaken:
 		return fmt.Errorf("%w: %s — the ask itself was refused, and a pairing's ask names nothing a caller could get wrong (C1's requests have no field): run '%s update', which converges a CLI and the service its installation runs — they are two halves of one release — and the service's own log has the reason it wrote", errPairIssuerRefused, code, selfCommand())
 	default:
 		return fmt.Errorf("%w: %s, which this release knows no pairing refusal by: run '%s update', which converges a CLI and the service its installation runs — they are two halves of one release — and the service's own log has the refusal it wrote", errPairIssuerRefused, code, selfCommand())

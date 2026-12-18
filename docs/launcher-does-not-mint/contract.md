@@ -140,11 +140,14 @@ The codes are this contract's own, in the shape the service's other routes alrea
 | `not_served` | the identity half is not configured: the routes are mounted, no signer is (I1) |
 | `caller_not_admitted` | a verified caller the route does not admit: off the roster, a job account at the ticket, a non-operator at the probe |
 | `no_launch_scope` | the caller is admitted and this repository is not one it may launch (LM23) |
-| `identity_refused` | the ask itself: an account that is not the record's job account, a run on another caller's record, a ticket already claimed or beside an outcome, a runtime beyond the maximum, an unknown or expired ticket, a nonce that is not the claim's own, an orchestrator's attempt the record does not carry, an orchestrator's resume this service recorded no pause for (LM1, LM2, LM24, D3189) |
+| `record_taken` | the run's record cannot take the ask: it is another caller's, its ticket is already claimed, or its job is already registered; a new run id is the fix |
+| `identity_refused` | the ask itself: an account that is not the record's job account, a ticket beside an outcome, a runtime beyond the maximum, an unknown or expired ticket, a nonce that is not the claim's own, an orchestrator's attempt the record does not carry, an orchestrator's resume this service recorded no pause for (LM1, LM2, LM24, D3189) |
 
 `identity_refused` is one code because the CLI's own branch is the same for all of them — fail
 with the reason and the fix — and because a code a caller may act on differently would have to be
-a decision.
+a decision. `record_taken` is the one cause a caller does act on differently, so it has its own code.
+A CLI or runner one release behind does not know it and refuses or halts through its unknown-code
+arm: an old CLI prints the update line instead of "Launch a new run", and an old runner loses the pre-exec diagnosis of a job in flight across the update.
 
 `not_served` is **not** the service's existing `refuseNotServed` (which writes
 `unverified_job_identity` and refuses a route a workspace scope does not serve); it is a code of

@@ -392,7 +392,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 	}
 	if over {
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+"the run this ask names is already over, so no ticket is issued for it: a run's identity is minted before it starts (R4, R6)")
+			requestRefused+"the run this ask names is already over, so no ticket is issued for it: a run's identity is minted before it starts")
 		return
 	}
 	// The ticket is drawn before the record is written and is kept only as its
@@ -428,20 +428,20 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 	switch err := s.cfg.Identity.Store.Put(ctx, req.Slug, req.Run, rec); {
 	case err == nil:
 	case errors.Is(err, identitywire.ErrAnotherCaller):
-		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+"this run is another caller's record, and a run's ticket is re-issued to the caller on the record alone (R5): a new attempt takes a new run id")
+		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
+			requestRefused+"this run is another caller's record, and a run's ticket is re-issued to the caller on the record alone: a new attempt takes a new run id")
 		return
 	case errors.Is(err, identitywire.ErrClaimed):
-		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+"this run's ticket was already claimed, and a claimed ticket is never re-issued: a new attempt takes a new run id (R6)")
+		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
+			requestRefused+"this run's ticket was already claimed, and a claimed ticket is never re-issued: a new attempt takes a new run id")
 		return
 	case errors.Is(err, ErrJobAlreadyRegistered):
 		// A re-ask is a whole new record and carries no id, so serving it would
 		// wipe the registered one and let the next registration write a
 		// different id under this run id: the record is past the point of a
 		// re-ask once its job is registered (BR17, R19).
-		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+"this run's Batch job is already registered, and a registered ticket is never re-issued: a new attempt takes a new run id (R19)")
+		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused,
+			requestRefused+"this run's Batch job is already registered, and a registered ticket is never re-issued: a new attempt takes a new run id")
 		return
 	default:
 		// The store's own failure, wrapped as a *StoreError: a node nobody could
