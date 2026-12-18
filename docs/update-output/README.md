@@ -1,6 +1,6 @@
 # `fugaro update` output
 
-**Status: plan only; nothing is implemented; no task approved.** Every decision is answered.
+**Status: plan only; nothing is implemented; no task approved.** Every decision is answered; O2 asks the owner to confirm D4444's amendment.
 
 **Spec owner:** Dimi Paun. Received, reconciled and planned on 2026-12-18, against `origin/main` at `c3250f7a74`.
 
@@ -12,8 +12,8 @@ generation going back), and the runs-in-flight check gets faster.
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Modules, findings F1–F17, decisions D4440–D4444 with the owner's answers, resolutions D4445–D4454, open item O1, UNVERIFIED U1–U4. **It wins over the spec** |
-| [implementation-plan.md](implementation-plan.md) | 19 tasks in three slices and five levels, the critical path, the shared files and Checks 1380–1381. Nothing in it is approved |
+| [reconciliation.md](reconciliation.md) | Modules, findings F1–F17, decisions D4440–D4444 with the owner's answers, resolutions D4445–D4454, open items O1–O2, UNVERIFIED U1–U5. **It wins over the spec** |
+| [implementation-plan.md](implementation-plan.md) | 18 tasks in three slices and five levels, the critical path, the shared files and Checks 1380–1381. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan as `fugaro plan graph` reads it |
 
 **Numbers taken:**

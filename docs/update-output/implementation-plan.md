@@ -48,22 +48,26 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 
 1. **Bug fixes** (`update-bugs`): B1a then B1b, and B2. Each fix ships alone, as a hotfix if wanted.
 2. **Speed** (`update-speed`): P1 now; P2b later (D4443).
-3. **The screen** (`update-screen`): S0, S1, S2, S5 first; then S3a–d, S4, S7; then S6a, S6b; then I1; then DOCU.
+3. **The screen** (`update-screen`): S0, S1, S2, S5 first; then S3a–d and S4; then S6a and S7; then I1; then DOCU.
 
 ## Tasks
 
 ### B1a: a fresh copy of the definition at the head
-- Acceptance: for a catalog entry whose build record is behind its branch, update reads the definition at the branch
-  head through the forge (`gitprov.ContentsReader`), stages it in the runs bucket as `image build` would, and hands
-  the head commit and the staged generation on; a context entry keeps its recorded commit unless its context can be
-  read whole (U5); the guard writes no free line and no `run fugaro image build` advice, and an entry left behind
-  gets the info line `go: built at 9f94d55, its branch is at 625e272` in the catalog step's result.
-- Files: `internal/cli/update_catalog_head.go` (new), `internal/cli/image_build_catalog.go` (the staging helper,
-  shared), `internal/cli/update_catalog_guard.go`, `internal/cli/update_catalog_head_test.go` (new).
+- Acceptance: for a catalog entry whose build record is behind its branch, update stages a fresh copy at the branch
+  head with `writeCatalogDockerfile` (through `gitprov.Opener`, as `image build` from anywhere does), composed with
+  the bake plan the current copy carries, so its checkout stage stays; it hands the head commit and the staged
+  generation on; the "no path under fugaro update writes a definition" comment in `image_build_catalog.go` is
+  amended; when the copy may not be written (`builds/catalog/` is outside a launcher's grant) or cannot be read,
+  the entry keeps its recorded commit and gets the info line `go: built at 9f94d55, its branch is at 625e272` in the
+  catalog step's result; no `run fugaro image build` advice is printed anywhere.
+- Files: `internal/cli/update_catalog_head.go` (new), `internal/cli/catalog_copy.go`,
+  `internal/cli/image_build_catalog.go` (the comment), `internal/cli/update_catalog_guard.go`,
+  `internal/cli/update_catalog_head_test.go` (new).
 - Interfaces: produces, per entry, the head commit and the staged definition's generation and SHA256.
-- Tests: `TestUpdateCatalogStagesTheHeadDefinition`, `TestUpdateCatalogBehindNamesNoCommand`,
-  `TestUpdateCatalogContextEntryKeepsItsCommit`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateCatalogStages|TestUpdateCatalogBehind|TestUpdateCatalogContextEntry|TestImageBuildCatalog' -count=1`.
+- Tests: `TestUpdateCatalogStagesTheHeadDefinition`, `TestUpdateCatalogKeepsTheBake`,
+  `TestUpdateCatalogBehindNamesNoCommand`, `TestUpdateCatalogCopyRefusedKeepsItsCommit`,
+  `TestUpdateCatalogContextEntryAtHead` (U5, per provider fake).
+- Command: `go test ./internal/cli/ -run 'TestUpdateCatalogStages|TestUpdateCatalogKeepsTheBake|TestUpdateCatalogBehind|TestUpdateCatalogCopyRefused|TestUpdateCatalogContextEntry|TestCatalogGuard|TestWriteCatalogDockerfile' -count=1`.
 - Red step: with the `gitprov` fake holding the definition at commit B and the record at A, nothing is staged at B.
 - Depends on: none.
 - Commit: `fix(update): stage a catalog entry's definition at its branch head (D4442)`.
@@ -73,11 +77,12 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 - Acceptance: when update rebuilds an entry B1a staged, the resubmit builds the head commit from the staged copy,
   through an override in `imageBuildOptions` and `catalogResubmitter`; the nightly check passes no override and still
   builds the recorded commit (O1); the build still passes `admitCatalogResubmit`.
-- Files: `internal/cli/image.go` (`imageBuildOptions`), `internal/cli/catalog_resubmit.go`,
-  `internal/cli/image_check_catalog.go`, `internal/cli/init_images_catalog.go`,
-  `internal/cli/update_catalog_head_build_test.go` (new).
+- Files: `internal/cli/image.go` (`imageBuildOptions`), `internal/cli/image_build_catalog_resubmit.go`
+  (`runCatalogResubmit` carries it), `internal/cli/catalog_resubmit.go`, `internal/cli/image_check_catalog.go`,
+  `internal/cli/init_images_catalog.go`, `internal/cli/update_catalog_head_build_test.go` (new). Six files: the
+  override is one field threaded through four of them.
 - Tests: `TestUpdateCatalogRebuildBuildsBranchHead`, `TestNightlyCatalogCheckStillBuildsRecordedCommit`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateCatalogRebuild|TestNightlyCatalogCheck|TestImageCheck|TestUpdateLeavesARunInFlightRunning' -count=1`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateCatalogRebuild|TestNightlyCatalogCheck|TestCatalogResubmit|TestImageCheck|TestUpdateLeavesARunInFlightRunning' -count=1`.
 - Red step: a staged head at B, the resubmit's build spec names A.
 - Depends on: B1a (it builds what B1a stages: behaviour).
 - Commit: `fix(update): a catalog rebuild builds the branch head (D4442)`.
@@ -129,7 +134,7 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
   "Rerun … to resume at …" line `closingLine` would print, or "" (for the summary block).
 - Files: `internal/report/report.go`, `internal/report/style.go`, `internal/report/report_test.go`.
 - Tests: `TestQuietUnchangedStepsLeaveNoLine`, `TestQuietUnchangedStepsStillLog`, `TestRerunLine`.
-- Command: `go test ./internal/report/ -run 'TestQuiet' -count=1`.
+- Command: `go test ./internal/report/ -run 'TestQuiet|TestRerunLine' -count=1`.
 - Red step: an unchanged step under the option writes `=`.
 - Depends on: none.
 - Commit: `feat(report): a no-op step leaves no line when asked (D4441)`.
@@ -205,32 +210,21 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 - Acceptance: `runWriter`, `r.notes()` and `r.progress()` tee into the reporter's log, and lines written before the
   reporter opens are held and written to it, redacted, when it does; a tail step's buffered lines reach the log; on the update screen an `r.w` line is log-only unless it is a warning, a prompt, a
   CONFIRM line, a left-for-you block, a "stopped at … fix:" line (G1), a line of a step that failed (G8) or one of
-  the in-flight lines (`update_in_flight.go`, the HARD RULE); P2's "planning it once more" notice is log-only (D4443).
+  the in-flight lines (`update_in_flight.go`, the HARD RULE); P2's "planning it once more" notice and the pre-loop
+  info lines ("config pinned", "job switch", "mapped N workflows", "removed … from the local config's profiles") are
+  log-only (D4443, F12); if `jobModelLines` writes elsewhere than `r.w`, S6a routes it (U4).
 - Files: `internal/cli/init.go` (`runWriter`, `notes`, `progress`, `rootUnchanged`), `internal/cli/update_in_flight.go`,
+  `internal/cli/update_job_model_migrate.go` (only if U4 needs it),
   `internal/cli/update_log_tee_test.go` (new).
 - Tests: `TestUpdateRunWriterReachesTheLog`, `TestUpdateEarlyLinesReachTheLog`, `TestReplanNoticeIsLogOnly`,
+  `TestPreLoopInfoLinesAreLogOnly`,
   `TestInFlightLinesStayOnScreen`, `TestFailedStepLinesStayOnScreen`, `TestUpdateEarlyLinesAreRedacted`,
   `TestTailStepLinesReachTheLog`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateRunWriter|TestUpdateEarlyLines|TestReplanNotice|TestInFlightLinesStayOnScreen|TestFailedStepLines|TestTailStepLinesReachTheLog|TestUpdateLeavesARunInFlightRunning' -count=1`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateRunWriter|TestUpdateEarlyLines|TestReplanNotice|TestPreLoopInfoLines|TestInFlightLinesStayOnScreen|TestFailedStepLines|TestTailStepLinesReachTheLog|TestUpdateLeavesARunInFlightRunning' -count=1`.
 - Red step: a line printed through `r.w` is missing from the log.
 - Depends on: B2, S4 (the same file, `init.go`); P1 (the same file, `update_in_flight.go`).
 - Commit: `feat(update): every line reaches the log (D4443, D4448)`.
 - Reviewer tier: standard.
-
-### S6b: the preflight lines fold into the Preflight step
-- Acceptance: "config pinned", "job switch", "mapped N workflows" and "removed … from the local config's profiles"
-  are no longer free lines: they become the Preflight step's `Detail` (log) and, where a person should know, its
-  `Summary`.
-- Files: `internal/cli/init_stages.go` (`preflightStage`), `internal/cli/update_pin.go`,
-  `internal/cli/update_job_model.go`, `internal/cli/update_job_model_migrate.go`, `internal/cli/update_profile_keys.go`
-  (`removeRetiredLocalProfileKeys`, `removeUnnamedForgeDefaults`), `internal/cli/update_preflight_fold_test.go`
-  (new). Six files: the four producers are each a one-line move.
-- Tests: `TestUpdatePreflightLinesFold`.
-- Command: `go test ./internal/cli/ -run 'TestUpdatePreflightLinesFold|TestUpdateLeavesARunInFlightRunning' -count=1`.
-- Red step: an update with a job switch prints "job switch:" on its own line.
-- Depends on: S0 (the field); S3a (the same file, `init_stages.go`); S4 (the same file, `update_profile_keys.go`).
-- Commit: `feat(update): preflight lines fold into the Preflight step (D4448)`.
-- Reviewer tier: standard. Settles U4.
 
 ### S7: images, short and with progress
 - Acceptance: on screen an image reads `<name> <tag> @<7 hex>`; the full reference is in the log; the catalog
@@ -257,7 +251,7 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
   `TestUpdateScreenToDo`, `TestUpdateWarningsSayWhatToDo`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateScreen|TestUpdateWarningsSayWhatToDo|TestTailStepsPrintLines|TestNoRawTerraformOnScreen|TestUpdateLeavesARunInFlightRunning' -count=1`.
 - Red step: the version-change fake run writes more than 25 lines.
-- Depends on: S1, S2, S3a–d, S4, S5, S6a, S6b, S7 (the lines it counts and joins).
+- Depends on: S1, S2, S3a–d, S4, S5, S6a, S7 (the lines it counts and joins).
 - Commit: `feat(update): the screen, the summary and the To do list (D4441, D4444, D4447)`.
 - Reviewer tier: standard.
 
@@ -289,13 +283,13 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 | --- | --- |
 | L0 | B1a, B2, P1, S0, S1, S2, S5 |
 | L1 | B1b, S3a, S3b, S3c, S3d, S4 |
-| L2 | S6a, S6b, S7 |
+| L2 | S6a, S7 |
 | L3 | I1 |
 | L4 | DOCU, P2b (P2b only on its own go) |
 
-**Critical path:** five levels (the read names B1a → B1b → S7 → I1 → DOCU), along three chains of the same length: B2 → S4 → S6a → I1 → DOCU (three writers of
-`init.go`) and S0 → S3a → S6b → I1 → DOCU (the field, then two writers of `init_stages.go`), and B1a → B1b → S7 → I1 → DOCU ties with them. The bug fixes and P1
-are at L0 and can ship first, as a hotfix.
+**Critical path:** five levels, along three chains of the same length: B1a → B1b → S7 → I1 → DOCU (the one
+`fugaro plan graph` names), B2 → S4 → S6a → I1 → DOCU (three writers of `init.go`), and S0 → S3a → … → I1 (the
+field). B2 and P1 are at L0 and B1a/B1b at L0–L1, so the bug fixes and P1 can ship first, as a hotfix.
 
 ### Dependencies broken
 
@@ -306,14 +300,12 @@ broken.
 
 ### Dependencies kept
 
-- **S3a–d, S7, S6b → S0**: they write the fields S0 adds.
+- **S3a–d, S7 → S0**: they write the fields S0 adds.
 - **S4 → B2; S6a → B2, S4**: the same file, `init.go`.
 - **S6a → P1**: the same file, `update_in_flight.go`.
-- **S6b → S3a**: the same file, `init_stages.go`.
 - **B1b → B1a**: it builds what B1a stages.
 - **S7 → B1b**: the same file, `init_images_catalog.go`.
-- **S6b → S4**: the same file, `update_profile_keys.go`.
-- **I1 → S1, S2, S3a–d, S4, S5, S6a, S6b, S7**: it counts the lines they print (behaviour).
+- **I1 → S1, S2, S3a–d, S4, S5, S6a, S7**: it counts the lines they print (behaviour).
 - **DOCU → I1**: the docs describe what I1 prints.
 - **P2b → I1, S6a**: the same files, and the owner's later go.
 
@@ -322,12 +314,12 @@ broken.
 | File | Writers, by level |
 | --- | --- |
 | `internal/cli/init.go` | B2 (L0), S4 (L1, `warn` only), S6a (L2), P2b (L4) |
-| `internal/cli/init_stages.go` | S3a (L1), S6b (L2), I1 (L3), P2b (L4) |
+| `internal/cli/init_stages.go` | S3a (L1), I1 (L3), P2b (L4) |
 | `internal/cli/init_images_catalog.go` | B1b (L1), S7 (L2) |
 | `internal/cli/update_in_flight.go` | P1 (L0), S6a (L2) |
-| `internal/cli/update_catalog_guard.go`, `image_build_catalog.go`, `update_catalog_head.go` | B1a (L0) |
-| `internal/cli/image.go`, `catalog_resubmit.go`, `image_check_catalog.go` | B1b (L1) |
-| `internal/cli/update_profile_keys.go` | S4 (L1), S6b (L2) |
+| `internal/cli/update_catalog_guard.go`, `catalog_copy.go`, `image_build_catalog.go`, `update_catalog_head.go` | B1a (L0) |
+| `internal/cli/image.go`, `image_build_catalog_resubmit.go`, `catalog_resubmit.go`, `image_check_catalog.go` | B1b (L1) |
+| `internal/cli/update_profile_keys.go` | S4 (L1) |
 | `internal/cli/init_images.go` | S7 (L2) |
 | `internal/cli/project.go`, `image_refresh.go` | S5 (L0) |
 | `internal/cli/init_plugin_stage.go` | S3b (L1) |

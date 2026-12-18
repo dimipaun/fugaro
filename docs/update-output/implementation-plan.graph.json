@@ -14,6 +14,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/update_catalog_head.go",
+          "internal/cli/catalog_copy.go",
           "internal/cli/image_build_catalog.go",
           "internal/cli/update_catalog_guard.go",
           "internal/cli/update_catalog_head_test.go"
@@ -31,6 +32,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/image.go",
+          "internal/cli/image_build_catalog_resubmit.go",
           "internal/cli/catalog_resubmit.go",
           "internal/cli/image_check_catalog.go",
           "internal/cli/init_images_catalog.go",
@@ -232,26 +234,8 @@
         "paths": [
           "internal/cli/init.go",
           "internal/cli/update_in_flight.go",
-          "internal/cli/update_log_tee_test.go"
-        ]
-      }
-    },
-    {
-      "id": "S6b",
-      "title": "the preflight lines fold into the Preflight step",
-      "run": null,
-      "version": null,
-      "tier": "medium",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/cli/init_stages.go",
-          "internal/cli/update_pin.go",
-          "internal/cli/update_job_model.go",
           "internal/cli/update_job_model_migrate.go",
-          "internal/cli/update_profile_keys.go",
-          "internal/cli/update_preflight_fold_test.go"
+          "internal/cli/update_log_tee_test.go"
         ]
       }
     },
@@ -350,11 +334,6 @@
       "reason": "it writes the fields S0 adds"
     },
     {
-      "task": "S6b",
-      "needs": "S0",
-      "reason": "it writes the fields S0 adds"
-    },
-    {
       "task": "S4",
       "needs": "B2",
       "reason": "the same file, init.go"
@@ -373,11 +352,6 @@
       "task": "S6a",
       "needs": "P1",
       "reason": "the same file, update_in_flight.go"
-    },
-    {
-      "task": "S6b",
-      "needs": "S3a",
-      "reason": "the same file, init_stages.go"
     },
     {
       "task": "I1",
@@ -426,11 +400,6 @@
     },
     {
       "task": "I1",
-      "needs": "S6b",
-      "reason": "it counts the lines this task prints"
-    },
-    {
-      "task": "I1",
       "needs": "S7",
       "reason": "it counts the lines this task prints"
     },
@@ -458,11 +427,6 @@
       "task": "S7",
       "needs": "B1b",
       "reason": "the same file, init_images_catalog.go"
-    },
-    {
-      "task": "S6b",
-      "needs": "S4",
-      "reason": "the same file, update_profile_keys.go"
     }
   ],
   "decoupling": [],

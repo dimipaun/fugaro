@@ -81,9 +81,11 @@ The spec bundles three things that ship and are checked apart. The owner approve
 - **F11. Gap (R8).** No test pins update's whole screen. The partial pins are `TestTailStepsPrintLines`,
   `TestUpdateTailStepWarned`, `TestNoRawTerraformOnScreen`, `TestUpdateConfigWriteIsOneLineAndNoBackupLine`.
 - **F12. Gap.** Before the loop starts, update prints lines from five places with no step around them:
-  `initRun.pinConfig` ("config pinned"), the catalog guard, `removeUnnamedForgeDefaults`, `jobModelLines`/
-  `jobModelSwitch`, `removeRetiredLocalProfileKeys`. Under D4441 they belong to the Preflight group's result
-  and to the log.
+  `initRun.pinConfig` ("config pinned", called from `init.go` before the engine exists), the catalog guard,
+  `removeUnnamedForgeDefaults`, `jobModelLines`/`jobModelSwitch` (both called from `init_policy_migrate.go`),
+  `removeRetiredLocalProfileKeys`. Folding them into a Preflight step would need state in `init.go` and
+  `init_stages.go` that three other tasks write. Not needed: under D4448 the info lines among them go to the log
+  only, and the warnings stay on screen, once (D4449). The catalog guard's line goes with B1.
 - **F13. Rule (R9).** G11 (cli-output-console-graph) says an agent sees the same default view, and D3437 puts an
   agent on `--json`. R9 agrees with both. No change.
 
@@ -99,12 +101,14 @@ The spec bundles three things that ship and are checked apart. The owner approve
   check (`internal/cli/image_check_catalog.go`) also builds `rec.SourceCommit`, so nothing ever catches the branch
   up. Answered by D4442 (amended after review): when update rebuilds an entry anyway, it takes a fresh copy of the
   definition and context at the branch head and builds that, through a commit override in the shared resubmitter.
-  Today only `image build` takes a fresh copy, from a checkout (`image_build_catalog.go`); update has none, so B1
-  reads the head through the forge, as update already reads every enrolled repository (update-from-anywhere I1).
-  The definition is one file, read with `gitprov.ContentsReader.Contents` at the head. A context entry's directory
-  is not one file; whether the forge can give it whole is U5, and until it can, a context entry keeps its recorded
-  commit and gets the info line. The repositories an entry bakes in (`bakedRepos`) stay at their recorded commits:
-  the owner's answer covers the entry's own branch.
+  A fresh copy is what `image build` already takes, through the forge rather than a checkout:
+  `writeCatalogDockerfile` (`internal/cli/catalog_copy.go`) reads through `gitprov.Opener` and stages a context
+  entry's commit and hash. B1 calls it from update. Two things change with it: `image_build_catalog.go` states that
+  "no path under fugaro update writes a definition at all (O1)", which B1 makes untrue, so that comment and its O1
+  are amended; and the copy must be composed with the bake plan the current copy carries, or the copy's checkout
+  stage drops and every job on the image clones at start. The repositories an entry bakes in stay at their recorded
+  commits: the owner's answer covers the entry's own branch. `builds/catalog/` is outside a launcher's write grant,
+  so an update that may not write the copy keeps the recorded commit and shows the info line.
   **Security consequence, accepted by the owner:** today only a person's `image build` chooses the commit a catalog
   image is built from; after B1 an update does too, including one an agent runs. The build still passes
   `admitCatalogResubmit` (the project-admin gate, and the managed gate's judgement on a managed project), so it is
@@ -194,6 +198,6 @@ These have one defensible answer each, so they are stated rather than asked.
 - U2. Whether the owner's run printed a closing line (A3). Settled by the owner's next update, or the log of
   2026-12-18 12:58Z.
 - U3. How many pause nodes the owner's project holds (F16). Settled by Check 1381.
-- U4. The writer `jobModelLines` uses (F12). Settled by reading it in task S6b.
-- U5. Whether a context entry's whole context can be read at the head through the forge (F14). Settled in task B1a;
-  until then a context entry keeps its recorded commit.
+- U4. The writer `jobModelLines` uses (F12). Settled in task S6a: if it is not `r.w`, S6a routes it.
+- U5. Whether `catalog.Resolve` reads a context entry whole for every provider (F14). Settled by B1a's tests per
+  provider fake.
