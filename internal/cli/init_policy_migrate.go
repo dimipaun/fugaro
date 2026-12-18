@@ -941,9 +941,9 @@ func policyMigrationRefusal(err error) error {
 // owner's hand at their own terminal (initOptions.ownerHand): `fugaro accounts
 // alias set` is refused in a coding agent's session before it reads anything, so
 // the account choice its publish carries was made by the owner typing that
-// command, and the typed name below would be a second confirmation of the same
-// decision — which D2097 does not have (F10, D1540). It waives that confirmation
-// for the account-choice widening and for nothing else
+// command, and leaving it for a terminal would second-guess the same decision —
+// which D2097 does not do (F10, D1540). It waives the terminal for the
+// account-choice widening and for nothing else
 // (policyMigration.accountChoiceOnly): a ceiling raised in the same publish is
 // the separate decision D846 reserves for the project's own hand. It is a
 // parameter for the reason admitted is: a door is a fact of the command, not of
@@ -1058,38 +1058,22 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		// below were already the gate's own and were not asked again.
 		fmt.Fprintf(w, "note: %s\n", what)
 	} else if !admitted {
-		// D846 reaches this door too: a publish that raises a ceiling, removes one
-		// or widens the model list is the widening the settings commands reserve for
-		// the project's own hand, and the two are one decision — what every run of
-		// the project is admitted by. So the typed name is asked for it and --yes
-		// does not stand in, which is what the sentence says to the operator whose
-		// script (or agent session) has just passed --yes and been refused.
+		// A publish that raises a ceiling, removes one or widens the model list
+		// is the widening the settings commands keep for the project's own hand.
+		// At a terminal it is said and written; with none (cron, CI) only the
+		// release's migration is written, and the owner's own update publishes
+		// the rest. A grant, and the account the owner just chose with the
+		// command they typed, are written either way (D1542, D2097).
 		if loosening := m.loosening(); len(loosening) > 0 {
-			why := m.looseningWhy(loosening)
-			// The sentence is said once. A session with no terminal is refused with
-			// it inside the error (confirmTypedStrict), and a door that reported
-			// that error next to the sentence it already printed said the same
-			// thing twice; the person at a terminal reads it here and only here,
-			// because the prompt below names the step and never the widening.
 			if stdinIsTerminal(cmd.InOrStdin()) {
-				fmt.Fprintf(w, "%s\n", why)
-			}
-			// Two widenings this run may carry without the typed name, and both
-			// are the sentence above being the whole of what is asked:
-			//
-			// The account the owner just chose with the command they typed is
-			// one of them — for that door the sentence IS the report, and the
-			// confirmation would be a second one for a decision already made at
-			// this same terminal (D2097, F10) — and a grant is the other, at
-			// every door: `fugaro update` asks nothing for a grant (D1542,
-			// D1552, F24), because a grant is what the owner's own update
-			// publishes and a typed name in front of it would be the prompt the
-			// HARD RULE's own migration cannot carry. Everything else — a
-			// ceiling raised, a member removed, an account choice this door did
-			// not make, a first node — keeps it.
-			if !(m.grantOnly(loosening) || (ownerHand && m.accountChoiceOnly(loosening))) {
-				if err := confirmTypedStrict(cmd, m.lc, why, what); err != nil {
-					return &policyOwedError{kind: policyRaiseLine, err: err}
+				fmt.Fprintf(w, "%s\n", m.looseningWhy(loosening))
+			} else if !(m.grantOnly(loosening) || (ownerHand && m.accountChoiceOnly(loosening))) {
+				fix := "run " + selfCommand() + " update at a terminal"
+				if !m.cutTo(w, "a widening needs a terminal", fix, fix+" to publish them") {
+					return nil
+				}
+				if err := confirmStageWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, m.what()); err != nil {
+					return err
 				}
 			}
 		} else if err := confirmStageWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, what); err != nil {
@@ -1417,15 +1401,22 @@ func (m *policyMigration) printGenerationState(w io.Writer) {
 // a node write is left.
 func (m *policyMigration) cutForRefusal(w io.Writer, err error) bool {
 	cause := oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: "))
+	return m.cutTo(w, cause, "a project admin's "+selfCommand()+" update migrates it", "ask a project admin to publish them")
+}
+
+// cutTo turns this plan into withoutEdit's write for cause and prints the one
+// warning, ending in fixLeft when nothing is left to write and fixMigrated
+// when the migration is. It reports whether a node write is left.
+func (m *policyMigration) cutTo(w io.Writer, cause, fixLeft, fixMigrated string) bool {
 	next := m.withoutEdit()
 	if next == nil {
 		*m = policyMigration{refused: cause}
-		fmt.Fprintf(w, "warning: the policy node is left as it is: %s; a project admin's %s migrates it\n", cause, selfCommand()+" update")
+		fmt.Fprintf(w, "warning: the policy node is left as it is: %s; %s\n", cause, fixLeft)
 		return false
 	}
 	next.refused = cause
 	*m = *next
-	fmt.Fprintf(w, "warning: the policy node is migrated without your local edits: %s; ask a project admin to publish them\n", cause)
+	fmt.Fprintf(w, "warning: the policy node is migrated without your local edits: %s; %s\n", cause, fixMigrated)
 	return true
 }
 
@@ -1711,10 +1702,7 @@ func refuseMigrationUnknownKeys(moved []byte) error {
 
 // What `fugaro update` says when it leaves the policy step to the owner's own
 // apply (R8, R20): the node is never written, and nothing else stops.
-const (
-	policyMovedLine = "the policy node changed during this update; run fugaro apply to publish yours"
-	policyRaiseLine = "a policy widening needs your typed confirmation; run fugaro apply to publish the policy"
-)
+const policyMovedLine = "the policy node changed during this update; run fugaro apply to publish yours"
 
 // policyOwedError marks a refusal of the policy write that an update with a
 // pinned project config leaves owed instead of failing on. Every other door
@@ -2248,7 +2236,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	}
 	// The diff, the confirmation and every line of the write go through the
 	// run's own writer, and the questions this stage asks are the shared ones
-	// (confirmEmptyAllowList, confirmTypedStrict, confirmStageWrite), which hold
+	// (confirmEmptyAllowList, confirmStageWrite), which hold
 	// the command rather than the run: the whole call is put to the person with
 	// the line in flight down (initRun.asking), so neither the diff nor the
 	// CONFIRM block under it is drawn over (G1).

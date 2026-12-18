@@ -76,17 +76,21 @@ func TestUpdateManagedPolicyStageRefusesAnAddedEgressHost(t *testing.T) {
 	}
 }
 
-// TestEgressPublishAtTheOwnersTerminal: the owner's own terminal still
-// publishes the widening, on the typed name and not on --yes.
+// TestEgressPublishAtTheOwnersTerminal: the owner's own terminal publishes the
+// widening with nothing typed; --yes with no terminal does not.
 func TestEgressPublishAtTheOwnersTerminal(t *testing.T) {
 	f := newProjectFixture(t, catalogEgressYAML)
 	f.db.Set(projectpolicy.PathShared(), egressNode("registry.example.com"))
 	noTerminal(t)
-	if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err == nil {
-		t.Fatalf("--yes alone widened image_egress:\n%s", out)
+	if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true); err != nil {
+		t.Fatalf("a widening with no terminal stopped the run: %v\n%s", err, out)
 	}
-	if out, err := typedRig(t, f).apply(t, false); err != nil {
-		t.Fatalf("the typed confirmation was not accepted: %v\n%s", err, out)
+	if hosts := publishedEgress(t, f.db.Value(projectpolicy.PathShared())); !reflect.DeepEqual(hosts, []string{"registry.example.com"}) {
+		t.Fatalf("--yes alone widened image_egress to %v", hosts)
+	}
+	typed(t)
+	if out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false); err != nil {
+		t.Fatalf("the publish at a terminal was refused: %v\n%s", err, out)
 	}
 	want := []string{"registry.example.com", "nexus.example.com:8443"}
 	if got := publishedPolicy(t, f).EgressFor("app"); !reflect.DeepEqual(got, want) {

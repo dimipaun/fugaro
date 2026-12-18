@@ -395,15 +395,15 @@ func TestUpdatePublishesTheFirstPolicyNodeForACatalog(t *testing.T) {
 		t.Fatalf("the preview wrote a node of its own: %v", v)
 	}
 
-	// The write is behind the confirmation the stage's other node writes take.
+	// At a terminal the first publish is written with nothing typed.
 	fakeTerminal(t)
 	h.cmd.SetIn(strings.NewReader("aurora\n"))
 	out, err := h.apply(t, false)
 	if err != nil {
 		t.Fatalf("the first publish was refused: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "⚠ CONFIRM (project aurora)") {
-		t.Errorf("the first publish was not behind the confirmation:\n%s", out)
+	if strings.Contains(out, "⚠ CONFIRM") || !strings.Contains(out, "the project's first policy node") {
+		t.Errorf("the first publish asked for a typed name or did not say what it writes:\n%s", out)
 	}
 	if !strings.Contains(out, "this publish creates the node") || !strings.Contains(out, "image_catalog") {
 		t.Errorf("the diff the operator confirmed does not name the catalog it creates the node with:\n%s", out)
@@ -460,15 +460,15 @@ func TestUpdatePublishesTheFirstPolicyNodeForTheCrafts(t *testing.T) {
 		t.Fatalf("the preview wrote a node of its own: %v", v)
 	}
 
-	// The write is behind the confirmation the stage's other node writes take.
+	// At a terminal the first publish is written with nothing typed.
 	fakeTerminal(t)
 	h.cmd.SetIn(strings.NewReader("aurora\n"))
 	out, err := h.apply(t, false)
 	if err != nil {
 		t.Fatalf("the first publish was refused: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "⚠ CONFIRM (project aurora)") {
-		t.Errorf("the first publish was not behind the confirmation:\n%s", out)
+	if strings.Contains(out, "⚠ CONFIRM") || !strings.Contains(out, "the project's first policy node") {
+		t.Errorf("the first publish asked for a typed name or did not say what it writes:\n%s", out)
 	}
 	p := publishedPolicy(t, f)
 	if p.Crafts == nil || p.Crafts.Coder.Access != "acme-pool" || p.Crafts.SecurityReview.Access != "acme-main" {
@@ -593,16 +593,16 @@ func TestUpdatePublishesTheFirstPolicyNodeForAnOrchestratorBlock(t *testing.T) {
 		t.Fatalf("the preview wrote a node of its own: %v", v)
 	}
 
-	// The write is behind the same confirmation the catalog's first publish
-	// takes, and the diff it prints names the block it creates the node with.
+	// At a terminal it is written with nothing typed, as the catalog's first
+	// publish is, and the diff it prints names the block it creates the node with.
 	fakeTerminal(t)
 	h.cmd.SetIn(strings.NewReader("aurora\n"))
 	out, err := h.apply(t, false)
 	if err != nil {
 		t.Fatalf("the first publish was refused: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "⚠ CONFIRM (project aurora)") {
-		t.Errorf("the first publish was not behind the confirmation:\n%s", out)
+	if strings.Contains(out, "⚠ CONFIRM") || !strings.Contains(out, "the project's first policy node") {
+		t.Errorf("the first publish asked for a typed name or did not say what it writes:\n%s", out)
 	}
 	if !strings.Contains(out, "this publish creates the node") || !strings.Contains(out, "orchestrator") {
 		t.Errorf("the diff the operator confirmed does not name the guardrails it creates the node with:\n%s", out)
@@ -672,16 +672,16 @@ func TestUpdatePublishesTheFirstPolicyNodeForAnImageMap(t *testing.T) {
 		t.Fatalf("the preview wrote a node of its own: %v", v)
 	}
 
-	// The write is behind the same confirmation the catalog's first publish
-	// takes, and the diff it prints names the map it creates the node with.
+	// At a terminal it is written with nothing typed, as the catalog's first
+	// publish is, and the diff it prints names the map it creates the node with.
 	fakeTerminal(t)
 	h.cmd.SetIn(strings.NewReader("aurora\n"))
 	out, err := h.apply(t, false)
 	if err != nil {
 		t.Fatalf("the first publish was refused: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "⚠ CONFIRM (project aurora)") {
-		t.Errorf("the first publish was not behind the confirmation:\n%s", out)
+	if strings.Contains(out, "⚠ CONFIRM") || !strings.Contains(out, "the project's first policy node") {
+		t.Errorf("the first publish asked for a typed name or did not say what it writes:\n%s", out)
 	}
 	if !strings.Contains(out, "this publish creates the node") || !strings.Contains(out, "repo_images") {
 		t.Errorf("the diff the operator confirmed does not name the map it creates the node with:\n%s", out)
@@ -1128,34 +1128,28 @@ func setCatalogConfigWithNoRepos(t *testing.T, f *projectFixture) {
 }
 
 // TestUpdatePolicyFirstPublishIsRefusedWithoutAConfirmation: the node the stage
-// now writes when nothing is published is the one every run of the project is
-// admitted by from here on, chosen where none was, so it is the operator's own
-// write and not one a session makes: no flag stands in for the project's
-// name (T11 removed --yes), and a session with no terminal is refused — the
-// confirmation D846 reserves for the boundary every run is admitted by, and the
-// step a coding agent's session never reaches under the managed gate (D1026).
+// writes when nothing is published is the one every run of the project is
+// admitted by from here on, so a session with no terminal leaves it to the
+// owner's own update, writes nothing and does not stop the run.
 //
 // A config that lists no repository is the publisher's own warning instead
 // (#1674): that node admits nothing, so every run of the project stops before
-// it starts, and since T7 nothing is typed under the sentence — the person at
-// the terminal is the whole of the answer, and a session without one is refused
-// with the publisher's sentence before the write.
+// it starts, and a session without a terminal is refused with the publisher's
+// sentence before the write.
 func TestUpdatePolicyFirstPublishIsRefusedWithoutAConfirmation(t *testing.T) {
 	f := newProjectFixture(t, catalogConfigYAML)
 	h := newMigrationRig(t, f, &initOptions{})
 	noTerminal(t)
 
 	out, err := h.apply(t, true)
-	if err == nil {
-		t.Fatalf("a run with no confirmation published the project's first policy node with no terminal:\n%s", out)
+	if err != nil {
+		t.Fatalf("a first publish with no terminal stopped the run: %v\n%s", err, out)
 	}
-	for _, want := range []string{"no flag stands in", "The project's own name is what confirms it"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
+	if !strings.Contains(out, "the policy node is left as it is: a widening needs a terminal") {
+		t.Errorf("no line leaves the first publish to the owner's own update:\n%s", out)
 	}
 	if v := f.db.Value(projectpolicy.PathShared()); v != nil {
-		t.Fatalf("the refused publish wrote a node: %v", v)
+		t.Fatalf("a first publish with no terminal wrote a node: %v", v)
 	}
 
 	// A config that lists no repository is the other refusal of the same write,
@@ -2527,12 +2521,12 @@ func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 			}
 		})
 	}
-	// The note is the person's, so a first publish reached without one keeps
-	// the typed confirmation like every other write here.
+	// The note is the person's, so a first publish reached without one is left
+	// to the owner's own update.
 	t.Run("a managed project with no node and nobody at the terminal", func(t *testing.T) {
 		h, f := firstPublishRig(t, "", false)
-		if !strings.Contains(h.out.String(), "⚠ CONFIRM (project aurora)") {
-			t.Errorf("a first node was written with nobody at the terminal:\n%s", h.out)
+		if !strings.Contains(h.out.String(), "a widening needs a terminal") {
+			t.Errorf("a first node with nobody at the terminal was not left to the owner:\n%s", h.out)
 		}
 		if v := f.db.Value(projectpolicy.PathShared()); v != nil {
 			t.Errorf("the first node was written with nobody at the terminal: %v", v)

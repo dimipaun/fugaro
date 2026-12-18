@@ -1072,7 +1072,7 @@ type policyCeiling struct {
 // is refused, whichever command it is". A node's other members — base_branch,
 // routing, model_prices, the profiles, review_floor — decide where a run goes
 // and what it may do, and none of them is a ceiling a publish raises, so none of
-// them is what the typed name guards here.
+// them is what waits for a terminal here.
 var policyCeilingMembers = func() []string {
 	out := []string{
 		"budget.mode", "budget.per_run_usd", "budget.max_run_tokens", "budget.allowed_models",
@@ -1244,7 +1244,7 @@ func policyEgressWidening(old, new *projectpolicy.Policy) []policyCeiling {
 // where the node it replaces names none of them or names another account: the
 // project's default_claude_account, and each stage's own claude_account.
 //
-// It is a widening in the sense the typed name is asked for, and it is measured
+// It is a widening in the sense a terminal is asked for, and it is measured
 // member by member against the node it replaces for that reason. The account is
 // the credential a mixed run's review goes out on
 // (docs/mixed-credentials/spec.md §11), so a node that starts naming one hands
@@ -1290,7 +1290,7 @@ func policyAccountWidening(old, new *projectpolicy.Policy) []policyCeiling {
 // It is a loosening and not a grant: widening who may steer a run is letting a
 // person into the project's work — an agent runs a follow-up with the workflow's
 // secrets and the model credential — so it is the class D4031 fences rather than
-// the class D1542 waives the typed name for (see grantOnly), and R18 is the same
+// the class D1542 waives the terminal for (see grantOnly), and R18 is the same
 // rule asked at the explicit publish door, where a project the read does not
 // prove is managed runs no gate at all.
 //
@@ -1653,19 +1653,19 @@ func (m *policyMigration) loosening() []policyCeiling {
 // not hold — and nothing else: no ceiling raised, none removed, the model list
 // not widened, and no account-choice member moved.
 //
-// It is the condition the typed name is waived on for a grant (D1542, D1552,
+// It is the condition the terminal is waived on for a grant (D1542, D1552,
 // F24). Adding the grants to loosening() is what puts them in front of the
 // gate, which refuses them in a coding agent's session and on a managed
 // project's --yes; what it must not do is put them in front of every
-// installation's first `fugaro update` as a typed name, because the update door
+// installation's first `fugaro update` as a wait for a terminal, because the update door
 // asks nothing for a grant: the diff above the line is what the operator reads,
 // and a grant is a widening the owner's own command publishes. The account
 // choice beside it is NOT this and keeps the confirmation: it has its own fence
-// (D2097's door, and policyAccountWidening's typed name at a real terminal), and
+// (D2097's door, and policyAccountWidening at a real terminal), and
 // the alias command's waiver is the narrower accountChoiceOnly. So is a ceiling
 // raised in the same publish, which is the separate decision D846 reserves for
-// the project's own hand, and so is a widened follow-up trust, which keeps the
-// typed name on the account choice's ground rather than the grant's: it is who
+// the project's own hand, and so is a widened follow-up trust, which waits for the
+// terminal on the account choice's ground rather than the grant's: it is who
 // may steer the project's work, not whose credential a run spends
 // (policyFollowupWidening).
 //
@@ -1705,17 +1705,17 @@ func (m *policyMigration) refuseGrantsInAnAgentSession(c initflow.Conditions) er
 // nothing else: no ceiling is raised, none is removed, the model list is not
 // widened and no follow-up trust is widened (a widening of who may steer the
 // project's work is not the choice this door was run to make). It is asked
-// where the typed name is about to be, and its one caller
+// where a terminal is about to be required, and its one caller
 // is the door whose own command the owner typed at their own terminal (D2097):
 // for that door the account choice is the decision it was run to make, while a
 // ceiling raised in the same publish is the separate one D846 reserves for the
-// project's own hand and keeps its typed name.
+// project's own hand and waits for a terminal.
 //
 // A craft grant carried in the same publish is not this either: a credential,
 // a pool or an access the publish adds is the spending and egress grant itself
 // (policyCraftWidening), and the door's own decision — which account the
-// project's stages go out on — does not cover it, so that publish keeps the
-// typed name.
+// project's stages go out on — does not cover it, so that publish waits for a
+// terminal.
 //
 // A project's FIRST node is never this, whatever it carries: the node it writes
 // is the whole of the project's policy, which is what the first publish's own
@@ -1728,21 +1728,15 @@ func (m *policyMigration) accountChoiceOnly(loosening []policyCeiling) bool {
 	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyCraftWidening(m.node, m.pub.pol, m.lc)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
 }
 
-// looseningWhy is the sentence the typed confirmation shows and the refusal
-// gives: which member loosens, from what to what, and the command that reaches
-// the same publish at the operator's own terminal. --yes is named as the thing
-// that does not stand in rather than passed over, because the operator reading
-// this from a script has just passed it and would otherwise take it for the
-// answer.
+// looseningWhy is the line a publish that loosens the node prints at a
+// terminal: which member loosens, from what to what.
 //
 // The first publish has no member to compare and no value to name on either
-// side, so it says what it widens instead: a project with nothing published is
-// a project every run reaches through its job's environment, and the node
-// written now is the one every run of the project is admitted by from here on.
+// side, so it says what it widens instead: the node written now is the one
+// every run of the project is admitted by from here on.
 func (m *policyMigration) looseningWhy(loosening []policyCeiling) string {
 	if m.firstPublish {
-		return fmt.Sprintf("the project has no published policy node at %s, and this run writes the one every run of the project is admitted by — its allow-list, its ceilings and its catalog are chosen here for the first time. The project's own name is what confirms it, and no flag stands in; run this yourself at your own terminal: %s",
-			projectpolicy.PathShared(), selfCommand()+" update")
+		return fmt.Sprintf("this publishes the project's first policy node at %s: every run of the project is admitted by it", projectpolicy.PathShared())
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "this publish loosens %s, which every run of the project is admitted by: ", projectpolicy.PathShared())
@@ -1752,7 +1746,6 @@ func (m *policyMigration) looseningWhy(loosening []policyCeiling) string {
 		}
 		fmt.Fprintf(&b, "%s %s -> %s", c.Member, c.Was, c.Now)
 	}
-	fmt.Fprintf(&b, ". The project's own name is what confirms it, and no flag stands in; run this yourself at your own terminal: %s", selfCommand()+" update")
 	return b.String()
 }
 

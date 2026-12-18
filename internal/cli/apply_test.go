@@ -70,10 +70,9 @@ func applyWorldUnmanaged(t *testing.T) (*initRig, *gcpfake.RTDB) {
 	// stage's own read answers (D1575).
 	//
 	// A project that has NEVER published a node is the one state these tests
-	// cannot start from: a first publish is the owner's own step — the typed
-	// name, refused without a terminal and refused to a coding agent's session
-	// (looseningWhy) — so `fugaro apply` can never make one, and a step queued
-	// for it stays owed with the stage's own sentence.
+	// cannot start from: a first publish is the owner's own step — left with
+	// no terminal and refused to a coding agent's session — so `fugaro apply`
+	// in these tests never makes one.
 	db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	return r, db
 }
@@ -308,33 +307,66 @@ func TestApplyUnderAgentMarker(t *testing.T) {
 }
 
 // TestApplyPrintsEachStepsDiffAndRejudgesLoosening: the step's own diff is
-// printed, and a publish that would loosen a ceiling is refused at this door
-// too (D1573, D1576). The change was saved when it was made; what `apply` adds
-// is that the write it makes is judged now, against the node that is there now.
+// printed, and a publish that would loosen a ceiling is judged at this door too
+// (D1573, D1576): with no terminal it is left for the owner's own update and
+// the step stays owed (D1575). The change was saved when it was made; what
+// `apply` adds is that the write it makes is judged now, against the node
+// that is there now.
 func TestApplyPrintsEachStepsDiffAndRejudgesLoosening(t *testing.T) {
 	_, db := applyWorld(t)
 	// The node states 3 and the local config states 5: publishing this run's
-	// node raises what every run of the project is admitted by, which is the
-	// widening D846 reserves for the project's own hand.
+	// node raises what every run of the project is admitted by.
 	db.Set(projectpolicy.PathShared(), staleBudgetNodeAt(3))
 	owed(t, initflow.Policy, apply.Change{Kind: apply.Setting, Key: "budget.per_run_usd"})
 
 	out, errOut, err := executeStdin(t, "", "apply")
-	if err == nil {
-		t.Fatalf("a publish that loosens a ceiling exited 0:\n%s", out+errOut)
-	}
 	got := out + errOut + ErrorText(err)
+	if err == nil {
+		t.Fatalf("apply exited 0 with the policy step unpublished:\n%s", got)
+	}
+	if !strings.Contains(got, "policy still owed") {
+		t.Errorf("the answer does not say the policy step is still owed:\n%s", got)
+	}
 	if !strings.Contains(got, "per_run_usd") {
 		t.Errorf("the step's diff is not in the answer:\n%s", got)
 	}
-	if !strings.Contains(got, "5") {
-		t.Errorf("the diff does not name what the publish would write:\n%s", got)
+	if !strings.Contains(got, "a widening needs a terminal") {
+		t.Errorf("no line leaves the loosening for the owner:\n%s", got)
 	}
-	if v := nodeVersionOn(t, db); v == 0 {
-		t.Error("the refused publish wrote a node")
+	if c := ceilingOn(t, db); c != 3 {
+		t.Errorf("the loosening was written with no terminal: ceiling %v", c)
 	}
 	if p := record(t); len(p.Steps) != 1 || p.Steps[0].Step != initflow.Policy {
-		t.Errorf("the record after the refused publish is %+v, want the policy step still owed", p.Steps)
+		t.Errorf("the record after the unpublished loosening is %+v, want the policy step still owed", p.Steps)
+	}
+	if strings.Contains(got, "applied policy") {
+		t.Errorf("apply reported the unpublished policy step as applied:\n%s", got)
+	}
+}
+
+// TestApplyKeepsThePolicyStepOwedForACallerTheRolesRefuse: the release's
+// migration is written for a refused caller, and their own edit is not, so the
+// step stays owed rather than read as applied (D1575).
+func TestApplyKeepsThePolicyStepOwedForACallerTheRolesRefuse(t *testing.T) {
+	r, db := applyWorld(t)
+	r.appendConfig(t, "terraform:\n  launchers: ['"+policyGateOperator+"']\n  operators: ['"+policyGateAdmin+"']\n")
+	userPairAs(t, policyGateOperator)
+	db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 9}}))
+	owed(t, initflow.Policy, apply.Change{Kind: apply.Setting, Key: "budget.per_run_usd"})
+
+	out, errOut, err := executeStdin(t, "", "apply")
+	got := out + errOut + ErrorText(err)
+	if err == nil {
+		t.Fatalf("apply exited 0 with the policy edit unpublished:\n%s", got)
+	}
+	if got := nodeVersionOn(t, db); got != projectpolicy.Version {
+		t.Errorf("the node is version %d, want the migration to %d", got, projectpolicy.Version)
+	}
+	if c := ceilingOn(t, db); c != 9 {
+		t.Errorf("the refused caller's edit was published: ceiling %v", c)
+	}
+	if p := record(t); len(p.Steps) != 1 || p.Steps[0].Step != initflow.Policy {
+		t.Errorf("the record is %+v, want the policy step still owed:\n%s", p.Steps, got)
 	}
 }
 

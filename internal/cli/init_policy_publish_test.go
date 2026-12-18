@@ -1561,9 +1561,9 @@ func TestUpdateTakesTheStageOffAnAccountTheFileNoLongerNames(t *testing.T) {
 }
 
 // TestUpdatePublishAccountKeysRefuseYesAlone: setting an account for the
-// project is a widening of who holds the review credential, so the publish
-// takes the stage's Typed class (D846) and --yes alone does not stand in for
-// the name — the sentence names the member and the account it would set.
+// project is a widening of who holds the review credential, so with no
+// terminal --yes alone does not publish it: it is left to the owner's own
+// update, and the diff names the members it would set.
 func TestUpdatePublishAccountKeysRefuseYesAlone(t *testing.T) {
 	old := selfCommand
 	selfCommand = func() string { return "fugaro" }
@@ -1575,12 +1575,12 @@ func TestUpdatePublishAccountKeysRefuseYesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := h.apply(t, true)
-	if err == nil {
-		t.Fatalf("--yes alone published the accounts the project's review credential goes out on:\n%s", out)
+	if err != nil {
+		t.Fatalf("a widening with no terminal stopped the run: %v\n%s", err, out)
 	}
-	for _, want := range []string{"default_claude_account", "claude_account_stages.review", "(not set)", "team-b", "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
+	for _, want := range []string{"default_claude_account", "team-b", "a widening needs a terminal; run fugaro update"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output does not say %q:\n%s", want, out)
 		}
 	}
 	if p := publishedPolicy(t, f); p.DefaultClaudeAccount != "" || len(p.ClaudeAccountStages) != 0 {
@@ -1695,33 +1695,42 @@ func TestPolicyLooseningCoversEveryCeiling(t *testing.T) {
 	}
 }
 
-// TestUpdatePublishLooserNodeNeedsTheTypedName: D846 reaches the second door
-// that writes a ceiling. The node is published at 5 and the local config states
-// 7, so this publish raises what every run of the project is admitted by —
-// exactly the widening `settings set` reserves for the project's own hand — and
-// --yes alone does not confirm it. The name typed at a terminal does.
-func TestUpdatePublishLooserNodeNeedsTheTypedName(t *testing.T) {
-	f := looserPublishFixture(t)
-	h := newMigrationRig(t, f, &initOptions{})
-	if err := h.check(); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := h.apply(t, true); err == nil {
-		t.Fatalf("--yes alone published a node looser than the published one:\n%s", out)
-	}
-	if got := nodeCeiling(t, f); got != 5 {
-		t.Fatalf("the node's ceiling is %v, want the published 5: the loosening was written behind the refusal", got)
-	}
-	if gen := recordedGeneration(t, f); gen != "" {
-		t.Errorf("policy_generation = %q, and the refused publish recorded a generation for a file it did not write", gen)
-	}
-
-	h = typedRig(t, f)
-	if out, err := h.apply(t, false); err != nil {
-		t.Fatalf("the project's name typed at a terminal did not confirm the publish: %v\n%s", err, out)
-	}
-	if got := nodeCeiling(t, f); got != 7 {
-		t.Errorf("the node's ceiling is %v, want the typed 7", got)
+// TestUpdatePolicyLooseningAsksNothingAtATerminal: a publish that raises a
+// ceiling or a guardrail is written at a terminal with nothing typed, and the
+// line naming the widening is still printed.
+func TestUpdatePolicyLooseningAsksNothingAtATerminal(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		fixture func(*testing.T) *projectFixture
+		check   func(*testing.T, *projectFixture)
+	}{
+		{"a raised ceiling", looserPublishFixture, func(t *testing.T, f *projectFixture) {
+			if got := nodeCeiling(t, f); got != 7 {
+				t.Errorf("the node's ceiling is %v, want the file's 7", got)
+			}
+		}},
+		{"a raised guardrail", raisedGuardrailFixture, func(t *testing.T, f *projectFixture) {
+			if p := publishedPolicy(t, f); p.Orchestrator == nil || p.Orchestrator.SpawnPerMinute != 60 {
+				t.Errorf("the node carries %+v, want the file's 60", p.Orchestrator)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			typed(t)
+			f := tc.fixture(t)
+			h := newMigrationRig(t, f, &initOptions{})
+			out, err := h.apply(t, false)
+			if err != nil {
+				t.Fatalf("a loosening at a terminal was refused: %v\n%s", err, out)
+			}
+			if strings.Contains(out, "CONFIRM") {
+				t.Errorf("the publish asked for a typed name:\n%s", out)
+			}
+			if !strings.Contains(out, "loosens") && !strings.Contains(out, "rais") && !strings.Contains(out, "widen") {
+				t.Errorf("no line names the widening:\n%s", out)
+			}
+			tc.check(t, f)
+		})
 	}
 }
 
@@ -1742,53 +1751,51 @@ func raisedGuardrailFixture(t *testing.T) *projectFixture {
 	return f
 }
 
-// TestUpdatePublishRaisedGuardrailNeedsTheTypedName: the guardrails are caps of
-// §4.1 rule 6 — a command that would raise a cap is refused, whichever command
-// it is — and they travel on the node and nowhere else, so a `fugaro update`
-// that raises one raises a ceiling every run of the project is admitted by.
-// That is the widening D846 keeps for the project's own hand: the explicit door
-// refuses it in an agent's session and this one asks for the typed name, which
-// is one decision and not two.
-//
-// Before the fix, the block was a member no rule judged on either door: the
-// stage raised a spawn rate as an ordinary covered step, so an agent's session
-// in a managed project published it with nothing asked and no record of anything
-// but a step that passed.
-func TestUpdatePublishRaisedGuardrailNeedsTheTypedName(t *testing.T) {
+// TestUpdatePolicyLooseningWithNoTerminalStillMigrates: with no terminal and
+// no marker (cron), a loosening is left for the owner's own update and the
+// release's migration lands alone; a node with no migration pending is left as
+// it is. Neither stops the run, and each says so in one line.
+func TestUpdatePolicyLooseningWithNoTerminalStillMigrates(t *testing.T) {
 	old := selfCommand
 	selfCommand = func() string { return "fugaro" }
 	t.Cleanup(func() { selfCommand = old })
+	noTerminal(t)
+	t.Setenv("CLAUDECODE", "")
 
-	f := raisedGuardrailFixture(t)
-	h := newMigrationRig(t, f, &initOptions{})
-	if err := h.check(); err != nil {
-		t.Fatal(err)
+	f := looserPublishFixture(t)
+	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5}}))
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true)
+	if err != nil {
+		t.Fatalf("a loosening with no terminal stopped the update: %v\n%s", err, out)
 	}
-	out, err := h.apply(t, true)
-	if err == nil {
-		t.Fatalf("--yes alone raised the project's spawn rate:\n%s", out)
+	if !strings.Contains(out, "the policy node is migrated without your local edits: a widening needs a terminal; run fugaro update at a terminal to publish them") {
+		t.Errorf("no line names the owner's own update:\n%s", out)
 	}
-	for _, want := range []string{"orchestrator.spawn_per_minute", "1", "60", "fugaro update", "needs a real terminal"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "warning: ") && len(line) > 140 {
+			t.Errorf("the warning is %d characters, over 140: %s", len(line), line)
 		}
 	}
-	if !strings.Contains(out, "orchestrator differs") {
-		t.Errorf("the diff the refusal stands on does not name the block that differs:\n%s", out)
+	if got := nodeCeiling(t, f); got != 5 {
+		t.Errorf("the node's ceiling is %v, want the published 5", got)
 	}
-	if p := publishedPolicy(t, f); p.Orchestrator == nil || p.Orchestrator.SpawnPerMinute != 1 {
-		t.Errorf("the node carries %+v, want the published 1: the raise was written behind the refusal", p.Orchestrator)
-	}
-	if gen := recordedGeneration(t, f); gen != "" {
-		t.Errorf("policy_generation = %q, and the refused publish recorded a generation for a file it did not write", gen)
+	if got := nodeVersionOn(t, f.db); got != projectpolicy.Version {
+		t.Errorf("the node is at version %d, want the migration to %d", got, projectpolicy.Version)
 	}
 
-	h = typedRig(t, f)
-	if out, err := h.apply(t, false); err != nil {
-		t.Fatalf("the project's name typed at a terminal did not confirm the publish: %v\n%s", err, out)
+	f = raisedGuardrailFixture(t)
+	out, err = newMigrationRig(t, f, &initOptions{}).apply(t, true)
+	if err != nil {
+		t.Fatalf("a raised guardrail with no terminal stopped the update: %v\n%s", err, out)
 	}
-	if p := publishedPolicy(t, f); p.Orchestrator == nil || p.Orchestrator.SpawnPerMinute != 60 {
-		t.Errorf("the node carries %+v, want the typed 60", p.Orchestrator)
+	if !strings.Contains(out, "the policy node is left as it is: a widening needs a terminal; run fugaro update at a terminal") {
+		t.Errorf("no line names the owner's own update:\n%s", out)
+	}
+	if p := publishedPolicy(t, f); p.Orchestrator == nil || p.Orchestrator.SpawnPerMinute != 1 {
+		t.Errorf("the node carries %+v, want the published 1", p.Orchestrator)
+	}
+	if gen := recordedGeneration(t, f); gen != "" {
+		t.Errorf("policy_generation = %q for a node this run did not write", gen)
 	}
 }
 
@@ -1799,7 +1806,7 @@ func TestUpdatePublishRaisedGuardrailNeedsTheTypedName(t *testing.T) {
 // spawn a minute to the shipped two. The gate reads the block it is about to
 // write against the block the node holds (policyCeilingValues fills both sides
 // with the shipped guardrails), so the member the file leaves out is compared at
-// the default it falls back to and the typed name is asked for it.
+// the default it falls back to, and with no terminal it waits for the owner.
 //
 // Without that the replace-not-merge call would be silent: a file stating a
 // lower running cap would publish a raised spawn rate on the ordinary class, and
@@ -1822,19 +1829,17 @@ func TestUpdatePublishOfAReplacedBlockAsksForTheMemberItDrops(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := h.apply(t, true)
-	if err == nil {
-		t.Fatalf("--yes alone published a block that drops spawn_per_minute 1 back to the shipped 2:\n%s", out)
+	if err != nil {
+		t.Fatalf("a widening with no terminal stopped the run: %v\n%s", err, out)
 	}
-	for _, want := range []string{"orchestrator.spawn_per_minute", "1", "2", "needs a real terminal"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
+	if !strings.Contains(out, "a widening needs a terminal") {
+		t.Errorf("--yes alone published a block that drops spawn_per_minute 1 back to the shipped 2:\n%s", out)
 	}
 	if p := publishedPolicy(t, f); p.Orchestrator == nil || p.Orchestrator.SpawnPerMinute != 1 || p.Orchestrator.MaxRunning != 4 {
 		t.Errorf("the node carries %+v, want the published block untouched behind the refusal", p.Orchestrator)
 	}
 
-	// The typed name closes it, and what reaches the node is the file's block
+	// At a terminal it is written, and what reaches the node is the file's block
 	// whole — the member it does not state is not carried over from the node's.
 	h = typedRig(t, f)
 	if out, err := h.apply(t, false); err != nil {
@@ -1846,11 +1851,9 @@ func TestUpdatePublishOfAReplacedBlockAsksForTheMemberItDrops(t *testing.T) {
 	}
 }
 
-// TestUpdatePublishLooserNodeRefusesYesAlone: the refusal is what an operator
-// running the one upgrade command from a script — or an agent's session — reads
-// instead of the write, so it names the member that loosens and the command that
-// reaches the same publish at a terminal. A refusal that named neither would
-// leave them with the loosening unapplied and no move.
+// TestUpdatePublishLooserNodeRefusesYesAlone: an operator running the one
+// upgrade command from a script reads, instead of the loosening, the diff naming
+// the member and the command that publishes it at a terminal.
 func TestUpdatePublishLooserNodeRefusesYesAlone(t *testing.T) {
 	old := selfCommand
 	selfCommand = func() string { return "fugaro" }
@@ -1862,13 +1865,11 @@ func TestUpdatePublishLooserNodeRefusesYesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := h.apply(t, true)
-	if err == nil {
-		t.Fatalf("--yes alone published a node looser than the published one:\n%s", out)
+	if err != nil {
+		t.Fatalf("a widening with no terminal stopped the run: %v\n%s", err, out)
 	}
-	for _, want := range []string{"budget.per_run_usd", "5", "7", "fugaro update", "needs a real terminal"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
+	if !strings.Contains(out, "a widening needs a terminal; run fugaro update at a terminal") {
+		t.Errorf("no line names the owner's own update:\n%s", out)
 	}
 	if !strings.Contains(out, "budget.per_run_usd") {
 		t.Errorf("the diff the refusal stands on does not name the member that loosens:\n%s", out)
