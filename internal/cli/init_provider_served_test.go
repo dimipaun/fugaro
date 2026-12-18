@@ -64,8 +64,7 @@ const providerServedProviders = `providers:
 `
 
 // providerServedPolicy is the published node R12's third condition reads: a
-// project that publishes an allow-list (no longer a condition since the
-// owner's ruling of 2026-12-17; TestTheFactNeedsNoAllowList). The models are the ones the fixture's
+// project that publishes an allow-list. The models are the ones the fixture's
 // provider serves, and the mode is one the service serves an api-key
 // repository under — the switch's own fourth condition, which the door is
 // handed the same way the repository stage hands it (policyBudgetMode of the

@@ -161,13 +161,13 @@ const (
 	// personalSwitchOff is what a call under a slip is told when its member has
 	// the personal half off: the switch was on when the slip was granted and is
 	// not now, and the shared entries are not served in the token's place (R11).
-	personalSwitchOff = "this call's member has the personal workspace token switch off, and the call carries a slip naming a personal token: the credentials service serves one only while the member's published policy turns the switch on, and a run the member turned it off under is refused rather than moved to the shared entries (R9, R11)"
+	personalSwitchOff = "this call's member has the personal workspace token switch off, and the call carries a slip naming a personal token: the credentials service serves one only while the member's published policy turns the switch on, and a run the member turned it off under is refused rather than moved to the shared entries"
 	// personalSwitchUnreadable is the same refusal for the member's policy
 	// having failed to be read. It is a sentence of its own and not the
 	// switch-off one, because the two are different incidents for an operator
 	// and the same answer for the run: a policy that could not be read is never
 	// a switch that is off (C1).
-	personalSwitchUnreadable = "this call's member's published policy could not be read, so the personal token the call's slip names cannot be served: a policy that cannot be read is never a switch that is off (R9)"
+	personalSwitchUnreadable = "this call's member's published policy could not be read, so the personal token the call's slip names cannot be served: a policy that cannot be read is never a switch that is off"
 )
 
 // init assigns the constructor C2 declares. **It is this file's assignment that

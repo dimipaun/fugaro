@@ -1678,7 +1678,8 @@ func providerServedEntry(b *Bundle, slug, name string) (Entry, creds.Credential,
 //     and it is the document one of the two refusals this route has comes from.
 //   - the policy's rules over the provider and the model: the block must NAME
 //     the provider, the call must name a model (a project that publishes no
-//     allow-list applies no model rule: the owner's ruling of 2026-12-17), and the named provider's own models list must claim it. The
+//     allow-list applies no model rule: the owner's ruling of 2026-12-17),
+//     and the named provider's own models list must claim it. The
 //     last one is the tie the whole route exists for: one provider's key is
 //     never sent to another provider's model, and which models a provider claims
 //     is what its block says (config.PatternMatches, the primitive the gateway's
