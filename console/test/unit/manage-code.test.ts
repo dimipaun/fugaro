@@ -720,9 +720,19 @@ describe('the consequences the two Copy-commands state', () => {
   })
 
   it('draws the CLI’s own account of an enrolment', () => {
-    for (const phrase of [reposEnrolmentWrites, reposEnrolmentPublish, reposEnrolmentBuild]) {
-      expect(ENROL_GO, `the CLI no longer says: ${phrase}`).toContain(phrase)
+    // The plan the CLI prints has one line per step, with the entry, mapping and
+    // allow-list text computed per repository; the console's two clauses
+    // summarise those lines, so the pin is on the fixed parts of each line.
+    for (const part of [
+      '"project config: " + plan.entryWhy',
+      '"project config: " + plan.imageWhy',
+      '"allow-list: " + plan.allowWhy',
+      '"publish: the policy node " + projectpolicy.PathShared() + ", from this machine\'s config',
+      'plan.jobLine()',
+    ]) {
+      expect(ENROL_GO, `the CLI no longer says: ${part}`).toContain(part)
     }
+    expect(ENROL_GO, `the CLI no longer says: ${reposEnrolmentBuild}`).toContain(reposEnrolmentBuild)
     const consequence = reposEnrolmentConsequence('github/acme/app')
     expect(consequence).toContain('github/acme/app')
     for (const phrase of [reposEnrolmentWrites, reposEnrolmentPublish, reposEnrolmentBuild]) {
@@ -736,7 +746,6 @@ describe('the consequences the two Copy-commands state', () => {
     // the day the CLI rewords the sentence, and neither can move alone.
     expect(REPOS_RM_GO).toContain('var reposRemovalLeaves = []string{')
     expect(REPOS_RM_GO).toContain('func reposRemovalOffboarding(')
-    expect(ENROL_GO).toContain('func reposEnrolmentWhat(')
     expect(ENROL_GO).toContain('func reposEnrolmentPlan(')
     expect(REMOVAL_WARNING_GO).toContain('func removalWarning(')
   })
