@@ -45,9 +45,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (`internal/creds`).
 
 #### B4: a 401 on a value cached before `creds set` does not re-mark
-- Acceptance: `confirmBitbucket401` does not mark a name broken when its token status was verified within one `BundleCacheTTL`, because the value it holds may predate `creds set` (F36). It logs that it skipped, and a later 401 marks as today.
-- Files: `internal/credsvc/bitbucketproxy.go`, `internal/credsvc/bitbucketproxy_test.go`.
-- Tests: `TestBitbucket401WithinTheCacheWindowOfAVerifyDoesNotMark`, `TestBitbucket401AfterTheCacheWindowMarks` (new).
+- Acceptance: a confirmed 401 does not mark a name broken when its token status was verified within one `BundleCacheTTL`, because the value it holds may predate `creds set` (F36). The skip is decided inside `tokenStatuses.Write`'s `UpdateTokenStatus` closure, on the `prev` it reads, never on the request's earlier snapshot. The window is the service's clock minus `VerifiedAt` (the operator's clock), and a `VerifiedAt` in the future counts as just now. It logs that it skipped, and a later 401 marks as today.
+- Files: `internal/credsvc/tokens_wire.go`, `internal/credsvc/bitbucketproxy.go`, `internal/credsvc/bitbucketproxy_test.go`.
+- Tests: `TestBitbucket401WithinTheCacheWindowOfAVerifyDoesNotMark`, `TestBitbucket401AfterTheCacheWindowMarks`, `TestBitbucket401RacingACredsSetDoesNotMark` (new: the verify lands between the snapshot and the write).
 - Command: `go test ./internal/credsvc/ -run 'TestBitbucket401' -count=1`
 - Red step: the first test fails today: the name is marked.
 - Depends on: none (it reads `VerifiedAt`, which `creds set` already writes).
@@ -120,8 +120,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### G3: the service's reason reaches the job log and the run record
 - Acceptance: on `request_refused`, `gateway.Halt` gains `ServiceReason` (new), the service's `WireError.Message`, bounded and made safe with `safetext`. The runner copies it to `runstore.Halt` (`service_reason`, new and optional in `schemas/result.schema.json`) and prints it on the job log's halt line. `Detail`, the halt message and the agent's 403 body are unchanged (D143).
-- Files: `internal/gateway/gateway.go`, `internal/gateway/service.go`, `internal/runner/gateway.go`, `internal/runstore/runstore.go`, `schemas/result.schema.json`. No reader decodes the run record strictly (the strict decoders in `internal/runstore` are `prindex.go`, `pause.go` and `resumeindex.go`).
-- Tests: `TestRequestRefusedRecordsTheServiceReason` (new, gateway), `TestRunRecordCarriesTheServiceReason` (new, runner), `TestServiceRequestRefusedDetailNamesTheWayOut` (unchanged, still passes), `go test ./schemas/`.
+- Files: `internal/gateway/gateway.go`, `internal/gateway/service.go`, `internal/gateway/service_test.go`, `internal/runner/gateway.go`, `internal/runner/gateway_test.go`, `internal/runstore/runstore.go`, `schemas/result.schema.json`. No reader decodes the run record strictly (the strict decoders in `internal/runstore` are `prindex.go`, `pause.go` and `resumeindex.go`).
+- Tests: `TestRequestRefusedRecordsTheServiceReason` (new, in `internal/gateway/service_test.go`), `TestRunRecordCarriesTheServiceReason` (new, in `internal/runner/gateway_test.go`), `TestServiceRequestRefusedDetailNamesTheWayOut` (unchanged, still passes), `go test ./schemas/`.
 - Command: `go test ./internal/gateway/ -run 'TestRequestRefused|TestServiceRequestRefused' -count=1 && go test ./internal/runner/ -run TestRunRecordCarriesTheServiceReason -count=1 && go test ./schemas/ -count=1`
 - Red step: `TestRequestRefusedRecordsTheServiceReason` fails today: the halt has no reason.
 - Depends on: G1 (one file, `internal/gateway/service.go`).
@@ -131,10 +131,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice C: `check980-followups` (#5859)
 
 #### C1: a taken record is its own refusal code
-- Acceptance: `identitywire` gains a `record_taken` refusal. The service answers it for the three record conflicts (`identity_ticket.go`, `batchclaim_register.go`, `identity_claim.go`), and their sentences lose the R-tags. The rest of `identity_ticket.go`'s tagged sentences lose theirs too. Every reader that keyed on `identity_refused` for these conflicts reads the new code: `launchTicketRefusal` (no text match any more), `launch_batch.go`, `pair_identity.go`, and the runner's `claimRefusalCode`, `claimLostToPreExec` and `claimRefusalDetail`, whose claim halt text and pre-exec diagnosis are kept. `docs/launcher-does-not-mint/contract.md` names the code. A CLI or a runner of the release behind still refuses or halts through its unknown-code arm. That skew loses only the pre-exec diagnosis of a job in flight across the update, and the contract says so.
-- Files: `internal/identitywire/wire.go`, `internal/identitywire/wire_test.go`, `internal/credsvc/identity_ticket.go`, `internal/credsvc/batchclaim_register.go`, `internal/credsvc/identity_claim.go`, `internal/credsvc/identity_record_taken_test.go` (new), `internal/cli/launch_identity.go`, `internal/cli/launch_batch.go`, `internal/cli/pair_identity.go`, `internal/runner/identity_claim.go`, `internal/runner/identity_claim_test.go`, `docs/launcher-does-not-mint/contract.md`. That is twelve files, kept whole: a code that one side writes and another does not read yet halts runs. A contract task would be one constant, nearly the task itself.
+- Acceptance: `identitywire` gains a `record_taken` refusal. The service answers it for the three record conflicts (`identity_ticket.go`, `batchclaim_register.go`, `identity_claim.go`), and their sentences lose the R-tags. The rest of `identity_ticket.go`'s tagged sentences lose theirs too. Every reader that keyed on `identity_refused` for these conflicts reads the new code: `launchTicketRefusal` (no text match any more), `launch_batch.go`, `pair_identity.go`, and the runner's `claimRefusalCode`, `claimLostToPreExec` and `claimRefusalDetail`, whose claim halt text and pre-exec diagnosis are kept. `docs/launcher-does-not-mint/contract.md` and `docs/batch-run-identity/contract-batch-claim.md` name the code. Check 831's script accepts `record_taken` where its claim meets a taken record, and keeps `identity_refused` for every other claim refusal. A CLI or a runner of the release behind still refuses or halts through its unknown-code arm. That skew loses only the pre-exec diagnosis of a job in flight across the update, and the contract says so.
+- Files: `internal/identitywire/wire.go`, `internal/identitywire/wire_test.go`, `internal/credsvc/identity_ticket.go`, `internal/credsvc/batchclaim_register.go`, `internal/credsvc/identity_claim.go`, `internal/credsvc/identity_record_taken_test.go` (new), `internal/cli/launch_identity.go`, `internal/cli/launch_batch.go`, `internal/cli/pair_identity.go`, `internal/runner/identity_claim.go`, `internal/runner/identity_claim_test.go`, `docs/launcher-does-not-mint/contract.md`, `docs/batch-run-identity/contract-batch-claim.md`, `scripts/live-checks/check-831.sh`, `scripts/live-checks/check-831_test.sh`. That is fifteen files, kept whole: a code that one side writes and another does not read yet halts runs. A contract task would be one constant, nearly the task itself.
 - Tests: `TestRecordTakenRefusalCode` (new), `TestLaunchTicketRecordTakenSaysLaunchANewRun` (new), `TestLaunchTicketUnknownRefusalCodeStillRefuses` (new), `TestClaimRecordTakenKeepsThePreExecDiagnosis` (new, runner).
-- Command: `go test ./internal/identitywire/ -count=1 && go test ./internal/credsvc/ -run 'TestRecordTaken|TestIdentity' -count=1 && go test ./internal/cli/ -run 'TestLaunchTicket|TestLaunchBatch|TestPair' -count=1 && go test ./internal/runner/ -run 'TestClaim' -count=1 && go test ./internal/cli/ -run Docs -count=1`
+- Command: `go test ./internal/identitywire/ -count=1 && go test ./internal/credsvc/ -run 'TestRecordTaken|TestIdentity' -count=1 && go test ./internal/cli/ -run 'TestLaunchTicket|TestLaunchBatch|TestPair' -count=1 && go test ./internal/runner/ -run 'TestClaim' -count=1 && go test ./internal/cli/ -run Docs -count=1 && go test ./scripts/ -count=1`
 - Red step: `TestRecordTakenRefusalCode` fails today: the conflict answers `identity_refused`.
 - Depends on: none.
 - Commit: `identity: a taken run record is its own refusal code, not a text match (#5859)`
@@ -221,24 +221,24 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### C10: with no terminal, `update` applies what the terminal applies
-- Acceptance: with no terminal, `update` applies a step exactly where a terminal applies it with nothing typed, on any project (D4424 as amended). On a managed project, `gateStep` and its siblings (`update_managed.go`, `init_retire.go`) apply a plan the gate admits, as at the terminal. Elsewhere, `askOrdinary`'s banner-then-apply (`confirmNow`, `askBanner` in `init.go`) goes ahead with no terminal and prints the same lines. `initflow.GateStandsIn` is not changed. A step the gate or `tf.Guard` refuses still stops, naming its cause. `--ask`, the agent-marker refusal and `fugaro managed apply`'s no-terminal refusal are unchanged. `TestUpdateLeavesARunInFlightRunning` still passes. The new test file carries its `//fugaro:labels`.
-- Files: `internal/cli/init_review.go`, `internal/cli/init.go`, `internal/cli/update_managed.go`, `internal/cli/init_retire.go`, `internal/cli/update_no_terminal_plan_test.go` (new).
-- Tests: `TestUpdateWithNoTerminalAppliesAnUncoveredPlan` (new, unmanaged), `TestManagedUpdateWithNoTerminalAppliesWhatTheGateAdmits` (new), `TestUpdateWithNoTerminalStillStopsWhereTheGateRefuses` (new), `TestManagedApplyWithNoTerminalStillRefuses` (new), `TestUpdateLeavesARunInFlightRunning`.
+- Acceptance: with no terminal, `update` applies a step exactly where a terminal applies it with nothing typed, on any project (D4424 as amended). A step the run's cover reaches already applies with no terminal (`runCovers`, F30), and this task covers the rest. On a managed project, `gateStep` and its siblings (`update_managed.go`, `init_retire.go`) apply a plan the gate admits that the cover does not reach, as at the terminal. This happens at the call sites, beside `NobodyIsAtTheSession`, whose doc sentence ("a session nobody is at refuses it") changes with it. Elsewhere, `askOrdinary`'s banner-then-apply (`confirmNow`, `askBanner` in `init.go`) goes ahead with no terminal and prints the same lines. `initflow.GateStandsIn` is not changed. A step the gate, `tf.Guard` or `RefuseProjectJobDeletes` refuses still stops, naming its cause, and a test pins each on the no-terminal path. The agent-marker refusal stays the first line of every function it touches. `--ask`, `--json`, `--non-interactive` and `fugaro managed apply`'s no-terminal refusal are unchanged. Only `update` changes: `setup`/`init` and `image refresh`, which share `confirmNow` and `askBanner`, keep today's no-terminal refusal, and a test pins one of them. `TestUpdateLeavesARunInFlightRunning` still passes. The new test file carries its `//fugaro:labels`.
+- Files: `internal/cli/init_review.go`, `internal/cli/init.go`, `internal/cli/update_managed.go`, `internal/cli/init_retire.go`, `internal/initflow/stage.go` (doc sentence only), `internal/cli/update_no_terminal_plan_test.go` (new), and the tests and goldens that pin today's no-terminal refusal and its note (round 2): `init_review_test.go`, `managed_owner_terminal_test.go`, `testdata/init_review.golden`, `testdata/laconic_allowlist.txt`, `update_refusal_test.go`, `update_managed_test.go`, `noprompt_harness_test.go`, `init_converge_test.go`, `init_firebase_test.go`, `init_policy_migrate_test.go`, `init_policy_publish_test.go`. That is sixteen files, kept whole: the pins flip with the behaviour, or the level is red.
+- Tests: `TestUpdateWithNoTerminalAppliesAnUncoveredPlan` (new, unmanaged), `TestManagedUpdateWithNoTerminalAppliesWhatTheGateAdmits` (new), `TestUpdateWithNoTerminalStillStopsWhereTheGateRefuses` (new), `TestUpdateWithNoTerminalStillStopsWhereTheGuardRefuses` (new), `TestManagedApplyWithNoTerminalStillRefuses` (new), `TestSetupWithNoTerminalStillRefusesAnUncoveredPlan` (new), `TestUpdateLeavesARunInFlightRunning`, and the flipped pins.
 - Command: `go test ./internal/cli/ -run 'TestUpdateWithNoTerminal|TestManagedUpdateWithNoTerminal|TestManagedApplyWithNoTerminal|TestUpdateLeavesARunInFlightRunning' -count=1 && go test ./internal/initflow/ -count=1`
 - Red step: `TestUpdateWithNoTerminalAppliesAnUncoveredPlan` fails today with exit 1.
-- Depends on: M2 (one file, `internal/cli/init.go`).
+- Depends on: M2 (`internal/cli/init.go`, `init_policy_migrate_test.go`, `init_policy_publish_test.go`), C6 (one file, `init_firebase_test.go`).
 - Commit: `update: no terminal applies what the terminal applies with nothing typed (#5859)`
 - Reviewer tier: opus with an independent review (the managed gate).
 
 ### Slice W: `fresh-workdir-block` (#5853)
 
 #### W1: a fresh workdir carries the live service's image
-- Acceptance: with no tfvars block and a recorded service, `update` reads the live image (`servingCredentialsRelease`). If it is this release's, there is no gate. Otherwise it writes the block at that image, prints "not moved", and goes on with runs in flight. In an agent session and a development build, the skips in `ensureCredentialsService`, `newCredentialsStage.skip` and `credentialsMoveHeld` write the same block. `ensureIntakeBlock` with no images stage does too, at the intake's own live image. None of them resolves a release or runs cosign. In an agent session or a development build, the write goes ahead only when the installation plan then changes nothing on the credentials service or the intake. Otherwise it stops in one line naming the change and `fugaro update` at the owner's terminal (D4423 as amended). A failed live read stops as today, naming the read. A test pins the zero-instant count for a dated launch record (F34). `gcpfake.Run` answers a service's image.
-- Files: `internal/cli/init_stages.go`, `internal/cli/init_credentials_claim_test.go`, `internal/gcpfake/run.go`, `internal/cli/creds.go` (only if `servingCredentialsRelease` needs a narrower read).
-- Tests: `TestUpdateOnAFreshWorkdirCarriesTheLiveImageWhileRunsAreInFlight`, which replaces `TestUpdateOnAFreshWorkdirWithNoClaimRecordStopsOverRunsInFlight`. Also `TestUpdateOnAFreshWorkdirStopsWhenTheLiveImageIsUnreadable`, `TestAgentSessionOnAFreshWorkdirCarriesTheLiveImage`, `TestAgentSessionOnAFreshWorkdirStopsWhenTheBlockWouldChangeTheService`, `TestFreshWorkdirIntakeCarriesItsOwnLiveImage`, `TestRunsBeforeTheClaimDeployCountsADatedLaunchWithNoRecord` (all new), and `TestUpdateLeavesARunInFlightRunning`.
+- Acceptance: with no tfvars block and a recorded service, `update` reads the live image (`servingCredentialsRelease`). If it is this release's, there is no gate. Otherwise it writes the block at that image, prints "not moved", and goes on with runs in flight. In an agent session and a development build, the skips in `ensureCredentialsService`, `newCredentialsStage.skip` and `credentialsMoveHeld` write the same block. `ensureIntakeBlock` with no images stage does too, at the intake's own live image. None of them resolves a release or runs cosign. During a traffic split (serving revisions with different images), it stops as today, naming the split, rather than carry the oldest image (F32). In an agent session or a development build, the write goes ahead only when the installation plan then changes nothing on the credentials service or the intake. That is judged where the plan is judged, in `r.guard` (`internal/cli/init.go`). Otherwise it stops in one line naming the change and `fugaro update` at the owner's terminal (D4423 as amended). A failed live read stops as today, naming the read. A test pins the zero-instant count for a dated launch record (F34). `gcpfake.Run` answers a service's image.
+- Files: `internal/cli/init_stages.go`, `internal/cli/init.go`, `internal/cli/creds.go` (a serving-image read that takes the service's name, for the intake), `internal/cli/init_credentials_claim_test.go`, `internal/gcpfake/run.go`.
+- Tests: `TestUpdateOnAFreshWorkdirCarriesTheLiveImageWhileRunsAreInFlight`, which replaces `TestUpdateOnAFreshWorkdirWithNoClaimRecordStopsOverRunsInFlight`. Also `TestUpdateOnAFreshWorkdirStopsWhenTheLiveImageIsUnreadable`, `TestAgentSessionOnAFreshWorkdirCarriesTheLiveImage`, `TestAgentSessionOnAFreshWorkdirStopsWhenTheBlockWouldChangeTheService`, `TestFreshWorkdirIntakeCarriesItsOwnLiveImage`, `TestFreshWorkdirStopsOnATrafficSplit`, `TestRunsBeforeTheClaimDeployCountsADatedLaunchWithNoRecord` (all new), and `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateOnAFreshWorkdir|TestAgentSessionOnAFreshWorkdir|TestRunsBeforeTheClaimDeploy|TestCredentials|TestUpdateLeavesARunInFlightRunning' -count=1 && go test ./internal/gcpfake/ -count=1`
 - Red step: the replacing test fails today: the update stops.
-- Depends on: C6 (one file, `internal/cli/init_stages.go`).
+- Depends on: C6 (one file, `internal/cli/init_stages.go`), C10 (one file, `internal/cli/init.go`).
 - Commit: `update: a fresh workdir carries the live credentials image, runs in flight or not (#5853)`
 - Reviewer tier: opus with an independent review (the credentials service's deploy, tfvars).
 
@@ -248,11 +248,12 @@ Edges kept (each has its reason in the graph):
 - B3 needs B1 and B2: the documents state shipped behaviour.
 - G3 needs G1: one file, `internal/gateway/service.go`.
 - B3 also needs B4: the document states shipped behaviour.
-- C10 needs M2: one file, `internal/cli/init.go`.
+- C10 needs M2 (`init.go` and two test files) and C6 (one file, `init_firebase_test.go`).
+- W1 needs C10: one file, `internal/cli/init.go` (the plan check lives in `r.guard`).
 - C4 needs C1 (one file, `internal/credsvc/identity_ticket.go`) and B3 (one file, `docs/credentials-service/runbook.md`).
 - W1 needs C6: one file, `internal/cli/init_stages.go`.
 
-Levels: **1** B1, B2, B4, M1, M2, G1, G2, C1, C2, C3, C5, C6, C7, C8, C9. **2** B3, G3, W1, C10. **3** C4. That is 20 tasks in three levels. `fugaro plan graph` reads them with no refusal, and its critical path is B1, B3, C4 (three tasks, with B1 the bottleneck; 4 units of the graph's sizes). C6 then W1 is shorter in tasks but longer in units (4.5).
+Levels: **1** B1, B2, B4, M1, M2, G1, G2, C1, C2, C3, C5, C6, C7, C8, C9. **2** B3, G3, C10. **3** C4, W1. That is 20 tasks in three levels. `fugaro plan graph` reads them with no refusal. Its critical path is B1, B3, C4 (three tasks, with B1 the bottleneck). M2 or C6, then C10, then W1, is as long in tasks and the longest in units (7 of the graph's sizes): it is the real path, and C10 is its widest task.
 
 Edges broken: none. Every kept edge is a shared file or a document of shipped behaviour, not an interface, so a contract would not let the two sides run side by side. C1's wire code was considered for a contract. It is one constant, and a contract would be nearly the task it unblocks. Contract changes anticipated: none.
 
@@ -268,8 +269,14 @@ If all 20 are launched, that is 20 runs. Level 1 alone is 15, within the cap of 
 | `docs/credentials-service/runbook.md` | B3, then C4 |
 | `docs/git-providers.md`, `SECURITY.md`, `website/content/security.md`, `docs_bitbucket_runbook_test.go`, `docs_project_wide_git_test.go`, `docs_security_test.go` | B3 |
 | `internal/managed/apply.go`, `apply_test.go`, `internal/cli/managed_apply.go`, `report_writers_test.go` | M1 |
-| `internal/cli/init.go` | M2, then C10 |
-| `internal/cli/update_quiet_step_test.go`, `init_policy_publish_test.go`, `init_policy_migrate_test.go`, `init_report_test.go`, `config_ownership_e2e_test.go` | M2 |
+| `internal/cli/init.go` | M2, then C10, then W1 |
+| `internal/cli/init_policy_migrate_test.go`, `init_policy_publish_test.go` | M2, then C10 |
+| `internal/cli/init_firebase_test.go` | C6, then C10 |
+| `internal/credsvc/tokens_wire.go` | B4 |
+| `internal/gateway/service_test.go`, `internal/runner/gateway_test.go` | G3 |
+| `docs/batch-run-identity/contract-batch-claim.md`, `scripts/live-checks/check-831.sh`, `check-831_test.sh` | C1 |
+| `internal/initflow/stage.go`, `init_review_test.go`, `managed_owner_terminal_test.go`, `testdata/init_review.golden`, `testdata/laconic_allowlist.txt`, `update_refusal_test.go`, `update_managed_test.go`, `noprompt_harness_test.go`, `init_converge_test.go` | C10 |
+| `internal/cli/update_quiet_step_test.go`, `init_report_test.go`, `config_ownership_e2e_test.go` | M2 |
 | `internal/gateway/service.go` | G1, then G3 |
 | `internal/credsvc/wire.go`, `forward.go`, `internal/runner/routing.go`, `internal/cli/init_provider_served_test.go` | G1 |
 | `internal/credsvc/forward_provider_test.go`, `forward_project_provider_test.go`, `request_test.go` | G2 |
@@ -281,7 +288,7 @@ If all 20 are launched, that is 20 runs. Level 1 alone is 15, within the cap of 
 | `internal/credsvc/audit.go`, `audit_test.go` | C4 |
 | `internal/cli/project_enroll_converge.go`, `project_enroll_converge_test.go` | C5 |
 | `internal/cli/init_stages.go` | C6, then W1 |
-| `internal/cli/init_firebase.go`, `init_firebase_test.go` | C6 |
+| `internal/cli/init_firebase.go` | C6 |
 | `internal/cli/default_entry_no_base_test.go`, `init_policy_migrate.go`, `doctor.go` | C7 |
 | `internal/infra/installation.go`, `installation_test.go`, `internal/infra/tf/brief.go`, `brief_test.go` | C8 |
 | `internal/cli/image_refresh_shared.go`, `image_build_catalog.go`, `image_record.go`, `image_digest_once_test.go` | C9 |

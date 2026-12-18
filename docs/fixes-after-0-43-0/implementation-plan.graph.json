@@ -30,6 +30,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/credsvc/tokens_wire.go",
      "internal/credsvc/bitbucketproxy.go",
      "internal/credsvc/bitbucketproxy_test.go"
     ]
@@ -155,7 +156,9 @@
     "paths": [
      "internal/gateway/gateway.go",
      "internal/gateway/service.go",
+     "internal/gateway/service_test.go",
      "internal/runner/gateway.go",
+     "internal/runner/gateway_test.go",
      "internal/runstore/runstore.go",
      "schemas/result.schema.json"
     ]
@@ -166,8 +169,8 @@
    "title": "a taken record is its own refusal code",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 2.5,
+   "tier": "large",
+   "size": 3,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -182,7 +185,10 @@
      "internal/cli/pair_identity.go",
      "internal/runner/identity_claim.go",
      "internal/runner/identity_claim_test.go",
-     "docs/launcher-does-not-mint/contract.md"
+     "docs/launcher-does-not-mint/contract.md",
+     "docs/batch-run-identity/contract-batch-claim.md",
+     "scripts/live-checks/check-831.sh",
+     "scripts/live-checks/check-831_test.sh"
     ]
    }
   },
@@ -322,8 +328,8 @@
    "title": "with no terminal, `update` applies what the terminal applies",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 2,
+   "tier": "large",
+   "size": 3,
    "footprint": {
     "prediction": true,
     "paths": [
@@ -331,7 +337,19 @@
      "internal/cli/init.go",
      "internal/cli/update_managed.go",
      "internal/cli/init_retire.go",
-     "internal/cli/update_no_terminal_plan_test.go"
+     "internal/initflow/stage.go",
+     "internal/cli/update_no_terminal_plan_test.go",
+     "internal/cli/init_review_test.go",
+     "internal/cli/managed_owner_terminal_test.go",
+     "internal/cli/testdata/init_review.golden",
+     "internal/cli/testdata/laconic_allowlist.txt",
+     "internal/cli/update_refusal_test.go",
+     "internal/cli/update_managed_test.go",
+     "internal/cli/noprompt_harness_test.go",
+     "internal/cli/init_converge_test.go",
+     "internal/cli/init_firebase_test.go",
+     "internal/cli/init_policy_migrate_test.go",
+     "internal/cli/init_policy_publish_test.go"
     ]
    }
   },
@@ -346,9 +364,10 @@
     "prediction": true,
     "paths": [
      "internal/cli/init_stages.go",
+     "internal/cli/init.go",
+     "internal/cli/creds.go",
      "internal/cli/init_credentials_claim_test.go",
-     "internal/gcpfake/run.go",
-     "internal/cli/creds.go"
+     "internal/gcpfake/run.go"
     ]
    }
   }
@@ -392,6 +411,16 @@
   {
    "task": "C10",
    "needs": "M2",
+   "reason": "files: init.go and two test files"
+  },
+  {
+   "task": "C10",
+   "needs": "C6",
+   "reason": "one file: init_firebase_test.go"
+  },
+  {
+   "task": "W1",
+   "needs": "C10",
    "reason": "one file: internal/cli/init.go"
   }
  ],
