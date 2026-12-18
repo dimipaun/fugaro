@@ -330,6 +330,14 @@ func TestDuplicateExecutionLosesLock(t *testing.T) {
 	if ok, _ := b.Exists(context.Background(), key); !ok {
 		t.Fatal("the duplicate released the first execution's lock")
 	}
+	// Its budget session ends with Run: a heartbeat still beating would keep
+	// writing the owner's registry entry, and in a test reach whatever server
+	// next takes the closed database's port.
+	before := len(h.budget.DB.Requests())
+	time.Sleep(5 * bkHeartbeatEvery)
+	if after := len(h.budget.DB.Requests()); after != before {
+		t.Fatalf("the duplicate's budget session made %d database requests after Run returned", after-before)
+	}
 }
 
 // TestOwnLockIsAdopted covers a retried create (or a restarted

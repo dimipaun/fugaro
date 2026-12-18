@@ -610,6 +610,24 @@ var outcomeStatuses = func() map[string]bool {
 	return set
 }()
 
+// Abandon stops the loops and writes nothing: for an execution that turned out
+// not to own its run, whose registry entry and ledger are the owner's. Finish
+// after Abandon does nothing.
+func (s *Session) Abandon() {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return
+	}
+	s.stopped = true
+	cancel := s.cancel
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.wg.Wait()
+}
+
 // Finish ends the session: it stops the loops, tries again to release what
 // an earlier release left, reports the last usage, writes the run's outcome
 // once and deletes its registry entry. Every step is best effort within ctx:

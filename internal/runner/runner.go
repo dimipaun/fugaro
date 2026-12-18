@@ -1226,6 +1226,14 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 			// Another execution owns this run, or may: its result.json and
 			// lock are not ours to touch.
 			d.Log.Error("not the run's owner; exiting without writing", "execution", d.Execution, "err", r.redact(err.Error()))
+			// The lock is lost after the session started; its heartbeat and kill
+			// poll would otherwise outlive Run, writing on the owner's entry.
+			r.mu.Lock()
+			sess := r.sess
+			r.mu.Unlock()
+			if sess != nil {
+				sess.Abandon()
+			}
 			rec = nil
 			err = r.redactErr(err)
 			return
