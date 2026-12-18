@@ -626,6 +626,7 @@ func (s *Session) Abandon() {
 		cancel()
 	}
 	s.wg.Wait()
+	s.grace.Stop()
 }
 
 // Finish ends the session: it stops the loops, tries again to release what

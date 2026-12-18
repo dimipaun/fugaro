@@ -16,6 +16,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/cache"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -333,6 +334,17 @@ func TestDuplicateExecutionLosesLock(t *testing.T) {
 	// Its budget session ends with Run: a heartbeat still beating would keep
 	// writing the owner's registry entry, and in a test reach whatever server
 	// next takes the closed database's port.
+	// The entry and the outcome are the owner's: the duplicate writes neither.
+	if h.budget.DB.Value(budget.PathAgent(repoSlug, runID)) == nil {
+		t.Fatal("the duplicate deleted the run's registry entry")
+	}
+	for _, q := range h.budget.DB.Requests() {
+		if bytes.Contains(q.Body, []byte("outcomes/")) {
+			t.Fatalf("the duplicate wrote the run's outcome: %s", q.Body)
+		}
+	}
+	// One beat to settle: a PATCH sent just before the cancel may land late.
+	time.Sleep(bkHeartbeatEvery)
 	before := len(h.budget.DB.Requests())
 	time.Sleep(5 * bkHeartbeatEvery)
 	if after := len(h.budget.DB.Requests()); after != before {
