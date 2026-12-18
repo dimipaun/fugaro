@@ -567,6 +567,16 @@ func TokenVerified(prev TokenStatus, at time.Time, identity string) TokenStatus 
 	return prev
 }
 
+// TokenReplaced is TokenVerified for a value the operator just replaced and
+// proved: it also clears a broken mark, which only that proof may do. A
+// throttle or backoff hold is left alone, as TokenVerified leaves it.
+func TokenReplaced(prev TokenStatus, at time.Time, identity string) TokenStatus {
+	if prev.State == StateBroken {
+		prev.Mark = Cleared()
+	}
+	return TokenVerified(prev, at, identity)
+}
+
 // RecordRequest counts one served request against the token's current window,
 // opening a new one when the last has ended.
 //
