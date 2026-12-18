@@ -2306,3 +2306,37 @@ func TestCredsSetGenerateRefusesANameOutsideTheReviewSigningFamily(t *testing.T)
 		t.Fatalf("the NAME was echoed back: %q", leak)
 	}
 }
+
+func TestCredsSetClearsTheBrokenMarkOnAPassingCheck(t *testing.T) {
+	entry := config.BitbucketTokenKey("ci")
+	f := newBitbucketFixture(t, "", repoTokenAnswers())
+	f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "existing")+"\n"))
+	f.db.Set(creds.PathTokenStatus(entry), map[string]any{"state": string(creds.StateBroken), "since": time.Now().UTC().Format(time.RFC3339)})
+
+	out, errOut, err := executeStdin(t, bitbucketTokenValue+"\n", setArgs(config.BitbucketTokenPrefix+"ci", repoTokenFlags("ci")...)...)
+	if err != nil {
+		t.Fatalf("creds set = %v (stderr %q)", err, errOut)
+	}
+	if s := f.status(t, entry); s["state"] == string(creds.StateBroken) || s["identity"] != "{aaaa-2222}" {
+		t.Fatalf("the node reads %v after a passing check; want the mark cleared and the identity written", s)
+	}
+	if !strings.Contains(out, "back in service") {
+		t.Errorf("the output does not say the name is back in service: %q", out)
+	}
+}
+
+func TestCredsSetFailingCheckKeepsTheBrokenMark(t *testing.T) {
+	entry := config.BitbucketTokenKey("ci")
+	answers := repoTokenAnswers()
+	answers["GET /2.0/repositories/acme/fugaro"] = bitbucketReply{status: 404, body: `{"error":{"message":"Not found"}}`}
+	f := newBitbucketFixture(t, "", answers)
+	f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "existing")+"\n"))
+	f.db.Set(creds.PathTokenStatus(entry), map[string]any{"state": string(creds.StateBroken), "since": time.Now().UTC().Format(time.RFC3339)})
+
+	if _, _, err := executeStdin(t, bitbucketTokenValue+"\n", setArgs(config.BitbucketTokenPrefix+"ci", repoTokenFlags("ci")...)...); err == nil {
+		t.Fatal("creds set with a failing check succeeded")
+	}
+	if s := f.status(t, entry); s["state"] != string(creds.StateBroken) {
+		t.Fatalf("the node reads %v after a failing check; want broken kept", s)
+	}
+}
