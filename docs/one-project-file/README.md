@@ -10,7 +10,7 @@ and Fugaro's own `*.bak-*` backups are pruned to the newest 10 per file.
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec, as received; no typo was fixed |
-| [reconciliation.md](reconciliation.md) | The capability map (`backup-prune`, `one-file`), findings F1–F19, decisions D4440–D4444 with the owner's answers (all as recommended), resolutions R1–R14; nothing UNVERIFIED. **Where it disagrees with the spec, it wins** |
+| [reconciliation.md](reconciliation.md) | The capability map (`backup-prune`, `one-file`), findings F1–F25, decisions D4440–D4444 with the owner's answers (all as recommended), resolutions R1–R19, one open item; nothing UNVERIFIED. **Where it disagrees with the spec, it wins** |
 | [implementation-plan.md](implementation-plan.md) | Tasks P1, K1, O1, S1, S2, O2–O5 and F1 over six levels (critical path K1, S1, S2, O2, O3, F1); no contract task (a drafted one read as no gain) |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph as `fugaro plan graph` reads it |
 

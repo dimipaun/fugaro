@@ -67,7 +67,8 @@
      "internal/cli/init.go",
      "internal/cli/init_orchestrator_stage.go",
      "internal/cli/user.go",
-     "internal/cli/restore.go"
+     "internal/cli/restore.go",
+     "internal/cli/agentview_sources_test.go"
     ]
    }
   },

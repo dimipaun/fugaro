@@ -1,6 +1,6 @@
 # One project file: reconciliation
 
-Checked against `origin/main` at `449273308d` on 2026-12-18; amended after review rounds 1 and 2 the same day. **Where this document disagrees with
+Checked against `origin/main` at `449273308d` on 2026-12-18; amended after review rounds 1 to 3 the same day. **Where this document disagrees with
 [spec.md](spec.md), this document wins.** Nothing here is implemented, and no task is approved.
 
 ## 1. Capability map (approved by the owner, 2026-12-18)
@@ -136,7 +136,7 @@ The two build side by side.
 | D4441 | one-file | `intake`: shared or local | **Shared**, as recommended. An operator who edits it redirects teammates' tokens until their next update rewrites it from the installation output (R5); operators are trusted equally (D4102) |
 | D4442 | one-file | Where `setup_pending`, `rigor_pending` and `node_removals` go | **`<project>.local.yaml`**, as recommended; amends the spec's `pending.json`. One new file, one migration; `internal/apply`'s document is unchanged |
 | D4443 | one-file | An older CLI's publish deletes the newly shared keys (F3) | **Guard in the merge**, as recommended. A newer CLI's merge reads one of the six keys missing from a document whose `fugaro-version` is older than the move's release, or unknown, as not deleted, and keeps ours. A deletion a newer CLI publishes carries its own version, so it stands. *Mechanics amended after review round 1 (F17, R12); the intent is unchanged. A missing or unknown version keeps the key and prints its cause; it never refuses (CLAUDE.md, "Unknown is not older")* |
-| D4444 | one-file | Tighten `validIntakeURL` now that `intake` is published (F18) | **Require a `.run.app` host besides the prefix**, as recommended (asked after review round 1). Fugaro never deploys the intake behind a custom domain |
+| D4444 | one-file | Tighten `validIntakeURL` now that `intake` is published (F18) | **Require a `.run.app` host besides the prefix**, as recommended (asked after review round 1). Fugaro never deploys the intake behind a custom domain. The check is on `u.Hostname()`, so a port cannot change it |
 
 The spec's other choices were the owner's on 2026-12-18 and are taken as written: the key
 disposition table (with D4441 and D4442 amending it), and backups kept at 10.
@@ -149,12 +149,14 @@ disposition table (with D4441 and D4442 amending it), and backups kept at 10.
   are written to the bucket (conditionally, as today) and then to `<project>.yaml` (through
   `writeFileAtomic`, backed up first). A pull writes the bucket's bytes, or the three-way merge's bytes
   when the working copy has changes, as today.
-- **R3. A local key never crosses (amended after review round 1, F15).** A publish whose working copy
-  carries a local key moves it to `<project>.local.yaml` first (R4). A document read from the bucket
-  that carries one (only a hostile or broken writer could produce that) is a known field in the wrong
-  place, and so is a `NeverWritten` key (`bucket_url`, `registry`). The job bootstrap and the agent view drop the key with one warning line naming it. A pull or a
-  publish refuses to write any file from that document, naming the key and `fugaro config rollback`.
-  R4's move never runs on bytes that came from the bucket.
+- **R3. A local key never crosses (amended after review rounds 1 and 3, F15).** A publish whose
+  working copy carries a local key moves it to `<project>.local.yaml` first (R4). A document read from
+  the bucket that carries a local key or a `NeverWritten` key (only a hostile or broken writer, or a
+  later release that moved a key) has that key dropped before anything else reads it: the job
+  bootstrap, the agent view, a pull and a publish. One warning line names the key and
+  `fugaro config rollback`. The key is never written to any file, and nothing refuses or stops an
+  update. A publish therefore republishes the document without it. R4's move never runs on bytes that
+  came from the bucket.
 - **R4. The move on load.** `localcfg.Load` reads `<project>.yaml`, then overlays
   `<project>.local.yaml`. When it finds a local key in `<project>.yaml` (a file from before the move, or one an older binary on this machine wrote), the next write moves it into
   `<project>.local.yaml` and removes it from `<project>.yaml`. A value already in the local file wins.
@@ -179,24 +181,24 @@ disposition table (with D4441 and D4442 amending it), and backups kept at 10.
   guard lists the object versions after the base (`ListVersions`, which carries the metadata). If any
   of them has a `fugaro-version` older than `moveRelease`, or missing, or not a release (`dev`), it
   keeps ours and prints one line naming the key and the writer. It runs on the publish merge and on
-  the clean-pull path. When `ListVersions` fails (a reader with no list grant), it keeps ours and prints one line naming the failure. Removing the guard is a backlog item once no supported release predates the move.
+  the clean-pull path. It judges only the first version after the base that lacks the key, so a deletion a newer CLI wrote stands even when an older CLI published after it (amended after review round 3). When `ListVersions` fails (a reader with no list grant), it keeps ours and prints one line naming the failure. Removing the guard is a backlog item once no supported release predates the move.
 - **R13. One seam (review round 1, F14).** `localcfg.ReadConfigFile(path)` returns `<project>.yaml`
   with `<project>.local.yaml`'s keys joined in. `localcfg.WriteConfigFile(path, data)` splits by
   `KeyHome` and writes both files, each backed up. `Load` uses the read. Every whole-config writer, every
   `yamledit` writer and every direct reader of the file goes through the two. They keep editing one
   joined document, so their own code does not change shape.
-- **R14. The overlay is local keys only (F16).** A project key in `<project>.local.yaml` is refused
-  with its name. It is a file this binary owns end to end, so a strict read is right.
+- **R14. The overlay is local keys only (F16; amended after review round 3).** A project key in `<project>.local.yaml` is refused
+  with its name. `credentials_service` is admitted only as a mapping whose sole key is `repo_claim_deployed_at`; any other sub-key, `url` above all, is refused by name. It is a file this binary owns end to end, so a strict read is right.
 
 - **R15. The first publish of a newly shared key (F20).** For the six keys of D4443, when the base
-  lacks the key and both sides hold different values, theirs wins and the differing value is listed,
+  lacks the key and both sides hold different values, theirs wins and the differing value is listed (for a key R5 covers that this converge read from the cloud, R5 wins),
   as R7 of project-config-publishing does for a first publish. It never stops an update.
 - **R16. Unknown keys (F21).** The read of the joined document sets aside the top-level keys of the
   project half that this release does not know, with one warning line, before the strict decode, as
   `checkProjectDocument` already does. `WriteConfigFile` carries the existing file's unknown top-level
   keys through, so a whole-config writer never deletes a newer teammate's key. The local file stays
   strict (A4).
-- **R17. An agent session's first update (F22).** Until the bucket's document holds a newly shared key,
+- **R17. An agent session's first update (F22; bounded after review round 3).** While the bucket's current generation was written by a release before `moveRelease`, or carries no version, and lacks a newly shared key,
   the agent's view keeps that key from `<project>.yaml`. The owner's next `fugaro apply` or update
   publishes it, as D4104 already says for an agent's project-key changes.
 - **R18. Write order (F23).** `WriteConfigFile` writes the local half first, then the project half,
@@ -208,7 +210,13 @@ disposition table (with D4441 and D4442 amending it), and backups kept at 10.
 
 ## 7. Open tensions and open items
 
-None.
+No open tensions.
+
+Open after the last review round (not fixed: each is a limit, not a defect of this plan):
+
+- **O1.** R16 sets aside unknown top-level keys only. A newer release's unknown nested field still
+  fails the strict `Load` after a byte-identical pull. Today's key-by-key write-back carries the same
+  risk, so this plan does not widen it.
 
 ## 8. Checks taken
 
