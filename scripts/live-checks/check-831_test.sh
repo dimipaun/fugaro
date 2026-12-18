@@ -868,7 +868,7 @@ PY
   # ledger to say the run opened its session and was metered, which is after the
   # run's claim). A tree with no VM-to-job link at all answers exactly this, so
   # a row that read it as its own refusal would record a PASS proving nothing.
-  fence) printf 'claim_error=identity_refused\nclaim_message=the ticket was already claimed: a ticket is claimed once, and this claim is not the one that claimed it\nclaim_message.%s=this record names a job and the claim carries no attestation field\n' "$job_noticket" >>"$1/state/cfg"
+  fence) printf 'claim_error=record_taken\nclaim_message=the ticket was already claimed: a ticket is claimed once, and this claim is not the one that claimed it\nclaim_message.%s=this record names a job and the claim carries no attestation field\n' "$job_noticket" >>"$1/state/cfg"
     # The re-created job carries the SECOND launch's ticket, and that run's VM
     # never existed — its job was deleted while it was queued — so the ticket is
     # unspent: a tree that reads no attestation serves the claim, which is the

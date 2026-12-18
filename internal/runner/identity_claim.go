@@ -134,8 +134,8 @@ func (r *run) claimBudgetIdentity(ctx context.Context, ticket string) (string, e
 	}
 	if ans.status != http.StatusOK {
 		detail := claimRefusalDetail(ans.status, ans.body)
-		if claimRefusalCode(ans.status, ans.body) == identitywire.RefusalIdentityRefused && r.claimLostToPreExec() {
-			// The one identity_refused that is not a lost race: this run's own
+		if code := claimRefusalCode(ans.status, ans.body); (code == identitywire.RefusalRecordTaken || code == identitywire.RefusalIdentityRefused) && r.claimLostToPreExec() {
+			// The one taken record that is not a lost race: this run's own
 			// pre-upgrade process claimed the ticket and could not share the
 			// nonce, so the fix is the image and never a new run onto it.
 			detail = claimPreExecDetail
@@ -398,7 +398,8 @@ func claimRefusalCode(status int, answer []byte) string {
 	}
 	switch e.Error {
 	case identitywire.RefusalNotServed, identitywire.RefusalCallerNotAdmitted,
-		identitywire.RefusalNoLaunchScope, identitywire.RefusalIdentityRefused:
+		identitywire.RefusalNoLaunchScope, identitywire.RefusalIdentityRefused,
+		identitywire.RefusalRecordTaken:
 		return e.Error
 	}
 	return ""
@@ -447,14 +448,14 @@ const claimPreExecDetail = "the image's runner claimed this ticket before upgrad
 // -- the ticket claimed once (R5), the account the job runs as, the repository
 // it may launch -- and never the service's text.
 func claimRefusalDetail(status int, answer []byte) string {
-	switch claimRefusalCode(status, answer) {
-	case identitywire.RefusalIdentityRefused:
+	switch code := claimRefusalCode(status, answer); code {
+	case identitywire.RefusalIdentityRefused, identitywire.RefusalRecordTaken:
 		// The one code that covers the race this whole mechanism exists for:
 		// the ticket was claimed once, and the second claimant -- this run, if
 		// another execution claimed first -- loses (R5). The other causes are
 		// stated because the code is one code: the CLI branches on it the same
 		// way for all of them (contract.md).
-		return "the ticket this run was launched with was already claimed, or it is not this job account's, or it has expired: the credentials service refused the run's claim (identity_refused), and a ticket is claimed once, so the run that lost halts (R5). The service wrote one audit line naming the claim. Start a new run (fugaro run with the same task): this run has launched, and retrying its run id only reports it"
+		return "the ticket this run was launched with was already claimed, or it is not this job account's, or it has expired: the credentials service refused the run's claim (" + code + "), and a ticket is claimed once, so the run that lost halts (R5). The service wrote one audit line naming the claim. Start a new run (fugaro run with the same task): this run has launched, and retrying its run id only reports it"
 	case identitywire.RefusalCallerNotAdmitted:
 		return "the account this job runs as is not one the credentials service admits a claim from (caller_not_admitted), so this run cannot be given an identity. Run fugaro update for this repository: it is what puts the installation's roster and the job's account in agreement, and then " + claimAgain
 	case identitywire.RefusalNoLaunchScope:

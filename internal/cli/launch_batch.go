@@ -326,12 +326,10 @@ func (e *cloudEnv) registerJob(ctx context.Context, req identitywire.JobRequest)
 // its rules: the service's own message is never repeated (another writer's
 // text), the code is what this CLI acts on, and every code carries the fix.
 //
-// The codes are C1's four, and the one a launcher meets here is
-// identity_refused: the route refuses a registration whose run has no record,
-// whose caller is not the record's, whose job is not the one the ask named,
-// whose id is already written and whose ticket is already claimed -- all of
-// them "this run id cannot be this job's", and all of them fixed by a run id
-// that is nobody's yet (R19).
+// The codes are C1's: a run id whose record is taken (another caller's, an id
+// already written, a ticket already claimed) is record_taken and is fixed by a
+// run id that is nobody's yet (R19). identity_refused covers the rest: a run
+// with no record, or a job that is not the one the ask named.
 func batchRegistrationRefusal(req identitywire.JobRequest, status int, body []byte) error {
 	e, err := credsvc.ReadWireError(status, body)
 	if err != nil {
@@ -342,6 +340,8 @@ func batchRegistrationRefusal(req identitywire.JobRequest, status int, body []by
 	case identitywire.RefusalNotServed:
 		return userErr("the installation's credentials service refused the registration of run %s's Batch job: %s — it was deployed with no issuer or is a release behind, so it registers no job; '%s update' converges the CLI and the service its installation runs",
 			task.ShortRun(oneLine(req.Run)), code, selfCommand())
+	case identitywire.RefusalRecordTaken:
+		return userErr("%s's job was not registered: %s — the run id is taken. Launch a new run", task.ShortRun(oneLine(req.Run)), code)
 	default:
 		// identity_refused is one code for two causes (C1), and the
 		// installation's own is named first (BR22, R17, D3112): the service
@@ -352,7 +352,7 @@ func batchRegistrationRefusal(req identitywire.JobRequest, status int, body []by
 		// reaches this route without having met the refusal at its ask (it
 		// asked no ticket), which is why this sentence has to carry the cause
 		// too.
-		return userErr("%s's job was not registered: %s — no Batch opt-in (an operator runs '%s backends use cloud-batch' then '%s update'), or the id is written", task.ShortRun(oneLine(req.Run)), code, selfCommand(), selfCommand())
+		return userErr("%s's job was not registered: %s — no Batch opt-in (an operator runs '%s backends use cloud-batch' then '%s update')", task.ShortRun(oneLine(req.Run)), code, selfCommand(), selfCommand())
 	}
 }
 

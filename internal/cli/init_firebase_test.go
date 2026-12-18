@@ -3201,3 +3201,48 @@ func TestFreshSetupPlansNoRowForAMissingAccount(t *testing.T) {
 		t.Errorf("issuer_account = %v, want %v: the account comes from the installation root's own output, and a run that passed anything else — a name composed here, or none at all — plans the issuer's row on a member no apply created (LM13, D3121)", got, want)
 	}
 }
+
+// An installation whose credentials service is deployed has its issuer grant
+// on the signer in the Firebase root's state, and one that lacks it is not
+// converged: only an apply of that root creates it (the skip must not hide it).
+func TestUpdateAppliesTheFirebaseRootWhenTheSignerGrantIsMissing(t *testing.T) {
+	const grant = `module.firebase.google_service_account_iam_member.issuer_minter[0]`
+	for _, tc := range []struct {
+		name    string
+		managed []string
+		want    bool
+	}{
+		{"the grant is missing", runIndexAddresses(), true},
+		{"the state has the grant", append(runIndexAddresses(), grant), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := alwaysRig(t)
+			convergedFirebase(t, r)
+			mayCreate(t, r)
+			svc := credentialsServiceOutput()
+			svc["account"] = "fugaro-credentials@proj-1234.iam.gserviceaccount.com"
+			r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+				"credentials_service":     svc,
+				"history_service_account": historyAccount,
+				"history_job":             nil,
+			})}
+			r.fbPlan(t, nil, nil, tc.managed)
+			r.script["plan@firebase"] = map[string]any{"exit": 2, "stdout": planJSON(t, planChange{
+				"address": grant, "type": "google_service_account_iam_member",
+				"change": map[string]any{"actions": []string{"create"}, "before": nil, "after": map[string]any{}}})}
+			r.save(t)
+			fakeTerminal(t)
+
+			out, err := updateRun(t, r.initRig, "update")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got := slices.Contains(r.applies(t), "firebase"); got != tc.want {
+				t.Errorf("the Firebase root applied = %v, want %v\n%s", got, tc.want, out)
+			}
+			if tc.want && !strings.Contains(out, "issuer_minter") {
+				t.Errorf("the run does not name the missing grant:\n%s", out)
+			}
+		})
+	}
+}

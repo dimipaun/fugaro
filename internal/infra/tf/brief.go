@@ -3,6 +3,7 @@ package tf
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -58,6 +59,13 @@ func Counts(p *Plan) string {
 		return s
 	}
 	return "no changes"
+}
+
+// Totals is a plan's changes by kind, from the one counter Brief reads. A
+// replace is counted once, as replaces.
+func Totals(p *Plan) (imports, creates, updates, deletes, replaces int) {
+	c, _, _ := tally(p)
+	return c.imports, c.creates, c.updates, c.deletes, c.replaces
 }
 
 // Removals is a plan's removals in Fugaro's words, as one clause: one line per
@@ -207,6 +215,15 @@ func thing(rc ResourceChange) string {
 	local, index := splitAddress(rc.Address)
 	if isGrant(rc.Type) {
 		name := strings.ReplaceAll(local, "_", " ")
+		if _, err := strconv.Atoi(index); err == nil {
+			index = ""
+			for _, v := range []map[string]any{rc.Change.After, rc.Change.Before} {
+				if m, ok := v["member"].(string); ok && m != "" {
+					index = m
+					break
+				}
+			}
+		}
 		if index != "" {
 			return "the " + name + " grant to " + index
 		}

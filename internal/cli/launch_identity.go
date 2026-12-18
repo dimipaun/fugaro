@@ -707,6 +707,8 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		// ask that carries none is a CLI older than the service or a launch
 		// whose repository this machine could not name.
 		return fmt.Errorf("%w: %s — the service resolves no repository from a slug and this ask names none: run '%s update' to converge them", errLaunchTicketRefused, code, selfCommand())
+	case identitywire.RefusalRecordTaken:
+		return fmt.Errorf("%w: %s — run %s is taken (another caller's, claimed or registered). Launch a new run", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)))
 	case identitywire.RefusalIdentityRefused:
 		// A service of the release behind refuses this ask for what the ASK
 		// carries and not for anything about the run: its route decodes the
@@ -732,14 +734,10 @@ func launchTicketRefusal(req identitywire.TicketRequest, status int, body []byte
 		}
 		// The service's own reason is what a person acts on: a fixed list of
 		// guesses sends them to launch new run ids when the cause is the
-		// account. Only the record refusals are fixed by a new run id, and the
-		// service's message says so.
+		// account.
 		reason := safetext.Field(strings.TrimPrefix(e.Message, credsvc.RequestRefusedPrefix))
 		if reason == "" {
 			return fmt.Errorf("%w: %s — run %s was refused with no reason given: '%s doctor' reads the service", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), selfCommand())
-		}
-		if strings.Contains(reason, "new run id") {
-			return fmt.Errorf("%w: %s — run %s: %s. Launch a new run", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), reason)
 		}
 		return fmt.Errorf("%w: %s — run %s: %s", errLaunchTicketRefused, code, task.ShortRun(oneLine(run)), reason)
 	default:

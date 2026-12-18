@@ -319,10 +319,10 @@ func (w *bitbucketStateWriters) writeRecord(out io.Writer, rec config.BitbucketT
 	return userSave(out, w.sel.Path, old, &next)
 }
 
-// writeStatus records the check's answer in the project's credential state: the
+// writeStatus (creds set's path only) records the check's answer in the project's credential state: the
 // time it passed and the account UUID it returned, under the token's own name
 // (creds.PathTokenStatus, R12). The hold is left exactly as it was —
-// creds.TokenVerified's own rule: a token can be throttled at the moment it is
+// creds.TokenVerified's own rule (a broken mark is cleared, TokenReplaced): a token can be throttled at the moment it is
 // added, and the two facts are independent.
 //
 // The name is the token's DOCUMENT KEY and not the bare suffix (R5): it is the
@@ -330,14 +330,15 @@ func (w *bitbucketStateWriters) writeRecord(out io.Writer, rec config.BitbucketT
 // (projectpolicy.DeriveBitbucketTokens looks an identity up under
 // config.BitbucketTokenKey), and a mark stored under the suffix would be read
 // as a model account's.
-func (w *bitbucketStateWriters) writeStatus(ctx context.Context, entry, identity string, at time.Time) error {
+func (w *bitbucketStateWriters) writeStatus(ctx context.Context, entry, identity string, at time.Time) (cleared bool, err error) {
 	store := &creds.RTDBStore{DB: w.db}
 	if _, err := store.UpdateTokenStatus(ctx, entry, func(prev creds.TokenStatus, _ bool) (creds.TokenStatus, error) {
-		return creds.TokenVerified(prev, at, identity), nil
+		cleared = prev.State == creds.StateBroken
+		return creds.TokenReplaced(prev, at, identity), nil
 	}); err != nil {
-		return userErr("the token is in the bundle and its record is in the project config, but the check's answer could not be written to the project's credential state: %v. Nothing was undone, so the identity a run would trust is not recorded: run fugaro creds set %s again with the same token", err, entry)
+		return false, userErr("the token is in the bundle and its record is in the project config, but the check's answer could not be written to the project's credential state: %v. Nothing was undone, so the identity a run would trust is not recorded: run fugaro creds set %s again with the same token", err, entry)
 	}
-	return nil
+	return cleared, nil
 }
 
 // bitbucketWriteLines is what a family write says that the bundle write alone

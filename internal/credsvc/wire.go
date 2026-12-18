@@ -457,7 +457,8 @@ const (
 	// ErrorRequestRefused is the request itself being refused: the service
 	// applies the gateway's own request check before it reads a credential, so
 	// a caller that reached the service directly cannot name a model, a tool or
-	// a shape the in-runner gateway would have refused (the C1.11 follow-up).
+	// a shape the in-runner gateway would have refused (the C1.11 follow-up),
+	// or a model the published list does not name.
 	// The message is the gateway's own sentence and it says that nothing was
 	// read; no credential value is in it, because none was touched.
 	ErrorRequestRefused = "request_refused"
