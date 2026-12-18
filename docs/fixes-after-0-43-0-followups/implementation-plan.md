@@ -8,7 +8,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4462 (amended after review): `update`'s layer rewrite keeps `executable=true` only when everything outside `defaults:` is proven unchanged (U1).
 - D4463 (amended after review): `removeRetiredProfileKeys` stays ungated, and a test pins what it removes: retired keys and the unused forge-default profiles (U2).
 - D4464: `accounts rm` removes the token and both review-signing keys (U3).
-- D4470 (round 2, narrowed in round 3, to confirm): orphan keys of accounts removed earlier are named by `doctor` and `update` (U4) and removed by `accounts rm NAME` only when the account's token is gone (U3).
+- D4470 (round 2, narrowed in round 3 and confirmed): orphan keys of accounts removed earlier are named by `doctor` and `update` (U4) and removed by `accounts rm NAME` only when the account's token is gone (U3).
 - D4465: `FUGARO_SHARED_JOB_ACCOUNTS` is retired with the docs (S1, S2a, S2b, S2c, S4, S5).
 - D4466: a bulk add whose repositories are all outside the allow-list refuses (A1).
 - D4467: the nightly's live legs run untraced (the owner's copy-in) and the dry drivers' windows widen (F1).

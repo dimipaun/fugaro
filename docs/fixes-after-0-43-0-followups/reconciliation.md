@@ -101,7 +101,7 @@ Nine issues, one module each. They share no interface, only files, which the pla
 | D4467 | The flaky nightly `scripts-live` legs (F27, F28) | Skip strace on the live legs (a workflow line, staged, the owner copies it) and widen the tiny dry-driver windows | **Untraced live legs and wider windows.** 2026-12-18. The workflow line was found already staged (F27) after the answer: no new staging, only the owner's copy-in |
 | D4468 | Untyped `accounts add NAME` (F31) | Infer `claude-oauth` when the name has no credential, on every project: it writes the credential and the pool of one, as `--type claude-oauth` does | **Infer claude-oauth.** 2026-12-18 |
 | D4469 | #5899's unfindable review notes (F33) | Drop the bullet; the owner refiles with the notes' text if they still matter | **Drop; the owner refiles.** 2026-12-18 |
-| D4470 | Review-signing keys of accounts removed before this release (F18, round 2) | `doctor` and `update` name the orphan entries in one line with the command; `accounts rm NAME` accepts an undeclared name whose keys remain and removes them. Deleting a signing key is an irreplaceable delete, which stays the owner's | **As recommended.** 2026-12-18 **Amended in round 3** (narrowing, to confirm, O2): "undeclared" means this machine's `claude_accounts`, so the undeclared path is admitted only when the account's token entry is absent from the bundle, and removes only the two review-signing entries; a name whose token is live is still refused |
+| D4470 | Review-signing keys of accounts removed before this release (F18, round 2) | `doctor` and `update` name the orphan entries in one line with the command; `accounts rm NAME` accepts an undeclared name whose keys remain and removes them. Deleting a signing key is an irreplaceable delete, which stays the owner's | **As recommended.** 2026-12-18 **Amended in round 3** (narrowing), confirmed by the owner 2026-12-18: "undeclared" means this machine's `claude_accounts`, so the undeclared path is admitted only when the account's token entry is absent from the bundle, and removes only the two review-signing entries; a name whose token is live is still refused |
 
 ## Resolutions (one defensible answer)
 
@@ -126,7 +126,7 @@ Nine issues, one module each. They share no interface, only files, which the pla
 ## Open tensions and items
 
 - O1 (settled 2026-12-18): the owner confirmed D4460, D4462 and D4463 as amended after review, and answered D4470 (round 2).
-- O2 (open): confirm D4470 as narrowed in round 3, after the last review round; the PR asks it.
+- O2 (settled 2026-12-18): the owner confirmed D4470 as narrowed in round 3.
 
 ## UNVERIFIED
 
