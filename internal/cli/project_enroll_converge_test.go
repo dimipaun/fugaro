@@ -395,6 +395,22 @@ func TestReposAddRefusesWithTheFixingCommand(t *testing.T) {
 	})
 }
 
+func TestReposAddReadsTheRepositorysOwnGitHubAppID(t *testing.T) {
+	// The refusal's fix line writes repos.<repo>.github_app_id; running the
+	// command again must then read it, with no other GitHub repository to borrow from.
+	local := strings.Replace(enrolRigLocal,
+		`  owner/repo-a: { provider: github, github_app_id: "12345", workflows: [web] }`,
+		`  owner/repo-a: { provider: bitbucket, workflows: [web] }`+"\n"+
+			`  `+enrolRepo+`: { provider: github, github_app_id: "67890" }`, 1)
+	local = strings.Replace(local, "- github/owner/repo-a", "- bitbucket/owner/repo-a", 1)
+	r := enrolRigOver(t, local)
+	enrolRecords(t, "base", "team")
+	out, _, err := r.enrol(t, enrolRepo)
+	if err != nil && strings.Contains(err.Error(), "GitHub App ID") {
+		t.Fatalf("the repository's own github_app_id was not read: %v\nstdout:\n%s", err, out)
+	}
+}
+
 // TestReposAddConvergesTheRepositoryRoot is step 6 where it is real: the plan's
 // last step is the repository's job set and its roles/run.invoker grant, the
 // stage that deploys them is `fugaro update`'s Repository stage, and what says
