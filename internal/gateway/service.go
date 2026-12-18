@@ -1469,15 +1469,14 @@ func (s *Server) serviceAnswer(w http.ResponseWriter, resp *http.Response, needT
 			"stage", s.stageName(), "tried", triedLog(e.Tried))
 		return haltOn(noCredentialDetail(e.Tried)), true, "", nil, chain
 	case ErrorRequestRefused:
-		// The service's request check refused the call itself, and the one
-		// cause a forwarded call can really have is a project that publishes
-		// no allow-list: the gateway pins a call to the stage's models, and
-		// the pins were held to the project's list when the run started, so
-		// the service refuses what this gateway forwarded only when that list
-		// is absent (the owner's ruling of 2026-10-22) or has moved under a
-		// running run. The detail says so, because the service's own sentence
-		// never reaches the agent (D143): without it the operator reads a
-		// detail about a broken service instead of the missing allow-list.
+		// The service's request check refused the call itself. The gateway
+		// pins a call to the stage's models, and the pins were held to the
+		// project's list when the run started, so the service refuses what
+		// this gateway forwarded only when that list changed under a running
+		// run, or a tool, shape or max_tokens rule applies. The detail says
+		// so, because the service's own sentence never reaches the agent
+		// (D143): without it the operator reads a detail about a broken
+		// service.
 		return haltOn(refusalDetail(e.Error)), true, "", nil, chain
 	case ErrorSlipOwnerRemoved:
 		// D3146, R3: the workspace's scope, refusing a call under the slip of
@@ -1604,9 +1603,9 @@ func refusalDetail(typ string) string {
 	case ErrorRequestRefused:
 		// The service's request check refused the call, and its own sentence
 		// is never relayed (D143): this is the sentence the agent and the
-		// run's record get instead. It names the published allow-list first,
-		// the likeliest cause, and the other rules the same type answers for:
-		// a server tool, an unbounded shape and a max_tokens bound.
+		// run's record get instead. It names the causes left: a published
+		// list changed under a running run, a server tool, an unbounded
+		// shape and a max_tokens bound.
 		return "the credentials service refused this request (request_refused: check the project's published budget.allowed_models and this call's model, tools and max_tokens)"
 	case ErrorProviderNotServed:
 		// The provider route's own refusal (C1, KS5), and the operator's two

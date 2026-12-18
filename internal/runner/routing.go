@@ -60,9 +60,10 @@ import (
 // O2 used to judge a coding run by is gone with the key. A local cascade run
 // is refused (D149); a project that publishes no model allow-list is not (the
 // owner's ruling of 2026-12-17). The class's own refusal, which read the
-// repository's file for an auth the variant does not mount, is gone (RA10, R1): a cloud review
-// reads no auth of the file's own, and the launch's own gate is what admits a review to the
-// pairing the class is served from (checkReviewClassModelPath).
+// repository's file for an auth the variant does not mount, is gone (RA10,
+// R1): a cloud review reads no auth of the file's own, and the launch's own
+// gate is what admits a review to the pairing the class is served from
+// (checkReviewClassModelPath).
 func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 	auth, class := "", false
 	if r.cfg != nil {

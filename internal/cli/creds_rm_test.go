@@ -4,6 +4,7 @@ package cli
 
 import (
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -194,7 +195,7 @@ func TestCredsRmWarnsWhenOnlyABrokenTokenCovers(t *testing.T) {
 	}
 }
 
-func TestCredsRmRefusesWhileACopySourceExists(t *testing.T) {
+func TestCredsRmDisablesTheCopyAndRemoves(t *testing.T) {
 	slug, err := task.Slug("bitbucket", "acme/fugaro")
 	if err != nil {
 		t.Fatal(err)
@@ -206,20 +207,56 @@ func TestCredsRmRefusesWhileACopySourceExists(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := rmFixture(t)
 			f.Seed(tc.id, map[string]string{"fugaro": "managed"}, []byte(credsValue(t, "legacy")))
-			_, _, err := execute(t, "creds", "rm", tc.name)
-			if err == nil || !strings.Contains(err.Error(), tc.id) || !strings.Contains(err.Error(), "gcloud secrets versions disable") {
-				t.Fatalf("creds rm = %v, want a refusal naming %s", err, tc.id)
+			out, _, err := execute(t, "creds", "rm", tc.name)
+			if err != nil {
+				t.Fatalf("creds rm = %v", err)
 			}
-			rmShort(t, err)
-			if f.writes() != 0 {
-				t.Error("a refused removal wrote the bundle")
+			if !strings.Contains(out, "disabled 1 version of "+tc.id) {
+				t.Errorf("no line saying the copy was disabled: %q", out)
+			}
+			if d := strings.Join(f.Disabled(), " "); strings.Count(d, "/secrets/"+tc.id+"/") != 1 {
+				t.Errorf("disabled = %v, want one version of %s", d, tc.id)
+			}
+			if rmHolds(rmBundle(t, f), tc.name) {
+				t.Errorf("%s is still in the bundle", tc.name)
 			}
 			for _, a := range f.Accessed() {
 				if strings.Contains(a, tc.id) {
 					t.Errorf("the copy's value was read: %s", a)
 				}
 			}
+			rmNoValue(t, out)
 		})
+	}
+}
+
+func TestCredsRmStopsWhenTheDisableFails(t *testing.T) {
+	f := rmFixture(t)
+	id := gcp.ProjectSecretID("aurora", config.BitbucketSecret)
+	f.Seed(id, map[string]string{"fugaro": "managed"}, []byte(credsValue(t, "legacy")))
+	f.FailDisableWith = http.StatusForbidden
+	_, _, err := execute(t, "creds", "rm", config.BitbucketSecret)
+	if err == nil || !strings.Contains(err.Error(), "nothing was removed") || !strings.Contains(err.Error(), id) {
+		t.Fatalf("creds rm = %v, want a refusal naming %s", err, id)
+	}
+	rmShort(t, err)
+	if f.writes() != 0 || f.status(t, config.BitbucketSecret) == nil {
+		t.Error("a failed disable removed something")
+	}
+}
+
+func TestUpdateCopiesNothingFromADisabledCopy(t *testing.T) {
+	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	for _, id := range []string{gcp.ProjectSecretID(initProjectName, config.BitbucketSecret), h.repoContainer(t)} {
+		h.sm.Seed(id, nil, []byte(credsValue(t, "left")))
+		h.sm.DisableVersions(id)
+	}
+	h.sm.AllowAccess()
+	if detail := h.copyNow(t); strings.Contains(detail, "git value") {
+		t.Errorf("the copy took a value from a disabled copy: %q", detail)
+	}
+	if h.adds() != 0 {
+		t.Errorf("%d versions written from a disabled copy", h.adds())
 	}
 }
 
@@ -290,7 +327,7 @@ func TestCredsRmRefusesAnUnreadablePublishedPolicy(t *testing.T) {
 	}
 }
 
-func TestCredsRmRefusesARecordOnlyWhileACopySourceExists(t *testing.T) {
+func TestCredsRmRecordOnlyDisablesTheCopy(t *testing.T) {
 	f := rmFixture(t)
 	f.seed(t, []byte(config.BitbucketSecret+": "+credsValue(t, "legacy")+"\n"))
 	slug, err := task.Slug("bitbucket", "acme/fugaro")
@@ -299,12 +336,26 @@ func TestCredsRmRefusesARecordOnlyWhileACopySourceExists(t *testing.T) {
 	}
 	id := gcp.SecretID(slug, config.BitbucketSecret)
 	f.Seed(id, map[string]string{"fugaro": "managed"}, []byte(credsValue(t, "typed")))
-	_, _, err = execute(t, "creds", "rm", config.BitbucketTokenKey("ci"))
-	if err == nil || !strings.Contains(err.Error(), id) {
-		t.Fatalf("creds rm = %v, want a refusal naming %s", err, id)
+	if _, _, err = execute(t, "creds", "rm", config.BitbucketTokenKey("ci")); err != nil {
+		t.Fatalf("creds rm = %v", err)
 	}
-	rmShort(t, err)
-	if len(f.records(t)) != 1 || f.status(t, config.BitbucketTokenKey("ci")) == nil {
-		t.Error("a refused removal dropped the record or the node")
+	if len(f.records(t)) != 0 || f.status(t, config.BitbucketTokenKey("ci")) != nil {
+		t.Error("the record or the node was left")
+	}
+	if d := strings.Join(f.Disabled(), " "); !strings.Contains(d, "/secrets/"+id+"/") {
+		t.Errorf("disabled = %v, want the copy", d)
+	}
+}
+
+func TestCredsRmRefusingTheLastCredentialDisablesNothing(t *testing.T) {
+	f := newBitbucketFixture(t, "", nil)
+	f.seed(t, []byte(config.BitbucketSecret+": "+credsValue(t, "legacy")+"\n"))
+	f.Seed(gcp.ProjectSecretID("aurora", config.BitbucketSecret), map[string]string{"fugaro": "managed"}, []byte(credsValue(t, "legacy")))
+	_, _, err := execute(t, "creds", "rm", config.BitbucketSecret)
+	if err == nil || !strings.Contains(err.Error(), "last credential") {
+		t.Fatalf("creds rm = %v, want a refusal to empty the bundle", err)
+	}
+	if d := f.Disabled(); len(d) != 0 {
+		t.Errorf("a refused removal disabled %v", d)
 	}
 }

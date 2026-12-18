@@ -44,8 +44,8 @@ config and its node in the project's credential state.
 
 Refused, with nothing removed, when the removal would leave a Bitbucket
 repository with no covering token (one this config lists, or one the published
-allow_repos names), and while a Secret Manager copy that fugaro update would
-copy back into the bundle still holds a version. A token marked broken still
+allow_repos names). A Secret Manager copy that fugaro update would copy back
+into the bundle is disabled first, never destroyed. A token marked broken still
 counts as covering. A wildcard in the published allow_repos cannot be listed,
 so it is named instead.
 
@@ -158,15 +158,7 @@ func credsRm(cmd *cobra.Command, o cloudOptions, name string) error {
 			}
 		}
 	}
-	// A record or node left by an earlier run is checked too: the copy would
-	// still put the entry back.
-	if err := credsRmCopyBack(ctx, lc, name, account, typed); err != nil {
-		return err
-	}
-
-	run := stepRunFor(cmd, "creds-rm", cmd.OutOrStdout())
-	defer run.close()
-	w := cmd.OutOrStdout()
+	var doc []byte
 	if inBundle {
 		root, rootMap, err := bundleNodes(before.raw)
 		if err != nil {
@@ -176,13 +168,23 @@ func credsRm(cmd *cobra.Command, o cloudOptions, name string) error {
 		if len(rootMap.Content) == 0 {
 			return userErr("nothing was removed: %s is the bundle's last credential; the service refuses an empty bundle", safetext.Field(name))
 		}
-		doc, err := marshalBundle(root)
-		if err != nil {
+		if doc, err = marshalBundle(root); err != nil {
 			return err
 		}
 		if _, err := credsvc.ParseBundle(doc); err != nil {
 			return credsDocRefusal(store.id, err)
 		}
+	}
+	// A record or node left by an earlier run is checked too: the copy would
+	// still put the entry back. It is last so no refusal above leaves it disabled.
+	w := cmd.OutOrStdout()
+	if err := credsRmDisableCopies(ctx, w, lc, name, account, typed); err != nil {
+		return err
+	}
+
+	run := stepRunFor(cmd, "creds-rm", w)
+	defer run.close()
+	if inBundle {
 		st := run.rep.Step("Removing " + safetext.Field(name) + " from " + safetext.Field(store.id))
 		defer st.Abandon()
 		res, err := bundleAddVerified(ctx, cmd, st, store, before, doc, nil)
@@ -260,12 +262,12 @@ func credsRmBrokenWarning(ctx context.Context, cmd *cobra.Command, btState *bitb
 	return nil
 }
 
-// credsRmCopyBack refuses while a Secret Manager copy holds an enabled version
-// that update's git copy (gitCopyRead) would put back under name. No Fugaro
-// command takes that copy away alone (`secrets rm` also drops the
-// project_secrets entry that carries the coverage), so the line names gcloud.
-// It reads version metadata only, never a value.
-func credsRmCopyBack(ctx context.Context, lc *localcfg.Config, name, account string, typed bool) error {
+// credsRmDisableCopies disables each Secret Manager copy that update's git
+// copy (gitCopyRead) would put back under name, so the removal sticks. The
+// versions stay, disabled and reversible: no Fugaro command takes the copy away
+// alone (`secrets rm` also drops the project_secrets entry that carries the
+// coverage). It reads version metadata only, never a value.
+func credsRmDisableCopies(ctx context.Context, w io.Writer, lc *localcfg.Config, name, account string, typed bool) error {
 	var ids []string
 	if !typed {
 		ids = []string{gcp.ProjectSecretID(lc.Name, config.BitbucketSecret)}
@@ -303,13 +305,12 @@ func credsRmCopyBack(ctx context.Context, lc *localcfg.Config, name, account str
 		return remote(err)
 	}
 	for _, id := range ids {
-		v, err := svc.LatestEnabled(ctx, id)
+		n, err := svc.DisableEnabledVersions(ctx, id)
 		if err != nil {
-			return userErr("nothing was removed: %v", err)
+			return userErr("nothing was removed: %s could not be disabled:\n%s", safetext.Field(id), safetext.FieldErr(err))
 		}
-		if v != "" {
-			return userErr("nothing was removed: %s holds a copy update would put back; disable it first:\ngcloud secrets versions disable %s --secret=%s --project=%s",
-				safetext.Field(id), safetext.Field(v), safetext.Field(id), safetext.Field(lc.GCPProject))
+		if n > 0 {
+			fmt.Fprintf(w, "disabled %d %s of %s, a copy update would put back\n", n, plural(n, "version", "versions"), safetext.Field(id))
 		}
 	}
 	return nil
