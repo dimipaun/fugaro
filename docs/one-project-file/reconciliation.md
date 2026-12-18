@@ -1,6 +1,6 @@
 # One project file: reconciliation
 
-Checked against `origin/main` at `449273308d` on 2026-12-18. **Where this document disagrees with
+Checked against `origin/main` at `449273308d` on 2026-12-18; amended after review round 1 the same day. **Where this document disagrees with
 [spec.md](spec.md), this document wins.** Nothing here is implemented, and no task is approved.
 
 ## 1. Capability map (approved by the owner, 2026-12-18)
@@ -37,6 +37,8 @@ The two build side by side.
 | Backups | One helper, `backupFile` (`internal/cli/init.go`), 20 callers; `<path>.bak-<UTC>Z`, then `-1`, `-2` on a collision; nothing prunes |
 | Writer's release on each publish | Object metadata `fugaro-version` (`publishContext`, `internal/cli/publish_flags.go`; D4100) |
 | Settings provenance | `internal/settings/registry.go` layers; `LayerLocal` is `<project>.yaml` |
+| Writers of the file | No `localcfg.Save`. Whole-config writers: `initRun.writeLocalConfig`, `optProjectIn` (`init_orchestrator_stage.go`), `userSave` (`user.go`), `restoreRun.writeConfig` (`restore.go`); about 40 `yamledit` edits across `internal/cli` (`accounts_*.go`, `config_publish.go`, `init_policy_publish.go`, `init_layer_stage.go`, `init_credentials.go`, `init_project.go`, `settings_set.go` and others) |
+| Readers of the file | `localcfg.Load`, plus the direct reads that `agentview_sources_test.go` inventories in `loaderReadAllow` (with `configWriteAllow` for the writers) |
 
 ## 4. Findings
 
@@ -57,7 +59,7 @@ The two build side by side.
   (`readBootstrap` with `project` set, `jobBootstrap`), so raising the document's `version` would make
   every job on an older image refuse it (`checkProjectDocument`'s `errProjectNewer`). CLAUDE.md:
   "A writer never judges a reader's release". The keys that become shared are all fields that 0.43.x
-  already knows, so an older reader takes them as they are. F3 is handled in the merge instead.
+  already knows, so an older reader parses the document without refusing it. Its `parseProjectDoc` then drops all six keys through `ProjectPart`, which is harmless. F3 is handled in the merge instead.
 - **F5. Gap: identical only at rest.** An unpublished change (`settings set --no-apply`, an agent
   session's edit that waits for the owner's `fugaro apply`, D4104) makes the file differ from the bucket
   until it is published. That is the working copy by design. R1.
@@ -87,6 +89,25 @@ The two build side by side.
   stays: an agent never publishes, and an agent's converge reads the bucket's current generation plus
   its own local file. R9.
 
+- **F14. Wrong (the first plan): there is no `Save`.** §3 lists the file's writers and readers. Once
+  the local keys leave `<project>.yaml`, every whole-config writer would write them back, and every
+  direct reader would miss them. One read and one write seam is needed, and every reader and writer
+  goes through it (R13). *Found in review round 1.*
+- **F15. Gap: a document's local key lands in the local file.** If a pulled or merged document that
+  carries `endpoints` were written whole and then split (R4), its value would persist in this machine's
+  `<project>.local.yaml`. `checkProjectDocument` with `project` set does not refuse local keys. R3 (amended).
+- **F16. Gap: the overlay could admit a project key.** An overlay that sets every key the local file
+  holds would let a project key written there (by an agent: `budget`, `terraform`) shadow the published
+  value and bypass D4104/D4105. R14.
+- **F17. Gap: the guard's inputs.** `ReadMaxStrict` returns no object metadata. A clean pull bypasses
+  `mergeProject`. A dev build's `Version` is `dev` (`internal/cli/root.go`). R12 (amended).
+- **F18. Gap: the intake host.** `validIntakeURL` checks only the `fugaro-intake-` prefix, so
+  `https://fugaro-intake-x.evil.com` passes. Once the value is published (D4441), one operator's value
+  reaches every teammate. D4444.
+- **F19. Gap: YAML the old publish normalised.** The old publish uploaded `Marshal` output, so anchors
+  or tags in the file never reached the bucket. With the file's own bytes, `checkProjectDocument`
+  refuses them, and the publish is a skip with one warning line naming the cause. R2.
+
 ## 5. Decisions
 
 | # | Module | Question | Answer (2026-12-18) |
@@ -94,7 +115,8 @@ The two build side by side.
 | D4440 | one-file | Byte-identical or key-identical | **Byte-identical**, as recommended: a pull writes the bucket's bytes, a publish uploads the file's bytes, comments included |
 | D4441 | one-file | `intake`: shared or local | **Shared**, as recommended. An operator who edits it redirects teammates' tokens until their next update rewrites it from the installation output (R5); operators are trusted equally (D4102) |
 | D4442 | one-file | Where `setup_pending`, `rigor_pending` and `node_removals` go | **`<project>.local.yaml`**, as recommended; amends the spec's `pending.json`. One new file, one migration; `internal/apply`'s document is unchanged |
-| D4443 | one-file | An older CLI's publish deletes the newly shared keys (F3) | **Guard in the merge**, as recommended. A newer CLI's merge reads one of the six keys missing from a document whose `fugaro-version` is older than the move's release, or unknown, as not deleted, and keeps ours. A deletion a newer CLI publishes carries its own version, so it stands |
+| D4443 | one-file | An older CLI's publish deletes the newly shared keys (F3) | **Guard in the merge**, as recommended. A newer CLI's merge reads one of the six keys missing from a document whose `fugaro-version` is older than the move's release, or unknown, as not deleted, and keeps ours. A deletion a newer CLI publishes carries its own version, so it stands. *Mechanics amended after review round 1 (F17, R12); the intent is unchanged* |
+| D4444 | one-file | Tighten `validIntakeURL` now that `intake` is published (F18) | **Require a `.run.app` host besides the prefix**, as recommended (asked after review round 1). Fugaro never deploys the intake behind a custom domain |
 
 The spec's other choices were the owner's on 2026-12-18 and are taken as written: the key
 disposition table (with D4441 and D4442 amending it), and backups kept at 10.
@@ -102,30 +124,28 @@ disposition table (with D4441 and D4442 amending it), and backups kept at 10.
 ## 6. Resolutions
 
 - **R1. "Identical" is checked at rest.** After a publish or a pull, `<project>.yaml` holds exactly the
-  generation's bytes. `fugaro config status` names any difference as unpublished, as it does today.
+  generation's bytes. The one exception is a pull on which D4443's guard keeps a key: the file then holds it and the bucket does not, so `config status` names it unpublished and the next publish restores it. `fugaro config status` names any difference as unpublished, as it does today.
 - **R2. The publish.** Ours is the file's bytes. The merge runs on whole documents, and the merged bytes
   are written to the bucket (conditionally, as today) and then to `<project>.yaml` (through
   `writeFileAtomic`, backed up first). A pull writes the bucket's bytes, or the three-way merge's bytes
   when the working copy has changes, as today.
-- **R3. A local key never crosses.** A publish whose working copy carries a local key moves it to
-  `<project>.local.yaml` first, which is R4's move. A document that carries one (only a hostile or
-  broken writer could do that) has the key dropped on read, with one warning line naming it. That is
-  the read's defence in depth (F7), and it never writes the key anywhere.
+- **R3. A local key never crosses (amended after review round 1, F15).** A publish whose working copy
+  carries a local key moves it to `<project>.local.yaml` first (R4). A document read from the bucket
+  that carries one (only a hostile or broken writer could produce that) is a known field in the wrong
+  place. The job bootstrap and the agent view drop the key with one warning line naming it. A pull or a
+  publish refuses to write any file from that document, naming the key and `fugaro config rollback`.
+  R4's move never runs on bytes that came from the bucket.
 - **R4. The move on load.** `localcfg.Load` reads `<project>.yaml`, then overlays
-  `<project>.local.yaml`. When it finds a local key in `<project>.yaml` (a file from before the move, or
-  one written by a teammate's older CLI on an older machine), the next write moves it into
+  `<project>.local.yaml`. When it finds a local key in `<project>.yaml` (a file from before the move, or one an older binary on this machine wrote), the next write moves it into
   `<project>.local.yaml` and removes it from `<project>.yaml`. A value already in the local file wins.
   It never refuses the file.
-- **R5. Converge-written keys.** For `locations`, `intake` and `credentials_service`, a converge's
-  publish resolves its own freshly read value as ours (`configmerge.Resolution` by key), so two
+- **R5. Converge-written keys.** For `locations`, `intake` and `credentials_service`, a converge's publish resolves its own value as ours, but only for a key it read from the cloud in this run (`configmerge.Resolution` by key), so two
   machines never deadlock on a conflict. The last converge's view is the published one.
 - **R6. No respelling** for the project document (F2).
 - **R7. Settings provenance.** `LayerLocal` keeps its name and `--json` value and covers both of this
   machine's files. The human line names the file a key was read from.
 - **R8. The upgrade.** The first `fugaro update` on the new release does R4's move, publishes the
-  newly shared keys through the normal merge (D4443 protects them), rewrites `<project>.yaml` from the
-  published bytes, and prunes backups. Its `### For operators` line: "run `fugaro update`; teammates
-  upgrade too". It touches no run.
+  newly shared keys through the normal merge (D4443 protects them), rewrites `<project>.yaml` from the published bytes, and prunes every backup group in `projects/` (R11). Its `### For operators` line is "run `fugaro update`". It touches no run.
 - **R9. The agent session's view.** It is the bucket's current generation parsed as a document, plus
   this machine's `<project>.local.yaml`. It replaces `WithProjectKeysOf` with the same effect (D4104,
   D4105, R28 stand).
@@ -134,8 +154,19 @@ disposition table (with D4441 and D4442 amending it), and backups kept at 10.
 - **R11. Pruning.** After `backupFile` writes, it removes all but the newest 10 files matching
   `<path>.bak-<YYYYMMDDTHHMMSSZ>` or `<path>.bak-<YYYYMMDDTHHMMSSZ>-<N>`. Order is by the timestamp
   in the name, then N. A removal that fails is one warning line, never an error. No setting controls it.
-- **R12. The guard's lifetime.** D4443's guard reads the writer's version from the object metadata
-  `fugaro-version`. Removing it is a follow-up once no supported release predates the move.
+- **R12. The guard (amended after review round 1, F17).** A constant `moveRelease` is the release
+  that ships the move. When the base held one of the six keys and the document read lacks it, the
+  guard lists the object versions after the base (`ListVersions`, which carries the metadata). If any
+  of them has a `fugaro-version` older than `moveRelease`, or missing, or not a release (`dev`), it
+  keeps ours and prints one line naming the key and the writer. It runs on the publish merge and on
+  the clean-pull path. Removing it is a follow-up once no supported release predates the move.
+- **R13. One seam (review round 1, F14).** `localcfg.ReadConfigFile(path)` returns `<project>.yaml`
+  with `<project>.local.yaml`'s keys joined in. `localcfg.WriteConfigFile(path, data)` splits by
+  `KeyHome` and writes both files, each backed up. `Load` uses the read. Every whole-config writer, every
+  `yamledit` writer and every direct reader of the file goes through the two. They keep editing one
+  joined document, so their own code does not change shape.
+- **R14. The overlay is local keys only (F16).** A project key in `<project>.local.yaml` is refused
+  with its name. It is a file this binary owns end to end, so a strict read is right.
 
 ## 7. Open tensions and open items
 
@@ -147,6 +178,5 @@ Block Check 1380–1389; Check 1380 used (owner-run, in the plan).
 
 ## 9. UNVERIFIED
 
-- **U1.** The licence reader (`internal/backend/gcp/names.go`, `licenceReadObjects`) reads the project
-  document. It was not checked whether it parses the newly shared keys or only reads the object's
-  presence. Settled by reading that path in the one-file task that owns `sharedcfg.go`.
+None. U1 (the licence reader) was settled in review round 1: it reads the document through
+`selectWith`, `readBootstrap` and `parseProjectDoc`, the path O2 owns.

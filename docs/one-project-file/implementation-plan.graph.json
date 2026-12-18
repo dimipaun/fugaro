@@ -15,7 +15,9 @@
     "paths": [
      "internal/cli/init.go",
      "internal/cli/backup_prune.go",
-     "internal/cli/backup_prune_test.go"
+     "internal/cli/backup_prune_test.go",
+     "internal/cli/update.go",
+     "docs/test-labels/map.json"
     ]
    }
   },
@@ -36,16 +38,59 @@
   },
   {
    "id": "O1",
-   "title": "the split and the overlay, as functions of a classifier",
+   "title": "the split and the join, as functions of a classifier",
    "run": null,
    "version": null,
-   "tier": "medium",
+   "tier": "small",
    "size": 1.5,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/localcfg/localfile.go",
      "internal/localcfg/localfile_test.go"
+    ]
+   }
+  },
+  {
+   "id": "S1",
+   "title": "the read and write seam, and the whole-config writers",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/localcfg/configfile.go",
+     "internal/localcfg/configfile_test.go",
+     "internal/cli/init.go",
+     "internal/cli/init_orchestrator_stage.go",
+     "internal/cli/user.go",
+     "internal/cli/restore.go"
+    ]
+   }
+  },
+  {
+   "id": "S2",
+   "title": "every other reader and writer through the seam",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/accounts_*.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/init_credentials.go",
+     "internal/cli/init_project.go",
+     "internal/cli/settings_set.go",
+     "internal/cli/secrets_expiry.go",
+     "internal/cli/escalation.go",
+     "internal/cli/agentview_sources_test.go"
     ]
    }
   },
@@ -61,10 +106,12 @@
     "paths": [
      "internal/cli/projectcfg_publish.go",
      "internal/cli/config_status.go",
+     "internal/cli/config_rollback.go",
      "internal/cli/sharedcfg.go",
      "internal/cli/projectcfg_merge_test.go",
      "internal/cli/config_status_test.go",
-     "internal/cli/projectcfg_bytes_test.go"
+     "internal/cli/projectcfg_bytes_test.go",
+     "internal/cli/agentview_sources_test.go"
     ]
    }
   },
@@ -83,7 +130,8 @@
      "internal/cli/init_compute.go",
      "internal/cli/init_images.go",
      "internal/cli/update_pin.go",
-     "internal/cli/update_pin_test.go"
+     "internal/cli/update_pin_test.go",
+     "internal/cli/agentview_sources_test.go"
     ]
    }
   },
@@ -93,13 +141,14 @@
    "run": null,
    "version": null,
    "tier": "small",
-   "size": 1,
+   "size": 1.5,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/cli/projectcfg_guard.go",
      "internal/cli/projectcfg_guard_test.go",
-     "internal/cli/projectcfg_publish.go"
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/config_status.go"
     ]
    }
   },
@@ -124,7 +173,7 @@
   },
   {
    "id": "F1",
-   "title": "wire Load and Save, retire the key classes, the upgrade",
+   "title": "retire the key classes, and the upgrade",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -132,9 +181,9 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/localcfg/localcfg.go",
      "internal/localcfg/projectkeys.go",
      "internal/localcfg/projectkeys_test.go",
+     "internal/localcfg/localcfg.go",
      "internal/cli/config_mirror_test.go",
      "internal/cli/publish_metadata_test.go",
      "internal/cli/sharedcfg_legacy_test.go",
@@ -147,64 +196,59 @@
  ],
  "edges": [
   {
-   "task": "O2",
+   "task": "S1",
    "needs": "K1",
-   "reason": "it reads IsLocalKey"
+   "reason": "the seam splits by the table"
   },
   {
-   "task": "O2",
+   "task": "S1",
    "needs": "O1",
-   "reason": "it calls SplitLocal"
+   "reason": "the seam calls the split and the join"
   },
   {
-   "task": "O3",
-   "needs": "K1",
-   "reason": "it reads LocalFile"
-  },
-  {
-   "task": "O3",
-   "needs": "O1",
-   "reason": "it calls OverlayLocal"
+   "task": "S2",
+   "needs": "S1",
+   "reason": "it routes readers and writers through the seam"
   },
   {
    "task": "O5",
-   "needs": "K1",
-   "reason": "the settings line names LocalFile"
+   "needs": "S1",
+   "reason": "the settings line reads through the seam"
+  },
+  {
+   "task": "O2",
+   "needs": "S2",
+   "reason": "both write agentview_sources_test.go, and every writer must be on the seam before the publish writes the file whole"
+  },
+  {
+   "task": "O3",
+   "needs": "O2",
+   "reason": "both write agentview_sources_test.go"
   },
   {
    "task": "O4",
    "needs": "O2",
-   "reason": "both write projectcfg_publish.go, and O4 hooks O2's merge"
-  },
-  {
-   "task": "F1",
-   "needs": "K1",
-   "reason": "it wires the table into Load and Save"
-  },
-  {
-   "task": "F1",
-   "needs": "O1",
-   "reason": "it wires the split into Load and Save"
-  },
-  {
-   "task": "F1",
-   "needs": "O2",
-   "reason": "it retires ProjectPart once O2 stops calling it"
+   "reason": "both write projectcfg_publish.go and config_status.go, and O4 hooks O2's merge and pull"
   },
   {
    "task": "F1",
    "needs": "O3",
-   "reason": "it retires WithProjectKeysOf once O3 stops calling it"
+   "reason": "it deletes WithProjectKeysOf once O3 stops calling it"
   },
   {
    "task": "F1",
    "needs": "O4",
-   "reason": "the upgrade test covers the guard"
+   "reason": "it deletes ProjectPart once O2 and O4 stop calling it; the upgrade test covers the guard"
   },
   {
    "task": "F1",
    "needs": "O5",
-   "reason": "the release notes follow the docs"
+   "reason": "it writes localcfg.go after S1, and the release notes follow the docs"
+  },
+  {
+   "task": "F1",
+   "needs": "P1",
+   "reason": "its upgrade test covers the update's prune"
   }
  ],
  "decoupling": [],
