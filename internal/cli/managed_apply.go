@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -382,12 +381,6 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 		// apply asks the rule once the gate has a verdict (managed.Request's
 		// own comment).
 		Conditions: conds,
-		// And the person's own answer, when the session is a person's: the
-		// project's name typed at the terminal, after a question that names
-		// the saved plan's hash and what it changes. A coding agent's session
-		// is never asked (D55), and a session with no terminal never reaches
-		// this (the rule refuses it first).
-		Ask: managedApplyAsk(cmd, lc, rep),
 		// The record of what this apply did: the refusal it reached, or the
 		// admission of the plan it applied (the ruling of 2026-11-11). It is
 		// required by managed.Apply — a nil one is refused — so a caller
@@ -466,20 +459,6 @@ func managedApplyWith(cmd *cobra.Command, o cloudOptions, rootArg string, newRep
 	return nil
 }
 
-// managedApplyAsk is managedAsk with the reporter's line in flight taken down
-// first: a managed apply's question is asked in the middle of the step, after
-// the plan has been gated, and a spinner drawn over the question would be a
-// prompt a person is reading through (G1). Resume draws the line again once
-// it is answered.
-func managedApplyAsk(cmd *cobra.Command, lc *localcfg.Config, rep *report.Reporter) func(string) (bool, error) {
-	ask := managedAsk(cmd, lc)
-	return func(question string) (bool, error) {
-		rep.Pause()
-		defer rep.Resume()
-		return ask(question)
-	}
-}
-
 // managedConditions is what this session says about who is there, and it is
 // the same pair internal/cli already reads for its other applying steps
 // (image.go's conds): a coding agent's marker in the environment, which is the
@@ -489,28 +468,12 @@ func managedApplyAsk(cmd *cobra.Command, lc *localcfg.Config, rep *report.Report
 // once (managed.Request's own comment).
 //
 // The command registers no --yes and no --non-interactive, so neither appears
-// here: a person at a terminal is ASKED (managedAsk: the project's name typed
-// after a question naming the plan's hash and counts), and a session with no
-// marker and no terminal has no confirmation to give. That is the fail-closed
+// here: a person at a terminal is asked nothing (D1540) and the apply goes on,
+// and a session with no marker and no terminal has no confirmation to give. That is the fail-closed
 // direction, and the refusal a person then reads is initflow's own
 // NoTerminalAdvice.
 func managedConditions(cmd *cobra.Command) initflow.Conditions {
 	return initflow.Conditions{Terminal: stdinIsTerminal(cmd.InOrStdin()), Agent: agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))}
-}
-
-// managedAsk is the question a person at a terminal answers before a managed
-// apply: the apply's own words (the project, the saved plan's hash and its
-// counts), and the project's name typed back. Anything else is a no.
-func managedAsk(cmd *cobra.Command, lc *localcfg.Config) func(string) (bool, error) {
-	return func(question string) (bool, error) {
-		out := cmd.ErrOrStderr()
-		fmt.Fprintf(out, "⚠ CONFIRM (project %s): %s\nType %s to confirm: ", safetext.Field(lc.Name), question, safetext.Field(lc.Name))
-		line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return false, err
-		}
-		return strings.TrimSpace(line) == lc.Name, nil
-	}
 }
 
 // managedRoot is ROOT as the apply reads it: an absolute directory inside the

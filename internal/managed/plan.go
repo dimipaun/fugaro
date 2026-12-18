@@ -151,9 +151,8 @@ type Verdict struct {
 	// here for whoever confirms, from the cost list's non-blocking findings. They
 	// never affect OK.
 	Flags []Refusal
-	// Changes counts what the plan the verdict is about changes, for the
-	// question a person is asked before the apply (Request.Ask). It never
-	// affects OK.
+	// Changes counts what the plan the verdict is about changes, for the line
+	// a person's session prints before the apply. It never affects OK.
 	Changes Changes
 }
 

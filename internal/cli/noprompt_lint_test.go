@@ -761,9 +761,7 @@ var notADecisionSites = map[string]string{
 // allow-list of the transition and it is meant to reach empty: nothing here is
 // a decision the policy wants kept, and the task named beside a site deletes
 // its entry in the same commit that deletes the read.
-var pendingSites = map[string]string{
-	"managed_apply.go:managedAsk": "T9",
-}
+var pendingSites = map[string]string{}
 
 // forms is the shapes found at one site, in a stable order, for a failure's
 // evidence.

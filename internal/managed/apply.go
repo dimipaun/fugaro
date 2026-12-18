@@ -227,14 +227,6 @@ type Request struct {
 	// and before the apply, and the zero value is refused — a caller that
 	// passes nothing is not a session that may confirm anything.
 	Conditions initflow.Conditions
-	// Ask is the prompt a person at a terminal answers before the apply: the
-	// question names the project, the saved plan's hash and its counts, and
-	// only a true answer applies. It is asked when the session D55's rule
-	// admits is a person's (no coding agent's marker) — a terminal alone is
-	// not a confirmation — and a nil one refuses that session rather than
-	// apply unasked. A coding agent's session in a managed project is not
-	// asked (D55's answer): the gate is its confirmation.
-	Ask func(question string) (bool, error)
 	// Imports are the import blocks the root's discovery wrote: an import is
 	// admitted only when its address and ID are exactly one of them.
 	Imports []tf.ImportKey
@@ -658,12 +650,10 @@ func (r Request) gateAndApply(ctx context.Context, t *tf.TF, cred Credential, pl
 		}
 		return res, refusal
 	}
-	// The findings are printed before the confirmation and not after the apply,
-	// so the person answering the question answers about the plan they have been
-	// warned about (Request.confirm's own rule, which prints D59's warning for
-	// the same reason). A session with a marker is not asked, and it reads them
-	// here as well: what left the cover tables is something the session that
-	// applies the plan should know while it is still doing so.
+	// The findings are printed before the confirmation and not after the apply
+	// (Request.confirm prints D59's warning first for the same reason): what
+	// left the cover tables is something the session that applies the plan
+	// should know while it is still doing so.
 	printWarnings(r.Out, findings)
 	// The session's own leg of D55's rule, asked here because this is the one
 	// moment all three of its inputs exist: the fact was read before terraform
@@ -687,7 +677,9 @@ func (r Request) gateAndApply(ctx context.Context, t *tf.TF, cred Credential, pl
 			ErrPlanChanged, before, now)
 	}
 	if r.Out != nil {
-		fmt.Fprintf(r.Out, "applying the saved plan of %s as %s\n", r.what(), safetext.Field(cred.Account()))
+		c := v.Changes
+		fmt.Fprintf(r.Out, "applying the saved plan of %s (sha256 %s) as %s: %d to create, %d to update, %d to replace, %d to delete, %d to import\n",
+			r.what(), now, safetext.Field(cred.Account()), c.Create, c.Update, c.Replace, c.Delete, c.Import)
 	}
 	if err := t.Apply(ctx, planPath); err != nil {
 		// A failed apply is not an apply that applied nothing: terraform
@@ -830,18 +822,9 @@ func printWarnings(w io.Writer, findings []string) {
 // A session the rule admits is then one of two. A coding agent's, in a managed
 // project with an admitted plan the inventory did not fall back on, is D55's
 // answer: it proceeds, and says why in initflow's own sentence
-// (AgentProceeded). A person's — a terminal and no marker — is ASKED
-// (Request.Ask), with a question that names the project, the saved plan's hash
-// and what it changes: having a terminal is what makes a confirmation
-// possible, not a confirmation, and an apply in a project with no agent must
-// not run on a person's terminal without the person saying so.
-//
-// The question is the plan's own identity and nothing else, and that is the
-// point of asking it here rather than of the verdict: D1545's warnings (the
-// budget-evidence one and the verdict's own) are printed BEFORE this is
-// reached, each on its own line, so the person answers about the plan they
-// have been warned about rather than about a question that folded the warnings
-// into its own sentence.
+// (AgentProceeded). A person's — a terminal and no marker — is asked nothing
+// (D1540, T9 of docs/no-prompt-policy): the apply goes on, and its own line
+// names the saved plan's hash and what it changes.
 //
 // The refusal names what refused in the words initflow already produces: the
 // reason is decided in one place, and a caller that printed its own version of
@@ -851,7 +834,7 @@ func printWarnings(w io.Writer, findings []string) {
 // it — both are true, and the reader needs both.
 func (r Request) confirm(v Verdict, hash string) error {
 	// D59's warning comes first, before anything is asked or refused, and it
-	// is printed in every session: a person about to answer the question and
+	// is printed in every session: a person about to apply and
 	// the session about to be refused both read why this run is not the
 	// managed case. It names the foreign resources (the inventory's own
 	// sentence, bounded) and it halts nothing.
@@ -878,26 +861,9 @@ func (r Request) confirm(v Verdict, hash string) error {
 		}
 		return nil
 	}
-	if r.Ask == nil {
-		return fmt.Errorf("%w: nothing asks the person at this terminal, and a managed apply is not made on a terminal nobody answered", ErrNotConfirmed)
-	}
-	ok, err := r.Ask(r.question(v, hash))
-	switch {
-	case err != nil:
-		return fmt.Errorf("%w: asking whether to apply the saved plan of %s: %w", ErrNotConfirmed, r.what(), safetext.FieldErr(err))
-	case !ok:
-		return fmt.Errorf("%w: the saved plan of %s was not confirmed, so nothing is applied", ErrNotConfirmed, r.what())
-	}
+	// A person's session asks nothing (D1540): the apply's own line names the
+	// plan's hash and counts.
 	return nil
-}
-
-// question is what a person is asked before the apply: the project, the saved
-// plan's hash (the bytes the gate admitted and the apply re-checks) and what it
-// changes, so the answer is about this plan and no other.
-func (r Request) question(v Verdict, hash string) string {
-	c := v.Changes
-	return fmt.Sprintf("apply the saved plan of %s (sha256 %s) as the deployer account: %d to create, %d to update, %d to replace, %d to delete, %d to import",
-		r.what(), hash, c.Create, c.Update, c.Replace, c.Delete, c.Import)
 }
 
 // planHash is the saved plan's own bytes, hex-encoded: what the gate admitted
