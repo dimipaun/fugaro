@@ -40,10 +40,8 @@ type applyRig struct {
 	// this is what keeps that an implementation detail.
 	mu    sync.Mutex
 	creds []string
-	// cleanups counts the credential cleanups the apply ran, and asked the
-	// questions a person was asked (Request.Ask).
+	// cleanups counts the credential cleanups the apply ran.
 	cleanups int
-	asked    []string
 	// credFiles are the credential files the rig's terraform was built
 	// around, one per build.
 	credFiles []string
@@ -171,13 +169,6 @@ func (r *applyRig) bin(t *testing.T) func(Credential) (*tf.TF, func(), error) {
 		bin.Out = io.Discard
 		return bin, cleanup, nil
 	}
-}
-
-// questions is every question the apply asked a person, in order.
-func (r *applyRig) questions() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.asked)
 }
 
 // cleanupsRun is how many credential cleanups the apply ran.
@@ -313,14 +304,6 @@ func (r *applyRig) request(t *testing.T) Request {
 		// every test that is not about the rule itself reads the apply's own
 		// sequence rather than the confirmation in front of it.
 		Conditions: initflow.Conditions{Terminal: true},
-		// And the person at it says yes, after reading the question (the
-		// rows about the question itself set their own).
-		Ask: func(q string) (bool, error) {
-			r.mu.Lock()
-			r.asked = append(r.asked, q)
-			r.mu.Unlock()
-			return true, nil
-		},
 		// The record this apply leaves, written by the caller's own writer
 		// (D1014, and the ruling of 2026-11-11 that puts this command in the
 		// gate's set): every apply in this file records one verdict, so a test
@@ -1124,7 +1107,7 @@ func allConditions() []initflow.Conditions {
 func TestTheConfirmationRuleIsD55sOverTheWholeProduct(t *testing.T) {
 	fallbackInv := CheckedInventory(Decision{Fallback: true, Cause: CauseForeign,
 		Why: "aurora (" + gcpProject + ") holds 1 resource(s) the installation's state does not account for; this run falls back to confirmations, and nothing is deleted (D59)"})
-	n, agent, asked, refused := 0, 0, 0, 0
+	n, agent, applied, refused := 0, 0, 0, 0
 	for _, c := range allConditions() {
 		for _, managed := range []bool{false, true} {
 			for _, fallback := range []bool{false, true} {
@@ -1133,7 +1116,6 @@ func TestTheConfirmationRuleIsD55sOverTheWholeProduct(t *testing.T) {
 				if fallback {
 					inv = fallbackInv
 				}
-				questions := 0
 				req := Request{
 					Project:    project,
 					GCPProject: gcpProject,
@@ -1141,10 +1123,6 @@ func TestTheConfirmationRuleIsD55sOverTheWholeProduct(t *testing.T) {
 					Fact:       Fact{Managed: managed},
 					Inventory:  inv,
 					Out:        io.Discard,
-					Ask: func(string) (bool, error) {
-						questions++
-						return true, nil
-					},
 				}
 				err := req.confirm(Verdict{OK: true}, "the saved plan's hash")
 				// The rule in the words above, so the three facts are what is
@@ -1166,28 +1144,18 @@ func TestTheConfirmationRuleIsD55sOverTheWholeProduct(t *testing.T) {
 					if err != nil {
 						t.Errorf("conditions %+v, managed=%v fallback=%v: %v, want the case D55 removes the refusal for", c, managed, fallback, err)
 					}
-					if questions != 0 {
-						t.Errorf("conditions %+v, managed=%v fallback=%v: a coding agent's session was asked %d times", c, managed, fallback, questions)
-					}
 				case person || gate:
-					// A person at a real terminal: asked, and the answer is
-					// the apply. --ask is not read here — the flag takes the
-					// VERDICT out of the decision, and it is not the verdict
-					// that would ask.
+					// A person at a real terminal: asked nothing, and the
+					// apply goes on (D1540). --ask is not read here — the flag
+					// takes the VERDICT out of the decision.
 					if err != nil {
-						t.Errorf("conditions %+v, managed=%v fallback=%v: %v, want the person's own confirmation", c, managed, fallback, err)
+						t.Errorf("conditions %+v, managed=%v fallback=%v: %v, want the person's own session to apply", c, managed, fallback, err)
 					}
-					if questions != 1 {
-						t.Errorf("conditions %+v, managed=%v fallback=%v: the person was asked %d times, want once", c, managed, fallback, questions)
-					}
-					asked++
+					applied++
 				default:
 					refused++
 					if err == nil {
 						t.Errorf("conditions %+v, managed=%v fallback=%v: a session that can neither be asked nor proceed applied the plan", c, managed, fallback)
-					}
-					if questions != 0 {
-						t.Errorf("conditions %+v, managed=%v fallback=%v: a session that may not confirm was asked %d times", c, managed, fallback, questions)
 					}
 				}
 			}
@@ -1202,8 +1170,8 @@ func TestTheConfirmationRuleIsD55sOverTheWholeProduct(t *testing.T) {
 	if want := len(allConditions()) / 3; agent != want {
 		t.Fatalf("the coding agent's case was reached %d times, want %d", agent, want)
 	}
-	if asked == 0 || refused == 0 {
-		t.Fatalf("the property reached %d confirmations and %d refusals, want both", asked, refused)
+	if applied == 0 || refused == 0 {
+		t.Fatalf("the property reached %d applies and %d refusals, want both", applied, refused)
 	}
 }
 
@@ -1220,8 +1188,7 @@ func TestManagedZeroValueKeepsEveryRefusal(t *testing.T) {
 		if initflow.GateStandsIn(c, m) {
 			t.Errorf("conditions %+v: the zero Managed stands in for a step's confirmation", c)
 		}
-		req := Request{Project: project, GCPProject: gcpProject, Conditions: c, Inventory: CheckedInventory(Decision{}), Out: io.Discard,
-			Ask: func(string) (bool, error) { return true, nil }}
+		req := Request{Project: project, GCPProject: gcpProject, Conditions: c, Inventory: CheckedInventory(Decision{}), Out: io.Discard}
 		// The zero value decides nothing about who is there: what is left is
 		// the run's own confirmation, asked exactly as it was before the
 		// managed case existed (initflow.CanConfirmRun).
@@ -1638,11 +1605,8 @@ func TestApplyConsultsTheInventory(t *testing.T) {
 			if applied := r.applied(t); len(applied) != 0 {
 				t.Errorf("the refused run applied the plan: %v", applied)
 			}
-			if asked := r.questions(); len(asked) != 0 {
-				t.Errorf("a coding agent's session was asked a question: %v", asked)
-			}
 
-			// A person at a terminal: asked, warned, and then applied.
+			// A person at a terminal: warned, and then applied.
 			r2 := newApplyRig(t, plainRoot())
 			r2.planWithChanges(t, bucket(planBucket))
 			var out2 strings.Builder
@@ -1656,11 +1620,8 @@ func TestApplyConsultsTheInventory(t *testing.T) {
 			if !res.Changed || len(r2.applied(t)) != 1 {
 				t.Fatalf("the person's session applied nothing: %v", r2.calls(t))
 			}
-			if asked := r2.questions(); len(asked) != 1 {
-				t.Errorf("the person was asked %d times, want the one confirmation the fallback keeps: %v", len(asked), asked)
-			}
-			if !strings.Contains(out2.String(), tc.want) {
-				t.Errorf("the person was not warned before being asked:\n%s", out2.String())
+			if !strings.Contains(out2.String(), tc.want) || !strings.Contains(out2.String(), res.PlanHash) {
+				t.Errorf("the person was not warned or not shown the plan:\n%s", out2.String())
 			}
 			// And the answer is not the coding agent's sentence: D55's removal
 			// is not this run's case.
@@ -1696,8 +1657,5 @@ func TestApplyProceedsWhereTheInventoryIsClean(t *testing.T) {
 		if strings.Contains(out.String(), unwanted) {
 			t.Errorf("a clean inventory printed %q:\n%s", unwanted, out.String())
 		}
-	}
-	if asked := r.questions(); len(asked) != 0 {
-		t.Errorf("the clean case asked a question: %v", asked)
 	}
 }

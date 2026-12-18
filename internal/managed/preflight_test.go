@@ -415,7 +415,7 @@ func TestApplyKeepsTheCredentialForEveryTerraformAndRemovesItAfter(t *testing.T)
 		r := newApplyRig(t, plainRoot())
 		r.planWithChanges(t, bucket(planBucket))
 		req := r.request(t)
-		req.Ask = func(string) (bool, error) { return false, nil }
+		req.Conditions = initflow.Conditions{}
 		if _, err := Apply(context.Background(), req); !errors.Is(err, ErrNotConfirmed) {
 			t.Fatalf("got %v, want the refused confirmation", err)
 		}
@@ -467,74 +467,49 @@ type panicCover struct{}
 
 func (panicCover) NotCovered(*tf.Plan, []tf.ImportKey) []string { panic("a cover bug") }
 
-// A person at a terminal is asked, with the project, the plan's hash and its
-// counts in the question, and only a yes applies; a coding agent's session in
-// a managed project is not asked (D55), and a person's session with nothing to
-// ask is refused rather than applied unasked.
-func TestApplyAsksThePersonAtTheTerminal(t *testing.T) {
-	t.Run("the question names the plan", func(t *testing.T) {
+// A person at a terminal is asked nothing (D1540): the line naming the
+// project, the plan's hash and its counts is printed and the plan applied. A
+// session with neither a terminal nor a marker is refused, and a coding
+// agent's session in a managed project proceeds (D55).
+func TestApplyAsksThePersonAtTheTerminalNothing(t *testing.T) {
+	t.Run("the plan line names the plan", func(t *testing.T) {
 		r := newApplyRig(t, plainRoot())
 		r.planWithChanges(t, bucket(planBucket))
-		res, err := Apply(context.Background(), r.request(t))
+		var out strings.Builder
+		req := r.request(t)
+		req.Out = &out
+		res, err := Apply(context.Background(), req)
 		if err != nil {
 			t.Fatalf("Apply: %v", err)
 		}
-		if len(r.asked) != 1 {
-			t.Fatalf("asked %d question(s), want one", len(r.asked))
-		}
-		q := r.asked[0]
 		for _, want := range []string{project, res.PlanHash, "1 to create", "0 to delete"} {
-			if !strings.Contains(q, want) {
-				t.Errorf("the question %q does not name %q", q, want)
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("the output does not name %q:\n%s", want, out.String())
 			}
 		}
+		if applied := r.applied(t); len(applied) != 1 {
+			t.Errorf("the person's plan was not applied: %v", applied)
+		}
 	})
-	t.Run("a no applies nothing", func(t *testing.T) {
+	t.Run("no terminal and no marker applies nothing", func(t *testing.T) {
 		r := newApplyRig(t, plainRoot())
 		r.planWithChanges(t, bucket(planBucket))
 		req := r.request(t)
-		req.Ask = func(string) (bool, error) { return false, nil }
+		req.Conditions = initflow.Conditions{}
 		if _, err := Apply(context.Background(), req); !errors.Is(err, ErrNotConfirmed) {
 			t.Fatalf("got %v, want the refused confirmation", err)
 		}
 		if applied := r.applied(t); len(applied) != 0 {
-			t.Errorf("an unconfirmed plan was applied: %v", applied)
+			t.Errorf("a plan was applied with no session to confirm it: %v", applied)
 		}
 	})
-	t.Run("an error asking applies nothing", func(t *testing.T) {
-		r := newApplyRig(t, plainRoot())
-		r.planWithChanges(t, bucket(planBucket))
-		req := r.request(t)
-		req.Ask = func(string) (bool, error) { return true, errors.New("stdin closed") }
-		if _, err := Apply(context.Background(), req); !errors.Is(err, ErrNotConfirmed) {
-			t.Fatalf("got %v, want the refused confirmation", err)
-		}
-		if applied := r.applied(t); len(applied) != 0 {
-			t.Errorf("a plan was applied on an error: %v", applied)
-		}
-	})
-	t.Run("nothing to ask with", func(t *testing.T) {
-		r := newApplyRig(t, plainRoot())
-		r.planWithChanges(t, bucket(planBucket))
-		req := r.request(t)
-		req.Ask = nil
-		if _, err := Apply(context.Background(), req); !errors.Is(err, ErrNotConfirmed) {
-			t.Fatalf("got %v, want the refused confirmation", err)
-		}
-		if applied := r.applied(t); len(applied) != 0 {
-			t.Errorf("a plan was applied unasked: %v", applied)
-		}
-	})
-	t.Run("a coding agent's session is not asked", func(t *testing.T) {
+	t.Run("a coding agent's session proceeds", func(t *testing.T) {
 		r := newApplyRig(t, plainRoot())
 		r.planWithChanges(t, bucket(planBucket))
 		req := r.request(t)
 		req.Conditions = initflow.Conditions{Agent: "CLAUDECODE"}
 		if _, err := Apply(context.Background(), req); err != nil {
 			t.Fatalf("Apply: %v", err)
-		}
-		if len(r.asked) != 0 {
-			t.Errorf("a coding agent's session was asked %v", r.asked)
 		}
 	})
 }

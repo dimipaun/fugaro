@@ -15,10 +15,12 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 
 	"golang.org/x/oauth2"
 
@@ -351,7 +353,7 @@ func managedApplyOnScreen(t *testing.T, root string) (*screenWatch, error) {
 	t.Setenv("TERM", "xterm-256color")
 	watch := &screenWatch{}
 	cmd := NewRootCmd()
-	cmd.SetIn(strings.NewReader(initProjectName + "\n"))
+	cmd.SetIn(iotest.ErrReader(errors.New("managed apply read stdin")))
 	cmd.SetOut(watch)
 	cmd.SetErr(watch)
 	cmd.SetArgs(NormalizeArgs([]string{"managed", "apply", root}))
@@ -373,12 +375,10 @@ func managedApplyStream(t *testing.T, r *initRig) {
 	r.save(t)
 }
 
-// TestManagedApplyAsksOnItsOwnLine: the managed apply's question is asked in
-// the middle of its one step, after the plan has been gated, so the line in
-// flight is taken down before the question is written and drawn again once it
-// is answered (G1). A question a person reads through a spinner is one nobody
-// can answer, and this is the question that decides whether a plan is applied.
-func TestManagedApplyAsksOnItsOwnLine(t *testing.T) {
+// TestManagedApplyAsksNothingAtTheTerminal: a person's managed apply reads no
+// line (D1540, T9): with stdin a reader that fails if read, the gated plan goes
+// on to the apply, whose own line names its hash and counts.
+func TestManagedApplyAsksNothingAtTheTerminal(t *testing.T) {
 	noAgentSession(t)
 	r, root := inventoryApplyRig(t)
 	stubManagedAssets(t, &fakeManagedAssets{assets: []managedmode.Asset{
@@ -388,23 +388,13 @@ func TestManagedApplyAsksOnItsOwnLine(t *testing.T) {
 	managedApplyStream(t, r)
 	terminal(t, true)
 	watch, err := managedApplyOnScreen(t, root)
-	// Everything this run writes with the step open — terraform's own stream,
-	// which is not the run's own lines, and the question — takes the line down
-	// first, so the progress reads as terraform printed it rather than through
-	// a frame.
 	nothingDrawnOver(t, watch)
-	question := "Type " + initProjectName + " to confirm: "
 	out := watch.String()
-	at := strings.Index(out, question)
-	if at < 0 {
-		t.Fatalf("the command never asked the person at the terminal (err %v):\n%s", err, out)
+	if strings.Contains(out, "to confirm") || (err != nil && strings.Contains(err.Error(), "read stdin")) {
+		t.Fatalf("the command asked the person at the terminal (err %v):\n%s", err, out)
 	}
-	// The answer puts the line back, so the apply is still the one step the
-	// person is watching while it runs: Resume is the only thing that draws
-	// again — the frames are stopped until it does — so a redraw after the
-	// question is what says it happened.
-	if after := out[at+len(question):]; !strings.Contains(after, "\r") {
-		t.Errorf("the answer did not put the line in flight back:\n%q", after)
+	if !strings.Contains(out, "applying the saved plan of") || !strings.Contains(out, "1 to create") {
+		t.Errorf("the apply did not name the plan it applies (err %v):\n%s", err, out)
 	}
 	if !strings.Contains(out, tfStream) {
 		t.Errorf("terraform's own progress never reached the screen:\n%s", out)
