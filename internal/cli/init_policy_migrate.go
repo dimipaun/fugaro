@@ -1072,11 +1072,11 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 				if !m.cutTo(w, "a widening needs a terminal", fix, fix+" to publish them") {
 					return nil
 				}
-				if err := confirmStageWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, m.what()); err != nil {
+				if err := confirmOwnWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, m.what()); err != nil {
 					return err
 				}
 			}
-		} else if err := confirmStageWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, what); err != nil {
+		} else if err := confirmOwnWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, what); err != nil {
 			return err
 		}
 	}

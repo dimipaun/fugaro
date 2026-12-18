@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/spf13/cobra"
 	yaml "gopkg.in/yaml.v3"
@@ -1764,7 +1765,7 @@ func TestUpdatePolicyLooseningWithNoTerminalStillMigrates(t *testing.T) {
 
 	f := looserPublishFixture(t)
 	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5}}))
-	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, true)
+	out, err := newMigrationRig(t, f, &initOptions{}).apply(t, false)
 	if err != nil {
 		t.Fatalf("a loosening with no terminal stopped the update: %v\n%s", err, out)
 	}
@@ -1787,7 +1788,7 @@ func TestUpdatePolicyLooseningWithNoTerminalStillMigrates(t *testing.T) {
 	}
 
 	f = raisedGuardrailFixture(t)
-	out, err = newMigrationRig(t, f, &initOptions{}).apply(t, true)
+	out, err = newMigrationRig(t, f, &initOptions{}).apply(t, false)
 	if err != nil {
 		t.Fatalf("a raised guardrail with no terminal stopped the update: %v\n%s", err, out)
 	}
@@ -1799,6 +1800,50 @@ func TestUpdatePolicyLooseningWithNoTerminalStillMigrates(t *testing.T) {
 	}
 	if gen := recordedGeneration(t, f); gen != "" {
 		t.Errorf("policy_generation = %q for a node this run did not write", gen)
+	}
+}
+
+// TestUpdatePolicyPublishWithNobodyAtTheSession: the owner's ruling of
+// 2026-12-18. With no terminal and no coding agent's marker (cron, a pipe,
+// Check 980), a publish from the local config that loosens nothing is written
+// with one line and reads no stdin; a coding agent's session is still refused.
+func TestUpdatePolicyPublishWithNobodyAtTheSession(t *testing.T) {
+	noTerminal(t)
+	for _, tc := range []struct {
+		name, marker string
+		published    bool
+	}{
+		{"cron", "", true},
+		{"a coding agent's session", "1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CLAUDECODE", tc.marker)
+			f := newProjectFixture(t, "")
+			setConfig(t, f, func(s string) string { return strings.Replace(s, "per_run_usd: 5", "per_run_usd: 3", 1) })
+			f.db.Set(projectpolicy.PathShared(), staleBudgetNodeAt(5))
+			h := newMigrationRig(t, f, &initOptions{})
+			h.cmd.SetIn(iotest.ErrReader(errors.New("stdin was read")))
+
+			out, err := h.apply(t, false)
+			if !tc.published {
+				if err == nil {
+					t.Fatalf("a coding agent's session published the node:\n%s", out)
+				}
+				if got := nodeCeiling(t, f); got != 5 {
+					t.Errorf("the node's ceiling is %v after a refusal, want 5", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("a tightening with nobody at the session was refused: %v\n%s", err, out)
+			}
+			if got := nodeCeiling(t, f); got != 3 {
+				t.Errorf("the node's ceiling is %v, want the file's 3", got)
+			}
+			if strings.Contains(out, "CONFIRM") || strings.Contains(out, "warning: ") || !strings.Contains(out, "note: ") {
+				t.Errorf("the publish is not one plain line:\n%s", out)
+			}
+		})
 	}
 }
 

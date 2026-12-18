@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -204,7 +205,8 @@ func TestUpdateMigratesAV3PolicyNodeAfterConfirmation(t *testing.T) {
 // docs/no-prompt-policy). The person at the terminal confirms it by being
 // there — whatever the line they left on the input is, and with the banner
 // above the write rather than a prompt under it — and a session nobody is at
-// is refused instead of reading, so the node does not move either way.
+// is written with one line and reads nothing (the owner's ruling of
+// 2026-12-18: the migration widens nothing).
 func TestUpdateMigrationTakesNoTypedName(t *testing.T) {
 	t.Run("a person at the terminal", func(t *testing.T) {
 		f := newProjectFixture(t, "")
@@ -232,14 +234,17 @@ func TestUpdateMigrationTakesNoTypedName(t *testing.T) {
 		f.db.Set(projectpolicy.PathShared(), v3Node(nil))
 		h := newMigrationRig(t, f, &initOptions{})
 		noTerminal(t)
-		h.cmd.SetIn(strings.NewReader(""))
+		h.cmd.SetIn(iotest.ErrReader(errors.New("stdin was read")))
 
 		out, err := h.apply(t, false)
-		if err == nil || !strings.Contains(err.Error(), "needs a real terminal") {
-			t.Fatalf("a session nobody is at confirmed the write: %v\n%s", err, out)
+		if err != nil {
+			t.Fatalf("a session nobody is at was refused a migration: %v\n%s", err, out)
 		}
-		if got := nodeVersionOn(t, f.db); got != 3 {
-			t.Errorf("the node moved to version %d on a refusal", got)
+		if strings.Contains(out, "CONFIRM") || !strings.Contains(out, "note: ") {
+			t.Errorf("the write is not one plain line:\n%s", out)
+		}
+		if got := nodeVersionOn(t, f.db); got != projectpolicy.Version {
+			t.Errorf("the node is version %d, want %d", got, projectpolicy.Version)
 		}
 	})
 }
@@ -2300,16 +2305,11 @@ func TestPolicyCheckMakesNoCloudCall(t *testing.T) {
 // project, and T7's extension of it to every session nothing stands in the
 // write's way for. The tail is driven directly with admitted false (the gate
 // did not stand in for the confirmation) and nothing on stdin: a person on a
-// managed project proceeds on a note and a person on a project that is not
-// managed proceeds on the banner alone — nothing is typed in either — while a
-// coding agent's session and a run with no terminal are refused, and a run
-// whose owner asked for the prompts back (--ask) is asked the step's own
-// question again.
-//
-// The subtests are the mutation check of the condition
-// (managed && initflow.PersonAtTheTerminal(c) && !admitted): dropping either
-// half lets a session through to the note that must not be, and the first
-// subtest is the positive control for the two refusals after it.
+// managed project proceeds on a note, and so does a person on a project that is
+// not managed — nothing is typed in either — while a coding agent's session is
+// refused, a run nobody is at writes on the same one line (the owner's ruling
+// of 2026-12-18), and a run whose owner asked for the prompts back (--ask) is
+// asked the step's own question again.
 func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 	run := func(t *testing.T, managed, terminal, ask bool, marker string) (*migrationRig, *projectFixture, error) {
 		t.Helper()
@@ -2372,9 +2372,8 @@ func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 	})
 	t.Run("an unmanaged project", func(t *testing.T) {
 		// The same person, on a project the marks did not answer "managed" for:
-		// there is no note to read, and the banner above the diff is the whole
-		// of what stands in for the typed name — which is the half of the
-		// ruling T7 is (the typed name was asked for here until it landed).
+		// the line above the diff is the whole of what stands in for the typed
+		// name — which is the half of the ruling T7 is.
 		h, f, err := run(t, false, true, false, "")
 		if err != nil {
 			t.Fatalf("a person on a project that is not managed was refused: %v\n%s", err, h.out)
@@ -2411,12 +2410,19 @@ func TestPolicyWriteAsksNoTypedNameOfAPersonOnAManagedProject(t *testing.T) {
 		refused(t, "a coding agent's session", true, true, false, "CLAUDECODE")
 	})
 	t.Run("a managed project with no terminal", func(t *testing.T) {
-		// The terminal is the half a session's marker cannot stand in for: a
-		// script, a cron entry, an ssh without a tty and a coding agent's tool
-		// call with its variables stripped all read as the owner's own
-		// otherwise, and the write would land with nothing typed and nobody
-		// there.
-		refused(t, "a managed project with nobody at the terminal", true, false, false, "")
+		// Nobody at the session (cron, a pipe) and no marker: the rewrite
+		// widens nothing, so it is written with one line (the owner's ruling
+		// of 2026-12-18) and reads nothing.
+		h, f, err := run(t, true, false, false, "")
+		if err != nil {
+			t.Fatalf("a managed project with nobody at the session was refused: %v\n%s", err, h.out)
+		}
+		if strings.Contains(h.out.String(), "⚠ CONFIRM") || !strings.Contains(h.out.String(), "note: this rewrites the published policy node") {
+			t.Errorf("the write is not one plain line:\n%s", h.out)
+		}
+		if got := nodeVersionOn(t, f.db); got == 3 {
+			t.Errorf("the node was not written (version %d)", got)
+		}
 	})
 	t.Run("a managed project whose owner asked for the prompts back", func(t *testing.T) {
 		// The prompt comes back as this step's own question, and it is answered

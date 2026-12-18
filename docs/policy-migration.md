@@ -44,7 +44,9 @@ deleting it:
    cannot be read fails closed;
 5. it prints **one diff** — what each step changes, what is kept as it is, what
    was derived from the local config — and writes the node back with the ETag
-   it read. A person at a real terminal types nothing; on a managed project
+   it read. A person at a real terminal types nothing, and with no terminal and
+   no coding agent (cron, a pipe) a write that loosens nothing is published with
+   one line; on a managed project
    `--ask` puts the question back for a write that does not loosen. In the
    owner's own session `fugaro update` writes whatever runs are in flight
    (`docs/design/update-in-flight.md`); a coding agent's session is refused

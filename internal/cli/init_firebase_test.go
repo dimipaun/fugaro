@@ -2157,12 +2157,11 @@ func TestUpdateWithoutSharedBudgetDoesNotTouchFirebase(t *testing.T) {
 	}
 }
 
-// TestUpdateRulesUnconfirmedRefusesPolicyWrite: a managed project's gate
+// TestUpdateRulesThenPolicyWithNobodyAtTheSession: a managed project's gate
 // answers the rules deploy for a session nobody is at (#4170), so the deploy
 // goes ahead and writes the marker the migration's own gate (requirePolicyRules)
-// reads; the published node's rewrite is not a document the gate judges, so the
-// run stops there for want of a terminal and the node stays as it was. A person
-// at a terminal confirms that step by being there (T7, docs/no-prompt-policy).
+// reads; the published node's rewrite widens nothing, so it is written too with
+// one line (the owner's ruling of 2026-12-18, Check 980) and the run converges.
 //
 // The first run converges the installation, so the second one's first step with
 // something to do is the rules deploy: on a fixture that has never run, the
@@ -2172,7 +2171,7 @@ func TestUpdateWithoutSharedBudgetDoesNotTouchFirebase(t *testing.T) {
 // is typed, checkout or not (D955, U8), so a machine with no plugin recorded has
 // its own install as the second run's first thing to do, and the confirmation
 // this test is about is the rules step's.
-func TestUpdateRulesUnconfirmedRefusesPolicyWrite(t *testing.T) {
+func TestUpdateRulesThenPolicyWithNobodyAtTheSession(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir()) // the machine's record is this test's, not the developer's
 	_, db := updateBudgetRig(t)
 	fakeTerminal(t) // the converging run is a person's; the second run below takes the terminal away
@@ -2195,17 +2194,8 @@ func TestUpdateRulesUnconfirmedRefusesPolicyWrite(t *testing.T) {
 	noTerminal(t)
 
 	out, errOut, err := executeStdin(t, "", "update")
-	if err == nil {
-		t.Fatalf("a rules deploy nobody could confirm exited 0:\n%s%s", out, errOut)
-	}
-	if text := out + errOut + ErrorText(err); !strings.Contains(text, "needs a real terminal") {
-		t.Errorf("the refusal is not the step's own unconfirmed confirmation: %s", text)
-	}
-	// A managed project's gate answers the ordinary steps for a session nobody is
-	// at (#4170), so the rules deploy goes ahead and the run stops at the next
-	// step the gate does not judge: the published node's rewrite.
-	if !strings.Contains(out, "to resume at "+initflow.DisplayName(initflow.Policy)+".") {
-		t.Errorf("the run did not stop at the policy stage's own confirmation:\n%s", out)
+	if err != nil {
+		t.Fatalf("an update nobody is at did not converge: %v\n%s%s", err, out, errOut)
 	}
 	if db.RulePuts() != puts+1 {
 		t.Errorf("the rules were deployed %d time(s) in all, want the %d of the converging run and the one the gate covered", db.RulePuts(), puts+1)
@@ -2216,8 +2206,8 @@ func TestUpdateRulesUnconfirmedRefusesPolicyWrite(t *testing.T) {
 	if got, stale := rulesMarkerOn(t, db), strconv.Itoa(projectpolicy.PolicyRulesVersion); got == stale {
 		t.Errorf("the rules generation marker is still the stale %q: the deploy the gate covered recorded nothing", got)
 	}
-	if got := nodeVersionOn(t, db); got != 3 {
-		t.Errorf("the published policy moved to version %d with nobody to confirm its rewrite", got)
+	if got := nodeVersionOn(t, db); got != projectpolicy.Version {
+		t.Errorf("the published policy is at version %d, want the migration to %d", got, projectpolicy.Version)
 	}
 }
 

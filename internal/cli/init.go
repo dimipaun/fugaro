@@ -3688,6 +3688,19 @@ func confirmStageWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Condi
 	return nil
 }
 
+// confirmOwnWrite is confirmStageWrite for a write from the owner's own local
+// config that widens nothing, as the caller's own classifier reads it. With
+// nobody at the session (cron, a pipe: no terminal, no coding agent's marker)
+// it is written with one line instead of refused (the owner's ruling of
+// 2026-12-18); a coding agent's session and a terminal keep confirmStageWrite.
+func confirmOwnWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Conditions, managed, yes bool, what string) error {
+	if initflow.NobodyIsAtTheSession(c) {
+		fmt.Fprintf(cmd.OutOrStdout(), "note: %s\n", what)
+		return nil
+	}
+	return confirmStageWrite(cmd, lc, c, managed, yes, what)
+}
+
 // stepConfirmation is how a money-or-permanent step of this door is confirmed
 // now: the run's own answer, which only a run a command opened on an answer the
 // person already gave carries, or the person at this run's own terminal, who
