@@ -20,14 +20,12 @@
 # .pem) and marks the container filled, so the same `secrets ls` and `status`
 # answer differently afterwards — the reading F11 is about, and the second
 # converge, are read against a state that really changed. `project repos rm`
-# prints the warning, the six things it leaves and the three it keeps, and then
-# models the CLI's own question: with a terminal (or, in this test, a file on
-# stdin standing in for one) it prints `Type <project> to confirm: `, reads the
-# name and applies the removal; with stdin on /dev/null — which is how the check
-# reads the STRICT confirmation — it refuses in the CLI's own words and writes
-# nothing. A run is not a run here either: the fake records it, and `runs ls`
-# reports it terminal only once the removal has happened, so the check's two
-# polls are read against a run that really outlives the removal.
+# models the CLI: while the second run is live it refuses, naming the run's short
+# ID and `fugaro runs ls`, and writes nothing; otherwise it prints the warning,
+# the six things it leaves and the three it keeps, asks nothing and applies the
+# removal. A run is not a run here either: the fake records it, and `runs ls`
+# reports it terminal only once a removal was refused or has happened, so the
+# check's polls are read against a run that really outlives the refused removal.
 #
 # The fake `git` clones (making the throwaway checkout and the `fugaro.yaml` in
 # it), answers the HEAD it was cloned at and the remote branch; the fake `gh`
@@ -195,22 +193,18 @@ leaves() {
 keeps() {
   printf '%s\n' "it keeps the repository's Terraform state under gs://fugaro-runs-$project/tfstate/dimipaun-fugarosandbox/ and the repository root's own IAM members: both go with the sequence docs/how-to/offboarding.md lays out, and step 4 is \`fugaro update --forget\`"
 }
-warning() { printf '%s\n' "this removes github/$1 from the allow-list: its runs are refused from now on, and a run in flight keeps the policy until it finishes"; }
-inflight() {
+warning() { printf '%s\n' "this removes github/$1 from the allow-list: its runs are refused from now on"; }
+# live_refusal is the CLI's own refusal while a run it would stop is live.
+live_refusal() {
+  local id
+  id=$(run2_id)
   if [ -f "$state/rm.norun" ]; then
-    printf '%s\n' "1 run(s) of other repositories are in flight: nothing here rewrites what they hold, and this removal asks no run to finish"
+    printf '%s\n' "run(s) are live and this removal would stop them; nothing was removed: rerun once they end (fugaro runs ls)" >&2
     return 0
   fi
-  printf '%s\n' "run(s) $(run2_id) are going on $1: its job, its record and its ledger stay until they end (fugaro runs ls), and nothing here rewrites what they hold"
+  printf '%s\n' "run(s) ${id: -4} are live and this removal would stop them; nothing was removed: rerun once they end (fugaro runs ls)" >&2
 }
-# strict_refusal is the CLI's own refusal when a step that has to be typed at a
-# terminal is given none: initflow.NeedsTerminal's sentence with the removal's
-# own reason, which is D2407's strictness in the only place it is printed.
-strict_refusal() {
-  cat >&2 <<'REFUSAL'
-the typed confirmation of this step needs a real terminal: run it in your own terminal window, not through a coding agent or a pipe: typing the project's name is the only thing that confirms this one while a run is in flight; wait for it (fugaro runs ls), then confirm it at your own terminal
-REFUSAL
-}
+run2_live() { [ -f "$state/run.2" ] && ! removed && [ ! -f "$state/rm.refused" ] && [ ! -f "$state/run2.terminal" ]; }
 
 add_cmd() { # add_cmd ARGS...
   [ -f "$state/add.exit" ] && exit "$(cat "$state/add.exit")"
@@ -297,48 +291,35 @@ status_cmd() { # status_cmd ARGS...
 rm_cmd() { # rm_cmd ARGS...
   local r
   r=$(repo_of "$@")
+  if [ -f "$state/rm.loose" ]; then
+    # A removal that ignores the live run: it removes and exits 0.
+    : >"$state/removed"
+    printf 'repos.%s: removed\n' "$r"
+    exit 0
+  fi
+  if run2_live; then
+    live_refusal
+    : >"$state/rm.refused"
+    exit 1
+  fi
   warning "$r"
   leaves
   keeps
-  if [ -f "$state/rm.loose" ]; then
-    # A removal whose confirmation a flag could answer: the banner is printed,
-    # nothing is asked and the removal happens anyway, which is what D2407
-    # forbids. Everything below the confirmation is left out, so the only row a
-    # case reads here is the strict one.
-    printf '%s\n' "⚠ CONFIRM (project $installation): the removal, confirmed from the command line"
+  if [ -f "$state/rm.asks" ]; then
+    printf 'Type %s to confirm: ' "$installation"
+  fi
+  if [ -f "$state/rm.silent" ]; then
     : >"$state/removed"
     exit 0
   fi
-  printf '%s\n' "⚠ CONFIRM (project $installation): $(warning "$r")"
-  inflight "$r"
-  if [ -t 0 ] || [ -s /dev/stdin ]; then
-    # A terminal — or, in this test, the file this suite puts the typed names on.
-    # What the real CLI branches on is stdinIsTerminal, which no hermetic test
-    # can give it; what the check reads is that the question is asked HERE and
-    # refused when there is no terminal at all, which this models exactly.
-    printf 'Type %s to confirm: ' "$installation"
-    local line=""
-    IFS= read -r line || line=""
-    if [ "$line" != "$installation" ]; then
-      printf '%s\n' "not confirmed (the project's name was not typed); nothing was changed" >&2
-      exit 1
-    fi
-    if [ -f "$state/rm.silent" ]; then
-      : >"$state/removed"
-      exit 0
-    fi
-    printf 'repos.%s: removed\n' "$r"
-    printf 'repo_images[github/%s]: removed\n' "$r"
-    printf 'allow_repos: [github/%s] → []\n' "$r"
-    printf 'deleted the Cloud Run job fugaro-%s\n' "${r//\//-}"
-    printf '\n'
-    leaves
-    keeps
-    : >"$state/removed"
-    return 0
-  fi
-  strict_refusal
-  exit 1
+  printf 'repos.%s: removed\n' "$r"
+  printf 'repo_images[github/%s]: removed\n' "$r"
+  printf 'allow_repos: [github/%s] → []\n' "$r"
+  printf 'deleted the Cloud Run job fugaro-%s\n' "${r//\//-}"
+  printf '\n'
+  leaves
+  keeps
+  : >"$state/removed"
 }
 
 secrets_ls() { # secrets_ls ARGS...
@@ -398,7 +379,7 @@ runs_ls() { # runs_ls ARGS...
     stage=implement
     outcome=""
     if [ "$n" = 1 ]; then term=true; fi
-    if removed && [ "$n" = 2 ]; then term=true; fi
+    if { removed || [ -f "$state/rm.refused" ]; } && [ "$n" = 2 ]; then term=true; fi
     if [ -f "$state/run2.terminal" ] && [ "$n" = 2 ]; then term=true; fi
     if [ -f "$state/run2.never-ends" ] && [ "$n" = 2 ]; then term=false; fi
     if [ "$term" = true ]; then status=succeeded; stage=finalize; outcome=ready; fi
@@ -630,8 +611,7 @@ prepare() { # prepare DIR
   : >"$dir/state/logs/git.calls"
   : >"$dir/state/logs/gcloud.calls"
   : >"$dir/state/logs/gh.calls"
-  # The typed confirmation the check's own `rm` asks for, at the terminal.
-  printf '%s\n' "$install" >"$dir/stdin"
+  : >"$dir/stdin"
   # The App's private key, as the check insists on finding it: a 0600 file that
   # begins with a PEM header and is not a key. The sentinel's bytes are what the
   # cases assert never reach the block, the output or the scratch directory.
@@ -656,7 +636,7 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
     cli=("$@")
   fi
   mkdir -p "$dir/tmp" "$dir/home"
-  rm -f "$dir/state/filled" "$dir/state/removed" "$dir/state/run.count" \
+  rm -f "$dir/state/filled" "$dir/state/removed" "$dir/state/rm.refused" "$dir/state/run.count" \
     "$dir/state/run.1" "$dir/state/run.2" "$dir/state/add.count"
   : >"$dir/state/logs/fugaro.calls"
   : >"$dir/state/logs/git.calls"
@@ -727,7 +707,7 @@ test_dry_run() {
   expect_verdict installation PASS "--dry-run: the installation is only planned"
   expect_contains "$err" "dry run: nothing below is run" "--dry-run: the plan is printed"
   expect_contains "$err" "BILLABLE" "--dry-run: the two runs are named as billable"
-  expect_contains "$err" "the strict confirmation" "--dry-run: the removal is in the plan"
+  expect_contains "$err" "the refusal while it goes" "--dry-run: the removal is in the plan"
   expect_absent "$(cat "$dir/state/logs/git.calls")" "clone" "--dry-run: nothing is cloned"
   expect_absent "$(cat "$dir/state/logs/fugaro.calls")" "doctor" "--dry-run: no installation is read"
   assert_scratch_removed "--dry-run"
@@ -754,11 +734,11 @@ test_happy_path() {
   expect_verdict filled PASS "the fill"
   expect_verdict status-green PASS "the green status"
   expect_verdict run-started PASS "the first run"
-  expect_verdict strict-confirmation PASS "the strict confirmation"
-  expect_row strict-confirmation "refused with no terminal to type it at" "the strict confirmation"
-  expect_verdict confirmation PASS "the question at the terminal"
-  expect_verdict removal PASS "the removal"
-  expect_verdict run-finished PASS "the run under the removal"
+  expect_verdict live-refusal PASS "the refusal while the run is live"
+  expect_row live-refusal "asked nothing and wrote nothing" "the refusal while the run is live"
+  expect_verdict run-finished PASS "the run under the refused removal"
+  expect_verdict removal PASS "the removal after the run"
+  expect_row removal "with no prompt" "the removal after the run"
   expect_verdict kept-app PASS "the App installation"
   expect_verdict kept-image PASS "the built image"
   expect_verdict kept-secret PASS "the secret"
@@ -773,8 +753,8 @@ test_happy_path() {
   expect_contains "$out" "CHECK 670 RESULT END (exit 0)" "the whole check: the end line"
   assert_scratch_removed "the whole check"
   # The order the check exists for: the run was launched BEFORE the removal, the
-  # strict confirmation was read before the question, and the removal happened
-  # while the run was going.
+  # removal was refused while the run was going, and the one that took the
+  # repository away came after it ended.
   local calls
   calls=$(cat "$dir/state/logs/fugaro.calls")
   expect_contains "$calls" "run /" "the runs were launched"
@@ -1175,27 +1155,36 @@ test_a_second_run_that_ends_before_the_removal_is_not_measured() {
   : >"$dir/state/run2.terminal"
   run_check "$dir"
   expect_status "$status" 2 "a second run that ended before the removal"
-  expect_row strict-confirmation "before the removal could be run while it was going" "a run that ended: the row"
+  expect_row live-refusal "before the removal could be run while it was going" "a run that ended: the row"
   expect_absent "$(cat "$dir/state/logs/fugaro.calls")" "repos rm" "a run that ended: nothing is removed"
 }
 
-test_a_strict_confirmation_that_answers_to_a_flag_is_a_finding() {
+test_a_removal_that_ignores_the_live_run_is_a_finding() {
   local dir=$work/rm-loose
   prepare "$dir"
   : >"$dir/state/rm.loose"
   run_check "$dir"
-  expect_status "$status" 1 "a removal a flag could confirm"
-  expect_row strict-confirmation "is missing" "a loose confirmation: the finding"
-  expect_row strict-confirmation "typing the project's name is the only thing" "a loose confirmation: the finding quotes D2407"
+  expect_status "$status" 1 "a removal that goes ahead under a live run"
+  expect_row live-refusal "is missing" "a removal under a live run: the finding"
+  expect_row live-refusal "exited 0" "a removal under a live run: the exit status"
 }
 
-test_a_removal_that_does_not_name_the_run_is_a_finding() {
+test_a_refusal_that_does_not_name_the_run_is_a_finding() {
   local dir=$work/rm-no-run
   prepare "$dir"
   : >"$dir/state/rm.norun"
   run_check "$dir"
-  expect_status "$status" 1 "a removal that does not name the run in flight"
-  expect_row strict-confirmation "the run in flight" "the run in flight: the finding"
+  expect_status "$status" 1 "a refusal that does not name the run"
+  expect_row live-refusal "is missing" "the run in flight: the finding"
+}
+
+test_a_removal_that_asks_is_a_finding() {
+  local dir=$work/rm-asks
+  prepare "$dir"
+  : >"$dir/state/rm.asks"
+  run_check "$dir"
+  expect_status "$status" 1 "a removal that asks for a confirmation"
+  expect_row removal "asked for a confirmation" "a prompt: the finding"
 }
 
 test_a_removal_that_leaves_the_leaves_out_is_a_finding() {
@@ -1204,7 +1193,7 @@ test_a_removal_that_leaves_the_leaves_out_is_a_finding() {
   : >"$dir/state/rm.noleaves"
   run_check "$dir"
   expect_status "$status" 1 "a removal that does not print what it leaves"
-  expect_row strict-confirmation "it leaves, and nothing here touches:" "the leaves: the finding"
+  expect_row removal "it leaves, and nothing here touches:" "the leaves: the finding"
 }
 
 test_a_removal_that_takes_nothing_away_is_a_finding() {
@@ -1213,18 +1202,18 @@ test_a_removal_that_takes_nothing_away_is_a_finding() {
   : >"$dir/state/rm.silent"
   run_check "$dir"
   expect_status "$status" 1 "a removal that exits 0 and removes nothing"
-  expect_verdict strict-confirmation PASS "the confirmation was still strict"
+  expect_verdict live-refusal PASS "the refusal held"
   expect_row removal "names none of the stores it took away" "the removal: the finding"
 }
 
-test_a_run_under_the_removal_that_never_ends_is_not_measured() {
+test_a_run_under_the_refused_removal_that_never_ends_is_not_measured() {
   local dir=$work/run2-never-ends
   prepare "$dir"
   : >"$dir/state/run2.never-ends"
   run_check "$dir" CHECK670_RUN_SECONDS=4
   expect_status "$status" 2 "a run that outlives the wait"
   expect_row run-finished "had not ended after" "a run that outlives the wait: the row"
-  expect_verdict removal PASS "the removal itself happened"
+  expect_row removal "not reached" "a run that outlives the wait: nothing is removed under it"
   expect_row kept-app "not reached" "a run that outlives the wait: the leaves are not read"
 }
 
@@ -1558,11 +1547,12 @@ t test_a_status_that_stays_red_after_the_fill_is_a_finding
 t test_a_launch_that_refuses_is_not_measured
 t test_a_run_that_is_not_listed_is_a_finding
 t test_a_second_run_that_ends_before_the_removal_is_not_measured
-t test_a_strict_confirmation_that_answers_to_a_flag_is_a_finding
-t test_a_removal_that_does_not_name_the_run_is_a_finding
+t test_a_removal_that_ignores_the_live_run_is_a_finding
+t test_a_refusal_that_does_not_name_the_run_is_a_finding
+t test_a_removal_that_asks_is_a_finding
 t test_a_removal_that_leaves_the_leaves_out_is_a_finding
 t test_a_removal_that_takes_nothing_away_is_a_finding
-t test_a_run_under_the_removal_that_never_ends_is_not_measured
+t test_a_run_under_the_refused_removal_that_never_ends_is_not_measured
 t test_an_app_installation_that_is_gone_is_a_finding
 t test_an_image_that_is_gone_is_a_finding
 t test_an_image_nothing_built_is_not_measured
