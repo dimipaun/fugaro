@@ -355,6 +355,7 @@ guard_tree() {
   CLAIM_PATH=$(read_const "$wire" ClaimPath)
   RECORDS_PATH=$(read_const "$wire" pathRecords)
   REFUSED_CODE=$(read_const "$wire" RefusalIdentityRefused)
+  TAKEN_CODE=$(read_const "$wire" RefusalRecordTaken)
   NOT_ADMITTED_CODE=$(read_const "$wire" RefusalCallerNotAdmitted)
   NOT_SERVED_CODE=$(read_const "$wire" RefusalNotServed)
   POLICY_VERSION=$(read_int_const "$versionfile" Version)
@@ -371,8 +372,8 @@ guard_tree() {
   ARRIVAL_FMT=$(grep -o -- '; policy version %d arrived in fugaro %s' "$versionfile" 2>/dev/null | head -n 1)
   [ -n "$TICKET_ENV" ] && [ -n "$TICKET_PATH" ] && [ -n "$CLAIM_PATH" ] \
     || stop "Check 841 stopped: ${wire#"$TREE"/} no longer carries TicketEnv, TicketPath and ClaimPath, so the ticket's variable and the two routes would have to be remembered here instead of read"
-  [ -n "$RECORDS_PATH" ] && [ -n "$REFUSED_CODE" ] && [ -n "$NOT_ADMITTED_CODE" ] && [ -n "$NOT_SERVED_CODE" ] \
-    || stop "Check 841 stopped: ${wire#"$TREE"/} no longer carries pathRecords, RefusalIdentityRefused, RefusalCallerNotAdmitted and RefusalNotServed, so the issuance record's path and the refusal codes this check reads would have to be remembered here"
+  [ -n "$RECORDS_PATH" ] && [ -n "$REFUSED_CODE" ] && [ -n "$TAKEN_CODE" ] && [ -n "$NOT_ADMITTED_CODE" ] && [ -n "$NOT_SERVED_CODE" ] \
+    || stop "Check 841 stopped: ${wire#"$TREE"/} no longer carries pathRecords, RefusalIdentityRefused, RefusalRecordTaken, RefusalCallerNotAdmitted and RefusalNotServed, so the issuance record's path and the refusal codes this check reads would have to be remembered here"
   [ -n "$POLICY_VERSION" ] && [ -n "$SKEW_FMT" ] && [ -n "$SKEW_SUFFIX" ] \
     || stop "Check 841 stopped: ${versionfile#"$TREE"/} no longer carries Version, Skew and CLISkew, so the version this release writes and the sentence an older CLI prints would have to be remembered here"
   [ -n "$SERVICE_ENV" ] && [ -n "$RTDB_ENV" ] \
@@ -1377,7 +1378,7 @@ step_second() {
     ;;
   *)
     case "$code" in
-    "$REFUSED_CODE")
+    "$REFUSED_CODE" | "$TAKEN_CODE")
       fact second PASS "the second account ${SECOND} asked the ticket route for the run ${RUN2_ID} of ${SLUG} — the run another launcher started — and the service refused it with its own code ${code}: ${msg:-<no sentence>}. A run's ticket is re-issued to the caller on its record alone, and this caller is not on it"
       ;;
     "$NOT_ADMITTED_CODE")
@@ -1472,7 +1473,7 @@ open(sys.argv[2], "w").write(doc.get("ticket") or "")
     return 0
   fi
   case "$code" in
-  "$REFUSED_CODE")
+  "$REFUSED_CODE" | "$TAKEN_CODE")
     fact copy PASS "the ticket of the run this check made up (${COPY_RUN}, slug ${SLUG}, account ${RUN_ACCOUNT}) was claimed once and the copy lost: the same ticket presented again with another nonce was refused with ${code} — ${msg:-<no sentence>}. The ticket and the token the first claim answered were this check's own handles of a run that does not exist; neither is printed anywhere, and ${COPY_NOTE}"
     ;;
   *)

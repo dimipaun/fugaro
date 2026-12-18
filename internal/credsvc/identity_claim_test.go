@@ -697,7 +697,7 @@ func TestClaimIsOnce(t *testing.T) {
 	first := f.issuance.record(t, f.slug, f.run)
 
 	resp, body := f.claimCall(t, identityClaimBody(t, ticket, testOtherNonce))
-	wantRefusal(t, resp, body, StatusUnverified, identitywire.RefusalIdentityRefused)
+	wantRefusal(t, resp, body, StatusUnverified, identitywire.RefusalRecordTaken)
 
 	lines := f.identityLines(t)
 	if len(lines) != 1 {
