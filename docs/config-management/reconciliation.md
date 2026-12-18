@@ -409,6 +409,8 @@ rather than its conclusion.
   copy that always drifts. Cost of the recommendation: an entry write that is plainly additive still
   pays for a diff and a confirmation, which is the point of one write path and is what the console's dry
   run already shows.
+  2026-12-17: D846's typed name is amended by D4405 (`docs/fixes-after-0-42-2-followups/reconciliation.md`):
+  `fugaro update` publishes a loosening at a terminal with no prompt, and with none writes only the migration.
 
 - **D1166 (the dry run, the backup and the byte compare-and-swap are the existing ones; no ETag is
   added) — OPEN, recommended.**
