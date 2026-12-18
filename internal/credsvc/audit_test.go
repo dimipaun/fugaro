@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
 // auditValue is a fake credential VALUE, built at run time from the test's
@@ -108,7 +109,7 @@ func parseAuditLines(t *testing.T, raw string) []map[string]any {
 // auditFields is the shape of the line: the plan's fields, and no others.
 // A field added to the line — which is how a credential's value would reach
 // it — fails every test that reads this.
-var auditFields = []string{"run", "repository", "job", "caller", "credential", "purpose", "tier", "status", "slip", "owner"}
+var auditFields = []string{"run", "repository", "job", "caller", "credential", "purpose", "tier", "status", "slip", "owner", "reason"}
 
 // checkAuditShape holds a written line to that shape: every field of the
 // contract is there, and nothing else is.
@@ -931,4 +932,44 @@ func TestReadMintAuditShapeRefusedUnderJobPurposes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestTicketRefusalAuditCarriesAReason: a refused ticket's line says why, as
+// the refusal's code and a bounded one-line sentence, and a line with no
+// reason keeps the field empty so every line has one shape.
+func TestTicketRefusalAuditCarriesAReason(t *testing.T) {
+	f := newTickets(t)
+	rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
+	f.issued(t, rec, body)
+	rec, body = f.ask(t, f.person(testOtherLauncher), f.goodAsk())
+	f.refused(t, rec, body, testOtherLauncher, StatusRequestRefused, identitywire.RefusalRecordTaken, ErrorRequestRefused)
+	got, _ := f.oneLine(t, testOtherLauncher)["reason"].(string)
+	if !strings.HasPrefix(got, identitywire.RefusalRecordTaken+": ") || len([]rune(got)) > maxAuditReasonRunes {
+		t.Errorf("the reason is %q, want the code, a colon and a sentence of at most %d runes", got, maxAuditReasonRunes)
+	}
+}
+
+// TestAuditReasonIsScrubbedOneLineAndCapped holds the reason to the three
+// rules its text, which may carry a caller's words, needs.
+func TestAuditReasonIsScrubbedOneLineAndCapped(t *testing.T) {
+	value := auditValue(t)
+	a, buf := newAudit(t, WithAuditScrub(func(s string) string { return strings.ReplaceAll(s, value, "[redacted]") }))
+	reason := value + "\n{\"run\":\"x\"}" + strings.Repeat("é", 400)
+	if err := a.Write(context.Background(), AuditEvent{Caller: "a@example.invalid", Purpose: PurposeSlipGrant, Status: ErrorRequestRefused, Reason: reason}); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if strings.Contains(buf.String(), value) {
+		t.Errorf("the line carries the credential value: %s", buf)
+	}
+	lines := auditLines(t, buf)
+	if len(lines) != 1 {
+		t.Fatalf("the write made %d lines, want 1: %s", len(lines), buf)
+	}
+	got, _ := lines[0]["reason"].(string)
+	if strings.ContainsAny(got, "\r\n") {
+		t.Errorf("the reason holds a raw newline: %q", got)
+	}
+	if r := []rune(got); len(r) != maxAuditReasonRunes || !strings.HasSuffix(got, "…") {
+		t.Errorf("the reason is %d runes ending %q, want %d ending in an ellipsis", len(r), got[len(got)-4:], maxAuditReasonRunes)
+	}
 }
