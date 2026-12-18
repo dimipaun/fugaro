@@ -188,6 +188,10 @@ type Halt struct {
 	// installation with no workspace and every record written before this
 	// field existed, so an old reader sees the record it always saw.
 	WorkspaceRefusal string `json:"workspace_refusal,omitempty"`
+	// ServiceReason is the credentials service's own sentence when it refused
+	// a request (request_refused): for the person reading the halt, never the
+	// agent. Absent for every other halt.
+	ServiceReason string `json:"service_reason,omitempty"`
 }
 
 // Outcome is the state of the run's pull request.

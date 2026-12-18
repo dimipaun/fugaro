@@ -1843,3 +1843,19 @@ func TestGatewayClosedBeforeFinalize(t *testing.T) {
 		t.Fatal("a call reached the upstream")
 	}
 }
+
+// TestRunRecordCarriesTheServiceReason: the service's reason travels from the
+// gateway's halt into the record's halt and the job log's halt line.
+func TestRunRecordCarriesTheServiceReason(t *testing.T) {
+	h := runner.GatewayHalt(gateway.Halt{Reason: gateway.ReasonBudgetUnavailable, Scope: "run", Detail: "d", ServiceReason: "model not pinned"})
+	if h.ServiceReason != "model not pinned" {
+		t.Fatalf("the record's halt carries %q", h.ServiceReason)
+	}
+	b, _ := json.Marshal(h)
+	if !strings.Contains(string(b), `"service_reason":"model not pinned"`) {
+		t.Errorf("the record's JSON: %s", b)
+	}
+	if got := (&runner.HaltError{Halt: h}).Error(); !strings.Contains(got, "model not pinned") {
+		t.Errorf("the halt line is %q", got)
+	}
+}
