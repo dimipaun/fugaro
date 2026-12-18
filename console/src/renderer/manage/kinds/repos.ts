@@ -112,9 +112,9 @@ export const reposKeeps = [
 ] as const
 
 /** reposEnrolmentWrites is the half of an enrolment that changes this machine and
- * the project, from `reposEnrolmentWhat` (`project_enroll_converge.go`): the
- * sentence the CLI's one confirmation is about, which D2413 asks the console to
- * draw beside the Copy rather than behind a question of its own. */
+ * the project, summarising the plan `reposEnrolmentPlan`
+ * (`project_enroll_converge.go`) prints before it writes; the console draws it
+ * beside the Copy. */
 export const reposEnrolmentWrites =
   'write its repos: entry and its image mapping, add it to the published allow-list'
 
