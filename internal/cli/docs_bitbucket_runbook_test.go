@@ -85,18 +85,18 @@ func TestDocsBitbucketRunbookTokenTypes(t *testing.T) {
 		"That step is the `For operators` line of the release that carries the publisher (`docs/releases/v0.26.0.md`)",
 		"the rule is v0.25.0's, recorded under that release's `Known limits` heading (`docs/releases/v0.25.0.md`), because v0.25.0's own `fugaro update` cannot publish the key",
 		// The mark: where it lives, what shows it, and the two ways out of one
-		// creds rm clears only with the token.
+		// creds set clears a broken mark; creds rm removes the token.
 		"A 401 that a read of a repository the token covers confirms marks **that one token** `broken`; a 429 marks it `exhausted` until `Retry-After`; a 403 or a 404 marks nothing.",
 		"a **different node from the model half's** `creds/marks/<name>`, so `fugaro accounts clear` clears a model credential and never a Bitbucket token",
 		"`credential` names the token that served the call and `status` carries the reaction it took",
-		"**a token a 401 marked broken stays out of service, and `fugaro creds rm bitbucket-token--<name>` removes the token with its mark**",
-		"**store the replacement under a name of its own**",
-		"**clear the node by hand** — remove `creds/tokens/<name>` from the database",
+		"**A token a 401 marked broken stays out of service until `fugaro creds set bitbucket-token--<name>` stores a token that passes the check**",
+		"**`fugaro creds rm bitbucket-token--<name>` removes the token with its mark**",
+		"a Secret Manager copy that `fugaro update` would put back is disabled first",
 		// What that node holds besides the hold, and what puts it back: the
 		// identity and the verification time are the publisher's input (R12),
-		// so an operator who clears the node by hand takes them with it and
+		// so `creds rm`, which removes the node, takes them with it and
 		// gets them back by storing the token again.
-		"That node is also where the token's **Identity** (the account UUID the add-time check proved) and **VerifiedAt** live, so removing it drops those two as well",
+		"That node is also where the token's **Identity** (the account UUID the add-time check proved) and **VerifiedAt** live, so removing it (as `creds rm` does) drops those two as well",
 		"running `fugaro creds set bitbucket-token--<name>` again on that token records them again",
 		"a token that is merely throttled comes back by itself and one that is broken does not",
 		// F21/R5 read the other way round: the node is readable by every run,
