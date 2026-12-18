@@ -662,7 +662,7 @@ func (r Request) gateAndApply(ctx context.Context, t *tf.TF, cred Credential, pl
 	// is one the gate did not refuse, which a warned plan is as much as an
 	// admitted one (Converge.Refuse): a content finding is D1545's tripwire and
 	// not a fence, and the confirmation is asked for the plan either way.
-	if err := r.confirm(v, before); err != nil {
+	if err := r.confirm(v); err != nil {
 		return res, err
 	}
 	// The verdict is about a plan and not about a file name (Verdict's own
@@ -678,8 +678,19 @@ func (r Request) gateAndApply(ctx context.Context, t *tf.TF, cred Credential, pl
 	}
 	if r.Out != nil {
 		c := v.Changes
-		fmt.Fprintf(r.Out, "applying the saved plan of %s (sha256 %s) as %s: %d to create, %d to update, %d to replace, %d to delete, %d to import\n",
-			r.what(), now, safetext.Field(cred.Account()), c.Create, c.Update, c.Replace, c.Delete, c.Import)
+		var parts []string
+		for _, n := range []struct {
+			n    int
+			name string
+		}{{c.Create, "create"}, {c.Update, "update"}, {c.Replace, "replace"}, {c.Delete, "delete"}, {c.Import, "import"}} {
+			if n.n > 0 {
+				parts = append(parts, fmt.Sprintf("%d to %s", n.n, n.name))
+			}
+		}
+		if len(parts) == 0 {
+			parts = []string{"no change"}
+		}
+		fmt.Fprintf(r.Out, "applying the saved plan of %s (sha256 %.12s): %s\n", r.what(), now, strings.Join(parts, ", "))
 	}
 	if err := t.Apply(ctx, planPath); err != nil {
 		// A failed apply is not an apply that applied nothing: terraform
@@ -709,7 +720,7 @@ func (r Request) gateAndApply(ctx context.Context, t *tf.TF, cred Credential, pl
 	// §6, D1014), and what reaches this line is an apply that ran and returned
 	// zero. The paths that return above have each answered for themselves: a
 	// refused plan is recorded as the refusal it is, and a step whose apply
-	// never ran — a confirmation the person declined, a saved plan that changed
+	// never ran — a refused confirmation, a saved plan that changed
 	// between the gate and here — records nothing, because an admission for it
 	// would be a record of something that did not happen.
 	if err := r.Recorder.Record(ctx, conv); err != nil {
@@ -832,7 +843,7 @@ func printWarnings(w io.Writer, findings []string) {
 // Where the inventory's fallback is what kept the confirmation, the
 // inventory's own sentence is appended to that refusal rather than replacing
 // it — both are true, and the reader needs both.
-func (r Request) confirm(v Verdict, hash string) error {
+func (r Request) confirm(v Verdict) error {
 	// D59's warning comes first, before anything is asked or refused, and it
 	// is printed in every session: a person about to apply and
 	// the session about to be refused both read why this run is not the

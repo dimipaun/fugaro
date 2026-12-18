@@ -1124,7 +1124,7 @@ func TestTheConfirmationRuleIsD55sOverTheWholeProduct(t *testing.T) {
 					Inventory:  inv,
 					Out:        io.Discard,
 				}
-				err := req.confirm(Verdict{OK: true}, "the saved plan's hash")
+				err := req.confirm(Verdict{OK: true})
 				// The rule in the words above, so the three facts are what is
 				// being read rather than the predicate that reads them. gate is
 				// the case a verdict stands in for: the plan admitted on a
@@ -1193,7 +1193,7 @@ func TestManagedZeroValueKeepsEveryRefusal(t *testing.T) {
 		// the run's own confirmation, asked exactly as it was before the
 		// managed case existed (initflow.CanConfirmRun).
 		want := initflow.CanConfirmRun(c)
-		if got := req.confirm(Verdict{OK: true}, "hash") == nil; got != want {
+		if got := req.confirm(Verdict{OK: true}) == nil; got != want {
 			t.Errorf("conditions %+v: the zero Managed applied the plan is %v, want the run's own confirmation, %v", c, got, want)
 		}
 	}
@@ -1620,7 +1620,7 @@ func TestApplyConsultsTheInventory(t *testing.T) {
 			if !res.Changed || len(r2.applied(t)) != 1 {
 				t.Fatalf("the person's session applied nothing: %v", r2.calls(t))
 			}
-			if !strings.Contains(out2.String(), tc.want) || !strings.Contains(out2.String(), res.PlanHash) {
+			if !strings.Contains(out2.String(), tc.want) || !strings.Contains(out2.String(), res.PlanHash[:12]) {
 				t.Errorf("the person was not warned or not shown the plan:\n%s", out2.String())
 			}
 			// And the answer is not the coding agent's sentence: D55's removal
