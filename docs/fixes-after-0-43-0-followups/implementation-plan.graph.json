@@ -262,7 +262,8 @@
      "internal/cli/review_signing_orphans.go",
      "internal/cli/review_signing_orphans_test.go",
      "internal/cli/doctor_account_bundle.go",
-     "internal/cli/init_stages.go"
+     "internal/cli/init_stages.go",
+     "internal/cli/init_credentials.go"
     ]
    }
   },
@@ -371,7 +372,10 @@
      "docs/credentials-service/runbook.md",
      "docs/multi-model.md",
      "docs/git-providers.md",
-     "docs/project-layer.md"
+     "docs/project-layer.md",
+     "internal/cli/docs_credentials_runbook_test.go",
+     "internal/cli/docs_credentials_auth_list_test.go",
+     "internal/cli/docs_credentials_github_tokens_test.go"
     ]
    }
   },
@@ -387,7 +391,8 @@
     "paths": [
      "SECURITY.md",
      "website/content/security.md",
-     "internal/cli/docs_security_test.go"
+     "internal/cli/docs_security_test.go",
+     "internal/cli/docs_project_workflow_secrets_test.go"
     ]
    }
   },

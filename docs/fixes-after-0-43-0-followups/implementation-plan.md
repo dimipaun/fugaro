@@ -8,7 +8,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4442 (amended after review): `update`'s layer rewrite keeps `executable=true` only when everything outside `defaults:` is proven unchanged (U1).
 - D4443 (amended after review): `removeRetiredProfileKeys` stays ungated, and a test pins what it removes: retired keys and the unused forge-default profiles (U2).
 - D4444: `accounts rm` removes the token and both review-signing keys (U3).
-- D4450 (round 2): orphan keys of accounts removed earlier are named by `doctor` and `update` (U4) and removed by `accounts rm NAME` (U3).
+- D4450 (round 2, narrowed in round 3, to confirm): orphan keys of accounts removed earlier are named by `doctor` and `update` (U4) and removed by `accounts rm NAME` only when the account's token is gone (U3).
 - D4445: `FUGARO_SHARED_JOB_ACCOUNTS` is retired with the docs (S1, S2a, S2b, S2c, S4, S5).
 - D4446: a bulk add whose repositories are all outside the allow-list refuses (A1).
 - D4447: the nightly's live legs run untraced (the owner's copy-in) and the dry drivers' windows widen (F1).
@@ -56,10 +56,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### N3: a loosening reads `--ask` and the person's `--json`
-- Acceptance: in `policyMigrationConfirm`'s `!admitted` arm, the `--json` the person typed (`boolFlag(cmd, "json")`, as `askAtTerminal` reads it, never `c.JSON`, which `settings set`, `accounts add` and `repos add` set for their internal runs) counts as no person and cuts the loosening. `--ask` asks y/N where it is honoured today (`restoreAsk(c, c.Ask && managed)`: a managed project); an unmanaged project's `--ask` behaves as today. `apply`, the chain and the internal runs at a terminal publish after the "loosens" line as today (D4440, amended). With no terminal and no `--yes`, the loosening is never published. A session carrying the agent marker (`agentMarker`) at a terminal cuts it, as a typed `--json` does. `cutForRefusal` names the refusal's cause in one short clause. The stale comments go (`typedRig` and its unread `"aurora\n"`, `policyEgressWidening`, the "typed at a terminal" comment). The 140-character test stubs `selfCommand` to a full path.
+- Acceptance: in `policyMigrationConfirm`'s `!admitted` arm, the `--json` the person typed (`boolFlag(cmd, "json")`, as `askAtTerminal` reads it, never `c.JSON`, which `settings set`, `accounts add` and `repos add` set for their internal runs) counts as no person and cuts the loosening. `--ask` asks y/N where it is honoured today (`restoreAsk(c, c.Ask && managed)`: a managed project); an unmanaged project's `--ask` behaves as today. `apply`, the chain and the internal runs at a terminal publish after the "loosens" line as today (D4440, amended). With no terminal and no `--yes`, the loosening is never published. A marked agent session is still refused with `AgentError` before this arm, nothing written; a test pins it. `cutForRefusal` names the refusal's cause in one short clause. The stale comments go (`typedRig` and its unread `"aurora\n"`, `policyEgressWidening`, the "typed at a terminal" comment). The 140-character test stubs `selfCommand` to a full path.
 - Files: `internal/cli/init_policy_migrate.go`, `internal/cli/init_policy_publish.go`, `internal/cli/init_policy_migrate_test.go`, `internal/cli/init_policy_publish_test.go`.
-- Tests: `TestPolicyLooseningAskAsksOnAManagedProject`, `TestPolicyLooseningTypedJSONCuts`, `TestPolicyLooseningFromSettingsSetStillPublishes`, `TestPolicyLooseningWithNoTerminalAndNoYesIsNotPublished`, `TestPolicyLooseningPrintsTheLoosensLine`, `TestPolicyLooseningInAMarkedSessionCuts`, `TestCutForRefusalWarningIsShort` (all new); `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (full-path stub), `TestUpdatePublishLooserNodeRefusesYesAlone`, `TestCeilingRaisedWithAGrantIsNotWaived`.
-- Command: `go test ./internal/cli/ -run 'Loosen|Widen|TestCutForRefusal|TestCeilingRaised' -count=1`
+- Tests: `TestPolicyLooseningAskAsksOnAManagedProject`, `TestPolicyLooseningTypedJSONCuts`, `TestPolicyLooseningFromSettingsSetStillPublishes`, `TestPolicyLooseningWithNoTerminalAndNoYesIsNotPublished`, `TestPolicyLooseningPrintsTheLoosensLine`, `TestPolicyLooseningInAMarkedSessionIsRefused`, `TestCutForRefusalWarningIsShort` (all new); `TestUpdatePolicyLooseningWithNoTerminalStillMigrates` (full-path stub), `TestUpdatePublishLooserNodeRefusesYesAlone`, `TestCeilingRaisedWithAGrantIsNotWaived`.
+- Command: `go test ./internal/cli/ -run 'Loosen|Looser|Widen|TestCutForRefusal|TestCeilingRaised' -count=1`
 - Red step: `TestPolicyLooseningTypedJSONCuts` fails today: `--json` at a terminal publishes.
 - Depends on: none.
 - Commit: `policy: a loosening at a terminal reads --ask and the typed --json (#5891)`
@@ -162,7 +162,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 ### Slice U: `ungated-writers` (#5893)
 
 #### U1: `update`'s layer rewrite proves no executable key changed
-- Acceptance: `rewriteTheLayer` publishes with `executable=true` only when the rewritten layer, parsed, equals the original everywhere outside `defaults:` (`profiles:` and `default_profile` included); otherwise it refuses as the layer stage does, naming `config publish --executable-changes`. The remover is reached through a package variable so a test can make it touch a profile. Its comment says why. No role check (D4442, amended).
+- Acceptance: `rewriteTheLayer` publishes with `executable=true` only when the rewritten layer's generic YAML tree (aliases resolved, not `config.ParseProjectLayer`, which refuses the original) equals the original's everywhere outside `defaults:` (`profiles:` and `default_profile` included); otherwise it refuses as the layer stage does, naming `config publish --executable-changes`. The remover is reached through a package variable so a test can make it touch a profile. Its comment says why. No role check (D4442, amended).
 - Files: `internal/cli/update_layer_routing.go`, `internal/cli/update_layer_routing_test.go`.
 - Tests: `TestUpdateRewritesThePublishedLayer`, `TestUpdateLayerRewriteRefusesAChangedProfile`, `TestUpdateLayerRewriteRefusesAChangedDefaultProfile` (both new).
 - Command: `go test ./internal/cli/ -run "$(grep -ho '^func Test[A-Za-z0-9_]*' internal/cli/update_layer_routing_test.go | sed 's/^func //' | paste -sd'|' -)" -count=1`
@@ -182,9 +182,9 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Reviewer tier: opus with an independent review (a policy writer).
 
 #### U3: `accounts rm` removes the review-signing keys
-- Acceptance: `accountsRmBundle` removes the token, `…--review-signing` and `…--review-signing-previous` in one verified version, and no longer stops early when the token entry is already gone but a key remains. `accounts rm NAME` accepts an undeclared name whose keys remain and removes them (D4450). The "last credential" refusal counts what is left after all three go; an account whose entries are the whole bundle is now refused, and the refusal says so. One line names the keys removed. An account with no keys behaves as today.
+- Acceptance: `accountsRmBundle` removes the token, `…--review-signing` and `…--review-signing-previous` in one verified version, and no longer stops early when the token entry is already gone but a key remains. `accounts rm NAME` accepts a name undeclared in `claude_accounts` only when its token entry (`ClaudeAccountSecret(name)`) is absent from the bundle and a review-signing entry remains; that path removes only the two review-signing entries and skips the settings edit, `accountsRmDelete` and the converge. A name whose token is live is still refused (D4450, narrowed in round 3). The "last credential" refusal counts what is left after all three go; an account whose entries are the whole bundle is now refused, and the refusal says so. One line names the keys removed. An account with no keys behaves as today.
 - Files: `internal/cli/accounts_rm.go`, `internal/cli/accounts_rm_bundle_test.go`.
-- Tests: `TestAccountsRmRemovesTheReviewSigningKeys`, `TestAccountsRmRemovesOrphanKeysOfAnUndeclaredName`, `TestAccountsRmLastCredentialCountsTheKeys` (all new), `TestAccountsRmRemovesTheBundleEntry`.
+- Tests: `TestAccountsRmRemovesTheReviewSigningKeys`, `TestAccountsRmRemovesOrphanKeysOfAnUndeclaredName`, `TestAccountsRmRefusesAnUndeclaredNameWithALiveToken`, `TestAccountsRmLastCredentialCountsTheKeys` (all new), `TestAccountsRmRemovesTheBundleEntry`.
 - Command: `go test ./internal/cli/ -run 'TestAccountsRm' -count=1`
 - Red step: `TestAccountsRmRemovesTheReviewSigningKeys` fails today: the keys stay.
 - Depends on: none.
@@ -192,8 +192,8 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Reviewer tier: opus with an independent review (the credentials bundle).
 
 #### U4: `doctor` and `update` name orphan review-signing keys
-- Acceptance: a bundle entry `claude-oauth-token-<acct>--review-signing` or `…-previous` whose account has no token entry is named in one line by `doctor` and by a read-only `update` tail step, with `fugaro accounts rm <acct>` (D4450). Nothing is deleted. No orphan, no line.
-- Files: `internal/cli/review_signing_orphans.go` (new), `internal/cli/review_signing_orphans_test.go` (new), `internal/cli/doctor_account_bundle.go`, `internal/cli/init_stages.go`.
+- Acceptance: a bundle entry `claude-oauth-token-<acct>--review-signing` or `…-previous` whose account has no token entry is named in one line by `doctor` and by a read-only `update` tail step, with `fugaro accounts rm <acct>` (D4450). Nothing is deleted, no value is printed (names through `safetext.Field`), and no secret is read twice: the entry names come from the one cached bundle read, which keeps them beside `b.Credentials()`. Nothing read, no line. No orphan, no line.
+- Files: `internal/cli/review_signing_orphans.go` (new), `internal/cli/review_signing_orphans_test.go` (new), `internal/cli/doctor_account_bundle.go`, `internal/cli/init_stages.go`, `internal/cli/init_credentials.go`.
 - Tests: `TestReviewSigningOrphansAreNamed`, `TestNoOrphanNoLine`, `TestUpdateNamesOrphanReviewSigningKeys` (all new).
 - Command: `go test ./internal/cli/ -run "ReviewSigningOrphan|TestNoOrphanNoLine|$(grep -ho '^func Test[A-Za-z0-9_]*' internal/cli/doctor_account_bundle_test.go | sed 's/^func //' | paste -sd'|' -)" -count=1`
 - Red step: `TestReviewSigningOrphansAreNamed` fails today: nothing names them.
@@ -255,7 +255,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 
 #### S5: the guides stop naming the variable
 - Acceptance: `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md` and `docs/project-layer.md` no longer name `FUGARO_SHARED_JOB_ACCOUNTS` or a shared project job class.
-- Files: `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md`, `docs/project-layer.md`.
+- Files: `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md`, `docs/project-layer.md`, `internal/cli/docs_credentials_runbook_test.go`, `internal/cli/docs_credentials_auth_list_test.go`, `internal/cli/docs_credentials_github_tokens_test.go`. Seven files, kept whole: each document moves with its pin.
 - Tests: the Docs filter.
 - Command: `go test ./internal/cli/ -run Docs -count=1`
 - Red step: none (text).
@@ -264,8 +264,8 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Reviewer tier: opus with an independent review (the credentials-service runbook).
 
 #### S1: `SECURITY.md` follows
-- Acceptance: no line of `SECURITY.md` describes a shared project job class or `FUGARO_SHARED_JOB_ACCOUNTS`; each pinning test changes with its sentence; `website/content/security.md` is regenerated, not hand-edited.
-- Files: `SECURITY.md`, `website/content/security.md` (generated), `internal/cli/docs_security_test.go`.
+- Acceptance: no line of `SECURITY.md` describes the retired credentials-service shared caller class or `FUGARO_SHARED_JOB_ACCOUNTS` (a shared job as a job type stays, pinned by `TestSecurityMdStatesTheProjectScopeDefault`); each pinning test changes with its sentence; `website/content/security.md` is regenerated, not hand-edited.
+- Files: `SECURITY.md`, `website/content/security.md` (generated), `internal/cli/docs_security_test.go`, `internal/cli/docs_project_workflow_secrets_test.go`.
 - Tests: `TestSecurityMdStatesTheCredentialsService`, `TestSecurityMdNamesTheCredentialsServicesKnownLimits`, `TestDocsSecurityMdStatesTheBatchRunsIdentity`, `docs_website_security_test.go`.
 - Command: `go run ./internal/clidoc && go test ./internal/cli/ -run 'Docs|TestSecurityMd' -count=1 && (cd website && npm run check)`
 - Red step: none (text).
@@ -313,7 +313,7 @@ The four message tasks share `laconic_allowlist.txt` and `laconic_census_test.go
 - Acceptance: the test is run with `-race -count=200` at `GOFLAGS=-p=2` alongside a loaded package. If it fails, the cause is fixed and a test pins it. If it never fails, a comment on #5897 records the command and the count, and #5897 stays open for it.
 - Files: `internal/cli/update_pin_test.go` (if a cause is found), and what the cause needs.
 - Tests: `TestUpdateConvergesTheReleaseBehind`.
-- Command: `GOFLAGS=-p=2 go test -race ./internal/cli/ -run 'TestUpdateConvergesTheReleaseBehind$' -count=200`
+- Command: `(GOFLAGS=-p=2 go test -race ./internal/runner/... -count=1 >/dev/null &) ; GOFLAGS=-p=2 go test -race ./internal/cli/ -run 'TestUpdateConvergesTheReleaseBehind$' -count=200`
 - Red step: the failing run itself, if any.
 - Depends on: none.
 - Commit: `update: <the cause> (#5897)`, or none.
@@ -402,14 +402,14 @@ If all 31 are launched, that is 31 runs. Fifteen are opus-reviewed security path
 | `internal/cli/update_profile_keys.go`, `update_profile_keys_test.go` | U2 |
 | `internal/cli/accounts_rm.go` | U3, then E2 |
 | `internal/cli/accounts_rm_bundle_test.go` | U3 |
-| `internal/cli/review_signing_orphans.go`, `review_signing_orphans_test.go`, `doctor_account_bundle.go`, `init_stages.go` | U4 |
+| `internal/cli/review_signing_orphans.go`, `review_signing_orphans_test.go`, `doctor_account_bundle.go`, `init_stages.go`, `init_credentials.go` | U4 |
 | `deploy/terraform/gcp/modules/installation/credentials.tf`, `variables.tf`, `roots/installation/variables.tf`, `roots/installation/tests/installation.tftest.hcl`, `deploy/terraform/terraform_test.go`, `internal/infra/tf/cover.go`, `credentials_golden_test.go`, `testdata/golden/installation-credentials.plan.json`, `installation-mobile.plan.json` | S2a |
 | `internal/infra/tfvars.go`, `credentials_tables_test.go`, `testdata/installation-credentials.tfvars.json`, `internal/cli/update_retire_jobs.go`, `update_retire_jobs_test.go` | S2b |
 | `internal/cli/credentials_serve.go`, `credentials_serve_test.go`, `init_credentials_test.go`, `accounts_add_converge_test.go`, `internal/credsvc/tables_contract_test.go` | S2c |
 | `internal/credsvc/workflowsecrets_test.go`, `review_test.go`, `admission_restore_test.go`, `bitbucketproxy_test.go` | S3 |
-| `SECURITY.md`, `website/content/security.md`, `internal/cli/docs_security_test.go` | S1 (after fixes-after-0-43-0 B3) |
+| `SECURITY.md`, `website/content/security.md`, `internal/cli/docs_security_test.go`, `docs_project_workflow_secrets_test.go` | S1 (after fixes-after-0-43-0 B3) |
 | `scripts/live-checks/check96.sh`, `check96_test.sh`, `docs/gcp-live-checklist.md`, `internal/cli/docs_check96_test.go` | S4 |
-| `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md` | S5 (after fixes-after-0-43-0 B3) |
+| `docs/credentials-service/runbook.md`, `docs/multi-model.md`, `docs/git-providers.md`, `internal/cli/docs_credentials_runbook_test.go`, `docs_credentials_auth_list_test.go`, `docs_credentials_github_tokens_test.go` | S5 (after fixes-after-0-43-0 B3) |
 | `scripts/live-checks/check670.sh`, `check670_test.sh` | K1 |
 | `internal/cli/project_enroll_bulk.go`, `project_enroll_bulk_test.go` | A1 |
 | `scripts/live-checks/check343_test.sh`, `check341_test.sh`, `check-740-run-messages_test.sh`, `check-760-runs-ls-speed_test.sh`, `scripts/live_checks_test.go` | F1 |
