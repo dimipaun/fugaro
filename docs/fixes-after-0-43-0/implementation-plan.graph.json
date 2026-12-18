@@ -1,0 +1,362 @@
+{
+ "schema_version": 3,
+ "plan": "docs/fixes-after-0-43-0/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "B1",
+   "title": "`creds set` clears the broken mark its passing check disproves",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/creds/marks.go",
+     "internal/creds/marks_test.go",
+     "internal/cli/creds_bitbucket.go",
+     "internal/cli/creds_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B2",
+   "title": "`creds rm` disables the copy it used to name",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/creds_rm.go",
+     "internal/cli/creds_rm_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B3",
+   "title": "the documents follow",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/credentials-service/runbook.md",
+     "docs/git-providers.md",
+     "SECURITY.md",
+     "website/content/security.md",
+     "internal/cli/docs_bitbucket_runbook_test.go",
+     "internal/cli/docs_project_wide_git_test.go",
+     "internal/cli/docs_security_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M1",
+   "title": "managed apply's leftovers",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/managed/apply.go",
+     "internal/managed/apply_test.go",
+     "internal/cli/managed_apply.go",
+     "internal/cli/report_writers_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M2",
+   "title": "`confirmStageWrite` drops the banner",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/update_quiet_step_test.go",
+     "internal/cli/init_policy_publish_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G1",
+   "title": "the comments follow the dropped fence",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gateway/service.go",
+     "internal/credsvc/wire.go",
+     "internal/credsvc/forward.go",
+     "internal/runner/routing.go",
+     "internal/cli/init_provider_served_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G2",
+   "title": "the no-list subtests read the audit line",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/forward_provider_test.go",
+     "internal/credsvc/forward_project_provider_test.go",
+     "internal/credsvc/request_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G3",
+   "title": "the service's reason reaches the job log and the run record",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gateway/gateway.go",
+     "internal/gateway/service.go",
+     "internal/runner/gateway.go",
+     "internal/runstore/runstore.go",
+     "schemas/result.schema.json"
+    ]
+   }
+  },
+  {
+   "id": "C1",
+   "title": "a taken record is its own refusal code",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/identitywire/wire.go",
+     "internal/identitywire/wire_test.go",
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/batchclaim_register.go",
+     "internal/credsvc/identity_claim.go",
+     "internal/cli/launch_identity.go",
+     "internal/credsvc/identity_record_taken_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C2",
+   "title": "the rest of the decision tags leave the sentences people read",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/personalpool_route.go",
+     "internal/credsvc/personal_workspace.go",
+     "internal/credsvc/workspace.go",
+     "internal/creds/errors.go",
+     "internal/credsvc/*_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C3",
+   "title": "two pins the review found missing",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/policy_test.go",
+     "internal/credsvc/identity_ticket_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C4",
+   "title": "the ticket refusal's audit line names its reason",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/audit.go",
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/audit_test.go",
+     "docs/credentials-service/runbook.md"
+    ]
+   }
+  },
+  {
+   "id": "C5",
+   "title": "`repos add` reads the repository's own `github_app_id`",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_converge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C6",
+   "title": "`update` applies the Firebase root when the signer grant is missing",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_stages.go",
+     "internal/cli/init_firebase.go",
+     "internal/cli/init_firebase_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C7",
+   "title": "a project with no `base` entry, tested first",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/default_entry_no_base_test.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/doctor.go"
+    ]
+   }
+  },
+  {
+   "id": "C8",
+   "title": "plan counts and grant labels read as Terraform's",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/installation.go",
+     "internal/infra/installation_test.go",
+     "internal/infra/tf/brief.go",
+     "internal/infra/tf/brief_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C9",
+   "title": "a digest is appended once",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/image_refresh_shared.go",
+     "internal/cli/image_build_catalog.go",
+     "internal/cli/image_record.go",
+     "internal/cli/image_digest_once_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C10",
+   "title": "with no terminal, `update` applies what the terminal applies",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_review.go",
+     "internal/initflow/stage.go",
+     "internal/cli/update_no_terminal_plan_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W1",
+   "title": "a fresh workdir carries the live service's image",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_stages.go",
+     "internal/cli/init_credentials_claim_test.go",
+     "internal/gcpfake/run.go",
+     "internal/cli/creds.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "B3",
+   "needs": "B1",
+   "reason": "the document states shipped behaviour"
+  },
+  {
+   "task": "B3",
+   "needs": "B2",
+   "reason": "the document states shipped behaviour"
+  },
+  {
+   "task": "G3",
+   "needs": "G1",
+   "reason": "one file: internal/gateway/service.go"
+  },
+  {
+   "task": "C4",
+   "needs": "C1",
+   "reason": "one file: internal/credsvc/identity_ticket.go"
+  },
+  {
+   "task": "C4",
+   "needs": "B3",
+   "reason": "one file: docs/credentials-service/runbook.md"
+  },
+  {
+   "task": "W1",
+   "needs": "C6",
+   "reason": "one file: internal/cli/init_stages.go"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
