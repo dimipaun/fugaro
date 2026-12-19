@@ -1,0 +1,61 @@
+package cli
+
+//fugaro:labels doctor
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"strings"
+	"testing"
+)
+
+func asTerminal(t *testing.T, is bool) {
+	t.Helper()
+	old := writerIsTerminal
+	writerIsTerminal = func(io.Writer) bool { return is }
+	t.Cleanup(func() { writerIsTerminal = old })
+}
+
+func TestDoctorProgressOnlyOnATerminal(t *testing.T) {
+	newDoctorRig(t)
+
+	asTerminal(t, true)
+	_, errOut, _ := execute(t, "doctor", "--dir", t.TempDir())
+	if !strings.Contains(errOut, " 0/") {
+		t.Fatalf("no frame before the first check finished: %q", errOut)
+	}
+	if !strings.Contains(errOut, "Reading ") || !strings.Contains(errOut, "/") {
+		t.Fatalf("a terminal run drew no progress: %q", errOut)
+	}
+	if !strings.HasSuffix(errOut, "\r\x1b[K") {
+		t.Fatalf("the progress line was left on screen: %q", errOut)
+	}
+
+	out, errOut, _ := execute(t, "doctor", "--json", "--dir", t.TempDir())
+	if strings.ContainsAny(errOut, "\r\x1b") || strings.Contains(errOut, "Reading ") {
+		t.Fatalf("--json drew on stderr: %q", errOut)
+	}
+	var o doctorOutput
+	if err := json.Unmarshal([]byte(out), &o); err != nil {
+		t.Fatalf("--json stdout is not clean: %v", err)
+	}
+
+	asTerminal(t, false)
+	out, errOut, _ = execute(t, "doctor", "--dir", t.TempDir())
+	if strings.ContainsAny(errOut+out, "\r\x1b") || strings.Contains(errOut, "Reading ") {
+		t.Fatalf("a pipe got a frame: stderr %q stdout %q", errOut, out)
+	}
+}
+
+func TestTroubleshootDoctorCaptureHasNoProgress(t *testing.T) {
+	newDoctorRig(t)
+	out, err := troubleshootDoctor(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.ContainsAny(out, "\r\x1b") || bytes.Contains(out, []byte("Reading ")) {
+		t.Fatalf("the evidence capture holds a progress frame: %q", out)
+	}
+}
