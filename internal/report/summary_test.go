@@ -1,0 +1,90 @@
+package report
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+)
+
+func sampleBlock() SummaryBlock {
+	return SummaryBlock{
+		Header: "fugaro update 0.42.2 → 0.43.0 · belong",
+		Groups: []SummaryGroup{
+			{KindDone, "Infrastructure", []string{"applied", "rules published"}},
+			{KindLeft, "Images", []string{"base rebuilt"}},
+		},
+		Other: 7,
+		Todo:  []string{"restart Claude Code", "run fugaro doctor"},
+		Log:   "/tmp/update.log",
+	}
+}
+
+func colourStyle() Style {
+	return NewStyle(Options{Out: &bytes.Buffer{}, Getenv: envOf(nil), IsTerminal: aTerminal})
+}
+
+func TestSummaryBlockRender(t *testing.T) {
+	var buf bytes.Buffer
+	sampleBlock().Render(&buf, colourStyle())
+	out := buf.String()
+	for _, want := range []string{
+		"fugaro update 0.42.2 → 0.43.0 · belong",
+		"Infrastructure  applied, rules published",
+		"Images  base rebuilt",
+		"· 7 other steps, nothing to change",
+		"To do",
+		"1. restart Claude Code",
+		"2. run fugaro doctor",
+		"Log: /tmp/update.log",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, "\x1b[") {
+		t.Errorf("a terminal block carries colour:\n%q", out)
+	}
+	b := sampleBlock()
+	b.Groups, b.Other, b.Todo = nil, 0, nil
+	buf.Reset()
+	b.Render(&buf, Style{})
+	if strings.Contains(buf.String(), "other steps") || strings.Contains(buf.String(), "To do") {
+		t.Errorf("empty parts print nothing:\n%s", buf.String())
+	}
+}
+
+func TestSummaryBlockPlain(t *testing.T) {
+	b := sampleBlock()
+	b.ASCII = true
+	var buf bytes.Buffer
+	b.Render(&buf, Style{})
+	out := buf.String()
+	if strings.Contains(out, "\x1b") || strings.Contains(out, "\r") {
+		t.Errorf("escape or carriage return off a terminal:\n%q", out)
+	}
+	if !strings.Contains(out, "+ Infrastructure") || !strings.Contains(out, "- 7 other steps") {
+		t.Errorf("ASCII alphabet not used:\n%s", out)
+	}
+	for _, r := range strings.Split(out, "\n")[1:] {
+		if strings.ContainsAny(r, "✔!○·–") && !strings.HasPrefix(r, "! ") {
+			t.Errorf("non-ASCII mark in %q", r)
+		}
+	}
+}
+
+func TestSummaryBlockFailedKeepsRerun(t *testing.T) {
+	b := sampleBlock()
+	b.Rerun = "Rerun fugaro update to resume at images."
+	var buf bytes.Buffer
+	b.Render(&buf, Style{})
+	lines := strings.Split(buf.String(), "\n")
+	if lines[0] != b.Rerun || lines[1] != b.Header {
+		t.Errorf("rerun line must come first, above the header:\n%s", buf.String())
+	}
+	b.Rerun = ""
+	buf.Reset()
+	b.Render(&buf, Style{})
+	if strings.Contains(buf.String(), "Rerun") {
+		t.Errorf("no rerun line when unset")
+	}
+}
