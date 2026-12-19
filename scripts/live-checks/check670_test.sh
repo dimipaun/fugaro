@@ -202,6 +202,14 @@ live_refusal() {
     printf '%s\n' "run(s) are live and this removal would stop them; nothing was removed: rerun once they end (fugaro runs ls)" >&2
     return 0
   fi
+  if [ -f "$state/rm.nolsword" ]; then
+    printf '%s\n' "run(s) ${id: -4} are live and this removal would stop them; nothing was removed" >&2
+    return 0
+  fi
+  if [ -f "$state/rm.nonothing" ]; then
+    printf '%s\n' "run(s) ${id: -4} are live and this removal would stop them: rerun once they end (fugaro runs ls)" >&2
+    return 0
+  fi
   printf '%s\n' "run(s) ${id: -4} are live and this removal would stop them; nothing was removed: rerun once they end (fugaro runs ls)" >&2
 }
 run2_live() { [ -f "$state/run.2" ] && ! removed && [ ! -f "$state/rm.refused" ] && [ ! -f "$state/run2.terminal" ]; }
@@ -305,9 +313,6 @@ rm_cmd() { # rm_cmd ARGS...
   warning "$r"
   leaves
   keeps
-  if [ -f "$state/rm.asks" ]; then
-    printf 'Type %s to confirm: ' "$installation"
-  fi
   if [ -f "$state/rm.silent" ]; then
     : >"$state/removed"
     exit 0
@@ -368,6 +373,13 @@ launch() { # launch ARGS...
 
 runs_ls() { # runs_ls ARGS...
   [ -f "$state/runs.exit" ] && exit "$(cat "$state/runs.exit")"
+  if [ -f "$state/runs.fail-window" ]; then
+    # Calls 2-5 fail (the first run's wait), then the listing recovers.
+    local calls
+    calls=$(( $(cat "$state/runs.count" 2>/dev/null || echo 0) + 1 ))
+    printf '%s' "$calls" >"$state/runs.count"
+    if [ "$calls" -ge 2 ] && [ "$calls" -le 5 ]; then exit 1; fi
+  fi
   local n id first=1 term status stage outcome branch pr
   printf '{"runs":['
   for n in 1 2; do
@@ -378,7 +390,7 @@ runs_ls() { # runs_ls ARGS...
     status=running
     stage=implement
     outcome=""
-    if [ "$n" = 1 ]; then term=true; fi
+    if [ "$n" = 1 ] && [ ! -f "$state/run1.never-ends" ]; then term=true; fi
     if { removed || [ -f "$state/rm.refused" ]; } && [ "$n" = 2 ]; then term=true; fi
     if [ -f "$state/run2.terminal" ] && [ "$n" = 2 ]; then term=true; fi
     if [ -f "$state/run2.never-ends" ] && [ "$n" = 2 ]; then term=false; fi
@@ -1178,13 +1190,52 @@ test_a_refusal_that_does_not_name_the_run_is_a_finding() {
   expect_row live-refusal "is missing" "the run in flight: the finding"
 }
 
-test_a_removal_that_asks_is_a_finding() {
-  local dir=$work/rm-asks
+test_a_refusal_that_does_not_name_fugaro_runs_ls_is_a_finding() {
+  local dir=$work/rm-no-ls
   prepare "$dir"
-  : >"$dir/state/rm.asks"
+  : >"$dir/state/rm.nolsword"
   run_check "$dir"
-  expect_status "$status" 1 "a removal that asks for a confirmation"
-  expect_row removal "asked for a confirmation" "a prompt: the finding"
+  expect_status "$status" 1 "a refusal that does not name fugaro runs ls"
+  expect_row live-refusal "[fugaro runs ls]" "no 'fugaro runs ls': the finding"
+}
+
+test_a_refusal_that_does_not_say_nothing_was_removed_is_a_finding() {
+  local dir=$work/rm-no-nothing
+  prepare "$dir"
+  : >"$dir/state/rm.nonothing"
+  run_check "$dir"
+  expect_status "$status" 1 "a refusal that does not say nothing was removed"
+  expect_row live-refusal "[nothing was removed]" "no 'nothing was removed': the finding"
+}
+
+test_a_listing_that_fails_through_the_first_runs_wait_is_not_measured() {
+  local dir=$work/runs-fail-window
+  prepare "$dir"
+  : >"$dir/state/runs.fail-window"
+  run_check "$dir" CHECK670_RUN_SECONDS=4
+  expect_status "$status" 2 "a listing that failed through the first run's wait"
+  expect_row live-refusal "could not be read while waiting" "an unread first run: the row"
+  expect_absent "$(cat "$dir/state/logs/fugaro.calls")" "repos rm" "an unread first run: nothing is removed"
+}
+
+test_an_unlisted_first_run_is_not_waited_for() {
+  local dir=$work/run1-unlisted-no-wait
+  prepare "$dir"
+  : >"$dir/state/runs.hide.1"
+  run_check "$dir" CHECK670_RUN_SECONDS=30
+  local polls
+  polls=$(grep -c "runs ls" "$dir/state/logs/fugaro.calls")
+  [ "$polls" -le 8 ] || fail "an unlisted first run was waited for: $polls listings read"
+}
+
+test_a_first_run_that_never_ends_is_not_measured() {
+  local dir=$work/run1-never-ends
+  prepare "$dir"
+  : >"$dir/state/run1.never-ends"
+  run_check "$dir" CHECK670_RUN_SECONDS=4
+  expect_status "$status" 2 "a first run that outlives the wait"
+  expect_row live-refusal "run $(cat "$dir/state/run.1") had not ended" "a first run that outlives the wait: the row"
+  expect_absent "$(cat "$dir/state/logs/fugaro.calls")" "repos rm" "a first run that outlives the wait: nothing is removed"
 }
 
 test_a_removal_that_leaves_the_leaves_out_is_a_finding() {
@@ -1549,7 +1600,11 @@ t test_a_run_that_is_not_listed_is_a_finding
 t test_a_second_run_that_ends_before_the_removal_is_not_measured
 t test_a_removal_that_ignores_the_live_run_is_a_finding
 t test_a_refusal_that_does_not_name_the_run_is_a_finding
-t test_a_removal_that_asks_is_a_finding
+t test_a_refusal_that_does_not_name_fugaro_runs_ls_is_a_finding
+t test_a_refusal_that_does_not_say_nothing_was_removed_is_a_finding
+t test_a_first_run_that_never_ends_is_not_measured
+t test_a_listing_that_fails_through_the_first_runs_wait_is_not_measured
+t test_an_unlisted_first_run_is_not_waited_for
 t test_a_removal_that_leaves_the_leaves_out_is_a_finding
 t test_a_removal_that_takes_nothing_away_is_a_finding
 t test_a_run_under_the_refused_removal_that_never_ends_is_not_measured
