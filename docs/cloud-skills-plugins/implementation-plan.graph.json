@@ -34,7 +34,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/runner/runner.go",
+          "internal/agent/agent.go",
+          "internal/agent/agent_test.go",
           "internal/runner/mcp_off_test.go",
           "SECURITY.md",
           "website/content/security.md"
@@ -54,6 +55,7 @@
           "internal/cli/skills.go",
           "internal/cli/skills_test.go",
           "internal/cli/root.go",
+          "internal/cli/report_exempt.go",
           "internal/skillset/publish.go",
           "internal/skillset/publish_test.go"
         ]
@@ -71,14 +73,13 @@
         "paths": [
           "internal/cli/run_skills.go",
           "internal/cli/run_skills_test.go",
-          "internal/cli/run.go",
-          "internal/cli/followup.go"
+          "internal/cli/run_layer.go"
         ]
       }
     },
     {
       "id": "S3",
-      "title": "job accounts read fugaro/skills/, read-only",
+      "title": "the credentials service reads fugaro/skills/, read-only",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -86,10 +87,11 @@
       "footprint": {
         "prediction": true,
         "paths": [
+          "deploy/terraform/gcp/modules/installation/credentials.tf",
+          "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
           "internal/backend/gcp/names.go",
           "internal/backend/gcp/names_test.go",
-          "internal/infra/hardening.go",
-          "deploy/terraform/gcp/**"
+          "internal/infra/tf/**"
         ]
       }
     },
@@ -182,7 +184,7 @@
     },
     {
       "id": "G2",
-      "title": "coding runs restore read-only paths before commit",
+      "title": "coding runs restore read-only paths before every push",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -192,13 +194,15 @@
         "paths": [
           "internal/runner/readonly.go",
           "internal/runner/readonly_test.go",
-          "internal/runner/prflow.go"
+          "internal/runner/prflow.go",
+          "internal/runner/followup.go",
+          "internal/runner/checkpoint.go"
         ]
       }
     },
     {
       "id": "G3",
-      "title": "LFS uploads through the Bitbucket proxy when push is allowed",
+      "title": "LFS upload batches through the Bitbucket proxy when push is allowed",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -261,6 +265,36 @@
         ]
       },
       "kind": "contract_change"
+    },
+    {
+      "id": "G5",
+      "title": "the runner uploads LFS objects before it pushes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitops/gitops.go",
+          "internal/gitops/lfs_push_test.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "SECURITY.md for the new trust",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
     }
   ],
   "edges": [
@@ -328,6 +362,36 @@
       "task": "R-pin-fields",
       "needs": "C1",
       "reason": "amends a file C1 creates"
+    },
+    {
+      "task": "G4",
+      "needs": "G5",
+      "reason": "documents the upload"
+    },
+    {
+      "task": "D1",
+      "needs": "M1",
+      "reason": "the same files"
+    },
+    {
+      "task": "D1",
+      "needs": "S3",
+      "reason": "documents the grant"
+    },
+    {
+      "task": "D1",
+      "needs": "S4",
+      "reason": "documents published hooks"
+    },
+    {
+      "task": "D1",
+      "needs": "S5",
+      "reason": "documents the token rule"
+    },
+    {
+      "task": "D1",
+      "needs": "G3",
+      "reason": "documents the proxy upload"
     }
   ],
   "decoupling": [
