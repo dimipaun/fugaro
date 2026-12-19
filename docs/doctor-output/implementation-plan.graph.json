@@ -16,7 +16,8 @@
           "internal/cli/doctor_render.go",
           "internal/cli/doctor.go",
           "internal/cli/doctor_orchestrator_size.go",
-          "internal/cli/doctor_bugs_test.go"
+          "internal/cli/doctor_bugs_test.go",
+          "internal/cli/doctor_screen_test.go"
         ]
       }
     },
@@ -31,8 +32,10 @@
         "prediction": true,
         "paths": [
           "internal/infra/hardening.go",
+          "internal/infra/hardening_test.go",
+          "internal/cli/doctor_bucket.go",
           "internal/cli/doctor_job_mounts.go",
-          "internal/infra/hardening_test.go"
+          "internal/cli/doctor_job_mounts_test.go"
         ]
       }
     },
@@ -99,14 +102,16 @@
         "prediction": true,
         "paths": [
           "internal/cli/doctor_render.go",
-          "internal/cli/doctor_screen_test.go",
-          "internal/cli/doctor_render_test.go"
+          "internal/cli/doctor_render_test.go",
+          "internal/report/summary.go",
+          "internal/report/summary_test.go",
+          "internal/cli/doctor_summary_test.go"
         ]
       }
     },
     {
-      "id": "DS2b",
-      "title": "one renderer, --explain, the JSON fields",
+      "id": "DS2e",
+      "title": "--explain, the JSON fields, the notes",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -117,7 +122,27 @@
           "internal/cli/doctor.go",
           "internal/cli/doctor_explain.go",
           "console/docs/json-contract.md",
-          "internal/cli/doctor_views_test.go",
+          "internal/cli/doctor_views_test.go"
+        ]
+      }
+    },
+    {
+      "id": "DS2r",
+      "title": "one renderer for every view",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_render.go",
+          "internal/cli/doctor.go",
+          "internal/cli/doctor_imageenv_test.go",
+          "internal/cli/doctor_job_mounts_test.go",
+          "internal/cli/doctor_locations_test.go",
+          "internal/cli/doctor_spend_drift_test.go",
+          "internal/cli/doctor_test.go",
           "internal/cli/doctor_launcher_test.go"
         ]
       }
@@ -154,27 +179,47 @@
     {
       "task": "DS2a",
       "needs": "DS1",
-      "reason": "the same file, and the shorts it prints"
-    },
-    {
-      "task": "DS2b",
-      "needs": "DS2a",
-      "reason": "it routes every view to DS2a's renderer"
-    },
-    {
-      "task": "DS2b",
-      "needs": "SP1",
-      "reason": "the same file, doctor.go"
-    },
-    {
-      "task": "DOCU",
-      "needs": "DS2b",
-      "reason": "the docs describe the result"
+      "reason": "the same file, the shorts and doctorProjectUpdateIDs"
     },
     {
       "task": "DS2a",
       "needs": "BUG1",
       "reason": "the required-CLI stamp BUG1 keeps"
+    },
+    {
+      "task": "DS2e",
+      "needs": "SP1",
+      "reason": "the same file, doctor.go"
+    },
+    {
+      "task": "DS2e",
+      "needs": "DS1",
+      "reason": "the shorts the JSON fields carry"
+    },
+    {
+      "task": "DS2r",
+      "needs": "DS2a",
+      "reason": "the renderer it routes to, and the same file"
+    },
+    {
+      "task": "DS2r",
+      "needs": "DS2e",
+      "reason": "the same file, doctor.go"
+    },
+    {
+      "task": "DS2r",
+      "needs": "BUG2",
+      "reason": "the same file, doctor_job_mounts_test.go"
+    },
+    {
+      "task": "DOCU",
+      "needs": "DS2r",
+      "reason": "the docs describe the result"
+    },
+    {
+      "task": "DOCU",
+      "needs": "DS2e",
+      "reason": "the docs describe --explain"
     }
   ],
   "decoupling": [],

@@ -78,9 +78,12 @@ The owner approved this map (D4490).
 - **F9. Rule (D6).** A clean run prints one line (ruling of 2026-10-30). Answered by D4492: it still does; the
   summary block prints only when something is listed.
 - **F10. Gap (D7).** A finding whose fix is `fugaro update` says so whether or not an update is due. The owner's
-  premise is "the installation is already at this CLI's version": that is the installation's version stamp equal to
-  this binary's version, not "no update-class finding", since update-class findings include per-repository ones
-  (`image-config-*`, `orchestrator-unit`). The `ownFix` flag already marks an update-class check update does not fix;
+  premise is "the installation is already at this CLI's version". The closest record is the required-CLI stamp
+  (`doctorRequiredStamp`: `config/policy/required_cli`'s `Min`), which update's last stage raises project-wide to the
+  release it ran, never lowers, and holds while the credentials service is held. Being project-wide, it says nothing
+  of machine-local findings (the plugin, the login unit, the local config) after another machine's update, nor of
+  images the nightly job rebuilds; so the rule applies only to the update-class findings the project-wide stages own
+  (`doctorProjectUpdateIDs`), and only when the stamp is read (unknown is not older). The `ownFix` flag already marks an update-class check update does not fix;
   D4493 builds on it. Answered by D4493.
 - **F11. Gap (D9).** `--json` must only gain fields. `console/docs/json-contract.md` §6.4 and its test change with any
   added field.
@@ -113,7 +116,7 @@ The owner approved this map (D4490).
 | D4490 | Split into modules? | Three: `doctor-bugs`, `doctor-speed`, `doctor-screen` | As recommended |
 | D4491 | Topic groups (spec D2) or the 2026-12-08 action blocks? | The action blocks stay; security first within each; each line carries a short topic tag; `--security` and `--all` use the same blocks. Amends spec D2 | As recommended |
 | D4492 | What a clean run prints | One verdict line, as the 2026-10-30 ruling has it (today's `fugaro doctor: ok — everything checked is ok`, kept as pinned); the summary block only when something is listed. Amends spec D6 | As recommended |
-| D4493 | A finding whose fix is `fugaro update`, when the installation is already at this CLI's version | It says "fugaro update did not fix this" and gives the manual command; the three cases of F14 are investigated as update bugs in `doctor-bugs` | As recommended. The trigger is the installation's version stamp equal to this binary's version (F10), set through `ownFix` |
+| D4493 | A finding whose fix is `fugaro update`, when the installation is already at this CLI's version | It says "fugaro update did not fix this" and gives the manual command; the three cases of F14 are investigated as update bugs in `doctor-bugs` | As recommended. **Scoped after review** (F10): the trigger is the required-CLI stamp, read and at least this binary's version, and only for the findings the project-wide update stages own; set through `ownFix`; the manual command is the short's `fix` |
 
 ## Resolutions
 
@@ -134,13 +137,14 @@ The owner approved this map (D4490).
   security-class infos and `--all` every info, under the same blocks, folded the same way. `printDoctorChecks` and
   `doctorCheckLine` go.
 - **D4498. Counts match.** The verdict counts what it lists: one per line shown (a folded series is one), warnings and
-  decisions apart, infos only as "· N checks OK".
+  decisions apart; passed checks and read infos only as "· N other checks, nothing to change"; an unread check stays a
+  finding.
 - **D4499. Parallel checks, in phases.** The shared reads and clients run first; then the independent checks run at
   most 8 at once, each with a timeout of 20s or the caller's remaining deadline less a second, whichever is shorter; a
   timed-out check ends `Skipped` "timed out"; the output order stays the registration order; early returns keep their
   meaning.
-- **D4500. Progress.** When `cmd.ErrOrStderr()` is a terminal, it shows a spinner naming the group being read and
-  n/N, through `internal/report`; nothing is drawn off a terminal, under `--json` or into `troubleshoot`'s capture.
+- **D4500. Progress.** When `cmd.ErrOrStderr()` is a terminal, doctor draws its own one-line progress (the group being
+  read and n/N) with `report.Style` (`internal/report` exports no spinner, and doctor stays out of the reporter); nothing is drawn off a terminal, under `--json` or into `troubleshoot`'s capture.
 - **D4501. E2:** the daemon state is its own finding, `orchestrator-daemon`, with its own short; `orchestrator-unit`
   keeps the template meaning.
 - **D4502. E3:** the advice names `fugaro update` with no version and no checkout; D4493 then applies.
@@ -149,9 +153,10 @@ The owner approved this map (D4490).
   `doctorMeasureIDs` so a clean run stays one line; the `--json` top-level `release` and `secrets` fields stay; no
   footer prints after the report.
 - **D4505. The summary** (when something is listed) uses update-output's summary block: counts, a numbered To do list
-  in the blocks' order, and the path of doctor's invocation log.
-- **D4506. JSON.** Additive only: `checks[].title` (the short) and `checks[].command` (the one fix command), written into
-  §6.4 of the console contract with its test.
+  in the blocks' order, and the path of doctor's invocation log (`activeInvocationSink`); `SummaryBlock` gains a noun
+  for its "other" line. `emitDoctor`'s `note:` lines print before the report.
+- **D4506. JSON.** Additive only: `checks[].title` (the short's `problem` field) and `checks[].command` (its `fix`),
+  written into §6.4 of the console contract with its test.
 
 ## Open items
 
