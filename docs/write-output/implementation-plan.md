@@ -171,7 +171,7 @@ on the first. No task here waits for them.
 | L2 | PIN |
 | L3 | DOCU |
 
-**Critical path:** LP → LS → PIN → DOCU (and WC or HR → each WA → PIN), four levels.
+**Critical path:** HR → LS → PIN → DOCU (LP → LS and WC → each WA → PIN are as long), four levels.
 
 ### Dependencies broken
 
