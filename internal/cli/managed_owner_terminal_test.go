@@ -98,7 +98,7 @@ func TestManagedOwnerTerminalOrdinaryStepWithNobodyAtTheTerminal(t *testing.T) {
 		proceeds   bool
 	}{
 		{"covered", "writes the Terraform state bucket (cents a month)", "", true},
-		{"outside the review", "applies the plan as shown", "the plan is outside what the review announced (a destroy of one resource)", false},
+		{"outside the review", "applies the plan as shown", "the plan is outside what the review announced (a destroy of one resource)", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, e, out := managedUpdateNoTerminal(t)
@@ -111,7 +111,7 @@ func TestManagedOwnerTerminalOrdinaryStepWithNobodyAtTheTerminal(t *testing.T) {
 			if ok != tc.proceeds {
 				t.Fatalf("askOrdinary with nobody at the terminal = %v, want %v:\n%s", ok, tc.proceeds, out)
 			}
-			if tc.proceeds {
+			if tc.notCovered == "" {
 				if !strings.Contains(out.String(), initflow.GateOrdinary()) {
 					t.Errorf("the step the run announced does not say what covers it with nobody at the terminal:\n%s", out)
 				}
@@ -119,14 +119,12 @@ func TestManagedOwnerTerminalOrdinaryStepWithNobodyAtTheTerminal(t *testing.T) {
 					t.Errorf("a step nothing is asked about printed the confirmation banner:\n%s", out)
 				}
 			} else {
-				// A pipe cannot type, so what the step's own confirmation is
-				// here is its banner: ask prints it and answers false for a run
-				// with nobody at the terminal (init.go's ask).
+				// update applies it as a terminal does, after the banner.
 				if !strings.Contains(out.String(), "⚠ CONFIRM (project "+initProjectName+", GCP project "+initProject+"): "+tc.what) {
-					t.Errorf("a run nobody is at was not asked for the step:\n%s", out)
+					t.Errorf("a run nobody is at was not shown the step:\n%s", out)
 				}
-				if !strings.Contains(out.String(), tc.notCovered+"; it is shown and then applied, and where nobody is at the terminal the run leaves it to you") {
-					t.Errorf("the step's own confirmation was not the one asked:\n%s", out)
+				if !strings.Contains(out.String(), tc.notCovered+"; it is shown and then applied\n") {
+					t.Errorf("the step's own note was not printed:\n%s", out)
 				}
 				if strings.Contains(out.String(), initflow.GateOrdinary()) {
 					t.Errorf("a step the review did not announce read the sentence of the ones it did:\n%s", out)
@@ -186,8 +184,10 @@ func TestManagedOwnerTerminalRunCoversNeedsTheGateWhereNobodyIsAt(t *testing.T) 
 			if err != nil {
 				t.Fatalf("the step with nobody at the session was refused with an error: %v\n%s", err, out)
 			}
-			if ok != tc.want {
-				t.Fatalf("the ordinary step with nobody at the session = %v, want %v:\n%s", ok, tc.want, out)
+			// update applies what a terminal applies with nothing typed, so the
+			// step proceeds either way; only the cover's sentence differs.
+			if !ok {
+				t.Fatalf("the ordinary step of an update with nobody at the session was not applied:\n%s", out)
 			}
 			if tc.want {
 				if !strings.Contains(out.String(), initflow.GateOrdinary()) {
@@ -881,6 +881,7 @@ func TestManagedOwnerTerminalDataLossKeepsTheOwnersTerminal(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, e, out, spy := managedTerminalUpdate(t, true, tc.terminal)
+			e.r.o.forget = true
 
 			err := e.r.confirm("rollback step 1 of 2: applies 0 to add, 0 to change, 3 to destroy: deletes the log isolation (the _Default exclusion, the sink, the view and its grants, the log bucket) and turns registry cleanup off",
 				"nothing was applied or forgotten")

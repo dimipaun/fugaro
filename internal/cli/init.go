@@ -235,9 +235,10 @@ type initOptions struct {
 
 	// door is the front door this run is: "setup" or "update". It is set by
 	// the constructor that built the command (setup.go, update.go) and read
-	// only by loopProgram, so that every line the converge loop prints names
-	// the command the user is actually running rather than one that no longer
-	// exists.
+	// by loopProgram, so that every line the converge loop prints names the
+	// command the user is actually running rather than one that no longer
+	// exists, and by updateNobodyAt, askBanner's arm and gateStep's fallback:
+	// only update applies with no terminal. Never confirmNow or canType.
 	door string
 
 	// resolvedPrinted is what this run has already said about its own issues,
@@ -3637,6 +3638,8 @@ func (r *initRun) askBanner(what string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// Not in confirmNow: setup, init and image refresh share it and keep their refusal.
+	ok = ok || r.updateNobodyAt()
 	if !ok {
 		return false, nil
 	}
@@ -3645,6 +3648,8 @@ func (r *initRun) askBanner(what string) (bool, error) {
 		// askConfirm printed the question and the answer's own line.
 	case r.o.yes && !r.o.planOnly:
 		fmt.Fprintln(r.stageDetail(), "  confirmed by this run's own answer")
+	case r.updateNobodyAt():
+		// No person is there for the owner's sentence below to be true of.
 	case r.gateStandsIn():
 		fmt.Fprintf(r.stageDetail(), "  %s\n", initflow.OwnerProceeded())
 	}

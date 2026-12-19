@@ -439,6 +439,34 @@ func restoreAsk(c initflow.Conditions, ask bool) initflow.Conditions {
 // have, exactly as they did before the managed case existed.
 func (r *initRun) gateStandsIn() bool { return r.gateUnderway() && !r.o.ask }
 
+// updateNobodyAt is `fugaro update` with no terminal, which applies what a
+// terminal applies with nothing typed. Only update reads it: setup, init and
+// image refresh keep their no-terminal refusal.
+func (r *initRun) updateNobodyAt() bool {
+	return r.o.door == updateDoor.name && !r.o.planOnly && !r.o.forget && initflow.NobodyIsAtTheSession(r.conditions())
+}
+
+// gateAdmits is GateStandsIn, plus the update that nobody is at, for a plan the
+// gate admitted: GateStandsIn itself stays the terminal's. doc is the plan's
+// JSON, nil for a step with none. A grant to a member the review did not
+// announce is only a gate warning, so it stops here and falls to confirmPlanned.
+func (r *initRun) gateAdmits(m initflow.Managed, doc []byte) bool {
+	return initflow.GateStandsIn(r.conditions(), m) ||
+		(r.updateNobodyAt() && m.Removes() && !r.unannouncedIn(doc))
+}
+
+// unannouncedIn fails closed: a plan that does not parse counts as granting.
+func (r *initRun) unannouncedIn(doc []byte) bool {
+	if doc == nil {
+		return false
+	}
+	var plan tf.Plan
+	if err := json.Unmarshal(doc, &plan); err != nil {
+		return true
+	}
+	return len(r.grantsNotAnnounced(&plan)) > 0
+}
+
 // gateLeavesTheIAMCall is whether the one write of these stages that the gate
 // has no document for is left to the owner rather than made here: removing
 // project Viewers' read access to the state bucket and to the runs bucket is a
@@ -668,7 +696,7 @@ func (r *initRun) gateStep(ctx context.Context, t *tf.TF, imports []tf.ImportKey
 	// reach this code — and the verdict M6's helper just built: a gate that
 	// admitted this document replaces the confirmation for this step, and
 	// anything else keeps it.
-	if !initflow.GateStandsIn(r.conditions(), m) {
+	if !r.gateAdmits(m, doc) {
 		return false, nil
 	}
 	gateNote(r.w, r.gateProceeded())
@@ -708,7 +736,7 @@ func (s *rulesStage) gateStep(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, &initflow.GatedError{Reason: err.Error(), Err: err, Refusal: gateRefusalOf(err)}
 	}
-	if !initflow.GateStandsIn(r.conditions(), m) {
+	if !r.gateAdmits(m, nil) {
 		return false, nil
 	}
 	gateNote(r.w, r.gateProceeded())

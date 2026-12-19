@@ -1472,7 +1472,8 @@ func GateStandsIn(c Conditions, m Managed) bool {
 // never a licence to apply a step no verdict admitted: Removes is asked beside
 // it wherever a step is decided, and the plan's own cover is still what decides
 // whether a step is one the run may take silently (a delete, a replace or an
-// IAM binding asks, and a session nobody is at refuses it). internal/cli's
+// IAM binding asks, and a session nobody is at refuses it, except that `update`
+// applies, with nothing typed, what a terminal applies). internal/cli's
 // confirmOwnWrite is the one caller with no marks read: its verdict is the
 // caller's own widening classifier (loosening, allWidens), asked before it.
 func NobodyIsAtTheSession(c Conditions) bool {

@@ -1244,7 +1244,7 @@ func (r *initRun) retireAdmit(ctx context.Context, t *tf.TF, rets []infra.Retire
 	// managed between the two reads keeps the confirmation it has always had,
 	// and here that is the typed one -- the session this run is in is one that
 	// can be asked (retireManaged said so before the state removal).
-	if !initflow.GateStandsIn(r.conditions(), m) {
+	if !r.gateAdmits(m, nil) {
 		return r.retireConfirm(rets, spec, undone)
 	}
 	gateNote(r.w, r.gateProceeded())

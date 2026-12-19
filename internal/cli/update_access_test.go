@@ -1090,7 +1090,7 @@ func TestAPromotionInTheNodeNamesItself(t *testing.T) {
 		r.setPlanAt(t, "installation", grantChange("runs_object_admin", ops, "roles/storage.objectAdmin", "create"))
 		out, errOut, err := executeStdin(t, "", "update")
 		all := accessOut(out, errOut, err)
-		if err == nil || !strings.Contains(all, "real terminal") {
+		if err == nil || !strings.Contains(all, "no terminal: ") || !strings.Contains(all, "run fugaro update at the terminal") {
 			t.Fatalf("the role the node raised a member to was confirmed with nobody at a terminal: %v\n%s", err, all)
 		}
 		// The sentence the refusal comes after is the step's own, naming the member
