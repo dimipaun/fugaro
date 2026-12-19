@@ -1,7 +1,7 @@
 # `fugaro doctor` output: reconciliation
 
-Checked against `origin/main` at `65e1deb9a5` on 2026-12-19; round-1 review fixes re-checked the same day. **Where this file and [spec.md](spec.md) disagree, this
-file wins.** Every decision below was answered by the owner on 2026-12-19.
+Checked against `origin/main` at `65e1deb9a5` on 2026-12-18; round-1 review fixes re-checked the same day. **Where this file and [spec.md](spec.md) disagree, this
+file wins.** Every decision below was answered by the owner on 2026-12-18.
 
 ## Modules
 
@@ -111,7 +111,7 @@ The owner approved this map (D4490).
 
 ## Decisions
 
-| # | Question | Recommendation | Answer (2026-12-19) |
+| # | Question | Recommendation | Answer (2026-12-18) |
 | --- | --- | --- | --- |
 | D4490 | Split into modules? | Three: `doctor-bugs`, `doctor-speed`, `doctor-screen` | As recommended |
 | D4491 | Topic groups (spec D2) or the 2026-12-08 action blocks? | The action blocks stay; security first within each; each line carries a short topic tag; `--security` and `--all` use the same blocks. Amends spec D2 | As recommended |
@@ -129,10 +129,13 @@ The owner approved this map (D4490).
   prefix list for the IDs built with `fmt` (`token-signers-N`, `image-config-<wf>`); it fails on one without a short.
   The `Problem` text is unchanged and stays in `--json` and `--explain`.
 - **D4495. One fix command.** Each short's existing `fix` field holds at most one command; the screen's `fix:` line
-  prints only that, or nothing. `Fix` keeps its prose for `--json` and `--explain`. `doctorSeeAll` goes: a series whose instances differ
+  prints only that, or nothing. The update block keeps its class commands in `doctorUpdateFixes`; for the IDs in
+  `doctorProjectUpdateIDs` the `ownFix` arm of `doctorShortFix` prints the short's `fix` instead of the first
+  sentence of the check's own `Fix`. `Fix` keeps its prose for `--json` and `--explain`. `doctorSeeAll` goes: a series whose instances differ
   prints its instances in place (up to 5, then a count and `--explain <id>`).
 - **D4496. `fugaro doctor --explain <id>`** prints that finding's (or series') `Problem` and `Fix` in full, wrapped,
-  and the IDs it matched. No prompt, no network beyond the run itself.
+  and the IDs it matched. No prompt, no network beyond the run itself. The CLI reference
+  (`website/content/cli-reference.md`) is regenerated for the new flag.
 - **D4497. One renderer.** `--all` and `--security` go through the default renderer: `--security` adds the
   security-class infos and `--all` every info, under the same blocks, folded the same way. `printDoctorChecks` and
   `doctorCheckLine` go.
@@ -150,11 +153,12 @@ The owner approved this map (D4490).
 - **D4502. E3:** the advice names `fugaro update` with no version and no checkout; D4493 then applies.
 - **D4503. E4:** under the threshold, `doctorOrchestratorSize` returns a plain pass (no severity).
 - **D4504. E5:** the release line and the secrets list become info findings (`release`, `secrets`), listed in
-  `doctorMeasureIDs` so a clean run stays one line; the `--json` top-level `release` and `secrets` fields stay; no
-  footer prints after the report.
+  `doctorMeasureIDs` so a clean run stays one line; the `--json` top-level `release` and `secrets` fields stay. The
+  `project:` line after `--all` stays: about 20 owner-run check scripts (`scripts/live-checks/`) parse it and
+  `chk49Citations` pins its format. Check 124's script also parses `warning batch-` lines; it moves to `--json` (CK).
 - **D4505. The summary** (when something is listed) uses update-output's summary block: counts, a numbered To do list
-  in the blocks' order, and the path of doctor's invocation log (`activeInvocationSink`); `SummaryBlock` gains a noun
-  for its "other" line. `emitDoctor`'s `note:` lines print before the report.
+  in the blocks' order, and the path of doctor's own invocation log (none when the log is another command's, as inside
+  `troubleshoot`); `SummaryBlock` gains a noun for its "other" line, "steps" when empty, so update's line is unchanged. `emitDoctor`'s `note:` lines print before the report.
 - **D4506. JSON.** Additive only: `checks[].title` (the short's `problem` field) and `checks[].command` (its `fix`),
   written into §6.4 of the console contract with its test.
 
@@ -169,3 +173,5 @@ None.
   the advice was never true. Settled by task UB's red tests with `internal/gcpfake`; a live read is Check 1400.
 - U2. Whether the Google API clients doctor shares are safe across goroutines. Settled by SP1 under `-race`.
 - U3. How long the owner's doctor takes and which check dominates. Settled by Check 1401 (a timed run).
+- U4. Whether `console/docs/json-contract.md` §6.4 enumerates check IDs, so that BUG1's `release` and `secrets` findings need a
+  line there. Settled by BUG1's run of `TestDocsDesktopConsole`.

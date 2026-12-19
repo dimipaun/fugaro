@@ -1,7 +1,7 @@
 # `fugaro doctor` output: implementation plan
 
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented, and no
-task is approved: each needs the owner's explicit go.** Decisions D4490–D4493 were answered on 2026-12-19, all as
+task is approved: each needs the owner's explicit go.** Decisions D4490–D4493 were answered on 2026-12-18, all as
 recommended; D4494–D4506 are the reconciliation's resolutions.
 
 ## Conventions
@@ -38,9 +38,9 @@ recommended; D4494–D4506 are the reconciliation's resolutions.
 
 ## Slices
 
-1. **Bugs** (`doctor-bugs`): BUG1, BUG2, UB. A hotfix if wanted.
+1. **Bugs** (`doctor-bugs`): BUG1, BUG2, UB, and CK (check 124 off the old layout). A hotfix if wanted.
 2. **Speed** (`doctor-speed`): SP1.
-3. **The screen** (`doctor-screen`): DS1, then DS2a and DS2e, then DS2r, then DOCU.
+3. **The screen** (`doctor-screen`): RN and DS1, then DS2a and DS2e, then DS2r, then DOCU.
 
 ## Builds on
 
@@ -52,7 +52,8 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
 - Acceptance: the verdict counts one per line the body shows (E1); the daemon-not-running state is its own finding
   `orchestrator-daemon` with its own short, and `orchestrator-unit` keeps the template meaning (E2, D4501); under the
   threshold `orchestrator-state-size` is a plain pass (E4, D4503); no `project:`/`secrets:` footer prints after
-  `--all`, whose release line and secrets list become the info findings `release` and `secrets`, listed in
+  `--all` except its `project:` line, which stays (about 20 owner-run check scripts parse it, and `chk49Citations`
+  pins its format); the release line and the secrets list become the info findings `release` and `secrets`, listed in
   `doctorMeasureIDs`, while `--json`'s top-level `release` and `secrets` stay (E5, D4504); the
   `project-secret-extra-accessors` short drops "in that repository's checkout"; `doctorOutput` keeps the required-CLI
   stamp `doctorRequiredStamp` reads (`config/policy/required_cli`'s `Min`), unexported, for DS2a (D4493);
@@ -60,8 +61,8 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
 - Files: `internal/cli/doctor_render.go`, `internal/cli/doctor.go`, `internal/cli/doctor_orchestrator_size.go`,
   `internal/cli/doctor_bugs_test.go` (new), `internal/cli/doctor_screen_test.go` (its verdict pin).
 - Tests: `TestDoctorVerdictCountsWhatItLists`, `TestDoctorDaemonStateIsItsOwnFinding`,
-  `TestDoctorStateSizeUnderThresholdIsAPass`, `TestDoctorAllPrintsNoFooter`, `TestDoctorReleaseAndSecretsKeepCleanOneLine`.
-- Command: `go test ./internal/cli/ -run 'TestDoctorVerdictCounts|TestDoctorDaemonState|TestDoctorStateSize|TestDoctorAllPrintsNoFooter|TestDoctorReleaseAndSecrets|TestDoctorAllFineIsOneLine|TestDoctorScreen|TestDocsDesktopConsole' -count=1`.
+  `TestDoctorStateSizeUnderThresholdIsAPass`, `TestDoctorAllKeepsOnlyTheProjectLine`, `TestDoctorReleaseAndSecretsKeepCleanOneLine`.
+- Command: `go test ./internal/cli/ -run 'TestDoctorVerdictCounts|TestDoctorDaemonState|TestDoctorStateSize|TestDoctorAllKeepsOnlyTheProjectLine|TestDocsProjectCentric|TestDoctorReleaseAndSecrets|TestDoctorAllFineIsOneLine|TestDoctorScreen|TestDocsDesktopConsole' -count=1`.
 - Red step: a fake with one update finding, a series of three and a shown info: the verdict says 5, the body shows 3.
 - Depends on: none.
 - Commit: `fix(doctor): counts match, the daemon state has its own finding, no footer (D4498, D4501, D4503, D4504)`.
@@ -73,9 +74,10 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
   repository" (D4502); the texts tests pin change with them. (`token-signers-2`'s
   own text is already free of both; UB decides its advice.)
 - Files: `internal/infra/hardening.go`, `internal/infra/hardening_test.go`, `internal/cli/doctor_bucket.go`,
-  `internal/cli/doctor_job_mounts.go`, `internal/cli/doctor_job_mounts_test.go`.
+  `internal/cli/doctor_bucket_test.go`, `internal/cli/doctor_job_mounts.go`, `internal/cli/doctor_job_mounts_test.go`
+  (six: three sources and the tests that pin their text).
 - Tests: `TestJobTokenGrantAdviceIsProjectWide`, `TestJobMountAdviceIsProjectWide`.
-- Command: `go test ./internal/cli/ ./internal/infra/ -run 'TestJobTokenGrant|TestJobMountAdvice|TestDoctorJobMount|TestHardening' -count=1`.
+- Command: `go test ./internal/cli/ ./internal/infra/ -run 'TestJobTokenGrant|TestJobMountAdvice|TestDoctorJobMount|TestDoctorJobTokenGrant|TestRunsBucketFindings|TestHardening' -count=1`.
 - Red step: the job-token-grant fix still says "0.9.0 or later".
 - Depends on: none.
 - Commit: `fix(doctor): update advice is project-wide (D4502)`.
@@ -96,6 +98,27 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
 - Depends on: none.
 - Commit: `fix(update): <the cause> (D4493, U1)`.
 - Reviewer tier: **opus** with an independent review (IAM, the token signer).
+
+### RN: a noun for the summary block's "other" line
+- Acceptance: `report.SummaryBlock` gains an `OtherNoun` field; empty keeps "steps", so update's line is unchanged;
+  doctor will set "checks".
+- Files: `internal/report/summary.go`, `internal/report/summary_test.go`.
+- Tests: `TestSummaryBlockOtherNoun`, `TestSummaryBlockOtherNounDefaultsToSteps`.
+- Command: `go test ./internal/report/ -run 'TestSummaryBlock' -count=1`.
+- Red step: a block with `OtherNoun: "checks"` still says "steps".
+- Depends on: none.
+- Commit: `feat(report): the summary block's other line takes a noun (D4505)`.
+- Reviewer tier: standard.
+
+### CK: check 124 reads doctor's JSON
+- Acceptance: `scripts/live-checks/check124.sh` reads the batch findings from `fugaro doctor --json` instead of parsing
+  `warning batch-` lines from `--all`, so DS2r's layout cannot break it; its shell test passes.
+- Files: `scripts/live-checks/check124.sh`, `scripts/live-checks/check124_test.sh`.
+- Command: `bash scripts/live-checks/check124_test.sh`.
+- Red step: the test feeds the new `--all` layout and the script finds no batch finding.
+- Depends on: none.
+- Commit: `chore(checks): check 124 reads doctor --json`.
+- Reviewer tier: standard.
 
 ### SP1: checks in phases and in parallel, with progress
 - Acceptance: `runDoctor` keeps its early returns and runs in phases: the shared reads and clients first (`projSM`,
@@ -145,18 +168,20 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
   version (a dev build never), a finding in DS1's `doctorProjectUpdateIDs` whose command is `fugaro update` is marked
   `ownFix` and says "fugaro update did not fix this" with the manual command its short holds (D4493); machine-local
   and nightly-rebuild findings never say it; a clean run stays `fugaro doctor: ok — everything checked is ok`, one
-  line (D4492); otherwise `report.SummaryBlock` ends the screen, with the To do list and the log path from the
-  invocation log (`activeInvocationSink`) (D4505), and `SummaryBlock` gains a noun for its "other" line so doctor
-  says "checks" where update says "steps".
-- Files: `internal/cli/doctor_render.go`, `internal/cli/doctor_render_test.go`, `internal/report/summary.go`,
-  `internal/report/summary_test.go`, `internal/cli/doctor_summary_test.go` (new).
+  line (D4492); otherwise `report.SummaryBlock` (with RN's `OtherNoun: "checks"`) ends the screen, with the To do list
+  and the path of doctor's own invocation log, and no log line when that log is not doctor's (inside `troubleshoot`)
+  (D4505); for the IDs in `doctorProjectUpdateIDs` the `ownFix` arm of `doctorShortFix` prints the short's `fix`
+  instead of `firstSentence(c.Fix)`, and `doctorUpdateFixes` keeps the class commands of the update block.
+- Files: `internal/cli/doctor_render.go`, `internal/cli/doctor_render_test.go`, `internal/cli/doctor_screen_test.go`,
+  `internal/cli/doctor_brokering_test.go`, `internal/cli/doctor_summary_test.go` (new).
 - Tests: `TestDoctorCleanIsOneLine`, `TestDoctorSecurityFirst`, `TestDoctorFixLineIsOneCommand`,
   `TestDoctorSeriesPrintsInPlace`, `TestDoctorUnreadIsNotOK`, `TestDoctorUpdateDidNotFixThis`,
   `TestDoctorUpdateDidNotFixThisNeedsAReadStamp`, `TestDoctorLocalFindingsNeverSayUpdateDidNotFix`,
-  `TestDoctorSummaryBlock`, `TestSummaryBlockOtherNoun`.
-- Command: `go test ./internal/cli/ ./internal/report/ -run 'TestDoctorClean|TestDoctorSecurityFirst|TestDoctorFixLine|TestDoctorSeries|TestDoctorUnread|TestDoctorUpdateDidNotFix|TestDoctorLocalFindings|TestDoctorSummaryBlock|TestSummaryBlock|TestDoctorAllFineIsOneLine' -count=1`.
+  `TestDoctorSummaryBlock`, `TestDoctorSummaryNamesNoForeignLog`.
+- Command: `go test ./internal/cli/ -run 'Doctor' -count=1` (the doctor tests; the default view moves under all of them).
 - Red step: a fake with a security warning and a reviews decision lists the decision first.
-- Depends on: DS1 (the same file, the shorts and `doctorProjectUpdateIDs`); BUG1 (the stamp it keeps).
+- Depends on: DS1 (the same file, the shorts and `doctorProjectUpdateIDs`); BUG1 (the stamp it keeps, and the same
+  file `doctor_screen_test.go`); RN (the noun).
 - Commit: `feat(doctor): one screen: security first, one fix, a summary (D4491-D4493, D4495, D4498, D4505)`.
 - Reviewer tier: standard.
 
@@ -166,10 +191,11 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
   and to §6.4 of the console contract (D4506); `emitDoctor`'s `note:` lines print before the report, so the summary
   block is the screen's last part.
 - Files: `internal/cli/doctor.go` (`emitDoctor`, the flag, the fields), `internal/cli/doctor_explain.go` (new),
-  `console/docs/json-contract.md`, `internal/cli/doctor_views_test.go` (new).
+  `console/docs/json-contract.md`, `internal/cli/doctor_views_test.go` (new), `website/content/cli-reference.md`
+  (regenerated with `go run ./ee/clidoc` for the new flag).
 - Tests: `TestDoctorExplain`, `TestDoctorJSONTitleAndCommand`, `TestDoctorNotesPrintFirst`, and the contract's
   `TestDocsDesktopConsole`.
-- Command: `go test ./internal/cli/ -run 'TestDoctorExplain|TestDoctorJSON|TestDoctorNotesPrintFirst|TestDocsDesktopConsole' -count=1`.
+- Command: `go test ./internal/cli/ -run 'TestDoctorExplain|TestDoctorJSON|TestDoctorNotesPrintFirst|TestDocsDesktopConsole|TestCliReferenceNamesEveryCommandAndFlag' -count=1 && go test ./ee/clidoc/ -run TestCliReferenceIsCurrent -count=1`.
 - Red step: `fugaro doctor --explain runs-bucket-iam` is an unknown flag.
 - Depends on: SP1 (the same file, `doctor.go`); DS1 (the shorts the fields carry).
 - Commit: `feat(doctor): --explain, title and command in --json (D4496, D4506)`.
@@ -178,17 +204,17 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
 ### DS2r: one renderer for every view
 - Acceptance: the `v.all` branch of `printDoctorReport` and `doctorVisible`'s `v.all` arm route `--all` and
   `--security` to DS2a's renderer (`--security` adds the security infos, `--all` every info) (D4497);
-  `printDoctorChecks` and `doctorCheckLine` are deleted; the tests that pinned the old `--all` lines now pin the new
-  ones. The routing breaks those tests at once, so this task holds them all: eight files, over the usual five, because
-  the six test edits are mechanical.
-- Files: `internal/cli/doctor_render.go`, `internal/cli/doctor.go` (the two deletions), `internal/cli/doctor_imageenv_test.go`,
-  `internal/cli/doctor_job_mounts_test.go`, `internal/cli/doctor_locations_test.go`,
-  `internal/cli/doctor_spend_drift_test.go`, `internal/cli/doctor_test.go`, `internal/cli/doctor_launcher_test.go`.
-- Tests: `TestDoctorAllUsesTheScreen`, `TestDoctorSecurityAddsSecurityInfos`, and the pinning tests above.
-- Command: `go test ./internal/cli/ -run 'TestDoctorAllUsesTheScreen|TestDoctorSecurityAdds|TestDoctorImageEnv|TestDoctorJobMount|TestDoctorLocations|TestDoctorSpendDrift|TestDoctorLauncher|TestDoctorCLIVersion|TestDoctorScreen' -count=1`.
+  `printDoctorChecks` is deleted and `doctorCheckLine` moves into the test helper `doctorAllOutput`, so the many tests
+  that check a check's own text through it keep doing so without the screen; the tests that pin `--all` or
+  `--security` through the command itself move to the new layout or to `--json`. Eight files, over the usual five:
+  the routing breaks them at once, and the helper keeps the rest (about six more test files) untouched.
+- Files: `internal/cli/doctor_render.go`, `internal/cli/doctor.go` (the deletion), `internal/cli/doctor_render_test.go`
+  (`doctorAllOutput`), `internal/cli/doctor_screen_test.go`, `internal/cli/doctor_security_test.go`,
+  `internal/cli/doctor_launcher_test.go`, `internal/cli/plugin_notices_test.go`, `internal/cli/releaseinfo_test.go`.
+- Tests: `TestDoctorAllUsesTheScreen`, `TestDoctorSecurityAddsSecurityInfos`, and the tests of the files above.
+- Command: `go test ./internal/cli/ -run 'Doctor|DriftAlarm|ADatabaseOutside|ARecorded|PluginNotice|ReleaseInfo' -count=1`.
 - Red step: `--all` prints an `info x:` line.
-- Depends on: DS2a (the renderer it routes to, the same file); DS2e (the same file, `doctor.go`); BUG2 (the same file,
-  `doctor_job_mounts_test.go`).
+- Depends on: DS2a (the renderer it routes to, and the same files); DS2e (the same file, `doctor.go`).
 - Commit: `feat(doctor): --all and --security use the one screen (D4497)`.
 - Reviewer tier: standard.
 
@@ -196,7 +222,8 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
 - Acceptance: every doc and skill that shows doctor's screen or names its flags says the new shape and `--explain`;
   the Docs and plugin tests pass; the release notes (`docs/releases/vX.Y.Z.md`) name the change.
 - Files: predicted `docs/*.md` that show doctor output, `plugin/skills/working/SKILL.md`,
-  `plugin/skills/setup/SKILL.md`, `plugin/skills/update/SKILL.md`, `docs/releases/vX.Y.Z.md`.
+  `plugin/skills/setup/SKILL.md`, `plugin/skills/update/SKILL.md`, `plugin/skills/working/reference/status.md`,
+  `plugin/skills/setup/reference/decisions.md`, `docs/releases/vX.Y.Z.md`.
 - Command: `go test ./internal/cli/ -run Docs -count=1 && go test ./plugin/ -run 'TestSetupSkill|TestWorkingSkill|TestUpdateSkill' -count=1`.
 - Depends on: DS2r and DS2e.
 - Commit: `docs(doctor): the new screen and --explain`.
@@ -206,7 +233,7 @@ DS2a uses update-output's summary block, `report.SummaryBlock`, already merged (
 
 | Level | Tasks |
 | --- | --- |
-| L0 | BUG1, BUG2, UB |
+| L0 | BUG1, BUG2, UB, RN, CK |
 | L1 | SP1, DS1 |
 | L2 | DS2a, DS2e |
 | L3 | DS2r |
@@ -225,10 +252,10 @@ contract would own `doctor_titles.go`, which is the file DS1 fills, and DS1 must
 
 - **SP1 → BUG1**: the same file, `doctor.go`.
 - **DS1 → BUG1**: the same file, `doctor_render.go`, and the IDs BUG1 adds.
-- **DS2a → DS1**: the same file, the shorts and `doctorProjectUpdateIDs`; **DS2a → BUG1**: the stamp BUG1 keeps.
+- **DS2a → DS1**: the same file, the shorts and `doctorProjectUpdateIDs`; **DS2a → BUG1**: the stamp BUG1 keeps, and
+  `doctor_screen_test.go`; **DS2a → RN**: the noun.
 - **DS2e → SP1**: the same file, `doctor.go`; **DS2e → DS1**: the shorts the JSON fields carry.
-- **DS2r → DS2a**: the renderer it routes to, and the same file; **DS2r → DS2e**: the same file, `doctor.go`;
-  **DS2r → BUG2**: the same file, `doctor_job_mounts_test.go`.
+- **DS2r → DS2a**: the renderer it routes to, and the same files; **DS2r → DS2e**: the same file, `doctor.go`.
 - **DOCU → DS2r, DS2e**: the docs describe the result.
 
 ### Shared files
@@ -237,13 +264,17 @@ contract would own `doctor_titles.go`, which is the file DS1 fills, and DS1 must
 | --- | --- |
 | `internal/cli/doctor.go` | BUG1 (L0), SP1 (L1), DS2e (L2), DS2r (L3) |
 | `internal/cli/doctor_render.go` | BUG1 (L0), DS1 (L1), DS2a (L2), DS2r (L3) |
-| `internal/cli/doctor_screen_test.go` | BUG1 (L0) |
-| `internal/cli/doctor_job_mounts_test.go` | BUG2 (L0), DS2r (L3) |
+| `internal/cli/doctor_screen_test.go` | BUG1 (L0), DS2a (L2), DS2r (L3) |
+| `internal/cli/doctor_render_test.go` | DS2a (L2), DS2r (L3) |
+| `internal/cli/doctor_brokering_test.go` | DS2a (L2) |
+| `internal/cli/doctor_job_mounts_test.go`, `doctor_bucket_test.go` | BUG2 (L0) |
+| `scripts/live-checks/check124.sh`, `check124_test.sh` | CK (L0) |
+| `website/content/cli-reference.md` | DS2e (L2) |
 | `internal/cli/doctor_job_mounts.go`, `doctor_bucket.go`, `internal/infra/hardening.go`, `hardening_test.go` | BUG2 (L0) |
 | `internal/cli/doctor_titles.go` | DS1 (L1) |
-| `internal/report/summary.go`, `summary_test.go` | DS2a (L2) |
+| `internal/report/summary.go`, `summary_test.go` | RN (L0) |
 | `console/docs/json-contract.md` | DS2e (L2) |
-| `internal/cli/doctor_launcher_test.go`, `doctor_imageenv_test.go`, `doctor_locations_test.go`, `doctor_spend_drift_test.go`, `doctor_test.go` | DS2r (L3) |
+| `internal/cli/doctor_security_test.go`, `doctor_launcher_test.go`, `plugin_notices_test.go`, `releaseinfo_test.go` | DS2r (L3) |
 | UB's files (predicted `update_*.go`, `internal/infra/*.go`, or `doctor_signers.go` and `doctor_orchestrator_identity.go`) | UB (L0); it names them in its first commit, and a clash with BUG2's files moves UB behind BUG2 |
 
 No level holds two writers of one file.

@@ -34,6 +34,7 @@
           "internal/infra/hardening.go",
           "internal/infra/hardening_test.go",
           "internal/cli/doctor_bucket.go",
+          "internal/cli/doctor_bucket_test.go",
           "internal/cli/doctor_job_mounts.go",
           "internal/cli/doctor_job_mounts_test.go"
         ]
@@ -54,6 +55,36 @@
           "internal/infra/tokensigners.go",
           "internal/cli/doctor_signers.go",
           "internal/cli/doctor_orchestrator_identity.go"
+        ]
+      }
+    },
+    {
+      "id": "RN",
+      "title": "a noun for the summary block's other line",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/report/summary.go",
+          "internal/report/summary_test.go"
+        ]
+      }
+    },
+    {
+      "id": "CK",
+      "title": "check 124 reads doctor's JSON",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check124.sh",
+          "scripts/live-checks/check124_test.sh"
         ]
       }
     },
@@ -103,8 +134,8 @@
         "paths": [
           "internal/cli/doctor_render.go",
           "internal/cli/doctor_render_test.go",
-          "internal/report/summary.go",
-          "internal/report/summary_test.go",
+          "internal/cli/doctor_screen_test.go",
+          "internal/cli/doctor_brokering_test.go",
           "internal/cli/doctor_summary_test.go"
         ]
       }
@@ -122,7 +153,8 @@
           "internal/cli/doctor.go",
           "internal/cli/doctor_explain.go",
           "console/docs/json-contract.md",
-          "internal/cli/doctor_views_test.go"
+          "internal/cli/doctor_views_test.go",
+          "website/content/cli-reference.md"
         ]
       }
     },
@@ -138,12 +170,12 @@
         "paths": [
           "internal/cli/doctor_render.go",
           "internal/cli/doctor.go",
-          "internal/cli/doctor_imageenv_test.go",
-          "internal/cli/doctor_job_mounts_test.go",
-          "internal/cli/doctor_locations_test.go",
-          "internal/cli/doctor_spend_drift_test.go",
-          "internal/cli/doctor_test.go",
-          "internal/cli/doctor_launcher_test.go"
+          "internal/cli/doctor_render_test.go",
+          "internal/cli/doctor_screen_test.go",
+          "internal/cli/doctor_security_test.go",
+          "internal/cli/doctor_launcher_test.go",
+          "internal/cli/plugin_notices_test.go",
+          "internal/cli/releaseinfo_test.go"
         ]
       }
     },
@@ -184,7 +216,7 @@
     {
       "task": "DS2a",
       "needs": "BUG1",
-      "reason": "the required-CLI stamp BUG1 keeps"
+      "reason": "the required-CLI stamp BUG1 keeps, and doctor_screen_test.go"
     },
     {
       "task": "DS2e",
@@ -199,17 +231,12 @@
     {
       "task": "DS2r",
       "needs": "DS2a",
-      "reason": "the renderer it routes to, and the same file"
+      "reason": "the renderer it routes to, and the same files"
     },
     {
       "task": "DS2r",
       "needs": "DS2e",
       "reason": "the same file, doctor.go"
-    },
-    {
-      "task": "DS2r",
-      "needs": "BUG2",
-      "reason": "the same file, doctor_job_mounts_test.go"
     },
     {
       "task": "DOCU",
@@ -220,6 +247,11 @@
       "task": "DOCU",
       "needs": "DS2e",
       "reason": "the docs describe --explain"
+    },
+    {
+      "task": "DS2a",
+      "needs": "RN",
+      "reason": "the noun for its other line"
     }
   ],
   "decoupling": [],
