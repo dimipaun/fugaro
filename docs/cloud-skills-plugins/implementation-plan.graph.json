@@ -56,6 +56,7 @@
           "internal/cli/skills_test.go",
           "internal/cli/root.go",
           "internal/cli/report_exempt.go",
+          "internal/cli/managed_require_test.go",
           "internal/skillset/publish.go",
           "internal/skillset/publish_test.go"
         ]
@@ -89,9 +90,9 @@
         "paths": [
           "deploy/terraform/gcp/modules/installation/credentials.tf",
           "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
-          "internal/backend/gcp/names.go",
-          "internal/backend/gcp/names_test.go",
-          "internal/infra/tf/**"
+          "deploy/terraform/terraform_test.go",
+          "internal/infra/tf/cover.go",
+          "internal/infra/tf/cover_test.go"
         ]
       }
     },
@@ -194,8 +195,10 @@
         "paths": [
           "internal/runner/readonly.go",
           "internal/runner/readonly_test.go",
+          "internal/runner/runner.go",
           "internal/runner/prflow.go",
           "internal/runner/followup.go",
+          "internal/runner/rebase.go",
           "internal/runner/checkpoint.go"
         ]
       }
@@ -268,7 +271,7 @@
     },
     {
       "id": "G5",
-      "title": "the runner uploads LFS objects before it pushes",
+      "title": "the runner uploads LFS objects before every push",
       "run": null,
       "version": null,
       "tier": "small",
@@ -277,6 +280,7 @@
         "prediction": true,
         "paths": [
           "internal/gitops/gitops.go",
+          "internal/gitops/checkpoint.go",
           "internal/gitops/lfs_push_test.go"
         ]
       }

@@ -17,7 +17,7 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 
 | Constraint | Pinned by |
 | --- | --- |
-| A run can read `fugaro/skills/` and never write it | S3 (credentials service grant test), S5 (token boundary test) |
+| A run can read `fugaro/skills/` objects by name and never write or list them | S3 (credentials service grant test), S5 (token boundary test) |
 | A pinned object whose bytes do not match its sha256 never reaches a plugin folder | S4 |
 | A cached LFS object whose bytes do not match its oid is never restored or saved | LC1 |
 | A task with no published skills and no read-only paths is byte-identical to today's | C1 |
@@ -62,8 +62,8 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Reviewer tier: opus (the agent's environment).
 
 ### S1: `fugaro skills publish` and `fugaro skills ls`
-- Acceptance: `publish DIR` takes the layout of R2, refuses a plugin named `fugaro` (R3) and a set over the caps, uploads each file not already present to `ObjectKey(sha)`, then writes the manifest last. It is behind `settingsAccessGate` **and refuses an agent session** (`agentMarker`, F17), says in one line that MCP declarations will not start, and asks nothing. Publishing an empty folder empties the set. `ls [--json]` prints the set. Nothing is written when any check fails. The command has its entries in `managedFencedCommands` and `internal/cli/report_exempt.go`.
-- Files: `internal/cli/skills.go` (new), `internal/cli/skills_test.go` (new), `internal/cli/root.go`, `internal/cli/report_exempt.go`, `internal/skillset/publish.go` (new), `internal/skillset/publish_test.go` (new).
+- Acceptance: `publish DIR` takes the layout of R2, refuses a plugin named `fugaro` (R3) and a set over the caps, uploads each file not already present to `ObjectKey(sha)`, then writes the manifest last. It is behind `settingsAccessGate` **and refuses an agent session** with `publishAgentRefusal` (`agentMarker`, F17), says in one line that MCP declarations will not start, and asks nothing. Publishing an empty folder empties the set. `ls [--json]` prints the set. Nothing is written when any check fails. The command has its entries in `managedFencedCommands` and `internal/cli/report_exempt.go`.
+- Files: `internal/cli/skills.go` (new), `internal/cli/skills_test.go` (new), `internal/cli/root.go`, `internal/cli/report_exempt.go`, `internal/cli/managed_require_test.go` (its table, beside `recipes publish`), `internal/skillset/publish.go` (new), `internal/skillset/publish_test.go` (new).
 - Interfaces: consumes C1; produces the store S2 and S4 read.
 - Tests: `TestSkillsPublishLayout`, `TestSkillsPublishRefusesFugaro`, `TestSkillsPublishCaps`, `TestSkillsPublishDedup`, `TestSkillsPublishGate`, `TestSkillsPublishRefusesAgentSession`, `TestSkillsLs`, `TestEveryWritingCommandIsClassified`.
 - Command: `go test ./internal/skillset/ ./internal/cli/ -run 'SkillsPublish|SkillsLs|EveryWritingCommandIsClassified' -count=1`
@@ -73,22 +73,22 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Reviewer tier: opus (a publish puts hooks in every repository's runs).
 
 ### S2: the launch pins the published set
-- Acceptance: `embedProjectLayer` (F22) reads the manifest and writes `Spec.Skills` (R4) when it is nil, so the command line, a follow-up (latest set, D4524), the daemon, fan-out and troubleshoot launches all pin, and `--retry` and `resume` keep a stored pin. No manifest or an empty one writes no field. An unreadable manifest refuses the launch, naming the read's cause.
+- Acceptance: `embedProjectLayer` (F22) reads the manifest and writes `Spec.Skills` (R4) when it is nil, so the command line, a follow-up (latest set, D4524), the daemon, fan-out and troubleshoot launches all pin. `--retry` and `resume` never reach it and keep the stored pin (F22). No manifest or an empty one writes no field. An unreadable manifest refuses the launch, naming the read's cause.
 - Files: `internal/cli/run_skills.go` (new), `internal/cli/run_skills_test.go` (new), `internal/cli/run_layer.go`.
 - Interfaces: consumes C1 (`ParseManifest`, `ManifestKey`); produces `Spec.Skills`.
-- Tests: `TestLaunchPinsSkills`, `TestLaunchNoManifestNoField`, `TestLaunchManifestUnreadableRefuses`, `TestFollowUpTakesLatestSkills`, `TestRetryKeepsSkillsPin`, `TestDaemonLaunchPinsSkills`.
-- Command: `go test ./internal/cli/ -run 'LaunchPinsSkills|LaunchNoManifest|LaunchManifestUnreadable|FollowUpTakesLatestSkills|RetryKeepsSkillsPin|DaemonLaunchPinsSkills' -count=1`
+- Tests: `TestLaunchPinsSkills`, `TestLaunchNoManifestNoField`, `TestLaunchManifestUnreadableRefuses`, `TestFollowUpTakesLatestSkills`, `TestRetryKeepsSkillsPin` (through `retrySpec`), `TestResumeKeepsSkillsPin`, `TestDaemonLaunchPinsSkills`.
+- Command: `go test ./internal/cli/ -run 'LaunchPinsSkills|LaunchNoManifest|LaunchManifestUnreadable|FollowUpTakesLatestSkills|RetryKeepsSkillsPin|ResumeKeepsSkillsPin|DaemonLaunchPinsSkills' -count=1`
 - Red step: `TestLaunchPinsSkills` fails: the stored task has no `skills`.
 - Depends on: C1 (the pin and manifest shape).
 - Commit: `feat(cli): pin the project's skills in the task (cloud-skills-plugins S2)`
 - Reviewer tier: standard.
 
 ### S3: the credentials service reads `fugaro/skills/`, read-only
-- Acceptance: the credentials service account gains one objectViewer binding on the runs bucket for `fugaro/skills/`, with the object-name half and the listing half `credentials.tf` already spells; nothing else changes on that account. `internal/infra/tf` knows the new condition the way it knows `CredentialsConfigCondition`. `fugaro update` applies it with no other step, and an installation at the previous version converges. Lands only on the owner's word (O1).
-- Files: `deploy/terraform/gcp/modules/installation/credentials.tf`, `deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl`, `internal/backend/gcp/names.go`, `internal/backend/gcp/names_test.go`, `internal/infra/tf/` (the condition cover entry).
+- Acceptance: the credentials service account gains one objectViewer binding on the runs bucket for objects under `fugaro/skills/` (the object-name half only; nothing lists), and nothing else changes on that account. `tf.CredentialsSkillsCondition` sits beside `CredentialsConfigCondition` in `internal/infra/tf/cover.go`. The conditioned-binding allow-list in `deploy/terraform/terraform_test.go` goes from three to four on purpose, naming the new binding. `fugaro update` applies it with no other step, and an installation at the previous version converges. Lands on the owner's word, given 2026-12-19 (O1).
+- Files: `deploy/terraform/gcp/modules/installation/credentials.tf`, `deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl`, `deploy/terraform/terraform_test.go`, `internal/infra/tf/cover.go`, `internal/infra/tf/cover_test.go`.
 - Interfaces: produces the grant S5's token rule narrows.
-- Tests: `TestCredentialsServiceSkillsReadIsReadOnly` (beside `TestCredentialsServiceConfigReadIsTwoObjectsReadOnly`), the tftest asserting role `roles/storage.objectViewer` and the prefix, `TestSkillsReadCondition`.
-- Command: `go test ./internal/backend/gcp/ -run SkillsRead -count=1 && go test -tags terraform ./internal/infra/... -run SkillsRead -count=1 && terraform fmt -check -recursive deploy/terraform`
+- Tests: `TestCredentialsServiceSkillsReadIsReadOnly` (beside `TestCredentialsServiceConfigReadIsTwoObjectsReadOnly`), the allow-list test, the tftest asserting role `roles/storage.objectViewer` and the prefix, `TestCredentialsSkillsCondition`.
+- Command: `go test -tags terraform ./deploy/terraform/ -run CredentialsService -count=1 && go test ./internal/infra/tf/ -run CredentialsSkills -count=1 && terraform fmt -check -recursive deploy/terraform`
 - Red step: `TestCredentialsServiceSkillsReadIsReadOnly` fails: no such binding.
 - Depends on: none (the prefix is fixed in R1).
 - Commit: `feat(infra): read-only skills grant for the credentials service (cloud-skills-plugins S3, D4525)`
@@ -102,15 +102,16 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Command: `go test ./internal/credsvc/ ./internal/identitywire/ -run 'StorageTokenSkills|StoragePrefixesUnchanged' -count=1`
 - Red step: `TestStorageTokenSkillsReadOnly` fails: the boundary has one rule.
 - Depends on: none.
+- Owner-run: Check 1402 (U6).
 - Commit: `feat(credsvc): read-only skills rule on the run's storage token (cloud-skills-plugins S5)`
 - Reviewer tier: opus, independent review (credentials service).
 
 ### S4: the runner loads the pin with `--plugin-dir`
-- Acceptance: `agent.Request.PluginDirs` adds one `--plugin-dir` per entry. With `Spec.Skills`, the runner downloads each object, checks sha256 and size, and lays plugins out under the runner's work area, outside the checkout and `~/.claude` (R5, F8). It passes them to implement, fix, in-run review and the rebase resolve only (R5). A mismatch or a missing object fails the run naming the path. No `Skills` means no flag and no folder. Hooks load on every coding stage, fenced or not (D4526). The image check (U1) is the `docker`-tagged smoke test, not a hermetic test.
+- Acceptance: `agent.Request.PluginDirs` adds one `--plugin-dir` per entry. With `Spec.Skills`, the runner downloads each object, checks sha256 and size, and lays plugins out under the runner's work area, outside the checkout and `~/.claude` (R5, F8). It passes them to implement, fix, in-run review and the rebase resolve only (R5). A mismatch fails the run naming the path; a refused read fails it with that cause and names `fugaro update`. The layout drops `.mcp.json` and `mcpServers` from each plugin (R5). No `Skills` means no flag and no folder. Hooks load on every coding stage, fenced or not (D4526). The image check (U1) is the `docker`-tagged smoke test, not a hermetic test.
 - Files: `internal/runner/skills.go` (new), `internal/runner/skills_test.go` (new), `internal/agent/agent.go`, `internal/agent/agent_test.go`, `internal/runner/runner.go`, `images/smoke.sh`.
 - Interfaces: consumes C1 (`Spec.Skills`, `ObjectKey`); its live read needs S3 and S5.
-- Tests: `TestArgsPluginDirs`, `TestRunnerLaysOutPinnedSkills`, `TestRunnerRefusesMismatchedSkill`, `TestReviewStagesGetNoPluginDirs`, `TestNoSkillsNoFlag`; `images/smoke.sh` gains `claude --plugin-dir` on a one-skill plugin.
-- Command: `go test ./internal/agent/ ./internal/runner/ -run 'PluginDirs|PinnedSkills|MismatchedSkill|NoPluginDirs|NoSkillsNoFlag' -count=1 && go test -tags docker ./images/ -run Smoke -count=1`
+- Tests: `TestArgsPluginDirs`, `TestRunnerLaysOutPinnedSkills`, `TestRunnerRefusesMismatchedSkill`, `TestReviewStagesGetNoPluginDirs`, `TestNoSkillsNoFlag`, `TestRefusedReadNamesUpdate`, `TestPluginMCPDropped`; `images/smoke.sh` gains `claude --plugin-dir` on a one-skill plugin.
+- Command: `go test ./internal/agent/ ./internal/runner/ -run 'PluginDirs|PinnedSkills|MismatchedSkill|NoPluginDirs|NoSkillsNoFlag|RefusedReadNamesUpdate|PluginMCPDropped' -count=1 && go test -tags docker ./images/ -run Smoke -count=1`
 - Red step: `TestArgsPluginDirs` fails: no field.
 - Depends on: C1 (the pin shape).
 - Commit: `feat(runner): load the pinned skills with --plugin-dir (cloud-skills-plugins S4)`
@@ -123,12 +124,12 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Tests: `TestDetectNamesPatternNotText`, `TestSkillsPublishRefusesSecret`.
 - Command: `go test ./internal/redact/ ./internal/skillset/ -run 'Detect|RefusesSecret' -count=1`
 - Red step: `TestSkillsPublishRefusesSecret` fails: the file is published.
-- Depends on: S1 (kept: the same `publish.go`).
+- Depends on: S1 (kept: the same `publish.go`). Ships in the same release as S1, so no release has publish without the check.
 - Commit: `feat(skillset): refuse a secret-shaped file on publish (cloud-skills-plugins K1)`
 - Reviewer tier: standard.
 
 ### LC1: LFS objects cached at `cache2/<repo>/_lfs/<oid>`
-- Acceptance: on a checkout whose tree has LFS pointers, the runner fills `.git/lfs/objects` from `cache2/<repo>/_lfs/<oid>` (F23) before checkout and, after checkout, saves each object it did not restore. Both directions check sha256 against the oid and skip a mismatch with one log line. A cache read failure carries on (the forge serves the object). Review-mode paths are untouched.
+- Acceptance: when the run has a cache root (an empty `CacheRoot` skips the cache with one log line) and the checkout's tree has LFS pointers (read from the tree before checkout, fetching the pointer blobs of the blobless clone), the runner fills `.git/lfs/objects` from `cache2/<repo>/_lfs/<oid>` (F23) before checkout and, after checkout, saves each object it did not restore. Both directions check sha256 against the oid and skip a mismatch with one log line. A cache read failure carries on (the forge serves the object). Review-mode paths are untouched.
 - Files: `internal/runner/lfscache.go` (new), `internal/runner/lfscache_test.go` (new), `internal/runner/runner.go`.
 - Interfaces: none; uses the run-scope token's existing `cache2/<repo>/`.
 - Tests: `TestLFSCacheRestoresVerified`, `TestLFSCacheSkipsPoisoned`, `TestLFSCacheSavesNew`, `TestLFSCacheReadFailureCarriesOn`.
@@ -150,10 +151,10 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Reviewer tier: standard.
 
 ### G2: coding runs restore read-only paths before every push
-- Acceptance: in front of every push of a coding run without `WriteReadonly` (`pushBranch`, the follow-up push, the checkpoint push), the runner reads the branch's diff against the base, restores every matching path to the base's content (removes it if new) in one commit, logs one line naming them and lists them in the pull-request body (R6, F20). The agent's own commits are covered. With `WriteReadonly`, nothing is restored.
-- Files: `internal/runner/readonly.go` (new), `internal/runner/readonly_test.go` (new), `internal/runner/prflow.go`, `internal/runner/followup.go`, `internal/runner/checkpoint.go`.
+- Acceptance: in front of each of the five pushes (F20) of a coding run without `WriteReadonly`, one helper reads the run's own commits from its start commit, restores every path matching the start commit's `readonly_paths` to its start-commit content (removes it if new) in one commit, logs one line naming them and lists them in the pull-request body (R6). The agent's own commits are covered. A follow-up on a refresh pull request keeps the refreshed graph. With `WriteReadonly`, nothing is restored.
+- Files: `internal/runner/readonly.go` (new), `internal/runner/readonly_test.go` (new), `internal/runner/runner.go`, `internal/runner/prflow.go`, `internal/runner/followup.go`, `internal/runner/rebase.go`, `internal/runner/checkpoint.go`.
 - Interfaces: consumes C1 and G1's `config.ReadonlyPaths`.
-- Tests: `TestReadonlyRestoredBeforePush`, `TestReadonlyAgentCommitRestored`, `TestReadonlyNewFileRemoved`, `TestReadonlyEveryPushPath`, `TestWriteReadonlyKeepsChanges`, `TestReadonlyListedInPRBody`.
+- Tests: `TestReadonlyRestoredBeforePush`, `TestReadonlyAgentCommitRestored`, `TestReadonlyNewFileRemoved`, `TestReadonlyEveryPushPath` (names all five), `TestReadonlyFollowUpKeepsRefresh`, `TestReadonlyConfigFromStartCommit`, `TestWriteReadonlyKeepsChanges`, `TestReadonlyListedInPRBody`.
 - Command: `go test ./internal/runner/ -run 'Readonly|WriteReadonly' -count=1`
 - Red step: `TestReadonlyAgentCommitRestored` fails: the agent's change is pushed.
 - Depends on: G1 (kept: it reads the config field G1 adds; a contract for one struct field would be most of G1).
@@ -173,14 +174,14 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Owner-run: Check 1401, as written in the checklist.
 
 ### G5: the runner uploads LFS objects before it pushes
-- Acceptance: `Repo.Push` and `Repo.PushExisting` run `git lfs push` for the commits they send, with the same credential and `lfs.url` routing as the push, before the ref update (F19). A tree with no LFS pointers runs nothing extra. A failed upload fails the push with git-lfs's cause in one line.
-- Files: `internal/gitops/gitops.go`, `internal/gitops/lfs_push_test.go` (new).
-- Interfaces: none.
-- Tests: `TestPushUploadsLFSObjects`, `TestPushNoLFSNoUpload`, `TestPushExistingUploadsLFS`, `TestLFSPushFailureFailsPush`.
-- Command: `go test ./internal/gitops/ -run LFS -count=1`
+- Acceptance: `Repo.Push`, `Repo.PushExisting` and `Repo.PushFastForward` run `git lfs push` for the commits they send, with the same credential and `lfs.url` routing as the push, before the ref update (F19). A checkpoint push followed by the finalize push leaves every object on the remote. A tree with no LFS pointers runs nothing extra. A failed upload fails the push with git-lfs's cause in one line. Tests use a `file://` remote with git-lfs's standalone transfer agent and skip when `git-lfs` is missing.
+- Files: `internal/gitops/gitops.go`, `internal/gitops/checkpoint.go`, `internal/gitops/lfs_push_test.go` (new).
+- Interfaces: produces the batch G3 admits.
+- Tests: `TestPushUploadsLFSObjects`, `TestPushNoLFSNoUpload`, `TestPushExistingUploadsLFS`, `TestCheckpointThenFinalizeUploadsAll`, `TestLFSPushFailureFailsPush`, `TestLFSPushSendsRemoteRef` (captures the batch body: `ref.name` is `refs/heads/<branch>`, U5).
+- Command: `go test ./internal/gitops/ -run 'LFS|CheckpointThenFinalize' -count=1`
 - Red step: `TestPushUploadsLFSObjects` fails: the remote holds a pointer and no object.
 - Depends on: none.
-- Commit: `feat(gitops): upload LFS objects before a push (cloud-skills-plugins G5)`
+- Commit: `feat(gitops): upload LFS objects before every push (cloud-skills-plugins G5)`
 - Reviewer tier: standard.
 
 ### I1: skills end to end
@@ -207,7 +208,7 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Reviewer tier: standard.
 
 ### D1: `SECURITY.md` for the new trust
-- Acceptance: `SECURITY.md` and `website/content/security.md` say that whoever can publish skills runs hooks in every repository's runs; that published hooks have network on unfenced stages (Known limits, D4526); that runs read the whole published store; that the credentials service account gains one read-only sibling grant on `fugaro/skills/`; and that LFS uploads pass the Bitbucket proxy where a push would.
+- Acceptance: `SECURITY.md` and `website/content/security.md` say that whoever can publish skills runs hooks in every repository's runs; that published hooks have network on unfenced stages (Known limits, D4526); that runs read the whole published store; that the credentials service account gains one read-only sibling grant on `fugaro/skills/`; and that LFS uploads pass the Bitbucket proxy where a push would (the ref bounds who uploads; LFS storage itself is repository-wide).
 - Files: `SECURITY.md`, `website/content/security.md`.
 - Interfaces: none.
 - Tests: the Docs tests (`docs_website_security_test.go` and the `SECURITY.md` pins).
@@ -225,17 +226,17 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 | --- | --- |
 | 1 | C1, M1, S3, S5, G3, G5 |
 | 2 | S1, S2, S4, G1 |
-| 3 | K1, G2, LC1, I1, D1 |
-| 4 | G4 |
+| 3 | K1, G2, I1, D1 |
+| 4 | G4, LC1 |
 
-LC1 waits only because it shares `internal/runner/runner.go` with S4. By the table the critical path is four levels: C1, G1, G2, G4. The skills chain C1, then S1, S2 or S4, then I1 is three. By edges alone it is C1, S2, I1 (the graph read below).
+LC1 waits only because it shares `internal/runner/runner.go` with S4 and G2. By the table the critical path is four levels: C1, G1, G2, G4. The skills chain C1, then S1, S2 or S4, then I1 is three. By edges alone it is C1, S2, I1 (the graph read below).
 
 ### Shared files
 
 | File | Writers (level) |
 | --- | --- |
 | `internal/agent/agent.go` | M1 (1), S4 (2) |
-| `internal/runner/runner.go` | S4 (2), LC1 (3) |
+| `internal/runner/runner.go` | S4 (2), G2 (3), LC1 (4) |
 | `internal/skillset/publish.go` | S1 (2), K1 (3) |
 | `docs/gcp-live-checklist.md` | G3 (1), I1 (3) |
 | `SECURITY.md`, `website/content/security.md` | M1 (1), D1 (3) |
@@ -253,13 +254,14 @@ No level holds two writers of one file.
 
 `fugaro plan graph --plan docs/cloud-skills-plugins/implementation-plan.md` (Fugaro 0.43.0) reads the graph with no refusal: 2 edges broken, 10 kept, 3 tasks added; the critical path goes from 4 tasks (weight 9) before the pass to 3 tasks (weight 5.5) after; the graph's critical path is C1, S2, I1, with C1 the bottleneck. This read printed no estimate line, so the plan quotes none; an estimate would be informational and reserve no budget.
 
-**Where the graph and the level table differ.** The graph format records a contract's consumers only (the precedent is `docs/workspace-service` O5). S1 and G1 build on C1's types but carry no edge to it, so the graph shows them ready at once. **They are not:** each starts after C1 has merged, as its Depends-on line and the level table say. The table also puts LC1 one level later than the graph needs, to keep two writers off `runner.go`.
+**Where the graph and the level table differ.** The graph format records a contract's consumers only (the precedent is `docs/workspace-service` O5). S1 and G1 build on C1's types but carry no edge to it, so the graph shows them ready at once. **They are not:** each starts after C1 has merged, as its Depends-on line and the level table say. The table also puts LC1 later than the graph needs, to keep two writers off `runner.go`.
 
 ## Checks
 
-Block Checks 1400–1409; 1400 and 1401 used, both owner-run in the sandbox project:
+Block Checks 1400–1409; 1400–1402 used, all both owner-run in the sandbox project:
 
 - **Check 1400** (I1): after `fugaro skills publish` and `fugaro update` (with S3 and S5 deployed), a run whose brief asks for the published skill shows it invoked in the run log.
+- **Check 1402** (S5): the run token reads `fugaro/skills/objects/<sha>`, and is refused a write there and a read of any other `fugaro/` object (U6).
 - **Check 1401** (G3, G5): a `--write-readonly` refresh run on a proxied Bitbucket repository pushes a changed LFS object, and the pull request shows the new graph.
 
 ## After-deploy steps
