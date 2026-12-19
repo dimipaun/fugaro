@@ -9,8 +9,9 @@ Checked against `origin/main` at `449273308d` on 2026-12-18; amended after revie
 | --- | --- | --- |
 | `backup-prune` | Keep the newest 10 Fugaro-written backups per file; never touch a hand-named one | none |
 | `one-file` | `<project>.yaml` byte-identical to `fugaro/project-config.yaml`; the local keys in `<project>.local.yaml`; the upgrade in `fugaro update` | none |
+| `repos-rename` | The project layer becomes the project's repo settings: `<project>.repos.yaml`, `fugaro/project-repos.yaml`, `fugaro config repos` (added 2026-12-18, §10) | `one-file` |
 
-The two build side by side.
+`backup-prune` and `one-file` build side by side; `repos-rename` follows `one-file`.
 
 ## 2. Assumptions
 
@@ -226,3 +227,40 @@ Block Check 1380–1389; Check 1380 used (owner-run, in the plan).
 
 None. U1 (the licence reader) was settled in review round 1: it reads the document through
 `selectWith`, `readBootstrap` and `parseProjectDoc`, the path O2 owns.
+
+## 10. Amendment, 2026-12-18: the project layer becomes the repo settings
+
+The owner asked why the layer file is named for its place in the merge (`layered-config/spec.md` §3)
+rather than for what it holds. It holds the `fugaro.yaml` defaults and profiles every repository of the
+project inherits, so it is renamed to say so. It stays a file of its own: its readers (Cloud Build's
+render step and the daily check job, through `builds/<slug>/`) must never see the project config, its
+keys only default where the project config's ceiling only tightens, and its sha256 must not move on
+every converge.
+
+| # | Module | Question | Answer (2026-12-18) |
+| --- | --- | --- | --- |
+| D4480 | repos-rename | How far the rename goes | **Everything**: the local file, the bucket object, the per-repository copies, the command, the `image render` flags, the schema, the Go identifiers and the current docs. No dual write: the owner waived in-flight safety for this rename |
+| D4481 | repos-rename | JSON names other components read (`task.json`'s `project_layer`, the config mirror's document `layer`, `--json`'s `layer` value) | **Kept**, as recommended: no format version bump, no console change |
+| D4482 | repos-rename | The term | **"repo settings"**, as recommended. Local file `<project>.repos.yaml`; bucket `fugaro/project-repos.yaml`; copies `builds/<slug>/project-repos.yaml`; command `fugaro config repos`; doc `docs/repo-settings.md` |
+
+Resolutions:
+
+- **R20. The move in `fugaro update`.** A stage before the Layer stage moves the file: `.layer.yaml`
+  to `.repos.yaml` when only the old one exists; when both exist it keeps `.repos.yaml` and names the
+  old file in one warning line. In the bucket, when only `fugaro/project-layer.yaml` exists, it first
+  runs today's pull-merge against the old object if the recorded `layer_generation` is not its current
+  one, then copies the current bytes to the new key, records the new object's generation, and deletes
+  the old object and every `builds/<slug>/project-layer.yaml`. The next publish in the same update
+  writes the new copies. A failed step is one warning line naming the object; the next update retries it.
+- **R21. Names that stay.** The word "layer" stays where it names a rank of the merge (the `--layer`
+  flag of `fugaro settings`, the `layer` values of `--json`, `(set by project)` errors) and in the D4481
+  wire names. Specs, plans and reconciliations already merged are history and are not edited.
+- **R22. An older CLI.** A teammate's older CLI no longer finds `fugaro/project-layer.yaml` and resolves
+  as a project with no layer. Accepted under D4480; the release notes' `### For operators` says every
+  operator upgrades.
+- **R23. The IAM condition.** `credentials_config_condition`
+  (`deploy/terraform/gcp/modules/installation/credentials.tf`) names `fugaro/project-repos.yaml` instead
+  of the old object; `fugaro update` applies it. The config mirror's git file becomes `repos.yaml`.
+
+Number blocks taken for this amendment: D4480–D4489 (D4480–D4482 used; the highest on `main` was
+D4479); Check 1381 from this plan's block.
