@@ -186,8 +186,8 @@ These have one defensible answer each, so they are stated rather than asked.
 
 ## Open items
 
-- O3. D4454's second sentence ("the step's line names the count it read when it takes over 10s") is open for the
-  owner; no task carries it (2026-12-19).
+- O3. Closed 2026-12-19: the owner asked for D4454's second sentence ("the step's line names the count it read when it
+  takes over 10s") to be built; task P1b carries it.
 - O2. Closed 2026-12-18: the owner confirmed D4444's amendment.
 - O1. The nightly check still builds the recorded commit (F14). D4442 only covers the rebuilds update does. Whether
   the nightly job should follow the branch is a separate decision, not in this spec. It is **not** planned here.
