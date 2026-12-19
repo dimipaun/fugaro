@@ -1933,7 +1933,20 @@ func (s *copyStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outco
 	if n := len(collapses); n > 0 {
 		detail += fmt.Sprintf(", collapsing %d equal repository %s", n, plural(n, "entry", "entries"))
 	}
-	return initflow.Outcome{Changed: true, Detail: detail}, nil
+	return initflow.Outcome{Changed: true, Detail: detail, Summary: copySummary(len(writes), len(accounts), len(collapses))}, nil
+}
+
+// copySummary is the screen's word for the copy; the collapses are named only
+// when nothing was copied, the Detail carries them beside a copy.
+func copySummary(keys, accounts, collapses int) string {
+	if keys == 0 && accounts == 0 {
+		return fmt.Sprintf("merged %d equal repository %s", collapses, plural(collapses, "entry", "entries"))
+	}
+	s := fmt.Sprintf("copied %d model %s", keys, plural(keys, "key", "keys"))
+	if accounts > 0 {
+		s += fmt.Sprintf(" and %d account %s", accounts, plural(accounts, "token", "tokens"))
+	}
+	return s
 }
 
 // Verify re-reads every entry this run wrote and checks that the bundle really

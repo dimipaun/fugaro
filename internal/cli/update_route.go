@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -793,7 +794,26 @@ func (s *routeStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 	if err := p.write(ctx); err != nil {
 		return initflow.Outcome{}, err
 	}
-	return initflow.Outcome{Changed: true, Detail: p.doneDetail()}, nil
+	writes := 0
+	for _, row := range p.rows {
+		if !row.done {
+			writes++
+		}
+	}
+	return initflow.Outcome{Changed: true, Detail: p.doneDetail(), Summary: routeSummary(writes, len(p.stale))}, nil
+}
+
+func routeSummary(writes, removes int) string {
+	var parts []string
+	if writes > 0 {
+		parts = append(parts, fmt.Sprintf("published %d credential %s", writes, plural(writes, "route", "routes")))
+	}
+	if removes > 0 && writes > 0 {
+		parts = append(parts, fmt.Sprintf("removed %d", removes))
+	} else if removes > 0 {
+		parts = append(parts, fmt.Sprintf("removed %d credential %s", removes, plural(removes, "route", "routes")))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // confirm is the confirmation this write is made behind: the ordinary step,
