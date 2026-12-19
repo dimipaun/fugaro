@@ -236,10 +236,6 @@ const (
 	// names none must still start, with a launcher class that admits nobody,
 	// rather than be a service that will not bind a port.
 	envLauncherAccounts = "FUGARO_LAUNCHER_ACCOUNTS"
-	// envSharedJobAccounts is the shared project jobs' document, which the
-	// module still renders and this command no longer reads: the service has no
-	// shared class, and a value that is set is ignored.
-	envSharedJobAccounts = "FUGARO_SHARED_JOB_ACCOUNTS"
 	// envReviewJobAccounts is the review-only jobs' document, which the module
 	// still renders and this command no longer reads: the service has no review
 	// class, and a value that is set is ignored.

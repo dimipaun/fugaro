@@ -2317,7 +2317,7 @@ var credentialsServiceEnv = []string{
 	"FUGARO_RUNS_BUCKET",
 	"FUGARO_VERIFIER_ACCOUNTS", "FUGARO_PERSON_ACCOUNTS",
 	"FUGARO_COORDINATOR_ACCOUNT", "FUGARO_REVIEW_JOB_ACCOUNTS",
-	"FUGARO_LAUNCHER_ACCOUNTS", "FUGARO_SHARED_JOB_ACCOUNTS",
+	"FUGARO_LAUNCHER_ACCOUNTS",
 	// ... and the GitHub App ID the project records for each of its GitHub
 	// repositories (D3813), which credentials.tf renders as a JSON array of
 	// {repo, app_id} rows, only where the table has one. It is not a secret —
@@ -2484,17 +2484,12 @@ var (
 // in the same binary — deploy/terraform is embedded — so the order is the
 // cover's and not a release's).
 //
-// It is EMPTY now, and FUGARO_SHARED_JOB_ACCOUNTS is the name that left it
-// last: the service reads it as an optional value (internal/cli's
-// envSharedJobAccounts) and the module that renders it from the shared jobs an
-// installation deploys is installation/credentials.tf, which sets it from
-// var.credentials_service.shared_job_accounts on the same switch every other
-// entry of that container is on (B5.1). It is kept as a function with a body
-// that can hold a name rather than deleted, because the next name the service
-// reads ahead of the module that renders it belongs here. Before it,
-// FUGARO_LAUNCHER_ACCOUNTS (the launcher class's list, D1938, F25) left this
-// list in the change that made installation/credentials.tf render it (DS2.2),
-// and FUGARO_REVIEW_JOB_ACCOUNTS left it the same way before that.
+// It is EMPTY now. It is kept as a function with a body that can hold a name
+// rather than deleted, because the next name the service reads ahead of the
+// module that renders it belongs here. Before it, FUGARO_LAUNCHER_ACCOUNTS
+// (the launcher class's list, D1938, F25) left this list in the change that
+// made installation/credentials.tf render it (DS2.2), and
+// FUGARO_REVIEW_JOB_ACCOUNTS left it the same way before that.
 //
 // The identity half's three (LM22, D3121, D3123, R16) went on it at the same
 // time: FUGARO_SIGNER_ACCOUNT, FUGARO_ROSTER_SERVICE_ACCOUNTS and
