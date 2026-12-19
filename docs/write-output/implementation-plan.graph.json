@@ -6,8 +6,8 @@
   "contract_changes": [],
   "nodes": [
     {
-      "id": "WL",
-      "title": "the write prints one line",
+      "id": "WC",
+      "title": "a write can hand its details to its caller",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -16,9 +16,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/settings_write.go",
-          "internal/cli/models_use.go",
-          "internal/cli/settings_write_lines_test.go",
-          "internal/cli/models_add_dryrun_test.go"
+          "internal/cli/settings_write_lines_test.go"
         ]
       }
     },
@@ -33,13 +31,15 @@
         "prediction": true,
         "paths": [
           "internal/cli/write_publish.go",
+          "internal/cli/after_write.go",
+          "internal/cli/init.go",
           "internal/cli/write_publish_test.go"
         ]
       }
     },
     {
       "id": "LP",
-      "title": "publishLayer's details go to the log",
+      "title": "fanOutLayer counts, config publish logs its details",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -48,16 +48,16 @@
         "prediction": true,
         "paths": [
           "internal/cli/config_publish.go",
-          "internal/cli/config_rollback.go",
+          "internal/cli/update_layer_routing.go",
+          "internal/cli/init_layer_stage.go",
           "internal/cli/config_publish_test.go",
-          "internal/cli/report_writers_test.go",
-          "internal/cli/managed_owner_terminal_test.go"
+          "internal/cli/report_writers_test.go"
         ]
       }
     },
     {
       "id": "LS",
-      "title": "the layer stage's own lines",
+      "title": "the layer stage under afterWrite",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -66,10 +66,75 @@
         "prediction": true,
         "paths": [
           "internal/cli/init_layer_stage.go",
-          "internal/cli/init.go",
           "internal/cli/init_layer_stage_test.go",
-          "internal/cli/config_ownership_e2e_test.go",
-          "internal/cli/update_summaries_layer_test.go"
+          "internal/cli/config_ownership_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "PS",
+      "title": "the Policy stage under afterWrite",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/init_policy_after_write_test.go"
+        ]
+      }
+    },
+    {
+      "id": "WA1",
+      "title": "models and settings set hand over their details",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/models_use.go",
+          "internal/cli/models_write.go",
+          "internal/cli/settings_set.go",
+          "internal/cli/settings_set_test.go",
+          "internal/cli/models_provider_test.go"
+        ]
+      }
+    },
+    {
+      "id": "WA2",
+      "title": "accounts hand over their details",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_cascade.go",
+          "internal/cli/accounts_craft.go",
+          "internal/cli/accounts_pool.go",
+          "internal/cli/accounts_craft_test.go",
+          "internal/cli/accounts_pool_test.go"
+        ]
+      }
+    },
+    {
+      "id": "WA3",
+      "title": "secrets expiry and binaries hand over their details",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/secrets_expiry.go",
+          "internal/cli/project_binaries.go",
+          "internal/cli/write_callers_test.go"
         ]
       }
     },
@@ -105,23 +170,73 @@
   ],
   "edges": [
     {
+      "task": "WA1",
+      "needs": "WC",
+      "reason": "the collector"
+    },
+    {
+      "task": "WA1",
+      "needs": "HR",
+      "reason": "the lines on afterWriteChange"
+    },
+    {
+      "task": "WA2",
+      "needs": "WC",
+      "reason": "the collector"
+    },
+    {
+      "task": "WA2",
+      "needs": "HR",
+      "reason": "the lines on afterWriteChange"
+    },
+    {
+      "task": "WA3",
+      "needs": "WC",
+      "reason": "the collector"
+    },
+    {
+      "task": "WA3",
+      "needs": "HR",
+      "reason": "the lines on afterWriteChange"
+    },
+    {
       "task": "LS",
       "needs": "LP",
-      "reason": "the count and the log writer"
+      "reason": "the count, and init_layer_stage.go"
+    },
+    {
+      "task": "LS",
+      "needs": "HR",
+      "reason": "the afterWrite field"
+    },
+    {
+      "task": "PS",
+      "needs": "HR",
+      "reason": "the afterWrite field"
     },
     {
       "task": "PIN",
-      "needs": "WL",
+      "needs": "WA1",
       "reason": "pins what it prints"
     },
     {
       "task": "PIN",
-      "needs": "HR",
+      "needs": "WA2",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "PIN",
+      "needs": "WA3",
       "reason": "pins what it prints"
     },
     {
       "task": "PIN",
       "needs": "LS",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "PIN",
+      "needs": "PS",
       "reason": "pins what it prints"
     },
     {

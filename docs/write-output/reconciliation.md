@@ -41,23 +41,34 @@ No capability map is needed.
   (`errExecutableRefused`, `init_layer_stage.go`) refuses the dangerous ones. Loosening exists only for the policy
   node (D4405).
 - **F6. The commands (W6).** `runAfterWrite` is called by `accounts` cascade/craft/pool, `models provider` (three
-  places), `models use`, `project binaries`, `secrets` expiry and `settings set`. Each of them but `models provider`
-  writes through `applySettingsEdit` first. `publishLayer` is also called by `config publish`, `config rollback` (both
-  with a reporter of their own) and update's layer routing (into a held buffer).
+  places, through `modelsEditLocal`, `models_write.go`), `models use`, `project binaries`, `secrets` expiry and
+  `settings set`; each writes through `applySettingsEdit` first. `applySettingsEdit` has about 20 callers in all, most
+  of which never publish (`accounts alias/switch/add`, `rigor`, `engines set`, `routing`, `project profile`,
+  `models add/rm`, `workspace`), and one runs inside setup and update (`writeRigor`, `init_layer_stage.go`).
+  `publishLayer` is also called by `config publish` (with a reporter), `config rollback` (none) and update's layer
+  routing (into a held buffer). Writes to the policy node (`apply.WriteSteps`: pools, secrets, `models provider`)
+  publish through the Policy stage, whose own diff, `note:` lines (`confirmStageWrite` in `init_policy_migrate.go`)
+  and "after your confirmation" texts are separate from the layer stage's.
+- **F6a. The invocation log.** Opening a reporter discards the invocation log (`openReporter` →
+  `discardInvocationLog`, `report_invocation_sink.go`), and nothing writes into that log but the tee of root stdout.
+  So a write's detail lines cannot go to the invocation log once the hook opens its reporter; they must go to the
+  reporter's own log.
+- **F6b. A widening shows its diff.** `applySettingsEdit` prints the diff because a widening's reader reads it
+  (D1552, D1555, the ruling of 2026-11-01); `TestSettingsSetWideningWithYesWritesAndShowsTheDiff` pins it.
 - **F7. No `--json` for a write-and-publish.** `models use` has no `--json`. `settings set --json` works only with
   `--dry-run` (`settingsWriteDoc`). The hook's `asJSON: true` only moves the run's writer to stderr.
 - **F8. update-output leaves these commands alone.** Its S1 says "other commands keep today's lines"
   (`docs/update-output/implementation-plan.md`). Its reporter API (`report.New`, `Step`, `Done`, `Wrote`, `Log`,
   `Brief`, `QuietUnchanged`) is merged and usable here.
-- **F9. Tests that pin today's lines.**
-  - "confirmed by this run's own answer": `config_ownership_e2e_test.go`, `init_review_test.go`, `update_test.go`.
-  - "replacing the project layer": `init_layer_stage_test.go`, `managed_owner_terminal_test.go`.
-  - "copied to": `config_publish_test.go`, `report_writers_test.go`.
-  - ": result": `loop_program_test.go`, `initflow/loop_test.go`.
-  - "(backup at": `models_add_dryrun_test.go`.
-  - "published the project layer": `config_publish_test.go`, `config_publish_managed_test.go`,
-    `init_layer_stage_test.go`, `settings_access_test.go`, `setup_rigor_test.go`, `update_summaries_layer_test.go`.
-  - The hook's own tests: `write_publish_test.go`.
+- **F9. Tests that pin today's lines on the paths this plan changes.**
+  - The write's bare path, diff and "wrote … (backup at": `settings_set_test.go`, `models_provider_test.go`,
+    `accounts_craft_test.go`, `accounts_pool_test.go` (the after-write callers); the other callers' tests are left
+    alone because their lines do not change.
+  - "confirmed by this run's own answer" on the hook's path: `config_ownership_e2e_test.go`.
+  - "copied to": `config_publish_test.go`, `report_writers_test.go` (as `TestConfigPublish*`).
+  - The hook's own tests: `write_publish_test.go` (`TestAfterWrite*`).
+  - The ": result" pins (`loop_program_test.go`, `initflow/loop_test.go`) test setup and update with no reporter and
+    are not touched.
 
 ## Decisions
 
@@ -69,27 +80,37 @@ No capability map is needed.
 
 ## Resolutions
 
-- **D4563. The hook has a reporter.** `publishAfterWrite` opens one for the calling command's door (brief, quiet on
-  unchanged steps, with the invocation log) and hands it to the run with `ReportBorrowed`, as `accounts add` does.
-  The preview, the "result" header and the stage table go (W5).
-- **D4564. The write prints one line.** `applySettingsEdit` prints `fugaro <cmd>: <what>` once, then
-  `✔ saved <path>` with the home directory as `~`. The diff prints only when the edit changes more than one key or
-  removes one (W2). The backup path goes to the invocation log.
-- **D4565. The publish prints one line.** The layer stage ends on `✔ published  N repositories use it from their next
-  run`. `publishLayer`'s sha256 line, its diff and its generation line, the stage's own "published … (generation,
-  sha256)" and `fanOutLayer`'s copies go to the log (`repLog`); a failed copy stays on screen.
-- **D4566. No confirmation words.** The layer stage's `Check` drops "after your confirmation". `confirmStageWrite`
-  prints nothing for a run the after-write hook opened (D4561). A run of `fugaro update` keeps its `note:` line, since
-  update-output owns that screen.
-- **D4567. A failure is one line (W7).** What `afterWriteOwed` prints today stays the only line after the stage's own
-  failure line: what is saved, what is not live, the one command.
-- **D4568. `config publish` and `config rollback` (W6)** already print through their own reporter; they lose only
-  `publishLayer`'s detail lines (D4565), which go to their log.
-- **D4569. The pins (W9).** A test pins 3 lines for a one-key `models use --layer project` against a fake project and
-  2 lines for a failed publish.
+Every change below applies to a write that goes on to publish, and to `config publish`. `fugaro update`, setup and
+every other caller of the shared code print what they print today: update-output owns update's screen.
+
+- **D4563. The hook has a reporter.** `publishAfterWrite` opens one with `reporterFor` for the calling command's door
+  (brief, quiet on unchanged steps), hands it to the run with `ReportBorrowed`, as `accounts add` does, and closes it,
+  printing nothing more on success. The preview, the "result" header and the stage table go (W5). `initOptions`
+  gains `afterWrite`, set by the hook alone, which the stages read (D4566).
+- **D4564. The write prints two lines.** An after-write caller hands `applySettingsEdit` a collector for its detail
+  lines (as `DryRun.collect` does for documents): the bare path, the diff and the "wrote … (backup at …)" line go
+  into it, and the screen gets the `What` and `✔ saved <path>`, with `~` for the home directory and the style
+  `questionStyle` resolves (colour, `NO_COLOR`, `--ascii`). The diff stays on screen for a widening (F6b) and for an
+  edit that changes more than one key or deletes one, counted by keys, not diff lines. The hook writes the collected
+  lines first into its reporter's log (F6a); when no stage is owed they print as today. A caller that passes no
+  collector prints as today.
+- **D4565. The publish prints one line.** Under `afterWrite`, the layer stage gives `publishLayer` and `fanOutLayer`
+  its reporter's log, not the screen, and ends on `published, N repositories read it at their next run`, where N is
+  the repositories `fanOutLayer` copied the layer for (this machine's list of the project's repositories, whose
+  provider resolved). With none it says `published`. A failed copy is one line on screen with the count. `config
+  publish` sends `publishLayer`'s detail lines to its reporter's log.
+- **D4566. No confirmation words.** Under `afterWrite`, `layerStage.confirmWrite` prints no `note:` line (D4561), and
+  the Policy stage's own `confirmStageWrite` notes are skipped the same way. The shared `confirmStageWrite` is not
+  changed. The "after your confirmation" `Check` texts are shown only in the preview, which the hook no longer prints.
+- **D4567. A failure.** The stage's failure line and `afterWriteOwed`'s sentence stay: what is saved, what is not
+  live, the one command.
+- **D4568. `config rollback`** has no reporter and keeps its lines; it is a recovery command and out of W6.
+- **D4569. The pins (W9).** A test pins 3 lines for a one-key `models use --layer project` against a fake project,
+  and 4 for a failed publish (the `What`, `✔ saved`, the stage's failure line, `afterWriteOwed`'s sentence).
 
 `models use`'s `What` becomes `vision → moonshotai/kimi-k3 (project fugaro)`; other commands keep their `What`
-sentences.
+sentences. The published line is the reporter's step row for the stage, under the stage's own name; the spec's
+sample is illustrative.
 
 ## Open tensions and items
 
@@ -99,5 +120,3 @@ None.
 
 - U1. Whether `initflow`'s applying-run preview (`l.view`) stays silent under a borrowed reporter. Settled by HR's
   test.
-- U2. How `models provider` writes (no `applySettingsEdit` call found; maybe `models_write.go`). Settled by WL: it
-  names the file or leaves `models provider`'s write lines as they are, saying so in the commit.
