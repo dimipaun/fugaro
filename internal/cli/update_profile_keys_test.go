@@ -213,7 +213,7 @@ func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
 	first := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 	// The precondition: the first update really did take the keys out of the
 	// local config, so neither file nor node holds one for the second update.
-	if !strings.Contains(first, "from the local config's profiles") {
+	if !strings.Contains(updateLogs(t), "from the local config's profiles") {
 		t.Fatalf("the first update removed no retired key, so this test may not have run the step it is about:\n%s", first)
 	}
 
@@ -259,7 +259,7 @@ func TestUpdateRemovesRetiredLocalProfileKeys(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
-	if !strings.Contains(out, "removed secrets, allow_repos, claude_accounts, timeout_class, provider from the local config's profiles") {
+	if !strings.Contains(updateLogs(t), "removed secrets, allow_repos, claude_accounts, timeout_class, provider from the local config's profiles") {
 		t.Errorf("the update does not name the keys it removed:\n%s", out)
 	}
 	data := readFileString(t, installationConfigPath())
@@ -384,7 +384,7 @@ func TestUpdateRemovesUnnamedForgeDefault(t *testing.T) {
 	if _, ok := profiles["standard"]; !ok {
 		t.Errorf("the published policy lost standard:\n%s", out)
 	}
-	if !strings.Contains(out, "removed standard-bitbucket from the local config") {
+	if !strings.Contains(updateLogs(t), "removed standard-bitbucket from the local config") {
 		t.Errorf("the update does not say what it removed:\n%s", out)
 	}
 }

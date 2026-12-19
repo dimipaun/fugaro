@@ -111,8 +111,8 @@ func TestUpdatePinsBothGenerations(t *testing.T) {
 	p := newPinRig(t)
 	all := p.update(t)
 	want := "config pinned: layer generation " + strconv.FormatInt(p.layerGen, 10) + ", project generation " + strconv.FormatInt(p.projectGen, 10)
-	if !strings.Contains(all, want) {
-		t.Errorf("the summary does not name the pinned generations (%q):\n%s", want, all)
+	if log := updateLogs(t); !strings.Contains(log, want) {
+		t.Errorf("the log does not name the pinned generations (%q):\n%s%s", want, all, log)
 	}
 }
 

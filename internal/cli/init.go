@@ -804,6 +804,15 @@ type initRun struct {
 	// warnMu guards the result's warnings and warnRepeats: the catalog rebuild
 	// warns from one goroutine per entry.
 	warnMu sync.Mutex
+	// early holds what the run wrote before its reporter opened, for the log
+	// the reporter opens (flushEarly): the log is the reporter's, and a line
+	// has no sink to go to until it exists.
+	early   []heldLine
+	earlyMu sync.Mutex
+	// holdEarly is set by the doors that open a reporter (runInit,
+	// runInitRepo): only they will flush what is held. A run built any other
+	// way has no log to come, so its lines print as they always did.
+	holdEarly bool
 	// in is the run's own input, which the value entry reads through
 	// (valueentry.go's readValue, which asks the command for the same reader)
 	// and which a value question left over from an earlier shape of this file
@@ -1309,22 +1318,123 @@ func newInitRun(cmd *cobra.Command, o *initOptions) *initRun {
 type runWriter struct {
 	r   *initRun
 	out io.Writer
+	// keep puts every line on the screen: a warning, an in-flight line, a note
+	// the run's own header is (see logOnly for the lines that are not).
+	keep bool
+}
+
+// heldLine is a line written before the reporter opened: out is where it goes
+// if there turns out to be no log, and nil for a line already printed or one
+// that was only ever the log's, so it is never printed twice.
+type heldLine struct {
+	out io.Writer
+	p   []byte
 }
 
 func (w runWriter) Write(p []byte) (int, error) {
-	if w.r.rep != nil {
-		w.r.rep.Pause()
+	r := w.r
+	divert := !w.keep && r.logOnly(p)
+	if r.teeLog(p, w.out, divert) && divert {
+		return len(p), nil
+	}
+	if r.rep != nil {
+		r.rep.Pause()
 	}
 	n, err := w.out.Write(p)
-	if w.r.rep != nil && w.r.questions == 0 && endsLine(p) {
+	if r.rep != nil && r.questions == 0 && endsLine(p) {
 		// A complete line leaves the cursor at the start of the next one, so
 		// the step in flight is put back as soon as the line is out: a stage
 		// that prints its own result lines mid-apply is still one somebody
 		// watches. A write that leaves the cursor mid-line is a prompt, and
 		// the line stays down until the answer is in.
-		w.r.rep.Resume()
+		r.rep.Resume()
 	}
 	return n, err
+}
+
+// teeLog writes p to the run's log, or holds it until the reporter opens one.
+// It answers whether the line has a log to be read in: a run whose log could
+// not be opened keeps every line on the screen (G5, G8), since nothing else
+// holds it, and a held line is the log's only until flushEarly finds none.
+func (r *initRun) teeLog(p []byte, out io.Writer, divert bool) bool {
+	if r.rep == nil {
+		r.earlyMu.Lock()
+		defer r.earlyMu.Unlock()
+		if !r.holdEarly {
+			return false
+		}
+		if !divert {
+			out = nil
+		}
+		r.early = append(r.early, heldLine{out, bytes.Clone(p)})
+		return true
+	}
+	if r.repLog == nil {
+		return false
+	}
+	_, _ = r.rep.Log().Write(p)
+	return true
+}
+
+// logOnly reports whether the update screen leaves p to the log for now
+// (D4443, F12): the re-plan notice and the info lines printed before the loop,
+// which no step surrounds. The rest of what r.w writes moves to the log as the
+// steps that account for it land; a warning, a prompt (a write that leaves the
+// cursor mid-line) and a CONFIRM line never do (G1). The marks are anchored to
+// the line's start (after the program prefix) so the review screen's own
+// "(from the local config)" access lines can never match.
+func (r *initRun) logOnly(p []byte) bool {
+	if r.o.doorName() != updateDoor.name || !endsLine(p) {
+		return false
+	}
+	s := string(p)
+	if up := strings.ToUpper(s); strings.Contains(up, "WARNING:") || strings.Contains(up, "CONFIRM") {
+		return false
+	}
+	body := strings.TrimSuffix(strings.TrimPrefix(s, r.o.programPrefix()), "\n")
+	return strings.HasPrefix(body, "config pinned: ") || strings.HasPrefix(body, "mapped ") ||
+		strings.HasPrefix(body, "removed ") && strings.Contains(body, " from the local config") ||
+		strings.HasSuffix(body, "planning it once more")
+}
+
+// screen is r.w with its lines kept on the screen, for the lines a person must
+// read whatever the door (warnings, the runs in flight). A run whose r.w is
+// not the run's own writer (a tail step captures it) writes where it is told.
+func (r *initRun) screen() io.Writer {
+	if w, ok := r.w.(runWriter); ok {
+		w.keep = true
+		return w
+	}
+	return r.w
+}
+
+// flushEarly hands the lines held before the reporter opened to its log, which
+// redacts them as it does every line. A run with no log prints them instead,
+// the ones that were meant for the screen.
+func (r *initRun) flushEarly() {
+	r.earlyMu.Lock()
+	held := r.early
+	r.early, r.holdEarly = nil, false
+	r.earlyMu.Unlock()
+	for _, h := range held {
+		if r.repLog != nil {
+			_, _ = r.rep.Log().Write(h.p)
+		} else if h.out != nil {
+			_, _ = h.out.Write(h.p)
+		}
+	}
+}
+
+// earlyLog is where progress writes before the reporter opens: the log's, held.
+type earlyLog struct{ r *initRun }
+
+func (w earlyLog) Write(p []byte) (int, error) {
+	w.r.earlyMu.Lock()
+	if w.r.holdEarly {
+		w.r.early = append(w.r.early, heldLine{nil, bytes.Clone(p)})
+	}
+	w.r.earlyMu.Unlock()
+	return len(p), nil
 }
 
 // notes is the run's stderr for the lines a stage prints itself rather than
@@ -1334,11 +1444,9 @@ func (w runWriter) Write(p []byte) (int, error) {
 // converge selects the config for its own checkout while a step is in flight,
 // and on stdout the frame is drawn at the start of a line it never ends, so a
 // header written between two frames reads as the stage's name run into it.
+// They stay on the screen and reach the log too.
 func (r *initRun) notes() io.Writer {
-	if r.rep == nil {
-		return r.cmd.ErrOrStderr()
-	}
-	return runWriter{r: r, out: r.cmd.ErrOrStderr()}
+	return runWriter{r: r, out: r.cmd.ErrOrStderr(), keep: true}
 }
 
 // endsLine reports whether a write left the cursor at the start of a line.
@@ -1724,6 +1832,8 @@ func (r *initRun) policyMemo() *policyReadOnce {
 
 func runInit(r *initRun) error {
 	cmd, o := r.cmd, r.o
+	r.holdEarly = true
+	defer r.flushEarly()
 	defer func() { clear(r.appKeyMem) }()
 	r.markTheUpdateReads()
 
@@ -1903,6 +2013,7 @@ func runInit(r *initRun) error {
 	// for the same reason — there is nowhere else it may go. The log is closed
 	// here, on the run's way out, so its last partial line is written.
 	r.rep, r.repLog = convergeReporter(cmd, o.doorName(), e.redaction())
+	r.flushEarly()
 	if r.repLog != nil {
 		defer func() { _ = r.repLog.Close() }()
 	}
@@ -2478,7 +2589,7 @@ func (r *initRun) terraformAt(bin string, wd *infra.Workdir) (*infra.Workdir, *t
 // which is what replaced the stream it used to take.
 func (r *initRun) progress() io.Writer {
 	if r.rep == nil {
-		return io.Discard
+		return earlyLog{r}
 	}
 	return r.rep.Log()
 }
@@ -2581,17 +2692,17 @@ func (r *initRun) planBlock(plan *tf.Plan) {
 		// 2026-11-28). The screen gets what the plan holds — one line — and the
 		// log the whole of it, the review lines included (D3438).
 		if plan == nil {
-			fmt.Fprint(r.w, tf.Brief(plan))
+			fmt.Fprint(r.screen(), tf.Brief(plan))
 			return
 		}
-		fmt.Fprintf(r.w, "Plan: %s.\n", tf.Counts(plan))
+		fmt.Fprintf(r.screen(), "Plan: %s.\n", tf.Counts(plan))
 		if r.rep != nil && r.repLog != nil {
 			fmt.Fprint(r.rep.Log(), tf.Brief(plan)+tf.Summary(plan))
 		}
 		return
 	}
 	if r.rep == nil || r.repLog == nil {
-		fmt.Fprint(r.w, tf.Brief(plan))
+		fmt.Fprint(r.screen(), tf.Brief(plan))
 		return
 	}
 	if r.repoDoor {
@@ -2607,7 +2718,7 @@ func (r *initRun) planBlock(plan *tf.Plan) {
 		fmt.Fprint(r.rep.Log(), tf.Brief(plan)+tf.Summary(plan))
 		return
 	}
-	fmt.Fprint(r.w, tf.Brief(plan))
+	fmt.Fprint(r.screen(), tf.Brief(plan))
 	fmt.Fprint(r.rep.Log(), tf.Summary(plan))
 }
 
@@ -6669,6 +6780,8 @@ func (o *initOptions) installationFlagSet() map[string]installationFlag {
 // step confirmed; then the local config records it.
 func runInitRepo(r *initRun, args []string) error {
 	cmd, o := r.cmd, r.o
+	r.holdEarly = true
+	defer r.flushEarly()
 	defer func() { clear(r.appKeyMem) }()
 	r.markTheUpdateReads()
 	// The answers file, as on the converge (setup_answers.go): a --repo run
@@ -6708,6 +6821,7 @@ func runInitRepo(r *initRun, args []string) error {
 	// print one (planBlock, guard).
 	r.repoDoor = true
 	r.rep, r.repLog = convergeReporter(cmd, o.doorName(), r.repoRedaction)
+	r.flushEarly()
 	if r.repLog != nil {
 		defer func() { _ = r.repLog.Close() }()
 	}
