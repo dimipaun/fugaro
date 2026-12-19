@@ -15,6 +15,8 @@
         "paths": [
           "internal/identitywire/wire.go",
           "internal/identitywire/wire_test.go",
+          "internal/credsvc/wire.go",
+          "internal/gateway/service.go",
           "docs/local-runs/contract-local-claim.md"
         ]
       },
@@ -34,6 +36,9 @@
           "internal/backend/codec_local.go",
           "internal/backend/codec.go",
           "internal/backend/local.go",
+          "internal/localcfg/keyhome.go",
+          "internal/localcfg/localcfg.go",
+          "internal/settings/registry.go",
           "internal/cli/local_open_stub.go",
           "docs/local-runs/contract-local-backend.md"
         ]
@@ -72,6 +77,7 @@
         "paths": [
           "internal/credsvc/auth.go",
           "internal/credsvc/auth_test.go",
+          "internal/credsvc/server.go",
           "SECURITY.md",
           "website/content/security.md"
         ]
@@ -87,9 +93,11 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/runner/identity_claim.go",
           "internal/runner/gateway.go",
-          "internal/runner/identity_claim_test.go",
+          "internal/runner/identity_claim.go",
+          "internal/runner/runner.go",
+          "internal/runner/budget_session.go",
+          "internal/runner/reviewartifact.go",
           "internal/runner/gateway_test.go"
         ]
       }
@@ -111,6 +119,38 @@
       }
     },
     {
+      "id": "T5",
+      "title": "the fence refuses the LAN and the host on a local run",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/egress.go",
+          "internal/runner/egress_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L1",
+      "title": "the host relay",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localrelay/relay.go",
+          "internal/localrelay/relay_test.go",
+          "internal/cli/local_relay.go",
+          "internal/cli/local_relay_test.go"
+        ]
+      }
+    },
+    {
       "id": "B1",
       "title": "the docker-local backend",
       "run": null,
@@ -120,7 +160,11 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/backend/docker/*.go"
+          "internal/backend/docker/docker.go",
+          "internal/backend/docker/capacity.go",
+          "internal/backend/docker/docker_test.go",
+          "internal/backend/docker/capacity_test.go",
+          "internal/backend/docker/fence_docker_test.go"
         ]
       }
     },
@@ -152,7 +196,8 @@
           "internal/runview/runview.go",
           "internal/runview/runview_test.go",
           "internal/cli/logs.go",
-          "internal/cli/logs_test.go"
+          "internal/cli/logs_test.go",
+          "internal/cli/exec.go"
         ]
       }
     },
@@ -162,15 +207,12 @@
       "run": null,
       "version": null,
       "tier": "medium",
-      "size": 2,
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/placement.go",
-          "internal/cli/placement_test.go",
-          "internal/localcfg/keyhome.go",
-          "internal/localcfg/localcfg.go",
-          "internal/settings/registry.go"
+          "internal/cli/placement_test.go"
         ]
       }
     },
@@ -245,14 +287,13 @@
       "title": "tag readers take the x86 child",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 1.5,
+      "tier": "small",
+      "size": 1,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/imagecheck/registry.go",
-          "internal/imagecheck/registry_test.go",
-          "internal/imagecheck/triggers.go"
+          "internal/imagecheck/registry_test.go"
         ]
       }
     },
@@ -293,12 +334,22 @@
     {
       "task": "T2",
       "needs": "C1",
-      "reason": "the field it reads"
+      "reason": "the record's mark and routes"
+    },
+    {
+      "task": "T4",
+      "needs": "C1",
+      "reason": "the run_ended code"
     },
     {
       "task": "B2",
       "needs": "C1",
       "reason": "the field it sends"
+    },
+    {
+      "task": "L1",
+      "needs": "C1",
+      "reason": "the route list"
     },
     {
       "task": "T3",
@@ -311,6 +362,11 @@
       "reason": "the platform codec"
     },
     {
+      "task": "T5",
+      "needs": "C2",
+      "reason": "the platform codec"
+    },
+    {
       "task": "B3",
       "needs": "C2",
       "reason": "the codec's names"
@@ -318,31 +374,26 @@
     {
       "task": "P1",
       "needs": "C2",
-      "reason": "the capacity interface and the key name"
+      "reason": "the capacity interface and the key"
     },
     {
       "task": "P2",
       "needs": "C2",
-      "reason": "the key name"
+      "reason": "the key"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "one file, internal/runner/runner.go"
+    },
+    {
+      "task": "I1",
+      "needs": "C1",
+      "reason": "it wires this side"
     },
     {
       "task": "I1",
       "needs": "C2",
-      "reason": "it wires this side"
-    },
-    {
-      "task": "I1",
-      "needs": "B1",
-      "reason": "it wires this side"
-    },
-    {
-      "task": "I1",
-      "needs": "B2",
-      "reason": "it wires this side"
-    },
-    {
-      "task": "I1",
-      "needs": "P1",
       "reason": "it wires this side"
     },
     {
@@ -362,12 +413,47 @@
     },
     {
       "task": "I1",
-      "needs": "M2",
+      "needs": "T4",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T5",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "L1",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "B1",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "B2",
       "reason": "it wires this side"
     },
     {
       "task": "I1",
       "needs": "B3",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "P1",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "P2",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "M2",
       "reason": "it wires this side"
     },
     {
@@ -379,19 +465,54 @@
       "task": "R-capacity",
       "needs": "C2",
       "reason": "amends a file C2 creates"
-    },
-    {
-      "task": "I1",
-      "needs": "P2",
-      "reason": "it wires this side"
-    },
-    {
-      "task": "I1",
-      "needs": "C1",
-      "reason": "the contract it rejoins"
     }
   ],
   "decoupling": [
+    {
+      "contract": "C1",
+      "was": {
+        "task": "T3",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "the runner needs the record's shape, not the ticket route"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "B2",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "the launcher needs the field, not the ticket route"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "T2",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "the later-call check needs the record's mark, not the ticket route"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "L1",
+        "needs": "T2"
+      },
+      "integration": "I1",
+      "reason": "the relay needs the route list, not the service"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "T4",
+        "needs": "T2"
+      },
+      "integration": "I1",
+      "reason": "the runner needs the code, not the service"
+    },
     {
       "contract": "C2",
       "was": {
@@ -402,24 +523,6 @@
       "reason": "placement needs the capacity interface, not Docker"
     },
     {
-      "contract": "C1",
-      "was": {
-        "task": "T3",
-        "needs": "T1"
-      },
-      "integration": "I1",
-      "reason": "the runner needs the claim's shape, not the service"
-    },
-    {
-      "contract": "C1",
-      "was": {
-        "task": "B2",
-        "needs": "T1"
-      },
-      "integration": "I1",
-      "reason": "the launcher needs the field, not the service"
-    },
-    {
       "contract": "C2",
       "was": {
         "task": "B3",
@@ -427,15 +530,6 @@
       },
       "integration": "I1",
       "reason": "readers need the codec's names, not the backend"
-    },
-    {
-      "contract": "C1",
-      "was": {
-        "task": "T2",
-        "needs": "T1"
-      },
-      "integration": "I1",
-      "reason": "the later-call check needs the record's mark, not the ticket route"
     },
     {
       "contract": "C2",
@@ -449,11 +543,20 @@
     {
       "contract": "C2",
       "was": {
+        "task": "T5",
+        "needs": "B1"
+      },
+      "integration": "I1",
+      "reason": "the fence needs the platform codec, not the backend"
+    },
+    {
+      "contract": "C2",
+      "was": {
         "task": "P2",
         "needs": "P1"
       },
       "integration": "I1",
-      "reason": "the documents need the key name, not the placement code"
+      "reason": "the documents need the key, not the placement code"
     }
   ],
   "contract_changes": [
@@ -466,7 +569,8 @@
         "T1",
         "T2",
         "T3",
-        "B2"
+        "B2",
+        "L1"
       ]
     },
     {
