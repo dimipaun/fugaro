@@ -547,7 +547,7 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 	if path == "" {
 		return nil
 	}
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return userErr("recording the published project config in %s: %v", path, err)
 	}
@@ -568,11 +568,11 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 		backup := ""
 		if keysMoved {
 			var err error
-			if backup, err = backupFile(path, old, time.Now()); err != nil {
+			if backup, err = backupConfigFile(path, time.Now()); err != nil {
 				return userErr("backing up %s before recording the published project config: %v", path, err)
 			}
 		}
-		if err := writeFileAtomic(path, out); err != nil {
+		if err := localcfg.WriteConfigFile(path, out); err != nil {
 			return userErr("recording the published project config in %s: %v", path, err)
 		}
 		if w != nil && backup != "" {

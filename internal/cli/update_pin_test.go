@@ -161,7 +161,7 @@ func TestUpdateConvergesTheReleaseBehind(t *testing.T) {
 	if !strings.Contains(string(data), "gcp_project: proj-1234") {
 		t.Errorf("the created document is not the project's keys:\n%s", data)
 	}
-	if got := readFileString(t, p.cfg); !strings.Contains(got, "project_config_generation: "+strconv.FormatInt(gen, 10)) {
+	if got := string(readJoined(t, p.cfg)); !strings.Contains(got, "project_config_generation: "+strconv.FormatInt(gen, 10)) {
 		t.Errorf("the file does not record the generation the update created (%d):\n%s", gen, got)
 	}
 	if again := p.update(t); !strings.Contains(again, "project generation "+strconv.FormatInt(gen, 10)) {

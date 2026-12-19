@@ -64,14 +64,18 @@ func (e *initEngine) rewriteLocalBudgetMode() {
 		r.warn(fmt.Sprintf("budget.mode: %s says off, which is not a budget mode any more, and this run could not rewrite the line (%s): change it to observe by hand", e.path, why))
 		return
 	}
-	backup, err := backupFile(e.path, e.old, time.Now())
+	backup, err := backupConfigFile(e.path, time.Now())
 	if err != nil {
 		r.warn(fmt.Sprintf("budget.mode: %s says off, which is not a budget mode any more, and the file could not be backed up (%s): change the line to observe by hand", e.path, oneLineCLI(err.Error())))
 		return
 	}
-	if err := writeFileAtomic(e.path, out); err != nil {
+	if err := localcfg.WriteConfigFile(e.path, out); err != nil {
 		r.warn(fmt.Sprintf("budget.mode: %s says off, which is not a budget mode any more, and the file could not be written (%s): change the line to observe by hand", e.path, oneLineCLI(err.Error())))
 		return
+	}
+	e.budgetOffFound = true
+	if j, err := localcfg.ReadConfigFile(e.path); err == nil {
+		e.old = j
 	}
 	if e.lc.Budget != nil {
 		e.lc.Budget.Mode = policy.ModeObserve

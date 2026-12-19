@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -136,7 +135,7 @@ func modelPricesPlanFor(path string) (*modelPricesPlan, error) {
 		p.skip = "this run has no local config file of its own (a shared config has none), so there is no cache price to rename"
 		return p, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := localcfg.ReadConfigFile(path)
 	// A file that is not there yet is the empty case and not a failure: the path
 	// this run holds is the one the installation stage writes the config to, so a
 	// first run — and a wizard run, and a checkout whose project has no local
@@ -150,7 +149,7 @@ func modelPricesPlanFor(path string) (*modelPricesPlan, error) {
 	if err != nil {
 		return nil, userErr("reading %s: %v", path, err)
 	}
-	lc, err := localcfg.Parse(data)
+	lc, err := localcfg.ParseJoined(data)
 	if err != nil {
 		return nil, userErr("%s: %v", path, err)
 	}
@@ -243,11 +242,11 @@ func (s *modelPricesStage) Verify(context.Context) error {
 // legacyModelPriceKeys is what the file at path writes under an old key name
 // now, read from the file itself.
 func legacyModelPriceKeys(path string) ([]modelPriceRename, error) {
-	data, err := os.ReadFile(path)
+	data, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s back: %w", path, err)
 	}
-	lc, err := localcfg.Parse(data)
+	lc, err := localcfg.ParseJoined(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s no longer parses after the rename: %w", path, err)
 	}
@@ -273,11 +272,11 @@ func legacyModelPriceKeys(path string) ([]modelPriceRename, error) {
 // this same run publishes from that config — keeps the name just written
 // instead of putting the old one back out of the copy read at boot.
 func renameModelPriceKeys(r *initRun, lc *localcfg.Config, path string) (wrote []modelPriceRename, refused bool, err error) {
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return nil, false, userErr("reading %s: %v", path, err)
 	}
-	parsed, err := localcfg.Parse(old)
+	parsed, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return nil, false, userErr("%s: %v", path, err)
 	}
@@ -300,11 +299,11 @@ func renameModelPriceKeys(r *initRun, lc *localcfg.Config, path string) (wrote [
 	if !yamledit.Changed(old, out) {
 		return nil, false, nil
 	}
-	backup, err := backupFile(path, old, time.Now())
+	backup, err := backupConfigFile(path, time.Now())
 	if err != nil {
 		return nil, false, userErr("backing up %s before renaming its cache prices: %v", path, err)
 	}
-	if err := writeFileAtomic(path, out); err != nil {
+	if err := localcfg.WriteConfigFile(path, out); err != nil {
 		return nil, false, userErr("renaming the cache prices in %s: %v", path, err)
 	}
 	for _, id := range modelsRenamed(renames) {

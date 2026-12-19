@@ -173,7 +173,7 @@ func (r *fbRig) fbVars(t *testing.T) map[string]any {
 
 func (r *fbRig) localConfig(t *testing.T) *localcfg.Config {
 	t.Helper()
-	b, err := os.ReadFile(r.cfg)
+	b, err := localcfg.ReadConfigFile(r.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

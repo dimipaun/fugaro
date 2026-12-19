@@ -487,7 +487,7 @@ func bulkStages(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, pa
 		return err
 	}
 	defer env.Close()
-	cur, err := os.ReadFile(path)
+	cur, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return userErr("reading %s: %v", path, err)
 	}

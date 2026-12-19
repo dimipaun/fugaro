@@ -183,7 +183,7 @@ func optProjectIn(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := writeFileAtomic(path, data); err != nil {
+	if err := localcfg.WriteConfigFile(path, data); err != nil {
 		return false, err
 	}
 	return true, nil

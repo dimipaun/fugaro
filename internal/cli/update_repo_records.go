@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"os"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -60,7 +59,7 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 	if path == "" || lc == nil || len(served) == 0 {
 		return
 	}
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		// The Installation stage's own write already reported a file this run
 		// could not read; this pass is not the run's local-config write.
@@ -95,7 +94,7 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 			r.warn(fmt.Sprintf("note: %s was not enrolled here: %v; a later update enrols it", oneLineCLI(repo), oneLineCLI(err.Error())))
 			continue
 		}
-		if b, err := os.ReadFile(path); err == nil {
+		if b, err := localcfg.ReadConfigFile(path); err == nil {
 			old = b
 			// The next repository's write builds on the FILE, not on the
 			// config this pass started from: writeRepoConfig clones lc.Repos,

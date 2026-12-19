@@ -451,7 +451,7 @@ func accountsRmResolve(path string, lc *localcfg.Config, name string, old []byte
 	// The edit is read back strictly before it is written, as add's is: a file
 	// this Fugaro cannot load is a file the owner's very next command refuses,
 	// and this command is the one that can leave one.
-	after, err := localcfg.Parse(next)
+	after, err := localcfg.ParseJoined(next)
 	if err != nil {
 		return accountsRmPlan{}, nil, nil, userErr("the local config this would write does not read back: %v", err)
 	}
@@ -1239,15 +1239,22 @@ func accountsRmRestore(cmd *cobra.Command, path string, wrote, back []byte, name
 	switch {
 	case err != nil:
 		return remote(fmt.Errorf("%s was not read back to put it back: %v — claude_accounts.%s is gone from it and the secret is still there: put the entry back by hand before anything else runs", path, err, pluginwire.Printable(name)))
-	case !bytes.Equal(current, wrote):
+	case !sameConfig(path, current, wrote):
 		return remote(fmt.Errorf("%s changed while this ran, so it was not put back: it does not declare claude_accounts.%s and the secret is still there — read it and put back what belongs there by hand before anything else runs", path, pluginwire.Printable(name)))
 	}
-	if err := writeFileAtomic(path, back); err != nil {
+	if err := localcfg.WriteConfigFile(path, back); err != nil {
 		return remote(fmt.Errorf("putting %s back failed: %v — claude_accounts.%s is gone from it and the secret is still there: put the entry back by hand before anything else runs", path, err, pluginwire.Printable(name)))
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "put %s back the way it was: claude_accounts.%s is declared again and nothing was converged\n",
 		path, pluginwire.Printable(name))
 	return nil
+}
+
+// sameConfig reports whether current, a joined read of path, is the document
+// the write of wrote left there: a write then a read reorders keys.
+func sameConfig(path string, current, wrote []byte) bool {
+	canon, err := localcfg.CanonicalConfig(path, wrote)
+	return err == nil && bytes.Equal(current, canon)
 }
 
 // accountsRmConverge is spec §4 step 3: the same publish and deploy as add,

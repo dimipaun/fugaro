@@ -186,11 +186,7 @@ func newBitbucketFixture(t *testing.T, serving string, answers map[string]bitbuc
 // is written into.
 func (f *bitbucketFixture) configBytes(t *testing.T) string {
 	t.Helper()
-	b, err := os.ReadFile(f.path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
+	return string(readJoined(t, f.path))
 }
 
 // records is the config's bitbucket_tokens block, read back through the same

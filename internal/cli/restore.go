@@ -181,7 +181,11 @@ type restoreRun struct {
 	sel  localcfg.Selection
 	lc   *localcfg.Config // the installation as it is: the project that was lost
 	path string           // the project config's file, which this run moves
-	old  []byte           // its bytes, for the diff, the backup and putBack
+	old  []byte           // its joined bytes, for the diff
+	// own and ownLocal are the two files as they were, for putBack: the
+	// rollback puts back the bytes, not a re-split document. ownLocal is nil
+	// when there was no local half.
+	own, ownLocal []byte
 	// backup is where writeConfig saved old, named in putBack's message.
 	backup string
 	next   *localcfg.Config // the config after the move
@@ -273,8 +277,14 @@ func restorePreflight(cmd *cobra.Command, o restoreOptions, newID, rootArg strin
 	if rr.path, err = restoreConfigPath(sel, lc); err != nil {
 		return nil, nil, err
 	}
-	if rr.old, err = os.ReadFile(rr.path); err != nil {
+	if rr.old, err = localcfg.ReadConfigFile(rr.path); err != nil {
 		return nil, nil, userErr("reading the project config %s: %v", rr.path, err)
+	}
+	if rr.own, err = os.ReadFile(rr.path); err != nil {
+		return nil, nil, userErr("reading the project config %s: %v", rr.path, err)
+	}
+	if rr.ownLocal, err = os.ReadFile(localcfg.LocalHalfPath(rr.path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, userErr("reading the project config's local half: %v", err)
 	}
 	if rr.root, rr.checkout, err = restoreRoot(ctx, lc, rootArg); err != nil {
 		return nil, nil, err
@@ -571,10 +581,22 @@ func (e *createdNotOpenError) Unwrap() error { return e.err }
 // error says what state the run left — including what it does not undo.
 func (rr *restoreRun) putBack(cause error) error {
 	left := fmt.Sprintf("the checkout's fugaro.yaml was not touched, and the backup %s stays. Nothing the creating path did in the cloud is undone: if it got as far as creating %s, that project stays, with whatever it reached of its billing link, its Terraform state bucket, the installation's resources and any Secret Manager values it stored. A restore always creates a new project, so retry with another NEW_PROJECT_ID, and shut %s down (gcloud projects delete %s) if it is yours and unwanted", rr.backup, rr.newID, rr.newID, rr.newID)
-	if werr := writeFileAtomic(rr.path, rr.old); werr != nil {
+	if werr := rr.putConfigBack(); werr != nil {
 		return restoreWrap(cause, "nothing was restored, and the project config %s could NOT be put back (%v): it names %s, so copy its backup %s over it by hand before retrying; %s", rr.path, werr, rr.newID, rr.backup, left)
 	}
 	return restoreWrap(cause, "nothing was restored: the project config %s is back as it was (it names %s again, so the restore can be retried); %s", rr.path, rr.lc.GCPProject, left)
+}
+
+func (rr *restoreRun) putConfigBack() error {
+	lp := localcfg.LocalHalfPath(rr.path)
+	if rr.ownLocal != nil {
+		if err := writeFileAtomic(lp, rr.ownLocal); err != nil {
+			return err
+		}
+	} else if err := os.Remove(lp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return writeFileAtomic(rr.path, rr.own)
 }
 
 // restoreRoot is ROOT as the restore reads it: the absolute root the managed
@@ -966,7 +988,7 @@ func (rr *restoreRun) planConfig() error {
 	// operator having asked for either. The flag's help says what it is: "GCP
 	// region (overrides the project config's)". --gcp-project needs no such
 	// treatment: Override refuses one that is not the config's own.
-	onDisk, err := localcfg.Parse(rr.old)
+	onDisk, err := localcfg.ParseJoined(rr.old)
 	if err != nil {
 		return userErr("the project config %s: %v", rr.path, err)
 	}
@@ -998,19 +1020,22 @@ func (rr *restoreRun) writeConfig() error {
 	if _, err := localcfg.Parse(data); err != nil {
 		return fail(userErr("the moved project config: %v", err))
 	}
+	if data, err = localcfg.CanonicalConfig(rr.path, data); err != nil {
+		return fail(userErr("the moved project config: %v", err))
+	}
 	rr.say("The project config %s changes:\n%s", rr.path, lineDiff(string(rr.old), string(data)))
 	if err := os.MkdirAll(filepath.Dir(rr.path), 0o700); err != nil {
 		return fail(userErr("%v", err))
 	}
 	if rr.old != nil {
-		backup, err := backupFile(rr.path, rr.old, time.Now())
+		backup, err := backupConfigFile(rr.path, time.Now())
 		if err != nil {
 			return fail(userErr("backing up the project config: %v", err))
 		}
 		rr.backup = backup
 		rr.say("backed up the old project config to %s\n", backup)
 	}
-	if err := writeFileAtomic(rr.path, data); err != nil {
+	if err := localcfg.WriteConfigFile(rr.path, data); err != nil {
 		return fail(userErr("writing the project config: %v", err))
 	}
 	step.Done(fmt.Sprintf("wrote %s", rr.path))

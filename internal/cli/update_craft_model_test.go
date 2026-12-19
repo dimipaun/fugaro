@@ -183,7 +183,7 @@ func TestCraftModelConvergeKeepsTheModelARunResolves(t *testing.T) {
 	// keys, which is the half MC4's migration writes: the craft's access is the
 	// account `implement` resolves to in the config the update left, so the run
 	// goes out on the same account through a new key and not on a second one.
-	written := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	written := parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 	if want := installationAccount(written, "implement"); after.Access != want {
 		t.Errorf("the craft resolves the access %q after the update, and the update's own config resolves the implement stage to the account %q: the credential a run leaves on moved", after.Access, want)
 	}
@@ -228,7 +228,7 @@ func TestUpdateIsIdempotentForTheModelHalf(t *testing.T) {
 	r, docs := craftModelRig(t)
 	convergeOn(t, r, craftModelStale)
 
-	written := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	written := parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 	if notes := migrateCraftKeys(written); len(notes) != 0 {
 		t.Errorf("the config fugaro update wrote is not converged: %v", notes)
 	}

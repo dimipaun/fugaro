@@ -53,7 +53,7 @@ func TestUpdateRetiresStageAccountsAtRelease2(t *testing.T) {
 	if p.ModelRouting == nil || p.ModelRouting.MigratedRelease != 2 {
 		t.Errorf("model_routing = %+v, want release 2's marker", p.ModelRouting)
 	}
-	written := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	written := parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 	if len(written.ClaudeAccountStages) != 0 {
 		t.Errorf("the local config still states stages %v, so the next update would publish again", written.ClaudeAccountStages)
 	}

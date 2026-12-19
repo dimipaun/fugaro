@@ -218,7 +218,7 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 // rewrite reads, so the two cannot disagree about a config that says it.
 func (e *initEngine) budgetOffRunFinishes() bool {
 	_, off := localcfg.RemovedBudgetMode(e.old)
-	return off
+	return off || e.budgetOffFound
 }
 
 func runsPhrase(n int) string {

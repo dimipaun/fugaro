@@ -864,11 +864,11 @@ func catalogConfig(ctx context.Context, o cloudOptions) (string, *localcfg.Confi
 	if lc == nil {
 		return "", nil, nil, userErr("no project config was read")
 	}
-	old, err := os.ReadFile(sel.Path)
+	old, err := localcfg.ReadConfigFile(sel.Path)
 	if err != nil {
 		return "", nil, nil, userErr("reading %s: %v", pluginwire.Printable(sel.Path), err)
 	}
-	onDisk, err := localcfg.Parse(old)
+	onDisk, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return "", nil, nil, userErr("the project config %s: %v", pluginwire.Printable(sel.Path), err)
 	}

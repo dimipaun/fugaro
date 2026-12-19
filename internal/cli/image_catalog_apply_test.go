@@ -45,11 +45,7 @@ func entryDockerfile(t *testing.T, body string) string {
 // configOnDisk is the project config as the command left it.
 func configOnDisk(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(os.Getenv("FUGARO_CONFIG"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
+	return string(readJoined(t, os.Getenv("FUGARO_CONFIG")))
 }
 
 // imageAddChainWorld is the machine AP4's chain runs on: an applied

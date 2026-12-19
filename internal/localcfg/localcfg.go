@@ -1641,10 +1641,11 @@ func serviceURLShape(raw string) bool {
 }
 
 // validIntakeURL holds intake.url to the shape R8 gives it: serviceURLShape,
-// and a host that starts with fugaro-intake-, the name the intake's Cloud Run
-// service is served under. The prefix is the whole of the second rule: the
-// intake's address is where a person's token and value are sent (D3770), so a
-// value that could name any https host would be a way to aim them.
+// and a host that starts with fugaro-intake- and ends with .run.app, the name
+// and domain the intake's Cloud Run service is served under. The address is
+// where a person's token and value are sent (D3770), so a value that could name
+// any https host would be a way to aim them; the rule does not tie it to this
+// installation's own service (D4487).
 func validIntakeURL(raw string) error {
 	if raw == "" {
 		return errors.New("the intake block carries no url: remove the block for an installation without the intake, or write the intake's own https URL")
@@ -1653,8 +1654,8 @@ func validIntakeURL(raw string) error {
 		return errors.New("it must be the https URL Cloud Run serves the intake on, with no path, query or fragment (a caller's Google ID token is minted for exactly that audience)")
 	}
 	u, err := url.Parse(raw)
-	if err != nil || !strings.HasPrefix(u.Host, "fugaro-intake-") {
-		return errors.New("its host must start with fugaro-intake-, the name Cloud Run serves the intake on")
+	if err != nil || !strings.HasPrefix(u.Host, "fugaro-intake-") || !strings.HasSuffix(u.Hostname(), ".run.app") {
+		return errors.New("its host must be fugaro-intake-<id>.run.app, the name Cloud Run serves the intake on")
 	}
 	return nil
 }
@@ -2668,14 +2669,14 @@ func LoadProject(getenv func(string) string, name string) (*Config, string, erro
 
 // Load reads and validates the config at path.
 func Load(path string) (*Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := ReadConfigFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%w at %s: run fugaro setup to write it", ErrMissing, path)
 	}
 	if err != nil {
 		return nil, err
 	}
-	c, err := Parse(data)
+	c, err := ParseJoined(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}

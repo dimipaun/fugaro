@@ -297,11 +297,12 @@ func TestSetupWritesNoAdminList(t *testing.T) {
 	// about now the flag that stood in for it is gone (T11).
 	fakeTerminal(t)
 
+	bucketURL := rigBucket(t, r)
 	out, _, err := executeStdin(t, "", "setup")
 	if err != nil {
 		t.Fatalf("fugaro setup failed over an installation that exists (%v)\n%s", err, out)
 	}
-	b := adminListBucket(t, rigBucket(t, r))
+	b := adminListBucket(t, bucketURL)
 	if _, _, err := b.ReadMaxStrict(context.Background(), roleaccess.PathAdminList, roleaccess.MaxAdminListBytes); !errors.Is(err, blobx.ErrNotExist) {
 		t.Errorf("%s exists after fugaro setup (%v): the roster's admins are the upgrade's to publish, and a project the setup door just created has no roster to derive them from",
 			roleaccess.PathAdminList, err)

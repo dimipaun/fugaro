@@ -327,7 +327,7 @@ func TestImageAddWritesAnEntry(t *testing.T) {
 		t.Errorf("image add --no-apply printed %q, want the sentence that says the entry is saved and not live yet", out)
 	}
 	path := os.Getenv("FUGARO_CONFIG")
-	data, err := os.ReadFile(path)
+	data, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestImageAddWritesAnEntry(t *testing.T) {
 	if _, _, err := execute(t, "image", "add", "app", "--tags", "node", "--dockerfile", "acme/app:.fugaro/app.Dockerfile", "--branch", "release-1.0", "--no-apply"); err != nil {
 		t.Fatal(err)
 	}
-	data, err = os.ReadFile(path)
+	data, err = localcfg.ReadConfigFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +467,7 @@ func TestImageRmRefusesAnEntryAJobStillPointsAt(t *testing.T) {
 	if !strings.Contains(out, "saved, not live yet") {
 		t.Errorf("image rm --no-apply printed %q, want the sentence that says the removal is saved and not live yet", out)
 	}
-	data, err := os.ReadFile(path)
+	data, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -787,7 +787,7 @@ func TestImageRmAllowsAnEntryAListedRepositoriesJobDoesNotRun(t *testing.T) {
 			if _, _, err := execute(t, "image", "rm", "tools", "--no-apply"); err != nil {
 				t.Fatalf("removing the entry this repository's job does not run: %v", err)
 			}
-			data, err := os.ReadFile(os.Getenv("FUGARO_CONFIG"))
+			data, err := localcfg.ReadConfigFile(os.Getenv("FUGARO_CONFIG"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -835,7 +835,7 @@ func TestImageRmAllowsAnEntryARepositorySpelledDifferentlyDoesNotRun(t *testing.
 	if _, _, err := execute(t, "image", "rm", "tools", "--no-apply"); err != nil {
 		t.Fatalf("removing the entry this repository's job does not run, its key spelled as a person writes it: %v", err)
 	}
-	after, err := os.ReadFile(path)
+	after, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -946,7 +946,7 @@ func TestCatalogUnfetchableJudgesOnlyAProviderWithoutAReader(t *testing.T) {
 // catalogOnDisk reads back the project config the fixture's commands write.
 func catalogOnDisk(t *testing.T, path string) *localcfg.Config {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	data, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}

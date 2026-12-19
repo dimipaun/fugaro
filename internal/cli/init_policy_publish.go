@@ -1893,7 +1893,7 @@ func policyGenerationRecordOf(w io.Writer, path string, lc *localcfg.Config, gen
 	if path == "" {
 		return userErr("the published policy node's generation cannot be recorded: this installation has no local config file (a shared config has none)")
 	}
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return userErr("recording the published policy node's generation in %s: %v", path, err)
 	}
@@ -1909,11 +1909,11 @@ func policyGenerationRecordOf(w io.Writer, path string, lc *localcfg.Config, gen
 		lc.PolicyGeneration = gen
 		return nil
 	}
-	backup, err := backupFile(path, old, time.Now())
+	backup, err := backupConfigFile(path, time.Now())
 	if err != nil {
 		return userErr("backing up %s before recording the published policy node's generation: %v", path, err)
 	}
-	if err := writeFileAtomic(path, out); err != nil {
+	if err := localcfg.WriteConfigFile(path, out); err != nil {
 		return userErr("recording the published policy node's generation in %s: %v", path, err)
 	}
 	fmt.Fprintf(w, "recorded the published policy node's generation in %s (backup at %s)\n", path, backup)

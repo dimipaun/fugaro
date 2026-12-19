@@ -774,12 +774,12 @@ func (e *initEngine) recordRepoClaimDeploy() {
 		return
 	}
 	path := r.res.Config
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		r.warn(fmt.Sprintf("the credentials service's first deploy was not recorded: %s", safetext.FieldErr(err)))
 		return
 	}
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
 		r.warn(fmt.Sprintf("the credentials service's first deploy was not recorded: %s", safetext.FieldErr(err)))
 		return

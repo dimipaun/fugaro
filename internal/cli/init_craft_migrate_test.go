@@ -588,10 +588,10 @@ func TestUpdateConvergesPreviousInstallation(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	// Release 2 drops the stage keys from the file, so the account each stage
 	// ran on is read from the file as it was before the update.
-	before := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	before := parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	written := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	written := parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 	for _, name := range []string{"team-a", "team-b"} {
 		if !holdsCredential(written, name) {
 			t.Errorf("after fugaro update, credentials holds no %s: %+v", name, written.Credentials)
@@ -640,7 +640,7 @@ func TestUpdateIsIdempotent(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	written := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	written := parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 	credentials, crafts := slices.Clone(written.Credentials), written.Crafts
 	if notes := migrateCraftKeys(written); len(notes) != 0 {
 		t.Errorf("the config fugaro update wrote is not converged: %v", notes)
@@ -685,7 +685,7 @@ func TestUpdateReportsTheKeysItCannotConvert(t *testing.T) {
 	}
 	// Its refusal is about the craft key alone: the credentials the accounts
 	// name are derived all the same.
-	written := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	written := parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 	for _, name := range []string{"team-a", "team-b"} {
 		if !holdsCredential(written, name) {
 			t.Errorf("a craft it could not convert left the accounts unconverted too: %+v", written.Credentials)
@@ -991,7 +991,7 @@ func TestUpdateSplitsACrossPathPool(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	written := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	written := parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 	claude, ok := poolNamed(written, "mixed-claude")
 	if !ok {
 		t.Fatalf("after fugaro update the installation holds no mixed-claude: %+v", written.Pools)
@@ -1028,7 +1028,7 @@ func TestUpdateIsIdempotentForTheSplit(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	written := parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	written := parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 	once, err := written.Marshal()
 	if err != nil {
 		t.Fatal(err)

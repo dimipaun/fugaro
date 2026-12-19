@@ -1136,11 +1136,11 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 	if len(want) == 0 {
 		return nil
 	}
-	old, err := os.ReadFile(s.e.path)
+	old, err := localcfg.ReadConfigFile(s.e.path)
 	if err != nil {
 		return userErr("reading the local config to record the base images: %v", err)
 	}
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return userErr("%s: %v", s.e.path, err)
 	}

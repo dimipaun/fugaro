@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 func generationRun(t *testing.T) *initRun {
@@ -28,9 +30,18 @@ runs_bucket: fugaro-runs-proj-1234
 project_config_generation: "%s"
 `
 
+func readJoined(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := localcfg.ReadConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func generationOf(t *testing.T, path string) string {
 	t.Helper()
-	return parseLocalConfig(t, string(readFile(t, path))).ProjectConfigGeneration
+	return parseLocalConfig(t, string(readJoined(t, path))).ProjectConfigGeneration
 }
 
 // TestWriteLocalConfigKeepsTheNewerGeneration: a write from a copy that
@@ -46,20 +57,20 @@ func TestWriteLocalConfigKeepsTheNewerGeneration(t *testing.T) {
 	}
 	next := *stale
 	next.Name = "aurora-two"
-	if err := r.writeLocalConfig(&next, path, readFile(t, path), true); err != nil {
+	if err := r.writeLocalConfig(&next, path, readJoined(t, path), true); err != nil {
 		t.Fatal(err)
 	}
 	if got := generationOf(t, path); got != "2" {
 		t.Errorf("generation = %q after a write from a stale copy, want 2", got)
 	}
-	if got := parseLocalConfig(t, string(readFile(t, path))).Name; got != "aurora-two" {
+	if got := parseLocalConfig(t, string(readJoined(t, path))).Name; got != "aurora-two" {
 		t.Errorf("the write itself was lost: name %q", got)
 	}
 	// A copy with no readable generation takes the file's.
 	empty := *stale
 	empty.ProjectConfigGeneration = ""
 	empty.Name = "aurora-three"
-	if err := r.writeLocalConfig(&empty, path, readFile(t, path), true); err != nil {
+	if err := r.writeLocalConfig(&empty, path, readJoined(t, path), true); err != nil {
 		t.Fatal(err)
 	}
 	if got := generationOf(t, path); got != "2" {
@@ -79,7 +90,7 @@ func TestWriteLocalConfigNeverLowersTheGenerationAcrossWrites(t *testing.T) {
 	for _, gen := range []string{"10", "3"} {
 		next := *lc
 		next.ProjectConfigGeneration = gen
-		if err := r.writeLocalConfig(&next, path, readFile(t, path), true); err != nil {
+		if err := r.writeLocalConfig(&next, path, readJoined(t, path), true); err != nil {
 			t.Fatal(err)
 		}
 	}

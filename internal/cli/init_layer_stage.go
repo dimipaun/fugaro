@@ -708,7 +708,7 @@ func (s *layerStage) clearRigorPending(p *layerPlan) error {
 	if p.lc == nil || p.lc.RigorPending == "" || p.configPath == "" {
 		return nil
 	}
-	old, err := os.ReadFile(p.configPath)
+	old, err := localcfg.ReadConfigFile(p.configPath)
 	if err != nil {
 		return userErr("clearing the wizard's rigor answer from %s: %v", p.configPath, err)
 	}
@@ -720,11 +720,11 @@ func (s *layerStage) clearRigorPending(p *layerPlan) error {
 		p.lc.RigorPending = ""
 		return nil
 	}
-	backup, err := backupFile(p.configPath, old, time.Now())
+	backup, err := backupConfigFile(p.configPath, time.Now())
 	if err != nil {
 		return userErr("backing up %s before clearing the wizard's rigor answer: %v", p.configPath, err)
 	}
-	if err := writeFileAtomic(p.configPath, out); err != nil {
+	if err := localcfg.WriteConfigFile(p.configPath, out); err != nil {
 		return userErr("clearing the wizard's rigor answer from %s: %v", p.configPath, err)
 	}
 	fmt.Fprintf(s.e.r.w, "cleared the wizard's rigor answer from %s: the project layer carries the mode now (backup at %s)\n", p.configPath, backup)
@@ -916,11 +916,11 @@ func (s *layerStage) Verify(ctx context.Context) error {
 		// agree, so the only write this run claimed is the record, and reading
 		// the config back is the only way to see it landed (the layer file and
 		// the object would say the same thing either way).
-		data, err := os.ReadFile(p.configPath)
+		data, err := localcfg.ReadConfigFile(p.configPath)
 		if err != nil {
 			return fmt.Errorf("the generation was recorded but %s cannot be read back: %w", p.configPath, err)
 		}
-		lc, err := localcfg.Parse(data)
+		lc, err := localcfg.ParseJoined(data)
 		if err != nil {
 			return fmt.Errorf("the generation was recorded but %s no longer parses: %w", p.configPath, err)
 		}

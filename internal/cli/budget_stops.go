@@ -94,7 +94,7 @@ func budgetStops(f budgetStopFacts) []budgetStop {
 func (e *initEngine) budgetStopFacts(ctx context.Context) budgetStopFacts {
 	var f budgetStopFacts
 	if e.lc != nil {
-		if _, off := localcfg.RemovedBudgetMode(e.old); off {
+		if _, off := localcfg.RemovedBudgetMode(e.old); off || e.budgetOffFound {
 			f.localOff = true
 			e.readBudgetDatabase(ctx, &f)
 		}

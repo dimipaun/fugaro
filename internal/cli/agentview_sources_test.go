@@ -94,7 +94,7 @@ func TestEveryStageReadGoesThroughTheLoader(t *testing.T) {
 	found := funcCalls(t, func(c *ast.CallExpr) string {
 		if p, n := selectorName(c); p == "localcfg" {
 			switch n {
-			case "Load", "LoadProject", "Select", "Parse":
+			case "Load", "LoadProject", "Select", "Parse", "ParseJoined":
 				return n
 			}
 		}
@@ -105,7 +105,7 @@ func TestEveryStageReadGoesThroughTheLoader(t *testing.T) {
 
 func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
 	found := funcCalls(t, func(c *ast.CallExpr) string {
-		if _, n := selectorName(c); n == "writeFileAtomic" || n == "writeFileAtomicGuarded" {
+		if _, n := selectorName(c); n == "writeFileAtomic" || n == "writeFileAtomicGuarded" || n == "WriteConfigFile" {
 			return n
 		}
 		return ""
@@ -148,8 +148,13 @@ var loaderReadAllow = map[string]string{
 	"image_refresh_steps.go:loadLC":                       "fallback when the plan has no loader; every refresh plan sets p.load (loadView)",
 	"init.go:nameFromOutputs":                             "door selection: names the project before setProject",
 	"init.go:newProjectConfig":                            "validates bytes it is about to write, or just wrote; steers nothing",
+	"init_orchestrator_stage.go:optProjectIn":             "reads only orchestrator_daemon, a personal key, and writes it back",
+	"restore.go:writeConfig":                              "owner or machine-wide command, not an agent converge: reads a project file for display or its own edit",
+	"user.go:userSave":                                    "validates bytes it is about to write, or just wrote; steers nothing",
 	"init.go:refreshLocalOptIn":                           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"init.go:writeConfig":                                 "engine reload that keeps the pulled view (R28)",
+	"restore.go:planConfig":                               "owner or machine-wide command, not an agent converge: reads a project file for display or its own edit",
+	"init.go:keepNewerGeneration":                         "compares the generation of bytes it is about to write; steers nothing",
 	"init.go:writeLocalConfig":                            "engine write that carries only the stage's own members onto the file's bytes (R28)",
 	"init_compute.go:recordBatchBlock":                    "engine reload that keeps the pulled view (R28)",
 	"init_credentials.go:recordRepoClaimDeploy":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
@@ -157,7 +162,6 @@ var loaderReadAllow = map[string]string{
 	"init_layer_stage.go:Verify":                          "reads back the generation record it wrote",
 	"init_new_machine.go:budgetDatabaseFromState":         "validates bytes it is about to write, or just wrote; steers nothing",
 	"init_orchestrator_stage.go:optInMissing":             "reads only orchestrator_daemon, a personal key",
-	"init_orchestrator_stage.go:optProjectIn":             "reads only orchestrator_daemon, a personal key, and writes it back",
 	"init_policy_migrate.go:defaultCatalogEntryAfterMove": "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"init_policy_migrate.go:writeLocalImageMap":           "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"init_policy_publish.go:policyConfigPath":             "finds the file's path by name only",
@@ -172,8 +176,6 @@ var loaderReadAllow = map[string]string{
 	"project_enroll_converge.go:reposEnrolmentWriteLocal": "validates bytes it is about to write, or just wrote; steers nothing",
 	"project_repos_rm.go:reposRemovalWriteLocal":          "validates bytes it is about to write, or just wrote; steers nothing",
 	"projectcfg_publish.go:projectWriteBack":              "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
-	"restore.go:planConfig":                               "owner or machine-wide command, not an agent converge: reads a project file for display or its own edit",
-	"restore.go:writeConfig":                              "owner or machine-wide command, not an agent converge: reads a project file for display or its own edit",
 	"rigor_floor.go:runRigorFloor":                        "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"rigor_floor.go:runRigorFloorShow":                    "read-only report",
 	"routing.go:routingWrite":                             "validates bytes it is about to write, or just wrote; steers nothing",
@@ -199,7 +201,6 @@ var loaderReadAllow = map[string]string{
 	"update_routing_migrate.go:migrateRouting":            "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"update_routing_migrate.go:routingMigrationFor":       "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"user.go:userEdit":                                    "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
-	"user.go:userSave":                                    "validates bytes it is about to write, or just wrote; steers nothing",
 	"workspace.go:workspaceMemberRegion":                  "workspace command, not a converge: reads another project's own file for its region",
 	"workspace.go:workspaceOwnerConfig":                   "workspace command, not a converge: loads the workspace's own file to edit it",
 	"workspace.go:workspaceReadMachine":                   "read-only report",
@@ -211,5 +212,4 @@ var loaderReadAllow = map[string]string{
 var configWriteAllow = map[string]string{
 	"init_orchestrator_stage.go:optProjectIn": "edits one personal key (orchestrator_daemon) of the file it reads",
 	"restore.go:writeConfig":                  "restores a backup of the file the person chose",
-	"user.go:userSave":                        "writes the user's own edit of the file, key by key",
-}
+	"user.go:userSave":                        "writes the user's own edit of the file, key by key"}

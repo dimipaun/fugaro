@@ -3,7 +3,6 @@ package cli
 //fugaro:labels init
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,11 +80,11 @@ func recordLayer(t *testing.T, text, generation string) {
 		t.Fatal(err)
 	}
 	cfg := os.Getenv("FUGARO_CONFIG")
-	data, err := os.ReadFile(cfg)
+	data, err := localcfg.ReadConfigFile(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cfg, append(data, []byte("layer_generation: \""+generation+"\"\n")...), 0o600); err != nil {
+	if err := localcfg.WriteConfigFile(cfg, append(data, []byte("layer_generation: \""+generation+"\"\n")...)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -688,7 +687,7 @@ func TestUpdateLayerStageAdoptsTheGenerationWhenNothingIsRecorded(t *testing.T) 
 	if all := out + errOut; !strings.Contains(all, "adopts") {
 		t.Errorf("the run does not say it adopted the generation:\n%s", all)
 	}
-	cfg, err := os.ReadFile(os.Getenv("FUGARO_CONFIG"))
+	cfg, err := localcfg.ReadConfigFile(os.Getenv("FUGARO_CONFIG"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -935,7 +934,7 @@ func pendingRigor(t *testing.T, path, mode string) {
 // and it is the run the wizard asks nothing on.
 func rerunStage(t *testing.T, r *layerStageRig) {
 	t.Helper()
-	old, err := os.ReadFile(r.cfg)
+	old, err := localcfg.ReadConfigFile(r.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1125,14 +1124,10 @@ func TestUpdateLayerStageVerifiesTheRecordItWrote(t *testing.T) {
 	}
 	// Another writer's record, or a write that never landed: the config says a
 	// generation this run did not write.
-	data, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(r.cfg, bytes.Replace(data, []byte(`layer_generation: "0"`), []byte(`layer_generation: "5"`), 1), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	err = r.s.Verify(ctx)
+	setConfigJoined(t, r.cfg, func(s string) string {
+		return strings.Replace(s, `layer_generation: "0"`, `layer_generation: "5"`, 1)
+	})
+	err := r.s.Verify(ctx)
 	if err == nil {
 		t.Fatal("a record this run did not write verified")
 	}

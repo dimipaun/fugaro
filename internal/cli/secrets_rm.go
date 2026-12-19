@@ -237,7 +237,7 @@ func secretsRm(cmd *cobra.Command, o secretsRmOptions, name string) error {
 		// A file this Fugaro cannot read back is a file the next command of the
 		// owner's would refuse, and the refusal belongs here, with nothing
 		// deleted.
-		if _, err := localcfg.Parse(next); err != nil {
+		if _, err := localcfg.ParseJoined(next); err != nil {
 			return userErr("the local config this would write does not read back: %v", err)
 		}
 	}
@@ -359,11 +359,14 @@ func secretsRmUndo(id, path, block, name string, old, next []byte, changed bool,
 		return userErr("deleting %s failed: %s; %s was not put back either, so reading %s back: %v — %s; the value is still stored",
 			id, failed, key, path, err, stored)
 	}
-	if !bytes.Equal(current, next) {
+	// A write then a read reorders keys (the local ones go last), so the bytes
+	// this run wrote are compared as the document the next read returns.
+	wrote, err := localcfg.CanonicalConfig(path, next)
+	if err != nil || !bytes.Equal(current, wrote) {
 		return userErr("deleting %s failed: %s; %s was not put back: %s changed since this run removed it, so what is there now is someone else's edit and it was left alone; the value is still stored",
 			id, failed, key, path)
 	}
-	if err := writeFileAtomic(path, old); err != nil {
+	if err := localcfg.WriteConfigFile(path, old); err != nil {
 		return userErr("deleting %s failed: %s; %s was not put back, so writing %s: %v — %s; the value is still stored",
 			id, failed, key, path, err, stored)
 	}
@@ -422,7 +425,7 @@ func secretsRmDryRun(o secretsRmOptions, block, name string, old []byte) *settin
 // each, sorted by field and comma-separated. A value has no member here and
 // never has — the entry holds an allow-list, and this is the whole of it.
 func secretsEntryFields(data []byte, block, name string) string {
-	lc, err := localcfg.Parse(data)
+	lc, err := localcfg.ParseJoined(data)
 	if err != nil {
 		return ""
 	}

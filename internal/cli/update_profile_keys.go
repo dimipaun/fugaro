@@ -195,7 +195,9 @@ func (e *initEngine) removeRetiredLocalProfileKeys() {
 	}
 	// The run's later write builds on e.old: left stale, it would take the
 	// file as changed behind its back.
-	e.old = out
+	if joined, err := localcfg.ReadConfigFile(e.path); err == nil {
+		e.old = joined
+	}
 	fmt.Fprintf(r.w, localProfileKeysLine+"\n", names, backup)
 }
 

@@ -1310,7 +1310,7 @@ func settingsReadDocument(t settingsTarget) ([]byte, error) {
 	var data []byte
 	var err error
 	if t.kind == settingsDocLocal {
-		data, err = os.ReadFile(t.path)
+		data, err = localcfg.ReadConfigFile(t.path)
 	} else {
 		data, err = config.ReadRegular(t.path, config.LayerMaxBytes)
 	}

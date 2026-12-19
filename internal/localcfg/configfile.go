@@ -1,0 +1,195 @@
+package localcfg
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// localPathOf is the local half beside a project file: <project>.yaml has
+// <project>.local.yaml (LocalFile's name), and any other name gets the suffix.
+func localPathOf(path string) string {
+	return strings.TrimSuffix(path, ".yaml") + ".local.yaml"
+}
+
+// LocalHalfPath is the file beside path that holds this machine's own keys.
+func LocalHalfPath(path string) string { return localPathOf(path) }
+
+// singleDocument refuses a file that holds a second YAML document: the split
+// would drop it without a word. A file that does not parse is left for the
+// read that decodes it to refuse by name.
+func singleDocument(doc []byte, name string) error {
+	dec := yaml.NewDecoder(bytes.NewReader(doc))
+	var n yaml.Node
+	if dec.Decode(&n) != nil {
+		return nil
+	}
+	if err := dec.Decode(&n); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%s holds more than one YAML document: keep a single one", name)
+	}
+	return nil
+}
+
+// ReadConfigFile is the one read of a project's config: <project>.yaml with
+// <project>.local.yaml's keys joined in, the local value winning (R4, R13).
+// A missing local half is an empty one.
+func ReadConfigFile(path string) ([]byte, error) {
+	project, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := singleDocument(project, path); err != nil {
+		return nil, err
+	}
+	lp := localPathOf(path)
+	local, err := os.ReadFile(lp)
+	if errors.Is(err, fs.ErrNotExist) {
+		return project, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", lp, err)
+	}
+	if err := singleDocument(local, lp); err != nil {
+		return nil, err
+	}
+	joined, err := JoinLocal(project, local, IsLocalKey)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", lp, err)
+	}
+	return joined, nil
+}
+
+// retiredTopLevel are keys Config no longer has that Parse refuses by name,
+// so setting them aside would hide its refusal.
+var retiredTopLevel = map[string]bool{"project": true, "base_image": true}
+
+func unknownKey(k string) bool {
+	_, known := KeyHome(k)
+	return !known && !retiredTopLevel[k]
+}
+
+// setAsideUnknown drops the top-level keys this release does not know, and
+// names them: a newer teammate's key is not this release's to refuse (R16).
+func setAsideUnknown(doc []byte) ([]byte, []string) {
+	m, err := parseMapping(doc, "the config")
+	if err != nil {
+		return doc, nil
+	}
+	var kept []*yaml.Node
+	var dropped []string
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if unknownKey(m.Content[i].Value) {
+			dropped = append(dropped, m.Content[i].Value)
+			continue
+		}
+		kept = append(kept, m.Content[i], m.Content[i+1])
+	}
+	if len(dropped) == 0 {
+		return doc, nil
+	}
+	step := indentUnit(m)
+	m.Content = kept
+	out, err := renderMapping(m, step)
+	if err != nil {
+		return doc, nil
+	}
+	return out, dropped
+}
+
+// ParseJoined is Parse for a document ReadConfigFile returned: the top-level
+// keys this release does not know are set aside first, with one warning.
+func ParseJoined(data []byte) (*Config, error) {
+	data, dropped := setAsideUnknown(data)
+	c, err := Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(dropped) > 0 {
+		c.AddWarning(fmt.Sprintf("the config holds %s, which this release does not know: left as it is", strings.Join(dropped, ", ")))
+	}
+	return c, nil
+}
+
+// splitForWrite is the two halves WriteConfigFile writes for data: derived
+// keys are dropped, the existing project file's unknown keys are carried, and
+// the local keys move out. A nil local half means there is none.
+func splitForWrite(path string, data []byte) (project, local []byte, err error) {
+	m, err := parseMapping(data, "the config")
+	if err != nil {
+		return nil, nil, err
+	}
+	existing, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	if err := singleDocument(existing, path); err != nil {
+		return nil, nil, err
+	}
+	step := indentUnit(m)
+	old, oldErr := parseMapping(existing, path)
+	var kept []*yaml.Node
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		// A derived key is never added, but one the file already holds is a
+		// value a person set (bucket_url for a fixture bucket, registry for the
+		// legacy images): dropping it would change what the next read computes.
+		if k := m.Content[i].Value; !NeverWritten(k) || (oldErr == nil && pairIndex(old, k) >= 0) {
+			kept = append(kept, m.Content[i], m.Content[i+1])
+		}
+	}
+	if oldErr == nil {
+		for i := 0; i+1 < len(old.Content); i += 2 {
+			if k := old.Content[i].Value; unknownKey(k) && pairIndex(m, k) < 0 {
+				kept = append(kept, old.Content[i], old.Content[i+1])
+			}
+		}
+	}
+	m.Content = kept
+	doc, err := renderMapping(m, step)
+	if err != nil {
+		return nil, nil, err
+	}
+	return SplitLocal(doc, IsLocalKey)
+}
+
+// CanonicalConfig is what ReadConfigFile returns once data has been written to
+// path, so a writer compares and diffs the document it will find on disk.
+func CanonicalConfig(path string, data []byte) ([]byte, error) {
+	project, local, err := splitForWrite(path, data)
+	if err != nil {
+		return nil, err
+	}
+	return JoinLocal(project, local, IsLocalKey)
+}
+
+// WriteConfigFile is the one write of a project's config: data, a joined
+// document, is split by key home and written as two files, the local half first
+// at mode 0600 (R18), so a crash between them leaves a local key in both and
+// the next read takes the local value.
+func WriteConfigFile(path string, data []byte) error {
+	project, local, err := splitForWrite(path, data)
+	if err != nil {
+		return err
+	}
+	lp := localPathOf(path)
+	if local != nil {
+		if err := writeCacheFile(lp, local); err != nil {
+			return fmt.Errorf("writing %s: %w", lp, err)
+		}
+	} else if err := os.Remove(lp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("removing %s: %w", lp, err)
+	}
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
+	if project == nil {
+		project = []byte{}
+	}
+	return writeCacheFile(path, project)
+}

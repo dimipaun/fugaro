@@ -238,7 +238,7 @@ func readSettings(ctx context.Context, o settingsOptions, now time.Time) (*setti
 // read is an empty tree, which answers "written nowhere": a row then prints
 // its default rather than claiming a layer that was never read.
 func localWritten(path string) map[string]any {
-	data, err := os.ReadFile(path)
+	data, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return nil
 	}
