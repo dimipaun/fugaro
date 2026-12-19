@@ -30,10 +30,11 @@ Checked against `main` at `56d5fad125` on 2026-12-19. Where this disagrees with 
 | D4562 | Old job images refuse a layer whose engine judge differs from its coder. Reorder `fugaro update`, or accept the window? | **Accept the window** (owner, 2026-12-19; not the recommendation). No code. The release notes say a launch between the layer publish and the image rebuild may fail at bootstrap and is relaunched. |
 | D4563 | Resolution: the launch writes the judge model as the run does, so D1665's checks judge it when the recipe uses the judge. | Stated, no question. |
 | D4564 | Resolution: the project layer's `agent.crafts.merge-judge.model` is now honoured, with no new key. A layer that set it today got the coder's model silently; it now gets what it wrote. | Stated, no question. |
+| D4565 | Resolution (review round 2): the launch mirrors the run's grade rule. `CraftJudgeModel` takes the task's grade and answers "" when one is named, so a rung-3 launch at a grade is not refused over a judge model the run never uses. | Stated, no question. |
 
 ## Open tensions and items
 
-- The output limit stays per role (D4560): a judge or security-review model whose maximum output is below its role's limit is refused by the gateway. Whether to add a per-craft output limit is put to the owner separately.
+- The output limit stays per role (D4560): a judge or security-review model whose maximum output is below its role's limit is refused by the gateway. The owner chose a separate issue for a per-craft output limit (2026-12-19).
 
 ## UNVERIFIED
 

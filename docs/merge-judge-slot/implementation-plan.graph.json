@@ -18,7 +18,9 @@
           "internal/runner/runner.go",
           "internal/runner/providers.go",
           "internal/runner/gateway.go",
-          "internal/runner/judgemodel_test.go"
+          "internal/runner/judgemodel_test.go",
+          "internal/runner/routing_levels_test.go",
+          "internal/runner/poolchoice_internal_test.go"
         ]
       }
     },
@@ -35,7 +37,8 @@
           "internal/config/engines_validate.go",
           "internal/config/craft.go",
           "internal/config/engines_validate_test.go",
-          "schemas/project-layer.schema.json"
+          "schemas/project-layer.schema.json",
+          "internal/settings/registry.go"
         ]
       }
     },
