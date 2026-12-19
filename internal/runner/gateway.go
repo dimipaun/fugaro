@@ -215,6 +215,9 @@ const reviewerPinPath = "agent.models.reviewer"
 // (applyRecipeOutputLimit), and a problem about it is renamed here.
 const diagnoseModelPath = "agent.models.diagnose"
 
+// judgeModelPath is the key a problem with the judge's own model is named by.
+const judgeModelPath = "agent.crafts.merge-judge.model"
+
 // modelRefusal is the class of checkBudget failure the run's model policy
 // raises — a model this run may not run, or cannot price — rather than
 // infrastructure failing under it, and it carries whether the coder pin was
@@ -1786,11 +1789,26 @@ func (r *run) diagnoseAgents() []modelAgent {
 	return []modelAgent{ma}
 }
 
+// judgeAgents is the merge judge's own model as the model checks see it
+// (modelAgent), judged as a pin is: the judge reads the diff and the findings,
+// so where they may go and what it may cost is the owner's call. The judge
+// runs the coder's role, so the copy carries it in that slot.
+func (r *run) judgeAgents() []modelAgent {
+	a := r.cfg.Agent
+	if r.judgeModel == "" || slices.Contains(a.PinnedModels(), r.judgeModel) {
+		return nil
+	}
+	ma := modelAgent{agent: a, path: judgeModelPath, slot: coderPinPath}
+	ma.agent.Models.Coder = r.judgeModel
+	return []modelAgent{ma}
+}
+
 // modelAgents are every model the model checks judge beyond the run's own
-// pins: each review level's own model (levelAgents), and the diagnose stage's
-// when this run is a cloud diagnosis (diagnoseAgents).
+// pins: each review level's own model (levelAgents), the diagnose stage's when
+// this run is a cloud diagnosis (diagnoseAgents), and the merge judge's
+// (judgeAgents).
 func (r *run) modelAgents() []modelAgent {
-	return append(r.levelAgents(), r.diagnoseAgents()...)
+	return append(append(r.levelAgents(), r.diagnoseAgents()...), r.judgeAgents()...)
 }
 
 // checkModels runs one of the model checks over the run's own pins and then
