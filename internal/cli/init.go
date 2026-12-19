@@ -1767,6 +1767,13 @@ func runInit(r *initRun) error {
 		return err
 	}
 	r.setProject(lc)
+	if o.doorName() == updateDoor.name && !o.planOnly && !o.printVars {
+		if dir, err := localcfg.ProjectsDir(os.Getenv); err == nil {
+			for _, w := range pruneBackups(dir, "") {
+				r.warn(w)
+			}
+		}
+	}
 	// The project is known and this run has touched none of its workdirs yet:
 	// it takes the project's update lease and its workdirs for itself here,
 	// before the first PrepareWorkdir, and keeps them until it ends (the
@@ -6104,7 +6111,14 @@ func backupFile(path string, old []byte, now time.Time) (string, error) {
 			f.Close()
 			return "", err
 		}
-		return name, f.Close()
+		if err := f.Close(); err != nil {
+			return "", err
+		}
+		// A removal that fails costs a line, never the write the backup guards.
+		for _, w := range pruneBackups(filepath.Dir(path), filepath.Base(path)) {
+			fmt.Fprintln(os.Stderr, "warning: "+w)
+		}
+		return name, nil
 	}
 }
 

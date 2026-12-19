@@ -28,6 +28,9 @@
     "backlog": [
       "internal/cli/backlog*.go"
     ],
+    "backupprune": [
+      "internal/cli/backup_prune*.go"
+    ],
     "basebranch": [
       "internal/cli/basebranch*.go"
     ],
