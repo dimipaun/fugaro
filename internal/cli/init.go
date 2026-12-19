@@ -816,7 +816,8 @@ type initRun struct {
 	// diverted holds the update screen's log-only lines since the last stage
 	// ended, so a prompt or a failed step can show what led to it (G1, G8).
 	diverted  []string
-	keptBlock bool
+	keptDepth int
+	owed      []string
 	divMu     sync.Mutex
 	// in is the run's own input, which the value entry reads through
 	// (valueentry.go's readValue, which asks the command for the same reader)
@@ -1402,18 +1403,20 @@ func (r *initRun) logOnly(p []byte) bool {
 		return false
 	}
 	s := string(p)
-	indented := strings.HasPrefix(s, "  ")
+	depth := len(s) - len(strings.TrimLeft(s, " ")) + 1
 	r.divMu.Lock()
 	defer r.divMu.Unlock()
-	// The lines indented under a kept line are its block and stay with it.
+	// A kept line keeps the lines indented deeper under it: its block.
 	if screenLine(s) {
-		r.keptBlock = r.keptBlock || !indented
+		if r.keptDepth == 0 || depth <= r.keptDepth {
+			r.keptDepth = depth
+		}
 		return false
 	}
-	if indented && r.keptBlock {
+	if r.keptDepth > 0 && depth > r.keptDepth {
 		return false
 	}
-	r.keptBlock = false
+	r.keptDepth = 0
 	return true
 }
 
@@ -1443,7 +1446,8 @@ func (r *initRun) replayDiverted(out io.Writer) {
 // stageEnded clears what the stage diverted, and for a failed stage shows it
 // first: an agent with a read-only home cannot read the log (G8).
 func (r *initRun) stageEnded(s initflow.StageResult) {
-	if s.State == initflow.Failed {
+	switch s.State {
+	case initflow.Failed, initflow.NeedsYou, initflow.Blocked, initflow.BillingPending, initflow.WaitingForBilling:
 		if w, ok := r.w.(runWriter); ok {
 			r.replayDiverted(w.out)
 		}
@@ -5304,8 +5308,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 				}
 				return plan, err
 			}
-			fmt.Fprint(r.w, infra.HardeningBanner(hardening))
-			fmt.Fprint(r.w, infra.LauncherGrantUpgradeBanner(upgrade))
+			fmt.Fprint(r.screen(), infra.HardeningBanner(hardening))
+			fmt.Fprint(r.screen(), infra.LauncherGrantUpgradeBanner(upgrade))
 			r.res.Changes = &counts
 			if r.o.planOnly {
 				fmt.Fprintln(r.w, r.planOnlyLine(filepath.Join(wd.Root, infra.PlanFile)))

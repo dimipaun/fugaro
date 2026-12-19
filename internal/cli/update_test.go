@@ -411,7 +411,10 @@ func TestUpdateConvergesTwiceAndSaysNoChanges(t *testing.T) {
 		if !strings.Contains(whole, markDone+" done") || !strings.Contains(whole, "No changes") {
 			t.Errorf("run %d does not report a converged installation:\n%s", i, whole)
 		}
-		if strings.Contains(out, markLeft+" ") || strings.Contains(out, markWaiting+" ") {
+		// A step this rig's installation cannot take (no Firebase backend) is owed
+		// and shown on the screen's group lines, with the left mark: it is a skip
+		// that did not do its work, not a step the run left for the user.
+		if strings.Contains(out, "Left for you") || strings.Contains(out, markWaiting+" ") {
 			t.Errorf("run %d leaves something for the user:\n%s", i, out)
 		}
 	}

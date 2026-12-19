@@ -19,6 +19,8 @@ import (
 // person must read (D4448) and the log holds every line, so a test that pins an
 // ordinary line reads the log through this; a test that pins what the screen
 // shows or hides calls executeScreen.
+// FUGARO_TEST_SCREEN_ONLY=1 makes every test read the screen alone, to find a
+// line a person must read that only the log holds.
 var updateScreenOnly bool
 
 // screenOnly makes the test read what the update door shows and nothing of the
@@ -31,7 +33,7 @@ func screenOnly(t *testing.T) {
 
 func withUpdateLog(t *testing.T, args []string, before map[string]bool, out string) string {
 	t.Helper()
-	if len(args) == 0 || args[0] != "update" || updateScreenOnly {
+	if len(args) == 0 || args[0] != "update" || updateScreenOnly || os.Getenv("FUGARO_TEST_SCREEN_ONLY") != "" {
 		return out
 	}
 	// These modes print a document or a plan on stdout, which is no transcript.

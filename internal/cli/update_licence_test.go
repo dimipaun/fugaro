@@ -361,6 +361,7 @@ func TestTheReviewCoversTheRenewalBindingTheUpdatePlans(t *testing.T) {
 // admitted, no note is printed, and the run announces as its own a grant to the
 // renewal account that nothing in this installation renews.
 func TestTheReviewRefusesABindingWithNoJobToHoldIt(t *testing.T) {
+	screenOnly(t)
 	r := newConvergeRig(t, v3Node(nil))
 	r.dst.onTag = nil // the early history copy lands and the registry still lists no tag, as in TestNoCoordinatorJobMeansNoLicenceJob
 	// The coordinator's opt-in without its image: this is the state the drop

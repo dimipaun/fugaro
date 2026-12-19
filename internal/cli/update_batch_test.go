@@ -395,6 +395,7 @@ func TestTheComputeStageUnderUpdateRunsInAnAgentSession(t *testing.T) {
 // starts the rebuild now rather than at its weekly schedule, and says so in one
 // line with what it costs.
 func TestAGrantOnlyApplyStartsNoPreloadRebuild(t *testing.T) {
+	screenOnly(t)
 	t.Run("a grant", func(t *testing.T) {
 		r := updateBatchRig(t)
 		computeProvisioned(t, r)

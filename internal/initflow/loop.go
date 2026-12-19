@@ -1817,7 +1817,12 @@ func (l *loop) endStep(r StageResult, shown string) {
 		}
 	default:
 		// Skipped and blocked: the stage did not run, and what it waits for
-		// is not this session's to give.
+		// is not this session's to give. A skip that left its work owed is a
+		// line a person reads on the update screen, which hides plain skips.
+		if r.Undone && l.o.SummaryOnly {
+			s.Warned(shown)
+			return
+		}
 		s.Skipped(shown)
 	}
 }

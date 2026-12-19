@@ -3602,7 +3602,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					// every other line this stage says does: a refusal whose
 					// status and code were read back is the one fact an
 					// operator reads afterwards.
-					fmt.Fprintf(loggedOut(e.r.w, e.r.repLog), "the runs' identity grant stays where it is: %s\n", why)
+					fmt.Fprintf(e.r.screen(), "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
 			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
@@ -3613,7 +3613,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			if !moved {
 				return nil
 			}
-			fmt.Fprintf(e.r.w, "the runs' identity grant moved to the credentials service: the people's minter rows and the resident orchestrator's are gone\n")
+			fmt.Fprintf(e.r.screen(), "the runs' identity grant moved to the credentials service: the people's minter rows and the resident orchestrator's are gone\n")
 			return nil
 		},
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),

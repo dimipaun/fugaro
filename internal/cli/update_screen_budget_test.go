@@ -260,6 +260,14 @@ func TestFailedStageShowsItsLines(t *testing.T) {
 	if got := out.String(); got != "step two detail\n" {
 		t.Errorf("the failed stage's lines = %q, want only its own", got)
 	}
+	for _, st := range []initflow.State{initflow.NeedsYou, initflow.Blocked} {
+		out.Reset()
+		fmt.Fprint(r.w, "what led to it\n")
+		r.stageEnded(initflow.StageResult{State: st})
+		if got := out.String(); got != "what led to it\n" {
+			t.Errorf("a %s stage's lines = %q, want them shown", st, got)
+		}
+	}
 	out.Reset()
 	fmt.Fprint(r.w, "the diff to approve\n")
 	fmt.Fprint(r.w, "Apply this? ")

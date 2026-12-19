@@ -49,15 +49,20 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 		state         initflow.State
 		warned        bool
 		todo          []string
+		undone        string
 	}
 	var items []item
 	if res != nil {
 		for _, s := range res.Stages {
-			items = append(items, item{s.Name, s.Summary, s.State, s.Warned, s.Todo})
+			it := item{s.Name, s.Summary, s.State, s.Warned, s.Todo, ""}
+			if s.State == initflow.Skipped && s.Undone {
+				it.undone = s.Detail
+			}
+			items = append(items, it)
 		}
 	}
 	for _, t := range e.tailResults {
-		items = append(items, item{t.Name, t.Summary, t.State, t.Warned, t.Todo})
+		items = append(items, item{t.Name, t.Summary, t.State, t.Warned, t.Todo, ""})
 	}
 	rank := map[report.Kind]int{report.KindDone: 0, report.KindLeft: 1, report.KindFailed: 2}
 	kinds := map[string]report.Kind{}
@@ -66,12 +71,15 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	var todo []string
 	for _, it := range items {
 		todo = append(todo, it.todo...)
+		if it.undone != "" {
+			todo = append(todo, initflow.DisplayName(it.name)+": "+report.Short(it.undone))
+		}
 		g := initflow.Group(it.name)
 		kind := report.KindDone
 		switch {
 		case it.state == initflow.Failed:
 			kind = report.KindFailed
-		case it.state == initflow.NeedsYou || it.warned:
+		case it.state == initflow.NeedsYou || it.warned || it.undone != "":
 			kind = report.KindLeft
 		case it.state != initflow.Changed:
 			other++
@@ -100,6 +108,7 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 			todo = append(todo, l.Text)
 		}
 	}
+	todo = append(todo, r.owed...)
 	for _, t := range todo {
 		if t != "" && !slices.Contains(b.Todo, t) {
 			b.Todo = append(b.Todo, t)
@@ -163,7 +172,9 @@ func (e *initEngine) flushWarnRepeats() {
 var screenKeeps = []string{
 	"warning:", "confirm", "needs you", "left for you", "stopped at", "fix:", "refus",
 	"not finished", "failed", "error", "could not", "couldn't", "cannot", "can't",
-	"not deployed", "not published", "not written", "in flight:", "retire", "deleted", "destroy", "replacing", "this update moves", "can no longer", "what will stop", "needs an admin", "run stopped",
+	"not deployed", "not published", "not written", "in flight:", "retire", "delet", "destroy", "replacing", "this update moves", "can no longer", "what will stop", "needs an admin", "run stopped",
+	"billable", "git diff", "grant", "it admits", "agent.auth",
+	"rerun", "revoke", "read access", "heads-up", "re-attempt", "alive in gcp", "needs fugaro update", "owed", "bound the", "admission",
 }
 
 // screenLine is whether the update screen keeps the line (see screenKeeps).

@@ -2453,7 +2453,7 @@ func TestUpdatePolicyMigrationSkipsUnadoptedSeparateFirebaseProject(t *testing.T
 	if err != nil {
 		t.Fatalf("another installation's database stopped the whole update: %v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Policy); !strings.HasPrefix(l, markSkipped+" "+initflow.Policy) {
+	if l := stepLineOf(reportLines(out), initflow.Policy); !strings.HasPrefix(l, markWarned+" "+initflow.DisplayName(initflow.Policy)) {
 		t.Errorf("the policy stage is %q, want skipped:\n%s", l, out)
 	}
 	detail := out + errOut + newestLog(t, "update")
@@ -2494,7 +2494,7 @@ func TestUpdatePolicyMigrationNamesTheWayOutBeforeItReadsTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a config naming another project stopped the whole update: %v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Policy); !strings.HasPrefix(l, markSkipped+" "+initflow.Policy) {
+	if l := stepLineOf(reportLines(out), initflow.Policy); !strings.HasPrefix(l, markWarned+" "+initflow.DisplayName(initflow.Policy)) {
 		t.Errorf("the policy stage is %q, want skipped:\n%s", l, out)
 	}
 	detail := out + errOut + newestLog(t, "update")
@@ -2644,8 +2644,8 @@ func TestUpdatePolicyStageSkipsTheDatabaseTheRulesStageSkipped(t *testing.T) {
 			if l := stepLineOf(account, initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.Rules) {
 				t.Errorf("the rules stage is %q, want skipped:\n%s", l, out)
 			}
-			if l := stepLineOf(account, initflow.Policy); !strings.HasPrefix(l, markSkipped+" "+initflow.Policy) {
-				t.Errorf("the policy stage is %q, want skipped: the rules stage skipped this database, and the migration behind it wrote there anyway\n%s", l, out)
+			if l := stepLineOf(account, initflow.Policy); !strings.HasPrefix(l, markWarned+" "+initflow.DisplayName(initflow.Policy)) {
+				t.Errorf("the policy stage is %q, want the owed-skip mark: the rules stage skipped this database, and the migration behind it wrote there anyway\n%s", l, out)
 			}
 			detail := out + errOut + newestLog(t, "update")
 			for _, want := range s.wants {
@@ -3196,6 +3196,7 @@ func TestFreshSetupPlansNoRowForAMissingAccount(t *testing.T) {
 // on the signer in the Firebase root's state, and one that lacks it is not
 // converged: only an apply of that root creates it (the skip must not hide it).
 func TestUpdateAppliesTheFirebaseRootWhenTheSignerGrantIsMissing(t *testing.T) {
+	screenOnly(t)
 	const grant = `module.firebase.google_service_account_iam_member.issuer_minter[0]`
 	for _, tc := range []struct {
 		name    string
