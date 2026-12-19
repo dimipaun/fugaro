@@ -278,6 +278,14 @@ func (r *initRun) confirmOrdinary(what, undone, notCovered string) error {
 // as it answers any step: the owner's ruling under T7 dropped the rule that this
 // grant alone refused the flag, since nothing is typed to tell the two apart.
 func (r *initRun) confirmPlanned(what, undone string, p *tf.Plan, notCovered string) error {
+	// Outputs it could not read leave no way to tell a grant the review
+	// announced from one only the node holds, so nobody at the terminal, not
+	// even --yes, is asked: the grant waits for a terminal.
+	if r.accessHeldUnreadable && r.updateNobodyAt() {
+		if grants := r.grantsUnshown(p); len(grants) > 0 {
+			return userErr("no terminal: %s would grant %s, which the review did not announce; run fugaro update at the terminal", what, strings.Join(grants, ", "))
+		}
+	}
 	if grants := r.grantsNotAnnounced(p); len(grants) > 0 {
 		ok, err := r.askPlanned(what, grants)
 		if err != nil {
@@ -305,7 +313,23 @@ func (r *initRun) confirmPlanned(what, undone string, p *tf.Plan, notCovered str
 // announced gives to the same question, and for a plan that grants no member at
 // all — a nil plan included, so a caller that has none keeps the step it had.
 func (r *initRun) grantsNotAnnounced(p *tf.Plan) []string {
-	if p == nil || !r.accessHeldRead {
+	if !r.accessHeldRead {
+		return nil
+	}
+	return r.userGrants(p, r.accessHeld)
+}
+
+// grantsUnshown is the members a plan grants a role to that a run which could
+// not read the installation's outputs cannot show announced: the ones its own
+// flags do not place at the role the plan grants (heldUnreadable).
+func (r *initRun) grantsUnshown(p *tf.Plan) []string {
+	return r.userGrants(p, r.accessHeld)
+}
+
+// userGrants is the `user:` members of the plan's `*_iam_member` creates that
+// held does not list.
+func (r *initRun) userGrants(p *tf.Plan, held []string) []string {
+	if p == nil {
 		return nil
 	}
 	var out []string
@@ -314,7 +338,7 @@ func (r *initRun) grantsNotAnnounced(p *tf.Plan) []string {
 			continue
 		}
 		m, _ := rc.Change.After["member"].(string)
-		if isUserMember(m) && !slices.Contains(r.accessHeld, m) && !slices.Contains(out, m) {
+		if isUserMember(m) && !slices.Contains(held, m) && !slices.Contains(out, m) {
 			out = append(out, m)
 		}
 	}
