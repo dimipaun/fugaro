@@ -2365,10 +2365,9 @@ func TestUpdateConvergesACachePriceWrittenTheOldWay(t *testing.T) {
 	}
 	// The stage's own step line says what it did, and the mark on it is an
 	// applied step rather than a question: the run asks nothing about this file
-	// (the assertion stops where the screen cuts a long step line — the whole
-	// of it is in the run's log, and what is asserted past that point is the
-	// file itself).
-	if want := markDone + " " + initflow.DisplayName(initflow.ModelPrices) + " renamed model_prices.deepseek/deepseek-v4.1-flash.cache_read ->"; !strings.Contains(out, want) {
+	// (the screen shows the step's summary; the per-key detail is in the run's log, and
+	// the file itself is asserted above).
+	if want := markDone + " " + initflow.DisplayName(initflow.ModelPrices) + " renamed 3 cache prices"; !strings.Contains(out, want) {
 		t.Errorf("the run did not print %q:\n%s", want, out)
 	}
 	// And the warning names both prices: the rename is not silent, and the
