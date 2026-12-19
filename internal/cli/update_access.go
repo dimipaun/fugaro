@@ -255,7 +255,7 @@ func (e *initEngine) heldAccess(ctx context.Context) {
 	}
 	spec, err := infra.Installation(e.lc, infra.InstallOptions{StateBucket: e.r.o.stateBucket})
 	if err != nil {
-		e.r.warn(accessAddsUnknown)
+		e.heldUnreadable()
 		return
 	}
 	// The migration above reads these same outputs on its own path (migrateAccess),
@@ -268,9 +268,30 @@ func (e *initEngine) heldAccess(ctx context.Context) {
 		// installation whose state bucket the run reads again for itself a
 		// moment later. What it costs is said and not hidden — the review's
 		// lists are then the node's whole roster, additions included.
-		e.r.warn(accessAddsUnknown)
+		e.heldUnreadable()
 		return
 	}
+	e.holdLists(outs)
+	e.r.accessHeldRead = true
+	if added := e.announceHeld(); len(added) > 0 {
+		e.r.warn(fmt.Sprintf(accessAdded, safetext.FieldListLine(added)))
+	}
+}
+
+// heldUnreadable is a run that could not read the outputs: it says so and holds
+// only the members its own flags name, each at the role the flags place it at,
+// so a plan granting any other member is one it cannot show announced
+// (confirmPlanned). accessHeldRead stays false: the review's lists are the
+// node's whole roster (announced).
+func (e *initEngine) heldUnreadable() {
+	e.r.accessHeldUnreadable = true
+	e.r.warn(accessAddsUnknown)
+	e.holdLists(infra.InstallationOutputs{})
+	e.announceHeld()
+}
+
+// holdLists keeps the two per-role lists heldAccess reads from outs.
+func (e *initEngine) holdLists(outs infra.InstallationOutputs) {
 	// The members the outputs hold for each of the two roles, plus the ones this
 	// run named on its own flags: the people this terminal was told about, and
 	// the role each was told about them at. The roles RANK — an admin operates
@@ -291,10 +312,6 @@ func (e *initEngine) heldAccess(ctx context.Context) {
 	// installation root derives again for its own apply, off a node it reads
 	// itself, and takes the announcement again with those lists (announceHeld).
 	e.r.accessHeldOperators, e.r.accessHeldAdmins = operators, admins
-	e.r.accessHeldRead = true
-	if added := e.announceHeld(); len(added) > 0 {
-		e.r.warn(fmt.Sprintf(accessAdded, safetext.FieldListLine(added)))
-	}
 }
 
 // announceHeld is the announcement the review screen and its cover are made of
@@ -977,7 +994,7 @@ func (e *initEngine) deriveAccessAgain(ctx context.Context) (operators, admins [
 		}
 	}
 	e.deriveAccess(node)
-	if e.r.accessHeldRead {
+	if e.r.accessHeldRead || e.r.accessHeldUnreadable {
 		// The announcement is taken again with the lists (announceHeld): a member
 		// this read finds raised in the node is the same grant nobody here made,
 		// and the plan below is the one that would carry the raised role's IAM.

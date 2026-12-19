@@ -205,6 +205,9 @@ type StageResult struct {
 	// reader of the document. Written only when it is true, so a run with no
 	// such stage reports what it always did.
 	Undone bool `json:"undone,omitempty"`
+	// Idle is the check's own Idle (Status); it is for the CLI's account only
+	// and is not part of the document.
+	Idle bool `json:"-"`
 	// Warned is the stage's Outcome.Warned: drawn with the warning mark.
 	Warned bool `json:"warned,omitempty"`
 	// Repos are the lines the stage reported about the repositories it read,
@@ -1198,6 +1201,7 @@ type turn struct {
 	state  State
 	detail string
 	undone bool
+	idle   bool
 	// out is an apply's own outcome.
 	out *Outcome
 	// left is the step the user still owes, with detail as the line above it.
@@ -1255,7 +1259,7 @@ func (l *loop) turnOf(ctx context.Context, s Stage, stops []stop) (t turn) {
 	detail := l.redact(oneLine(st.Detail))
 	switch st.State {
 	case Done, Skipped:
-		return turn{kind: turnState, state: st.State, detail: detail, undone: st.Undone}
+		return turn{kind: turnState, state: st.State, detail: detail, undone: st.Undone, idle: st.Idle}
 	case Blocked:
 		return turn{kind: turnState, state: Blocked, detail: detail}
 	case NeedsYou, BillingPending:
@@ -1338,7 +1342,7 @@ func (l *loop) settle(s Stage, stops []stop, t turn) {
 	case turnRecorded:
 		l.record(*t.rec)
 	case turnState:
-		l.record(StageResult{Name: name, State: t.state, Detail: t.detail, Undone: t.undone})
+		l.record(StageResult{Name: name, State: t.state, Detail: t.detail, Undone: t.undone, Idle: t.idle})
 	case turnApplied:
 		l.applied(name, *t.out)
 	case turnNeedsYou:

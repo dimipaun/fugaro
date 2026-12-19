@@ -1349,3 +1349,80 @@ func TestUpdateMigratesTheNodeWithAHeldDefaultProfile(t *testing.T) {
 		t.Errorf("the run says it kept a shared job although the spec composes none:\n%s", all)
 	}
 }
+
+// TestAGrantItCannotShowAnnouncedNeedsATerminal: a run that cannot read the
+// installation's outputs cannot tell which grants the review announced, so with
+// nobody at a terminal it refuses a member only the node holds, and at a
+// terminal it warns and applies.
+func TestAGrantItCannotShowAnnouncedNeedsATerminal(t *testing.T) {
+	const held, extra = "user:ops@example.com", "user:new@example.com"
+	rig := func(t *testing.T) *initRig {
+		r, db := accessRig(t, nil, nil, []string{held}, nil)
+		r.script["output"] = map[string]any{"exit": 1, "stderr": "Error: no outputs\n"}
+		db.Set(accesslib.PathNode, accessNodeDoc(projectGrant(held, accesslib.RoleOperator), projectGrant(extra, accesslib.RoleOperator)))
+		updating(t, r)
+		r.setPlanAt(t, "installation", grantChange("runs_launcher", extra, "roles/storage.objectUser", "create"))
+		return r
+	}
+	t.Run("nobody at a terminal", func(t *testing.T) {
+		r := rig(t)
+		out, errOut, err := executeStdin(t, "", "update")
+		all := accessOut(out, errOut, err)
+		if err == nil || !strings.Contains(ErrorText(err), "no terminal: ") || !strings.Contains(ErrorText(err), "would grant "+extra+", which the review did not announce; run fugaro update at the terminal") {
+			t.Fatalf("a grant the run could not show announced was applied with nobody at a terminal: %v\n%s", err, all)
+		}
+		if calls := subcommands(r.calls(t)); slices.Contains(calls, "apply") {
+			t.Errorf("the refused run applied the installation: %q\n%s", calls, all)
+		}
+	})
+	t.Run("at a terminal", func(t *testing.T) {
+		r := rig(t)
+		fakeTerminal(t)
+		out, errOut, err := executeStdin(t, askYes, "update", "--ask")
+		all := accessOut(out, errOut, err)
+		// The fixture's outputs stay unreadable after the apply too, so the run
+		// may still fail there; what matters is that the grant was applied.
+		if err != nil && strings.Contains(ErrorText(err), "no terminal: ") {
+			t.Fatalf("a grant at a person's own terminal was refused for want of one: %v\n%s", err, all)
+		}
+		if len(r.ran(t, "apply")) == 0 || !strings.Contains(all, accessAddsUnknown) {
+			t.Errorf("the run did not apply with the warning:\n%s", all)
+		}
+	})
+}
+
+// TestAnUnreadableRunHoldsTheFlagsPerRole: with the outputs unreadable and nobody
+// at a terminal, a member the run's own flags name is announced at the role the
+// flags place them at and no other.
+func TestAnUnreadableRunHoldsTheFlagsPerRole(t *testing.T) {
+	const ops, fresh = "user:ops@example.com", "user:new@example.com"
+	run := func(t *testing.T, node []accesslib.Grant, change planChange, args ...string) (*initRig, string, error) {
+		r, db := accessRig(t, nil, nil, []string{ops}, nil)
+		r.script["output"] = map[string]any{"exit": 1, "stderr": "Error: no outputs\n"}
+		db.Set(accesslib.PathNode, accessNodeDoc(node...))
+		updating(t, r)
+		r.setPlanAt(t, "installation", change)
+		out, errOut, err := executeStdin(t, "", append([]string{"update"}, args...)...)
+		return r, accessOut(out, errOut, err), err
+	}
+	t.Run("the node raised a member the flags name as an operator", func(t *testing.T) {
+		r, all, err := run(t, []accesslib.Grant{projectGrant(ops, accesslib.RoleAdmin)},
+			grantChange("runs_object_admin", ops, "roles/storage.objectAdmin", "create"), "--operator", ops)
+		if err == nil || !strings.Contains(ErrorText(err), "no terminal: ") || !strings.Contains(ErrorText(err), "would grant "+ops+", which the review did not announce") {
+			t.Fatalf("the admin's role was applied to a member the flags name only as an operator: %v\n%s", err, all)
+		}
+		if slices.Contains(subcommands(r.calls(t)), "apply") {
+			t.Errorf("the refused run applied the installation:\n%s", all)
+		}
+	})
+	t.Run("a new member the flags name at the role the plan grants", func(t *testing.T) {
+		r, all, err := run(t, []accesslib.Grant{projectGrant(ops, accesslib.RoleOperator), projectGrant(fresh, accesslib.RoleOperator)},
+			grantChange("runs_launcher", fresh, "roles/storage.objectUser", "create"), "--operator", fresh)
+		if err != nil && strings.Contains(ErrorText(err), "no terminal: ") {
+			t.Fatalf("a member this run's own flags name was refused: %v\n%s", err, all)
+		}
+		if !slices.Contains(subcommands(r.calls(t)), "apply") {
+			t.Errorf("the run did not apply:\n%s", all)
+		}
+	})
+}

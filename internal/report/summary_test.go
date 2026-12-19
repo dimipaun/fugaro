@@ -88,3 +88,22 @@ func TestSummaryBlockFailedKeepsRerun(t *testing.T) {
 		t.Errorf("no rerun line when unset")
 	}
 }
+
+func TestSummaryBlockOtherNoun(t *testing.T) {
+	b := sampleBlock()
+	b.OtherNoun = "checks"
+	var buf bytes.Buffer
+	b.Render(&buf, Style{})
+	out := buf.String()
+	if !strings.Contains(out, "7 other checks, nothing to change") || strings.Contains(out, "steps") {
+		t.Errorf("the other line takes the noun:\n%s", out)
+	}
+}
+
+func TestSummaryBlockOtherNounDefaultsToSteps(t *testing.T) {
+	var buf bytes.Buffer
+	sampleBlock().Render(&buf, Style{})
+	if !strings.Contains(buf.String(), "7 other steps, nothing to change") {
+		t.Errorf("an empty noun keeps steps:\n%s", buf.String())
+	}
+}
