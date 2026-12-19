@@ -1,0 +1,133 @@
+{
+  "schema_version": 3,
+  "stream": "cli",
+  "plan": "docs/write-output/implementation-plan.md",
+  "decoupling": [],
+  "contract_changes": [],
+  "nodes": [
+    {
+      "id": "WL",
+      "title": "the write prints one line",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/settings_write.go",
+          "internal/cli/models_use.go",
+          "internal/cli/settings_write_lines_test.go",
+          "internal/cli/models_add_dryrun_test.go"
+        ]
+      }
+    },
+    {
+      "id": "HR",
+      "title": "the after-write run has a reporter",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/write_publish.go",
+          "internal/cli/write_publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "LP",
+      "title": "publishLayer's details go to the log",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/config_publish.go",
+          "internal/cli/config_rollback.go",
+          "internal/cli/config_publish_test.go",
+          "internal/cli/report_writers_test.go",
+          "internal/cli/managed_owner_terminal_test.go"
+        ]
+      }
+    },
+    {
+      "id": "LS",
+      "title": "the layer stage's own lines",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_layer_stage.go",
+          "internal/cli/init.go",
+          "internal/cli/init_layer_stage_test.go",
+          "internal/cli/config_ownership_e2e_test.go",
+          "internal/cli/update_summaries_layer_test.go"
+        ]
+      }
+    },
+    {
+      "id": "PIN",
+      "title": "the line counts",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/write_output_test.go"
+        ]
+      }
+    },
+    {
+      "id": "DOCU",
+      "title": "the documents",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/releases/vX.Y.Z.md",
+          "plugin/skills/working/SKILL.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "LS",
+      "needs": "LP",
+      "reason": "the count and the log writer"
+    },
+    {
+      "task": "PIN",
+      "needs": "WL",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "PIN",
+      "needs": "HR",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "PIN",
+      "needs": "LS",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "DOCU",
+      "needs": "PIN",
+      "reason": "the docs describe the result"
+    }
+  ]
+}
