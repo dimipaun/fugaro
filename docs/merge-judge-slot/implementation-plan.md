@@ -22,7 +22,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 
 ### J1: the judge's model, end to end in the runner
 
-- Change: `applyCrafts` records the merge-judge craft's effective model in a run field (`craft.ModelFor(crafts, "merge_judge")`, which already carries the engine's) when `recipe.UsesMergeJudge`. `applyGrade` with a grade clears it. `stageModel(stageMergeJudge)` answers it when set, else the coder slot. Following the vision model (F10): a judge pin slot in `pinSlots`, so `routing.claude` moves it; a `gatewayRoutes` entry, so its provider gets a route; a `judgeAgents` entry in `modelAgents` (as `diagnoseAgents`), so the allow-list, the pin checks and the provider data and gateway policies judge it (`checkModels`; `config.PinWarnings` and `catalogStale` read only the agent, a gap the level and diagnose models share, left to a follow-up). Export `CraftJudgeModel(crafts map[string]craft.Effective, rcp *recipe.Recipe, grade string) string` for J3: "" when the recipe has no judge or a grade is named (D4565). The new pin slot raises `pinSlots`' count by one: update the count in `routing_levels_test.go`. Fix the comment of `TestJudgeCraftFollowsTheCoder` (`poolchoice_internal_test.go`), which says the judge runs the coder's model. Never touches `internal/config/craft.go` (J2's).
+- Change: `applyCrafts` records the merge-judge craft's effective model in a run field (`craft.ModelFor(crafts, "merge_judge")`, which already carries the engine's) when `recipe.UsesMergeJudge`. `applyGrade` with a grade clears it. `stageModel(stageMergeJudge)` answers it when set, else the coder slot. Following the vision model's pin slot and the diagnose model's route and checks (F10): a judge pin slot in `pinSlots`, so `routing.claude` moves it; a `gatewayRoutes` entry, so its provider gets a route; a `judgeAgents` entry in `modelAgents` (as `diagnoseAgents`), so the allow-list, the pin checks and the provider data and gateway policies judge it (`checkModels`; `config.PinWarnings` and `catalogStale` read only the agent, a gap the level and diagnose models share, left to a follow-up). Export `CraftJudgeModel(crafts map[string]craft.Effective, rcp *recipe.Recipe, grade string) string` for J3: "" when the recipe has no judge or a grade is named (D4565). The new pin slot raises `pinSlots`' count by one: update the count and its failure message in `routing_levels_test.go`. Fix `applyGrade`'s comment in `routing.go`, which says the coder slot is what the judge stage pins. Fix the comment of `TestJudgeCraftFollowsTheCoder` (`poolchoice_internal_test.go`), which says the judge runs the coder's model. Never touches `internal/config/craft.go` (J2's).
 - Files: `internal/runner/routing.go`, `internal/runner/craftmodel.go`, `internal/runner/runner.go` (the run field), `internal/runner/providers.go`, `internal/runner/gateway.go`, `internal/runner/judgemodel_test.go` (new), `internal/runner/routing_levels_test.go`, `internal/runner/poolchoice_internal_test.go`.
 - Acceptance: the judge stage's model is grade > engine > merge-judge craft > coder slot; a judge model off the allow-list or not approved for the repository's data refuses the run at bootstrap; a judge model on its own provider gets a route; a routed Claude ID is rewritten.
 - Verification: `go test -race ./internal/runner/ -run 'TestJudge|TestGradeBeatsJudgeCraft|TestRoutingGradeAppliesToCoderAndJudge|TestPoolJudgedForTheJudgeStage' -count=1`, with `TestJudgeModelOffTheAllowListRefuses`, `TestJudgeModelGetsARoute` and `TestJudgeModelIsRouted` among the new tests.
@@ -39,7 +39,7 @@ Rewrite the engine `crafts` description in `schemas/project-layer.schema.json` w
 
 ### J3: the launch judges the judge model (cli)
 
-- Change: `launchCraftWrites` marks `config.CraftMergeJudge` written when `runner.CraftJudgeModel(cr.eff, in.Recipe, spec.ModelGrade)` answers a model (the grade is in scope in `recipes_skew.go`, D4565), so `launchCraftsRead` puts it through the D1665 checks.
+- Change: `launchCraftWrites` marks `config.CraftMergeJudge` written when `runner.CraftJudgeModel(cr.eff, in.Recipe, spec.ModelGrade)` answers a model (`launchCraftWrites` gains a grade parameter, passed `string(spec.ModelGrade)` at its call; D4565), so `launchCraftsRead` puts it through the D1665 checks.
 - Files: `internal/cli/recipes_skew.go`, `internal/cli/launch_judge_model_test.go` (new, labelled).
 - Acceptance: a merge-judge launch whose judge model has no route or price row is refused naming the craft; one that names a grade is not judged on the craft's model; a launch of any other recipe is unchanged.
 - Verification: `go test ./internal/cli/ -run 'TestLaunchJudgesTheJudgeModel|TestLaunchTakesTheCraftsTheRunsBootstrapResolves' -count=1`.
@@ -70,10 +70,12 @@ None: no file has two writers.
 
 ## Considered and declined
 
-- Follow-ups, filed as one issue: `config.PinWarnings` and `catalogStale` skip every non-agent model (levels, diagnose, judge); the launch judges the coder craft's model even when a grade replaces it; the live budget row (`budget_session.go`) names the coder model on a judge run.
+- Follow-ups, filed as one issue: `config.PinWarnings` and `catalogStale` skip every non-agent model (levels, diagnose, judge); the launch judges the coder craft's model even when a grade replaces it; the live budget row (`budget_session.go`) names the coder model on a judge run; the Claude gates (`claude_gate.go`, `run_attach.go`) read only the pins and levels.
 
 - F9 (`escalation.merge_judge` has no reader; stale `mergeJudgeSince` comments): a follow-up issue, not this plan.
 
 ## Graph read
+
+Reviewed in three rounds by fresh reviewers: round 1 found the judge model missing from the routes, the model checks and the routing pins (F10); round 2 found a test count, the pin-warnings claim and the launch's grade (D4565); round 3 found wording only.
 
 `fugaro plan graph` reads the graph with no refusal: 2 levels, critical path J1 → J3, bottleneck J1. No edge is broken. The read prints no estimate line for this plan; nothing is reserved either way.
