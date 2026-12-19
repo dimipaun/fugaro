@@ -1625,7 +1625,9 @@ PY
   say "reading the probe's own log lines (execution ${exec_short})"
   local ans="" opened="" end="" tries=0
   while [ "$tries" -lt "$LOG_TRIES" ]; do
-    gcloud logging read "resource.type=\"cloud_run_job\" resource.labels.job_name=\"$JOB\"" \
+    # The probe's own execution only: an ascending read of the whole job keeps
+    # the hour's OLDEST lines, and any run on the job pushes the probe past them.
+    gcloud logging read "resource.type=\"cloud_run_job\" resource.labels.job_name=\"$JOB\" labels.\"run.googleapis.com/execution_name\"=\"$exec_short\"" \
       --project "$GCLOUD_PROJECT" --freshness=1h --limit=200 --order=asc \
       --format=json >"$SCRATCH/log.json" 2>"$SCRATCH/log.err" || true
     if reader probe "$SCRATCH/log.json" "$exec_short" >"$SCRATCH/probe.txt" 2>/dev/null; then
