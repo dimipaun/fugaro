@@ -860,28 +860,35 @@ func pending(pl []planned) (n int, bytes int64) {
 }
 
 func (s *imagesStage) show(pl []planned) {
-	w := s.e.r.w
+	r := s.e.r
 	for _, p := range pl {
-		if p.item.kind != "" {
-			fmt.Fprintf(w, "  %s: pin %s (this release's base image, its signature verified and read back through the remote repository: nothing is copied)\n", p.item.label, p.pin)
-			continue
-		}
-		d := p.item.dst
-		to := d.Host + "/" + d.Repo + ":" + d.Tag
-		switch {
-		case p.plan.Present:
-			fmt.Fprintf(w, "  %s: %s is already the release image %s, nothing to copy\n", p.item.label, to, p.plan.Digest)
-		case p.plan.OwnEarlier:
-			fmt.Fprintf(w, "  %s: copy %s to %s: moves it from an earlier release's image %s to this release's %s (%.1f MB to send of %.1f MB, %d blobs)\n", p.item.label, p.item.src, to, p.plan.DestDigest, p.plan.Digest,
-				float64(p.plan.TransferBytes)/1e6, float64(p.plan.TotalBytes)/1e6, len(p.plan.Blobs))
-		case p.plan.DestDigest != "":
-			fmt.Fprintf(w, "  %s: copy %s to %s: REPLACES %s with %s (%.1f MB to send of %.1f MB, %d blobs)\n", p.item.label, p.item.src, to, p.plan.DestDigest, p.plan.Digest,
-				float64(p.plan.TransferBytes)/1e6, float64(p.plan.TotalBytes)/1e6, len(p.plan.Blobs))
-		default:
-			fmt.Fprintf(w, "  %s: copy %s to %s: adds %s (%.1f MB to send of %.1f MB, %d blobs)\n", p.item.label, p.item.src, to, p.plan.Digest,
-				float64(p.plan.TransferBytes)/1e6, float64(p.plan.TotalBytes)/1e6, len(p.plan.Blobs))
-		}
+		r.sayShort(showLine(p, true), showLine(p, false))
 	}
+}
+
+// showLine is the plan line of one image: the screen's has short references,
+// the log's the full ones.
+func showLine(p planned, short bool) string {
+	ref, dg := func(s string) string { return s }, func(s string) string { return s }
+	if short {
+		ref, dg = shortImageRef, hex7
+	}
+	if p.item.kind != "" {
+		return fmt.Sprintf("  %s: pin %s (this release's base image, its signature verified and read back through the remote repository: nothing is copied)\n", p.item.label, ref(p.pin))
+	}
+	d := p.item.dst
+	to := ref(d.Host + "/" + d.Repo + ":" + d.Tag)
+	src := ref(p.item.src.String())
+	size := fmt.Sprintf("%.1f MB to send of %.1f MB, %d blobs", float64(p.plan.TransferBytes)/1e6, float64(p.plan.TotalBytes)/1e6, len(p.plan.Blobs))
+	switch {
+	case p.plan.Present:
+		return fmt.Sprintf("  %s: %s is already the release image %s, nothing to copy\n", p.item.label, to, dg(p.plan.Digest))
+	case p.plan.OwnEarlier:
+		return fmt.Sprintf("  %s: copy %s to %s: moves it from an earlier release's image %s to this release's %s (%s)\n", p.item.label, src, to, dg(p.plan.DestDigest), dg(p.plan.Digest), size)
+	case p.plan.DestDigest != "":
+		return fmt.Sprintf("  %s: copy %s to %s: REPLACES %s with %s (%s)\n", p.item.label, src, to, dg(p.plan.DestDigest), dg(p.plan.Digest), size)
+	}
+	return fmt.Sprintf("  %s: copy %s to %s: adds %s (%s)\n", p.item.label, src, to, dg(p.plan.Digest), size)
 }
 
 func (s *imagesStage) prepare(ctx context.Context) (*mirror.Mirror, []imageItem, error) {
@@ -1026,7 +1033,18 @@ func (s *imagesStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 	if !changed && len(base) == 0 {
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
-	return initflow.Outcome{Changed: true, Detail: applyDetail(changed, len(base))}, nil
+	return initflow.Outcome{Changed: true, Detail: applyDetail(changed, len(base)), Summary: applySummary(changed, len(base))}, nil
+}
+
+// applySummary is the screen's words for what the stage did, at most 60 characters.
+func applySummary(copied bool, base int) string {
+	switch {
+	case copied && base > 0:
+		return "copied images, pinned the base image"
+	case copied:
+		return "copied images"
+	}
+	return "pinned the base image"
 }
 
 // confirmText is the stage's own confirmation: what it copies (and how big,
@@ -1147,7 +1165,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 			continue
 		}
 		next.BaseImages[k] = p.pin
-		fmt.Fprintf(r.w, "  base_images.%s = %s (digest %s)\n", k, p.pin, p.digest)
+		r.sayShort(fmt.Sprintf("  base_images.%s = %s\n", k, shortImageRef(p.pin)), fmt.Sprintf("  base_images.%s = %s (digest %s)\n", k, p.pin, p.digest))
 	}
 	// The trusted owner the pin is checked against is recorded with the pin
 	// (design §3.6): --image-source sets it on the run that pins, and every
