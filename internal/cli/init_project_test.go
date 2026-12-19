@@ -1482,11 +1482,11 @@ func TestAPausedFirstRunWritesItsConfig(t *testing.T) {
 	if !errors.As(err, &bp) || !strings.Contains(bp.Detail, "billing pending") {
 		t.Fatalf("pause: %v", err)
 	}
-	data, rerr := os.ReadFile(e.path)
+	data, rerr := localcfg.ReadConfigFile(e.path)
 	if rerr != nil || !strings.Contains(string(data), "setup_pending: billing") || !strings.Contains(string(data), "gcp_project: "+newProj) {
 		t.Fatalf("the paused run's config (%v):\n%s", rerr, data)
 	}
-	lc, perr := localcfg.Parse(data)
+	lc, perr := localcfg.ParseJoined(data)
 	if perr != nil {
 		t.Fatal(perr)
 	}
