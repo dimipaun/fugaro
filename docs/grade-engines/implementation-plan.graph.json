@@ -1,0 +1,489 @@
+{
+  "schema_version": 3,
+  "plan": "docs/grade-engines/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "S1",
+      "title": "engine strength (contract)",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/engines.go",
+          "internal/config/engines_validate.go",
+          "internal/config/engines_validate_test.go",
+          "schemas/project-layer.schema.json",
+          "schemas/settings.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "the ladder's engine pick (escalation, expand)",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/escalation/decide.go",
+          "internal/escalation/pick.go",
+          "internal/escalation/pick_test.go",
+          "internal/escalation/rung.go",
+          "internal/escalation/thresholds.go"
+        ]
+      }
+    },
+    {
+      "id": "L1",
+      "title": "the local config's escalation keys retire",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/escalation.go",
+          "internal/localcfg/escalation_retired_test.go",
+          "internal/localcfg/escalation_test.go"
+        ]
+      }
+    },
+    {
+      "id": "R1",
+      "title": "the runner drops grades",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/grade_internal_test.go",
+          "internal/runner/model_grade_retired_test.go",
+          "internal/runner/policy.go",
+          "internal/runner/routing.go",
+          "internal/runner/shadow.go"
+        ]
+      }
+    },
+    {
+      "id": "K2",
+      "title": "the credentials wire stops speaking grades (security path)",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/creds/repoaccess.go",
+          "internal/creds/repoaccess_test.go",
+          "internal/credsvc/access_wire.go",
+          "internal/credsvc/access_wire_test.go",
+          "internal/gateway/accesswire.go"
+        ]
+      }
+    },
+    {
+      "id": "U1",
+      "title": "the CLI's grade commands go",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_craft.go",
+          "internal/cli/recipes_skew.go",
+          "internal/cli/run.go",
+          "internal/cli/testdata/writer_gaps.golden",
+          "internal/cli/writers_craft_access.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "U2",
+      "title": "publishing stops carrying grades",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/settings_set.go",
+          "internal/cli/sharedcfg.go"
+        ]
+      }
+    },
+    {
+      "id": "X1b",
+      "title": "settings rows go",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/testdata/writer_gaps.golden",
+          "internal/settings/meta_agent.go",
+          "internal/settings/meta_layer.go",
+          "internal/settings/registry.go",
+          "internal/settings/registry_test.go"
+        ]
+      }
+    },
+    {
+      "id": "C1",
+      "title": "engines get a strength from the CLI",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines.go",
+          "internal/cli/engines_set.go",
+          "internal/cli/engines_strength_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "M1",
+      "title": "update migrates grades to engines",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/update_grades_migrate.go",
+          "internal/cli/update_grades_migrate_test.go"
+        ]
+      }
+    },
+    {
+      "id": "O1",
+      "title": "the orchestrator launches rung 2 on an engine",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/orchestrator/escalate_launch.go",
+          "internal/orchestrator/escalate_launch_test.go"
+        ]
+      }
+    },
+    {
+      "id": "K1",
+      "title": "the access resolution stops reading grades (security path)",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_routing_migrate.go",
+          "internal/craft/access.go",
+          "internal/craft/access_stub.go",
+          "internal/craft/legacy.go",
+          "internal/credsvc/access_key_test.go",
+          "internal/runner/access_stub.go"
+        ]
+      }
+    },
+    {
+      "id": "X2",
+      "title": "the policy and the node stop holding grades",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/policy/grades.go",
+          "internal/policy/merge.go",
+          "internal/policy/policy.go",
+          "internal/projectpolicy/modelgrades.go",
+          "internal/projectpolicy/policy.go"
+        ]
+      }
+    },
+    {
+      "id": "X1a",
+      "title": "config deletes the grade types",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/config.go",
+          "internal/config/grades.go",
+          "internal/config/layer.go",
+          "internal/config/lifted.go",
+          "internal/config/scope.go",
+          "internal/config/validate.go",
+          "internal/localcfg/localcfg.go",
+          "internal/localcfg/projectkeys.go",
+          "internal/localcfg/shared.go"
+        ]
+      }
+    },
+    {
+      "id": "X1c",
+      "title": "the ladder and the task contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/escalation/decide.go",
+          "internal/escalation/rung.go",
+          "internal/escalation/thresholds.go",
+          "internal/task/task.go",
+          "testdata/task/invalid/model-grade-unknown.json"
+        ]
+      }
+    },
+    {
+      "id": "X1d",
+      "title": "schemas",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "schemas/schemas_test.go",
+          "schemas/settings.schema.json",
+          "schemas/task.schema.json",
+          "testdata/task/valid/model-grade-unknown.json"
+        ]
+      }
+    },
+    {
+      "id": "V1",
+      "title": "owner checks",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/gcp-live-checklist.md",
+          "scripts/live-checks/check-885-retired-keys.sh",
+          "scripts/live-checks/check-910-lift-snapshot.sh",
+          "scripts/live-checks/check-911-lift-compare.sh",
+          "scripts/live-checks/check-912-lift-refusal.sh"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "docs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/engines/README.md",
+          "docs/multi-model.md",
+          "docs/outer-loop-escalation/reconciliation.md",
+          "docs/project-layer.md",
+          "internal/cli/docs_config_management_test.go",
+          "internal/cli/docs_project_layer_test.go",
+          "plugin/skills/working/reference/escalation.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "X1b",
+      "needs": "U1",
+      "reason": "the golden file"
+    },
+    {
+      "task": "X1b",
+      "needs": "U2",
+      "reason": "`settings_set.go` reads these rows"
+    },
+    {
+      "task": "C1",
+      "needs": "S1",
+      "reason": "the field"
+    },
+    {
+      "task": "C1",
+      "needs": "U1",
+      "reason": "the CLI reference"
+    },
+    {
+      "task": "M1",
+      "needs": "S1",
+      "reason": "the field"
+    },
+    {
+      "task": "M1",
+      "needs": "U2",
+      "reason": "`init_policy_migrate.go`"
+    },
+    {
+      "task": "O1",
+      "needs": "E1",
+      "reason": "removal order"
+    },
+    {
+      "task": "K1",
+      "needs": "R1",
+      "reason": "`internal/runner` is R1's at level 0"
+    },
+    {
+      "task": "K1",
+      "needs": "M1",
+      "reason": "`update_routing_migrate.go`'s seam M1 uses"
+    },
+    {
+      "task": "X2",
+      "needs": "R1",
+      "reason": "removal order"
+    },
+    {
+      "task": "X2",
+      "needs": "U2",
+      "reason": "removal order"
+    },
+    {
+      "task": "X2",
+      "needs": "M1",
+      "reason": "M1 reads the raw member before this deletes the typed one"
+    },
+    {
+      "task": "X1a",
+      "needs": "R1",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1a",
+      "needs": "K1",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1a",
+      "needs": "K2",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1a",
+      "needs": "U1",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1a",
+      "needs": "U2",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1a",
+      "needs": "M1",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1a",
+      "needs": "X2",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1a",
+      "needs": "X1b",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1c",
+      "needs": "R1",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1c",
+      "needs": "U1",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1c",
+      "needs": "L1",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1c",
+      "needs": "O1",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1c",
+      "needs": "X1b",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1d",
+      "needs": "X1a",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1d",
+      "needs": "X1c",
+      "reason": "removal order"
+    },
+    {
+      "task": "V1",
+      "needs": "X1a",
+      "reason": "removal order"
+    },
+    {
+      "task": "V1",
+      "needs": "C1",
+      "reason": "removal order"
+    },
+    {
+      "task": "D1",
+      "needs": "C1",
+      "reason": "removal order"
+    },
+    {
+      "task": "D1",
+      "needs": "X1d",
+      "reason": "removal order"
+    }
+  ]
+}

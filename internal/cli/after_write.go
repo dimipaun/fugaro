@@ -41,6 +41,10 @@ import (
 type afterWriteChange struct {
 	Key   string
 	Store settings.Store
+	// Details is what the write printed about itself (its path, diff and
+	// backup): the hook keeps it in the run's log when it opens one, and
+	// prints it as the write would have when it does not.
+	Details string
 }
 
 // afterWriteFunc runs the stages a write owes before the command returns. It

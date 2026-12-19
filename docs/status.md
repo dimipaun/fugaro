@@ -5,7 +5,7 @@ How this page is written
 2. Every explanation of what remains goes in **Left**.
 3. **Left** lists only the tasks still to do and the state of each (in a run, a draft PR #N, waiting on X, owner-run). Never finished work: merged tasks are counted in Merged and named nowhere else. A ruling on a still-open task may stay as a short clause on it.
 4. **UAT** holds every spec whose agent work is complete: no live run, no open pull request, and no task an agent can launch or that waits on one; what is left is the owner's alone (owner-run checks, owner steps, owner decisions), and Left lists only those. Its test is the plan's remaining tasks, never the percentage, and when it is unclear whether an agent task remains the spec stays out of UAT. A spec with an agent task left sits in "Nearly There (NT)" at merged/total of 0.7 or more and in "Work in progress (WIP)" below 0.7; for an "about n/m" row, n/m decides. "Done" holds only specs with nothing left at all, owner work included.
-5. A spec in the works (a task of it with a live run or an open pull request, draft or not, or a merged task) is in UAT, NT or WIP and never in "To do or parked", which holds only specs with nothing merged, no live run and no open pull request, plus the specs the owner parked by name (a parked spec keeps its merged count and is not worked until the owner unparks it).
+5. A spec in the works (a task of it with a live run, a local agent's build or review, or an open pull request, draft or not, or a merged task) is in UAT, NT or WIP and never in "To do or parked", which holds only specs with nothing merged, no live run and no open pull request, plus the specs the owner parked by name (a parked spec keeps its merged count and is not worked until the owner unparks it).
 6. A pull request is in one of five states, and the five words are the same ones everyone uses: **live** (a run is going on it, which is what rule 3's "in a run" means), **paused** (a run suspended itself on it and the orchestrator will resume it at a named time: it needs nothing from a person, is not landed and takes no follow-up while the pause stands), **ready** (no run is going, it is not a draft, and the last run that opened or followed it ended with the outcome `ready`, a review job's own outcome `reviewed` changing nothing), **stalled** (it had a run, no run is going, no pause stands and it is not ready — the outcome `draft`, a `[DRAFT]`-titled ordinary pull request on a host with no drafts included, or a ready one a person turned back into a draft) and **orphan** (no run ever produced or follows it). Landing is an action, not a sixth state: to **land** a pull request is to merge it as-is, with the findings it still carries recorded as follow-up tasks, rather than running another fix round (the `landing` skill). The five states name open pull requests only: `runs ls` never asks the host, so filter its stalled and ready rows against `gh pr list --repo <owner/name> --state open --limit 1000`.
 7. Every table (UAT, NT, WIP, To do or parked and Done) sorts its specs alphabetically by name, ascending, case-insensitive; a row moved between tables takes its place there.
 8. The page opens with its date and commit and a one-line menu linking each section (UAT, NT, WIP, To do or parked, Done): no list of merged pull requests, no summary of the week. What is merged is counted in Merged and named nowhere else.
@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-18 (US Eastern), read from `main` at `65e1deb9a5`.
+As of 2026-12-19 (US Eastern), read from `main` at `acbca4a08b`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -55,6 +55,7 @@ As of 2026-12-18 (US Eastern), read from `main` at `65e1deb9a5`.
 | fixes-after-0-41-0 | 10/10 | owner-run Checks 1210 to 1212; D4180–D4185 answered; docs/fixes-after-0-41-0 |
 | fixes-after-0-42-2 | 22/22 | owner-run Checks 1350 to 1352, after `fugaro update`; D4380–D4393 answered 2026-12-17; docs/fixes-after-0-42-2 |
 | fixes-after-0-42-2-followups | 12/12 | owner-run Check 181 retired and Check 670 rewritten (K1, K2), not run; D4400–D4406 answered 2026-12-17; docs/fixes-after-0-42-2-followups |
+| fixes-after-0-43-0 | 20/20 | owner-run Check 980's rerun on `sandbox`, which exercises C6 and C10; D4420–D4428 answered; docs/fixes-after-0-43-0 |
 | forge-authorship-images | 23/23 | `checkout: shared` stays refused; owner-run A5 (Check 230, text only, not run); owner Checks 232, 234 and 235 text only, not run; B2 closed by the owner 2026-11-21 as superseded by the orchestrator's E8, not counted in the 23; the plan's State lines date from 2026-11-10; the image-setup overlap is C6 and C8's C8c — [reconciliation-image-setup.md](forge-authorship-images/reconciliation-image-setup.md) |
 | git-credentials-through-service | 38/38 | release 1 (G1 to G16b, G20, G20d, G25) shipped in 0.39.0; release 2 complete on `main`; follow-ups (not plan tasks): the G23 fix (#5354) and G23b (#5355), merged; owner-run Checks 1100, 1101 and 1102, not run; D3900 to D3910 answered; every task was a security path |
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 (run 2026-12-03: the estimate and the recorded figure disagree 2.9x; its section holds the reading) |
@@ -124,23 +125,27 @@ As of 2026-12-18 (US Eastern), read from `main` at `65e1deb9a5`.
 | Spec | Merged | Left |
 | --- | --- | --- |
 | credsrv-on-exhausted | 10/12 | plan merged (#5090); T3a, T3b and T3c merged (#5160, #5162, #5163); I1 not launched; D3850 to D3853 answered 2026-12-09; T6 (slice 2, `continue:<token>`) is deferred to 0.39.0 and waits on owner Check 1040 and open items O1, O2; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
-| fixes-after-0-43-0 | 18/20 | C10 in a local-agent build; W1 waits on C10; W1 waits on C10; D4420–D4428 answered; all 20 approved by the owner 2026-12-18; docs/fixes-after-0-43-0 |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
+| update-output | 15/19 | I1 (a fix round after its Opus review, no PR yet: a local agent's build or review) and DOCU open; P1b (added, #5978) not started; P2b later, on the owner's go; all approved 2026-12-18; I1 draws the warning's `(×N)`; in the 0.44.0 gate (owner 2026-12-19); docs/update-output |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| fixes-after-0-43-0-followups | 2/31 | R6 and C1 merged; the other 29 approved by the owner 2026-12-18, not launched; docs/fixes-after-0-43-0-followups |
-| update-output | 5/13 | S2, S1, B2, S5 and P1 merged; S0, S4, B1 (B1a and B1b merged into one task by the owner 2026-12-18), S3, S6a, S7, I1 and DOCU open; all approved 2026-12-18; S4 counts and I1 draws the warning's `(×N)`; docs/update-output |
+| doctor-output | 0/11 | BUG1 built and reviewed; BUG2 and UB in a local agent's build; RN, CK, SP1, DS1, DS2a, DS2e, DS2r and DOCU not started; all approved by the owner; ships only what is landed on the 0.44.0 cut day; docs/doctor-output |
+| fixes-after-0-43-0-followups | 16/31 | F1 queued; R2, R3, R4, R5, U2, U3, U4, S4, S5, S1, F2, E1, E2 and E3 approved by the owner 2026-12-18, not launched; ships only what is landed on the 0.44.0 cut day; docs/fixes-after-0-43-0-followups |
+| one-project-file | 4/13 | S2 partly merged (#5975); O2 to O5, F1 and N1–N3 (after F1) approved by the owner 2026-12-18, not launched; ships only what is landed on the 0.44.0 cut day; docs/one-project-file |
+| write-output | 0/10 | WC and LP built and reviewed, queued to land; HR in review; LS, PS, WA1, WA2, WA3, PIN and DOCU not started; all approved by the owner 2026-12-19; in the 0.44.0 gate (owner 2026-12-19); D4560–D4569; owner-run Check 1440 after the release; docs/write-output |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
+| cloud-skills-plugins | plan only, 0/17 merged (#5967); D4540–D4551 answered; all approved by the owner 2026-12-19, none launched; docs/cloud-skills-plugins |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| one-project-file | plan only, 0/13 merged (P1..F1 and the rename N1–N3, #5936); D4483–D4487 and D4480–D4482 answered; all approved by the owner 2026-12-18, N1–N3 after F1, none launched; docs/one-project-file |
+| grade-engines | plan only, 0/18 merged (#5990, from issue #5987); D4570–D4589 answered; all approved by the owner 2026-12-19, not in the 0.44.0 gate, none launched; docs/grade-engines |
+| local-runs | plan only, 0/20 merged (#5966); D4520–D4539 answered; all approved by the owner 2026-12-19, none launched; docs/local-runs |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done

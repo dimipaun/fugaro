@@ -681,7 +681,7 @@ func (s *routeStage) plan(ctx context.Context) (*routePublication, error) {
 func (s *routeStage) Check(ctx context.Context) (initflow.Status, error) {
 	p, err := s.plan(ctx)
 	if skip, ok := routeSkipOf(err); ok {
-		return initflow.Status{State: initflow.Skipped, Detail: skip.reason, Undone: skip.undone}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: skip.reason, Undone: skip.undone, Idle: !skip.undone}, nil
 	}
 	if err != nil {
 		return initflow.Status{}, err
