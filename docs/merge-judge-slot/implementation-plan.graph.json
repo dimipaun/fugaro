@@ -8,14 +8,16 @@
       "title": "the judge's model through stageModel",
       "run": null,
       "version": null,
-      "tier": "small",
-      "size": 1.5,
+      "tier": "medium",
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/runner/routing.go",
           "internal/runner/craftmodel.go",
           "internal/runner/runner.go",
+          "internal/runner/providers.go",
+          "internal/runner/gateway.go",
           "internal/runner/judgemodel_test.go"
         ]
       }
@@ -32,7 +34,8 @@
         "paths": [
           "internal/config/engines_validate.go",
           "internal/config/craft.go",
-          "internal/config/engines_validate_test.go"
+          "internal/config/engines_validate_test.go",
+          "schemas/project-layer.schema.json"
         ]
       }
     },

@@ -16,23 +16,25 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 | A project that sets no judge model runs the judge on the coder's model, as today | J1 `TestJudgeWithoutCraftRunsTheCoderModel` |
 | A grade still beats the judge craft (D4561) | J1 `TestGradeBeatsJudgeCraft`, existing `TestRoutingGradeAppliesToCoderAndJudge` |
 | The judge's model passes the D1665 launch checks when the recipe uses it | J3 `TestLaunchJudgesTheJudgeModel` |
+| The judge's model passes the bootstrap model checks, gets a route and is routed | J1 `TestJudgeModelOffTheAllowListRefuses`, `TestJudgeModelGetsARoute`, `TestJudgeModelIsRouted` |
 
 ## Tasks
 
-### J1: the judge's model through stageModel (runner)
+### J1: the judge's model, end to end in the runner
 
-- Change: `applyCrafts` records the merge-judge craft's effective model (`craft.ModelFor(crafts, "merge_judge")`, which already carries the engine's). `applyGrade` with a grade clears it. `stageModel(stageMergeJudge)` answers it when set, else the coder slot. Export `CraftJudgeModel(crafts map[string]craft.Effective, rcp *recipe.Recipe) string`, which answers "" when `!recipe.UsesMergeJudge(rcp)`, for J3. Update the `config.CraftMergeJudge` comment in `internal/config/craft.go` only if J2 has not.
-- Files: `internal/runner/routing.go`, `internal/runner/craftmodel.go`, `internal/runner/runner.go` (the run field), `internal/runner/judgemodel_test.go` (new).
-- Acceptance: the judge stage's model is grade > engine > merge-judge craft > coder slot; every reader of `stageModel` sees it.
-- Verification: `go test -race ./internal/runner/ -run 'TestJudge|TestGradeBeatsJudgeCraft|TestRoutingGradeAppliesToCoderAndJudge|TestPool' -count=1`.
-- Tier: small.
+- Change: `applyCrafts` records the merge-judge craft's effective model in a run field (`craft.ModelFor(crafts, "merge_judge")`, which already carries the engine's) when `recipe.UsesMergeJudge`. `applyGrade` with a grade clears it. `stageModel(stageMergeJudge)` answers it when set, else the coder slot. Following the vision model (F10): a judge pin slot in `pinSlots`, so `routing.claude` moves it; a `gatewayRoutes` entry, so its provider gets a route; a `judgeAgents` entry in `modelAgents` (as `diagnoseAgents`), so the allow-list, the data policy and the pin warnings judge it. Export `CraftJudgeModel(crafts map[string]craft.Effective, rcp *recipe.Recipe) string` for J3. Never touches `internal/config/craft.go` (J2's).
+- Files: `internal/runner/routing.go`, `internal/runner/craftmodel.go`, `internal/runner/runner.go` (the run field), `internal/runner/providers.go`, `internal/runner/gateway.go`, `internal/runner/judgemodel_test.go` (new).
+- Acceptance: the judge stage's model is grade > engine > merge-judge craft > coder slot; a judge model off the allow-list or not approved for the repository's data refuses the run at bootstrap; a judge model on its own provider gets a route; a routed Claude ID is rewritten.
+- Verification: `go test -race ./internal/runner/ -run 'TestJudge|TestGradeBeatsJudgeCraft|TestRoutingGradeAppliesToCoderAndJudge|TestPoolJudgedForTheJudgeStage' -count=1`, with `TestJudgeModelOffTheAllowListRefuses`, `TestJudgeModelGetsARoute` and `TestJudgeModelIsRouted` among the new tests.
+- Tier: medium.
 
 ### J2: drop the engine rule (config)
 
 - Change: delete `mergeJudgeProblem` and `engineCoderAndJudge` from `internal/config/engines_validate.go`, and their bullet in its doc comment. Rewrite the `CraftMergeJudge` comment in `internal/config/craft.go` to say the judge inherits the coder's model and access when it sets none.
-- Files: `internal/config/engines_validate.go`, `internal/config/craft.go`, `internal/config/engines_validate_test.go`.
-- Acceptance: `fugaro engines set v4 --craft coder=vendor/model-a --craft merge-judge=vendor/model-b ...` validates; the test that pinned the refusal now pins acceptance.
-- Verification: `go test ./internal/config/ ./internal/localcfg/ -run 'Engine' -count=1`; `go test ./internal/cli/ -run 'TestEngines' -count=1`.
+Rewrite the engine `crafts` description in `schemas/project-layer.schema.json` without the equality sentence.
+- Files: `internal/config/engines_validate.go`, `internal/config/craft.go`, `internal/config/engines_validate_test.go`, `schemas/project-layer.schema.json`.
+- Acceptance: `fugaro engines set v4 --craft coder=vendor/model-a --craft merge-judge=vendor/model-b ...` validates. `TestEnginesMergeJudgeMustMatchCoder` becomes a test that a differing judge passes, and `TestEnginesValidCatalogPasses`'s comment drops "a merge judge that matches the coder".
+- Verification: `go test ./internal/config/ ./internal/localcfg/ ./schemas/ -run 'Engine|Schema' -count=1`; `go test ./internal/cli/ -run 'TestEngines' -count=1`.
 - Tier: trivial.
 
 ### J3: the launch judges the judge model (cli)
@@ -46,10 +48,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 
 ### J4: docs
 
-- Change: in `docs/engines/reconciliation.md`, add one line under D4131: "The merge-judge clause is withdrawn by D4561 ([docs/merge-judge-slot](../merge-judge-slot/reconciliation.md))." In `docs/multi-model.md` near line 340, say a merge judge that names a model runs it. In the PR body, a `### For operators` text for the next release: run `fugaro update`; a launch between the layer publish and the image rebuild may fail at bootstrap and is relaunched (D4562).
+- Change: in `docs/engines/reconciliation.md`, add one line under D4131 and under U4: "The merge-judge clause is withdrawn by D4561 ([docs/merge-judge-slot](../merge-judge-slot/reconciliation.md))." `docs/engines/implementation-plan.md` is history and stays. In `docs/multi-model.md` (the crafts paragraph, around line 340), replace "runs the coder's role slot" with: a merge judge that names a model runs it, on the coder's output limit. In the PR body, a `### For operators` text for the next release: run `fugaro update`; a launch between the layer publish and the image rebuild may fail at bootstrap and is relaunched (D4562).
 - Files: `docs/engines/reconciliation.md`, `docs/multi-model.md`.
 - Acceptance: no doc claims the judge must run the coder's model.
-- Verification: `go test ./internal/cli/ -run Docs -count=1`; `git grep -n "coder's slot" -- docs` finds no live claim.
+- Verification: `go test ./internal/cli/ -run 'Docs|Backlog' -count=1`; `git grep -n -E "coder's (role )?slot" -- docs/multi-model.md docs/engines/reconciliation.md schemas` finds only the withdrawn lines.
 - Tier: trivial.
 
 ## Levels and critical path
@@ -64,9 +66,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 
 ## Shared files
 
-| File | Writers |
-| --- | --- |
-| `internal/config/craft.go` | J2 (J1 only if J2 has not landed) |
+None: no file has two writers.
 
 ## Considered and declined
 
