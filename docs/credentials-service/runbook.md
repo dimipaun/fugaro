@@ -188,6 +188,8 @@ This is an **ordered** procedure — re-apply every repository root first, then 
 
 This is the step **Check 94** (Task C1.23) reads back, and it is here because the check cannot do it for itself and no Fugaro command does it either.
 
+The service's own audit line (`credsvc: audit`) ends in a `reason` field: a refused ticket carries its refusal code or error type and a one-line sentence there (at most 300 characters, never a credential value), and every other line leaves it empty. It is not the refusal class `reason` of the `audit event refused` line, and it may carry up to 300 characters of caller-chosen text (an unknown JSON key, say), never a credential value the service holds.
+
 Secret Manager `DATA_READ` audit logs are **off by default**, and Fugaro's Terraform manages no audit config, so the live check reads the config back before it reads a log line. Turn them on yourself, the same owner-run way [bucket-iam/spec.md](../bucket-iam/spec.md)'s H13 records for the runs bucket's `DATA_WRITE`:
 
 ```bash
