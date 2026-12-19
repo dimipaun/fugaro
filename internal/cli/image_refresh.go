@@ -656,7 +656,7 @@ type refreshStep struct {
 
 func (s *refreshStep) open() {
 	if s.r.rep == nil {
-		fmt.Fprintln(s.r.w, s.header)
+		fmt.Fprintln(s.r.stageDetail(), s.header)
 		return
 	}
 	s.step = s.r.rep.Step(s.name)
@@ -903,7 +903,7 @@ func runImageRefresh(cmd *cobra.Command, o refreshOptions) error {
 		// A refresh a caller drives is one stage of that run: its own line says
 		// this refresh is done, where the reporter's closing line says it for
 		// this command.
-		fmt.Fprintf(r.w, "fugaro image refresh of %s is done\n", p.repo)
+		fmt.Fprintf(r.stageDetail(), "fugaro image refresh of %s is done\n", p.repo)
 	}
 	return nil
 }
