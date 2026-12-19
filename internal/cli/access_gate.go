@@ -211,19 +211,16 @@ func accessRefusal(j *accessJudged, role accesslib.Role, repo, declined, what st
 		// holds instead of it: a caller refused here may hold a project-scope
 		// role that is simply too small (a viewer setting the caps), so a clause
 		// about repository roles would describe the wrong person.
-		return userErr("%s: %s needs %s at project scope, and you (%s) hold %s. A project-scope grant is what covers the project's own surfaces — ask a project admin (fugaro user grant %s --role %s --scope project)",
-			declined, what, role, who, held, who, role)
+		return userErr("%s: %s needs %s at project scope; you (%s) hold %s. Ask an admin for it", declined, what, role, who, held)
 	}
 	if !projectpolicy.AdmitRepo(j.in.AllowRepos, repo) {
 		// A repository the published allow-list does not admit is one nobody
 		// holds a role in, whatever the node says: the same rule the launch
 		// gate makes, and a refusal that named a role would send its reader to
 		// ask for a grant that cannot change the answer.
-		return userErr("%s: %s names %s, and the project's published allow_repos does not admit that repository, so no grant can cover it: %s",
-			declined, what, safetext.Field(repo), projectpolicy.NotAdmitted(j.in.AllowRepos, repo))
+		return userErr("%s: %s names %s, which the project's allow_repos does not admit; no grant covers it", declined, what, safetext.Field(repo))
 	}
-	return userErr("%s: %s needs %s on %s, and you (%s) hold %s. A role is held at the repositories its scope covers — ask a project admin for one covering it (fugaro user grant %s --role %s --scope %s)",
-		declined, what, role, safetext.Field(repo), who, held, who, role, safetext.Field(repo))
+	return userErr("%s: %s needs %s on %s; you (%s) hold %s. Ask an admin for it", declined, what, role, safetext.Field(repo), who, held)
 }
 
 // accessNoCaller is the refusal of a credential the CLI cannot read a member
@@ -232,5 +229,5 @@ func accessRefusal(j *accessJudged, role accesslib.Role, repo, declined, what st
 // nobody this command can judge. declined opens the sentence with what the
 // command was doing, which for the project's own read is not a write.
 func accessNoCaller(declined string, err error) error {
-	return userErr("%s: this command judges from the credential it is using, and it could not read who that credential belongs to: %v. Sign in with gcloud auth application-default login and run it again", declined, err)
+	return userErr("%s: could not read who that credential belongs to (%v); run gcloud auth application-default login", declined, err)
 }
