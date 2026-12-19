@@ -63,7 +63,6 @@ Build order: `local-identity` → `local-backend` → `placement`; `multi-arch` 
 | D4502 | Which digest do the stored records keep? | 2026-12-19: **the x86 digest**, unchanged everywhere; cloud runs pin it as today. The tag's index is read only to resolve the ARM child for a local run. No migration. | recommendation |
 | D4503 | When, and as whom, is the ARM half built? | 2026-12-19: **an operator's `fugaro update` on an ARM Mac**, as the operator, for every entry whose ARM half is missing or older than its x86 build. Amends the 2026-12-08 ruling. Not on ARM, or not an operator: one info line, nothing built. | recommendation |
 | D4504 | On by default, or opt-in? | 2026-12-19: **opt-in.** Per-machine key `local.max_jobs` (a `localKeys` entry, default 0 = off). | recommendation |
-| D4505 | (spare) | — | — |
 | D4506 | Where does placement live? | Resolution (F4): a per-launch step in `launchRun`, before `be.Launch`; the cloud backend stays the one `backend:` names. | resolution |
 | D4507 | Which launchers may place locally? | Resolution (F9, A1): those running on the person's machine. `orchestrator serve`, `intake serve` and any process on a backend's platform always place in the cloud. | resolution |
 | D4508 | The memory check | Resolution (F11): each local container runs with `--memory` and `--cpus` set to the workflow's own resources. A launch places locally only if Docker's total memory (`docker info` `MemTotal`) minus the limits of the running Fugaro containers is at least the workflow's memory. No margin, no percentage. | resolution |
