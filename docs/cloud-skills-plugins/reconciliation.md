@@ -1,0 +1,99 @@
+# Skills and plugins in cloud runs: reconciliation
+
+Checked against `origin/main` at `6deda6ae99` on 2026-12-19. **Where this disagrees with [spec.md](spec.md), this wins.**
+
+## Capability map (D4520)
+
+| Module | Responsibility | Depends on |
+| --- | --- | --- |
+| `skill-slot` | An owner publishes the project's skill set; each launch pins it in the task; the runner loads it with `--plugin-dir` | none |
+| `mcp-off` | No MCP server starts in a coding run | none |
+| `skill-scan` | `fugaro skills publish` refuses a file with a secret-shaped literal | `skill-slot` |
+| `lfs-cache` | LFS objects cached in the bucket by object id | none |
+| `graph-refresh` | Coding runs leave read-only paths alone; a documented refresh launch rebuilds and pushes the graph, Bitbucket included | none (the cache helps but is not needed) |
+
+Build order: `mcp-off` and the contract first, then `skill-slot`, then `skill-scan`; `lfs-cache` and `graph-refresh` run alongside.
+
+## Assumptions
+
+- A1. "User-level skills" means skills in the Claude Code format (`<name>/SKILL.md` and its files) and plugins in the Claude Code plugin format (a folder with `.claude-plugin/plugin.json`, `skills/`, `commands/`, `hooks/`). Superseded in scope by D4523: the set is the **project's**, not each user's.
+- A2. "The Claude config location" means wherever Claude Code loads skills from at user level. The plan uses `--plugin-dir` (F6) rather than writing into `~/.claude`.
+- A3. "Reruns" means `fugaro run --retry` and `fugaro resume`. No command re-runs a finished run (F9), and this spec does not add one.
+- A4. "Coding run" means the stages that today pass no `--setting-sources`: implement, fix and the in-run review. Review mode, triage, the merge judge, diagnose and checkpoint keep their locked-down posture and get no published skills.
+- A5. "The Graphify graph" is any LFS-tracked path a repository names; the engine stays generic (`fugaro.yaml` names the paths, D4529).
+
+## Spec concept, what the repository already has
+
+| Spec concept | Already there |
+| --- | --- |
+| Repo-level skills come with the clone | Yes. Coding stages load the repo's `.claude/` and `CLAUDE.md` (`internal/agent/agent.go` `Args`: no `--setting-sources` unless `Request.SettingSources` is set) |
+| Mount a slot at run time | `claude --plugin-dir` exists (Claude Code 2.1.353 locally); `agent.Request` has no field for it |
+| Content-addressed files in the bucket | `fugaro run --attach` stores files with their SHA-256 in `task.Spec.Inputs` (`internal/cli/run_attach.go`); no store keyed by hash across runs |
+| A published project document read at launch | `fugaro recipes publish` writes `fugaro/recipes/NAME.yaml`; the launching CLI copies the resolved recipe into `task.Spec.Recipe` |
+| A project-wide read-only job grant | `gcp.CatalogReadCondition` (`builds/catalog/`, objectViewer, "written by the operator alone") |
+| LFS fetch in a clone | Yes: `git-lfs` in `images/base/Dockerfile`, `git lfs install --system`; checkout smudges real objects |
+| LFS through the Bitbucket proxy | Yes, download only: `internal/gitproxy/rules.go` `LFSOperationDownload`; `routeLFSEndpoint` in `internal/runner/runner.go` |
+| A cache keyed by hash | `internal/cache` (`cache/<slug>/<workflow>/<key>.tar.zst`, per-entry tarballs) and the run-scoped root `identitywire.StorageCacheRoot` (`cache2/`) |
+| A path write guard | Only `workflowGuard` (GitHub `.github/workflows/`) in `internal/runner` |
+| A scheduled generic run | None. Cloud Scheduler drives the catalog check, reports and history only |
+| A secret detector | None. `internal/redact` rewrites text (`Text`), with no detect API |
+
+## Findings
+
+- **F1 (Wrong).** The spec says MCP is out, but coding runs load the repo's `.mcp.json` today. `StrictMCPConfig` is set only on review, triage, judge, diagnose and checkpoint requests, and `SECURITY.md` says so ("`.mcp.json` from the pull request's own branch"). Consequence: `mcp-off` must set `--strict-mcp-config` on coding stages, and that also stops a repo's own servers (D4521).
+- **F2 (Exists).** Repo-level skills need nothing: the spec's "free" holds (`agent.Args`).
+- **F3 (Gap).** The bucket has no per-user prefix. Launchers may write only `runs/`, `tokens/` and `issues/` (`gcp.LauncherBucketCondition`, the `runs_launcher` binding in `deploy/terraform/gcp/modules/installation/iam.tf`), and every project viewer can read the whole bucket (`runs_reader`). Per-user skills would be visible to the team. Settled by D4522/D4523: a project set published by an owner.
+- **F4 (Gap).** A job reads only `runs|cache|locks/<slug>/` (`gcp.JobBucketPrefixes`, `gcp.BucketCondition`). Its run-scope storage token is cut to `identitywire.StoragePrefixes` with one `inRole:roles/storage.objectAdmin` rule (`internal/credsvc/storagetoken.go`). Reading `fugaro/skills/` needs a new grant (D4525). **It must be read-only**: a job that could write the store could change the skills of every repository's runs. That is the same property `CatalogReadCondition` holds for catalog definitions.
+- **F5 (Rule).** `task.Parse` decodes with `DisallowUnknownFields`, so a runner older than the CLI refuses a task carrying a new field. Precedent: each new field is `omitempty` (a task without it is byte-identical), and `shard_env` (commit `2a3eef99a8`, D3975) accepted a loud failure at bootstrap. Every new task field must also be classified in `TestResidentTaskFieldsAreAllClassified` (`internal/cli/orchestrator_launcher.go` `residentRunIsTheItems`). Consequence: new fields stay absent when unused, so no launch changes until a project publishes skills or names read-only paths.
+- **F6 (Exists, partly).** `claude --plugin-dir <path>` loads one plugin from a folder and can be repeated. Plugin skills, commands and hooks come with it, so a published plugin needs no merge into `~/.claude/settings.json` (which `checkSettingsRouting` scans) and `CLAUDE_CONFIG_DIR` stays reserved (`config/validate.go`). Loose skills are wrapped into one plugin folder by the runner. Whether the image's Claude Code 2.1.283 accepts the flag is U1.
+- **F7 (Gap).** Plugin hooks run as children of `claude`. The fence (`internal/fence`, `agentFence`) cuts their network only on a fenced stage. An oauth stage with no gateway, or a stage account, runs unfenced (`warnAgentUnfenced`), and so does every local run. Settled by D4526: hooks run anyway. The spec's "no network" holds on fenced stages only.
+- **F8 (Rule).** `docs/base-image.md` says each `graphify` call scans `$HOME` for skill folders and rewrites stale graphify skill copies. Keeping the plugin folders outside `~/.claude` (under the runner's work area) keeps graphify from rewriting published files.
+- **F9 (Wrong).** "Reruns read the same lockfile": `--retry` (`retrySpec`, `internal/cli/run.go`) re-launches only a run whose task was stored but never started, and copies the task as it stands. `fugaro resume` derives from the stored task. A follow-up (`newFollowUpSpec`, `internal/cli/followup.go`) builds a new task. Consequence: a pin carried in the task is honoured by retry and resume for free. A follow-up takes the latest set (D4524). No rerun command is added.
+- **F10 (Exists).** "Baking skills into an image still works": nothing refuses `~/.claude/skills` in a derived image (`internal/image/selftest.go` refuses only credential files and a non-empty `/etc/claude-code`). No work; the how-to says it is the fallback.
+- **F11 (Exists).** "Clones must fetch LFS objects explicitly, including through the Bitbucket proxy" already holds for coding runs (see the table). Only review-mode paths turn the filters off (`lfsFiltersOff`). Object hrefs are not rewritten, so downloads go straight from the box, and egress is not restricted (`SECURITY.md`). No work.
+- **F12 (Gap).** No LFS cache exists. `cache2/<repo>/` is already on the run-scope token, so a store at `cache2/<repo>/lfs/<oid>` needs no IAM change. The runner, not the agent, touches the bucket. **A cached object must be verified against its oid on restore and on save**, or one poisoned object reaches every later run of that repository.
+- **F13 (Gap).** No per-path write guard exists. `workflowGuard` is GitHub-only and specific to workflow files. "Coding runs must not rebuild the graph" needs a generic guard (D4529).
+- **F14 (Wrong).** The Bitbucket proxy refuses LFS upload batches (`ReasonCallNotAllowed` for anything but `LFSOperationDownload`), so a refresh run on a proxied Bitbucket repository cannot push a new graph. Settled by D4531.
+- **F15 (Gap).** No scheduled generic run exists (D4530).
+- **F16 (Gap).** No secret detector exists. `internal/redact`'s patterns (`patternPass`, `tokenShapes`, key blocks) can serve as one through a detect entry point that reports what matched without the matched text.
+- **F17 (Rule).** Publishing is a project-level surface. `fugaro recipes publish` takes `settingsAccessGate`, the role `config publish` takes, and `fugaro skills publish` takes the same gate. The owner's ruling on project-config-publishing (D4090–D4105, no agent publish) applies the same way.
+- **F18 (Rule).** "Concepts stay orthogonal": the skill set is independent of images, credentials and repositories. Nothing in Terraform scales with the number of skills; the one new grant is a fixed prefix.
+
+## Decisions
+
+| # | Question | Recommendation | Answer (2026-12-19) |
+| --- | --- | --- | --- |
+| D4520 | Split the spec into the five modules above? | Yes | Approved as recommended |
+| D4521 | Which MCP servers does a coding run start? | None: `--strict-mcp-config` on every coding stage, the repo's `.mcp.json` included | As recommended. Why: no fence holes, reproducible runs |
+| D4522 | Where do skill files live? | Per run under `runs/<repo>/<run>/skills/`, no IAM change | **Not the recommendation**: a project-wide store. Refined by D4523 |
+| D4523 | Who sends the files, and when? | The project's set, published once by an owner (like `recipes publish`); launches upload nothing | As recommended. Why: answered while clarifying D4522; the per-user upload-set question falls away |
+| D4524 | Does a follow-up take the latest set or the parent's pin? | Latest; retry and resume keep the pin because they reuse the task | As recommended |
+| D4525 | How does a run read the pinned files? | The launch copies them into `runs/<repo>/<run>/skills/`, no IAM change | **Not the recommendation**: widen the job's read to `fugaro/skills/`. Followed read-only (F4) |
+| D4526 | Published hooks on an unfenced stage? | Drop them, one info line | **Not the recommendation**: run them anyway. The spec's "no network" holds on fenced stages only |
+| D4527 | A published file matches a secret pattern? | Refuse the publish, naming the file and the pattern | As recommended |
+| D4528 | Cache LFS objects in the bucket? | Yes, at `cache2/<repo>/lfs/<oid>`, verified by hash | As recommended |
+| D4529 | How is "coding runs must not rebuild the graph" enforced? | A generic `fugaro.yaml` read-only paths key the runner enforces; a refresh launch is exempt | As recommended |
+| D4530 | How is the refresh job scheduled? | A documented `fugaro run` line the owner schedules as they like; no Fugaro scheduler | As recommended |
+| D4531 | Allow LFS uploads through the Bitbucket proxy? | Yes, exactly when the run may push that branch (the `git-receive-pack` rule); security path, lands on the owner's word | As recommended |
+
+## Resolutions (one defensible answer each)
+
+- **R1. The store.** `fugaro/skills/objects/<sha256>` holds file bytes, written once and never deleted by a publish, so old pins stay readable. `fugaro/skills/manifest.json` (version 1) lists the set: each plugin by name, each file by path within its plugin, sha256, size and mode. Writers: operators (objectAdmin), behind `settingsAccessGate`. Readers: launchers (`runs_reader`, already) and job accounts (D4525, objectViewer on `fugaro/skills/` only). Garbage collection of unreferenced objects is out of scope.
+- **R2. The publish layout.** `fugaro skills publish DIR`: each immediate subfolder of `DIR` with `.claude-plugin/plugin.json` is a plugin; each with `SKILL.md` is a loose skill; a top-level `commands/` holds loose commands. Loose skills and commands form one plugin named `project`. Nothing else is published. Publishing an empty folder empties the set. MCP declarations (`.mcp.json`, `mcpServers` in `plugin.json`) are published as files but never start (D4521); publish prints one line saying so. `fugaro skills ls [--json]` prints the published set.
+- **R3. Fugaro's own plugin is never in the set.** Publish refuses a plugin named `fugaro`: a run cannot launch runs.
+- **R4. The pin.** At launch the CLI reads the manifest and writes `task.Spec.Skills` (`omitempty`): the manifest's sha256 and the list of `{plugin, path, sha256, size, mode}`. No manifest, or an empty one, means no field. An unreadable manifest refuses the launch with the read's cause (a launch that silently ran without the project's skills would break D4523's promise). Caps: 2,000 files and 64 MiB in total, refused at publish; the task stays well under `runstore.MaxRecordBytes` (1 MiB).
+- **R5. The runner.** Before the first coding stage, the runner downloads each pinned object, checks its sha256 and size, lays the plugins out in a folder outside the checkout and outside `~/.claude` (F8), and passes one `--plugin-dir` per plugin to coding stages only (A4). A missing or mismatched object fails the run naming the path. With no `Skills`, nothing changes.
+- **R6. The read-only paths key.** `fugaro.yaml` gains `readonly_paths: [glob, ...]`. Before each commit of a coding run, the runner restores every changed path that matches to the base branch's content, and names the restored paths in one log line and in the pull-request body. A run launched with `fugaro run --write-readonly` (task field `write_readonly`, `omitempty`) is exempt. That is a conflict guard, not a security fence: an agent may pass the flag.
+- **R7. The refresh launch.** A how-to gives the exact line: `fugaro run --repo <repo> --write-readonly --title "Refresh the code graph" --brief <file>`, where the brief runs `graphify update` and commits. The owner schedules it with cron, the orchestrator or by hand.
+- **R8. Upgrade.** `fugaro update` applies the new grant with the rest of Terraform; no other step. Runs in flight are unaffected: the grant only adds, and a task without the new fields is unchanged. The release's `### For operators` says: run `fugaro update`; coding runs no longer start the repo's MCP servers.
+
+## Open tensions and open items
+
+None open. D4526 departs from the spec's "hooks run with no network access" on unfenced stages; that is the owner's answer and is recorded as such.
+
+## UNVERIFIED
+
+- U1. Whether Claude Code 2.1.283 (the image's `CLAUDE_CODE_VERSION`) accepts `--plugin-dir` and loads hooks from it. The local 2.1.353 does. Settled by S4's red step, run against the image.
+- U2. The exact Terraform file that binds a job account's bucket grant. `gcp.JobBucketPrefixes` and `internal/infra/hardening.go` name the condition, but the binding was not located in `deploy/terraform/gcp/modules/installation`. S3 finds it.
+- U3. Whether git-lfs re-hashes an object already in `.git/lfs/objects` before checkout. L1 verifies on restore either way.
+- U4. What Bitbucket returns as upload hrefs, and whether a push from the box reaches them. Settled by Check 1401 (owner-run).
