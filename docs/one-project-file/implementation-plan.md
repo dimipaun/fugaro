@@ -3,8 +3,8 @@
 Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md).
 
 **Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go.
-It is shaped by D4440 (byte-identical), D4441 (`intake` shared), D4442 (pending keys in
-`<project>.local.yaml`), D4443 (the merge guard against an older CLI's deletion) and D4444 (the intake
+It is shaped by D4483 (byte-identical), D4484 (`intake` shared), D4485 (pending keys in
+`<project>.local.yaml`), D4486 (the merge guard against an older CLI's deletion) and D4487 (the intake
 host must be `.run.app`). Reshaped after review round 1: the read and write seam (R13) comes before
 the publish work.
 
@@ -25,7 +25,7 @@ the publish work.
 
 - A local key never reaches the bucket, and a document's local key never reaches a file (R3). Pinned by O2.
 - A project key in `<project>.local.yaml` is refused, never overlaid (R14). Pinned by O1, S1 and O3.
-- An older CLI's deletion of a newly shared key does not stand, on a publish or a pull (D4443, R12).
+- An older CLI's deletion of a newly shared key does not stand, on a publish or a pull (D4486, R12).
   Pinned by O4.
 - Every reader and writer of `<project>.yaml` goes through the seam (R13). Pinned by S2's allowlist test.
 - `fugaro update` from a 0.43.x-shaped installation converges with runs in flight, and
@@ -58,10 +58,10 @@ the publish work.
 
 #### K1: which file a key lives in
 - Acceptance: `localcfg.KeyHome(key) (Home, bool)` returns `HomeProject` or `HomeLocal` for every
-  top-level key of `Config`, following the spec's table with D4441 and D4442. A test fails when a field
+  top-level key of `Config`, following the spec's table with D4484 and D4485. A test fails when a field
   has no row. `localcfg.IsLocalKey` and `localcfg.NeverWritten` (`bucket_url`, `registry`, R10) are its
   two predicates, and the sub-field `credentials_service.repo_claim_deployed_at` is local.
-  `LocalFile(name) (string, error)` returns `projects/<name>.local.yaml`, beside `LayerFile`. The old
+  `LocalFile(getenv, name) (string, error)` returns `projects/<name>.local.yaml`, beside `LayerFile`. The old
   `ProjectKeys` table stays until F1.
 - Files: `internal/localcfg/keyhome.go` (new), `internal/localcfg/keyhome_test.go` (new).
 - Interfaces: produces `KeyHome`, `IsLocalKey`, `NeverWritten`, `LocalFile`.
@@ -76,8 +76,8 @@ the publish work.
 #### O1: the split and the join, as functions of a classifier
 - Acceptance: `SplitLocal(doc []byte, isLocal func(string) bool) (project, local []byte, err error)`
   moves every local top-level key, and the local sub-field, into the local document. It keeps the
-  project document's comments and order, and a value already in the local document wins (R4).
-  `JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)` returns one document. It
+  project document's comments and order (R4).
+  `JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)` returns one document, and a local key's value wins over the project's (R4). It
   refuses a key of the local document that `isLocal` rejects, naming it, and admits `credentials_service` only with `repo_claim_deployed_at` as its sole key (R14). Both take the classifier
   as a parameter, so O1 needs nothing of K1 and runs beside it.
 - Files: `internal/localcfg/localfile.go` (new), `internal/localcfg/localfile_test.go` (new).
@@ -93,10 +93,10 @@ the publish work.
 #### S1: the read and write seam, and the whole-config writers
 - Acceptance: `localcfg.ReadConfigFile(path)` returns `JoinLocal` of `<project>.yaml` and
   `<project>.local.yaml`, with `IsLocalKey`. `localcfg.WriteConfigFile(path, data)` writes `SplitLocal`'s
-  halves (the local one at mode 0600) and never writes a `NeverWritten` key (R13, R10). `localcfg.Load`
+  halves (the local one at mode 0600) and never adds a `NeverWritten` key; one the file already holds is kept (R13, R10). `localcfg.Load`
   reads through `ReadConfigFile`. The four whole-config writers (`initRun.writeLocalConfig`,
   `optProjectIn`, `userSave`, `restoreRun.writeConfig`) back up and write through `WriteConfigFile`. A
-  file from before the move has its local keys moved on its next write (R4). The local half is written first (R18). Unknown top-level keys of the project half are set aside before the strict decode, with one warning line, and carried through on a write (R16). `init.go`'s `nameFromOutputs`, `newProjectConfig`, `refreshLocalOptIn` and `writeConfig` go through the seam. `validIntakeURL` also requires a `.run.app` host (D4444).
+  file from before the move has its local keys moved on its next write (R4). The local half is written first (R18). Unknown top-level keys of the project half are set aside before the strict decode, with one warning line, and carried through on a write (R16). `init.go`'s `nameFromOutputs`, `newProjectConfig`, `refreshLocalOptIn` and `writeConfig` go through the seam. `validIntakeURL` also requires a `.run.app` host (D4487).
 - Files: `internal/localcfg/localcfg.go` (`Load`, `validIntakeURL`), `internal/localcfg/configfile.go`
   (new), `internal/localcfg/configfile_test.go` (new), `internal/cli/init.go` (`writeLocalConfig`),
   `internal/cli/init_orchestrator_stage.go`, `internal/cli/user.go`, `internal/cli/restore.go`,
@@ -107,6 +107,7 @@ the publish work.
 - Command: `go test ./internal/localcfg/ -run 'TestLoadJoins|TestWriteConfigFile|TestOldFileMoves|TestWriteDrops|TestLocalFileProjectKey|TestIntakeURL|TestUnknownProjectKey|TestWriteCarries|TestWriteLocalHalf' -count=1 && go test ./internal/cli/ -run 'TestUser|TestRestore|TestSetup|TestEveryConfigWriteIsAllowlisted|TestEveryStageReadGoesThroughTheLoader' -count=1`
 - Red step: `TestWriteConfigFileSplits` fails while `user` is still written to `<project>.yaml`.
 - Depends on: K1 (the table), O1 (the split and the join).
+- Landed as #5963 with its Files widened by the readers and writers its reviews found: `accounts_rm.go`, `apply.go`, `budget_stops.go`, `config_publish.go`, `creds_bitbucket.go`, `creds_rm.go`, `image_catalog.go`, `init_compute.go`, `init_credentials.go`, `init_images.go`, `init_layer_stage.go`, `init_policy_migrate.go`, `init_policy_publish.go`, `init_stages.go`, `project_enroll_bulk.go`, `project_enroll_converge.go`, `projectcfg_publish.go`, `secrets_rm.go`, `settings_read.go`, `settings_set.go`, `settings_write.go`, `update_budget_off.go`, `update_in_flight.go`, `update_model_prices.go`, `update_pool_principal.go`, `update_profile_keys.go`, `update_proxy_key.go`, `update_repo_records.go`, `update_routing_migrate.go` (all `internal/cli/`).
 - Commit: `localcfg: one read and one write for the project file and its local half`
 - Reviewer tier: opus (the intake host rule).
 
@@ -125,6 +126,7 @@ the publish work.
 - Tests: `TestConfigReadsGoThroughTheSeam` (in `agentview_sources_test.go`), `TestSettingsSetLocalKeyLandsInLocalFile`, the existing `TestEveryStageReadGoesThroughTheLoader` and `TestEveryConfigWriteIsAllowlisted`, and the existing tests of each touched command.
 - Command: `go test ./internal/cli/ -run 'TestConfigReadsGoThroughTheSeam|TestEveryStageReadGoesThroughTheLoader|TestEveryConfigWriteIsAllowlisted|TestSettingsSet|TestAccounts|TestSecrets|TestEscalation|TestPolicyPublish|TestUpdate[A-Za-z]*Layer|TestConfigPublish' -count=1`
 - Red step: `TestSettingsSetLocalKeyLandsInLocalFile` fails while `applySettingsEdit` writes `commit_name` to `<project>.yaml`.
+- Also carries what S1's reviews left it (#5963): a test per call site of the apply and bulk-enrolment bases; the budget-off test asserts the local half; `agentMinimalWrite` stops parsing strictly; the raw readers `update_release13`, `update_catalog_guard`, `applyPolicyReseed`, `importPolicyNodeCloneURLs`, `doctor.go` and `unadmitted_repos.go` go through the seam; a local key removed from a pre-split file no longer reappears after a crash between the two writes; `init_project.go` (~775) backs up a stray local half before it replaces it; a local half holding a key this release does not know is not refused as a project key.
 - Depends on: S1 (the seam).
 - Commit: `cli: every reader and writer of the project file goes through one seam`
 - Reviewer tier: standard.
@@ -171,7 +173,7 @@ the publish work.
 - Reviewer tier: opus, because it is the agent-session fence of D4103 to D4105.
 
 #### O4: the merge rules for the move
-- Acceptance: D4443 and R12. When the base held one of `locations`, `intake`, `secret_expires`,
+- Acceptance: D4486 and R12. When the base held one of `locations`, `intake`, `secret_expires`,
   `secret_rotation_days`, `issues` or `escalation` and the document read lacks it, the guard lists the
   versions after the base and judges the first one that lacks the key. If it has a `fugaro-version` older than the constant `moveRelease`, or
   missing, or not a release, the key is kept from ours, with one line naming the key and the writer.
@@ -192,7 +194,7 @@ the publish work.
 
 #### O5: docs, settings and the security text
 - Acceptance: `SECURITY.md` and `website/content/security.md` say that the intake address is published
-  to the operator-only project document, must be a `.run.app` host, and is refused in the legacy file (F9, D4444). They also say the limit: the rule does not tie the address to this installation's own service. `docs/project-layer.md` and `website/content/cli-reference.md` describe one file
+  to the operator-only project document, must be a `.run.app` host, and is refused in the legacy file (F9, D4487). They also say the limit: the rule does not tie the address to this installation's own service. `docs/project-layer.md` and `website/content/cli-reference.md` describe one file
   identical to the published document, `<project>.local.yaml`, and backup pruning, with no "personal
   key" wording left. `fugaro settings` names the file a local key was read from, and the `--json`
   layer stays `local` (R7). Check 1380 is added to `docs/gcp-live-checklist.md`.
@@ -212,7 +214,7 @@ the publish work.
   `KeyHome`. The `Intake` field comment says the key is published to the project document and never
   to the legacy file (F9). An installation at 0.43.x shape converges: `fugaro update` moves the local
   keys, publishes the newly shared keys and leaves `<project>.yaml` byte-equal to the published
-  document, with runs in flight untouched (R8). A managed agent session's first update keeps the six keys in its view (R17), with a test. A backlog item records the removal of D4443's guard (R12). The release notes' `### For operators` says "run `fugaro update`".
+  document, with runs in flight untouched (R8). A managed agent session's first update keeps the six keys in its view (R17), with a test. A backlog item records the removal of D4486's guard (R12). The release notes' `### For operators` says "run `fugaro update`".
 - Files: `internal/localcfg/projectkeys.go` and `projectkeys_test.go` (deleted),
   `internal/localcfg/localcfg.go` (the `Intake` comment), `internal/cli/config_mirror_test.go`,
   `internal/cli/publish_metadata_test.go`, `internal/cli/sharedcfg_legacy_test.go`, `internal/cli/update_one_file_test.go` (new), a new `docs/backlog/` item, the unreleased
@@ -347,7 +349,7 @@ The release notes' `### For operators`: run `fugaro update` (F1). Nothing else.
 ## Considered and declined
 
 - **A version bump to fence older CLIs:** jobs on older images would refuse the document (F4).
-- **`<project>.pending.json` for the pending keys:** D4442.
+- **`<project>.pending.json` for the pending keys:** D4485.
 - **A setting for the backup count:** R11.
 - **One task per reader or writer:** S2 is one mechanical pattern over many files, and the allowlist
   test that proves it is one file.

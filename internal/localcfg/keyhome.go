@@ -19,8 +19,8 @@ const (
 )
 
 // localKeys is every key that stays on this machine: personal settings,
-// merge-base bookkeeping, and the owed state that D4442 moves here. The rest
-// of Config is the project's, `intake` included (D4441).
+// merge-base bookkeeping, and the owed state that D4485 moves here. The rest
+// of Config is the project's, `intake` included (D4484).
 var localKeys = map[string]bool{
 	"user": true, "commit_name": true, "commit_email": true, "endpoints": true,
 	"orchestrator_daemon": true, "update_check": true,
