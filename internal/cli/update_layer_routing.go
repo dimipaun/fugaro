@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/yamledit"
+	"gopkg.in/yaml.v3"
 )
 
 // update_layer_routing.go is X5 of docs/model-credentials-routing: the retired
@@ -96,6 +98,8 @@ const (
 	// the reader's next move is what AP9's lint refuses, and the %s is what
 	// these three share.
 	layerRoutingAgentWarn = "the project layer still writes %s: a coding agent's session makes no cloud writes. Run `%s update` in your own terminal"
+	// And the rewrite that would touch more than `defaults:`.
+	layerRoutingExecutableWarn = "the project layer still writes %s: the rewrite changes more than defaults. Run `%s config publish --executable-changes`"
 )
 
 // retiredKeysRemoved is data without every retired key doc still writes, and the
@@ -134,6 +138,33 @@ func retiredKeysRemoved(data []byte, doc config.Scope, skip ...string) ([]byte, 
 		out = next
 	}
 	return out, notes, nil
+}
+
+// layerRemover is a variable so a test can make the rewrite touch more than
+// the retired keys, which retiredKeysRemoved never does for a project layer.
+var layerRemover = retiredKeysRemoved
+
+// sameOutsideDefaults is whether before and after are the same document outside
+// `defaults:`. Generic trees, because the original no longer parses as a layer;
+// a document that does not decode is an error, not an answer.
+func sameOutsideDefaults(before, after []byte) (bool, error) {
+	rest := func(data []byte) (map[string]any, error) {
+		var m map[string]any
+		if err := yaml.Unmarshal(data, &m); err != nil {
+			return nil, err
+		}
+		delete(m, "defaults")
+		return m, nil
+	}
+	a, err := rest(before)
+	if err != nil {
+		return false, err
+	}
+	b, err := rest(after)
+	if err != nil {
+		return false, err
+	}
+	return reflect.DeepEqual(a, b), nil
 }
 
 // retiredKeyNames is the paths of notes as one person reads them, in the order
@@ -246,7 +277,7 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	if !exists {
 		return
 	}
-	out, notes, err := retiredKeysRemoved(data, config.InProject)
+	out, notes, err := layerRemover(data, config.InProject)
 	if err != nil {
 		r.warn(fmt.Sprintf(layerRoutingWriteWarn, retiredKeyNames(notes), "the rewrite", safetext.FieldErr(err)))
 		return
@@ -255,6 +286,18 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 		return
 	}
 	names := retiredKeyNames(notes)
+	// Executable keys live outside `defaults:`: the publish below passes
+	// executable=true, which admits them, so it goes ahead only on proof that
+	// none changed.
+	same, err := sameOutsideDefaults(data, out)
+	if err != nil {
+		r.warn(fmt.Sprintf(layerRoutingUnwrittenWarn, names, safetext.FieldErr(err)))
+		return
+	}
+	if !same {
+		r.warn(fmt.Sprintf(layerRoutingExecutableWarn, names, selfCommand()))
+		return
+	}
 	// Then the session: this step publishes the object every repository of the
 	// project resolves against, so a coding agent's session rewrites neither
 	// document — the layer stage's own rule for the same object (its Apply
@@ -285,9 +328,9 @@ func (e *initEngine) rewriteTheLayer(ctx context.Context) {
 	// belong to the refusal that points at them ("shown above"), which is the
 	// only path they are read on.
 	var held bytes.Buffer
-	// executable is true because out is data with only the retired paths
-	// removed: its commands are the object's own, but the object no longer
-	// parses, so the gate would count every executable key as changed.
+	// executable is true because sameOutsideDefaults proved no executable key
+	// changed, and the object no longer parses, so the gate would count every
+	// one of them as changed.
 	gen, err = publishLayer(ctx, &held, b, l, true, at, rec, nil)
 	if err != nil {
 		fmt.Fprint(r.w, held.String())
