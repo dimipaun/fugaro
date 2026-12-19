@@ -652,7 +652,7 @@ func noTerminal(t *testing.T) {
 // executeOwnerStdin is executeStdin for a run that reads MORE THAN ONE line
 // from its input — a command whose confirmation and whose value are both typed
 // at the same terminal. The input is handed out one byte at a time, so a reader
-// that buffers (confirmTypedStrict's bufio.Reader, which reads ahead of the line
+// that buffers (a bufio.Reader, which reads ahead of the line
 // it returns) cannot swallow the value behind the answer.
 //
 // It is a property of the harness and not of the product: on a terminal, a read
@@ -705,10 +705,6 @@ func theRunCarriesItsOwnAnswer(t *testing.T) {
 	onboardByRunAnswer = func(r *initRun) bool { return agentMarker(os.Getenv, r.stdinTerminal()) == "" }
 	t.Cleanup(func() { onboardByRunAnswer = old })
 }
-
-// The typed confirmation fugaro setup used to take — the project's name, and
-// nothing else — is gone. What stands in its place is at the command level
-// too: TestInitAsksNoConfirmation.
 
 func TestInitRefusesForeignStateBucket(t *testing.T) {
 	for name, labels := range map[string]map[string]string{"other project": {"fugaro": "tfstate"}, "unmarked": nil} {
