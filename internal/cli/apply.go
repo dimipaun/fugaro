@@ -425,6 +425,8 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 		kept = append(kept, n)
 	}
 
+	policyWarned := states[initflow.Policy].Warned
+
 	// The record is written before the answer, and it is written from the one on
 	// disk now rather than the copy read above: the steps this run answered are
 	// cleared where they are still the entries that were read, so a step queued
@@ -455,7 +457,7 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 	case o.asJSON:
 		fmt.Fprintln(cmd.OutOrStdout(), string(applyDocJSON(lc, after, wrote, current, ran)))
 	case len(kept) > 0:
-		applyKeptLine(cmd.OutOrStdout(), kept)
+		applyKeptLineFor(cmd.OutOrStdout(), kept, policyWarned)
 	case o.chain:
 		// A chain says nothing of its own when its steps answered: the command
 		// that called has already said what it wrote, and the steps' own lines
@@ -475,13 +477,13 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 	case len(res.Left) > 0:
 		return userErr("%v", res.Left[0].Text)
 	case len(kept) > 0:
-		return applyKeptError(kept)
+		return applyKeptError(kept, policyWarned)
 	}
 	return nil
 }
 
-func applyKeptError(kept []string) error {
-	if slices.Contains(kept, initflow.Policy) {
+func applyKeptError(kept []string, policyWarned bool) error {
+	if policyWarned && slices.Contains(kept, initflow.Policy) {
 		return userErr("%s still owed; %s", strings.Join(kept, ", "), policyKeptNeeds)
 	}
 	return userErr("%s still owed; run `fugaro apply` again to finish the steps it can answer", strings.Join(kept, ", "))
@@ -551,7 +553,11 @@ const policyKeptNeeds = "the policy needs an admin, or `fugaro update` at a term
 // work stays owed until what it wanted is there. "Finish the job" is a sentence
 // those entries cannot keep, and the machine it sends the reader back to answers
 // with the same line and no more work done.
-func applyKeptLine(w io.Writer, kept []string) {
+func applyKeptLine(w io.Writer, kept []string) { applyKeptLineFor(w, kept, false) }
+
+// applyKeptLineFor takes whether the policy stage warned: only a cut publish
+// needs an admin; a merely owed policy step is one `fugaro apply` finishes.
+func applyKeptLineFor(w io.Writer, kept []string, policyWarned bool) {
 	names := make([]string, 0, len(kept))
 	for _, n := range kept {
 		names = append(names, safetext.Field(n))
@@ -571,7 +577,7 @@ func applyKeptLine(w io.Writer, kept []string) {
 		fmt.Fprintln(w, "Run `fugaro update` in your own terminal window, not through a coding agent or a pipe: the workspace's own project confirms this step by the name typed at its terminal, and no flag and no run of this command can give that word.")
 		return
 	}
-	if slices.Contains(kept, initflow.Policy) {
+	if policyWarned && slices.Contains(kept, initflow.Policy) {
 		fmt.Fprintln(w, "The policy is saved, not live: it needs an admin, or `fugaro update` at a terminal.")
 		return
 	}
