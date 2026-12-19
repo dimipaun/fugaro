@@ -880,7 +880,7 @@ step_exit_code() {
     EXIT_CODE_SHA=$CHECKOUT_SHA
   fi
   hits=$(grep -n 'preemptExitCode =' "$file" || true)
-  PREEMPT_EXIT_CODE=$(sed -n 's/.*preemptExitCode *= *\([0-9]\+\).*/\1/p' <<<"$hits" | head -n 1)
+  PREEMPT_EXIT_CODE=$(sed -n 's/.*preemptExitCode *= *\([0-9][0-9]*\).*/\1/p' <<<"$hits" | head -n 1)
   if [ -z "$PREEMPT_EXIT_CODE" ]; then
     fact exit-code FAIL "internal/backend/batch/run.go carries no readable 'preemptExitCode =' declaration: $(printf '%s' "$hits" | oneline). The whole of 124c-3 is the reading that the job's own report carries this number, so nothing below can be concluded"
     return 0
