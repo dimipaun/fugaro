@@ -104,6 +104,13 @@ func TestCatalogRebuildCountsEntries(t *testing.T) {
 
 func TestShortLineIsOnScreenOnceAndFullLineInLogOnce(t *testing.T) {
 	tr := newTeeRun(t, updateDoor.name)
+	closeUpdate := tr.open(t)
+	tr.r.sayShort("  pin app 1 @0123456\n", "  pin host/p/app:1@sha256:0123456789\n")
+	logged := closeUpdate()
+	if tr.screen.Len() != 0 || strings.Count(logged, "sha256:0123456789") != 1 {
+		t.Errorf("the update screen shows a plain image line, or the log lacks it once:\nscreen:\n%s\nlog:\n%s", tr.screen, logged)
+	}
+	tr = newTeeRun(t, "setup")
 	closeLog := tr.open(t)
 	tr.r.sayShort("  pin app 1 @0123456\n", "  pin host/p/app:1@sha256:0123456789\n")
 	log := closeLog()

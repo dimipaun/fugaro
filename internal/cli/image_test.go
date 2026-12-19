@@ -101,14 +101,9 @@ func TestImageRenderHelpNotesJSONExemption(t *testing.T) {
 // executeStdin is execute with stdin.
 func executeStdin(t *testing.T, stdin string, args ...string) (string, string, error) {
 	t.Helper()
-	cmd := NewRootCmd()
-	var out, errOut bytes.Buffer
-	cmd.SetIn(strings.NewReader(stdin))
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetArgs(NormalizeArgs(args))
-	err := cmd.Execute()
-	return out.String(), errOut.String(), err
+	before := updateLogNames()
+	out, errOut, err := executeScreen(t, stdin, args...)
+	return withUpdateLog(t, args, before, out), errOut, err
 }
 
 // TestImageSelftestCommand checks the stdin and stdout contract; the checks

@@ -307,6 +307,28 @@ guard_belong() {
   fact belong PASS "the project this check names is ${P}, hard-coded and never read from gcloud; neither 'belong' nor EdgeWeb nor EdgeServer is named by any step, this check's VM delete included (it names the run's own label value and nothing else), and this check has no flag or variable that could name another project"
 }
 
+# doctor_fields FILE: reads `fugaro doctor --json` and prints the guard's two
+# facts: the GCP project (line 1), then the summary (line 2) and one
+# `<severity> <id>: <problem>` line per batch- finding. --json keeps the finding
+# set whatever the human layout does, so no row here parses the screen.
+doctor_fields() {
+  python3 - "$1" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception as e:
+    print("unreadable: %s" % e)
+    sys.exit(0)
+checks = d.get("checks") or []
+bad = [c for c in checks if not c.get("ok", True)]
+print((d.get("project") or {}).get("gcp_project", ""))
+print("fugaro doctor: %d checks, %d not ok" % (len(checks), len(bad)))
+for c in checks:
+    if c.get("id", "").startswith("batch-") and c.get("problem"):
+        print("%s %s: %s" % (c.get("severity") or "error", c["id"], c["problem"]))
+PY
+}
+
 # guard_installation: the register's own stop, and the only guard that reads the
 # cloud. It is where "this run is about the sandbox installation" stops being an
 # assumption: doctor resolves the checkout's project, and the line is compared.
@@ -322,14 +344,15 @@ guard_installation() {
     return 0
   fi
   local out
-  out=$(fugaro doctor --project "$INSTALL" --all 2>&1) || true
-  line=$(printf '%s\n' "$out" | grep -m1 '^project: ' || true)
+  fugaro doctor --json --project "$INSTALL" >"$SCRATCH/guard.json" 2>"$SCRATCH/guard.err" || true
+  out=$(cat "$SCRATCH/guard.json" "$SCRATCH/guard.err")
+  line=$(doctor_fields "$SCRATCH/guard.json" | sed -n 1p)
   case "$line" in
-  *"(GCP ${P},"*)
-    fact installation PASS "the installation this run is about is confirmed by its own read-back: '${line}' — doctor resolved the checkout's project to ${P}, which is the sandbox project this check's every gcloud command names. doctor's exit code is read nowhere: a failing Batch check carries no severity once the backend is selected, so a nonzero exit is what 124a below is about, and this guard would otherwise call this run another installation"
+  "$P")
+    fact installation PASS "the installation this run is about is confirmed by its own read-back: '${line}' — doctor --json resolved the checkout's project to ${P}, which is the sandbox project this check's every gcloud command names. doctor's exit code is read nowhere: a failing Batch check carries no severity once the backend is selected, so a nonzero exit is what 124a below is about, and this guard would otherwise call this run another installation"
     ;;
   *)
-    fact installation FAIL "fugaro doctor's 'project:' line is '${line}', which does not name the GCP project ${P}: this is not the sandbox installation, and every step of Check 124 would be about another one. doctor's whole output: $(printf '%s' "$out" | oneline)"
+    fact installation FAIL "fugaro doctor --json names the GCP project '${line}', which is not the GCP project ${P}: this is not the sandbox installation, and every step of Check 124 would be about another one. doctor's whole output: $(printf '%s' "$out" | oneline)"
     stop "Check 124 stopped: this is not the ${P} installation (fugaro doctor's project: line is not ${P} — a checkout doctor refused prints no such line, and --project disagreeing with the checkout's own project: is refused rather than resolved — which is a different thing from doctor's exit code, and the only thing this guard reads)"
     ;;
   esac
@@ -481,30 +504,27 @@ step_apply() {
 }
 
 step_doctor() {
-  # --all is what prints the design's own boundary line: batch-artifact-boundary
-  # is a measurement, and the default view prints no measurement at all
-  # (internal/cli/doctor_render.go, doctorMeasureIDs and printDoctorReport), so
-  # a healthy installation asked without it prints no batch- line and the row
-  # below would read a clean doctor as an installation with no batch: block.
-  run_capture "$SCRATCH/doctor.out" "$SCRATCH/doctor.err" fugaro doctor --all --project "$INSTALL"
-  local out lines failing strict_status
+  # --json carries every check, the boundary info line included, so no view flag matters.
+  run_capture "$SCRATCH/doctor.out" "$SCRATCH/doctor.err" fugaro doctor --json --project "$INSTALL"
+  local out lines failing strict_status fields
   out=$(cat "$SCRATCH/doctor.out" "$SCRATCH/doctor.err")
-  lines=$(printf '%s\n' "$out" | grep -E '^[a-z]+ batch-' || true)
+  fields=$(doctor_fields "$SCRATCH/doctor.out")
+  lines=$(printf '%s\n' "$fields" | sed 1,2d)
   # A failing Batch check is printed as `error batch-<id>` once the config
   # selects the backend — batchProblem's severity is "" there, which doctor
   # words "error" — so matching only `^warning batch-` would call a real error
   # a pass, which is the one reading this row exists to make impossible.
-  failing=$(printf '%s\n' "$out" | grep -E '^(error|warning) batch-' || true)
+  failing=$(printf "%s\n" "$lines" | grep -E "^(error|warning) " || true)
   if [ -n "$failing" ]; then
     fact doctor FAIL "fugaro doctor reports the Batch setup as NOT ok: $(printf '%s' "$failing" | oneline). Each line carries the value the project answered that makes it not OK (an API that is not ENABLED, a family that is not there, a name that resolves to nothing, a sink whose destination or filter is not the installation's, a launcher whose conditioned grant is missing or unconditioned), or the read it could not make. Every batch- line, whole: $(printf '%s' "$lines" | oneline)"
     return 0
   fi
   if [ -z "$lines" ]; then
-    fact doctor FAIL "fugaro doctor --all printed no 'batch-' line at all, not even the info one — an installation with no batch: block in its project config is one doctorBatchChecks returns nothing for, and this check is about the Batch backend: this is the first thing to fix, and the rest of 124a-6 says nothing about it. doctor's whole output: $(printf '%s' "$out" | oneline)"
+    fact doctor FAIL "fugaro doctor --json carried no 'batch-' line at all, not even the info one — an installation with no batch: block in its project config is one doctorBatchChecks returns nothing for, and this check is about the Batch backend: this is the first thing to fix, and the rest of 124a-6 says nothing about it. doctor's whole output: $(printf '%s' "$out" | oneline)"
     return 0
   fi
   local summary
-  summary=$(printf '%s\n' "$out" | grep -m1 '^fugaro doctor:' || true)
+  summary=$(printf '%s\n' "$fields" | sed -n 2p)
   run_capture "$SCRATCH/strict.out" "$SCRATCH/strict.err" fugaro doctor --strict --project "$INSTALL"
   strict_status=$RUN_STATUS
   if [ "$strict_status" = 0 ]; then
@@ -860,7 +880,7 @@ step_exit_code() {
     EXIT_CODE_SHA=$CHECKOUT_SHA
   fi
   hits=$(grep -n 'preemptExitCode =' "$file" || true)
-  PREEMPT_EXIT_CODE=$(sed -n 's/.*preemptExitCode *= *\([0-9]\+\).*/\1/p' <<<"$hits" | head -n 1)
+  PREEMPT_EXIT_CODE=$(sed -n 's/.*preemptExitCode *= *\([0-9][0-9]*\).*/\1/p' <<<"$hits" | head -n 1)
   if [ -z "$PREEMPT_EXIT_CODE" ]; then
     fact exit-code FAIL "internal/backend/batch/run.go carries no readable 'preemptExitCode =' declaration: $(printf '%s' "$hits" | oneline). The whole of 124c-3 is the reading that the job's own report carries this number, so nothing below can be concluded"
     return 0
@@ -1194,27 +1214,27 @@ step_diff() {
 }
 
 step_whole() {
-  # --all, for the same reason 124a-6 runs it: the boundary line this row
-  # compares against 124a is a measurement, and the default view prints none.
-  run_capture "$SCRATCH/doctor.out" "$SCRATCH/doctor.err" fugaro doctor --all --project "$INSTALL"
-  local out failing lines
+  run_capture "$SCRATCH/doctor.out" "$SCRATCH/doctor.err" fugaro doctor --json --project "$INSTALL"
+  local out failing lines fields summary
   out=$(cat "$SCRATCH/doctor.out" "$SCRATCH/doctor.err")
+  fields=$(doctor_fields "$SCRATCH/doctor.out")
+  summary=$(printf '%s\n' "$fields" | sed -n 2p)
   # `error` too: a Batch check that fails on an installation which selected the
   # backend carries no severity, so doctor words it "error", and a row matching
   # only `^warning batch-` would report a whole installation over one.
-  failing=$(printf '%s\n' "$out" | grep -E '^(error|warning) batch-' || true)
-  lines=$(printf '%s\n' "$out" | grep -E '^[a-z]+ batch-' || true)
+  lines=$(printf '%s\n' "$fields" | sed 1,2d)
+  failing=$(printf "%s\n" "$lines" | grep -E "^(error|warning) " || true)
   run_capture "$SCRATCH/images.txt" "$SCRATCH/images.err" gcloud compute images list --project="${P:?}" --filter='name~^fugaro-preload-' --format='value(name)'
   local images
   images=$(grep . "$SCRATCH/images.txt" || true)
   local bad=""
   [ -z "$failing" ] || bad="${bad}a batch- line that is an error or a warning is there, which is a finding this check made: $(printf '%s' "$failing" | oneline); "
-  [ -n "$lines" ] || bad="${bad}doctor --all printed no batch- line at all, where 124a read the design's own info line; "
+  [ -n "$lines" ] || bad="${bad}doctor --json carried no batch- line at all, where 124a read the design's own info line; "
   [ -n "$images" ] || bad="${bad}no image in ${P} matches fugaro-preload-, so the preload half of the installation is not intact; "
   if [ -n "$bad" ]; then
-    fact whole FAIL "${bad}the read-back verbatim: batch- lines [$(printf '%s' "$lines" | oneline)], doctor's summary [$(printf '%s\n' "$out" | grep -m1 '^fugaro doctor:' | oneline)], the preload images [$(printf '%s' "$images" | oneline)]"
+    fact whole FAIL "${bad}the read-back verbatim: batch- lines [$(printf '%s' "$lines" | oneline)], doctor's summary [${summary}], the preload images [$(printf '%s' "$images" | oneline)]"
   else
-    fact whole PASS "the installation is whole after the whole check: the same batch- lines 124a-6 read ('$(printf '%s' "$lines" | oneline)'), doctor's summary '$(printf '%s\n' "$out" | grep -m1 '^fugaro doctor:' | oneline)', and the preload family still there — $(printf '%s' "$images" | oneline). NOTHING was torn down anywhere in this check: the two APIs are still on, the run accounts' IAM is untouched, the reaper's and the preload's accounts and their two custom roles stand, the Cloud NAT and its router stand, both scheduler jobs stand, the reaper job stands, and a teardown of the compute root is NOT this check's restore step — it would take the installation's backend apart, and the two custom roles would keep counting against the project's custom-role limit for seven days after it"
+    fact whole PASS "the installation is whole after the whole check: the same batch- lines 124a-6 read ('$(printf '%s' "$lines" | oneline)'), doctor's summary '${summary}', and the preload family still there — $(printf '%s' "$images" | oneline). NOTHING was torn down anywhere in this check: the two APIs are still on, the run accounts' IAM is untouched, the reaper's and the preload's accounts and their two custom roles stand, the Cloud NAT and its router stand, both scheduler jobs stand, the reaper job stands, and a teardown of the compute root is NOT this check's restore step — it would take the installation's backend apart, and the two custom roles would keep counting against the project's custom-role limit for seven days after it"
   fi
 }
 
