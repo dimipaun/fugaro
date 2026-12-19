@@ -376,6 +376,7 @@ func TestUpdateCatalogGuardIsSilentOnAnotherDoor(t *testing.T) {
 // write of the local config is made from the fixed copy, so a pin the guard took
 // out does not come back with it.
 func TestUpdateConvergesWithACatalog(t *testing.T) {
+	screenOnly(t)
 	r := newConvergeRig(t, currentNode())
 	// The catalog goes into the file the door reads — the installation's own,
 	// which this rig clears FUGARO_CONFIG for — and the installation is

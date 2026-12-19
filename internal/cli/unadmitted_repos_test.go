@@ -18,6 +18,7 @@ import (
 // TestUpdateNamesARepositoryAnEmptyPolicyRefuses: a node seeded empty refuses
 // the config's repos: entry; update names it and leaves allow_repos alone.
 func TestUpdateNamesARepositoryAnEmptyPolicyRefuses(t *testing.T) {
+	screenOnly(t)
 	node := currentNode()
 	node["allow_repos"] = []string{}
 	r := newConvergeRig(t, node)

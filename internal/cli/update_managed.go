@@ -689,9 +689,9 @@ func (r *initRun) gateStep(ctx context.Context, t *tf.TF, imports []tf.ImportKey
 		// fired is something the reader of this screen has to be able to see,
 		// and D1545's whole accepted price is that the tables warn instead of
 		// refusing — a warning nobody reads is a refusal that was removed.
-		fmt.Fprintf(r.w, "  %s\n", gateContentWarning)
+		fmt.Fprintf(r.screen(), "  %s\n", gateContentWarning)
 		for _, w := range warnings {
-			fmt.Fprintf(r.w, "    %s\n", w)
+			fmt.Fprintf(r.screen(), "    %s\n", w)
 		}
 	}
 	// D55's one rule, asked with this run's conditions — a coding agent's
