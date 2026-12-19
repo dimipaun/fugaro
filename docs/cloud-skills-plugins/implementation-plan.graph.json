@@ -1,0 +1,366 @@
+{
+  "schema_version": 3,
+  "plan": "docs/cloud-skills-plugins/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "the skills and read-only contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/task/task.go",
+          "schemas/task.schema.json",
+          "internal/skillset/skillset.go",
+          "internal/skillset/skillset_test.go",
+          "docs/cloud-skills-plugins/contract.md",
+          "internal/cli/orchestrator_launcher.go"
+        ]
+      },
+      "kind": "contract",
+      "stubs": []
+    },
+    {
+      "id": "M1",
+      "title": "no MCP server in coding runs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/runner.go",
+          "internal/runner/mcp_off_test.go",
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
+    },
+    {
+      "id": "S1",
+      "title": "fugaro skills publish and ls",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/skills.go",
+          "internal/cli/skills_test.go",
+          "internal/cli/root.go",
+          "internal/skillset/publish.go",
+          "internal/skillset/publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S2",
+      "title": "the launch pins the published set",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run_skills.go",
+          "internal/cli/run_skills_test.go",
+          "internal/cli/run.go",
+          "internal/cli/followup.go"
+        ]
+      }
+    },
+    {
+      "id": "S3",
+      "title": "job accounts read fugaro/skills/, read-only",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/gcp/names.go",
+          "internal/backend/gcp/names_test.go",
+          "internal/infra/hardening.go",
+          "deploy/terraform/gcp/**"
+        ]
+      }
+    },
+    {
+      "id": "S5",
+      "title": "the run-scope token reads fugaro/skills/, read-only",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/storagetoken.go",
+          "internal/credsvc/storagetoken_test.go",
+          "internal/identitywire/runscope.go",
+          "internal/identitywire/runscope_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S4",
+      "title": "the runner loads the pin with --plugin-dir",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/skills.go",
+          "internal/runner/skills_test.go",
+          "internal/agent/agent.go",
+          "internal/agent/agent_test.go",
+          "internal/runner/runner.go",
+          "images/smoke.sh"
+        ]
+      }
+    },
+    {
+      "id": "K1",
+      "title": "publish refuses secret-shaped files",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/redact/detect.go",
+          "internal/redact/detect_test.go",
+          "internal/skillset/publish.go",
+          "internal/skillset/publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "LC1",
+      "title": "LFS objects cached by oid",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/lfscache.go",
+          "internal/runner/lfscache_test.go",
+          "internal/runner/runner.go"
+        ]
+      }
+    },
+    {
+      "id": "G1",
+      "title": "the readonly_paths key and --write-readonly",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/config.go",
+          "internal/config/readonly_test.go",
+          "schemas/fugaro.schema.json",
+          "internal/cli/run.go",
+          "internal/cli/run_readonly_test.go"
+        ]
+      }
+    },
+    {
+      "id": "G2",
+      "title": "coding runs restore read-only paths before commit",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/readonly.go",
+          "internal/runner/readonly_test.go",
+          "internal/runner/prflow.go"
+        ]
+      }
+    },
+    {
+      "id": "G3",
+      "title": "LFS uploads through the Bitbucket proxy when push is allowed",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitproxy/rules.go",
+          "internal/gitproxy/rules_test.go",
+          "internal/credsvc/bitbucketproxy.go",
+          "internal/credsvc/bitbucketproxy_test.go",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "skills end to end",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/skills_e2e_test.go",
+          "docs/how-to/project-skills.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "G4",
+      "title": "the graph refresh how-to",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/how-to/graph-refresh.md"
+        ]
+      }
+    },
+    {
+      "id": "R-pin-fields",
+      "title": "amend the contract: another pin field",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/task/task.go",
+          "schemas/task.schema.json",
+          "docs/cloud-skills-plugins/contract.md"
+        ]
+      },
+      "kind": "contract_change"
+    }
+  ],
+  "edges": [
+    {
+      "task": "S2",
+      "needs": "C1",
+      "reason": "the pin and manifest shape"
+    },
+    {
+      "task": "S4",
+      "needs": "C1",
+      "reason": "the pin shape"
+    },
+    {
+      "task": "K1",
+      "needs": "S1",
+      "reason": "one file: internal/skillset/publish.go"
+    },
+    {
+      "task": "G2",
+      "needs": "G1",
+      "reason": "the config field it reads; a contract would be most of G1"
+    },
+    {
+      "task": "G4",
+      "needs": "G2",
+      "reason": "documents the guard"
+    },
+    {
+      "task": "G4",
+      "needs": "G3",
+      "reason": "documents the Bitbucket push"
+    },
+    {
+      "task": "I1",
+      "needs": "C1",
+      "reason": "integration"
+    },
+    {
+      "task": "I1",
+      "needs": "S1",
+      "reason": "integration"
+    },
+    {
+      "task": "I1",
+      "needs": "S2",
+      "reason": "integration"
+    },
+    {
+      "task": "I1",
+      "needs": "S4",
+      "reason": "integration"
+    },
+    {
+      "task": "I1",
+      "needs": "S3",
+      "reason": "the live check needs the grant"
+    },
+    {
+      "task": "I1",
+      "needs": "S5",
+      "reason": "the live check needs the token rule"
+    },
+    {
+      "task": "R-pin-fields",
+      "needs": "C1",
+      "reason": "amends a file C1 creates"
+    }
+  ],
+  "decoupling": [
+    {
+      "contract": "C1",
+      "was": {
+        "task": "S2",
+        "needs": "S1"
+      },
+      "integration": "I1",
+      "reason": "the launch needs the manifest's shape, not the publish code"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "S4",
+        "needs": "S2"
+      },
+      "integration": "I1",
+      "reason": "the runner needs the pin's shape, not the launch"
+    }
+  ],
+  "contract_changes": [
+    {
+      "change": "R-pin-fields",
+      "contract": "C1",
+      "raised_by": "S4",
+      "reason": "if the pin needs another field, such as a plugin version",
+      "affects": [
+        "S2",
+        "S4",
+        "I1"
+      ]
+    }
+  ]
+}
