@@ -51,7 +51,7 @@ func TestKeyHomeLocalKeys(t *testing.T) {
 	}
 	for _, key := range []string{"intake", "locations", "issues", "escalation", "secret_expires", "secret_rotation_days"} {
 		if h, ok := KeyHome(key); !ok || h != HomeProject {
-			t.Errorf("%s is %q, want shared (D4441, spec table)", key, h)
+			t.Errorf("%s is %q, want shared (D4484, spec table)", key, h)
 		}
 	}
 	if !IsLocalKey("credentials_service.repo_claim_deployed_at") || IsLocalKey("credentials_service.url") {
