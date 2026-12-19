@@ -505,7 +505,7 @@ func (s *liftStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{}, err
 	}
 	if p.skip != "" {
-		return initflow.Status{State: initflow.Skipped, Detail: p.skip, Undone: p.skipUndone}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: p.skip, Undone: p.skipUndone, Idle: !p.skipUndone}, nil
 	}
 	if s.executing() {
 		s.say(p)

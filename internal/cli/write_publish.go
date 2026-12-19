@@ -189,7 +189,7 @@ func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change aft
 	opts.ManagedGate = func(name string) bool { return !gateNeverStages[name] && r.gateUnderway() }
 	res, err := r.runStages(ctx, stages, opts)
 	if err == nil {
-		warnUndone(cmd.ErrOrStderr(), res)
+		warnSkipped(cmd.ErrOrStderr(), res)
 	}
 	if err != nil || res.Failed != nil || len(res.Left) > 0 {
 		// Every way a stage can stop short is one answer for the person: the
@@ -206,12 +206,13 @@ func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change aft
 	return nil
 }
 
-// warnUndone says what a skipped stage left undone: the quiet reporter keeps a
+// warnSkipped says what a skipped stage did not do: the quiet reporter keeps a
 // skipped step off the screen, and a publish that did not happen must not be
-// silent. The exit stays 0, as it was before the reporter.
-func warnUndone(w io.Writer, res *initflow.Result) {
+// silent. A stage that had nothing to do (Status.Idle) stays quiet.
+// The exit stays 0, as it was before the reporter.
+func warnSkipped(w io.Writer, res *initflow.Result) {
 	for _, st := range res.Stages {
-		if st.State == initflow.Skipped && st.Undone {
+		if st.State == initflow.Skipped && !st.Idle {
 			fmt.Fprintf(w, "Warning: %s not published: %s\n", st.Name, st.Detail)
 		}
 	}

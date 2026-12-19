@@ -17,8 +17,10 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/apply"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/settings"
 )
@@ -815,16 +817,28 @@ func TestAfterWritePrintsNoClosingLine(t *testing.T) {
 	}
 }
 
+// afterWriteSkips runs the hook for a policy key and requires the success the
+// skipped stage leaves: exit 0, a warning on stderr and none on stdout.
+func afterWriteSkips(t *testing.T, want string) {
+	t.Helper()
+	cmd, out, errOut := afterWriteSplit(t)
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	if err := publishAfterWrite(t.Context(), cmd, change); err != nil {
+		t.Fatalf("the hook failed: %q\nstdout:\n%s\nstderr:\n%s", ErrorText(err), out, errOut)
+	}
+	if got := errOut.String(); !strings.Contains(got, "Warning: policy not published: ") || !strings.Contains(got, want) {
+		t.Errorf("a skipped publish does not say so on stderr, want %q:\n%s", want, got)
+	}
+	if strings.Contains(out.String(), "not published") {
+		t.Errorf("the warning is on stdout:\n%s", out)
+	}
+}
+
 func TestAfterWriteSaysWhenThePolicyHasNoDatabase(t *testing.T) {
 	r := updateRig(t)
 	r.managedRuns(t, initProjectName, initProject)
 	r.save(t)
-	cmd, out := afterWriteCmd(t, "settings", "set")
-	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
-	_ = publishAfterWrite(t.Context(), cmd, change)
-	if got := out.String(); !strings.Contains(got, "not published: ") {
-		t.Errorf("a policy publish with no database to publish to says nothing on the screen:\n%s", got)
-	}
+	afterWriteSkips(t, policyNoDBReason[:30])
 }
 
 func TestAfterWriteSaysWhenThePolicyIsHeld(t *testing.T) {
@@ -833,10 +847,89 @@ func TestAfterWriteSaysWhenThePolicyIsHeld(t *testing.T) {
 	r.save(t)
 	r.managedRuns(t, initProjectName, initProject)
 	t.Setenv("CLAUDECODE", "1")
-	cmd, out := afterWriteCmd(t, "settings", "set")
-	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	afterWriteSkips(t, "the published policy is version")
+}
+
+func TestAfterWriteSaysWhenTheDatabaseIsNotOurs(t *testing.T) {
+	_, db := afterWriteFixture(t)
+	db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": "another", "gcp_project": "another-gcp", "version": 1})
+	afterWriteSkips(t, "this stage migrates no policy there")
+}
+
+// afterWriteSplit is afterWriteCmd with the answer and the lines the run
+// prints on separate streams.
+func afterWriteSplit(t *testing.T) (*cobra.Command, *syncBuf, *syncBuf) {
+	t.Helper()
+	root := NewRootCmd()
+	out, errOut := &syncBuf{}, &syncBuf{}
+	root.SetOut(out)
+	root.SetErr(errOut)
+	root.SetIn(strings.NewReader(""))
+	cmd, _, err := root.Find([]string{"settings", "set"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cmd, out, errOut
+}
+
+func layerHookChange() afterWriteChange {
+	return afterWriteChange{Key: "layer.defaults.agent.model", Store: settings.StoreProject}
+}
+
+func TestAfterWriteSaysWhenTheLayerNeedsTheDefaultBucket(t *testing.T) {
+	r := newLayerRig(t, "")
+	r.managedRuns(t, initProjectName, initProject)
+	cfg, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.cfg, []byte(strings.Replace(string(cfg), "runs_bucket: "+initRunsBucket, "runs_bucket: fugaro-runs-custom", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, out, errOut := afterWriteSplit(t)
+	if err := publishAfterWrite(t.Context(), cmd, layerHookChange()); err != nil {
+		t.Fatalf("the hook failed: %q\nstdout:\n%s\nstderr:\n%s", ErrorText(err), out, errOut)
+	}
+	if got := errOut.String(); !strings.Contains(got, "Warning: layer not published: the project layer needs the default runs bucket name") {
+		t.Errorf("a layer that never applies says nothing:\n%s", got)
+	}
+}
+
+func TestAfterWriteStaysQuietForTheMinimalLayerFile(t *testing.T) {
+	r := newLayerRig(t, "")
+	r.managedRuns(t, initProjectName, initProject)
+	lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject}
+	path := localLayerPath(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, layerRigorShell(lc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, out, errOut := afterWriteSplit(t)
+	if err := publishAfterWrite(t.Context(), cmd, layerHookChange()); err != nil {
+		t.Fatalf("the hook failed: %q\nstdout:\n%s\nstderr:\n%s", ErrorText(err), out, errOut)
+	}
+	if got := afterWriteLogs(t); !strings.Contains(got, "is the minimal one fugaro update writes") {
+		t.Fatalf("the run did not reach the minimal-file arm:\n%s", got)
+	}
+	if strings.Contains(errOut.String(), "not published") {
+		t.Errorf("a stage with nothing to do warns:\n%s", errOut)
+	}
+}
+
+func TestAfterWriteStaysQuietWhenNoWorkspaceIsDeclared(t *testing.T) {
+	afterWriteFixture(t)
+	change := afterWriteChange{Key: "workspace_cap.team", Store: settings.StoreLocal}
+	if !slices.Contains(afterWriteStages(change), initflow.Workspace) {
+		t.Fatalf("a write of %s owes %v, not the workspace stage", change.Key, afterWriteStages(change))
+	}
+	cmd, out, errOut := afterWriteSplit(t)
 	_ = publishAfterWrite(t.Context(), cmd, change)
-	if got := out.String(); !strings.Contains(got, "not published: the published policy is version") {
-		t.Errorf("a policy publish held at its version says nothing on the screen:\n%s", got)
+	if got := afterWriteLogs(t); !strings.Contains(got, "declares no workspace: it has no workspace_members table") {
+		t.Fatalf("the run did not reach the workspace skip:\n%s", got)
+	}
+	if strings.Contains(out.String()+errOut.String(), "not published") {
+		t.Errorf("a workspace stage with nothing to do warns:\n%s%s", out, errOut)
 	}
 }

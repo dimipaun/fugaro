@@ -756,6 +756,10 @@ type Status struct {
 	// a step whose stage skipped without doing its work is a step still owed
 	// (D1567, D1575), and one whose stage found nothing to do is answered.
 	Undone bool
+	// Idle marks a Skipped answer that means the stage had nothing to do, so
+	// an account that shows a skipped stage only to say a change did not take
+	// effect may leave it out.
+	Idle bool
 }
 
 // Env is what a stage's Plan and Apply are told.
