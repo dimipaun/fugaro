@@ -220,8 +220,9 @@ func openReporterQuiet(cmd *cobra.Command, name string, secrets func() []string,
 	o.Brief, o.Sink = converge, sink
 	// The update door draws its own summary block, and a step that changed
 	// nothing leaves no line (D4441, D4447).
-	o.QuietUnchanged = converge && name == updateDoor.name && !boolFlag(cmd, "plan-only")
-	o.NoClosingLine = o.QuietUnchanged
+	update := converge && name == updateDoor.name && !boolFlag(cmd, "plan-only")
+	o.QuietUnchanged = quiet || update
+	o.NoClosingLine = update
 	return report.New(o), sink
 }
 
