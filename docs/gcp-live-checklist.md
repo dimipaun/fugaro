@@ -28064,7 +28064,7 @@ a run was going.
 update's line about the runs in flight is removed, when a ticket is served twice, when the second account's ask is
 answered with a ticket, when the older binary accepts the raised node, when the transcript carries a question, and
 when the pairing falls back to the role that no longer mints.
-## Check 980: the job model's migration on a live installation (the installation `fugaro`, never `belong`; run by you; RUN 2026-12-18 on `sandbox`: INCOMPLETE)
+## Check 980: the job model's migration on a live installation (the installation `fugaro`, never `belong`; run by you; RUN 2026-12-18 on `sandbox`: FAIL)
 
 **RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): FAIL (exit 1).** `premise`, `asked` and `restore` PASS. `before` and `after` FAIL: no run launched, because the published policy's `allow_repos` is empty and admits `github/dimipaun/fugaro-rehearsal` nowhere (the sandbox admitted it only through `profiles.standard.allow_repos`, which job-model P2 retired). `update` FAIL: exit 2 after 70 s, the plan refusing to destroy `credentials_bundle[0]`; `converged` UNVERIFIED for the same reason. `inflight` UNVERIFIED and `jobs` FAIL follow from no run. Both causes are under diagnosis; rerun after their fix.
 
@@ -28077,6 +28077,8 @@ when the pairing falls back to the role that no longer mints.
 **RUN 2026-12-17, fifth (owner, 0.42.2, `sandbox`): INCOMPLETE (exit 3).** Same reading; runs 77bb and b356 halted the same way. The service's log named the cause: the project published no `budget.allowed_models`, and the service refused every call. Fixed by publishing the list; the fence itself is dropped by the owner's ruling of 2026-12-17 (#5874).
 
 **RUN 2026-12-18 (owner, 0.42.2, `sandbox`): INCOMPLETE (exit 3).** `premise`, `before` (run 1b04 read running, in flight across the update), `update` (exit 0, 74 s), `asked`, `converged` (empty plan), `after` (run 6252 read running), `jobs` (both on `fugaro-p-standard-base-cd48e4276865`) and `restore` PASS. `inflight` and `after` UNVERIFIED: both runs ended `failed` with `no_commits`, because the check's brief asked for a report and no commit, and named a file only the Fugaro repository has. The brief now asks for one new file and one commit; rerun.
+
+**RUN 2026-12-18, second (owner, 0.43.0, `sandbox`): FAIL (exit 1).** Every row PASS but `update`: with no terminal it exited 1 at "Publishing the policy", which asked for a typed confirmation because the image catalog differed. The in-flight run e9f9 ended ready with its pull request. Fixed by #5927 (an update with no terminal publishes a rewrite that loosens nothing, in one info line); the row passes once a release carries it.
 
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 980** is that plan's owner-run half, and whose other half is Check 981 below. Nothing offline
@@ -28153,9 +28155,13 @@ another task.
 task **CK** writes it with Check 981 and proves it with `bash -n`, `shellcheck` and the docs tests, because
 what it measures — a real converge and the jobs real runs land on — has no offline stand-in.
 
-## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; RUN 2026-12-17: aborted, the sandbox not converged)
+## Check 981: one run identity is the whole boundary (the sandbox installation only, never `belong`; run by you; RUN 2026-12-19 on `sandbox`: FAIL)
 
 **RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): aborted.** `fugaro budget show --all --json --project sandbox` did not answer, so nothing was measured; `restore` PASS (nothing minted, bound or launched). The sandbox's update had stopped part-way (Check 980's run of the same day); rerun once it converges.
+
+**RUNS 2026-12-18 to 2026-12-19 (owner, 0.43.0, `sandbox`): script fixes.** Each run stopped on a defect of the check's own, fixed and merged in turn: the start directory and a one-repository allow-list read from `budget show` (#5929); IAM propagation answering `PERMISSION_DENIED` to the fresh token-creator grants (#5937); the curl config gluing its headers (#5946); the run identity signed with no `frp` claim, and the person's token not sent as `X-Fugaro-Person-Identity`, which Cloud Run needs (#5949); the probe's log lines read from the job's 200 oldest of the hour (#5950); the ticket asks naming run ids of no launch's shape and no `repo` (#5954). One run aborted on an expired `gcloud` login. A leftover token-creator grant from an earlier run was removed by hand; the later runs' `restore` removed theirs (verified with `get-iam-policy`).
+
+**RUN 2026-12-19 (owner, 0.43.0, `sandbox`): FAIL (exit 1).** `premise`, `caller`, `storage` (own four prefixes; Cloud Storage 403 on the other repository's), `secrets`, `isolation` (execution xlwwr: the sentinel and the metadata server reachable unisolated, neither inside the fence) and `restore` PASS. `mint` UNVERIFIED: the profile job carries no GitHub App ID. `ticket` FAIL: the route issued a ticket for `fugaro-p-chk981-nosuch`, a job the policy does not map (RS1 had left the job-name check to RS7, which never added it). Fixed by #5957 (follow-ups #5958); the row passes once a release carries it.
 
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 981** is that plan's other owner-run half. It is the live proof of the two claims the job model is
