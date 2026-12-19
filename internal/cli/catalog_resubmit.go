@@ -45,6 +45,15 @@ func newCatalogResubmitter(lc *localcfg.Config, cat *config.Catalog) *catalogRes
 // the git credential it clones with (IS8, D3330). It opens no checkout, loads
 // no fugaro.yaml and reads no repository.
 func (rs *catalogResubmitter) Resubmit(ctx context.Context, e config.Entry) (string, catalogBuildSource, error) {
+	return rs.ResubmitAt(ctx, e, catalogHead{})
+}
+
+// ResubmitAt is Resubmit building head, the commit an update staged the copy at
+// (stageCatalogHead), instead of the record's; a zero head is Resubmit. The
+// nightly check never passes one, so it still builds the recorded commit. A
+// copy that is no longer the generation staged was changed by another writer
+// since, and nothing is submitted for it.
+func (rs *catalogResubmitter) ResubmitAt(ctx context.Context, e config.Entry, head catalogHead) (string, catalogBuildSource, error) {
 	var none catalogBuildSource
 	if rs.lc == nil {
 		return "", none, errors.New("no installation's config to resubmit from")
@@ -90,6 +99,12 @@ func (rs *catalogResubmitter) Resubmit(ctx context.Context, e config.Entry) (str
 	ev, err := catalogResubmitInputs(ctx, bucket, e, r)
 	if err != nil {
 		return "", none, err
+	}
+	if head.Commit != "" {
+		if ev.definitionGeneration != head.Generation {
+			return "", none, fmt.Errorf("the copy of %s changed after it was staged at its branch head, so nothing was submitted", pluginwire.Printable(e.Name))
+		}
+		ev.headCommit = head.Commit
 	}
 	id, _, src, err := t.submit(ctx, e, r, r.Slug, ev)
 	if err != nil {
