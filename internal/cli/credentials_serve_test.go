@@ -1118,13 +1118,9 @@ func TestCredentialsServiceRefusalsNeverCarryAValue(t *testing.T) {
 // an installation where it applies — and the reason they belong here rather than
 // in credentialsServiceEnvNames is pinned by the tests around this one. The
 // conditionality is also what lets a reader arrive before the module that
-// renders it — FUGARO_SHARED_JOB_ACCOUNTS (B5.1) was read here for a release
-// before credentials.tf set it, the same cover-first order
-// FUGARO_REVIEW_JOB_ACCOUNTS followed — and
-// CredentialsServiceEnvAwaitingTheModule (internal/infra/tf) was the list that
-// held such a name. FUGARO_SHARED_JOB_ACCOUNTS was its last member and the
-// module renders it now, so the list is empty and the loop below requires every
-// name this command reads to be in credentials.tf.
+// renders it, and CredentialsServiceEnvAwaitingTheModule (internal/infra/tf)
+// is the list that holds such a name. It is empty, so the loop below requires
+// every name this command reads to be in credentials.tf.
 //
 // internal/infra/tf's credentialsServiceEnv is the third side of this, and it
 // is held to the module by that package's own test (the cover's allow-list
@@ -1137,7 +1133,7 @@ func TestCredentialsServiceEnvIsTheDeploymentsOwn(t *testing.T) {
 		inModule[m[1]] = true
 	}
 	pending := infraTF.CredentialsServiceEnvAwaitingTheModule()
-	read := append(slices.Clone(credentialsServiceEnvNames), envVerifierAccounts, envPersonAccounts, envLauncherAccounts, envCoordinatorAccount, envJobAccounts, envReviewJobAccounts, envSharedJobAccounts, envBuildAccounts, envRunsBucket, envOrchestratorAccounts, envSignerAccount, envRosterServiceAccounts, envImplicitAdmins, envBatchEnabled, envGitHubAppIDs)
+	read := append(slices.Clone(credentialsServiceEnvNames), envVerifierAccounts, envPersonAccounts, envLauncherAccounts, envCoordinatorAccount, envJobAccounts, envReviewJobAccounts, envBuildAccounts, envRunsBucket, envOrchestratorAccounts, envSignerAccount, envRosterServiceAccounts, envImplicitAdmins, envBatchEnabled, envGitHubAppIDs)
 	for _, n := range read {
 		if slices.Contains(pending, n) {
 			if inModule[n] {
@@ -1150,6 +1146,8 @@ func TestCredentialsServiceEnvIsTheDeploymentsOwn(t *testing.T) {
 		}
 		delete(inModule, n)
 	}
+	// A module of the previous release may still render it; the service ignores it.
+	delete(inModule, retiredSharedJobAccountsEnv)
 	for n := range inModule {
 		t.Errorf("credentials.tf sets %s, which this command does not read: an operator would believe the fact was in effect and the service would refuse to start without it", n)
 	}
@@ -1856,14 +1854,18 @@ func TestCredentialsServiceStartsOnAConvergedEnvironment(t *testing.T) {
 	}
 }
 
+// retiredSharedJobAccountsEnv is the retired shared class's table, which a
+// deployment of an earlier release may still set.
+const retiredSharedJobAccountsEnv = "FUGARO_SHARED_JOB_ACCOUNTS"
+
 // TestCredentialsServiceIgnoresTheJobDocuments: a deployment of the previous
-// shape still renders the three job documents, and the service neither
-// requires nor reads them, whatever they hold.
+// shape still renders the job documents (the shared one by its old name), and
+// the service neither requires nor reads them, whatever they hold.
 func TestCredentialsServiceIgnoresTheJobDocuments(t *testing.T) {
 	for _, n := range credentialsServiceEnvNames {
 		t.Setenv(n, credentialsServeEnv[n])
 	}
-	for _, n := range []string{envJobAccounts, envSharedJobAccounts, envReviewJobAccounts} {
+	for _, n := range []string{envJobAccounts, retiredSharedJobAccountsEnv, envReviewJobAccounts} {
 		t.Setenv(n, "not-json")
 	}
 	fakeCredentialsService(t)
