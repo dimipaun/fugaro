@@ -21,7 +21,7 @@ import (
 // shared caller is served the account its repository's node admits instead of
 // having every account deleted from under it.
 func TestSharedCallerIsServedWhereItsProfileListsNoAccount(t *testing.T) {
-	s := newSharedCodingSvc(t, func(s *svc, _ *Config) {
+	s := newProfileJobSvc(t, func(s *svc, _ *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile))
 		admitOnly(t, s, testRepo, testAccount)
 	})
@@ -49,7 +49,7 @@ func TestSharedCallerIsServedWhereItsProfileListsNoAccount(t *testing.T) {
 // them, and the other was dropped as not_admitted, so a pool of two was served
 // as a pool of one and nothing said so.
 func TestSharedProfileThatListsAnAccountDoesNotNarrow(t *testing.T) {
-	s := newSharedCodingSvc(t, func(s *svc, _ *Config) {
+	s := newProfileJobSvc(t, func(s *svc, _ *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, config.DefaultClaudeAccount))
 		admitOnly(t, s, testRepo, testAccount)
 	})

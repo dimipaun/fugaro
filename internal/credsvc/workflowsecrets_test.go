@@ -751,13 +751,13 @@ func TestWorkflowSecretsIgnoresTheRunJobHeader(t *testing.T) {
 	}
 }
 
-// TestWorkflowSecretsRefusesSharedReviewLauncherAndPersonCallers: this route
+// TestWorkflowSecretsRefusesUnmappedProfileReviewLauncherAndPersonCallers: this route
 // serves a per-repository job of a workflow and nobody else (G19).
 //
-// A shared project job and a review job are the two callers the service admits
-// that are NOT a workflow's job: their accounts name no repository and no
-// workflow, and the pairing synthesises their rows — so the route's own class
-// gate is what refuses them, and it is reached with the pairing already
+// A profile job whose claim does not map to the repository and a review job are
+// the two callers the service admits that are NOT a workflow's job: their
+// accounts name no repository and no workflow, and the pairing synthesises
+// their rows — so the route's own class gate is what refuses them, and it is reached with the pairing already
 // satisfied (each fixture's caller is admitted on the model path, which is why
 // the refusal below is this route's and not the pairing's).
 //
@@ -765,14 +765,14 @@ func TestWorkflowSecretsIgnoresTheRunJobHeader(t *testing.T) {
 // before any route is reached: the launcher here IS one this service admits as a
 // launcher (it may ask for a slip), and it is still refused this route, which is
 // the whole point.
-func TestWorkflowSecretsRefusesSharedReviewLauncherAndPersonCallers(t *testing.T) {
+func TestWorkflowSecretsRefusesUnmappedProfileReviewLauncherAndPersonCallers(t *testing.T) {
 	sharedReads := newWorkflowReads(t)
-	shared := newSharedCodingSvc(t, sharedReads.wire)
+	shared := newProfileJobSvc(t, sharedReads.wire)
 	// The claim names a profile job the policy does not map the repository to;
 	// the fixture's own base job is admitted since b14b20c0ff and would be served.
 	withClaims(t, testClaimSet(testSlug(t, testRepoPath)))
 	resp, body := fetchWorkflowSecrets(t, shared, testWorkflowEnv, shared.sharedRunToken(), shared.sharedJobToken(), shared.job)
-	assertRefused(t, "a shared project job", resp, body, shared, sharedReads, 1, ErrorUnverifiedRunIdentity)
+	assertRefused(t, "a profile job whose claim does not map to the repository", resp, body, shared, sharedReads, 1, ErrorUnverifiedRunIdentity)
 
 	// The two below are refused before the identity is verified, so they write
 	// NO line: a line states the identity the service verified, and there is
@@ -1302,7 +1302,8 @@ func TestWorkflowSecretsV2RefusesAnUnreadableMarker(t *testing.T) {
 // TestWorkflowSecretsV2RefusesEachOtherClass is G5 and F21: D3333 makes the
 // repository the unit of access, so every caller class that is not a
 // per-repository coding job is refused on version 2 exactly as it is on
-// version 1 — a review job, a shared project job, a build identity, the
+// version 1 — a review job, a profile job whose claim does not map to the
+// repository, a build identity, the
 // installation's coordinator, a launcher and a person.
 //
 // Each is refused before the fence is reached, which is why none of them reads
@@ -1321,14 +1322,14 @@ func TestWorkflowSecretsV2RefusesEachOtherClass(t *testing.T) {
 		resp, body := f.callPerson(t, WorkflowSecretsPath, workflowBodyV2(testSharedName), f.personToken(testPersonAccount))
 		assertRefusedV2(t, "a person", resp, body, f.svc, f.workflowReads, StatusUnverified, 0, ErrorUnverifiedRunIdentity)
 	})
-	t.Run("a shared project job", func(t *testing.T) {
+	t.Run("a profile job whose claim does not map to the repository", func(t *testing.T) {
 		reads := newWorkflowReads(t)
-		shared := newSharedCodingSvc(t, reads.wire)
+		shared := newProfileJobSvc(t, reads.wire)
 		// The claim names a profile job the policy does not map the repository to;
 		// the fixture's own base job is admitted since b14b20c0ff and would be served.
 		withClaims(t, testClaimSet(testSlug(t, testRepoPath)))
 		resp, body := fetchWorkflowSecretsBody(t, shared, workflowBodyV2(testSharedName), shared.sharedRunToken(), shared.sharedJobToken(), shared.job)
-		assertRefusedV2(t, "a shared project job", resp, body, shared, reads, StatusUnverified, 1, ErrorUnverifiedRunIdentity)
+		assertRefusedV2(t, "a profile job whose claim does not map to the repository", resp, body, shared, reads, StatusUnverified, 1, ErrorUnverifiedRunIdentity)
 	})
 	t.Run("a repository's build account", func(t *testing.T) {
 		f := newWorkflowSvc(t)

@@ -1833,7 +1833,7 @@ func (copyStage) Left() initflow.Left {
 func (s *copyStage) Check(ctx context.Context) (initflow.Status, error) {
 	p, err := copyPlanRead(ctx, s.e)
 	if skip, ok := copySkipOf(err); ok {
-		return initflow.Status{State: initflow.Skipped, Detail: skip.reason, Undone: skip.undone}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: skip.reason, Undone: skip.undone, Idle: !skip.undone}, nil
 	}
 	if err != nil {
 		return initflow.Status{}, err

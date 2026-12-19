@@ -87,6 +87,22 @@
       }
     },
     {
+      "id": "CP",
+      "title": "config publish says how many repositories read it",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/config_publish.go",
+          "internal/cli/config_publish_test.go",
+          "internal/cli/report_writers_test.go"
+        ]
+      }
+    },
+    {
       "id": "WA1",
       "title": "models and settings set hand over their details",
       "run": null,
@@ -236,6 +252,11 @@
     {
       "task": "PIN",
       "needs": "PS",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "PIN",
+      "needs": "CP",
       "reason": "pins what it prints"
     },
     {

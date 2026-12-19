@@ -211,9 +211,11 @@ func TestConfigPublishDefaultIsShort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	// The layer is one step and every repository it fans out to is one of its
-	// own, rather than the indented "  acme/app: copied to …" prose they were.
-	reported(t, out, "layer", "acme/app")
+	// The layer is one step; each repository's copy is in the log, not on the screen.
+	reported(t, out, "layer")
+	if strings.Contains(out, "acme/app") {
+		t.Errorf("a repository's copy is on the screen:\n%s", out)
+	}
 }
 
 func TestConfigPublishWritesALog(t *testing.T) {

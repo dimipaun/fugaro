@@ -185,16 +185,28 @@ func convergeReporter(cmd *cobra.Command, name string, secrets func() []string) 
 // openReporter builds one reporter for one command's run, and turns the brief
 // account on only for a run that got a log: what Brief cuts, the log holds.
 func openReporter(cmd *cobra.Command, name string, secrets func() []string, converge bool) (*report.Reporter, report.Sink) {
+	return openReporterQuiet(cmd, name, secrets, converge, false)
+}
+
+// afterWriteReporter is the converge's reporter for the run a config write
+// owes: brief, and with no line for a step that changed nothing, since the
+// command already said what it wrote.
+func afterWriteReporter(cmd *cobra.Command, name string, secrets func() []string) (*report.Reporter, report.Sink) {
+	return openReporterQuiet(cmd, name, secrets, true, true)
+}
+
+func openReporterQuiet(cmd *cobra.Command, name string, secrets func() []string, converge, quiet bool) (*report.Reporter, report.Sink) {
 	o := report.Options{
-		Out:        cmd.OutOrStdout(),
-		Err:        cmd.ErrOrStderr(),
-		Getenv:     os.Getenv,
-		IsTerminal: writerIsTerminal,
-		Width:      terminalWidth,
-		Verbose:    boolFlag(cmd, verboseFlag),
-		JSON:       boolFlag(cmd, "json"),
-		NoColor:    boolFlag(cmd, "no-color"),
-		ASCII:      boolFlag(cmd, "ascii"),
+		QuietUnchanged: quiet,
+		Out:            cmd.OutOrStdout(),
+		Err:            cmd.ErrOrStderr(),
+		Getenv:         os.Getenv,
+		IsTerminal:     writerIsTerminal,
+		Width:          terminalWidth,
+		Verbose:        boolFlag(cmd, verboseFlag),
+		JSON:           boolFlag(cmd, "json"),
+		NoColor:        boolFlag(cmd, "no-color"),
+		ASCII:          boolFlag(cmd, "ascii"),
 	}
 	discardInvocationLog()
 	sink, err := report.OpenLog(name, os.Getenv, runtime.GOOS, time.Now, secrets)

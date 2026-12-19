@@ -1476,7 +1476,7 @@ func (s *engineStage) Check(ctx context.Context) (initflow.Status, error) {
 		return s.check(ctx)
 	}
 	if why := s.skip(); why != "" {
-		return initflow.Status{State: initflow.Skipped, Detail: why}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
 	}
 	return initflow.Status{State: initflow.Todo, Detail: "plans when applied"}, nil
 }
@@ -3399,7 +3399,7 @@ func newFirebaseStage(e *initEngine) *engineStage {
 	return &engineStage{e: e, name: initflow.Firebase,
 		check: func(ctx context.Context) (initflow.Status, error) {
 			if why := e.firebaseSkip(ctx); why != "" {
-				return initflow.Status{State: initflow.Skipped, Detail: why}, nil
+				return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
 			}
 			return initflow.Status{State: initflow.Todo, Detail: "plans when applied"}, nil
 		},

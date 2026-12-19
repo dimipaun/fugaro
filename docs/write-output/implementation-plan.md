@@ -1,6 +1,6 @@
 # Implementation plan: what a config-writing command prints
 
-Plan only: **no task is approved.** Against `origin/main` at `f4c2601b48`, 2026-12-19. Decisions are in
+Plan only: **no task is approved; CP, added at the owner's word on 2026-12-19, is not yet approved.** Against `origin/main` at `f4c2601b48`, 2026-12-19. Decisions are in
 [reconciliation.md](reconciliation.md).
 
 ## Conventions
@@ -15,7 +15,7 @@ Plan only: **no task is approved.** Against `origin/main` at `f4c2601b48`, 2026-
 ## Slices
 
 1. **The write**: WC, then WA1, WA2, WA3 (the after-write callers).
-2. **The publish**: HR, LP, then LS and PS.
+2. **The publish**: HR, LP, then LS, PS and CP.
 3. **The pins and docs**: PIN, DOCU.
 
 ## Waits outside this plan
@@ -76,6 +76,23 @@ on the first. No task here waits for them.
 - Red step: `config publish` to a fake bucket prints "copied to builds/".
 - Depends on: none.
 - Commit: `feat(config): config publish keeps hashes and copies in its log (D4565)`.
+- Reviewer tier: standard.
+
+### CP: `config publish` says how many repositories read it
+- Acceptance: a successful `config publish` ends its layer step on `published the project layer of <name>, N
+  repositories read it`, N = `len(env.lc.Repos) - failed` (`1 repository read it` for one; no clause for 0, as LS);
+  the step ends after `fanOutLayerSplit` returns so its Outcome carries N, and the fan-out still names a failed copy on
+  screen; the per-repository copy lines, hashes and generation stay in the log; `--json` none exists (D4590).
+- Files: `internal/cli/config_publish.go`, `internal/cli/config_publish_test.go`, `internal/cli/report_writers_test.go`
+  (the files LP touched; all exist).
+- Tests: `TestConfigPublishSaysHowManyRepositoriesReadIt`, `TestConfigPublishCountIsSingularForOne`,
+  `TestConfigPublishWithNoReposHasNoCount`, `TestConfigPublishCountExcludesFailedCopies`, and the existing
+  `TestConfigPublish*`, `TestFanOut*`, `TestLayer*`.
+- Command: `go test ./internal/cli/ -run 'TestConfigPublish|TestPublish|TestFanOut|TestLayer|Docs' -count=1`.
+- Red step: `config publish` to a fake project with 3 repositories ends on `published the project layer of <name>`
+  alone.
+- Depends on: none (LP is merged).
+- Commit: `feat(config): config publish says how many repositories read it (D4590)`.
 - Reviewer tier: standard.
 
 ### LS: the layer stage under `afterWrite`
@@ -162,7 +179,7 @@ on the first. No task here waits for them.
   `TestWriteOutputLeavesUpdateAlone`.
 - Command: `go test ./internal/cli/ -run 'TestModelsUseOneKey|TestModelsUseFailedPublish|TestWriteOutput' -count=1`.
 - Red step: the test counts 19 lines.
-- Depends on: WA1, WA2, WA3, LS, PS.
+- Depends on: WA1, WA2, WA3, LS, PS, CP.
 - Commit: `test(config): pin what a one-key write and publish prints (D4569)`.
 - Reviewer tier: standard.
 
@@ -180,11 +197,11 @@ on the first. No task here waits for them.
 | Level | Tasks |
 | --- | --- |
 | L0 | WC, HR, LP |
-| L1 | WA1, WA2, WA3, LS, PS |
+| L1 | WA1, WA2, WA3, LS, PS, CP |
 | L2 | PIN |
 | L3 | DOCU |
 
-**Critical path:** HR → LS → PIN → DOCU (LP → LS and WC → each WA → PIN are as long), four levels.
+**Critical path:** HR → LS → PIN → DOCU (LP → LS, LP → CP → PIN and WC → each WA → PIN are as long), four levels.
 
 ### Dependencies broken
 
@@ -196,7 +213,7 @@ are, and both tasks are small. LS → LP was declined the same way.
 
 - **WA1, WA2, WA3 → WC**: the collector; **→ HR**: the lines on `afterWriteChange`.
 - **LS → LP**: the split forms of `publishLayer` and `fanOutLayer`; **LS → HR**, **PS → HR**: the `afterWrite` field.
-- **PIN → WA1, WA2, WA3, LS, PS**: it pins what they print.
+- **PIN → WA1, WA2, WA3, LS, PS, CP**: it pins what they print.
 - **DOCU → PIN**: the docs describe the result.
 
 ### Shared files
@@ -206,7 +223,7 @@ are, and both tasks are small. LS → LP was declined the same way.
 | `internal/cli/settings_write.go` | WC (L0) |
 | `internal/cli/write_publish.go`, `after_write.go`, `report_flags.go`, `write_publish_test.go` | HR (L0) |
 | `internal/cli/init.go` | HR (L0, the field), PS (L1, `confirmOwnWrite`) |
-| `internal/cli/config_publish.go`, `config_mirror.go`, `config_publish_test.go`, `report_writers_test.go` | LP (L0) |
+| `internal/cli/config_publish.go`, `config_mirror.go`, `config_publish_test.go`, `report_writers_test.go` | LP (L0), CP (L1) |
 | `internal/cli/init_layer_stage.go`, `init_layer_stage_test.go` | LS (L1) |
 | `internal/cli/init_policy_migrate.go` | PS (L1) |
 | `internal/cli/models_use.go`, `models_provider.go`, `settings_set.go`, `settings_set_test.go`, `models_after_write_test.go` | WA1 (L1) |
