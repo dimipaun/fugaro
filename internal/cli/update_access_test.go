@@ -97,6 +97,7 @@ func grantLines(grants []accesslib.Grant) []string {
 // out is the command being refused, and the installation's roster is what the
 // apply carries either way.
 func TestUpdateMigratesListsToAccessNode(t *testing.T) {
+	screenOnly(t)
 	operators := []string{"user:ops@example.com"}
 	admins := []string{"user:root@example.com"}
 	for _, tc := range []struct {
@@ -260,6 +261,7 @@ func TestAnAgentSessionWritesNoGrantsNode(t *testing.T) {
 // node is left absent, the installation stage is left for the user, and this
 // fails.
 func TestAManagedSessionMigratesTheNode(t *testing.T) {
+	screenOnly(t)
 	operators := []string{"user:ops@example.com"}
 	admins := []string{"user:root@example.com"}
 	r, db := accessRig(t, operators, admins, operators, admins)
@@ -397,6 +399,7 @@ func TestLegacyMemberFormsKeepTheirGrants(t *testing.T) {
 // leave every command it guards as it was, which is what this case pins: the
 // marker stands and a project-level write is refused against the empty roster.
 func TestAMigrationWithNoUserMemberWritesNoNode(t *testing.T) {
+	screenOnly(t)
 	noAgentSession(t)
 	legacy := []string{"group:eng@example.com", "domain:example.com", "serviceAccount:auto@proj-1234.iam.gserviceaccount.com"}
 	r, db := accessRig(t, legacy, legacy, legacy, legacy)
@@ -405,6 +408,12 @@ func TestAMigrationWithNoUserMemberWritesNoNode(t *testing.T) {
 	all := accessOut(out, errOut, err)
 	if err != nil {
 		t.Fatalf("fugaro update refused an installation whose lists hold no user member: %v\n%s", err, all)
+	}
+	if !strings.Contains(all, "member lists hold no user: member") {
+		t.Errorf("the screen does not say the roster is empty:\n%s", all)
+	}
+	if i := strings.Index(all, "To do"); i < 0 || !strings.Contains(all[i:], "fugaro update --budget-admin") {
+		t.Errorf("the To do list does not carry the grant the person must add:\n%s", all)
 	}
 	if node := accessNode(t, db); node.Found {
 		t.Errorf("the migration wrote %v from lists that name no address a grant can hold:\n%s", node.Grants, all)

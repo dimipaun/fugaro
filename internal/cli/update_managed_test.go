@@ -1460,7 +1460,7 @@ func TestUpdateManagedDefaultViewShowsTheStepsOnly(t *testing.T) {
 	f.On(t, "plugins", userInstall("0.2.0"), argsInstall...)
 	useFakeClaude(t, f)
 
-	out, errOut, _ := executeStdin(t, "", "update")
+	out, errOut, _ := executeScreen(t, "", "update")
 	got := out + errOut
 	log := newestLog(t, "update")
 	for _, prose := range []string{"Review: project ", "Who gets access", "will do (project ", "published the shared config", "running: "} {
@@ -1477,12 +1477,15 @@ func TestUpdateManagedDefaultViewShowsTheStepsOnly(t *testing.T) {
 	if l := stepLineOf(lines, initflow.Installation); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") {
 		t.Errorf("the applied step is not on the screen: %q\n%s", l, got)
 	}
-	// The preflight writes nothing, so its line is the unchanged one (D3474).
-	if l := stepLineOf(lines, initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Preflight)) {
-		t.Errorf("the run's first step is not on the screen: %q\n%s", l, got)
+	// The preflight writes nothing, so its line is the log's alone (D4441).
+	if l := stepLineOf(reportLines(log), initflow.Preflight); !strings.HasPrefix(l, markUnchanged+" "+initflow.Preflight) {
+		t.Errorf("the run's first step is not in the log: %q\n%s", l, log)
 	}
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") && !strings.HasPrefix(last, "Failed in ") {
-		t.Errorf("the closing line is %q, want the reporter's summary\n%s", last, got)
+	if l := stepLineOf(lines, initflow.Preflight); l != "" {
+		t.Errorf("a step that changed nothing is on the screen: %q\n%s", l, got)
+	}
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Log: ") {
+		t.Errorf("the screen does not end on the summary's log line: %q\n%s", last, got)
 	}
 }
 

@@ -42,7 +42,7 @@ trap cleanup_all EXIT
 KNOBS="FAKE124_JOBS FAKE124_JOBJSON FAKE124_JOBLABELS FAKE124_STATE_SEQ
 FAKE124_CODE FAKE124_RETRY FAKE124_MACHINE FAKE124_BOOT FAKE124_NET FAKE124_SUBNET
 FAKE124_SPOT FAKE124_INSTANCES FAKE124_RUNVMS FAKE124_RUNVMS_SEQ FAKE124_TEMPLATES FAKE124_IMAGES
-FAKE124_DELETE FAKE124_DOCTOR_ALL FAKE124_DOCTOR_ALL_EXIT FAKE124_DOCTOR FAKE124_STRICT_EXIT
+FAKE124_DELETE FAKE124_GCP_PROJECT FAKE124_DOCTOR_EXIT FAKE124_CHECKS FAKE124_STRICT_EXIT
 FAKE124_PLANONLY FAKE124_PLANONLY_EXIT FAKE124_VALIDATE FAKE124_VALIDATE_EXIT
 FAKE124_BACKENDS FAKE124_BACKENDS_EXIT FAKE124_RUNS FAKE124_RUNS_FIRST
 FAKE124_RUNS_TEXT FAKE124_RUN FAKE124_RUN_EXIT FAKE124_BUDGET
@@ -314,33 +314,18 @@ GCLOUD_EOF
 # here, which is how this suite says no agent runs that step.
 set -euo pipefail
 printf 'fugaro %s\n' "$*" >>"$FAKE124_DIR/fugaro.calls"
+BOUNDARY='[{"id":"batch-artifact-boundary","ok":false,"severity":"info","problem":"the run accounts may read the artifact repository and nothing else","class":"measure"},{"id":"batch-api","ok":true},{"id":"gcp-project-line","ok":true}]'
 emit() { # VAR DEFAULT
   local v=${!1-}
   if [ -n "$v" ]; then printf '%s\n' "$v"; else printf '%s\n' "$2"; fi
 }
 case "$*" in
-"doctor --project fugaro --all")
-  emit FAKE124_DOCTOR_ALL 'project: fugaro (GCP fugaro-dev, us-east5)
-batch: configured'
-  exit "${FAKE124_DOCTOR_ALL_EXIT:-0}"
+"doctor --json --project fugaro")
+  printf '{"ok":true,"project":{"name":"fugaro","gcp_project":"%s","region":"us-east5"},"checks":%s}\n' \
+    "${FAKE124_GCP_PROJECT:-fugaro-dev}" "${FAKE124_CHECKS:-$BOUNDARY}"
+  exit "${FAKE124_DOCTOR_EXIT:-0}"
   ;;
 "doctor --strict --project fugaro")
-  emit FAKE124_DOCTOR 'info batch-artifact-boundary: the run accounts may read the artifact repository and nothing else
-fugaro doctor: 12 checks, 0 warnings'
-  exit "${FAKE124_STRICT_EXIT:-0}"
-  ;;
-"doctor --all --project fugaro")
-  emit FAKE124_DOCTOR 'info batch-artifact-boundary: the run accounts may read the artifact repository and nothing else
-fugaro doctor: 12 checks, 0 warnings'
-  exit "${FAKE124_STRICT_EXIT:-0}"
-  ;;
-"doctor --project fugaro")
-  # The default view prints no measurement, and batch-artifact-boundary is one
-  # (internal/cli/doctor_render.go's doctorMeasureIDs), so this -- the shape a
-  # healthy installation really answers WITHOUT --all -- carries no batch- line
-  # at all. It is what a check that dropped --all would read, and the happy
-  # cases below fail on it rather than passing over it.
-  printf '%s\n' 'fugaro doctor: 12 checks, 0 warnings'
   exit "${FAKE124_STRICT_EXIT:-0}"
   ;;
 "setup --plan-only --provision-batch --project fugaro")
@@ -615,9 +600,7 @@ test_part_a_a_refused_plan_only_is_a_fail() {
 
 test_part_a_a_batch_warning_is_a_fail() {
   setup_case a-warning
-  export FAKE124_DOCTOR='info batch-artifact-boundary: the run accounts may read the artifact repository and nothing else
-warning batch-preload-family: the family fugaro-preload-deadbeef is not there
-fugaro doctor: 12 checks, 1 warning'
+  export FAKE124_CHECKS='[{"id":"batch-artifact-boundary","ok":false,"severity":"info","problem":"b"},{"id":"batch-preload-family","ok":false,"severity":"warning","problem":"the family fugaro-preload-deadbeef is not there"}]'
   export FAKE124_STRICT_EXIT=1
   run124 --part a
   expect_status "$status" 1 "batch warning"
@@ -630,8 +613,7 @@ test_part_a_a_batch_error_is_a_fail() {
   # The severity a FAILING Batch check carries once the config selects the
   # backend is none at all, and doctor words that "error" -- not "warning". A
   # row matching only `^warning batch-` reads this installation as a pass.
-  export FAKE124_DOCTOR='error batch-log-sink: the sink is gone
-fugaro doctor: 12 checks, 1 error'
+  export FAKE124_CHECKS='[{"id":"batch-log-sink","ok":false,"problem":"the sink is gone"}]'
   export FAKE124_STRICT_EXIT=1
   run124 --part a
   expect_status "$status" 1 "batch error"
@@ -643,9 +625,7 @@ test_part_a_a_strict_exit_without_a_batch_warning_is_a_reading() {
   setup_case a-strict-other
   # doctor as a whole is not OK, and the Batch half is: the row says both rather
   # than turning another part's warning into this check's finding.
-  export FAKE124_DOCTOR='info batch-artifact-boundary: the run accounts may read the artifact repository and nothing else
-warning ghcr-login: the base image is not pulled
-fugaro doctor: 12 checks, 1 warning'
+  export FAKE124_CHECKS='[{"id":"batch-artifact-boundary","ok":false,"severity":"info","problem":"b"},{"id":"ghcr-login","ok":false,"severity":"warning","problem":"the base image is not pulled"}]'
   export FAKE124_STRICT_EXIT=1
   run124 --part a
   expect_status "$status" 0 "strict exit without a batch warning"
@@ -655,7 +635,7 @@ fugaro doctor: 12 checks, 1 warning'
 
 test_part_a_a_doctor_with_no_batch_line_is_a_fail() {
   setup_case a-nobatch
-  export FAKE124_DOCTOR='fugaro doctor: 11 checks, 0 warnings'
+  export FAKE124_CHECKS='[{"id":"gcp-project-line","ok":true}]'
   run124 --part a
   expect_status "$status" 1 "no batch line"
   expect_fact doctor FAIL "no batch line"
@@ -1042,8 +1022,7 @@ test_part_d_a_new_batch_warning_is_a_fail() {
   : >"$dir/work/jobs-before.txt"
   : >"$dir/work/instances-before.txt"
   : >"$dir/work/templates-before.txt"
-  export FAKE124_DOCTOR='warning batch-log-sink: the sink is gone
-fugaro doctor: 12 checks, 1 warning'
+  export FAKE124_CHECKS='[{"id":"batch-artifact-boundary","ok":false,"severity":"info","problem":"b"},{"id":"batch-log-sink","ok":false,"severity":"warning","problem":"the sink is gone"}]'
   run124 --part d
   expect_status "$status" 1 "a new batch warning"
   expect_fact whole FAIL "a new batch warning"
@@ -1056,8 +1035,7 @@ test_part_d_a_new_batch_error_is_a_fail() {
   : >"$dir/work/templates-before.txt"
   # The whole-installation read-back over an `error batch-` line: the row is the
   # only thing between an installation a Batch check failed on and a PASS.
-  export FAKE124_DOCTOR='error batch-reaper-job: the reaper job is gone
-fugaro doctor: 12 checks, 1 error'
+  export FAKE124_CHECKS='[{"id":"batch-reaper-job","ok":false,"problem":"the reaper job is gone"}]'
   run124 --part d
   expect_status "$status" 1 "a batch error after the check"
   expect_fact whole FAIL "a batch error after the check"
@@ -1127,7 +1105,7 @@ test_the_belong_project_is_refused() {
 
 test_the_installation_line_is_the_stop() {
   setup_case g-install
-  export FAKE124_DOCTOR_ALL='project: something-else (GCP another-project, us-central1)'
+  export FAKE124_GCP_PROJECT=another-project
   run124 --part a
   expect_status "$status" 2 "another installation"
   expect_fact installation FAIL "another installation"
@@ -1140,7 +1118,7 @@ test_the_installation_guard_reads_the_line_and_not_the_exit_code() {
   # selects backend: cloud-batch every failing Batch check is one -- which is
   # the finding 124a exists to read. A guard that took that exit as a refusal
   # would stop here and call a run it is about another installation.
-  export FAKE124_DOCTOR_ALL_EXIT=1 FAKE124_JOBS=- FAKE124_INSTANCES=- FAKE124_TEMPLATES=-
+  export FAKE124_DOCTOR_EXIT=1 FAKE124_JOBS=- FAKE124_INSTANCES=- FAKE124_TEMPLATES=-
   run124 --part a
   expect_status "$status" 0 "a doctor that exits 1 with the right project line"
   expect_fact installation PASS "a doctor that exits 1 with the right project line"

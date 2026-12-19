@@ -136,7 +136,7 @@ As of 2026-12-19 (US Eastern), read from `main` at `acbca4a08b`.
 | doctor-output | 0/11 | BUG1 built and reviewed; BUG2 and UB in a local agent's build; RN, CK, SP1, DS1, DS2a, DS2e, DS2r and DOCU not started; all approved by the owner; ships only what is landed on the 0.44.0 cut day; docs/doctor-output |
 | fixes-after-0-43-0-followups | 16/31 | F1 queued; R2, R3, R4, R5, U2, U3, U4, S4, S5, S1, F2, E1, E2 and E3 approved by the owner 2026-12-18, not launched; ships only what is landed on the 0.44.0 cut day; docs/fixes-after-0-43-0-followups |
 | one-project-file | 4/13 | S2 partly merged (#5975); O2 to O5, F1 and N1–N3 (after F1) approved by the owner 2026-12-18, not launched; ships only what is landed on the 0.44.0 cut day; docs/one-project-file |
-| write-output | 0/10 | WC and LP built and reviewed, queued to land; HR in review; LS, PS, WA1, WA2, WA3, PIN and DOCU not started; all approved by the owner 2026-12-19; in the 0.44.0 gate (owner 2026-12-19); D4560–D4569; owner-run Check 1440 after the release; docs/write-output |
+| write-output | 0/11 | WC and LP built and reviewed, queued to land; HR in review; LS, PS, WA1, WA2, WA3, PIN and DOCU not started; the ten tasks approved by the owner 2026-12-19, CP (config publish says how many repositories read it, D4590) not yet approved; in the 0.44.0 gate (owner 2026-12-19); D4560–D4569, D4590; owner-run Check 1440 after the release; docs/write-output |
 
 ## To do or parked
 

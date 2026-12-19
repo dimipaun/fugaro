@@ -400,6 +400,7 @@ func TestUpdatePreviousVersionWithABakedWorkflowConvergesInOneUpdate(t *testing.
 // nothing to do, and one that waits on a workflow this run read names the
 // remedy — an image of the workflow's own.
 func TestTheWithheldEntryWarningIsOneLineAndNamesTheAction(t *testing.T) {
+	screenOnly(t)
 	t.Run("a repository this run could not read", func(t *testing.T) {
 		const sibling = "github/acme/other"
 		node := currentNode()

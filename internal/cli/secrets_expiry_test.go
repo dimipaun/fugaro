@@ -76,6 +76,9 @@ func secretsHookRecord(t *testing.T) *[]afterWriteChange {
 	var got []afterWriteChange
 	old := runAfterWrite
 	runAfterWrite = func(_ context.Context, _ *cobra.Command, change afterWriteChange) error {
+		// The write's lines are pinned by TestSecretsExpiryHandsTheDetailsToTheHook;
+		// here a change is the key and the store it told the hook.
+		change.Details = ""
 		got = append(got, change)
 		return nil
 	}

@@ -17,13 +17,14 @@ import (
 // execute runs the fugaro command tree with args and captures its output.
 func execute(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
+	before := updateLogNames()
 	cmd := NewRootCmd()
 	var out, errOut bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
 	cmd.SetArgs(NormalizeArgs(args))
 	err := cmd.Execute()
-	return out.String(), errOut.String(), err
+	return withUpdateLog(t, args, before, out.String()), errOut.String(), err
 }
 
 func TestVersion(t *testing.T) {
