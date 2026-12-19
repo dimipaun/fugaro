@@ -43,6 +43,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 const (
@@ -143,7 +144,8 @@ func (f *tickets) person(addr string) IdentityCaller {
 // repository and run, its job's account, the launcher's own name, a branch, and
 // a runtime inside the installation's maximum. The ask NAMES its repository
 // (R2, T8): the installation resolves none from the slug, so an ask that named
-// none would be refused before any of this is judged.
+// none would be refused before any of this is judged. Its job is the first
+// profile job the fixture's policy maps the repository to (RS1).
 func (f *tickets) goodAsk() identitywire.TicketRequest {
 	return identitywire.TicketRequest{
 		Slug:              f.slug,
@@ -153,7 +155,17 @@ func (f *tickets) goodAsk() identitywire.TicketRequest {
 		Launcher:          testLauncherAccount,
 		Branch:            "fugaro/" + f.run,
 		MaxRuntimeSeconds: int(testAskRuntime / time.Second),
+		ProfileJob:        firstMappedJob(f.policy.shared, testRepo),
 	}
+}
+
+// firstMappedJob is the first profile job p maps repo to, or "" where it maps
+// none.
+func firstMappedJob(p *projectpolicy.Policy, repo string) string {
+	if jobs := profileJobsFor(p, repo); len(jobs) > 0 {
+		return gcp.ProfileJobName(jobs[0].Profile, jobs[0].Entry)
+	}
+	return ""
 }
 
 // ask calls the handler with one ask, and raw with a body the test wrote itself
@@ -300,7 +312,6 @@ func TestTicketRecordCarriesTheRunScopeIngredients(t *testing.T) {
 	ask := f.goodAsk()
 	ask.Workflow = "web"
 	ask.Purpose = identitywire.PurposeCode
-	ask.ProfileJob = "fugaro-p-standard-go"
 	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 	f.issued(t, rec, body)
 
@@ -311,7 +322,7 @@ func TestTicketRecordCarriesTheRunScopeIngredients(t *testing.T) {
 	if claims.Purpose != token.PurposeCode {
 		t.Errorf("the record's claims carry purpose %q, want the ask's own %q: the purpose is what the git token's permission set is chosen by (F5, F6)", claims.Purpose, token.PurposeCode)
 	}
-	if claims.ProfileJob != "fugaro-p-standard-go" {
+	if claims.ProfileJob == "" || claims.ProfileJob != ask.ProfileJob {
 		t.Errorf("the record's claims carry profile job %q, want the ask's own: it is the launcher's word, and RS1 is what holds it to the policy's mapping", claims.ProfileJob)
 	}
 }
@@ -977,11 +988,43 @@ func TestTicketAdmitsProfileJobAccountOnAConvergedInstallation(t *testing.T) {
 // policy admits no profile on it, the project is not this installation's, or
 // the node could not be read at all — which is the service's own failure and
 // never a verdict about the caller (D143,
-// pairShared's own reading of an unreadable node). What the ask names beyond
-// its account is not judged here: the JOB on it is RS7's, and until a ticket
-// carries one the account is held to the class and the repository to the
-// policy.
+// pairShared's own reading of an unreadable node). The job the ask names is
+// held to the policy's mapping too (RS1): the account proves the class, the job
+// name is the launcher's word, and a ticket for a job the policy does not map is
+// one whose run every call would refuse (profileJobScope).
 func TestTicketRefusesJobNotMapped(t *testing.T) {
+	for _, tc := range []struct{ name, job string }{
+		{"a job name the policy maps nothing to", "fugaro-p-chk981-nosuch"},
+		{"a catalog entry the repository is not mapped to", gcp.ProfileJobName("standard", testProfileOther)},
+		{"no job at all", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTickets(t, rs1Policy(t))
+			ask := f.goodAsk()
+			ask.Account = profileAccount()
+			ask.ProfileJob = tc.job
+			rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+			e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+			if tc.job != "" && strings.Contains(e.Message, tc.job) {
+				t.Errorf("the refusal repeats the ask's job name: %s", e.Message)
+			}
+			f.nothingWritten(t)
+		})
+	}
+
+	t.Run("each mapped job is issued", func(t *testing.T) {
+		f := newTickets(t, rs1Policy(t))
+		for i, profile := range []string{"standard", "strict"} {
+			ask := f.goodAsk()
+			ask.Run = profileRun(f, i)
+			ask.Branch = "fugaro/" + ask.Run
+			ask.Account = profileAccount()
+			ask.ProfileJob = gcp.ProfileJobName(profile, testProfileEntry)
+			rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+			f.issued(t, rec, body)
+		}
+	})
+
 	t.Run("a repository no profile of the policy admits", func(t *testing.T) {
 		// The account is a profile job's of THIS policy, and the ask is for the
 		// installation's other repository: the account proves the class and not

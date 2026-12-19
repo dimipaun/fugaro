@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -474,8 +475,7 @@ type profileJob struct {
 // is one (ProfileJobAccountID): what this set decides at RS1 is whether the
 // repository is one a profile job runs AT ALL — an empty set is a repository no
 // profile job of this installation serves, which is the arm's refusal — and it
-// is the set RS7 holds an ask's own `job` claim against once a ticket carries
-// one.
+// is the set an ask's own `profile_job` is held against (profileJobMapped).
 //
 // The profiles are the ones the policy ADMITS the repository on, which is
 // pairShared's own gate — projectpolicy.Admits, the profile defined and the
@@ -486,14 +486,11 @@ type profileJob struct {
 // pairShared's reason: a repository the project never enrolled is not one any
 // profile job of this installation runs.
 //
-// It answers EVERY such pair and not the one a launch lands on, and that is the
-// limit of what a ticket carries today: the profile axis of a launch is the
-// workflow's `profile:` (or the default), the workflow is not on the ask, and
-// RS7 is the task that puts the workflow and the purpose on it. The launcher's
-// word therefore picks among the policy's jobs for this repository — the
-// freedom D3612 gives it, "which job actually runs it is the launcher's word" —
-// and what the service owes that word until the ask carries a name is the
-// policy's answer to whether the repository runs one of them at all.
+// It answers EVERY such pair and not the one a workflow lands on: the profile
+// axis of a launch is the workflow's `profile:` (or the default), which lives
+// in the repository's fugaro.yaml and not in the policy. The launcher's word
+// therefore picks among the policy's jobs for this repository — the freedom
+// D3612 gives it, "which job actually runs it is the launcher's word".
 //
 // It answers nothing for a policy that is nil, defines no profile or admits no
 // repository: no ask is admitted for it through this arm, which is the
@@ -522,6 +519,21 @@ func profileJobsFor(p *projectpolicy.Policy, canonical string) []profileJob {
 		}
 	}
 	return out
+}
+
+// profileJobMapped reports whether job is the name of a profile job the policy
+// gives the repository: the check the ticket route and every run-scoped call
+// share, so a ticket is never issued for a job its run's calls are refused on.
+func profileJobMapped(p *projectpolicy.Policy, canonical, job string) bool {
+	if job == "" {
+		return false
+	}
+	for _, pair := range profileJobsFor(p, canonical) {
+		if gcp.ProfileJobName(pair.Profile, pair.Entry) == job {
+			return true
+		}
+	}
+	return false
 }
 
 // repoEntriesFor is the catalog entries the policy gives one repository: the
