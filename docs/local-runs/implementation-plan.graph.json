@@ -17,6 +17,7 @@
           "internal/identitywire/wire_test.go",
           "internal/credsvc/wire.go",
           "internal/gateway/service.go",
+          "internal/projectpolicy/policy.go",
           "docs/local-runs/contract-local-claim.md"
         ]
       },
@@ -38,8 +39,8 @@
           "internal/backend/local.go",
           "internal/localcfg/keyhome.go",
           "internal/localcfg/localcfg.go",
-          "internal/settings/registry.go",
           "internal/cli/local_open_stub.go",
+          "docs/test-labels/map.json",
           "docs/local-runs/contract-local-backend.md"
         ]
       },
@@ -78,6 +79,7 @@
           "internal/credsvc/auth.go",
           "internal/credsvc/auth_test.go",
           "internal/credsvc/server.go",
+          "internal/credsvc/audit.go",
           "SECURITY.md",
           "website/content/security.md"
         ]
@@ -232,6 +234,21 @@
       }
     },
     {
+      "id": "P3",
+      "title": "the settings rows",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/settings/registry.go",
+          "internal/settings/registry_test.go"
+        ]
+      }
+    },
+    {
       "id": "I1",
       "title": "wire local placement into the launch",
       "run": null,
@@ -334,7 +351,7 @@
     {
       "task": "T2",
       "needs": "C1",
-      "reason": "the record's mark and routes"
+      "reason": "the record's mark, routes and mode"
     },
     {
       "task": "T4",
@@ -352,9 +369,19 @@
       "reason": "the route list"
     },
     {
+      "task": "P1",
+      "needs": "C1",
+      "reason": "the project's mode"
+    },
+    {
+      "task": "P3",
+      "needs": "C1",
+      "reason": "the policy field"
+    },
+    {
       "task": "T3",
       "needs": "C1",
-      "reason": "the claim's shape"
+      "reason": "the claim's shape and route list"
     },
     {
       "task": "T3",
@@ -375,11 +402,6 @@
       "task": "P1",
       "needs": "C2",
       "reason": "the capacity interface and the key"
-    },
-    {
-      "task": "P2",
-      "needs": "C2",
-      "reason": "the key"
     },
     {
       "task": "T4",
@@ -453,6 +475,11 @@
     },
     {
       "task": "I1",
+      "needs": "P3",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
       "needs": "M2",
       "reason": "it wires this side"
     },
@@ -465,6 +492,16 @@
       "task": "R-capacity",
       "needs": "C2",
       "reason": "amends a file C2 creates"
+    },
+    {
+      "task": "P2",
+      "needs": "P3",
+      "reason": "the plugin test reads the rows P3 adds"
+    },
+    {
+      "task": "P3",
+      "needs": "C2",
+      "reason": "the key"
     }
   ],
   "decoupling": [
@@ -514,6 +551,24 @@
       "reason": "the runner needs the code, not the service"
     },
     {
+      "contract": "C1",
+      "was": {
+        "task": "P1",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "placement needs the mode's shape, not the ticket check"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "P3",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "the operator's row needs the field, not the ticket check"
+    },
+    {
       "contract": "C2",
       "was": {
         "task": "P1",
@@ -552,11 +607,11 @@
     {
       "contract": "C2",
       "was": {
-        "task": "P2",
+        "task": "P3",
         "needs": "P1"
       },
       "integration": "I1",
-      "reason": "the documents need the key, not the placement code"
+      "reason": "the rows need the key, not the placement code"
     }
   ],
   "contract_changes": [
