@@ -9,4 +9,4 @@ Model grades go. An engine gains an optional, unique `strength`, and rung 2 of t
 - [reconciliation.md](reconciliation.md): checked against `main` at `3872153aae`, with the owner's answers. Where it disagrees with the spec, it wins.
 - [implementation-plan.md](implementation-plan.md) and [its graph](implementation-plan.graph.json): 18 tasks in 6 levels. Nothing in it is approved.
 
-Numbers taken: decisions **D4570–D4589** (D4570–D4579 written, the rest reserved and unused), above #5986's D4560–D4569 and the highest on `main` (D4559). No check number.
+Numbers taken: decisions **D4570–D4589** (D4570–D4579 written, the rest reserved and unused), above write-output's D4560–D4569 and below #5986's D4591–D4600. No check number.

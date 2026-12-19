@@ -1,12 +1,12 @@
 # Merge judge gets its own slot: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (D4560–D4564). **Nothing is implemented. No task is approved**: each one needs the owner's explicit go.
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (D4591–D4595). **Nothing is implemented. No task is approved**: each one needs the owner's explicit go.
 
 ## Conventions
 
 - `CLAUDE.md`, `.claude/rules/tests.md`. `internal/cli` is opted in to test labels, so J3's new test file carries `//fugaro:labels`.
 - Always: targeted tests (`go test <pkg> -run '<names>' -count=1`), `go build ./... && gofmt -l . && go vet ./...`, `go test ./internal/cli/ -run Docs` when a doc or pinned string changes. Hermetic tests, placeholder model IDs (`vendor/model-a`).
-- Never: a new config key, role or schema field (D4560); a version gate on the image release (D4562).
+- Never: a new config key, role or schema field (D4591); a version gate on the image release (D4593).
 - Messages: one line, under about 140 characters.
 
 ## Global constraints
@@ -14,7 +14,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 | Constraint | Pinned by |
 | --- | --- |
 | A project that sets no judge model runs the judge on the coder's model, as today | J1 `TestJudgeWithoutCraftRunsTheCoderModel` |
-| A judge craft model beats a grade; with no judge model, a grade still moves the judge through the coder slot (D4561 as amended) | J1 `TestJudgeCraftBeatsGrade`, existing `TestRoutingGradeAppliesToCoderAndJudge` |
+| A judge craft model beats a grade; with no judge model, a grade still moves the judge through the coder slot (D4592 as amended) | J1 `TestJudgeCraftBeatsGrade`, existing `TestRoutingGradeAppliesToCoderAndJudge` |
 | The judge's model passes the D1665 launch checks when the recipe uses it | J3 `TestLaunchJudgesTheJudgeModel` |
 | The judge's model passes the bootstrap model checks, gets a route and is routed | J1 `TestJudgeModelOffTheAllowListRefuses`, `TestJudgeModelGetsARoute`, `TestJudgeModelIsRouted` |
 
@@ -48,7 +48,7 @@ Rewrite the engine `crafts` description in `schemas/project-layer.schema.json` w
 
 ### J4: docs
 
-- Change: in `docs/engines/reconciliation.md`, add one line under D4131 and under U4: "The merge-judge clause is withdrawn by D4561 ([docs/merge-judge-slot](../merge-judge-slot/reconciliation.md))." `docs/engines/implementation-plan.md` is history and stays. In `docs/multi-model.md` (the crafts paragraph, around line 340), replace "runs the coder's role slot" with: a merge judge that names a model runs it, on the coder's output limit. In the PR body, a `### For operators` text for the next release: run `fugaro update`; a launch between the layer publish and the image rebuild may fail at bootstrap and is relaunched (D4562).
+- Change: in `docs/engines/reconciliation.md`, add one line under D4131 and under U4: "The merge-judge clause is withdrawn by D4592 ([docs/merge-judge-slot](../merge-judge-slot/reconciliation.md))." `docs/engines/implementation-plan.md` is history and stays. In `docs/multi-model.md` (the crafts paragraph, around line 340), replace "runs the coder's role slot" with: a merge judge that names a model runs it, on the coder's output limit. In the PR body, a `### For operators` text for the next release: run `fugaro update`; a launch between the layer publish and the image rebuild may fail at bootstrap and is relaunched (D4593).
 - Files: `docs/engines/reconciliation.md`, `docs/multi-model.md`.
 - Acceptance: no doc claims the judge must run the coder's model.
 - Verification: `go test ./internal/cli/ -run 'Docs|Backlog' -count=1`; `git grep -n -E "coder's (role )?slot" -- docs/multi-model.md docs/engines/reconciliation.md schemas` finds only the withdrawn lines.
@@ -76,6 +76,6 @@ None: no file has two writers.
 
 ## Graph read
 
-Reviewed in three rounds by fresh reviewers: round 1 found the judge model missing from the routes, the model checks and the routing pins (F10); round 2 found a test count, the pin-warnings claim and the launch's grade (D4565, since withdrawn with D4561's amendment); round 3 found wording only.
+Reviewed in three rounds by fresh reviewers: round 1 found the judge model missing from the routes, the model checks and the routing pins (F10); round 2 found a test count, the pin-warnings claim and the launch's grade (D4596, since withdrawn with D4592's amendment); round 3 found wording only.
 
 `fugaro plan graph` reads the graph with no refusal: 2 levels, critical path J1 → J3, bottleneck J1. No edge is broken. The read prints no estimate line for this plan; nothing is reserved either way.
