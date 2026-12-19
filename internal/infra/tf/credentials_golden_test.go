@@ -199,6 +199,9 @@ func TestGoldenCredentialsServiceCarriesItsNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(f.Operators) == 0 {
+		t.Fatalf("the credentials fixture names no operator: this plan is the one that exercises the module's conditional read-mint entry, and a fixture that names none could not tell it from the seven the module always sets: %v", f)
+	}
 	people, err := json.Marshal(credentialsReadPeople(f.Operators))
 	if err != nil {
 		t.Fatal(err)
