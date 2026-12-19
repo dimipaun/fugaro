@@ -65,6 +65,10 @@ type policyMigration struct {
 	changes []projectpolicy.Change
 	derived []string // the top-level members derived from the local config, sorted
 
+	// logTo is set when this run publishes after a config command: the diff and
+	// the notes go there instead of the screen, a widening's excepted (show).
+	logTo io.Writer
+
 	// identities is what the creds state store holds for the project's typed
 	// Bitbucket tokens, keyed by each token's document key (R12). It is read
 	// once, from the same database this plan's node came from, because three
@@ -949,6 +953,12 @@ func policyMigrationRefusal(err error) error {
 // parameter for the reason admitted is: a door is a fact of the command, not of
 // the node.
 func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMigration, yes bool, w io.Writer, admitted, managed, ownerHand bool, c initflow.Conditions, inflight inflightAnswer) error {
+	// cutTo replaces *m, so the log is read once, here.
+	logTo := m.logTo
+	noteTo := w
+	if logTo != nil {
+		noteTo = logTo
+	}
 	// The in-flight answer is about the NODE this run rewrites, and it is asked
 	// before the branch below: D854's re-seed carries a pending migration with it
 	// (confirmReseed writes the re-seeded file and then the migrated node), and a
@@ -985,7 +995,9 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 			// published node and nowhere else, so it is confirmed the way the
 			// node's own write is rather than riding on the one-line record
 			// that would otherwise be this run's whole work (spec §6.4).
-			if err := confirmStageWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, policyCloneURLsWhat); err != nil {
+			if err := quietly(cmd, logTo, func() error {
+				return confirmStageWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, policyCloneURLsWhat)
+			}); err != nil {
 				return err
 			}
 			if err := m.recordGeneration(ctx, cmd); err != nil {
@@ -1000,7 +1012,7 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		// backup is.
 		return m.recordGeneration(ctx, cmd)
 	}
-	m.print(w)
+	m.show(w)
 	what := m.what() + ": every run of the project reads it"
 	if !m.firstPublish {
 		// A node that is there carries the fields the operator edited into it by
@@ -1056,7 +1068,7 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		// keeps them too. The gate's own admission (admitted) is untouched:
 		// where the gate judged and admitted the document, the confirmations
 		// below were already the gate's own and were not asked again.
-		fmt.Fprintf(w, "note: %s\n", what)
+		fmt.Fprintf(noteTo, "note: %s\n", what)
 	} else if !admitted {
 		// A publish that raises a ceiling, removes one or widens the model list
 		// is the widening the settings commands keep for the project's own hand.
@@ -1087,11 +1099,15 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 				if !m.cutTo(w, cause, fix, fix+" to publish them") {
 					return nil
 				}
-				if err := confirmOwnWrite(cmd, m.lc, restoreAsk(cc, ask && !terminal), managed, yes, m.what()); err != nil {
+				if err := quietly(cmd, logTo, func() error {
+					return confirmOwnWrite(cmd, m.lc, restoreAsk(cc, ask && !terminal), managed, yes, m.what())
+				}); err != nil {
 					return err
 				}
 			}
-		} else if err := confirmOwnWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, what); err != nil {
+		} else if err := quietly(cmd, logTo, func() error {
+			return confirmOwnWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, what)
+		}); err != nil {
 			return err
 		}
 	}
@@ -1360,7 +1376,9 @@ func (m *policyMigration) recordGeneration(ctx context.Context, cmd *cobra.Comma
 func (m *policyMigration) confirmReseed(ctx context.Context, cmd *cobra.Command, c initflow.Conditions, managed, yes bool, w io.Writer, admitted bool) error {
 	m.printGenerationState(w)
 	if !admitted {
-		if err := confirmStageWrite(cmd, m.lc, c, managed, yes, policyReseedWhat); err != nil {
+		if err := quietly(cmd, m.logTo, func() error {
+			return confirmStageWrite(cmd, m.lc, c, managed, yes, policyReseedWhat)
+		}); err != nil {
 			return err
 		}
 	}
@@ -1764,6 +1782,36 @@ func (m *policyMigration) writeName() string {
 // that is still the operator's move (Migrate's own note, passed through rather
 // than worded a second time here).
 func (m *policyMigration) print(w io.Writer) {
+	m.printWarns(w)
+	m.printBody(w)
+}
+
+// show is print for the run's own screen. After a config command the diff is
+// the run's account and goes to the log; the derivation's warnings, what
+// printKept names and a widening's whole diff stay where the person reads them.
+func (m *policyMigration) show(w io.Writer) {
+	if m.logTo == nil || len(m.loosening()) > 0 {
+		m.print(w)
+		return
+	}
+	m.printWarns(w)
+	m.printKept(w)
+	m.printBody(m.logTo)
+}
+
+// quietly runs a confirmation whose note, after a config command, belongs in
+// the log: the person just typed the command it confirms.
+func quietly(cmd *cobra.Command, to io.Writer, f func() error) error {
+	if to == nil {
+		return f()
+	}
+	prev := cmd.OutOrStdout()
+	cmd.SetOut(to)
+	defer cmd.SetOut(prev)
+	return f()
+}
+
+func (m *policyMigration) printWarns(w io.Writer) {
 	// The accounts derivation's warnings (T6) are printed beside the diff, one
 	// line each: an account whose workspace pattern no allow_repos entry
 	// qualifies is left out of the block this write carries, and the operator
@@ -1778,6 +1826,9 @@ func (m *policyMigration) print(w io.Writer) {
 	for _, line := range slices.Compact(warns) {
 		fmt.Fprintln(w, line)
 	}
+}
+
+func (m *policyMigration) printBody(w io.Writer) {
 	if m.moved != nil {
 		if m.sameVersion() {
 			// The step runs at the version rather than across two (AB8a): the
@@ -1806,9 +1857,7 @@ func (m *policyMigration) print(w io.Writer) {
 			if len(kept) > 0 {
 				fmt.Fprintf(w, "    kept as it is: %s\n", strings.Join(kept, ", "))
 			}
-			if ch.Note != "" && !slices.Contains(m.derived, bitbucketTokenKey) {
-				fmt.Fprintf(w, "    %s\n", ch.Note)
-			}
+			m.printChangeNote(w, ch)
 		}
 		if len(m.derived) > 0 {
 			fmt.Fprintf(w, "  derived from the project's local config, as a publish derives them: %s\n", strings.Join(m.derived, ", "))
@@ -1828,11 +1877,7 @@ func (m *policyMigration) print(w io.Writer) {
 		// drift row because such a pool can never reach the node: a row that
 		// reported it would fire on every run of `fugaro update` and never
 		// converge, which is the second command the HARD RULE forbids.
-		if _, lines := publishedCraftPools(m.lc, m.node, m.pub.pol.CraftCredentials); len(lines) > 0 {
-			for _, line := range lines {
-				fmt.Fprintln(w, line)
-			}
-		}
+		m.printUnpublishedPools(w)
 		if m.pub.adopted {
 			// D854's other half: an installation that records no generation has
 			// no baseline to compare against, so this run adopts the node it is
@@ -1850,10 +1895,43 @@ func (m *policyMigration) print(w io.Writer) {
 	// the operator reads what the write leaves out before confirming it: each is
 	// a repository no enrolled repository of the project has, and no job reached
 	// its mapping before the migration either.
+	m.printDropped(w)
+	m.printPoolsGiven(w)
+}
+
+func (m *policyMigration) printChangeNote(w io.Writer, ch projectpolicy.Change) {
+	if ch.Note != "" && !slices.Contains(m.derived, bitbucketTokenKey) {
+		fmt.Fprintf(w, "    %s\n", ch.Note)
+	}
+}
+
+func (m *policyMigration) printUnpublishedPools(w io.Writer) {
+	if m.pub == nil {
+		return
+	}
+	_, lines := publishedCraftPools(m.lc, m.node, m.pub.pol.CraftCredentials)
+	for _, line := range lines {
+		fmt.Fprintln(w, line)
+	}
+}
+
+func (m *policyMigration) printDropped(w io.Writer) {
 	for _, line := range m.dropped {
 		fmt.Fprintln(w, line)
 	}
-	m.printPoolsGiven(w)
+}
+
+// printKept is what no publish may drop in silence: the pools the node cannot
+// carry, the repositories the map migration leaves out, and a migration's note
+// that republishing is still the operator's move.
+func (m *policyMigration) printKept(w io.Writer) {
+	if m.moved != nil {
+		for _, ch := range m.changes {
+			m.printChangeNote(w, ch)
+		}
+	}
+	m.printUnpublishedPools(w)
+	m.printDropped(w)
 }
 
 // writeLocalImageMap rewrites this machine's local config as the map's
@@ -2141,8 +2219,9 @@ func (s *policyMigrateStage) Plan(ctx context.Context, env initflow.Env) (initfl
 	case m == nil:
 		return initflow.Plan{NothingToDo: true, Detail: fmt.Sprintf("the published policy is version %d", projectpolicy.Version)}, nil
 	}
+	m.logTo = s.e.r.afterWriteLog()
 	if env.Interactive || env.Yes {
-		m.print(s.e.r.cmd.OutOrStdout())
+		m.show(s.e.r.cmd.OutOrStdout())
 	}
 	return initflow.Plan{Detail: m.planDetail()}, nil
 }
@@ -2260,6 +2339,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	// the line in flight down (initRun.asking), so neither the diff nor the
 	// CONFIRM block under it is drawn over (G1).
 	cmd := s.e.r.cmd
+	m.logTo = s.e.r.afterWriteLog()
 	if err := s.e.r.asking(func() error {
 		return policyMigrationConfirm(ctx, cmd, m, env.Yes, s.e.r.w, admitted, s.e.r.gateUnderway(), s.e.r.o.ownerHand(), s.e.r.conditions(), s.inflightAnswer())
 	}); err != nil {
