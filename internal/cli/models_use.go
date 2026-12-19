@@ -206,6 +206,7 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 			return err
 		}
 	}
+	var details []string
 	edit := settingsEdit{
 		Path:    target.path,
 		Old:     old,
@@ -213,6 +214,7 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 		What:    modelsUseWhat(target, scope, kind, base, id),
 		Kind:    target.kind,
 		Command: command,
+		Collect: &details,
 	}
 	// layer.claude_models is a widening (D2617): it hands a route the ability to
 	// serve a Claude model to every repository that route lists, which is the
@@ -236,8 +238,9 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 		// run here, in process, before the command returns. What those stages
 		// are is the hook's own reading of the store, and the store is the one
 		// this write landed in — never the row's (contract §3).
-		return runAfterWrite(ctx, cmd, afterWriteChange{Key: row.Key, Store: settings.StoreProject})
+		return runAfterWrite(ctx, cmd, afterWriteChange{Key: row.Key, Store: settings.StoreProject, Details: strings.Join(details, "")})
 	}
+	printSettingsDetails(cmd.OutOrStdout(), details)
 	fmt.Fprintf(cmd.OutOrStdout(), "the change is in %s's working tree and nowhere else: review it, commit it on your own branch and merge that to the base branch — every run reads the base branch, and this command never commits or pushes\n", oneLine(repo))
 	return nil
 }
@@ -745,17 +748,14 @@ func modelsUseRefuseID(id string) error {
 	return nil
 }
 
-// modelsUseWhat is the one sentence a write is announced with: what changed,
-// and in whose file.
+// modelsUseWhat is the one sentence a write is announced with: the key and its
+// new value.
 func modelsUseWhat(target settingsTarget, scope modelsUseScope, kind modelsUseKind, base, id string) string {
 	if kind == modelsUseClaim {
 		provider, entry, _ := modelsUseClaimParts(id)
-		return fmt.Sprintf("add %s to claude_models.%s of the project layer", config.CodeSpan(entry), config.CodeSpan(provider))
+		return fmt.Sprintf("claude_models.%s + %s", provider, entry)
 	}
-	if scope.repo == "" {
-		return fmt.Sprintf("set the project layer's %s to %s", base, config.CodeSpan(id))
-	}
-	return fmt.Sprintf("point %s's %s at %s", scope.repo, base, config.CodeSpan(id))
+	return strings.TrimPrefix(base, "agent.models.") + " → " + id
 }
 
 // modelsUseCommand is the command line that makes the same write: what the

@@ -155,7 +155,7 @@ func runModelsProviderSet(cmd *cobra.Command, name string, o *modelsProviderSetO
 	// is refused with: the words that work at the owner's own terminal. It
 	// carries what was passed and never a value this file refuses to print.
 	line := []string{"fugaro", "models", "provider", "set", quoteWord(name)}
-	var wrote, widened []string
+	var wrote, widened, said []string
 	for _, leaf := range modelsProviderWriterLeaves {
 		if !cmd.Flags().Changed(leaf.flag) {
 			continue
@@ -166,6 +166,7 @@ func runModelsProviderSet(cmd *cobra.Command, name string, o *modelsProviderSetO
 		}
 		next = out
 		wrote = append(wrote, leaf.leaf)
+		said = append(said, leaf.leaf+" → "+oneLine(values[leaf.leaf]))
 		line = append(line, leaf.valueWords(quoteWord(values[leaf.leaf]))...)
 		if _, ok := modelsProviderWidening[leaf.leaf]; ok {
 			widened = append(widened, leaf.leaf)
@@ -175,11 +176,13 @@ func runModelsProviderSet(cmd *cobra.Command, name string, o *modelsProviderSetO
 		return userErr("models provider set %s: pass at least one leaf to write (%s)", oneLine(name), modelsProviderFlagList())
 	}
 
+	var details []string
 	edit := settingsEdit{
 		Old:     old,
 		New:     next,
-		What:    fmt.Sprintf("set providers.%s in the project config (%s)", name, strings.Join(wrote, ", ")),
+		What:    fmt.Sprintf("providers.%s: %s", name, strings.Join(said, ", ")),
 		Command: strings.Join(line, " "),
+		Collect: &details,
 	}
 	if len(widened) > 0 {
 		edit.Typed, edit.TypedWhy = true, modelsProviderTypedWhy(widened)
@@ -195,7 +198,7 @@ func runModelsProviderSet(cmd *cobra.Command, name string, o *modelsProviderSetO
 	// The line says the node carries the entry, so it is printed once the hook
 	// has left it live: an arm that ends on the not-live sentence would
 	// otherwise answer the same question twice, against itself (D2614).
-	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "providers." + name + "." + wrote[0], Store: settings.StoreLocal}); err != nil {
+	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "providers." + name + "." + wrote[0], Store: settings.StoreLocal, Details: strings.Join(details, "")}); err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "providers.%s carries %s now, and the policy node this project publishes carries it: a run routes by the copy in its own job's environment, so each repository whose code should go down this route needs its own `fugaro update` in that checkout\n", name, strings.Join(wrote, ", "))
@@ -430,11 +433,13 @@ func runModelsProviderRm(cmd *cobra.Command, name string, o *modelsProviderRmOpt
 	if len(provider.Models) > 0 {
 		what += fmt.Sprintf(" (the route's claim on %s goes with it)", strings.Join(provider.Models, ", "))
 	}
+	var details []string
 	if err := modelsEditLocal(cmd, lc, sel, settingsEdit{
 		Old:     old,
 		New:     next,
 		What:    what,
 		Command: "fugaro models provider rm " + quoteWord(name),
+		Collect: &details,
 	}); err != nil {
 		return err
 	}
@@ -442,7 +447,7 @@ func runModelsProviderRm(cmd *cobra.Command, name string, o *modelsProviderRmOpt
 		return nil
 	}
 	modelsProviderRmWarn(cmd, lc, name, provider)
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "providers." + name + ".kind", Store: settings.StoreLocal})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "providers." + name + ".kind", Store: settings.StoreLocal, Details: strings.Join(details, "")})
 }
 
 // modelsProviderRmWarn names the break a removal makes, and only after it has
@@ -558,7 +563,7 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 	}
 	next := old
 	line := []string{"fugaro", "models", "price", "set", quoteWord(id)}
-	var wrote []string
+	var wrote, said []string
 	for _, leaf := range modelsPriceWriterLeaves {
 		if !cmd.Flags().Changed(leaf.flag) {
 			continue
@@ -572,6 +577,7 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 		}
 		next = out
 		wrote = append(wrote, leaf.leaf)
+		said = append(said, leaf.leaf+" → "+values[leaf.leaf])
 		line = append(line, leaf.flagArg(), values[leaf.leaf])
 	}
 	// The flags are checked before the file is read, so a call that names none
@@ -580,11 +586,13 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 	if len(wrote) == 0 {
 		return userErr("models price set %s: pass at least one leaf to write (%s)", oneLine(id), modelsPriceFlagList())
 	}
+	var details []string
 	if err := modelsEditLocal(cmd, lc, sel, settingsEdit{
 		Old:     old,
 		New:     next,
-		What:    fmt.Sprintf("set model_prices.%s in the project config (%s)", id, strings.Join(wrote, ", ")),
+		What:    fmt.Sprintf("model_prices.%s: %s", id, strings.Join(said, ", ")),
 		Command: strings.Join(line, " "),
+		Collect: &details,
 	}); err != nil {
 		return err
 	}
@@ -594,7 +602,7 @@ func runModelsPriceSet(cmd *cobra.Command, id string, o *modelsPriceSetOptions) 
 	// As models provider set: the node carries the price only where the hook
 	// left it live, and the not-live arm is the one answer that says otherwise
 	// (D2614).
-	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "model_prices." + id + "." + wrote[0], Store: settings.StoreLocal}); err != nil {
+	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: "model_prices." + id + "." + wrote[0], Store: settings.StoreLocal, Details: strings.Join(details, "")}); err != nil {
 		return err
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "model_prices.%s carries %s now: the policy node a run reads prices from carries it, so no further command is needed\n", id, strings.Join(wrote, ", "))
