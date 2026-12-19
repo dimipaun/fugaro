@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/initflow"
 )
 
 // TestUpdateRebuildsTheCatalogAfterTheCredentialsService: the rebuild's
@@ -25,8 +27,10 @@ func TestUpdateRebuildsTheCatalogAfterTheCredentialsService(t *testing.T) {
 	if got := strings.Join(*built, ","); got != "server" {
 		t.Fatalf("rebuilt %q, want server", got)
 	}
-	service := strings.Index(out, "Updating the credentials service")
-	rebuild := strings.Index(out, "rebuilt 1 catalog image(s)")
+	// A step that changed nothing is on the screen only as the log's line.
+	logged := out[strings.Index(out, "\nLog: "):]
+	service := strings.Index(logged, " credentials-service")
+	rebuild := strings.LastIndex(logged, "rebuilt 1 catalog image(s)")
 	if service < 0 || rebuild < 0 || rebuild < service {
 		t.Errorf("the catalog was rebuilt before the credentials service step (service at %d, rebuild at %d):\n%s", service, rebuild, out)
 	}
@@ -46,7 +50,8 @@ func TestUpdateRunsTheOtherStepsWhenTheCatalogRebuildFails(t *testing.T) {
 	if !strings.Contains(out+errOut, "run "+selfCommand()+" update again") {
 		t.Errorf("the failure names no command to rerun:\n%s\n%s", out, errOut)
 	}
-	for _, step := range []string{"Raising the required CLI version", "Migrating the repository settings", "Updating the checkout"} {
+	// A step that changed nothing is the log's line, under its ID.
+	for _, step := range []string{initflow.VersionStamp, initflow.Lift, initflow.Checkout} {
 		if !strings.Contains(out, step) {
 			t.Errorf("%q did not run after the failed rebuild:\n%s", step, out)
 		}

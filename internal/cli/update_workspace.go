@@ -1356,7 +1356,7 @@ func (s *workspaceStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{}, err
 	}
 	if p == nil {
-		return initflow.Status{State: initflow.Skipped, Detail: workspaceNoRecordReason(s.e.lc)}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: workspaceNoRecordReason(s.e.lc), Idle: true}, nil
 	}
 	switch {
 	case p.done:

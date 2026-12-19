@@ -78,6 +78,9 @@ func noteIDETerminalCmd(cmd *cobra.Command, out io.Writer) {
 }
 
 type initOptions struct {
+	// afterWrite is set by the after-write hook alone: the run publishes what
+	// a command's own line already consented to.
+	afterWrite bool
 	// strictCreate and created are fugaro restore's, and nothing else sets
 	// them: no flag reaches either (restore.go builds the child with
 	// newInitCmdWith). strictCreate makes the creation FAIL on a project
@@ -813,6 +816,12 @@ type initRun struct {
 	// runInitRepo): only they will flush what is held. A run built any other
 	// way has no log to come, so its lines print as they always did.
 	holdEarly bool
+	// diverted holds the update screen's log-only lines since the last stage
+	// ended, so a prompt or a failed step can show what led to it (G1, G8).
+	diverted  []string
+	keptDepth int
+	owed      []string
+	divMu     sync.Mutex
 	// in is the run's own input, which the value entry reads through
 	// (valueentry.go's readValue, which asks the command for the same reader)
 	// and which a value question left over from an earlier shape of this file
@@ -1342,7 +1351,11 @@ func (w runWriter) Write(p []byte) (int, error) {
 	r := w.r
 	divert := !w.keep && r.logOnly(p)
 	if r.teeLog(p, w.out, divert) && divert {
+		r.divert(p)
 		return len(p), nil
+	}
+	if !w.keep && r.o.doorName() == updateDoor.name && (!endsLine(p) || strings.Contains(strings.ToUpper(string(p)), "CONFIRM")) {
+		r.replayDiverted(w.out)
 	}
 	if r.rep != nil {
 		r.rep.Pause()
@@ -1383,25 +1396,68 @@ func (r *initRun) teeLog(p []byte, out io.Writer, divert bool) bool {
 	return true
 }
 
-// logOnly reports whether the update screen leaves p to the log for now
-// (D4443, F12): the re-plan notice and the info lines printed before the loop,
-// which no step surrounds. The rest of what r.w writes moves to the log as the
-// steps that account for it land; a warning, a prompt (a write that leaves the
-// cursor mid-line) and a CONFIRM line never do (G1). The marks are anchored to
-// the line's start (after the program prefix) so the review screen's own
-// "(from the local config)" access lines can never match.
+// logOnly reports whether the update screen leaves p to the log (D4448): a
+// plain line of the run, which no step surrounds or whose step summary says it.
+// What a person must read stays: screenLine names it (warnings, left-for-you,
+// stops, in-flight notes), and a prompt (a write that leaves the cursor
+// mid-line) never matches.
 func (r *initRun) logOnly(p []byte) bool {
-	if r.o.doorName() != updateDoor.name || !endsLine(p) {
+	if r.o.doorName() != updateDoor.name || r.o.planOnly || !endsLine(p) {
 		return false
 	}
 	s := string(p)
-	if up := strings.ToUpper(s); strings.Contains(up, "WARNING:") || strings.Contains(up, "CONFIRM") {
+	depth := len(s) - len(strings.TrimLeft(s, " ")) + 1
+	r.divMu.Lock()
+	defer r.divMu.Unlock()
+	// A kept line keeps the lines indented deeper under it: its block.
+	if screenLine(s) {
+		if r.keptDepth == 0 || depth <= r.keptDepth {
+			r.keptDepth = depth
+		}
 		return false
 	}
-	body := strings.TrimSuffix(strings.TrimPrefix(s, r.o.programPrefix()), "\n")
-	return strings.HasPrefix(body, "config pinned: ") || strings.HasPrefix(body, "mapped ") ||
-		strings.HasPrefix(body, "removed ") && strings.Contains(body, " from the local config") ||
-		strings.HasSuffix(body, "planning it once more")
+	if r.keptDepth > 0 && depth > r.keptDepth {
+		return false
+	}
+	r.keptDepth = 0
+	return true
+}
+
+// divertedMax bounds what a long step can hold for a replay.
+const divertedMax = 200
+
+func (r *initRun) divert(p []byte) {
+	r.divMu.Lock()
+	defer r.divMu.Unlock()
+	if len(r.diverted) < divertedMax {
+		r.diverted = append(r.diverted, string(p))
+	}
+}
+
+// replayDiverted writes the lines held since the last stage ended to out, for
+// the prompt or the failed step they explain; they reach the log already.
+func (r *initRun) replayDiverted(out io.Writer) {
+	r.divMu.Lock()
+	lines := r.diverted
+	r.diverted = nil
+	r.divMu.Unlock()
+	for _, l := range lines {
+		_, _ = io.WriteString(out, l)
+	}
+}
+
+// stageEnded clears what the stage diverted, and for a failed stage shows it
+// first: an agent with a read-only home cannot read the log (G8).
+func (r *initRun) stageEnded(s initflow.StageResult) {
+	switch s.State {
+	case initflow.Failed, initflow.NeedsYou, initflow.Blocked, initflow.BillingPending, initflow.WaitingForBilling:
+		if w, ok := r.w.(runWriter); ok {
+			r.replayDiverted(w.out)
+		}
+	}
+	r.divMu.Lock()
+	r.diverted = nil
+	r.divMu.Unlock()
 }
 
 // screen is r.w with its lines kept on the screen, for the lines a person must
@@ -5255,8 +5311,8 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 				}
 				return plan, err
 			}
-			fmt.Fprint(r.w, infra.HardeningBanner(hardening))
-			fmt.Fprint(r.w, infra.LauncherGrantUpgradeBanner(upgrade))
+			fmt.Fprint(r.screen(), infra.HardeningBanner(hardening))
+			fmt.Fprint(r.screen(), infra.LauncherGrantUpgradeBanner(upgrade))
 			r.res.Changes = &counts
 			if r.o.planOnly {
 				fmt.Fprintln(r.w, r.planOnlyLine(filepath.Join(wd.Root, infra.PlanFile)))

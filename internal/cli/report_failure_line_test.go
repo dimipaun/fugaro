@@ -46,7 +46,7 @@ func TestFailureLineNamesTheTroubleshootCommand(t *testing.T) {
 	r := applyingRig(t)
 	r.script["apply"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded\n"}
 	r.save(t)
-	out, errOut, err := executeStdin(t, "", "update")
+	out, errOut, err := executeScreen(t, "", "update")
 	if err == nil {
 		t.Fatalf("the apply failed, yet the run succeeded:\n%s%s", out, errOut)
 	}
@@ -82,7 +82,7 @@ func TestFailureLineIsPrintedOnlyUnderALog(t *testing.T) {
 		r.script["apply"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded\n"}
 		r.save(t)
 		noLogStateDir(t)
-		out, errOut, err := executeStdin(t, "", "update")
+		out, errOut, err := executeScreen(t, "", "update")
 		if err == nil {
 			t.Fatalf("the apply failed, yet the run succeeded:\n%s%s", out, errOut)
 		}
@@ -99,7 +99,7 @@ func TestFailureLineIsPrintedOnlyUnderALog(t *testing.T) {
 		r := applyingRig(t)
 		r.script["apply"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded\n"}
 		r.save(t)
-		out, errOut, err := executeStdin(t, "", "update")
+		out, errOut, err := executeScreen(t, "", "update")
 		if err == nil {
 			t.Fatalf("the apply failed, yet the run succeeded:\n%s%s", out, errOut)
 		}
@@ -125,7 +125,7 @@ func TestFailureLineIsPrintedOnlyUnderALog(t *testing.T) {
 		r := applyingRig(t)
 		r.script["plan"] = map[string]any{"exit": 1, "stderr": "Error: quota exceeded\n"}
 		r.save(t)
-		out, errOut, err := executeStdin(t, "", "update", "--plan-only")
+		out, errOut, err := executeScreen(t, "", "update", "--plan-only")
 		if err == nil {
 			t.Fatalf("the plan failed, yet the run succeeded:\n%s%s", out, errOut)
 		}

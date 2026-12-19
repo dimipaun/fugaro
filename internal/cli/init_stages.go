@@ -63,6 +63,9 @@ type initEngine struct {
 	// tailResults is one result per tail step the run drew, for the summary
 	// block; --json does not carry them.
 	tailResults []tailResult
+	// repeatsShown is how many of each warning text's repeats a step's end has
+	// already counted on the screen (flushWarnRepeats).
+	repeatsShown map[string]int
 
 	authorized map[string]bool // repositories the user typed in this run (see init_repo_gate.go)
 	declined   map[string]bool // repositories the user was asked about and did not type
@@ -330,7 +333,7 @@ func (e *initEngine) options() initflow.Options {
 	e.slots() // built once: the loop, the stage and the log share the slots
 	opts := initflow.Options{
 		Yes: o.yes, NonInteractive: o.nonInteractive, PlanOnly: o.planOnly,
-		Terminal: r.stdinTerminal(), JSON: o.asJSON, Agent: agentMarker(os.Getenv, r.stdinTerminal()), Out: r.w,
+		Terminal: r.stdinTerminal(), JSON: o.asJSON, Agent: agentMarker(os.Getenv, r.stdinTerminal()), Out: r.screen(),
 		Program: o.loopProgram(),
 		// Every stage of this door drives one machine's state — this engine,
 		// its clients, its workdir, the run's writer, and the run's own
@@ -375,6 +378,18 @@ func (e *initEngine) options() initflow.Options {
 	// had before the flag existed.
 	if r.events != nil {
 		opts.OnStep, opts.OnStage, opts.OnLeft = r.events.step, r.events.stage, r.events.left
+	}
+	if o.doorName() == updateDoor.name {
+		// A stage's step line is its summary or its name, and what led to a
+		// failed stage is shown with it (D4445, D4448).
+		opts.SummaryOnly = true
+		prev := opts.OnStage
+		opts.OnStage = func(s initflow.StageResult) {
+			r.stageEnded(s)
+			if prev != nil {
+				prev(s)
+			}
+		}
 	}
 	return opts
 }
@@ -772,6 +787,7 @@ func (e *initEngine) converge(ctx context.Context) error {
 	opts := e.options()
 	opts.DeferClosingLine = true
 	res, err := e.r.runStages(ctx, stages, opts)
+	e.flushWarnRepeats()
 	// The steps this run answered are steps nothing owes any more: `update`
 	// runs every stage, and the entries of the stages it ran successfully are
 	// cleared here and nowhere else (D1567). It is after the loop because the
@@ -834,6 +850,7 @@ func (e *initEngine) tailStep(name string, run func()) {
 		run()
 		return
 	}
+	defer e.flushWarnRepeats()
 	step := r.rep.Step(name)
 	held, warned := r.w, len(r.res.Warnings)
 	res := tailResult{Name: name, State: initflow.Done}
@@ -858,7 +875,21 @@ func (e *initEngine) tailStep(name string, run func()) {
 	}
 	res.State, res.Summary = initflow.Changed, tailSummaries[name]
 	e.tailResults = append(e.tailResults, res)
-	step.Wrote(lines)
+	// What the step wrote is in the log; the screen keeps the lines a person
+	// must read (screenLine) and otherwise the step's summary.
+	var kept []string
+	for _, l := range lines {
+		if screenLine(l) {
+			kept = append(kept, l)
+		} else {
+			fmt.Fprintln(r.progress(), "  "+l)
+		}
+	}
+	if len(kept) > 0 {
+		step.Wrote(kept)
+		return
+	}
+	step.Done("")
 }
 
 // tailResult is what a tail step ended as, for the update summary block. A
@@ -950,9 +981,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 		// The closing line the loop left here (DeferClosingLine): a stopped run
 		// has no tail steps to wait for, and the line that says what it stopped
 		// at is the run's last word as it always was.
-		if r.rep != nil {
-			r.rep.Summary()
-		}
+		e.endScreen(res)
 		if res.PlanOnly {
 			return res.Cause
 		}
@@ -1094,9 +1123,7 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// each with its own line, and the line that counts what changed prints
 	// once they have all ended. It is the run's own last word before the two
 	// announcements below, exactly as it was when the loop printed it.
-	if r.rep != nil {
-		r.rep.Summary()
-	}
+	e.endScreen(res)
 	if err := r.printResult(); err != nil {
 		return err
 	}
@@ -1449,7 +1476,7 @@ func (s *engineStage) Check(ctx context.Context) (initflow.Status, error) {
 		return s.check(ctx)
 	}
 	if why := s.skip(); why != "" {
-		return initflow.Status{State: initflow.Skipped, Detail: why}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
 	}
 	return initflow.Status{State: initflow.Todo, Detail: "plans when applied"}, nil
 }
@@ -3372,7 +3399,7 @@ func newFirebaseStage(e *initEngine) *engineStage {
 	return &engineStage{e: e, name: initflow.Firebase,
 		check: func(ctx context.Context) (initflow.Status, error) {
 			if why := e.firebaseSkip(ctx); why != "" {
-				return initflow.Status{State: initflow.Skipped, Detail: why}, nil
+				return initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}, nil
 			}
 			return initflow.Status{State: initflow.Todo, Detail: "plans when applied"}, nil
 		},
@@ -3575,7 +3602,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					// every other line this stage says does: a refusal whose
 					// status and code were read back is the one fact an
 					// operator reads afterwards.
-					fmt.Fprintf(loggedOut(e.r.w, e.r.repLog), "the runs' identity grant stays where it is: %s\n", why)
+					fmt.Fprintf(e.r.screen(), "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
 			_, _, err = e.r.installRoot(ctx, e.c, e.t, e.wd, e.lc, e.spec)
@@ -3586,7 +3613,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			if !moved {
 				return nil
 			}
-			fmt.Fprintf(e.r.w, "the runs' identity grant moved to the credentials service: the people's minter rows and the resident orchestrator's are gone\n")
+			fmt.Fprintf(e.r.screen(), "the runs' identity grant moved to the credentials service: the people's minter rows and the resident orchestrator's are gone\n")
 			return nil
 		},
 		left: promptLeft(initflow.CredentialsService, "run the command below: it asks you nothing and moves the credentials service onto this release's image", e.r.o.doorName()),

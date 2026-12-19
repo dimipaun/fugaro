@@ -208,7 +208,7 @@ func JobTokenGrantFindings(p *storage.Policy, bucket, project string) []BucketFi
 						pm := pluginwire.Printable(m)
 						odd = append(odd, BucketFinding{Severity: "info", Member: pm, Role: bd.Role,
 							Problem: "project job account " + pm + ": tokens/ read grant not checked (its runs/ grant on gs://" + bucket + " is the widened condition, but its title is not " + gcp.BucketConditionTitlePrefix + "<account>)",
-							Fix:     "an operator runs fugaro update (" + sealRelease + " or later), which writes both grants"})
+							Fix:     "an operator runs fugaro update, which writes both grants"})
 						continue
 					}
 					jobs = append(jobs, job{member: m, saID: saID, project: true})
@@ -223,7 +223,7 @@ func JobTokenGrantFindings(p *storage.Policy, bucket, project string) []BucketFi
 					pm := pluginwire.Printable(m)
 					odd = append(odd, BucketFinding{Severity: "info", Member: pm, Role: bd.Role,
 						Problem: "job account " + pm + ": tokens/ read grant not checked (its runs/ grant on gs://" + bucket + " is not in the shape this fugaro writes)",
-						Fix:     "an operator runs fugaro update (" + sealRelease + " or later) in that repository's checkout, which writes both grants"})
+						Fix:     "an operator runs fugaro update, which writes both grants"})
 					continue
 				}
 				jobs = append(jobs, job{member: m, saID: saID, slug: sm[1]})
@@ -241,7 +241,7 @@ func JobTokenGrantFindings(p *storage.Policy, bucket, project string) []BucketFi
 			}
 			out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: "roles/storage.objectViewer",
 				Problem: "project job account " + pm + " cannot read the bucket's budget token objects (gs://" + bucket + "/tokens/): the installation has not been re-applied since the sealed budget token moved to tokens/, so every run of its job that carries a budget token stops at bootstrap, reading the token as missing",
-				Fix:     "an operator runs fugaro update (" + sealRelease + " or later)"})
+				Fix:     "an operator runs fugaro update"})
 			continue
 		}
 		if has[j.member+"\x00"+gcp.TokenBucketConditionTitle(j.saID)+"\x00"+gcp.TokenBucketCondition(bucket, j.slug)] {
@@ -249,7 +249,7 @@ func JobTokenGrantFindings(p *storage.Policy, bucket, project string) []BucketFi
 		}
 		out = append(out, BucketFinding{Severity: "warning", Member: pm, Role: "roles/storage.objectViewer",
 			Problem: "job account " + pm + " cannot read its repository's budget token objects (gs://" + bucket + "/tokens/" + j.slug + "/): the repository has not been re-applied since the sealed budget token moved to tokens/, so its runs with a budget token stop at bootstrap, reading the token as missing",
-			Fix:     "an operator runs fugaro update (" + sealRelease + " or later) in that repository's checkout"})
+			Fix:     "an operator runs fugaro update"})
 	}
 	return out
 }

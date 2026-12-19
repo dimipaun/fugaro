@@ -39,7 +39,7 @@ func doctorOrchestratorSize(ctx context.Context, db orchestrator.Reader, id stri
 	}
 	bytes := orchestrator.StateBytes(s)
 	if bytes*100 <= orchestrator.MaxStateBytes*orchestratorSizeWarnPercent {
-		return doctorCheck{ID: orchestratorSizeCheckID, OK: true, Severity: "info"}
+		return doctorCheck{ID: orchestratorSizeCheckID, OK: true}
 	}
 	return doctorCheck{ID: orchestratorSizeCheckID, Severity: "info",
 		Problem: orchestratorSizeProblem(bytes),

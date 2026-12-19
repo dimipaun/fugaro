@@ -124,6 +124,10 @@ type Options struct {
 	// the same command, and no step runs outside the loop that the line must
 	// wait for — only the blocks the run owes.
 	DeferClosingLine bool
+	// SummaryOnly draws a stage that changed or did nothing as its Summary, or
+	// its name when it has none, never a cut of Detail (D4445); the log keeps
+	// the whole of Detail.
+	SummaryOnly bool
 	// SharedState says the caller's stages drive one machine's state — one
 	// engine, one writer, one workdir — and so may not run together even
 	// where the graph leaves them free of each other. A wave's stages are
@@ -205,6 +209,9 @@ type StageResult struct {
 	// reader of the document. Written only when it is true, so a run with no
 	// such stage reports what it always did.
 	Undone bool `json:"undone,omitempty"`
+	// Idle is the check's own Idle (Status); it is for the CLI's account only
+	// and is not part of the document.
+	Idle bool `json:"-"`
 	// Warned is the stage's Outcome.Warned: drawn with the warning mark.
 	Warned bool `json:"warned,omitempty"`
 	// Repos are the lines the stage reported about the repositories it read,
@@ -1198,6 +1205,7 @@ type turn struct {
 	state  State
 	detail string
 	undone bool
+	idle   bool
 	// out is an apply's own outcome.
 	out *Outcome
 	// left is the step the user still owes, with detail as the line above it.
@@ -1255,7 +1263,7 @@ func (l *loop) turnOf(ctx context.Context, s Stage, stops []stop) (t turn) {
 	detail := l.redact(oneLine(st.Detail))
 	switch st.State {
 	case Done, Skipped:
-		return turn{kind: turnState, state: st.State, detail: detail, undone: st.Undone}
+		return turn{kind: turnState, state: st.State, detail: detail, undone: st.Undone, idle: st.Idle}
 	case Blocked:
 		return turn{kind: turnState, state: Blocked, detail: detail}
 	case NeedsYou, BillingPending:
@@ -1338,7 +1346,7 @@ func (l *loop) settle(s Stage, stops []stop, t turn) {
 	case turnRecorded:
 		l.record(*t.rec)
 	case turnState:
-		l.record(StageResult{Name: name, State: t.state, Detail: t.detail, Undone: t.undone})
+		l.record(StageResult{Name: name, State: t.state, Detail: t.detail, Undone: t.undone, Idle: t.idle})
 	case turnApplied:
 		l.applied(name, *t.out)
 	case turnNeedsYou:
@@ -1508,9 +1516,9 @@ func (l *loop) record(r StageResult) {
 	r.DurationMS = l.dur.Milliseconds()
 	r = l.reposOf(l.settling, r)
 	shown := r.Detail
-	if r.Summary != "" && (r.State == Changed || r.State == Done) && l.leftFor(r.Name) == nil {
-		// A summary is written for people; a cut of Detail is the fallback
-		// until every stage has one (D4445).
+	if (r.Summary != "" || l.o.SummaryOnly) && (r.State == Changed || r.State == Done) && l.leftFor(r.Name) == nil {
+		// A summary is written for people; where it is missing the door that
+		// asked (SummaryOnly) draws the name alone (D4445).
 		shown = r.Summary
 		if r.Detail != "" && l.o.Report.KeepsLog() {
 			l.logRow(r)
@@ -1813,7 +1821,12 @@ func (l *loop) endStep(r StageResult, shown string) {
 		}
 	default:
 		// Skipped and blocked: the stage did not run, and what it waits for
-		// is not this session's to give.
+		// is not this session's to give. A skip that left its work owed is a
+		// line a person reads on the update screen, which hides plain skips.
+		if r.Undone && l.o.SummaryOnly {
+			s.Warned(shown)
+			return
+		}
 		s.Skipped(shown)
 	}
 }

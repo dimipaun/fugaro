@@ -320,7 +320,7 @@ func defaultBranchParse(ctx context.Context, root string) defaultBranchResult {
 func resolveRepoTarget(ctx context.Context, project string) (*repoTarget, string, initflow.Status) {
 	repo := ""
 	skip := func(why string) (*repoTarget, string, initflow.Status) {
-		return nil, repo, initflow.Status{State: initflow.Skipped, Detail: why}
+		return nil, repo, initflow.Status{State: initflow.Skipped, Detail: why, Idle: true}
 	}
 	root, err := gitRead(ctx, ".", "rev-parse", "--show-toplevel")
 	if err != nil {
