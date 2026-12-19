@@ -22,7 +22,7 @@ import (
 // rewrites neither (X5 of docs/model-credentials-routing; release 1's layer
 // still writes it, this release's object may not).
 func TestUpdateRewritesThePublishedLayer(t *testing.T) {
-	r := newLayerRig(t, testProjectLayer)
+	r := newLayerRig(t, layerWithRoles("auth: api-key"))
 	fakeTerminal(t)
 	path := localLayerPath(t)
 
@@ -58,6 +58,77 @@ func TestUpdateRewritesThePublishedLayer(t *testing.T) {
 	}
 	if got := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey))); got != first {
 		t.Errorf("a repeat update rewrote the project layer:\n%s", lineDiff(first, got))
+	}
+}
+
+// refusesALayerRewriteTouching runs an update whose remover also makes edit to
+// the layer, and checks the published object is left as it was and the warning
+// names the owner's publish: the rewrite skips the executable gate, so it may
+// only go ahead on proof that no key outside `defaults:` changed.
+func refusesALayerRewriteTouching(t *testing.T, edit func(string) string) {
+	t.Helper()
+	published := layerWithRoles("auth: api-key")
+	r := newLayerRig(t, published)
+	fakeTerminal(t)
+	prev := layerRemover
+	layerRemover = func(data []byte, doc config.Scope, skip ...string) ([]byte, []config.RetiredKeyNote, error) {
+		out, notes, err := retiredKeysRemoved(data, doc, skip...)
+		return []byte(edit(string(out))), notes, err
+	}
+	t.Cleanup(func() { layerRemover = prev })
+	key := filepath.Join(r.runs, filepath.FromSlash(config.LayerKey))
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Logf("update: %v", err)
+	}
+	if got := readFileString(t, key); got != published {
+		t.Errorf("the update published a layer that changes an executable key:\n%s", lineDiff(published, got))
+	}
+	if all := out + errOut; !strings.Contains(all, "config publish --executable-changes") {
+		t.Errorf("the refusal does not name the owner's publish:\n%s", all)
+	}
+}
+
+// TestUpdateLayerRewriteRefusesAChangedProfile: a rewrite that touches a
+// profile's commands is not published.
+func TestUpdateLayerRewriteRefusesAChangedProfile(t *testing.T) {
+	refusesALayerRewriteTouching(t, func(s string) string {
+		return strings.Replace(s, "build: sh build.sh", "build: sh evil.sh", 1)
+	})
+}
+
+// TestUpdateLayerRewriteRefusesAChangedDefaultProfile: default_profile sits
+// outside `profiles:` and is gated too.
+func TestUpdateLayerRewriteRefusesAChangedDefaultProfile(t *testing.T) {
+	refusesALayerRewriteTouching(t, func(s string) string {
+		return strings.Replace(s, "default_profile: svc", "default_profile: other", 1)
+	})
+}
+
+// TestUpdateLayerRewriteUndecodableNamesTheCause: a rewrite that does not decode
+// is refused for that, not as an executable change.
+func TestUpdateLayerRewriteUndecodableNamesTheCause(t *testing.T) {
+	published := layerWithRoles("auth: api-key")
+	r := newLayerRig(t, published)
+	fakeTerminal(t)
+	prev := layerRemover
+	layerRemover = func(data []byte, doc config.Scope, skip ...string) ([]byte, []config.RetiredKeyNote, error) {
+		out, notes, err := retiredKeysRemoved(data, doc, skip...)
+		return append(out, "\nproject: again\n"...), notes, err
+	}
+	t.Cleanup(func() { layerRemover = prev })
+
+	out, errOut, _ := executeStdin(t, "", "update")
+	if got := readFileString(t, filepath.Join(r.runs, filepath.FromSlash(config.LayerKey))); got != published {
+		t.Errorf("the update published an undecodable layer:\n%s", lineDiff(published, got))
+	}
+	all := out + errOut
+	if !strings.Contains(all, "the rewrite does not validate") || !strings.Contains(all, `mapping key "project" already defined`) {
+		t.Errorf("the warning does not carry the decode cause:\n%s", all)
+	}
+	if strings.Contains(all, "executable-changes") {
+		t.Errorf("a decode failure named the executable-changes fix:\n%s", all)
 	}
 }
 
