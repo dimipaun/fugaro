@@ -353,8 +353,7 @@ func TestProjectSyncOffersNothingTheListAlreadyAdmits(t *testing.T) {
 
 // The batch is a write to the project's policy node, and the policy asks
 // nothing before it (docs/no-prompt-policy): with no terminal on its input and
-// nothing on stdin the sync writes the batch it offered, and there is no --yes
-// to give. This is the assertion a later change that put a confirmation back
+// nothing on stdin the sync writes the batch it offered. This is the assertion a later change that put a confirmation back
 // would break.
 //
 // Mutation (verified, run and restored): confirm the batch again
@@ -481,10 +480,7 @@ func TestProjectRemoveRepoStopsAdmittingTheRepo(t *testing.T) {
 		t.Fatalf("allow_repos = %v: the fixture does not start with the repository admitted", allow)
 	}
 	local := rmLocalEntry(t, "acme/app")
-	// The removal is confirmed by a person at a real terminal, typing the
-	// project's name (nothing else stands in for it: T11 removed --yes).
-	fakeTerminal(t)
-	out, _, err := executeStdin(t, initProjectName+"\n", "project", "repos", "rm", "github/acme/app")
+	out, _, err := executeStdin(t, "", "project", "repos", "rm", "github/acme/app")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
