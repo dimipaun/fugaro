@@ -162,10 +162,9 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	standing, overdue := e.inFlightStanding, e.inFlightOverdue
 	note := fmt.Sprintf("%s%s in flight: update waits for none and changes nothing they hold", o.programPrefix(), runsPhrase(n))
 	// The screen and the log read the same note, because it is one note: the
-	// count's line, then one short line per step (loggedOut, D1352 — and not the
-	// reporter's stream, which is the terminal under --verbose as well as the
-	// log, and would print the note twice there).
-	w := loggedOut(r.w, r.repLog)
+	// count's line, then one short line per step (r.screen tees into the log; the reporter's stream is the terminal
+	// under --verbose too and would print it twice there).
+	w := r.screen()
 	if steps := e.inFlightSteps(ctx, db, paused); len(steps) > 0 {
 		fmt.Fprintf(w, "%s, and these steps can still reach them:\n", note)
 		for _, s := range steps {
