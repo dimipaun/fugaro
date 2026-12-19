@@ -1,0 +1,159 @@
+package cli
+
+//fugaro:labels update
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/report"
+)
+
+func applyEngine(t *testing.T, run func(r *initRun), did func() string, declined func() string) initflow.Outcome {
+	t.Helper()
+	r := &initRun{o: &initOptions{}}
+	s := &engineStage{e: &initEngine{r: r}, name: initflow.Firebase, did: did, declined: declined,
+		run: func(context.Context) error { run(r); return nil }}
+	out, err := s.Apply(context.Background(), initflow.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestStageSummariesEngine(t *testing.T) {
+	out := applyEngine(t, func(r *initRun) {
+		r.res.Applied = true
+		r.res.Changes = &infra.PlanCounts{Creates: 3, Updates: 1, Deletes: 1, Replaces: 1}
+	}, nil, nil)
+	if want := "4 resources changed"; out.Summary != want {
+		t.Errorf("Summary = %q, want %q", out.Summary, want)
+	}
+	out = applyEngine(t, func(r *initRun) { r.res.Applied = true }, nil, nil)
+	if out.Summary != "applied" {
+		t.Errorf("bare apply Summary = %q, want applied", out.Summary)
+	}
+	out = applyEngine(t, func(*initRun) {}, func() string { return "wrote the local config" }, nil)
+	if !out.Changed || out.Summary != "set up this machine" {
+		t.Errorf("new-machine outcome = %+v", out)
+	}
+}
+
+// Every arm that applied nothing keeps its Detail on the screen: a Summary
+// there would hide the reason (a deferral, a decline).
+func TestStageSummariesEngineLeavesDetail(t *testing.T) {
+	cases := map[string]initflow.Outcome{
+		"deferred": applyEngine(t, func(r *initRun) {
+			r.rootDeferred, r.rootDeferredLine = true, "nothing was applied: a run is executing"
+		}, nil, nil),
+		"declined":   applyEngine(t, func(*initRun) {}, nil, func() string { return "not the project owner" }),
+		"unchanged":  applyEngine(t, func(r *initRun) { r.rootSkipped = true }, nil, nil),
+		"no changes": applyEngine(t, func(*initRun) {}, nil, nil),
+	}
+	for name, out := range cases {
+		if out.Summary != "" || out.Detail == "" || out.Changed {
+			t.Errorf("%s outcome = %+v, want a Detail and no Summary", name, out)
+		}
+	}
+}
+
+func TestEveryTailStepHasAGroup(t *testing.T) {
+	// The real names, read from the calls that draw them, so a renamed step
+	// without a summary fails here.
+	src, err := os.ReadFile("init_stages.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	consts := map[string]string{"layerRoutingStep": layerRoutingStep, "profileKeysStep": profileKeysStep}
+	calls := regexp.MustCompile(`e\.tailStep\(("[^"]+"|\w+),`).FindAllStringSubmatch(string(src), -1)
+	if len(calls) != 15 {
+		t.Fatalf("%d tailStep calls, want 15", len(calls))
+	}
+	for _, c := range calls {
+		name, ok := consts[c[1]]
+		if !ok {
+			name = strings.Trim(c[1], `"`)
+		}
+		if tailSummaries[name] == "" {
+			t.Errorf("tail step %q has no summary", name)
+		}
+	}
+	if len(tailSummaries) != 15 {
+		t.Errorf("%d tail summaries, want 15", len(tailSummaries))
+	}
+	for name, sum := range tailSummaries {
+		if initflow.Group(name) == "" {
+			t.Errorf("tail step %q has no group", name)
+		}
+		if len(sum) > 60 {
+			t.Errorf("summary of %q is %d characters", name, len(sum))
+		}
+	}
+}
+
+func TestTailStepSummary(t *testing.T) {
+	var out bytes.Buffer
+	r := &initRun{w: &out, o: &initOptions{door: updateDoor.name},
+		rep: report.New(report.Options{Out: &out, Getenv: func(string) string { return "" }, NoColor: true})}
+	e := &initEngine{r: r}
+	e.tailStep("Rebuilding the run index", func() { fmt.Fprintln(r.w, "rebuilt 3 entries") })
+	e.tailStep("Warns", func() {
+		r.res.Warnings = append(r.res.Warnings, "no write")
+		fmt.Fprintln(r.w, "warning: no write")
+	})
+	e.tailStep("Quiet", func() {})
+	if len(e.tailResults) != 3 {
+		t.Fatalf("%d results, want 3", len(e.tailResults))
+	}
+	if got := e.tailResults[0]; got.State != initflow.Changed || got.Summary != "rebuilt the run index" {
+		t.Errorf("changed result = %+v", got)
+	}
+	if got := e.tailResults[1]; !got.Warned || got.Summary != "" {
+		t.Errorf("warned result = %+v, want warned with no summary", got)
+	}
+	if got := e.tailResults[2]; got.State != initflow.Done || got.Summary != "" {
+		t.Errorf("unchanged result = %+v", got)
+	}
+}
+
+func TestPolicySummaryIsShort(t *testing.T) {
+	cases := []struct {
+		m    *policyMigration
+		want string
+	}{
+		{&policyMigration{firstPublish: true}, "published the first policy"},
+		{&policyMigration{moved: []byte("{}"), from: projectpolicy.Version - 1},
+			fmt.Sprintf("policy migrated to version %d", projectpolicy.Version)},
+		{&policyMigration{moved: []byte("{}"), from: projectpolicy.Version}, "policy rewritten in place"},
+		{&policyMigration{}, "recorded the policy generation"},
+	}
+	for _, c := range cases {
+		if got := c.m.summary(); got != c.want {
+			t.Errorf("summary() = %q, want %q", got, c.want)
+		}
+	}
+}
+
+func TestPolicyOutcomeSummary(t *testing.T) {
+	if out := policyOutcome(&policyMigration{}); !out.Changed || out.Summary == "" {
+		t.Errorf("changed outcome = %+v, want a Summary", out)
+	}
+	// Refused: the reason is the line, so the Detail stays and Summary is empty.
+	for _, m := range []*policyMigration{
+		{refused: "a rule"},
+		{refused: "a rule", moved: []byte("{}"), from: 1},
+	} {
+		out := policyOutcome(m)
+		if !out.Warned || out.Summary != "" || out.Detail == "" {
+			t.Errorf("refused outcome = %+v, want Warned, a Detail and no Summary", out)
+		}
+	}
+}

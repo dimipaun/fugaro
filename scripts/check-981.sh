@@ -567,6 +567,12 @@ call_service() {
   if [ -n "$runtok" ]; then
     printf -v cfg '%sheader = "X-Fugaro-Run-Identity: %s"\nheader = "X-Fugaro-Run-Job: %s"\n' "$cfg" "$runtok" "$JOB"
   fi
+  # A person's token is sent twice, as the launcher does (launch_identity.go):
+  # Cloud Run's front end rewrites Authorization for a user's ID token, and the
+  # service reads it from X-Fugaro-Person-Identity (credsvc.HeaderPersonIdentity).
+  if [ -n "$PERSON_TOK" ] && [ "$CALLER_TOK" = "$PERSON_TOK" ]; then
+    printf -v cfg '%sheader = "X-Fugaro-Person-Identity: %s"\n' "$cfg" "$PERSON_TOK"
+  fi
   if [ -n "$body" ]; then
     printf -v cfg '%sdata = "@%s"\n' "$cfg" "$body"
   else
@@ -788,11 +794,11 @@ elif what == "uid":
 elif what == "claims":
     # The custom token the launcher signs: internal/budget/token's claim set, with
     # the run-scope claims beside it (the wire's own constants: fs, fr, fx, fp,
-    # rb, and fb, fw, fpu, fpj). A claim the run does not have is not written.
-    signer, slug, run, now, fproj, branch, workflow, purpose, pjob, out = sys.argv[2:12]
+    # rb, and fb, fw, fpu, fpj, frp). A claim the run does not have is not written.
+    signer, slug, run, now, fproj, branch, workflow, purpose, pjob, out, canonical = sys.argv[2:13]
     now = int(now)
     claims = {"fs": slug, "fr": run, "fx": (now + 3600) * 1000, "fp": fproj, "rb": signer}
-    for key, value in (("fb", branch), ("fw", workflow), ("fpu", purpose), ("fpj", pjob)):
+    for key, value in (("fb", branch), ("fw", workflow), ("fpu", purpose), ("fpj", pjob), ("frp", canonical)):
         if value:
             claims[key] = value
     json.dump({"iss": signer, "sub": signer,
@@ -928,11 +934,11 @@ PY
 # signed by the installation's signer, traded at accounts:signInWithCustomToken
 # with the restricted web API key. The signed token is the one credential that
 # touches the disk, 0600, removed the moment it is read; the answer is a variable.
-identity() { # identity <varname> <slug> <run id>
-  local outvar=$1 slug=$2 runid=$3 now jwt resp tok uid
+identity() { # identity <varname> <slug> <run id> <provider/owner/name>
+  local outvar=$1 slug=$2 runid=$3 canonical=$4 now jwt resp tok uid
   now=$(date -u +%s)
   reader claims "$SIGNER" "$slug" "$runid" "$now" "$FPROJ" "$BRANCH" "$WORKFLOW_NAME" code "$JOB" \
-    "$SCRATCH/claims.json" ||
+    "$SCRATCH/claims.json" "$canonical" ||
     { say "the custom token's claims could not be written"; return 1; }
   iam_retry "$SCRATCH/sign.err" gcloud iam service-accounts sign-jwt --iam-account="$SIGNER" --project="$FB" \
     "$SCRATCH/claims.json" "$SCRATCH/custom.jwt" >/dev/null || {
@@ -1619,7 +1625,9 @@ PY
   say "reading the probe's own log lines (execution ${exec_short})"
   local ans="" opened="" end="" tries=0
   while [ "$tries" -lt "$LOG_TRIES" ]; do
-    gcloud logging read "resource.type=\"cloud_run_job\" resource.labels.job_name=\"$JOB\"" \
+    # The probe's own execution only: an ascending read of the whole job keeps
+    # the hour's OLDEST lines, and any run on the job pushes the probe past them.
+    gcloud logging read "resource.type=\"cloud_run_job\" resource.labels.job_name=\"$JOB\" labels.\"run.googleapis.com/execution_name\"=\"$exec_short\"" \
       --project "$GCLOUD_PROJECT" --freshness=1h --limit=200 --order=asc \
       --format=json >"$SCRATCH/log.json" 2>"$SCRATCH/log.err" || true
     if reader probe "$SCRATCH/log.json" "$exec_short" >"$SCRATCH/probe.txt" 2>/dev/null; then
@@ -1766,8 +1774,8 @@ step_caller
 if [ -n "$CALLER_TOK" ]; then
   RUN=${RUN:-$(date -u +%Y%m%d-%H%M%S)-c981}
   BRANCH="fugaro/${RUN}"
-  if identity RUNTOK_X "$SLUG" "$RUN"; then
-    identity RUNTOK_Y "$OTHER_SLUG" "$RUN" ||
+  if identity RUNTOK_X "$SLUG" "$RUN" "$REPO_NAME"; then
+    identity RUNTOK_Y "$OTHER_SLUG" "$RUN" "$OTHER_REPO" ||
       say "the run identity of ${OTHER_SLUG} could not be minted and exchanged (the lines above name which half failed)"
   else
     say "the run identity of ${SLUG} could not be minted and exchanged (the lines above name which half failed)"
