@@ -874,8 +874,8 @@ elif what == "secretsbody":
         body["repo"] = sys.argv[3]
     print(json.dumps(body))
 elif what == "ticketbody":
-    slug, run, account, job, workflow, branch, seconds = sys.argv[2:9]
-    print(json.dumps({"slug": slug, "run": run, "account": account, "launcher": "check981",
+    slug, run, account, job, workflow, branch, seconds, repo = sys.argv[2:10]
+    print(json.dumps({"slug": slug, "run": run, "repo": repo, "account": account, "launcher": "check981",
                       "branch": branch, "max_runtime_seconds": int(seconds),
                       "workflow": workflow, "purpose": "code", "profile_job": job}))
 elif what == "operation":
@@ -1686,14 +1686,15 @@ step_ticket() {
   fi
   local stamp ctl_run bad_run wrong_job saved
   stamp=$(date -u +%Y%m%d-%H%M%S)
-  ctl_run="${stamp}-c981ctl"
-  bad_run="${stamp}-c981bad"
+  # A run id's own shape (task.ValidRunID): the route refuses any other first.
+  ctl_run="${stamp}-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
+  bad_run="${stamp}-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"
   wrong_job="fugaro-p-chk981-nosuch"
   # The ticket route admits a person on the launcher roster; every other route
   # below is a run's.
   saved=$CALLER_TOK
   CALLER_TOK=$PERSON_TOK
-  reader ticketbody "$SLUG" "$ctl_run" "$PROFILE_JOB_ACCOUNT" "$JOB" "$WORKFLOW_NAME" "fugaro/${ctl_run}" 3600 \
+  reader ticketbody "$SLUG" "$ctl_run" "$PROFILE_JOB_ACCOUNT" "$JOB" "$WORKFLOW_NAME" "fugaro/${ctl_run}" 3600 "$REPO_NAME" \
     >"$SCRATCH/ticket-ctl.json"
   chmod 600 "$SCRATCH/ticket-ctl.json"
   say "asking the ticket route for the mapping's job ${JOB} (the control)"
@@ -1704,7 +1705,7 @@ step_ticket() {
   fi
   local ctl_status=$STATUS ctl_code="" ctl_detail=""
   [ "$ctl_status" = 200 ] || { ctl_code=$(refusal_code); ctl_detail=$(one_line "$(refusal_message)"); }
-  reader ticketbody "$SLUG" "$bad_run" "$PROFILE_JOB_ACCOUNT" "$wrong_job" "$WORKFLOW_NAME" "fugaro/${bad_run}" 3600 \
+  reader ticketbody "$SLUG" "$bad_run" "$PROFILE_JOB_ACCOUNT" "$wrong_job" "$WORKFLOW_NAME" "fugaro/${bad_run}" 3600 "$REPO_NAME" \
     >"$SCRATCH/ticket-bad.json"
   chmod 600 "$SCRATCH/ticket-bad.json"
   say "asking the ticket route for a job the policy does not map (${wrong_job})"
