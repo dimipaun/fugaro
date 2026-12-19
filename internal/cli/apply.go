@@ -475,9 +475,16 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 	case len(res.Left) > 0:
 		return userErr("%v", res.Left[0].Text)
 	case len(kept) > 0:
-		return userErr("%s still owed; run `fugaro apply` again to finish the steps it can answer", strings.Join(kept, ", "))
+		return applyKeptError(kept)
 	}
 	return nil
+}
+
+func applyKeptError(kept []string) error {
+	if slices.Contains(kept, initflow.Policy) {
+		return userErr("%s still owed; %s", strings.Join(kept, ", "), policyKeptNeeds)
+	}
+	return userErr("%s still owed; run `fugaro apply` again to finish the steps it can answer", strings.Join(kept, ", "))
 }
 
 // applyNothing is the answer of a run that owes nothing (D1568): exit 0, the
@@ -510,6 +517,10 @@ func applyRecordNote(w io.Writer, recorded, current bool) {
 		fmt.Fprintln(w, "The project config changed since the last apply, and nothing owed is recorded against it.")
 	}
 }
+
+// policyKeptNeeds is why `fugaro apply` again is no fix for a kept policy
+// step: the publish was refused to this caller or needs a person at a terminal.
+const policyKeptNeeds = "the policy needs an admin, or `fugaro update` at a terminal"
 
 // applyKeptLine is D1563's sentence: the change is saved, it is not live yet,
 // and `fugaro apply` is the command that finishes it. The steps it names are
@@ -558,6 +569,10 @@ func applyKeptLine(w io.Writer, kept []string) {
 	// terminal.
 	if slices.Contains(kept, initflow.WorkspaceProject) {
 		fmt.Fprintln(w, "Run `fugaro update` in your own terminal window, not through a coding agent or a pipe: the workspace's own project confirms this step by the name typed at its terminal, and no flag and no run of this command can give that word.")
+		return
+	}
+	if slices.Contains(kept, initflow.Policy) {
+		fmt.Fprintln(w, "The policy is saved, not live: it needs an admin, or `fugaro update` at a terminal.")
 		return
 	}
 	fmt.Fprintln(w, "Run `fugaro apply` again to finish the steps it can answer: every step checks the state first, so the ones that already ran cost nothing.")
@@ -741,10 +756,7 @@ func (e *initEngine) clearAnsweredSteps(res *initflow.Result) {
 	}
 	var cleared []string
 	for _, st := range res.Stages {
-		if st.Name == initflow.Repository && st.State == initflow.Skipped {
-			continue
-		}
-		if applyAnswered(st) {
+		if applyStepAnswered(st.Name, st, applyOptions{}) {
 			cleared = append(cleared, st.Name)
 		}
 	}
