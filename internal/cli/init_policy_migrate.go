@@ -2201,7 +2201,7 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	}
 	if m == nil {
 		if docWritten {
-			return initflow.Outcome{Changed: true, Detail: "published the project config"}, nil
+			return initflow.Outcome{Changed: true, Detail: "published the project config", Summary: "published the project config"}, nil
 		}
 		return initflow.Outcome{Detail: "No changes"}, nil
 	}
@@ -2264,7 +2264,29 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 			return initflow.Outcome{}, err
 		}
 	}
-	return initflow.Outcome{Changed: m.refused == "" || m.writesNode(), Detail: m.doneDetail(), Warned: m.refused != ""}, nil
+	return policyOutcome(m), nil
+}
+
+func policyOutcome(m *policyMigration) initflow.Outcome {
+	out := initflow.Outcome{Changed: m.refused == "" || m.writesNode(), Detail: m.doneDetail(), Warned: m.refused != ""}
+	// A refused migration keeps its Detail on the screen: the reason is the line.
+	if out.Changed && !out.Warned {
+		out.Summary = m.summary()
+	}
+	return out
+}
+
+// summary is doneDetail for the screen: what the step did, in a few words.
+func (m *policyMigration) summary() string {
+	switch {
+	case m.firstPublish:
+		return "published the first policy"
+	case m.writesNode() && !m.sameVersion():
+		return fmt.Sprintf("policy migrated to version %d", projectpolicy.Version)
+	case m.writesNode():
+		return "policy rewritten in place"
+	}
+	return "recorded the policy generation"
 }
 
 // inflightAnswer is what the door this run was opened by does about the runs in
