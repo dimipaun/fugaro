@@ -1,0 +1,174 @@
+{
+  "schema_version": 3,
+  "stream": "cli",
+  "plan": "docs/doctor-output/implementation-plan.md",
+  "nodes": [
+    {
+      "id": "BUG1",
+      "title": "the render bugs",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_render.go",
+          "internal/cli/doctor.go",
+          "internal/cli/doctor_orchestrator_size.go",
+          "internal/cli/doctor_bugs_test.go"
+        ]
+      }
+    },
+    {
+      "id": "BUG2",
+      "title": "the stale update advice",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/hardening.go",
+          "internal/cli/doctor_job_mounts.go",
+          "internal/cli/doctor_signers.go",
+          "internal/cli/doctor_signers_test.go"
+        ]
+      }
+    },
+    {
+      "id": "UB",
+      "title": "why update left the minter row and the orchestrator's rows",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_signer_rows_test.go",
+          "internal/cli/update_*.go",
+          "internal/infra/tokensigners.go"
+        ]
+      }
+    },
+    {
+      "id": "SP1",
+      "title": "checks in parallel, with progress",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor.go",
+          "internal/cli/doctor_parallel.go",
+          "internal/cli/doctor_progress.go",
+          "internal/cli/doctor_parallel_test.go"
+        ]
+      }
+    },
+    {
+      "id": "DS1",
+      "title": "a short title and one command for every finding",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_titles.go",
+          "internal/cli/doctor_render.go",
+          "internal/cli/doctor_titles_test.go"
+        ]
+      }
+    },
+    {
+      "id": "DS2a",
+      "title": "the screen",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_render.go",
+          "internal/cli/doctor_screen_test.go",
+          "internal/cli/doctor_render_test.go"
+        ]
+      }
+    },
+    {
+      "id": "DS2b",
+      "title": "one renderer, --explain, the JSON fields",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor.go",
+          "internal/cli/doctor_explain.go",
+          "console/docs/json-contract.md",
+          "internal/cli/doctor_views_test.go"
+        ]
+      }
+    },
+    {
+      "id": "DOCU",
+      "title": "the documents",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/*.md",
+          "plugin/skills/working/SKILL.md",
+          "plugin/skills/setup/SKILL.md",
+          "docs/releases/*.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "SP1",
+      "needs": "BUG1",
+      "reason": "the same file, doctor.go"
+    },
+    {
+      "task": "DS1",
+      "needs": "BUG1",
+      "reason": "the same file, doctor_render.go, and the IDs BUG1 adds"
+    },
+    {
+      "task": "DS2a",
+      "needs": "DS1",
+      "reason": "the same file, and the shorts it prints"
+    },
+    {
+      "task": "DS2b",
+      "needs": "DS2a",
+      "reason": "it routes every view to DS2a's renderer"
+    },
+    {
+      "task": "DS2b",
+      "needs": "SP1",
+      "reason": "the same file, doctor.go"
+    },
+    {
+      "task": "DOCU",
+      "needs": "DS2b",
+      "reason": "the docs describe the result"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
