@@ -6,8 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -201,21 +205,6 @@ func TestUpdateOnAFreshWorkdirWithNoClaimRecordDeploysTheRecordedService(t *test
 		t.Errorf("credentials_service.url = %v, want the recorded %s", got, credentialsServiceURL)
 	}
 	assertClaimStamped(t, r)
-}
-
-// TestUpdateOnAFreshWorkdirWithNoClaimRecordStopsOverRunsInFlight: the block
-// cannot be composed while a run from before the claim may be in flight, and
-// leaving it out would destroy the service, so the run stops before any apply.
-func TestUpdateOnAFreshWorkdirWithNoClaimRecordStopsOverRunsInFlight(t *testing.T) {
-	r := credentialsRigAt(t, "1.2.4")
-	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
-	credentialsOutputs(t, r)
-	seedNoRepoClaimRecord(t, r)
-	seedRunsInFlight(t, r, map[string]budget.AgentEntry{
-		"20261101-040000-1111": {Repo: "acme/sandbox", Stage: "implement", UpdatedAt: time.Now().UnixMilli()},
-		"20261101-050000-2222": {Repo: "acme/sandbox", Stage: "review", UpdatedAt: time.Now().UnixMilli()},
-	})
-	assertFreshWorkdirStops(t, r, "cannot update the credentials service: 2 runs in flight and no claim-signing deploy recorded: update once they end; nothing was changed")
 }
 
 // TestUpdateOnAFreshWorkdirWithNoClaimRecordStopsOnAnUnreadableCount: a count
@@ -676,5 +665,245 @@ func TestTheDoorRefusesAMissingCosignBeforeTakingTheLease(t *testing.T) {
 	}
 	if _, _, ok := leaseOf(t, r); ok {
 		t.Error("the door took the update lease before it checked for cosign")
+	}
+}
+
+// blockRunEndpointRE is runEndpointRE for the config as the rig rewrites it
+// (one key per line): the flow form's pattern would run on into the next key.
+var blockRunEndpointRE = regexp.MustCompile(`\brun: [^,}\n]+`)
+
+// liveServices points the rig's Cloud Run endpoint at the jobs fake itself,
+// which answers a service's revisions (SetServiceImages), and with denied makes
+// every service read a refused credential.
+func liveServices(t *testing.T, r *imagesRig, denied bool) {
+	t.Helper()
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if denied && strings.Contains(req.URL.Path, "/services/") {
+			http.Error(w, `{"error":{"code":403,"message":"denied","status":"PERMISSION_DENIED"}}`, http.StatusForbidden)
+			return
+		}
+		r.run.Config.Handler.ServeHTTP(w, req)
+	}))
+	t.Cleanup(front.Close)
+	path := os.Getenv("FUGARO_CONFIG")
+	if path == "" {
+		path = installationConfigPath()
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, blockRunEndpointRE.ReplaceAll(b, []byte("run: "+front.URL+"/")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// freshWorkdirOnAnOlderService is a fresh workdir whose config records both
+// services, two runs in flight and no claim record, over services that run the
+// release behind's image: the update the live-image carry is about.
+func freshWorkdirOnAnOlderService(t *testing.T, action string, denied bool) (*imagesRig, string, string) {
+	t.Helper()
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", append(
+		installationCredentialsPlan(action, r.credentialsRefAt("1.2.4")),
+		installationServicePlan(intakeServiceShape(), action, r.credentialsRefAt("1.2.4"))...)...)
+	credentialsOutputs(t, r)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+		lc.Intake = &localcfg.IntakeService{URL: intakeServiceURL}
+	})
+	seedRunsInFlight(t, r, map[string]budget.AgentEntry{
+		"20261101-040000-1111": {Repo: "acme/sandbox", Stage: "implement", UpdatedAt: time.Now().UnixMilli()},
+		"20261101-050000-2222": {Repo: "acme/sandbox", Stage: "review", UpdatedAt: time.Now().UnixMilli()},
+	})
+	liveServices(t, r, denied)
+	creds, intake := credentialsImage("1.2.3"), strings.Replace(credentialsImage("1.2.3"), "fugaro-credentials", "fugaro-intake", 1)
+	r.run.SetServiceImages(infra.CredentialsServiceName, creds)
+	r.run.SetServiceImages(infra.IntakeServiceName, intake)
+	return r, creds, intake
+}
+
+// TestUpdateOnAFreshWorkdirCarriesTheLiveImageWhileRunsAreInFlight: Check 980's
+// stop is gone. The block goes in at the image the service runs, the run says it
+// did not move it, and the update goes on with the runs untouched.
+func TestUpdateOnAFreshWorkdirCarriesTheLiveImageWhileRunsAreInFlight(t *testing.T) {
+	r, live, _ := freshWorkdirOnAnOlderService(t, "update", false)
+	applies := r.captureApplies(t)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("the update stopped over runs in flight: %v\n%s", err, s)
+	}
+	if !strings.Contains(s, "the credentials service's image is not moved: 2 runs in flight") {
+		t.Errorf("the run did not say the image was not moved:\n%s", s)
+	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != live {
+		t.Errorf("credentials_service.image = %v, want the live %s", got, live)
+	}
+	ran := capturedApplies(t, applies, "installation")
+	if len(ran) == 0 {
+		t.Fatalf("no apply of the installation root:\n%s", s)
+	}
+	for i, doc := range ran {
+		if m, _ := doc["credentials_service"].(map[string]any); m == nil {
+			t.Errorf("apply %d carries no credentials_service block", i+1)
+		}
+	}
+	if rec := localConfigOf(t, r).CredentialsService.RepoClaimDeployedAt; rec != "" {
+		t.Errorf("a claim deploy was recorded (%s) for a service that did not move", rec)
+	}
+}
+
+// TestUpdateOnAFreshWorkdirStopsWhenTheLiveImageIsUnreadable: a failed read of
+// the service is not "nothing to carry"; the run stops naming the read.
+func TestUpdateOnAFreshWorkdirStopsWhenTheLiveImageIsUnreadable(t *testing.T) {
+	r, _, _ := freshWorkdirOnAnOlderService(t, "update", true)
+	assertFreshWorkdirStops(t, r, "cannot update the credentials service: the read of the service that serves this bundle failed")
+}
+
+// TestFreshWorkdirStopsOnATrafficSplit: two serving images have no one image to
+// carry, and the oldest would roll the newer revision back.
+func TestFreshWorkdirStopsOnATrafficSplit(t *testing.T) {
+	r, live, _ := freshWorkdirOnAnOlderService(t, "update", false)
+	r.run.SetServiceImages(infra.CredentialsServiceName, live, credentialsImage("1.2.4"))
+	assertFreshWorkdirStops(t, r, "cannot update the credentials service: its traffic is split between images")
+}
+
+// TestAgentSessionOnAFreshWorkdirCarriesTheLiveImage: a session resolves
+// nothing and writes the block at the live image when the plan then changes
+// neither service.
+func TestAgentSessionOnAFreshWorkdirCarriesTheLiveImage(t *testing.T) {
+	r, live, _ := freshWorkdirOnAnOlderService(t, "no-op", false)
+	t.Setenv("CLAUDECODE", "1")
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut + newestLog(t, "update")
+	if err != nil && !strings.Contains(s, "left for you") {
+		t.Fatalf("the session's update failed: %v\n%s", err, s)
+	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != live {
+		t.Errorf("credentials_service.image = %v, want the live %s\n%s", got, live, s)
+	}
+	if r.resolveCalls != 0 || r.arCalls != 0 {
+		t.Errorf("the session resolved %d image(s) and read %d back", r.resolveCalls, r.arCalls)
+	}
+}
+
+// TestAgentSessionOnAFreshWorkdirStopsWhenTheBlockWouldChangeTheService: the
+// block holds more than the image, so a plan that changes a service is the
+// owner's to apply. The rig is a managed one whose gate admits the plan.
+func TestAgentSessionOnAFreshWorkdirStopsWhenTheBlockWouldChangeTheService(t *testing.T) {
+	r, _, _ := freshWorkdirOnAnOlderService(t, "update", false)
+	t.Setenv("CLAUDECODE", "1")
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut + newestLog(t, "update")
+	if err == nil && !strings.Contains(s, "run fugaro update at your own terminal") {
+		t.Fatalf("the session went on over a plan that changes the service:\n%s", s)
+	}
+	if !strings.Contains(s, "this run deploys nothing and the plan changes ") || !strings.Contains(s, "run fugaro update at your own terminal") {
+		t.Errorf("the stop does not name the change and the owner's command:\n%s", s)
+	}
+	if n := len(r.ran(t, "apply")); n != 0 {
+		t.Errorf("terraform applied %d time(s)", n)
+	}
+}
+
+// TestFreshWorkdirIntakeCarriesItsOwnLiveImage: the intake's block names the
+// image the intake runs, which is not the credentials service's.
+func TestFreshWorkdirIntakeCarriesItsOwnLiveImage(t *testing.T) {
+	r, creds, intake := freshWorkdirOnAnOlderService(t, "no-op", false)
+	r.run.SetServiceImages(infra.IntakeServiceName, strings.Replace(intake, "1.2.3", "1.2.2", 1))
+	intake = strings.Replace(intake, "1.2.3", "1.2.2", 1)
+	t.Setenv("CLAUDECODE", "1")
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut + newestLog(t, "update")
+	if err != nil && !strings.Contains(s, "left for you") {
+		t.Fatalf("the session's update failed: %v\n%s", err, s)
+	}
+	in, _ := r.tfvars(t)["intake"].(map[string]any)
+	if in == nil || in["image"] != intake {
+		t.Errorf("intake.image = %v, want its own live %s (not the service's %s)", in["image"], intake, creds)
+	}
+}
+
+// TestRunsBeforeTheClaimDeployCountsADatedLaunchWithNoRecord: with no claim
+// record the zero instant counts every run, dated or not (F34).
+func TestRunsBeforeTheClaimDeployCountsADatedLaunchWithNoRecord(t *testing.T) {
+	dated := []launchedRun{{slug: "s", runID: "r1", at: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}}
+	if got := runsBeforeTheClaimDeploy(nil, dated, time.Time{}); got != 1 {
+		t.Errorf("a dated launch record with no claim record counts %d, want 1", got)
+	}
+	agents := map[string]map[string]budget.AgentEntry{"s": {"r2": {StartedAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).UnixMilli()}}}
+	if got := runsBeforeTheClaimDeploy(agents, dated, time.Time{}); got != 2 {
+		t.Errorf("a dated entry and a dated launch with no claim record count %d, want 2", got)
+	}
+}
+
+// TestUpdateOnAFreshWorkdirCarriesANewerLiveImage: a service already past this
+// binary is carried as it runs, with the line, and never rolled back to this
+// release's image.
+func TestUpdateOnAFreshWorkdirCarriesANewerLiveImage(t *testing.T) {
+	r, _, _ := freshWorkdirOnAnOlderService(t, "update", false)
+	newer := credentialsImage("1.2.5")
+	r.run.SetServiceImages(infra.CredentialsServiceName, newer)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("the update failed: %v\n%s", err, s)
+	}
+	if !strings.Contains(s, "the credentials service's image is not moved: 2 runs in flight") {
+		t.Errorf("no 'not moved' line:\n%s", s)
+	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != newer {
+		t.Errorf("credentials_service.image = %v, want the live %s", got, newer)
+	}
+}
+
+// TestUpdateOnAFreshWorkdirWithTheLiveImageAtThisReleaseDeploysWithoutTheGate:
+// the live image is this release's, so runs in flight hold nothing back.
+func TestUpdateOnAFreshWorkdirWithTheLiveImageAtThisReleaseDeploysWithoutTheGate(t *testing.T) {
+	r, _, _ := freshWorkdirOnAnOlderService(t, "update", false)
+	r.run.SetServiceImages(infra.CredentialsServiceName, credentialsImage("1.2.4"))
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("the update failed: %v\n%s", err, s)
+	}
+	if strings.Contains(s, "is not moved") {
+		t.Errorf("the gate held a service already at this release:\n%s", s)
+	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != r.credentialsRefAt("1.2.4") {
+		t.Errorf("credentials_service.image = %v, want %s", got, r.credentialsRefAt("1.2.4"))
+	}
+}
+
+// TestCarriedBlockPlanChangeFailsClosed: every change to a resource of either
+// service, or one that runs the credentials image, is named.
+func TestCarriedBlockPlanChangeFailsClosed(t *testing.T) {
+	change := func(addr, action string) *tf.Plan {
+		return &tf.Plan{ResourceChanges: []tf.ResourceChange{{Address: "module.installation." + addr, Change: tf.Change{Actions: []string{action}}}}}
+	}
+	for _, addr := range []string{
+		"google_cloud_run_v2_service.credentials[0]",
+		"google_cloud_run_v2_service.intake[0]",
+		"google_cloud_run_v2_service_iam_member.orchestrator_credentials_invoker[0]",
+		"google_project_iam_member.mobile_credentials_reader",
+		"google_cloud_run_v2_service.mobile[0]",
+		"google_cloud_run_v2_service_iam_member.profile_job_invoker[\"a\"]",
+	} {
+		if carriedBlockPlanChange(change(addr, "update")) == "" {
+			t.Errorf("a change to %s is not named", addr)
+		}
+		if got := carriedBlockPlanChange(change(addr, "no-op")); got != "" {
+			t.Errorf("a no-op on %s is named: %s", addr, got)
+		}
+	}
+	if got := carriedBlockPlanChange(change("google_storage_bucket.runs", "update")); got != "" {
+		t.Errorf("an unrelated change is named: %s", got)
 	}
 }

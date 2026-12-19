@@ -1595,13 +1595,13 @@ func resourcesChanged(c *infra.PlanCounts) string {
 //
 // Three things it deliberately does not do:
 //
-//   - It runs nothing in a coding agent's session. The engine stages are
-//     PLANNED there rather than skipped, so a plan-only run would reach cosign
-//     and the registry with the operator's ADC and write the block into the
-//     workdir's tfvars. The service is the identity that holds every model
-//     credential the installation has, so the deploy is the owner's own act:
-//     the owner's `fugaro update` writes the block, and an agent's session
-//     leaves the installation exactly as it found it.
+//   - It deploys nothing in a coding agent's session or a development build.
+//     The engine stages are PLANNED there rather than skipped, so resolving an
+//     image would reach cosign and the registry with the operator's ADC. The
+//     service is the identity that holds every model credential the
+//     installation has, so the deploy is the owner's own act. A fresh workdir
+//     still gets the blocks at the images the services run now
+//     (carryLiveBlocks), and the plan that follows may change neither service.
 //   - It makes no database call. The verifier list the block carries is
 //     prepare's own member, written from the effective list a few steps later
 //     (effectiveVerifiers, which is the tolerant read this writer must not
@@ -1614,13 +1614,13 @@ func resourcesChanged(c *infra.PlanCounts) string {
 //     next run tries again.
 func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 	if m := agentMarker(os.Getenv, e.r.stdinTerminal()); m != "" {
-		return nil
+		return e.carryLiveBlocks(ctx)
 	}
 	if releaseVersion() == "" {
 		// A development build resolves no released image (resolveCredentialsImage
 		// refuses it), so there is nothing here for it to deploy: the recorded
 		// block is left as it stands rather than made an error of.
-		return nil
+		return e.carryLiveBlocks(ctx)
 	}
 	doc, _, err := e.recordedCredentialsImage()
 	if err != nil {
@@ -1634,10 +1634,132 @@ func (e *initEngine) ensureCredentialsService(ctx context.Context) error {
 		if err := e.ensureIntakeBlock(ctx); err != nil {
 			return err
 		}
-		return e.deployCredentialsService(ctx)
+		skipGate := false
+		if e.credentialsServiceRecorded() {
+			// A service the machine's config records is live, and a fresh
+			// workdir must not plan it away: with runs in flight the block
+			// carries the image the service runs, as an existing block does.
+			if why, byRuns := e.credentialsClaimGate(ctx); byRuns {
+				image, deployed, liveWhy := e.liveImage(ctx, infra.CredentialsServiceName)
+				switch {
+				case liveWhy != "":
+					return e.notDeployed("the credentials service", true, liveWhy)
+				case deployed && infra.CredentialsServiceImageRelease(image) != releaseVersion():
+					// Not "older": a live image newer than this binary, or one whose
+					// release cannot be read, is carried too, never rolled back.
+					if err := e.writeCredentialsBlock(image); err != nil {
+						return err
+					}
+					fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+					return nil
+				}
+				skipGate = deployed
+			}
+		}
+		return e.deployCredentialsService(ctx, skipGate)
 	}
 	_, err = e.writeCarriedCredentials(ctx, doc)
 	return err
+}
+
+// carryLiveBlocks is a run that deploys nothing on a fresh workdir (a coding
+// agent's session, a development build): the blocks the installation's tfvars
+// lack are written at the image each service runs now, because tfvars with no
+// block plan the live service and its bundle away. No release is resolved and
+// no cosign runs, and the apply path then refuses a plan that changes either
+// service (carriedBlockPlanChange), so the block can deploy nothing.
+func (e *initEngine) carryLiveBlocks(ctx context.Context) error {
+	if !e.credentialsServiceRecorded() {
+		return nil
+	}
+	carried, err := e.carryLiveIntake(ctx)
+	if err != nil {
+		return err
+	}
+	if doc, _, err := e.recordedCredentialsImage(); err == nil && doc == nil {
+		image, deployed, why := e.liveImage(ctx, infra.CredentialsServiceName)
+		switch {
+		case why != "":
+			return e.notDeployed("the credentials service", true, why)
+		case deployed:
+			if err := infra.CredentialsInstallationFacts(e.lc); err != nil {
+				return e.notDeployed("the credentials service", true, err.Error())
+			}
+			if err := e.writeCredentialsBlock(image); err != nil {
+				return err
+			}
+			carried = true
+		}
+	}
+	e.r.carriedLiveBlock = e.r.carriedLiveBlock || carried
+	return nil
+}
+
+// liveImage is the one image the named service serves now. A service whose
+// traffic is split between images has no one image: carrying the oldest would
+// roll the newer revision back, so it is named instead.
+func (e *initEngine) liveImage(ctx context.Context, service string) (image string, deployed bool, why string) {
+	images, deployed, why := servingImages(ctx, e.lc, service)
+	if why != "" || !deployed {
+		// Clipped so the refusal that carries it stays one short line.
+		return "", deployed, safetext.Clip(why, 76)
+	}
+	if slices.ContainsFunc(images, func(i string) bool { return i != images[0] }) {
+		return "", true, "its traffic is split between images: update once the roll-out ends"
+	}
+	return images[0], true, ""
+}
+
+// carryLiveIntake writes the intake's block at the image the intake runs, when
+// this machine records the intake and the tfvars hold none.
+func (e *initEngine) carryLiveIntake(ctx context.Context) (bool, error) {
+	if !e.intakeDeployedHere() {
+		return false, nil
+	}
+	base, err := e.installationVars()
+	if err != nil {
+		return false, err
+	}
+	if _, have, err := infra.IntakeOf(base); err != nil {
+		return false, userErr("reading the installation's %s: %v", infra.VarsFile, err)
+	} else if have {
+		return false, nil
+	}
+	image, deployed, why := e.liveImage(ctx, infra.IntakeServiceName)
+	switch {
+	case why != "":
+		return false, e.notDeployed("the secrets intake", true, why)
+	case !deployed:
+		return false, nil
+	}
+	next, err := infra.SetIntake(base, e.intakeBlock(image))
+	if err != nil {
+		return false, userErr("setting the secrets intake in the installation's %s: %v", infra.VarsFile, err)
+	}
+	if err := e.wd.WriteVars(next); err != nil {
+		return false, userErr("writing the installation's %s: %v", infra.VarsFile, err)
+	}
+	return true, nil
+}
+
+// carriedBlockPlanChange names the first change the plan makes to the
+// credentials service or the intake, or "": the block a held run carries holds
+// more than the image (job tables, identity names), so it is judged by the plan
+// it makes, not by the image it names.
+func carriedBlockPlanChange(p *tf.Plan) string {
+	for _, rc := range p.ResourceChanges {
+		if !slices.ContainsFunc(rc.Change.Actions, func(a string) bool { return a != "no-op" && a != "read" }) {
+			continue
+		}
+		_, name, _ := strings.Cut(strings.TrimPrefix(rc.Address, "module.installation."), ".")
+		// Fail closed: any name that mentions either service, the mobile service
+		// (it runs the credentials image) and the profile jobs' invoker grant.
+		if strings.Contains(name, "credentials") || strings.Contains(name, "intake") ||
+			strings.HasPrefix(name, "mobile") || strings.HasPrefix(name, "profile_job_invoker") {
+			return strings.TrimPrefix(rc.Address, "module.installation.")
+		}
+	}
+	return ""
 }
 
 // writeCarriedCredentials writes the carried block back into the installation
@@ -1873,33 +1995,40 @@ const (
 // (run.go's launchTicketFor) and not when the run's own bootstrap writes its
 // registry entry.
 func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
+	why, _ := e.credentialsClaimGate(ctx)
+	return why
+}
+
+// credentialsClaimGate is credentialsClaimHeld with whether the hold is a count
+// of runs in flight, as against a record or a read that could not be used.
+func (e *initEngine) credentialsClaimGate(ctx context.Context) (why string, byRuns bool) {
 	// No record dates no run: the zero instant counts every run in flight, and
 	// with none in flight there is no pre-claim run left to strand.
 	var at time.Time
 	if rec := e.repoClaimDeployRecord(); rec != "" {
 		var err error
 		if at, err = time.Parse(time.RFC3339, rec); err != nil {
-			return fmt.Sprintf("the recorded claim-signing deploy is not an RFC3339 instant: fix credentials_service.repo_claim_deployed_at")
+			return "the recorded claim-signing deploy is not an RFC3339 instant: fix credentials_service.repo_claim_deployed_at", false
 		}
 	}
 	if _, err := e.readRunsInFlight(ctx); err != nil {
-		return runsUnreadable(err)
+		return runsUnreadable(err), false
 	}
 	if err := e.inFlightPausedErr; err != nil {
-		return runsUnreadable(err)
+		return runsUnreadable(err), false
 	}
 	launched, err := e.runsLaunchedInFlight(ctx)
 	if err != nil {
-		return runsUnreadable(err)
+		return runsUnreadable(err), false
 	}
 	n := runsBeforeTheClaimDeploy(e.inFlightAgents, launched, at) + e.inFlightPaused
 	switch {
 	case n > 0 && at.IsZero():
-		return fmt.Sprintf("%s in flight and no claim-signing deploy recorded: update once they end", runsPhrase(n))
+		return fmt.Sprintf("%s in flight and no claim-signing deploy recorded: update once they end", runsPhrase(n)), true
 	case n > 0:
-		return fmt.Sprintf("%s in flight started before the claim-signing deploy", runsPhrase(n))
+		return fmt.Sprintf("%s in flight started before the claim-signing deploy", runsPhrase(n)), true
 	}
-	return ""
+	return "", false
 }
 
 // runsUnreadable is the gate's refusal when one of the reads it counts on
@@ -2359,8 +2488,9 @@ func (e *initEngine) ensureIntakeBlock(ctx context.Context) error {
 	if e.images == nil {
 		// A run whose engine carries no images stage (a converge always builds
 		// one) has no image source, no mirror and no reader grant to resolve
-		// through: the block is left as it stands.
-		return nil
+		// through: it carries the image the intake runs now, when it has no block.
+		_, err := e.carryLiveIntake(ctx)
+		return err
 	}
 	base, err := e.installationVars()
 	if err != nil {
@@ -2466,11 +2596,11 @@ func (e *initEngine) notDeployed(what string, deployed bool, cause string) error
 // be in flight. An installation that has no service yet is
 // not gated at all: nothing was ever minted by it, so there is no run of it
 // the dropped table could strand.
-func (e *initEngine) deployCredentialsService(ctx context.Context) error {
+func (e *initEngine) deployCredentialsService(ctx context.Context, skipGate bool) error {
 	// T9's gate first, and before the facts: it is the more specific refusal,
 	// and an installation whose service another machine already deployed is
 	// exactly the one this run must not replace the image of.
-	if e.credentialsServiceRecorded() {
+	if !skipGate && e.credentialsServiceRecorded() {
 		if why := e.credentialsClaimHeld(ctx); why != "" {
 			return e.notDeployed("the credentials service", true, why)
 		}
@@ -2491,6 +2621,12 @@ func (e *initEngine) deployCredentialsService(ctx context.Context) error {
 	if err != nil {
 		return e.notDeployed("the credentials service", e.credentialsServiceRecorded(), err.Error())
 	}
+	return e.writeCredentialsBlock(pinned)
+}
+
+// writeCredentialsBlock composes the block an installation with none gets, at
+// the given image, and writes it.
+func (e *initEngine) writeCredentialsBlock(pinned string) error {
 	// The installation this run is turning into one that HAS the service, which
 	// the local config does not say yet: it records the block from this run's
 	// own outputs, at the end of the run (init.go's writeConfig). Both writers

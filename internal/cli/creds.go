@@ -1477,41 +1477,52 @@ func bundleReaderRelease(ctx context.Context, lc *localcfg.Config) (rel, image, 
 // service with no revision serving — is a why, because an unknown release is
 // exactly what this guard cannot clear.
 func servingCredentialsRelease(ctx context.Context, lc *localcfg.Config) (rel, image string, deployed bool, why string) {
-	svc, err := runapi.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Run)...)
-	if err != nil {
-		return "", "", false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
-	}
-	name := fmt.Sprintf("projects/%s/locations/%s/services/%s", lc.GCPProject, lc.Region, infra.CredentialsServiceName)
-	s, err := svc.Projects.Locations.Services.Get(name).Context(ctx).Do()
-	if err != nil {
-		var ge *googleapi.Error
-		if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
-			// No service deployed: the installation's own pin is judged
-			// instead, and "no service" is not "unknown".
-			return "", "", false, ""
-		}
-		return "", "", false, "the read of the service that serves this bundle failed (" + oneLineCLI(err.Error()) + ")"
-	}
-	revs := servingRevisions(s)
-	if len(revs) == 0 {
-		return "", "", true, "the service reports no revision serving traffic, so the release that reads the bundle cannot be shown"
-	}
-	images := make([]string, 0, len(revs))
-	for _, rev := range revs {
-		r, err := svc.Projects.Locations.Services.Revisions.Get(rev).Context(ctx).Do()
-		if err != nil {
-			return "", "", true, "the revision that serves this bundle (" + safetext.Field(revisionShort(rev)) + ") could not be read (" + oneLineCLI(err.Error()) + ")"
-		}
-		if len(r.Containers) == 0 || r.Containers[0].Image == "" {
-			return "", "", true, "the revision that serves this bundle (" + safetext.Field(revisionShort(rev)) + ") names no container image"
-		}
-		images = append(images, taggedAsTemplate(r.Containers[0].Image, s))
+	images, deployed, why := servingImages(ctx, lc, infra.CredentialsServiceName)
+	if why != "" || !deployed {
+		return "", "", deployed, why
 	}
 	rel, image, ok := oldestCredentialsRelease(images)
 	if !ok {
 		return "", "", true, "the image of the revision that serves this bundle carries no release version"
 	}
 	return rel, image, true, ""
+}
+
+// servingImages is the container image of every revision of the named service
+// that serves traffic, one per revision: servingCredentialsRelease's read for
+// any of the installation's services (the intake's own image is read through
+// it too). Its deployed and why answers are that function's.
+func servingImages(ctx context.Context, lc *localcfg.Config, service string) (images []string, deployed bool, why string) {
+	svc, err := runapi.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Run)...)
+	if err != nil {
+		return nil, false, "the Cloud Run client could not be built (" + oneLineCLI(err.Error()) + ")"
+	}
+	name := fmt.Sprintf("projects/%s/locations/%s/services/%s", lc.GCPProject, lc.Region, service)
+	s, err := svc.Projects.Locations.Services.Get(name).Context(ctx).Do()
+	if err != nil {
+		var ge *googleapi.Error
+		if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
+			// No service deployed: the installation's own pin is judged
+			// instead, and "no service" is not "unknown".
+			return nil, false, ""
+		}
+		return nil, false, "the read of the service that serves this bundle failed (" + oneLineCLI(err.Error()) + ")"
+	}
+	revs := servingRevisions(s)
+	if len(revs) == 0 {
+		return nil, true, "the service reports no revision serving traffic, so the release that reads the bundle cannot be shown"
+	}
+	for _, rev := range revs {
+		r, err := svc.Projects.Locations.Services.Revisions.Get(rev).Context(ctx).Do()
+		if err != nil {
+			return nil, true, "the revision that serves this bundle (" + safetext.Field(revisionShort(rev)) + ") could not be read (" + oneLineCLI(err.Error()) + ")"
+		}
+		if len(r.Containers) == 0 || r.Containers[0].Image == "" {
+			return nil, true, "the revision that serves this bundle (" + safetext.Field(revisionShort(rev)) + ") names no container image"
+		}
+		images = append(images, taggedAsTemplate(r.Containers[0].Image, s))
+	}
+	return images, true, ""
 }
 
 // taggedAsTemplate answers the image of a serving revision with its release
