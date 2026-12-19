@@ -4,16 +4,22 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
@@ -118,6 +124,14 @@ type settingsEdit struct {
 	// (D1106). It comes after the coding-agent-session refusal below, so a dry
 	// run is refused exactly where the write it describes would be.
 	DryRun *settingsDryRun
+	// Collect, when it is not nil, is where a caller that goes on to publish
+	// takes this write's detail lines (the bare path, the diff, the backup
+	// line), so its screen says what changed and where it is saved and the
+	// rest goes to the run's log. A widening, and an edit of more than one key
+	// or a removal, still print their diff, and then the diff is not collected.
+	// A caller that does not reach its hook prints the lines with
+	// printSettingsDetails.
+	Collect *[]string
 }
 
 // settingsEditDiff is the line diff every settings write prints. It is built here
@@ -197,7 +211,23 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 		return writeSettingsWriteDoc(out, doc, e.DryRun.jsonOut)
 	}
 
-	fmt.Fprintf(out, "%s\n%s", e.Path, diff)
+	// Anything the person reads before the write — a widening, a question, a
+	// refusal's reason — keeps its diff on screen: a collector is only for the
+	// plain one-key change whose sentence and saved line say it all.
+	diffShown := e.Collect == nil || e.Typed || e.AgentRefusal != "" || e.Ask || settingsEditIsBroad(e.Old, e.New)
+	// A failure after the diff was collected prints what was collected first,
+	// so a refusal shows its path and diff as it did before there was a collector.
+	fail := func(err error) error {
+		if e.Collect != nil && !diffShown {
+			printSettingsDetails(out, *e.Collect)
+		}
+		return err
+	}
+	if diffShown {
+		fmt.Fprintf(out, "%s\n%s", e.Path, diff)
+	} else {
+		*e.Collect = append(*e.Collect, e.Path+"\n"+diff)
+	}
 	// No write asks anything (D1540), so what a person reads is one of three
 	// things. A managed project's own terminal reads the gate's sentence (the
 	// ruling of 2026-11-01): the gate read this edit's document, admitted it, and
@@ -219,6 +249,9 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 	// (update_managed.go), so this surface cannot be the one that prints the
 	// owner's line to a session.
 	if !e.Yes && !e.Typed && initflow.GateStandsIn(conds, e.Managed) {
+		if !diffShown {
+			fmt.Fprintln(out, e.What)
+		}
 		gateNote(out, gateSentence(conds.Agent))
 	} else if e.Typed {
 		// A widening is the owner's own step, and the owner's own terminal
@@ -232,7 +265,7 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 		// fence.
 		fmt.Fprintf(out, "%s\n%s\n", e.TypedWhy, e.What)
 	} else if err := announceSettingsWrite(cmd, e.Managed.Managed, e.What); err != nil {
-		return err
+		return fail(err)
 	}
 
 	// The file may have moved since the caller read it — another writer, or
@@ -246,10 +279,10 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 	// written through.
 	current, err := readSettingsCurrent(e)
 	if err != nil {
-		return userErr("re-reading %s before writing it: %v", e.Path, err)
+		return fail(userErr("re-reading %s before writing it: %v", e.Path, err))
 	}
 	if !bytes.Equal(current, e.Old) {
-		return userErr("%s changed since it was read: nothing was written; read it again and repeat the edit", e.Path)
+		return fail(userErr("%s changed since it was read: nothing was written; read it again and repeat the edit", e.Path))
 	}
 
 	var backup string
@@ -259,17 +292,92 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 		backup, err = backupFile(e.Path, e.Old, time.Now())
 	}
 	if err != nil {
-		return userErr("backing up %s before writing it: %v", e.Path, err)
+		return fail(userErr("backing up %s before writing it: %v", e.Path, err))
 	}
 	write := writeFileAtomic
 	if e.Kind == settingsDocLocal {
 		write = localcfg.WriteConfigFile
 	}
 	if err := write(e.Path, e.New); err != nil {
-		return userErr("writing %s: %v", e.Path, err)
+		return fail(userErr("writing %s: %v", e.Path, err))
 	}
-	fmt.Fprintf(out, "wrote %s (backup at %s)\n", e.Path, backup)
+	wrote := fmt.Sprintf("wrote %s (backup at %s)\n", e.Path, backup)
+	if e.Collect == nil {
+		fmt.Fprint(out, wrote)
+		return nil
+	}
+	*e.Collect = append(*e.Collect, wrote)
+	fmt.Fprintf(out, "  %s saved      %s\n", questionStyle(cmd, out).Mark(report.KindDone), tildePath(e.Path))
 	return nil
+}
+
+// printSettingsDetails prints collected detail lines as the write would have, for
+// a caller whose path does not reach the after-write hook.
+func printSettingsDetails(w io.Writer, lines []string) {
+	for _, l := range lines {
+		fmt.Fprint(w, l)
+	}
+}
+
+// tildePath shows the home directory as ~, so a saved line stays short.
+func tildePath(p string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	if rel, err := filepath.Rel(home, p); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return filepath.Join("~", rel)
+	}
+	return p
+}
+
+// settingsEditIsBroad is whether an edit changes more than one key or removes
+// one: the diff then says more than the one-line account does. A document that
+// does not parse counts as broad, so nothing is hidden on a guess.
+func settingsEditIsBroad(old, new []byte) bool {
+	a, okA := settingsLeaves(old)
+	b, okB := settingsLeaves(new)
+	if !okA || !okB {
+		return true
+	}
+	changed := 0
+	for k, v := range a {
+		w, ok := b[k]
+		if !ok {
+			return true
+		}
+		if !reflect.DeepEqual(v, w) {
+			changed++
+		}
+	}
+	for k := range b {
+		if _, ok := a[k]; !ok {
+			changed++
+		}
+	}
+	return changed > 1
+}
+
+// settingsLeaves flattens a document to its scalar and list values by dotted
+// path.
+func settingsLeaves(doc []byte) (map[string]any, bool) {
+	var tree map[string]any
+	if yaml.Unmarshal(doc, &tree) != nil {
+		return nil, false
+	}
+	out := map[string]any{}
+	var walk func(prefix string, v any)
+	walk = func(prefix string, v any) {
+		if m, ok := v.(map[string]any); ok && len(m) > 0 {
+			for k, c := range m {
+				walk(prefix+"."+k, c)
+			}
+			return
+		}
+		out[prefix] = v
+	}
+	walk("", tree)
+	return out, true
 }
 
 // insideRepo reports whether the edit lands in a repository's own fugaro.yaml

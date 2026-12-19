@@ -78,6 +78,9 @@ func noteIDETerminalCmd(cmd *cobra.Command, out io.Writer) {
 }
 
 type initOptions struct {
+	// afterWrite is set by the after-write hook alone: the run publishes what
+	// a command's own line already consented to.
+	afterWrite bool
 	// strictCreate and created are fugaro restore's, and nothing else sets
 	// them: no flag reaches either (restore.go builds the child with
 	// newInitCmdWith). strictCreate makes the creation FAIL on a project
