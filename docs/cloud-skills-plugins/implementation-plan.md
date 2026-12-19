@@ -6,7 +6,7 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 
 ## Conventions
 
-- `CLAUDE.md` and the path rules: `.claude/rules/terraform.md` (S3), `.claude/rules/credentials-service.md` (G3, S5, M1's `SECURITY.md` edit), `.claude/rules/website.md` (M1), `.claude/rules/tests.md` (every task: a new or changed test file in an opted-in package carries its `//fugaro:labels`).
+- `CLAUDE.md` and the path rules: `.claude/rules/terraform.md` (S3), `.claude/rules/credentials-service.md` (G3, S5, M1's `SECURITY.md` edit), `.claude/rules/website.md` (M1, D1), `.claude/rules/tests.md` (every task: a new or changed test file in an opted-in package carries its `//fugaro:labels`).
 - Targeted tests only (`go test ./internal/<pkg>/ -run 'TestX' -count=1`), plus `go build ./... && gofmt -l . && go vet ./...`. A doc change runs `go test ./internal/cli/ -run Docs`; a website change runs `npm run check` in `website/`.
 - Hermetic tests: `internal/gcpfake`, `internal/testutil`, `t.TempDir()`. No secret-shaped literal, not even in K1's tests: build the fixture at run time from parts.
 - **Always**: a new task field is `omitempty` and classified in `TestResidentTaskFieldsAreAllClassified` (F5). Errors and info lines stay under 140 characters. Comments say why.
@@ -40,10 +40,10 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 ## Tasks
 
 ### C1: the skills and read-only contract
-- Acceptance: `task.Spec` has `Skills *SkillsPin` (`json:"skills,omitempty"`: manifest sha256 plus `[]{plugin, path, sha256, size, mode}`) and `WriteReadonly bool` (`json:"write_readonly,omitempty"`), both validated (path is relative and clean, sha256 is 64 hex, size within the caps); `schemas/task.schema.json` admits both. The new package `internal/skillset` holds `Manifest` (version 1), `ParseManifest`, `ManifestKey = "fugaro/skills/manifest.json"`, `ObjectKey(sha)` (`fugaro/skills/objects/<sha>`), the caps (2,000 files, 64 MiB) and `PluginProject = "project"`. `contract.md` says what each side may rely on. A task without either field marshals byte-identical to today's.
+- Acceptance: `task.Spec` has `Skills *SkillsPin` (`json:"skills,omitempty"`: manifest sha256 plus `[]{plugin, path, sha256, size, mode}`) and `WriteReadonly bool` (`json:"write_readonly,omitempty"`), both validated, failing closed in `SkillsPin.Validate` and `ParseManifest` alike (path is relative and clean, `plugin` is one safe segment with no `/` or `..`, mode is 0644 or 0755, sha256 is 64 hex, size within the caps); `schemas/task.schema.json` admits both. The new package `internal/skillset` holds `Manifest` (version 1), `ParseManifest`, `ManifestKey = "fugaro/skills/manifest.json"`, `ObjectKey(sha)` (`fugaro/skills/objects/<sha>`), the caps (2,000 files, 64 MiB) and `PluginProject = "project"`. `contract.md` says what each side may rely on. A task without either field marshals byte-identical to today's.
 - Files: `internal/task/task.go`, `schemas/task.schema.json`, `internal/skillset/skillset.go` (new), `internal/skillset/skillset_test.go` (new), `docs/cloud-skills-plugins/contract.md` (new), `internal/cli/orchestrator_launcher.go` (field classification only).
 - Interfaces: produces the types and keys S1, S2, S4, G1 and G2 use. Every function is pure, so no stub is needed.
-- Tests: `TestSkillsPinValidate`, `TestWriteReadonlyOmitted`, `TestParseManifest`, `TestResidentTaskFieldsAreAllClassified`, `TestTaskSchema`.
+- Tests: `TestSkillsPinValidate`, `TestSkillsPinRefusesUnsafePluginAndMode`, `TestWriteReadonlyOmitted`, `TestParseManifest`, `TestResidentTaskFieldsAreAllClassified`, `TestTaskSchema`.
 - Command: `go test ./internal/task/ ./internal/skillset/ ./schemas/ -run 'SkillsPin|WriteReadonly|ParseManifest|TaskSchema' -count=1 && go test ./internal/cli/ -run TestResidentTaskFieldsAreAllClassified -count=1`
 - Red step: `TestWriteReadonlyOmitted` fails to compile before the field exists.
 - Depends on: none.
@@ -54,7 +54,7 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Acceptance: every agent request the runner builds carries `StrictMCPConfig: true`, set in the one place every request passes (F21), so `rebaseResolve` and the artifact plan stage are covered. A repo `.mcp.json` in the checkout starts nothing. `SECURITY.md` and `website/content/security.md` no longer say a coding run loads `.mcp.json`. The pull request carries the release notes' `### For operators` line (`docs/releases/README.md`): coding runs no longer start the repo's MCP servers.
 - Files: `internal/agent/agent.go`, `internal/agent/agent_test.go`, `internal/runner/mcp_off_test.go` (new), `SECURITY.md`, `website/content/security.md`.
 - Interfaces: none.
-- Tests: `TestArgsAlwaysStrictMCP`, `TestEveryRunnerRequestStrictMCP` (walks every `agent.Request` the runner builds, rebase and artifact included); the Docs tests that pin the `SECURITY.md` and website sentences.
+- Tests: `TestArgsAlwaysStrictMCP`, `TestEveryRunnerRequestStrictMCP` (walks every `agent.Request` the runner builds: implement, a follow-up's implement, fix, in-run review, rebase and artifact plan); the Docs tests that pin the `SECURITY.md` and website sentences.
 - Command: `go test ./internal/agent/ -run StrictMCP -count=1 && go test ./internal/runner/ -run TestEveryRunnerRequestStrictMCP -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: `TestArgsAlwaysStrictMCP` fails on an implement request with no `--strict-mcp-config`.
 - Depends on: none.
@@ -62,10 +62,10 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Reviewer tier: opus (the agent's environment).
 
 ### S1: `fugaro skills publish` and `fugaro skills ls`
-- Acceptance: `publish DIR` takes the layout of R2, refuses a plugin named `fugaro` (R3) and a set over the caps, uploads each file not already present to `ObjectKey(sha)`, then writes the manifest last. It is behind `settingsAccessGate` **and refuses an agent session** with `publishAgentRefusal` (`agentMarker`, F17), says in one line that MCP declarations will not start, and asks nothing. Publishing an empty folder empties the set. `ls [--json]` prints the set. Nothing is written when any check fails. The command has its entries in `managedFencedCommands` and `internal/cli/report_exempt.go`.
+- Acceptance: `publish DIR` takes the layout of R2, refuses a plugin named `fugaro` (R3) and a set over the caps, uploads each file not already present to `ObjectKey(sha)`, then writes the manifest last. It is behind `settingsAccessGate` **and refuses an agent session** with its own refusal built on `initflow.AgentRefusal` (`agentMarker`, F17); `publishAgentRefusal` is taken and speaks of the policy, says in one line that MCP declarations will not start, and asks nothing. Publishing an empty folder empties the set. `ls [--json]` prints the set. A symlink or any non-regular file refuses the publish, naming it (R2). Nothing is written when any check fails. The command has its entries in `managedFencedCommands` and `internal/cli/report_exempt.go`.
 - Files: `internal/cli/skills.go` (new), `internal/cli/skills_test.go` (new), `internal/cli/root.go`, `internal/cli/report_exempt.go`, `internal/cli/managed_require_test.go` (its table, beside `recipes publish`), `internal/skillset/publish.go` (new), `internal/skillset/publish_test.go` (new).
 - Interfaces: consumes C1; produces the store S2 and S4 read.
-- Tests: `TestSkillsPublishLayout`, `TestSkillsPublishRefusesFugaro`, `TestSkillsPublishCaps`, `TestSkillsPublishDedup`, `TestSkillsPublishGate`, `TestSkillsPublishRefusesAgentSession`, `TestSkillsLs`, `TestEveryWritingCommandIsClassified`.
+- Tests: `TestSkillsPublishLayout`, `TestSkillsPublishRefusesFugaro`, `TestSkillsPublishCaps`, `TestSkillsPublishDedup`, `TestSkillsPublishGate`, `TestSkillsPublishRefusesAgentSession`, `TestSkillsPublishRefusesSymlink`, `TestSkillsLs`, `TestEveryWritingCommandIsClassified`.
 - Command: `go test ./internal/skillset/ ./internal/cli/ -run 'SkillsPublish|SkillsLs|EveryWritingCommandIsClassified' -count=1`
 - Red step: `TestSkillsPublishLayout` fails: no `skills` command.
 - Depends on: C1 (it builds on C1's package; the producer side, see the graph note).
@@ -84,18 +84,18 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Reviewer tier: standard.
 
 ### S3: the credentials service reads `fugaro/skills/`, read-only
-- Acceptance: the credentials service account gains one objectViewer binding on the runs bucket for objects under `fugaro/skills/` (the object-name half only; nothing lists), and nothing else changes on that account. `tf.CredentialsSkillsCondition` sits beside `CredentialsConfigCondition` in `internal/infra/tf/cover.go`. The conditioned-binding allow-list in `deploy/terraform/terraform_test.go` goes from three to four on purpose, naming the new binding. `fugaro update` applies it with no other step, and an installation at the previous version converges. Lands on the owner's word, given 2026-12-19 (O1).
-- Files: `deploy/terraform/gcp/modules/installation/credentials.tf`, `deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl`, `deploy/terraform/terraform_test.go`, `internal/infra/tf/cover.go`, `internal/infra/tf/cover_test.go`.
+- Acceptance: the credentials service account gains one objectViewer binding on the runs bucket for objects under `fugaro/skills/` (the object-name half only; nothing lists), and nothing else changes on that account. `tf.CredentialsSkillsCondition` sits beside `CredentialsConfigCondition` in `internal/infra/tf/cover.go`, and the cover judge picks the expected condition per resource, not per role, so neither objectViewer condition passes on the other's binding. The pull request carries the `### For operators` line: run `fugaro update`. The conditioned-binding allow-list in `deploy/terraform/terraform_test.go` goes from three to four on purpose, naming the new binding. `fugaro update` applies it with no other step, and an installation at the previous version converges. Lands on the owner's word, given 2026-12-19 (O1).
+- Files: `deploy/terraform/gcp/modules/installation/credentials.tf`, `deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl`, `deploy/terraform/terraform_test.go`, `internal/infra/tf/cover.go`, `internal/infra/tf/cover_grants_test.go`.
 - Interfaces: produces the grant S5's token rule narrows.
-- Tests: `TestCredentialsServiceSkillsReadIsReadOnly` (beside `TestCredentialsServiceConfigReadIsTwoObjectsReadOnly`), the allow-list test, the tftest asserting role `roles/storage.objectViewer` and the prefix, `TestCredentialsSkillsCondition`.
-- Command: `go test -tags terraform ./deploy/terraform/ -run CredentialsService -count=1 && go test ./internal/infra/tf/ -run CredentialsSkills -count=1 && terraform fmt -check -recursive deploy/terraform`
+- Tests: `TestCredentialsServiceSkillsReadIsReadOnly` (beside `TestCredentialsServiceConfigReadIsTwoObjectsReadOnly`), the allow-list test, the tftest asserting role `roles/storage.objectViewer` and the prefix, `TestCredentialsSkillsCondition`, `TestCoverJudgeTellsConfigFromSkills`.
+- Command: `go test -tags terraform ./deploy/terraform/ -run CredentialsService -count=1 && go test ./internal/infra/tf/ -run 'CredentialsSkills|CoverJudgeTellsConfigFromSkills' -count=1 && terraform fmt -check -recursive deploy/terraform`
 - Red step: `TestCredentialsServiceSkillsReadIsReadOnly` fails: no such binding.
 - Depends on: none (the prefix is fixed in R1).
 - Commit: `feat(infra): read-only skills grant for the credentials service (cloud-skills-plugins S3, D4525)`
 - Reviewer tier: opus, independent review (IAM, credentials service).
 
 ### S5: the run-scope token reads `fugaro/skills/`, read-only
-- Acceptance: the storage token's Credential Access Boundary gains a second rule, `inRole:roles/storage.objectViewer` over `fugaro/skills/`. The objectAdmin rule still names only `identitywire.StoragePrefixes(repo)`. A write to `fugaro/skills/` with the token is outside the boundary.
+- Acceptance: the storage token's Credential Access Boundary gains a second rule, `inRole:roles/storage.objectViewer` over `fugaro/skills/`. The objectAdmin rule still names only `identitywire.StoragePrefixes(repo)`. A write to `fugaro/skills/` with the token is outside the boundary. The new rule is the object-name half only, with no `objectListPrefix` half (the runner fetches by key).
 - Files: `internal/credsvc/storagetoken.go`, `internal/credsvc/storagetoken_test.go`, `internal/identitywire/runscope.go`, `internal/identitywire/runscope_test.go`.
 - Interfaces: produces the token S4's fetch uses on a run-scoped installation.
 - Tests: `TestStorageTokenSkillsReadOnly`, `TestStoragePrefixesUnchanged`.
@@ -110,7 +110,7 @@ The answers that shape it: the five modules (D4520); no MCP in coding runs (D452
 - Acceptance: `agent.Request.PluginDirs` adds one `--plugin-dir` per entry. With `Spec.Skills`, the runner downloads each object, checks sha256 and size, and lays plugins out under the runner's work area, outside the checkout and `~/.claude` (R5, F8). It passes them to implement, fix, in-run review and the rebase resolve only (R5). A mismatch fails the run naming the path; a refused read fails it with that cause and names `fugaro update`. The layout drops `.mcp.json` and `mcpServers` from each plugin (R5). No `Skills` means no flag and no folder. Hooks load on every coding stage, fenced or not (D4526). The image check (U1) is the `docker`-tagged smoke test, not a hermetic test.
 - Files: `internal/runner/skills.go` (new), `internal/runner/skills_test.go` (new), `internal/agent/agent.go`, `internal/agent/agent_test.go`, `internal/runner/runner.go`, `images/smoke.sh`.
 - Interfaces: consumes C1 (`Spec.Skills`, `ObjectKey`); its live read needs S3 and S5.
-- Tests: `TestArgsPluginDirs`, `TestRunnerLaysOutPinnedSkills`, `TestRunnerRefusesMismatchedSkill`, `TestReviewStagesGetNoPluginDirs`, `TestNoSkillsNoFlag`, `TestRefusedReadNamesUpdate`, `TestPluginMCPDropped`; `images/smoke.sh` gains `claude --plugin-dir` on a one-skill plugin.
+- Tests: `TestArgsPluginDirs`, `TestRunnerLaysOutPinnedSkills`, `TestRunnerRefusesMismatchedSkill`, `TestReviewStagesGetNoPluginDirs` (review mode, triage, judge, diagnose, checkpoint, artifact plan), `TestNoSkillsNoFlag`, `TestRefusedReadNamesUpdate`, `TestPluginMCPDropped`; `images/smoke.sh` gains `claude --plugin-dir` on a one-skill plugin.
 - Command: `go test ./internal/agent/ ./internal/runner/ -run 'PluginDirs|PinnedSkills|MismatchedSkill|NoPluginDirs|NoSkillsNoFlag|RefusedReadNamesUpdate|PluginMCPDropped' -count=1 && go test -tags docker ./images/ -run Smoke -count=1`
 - Red step: `TestArgsPluginDirs` fails: no field.
 - Depends on: C1 (the pin shape).
@@ -235,7 +235,7 @@ LC1 waits only because it shares `internal/runner/runner.go` with S4 and G2. By 
 
 | File | Writers (level) |
 | --- | --- |
-| `internal/agent/agent.go` | M1 (1), S4 (2) |
+| `internal/agent/agent.go`, `internal/agent/agent_test.go` | M1 (1), S4 (2) |
 | `internal/runner/runner.go` | S4 (2), G2 (3), LC1 (4) |
 | `internal/skillset/publish.go` | S1 (2), K1 (3) |
 | `docs/gcp-live-checklist.md` | G3 (1), I1 (3) |

@@ -92,7 +92,7 @@
           "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
           "deploy/terraform/terraform_test.go",
           "internal/infra/tf/cover.go",
-          "internal/infra/tf/cover_test.go"
+          "internal/infra/tf/cover_grants_test.go"
         ]
       }
     },
