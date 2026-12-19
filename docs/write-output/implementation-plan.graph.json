@@ -1,0 +1,247 @@
+{
+  "schema_version": 3,
+  "stream": "cli",
+  "plan": "docs/write-output/implementation-plan.md",
+  "decoupling": [],
+  "contract_changes": [],
+  "nodes": [
+    {
+      "id": "WC",
+      "title": "a write can hand its details to its caller",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/settings_write.go",
+          "internal/cli/settings_write_lines_test.go"
+        ]
+      }
+    },
+    {
+      "id": "HR",
+      "title": "the after-write run has a reporter",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/write_publish.go",
+          "internal/cli/after_write.go",
+          "internal/cli/init.go",
+          "internal/cli/report_flags.go",
+          "internal/cli/write_publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "LP",
+      "title": "publishLayer splits screen from log; config publish uses it",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/config_publish.go",
+          "internal/cli/config_mirror.go",
+          "internal/cli/config_publish_test.go",
+          "internal/cli/report_writers_test.go"
+        ]
+      }
+    },
+    {
+      "id": "LS",
+      "title": "the layer stage under afterWrite",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_layer_stage.go",
+          "internal/cli/init_layer_stage_test.go"
+        ]
+      }
+    },
+    {
+      "id": "PS",
+      "title": "the Policy stage under afterWrite",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/init.go",
+          "internal/cli/init_policy_after_write_test.go"
+        ]
+      }
+    },
+    {
+      "id": "WA1",
+      "title": "models and settings set hand over their details",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/models_use.go",
+          "internal/cli/models_provider.go",
+          "internal/cli/settings_set.go",
+          "internal/cli/settings_set_test.go",
+          "internal/cli/models_after_write_test.go"
+        ]
+      }
+    },
+    {
+      "id": "WA2",
+      "title": "accounts hand over their details",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_cascade.go",
+          "internal/cli/accounts_craft.go",
+          "internal/cli/accounts_pool.go",
+          "internal/cli/accounts_after_write_test.go"
+        ]
+      }
+    },
+    {
+      "id": "WA3",
+      "title": "secrets expiry and binaries hand over their details",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/secrets_expiry.go",
+          "internal/cli/project_binaries.go",
+          "internal/cli/write_callers_test.go"
+        ]
+      }
+    },
+    {
+      "id": "PIN",
+      "title": "the line counts",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/write_output_test.go"
+        ]
+      }
+    },
+    {
+      "id": "DOCU",
+      "title": "the documents",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/releases/vX.Y.Z.md",
+          "plugin/skills/working/SKILL.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "WA1",
+      "needs": "WC",
+      "reason": "the collector"
+    },
+    {
+      "task": "WA1",
+      "needs": "HR",
+      "reason": "the lines on afterWriteChange"
+    },
+    {
+      "task": "WA2",
+      "needs": "WC",
+      "reason": "the collector"
+    },
+    {
+      "task": "WA2",
+      "needs": "HR",
+      "reason": "the lines on afterWriteChange"
+    },
+    {
+      "task": "WA3",
+      "needs": "WC",
+      "reason": "the collector"
+    },
+    {
+      "task": "WA3",
+      "needs": "HR",
+      "reason": "the lines on afterWriteChange"
+    },
+    {
+      "task": "LS",
+      "needs": "LP",
+      "reason": "the split form of publishLayer"
+    },
+    {
+      "task": "LS",
+      "needs": "HR",
+      "reason": "the afterWrite field"
+    },
+    {
+      "task": "PS",
+      "needs": "HR",
+      "reason": "the afterWrite field"
+    },
+    {
+      "task": "PIN",
+      "needs": "WA1",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "PIN",
+      "needs": "WA2",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "PIN",
+      "needs": "WA3",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "PIN",
+      "needs": "LS",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "PIN",
+      "needs": "PS",
+      "reason": "pins what it prints"
+    },
+    {
+      "task": "DOCU",
+      "needs": "PIN",
+      "reason": "the docs describe the result"
+    }
+  ]
+}

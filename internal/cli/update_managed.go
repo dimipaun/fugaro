@@ -464,6 +464,9 @@ func (r *initRun) unannouncedIn(doc []byte) bool {
 	if err := json.Unmarshal(doc, &plan); err != nil {
 		return true
 	}
+	if r.accessHeldUnreadable && len(r.grantsUnshown(&plan)) > 0 {
+		return true
+	}
 	return len(r.grantsNotAnnounced(&plan)) > 0
 }
 
