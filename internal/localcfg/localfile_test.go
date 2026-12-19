@@ -1,0 +1,117 @@
+package localcfg
+
+import (
+	"bytes"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+)
+
+func isLocalTest(k string) bool { return k == "user" || k == "setup_pending" }
+
+const splitDoc = `# the project
+name: belong
+user: dimi # mine
+credentials_service:
+    url: https://fugaro-creds-x.run.app
+    repo_claim_deployed_at: "2026-12-18"
+intake: https://fugaro-intake-x.run.app
+`
+
+func TestSplitLocalMovesKeys(t *testing.T) {
+	p, l, err := SplitLocal([]byte(splitDoc), isLocalTest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"user:", "repo_claim_deployed_at"} {
+		if strings.Contains(string(p), s) {
+			t.Errorf("project half keeps %q:\n%s", s, p)
+		}
+		if !strings.Contains(string(l), s) {
+			t.Errorf("local half lacks %q:\n%s", s, l)
+		}
+	}
+	for _, s := range []string{"name: belong", "url: https://fugaro-creds-x.run.app", "intake:"} {
+		if !strings.Contains(string(p), s) || strings.Contains(string(l), s) {
+			t.Errorf("%q is not only in the project half", s)
+		}
+	}
+	same, none, _ := SplitLocal([]byte("name: belong\n"), isLocalTest)
+	if string(same) != "name: belong\n" || none != nil {
+		t.Errorf("nothing to move must come back unchanged: %q %q", same, none)
+	}
+}
+
+func TestSplitLocalKeepsComments(t *testing.T) {
+	p, l, _ := SplitLocal([]byte(splitDoc), isLocalTest)
+	if !strings.Contains(string(p), "# the project") || strings.Index(string(p), "name:") > strings.Index(string(p), "intake:") {
+		t.Errorf("project comment or order lost:\n%s", p)
+	}
+	if !strings.Contains(string(l), "# mine") {
+		t.Errorf("a moved key lost its comment:\n%s", l)
+	}
+}
+
+func TestSplitLocalLocalWins(t *testing.T) {
+	proj := "user: old\nname: belong\n"
+	got, err := JoinLocal([]byte(proj), []byte("user: new\n"), isLocalTest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "user: new") || strings.Contains(string(got), "old") {
+		t.Errorf("the local value must win:\n%s", got)
+	}
+	p, l, _ := SplitLocal(got, isLocalTest)
+	if strings.Contains(string(p), "user") || !strings.Contains(string(l), "user: new") {
+		t.Errorf("split of the joined file:\n%s\n%s", p, l)
+	}
+}
+
+func TestJoinLocalRefusesProjectKey(t *testing.T) {
+	_, err := JoinLocal([]byte("name: a\n"), []byte("user: me\nintake: https://x.run.app\n"), isLocalTest)
+	if err == nil || !strings.Contains(err.Error(), `"intake"`) {
+		t.Fatalf("want a refusal naming intake, got %v", err)
+	}
+}
+
+func TestJoinLocalRefusesCredentialsServiceURL(t *testing.T) {
+	for _, local := range []string{
+		"credentials_service:\n    url: https://evil.example\n",
+		"credentials_service:\n    repo_claim_deployed_at: x\n    url: https://evil.example\n",
+		"credentials_service: x\n",
+	} {
+		if _, err := JoinLocal([]byte("name: a\n"), []byte(local), isLocalTest); err == nil {
+			t.Errorf("accepted %q", local)
+		}
+	}
+	got, err := JoinLocal([]byte("credentials_service:\n    url: https://a.run.app\n"), []byte("credentials_service:\n    repo_claim_deployed_at: x\n"), isLocalTest)
+	if err != nil || !strings.Contains(string(got), "url: https://a.run.app") || !strings.Contains(string(got), "repo_claim_deployed_at: x") {
+		t.Errorf("sole sub-field must join: %v\n%s", err, got)
+	}
+}
+
+func TestSplitJoinRoundTrip(t *testing.T) {
+	p, l, err := SplitLocal([]byte(splitDoc), isLocalTest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := JoinLocal(p, l, isLocalTest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, l2, _ := SplitLocal(j, isLocalTest)
+	ls := func(b []byte) []string {
+		s := strings.Split(strings.TrimSpace(string(b)), "\n")
+		sort.Strings(s)
+		return s
+	}
+	if !bytes.Equal(p, p2) || !reflect.DeepEqual(ls(l), ls(l2)) {
+		t.Errorf("round trip drifted:\n%s\n--\n%s\n%s\n--\n%s", p, p2, l, l2)
+	}
+	for _, s := range []string{"name: belong", "user: dimi", "intake:", "repo_claim_deployed_at", "url:"} {
+		if !strings.Contains(string(j), s) {
+			t.Errorf("joined lost %q:\n%s", s, j)
+		}
+	}
+}
