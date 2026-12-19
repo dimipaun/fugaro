@@ -203,7 +203,7 @@ logging)
       "$FAKE_RUN" "$FAKE_SLUG" "$FAKE_REVIEW_JOB"
     ;;
   *)
-    printf '[{"jsonPayload":{"severity":"INFO","time":"2026-11-15T10:00:00Z","message":"credsvc: audit","purpose":"review_sign","run":"%s","repository":"%s","job":"%s","caller":"%s","credential":"projects/p/secrets/fugaro-signing-key","tier":"run","status":"ok"}}]\n' \
+    printf '[{"jsonPayload":{"severity":"INFO","time":"2026-11-15T10:00:00Z","message":"credsvc: audit","purpose":"review_sign","run":"%s","repository":"%s","job":"%s","caller":"%s","credential":"projects/p/secrets/fugaro-signing-key","tier":"run","status":"ok","reason":""}}]\n' \
       "$FAKE_RUN" "$FAKE_SLUG" "$FAKE_REVIEW_JOB" "$FAKE_REVIEW_SA"
     ;;
   esac

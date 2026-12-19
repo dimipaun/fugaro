@@ -932,8 +932,8 @@ identity() { # identity <varname> <slug> <run id>
   reader claims "$SIGNER" "$slug" "$runid" "$now" "$FPROJ" "$BRANCH" "$WORKFLOW_NAME" code "$JOB" \
     "$SCRATCH/claims.json" ||
     { say "the custom token's claims could not be written"; return 1; }
-  gcloud iam service-accounts sign-jwt --iam-account="$SIGNER" --project="$FB" \
-    "$SCRATCH/claims.json" "$SCRATCH/custom.jwt" >/dev/null 2>"$SCRATCH/sign.err" || {
+  iam_retry "$SCRATCH/sign.err" gcloud iam service-accounts sign-jwt --iam-account="$SIGNER" --project="$FB" \
+    "$SCRATCH/claims.json" "$SCRATCH/custom.jwt" >/dev/null || {
     say "the signer $SIGNER would not sign, so no run identity could be minted"
     sed -n '1,3p' "$SCRATCH/sign.err" >&2 || true
     return 1
@@ -1205,6 +1205,22 @@ step_premise() {
   fact premise PASS "the checkout ${REPO} belongs to the installation ${NAME} (GCP project ${GCLOUD_PROJECT}, region ${REGION}, Fugaro project ${FPROJ}); its fugaro.yaml is valid and declares the workflow ${WORKFLOW_NAME}; the credentials service is ${SVC}, serving at its own URL$([ -n "$BUCKET" ] && printf ' and reading the runs bucket %s' "$BUCKET" || printf ', and its container names NO runs bucket, so the half of the storage claim that spends the token is not measurable'); the ${JOBS_COUNT} profile job(s) deployed are ${JOBS_LIST}, and the one this check names is ${JOB}$([ "$DERIVED" = yes ] && printf ', read from the run history of %s' "${REPO_NAME}")$([ -n "$JOB_PROFILE" ] && printf ' (profile %s)' "$JOB_PROFILE"), running as ${JOB_SA}$([ -n "$APPID" ] && printf ', carrying the GitHub App ID a mint is signed as' || printf ', carrying NO GitHub App ID, so the git route cannot mint for it'); the two repositories are ${REPO_NAME} (slug ${SLUG}) and ${OTHER_REPO} (slug ${OTHER_SLUG}) of the ${repos} its allow-list names; the config in force carries the Firebase project ${FB}, a signer there and the restricted web API key (read, never printed)"
 }
 
+# iam_retry ERRFILE CMD...: runs CMD, its stderr in ERRFILE, again every 10 s
+# for up to two minutes while it answers PERMISSION_DENIED: the token-creator
+# bindings this check adds take that long to reach IAM, and a mint made at once
+# is refused although the grant is in place.
+iam_retry() { # iam_retry <errfile> <cmd...>
+  local err=$1 n=0
+  shift
+  while :; do
+    "$@" 2>"$err" && return 0
+    grep -q 'PERMISSION_DENIED' "$err" && [ "$n" -lt 12 ] || return 1
+    n=$((n + 1))
+    [ "$n" -eq 1 ] && say "IAM has not applied the token-creator binding yet; retrying for up to two minutes"
+    sleep 10
+  done
+}
+
 # step_caller reads the two caller identities every call below is made with. The
 # run-scope routes admit the ONE account every profile job's runs claim from, so
 # this step binds token creator for you on it and on the signer and the exit trap
@@ -1217,8 +1233,8 @@ step_caller() {
     fact caller FAIL "the token-creator grant this check needs on ${PROFILE_JOB_ACCOUNT} (to speak as a run) and on ${SIGNER} (to sign the claim set) was refused, so no run identity was minted and no run-scope route was called. Grant it yourself and run the check again: gcloud iam service-accounts add-iam-policy-binding ${PROFILE_JOB_ACCOUNT} --project ${GCLOUD_PROJECT} --member=<you> --role=roles/iam.serviceAccountTokenCreator"
     return 0
   fi
-  if CALLER_TOK=$(gcloud auth print-identity-token --impersonate-service-account="$PROFILE_JOB_ACCOUNT" \
-    --audiences="$SVCURL" --include-email 2>"$SCRATCH/impersonate.err") && [ -n "$CALLER_TOK" ]; then
+  if CALLER_TOK=$(iam_retry "$SCRATCH/impersonate.err" gcloud auth print-identity-token --impersonate-service-account="$PROFILE_JOB_ACCOUNT" \
+    --audiences="$SVCURL" --include-email) && [ -n "$CALLER_TOK" ]; then
     :
   else
     fact caller FAIL "no Google ID token for ${PROFILE_JOB_ACCOUNT} could be minted even with token creator bound on it, so no run-scope route (the storage token, the git token, the workflow secrets) was called: $(last_line "$SCRATCH/impersonate.err"). That account is the one every profile job's runs claim from (identitywire.ProfileJobAccount), and this check speaks as it because a run does"
