@@ -251,10 +251,10 @@ func enrolCheckoutAt(t *testing.T, yaml string, defaultBranch bool) string {
 }
 
 // enrol runs the command the way the OWNER does — a real terminal on both
-// streams, the project's name typed at the one question — and returns what it
-// printed. It is the owner's run and not a scripted one because the command has
-// no other shape (D2403): `--yes` is gone, and a fixture that answered with a
-// flag would be testing a door this command does not have.
+// streams — and returns what it printed. It is the owner's run and not a
+// scripted one because the command has no other shape (D2403): `--yes` is
+// gone, and a fixture that answered with a flag would be testing a door this
+// command does not have.
 func (r *addRig) enrol(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 	ownerAtTheTerminal(t)
@@ -967,8 +967,8 @@ func enrolAsksNothing(t *testing.T, r *addRig) {
 // TestReposAddAsksNothing is issue 5810: at the owner's terminal the
 // enrolment prints its plan and runs it, and nobody types the project's name.
 //
-// Mutation (run, restored): put confirmTyped back in runProjectReposEnroll —
-// this fails, the run reading its stdin and refusing.
+// Mutation (run, restored): make runProjectReposEnroll read its stdin — this
+// fails.
 func TestReposAddAsksNothing(t *testing.T) {
 	r := enrolRig(t)
 	ownerAtTheTerminal(t)

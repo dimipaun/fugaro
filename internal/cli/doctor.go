@@ -584,7 +584,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// this backend, and Task 10 is what turns these into the enable's gate.
 	o.Checks = append(o.Checks, doctorBatchChecks(ctx, lc, crmSvc)...)
 	// A retired profile allow_repos is read off the file: the struct drops it.
-	localSrc, _ := os.ReadFile(sel.Path)
+	localSrc, _ := localcfg.ReadConfigFile(sel.Path)
 	o.Checks = append(o.Checks, doctorPolicyChecks(ctx, lc, retiredProfileAllowRepos(localSrc), doctorRoutingLayerOf(ctx, rf))...)
 	// The breaker question nobody has answered (the same read `orchestrator
 	// state` makes): the pause that holds the resume pass and every launch, and
@@ -2514,7 +2514,7 @@ const budgetStopsCheckID = "budget-stops"
 // fact out rather than failing the check — which is how budgetStopFacts reads
 // every fact it cannot answer.
 func doctorBudgetStopsChecks(ctx context.Context, sel localcfg.Selection, lc *localcfg.Config) []doctorCheck {
-	old, err := os.ReadFile(sel.Path)
+	old, err := localcfg.ReadConfigFile(sel.Path)
 	if err != nil {
 		old = nil
 	}

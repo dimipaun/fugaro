@@ -154,7 +154,7 @@ func (e *initEngine) removeRetiredLocalProfileKeys() {
 	if o.doorName() != updateDoor.name || e.lc == nil || e.path == "" {
 		return
 	}
-	cur, err := os.ReadFile(e.path)
+	cur, err := localcfg.ReadConfigFile(e.path)
 	if err != nil {
 		return
 	}
@@ -185,9 +185,9 @@ func (e *initEngine) removeRetiredLocalProfileKeys() {
 		}
 		out = next
 	}
-	backup, err := backupFile(e.path, cur, time.Now())
+	backup, err := backupConfigFile(e.path, time.Now())
 	if err == nil {
-		err = writeFileAtomic(e.path, out)
+		err = localcfg.WriteConfigFile(e.path, out)
 	}
 	if err != nil {
 		r.warn(fmt.Sprintf(localProfileKeysWarn, names, oneLineCLI(err.Error())))
@@ -195,9 +195,7 @@ func (e *initEngine) removeRetiredLocalProfileKeys() {
 	}
 	// The run's later write builds on e.old: left stale, it would take the
 	// file as changed behind its back.
-	if joined, err := localcfg.ReadConfigFile(e.path); err == nil {
-		e.old = joined
-	}
+	e.reloadOld()
 	fmt.Fprintf(r.w, localProfileKeysLine+"\n", names, backup)
 }
 
@@ -206,7 +204,7 @@ func (e *initEngine) removeRetiredLocalProfileKeys() {
 // collection, and those two are all a profile the loader accepts can hold
 // beside the retired keys, so nothing but the flow's own spelling is lost.
 func rewriteFlowProfile(src []byte, name string) ([]byte, error) {
-	lc, err := localcfg.Parse(src)
+	lc, err := localcfg.ParseJoined(src)
 	if err != nil {
 		return src, err
 	}
