@@ -394,7 +394,7 @@ elif what == "record":
 elif what == "audit":
     purpose = flat(sys.argv[3])
     want = flat(sys.argv[4]) if len(sys.argv) > 4 else ""
-    known = ["run", "repository", "job", "caller", "credential", "purpose", "tier", "status", "slip", "owner"]
+    known = ["run", "repository", "job", "caller", "credential", "purpose", "tier", "status", "slip", "owner", "reason"]
     # The service writes the line through runner.NewLogger, whose ReplaceAttr
     # (internal/runner/log.go) renames slog's own two keys to the ones Cloud
     # Logging reads -- the text to `message` and the level to `severity` -- and

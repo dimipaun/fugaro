@@ -496,11 +496,12 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 // (audit.go) — because the act IS a launcher's request for a run it has not
 // started: no purpose of the closed set names an identity route, and none may be
 // added here (ValidPurpose's set is audit.go's, and that file is no task's to
-// edit). The repository and the run the ask named are NOT on the line, exactly
-// as they are not on a grant's refusal line: they are the caller's own bytes and
-// not values this service verified — the verified fact this line carries is the
-// caller — and the route's own service line is where an operator reads the run,
-// the repository and the account of an issue.
+// edit). The repository and the run the ask named are not fields of the line:
+// they are the caller's own bytes and not values this service verified, and the
+// verified fact the fields carry is the caller. The line's reason is the one
+// place the ask's own words can appear, scrubbed and cut, when a refusal's
+// sentence names them (a launch-scope refusal does); the route's own service
+// line is where an operator reads the run and the account of an issue.
 //
 // # What the status loses
 //
@@ -511,11 +512,11 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 // set holds: caller_not_admitted and no_launch_scope are both ReasonNotAdmitted
 // (a caller this service did not admit), identity_refused is ErrorRequestRefused
 // (an ask this service will not read), and every failure of the service's own is
-// ErrorStateUnavailable. The caller's body carries the exact code; an operator
-// who needs it reads it there, and for a failure it reads the service's own line
-// written beside this one. The loss is stated here rather than papered over.
+// ErrorStateUnavailable. The line's reason carries the exact code (or error
+// type) and the sentence the caller was answered with, and for a failure the
+// service's own line written beside this one names the read that failed. The loss is stated here rather than papered over.
 func (s *Server) refuseTicket(ctx context.Context, w http.ResponseWriter, caller IdentityCaller, status int, typ, auditStatus, message string) {
-	if err := s.audit.Write(ctx, AuditEvent{Caller: caller.Address, Purpose: PurposeSlipGrant, Status: auditStatus}); err != nil {
+	if err := s.audit.Write(ctx, AuditEvent{Caller: caller.Address, Purpose: PurposeSlipGrant, Status: auditStatus, Reason: typ + ": " + message}); err != nil {
 		// The service's own line is where an operator reads an act it could not
 		// record, for the reason refuseGrant gives: the answer to the caller is a
 		// refusal either way.
