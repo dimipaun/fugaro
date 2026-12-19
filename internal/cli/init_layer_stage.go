@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -73,6 +75,14 @@ const (
 // none, and a coding agent's session never reaches Apply at all.
 func (s *layerStage) confirmWrite(lc *localcfg.Config, env initflow.Env, what string) error {
 	r := s.e.r
+	if r.o.afterWrite && r.repLog != nil {
+		// The write the person just made is the whole of what they asked: the
+		// note is the log's, and a refusal is an error, not a note. With no log
+		// the note stays on the screen.
+		out := r.cmd.OutOrStdout()
+		r.cmd.SetOut(r.repLog)
+		defer r.cmd.SetOut(out)
+	}
 	return confirmStageWrite(r.cmd, lc, restoreAsk(r.conditions(), r.asksBack()), r.gateStandsIn(), env.Yes, what)
 }
 
@@ -827,7 +837,22 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	at := &layerAt{old: p.published, gen: p.gen, exists: p.pubExists}
 	rec := layerRecord{path: p.configPath, lc: p.lc, file: p.path, resolve: s.e.r.o.layerMerge}
 	confirm := func() error { return s.e.r.asking(func() error { return s.confirmWrite(p.lc, env, layerPublishWhat) }) }
-	gen, err := publishLayer(ctx, w, b, p.l, false, at, rec, confirm)
+	// After a write the screen keeps what a person must act on (the banner, a
+	// conflict, a failed copy) and the log the rest; a run with no log keeps
+	// every line on the screen. The publish sends the whole local layer file,
+	// so its diff stays on the screen when it is a first publish, an adopt or
+	// more than the one key just written: that diff is the only place an
+	// unpublished hand edit shows.
+	screen, log, fanLog := w, w, io.Writer(nil)
+	logOnly := s.e.r.o.afterWrite && s.e.r.repLog != nil
+	if logOnly {
+		screen, log, fanLog = s.e.r.w, s.e.r.repLog, s.e.r.repLog
+	}
+	pubLog := log
+	if logOnly && (p.adopted || !layerDiffersOnlyAt(p.published, p.l.Raw, s.e.r.o.afterWriteKey)) {
+		pubLog = screen
+	}
+	gen, err := publishLayerSplit(ctx, screen, pubLog, b, p.l, false, at, rec, confirm)
 	if errors.Is(err, errExecutableRefused) {
 		return initflow.Outcome{}, userErr("nothing was published: commands or image steps change (shown above); review them, then run %s config publish --executable-changes", selfCommand())
 	}
@@ -840,14 +865,14 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// The object write has landed: what is left is the fan-out, and a record
 	// claims the document every repository of the project resolves against.
 	s.published = true
-	fmt.Fprintf(w, "published the project layer of %s (generation %d, sha256 %s) from %s\n", p.lc.Name, gen, p.l.SHA256, p.path)
+	fmt.Fprintf(log, "published the project layer of %s (generation %d, sha256 %s) from %s\n", p.lc.Name, gen, p.l.SHA256, p.path)
 	if p.adopted {
 		// D854's first-run answer: an installation that records no generation
 		// has no baseline to compare against, so this run records the one it
 		// publishes as the generation the file is written from — and says so,
 		// because the record that appears in the owner's config afterwards is
 		// what their next edit is read against.
-		fmt.Fprintf(w, "this machine's config records no generation for its layer file, so this run adopts the one it publishes (%d) as the generation the file is written from\n", gen)
+		fmt.Fprintf(log, "this machine's config records no generation for its layer file, so this run adopts the one it publishes (%d) as the generation the file is written from\n", gen)
 	}
 	// The fan-out needs the project's repositories and the bucket this run
 	// already holds: opening a backend it never calls would make the layer
@@ -858,13 +883,63 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	// lines are the stage's own output — one line per repository through the
 	// run's writer, exactly as they were before the step-printing tasks reached
 	// the door (fanOutLayer, config_publish.go).
-	failed := fanOutLayer(ctx, nil, w, &cloudEnv{lc: p.lc, bucket: b}, p.l, gen)
+	failed := fanOutLayerSplit(ctx, nil, screen, fanLog, &cloudEnv{lc: p.lc, bucket: b}, p.l, gen)
+	if logOnly {
+		return layerPublishedAfterWrite(p, gen, failed)
+	}
 	if failed > 0 {
 		return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer (generation %d)", gen)},
 			remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run %s again", failed, selfCommand()+" update"))
 	}
 	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer from %s (generation %d)", p.path, gen),
 		Summary: fmt.Sprintf("published the project layer (generation %d)", gen)}, nil
+}
+
+// layerDiffersOnlyAt is whether the one leaf that differs between the published
+// layer and the one about to be published is the layer key the write set, and
+// that leaf is a scalar: a block or a list a write names can hide a hand edit
+// inside it. An empty key, one that names no single path, or a document
+// that does not parse says no, so the diff stays on the screen.
+func layerDiffersOnlyAt(published, next []byte, key string) bool {
+	path, ok := strings.CutPrefix(key, "layer.")
+	if !ok || path == "" || strings.Contains(path, "*") {
+		return false
+	}
+	a, okA := settingsLeaves(published)
+	b, okB := settingsLeaves(next)
+	if !okA || !okB {
+		return false
+	}
+	at := "." + path
+	for k, v := range a {
+		if w, ok := b[k]; (!ok || !reflect.DeepEqual(v, w)) && k != at {
+			return false
+		}
+	}
+	for k := range b {
+		if _, ok := a[k]; !ok && k != at {
+			return false
+		}
+	}
+	// A list or a block is more than the one value the person typed.
+	_, la := a[at].([]any)
+	_, lb := b[at].([]any)
+	return !la && !lb
+}
+
+// layerPublishedAfterWrite is the stage's answer to a write that published:
+// who reads the layer and, for a failed copy, how many and where the rest is.
+func layerPublishedAfterWrite(p *layerPlan, gen int64, failed int) (initflow.Outcome, error) {
+	summary := "published"
+	if clause := readersClause(len(p.lc.Repos) - failed); clause != "" {
+		summary += clause + " at their next run"
+	}
+	out := initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer from %s (generation %d)", p.path, gen), Summary: summary}
+	if failed == 0 {
+		return out, nil
+	}
+	return out, remote(fmt.Errorf("the project layer is published, but %d %s failed; see the log; run %s again",
+		failed, plural(failed, "copy", "copies"), selfCommand()+" update"))
 }
 
 // printReseedState is D854's three-way state: the file this machine has, the

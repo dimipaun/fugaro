@@ -1391,3 +1391,256 @@ func TestUpdateLayerStageSkipLineCarriesTheGateCause(t *testing.T) {
 		t.Errorf("the warning does not carry the gate's own cause:\n%s", out)
 	}
 }
+
+const layerRepoLine = "  acme/sandbox: {provider: bitbucket, base_branch: master, workflows: [web]}\n"
+
+// afterWriteLayerPublish is a `settings set` on the project layer of a rig
+// whose repositories block is repos ("" for none): the write that owes a
+// publish. It returns the screen and the run's own log.
+func afterWriteLayerPublish(t *testing.T, repos string) (screen, log string, err error) {
+	t.Helper()
+	r := newLayerRig(t, testProjectLayer)
+	r.managedRuns(t, initProjectName, initProject)
+	fakeTerminal(t)
+	recordLayer(t, testProjectLayer, "0")
+	data, rerr := os.ReadFile(r.cfg)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if !strings.Contains(string(data), layerRepoLine) {
+		t.Fatalf("the rig config:\n%s", data)
+	}
+	if werr := os.WriteFile(r.cfg, []byte(strings.Replace(string(data), layerRepoLine, repos, 1)), 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+	out, errOut, err := execute(t, "settings", "set", "layer.defaults.agent.max_budget_usd", "30", "--layer", "project")
+	return out + errOut, newestLog(t, "settings-set"), err
+}
+
+func TestTheLayerStageAfterAWriteSaysWhoReadsIt(t *testing.T) {
+	repos := layerRepoLine + "  acme/two: {provider: bitbucket, base_branch: master, workflows: [web]}\n  acme/three: {provider: github, base_branch: main, workflows: [web]}\n"
+	screen, log, err := afterWriteLayerPublish(t, repos)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	if !strings.Contains(screen, "published, 3 repositories read it at their next run") {
+		t.Errorf("the screen does not say who reads the layer:\n%s", screen)
+	}
+	for _, hidden := range []string{"copied to", "sha256", "generation", "adopts", "acme/two"} {
+		if strings.Contains(screen, hidden) {
+			t.Errorf("the screen holds %q:\n%s", hidden, screen)
+		}
+	}
+	for _, want := range []string{"copied to builds/acme-two", "published the project layer of aurora (generation", "sha256", "replacing the project layer"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the log lacks %q:\n%s", want, log)
+		}
+	}
+}
+
+func TestTheLayerStageAfterAWriteSaysOneRepositoryInTheSingular(t *testing.T) {
+	screen, _, err := afterWriteLayerPublish(t, layerRepoLine)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	if !strings.Contains(screen, "published, 1 repository read it at their next run") {
+		t.Errorf("one repository is not said in the singular:\n%s", screen)
+	}
+}
+
+func TestTheLayerStageAfterAWriteHasNoNote(t *testing.T) {
+	screen, log, err := afterWriteLayerPublish(t, layerRepoLine)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	if strings.Contains(screen, "note:") || strings.Contains(screen, "this rewrites the published project layer") {
+		t.Errorf("the screen holds the note:\n%s", screen)
+	}
+	if !strings.Contains(log, "this rewrites the published project layer") {
+		t.Errorf("the log lacks the note:\n%s", log)
+	}
+}
+
+func TestTheLayerStageAfterAWriteWithNoRepos(t *testing.T) {
+	screen, _, err := afterWriteLayerPublish(t, "")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	if !strings.Contains(screen, "Publishing the project layer published\n") {
+		t.Errorf("no repositories should leave a bare published:\n%s", screen)
+	}
+	if strings.Contains(screen, "read it") {
+		t.Errorf("the screen counts readers of a project with none:\n%s", screen)
+	}
+}
+
+func TestTheLayerStageAfterAWriteNamesFailedCopies(t *testing.T) {
+	repos := layerRepoLine + "  acme/other: {base_branch: master, workflows: [web]}\n"
+	screen, log, err := afterWriteLayerPublish(t, repos)
+	if err == nil {
+		t.Fatalf("a failed copy ended the command 0:\n%s", screen)
+	}
+	all := screen + err.Error()
+	if !strings.Contains(all, "1 copy failed; see the log") || strings.Contains(all, "listed above") {
+		t.Errorf("the failure does not name the log:\n%s", all)
+	}
+	if !strings.Contains(screen, "acme/other: skipped") {
+		t.Errorf("the failed copy is not on the screen:\n%s", screen)
+	}
+	if strings.Contains(screen, "copied to") || !strings.Contains(log, "acme/sandbox: copied to") {
+		t.Errorf("the good copy belongs to the log alone:\nscreen:\n%s\nlog:\n%s", screen, log)
+	}
+}
+
+func TestTheLayerStageAfterAWriteShowsTheBanner(t *testing.T) {
+	r := newLayerRig(t, testProjectLayer)
+	r.managedRuns(t, initProjectName, initProject)
+	fakeTerminal(t)
+	recordLayer(t, strings.Replace(testProjectLayer, "test: sh test.sh", "test: sh evil.sh", 1), "0")
+	out, errOut, err := execute(t, "settings", "set", "layer.defaults.agent.max_budget_usd", "30", "--layer", "project")
+	all := out + errOut
+	if err == nil {
+		t.Fatalf("an executable change published after a write:\n%s", all)
+	}
+	if !strings.Contains(all, "EXECUTABLE CHANGES") || !strings.Contains(all, "evil.sh") {
+		t.Errorf("the banner is not on the screen:\n%s", all)
+	}
+	if log := newestLog(t, "settings-set"); !strings.Contains(log, "EXECUTABLE CHANGES") {
+		t.Errorf("the log lacks the banner:\n%s", log)
+	}
+	if got, ok := layerObject(t, r); !ok || strings.Contains(got, "evil.sh") {
+		t.Errorf("the object took the executable change: %q", got)
+	}
+}
+
+func TestTheLayerStageUnderUpdateIsUnchanged(t *testing.T) {
+	newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	recordLayer(t, localEdit, "0")
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	screen := out + errOut
+	for _, want := range []string{"replacing the project layer (sha256 ", "note: this rewrites the published project layer", "published the project layer of aurora (generation 0, sha256 ", "acme/sandbox: copied to builds/"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the update's screen lacks %q:\n%s", want, screen)
+		}
+	}
+	if strings.Contains(screen, "read it at") {
+		t.Errorf("an update says who reads the layer:\n%s", screen)
+	}
+}
+
+func afterWriteSetBudget(t *testing.T) (string, error) {
+	t.Helper()
+	out, errOut, err := execute(t, "settings", "set", "layer.defaults.agent.max_budget_usd", "30", "--layer", "project")
+	return out + errOut, err
+}
+
+func TestTheLayerStageAfterAWriteShowsAnUnpublishedHandEdit(t *testing.T) {
+	newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	recordLayer(t, testProjectLayer+"governance: { max_subagents: 99, review_ratio: 1 }\n", "0")
+	screen, err := afterWriteSetBudget(t)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	if !strings.Contains(screen, "replacing the project layer") || !strings.Contains(screen, "+ governance: { max_subagents: 99, review_ratio: 1 }") {
+		t.Errorf("an unpublished hand edit went out with no diff on the screen:\n%s", screen)
+	}
+}
+
+func TestTheLayerStageAfterAWriteShowsTheDiffOfAnAdopt(t *testing.T) {
+	newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	path := localLayerPath(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(testProjectLayer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	screen, err := afterWriteSetBudget(t)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	if !strings.Contains(screen, "replacing the project layer") {
+		t.Errorf("an adopt published with no diff on the screen:\n%s", screen)
+	}
+	if strings.Contains(screen, "adopts the one it publishes") {
+		t.Errorf("the adopt note is on the screen:\n%s", screen)
+	}
+	if log := newestLog(t, "settings-set"); !strings.Contains(log, "adopts the one it publishes") {
+		t.Errorf("the log lacks the adopt note:\n%s", log)
+	}
+}
+
+func TestTheLayerStageAfterAWriteKeepsEveryLineWhenTheLogCannotOpen(t *testing.T) {
+	newLayerRig(t, testProjectLayer)
+	fakeTerminal(t)
+	recordLayer(t, testProjectLayer, "0")
+	dir := logDir(t)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	screen, err := afterWriteSetBudget(t)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	for _, want := range []string{"replacing the project layer", "note: this rewrites the published project layer", "copied to builds/", "published the project layer of aurora (generation"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("with no log the screen lacks %q:\n%s", want, screen)
+		}
+	}
+	if strings.Contains(screen, "read it at") {
+		t.Errorf("with no log the stage still sums up:\n%s", screen)
+	}
+}
+
+func TestTheLayerStageAfterAWriteShowsAHandEditWhenTheWriteChangesNothing(t *testing.T) {
+	withBudget := func(n string) string {
+		return strings.Replace(testProjectLayer, "agent: { model: claude-sonnet-5-5,", "agent: { max_budget_usd: "+n+", model: claude-sonnet-5-5,", 1)
+	}
+	newLayerRig(t, withBudget("30"))
+	fakeTerminal(t)
+	recordLayer(t, withBudget("50")+"governance: { max_subagents: 99 }\n", "0")
+	screen, err := afterWriteSetBudget(t)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	if !strings.Contains(screen, "+ governance: { max_subagents: 99 }") {
+		t.Errorf("a loosening that went out with the write has no diff on the screen:\n%s", screen)
+	}
+}
+
+func TestLayerDiffersOnlyAt(t *testing.T) {
+	old := "version: 1\nagent: { max_budget_usd: 30 }\n"
+	for _, c := range []struct {
+		name, next, key string
+		want            bool
+	}{
+		{"the key itself", "version: 1\nagent: { max_budget_usd: 50 }\n", "layer.agent.max_budget_usd", true},
+		{"under the key", "version: 1\nagent: { max_budget_usd: 30, models: { a: b } }\n", "layer.agent.models", false},
+		{"a hand edit inside a block", "version: 1\nagent: { max_budget_usd: 30 }\nclaude_models: { a: b }\n", "layer.claude_models", false},
+		{"a list", "version: 1\nagent: { max_budget_usd: 30 }\nsecrets: [a]\n", "layer.secrets", false},
+		{"another leaf too", "version: 1\nagent: { max_budget_usd: 50 }\ngovernance: { x: 1 }\n", "layer.agent.max_budget_usd", false},
+		{"another leaf alone", "version: 1\nagent: { max_budget_usd: 30 }\ngovernance: { x: 1 }\n", "layer.agent.max_budget_usd", false},
+		{"no key", "version: 1\nagent: { max_budget_usd: 50 }\n", "", false},
+		{"not a layer key", "version: 1\nagent: { max_budget_usd: 50 }\n", "agent.max_budget_usd", false},
+		{"an empty path", old, "layer.", false},
+		{"a document that does not parse", "agent: [", "layer.agent.max_budget_usd", false},
+		{"a wildcard key", "version: 1\nagent: { max_budget_usd: 50 }\n", "layer.agent.*", false},
+		{"a longer name", "version: 1\nagent: { max_budget_usd_x: 50, max_budget_usd: 30 }\n", "layer.agent.max_budget_usd", false},
+	} {
+		if got := layerDiffersOnlyAt([]byte(old), []byte(c.next), c.key); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	if layerDiffersOnlyAt(nil, []byte("version: 1\nagent: { max_budget_usd: 50 }\n"), "layer.agent.max_budget_usd") {
+		t.Error("a first publish counts as the one key")
+	}
+}
