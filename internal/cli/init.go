@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -796,6 +797,12 @@ type initRun struct {
 	// with the first thing the run says — the first question, or the converge's
 	// first block on a run that asks nothing — and never twice.
 	headed bool
+	// warnRepeats counts each warning text the run has said, so warn prints a
+	// text once and a step's end can show how often it came.
+	warnRepeats map[string]int
+	// warnMu guards the result's warnings and warnRepeats: the catalog rebuild
+	// warns from one goroutine per entry.
+	warnMu sync.Mutex
 	// in is the run's own input, which the value entry reads through
 	// (valueentry.go's readValue, which asks the command for the same reader)
 	// and which a value question left over from an earlier shape of this file
@@ -1767,6 +1774,13 @@ func runInit(r *initRun) error {
 		return err
 	}
 	r.setProject(lc)
+	if o.doorName() == updateDoor.name && !o.planOnly && !o.printVars {
+		if dir, err := localcfg.ProjectsDir(os.Getenv); err == nil {
+			for _, w := range pruneBackups(dir, "") {
+				r.warn(w)
+			}
+		}
+	}
 	// The project is known and this run has touched none of its workdirs yet:
 	// it takes the project's update lease and its workdirs for itself here,
 	// before the first PrepareWorkdir, and keeps them until it ends (the
@@ -3361,8 +3375,19 @@ func initErr(err error) error {
 // warn is the run's own line about something it has to say and that is not a
 // failure: the message in the result, unchanged, and the same message on the
 // screen under the Warning label the whole CLI draws one with (report.Style).
+//
+// A text prints once per run: a repeat (the same line from each repository's
+// plan) lands in the result and is counted in warnRepeats, not drawn again (D4449).
 func (r *initRun) warn(msg string) {
+	r.warnMu.Lock()
+	defer r.warnMu.Unlock()
 	r.res.Warnings = append(r.res.Warnings, msg)
+	if r.warnRepeats == nil {
+		r.warnRepeats = map[string]int{}
+	}
+	if r.warnRepeats[msg]++; r.warnRepeats[msg] > 1 {
+		return
+	}
 	fmt.Fprintln(r.w, r.qs.Warning(msg))
 }
 
@@ -6104,7 +6129,14 @@ func backupFile(path string, old []byte, now time.Time) (string, error) {
 			f.Close()
 			return "", err
 		}
-		return name, f.Close()
+		if err := f.Close(); err != nil {
+			return "", err
+		}
+		// A removal that fails costs a line, never the write the backup guards.
+		for _, w := range pruneBackups(filepath.Dir(path), filepath.Base(path)) {
+			fmt.Fprintln(os.Stderr, "warning: "+w)
+		}
+		return name, nil
 	}
 }
 
