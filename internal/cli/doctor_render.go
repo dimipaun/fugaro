@@ -1310,7 +1310,7 @@ var doctorShorts = map[string]doctorShort{
 	"account-in-bundle":              {"a Claude account's token is not in the credentials bundle.", "run `fugaro creds set claude-oauth-token-NAME`"},
 	"claude-accounts-stored":         {"a named Claude account of this repository has no stored token.", "run `fugaro accounts add NAME`"},
 	"project-layer-copy":             {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish` in this checkout"},
-	"project-secret-extra-accessors": {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update` in that repository's checkout"},
+	"project-secret-extra-accessors": {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update`"},
 	"secret-scope":                   {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json` for that container's versions"},
 	"secret-scope-shadowed":          {"the project's copy is the one a run uses, so a repository copy stored beside it is not read.", ""},
 	"project-secret-scope-stale":     {"a deployed job mounts the copy the secret's scope no longer resolves to.", ""},

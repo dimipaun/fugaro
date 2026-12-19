@@ -183,3 +183,13 @@ func TestDoctorReleaseAndSecretsKeepCleanOneLine(t *testing.T) {
 		t.Errorf("--json checks lack release/secrets: %v", ids)
 	}
 }
+
+func TestDoctorExtraAccessorsAdviceIsProjectWide(t *testing.T) {
+	s, ok := doctorShorts["project-secret-extra-accessors"]
+	if !ok {
+		t.Fatal("no short for project-secret-extra-accessors")
+	}
+	if s.fix != "run `fugaro update`" {
+		t.Errorf("fix %q, want the project-wide `fugaro update` with no checkout", s.fix)
+	}
+}
