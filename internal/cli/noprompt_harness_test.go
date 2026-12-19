@@ -363,16 +363,16 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// the proof each run reached its write rather than one of them.
 	"fugaro project binaries allow": {
 		args:    []string{"brand/*.png"},
-		reaches: "add brand/*.png to binaries.allow in",
+		reaches: "binaries.allow → add brand/*.png",
 	},
 	"fugaro project binaries deny": {
 		args:    []string{"brand/*.png"},
-		reaches: "remove brand/*.png from binaries.allow in",
+		reaches: "binaries.allow → remove brand/*.png",
 		seed:    closedStdinBinariesSeed,
 	},
 	"fugaro project binaries max-bytes": {
 		args:    []string{"1048576"},
-		reaches: "set binaries.max_bytes to 1048576 in",
+		reaches: "binaries.max_bytes → 1048576",
 		seed:    closedStdinBinariesSeed,
 	},
 	// watch is the one leaf whose contract is not to return: it follows the

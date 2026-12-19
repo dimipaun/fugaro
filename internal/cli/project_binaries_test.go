@@ -53,7 +53,7 @@ func TestBinariesAllowWritesTheCarrier(t *testing.T) {
 		t.Error("the block the file states reads as no block at all: a written block is what a publish carries")
 	}
 	for _, want := range []string{
-		"add brand/*.png to binaries.allow in",
+		"binaries.allow → add brand/*.png",
 		"this widens the project's binary admission",
 	} {
 		if !strings.Contains(out, want) {
@@ -118,7 +118,7 @@ func TestBinariesMaxBytesWrites(t *testing.T) {
 	if len(lc.Binaries.Allow) != 1 || lc.Binaries.Allow[0] != "brand/*.png" {
 		t.Errorf("binaries = %+v: the cap write took the allow list with it", lc.Binaries)
 	}
-	if !strings.Contains(out, "set binaries.max_bytes to 1048576 in") {
+	if !strings.Contains(out, "binaries.max_bytes → 1048576") {
 		t.Errorf("the run does not name the cap it wrote:\n%s", out)
 	}
 	for _, tc := range []struct{ value, want string }{
