@@ -521,12 +521,20 @@ func TestImagesStageNeedsItsOwnConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	noTerminal(t)
+	// A log name is the command, the second and the pid: the first run's log is
+	// in the way, and a run with no log keeps the full line on the screen.
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	out, _, err := executeStdin(t, "", "setup", "--base", "base")
 	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "needs a real terminal: "+initflow.NoTerminalAdvice) {
 		t.Fatalf("exit %d, err %v\n%s", ExitCode(err), err, out)
 	}
-	if !strings.Contains(out, "pin "+r.pinnedBase("base", "1.2.3")) || r.dst.puts != 0 {
+	full := r.pinnedBase("base", "1.2.3")
+	if !strings.Contains(out, "pin "+shortImageRef(full)) || strings.Contains(out, "pin "+full) || r.dst.puts != 0 {
 		t.Fatalf("%d writes\n%s", r.dst.puts, out)
+	}
+	// A person confirms the full digest: the prompt is never shortened.
+	if !strings.Contains(out, "CONFIRM") || !strings.Contains(out, "base_images.base = "+full) {
+		t.Fatalf("the confirmation does not show the full pinned reference:\n%s", out)
 	}
 }
 

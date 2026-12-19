@@ -598,7 +598,13 @@ func (s *imagesStage) rebuildCatalog(ctx context.Context, entries []catalogStale
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
+			label := fmt.Sprintf("%d/%d %s", i+1, len(entries), pluginwire.Printable(se.entry.Name))
+			fmt.Fprintf(r.w, "  rebuilding %s\n", label)
+			start := time.Now()
 			s.rebuildCatalogEntry(ctx, subs[i], se, &res[i], env)
+			if res[i].err == nil && !res[i].rebuiltElsewhere {
+				fmt.Fprintf(r.w, "  %s took %s\n", label, time.Since(start).Round(time.Second))
+			}
 		}()
 	}
 	wg.Wait()
@@ -965,7 +971,11 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		detail = "No changes"
 	}
 	changed := out.Changed || len(built) > 0 || len(byOther) > 0
-	return initflow.Outcome{Changed: changed, Detail: detail}, nil
+	out = initflow.Outcome{Changed: changed, Detail: detail}
+	if n := len(built) + len(byOther); n > 0 {
+		out.Summary = fmt.Sprintf("rebuilt %d catalog image(s)", n)
+	}
+	return out, nil
 }
 
 // catalogSkipLine is the one line for a stale entry this run did not rebuild,
