@@ -164,7 +164,7 @@ func (r *initRun) retireCopiesOfClass(ctx context.Context, svc *gcp.Secrets, lc 
 	for _, cp := range copies {
 		info, found, err := svc.Container(ctx, cp.ID)
 		if err != nil {
-			r.warn(fmt.Sprintf("%s %s: its project copy could not be read (%s), so it stays", class.kind, cp.Name, safetext.FieldErr(err)))
+			r.warn(fmt.Sprintf("%s %s: its project copy could not be read (%s), so it stays; a later update retries", class.kind, cp.Name, safetext.FieldErr(err)))
 			continue
 		}
 		if !found {
@@ -177,7 +177,7 @@ func (r *initRun) retireCopiesOfClass(ctx context.Context, svc *gcp.Secrets, lc 
 		seen++
 		alreadyRetired := info.Labels[gcp.LabelRetired] == cp.Name
 		if !alreadyRetired && !infra.HasMarks(info.Labels, projectCopyMarks(lc.Name, cp.Name)) {
-			r.warn(fmt.Sprintf("%s %s: not this installation's project copy (%s)", class.kind, cp.Name, infra.Marks(info.Labels, projectCopyMarks(lc.Name, cp.Name))))
+			r.warn(fmt.Sprintf("%s %s: not this installation's project copy (%s); no action needed", class.kind, cp.Name, infra.Marks(info.Labels, projectCopyMarks(lc.Name, cp.Name))))
 			continue
 		}
 		if !alreadyRetired {
@@ -185,7 +185,7 @@ func (r *initRun) retireCopiesOfClass(ctx context.Context, svc *gcp.Secrets, lc 
 			delete(labels, gcp.LabelSecret)
 			labels[gcp.LabelRetired] = cp.Name
 			if err := svc.SetLabels(ctx, cp.ID, labels); err != nil {
-				r.warn(fmt.Sprintf("%s %s: its project copy could not be marked retired (%s), so the plan still produces it", class.kind, cp.Name, safetext.FieldErr(err)))
+				r.warn(fmt.Sprintf("%s %s: its project copy could not be marked retired (%s), so the plan still produces it; a later update retries", class.kind, cp.Name, safetext.FieldErr(err)))
 				continue
 			}
 			marked++
@@ -237,12 +237,12 @@ func (r *initRun) removeRetiredCopiesFromState(ctx context.Context, t *tf.TF, co
 	}
 	st, err := t.ShowState(ctx)
 	if err != nil {
-		r.warn(fmt.Sprintf("the retired project copies stay in Terraform's state, so this plan refuses to drop them: %s", safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("the retired project copies stay in Terraform's state, so this plan refuses to drop them: %s; a later update retries", safetext.FieldErr(err)))
 		return
 	}
 	removed, gone, err := infra.RemoveFromState(ctx, t.StateRm, infra.ProjectCopyRemovals(st.Addresses(), copies))
 	if err != nil {
-		r.warn(fmt.Sprintf("a retired project copy stays in Terraform's state, so this plan refuses to drop it: %s", safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("a retired project copy stays in Terraform's state, so this plan refuses to drop it: %s; a later update retries", safetext.FieldErr(err)))
 		return
 	}
 	if len(removed) == 0 {
@@ -318,7 +318,7 @@ func (r *initRun) copiedWorkflowSecrets(ctx context.Context, lc *localcfg.Config
 	}
 	db, err := newBudgetClient(ctx, lc.Budget.RTDBURL, lc.Endpoints.NoAuth)
 	if err != nil {
-		r.warn(fmt.Sprintf("%s: the database the record is in could not be opened (%s)", subject, safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("%s: the database the record is in could not be opened (%s); a later update retries", subject, safetext.FieldErr(err)))
 		return nil, nil, false
 	}
 	if why := budgetDBUnadopted(ctx, lc, infra.NewDB(db, lc.Name, lc.GCPProject, ""), subject, selfCommand()+" update"); why != "" {
@@ -327,7 +327,7 @@ func (r *initRun) copiedWorkflowSecrets(ctx context.Context, lc *localcfg.Config
 	}
 	rec, found, err := creds.ReadProjectSecrets(ctx, db)
 	if err != nil {
-		r.warn(fmt.Sprintf("%s: the record could not be read (%s)", subject, safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("%s: the record could not be read (%s); a later update retries", subject, safetext.FieldErr(err)))
 		return nil, nil, false
 	}
 	if !found || len(rec.Secrets) == 0 {
@@ -338,14 +338,14 @@ func (r *initRun) copiedWorkflowSecrets(ctx context.Context, lc *localcfg.Config
 	}
 	svc, err := gcp.NewSecrets(ctx, gcpOptions(lc))
 	if err != nil {
-		r.warn(fmt.Sprintf("%s: %s", subject, safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("%s: %s; a later update retries", subject, safetext.FieldErr(err)))
 		return nil, nil, false
 	}
 	out := []string{}
 	for _, name := range slices.Sorted(maps.Keys(rec.Secrets)) {
 		ok, err := inGrammar(ctx, svc, name)
 		if err != nil {
-			r.warn(fmt.Sprintf("workflow secret %s was left as it is: its value in the %s grammar could not be read (%s)", name, secretname.ProjectPrefix, safetext.FieldErr(err)))
+			r.warn(fmt.Sprintf("workflow secret %s was left as it is: its value in the %s grammar could not be read (%s); a later update retries", name, secretname.ProjectPrefix, safetext.FieldErr(err)))
 			continue
 		}
 		if ok {
@@ -418,7 +418,7 @@ func (r *initRun) retireGitCopies(ctx context.Context, c *infra.Clients, lc *loc
 	}
 	svc, err := gcp.NewSecrets(ctx, gcpOptions(lc))
 	if err != nil {
-		r.warn(fmt.Sprintf("git credential copies were not retired: %s", safetext.FieldErr(err)))
+		r.warn(fmt.Sprintf("git credential copies were not retired: %s; a later update retries", safetext.FieldErr(err)))
 		return nil
 	}
 	cands := gitCandidates(ctx, svc, lc, r.warn)
@@ -440,12 +440,12 @@ func (r *initRun) retireGitCopies(ctx context.Context, c *infra.Clients, lc *loc
 		before, err = providerKeyBundleBefore(ctx, store)
 	}
 	if err != nil {
-		r.warn("git credential copies were not retired: " + oneLineCLI(remoteErr(err, nil).Error()))
+		r.warn("git credential copies were not retired: " + oneLineCLI(remoteErr(err, nil).Error()) + "; a later update retries")
 		return nil
 	}
 	doc, root, err := bundleNodes(before.raw)
 	if err != nil {
-		r.warn("git credential copies were not retired: " + oneLineCLI(err.Error()))
+		r.warn("git credential copies were not retired: " + oneLineCLI(err.Error()) + "; a later update retries")
 		return nil
 	}
 
@@ -504,7 +504,7 @@ func (r *initRun) retireGitCopies(ctx context.Context, c *infra.Clients, lc *loc
 			_, err = bundleAddVerified(ctx, r.cmd, report.New(report.Options{}).Step("credentials-read-consumer"), store, before, raw, nil)
 		}
 		if err != nil {
-			r.warn("the bundle's " + credsvc.BitbucketReadConsumerSecret + " entry was not removed: " + oneLineCLI(err.Error()))
+			r.warn("the bundle's " + credsvc.BitbucketReadConsumerSecret + " entry was not removed: " + oneLineCLI(err.Error()) + "; a later update retries")
 		} else {
 			fmt.Fprintf(r.w, "removed %s from the credentials service's bundle; revoke it in Bitbucket\n", credsvc.BitbucketReadConsumerSecret)
 		}
@@ -540,7 +540,7 @@ func gitCandidates(ctx context.Context, svc *gcp.Secrets, lc *localcfg.Config, w
 	var out []gitCandidate
 	for _, cand := range all {
 		if _, found, err := svc.Container(ctx, cand.id); err != nil {
-			warn(fmt.Sprintf("%s was kept: its container could not be read (%s)", safetext.Field(cand.id), safetext.FieldErr(err)))
+			warn(fmt.Sprintf("%s was kept: its container could not be read (%s); a later update retries", safetext.Field(cand.id), safetext.FieldErr(err)))
 		} else if found {
 			out = append(out, cand)
 		}
@@ -556,7 +556,7 @@ func (r *initRun) gitCopyKeepCause(ctx context.Context, svc *gcp.Secrets, root *
 	}
 	info, _, err := svc.Container(ctx, cand.id)
 	if err != nil {
-		return fmt.Sprintf("its container could not be read (%s)", safetext.FieldErr(err))
+		return fmt.Sprintf("its container could not be read (%s); a later update retries", safetext.FieldErr(err))
 	}
 	if !cand.project && (info.Labels[gcp.LabelManaged] != gcp.ManagedValue || info.Labels[gcp.LabelSecret] != cand.logical || info.Labels[gcp.LabelRepo] != cand.repoLabel) {
 		return "it is not this installation's repository copy"

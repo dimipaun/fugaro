@@ -58,11 +58,12 @@ import (
 // bundle: it audits its mint without recording a tier the key does not have,
 // and it does not have to invent one to get a line written.
 //
-// There is no free-form field, no map and no message a caller composes,
-// because the property this file exists for is that a credential's VALUE never
+// There is no map and no message a caller composes. Reason is the one sentence
+// field: scrubbed, one line, at most 300 runes, and it may carry caller-chosen
+// text. The property this file exists for is that a credential's VALUE never
 // reaches the log (F32, D143's "every issuance audited by name", Check 94's
-// "the audit log carries names, never values"): a caller holding a value has
-// nowhere in an AuditEvent to put it.
+// "the audit log carries names, never values"): every other field is a closed,
+// typed one, and the scrub removes a held value from Reason too.
 //
 // Three rules make that hold:
 //
@@ -97,6 +98,9 @@ import (
 // name, an account, a credential's name — so every field is put through
 // internal/safetext before it is written: an escape sequence or a bidi control
 // in a name must not reach the terminal or the log viewer.
+
+// maxAuditReasonRunes bounds a line's reason: a sentence an operator reads, never a payload.
+const maxAuditReasonRunes = 300
 
 // The purposes: what a credential was issued for. A closed set, for the reason
 // the wire contract's reasons are one (ValidReason): the field is written into
@@ -744,6 +748,9 @@ type AuditEvent struct {
 	// line written for another can.
 	Slip  string
 	Owner string
+	// Reason is why a refusal was made: its code and a short sentence, scrubbed and
+	// cut to maxAuditReasonRunes. Empty on a line with none, so every line has one shape.
+	Reason string
 }
 
 // Audit completes an event with the identity the service verified: the run,
@@ -940,6 +947,7 @@ func (a *Auditor) Write(ctx context.Context, ev AuditEvent) error {
 		slog.String("status", safetext.OneLine(ev.Status)),
 		slog.String("slip", safetext.OneLine(ev.Slip)),
 		slog.String("owner", safetext.OneLine(ev.Owner)),
+		slog.String("reason", ev.Reason),
 	)
 }
 
@@ -1143,6 +1151,10 @@ func (a *Auditor) redact(ev AuditEvent) AuditEvent {
 	ev.Status = a.scrub(ev.Status)
 	ev.Slip = a.scrub(ev.Slip)
 	ev.Owner = a.scrub(ev.Owner)
+	ev.Reason = safetext.OneLine(a.scrub(ev.Reason))
+	if r := []rune(ev.Reason); len(r) > maxAuditReasonRunes {
+		ev.Reason = string(r[:maxAuditReasonRunes-1]) + "…"
+	}
 	return ev
 }
 
