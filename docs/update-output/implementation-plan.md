@@ -113,6 +113,17 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 - Commit: `perf(update): the runs-in-flight check reads pauses in parallel (D4454)`.
 - Reviewer tier: standard.
 
+### P1b: the pause step names the count it read when it is slow
+- Acceptance: when the runs-in-flight check's pause walk takes over 10s, the step's line names the number of pause
+  records it read (`read 143 pauses`); under 10s the line is unchanged. The figure is the walk's own count, never a guess.
+- Files: `internal/cli/runs_prstate.go`, `internal/cli/update_in_flight.go`, `internal/cli/runs_prstate_test.go`.
+- Tests: `TestPauseFiguresNamesTheCountWhenSlow`, `TestPauseFiguresQuietWhenFast` (a fake clock; each arm through the real step).
+- Command: `go test ./internal/cli/ -run 'TestPauseFigures|TestUpdateLeavesARunInFlightRunning' -count=1`.
+- Red step: with a fake clock past 10s the line names no count.
+- Depends on: none (P1 landed).
+- Commit: `feat(update): a slow pause walk names the count it read (D4454)`.
+- Reviewer tier: standard.
+
 ### S0: the stage summary, the To do lines and the groups
 - Acceptance: `initflow.StageResult` and `Outcome` carry `Summary string` (`json:"summary,omitempty"`) and
   `Todo []string` (`json:"todo,omitempty"`), redacted like `Detail`; a step's screen line shows its `Summary`, or its
@@ -352,5 +363,5 @@ None beyond "run `fugaro update`". B1's change goes in the release notes' highli
 - **S6a** landed as #5953 with a narrower rule: the tee into the log, and four named pre-loop lines log-only. The generic
   "a plain `r.w` line is log-only" flip, with the replay of a failed step's diverted lines, is I1's.
 - **S3a–S3d and S7** landed (#5948, #5956, #5961, #5962, #5959).
-- **Open, for the owner, no task:** D4454's second sentence ("the step's line names the count it read when it takes over
-  10s"). Not decided here.
+- **P1b** carries D4454's second sentence ("the step's line names the count it read when it takes over 10s"); the owner
+  said to add the task on 2026-12-19.

@@ -11,6 +11,7 @@ package cli
 // the message would pass a guard that refused after the write had landed.
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -604,5 +605,28 @@ func TestAccessGateRefusesHTTP2DebugBeforeItOpens(t *testing.T) {
 	}
 	if after := accessConfigText(t); after != before {
 		t.Errorf("the GODEBUG refusal wrote the project config:\n%s", after)
+	}
+}
+
+// TestAccessRefusalsAreShort holds every arm of the gate's refusals to the
+// census's bound, filled with a typical project and repository.
+func TestAccessRefusalsAreShort(t *testing.T) {
+	caller := accessMember(t, "dev@acme.io")
+	j := &accessJudged{
+		in:     accesslib.Input{Grants: []accesslib.Grant{userStored(t, caller, accesslib.RoleViewer, "all-repos")}},
+		caller: caller,
+	}
+	declined, what := "nothing was written", "adding an image"
+	admitted := &accessJudged{in: accesslib.Input{Grants: j.in.Grants, AllowRepos: []string{"github/acme/*"}}, caller: caller}
+	refused := &accessJudged{in: accesslib.Input{Grants: j.in.Grants, AllowRepos: []string{"github/other/*"}}, caller: caller}
+	for name, err := range map[string]error{
+		"project":      accessRefusal(j, accesslib.RoleAdmin, "", declined, what),
+		"repository":   accessRefusal(admitted, accesslib.RoleAdmin, accessRepoCanon, declined, what),
+		"not admitted": accessRefusal(refused, accesslib.RoleAdmin, accessRepoCanon, declined, what),
+		"no caller":    accessNoCaller(declined, errors.New("token expired")),
+	} {
+		if n := len([]rune(ErrorText(err))); n > maxMessageChars {
+			t.Errorf("%s refusal is %d characters, over %d: %s", name, n, maxMessageChars, ErrorText(err))
+		}
 	}
 }

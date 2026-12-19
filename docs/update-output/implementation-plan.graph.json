@@ -72,6 +72,22 @@
       }
     },
     {
+      "id": "P1b",
+      "title": "the pause step names the count it read when it is slow",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/runs_prstate.go",
+          "internal/cli/update_in_flight.go",
+          "internal/cli/runs_prstate_test.go"
+        ]
+      }
+    },
+    {
       "id": "S0",
       "title": "the stage summary, the To do lines and the groups",
       "run": null,
