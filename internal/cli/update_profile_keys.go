@@ -49,11 +49,11 @@ const (
 	// config says.
 	localProfileKeysLine = "removed %s from the local config's profiles: no run reads them (backup at %s)"
 	// localProfileKeysWarn is that removal's failure: the keys stay, ignored.
-	localProfileKeysWarn = "the local config's profiles keep %s, ignored: %s"
+	localProfileKeysWarn = "the local config's profiles keep %s, ignored: %s; no action needed"
 	// profileKeysWarn is the read's failure: the node still writes the keys.
-	profileKeysWarn = "the policy still writes %s: %s"
+	profileKeysWarn = "the policy still writes %s: %s; a later update retries"
 	// profileKeysWriteWarn is the write's failure.
-	profileKeysWriteWarn = "the policy still writes %s: writing it failed (%s)"
+	profileKeysWriteWarn = "the policy still writes %s: writing it failed (%s); a later update retries"
 	// profileKeysRecordWarn is the generation record's failure, after the write
 	// landed: the removal stands and the next update records the generation.
 	profileKeysRecordWarn = "removed %s from every policy profile, but recording the generation failed (%s): the next update records it"
@@ -265,7 +265,7 @@ func retiredLocalProfileKeys(src []byte) [][2]string {
 
 // forgeDefaultKeptLine is the line for a per-forge default a workflow still
 // names: it stays until those workflows name another profile.
-const forgeDefaultKeptLine = "kept profiles.%s: named by %s"
+const forgeDefaultKeptLine = "kept profiles.%s: named by %s; no action needed"
 
 // forgeDefaultBusyLine is said for a forge default kept because a run may still
 // be on its job; a later update removes it.
