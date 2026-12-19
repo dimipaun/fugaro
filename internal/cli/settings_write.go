@@ -211,7 +211,18 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 		return writeSettingsWriteDoc(out, doc, e.DryRun.jsonOut)
 	}
 
-	diffShown := e.Collect == nil || e.Typed || settingsEditIsBroad(e.Old, e.New)
+	// Anything the person reads before the write — a widening, a question, a
+	// refusal's reason — keeps its diff on screen: a collector is only for the
+	// plain one-key change whose sentence and saved line say it all.
+	diffShown := e.Collect == nil || e.Typed || e.AgentRefusal != "" || e.Ask || settingsEditIsBroad(e.Old, e.New)
+	// A failure after the diff was collected prints what was collected first,
+	// so a refusal shows its path and diff as it did before there was a collector.
+	fail := func(err error) error {
+		if e.Collect != nil && !diffShown {
+			printSettingsDetails(out, *e.Collect)
+		}
+		return err
+	}
 	if diffShown {
 		fmt.Fprintf(out, "%s\n%s", e.Path, diff)
 	} else {
@@ -238,6 +249,9 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 	// (update_managed.go), so this surface cannot be the one that prints the
 	// owner's line to a session.
 	if !e.Yes && !e.Typed && initflow.GateStandsIn(conds, e.Managed) {
+		if !diffShown {
+			fmt.Fprintln(out, e.What)
+		}
 		gateNote(out, gateSentence(conds.Agent))
 	} else if e.Typed {
 		// A widening is the owner's own step, and the owner's own terminal
@@ -251,7 +265,7 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 		// fence.
 		fmt.Fprintf(out, "%s\n%s\n", e.TypedWhy, e.What)
 	} else if err := announceSettingsWrite(cmd, e.Managed.Managed, e.What); err != nil {
-		return err
+		return fail(err)
 	}
 
 	// The file may have moved since the caller read it — another writer, or
@@ -265,10 +279,10 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 	// written through.
 	current, err := readSettingsCurrent(e)
 	if err != nil {
-		return userErr("re-reading %s before writing it: %v", e.Path, err)
+		return fail(userErr("re-reading %s before writing it: %v", e.Path, err))
 	}
 	if !bytes.Equal(current, e.Old) {
-		return userErr("%s changed since it was read: nothing was written; read it again and repeat the edit", e.Path)
+		return fail(userErr("%s changed since it was read: nothing was written; read it again and repeat the edit", e.Path))
 	}
 
 	var backup string
@@ -278,14 +292,14 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 		backup, err = backupFile(e.Path, e.Old, time.Now())
 	}
 	if err != nil {
-		return userErr("backing up %s before writing it: %v", e.Path, err)
+		return fail(userErr("backing up %s before writing it: %v", e.Path, err))
 	}
 	write := writeFileAtomic
 	if e.Kind == settingsDocLocal {
 		write = localcfg.WriteConfigFile
 	}
 	if err := write(e.Path, e.New); err != nil {
-		return userErr("writing %s: %v", e.Path, err)
+		return fail(userErr("writing %s: %v", e.Path, err))
 	}
 	wrote := fmt.Sprintf("wrote %s (backup at %s)\n", e.Path, backup)
 	if e.Collect == nil {

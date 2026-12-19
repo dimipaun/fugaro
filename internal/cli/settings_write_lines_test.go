@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -170,6 +171,7 @@ func TestSettingsWriteWithoutCollectorIsUnchanged(t *testing.T) {
 func TestSettingsWriteRefusalPrintsAsToday(t *testing.T) {
 	path, lc := settingsLinesFixture(t, "a: 1\n")
 	t.Setenv("CLAUDECODE", "1")
+	terminal(t, false)
 	cmd := NewRootCmd()
 	var out strings.Builder
 	cmd.SetOut(&out)
@@ -179,10 +181,80 @@ func TestSettingsWriteRefusalPrintsAsToday(t *testing.T) {
 		Typed: true, Collect: &details,
 	})
 	if err == nil {
-		t.Skip("no agent session here")
+		t.Fatal("the agent session was not refused")
 	}
 	if !strings.Contains(out.String(), path+"\n  + a: 2") || len(details) != 0 {
 		t.Errorf("a refusal does not print its path and diff:\n%s\n%q", out.String(), details)
+	}
+}
+
+func TestSettingsWriteKeepsTheDiffForWhatThePersonReadsFirst(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit settingsEdit
+	}{
+		{"an agent refusal's class", settingsEdit{AgentRefusal: "raises a ceiling", AgentWrite: true}},
+		{"--ask", settingsEdit{Ask: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, lc := settingsLinesFixture(t, "a: 1\n")
+			var details []string
+			e := tc.edit
+			e.Old, e.New, e.Collect = []byte("a: 1\n"), []byte("a: 2\n"), &details
+			got := settingsLinesWrite(t, path, lc, e)
+			if !strings.Contains(got, "  + a: 2") {
+				t.Errorf("the diff is not on screen:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestSettingsWriteGateStandingInStillPrintsTheSentence(t *testing.T) {
+	path, lc := settingsLinesFixture(t, "a: 1\n")
+	terminal(t, true)
+	var details []string
+	got := settingsLinesWrite(t, path, lc, settingsEdit{
+		Old: []byte("a: 1\n"), New: []byte("a: 2\n"), Collect: &details,
+		Managed: initflow.Managed{Managed: true, Admitted: true},
+	})
+	if !strings.Contains(got, "write a\n") || !strings.Contains(got, "saved") {
+		t.Errorf("the screen lacks the sentence or the saved line:\n%s", got)
+	}
+}
+
+func TestSettingsWriteFailureAfterCollectingPrintsTheDetails(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(path string)
+		want  string
+	}{
+		{"the file moved", func(p string) { _ = os.WriteFile(p, []byte("a: 9\n"), 0o600) }, "changed since it was read"},
+		{"the file is gone", func(p string) { _ = os.Remove(p) }, "re-reading"},
+		{"no backup possible", func(p string) {
+			_ = os.Chmod(filepath.Dir(p), 0o500)
+		}, "backing up"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, lc := settingsLinesFixture(t, "a: 1\n")
+			t.Cleanup(func() { _ = os.Chmod(filepath.Dir(path), 0o700) })
+			tc.setup(path)
+			if tc.want == "backing up" && os.Geteuid() == 0 {
+				t.Skip("root writes anywhere")
+			}
+			cmd := NewRootCmd()
+			var out strings.Builder
+			cmd.SetOut(&out)
+			var details []string
+			err := applySettingsEdit(cmd, lc, settingsEdit{
+				Path: path, Old: []byte("a: 1\n"), New: []byte("a: 2\n"), What: "write a", Collect: &details,
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error %v, want %q", err, tc.want)
+			}
+			if !strings.Contains(out.String(), path+"\n  + a: 2") {
+				t.Errorf("the failure does not print the path and diff first:\n%s", out.String())
+			}
+		})
 	}
 }
 
