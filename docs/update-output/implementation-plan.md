@@ -95,8 +95,8 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
   publishes and then writes the local config from a stale copy, the file holds the published generation.
 - Files: `internal/cli/init.go` (`publishSharedConfig`, `writeLocalConfig`),
   `internal/cli/update_config_generation_test.go` (new).
-- Tests: `TestUpdateKeepsThePublishedConfigGeneration`, `TestWriteLocalConfigKeepsTheNewerGeneration`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateKeepsThePublishedConfigGeneration|TestWriteLocalConfigKeepsTheNewerGeneration|TestUpdateLeavesARunInFlightRunning' -count=1`.
+- Tests: `TestUpdateKeepsThePublishedConfigGeneration`, `TestWriteLocalConfigNeverLowersTheGenerationAcrossWrites`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateKeepsThePublishedConfigGeneration|TestWriteLocalConfigNeverLowersTheGenerationAcrossWrites|TestUpdateLeavesARunInFlightRunning' -count=1`.
 - Red step: publish (generation 2) through a copy, then `writeLocalConfig` from the stale config: the file reads 1.
 - Depends on: none.
 - Commit: `fix(update): the recorded project config generation never goes back (D4453)`.
@@ -116,7 +116,7 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 ### S0: the stage summary, the To do lines and the groups
 - Acceptance: `initflow.StageResult` and `Outcome` carry `Summary string` (`json:"summary,omitempty"`) and
   `Todo []string` (`json:"todo,omitempty"`), redacted like `Detail`; a step's screen line shows its `Summary`, or its
-  name when it has none, never `Short(Detail)`; `initflow.Group(name) string` answers one of the six groups (D4446)
+  name when it has none, never `Short(Detail)` (amended: Summary if set, else Detail; the name-only rule is I1's); `initflow.Group(name) string` answers one of the six groups (D4446)
   for every stage name and for the names it is given (the tail steps' names live in `internal/cli`; S3a's test checks
   them), and `TestEveryStepHasAGroup` fails on a stage with none.
 - Files: `internal/initflow/loop.go`, `internal/initflow/stage.go`, `internal/initflow/groups.go` (new),
@@ -183,12 +183,12 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 - Reviewer tier: standard.
 
 ### S4: a warning once
-- Acceptance: `initRun.warn` prints a text once per run and shows `(×N)` for repeats; a repeat still lands in
-  `res.Warnings`, so `--json` and a tail step's "warned" state do not change; the warnings in S4's files say what to
+- Acceptance: `initRun.warn` prints a text once per run and counts its repeats (`warnRepeats`, mutex-guarded; I1
+  draws the `(×N)`); a repeat still lands in `res.Warnings`, so `--json` and a tail step's "warned" state do not change; the warnings in S4's files say what to
   do or "no action needed"; the Bitbucket-token warnings print once each.
 - Files: `internal/cli/init.go` (`warn` only), `internal/cli/update_retire_copies.go`,
   `internal/cli/update_profile_keys.go`, `internal/cli/update_warn_once_test.go` (new).
-- Tests: `TestUpdateWarnsOnce`, `TestRepeatedWarningStaysInJSON`, `TestRetiredCopyWarningsSayNoActionNeeded`.
+- Tests: `TestUpdateWarnsOnce`, `TestUpdateWarnCountShown` (I1's), `TestRepeatedWarningStaysInJSON`, `TestRetiredCopyWarningsSayNoActionNeeded`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateWarnsOnce|TestRepeatedWarningStaysInJSON|TestRetiredCopyWarnings|TestUpdateTailStepWarned|TestMessagesAreLaconic' -count=1`.
 - Red step: three plans, one warning text, three lines.
 - Depends on: B2 (the same file, `init.go`).
@@ -208,11 +208,9 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 
 ### S6a: every line reaches the log
 - Acceptance: `runWriter`, `r.notes()` and `r.progress()` tee into the reporter's log, and lines written before the
-  reporter opens are held and written to it, redacted, when it does; a tail step's buffered lines reach the log; on the update screen an `r.w` line is log-only unless it is a warning, a prompt, a
-  CONFIRM line, a left-for-you block, a "stopped at … fix:" line (G1), a line of a step that failed (G8) or one of
-  the in-flight lines (`update_in_flight.go`, the HARD RULE); P2's "planning it once more" notice and the pre-loop
+  reporter opens are held and written to it, redacted, when it does; a tail step's buffered lines reach the log; P2's "planning it once more" notice and the four pre-loop
   info lines ("config pinned", "job switch", "mapped N workflows", "removed … from the local config's profiles") are
-  log-only (D4443, F12); if `jobModelLines` writes elsewhere than `r.w`, S6a routes it (U4).
+  log-only (D4443, F12; the generic "a plain `r.w` line is log-only" flip is I1's, see Amendments); if `jobModelLines` writes elsewhere than `r.w`, S6a routes it (U4).
 - Files: `internal/cli/init.go` (`runWriter`, `notes`, `progress`, `rootUnchanged`), `internal/cli/update_in_flight.go`,
   `internal/cli/update_job_model_migrate.go` (only if U4 needs it),
   `internal/cli/update_log_tee_test.go` (new).
@@ -333,13 +331,26 @@ No level holds two writers of one file, apart from the allowlist's removals.
 
 ## Checks
 
-- **Check 1380** (owner-run, after the release): `fugaro update` on project `fugaro`, twice, with no run in flight.
+- **Check 1410** (owner-run, after the release): `fugaro update` on project `fugaro`, twice, with no run in flight.
   The first run's screen is ≤25 lines plus warnings and To do items; the second ≤12; both end with the summary and a
   log path that opens.
-- **Check 1381** (owner-run): the "Checking for runs in flight" step of Check 1380's first run takes under 15s, and
+- **Check 1411** (owner-run): the "Checking for runs in flight" step of Check 1410's first run takes under 15s, and
   `project_config_generation` in the local config afterwards equals the generation `fugaro project config show
   --json` reports.
 
 ## After deploy
 
 None beyond "run `fugaro update`". B1's change goes in the release notes' highlights, not in `### For operators`.
+
+## Amendments 2026-12-19
+
+- **B1a and B1b are one task**, landed as #5947 `fix(update): a catalog rebuild stages and builds its branch head`.
+- **S4** only counts a repeated warning (`warn`'s map is mutex-guarded). **I1** draws `(×N)`: it reads `warnRepeats` per
+  step, appends it, and resets it per step (`TestUpdateWarnCountShown`). S4 landed as #5940.
+- **S0**'s acceptance: the screen shows Summary if set, else Detail; the name-only rule moves to I1. S0 landed as #5945.
+- **B2** landed as #5934; its test is `TestWriteLocalConfigNeverLowersTheGenerationAcrossWrites`. The reconciliation's U1 is settled by it.
+- **S6a** landed as #5953 with a narrower rule: the tee into the log, and four named pre-loop lines log-only. The generic
+  "a plain `r.w` line is log-only" flip, with the replay of a failed step's diverted lines, is I1's.
+- **S3a–S3d and S7** landed (#5948, #5956, #5961, #5962, #5959).
+- **Open, for the owner, no task:** D4454's second sentence ("the step's line names the count it read when it takes over
+  10s"). Not decided here.
