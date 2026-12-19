@@ -281,7 +281,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted, err.Error())
 		return
 	}
-	admitted, err := s.ticketAccountAdmitted(ctx, sc, req.Slug, canonical, req.Account)
+	admitted, err := s.ticketAccountAdmitted(ctx, sc, canonical, req.Account, req.ProfileJob)
 	if err != nil {
 		// The published policy could not be read, so F4's arm could not be
 		// judged. It is this service's own failure and never a caller who is
@@ -299,7 +299,7 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		// the execution), so a ticket bound to another account would be one no
 		// run could claim — or one another job could.
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
-			requestRefused+"the account the ask names is not a job account the runs of this repository are launched as")
+			requestRefused+"the account and profile job the ask names are not ones this repository's runs are launched on")
 		return
 	}
 	if maxSeconds := int64(s.cfg.Identity.MaxRuntime / time.Second); int64(req.MaxRuntimeSeconds) > maxSeconds {
@@ -363,9 +363,8 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		// identity — the workflow it implements, whether it codes or reviews,
 		// and the job the launcher landed it on — travel from the ask to the
 		// record unchanged. The route judges what it can (signableClaims, and
-		// the account and the scope above); what it cannot is the launcher's
-		// word, and the job it names is RS1's to check against the published
-		// policy's mapping of this repository and workflow.
+		// the account, the job and the scope above); the workflow and the
+		// purpose are the launcher's word.
 		Workflow:   req.Workflow,
 		Purpose:    string(req.Purpose),
 		ProfileJob: req.ProfileJob,
@@ -650,9 +649,8 @@ func noPublishedPolicyForName() error {
 // The account is the JOB and not the execution (F11): a ticket bound to another
 // account is one no run could claim — or, worse, one another job could. For the
 // profile class, whose account every profile job shares, what it proves is that
-// a profile job called and the policy's word that this repository runs one; the
-// job itself is the launcher's word (D3612) and RS7 is the task that puts it on
-// the ask.
+// a profile job called, and the job the ask names (the launcher's word, D3612)
+// must be one the policy maps this repository to.
 //
 // The three older arms are the installation's own tables and are decided BEFORE
 // the policy is read, which is what makes release N's guarantee a property of
@@ -673,7 +671,7 @@ func noPublishedPolicyForName() error {
 // way their console spells it and a Google ID token carries it the way the
 // account's owner registered it, and a comparison of the two spellings byte for
 // byte would admit nobody whose case differs (R10).
-func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, slug, canonical, account string) (bool, error) {
+func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, canonical, account, job string) (bool, error) {
 	folded := foldedAddress(account)
 	if folded == "" {
 		// An account this service cannot fold names nobody: no roster of the
@@ -681,22 +679,20 @@ func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, slug, cano
 		// row by accident.
 		return false, nil
 	}
-	return s.profileJobAccountAdmitted(ctx, sc, canonical, folded)
+	return s.profileJobAccountAdmitted(ctx, sc, canonical, folded, job)
 }
 
 // profileJobAccountAdmitted is F4's arm: the ask's account is the profile-job
-// class's one account (ProfileJobAccountID) and the published policy gives the
-// ask's repository a profile job at all (spec items 2 and 5, F13, D3612).
+// class's one account (ProfileJobAccountID) and the job the ask names is one
+// the published policy maps the ask's repository to (spec items 2 and 5, F13,
+// D3612, RS1).
 //
 // The account proves the CLASS and not the job. Every profile job of this
-// installation runs as that one account, so an ask naming it says a profile job
-// called and says nothing about which one — which job called is the launcher's
-// word (D3612), carried as the name in C-RS's `job` claim, which RS7 puts on
-// identitywire.TicketRequest. Until an ask carries that name, what the service
-// owes the launcher's word is the policy's answer to "does a profile job run
-// this repository at all", which is profileJobsFor: a repository the policy
-// gives no pair is one no profile job of this installation serves, and the ask
-// is refused. RS7 is the task that narrows this to the job the ask names.
+// installation runs as that one account, so which job called is the launcher's
+// word (D3612), carried as TicketRequest.ProfileJob and held here to
+// profileJobMapped, the same check every run-scoped call makes
+// (profileJobScope). An ask with no job names none the policy maps, and is
+// refused.
 //
 // Everything here is COMPUTED and never parsed — a job name is sanitized,
 // truncated and hashed and names nothing back (gcp's derive) — and what is
@@ -711,7 +707,7 @@ func (s *Server) ticketAccountAdmitted(ctx context.Context, sc Scope, slug, cano
 // The node is read through the scope, as a run's outcome is (ticketRunEnded):
 // a deployment's scope is what answers the policy of the caller's own
 // installation, and a workspace member's is the member's own published node.
-func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canonical, folded string) (bool, error) {
+func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canonical, folded, job string) (bool, error) {
 	local, domain, ok := strings.Cut(folded, "@")
 	if !ok || local == "" || domain == "" {
 		// Not an address, so no job of this installation is called by it. It is
@@ -747,12 +743,9 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 		// no launch of this release reaches one.
 		return false, nil
 	}
-	if len(profileJobsFor(p, canonical)) == 0 {
-		// The policy gives this repository no profile job: nothing of this
-		// installation's profile class serves it, whatever its account is.
-		return false, nil
-	}
-	return true, nil
+	// The policy maps this repository to no profile job of that name, or to
+	// none at all: no ticket for a job its run's calls would be refused on.
+	return profileJobMapped(p, canonical, job), nil
 }
 
 // installationAccountDomain is the domain every service account address of this

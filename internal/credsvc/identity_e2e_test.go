@@ -60,6 +60,9 @@ type identityE2E struct {
 	db     *gcpfake.RTDB
 	store  IssuanceStore
 	record *recordFake
+	// profileJob is the job the published policy maps the fixture's repository
+	// to: the one a launch names (RS1).
+	profileJob string
 }
 
 // launcherTokenOf is the Google ID token a person on the roster presents: the
@@ -151,7 +154,8 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 			token.WithIAMEndpoint(iam.URL))
 	}
 	t.Cleanup(func() { IdentitySignerFor = old })
-	return &identityE2E{svc: s, db: db, store: store, record: record}
+	return &identityE2E{svc: s, db: db, store: store, record: record,
+		profileJob: firstMappedJob(decodeTestPolicy(t, testPolicyDoc()), testRepo)}
 }
 
 // ---------------------------------------------------------------------------
@@ -171,6 +175,7 @@ func (e *identityE2E) ask() identitywire.TicketRequest {
 		Launcher:          testLauncherAccount,
 		Branch:            "fugaro/" + e.run,
 		MaxRuntimeSeconds: int(testAskRuntime / time.Second),
+		ProfileJob:        e.profileJob,
 	}
 }
 

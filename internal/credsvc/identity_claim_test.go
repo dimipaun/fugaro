@@ -564,6 +564,7 @@ func TestClaimOfATicketTheTicketRouteMinted(t *testing.T) {
 		Launcher:          testLauncherAccount,
 		Branch:            "fugaro/" + f.run,
 		MaxRuntimeSeconds: int(testAskRuntime / time.Second),
+		ProfileJob:        firstMappedJob(f.policy.shared, testRepo),
 	}
 	body, err := json.Marshal(ask)
 	if err != nil {
@@ -648,6 +649,7 @@ func TestClaimOfATicketThatNamedTheAccountInAnotherCase(t *testing.T) {
 		Launcher:          testLauncherAccount,
 		Branch:            "fugaro/" + f.run,
 		MaxRuntimeSeconds: int(testAskRuntime / time.Second),
+		ProfileJob:        firstMappedJob(f.policy.shared, testRepo),
 	}
 	body, err := json.Marshal(ask)
 	if err != nil {
