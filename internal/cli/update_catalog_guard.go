@@ -222,22 +222,8 @@ func (g *catalogGuard) opener(ctx context.Context, repo, kind string) (gitprov.O
 	if open, seen := g.opens[repo]; seen {
 		return open, open != nil
 	}
-	r, lc := g.e.r, g.e.lc
-	open, err := func() (gitprov.Opener, error) {
-		rs, err := followUpsRepoSpec(lc, repo, kind, os.Getenv)
-		if err != nil {
-			return nil, err
-		}
-		provEnv, _, err := repoProviderEnv(ctx, r.stageDetail(), lc, rs, os.Environ(), guardKeyRead, os.Getenv,
-			r.stdinTerminal(), nodePolicy(ctx, r.policyMemo(), lc))
-		if err != nil {
-			return nil, err
-		}
-		open, err := openRepoProvider(openCatalogProvider, provEnv, repoServiceURL(lc, rs.Name), catalogDockerfileRead, func(s string) {
-			fmt.Fprintf(r.stageDetail(), "fugaro: warning: %s\n", s)
-		})
-		return open, err
-	}()
+	r := g.e.r
+	open, err := g.openRepo(ctx, repo, kind)
 	if err != nil {
 		g.opens[repo] = nil
 		r.warn(fmt.Sprintf("image catalog: the entries sourced from %s were not checked, because reading their Dockerfile needs a credential this run could not read: %s",
@@ -246,6 +232,24 @@ func (g *catalogGuard) opener(ctx context.Context, repo, kind string) (gitprov.O
 	}
 	g.opens[repo] = open
 	return open, true
+}
+
+// openRepo is the read-only provider for a repository, with no line of its own
+// for a failure: each caller says what it was doing.
+func (g *catalogGuard) openRepo(ctx context.Context, repo, kind string) (gitprov.Opener, error) {
+	r, lc := g.e.r, g.e.lc
+	rs, err := followUpsRepoSpec(lc, repo, kind, os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	provEnv, _, err := repoProviderEnv(ctx, r.stageDetail(), lc, rs, os.Environ(), guardKeyRead, os.Getenv,
+		r.stdinTerminal(), nodePolicy(ctx, r.policyMemo(), lc))
+	if err != nil {
+		return nil, err
+	}
+	return openRepoProvider(openCatalogProvider, provEnv, repoServiceURL(lc, rs.Name), catalogDockerfileRead, func(s string) {
+		fmt.Fprintf(r.stageDetail(), "fugaro: warning: %s\n", s)
+	})
 }
 
 // name says what this release will refuse about an entry, and the edit that
@@ -274,10 +278,11 @@ func (g *catalogGuard) name(ent config.Entry, err error) {
 		oneLineCLI(err.Error()), pluginwire.Printable(ent.Name), g.e.path))
 }
 
-// copyBehind says when the branch head is past the commit the entry's last
-// build recorded: the update rebuilds from the copy, never from the branch, so
-// only a build of the entry picks the new commits up. A record that cannot be
-// read says nothing, as every read of this stage that cannot be made.
+// copyBehind reads whether the branch head is past the commit the entry's last
+// build recorded, and keeps both for the images stage: a rebuild stages the
+// head (stageCatalogHead) and an entry it does not rebuild gets the info line.
+// It writes nothing. A record that cannot be read says nothing, as every read
+// of this stage that cannot be made.
 func (g *catalogGuard) copyBehind(ctx context.Context, ent config.Entry, head string) {
 	lc := g.e.lc
 	if !g.recTried {
@@ -303,9 +308,10 @@ func (g *catalogGuard) copyBehind(ctx context.Context, ent config.Entry, head st
 	if rec.SourceCommit == head {
 		return
 	}
-	name := pluginwire.Printable(ent.Name)
-	g.e.r.warn(fmt.Sprintf("image catalog: %s was last built at %s, its branch is at %s; run fugaro image build %s",
-		name, shortGitHead(rec.SourceCommit), shortGitHead(head), name))
+	if g.e.catalogBehind == nil {
+		g.e.catalogBehind = map[string]catalogBehind{}
+	}
+	g.e.catalogBehind[ent.Name] = catalogBehind{Built: rec.SourceCommit, Head: head}
 }
 
 func (g *catalogGuard) closeRecords() {

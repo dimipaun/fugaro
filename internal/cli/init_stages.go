@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
@@ -84,8 +85,13 @@ type initEngine struct {
 	// build recorded, read by the update's catalog guard, so the rebuilt line
 	// can name what the rebuild builds.
 	catalogBuiltAt map[string]string
-	repo           *repositoryStage
-	policy         *policyMigrateStage
+	// catalogBehind holds, per catalog entry whose branch is past its record,
+	// the guard's read of both commits; the images stage stages the head for a
+	// rebuild and names the rest.
+	catalogBehind map[string]catalogBehind
+	headMu        sync.Mutex
+	repo          *repositoryStage
+	policy        *policyMigrateStage
 
 	// The lift stage, which names what each repository of the project still
 	// writes that release B refuses and writes nothing of its own
@@ -633,8 +639,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// catalog entry this release will refuse is named here, and the one entry
 	// whose fix is unambiguous — a pin to a branch the repository no longer has
 	// whose file the default branch also has — is fixed in the file itself. It
-	// touches nothing in the installation's cloud and it can fail nothing, so it
-	// is safe with runs in flight and never a step the one command the upgrade
+	// touches nothing in the installation's cloud (a rebuild stages the branch head
+	// later, under its own lease) and it can fail nothing, so it is safe with
+	// runs in flight and never a step the one command the upgrade
 	// is can be stopped at.
 	e.guardCatalogEntries(ctx)
 	e.announceAlreadySetUp()

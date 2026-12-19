@@ -488,12 +488,12 @@ func TestCatalogGuardCopyBehind(t *testing.T) {
 
 			h.s.e.guardCatalogEntries(context.Background())
 
-			out := h.out.String()
-			if got := strings.Contains(out, "was last built at"); got != tc.want {
-				t.Fatalf("behind line = %v, want %v:\n%s", got, tc.want, out)
+			_, behind := h.s.e.catalogBehind["plain"]
+			if behind != tc.want {
+				t.Fatalf("behind = %v, want %v", behind, tc.want)
 			}
-			if line := "image catalog: plain was last built at 1111111, its branch is at 3f2b1c0; run fugaro image build plain"; tc.want && !strings.Contains(out, line) {
-				t.Fatalf("behind line is not %q:\n%s", line, out)
+			if out := h.out.String(); strings.Contains(out, "built at") || strings.Contains(out, "image build") {
+				t.Fatalf("the guard says it:\n%s", out)
 			}
 			if got := h.s.e.catalogBuiltAt["plain"]; got != tc.commit {
 				t.Fatalf("recorded %q, want %q", got, tc.commit)
