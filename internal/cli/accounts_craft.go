@@ -315,6 +315,8 @@ func accountsAccessWrite(cmd *cobra.Command, lc *localcfg.Config, target setting
 	if err := settingsLayerGate(cmd, target, o, row.Key, "", e.Old, e.New); err != nil {
 		return err
 	}
+	var details []string
+	e.Collect = &details
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}
@@ -335,7 +337,7 @@ func accountsAccessWrite(cmd *cobra.Command, lc *localcfg.Config, target setting
 	// there for the sentence to be false about; a node a credentials move is
 	// holding mid-flight is the one state in which this command's sentence comes
 	// true late, when the move lets the publish through.
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: accountsAccessStore(target)})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: accountsAccessStore(target), Details: strings.Join(details, "")})
 }
 
 // accountsAccessStore is where a target's write lands, in the registry's own

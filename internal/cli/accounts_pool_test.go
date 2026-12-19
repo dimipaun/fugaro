@@ -477,8 +477,14 @@ func TestPoolWritesLandInAgentSession(t *testing.T) {
 				if err != nil {
 					t.Fatalf("a coding agent's session was refused a pool write: %v\n%s", err, out)
 				}
-				if !strings.Contains(out, path) || !(strings.Contains(out, "  + ") || strings.Contains(out, "  - ")) {
-					t.Errorf("the write did not print its own diff:\n%s", out)
+				// A one-key declaration prints its sentence and where it is saved,
+				// the diff going to the log; a removal keeps its diff on screen.
+				if tc.gone != "" {
+					if !strings.Contains(out, path) || !strings.Contains(out, "  - ") {
+						t.Errorf("the removal did not print its own diff:\n%s", out)
+					}
+				} else if !strings.Contains(out, "declare pools.fresh.members = [oauth-one]") || !strings.Contains(out, "saved") {
+					t.Errorf("the write did not print what it declared and where it is saved:\n%s", out)
 				}
 				got := readFileString(t, path)
 				if tc.want != "" && !strings.Contains(got, tc.want) {
