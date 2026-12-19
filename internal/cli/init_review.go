@@ -245,7 +245,11 @@ func (r *initRun) askOrdinary(what, notCovered string) (bool, error) {
 		}
 	}
 	if notCovered != "" && r.review != nil && r.review.state == reviewTaken {
-		fmt.Fprintf(r.w, "note: this step is not covered by the run confirmation: %s; it is shown and then applied, and where nobody is at the terminal the run leaves it to you\n", notCovered)
+		tail := ", and where nobody is at the terminal the run leaves it to you"
+		if r.updateNobodyAt() {
+			tail = ""
+		}
+		fmt.Fprintf(r.w, "note: this step is not covered by the run confirmation: %s; it is shown and then applied%s\n", notCovered, tail)
 	}
 	return r.ask(what)
 }
@@ -268,7 +272,7 @@ func (r *initRun) confirmOrdinary(what, undone, notCovered string) error {
 //
 // It is the other half of the rule this file's announced and update_access.go's
 // heldAccess hold: the member is off the review screen, so the cover refuses
-// the plan and a managed project's gate refuses it outright — and the operator
+// the plan and a managed project's gate only warns of it — and the operator
 // at an ordinary terminal is asked, in the sentence naming the member, rather
 // than stopped with a plan no cover admits and no flag to pass. --yes answers it
 // as it answers any step: the owner's ruling under T7 dropped the rule that this
@@ -278,6 +282,9 @@ func (r *initRun) confirmPlanned(what, undone string, p *tf.Plan, notCovered str
 		ok, err := r.askPlanned(what, grants)
 		if err != nil {
 			return err
+		}
+		if !ok && r.updateNobodyAt() {
+			return userErr("no terminal: %s would grant %s, which the review did not announce; run fugaro update at the terminal", what, strings.Join(grants, ", "))
 		}
 		if !ok {
 			return r.notConfirmed(undone)
@@ -432,7 +439,7 @@ func (e *initEngine) accessLists(ctx context.Context) []access {
 // Such a member is a grant nobody at this terminal made, and the screen's own
 // sentence is that a plan granting anyone it did not list is not covered: the
 // step names the grant in its banner and applies it on the confirmation every
-// step takes, and a managed project's gate refuses it outright (askOrdinary,
+// step takes, and a managed project's gate only warns of it (askOrdinary,
 // confirmPlanned). Listing them would take that line back: the
 // screen would show the member under the local config's name, the cover would
 // accept the plan that grants them, and one `--yes` passed for something else
