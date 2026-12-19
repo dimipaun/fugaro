@@ -5,7 +5,9 @@ package cli
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -477,9 +479,13 @@ func TestAfterWriteRunsTheLayerStageForAProjectLayerKey(t *testing.T) {
 	}
 	// The layer stage ran and said what it found: this rig's storage endpoint is
 	// a fake, so the stage's own answer is the skip naming the bucket it may not
-	// read — a line no other stage of the run prints.
-	if got := out.String(); !strings.Contains(got, "the project layer's bucket") {
-		t.Errorf("the layer stage's own line is not in the run's output:\n%s", got)
+	// read — a line no other stage of the run prints. A skipped step has no
+	// line on the screen, so it is read in the run's log.
+	if got := afterWriteLogs(t); !strings.Contains(got, "the project layer's bucket") {
+		t.Errorf("the layer stage's own line is not in the run's log:\n%s\nscreen:\n%s", got, out.String())
+	}
+	if strings.Contains(out.String(), "Publishing the project layer") {
+		t.Errorf("a step that changed nothing has a line on the screen:\n%s", out.String())
 	}
 }
 
@@ -665,5 +671,143 @@ func TestPolicyWarnedReadsOnlyThePolicyStage(t *testing.T) {
 	}
 	if !policyWarned(res(initflow.StageResult{Name: initflow.Repository}, initflow.StageResult{Name: initflow.Policy, Warned: true})) {
 		t.Error("a warned policy stage was not seen")
+	}
+}
+
+// afterWriteLogs is everything this test's runs filed under the state
+// directory, which is where the hook's reporter keeps what the screen does not.
+func afterWriteLogs(t *testing.T) string {
+	t.Helper()
+	var all strings.Builder
+	dir := filepath.Join(os.Getenv("XDG_STATE_HOME"), "fugaro", "logs")
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, rerr := os.ReadFile(p)
+		all.Write(b)
+		return rerr
+	})
+	if err != nil {
+		t.Fatalf("reading the logs under %s: %v", dir, err)
+	}
+	return all.String()
+}
+
+func TestAfterWriteHasNoResultHeader(t *testing.T) {
+	afterWriteFixture(t)
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	if err := publishAfterWrite(t.Context(), cmd, change); err != nil {
+		t.Fatalf("the hook reported %q:\n%s", ErrorText(err), out.String())
+	}
+	if strings.Contains(out.String(), ": result") || strings.Contains(out.String(), "(GCP ") {
+		t.Errorf("the publish prints the run's result view again:\n%s", out.String())
+	}
+}
+
+func TestAfterWriteHasNoPreview(t *testing.T) {
+	afterWriteFixture(t)
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	if err := publishAfterWrite(t.Context(), cmd, change); err != nil {
+		t.Fatalf("the hook reported %q:\n%s", ErrorText(err), out.String())
+	}
+	if strings.Contains(out.String(), "will do") {
+		t.Errorf("the publish prints the preview row of the run it is about to make:\n%s", out.String())
+	}
+}
+
+func TestAfterWriteLogsTheWriteDetails(t *testing.T) {
+	afterWriteFixture(t)
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal, Details: "wrote the-details-line\n"}
+	if err := publishAfterWrite(t.Context(), cmd, change); err != nil {
+		t.Fatalf("the hook reported %q:\n%s", ErrorText(err), out.String())
+	}
+	if strings.Contains(out.String(), "the-details-line") {
+		t.Errorf("a write's detail lines reach the screen although the run has a log:\n%s", out.String())
+	}
+	if !strings.Contains(afterWriteLogs(t), "wrote the-details-line") {
+		t.Errorf("the write's detail lines are in no log")
+	}
+}
+
+func TestAfterWriteWithNoReporterPrintsTheDetails(t *testing.T) {
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal, Details: "wrote the-details-line\n"}
+	t.Run("an unmanaged project", func(t *testing.T) {
+		afterWriteUnmanagedFixture(t)
+		cmd, out := afterWriteCmd(t, "settings", "set")
+		_ = publishAfterWrite(t.Context(), cmd, change)
+		if !strings.Contains(out.String(), "wrote the-details-line") {
+			t.Errorf("a refused publish loses the write's lines:\n%s", out.String())
+		}
+	})
+	t.Run("a log that cannot be opened", func(t *testing.T) {
+		afterWriteFixture(t)
+		logs := filepath.Join(os.Getenv("XDG_STATE_HOME"), "fugaro", "logs")
+		if err := os.MkdirAll(filepath.Dir(logs), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(logs, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd, out := afterWriteCmd(t, "settings", "set")
+		if err := publishAfterWrite(t.Context(), cmd, change); err != nil {
+			t.Fatalf("the hook reported %q:\n%s", ErrorText(err), out.String())
+		}
+		if !strings.Contains(out.String(), "wrote the-details-line") {
+			t.Errorf("a run with no log loses the write's lines:\n%s", out.String())
+		}
+	})
+	t.Run("a key that owes no step", func(t *testing.T) {
+		afterWriteFixture(t)
+		cmd, out := afterWriteCmd(t, "settings", "set")
+		none := afterWriteChange{Key: change.Key, Store: settings.StoreRepo, Details: change.Details}
+		if len(afterWriteStages(none)) != 0 {
+			t.Fatalf("a repo write owes %v, so this arm is not the one under test", afterWriteStages(none))
+		}
+		if err := publishAfterWrite(t.Context(), cmd, none); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "wrote the-details-line") {
+			t.Errorf("a write that owes nothing loses its lines:\n%s", out.String())
+		}
+	})
+}
+
+func TestAfterWriteFailureKeepsItsSentence(t *testing.T) {
+	_, db := afterWriteFixture(t)
+	db.DenyNext(1)
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	err := publishAfterWrite(t.Context(), cmd, change)
+	if err == nil {
+		t.Fatalf("the hook reported the change live:\n%s", out.String())
+	}
+	if got, want := ErrorText(err), ErrorText(afterWriteNotLive(change)); got != want {
+		t.Errorf("the failure ends on %q, want %q", got, want)
+	}
+	for _, want := range []string{"✖ Publishing the policy", "Error: ", "stopped at policy"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the failure block lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), ": result") {
+		t.Errorf("a failed publish prints the result view:\n%s", out.String())
+	}
+}
+
+func TestAfterWritePrintsNoClosingLine(t *testing.T) {
+	afterWriteFixture(t)
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	if err := publishAfterWrite(t.Context(), cmd, change); err != nil {
+		t.Fatalf("the hook reported %q:\n%s", ErrorText(err), out.String())
+	}
+	for _, s := range []string{out.String(), afterWriteLogs(t)} {
+		if strings.Contains(s, "Done in ") || strings.Contains(s, "Failed in ") {
+			t.Errorf("a closing line was printed:\n%s", s)
+		}
 	}
 }

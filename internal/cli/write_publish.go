@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -54,6 +56,19 @@ func init() { runAfterWrite = publishAfterWrite }
 // the one sentence the command ends on when one of them does not leave the
 // change live.
 func publishAfterWrite(ctx context.Context, cmd *cobra.Command, change afterWriteChange) error {
+	var logged bool
+	err := publishAfterWriteStages(ctx, cmd, change, &logged)
+	// A path that opened no reporter has no log to hold the write's lines, and
+	// the person is owed them as the write printed them before the hook.
+	if !logged {
+		fmt.Fprint(cmd.OutOrStdout(), change.Details)
+	}
+	return err
+}
+
+// publishAfterWriteStages is the hook's body; logged is set once the write's
+// detail lines are in the run's own log.
+func publishAfterWriteStages(ctx context.Context, cmd *cobra.Command, change afterWriteChange, logged *bool) error {
 	names := afterWriteStages(change)
 	if len(names) == 0 {
 		return nil
@@ -96,7 +111,7 @@ func publishAfterWrite(ctx context.Context, cmd *cobra.Command, change afterWrit
 	// update` — the gate's D2097 exemption for one command's own hand
 	// (accounts_alias.go) is that command's and is not extended to every
 	// command by this one.
-	o := &initOptions{door: managedApplySubcommand(cmd), yes: true, nonInteractive: true, asJSON: true}
+	o := &initOptions{door: managedApplySubcommand(cmd), yes: true, nonInteractive: true, asJSON: true, afterWrite: true}
 	// The run reads nothing and asks nothing, from here on: the hook runs after
 	// the command's write, where every question is answered already, and a
 	// confirmation that waited on this command's input would be a command that
@@ -140,6 +155,16 @@ func publishAfterWrite(ctx context.Context, cmd *cobra.Command, change afterWrit
 		return afterWriteOwed(lc, change, names)
 	}
 	e := &initEngine{r: r, lc: lc, spec: spec, path: sel.Path}
+	// The run's account is the reporter's one step per stage, borrowed from
+	// here as accountsAddRunStages borrows its caller's: the loop prints no
+	// result header, plan view or closing line, and the sink is closed without
+	// a summary because a write that published has nothing more to say.
+	r.rep, r.repLog = afterWriteReporter(cmd, doorLogName(o.door), e.redaction())
+	if r.repLog != nil {
+		defer func() { _ = r.repLog.Close() }()
+		_, _ = io.WriteString(r.rep.Log(), change.Details)
+		*logged = true
+	}
 	stages, unanswered := stagesNamed(e, names...)
 	// A coding agent's session is the one session the gate is read for
 	// (D1016): it is what the loop's refusal is replaced by, per stage, and a
@@ -150,6 +175,7 @@ func publishAfterWrite(ctx context.Context, cmd *cobra.Command, change afterWrit
 		r.gate = afterWriteGate(ctx, lc, o.door, terminal)
 	}
 	opts := e.options()
+	opts.ReportBorrowed = true
 	// The loop is told the session read above and not a second reading of it:
 	// e.options derives the pair from the run's command, which this hook leaves
 	// where it found it, and the gate's own read was given the same value — so
