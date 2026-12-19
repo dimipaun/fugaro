@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -581,6 +582,16 @@ type overduePause struct {
 	at   time.Time
 }
 
+const pauseReadsAtOnce = 8
+
+// pauseReadTimeout is a variable so a test can shorten it.
+var pauseReadTimeout = 30 * time.Second
+
+// readPauseRecord is a variable so a test can count the reads in flight.
+var readPauseRecord = func(ctx context.Context, b *blobx.Bucket, slug, run string) (*runstore.Record, error) {
+	return runstore.Open(b.Bucket, slug, run).ReadRecord(ctx)
+}
+
 // pauseFigures is the one walk `fugaro update` and `fugaro doctor` both make of
 // this project's pauses: how many suspended chains are in flight at all, how
 // many of those a pause still holds (the pausedRuns reading, contract-pause C3
@@ -620,6 +631,11 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 		return 0, 0, nil
 	}
 	pauses := pauseLookupWith(ctx, db, warn)
+	type pauseJob struct {
+		slug, run string
+		node      *runstore.PauseNode
+	}
+	var jobs []pauseJob
 	for slugKey, runs := range nodes {
 		slug, err := budget.Unkey(slugKey)
 		if err != nil {
@@ -634,31 +650,55 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 			if err != nil {
 				continue
 			}
-			rec, err := runstore.Open(b.Bucket, slug, run).ReadRecord(ctx)
+			jobs = append(jobs, pauseJob{slug, run, node})
+		}
+	}
+	// One bucket read per pause is the door's slow walk on an installation with
+	// many of them; the counts and the sorted overdue list do not depend on the
+	// order the reads finish in.
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, pauseReadsAtOnce)
+	for _, j := range jobs {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			rctx, cancel := context.WithTimeout(ctx, pauseReadTimeout)
+			rec, err := readPauseRecord(rctx, b, j.slug, j.run)
+			cancel()
 			if err != nil || rec == nil || rec.Status != runstore.StatusPaused {
-				continue
+				return
 			}
-			at := time.UnixMilli(node.ResumeAt).UTC()
+			at := time.UnixMilli(j.node.ResumeAt).UTC()
 			if at.After(now) {
 				// Its time has not come, so the pause still stands: only this
 				// figure is what the paused line under the update's count may
 				// claim.
+				mu.Lock()
 				paused++
 				standing++
-				continue
+				mu.Unlock()
+				return
 			}
 			// A resume leaves the paused record paused for good, so a pause
 			// past its time is in flight only while no later run names it.
-			if r := resumersOf(ctx, b, task.Ref{Slug: slug, RunID: run}, pauses, warn); r[pauseRowKey(slug, run)] != "" {
-				continue
+			sctx, cancel := context.WithTimeout(ctx, pauseReadTimeout)
+			r := resumersOf(sctx, b, task.Ref{Slug: j.slug, RunID: j.run}, pauses, warn)
+			cancel()
+			if r[pauseRowKey(j.slug, j.run)] != "" {
+				return
 			}
+			mu.Lock()
+			defer mu.Unlock()
 			paused++
-			if now.Sub(at) <= pauseOverdue {
-				continue
+			if now.Sub(at) > pauseOverdue {
+				overdue = append(overdue, overduePause{slug: j.slug, run: j.run, at: at})
 			}
-			overdue = append(overdue, overduePause{slug: slug, run: run, at: at})
-		}
+		}()
 	}
+	wg.Wait()
 	// Oldest first: the line names the one pause a person should resume, and the
 	// longest-standing one is the one to start with. Two pauses due at the same
 	// instant are ordered by run id, so two readings of one installation print
@@ -741,7 +781,10 @@ func warnOnce(warn func(string, ...any)) func(string, ...any) {
 		return func(string, ...any) {}
 	}
 	var said bool
+	var mu sync.Mutex
 	return func(format string, a ...any) {
+		mu.Lock()
+		defer mu.Unlock()
 		if said {
 			return
 		}

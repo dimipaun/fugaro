@@ -3688,6 +3688,19 @@ func confirmStageWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Condi
 	return nil
 }
 
+// confirmOwnWrite is confirmStageWrite for a write from the owner's own local
+// config that widens nothing, as the caller's own classifier reads it. With
+// nobody at the session (cron, a pipe: no terminal, no coding agent's marker)
+// it is written with one line instead of refused (the owner's ruling of
+// 2026-12-18); a coding agent's session and a terminal keep confirmStageWrite.
+func confirmOwnWrite(cmd *cobra.Command, lc *localcfg.Config, c initflow.Conditions, managed, yes bool, what string) error {
+	if initflow.NobodyIsAtTheSession(c) {
+		fmt.Fprintf(cmd.OutOrStdout(), "note: %s\n", what)
+		return nil
+	}
+	return confirmStageWrite(cmd, lc, c, managed, yes, what)
+}
+
 // stepConfirmation is how a money-or-permanent step of this door is confirmed
 // now: the run's own answer, which only a run a command opened on an answer the
 // person already gave carries, or the person at this run's own terminal, who
@@ -5829,6 +5842,9 @@ func (r *initRun) publishSharedConfig(ctx context.Context, lc *localcfg.Config) 
 		r.warn("could not publish the shared config: " + err.Error() + " (teammates will need fugaro setup until it is published)")
 		return
 	}
+	if r.lc != nil && lc != r.lc && lc.ProjectConfigGeneration != "" {
+		r.lc.ProjectConfigGeneration = lc.ProjectConfigGeneration
+	}
 	if written {
 		fmt.Fprintf(r.stageDetail(), "published the shared config to %s/%s\n", lc.BucketURL(), infra.SharedConfigObject)
 		// r.res.Config is the file writeLocalConfig wrote immediately before this
@@ -5907,6 +5923,24 @@ func (r *initRun) updateResolved(ctx context.Context) {
 	r.res.ResolvedIssues = r.printResolvedIssues(ctx, b)
 }
 
+// keepNewerGeneration stops a write built from a copy pinned before a publish
+// from putting the older project_config_generation back over the file's (D4453).
+// A copy with no readable generation takes the file's.
+func keepNewerGeneration(next *localcfg.Config, old []byte) {
+	if old == nil {
+		return
+	}
+	cur, err := localcfg.Parse(old)
+	if err != nil {
+		return
+	}
+	have, err1 := strconv.ParseInt(cur.ProjectConfigGeneration, 10, 64)
+	mine, err2 := strconv.ParseInt(next.ProjectConfigGeneration, 10, 64)
+	if err1 == nil && (err2 != nil || have > mine) {
+		next.ProjectConfigGeneration = cur.ProjectConfigGeneration
+	}
+}
+
 // writeLocalConfig writes next to path, showing the diff first and backing
 // up the file it replaces. A diff is confirmed by an apply's confirmation
 // (confirmed), else it asks on its own. An unchanged file isn't written, and a
@@ -5929,6 +5963,7 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	// the confirmation: the notes describe the file as it now is, and a config
 	// the migration converted whole has none.
 	migrationNotes := migrateCraftKeys(next)
+	keepNewerGeneration(next, old)
 	data, err := next.Marshal()
 	if err != nil {
 		return err

@@ -2263,8 +2263,8 @@ func TestUpdateEndsTheSpinnerLineBeforeTheProjectHeader(t *testing.T) {
 	// first line of every cloud command says.
 	header := regexp.MustCompile(`project: [a-z0-9-]+ \(GCP [a-z0-9-]+\)`)
 	at := header.FindAllStringIndex(out, -1)
-	if len(at) < 2 {
-		t.Fatalf("the run printed the project header %d time(s), want the one at the door and the one each stage prints for its own checkout:\n%s", len(at), out)
+	if len(at) < 1 {
+		t.Fatalf("the run printed the project header %d time(s), want at least the one at the door (D4450: a stage prints none of its own):\n%s", len(at), out)
 	}
 	for _, m := range at {
 		if col := columnAt(out, m[0]); col != 0 {

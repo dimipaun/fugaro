@@ -9202,3 +9202,30 @@ func TestLayerSchemaBuildShards(t *testing.T) {
 		}
 	}
 }
+
+// TestHaltServiceReasonIsInBothSchemas: runstore.Halt is the halt of the result
+// and of the run summary, and both close their halt object, so a field one
+// lists and the other does not makes every such summary invalid.
+func TestHaltServiceReasonIsInBothSchemas(t *testing.T) {
+	for _, c := range []struct{ file, path string }{
+		{"result.schema.json", "properties.halt"},
+		{"run-summary.schema.json", "$defs.record.properties.halt"},
+	} {
+		data, err := os.ReadFile(c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var node any
+		if err := json.Unmarshal(data, &node); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range strings.Split(c.path, ".") {
+			m, _ := node.(map[string]any)
+			node = m[k]
+		}
+		props, _ := node.(map[string]any)["properties"].(map[string]any)
+		if _, ok := props["service_reason"]; !ok {
+			t.Errorf("%s: halt has no service_reason property", c.file)
+		}
+	}
+}

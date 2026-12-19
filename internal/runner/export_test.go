@@ -531,3 +531,6 @@ func CountSaveCalls(t *testing.T) *int {
 	t.Cleanup(func() { saveCache = prev })
 	return &n
 }
+
+// GatewayHalt exposes gatewayHalt to the runner_test package.
+var GatewayHalt = gatewayHalt

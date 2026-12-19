@@ -261,6 +261,10 @@
             "detail": {
               "type": "string"
             },
+            "service_reason": {
+              "type": "string",
+              "description": "The credentials service's own sentence when it refused a request (request_refused), for the person reading the halt. Absent for every other halt."
+            },
             "workspace_refusal": {
               "enum": [
                 "stop",

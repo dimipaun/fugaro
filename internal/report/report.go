@@ -60,6 +60,10 @@ type Options struct {
 	// (the owner's feedback of 2026-11-09). A command that prints its own
 	// short phrases leaves this false and prints exactly what it did before.
 	Brief bool
+	// QuietUnchanged keeps a step that ended unchanged or skipped off the
+	// screen (D4441): the log still gets its line, and the spinner named it
+	// while it ran. The update screen says what changed, not what did not.
+	QuietUnchanged bool
 	// Now is the clock the summary's elapsed time is read from, and the one
 	// the line in flight and the heartbeat count a step with.
 	Now func() time.Time
@@ -604,6 +608,9 @@ func (s *Step) end(g glyph, c termenv.ANSIColor, state State, sep, reason string
 	// carry half a value.
 	clock := s.clock()
 	r.logLine(g.text(r.o.ASCII) + " " + s.name + tail + clock + "\n")
+	if r.o.QuietUnchanged && (g == glyphUnchanged || g == glyphSkipped) {
+		return
+	}
 	line := r.painted(g.text(r.o.ASCII), c) + " " + s.label() + human + clock
 	fmt.Fprintln(r.human, line)
 	r.under(under)
@@ -859,6 +866,21 @@ func (r *Reporter) rerunFrom(program, step, shown string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.rerunProgram, r.rerunStep, r.rerunShown = program, step, shown
+}
+
+// RerunLine is the "Rerun … to resume at …" sentence of a failed run, or "" for
+// any other: the summary block prints it above itself, apart from the closing
+// line.
+func (r *Reporter) RerunLine() string {
+	if r == nil {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.state != Failed || r.rerunProgram == "" || r.rerunStep == "" {
+		return ""
+	}
+	return fmt.Sprintf("Rerun %s to resume at %s.", r.rerunProgram, shownName(r.rerunStep, r.rerunShown))
 }
 
 // closingLine is what a run says last, as the log and the screen have it:

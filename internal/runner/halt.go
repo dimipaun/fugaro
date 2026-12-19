@@ -22,10 +22,14 @@ var ErrHalted = errors.New("run halted")
 type HaltError struct{ Halt runstore.Halt }
 
 func (e *HaltError) Error() string {
-	if e.Halt.Detail == "" {
-		return fmt.Sprintf("halted: %s", e.Halt.Reason)
+	s := fmt.Sprintf("halted: %s", e.Halt.Reason)
+	if e.Halt.Detail != "" {
+		s += ": " + e.Halt.Detail
 	}
-	return fmt.Sprintf("halted: %s: %s", e.Halt.Reason, e.Halt.Detail)
+	if e.Halt.ServiceReason != "" {
+		s += " (service: " + e.Halt.ServiceReason + ")"
+	}
+	return s
 }
 
 func (e *HaltError) Unwrap() error { return ErrHalted }
@@ -49,6 +53,7 @@ func (r *run) haltNow(h runstore.Halt) bool {
 	// The detail is published (the record, the report, diagnose): it may
 	// quote what a provider or the gateway reported.
 	h.Detail = r.redact(h.Detail)
+	h.ServiceReason = r.redact(h.ServiceReason)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.recordHaltLocked(h)
