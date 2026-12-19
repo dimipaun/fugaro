@@ -636,7 +636,7 @@ func TestAccountsAddKeepsTheNewSharedJobsRow(t *testing.T) {
 
 	shared := credentialsTable(t, r, "shared_job_accounts")
 	if credentialRow(shared, "team-a") {
-		t.Errorf("the shared job table has a row for team-a: no job is composed for it any more (J5d-b15): %v\n%s%s", shared, out, errOut)
+		t.Errorf("a legacy shared job table has a row for team-a: none is composed any more: %v\n%s%s", shared, out, errOut)
 	}
 	if strings.Contains(out+errOut, "of retired jobs:") {
 		t.Errorf("the add reported a forgotten row: nothing on this door retires a job\n%s%s", out, errOut)

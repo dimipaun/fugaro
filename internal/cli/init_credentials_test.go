@@ -835,13 +835,8 @@ func TestUpdateKeepsAnOptedInInstallationsServiceUnchanged(t *testing.T) {
 	// rig's config records a Bitbucket repository and has the service opted in,
 	// so the installation deploys the implicit review-only job of that provider
 	// (plan task RJ8, finding F6) and the service has to admit the caller that
-	// runs it. shared_job_accounts is the same kind of arrival for the third
-	// table the refresh composes (B5.1): the class's own table is derived from
-	// the installation's profiles, so the first update of an installation whose
-	// block predates the module's rendering of it writes one row per profile
-	// rather than carrying the member the previous release never wrote. And
-	// signer_account is the identity half's arrival, the same kind again: the
-	// names are written by the run that DEPLOYS the service and by no other, so
+	// runs it. And signer_account is the identity half's arrival, the same kind
+	// again: the names are written by the run that DEPLOYS the service and by no other, so
 	// an installation that already has the block gains the signer — and the
 	// roster and the implicit admins, where this rig's config names any
 	// (TestUpdateNamesTheServicesIdentity is that case) — on the next update.
@@ -859,9 +854,8 @@ func TestUpdateKeepsAnOptedInInstallationsServiceUnchanged(t *testing.T) {
 		"job_accounts": []any{
 			map[string]any{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": ""},
 			map[string]any{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": "web"}},
-		// No review_job_accounts or shared_job_accounts: the per-account axes
-		// are retired whole (J5d-a), so the service's two legacy tables are
-		// forgotten rather than composed.
+		// No review_job_accounts: the per-account axes are retired whole
+		// (J5d-a), so the legacy tables are forgotten rather than composed.
 		"url":            credentialsServiceURL,
 		"signer_account": infra.SignerAccountID + "@" + fpID + ".iam.gserviceaccount.com",
 		"verifier_accounts": []any{
