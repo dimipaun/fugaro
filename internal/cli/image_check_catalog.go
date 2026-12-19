@@ -300,6 +300,9 @@ type catalogEvaluation struct {
 	// the last build already built.
 	contextSHA256 string
 	contextCommit string
+	// headCommit is the commit an update staged the copy at: a rebuild builds
+	// it in place of the record's. Only the resubmitter sets it.
+	headCommit string
 	// bakedDir is the directory the copied definition bakes its checkout at,
 	// and baked whether it bakes one at all (imagebake.BakedDir): the smoke a
 	// rebuild of this entry runs reads the checkout there.
@@ -591,6 +594,9 @@ func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catal
 	// that one commit — and carries the staged context with it. An entry that
 	// names none is built at the commit its record holds, unchanged.
 	commit := rec.SourceCommit
+	if ev.headCommit != "" {
+		commit = ev.headCommit
+	}
 	spec := gcp.CatalogBuildSpec{
 		Entry: e.Name, Slug: slug,
 		GitProvider: r.Provider, RepoURL: r.RepoURL, BaseBranch: r.BaseBranch,

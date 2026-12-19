@@ -3,6 +3,7 @@ package cli
 //fugaro:labels image
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -89,6 +90,15 @@ func TestCatalogResubmitIsAdmittedAndRecorded(t *testing.T) {
 // reached through the real wiring rather than a stub. The session has no verdict
 // to proceed on, so it is refused with the marker's own answer, which the stage
 // prints as the nightly check's fact, and nothing is recorded.
+// stagedBeforeTheGate is the head hook of a rebuild the gate refuses: a copy is
+// written only for one it admitted.
+func stagedBeforeTheGate(t *testing.T) func(context.Context, config.Entry) catalogHead {
+	return func(context.Context, config.Entry) catalogHead {
+		t.Error("the copy was staged before the gate admitted the rebuild")
+		return catalogHead{}
+	}
+}
+
 func TestCatalogResubmitIsRefusedWhenTheVerdictDoesNotCome(t *testing.T) {
 	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildThreeYAML)
 	w := managedBuildWorld(t, f, managedBuildMarker(1))
@@ -107,9 +117,9 @@ func TestCatalogResubmitIsRefusedWhenTheVerdictDoesNotCome(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := admitCatalogResubmit(t.Context(), cmd, &cloudEnv{lc: lc}, directRulesCatalog("alpha"),
+		_, _, err := admitAndStage(t.Context(), cmd, &cloudEnv{lc: lc}, directRulesCatalog("alpha"),
 			catalogResubmitEntry(), catalogResubmitCheckout(t),
-			initflow.Conditions{Agent: agentMarkers[0]})
+			initflow.Conditions{Agent: agentMarkers[0]}, stagedBeforeTheGate(t))
 		done <- err
 	}()
 	select {
@@ -161,9 +171,9 @@ func TestCatalogResubmitIsRefusedForANonAdmin(t *testing.T) {
 	cmd.SetOut(out)
 	cmd.SetErr(out)
 
-	_, err := admitCatalogResubmit(t.Context(), cmd, &cloudEnv{lc: lc}, directRulesCatalog("alpha"),
+	_, _, err := admitAndStage(t.Context(), cmd, &cloudEnv{lc: lc}, directRulesCatalog("alpha"),
 		catalogResubmitEntry(), catalogResubmitCheckout(t),
-		initflow.Conditions{Agent: agentMarkers[0]})
+		initflow.Conditions{Agent: agentMarkers[0]}, stagedBeforeTheGate(t))
 
 	var notAdmin *catalogNotAdminError
 	if !errors.As(err, &notAdmin) {

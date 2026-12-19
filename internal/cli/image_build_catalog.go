@@ -321,8 +321,9 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	// Decide): every repository the map puts on an entry is baked into that
 	// entry's image when the image is one this build's own repository runs, so an
 	// installation that maps nothing composes nothing at all — byte-for-byte the
-	// definition it had. No path under fugaro update writes a definition at all
-	// (O1), which is what keeps it a one-command upgrade.
+	// definition it had. An update writes a definition only to stage a behind
+	// entry's branch head, and composes back the checkout stage the copy already
+	// bakes (stageHead), so no bake arrives until a build an operator runs.
 	// What repository a bake is composed for is decided per entry below, in the
 	// loop: the repository a build bakes is the one whose checkout this directory
 	// is, and only an entry that repository's own jobs run is baked. A build from

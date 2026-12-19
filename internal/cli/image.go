@@ -99,6 +99,20 @@ type imageBuildOptions struct {
 	// build is out either way, and the build is what the caller asked for —
 	// and a caller that sets it reports a failure itself.
 	submitted func(buildID string)
+	// head, when set, is called once the gate admitted a catalog resubmit: the
+	// commit it answers is what the rebuild builds, in place of the one the
+	// record names (the nightly check sets none), pinned to the generation of
+	// the copy it staged. `fugaro update` stages the entry's branch head here,
+	// so a copy is written only for an entry this run rebuilds and the gate
+	// admitted.
+	head func(ctx context.Context, e config.Entry) catalogHead
+}
+
+// catalogHead is the branch head an update staged for a rebuild: its commit and
+// the generation of the copy it staged, which the build must still find.
+type catalogHead struct {
+	Commit     string
+	Generation int64
 }
 
 // repoImagesRemovedRefusal is what every command that would build, refresh or

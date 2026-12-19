@@ -26,8 +26,8 @@ import (
 // runCatalogResubmit is catalogRebuild's default (B2, D3811): one stale
 // entry's rebuild, submitted from anywhere through R1's catalogResubmitter —
 // the nightly check's own request, pinned to the definition the runs bucket
-// holds and the commit the entry's record names, as the project's build
-// identity. It opens no checkout and reads no repository, so a machine that is
+// holds and the commit the entry's record names (or the branch head an update
+// staged for it, imageBuildOptions.head), as the project's build identity. It opens no checkout and reads no repository, so a machine that is
 // not the entry's checkout rebuilds it exactly as one that is.
 //
 // It is judged and waited for as `fugaro image build <entry>` is: it takes the
@@ -72,11 +72,11 @@ func runCatalogResubmit(cmd *cobra.Command, name string, o imageBuildOptions) er
 		return userErr("the entry %s is built in %s, and this installation cannot build there: the nightly check rebuilds it once its key names a credential", pluginwire.Printable(name), pluginwire.Printable(e.Source.Repo))
 	}
 	conds := initflow.Conditions{Terminal: stdinIsTerminal(cmd.InOrStdin()), JSON: o.asJSON, Agent: agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))}
-	m, err := admitCatalogResubmit(ctx, cmd, env, cat, e, at, conds)
+	m, head, err := admitAndStage(ctx, cmd, env, cat, e, at, conds, o.head)
 	if err != nil {
 		return err
 	}
-	id, src, err := newCatalogResubmitter(lc, cat).Resubmit(ctx, e)
+	id, src, err := newCatalogResubmitter(lc, cat).ResubmitAt(ctx, e, head)
 	if err != nil {
 		return userErr("%v", err)
 	}
@@ -163,4 +163,17 @@ func admitCatalogResubmit(ctx context.Context, cmd *cobra.Command, env *cloudEnv
 		What:    catalogBuildBanner([]config.Entry{e}, env.lc.Build.MachineType, account, registry),
 	}
 	return m, m.admitEntry(ctx, cmd, conds, cat, e, plan)
+}
+
+// admitAndStage is the gate first and the staging after it: a copy is written
+// only for a rebuild the gate admitted.
+func admitAndStage(ctx context.Context, cmd *cobra.Command, env *cloudEnv, cat *config.Catalog, e config.Entry, at catalogCheckRepo, conds initflow.Conditions, stage func(context.Context, config.Entry) catalogHead) (*buildManaged, catalogHead, error) {
+	m, err := admitCatalogResubmit(ctx, cmd, env, cat, e, at, conds)
+	if err != nil {
+		return nil, catalogHead{}, err
+	}
+	if stage == nil {
+		return m, catalogHead{}, nil
+	}
+	return m, stage(ctx, e), nil
 }

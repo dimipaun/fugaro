@@ -2,11 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -446,6 +449,9 @@ type catalogBuildResult struct {
 	// until the holder's build wrote the entry's record: this run submitted
 	// nothing, and the entry is rebuilt.
 	rebuiltElsewhere bool
+	// head is the branch head the rebuild staged and builds, and info the line
+	// for an entry that stayed at its recorded commit (stageCatalogHead).
+	head, info string
 }
 
 // catalogLeasePoll is how often a run waiting on another update's lease looks
@@ -616,6 +622,11 @@ func (s *imagesStage) rebuildCatalog(ctx context.Context, entries []catalogStale
 func (s *imagesStage) rebuildCatalogEntry(ctx context.Context, sub *cobra.Command, se catalogStaleEntry, res *catalogBuildResult, env catalogLeaseEnv) {
 	name := se.entry.Name
 	o := imageBuildOptions{cloud: s.e.r.o.cloud}
+	o.head = func(ctx context.Context, e config.Entry) catalogHead {
+		h, info := s.e.stageCatalogHead(ctx, e)
+		res.head, res.info = h.Commit, info
+		return h
+	}
 	if env.store == nil {
 		res.err = catalogRebuild(sub, name, o)
 		return
@@ -874,6 +885,10 @@ func (s *imagesStage) registryRecreation(ctx context.Context, eager []catalogSta
 // the stage goes on rather than failing over a build the gate did not admit.
 func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, out initflow.Outcome) (initflow.Outcome, error) {
 	if !set.any() && !set.uncertain() {
+		if lines := s.behindInfo(nil); len(lines) > 0 {
+			out.Detail = strings.Join(append([]string{out.Detail}, lines...), "; ")
+			out.Detail = strings.TrimPrefix(out.Detail, "; ")
+		}
 		return out, nil
 	}
 	w, errw := s.e.r.w, s.e.r.cmd.ErrOrStderr()
@@ -887,6 +902,7 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		fmt.Fprintf(w, "  the shared image registry is not rebuilt: a run in flight uses its images, and a later update rebuilds it once that run has finished\n")
 		parts = append(parts, "the shared image registry is not rebuilt while a run in flight uses its images; a later update rebuilds it")
 	}
+	covered := map[string]bool{}
 	for i, res := range s.rebuildCatalog(ctx, eager) {
 		// A session the managed gate refused, or a caller the project-admin
 		// gate refused, submitted nothing: the entry is not rebuilt here, and
@@ -919,11 +935,17 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 			continue
 		}
 		name := pluginwire.Printable(eager[i].entry.Name)
-		if sha := s.e.catalogBuiltAt[eager[i].entry.Name]; sha != "" {
+		sha := cmp.Or(res.head, s.e.catalogBuiltAt[eager[i].entry.Name])
+		if sha != "" {
 			name += "@" + shortGitHead(sha)
 		}
 		built = append(built, name)
+		if res.info != "" {
+			parts = append(parts, res.info)
+		}
+		covered[eager[i].entry.Name] = true
 	}
+	parts = append(parts, s.behindInfo(covered)...)
 	parts = append(parts, reportCatalogBuilds(w, built, byOther)...)
 	if len(refusedNightly) > 0 {
 		parts = append(parts, fmt.Sprintf("%d catalog image(s) not rebuilt here: the nightly check rebuilds them (%s)", len(refusedNightly), strings.Join(refusedNightly, ", ")))
@@ -1021,4 +1043,18 @@ func (s *catalogImagesStage) Apply(ctx context.Context, _ initflow.Env) (initflo
 		return initflow.Outcome{}, err
 	}
 	return s.e.images.catalogOutcome(ctx, s.e.images.staleCatalog(ctx, true), initflow.Outcome{Detail: "No changes"})
+}
+
+// behindInfo is the info line of each entry whose branch is past its record
+// and whose rebuild this run did not take to the head: what it is built at and
+// where its branch is, with no command (D4442).
+func (s *imagesStage) behindInfo(covered map[string]bool) []string {
+	var lines []string
+	for _, name := range slices.Sorted(maps.Keys(s.e.catalogBehind)) {
+		if !covered[name] {
+			b := s.e.catalogBehind[name]
+			lines = append(lines, headBehindLine(name, b.Built, b.Head))
+		}
+	}
+	return lines
 }
