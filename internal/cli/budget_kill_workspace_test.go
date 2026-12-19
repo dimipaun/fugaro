@@ -79,13 +79,8 @@ func TestWorkspaceKillStopsAMemberRunInFlight(t *testing.T) {
 	// test for a database that does not hold it is beside this one.
 	wsDB.Set(budget.PathProject, "workspace-alpha")
 
-	// The kill asks nothing and reads no stream: it halts runs, so there is no
-	// word to type and nothing stands in for one (T3 of
-	// docs/no-prompt-policy/implementation-plan.md: "Remove confirmTyped",
-	// and the ask belongs to the raise). It is run here with no --yes and with
-	// no stdin worth reading — the command's own input, which is what
-	// confirmTyped used to read — so the write is the assertion that the stop
-	// waits for nobody.
+	// The kill asks nothing and reads no stream: it halts runs, so the write
+	// is the assertion that the stop waits for nobody.
 	out, _, err := execute(t, "budget", "kill", "--workspace", "workspace-alpha", "--reason", "runaway spend")
 	if err != nil {
 		t.Fatalf("budget kill --workspace: %v", err)
@@ -168,10 +163,8 @@ func TestWorkspaceResumeRefusesInAnAgentSession(t *testing.T) {
 		t.Error("the refused resume lifted the workspace's stop: the raise happened without being made")
 	}
 
-	// And the flag that stands in for the typed name elsewhere does not stand
-	// in for the owner here: the help this branch publishes says the session is
-	// refused, and a version of that sentence that a --yes could pass would be
-	// the claim this package is not allowed to make.
+	// A --yes does not stand in for the owner here either: the help says the
+	// session is refused, and a sentence a --yes could pass would be false.
 	_, _, err = execute(t, "budget", "resume", "--workspace", "workspace-alpha")
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("budget resume --workspace --yes in a coding agent's session: %v, want the owner-only refusal", err)
@@ -249,11 +242,9 @@ func TestWorkspaceKillDoesNotStopAnotherWorkspace(t *testing.T) {
 // project's own stop.
 //
 // The switch is budget.PathKillGlobal, the node the --all scope writes, so the
-// bypass is the confirmation and not the node: `budget resume --workspace <a
-// plain project>` would lift a project's whole stop at a bare prompt, while
-// --all lifts it only after the typed project name (or --yes), and `budget
-// kill --workspace <a plain project>` would halt it while --all asks for the
-// typed name. Nothing here is refused by the agent fence either — a person at
+// bypass is the scope and not the node: `budget resume --workspace <a plain
+// project>` would lift a project's whole stop, and `budget kill --workspace <a
+// plain project>` would halt it, both as --all does. Nothing here is refused by the agent fence either — a person at
 // their own terminal reaches it — which is why the refusal has to be the
 // scope's own.
 //
