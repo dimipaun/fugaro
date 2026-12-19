@@ -332,14 +332,14 @@ func (r *initRun) carryKeptProfileJobs(wd *infra.Workdir, names []string) error 
 	return nil
 }
 
-// forgetRetiredJobAccounts brings the credentials service's two legacy tables
+// forgetRetiredJobAccounts brings the credentials service's review table
 // up to date with the document this run has just left: the refresh prepare runs
 // is asked again, at the one moment it can see the retirement's own answer, and
-// every row of the two tables whose job the refreshed document does not declare
+// every row of the table whose job the refreshed document does not declare
 // is dropped while the rows of the jobs a run in flight kept stay (infra.ForgetUndeclaredJobRows, J5b).
 //
 // The refresh itself removes nothing (D3472): it composes the job table out of
-// the config and unions the two legacy ones with what the document carries, and
+// the config and unions the review table with what the document carries, and
 // the config still derives the account of a job the installation has just
 // retired. So the drop is this step's own and it is the refreshed bytes the
 // filter is applied to, never the document that came in — a filter run over the
@@ -363,8 +363,8 @@ func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir, kept []keptJob, un
 	if err != nil {
 		return err
 	}
-	// The refresh composes and unions and drops nothing, so the rows the two
-	// legacy tables owe the deployment are the filter's answer, applied to the
+	// The refresh composes and unions and drops nothing, so the rows the
+	// review table owes the deployment are the filter's answer, applied to the
 	// document the refresh just composed.
 	// A listing that could not be read cannot say which job a run is on, and a
 	// job kept by an earlier update has no state row to name it: drop nothing.
@@ -381,11 +381,11 @@ func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir, kept []keptJob, un
 		}
 		keep = append(keep, infra.LiveProjectJob{Name: k.name, Profile: k.labels[gcp.LabelProfile], Provider: k.labels["fugaro_provider"], Account: k.labels["fugaro_account"]})
 	}
-	next, droppedShared, droppedReview, err := infra.ForgetUndeclaredJobRows(next, keep...)
+	next, droppedReview, err := infra.ForgetUndeclaredJobRows(next, keep...)
 	if err != nil {
 		return err
 	}
-	r.sayForgottenJobRows(droppedShared, droppedReview)
+	r.sayForgottenJobRows(droppedReview)
 	if bytes.Equal(next, vars) {
 		return nil
 	}
@@ -393,18 +393,15 @@ func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir, kept []keptJob, un
 }
 
 // sayForgottenJobRows prints the one line a dropped row is reported with: how
-// many rows left the credentials service's two legacy tables, and the profiles
+// many rows left the credentials service's review table, and the profiles
 // they named, each once. Nothing is printed when none dropped, so an update
 // that forgets nothing stays as quiet as it was.
-func (r *initRun) sayForgottenJobRows(shared []infra.CredentialsSharedJob, review []infra.CredentialsReviewJob) {
-	n := len(shared) + len(review)
+func (r *initRun) sayForgottenJobRows(review []infra.CredentialsReviewJob) {
+	n := len(review)
 	if n == 0 {
 		return
 	}
 	profiles := make([]string, 0, n)
-	for _, row := range shared {
-		profiles = append(profiles, row.Profile)
-	}
 	for _, row := range review {
 		profiles = append(profiles, row.Profile)
 	}

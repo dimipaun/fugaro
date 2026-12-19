@@ -2021,12 +2021,10 @@ func (s *svc) reviewRunTokenOf(t *testing.T, repo string, prs ...int) string {
 // tables and the profile that row serves, so the caller is a coding run of a
 // shared Bitbucket job rather than a review one.
 //
-// The row is what the verifier answers the class by (AuthConfig.SharedJobAccounts)
-// and what the pairing's table holds (Config.SharedAccounts), and a deployment
-// hands both the same rows (SharedJobAccountsFor). The published profile is the
-// fixture's own document plus a profiles block, because a shared caller is
-// bound to its profile's repositories by the project's own answer
-// (projectpolicy.Admits) and the review document defines no profile at all.
+// The published profile is the fixture's own document plus a profiles block,
+// because a shared caller is bound to its profile's repositories by the
+// project's own answer (projectpolicy.Admits) and the review document defines
+// no profile at all.
 //
 // A shared caller's binding is the repository its identity's own claim names
 // (T8), so a test that presents an identity of another repository reaches the

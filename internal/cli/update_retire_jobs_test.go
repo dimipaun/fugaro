@@ -369,8 +369,8 @@ func TestKeptJobKeepsItsRowsWhenALaterListingFails(t *testing.T) {
 		t.Fatalf("the second update stopped: %v\n%s\n%s", err, out, errOut)
 	}
 
-	if shared := credentialsTable(t, r, "shared_job_accounts"); !credentialRow(shared, "team-b") {
-		t.Errorf("the shared table dropped team-b while a run is on %s: %v", j.kept, shared)
+	if review := credentialsTable(t, r, "review_job_accounts"); !credentialRow(review, "team-b") {
+		t.Errorf("the review table dropped team-b while a run is on %s: %v", j.keptReview, review)
 	}
 	if after, _, ok := storedRootFingerprint(t, r.initRig); ok && (!hadBefore || after.Hash != before.Hash) {
 		t.Error("the update that could not list the jobs stored a fingerprint; want none")
@@ -835,14 +835,14 @@ func TestUpdateLeavesAProjectJobItsConfigStillDeclares(t *testing.T) {
 	}
 }
 
-// TestUpdateDropsStaleSharedRowsFromThePreviousRelease is requirement 6: an
+// TestUpdateDropsStaleReviewRowsFromThePreviousRelease is requirement 6: an
 // installation at the previous release whose credentials service still carries
-// a shared row for a job the installation no longer holds loses it at its next
+// a review row for a job the installation no longer holds loses it at its next
 // update, even though there is nothing left to retire. The row outlives its job
 // because with the switch off the table was only ever unioned (D3472); the drop
 // belongs to the retirement step, which runs the filter over the document it
 // has just composed whether or not it retired anything.
-func TestUpdateDropsStaleSharedRowsFromThePreviousRelease(t *testing.T) {
+func TestUpdateDropsStaleReviewRowsFromThePreviousRelease(t *testing.T) {
 	r := staleRowsRig(t)
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
@@ -852,12 +852,12 @@ func TestUpdateDropsStaleSharedRowsFromThePreviousRelease(t *testing.T) {
 	if d := r.run.JobDeletes(); slices.Contains(d, testutil.ProjectJobNamed("standard", "github", "team-a")) {
 		t.Errorf("deleted jobs = %v; want nothing of team-a, whose job the installation never held", d)
 	}
-	shared := credentialsTable(t, r, "shared_job_accounts")
-	if credentialRow(shared, "team-a") {
-		t.Errorf("the shared job table still carries the stale row of team-a, whose job the installation no longer holds: %v", shared)
+	review := credentialsTable(t, r, "review_job_accounts")
+	if credentialRow(review, "team-a") {
+		t.Errorf("the review job table still carries the stale row of team-a, whose job the installation no longer holds: %v", review)
 	}
-	if credentialRow(shared, "team-b") {
-		t.Errorf("the shared job table still carries the stale row of team-b, whose job the old axes retired: %v", shared)
+	if credentialRow(review, "team-b") {
+		t.Errorf("the review job table still carries the stale row of team-b, whose job the old axes retired: %v", review)
 	}
 	if !strings.Contains(out, "of retired jobs: standard") {
 		t.Errorf("the run did not say which stale row it forgot:\n%s", out)
@@ -865,7 +865,7 @@ func TestUpdateDropsStaleSharedRowsFromThePreviousRelease(t *testing.T) {
 }
 
 // staleRowsRig is the installation a release before this one left behind for
-// TestUpdateDropsStaleSharedRowsFromThePreviousRelease: the state and the cloud
+// TestUpdateDropsStaleReviewRowsFromThePreviousRelease: the state and the cloud
 // hold team-b's job, which the update retires with the old axes, while the
 // credentials service's table still carries a row for each account.
 func staleRowsRig(t *testing.T) *convergeRig {
@@ -880,7 +880,7 @@ func staleRowsRig(t *testing.T) *convergeRig {
 	r.run.AddProjectJob(kept, "standard", "github", "team-b", "2", "8Gi")
 	r.run.SetJob(kept, projectJobStateLabels("standard", "github", "team-b"), "image")
 	r.save(t)
-	seedSwitchOffSharedRows(t, r, "team-a", "team-b")
+	seedSwitchOffReviewRows(t, r, "team-a", "team-b")
 	return r
 }
 
@@ -1008,8 +1008,7 @@ func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 // roots are held whole and the table keeps every row it carries.
 //
 // The tables are the whole of an account's admission: the deployment renders
-// them into the service's own environment (FUGARO_SHARED_JOB_ACCOUNTS and
-// FUGARO_REVIEW_JOB_ACCOUNTS, deploy/terraform/gcp/modules/installation/
+// them into the service's own environment (FUGARO_REVIEW_JOB_ACCOUNTS, deploy/terraform/gcp/modules/installation/
 // credentials.tf), and credsvc's ticket route admits a caller of either class
 // by its row and by nothing else (ticketAccountAdmitted). A row that survives
 // is an account the service still admits.
@@ -1042,13 +1041,6 @@ func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 	if !strings.Contains(out, "retired project jobs: 2 deleted, 2 left for a later update") {
 		t.Errorf("the run did not retire the two quiet jobs and leave the two a run is on:\n%s", out)
 	}
-	shared := credentialsTable(t, r, "shared_job_accounts")
-	if !credentialRow(shared, "team-b") {
-		t.Errorf("the shared job table dropped team-b, the account of %s, a job a run is on: %v", j.kept, shared)
-	}
-	if credentialRow(shared, "team-a") {
-		t.Errorf("the shared job table still admits team-a, whose job %s this update retired: %v", j.gone, shared)
-	}
 	review := credentialsTable(t, r, "review_job_accounts")
 	if !credentialRow(review, "team-b") {
 		t.Errorf("the review job table dropped team-b, the account of %s, a job a run is on: %v", j.keptReview, review)
@@ -1079,7 +1071,7 @@ func TestAdmissionDropsOnlyForGoneJobs(t *testing.T) {
 
 	convergeOn(t, kr, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	for _, key := range []string{"shared_job_accounts", "review_job_accounts"} {
+	for _, key := range []string{"review_job_accounts"} {
 		if rows := credentialsTable(t, kr, key); len(rows) != 0 {
 			t.Errorf("the %s table still admits %v, though the installation holds no old job whose account it could be: %v", key, accountsOf(rows), rows)
 		}
@@ -1148,12 +1140,8 @@ func seedJobTableRecord(t *testing.T, r *convergeRig, j switchedJobs) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("the installation's record is not readable: %v", err)
 	}
-	row := func(account string, repos bool) map[string]any {
-		m := map[string]any{"profile": "standard", "provider": "github", "account": account}
-		if repos {
-			m["repos"] = []any{"github/acme/app"}
-		}
-		return m
+	row := func(account string) map[string]any {
+		return map[string]any{"profile": "standard", "provider": "github", "account": account}
 	}
 	twin := func(name, account string) map[string]any {
 		return map[string]any{"profile": "standard", "provider": "github", "account": account, "job": name}
@@ -1167,8 +1155,7 @@ func seedJobTableRecord(t *testing.T, r *convergeRig, j switchedJobs) {
 		// This release's image: a block with none is one the run composes anew
 		// from the config, and the tables below would not be the ones it reads.
 		"image":               r.credentialsRef(),
-		"shared_job_accounts": []any{row("team-a", true), row("team-b", true)},
-		"review_job_accounts": []any{row("team-a", false), row("team-b", false)},
+		"review_job_accounts": []any{row("team-a"), row("team-b")},
 		"job_accounts":        []any{map[string]any{"provider": "github", "repo": "acme/app", "workflow": "app"}},
 	}
 	b, err := json.Marshal(doc)
@@ -1246,15 +1233,15 @@ func writePrevVars(t *testing.T, r *convergeRig, doc map[string]any) {
 	}
 }
 
-// seedSwitchOffSharedRows plants the credentials service's block — and the
+// seedSwitchOffReviewRows plants the credentials service's block — and the
 // config that records the service — on a rig whose job model switch is OFF: one
-// shared row per named account, the state a release before this one leaves
+// review row per named account, the state a release before this one leaves
 // behind. The block is written on THIS release's credentials image so the run
 // carries it as it is found rather than redeploying it from the config: a block
 // with no image is rebuilt, and the table would then be the config's own and
 // the row assertions vacuous. The switch-off retirement drops a retired job's
 // row from the same table the switched fixture's seedJobTableRecord does.
-func seedSwitchOffSharedRows(t *testing.T, r *convergeRig, accounts ...string) {
+func seedSwitchOffReviewRows(t *testing.T, r *convergeRig, accounts ...string) {
 	t.Helper()
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
 		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
@@ -1281,10 +1268,9 @@ func seedSwitchOffSharedRows(t *testing.T, r *convergeRig, accounts ...string) {
 	for _, a := range accounts {
 		rows = append(rows, map[string]any{
 			"profile": "standard", "provider": "github", "account": a,
-			"repos": []any{"github/acme/app"},
 		})
 	}
-	doc["credentials_service"].(map[string]any)["shared_job_accounts"] = rows
+	doc["credentials_service"].(map[string]any)["review_job_accounts"] = rows
 	out, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)

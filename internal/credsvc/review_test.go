@@ -649,17 +649,12 @@ func testPolicyDocOneProfile(name string, accounts ...string) string {
 	}`
 }
 
-// newSharedCodingSvc is the installation under test for the coding half of
+// newProfileJobSvc is the installation under test for the coding half of
 // C3.9 (B5.1): the caller's verified email is a shared project job's account,
 // the row binds it to one profile, and the published policy defines that
 // profile — bound to the fixture's repository, serving the fixture's second
 // account.
-//
-// The verifier's list and the pairing's table are the same row, because a
-// deployment derives both from one place (SharedJobAccountsFor): the row
-// carries the profile the class is answered with and the repositories the
-// profile is bound to.
-func newSharedCodingSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
+func newProfileJobSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
 	t.Helper()
 	return newSvcWith(t, func(s *svc, cfg *Config) {
 		pol := &fakePolicy{
@@ -685,10 +680,10 @@ func (s *svc) sharedRunToken(mutate ...func(map[string]any)) string {
 	return s.runToken(mutate...)
 }
 
-// sharedRunTokenOf is the same identity for ANOTHER repository: the slug claims
+// profileRunTokenOf is the same identity for ANOTHER repository: the slug claims
 // of a run of that repository. It is how a test presents a shared caller whose
 // run is outside the repositories the calling job's profile is bound to.
-func (s *svc) sharedRunTokenOf(slug, canonical string) string {
+func (s *svc) profileRunTokenOf(slug, canonical string) string {
 	return s.runToken(
 		func(c map[string]any) { c["fs"] = slug },
 		func(c map[string]any) { c["frp"] = canonical },
@@ -768,7 +763,7 @@ func testPolicyDocProfilesNameBoth(project string) string {
 // answer with the key, which is the one credential this repository never
 // admitted.
 func TestSharedCodingCallerServedTheAccountTheRepositoryAdmits(t *testing.T) {
-	s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
+	s := newProfileJobSvc(t, func(s *svc, cfg *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, config.AnthropicKeyAccount))
 		admitOnly(t, s, testRepo, testAccount)
 	})
