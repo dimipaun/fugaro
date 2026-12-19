@@ -654,11 +654,6 @@ func testPolicyDocOneProfile(name string, accounts ...string) string {
 // the row binds it to one profile, and the published policy defines that
 // profile — bound to the fixture's repository, serving the fixture's second
 // account.
-//
-// The verifier's list and the pairing's table are the same row, because a
-// deployment derives both from one place (SharedJobAccountsFor): the row
-// carries the profile the class is answered with and the repositories the
-// profile is bound to.
 func newSharedCodingSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
 	t.Helper()
 	return newSvcWith(t, func(s *svc, cfg *Config) {
