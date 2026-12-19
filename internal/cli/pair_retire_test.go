@@ -79,11 +79,11 @@ func pairSeedKeyAt(t *testing.T, f *pairFixture, name string) string {
 func pairConfigNow(t *testing.T) (*localcfg.Config, []byte) {
 	t.Helper()
 	path := os.Getenv("FUGARO_CONFIG")
-	doc, err := os.ReadFile(path)
+	doc, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		t.Fatalf("reading the fixture's config: %v", err)
 	}
-	lc, err := localcfg.Parse(doc)
+	lc, err := localcfg.ParseJoined(doc)
 	if err != nil {
 		t.Fatalf("the config the command left does not read back: %v", err)
 	}
@@ -222,7 +222,13 @@ func TestPairRetiresMACKeyKeepsTheConfigsOtherBytes(t *testing.T) {
 	if !strings.Contains(string(after), "# what this project runs") {
 		t.Fatalf("the sweep took a comment that is not the retired block's own with it:\n%s", after)
 	}
-	if want := strings.Replace(string(before), block, "", 1); string(after) != want {
+	// The write splits the local keys out, so the want is what the seam reads
+	// back from the original with the block gone.
+	canon, err := localcfg.CanonicalConfig(os.Getenv("FUGARO_CONFIG"), []byte(strings.Replace(string(before), block, "", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := string(canon); string(after) != want {
 		t.Fatalf("the document is not the original with the one block removed:\n got %q\nwant %q", after, want)
 	}
 }
@@ -287,7 +293,7 @@ func (s pairRefusingDelete) Delete(ctx context.Context, item keychain.Item) erro
 // the document rather than on the value it loads to.
 func readConfigDoc(t *testing.T) []byte {
 	t.Helper()
-	doc, err := os.ReadFile(os.Getenv("FUGARO_CONFIG"))
+	doc, err := localcfg.ReadConfigFile(os.Getenv("FUGARO_CONFIG"))
 	if err != nil {
 		t.Fatalf("reading the fixture's config: %v", err)
 	}

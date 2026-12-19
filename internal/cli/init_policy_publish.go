@@ -2349,7 +2349,7 @@ func applyPolicyReseed(cmd *cobra.Command, path string, lc *localcfg.Config, p *
 	for _, d := range drift {
 		members = append(members, d.Member)
 	}
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return nil, userErr("re-seeding %s from the published policy node: %v", path, err)
 	}
@@ -2421,11 +2421,11 @@ func writeFileAtomicGuarded(cmd *cobra.Command, path string, old, out []byte) er
 	if !yamledit.Changed(old, out) {
 		return nil
 	}
-	backup, err := backupFile(path, old, time.Now())
+	backup, err := backupConfigFile(path, time.Now())
 	if err != nil {
 		return userErr("backing up %s before re-seeding it: %v", path, err)
 	}
-	if err := writeFileAtomic(path, out); err != nil {
+	if err := localcfg.WriteConfigFile(path, out); err != nil {
 		return userErr("re-seeding %s from the published policy node: %v", path, err)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "%s re-seeded from the published policy node (backup at %s)\n", path, backup)
@@ -2469,7 +2469,7 @@ func (m *policyMigration) importPolicyNodeCloneURLs(w io.Writer) error {
 	if len(m.importCloneURLs) == 0 {
 		return nil
 	}
-	old, err := os.ReadFile(m.path)
+	old, err := localcfg.ReadConfigFile(m.path)
 	if err != nil {
 		return userErr("importing the published policy node's clone_urls block into %s: %v", m.path, err)
 	}
@@ -2493,11 +2493,11 @@ func (m *policyMigration) importPolicyNodeCloneURLs(w io.Writer) error {
 	for _, canonical := range slices.Sorted(maps.Keys(m.importCloneURLs)) {
 		fmt.Fprintf(w, "  clone_urls %s: %s\n", canonical, m.importCloneURLs[canonical])
 	}
-	backup, err := backupFile(m.path, old, time.Now())
+	backup, err := backupConfigFile(m.path, time.Now())
 	if err != nil {
 		return userErr("backing up %s before importing the published policy node's clone_urls block: %v", m.path, err)
 	}
-	if err := writeFileAtomic(m.path, next); err != nil {
+	if err := localcfg.WriteConfigFile(m.path, next); err != nil {
 		return userErr("importing the published policy node's clone_urls block into %s: %v", m.path, err)
 	}
 	m.lc.CloneURLs = maps.Clone(m.importCloneURLs)

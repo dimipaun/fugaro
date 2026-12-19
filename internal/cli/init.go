@@ -6228,6 +6228,8 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 		}
 		r.res.Backup = backup
 		fmt.Fprintf(r.configWriteAccount(), "backed up the old local config to %s\n", backup)
+	} else if err := backupStrayLocalHalf(path, time.Now()); err != nil {
+		return userErr("backing up %s: %v", localcfg.LocalHalfPath(path), err)
 	}
 	if err := localcfg.WriteConfigFile(path, data); err != nil {
 		return userErr("writing the local config: %v", err)
@@ -6257,6 +6259,32 @@ func configMoved(path string, old []byte) (cur []byte, moved bool, err error) {
 		return nil, false, err
 	}
 	return cur, !bytes.Equal(old, cur), nil
+}
+
+// reloadOld brings the run's base to the joined file after a step wrote it, so
+// the run's later write does not take the file as changed behind its back.
+func (e *initEngine) reloadOld() {
+	if e.old == nil || e.path == "" {
+		return
+	}
+	if joined, err := localcfg.ReadConfigFile(e.path); err == nil {
+		e.old = joined
+	}
+}
+
+// backupStrayLocalHalf keeps a local half that has no project file beside it:
+// a creation writes both halves, and would replace it unseen.
+func backupStrayLocalHalf(path string, now time.Time) error {
+	lp := localcfg.LocalHalfPath(path)
+	local, err := os.ReadFile(lp)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = backupFile(lp, local, now)
+	return err
 }
 
 // backupConfigFile backs up the project file as it is now and, when there is

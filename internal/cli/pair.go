@@ -890,7 +890,7 @@ func pairRetireOrphanedMACKeys(ctx context.Context, lc *localcfg.Config, db *rtd
 // between commands, and a half-written config is one every later command
 // refuses.
 func pairRemoveConfigItems(path string, uids []string) error {
-	doc, err := os.ReadFile(path)
+	doc, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return fmt.Errorf("the mailbox.keychain_item entries for %s are in %s, which could not be read (%v): delete them by hand", strings.Join(uids, ", "), path, oneLine(err.Error()))
 	}
@@ -901,7 +901,7 @@ func pairRemoveConfigItems(path string, uids []string) error {
 	if !yamledit.Changed(doc, next) {
 		return nil
 	}
-	if err := writeFileAtomic(path, next); err != nil {
+	if err := localcfg.WriteConfigFile(path, next); err != nil {
 		return fmt.Errorf("%s could not be written (%v): delete the mailbox.keychain_item entries for %s by hand", path, oneLine(err.Error()), strings.Join(uids, ", "))
 	}
 	return nil
