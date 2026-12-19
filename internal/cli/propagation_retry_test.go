@@ -406,6 +406,7 @@ const (
 // (the summary, the document the gate digests, and the gate's own read) and the
 // fake repeats its last answer.
 func TestPropagationRetryJudgesTheNewPlanThroughTheGate(t *testing.T) {
+	screenOnly(t)
 	noPropagationWaits(t)
 	r := updateManagedRig(t)
 	updating(t, r)
@@ -581,6 +582,7 @@ func TestPropagationRetryStopsOnAnythingElse(t *testing.T) {
 // is the one terraform printed -- reported as every failed apply was before
 // this retry existed.
 func TestPropagationRetryStopsAfterTheLastWait(t *testing.T) {
+	screenOnly(t)
 	noPropagationWaits(t)
 	fakeTerminal(t)
 	r := updateRig(t)

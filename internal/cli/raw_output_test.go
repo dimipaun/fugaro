@@ -21,7 +21,7 @@ import (
 // in the log beside it, which is where --allow-delete's reader takes one from.
 func TestNoRawTerraformOnScreen(t *testing.T) {
 	applyingRig(t)
-	out, errOut, err := executeStdin(t, "", "update", "-v")
+	out, errOut, err := executeScreen(t, "", "update", "-v")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
@@ -51,7 +51,7 @@ func TestUpdateLogNamesUpdatedAddresses(t *testing.T) {
 	r := applyingRig(t)
 	addr := "module.installation.google_storage_bucket.runs"
 	r.setPlanAt(t, "installation", change(addr, "update"))
-	out, errOut, err := executeStdin(t, "", "update", "-v")
+	out, errOut, err := executeScreen(t, "", "update", "-v")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}

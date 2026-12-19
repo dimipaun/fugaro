@@ -68,7 +68,7 @@ func TestUpdateRunWriterReachesTheLog(t *testing.T) {
 	for _, tc := range []struct {
 		door     string
 		onScreen bool
-	}{{updateDoor.name, true}, {"setup", true}} {
+	}{{updateDoor.name, false}, {"setup", true}} {
 		tr := newTeeRun(t, tc.door)
 		log := tr.open(t)
 		fmt.Fprintln(tr.r.w, "an ordinary line")
