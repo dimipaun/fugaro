@@ -87,8 +87,7 @@ func stampRecordRule() string {
 // run, so before the gate the stage was one a session stopped at — it is
 // registered with the stages that write what a deployed reader reads. With its
 // own gateStep it is judged like the rules
-// generation and the policy node, and an admitted step raises the node without
-// the confirmation the verdict replaces.
+// generation and the policy node, and an admitted step raises the node.
 func TestUpdateManagedGatesTheVersionStampStage(t *testing.T) {
 	r, db := updateBudgetRig(t)
 	r.managedRuns(t, initProjectName, initProject)
@@ -120,8 +119,8 @@ func TestUpdateManagedGatesTheVersionStampStage(t *testing.T) {
 	if n := stampNodeWrites(db); n != 1 {
 		t.Errorf("the node was written %d times, want the one conditional PUT a raise is:\n%s", n, got)
 	}
-	// The step is the run's own and not one left for the owner: the verdict
-	// stood in for the confirmation, and the account says the step applied.
+	// The step is the run's own and not one left for the owner: the account
+	// says the step applied.
 	line := stepLineOf(reportLines(got+newestLog(t, "update")), initflow.VersionStamp)
 	if line == "" {
 		t.Fatalf("the account holds no required-CLI step:\n%s", got)
@@ -325,7 +324,7 @@ func TestPolicyDeleteKeepsTheStamp(t *testing.T) {
 	})
 
 	fakeTerminal(t)
-	out, _, err := executeStdin(t, "aurora\n", "project", "policy", "publish", "--delete")
+	out, _, err := executeStdin(t, "", "project", "policy", "publish", "--delete")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
