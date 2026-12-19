@@ -359,6 +359,9 @@ func TestApplyKeepsThePolicyStepOwedForACallerTheRolesRefuse(t *testing.T) {
 	if err == nil {
 		t.Fatalf("apply exited 0 with the policy edit unpublished:\n%s", got)
 	}
+	if !strings.Contains(got, policyKeptNeeds) || strings.Contains(got, "run `fugaro apply` again") {
+		t.Errorf("a warned policy step does not name what it needs:\n%s", got)
+	}
 	if got := nodeVersionOn(t, db); got != projectpolicy.Version {
 		t.Errorf("the node is version %d, want the migration to %d", got, projectpolicy.Version)
 	}
@@ -1418,21 +1421,30 @@ func TestUpdateKeepsAWarnedPolicyStepOwed(t *testing.T) {
 // publish a policy this caller may not, so the line says who can.
 func TestApplyKeptLineNamesWhatAPolicyStepNeeds(t *testing.T) {
 	var b strings.Builder
-	applyKeptLine(&b, []string{initflow.Policy})
+	applyKeptLineFor(&b, []string{initflow.Policy}, true)
 	got := b.String()
 	if strings.Contains(got, "`fugaro apply` again") || !strings.Contains(got, "admin") || !strings.Contains(got, "`fugaro update`") {
-		t.Errorf("kept policy line:\n%s", got)
+		t.Errorf("kept warned policy line:\n%s", got)
+	}
+	// Merely owed: apply finishes it, so the line says apply.
+	b.Reset()
+	applyKeptLine(&b, []string{initflow.Policy})
+	if got := b.String(); !strings.Contains(got, "`fugaro apply` again") || strings.Contains(got, "admin") {
+		t.Errorf("kept owed policy line:\n%s", got)
 	}
 }
 
 // TestApplyKeptErrorNamesWhatAPolicyStepNeeds: the exit error of a run that
 // kept the policy step must not send the person back to `fugaro apply`.
 func TestApplyKeptErrorNamesWhatAPolicyStepNeeds(t *testing.T) {
-	got := applyKeptError([]string{initflow.Layer, initflow.Policy}).Error()
+	got := applyKeptError([]string{initflow.Layer, initflow.Policy}, true).Error()
 	if !strings.Contains(got, policyKeptNeeds) || strings.Contains(got, "run `fugaro apply` again") {
 		t.Errorf("kept policy error: %s", got)
 	}
-	if got := applyKeptError([]string{initflow.Layer}).Error(); !strings.Contains(got, "run `fugaro apply` again") {
+	if got := applyKeptError([]string{initflow.Layer, initflow.Policy}, false).Error(); !strings.Contains(got, "run `fugaro apply` again") || strings.Contains(got, "admin") {
+		t.Errorf("owed policy error: %s", got)
+	}
+	if got := applyKeptError([]string{initflow.Layer}, true).Error(); !strings.Contains(got, "run `fugaro apply` again") {
 		t.Errorf("kept layer error: %s", got)
 	}
 }
