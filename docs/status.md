@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-18 (US Eastern), read from `main` at `e72fa57120`.
+As of 2026-12-18 (US Eastern), read from `main` at `65e1deb9a5`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -124,7 +124,7 @@ As of 2026-12-18 (US Eastern), read from `main` at `e72fa57120`.
 | Spec | Merged | Left |
 | --- | --- | --- |
 | credsrv-on-exhausted | 10/12 | plan merged (#5090); T3a, T3b and T3c merged (#5160, #5162, #5163); I1 not launched; D3850 to D3853 answered 2026-12-09; T6 (slice 2, `continue:<token>`) is deferred to 0.39.0 and waits on owner Check 1040 and open items O1, O2; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
-| fixes-after-0-43-0 | 17/20 | C4 in review; C10 in a local-agent build; W1 waits on C10; D4420–D4428 answered; all 20 approved by the owner 2026-12-18; docs/fixes-after-0-43-0 |
+| fixes-after-0-43-0 | 18/20 | C10 in a local-agent build; W1 waits on C10; W1 waits on C10; D4420–D4428 answered; all 20 approved by the owner 2026-12-18; docs/fixes-after-0-43-0 |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
 
@@ -132,15 +132,15 @@ As of 2026-12-18 (US Eastern), read from `main` at `e72fa57120`.
 
 | Spec | Merged | Left |
 | --- | --- | --- |
+| fixes-after-0-43-0-followups | 2/31 | R6 and C1 merged; the other 29 approved by the owner 2026-12-18, not launched; docs/fixes-after-0-43-0-followups |
+| update-output | 5/13 | S2, S1, B2, S5 and P1 merged; S0, S4, B1 (B1a and B1b merged into one task by the owner 2026-12-18), S3, S6a, S7, I1 and DOCU open; all approved 2026-12-18; S4 counts and I1 draws the warning's `(×N)`; docs/update-output |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
-| fixes-after-0-43-0-followups | plan only, 0/31 merged; all 31 approved by the owner 2026-12-18, none launched; docs/fixes-after-0-43-0-followups |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| one-project-file | plan only, 0/10 merged; D4440–D4444 answered; all approved by the owner 2026-12-18, none launched; docs/one-project-file |
-| update-output | plan only, 0/14 merged; all 14 approved by the owner 2026-12-18, none launched; docs/update-output |
+| one-project-file | plan only, 0/13 merged (P1..F1 and the rename N1–N3, #5936); D4440–D4444 and D4480–D4482 answered; all approved by the owner 2026-12-18, N1–N3 after F1, none launched; docs/one-project-file |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
