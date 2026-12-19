@@ -267,7 +267,7 @@ func (s *repositoryStage) Check(ctx context.Context) (initflow.Status, error) {
 		// The run asked and the answer was no: nothing is onboarded and
 		// nothing is left for the user (W3.4). The stage is skipped, so
 		// nothing after it waits for it.
-		return initflow.Status{State: initflow.Skipped, Detail: notOnboardingDetail(s.tg.origin)}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: notOnboardingDetail(s.tg.origin), Idle: true}, nil
 	}
 	switch a, err := s.e.authState(s.tg.origin); {
 	case err != nil:

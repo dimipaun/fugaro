@@ -2086,7 +2086,7 @@ func (s *policyMigrateStage) checkNode(ctx context.Context) (initflow.Status, er
 	case m == nil:
 		return initflow.Status{State: initflow.Done, Detail: fmt.Sprintf("the published policy is version %d", projectpolicy.Version)}, nil
 	case held != "":
-		return initflow.Status{State: initflow.Skipped, Detail: fmt.Sprintf("the published policy is version %d and this run holds it there: %s, and the service that reads the published node on every cascade and Bitbucket-proxied call refuses a node its own binary does not understand — %s, run from the owner's own session, migrates the node and replaces the service in one run", m.from, held, selfCommand()+" update"), Undone: true}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: fmt.Sprintf("the published policy is version %d and this run holds it there: %s; run %s from the owner's own session", m.from, held, selfCommand()+" update"), Undone: true}, nil
 	case m.generations != nil:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the published policy at %s has moved past the generation this machine's config was written from (%s)", projectpolicy.PathShared(), m.generations.text())}, nil
 	case m.record != "":
