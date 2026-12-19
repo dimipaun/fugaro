@@ -1,0 +1,81 @@
+package localcfg
+
+import (
+	"fmt"
+	"path/filepath"
+	"reflect"
+
+	"github.com/dimipaun/fugaro/internal/config"
+)
+
+// Home is the file a top-level key of a project's config lives in.
+type Home string
+
+const (
+	// HomeProject is <project>.yaml, which is the bucket's document byte for byte.
+	HomeProject Home = "project"
+	// HomeLocal is <project>.local.yaml, which never leaves this machine.
+	HomeLocal Home = "local"
+)
+
+// localKeys is every key that stays on this machine: personal settings,
+// merge-base bookkeeping, and the owed state that D4442 moves here. The rest
+// of Config is the project's, `intake` included (D4441).
+var localKeys = map[string]bool{
+	"user": true, "commit_name": true, "commit_email": true, "endpoints": true,
+	"orchestrator_daemon": true, "update_check": true,
+	"policy_generation": true, "layer_generation": true, "project_config_generation": true,
+	"setup_pending": true, "rigor_pending": true, "node_removals": true,
+}
+
+// localSubFields are the local keys nested inside a project key.
+var localSubFields = map[string]bool{
+	"credentials_service.repo_claim_deployed_at": true,
+}
+
+// neverWritten are derived: no file carries them, the loader recomputes them (R10).
+var neverWritten = map[string]bool{"bucket_url": true, "registry": true}
+
+var configKeys = func() map[string]bool {
+	m := map[string]bool{}
+	rt := reflect.TypeOf(Config{})
+	for i := 0; i < rt.NumField(); i++ {
+		if f := rt.Field(i); f.PkgPath == "" {
+			m[yamlKeyOf(f)] = true
+		}
+	}
+	return m
+}()
+
+// KeyHome says which file a top-level key of Config lives in; false for a
+// key Config does not have.
+func KeyHome(key string) (Home, bool) {
+	if !configKeys[key] {
+		return "", false
+	}
+	if localKeys[key] {
+		return HomeLocal, true
+	}
+	return HomeProject, true
+}
+
+// IsLocalKey reports whether a top-level key, or a dotted sub-field, is local.
+func IsLocalKey(key string) bool {
+	return localKeys[key] || localSubFields[key]
+}
+
+// NeverWritten reports whether no file carries the key (R10).
+func NeverWritten(key string) bool { return neverWritten[key] }
+
+// LocalFile is this machine's local file of a project, beside LayerFile. Its
+// name has a dot, so Projects() never lists it as a project.
+func LocalFile(getenv func(string) string, name string) (string, error) {
+	if !config.ProjectNameRE.MatchString(name) {
+		return "", fmt.Errorf("%q is not a project name (1 to 40 of a-z, 0-9 and '-', starting and ending with a letter or digit)", name)
+	}
+	d, err := ProjectsDir(getenv)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(d, name+".local.yaml"), nil
+}
