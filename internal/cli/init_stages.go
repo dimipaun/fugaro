@@ -56,6 +56,10 @@ type initEngine struct {
 	t       *tf.TF
 	wd      *infra.Workdir
 
+	// tailResults is one result per tail step the run drew, for the summary
+	// block; --json does not carry them.
+	tailResults []tailResult
+
 	authorized map[string]bool // repositories the user typed in this run (see init_repo_gate.go)
 	declined   map[string]bool // repositories the user was asked about and did not type
 	admins     []string        // the GCP project's owners and editors, read once for the review (init_review.go)
@@ -822,6 +826,7 @@ func (e *initEngine) tailStep(name string, run func()) {
 	}
 	step := r.rep.Step(name)
 	held, warned := r.w, len(r.res.Warnings)
+	res := tailResult{Name: name, State: initflow.Done}
 	var out bytes.Buffer
 	r.w = &out
 	run()
@@ -832,13 +837,48 @@ func (e *initEngine) tailStep(name string, run func()) {
 		// where it was printed before, under the step line.
 		fmt.Fprint(r.w, out.String())
 		if len(r.res.Warnings) > warned {
+			res.Warned = true
+			e.tailResults = append(e.tailResults, res)
 			step.Warned("")
 			return
 		}
+		e.tailResults = append(e.tailResults, res)
 		step.Unchanged("")
 		return
 	}
+	res.State, res.Summary = initflow.Changed, tailSummaries[name]
+	e.tailResults = append(e.tailResults, res)
 	step.Wrote(lines)
+}
+
+// tailResult is what a tail step ended as, for the update summary block. A
+// warned or unchanged step has no Summary, so the screen keeps its own words.
+type tailResult struct {
+	Name    string
+	State   initflow.State
+	Warned  bool
+	Summary string
+	Todo    []string
+}
+
+// tailSummaries is every tail step's summary for a run where it changed
+// something, at most 60 characters.
+var tailSummaries = map[string]string{
+	"Raising the budget mode":                          "raised the budget mode",
+	"Naming the values a release behind left":          "named the values a release left",
+	layerRoutingStep:                                   "moved retired routing keys",
+	profileKeysStep:                                    "removed retired policy keys",
+	"Converging the creation fact":                     "recorded the creation fact",
+	"Publishing the project's admins":                  "published the project's admins",
+	"Checking the orchestrator state's size":           "checked the orchestrator state",
+	"Copying workflow secrets":                         "copied workflow secrets",
+	"Writing the installation's locations":             "recorded the installation's locations",
+	"Recording the credentials service's first deploy": "recorded the first service deploy",
+	"Backfilling run summaries":                        "backfilled run summaries",
+	"Folding the checkout's backlog":                   "folded the checkout's backlog",
+	"Rebuilding the run index":                         "rebuilt the run index",
+	"Moving repository jobs":                           "moved repository jobs",
+	"Filing resolved issues":                           "filed resolved issues",
 }
 
 // printedLines is what a tail step wrote on the run's writer, as the lines a
@@ -1481,13 +1521,23 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 	case !s.applied && s.unchanged:
 		return initflow.Outcome{Detail: "unchanged: nothing it plans with has moved"}, nil
 	case !s.applied && s.did != nil && s.did() != "":
-		return initflow.Outcome{Changed: true, Detail: s.did()}, nil
+		return initflow.Outcome{Changed: true, Detail: s.did(), Summary: "set up this machine"}, nil
 	case !s.applied:
 		return initflow.Outcome{Detail: "No changes"}, nil
 	case s.changes != nil:
-		return initflow.Outcome{Changed: true, Detail: "applied: " + s.changes.String()}, nil
+		return initflow.Outcome{Changed: true, Detail: "applied: " + s.changes.String(), Summary: resourcesChanged(s.changes)}, nil
 	}
-	return initflow.Outcome{Changed: true, Detail: "applied"}, nil
+	return initflow.Outcome{Changed: true, Detail: "applied", Summary: "applied"}, nil
+}
+
+// resourcesChanged counts a replace once, though the plan counts it as a
+// create and a delete.
+func resourcesChanged(c *infra.PlanCounts) string {
+	n := c.Imports + c.Creates + c.Updates + c.Deletes - c.Replaces
+	if n == 1 {
+		return "1 resource changed"
+	}
+	return fmt.Sprintf("%d resources changed", n)
 }
 
 // ensureCredentialsService writes the installation's credentials service into
