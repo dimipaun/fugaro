@@ -382,5 +382,10 @@ func (s *repositoryStage) Apply(ctx context.Context, env initflow.Env) (initflow
 	if err != nil {
 		return out, err
 	}
+	// Nothing applied means the Detail is the enrolment note (a repository
+	// left the config, a root retired): its own words, not "set up this machine".
+	if !s.applied {
+		out.Summary = ""
+	}
 	return out, nil
 }

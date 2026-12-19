@@ -549,6 +549,7 @@ func (s *checkoutStage) Apply(ctx context.Context, env initflow.Env) (initflow.O
 	s.e.r.cmd.SetContext(ctx)
 	defer s.e.r.cmd.SetContext(prev)
 	var done []string
+	skipped := 0
 	for _, p := range places {
 		pu := s.placeCtx(env, p)
 		r := stepResult{name: p.step.name, state: stepSkipped, reason: p.skip}
@@ -568,11 +569,24 @@ func (s *checkoutStage) Apply(ctx context.Context, env initflow.Env) (initflow.O
 		if r.state == stepDone {
 			done = append(done, p.step.name+" for "+pluginwire.Printable(p.repo()))
 		}
+		if r.state == stepSkipped {
+			skipped++
+		}
 	}
 	if len(done) > 0 {
-		return initflow.Outcome{Changed: true, Detail: "ran " + strings.Join(done, ", ")}, nil
+		return initflow.Outcome{Changed: true, Detail: "ran " + strings.Join(done, ", "), Summary: checkoutSummary(len(done), skipped)}, nil
 	}
 	return initflow.Outcome{Detail: "No changes"}, nil
+}
+
+// checkoutSummary says what moved and, so a skip is never hidden behind a
+// clean line, how many repositories did not.
+func checkoutSummary(done, skipped int) string {
+	s := plural(done, "repository", "repositories") + " on this release's base image"
+	if skipped > 0 {
+		s += fmt.Sprintf(", %d skipped", skipped)
+	}
+	return fmt.Sprintf("%d %s", done, s)
 }
 
 // printRepoStep is one step's line for one of the project's repositories: the
