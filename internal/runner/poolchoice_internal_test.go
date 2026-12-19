@@ -213,9 +213,9 @@ func TestStageCraftFollowsF13(t *testing.T) {
 }
 
 // TestJudgeCraftFollowsTheCoder pins the craft the judge's two halves come from
-// (E6): the judge stage runs the coder's role slot — the ladder's grade is
-// written there (E4, applyGrade) — so its access is the coder's too, and never
-// the senior review's.
+// (E6): a judge that names no model runs the coder's role slot — the ladder's
+// grade is written there (E4, applyGrade) — so its access is the coder's too, and
+// never the senior review's.
 //
 // The configuration below is the one that tells the two apart, and the one a
 // mixed project is in: the coder runs a provider's model and the senior review's
