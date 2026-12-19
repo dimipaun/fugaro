@@ -777,3 +777,67 @@ func TestReportChangedAndWarnedStepCountsAsBoth(t *testing.T) {
 		t.Errorf("closing line:\n%s", out.String())
 	}
 }
+
+func TestQuietUnchangedStepsLeaveNoLine(t *testing.T) {
+	var out bytes.Buffer
+	r := New(Options{Out: &out, Getenv: noEnv, NoColor: true, QuietUnchanged: true})
+	r.Step("Updating images").Unchanged("")
+	r.Step("Publishing the policy").Skipped("nothing moved")
+	r.Step("Applying").Done("1 added")
+	r.Step("Doctor").Warned("check this")
+	o := r.Summary()
+	got := out.String()
+	for _, w := range []string{"Updating images", "Publishing the policy"} {
+		if strings.Contains(got, w) {
+			t.Errorf("a no-op step %q drew a line:\n%s", w, got)
+		}
+	}
+	for _, w := range []string{"Applying", "Doctor"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("step %q lost its line:\n%s", w, got)
+		}
+	}
+	if o.Steps != 4 || o.Unchanged != 3 {
+		t.Errorf("counts %d steps, %d unchanged, want 4, 3", o.Steps, o.Unchanged)
+	}
+
+	var plain bytes.Buffer
+	r = New(Options{Out: &plain, Getenv: noEnv, NoColor: true})
+	r.Step("Updating images").Unchanged("")
+	if !strings.Contains(plain.String(), "Updating images") {
+		t.Errorf("without the option the line must stay:\n%s", plain.String())
+	}
+}
+
+func TestQuietUnchangedStepsStillLog(t *testing.T) {
+	var out bytes.Buffer
+	sink := &fakeSink{path: "/tmp/x.log"}
+	r := New(Options{Out: &out, Getenv: noEnv, NoColor: true, QuietUnchanged: true, Sink: sink})
+	r.Step("Updating images").Unchanged("same")
+	r.Step("Publishing the policy").Skipped("nothing moved")
+	for _, w := range []string{"Updating images same", "Publishing the policy nothing moved"} {
+		if !strings.Contains(sink.String(), w) {
+			t.Errorf("log lacks %q:\n%s", w, sink.String())
+		}
+	}
+}
+
+func TestRerunLine(t *testing.T) {
+	var out bytes.Buffer
+	r := New(Options{Out: &out, Getenv: noEnv, NoColor: true})
+	r.Step("project").Failed(errors.New("boom"), nil)
+	if got := r.RerunLine(); got != "" {
+		t.Errorf("RerunLine with no rerun set is %q, want empty", got)
+	}
+	r.RerunFromShown("fugaro update", "project", "Applying infrastructure changes")
+	if got, want := r.RerunLine(), "Rerun fugaro update to resume at Applying infrastructure changes."; got != want {
+		t.Errorf("RerunLine is %q, want %q", got, want)
+	}
+
+	ok := New(Options{Out: &out, Getenv: noEnv, NoColor: true})
+	ok.Step("a").Done("")
+	ok.RerunFrom("fugaro update", "a")
+	if got := ok.RerunLine(); got != "" {
+		t.Errorf("a run that did not fail has RerunLine %q", got)
+	}
+}
