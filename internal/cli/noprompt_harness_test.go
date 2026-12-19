@@ -93,9 +93,8 @@ const closedStdinDeadline = 10 * time.Second
 // something. There are two readings in it, and between them they cover every
 // prompt the tree writes.
 //
-// The ⚠ CONFIRM banner is the first: every typed step prints it before it reads
-// the project's name (confirmTyped, confirmTypedStrict,
-// confirmRemoval, the initflow steps, managed apply). It is matched anywhere,
+// The ⚠ CONFIRM banner is the first: every confirmed step prints it (the initflow
+// steps, managed apply). It is matched anywhere,
 // because it is a line of its own and the question comes after it.
 //
 // The second reading is the prompt line itself, and what every prompt in this

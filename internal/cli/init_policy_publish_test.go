@@ -1358,15 +1358,11 @@ func looserPublishFixture(t *testing.T) *projectFixture {
 	return f
 }
 
-// typedRig is newMigrationRig with an operator at a terminal who types the
-// project's name: the confirmation a publish that loosens the node asks for, and
-// the one --yes never stands in for (D846).
+// typedRig is newMigrationRig with an operator at a terminal.
 func typedRig(t *testing.T, f *projectFixture) *migrationRig {
 	t.Helper()
 	typed(t)
-	h := newMigrationRig(t, f, &initOptions{})
-	h.cmd.SetIn(strings.NewReader("aurora\n"))
-	return h
+	return newMigrationRig(t, f, &initOptions{})
 }
 
 // accountChoiceConfigYAML is the account-choice keys as this machine's own file
@@ -1478,7 +1474,7 @@ func TestUpdateConvergesANodeThatLacksTheAccountChoiceKeys(t *testing.T) {
 	}
 	out, err := h.apply(t, false)
 	if err != nil {
-		t.Fatalf("the project's name typed at a terminal did not confirm the publish: %v\n%s", err, out)
+		t.Fatalf("the publish at a terminal was refused: %v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
 	if p.DefaultClaudeAccount != "team-b" || p.ClaudeAccountStages["review"] != "team-b" {
@@ -1891,7 +1887,7 @@ func TestUpdatePublishOfAReplacedBlockAsksForTheMemberItDrops(t *testing.T) {
 	// whole — the member it does not state is not carried over from the node's.
 	h = typedRig(t, f)
 	if out, err := h.apply(t, false); err != nil {
-		t.Fatalf("the project's name typed at a terminal did not confirm the publish: %v\n%s", err, out)
+		t.Fatalf("the publish at a terminal was refused: %v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
 	if p.Orchestrator == nil || p.Orchestrator.MaxRunning != 2 || p.Orchestrator.SpawnPerMinute != 0 {
@@ -3896,5 +3892,132 @@ func TestPolicyPublishRefusalNamesTheDroppedPool(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "is in no pool") || !strings.Contains(err.Error(), "craft_pools rkt not published: run "+selfCommand()+" update, or give it principal: {kind: project}") {
 		t.Errorf("the refusal does not name the dropped pool and its fix: %v", err)
+	}
+}
+
+// looseningTail drives policyMigrationConfirm on the raised-ceiling fixture,
+// not admitted, under the flags the run was given; it returns the output and
+// the ceiling the node carries afterwards.
+func looseningTail(t *testing.T, managed, terminal bool, o initOptions, typedFlags []string, stdin string) (string, error, any) {
+	t.Helper()
+	f := looserPublishFixture(t)
+	// A node one release behind, so a cut leaves the migration to write.
+	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5}}))
+	h := newMigrationRig(t, f, &o)
+	for _, name := range typedFlags {
+		if h.cmd.Flags().Lookup(name) == nil {
+			h.cmd.Flags().Bool(name, false, "")
+		}
+		if err := h.cmd.Flags().Set(name, "true"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if terminal {
+		fakeTerminal(t)
+	} else {
+		noTerminal(t)
+	}
+	t.Setenv("CLAUDECODE", "")
+	h.cmd.SetIn(strings.NewReader(stdin))
+	m, _, err := h.s.plan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = policyMigrationConfirm(context.Background(), h.cmd, m, false, h.out, false, managed, false, h.s.e.r.conditions(), inflightAsk)
+	return h.out.String(), err, nodeCeiling(t, f)
+}
+
+func TestPolicyLooseningAskAsksOnAManagedProject(t *testing.T) {
+	out, err, got := looseningTail(t, true, true, initOptions{ask: true}, []string{"ask"}, "n\n")
+	if err == nil || got != float64(5) || !strings.Contains(out, "[y/N]") {
+		t.Fatalf("--ask on a managed project must ask and keep the node on a no: err=%v ceiling=%v\n%s", err, got, out)
+	}
+	out, err, got = looseningTail(t, true, true, initOptions{ask: true}, []string{"ask"}, "y\n")
+	if err != nil || got != float64(7) {
+		t.Fatalf("a yes must publish: err=%v ceiling=%v\n%s", err, got, out)
+	}
+	out, err, got = looseningTail(t, false, true, initOptions{ask: true}, []string{"ask"}, "")
+	if err != nil || got != float64(7) || strings.Contains(out, "[y/N]") {
+		t.Fatalf("--ask on an unmanaged project behaves as before: err=%v ceiling=%v\n%s", err, got, out)
+	}
+}
+
+func TestPolicyLooseningTypedJSONCuts(t *testing.T) {
+	out, err, got := looseningTail(t, true, true, initOptions{asJSON: true}, []string{"json"}, "")
+	if err != nil || got != float64(5) {
+		t.Fatalf("a typed --json at a terminal must cut the loosening: err=%v ceiling=%v\n%s", err, got, out)
+	}
+	if !strings.Contains(out, "warning: the policy node is") {
+		t.Errorf("no warning names the cut:\n%s", out)
+	}
+	// --ask beside a typed --json is still no person: it cuts, never asks.
+	out, err, got = looseningTail(t, true, true, initOptions{ask: true, asJSON: true}, []string{"ask", "json"}, "y\n")
+	if err != nil || got != float64(5) || strings.Contains(out, "[y/N]") {
+		t.Fatalf("--ask with a typed --json must cut without asking: err=%v ceiling=%v\n%s", err, got, out)
+	}
+}
+
+func TestPolicyLooseningFromSettingsSetStillPublishes(t *testing.T) {
+	out, err, got := looseningTail(t, true, true, initOptions{asJSON: true}, nil, "")
+	if err != nil || got != float64(7) {
+		t.Fatalf("an internal --json run at a terminal must publish: err=%v ceiling=%v\n%s", err, got, out)
+	}
+}
+
+func TestPolicyLooseningWithNoTerminalAndNoYesIsNotPublished(t *testing.T) {
+	out, err, got := looseningTail(t, true, false, initOptions{}, nil, "")
+	if err != nil || got != float64(5) {
+		t.Fatalf("no terminal must not publish a loosening: err=%v ceiling=%v\n%s", err, got, out)
+	}
+}
+
+func TestPolicyLooseningPrintsTheLoosensLine(t *testing.T) {
+	out, err, got := looseningTail(t, false, true, initOptions{}, nil, "")
+	if err != nil || got != float64(7) || !strings.Contains(out, "loosens") {
+		t.Fatalf("a person at a terminal publishes after the loosens line: err=%v ceiling=%v\n%s", err, got, out)
+	}
+}
+
+func TestPolicyLooseningInAMarkedSessionIsRefused(t *testing.T) {
+	f := looserPublishFixture(t)
+	fakeTerminal(t)
+	h := newMigrationRig(t, f, &initOptions{})
+	t.Setenv("CLAUDECODE", "1")
+	if _, err := h.apply(t, false); err == nil {
+		t.Fatalf("a marked session published a loosening:\n%s", h.out)
+	}
+	if got := nodeCeiling(t, f); got != float64(5) {
+		t.Errorf("the node's ceiling is %v, want the published 5", got)
+	}
+}
+
+func TestCutForRefusalWarningIsShort(t *testing.T) {
+	old := selfCommand
+	selfCommand = func() string { return "/Users/someone/go/bin/fugaro" }
+	t.Cleanup(func() { selfCommand = old })
+	for _, msg := range []string{
+		"nothing was written: x is a project-level write, and it needs admin at project scope — more words",
+		"nothing was written: x, and the credential this command would use is one whose caller could not be read: boom",
+	} {
+		for _, node := range []any{nil, v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5}})} {
+			f := looserPublishFixture(t)
+			if node != nil {
+				f.db.Set(projectpolicy.PathShared(), node)
+			}
+			h := newMigrationRig(t, f, &initOptions{})
+			m, _, err := h.s.plan(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.cutForRefusal(h.out, errors.New(msg))
+			for _, line := range strings.Split(h.out.String(), "\n") {
+				if strings.HasPrefix(line, "warning: ") && len(line) > 140 {
+					t.Errorf("the warning is %d characters: %s", len(line), line)
+				}
+			}
+			if !strings.Contains(h.out.String(), "warning: ") {
+				t.Errorf("no warning printed:\n%s", h.out)
+			}
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/printer"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -213,3 +214,75 @@ var configWriteAllow = map[string]string{
 	"init_orchestrator_stage.go:optProjectIn": "edits one personal key (orchestrator_daemon) of the file it reads",
 	"restore.go:writeConfig":                  "restores a backup of the file the person chose",
 	"user.go:userSave":                        "writes the user's own edit of the file, key by key"}
+
+// TestConfigReadsGoThroughTheSeam: a raw read, write or removal of a path that
+// may be the project file skips its local half (D4483-D4487). Every one is
+// judged: a reader of the project's config goes through localcfg.ReadConfigFile
+// and ParseJoined, a writer through localcfg.WriteConfigFile; the rest name
+// the file they touch.
+func TestConfigReadsGoThroughTheSeam(t *testing.T) {
+	found := funcCalls(t, func(c *ast.CallExpr) string {
+		p, n := selectorName(c)
+		raw := p == "os" && (n == "ReadFile" || n == "WriteFile" || n == "Remove") ||
+			p == "" && (n == "writeFileAtomic" || n == "writeFileAtomicGuarded")
+		if !raw || len(c.Args) == 0 {
+			return ""
+		}
+		var b strings.Builder
+		if err := printer.Fprint(&b, token.NewFileSet(), c.Args[0]); err != nil {
+			return ""
+		}
+		arg := b.String()
+		if i := strings.LastIndex(arg, "."); i >= 0 {
+			arg = arg[i+1:]
+		}
+		switch strings.ToLower(arg) {
+		case "path", "lp", "file", "configpath", "cfgpath", "localpath":
+			return n
+		}
+		return ""
+	})
+	checkAllowlist(t, found, configRawAllow)
+}
+
+// configRawAllow is every raw file call on a path named like a config path
+// outside the seam, with the file it really touches.
+var configRawAllow = map[string]string{
+	"apply.go:applyConfigStamp":                        "hashes the project half alone: a local key's write must not make the record stale",
+	"backlog.go:runBacklogIndex":                       "a backlog file",
+	"config_init.go:compareExistingMinimalFile":        "the repository's fugaro.yaml",
+	"config_publish.go:writeMergedLayer":               "the project layer file",
+	"config_status.go:applyPull":                       "the project layer file (O2 moves the project file's pull)",
+	"exec.go:readTaskFile":                             "a task file",
+	"run.go:taskText":                                  "a task file",
+	"runs_digest.go:runRunsDigest":                     "a digest file",
+	"gitcred.go:credentialLanded":                      "a git credential file",
+	"gitcred.go:writeCredential":                       "a git credential file",
+	"image_record.go:readBuildRecord":                  "a build record",
+	"image_record.go:readDigest":                       "a digest file",
+	"init.go:backupConfigFile":                         "copies each half as it is on disk",
+	"init.go:backupStrayLocalHalf":                     "copies the local half as it is on disk",
+	"init_fugaroyaml.go:write":                         "the repository's fugaro.yaml",
+	"init_layer_stage.go:reseed":                       "the project layer file",
+	"init_layer_stage.go:seed":                         "the project layer file",
+	"init_layer_stage.go:Verify":                       "the project layer file",
+	"init_layer_stage.go:writeRigor":                   "the project layer file",
+	"init_layer_stage.go:writeShell":                   "the project layer file",
+	"orchestrator_install.go:removeUnit":               "the service unit file",
+	"orchestrator_install.go:unitTextOnDisk":           "the service unit file",
+	"orchestrator_install.go:writeUnit":                "the service unit file",
+	"orchestrator_state.go:readOrchestratorBriefCache": "the brief cache",
+	"restore.go:anchor":                                "restores a backup of the half the person chose",
+	"restore.go:putConfigBack":                         "restores a backup of the halves the person chose",
+	"restore.go:restorePreflight":                      "reads each half as the backup holds it",
+	"reviewspec.go:launchSpecFromFile":                 "a spec file",
+	"rigor.go:rigorCreateLayerFile":                    "the project layer file",
+	"rigor.go:rigorDiscardCreatedLayer":                "the project layer file",
+	"settings_set.go:settingsResolveTarget":            "the project layer file",
+	"setup_answers.go:readSetupAnswers":                "an answers file",
+	"troubleshoot.go:troubleshootWriteReport":          "a report file",
+	"update_layer_routing.go:stripTheLocalLayerFile":   "the project layer file",
+	"update_retired_auth_file.go:removeRetiredAuthKey": "the repository's fugaro.yaml",
+	"workspace_state.go:LastSaved":                     "the workspace state file",
+	"workspace_state.go:Save":                          "the workspace state file",
+}

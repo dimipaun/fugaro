@@ -302,10 +302,10 @@ func stageRows(all string) map[string]stageRow {
 }
 
 // runJSONObject is the run's own --json object out of a command's stdout. It is
-// not the whole of it: the policy stage's confirm and the line recording the
+// not the whole of it: the line recording the
 // generation it wrote go to the command's stdout rather than to the run's
-// writer (budget.go's confirmTyped, init_policy_migrate.go's record), so a run
-// that publishes a node prints them ahead of the object. The object is the
+// writer (init_policy_migrate.go's record), so a run
+// that publishes a node prints it ahead of the object. The object is the
 // last document on the stream, and it is the one this asks for.
 func runJSONObject(t *testing.T, out string) string {
 	t.Helper()

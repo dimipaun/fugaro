@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -48,7 +47,7 @@ func (e *initEngine) rewriteLocalPauseMode() {
 	// The file's bytes as they stand, and not the copy the run read at boot:
 	// the steps before this one may have rewritten them, and an edit built on
 	// the stale copy would put their edits back.
-	cur, err := os.ReadFile(e.path)
+	cur, err := localcfg.ReadConfigFile(e.path)
 	if err != nil {
 		r.warn(fmt.Sprintf("pause: %s could not be read (%s): a pause.mode left there is not rewritten by this run", e.path, oneLineCLI(err.Error())))
 		return
@@ -104,15 +103,16 @@ func (e *initEngine) rewriteLocalPauseMode() {
 	}
 	// A write that fails leaves the whole block as it stands: taking the switch
 	// out alone would leave a block that halts by nothing.
-	backup, err := backupFile(e.path, cur, time.Now())
+	backup, err := backupConfigFile(e.path, time.Now())
 	if err != nil {
 		r.warn(fmt.Sprintf("pause.mode: %s is retired, and the file could not be backed up (%s): change the block by hand", e.path, oneLineCLI(err.Error())))
 		return
 	}
-	if err := writeFileAtomic(e.path, out); err != nil {
+	if err := localcfg.WriteConfigFile(e.path, out); err != nil {
 		r.warn(fmt.Sprintf("pause.mode: %s is retired, and the file could not be written (%s): change the block by hand", e.path, oneLineCLI(err.Error())))
 		return
 	}
+	e.reloadOld()
 	if halt {
 		fmt.Fprintf(r.w, "pause.mode: %s said off; it now writes on_exhausted: [halt] (the file this run replaced is at %s). Review it with git diff and commit it.\n", e.path, backup)
 		return

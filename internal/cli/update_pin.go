@@ -337,7 +337,7 @@ func unpublishedProjectKeys(file, pub *localcfg.Config) []string {
 // bytes with only the keys this stage changed against the pulled view set (R28),
 // so the agent's unpublished project keys stay in the file for the owner.
 func (r *initRun) agentMinimalWrite(old, next []byte) ([]byte, error) {
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return nil, userErr("%v", err)
 	}

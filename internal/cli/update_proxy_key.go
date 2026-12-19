@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -19,11 +18,11 @@ func (e *initEngine) removeProxyKey() {
 	if o.doorName() != updateDoor.name || e.lc == nil || e.path == "" {
 		return
 	}
-	cur, err := os.ReadFile(e.path)
+	cur, err := localcfg.ReadConfigFile(e.path)
 	if err != nil {
 		return
 	}
-	lc, err := localcfg.Parse(cur)
+	lc, err := localcfg.ParseJoined(cur)
 	if err != nil || !lc.ProjectSecrets[config.BitbucketSecret].ProxyStated() {
 		return
 	}
@@ -37,9 +36,9 @@ func (e *initEngine) removeProxyKey() {
 		r.warn(fmt.Sprintf("%s: not removed from %s, delete the line by hand", key, e.path))
 		return
 	}
-	backup, err := backupFile(e.path, cur, time.Now())
+	backup, err := backupConfigFile(e.path, time.Now())
 	if err == nil {
-		err = writeFileAtomic(e.path, out)
+		err = localcfg.WriteConfigFile(e.path, out)
 	}
 	if err != nil {
 		r.warn(fmt.Sprintf("%s: not removed from %s (%s), delete the line by hand", key, e.path, oneLineCLI(err.Error())))
@@ -47,9 +46,7 @@ func (e *initEngine) removeProxyKey() {
 	}
 	// The run's later write builds on e.old: left stale, it would take the
 	// file as changed behind its back and drop what only e.lc holds.
-	if joined, err := localcfg.ReadConfigFile(e.path); err == nil {
-		e.old = joined
-	}
+	e.reloadOld()
 	if entry, ok := e.lc.ProjectSecrets[config.BitbucketSecret]; ok {
 		entry.Proxy = nil
 		e.lc.ProjectSecrets[config.BitbucketSecret] = entry
