@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -59,10 +60,7 @@ func TestPublishWritesAndCopies(t *testing.T) {
 	publishedLayer(t, f, "")
 	noAgentSession(t)
 	out, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer))
-	if err != nil || !strings.Contains(out, "published the project layer of aurora to gs://fugaro-runs-proj-1234/fugaro/project-layer.yaml") ||
-		// The copy is the repository's own step now, so the name and what it
-		// says are one line rather than the indented "  acme/app: …" prose.
-		!strings.Contains(out, "acme/app copied to "+config.LayerCopyKey(appSlug)) {
+	if err != nil || !strings.Contains(out, "published the project layer of aurora") {
 		t.Fatalf("out %q, err %v", out, err)
 	}
 	if bucketText(t, f, config.LayerKey) != testProjectLayer || bucketText(t, f, config.LayerCopyKey(appSlug)) != testProjectLayer {
@@ -546,10 +544,11 @@ func TestPublishWithAnInvalidOldObjectSkipsTheDiffAndStillGates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v, stderr %s", err, errOut)
 	}
-	if !strings.Contains(errOut, "the published layer is invalid") || !strings.Contains(errOut, "every executable key counts as changed") {
-		t.Fatalf("stderr %q", errOut)
+	_, log := onlyLog(t, "config-publish")
+	if !strings.Contains(log, "the published layer is invalid") || !strings.Contains(log, "every executable key counts as changed") {
+		t.Fatalf("log %q", log)
 	}
-	if strings.Contains(errOut, "sk-ant-") {
+	if strings.Contains(errOut, "sk-ant-") || strings.Contains(log, "sk-ant-") {
 		t.Fatalf("a credential from the unparsed old object was echoed: %s", errOut)
 	}
 }
@@ -568,11 +567,12 @@ func TestPublishSkipsTheDiffWhenTooLargeToCompareSafely(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v, stderr %s", err, errOut)
 	}
-	if !strings.Contains(errOut, "diff is skipped") {
-		t.Fatalf("stderr %q", errOut)
+	_, log := onlyLog(t, "config-publish")
+	if !strings.Contains(log, "diff is skipped") {
+		t.Fatalf("log %q", log)
 	}
-	if strings.Contains(errOut, "old padding") || strings.Contains(errOut, "new padding") {
-		t.Fatalf("a full diff was built despite the size: %s", errOut)
+	if strings.Contains(log, "old padding") || strings.Contains(log, "new padding") {
+		t.Fatalf("a full diff was built despite the size: %s", log)
 	}
 }
 
@@ -1012,5 +1012,145 @@ func TestConfigLayerPrintsTheLocalPathAndItsUnpublishedState(t *testing.T) {
 				t.Errorf("a file this CLI does not read is reported as absent:\n%s", out)
 			}
 		})
+	}
+}
+
+func TestConfigPublishDetailsGoToTheLog(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, "")
+	noAgentSession(t)
+	out, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, hidden := range []string{"copied to", "gs://", "sha256", "generation"} {
+		if strings.Contains(out, hidden) {
+			t.Errorf("the screen holds %q:\n%s", hidden, out)
+		}
+	}
+	if !strings.Contains(out, "published the project layer of aurora") {
+		t.Errorf("the screen does not say the layer is published:\n%s", out)
+	}
+	_, log := onlyLog(t, "config-publish")
+	for _, want := range []string{"gs://fugaro-runs-proj-1234/fugaro/project-layer.yaml", "sha256", "acme/app: copied to " + config.LayerCopyKey(appSlug)} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the log lacks %q:\n%s", want, log)
+		}
+	}
+}
+
+func TestPublishLayerSplitKeepsTheBannerOnScreen(t *testing.T) {
+	r := newLayerMergeRig(t)
+	next := strings.Replace(testProjectLayer, "test: sh test.sh", "test: sh test2.sh", 1)
+	l := parseLayerOrFatal(t, next)
+	var screen, log bytes.Buffer
+	if _, err := publishLayerSplit(context.Background(), &screen, &log, r.b, l, true, nil, layerRecord{lc: r.lc, file: r.file}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(screen.String(), "EXECUTABLE CHANGES") || !strings.Contains(screen.String(), "test2.sh") {
+		t.Errorf("the banner is not on the screen:\n%s", screen.String())
+	}
+	if strings.Contains(screen.String(), "replacing the project layer") || strings.Contains(log.String(), "EXECUTABLE") {
+		t.Errorf("screen %q, log %q: the diff belongs to the log and the banner to the screen", screen.String(), log.String())
+	}
+	if !strings.Contains(log.String(), "replacing the project layer (sha256 ") || !strings.Contains(log.String(), "test2.sh") {
+		t.Errorf("the log lacks the replacement and its diff:\n%s", log.String())
+	}
+}
+
+func TestPublishLayerSplitKeepsTheNotesAndTheConflictOnScreen(t *testing.T) {
+	r := newLayerMergeRig(t)
+	l := parseLayerOrFatal(t, testProjectLayer)
+	var screen, log bytes.Buffer
+	if _, err := publishLayerSplit(context.Background(), &screen, &log, r.b, l, false, nil, layerRecord{lc: r.lc, file: r.file}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(screen.String(), "already has this exact layer") {
+		t.Errorf("the note is not on the screen: %q", screen.String())
+	}
+
+	r = newLayerMergeRig(t)
+	r.moveBucket(t, layerWithRounds("3"))
+	l = parseLayerOrFatal(t, layerWithRounds("2"))
+	screen.Reset()
+	log.Reset()
+	_, err := publishLayerSplit(context.Background(), &screen, &log, r.b, l, false, nil, layerRecord{lc: r.lc, file: r.file}, nil)
+	if err == nil || !strings.Contains(screen.String(), "base ") || strings.Contains(log.String(), "base ") {
+		t.Fatalf("the conflict must stay on the screen: err %v, screen %q, log %q", err, screen.String(), log.String())
+	}
+}
+
+func TestPublishLayerSplitLogsTheMirror(t *testing.T) {
+	svc := newMirrorService(t, nil)
+	r, _ := mirrorRig(t, svc, true)
+	l := parseLayerOrFatal(t, layerWithRounds("4"))
+	var screen, log bytes.Buffer
+	if _, err := publishLayerSplit(context.Background(), &screen, &log, r.b, l, false, nil, layerRecord{lc: r.lc, file: r.file}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(screen.String(), "mirrored") || !strings.Contains(log.String(), "mirrored the ") {
+		t.Errorf("screen %q, log %q: the success belongs to the log", screen.String(), log.String())
+	}
+
+	svc.status = http.StatusServiceUnavailable
+	r, _ = mirrorRig(t, svc, true)
+	l = parseLayerOrFatal(t, layerWithRounds("5"))
+	screen.Reset()
+	log.Reset()
+	if _, err := publishLayerSplit(context.Background(), &screen, &log, r.b, l, false, nil, layerRecord{lc: r.lc, file: r.file}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(screen.String(), "published but not mirrored") || strings.Contains(log.String(), "not mirrored") {
+		t.Errorf("screen %q, log %q: a mirror's warning stays on the screen", screen.String(), log.String())
+	}
+}
+
+func TestPublishLayerSplitLogsTheMergeAndTheRecord(t *testing.T) {
+	r := newLayerMergeRig(t)
+	r.moveBucket(t, layerWithRigor("critical"))
+	cfg := filepath.Join(t.TempDir(), "aurora.yaml")
+	if err := os.WriteFile(cfg, []byte("name: aurora\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.file, []byte(layerWithRounds("2")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := parseLayerOrFatal(t, layerWithRounds("2"))
+	var screen, log bytes.Buffer
+	if _, err := publishLayerSplit(context.Background(), &screen, &log, r.b, l, false, nil, layerRecord{lc: r.lc, file: r.file, path: cfg}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if screen.Len() != 0 {
+		t.Errorf("the screen holds %q", screen.String())
+	}
+	for _, want := range []string{"merged the published layer into", "recorded the published project layer's generation"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("the log lacks %q:\n%s", want, log.String())
+		}
+	}
+}
+
+func TestConfigPublishFailedCopyStaysOnScreen(t *testing.T) {
+	ctx := context.Background()
+	b := gcpfake.NewGCS(t).Bucket(t, "fugaro-runs-proj-1234")
+	env := envOnRepos(b, map[string]localcfg.Repo{
+		"acme/app":   {Provider: "github", Workflows: []string{"web"}},
+		"acme/other": {Provider: "GitHub", Workflows: []string{"svc"}},
+	})
+	l := parseLayerOrFatal(t, testProjectLayer)
+	gen, err := b.Create(ctx, config.LayerKey, l.Raw, "application/yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var screen, log bytes.Buffer
+	if failed := fanOutLayerSplit(ctx, nil, &screen, &log, env, l, gen); failed != 1 {
+		t.Fatalf("failed = %d, want 1", failed)
+	}
+	if !strings.Contains(screen.String(), "acme/other: skipped") || strings.Contains(screen.String(), "copied to") {
+		t.Errorf("screen %q: the failure stays, the success goes", screen.String())
+	}
+	if !strings.Contains(log.String(), "acme/app: copied to "+config.LayerCopyKey(appSlug)) || strings.Contains(log.String(), "skipped") {
+		t.Errorf("log %q: the copy belongs to the log alone", log.String())
 	}
 }
