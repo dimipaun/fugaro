@@ -1,0 +1,77 @@
+{
+  "schema_version": 3,
+  "plan": "docs/merge-judge-slot/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "J1",
+      "title": "the judge's model through stageModel",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/routing.go",
+          "internal/runner/craftmodel.go",
+          "internal/runner/runner.go",
+          "internal/runner/judgemodel_test.go"
+        ]
+      }
+    },
+    {
+      "id": "J2",
+      "title": "drop the engine rule",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/engines_validate.go",
+          "internal/config/craft.go",
+          "internal/config/engines_validate_test.go"
+        ]
+      }
+    },
+    {
+      "id": "J3",
+      "title": "the launch judges the judge model",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/recipes_skew.go",
+          "internal/cli/launch_judge_model_test.go"
+        ]
+      }
+    },
+    {
+      "id": "J4",
+      "title": "docs",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/engines/reconciliation.md",
+          "docs/multi-model.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "J3",
+      "needs": "J1",
+      "reason": "runner.CraftJudgeModel, the function it calls"
+    }
+  ]
+}
