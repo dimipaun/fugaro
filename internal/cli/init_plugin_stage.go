@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/claudeplugin"
 	"github.com/dimipaun/fugaro/internal/initflow"
@@ -462,12 +463,21 @@ func (s *pluginStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 	// this stage (`plugin: done: installed vX, ...`), which is the line the
 	// staleness warning waits for, and a failed step fails the stage here.
 	inst := s.install(ctx, env, false)
-	printStep(s.e.r.w, inst)
+	installed := "installed " + releaseVersion() + ";"
+	// The plain install is the summary; every other state keeps its line, since
+	// a skip or a newer pin carries a command the person has to run.
+	if !(inst.state == stepDone && strings.HasPrefix(inst.reason, installed)) {
+		printStep(s.e.r.w, inst)
+	}
 	if inst.state == stepFailed {
 		return initflow.Outcome{}, errors.New(inst.reason)
 	}
 	if inst.state == stepDone {
-		return initflow.Outcome{Changed: true, Detail: inst.reason}, nil
+		out := initflow.Outcome{Changed: true, Detail: inst.reason, Todo: []string{"Restart running Claude Code sessions"}}
+		if strings.HasPrefix(inst.reason, installed) {
+			out.Summary = "installed " + releaseVersion()
+		}
+		return out, nil
 	}
 	return initflow.Outcome{Detail: "No changes"}, nil
 }

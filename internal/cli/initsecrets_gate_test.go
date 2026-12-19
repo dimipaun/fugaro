@@ -105,6 +105,9 @@ func TestSecretsOptInAtATerminalThenPrompt(t *testing.T) {
 	if stateOf(lr.res, initflow.Secrets) != initflow.Changed || r.store.latest(bitbucketSlug, "bitbucket-token") == "" {
 		t.Fatalf("%+v", lr.res.Stages)
 	}
+	if got := stageResultOf(t, lr.res, initflow.Secrets).Summary; got != "stored 1 secret" {
+		t.Errorf("secrets Summary = %q, want %q", got, "stored 1 secret")
+	}
 	if !strings.Contains(r.errOut.String(), "bitbucket-token for acme/app on bitbucket.org") {
 		t.Errorf("the hidden prompt does not say whose secret it is:\n%s", r.errOut.String())
 	}

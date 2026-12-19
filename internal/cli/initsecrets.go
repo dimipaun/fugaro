@@ -1500,7 +1500,7 @@ func (s *secretsStage) Apply(ctx context.Context, env initflow.Env) (initflow.Ou
 		}
 		s.stored = append(s.stored, name)
 	}
-	return initflow.Outcome{Changed: true, Detail: "stored " + strings.Join(s.stored, ", ")}, nil
+	return initflow.Outcome{Changed: true, Detail: "stored " + strings.Join(s.stored, ", "), Summary: fmt.Sprintf("stored %d %s", len(s.stored), plural(len(s.stored), "secret", "secrets"))}, nil
 }
 
 // take prompts for one secret, validates it and stores it. The value is
