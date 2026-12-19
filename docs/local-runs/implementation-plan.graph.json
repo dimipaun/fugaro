@@ -1,0 +1,645 @@
+{
+  "schema_version": 3,
+  "plan": "docs/local-runs/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "the local claim contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/identitywire/wire.go",
+          "internal/identitywire/wire_test.go",
+          "internal/credsvc/wire.go",
+          "internal/gateway/service.go",
+          "internal/projectpolicy/policy.go",
+          "docs/local-runs/contract-local-claim.md"
+        ]
+      },
+      "kind": "contract",
+      "stubs": []
+    },
+    {
+      "id": "C2",
+      "title": "the local backend contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/codec_local.go",
+          "internal/backend/codec.go",
+          "internal/backend/local.go",
+          "internal/localcfg/keyhome.go",
+          "internal/localcfg/localcfg.go",
+          "internal/cli/local_open_stub.go",
+          "docs/test-labels/map.json",
+          "docs/local-runs/contract-local-backend.md"
+        ]
+      },
+      "kind": "contract",
+      "stubs": [
+        "internal/cli/local_open_stub.go"
+      ]
+    },
+    {
+      "id": "T1",
+      "title": "the service issues and admits a local ticket",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/identity_ticket.go",
+          "internal/credsvc/identity_claim.go",
+          "internal/credsvc/identity_ticket_test.go",
+          "internal/credsvc/identity_claim_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "later calls of a local record, and SECURITY.md",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/auth.go",
+          "internal/credsvc/auth_test.go",
+          "internal/credsvc/server.go",
+          "internal/credsvc/audit.go",
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "the runner claims and calls without a metadata server",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/gateway.go",
+          "internal/runner/identity_claim.go",
+          "internal/runner/runner.go",
+          "internal/runner/budget_session.go",
+          "internal/runner/reviewartifact.go",
+          "internal/gateway/gateway.go",
+          "internal/runner/gateway_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "a run whose outcome is written exits",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/runended.go",
+          "internal/runner/runended_test.go",
+          "internal/runner/runner.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "the fence refuses the LAN and the host on a local run",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/egress.go",
+          "internal/runner/egress_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L1",
+      "title": "the host relay",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localrelay/relay.go",
+          "internal/localrelay/relay_test.go",
+          "internal/cli/local_relay.go",
+          "internal/cli/local_relay_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B1",
+      "title": "the docker-local backend",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/docker/docker.go",
+          "internal/backend/docker/capacity.go",
+          "internal/backend/docker/docker_test.go",
+          "internal/backend/docker/capacity_test.go",
+          "internal/backend/docker/fence_docker_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B2",
+      "title": "the launcher asks a local ticket",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/launch_identity.go",
+          "internal/cli/launch_identity_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B3",
+      "title": "reading a local run from anywhere",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runview/runview.go",
+          "internal/runview/runview_test.go",
+          "internal/cli/logs.go",
+          "internal/cli/logs_test.go",
+          "internal/cli/exec.go"
+        ]
+      }
+    },
+    {
+      "id": "P1",
+      "title": "the placement step",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/placement.go",
+          "internal/cli/placement_test.go"
+        ]
+      }
+    },
+    {
+      "id": "P2",
+      "title": "the documents",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/backends.md",
+          "plugin/skills/working/SKILL.md"
+        ]
+      }
+    },
+    {
+      "id": "P3",
+      "title": "the settings rows",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/settings/registry.go",
+          "internal/settings/registry_test.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/init_policy_publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "wire local placement into the launch",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/local_open_stub.go",
+          "internal/cli/run.go",
+          "internal/cli/cloud.go",
+          "internal/backend/docker/docker.go",
+          "internal/cli/placement_e2e_test.go"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "M1",
+      "title": "an operator's update builds the ARM half",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/image/arm.go",
+          "internal/image/arm_test.go",
+          "internal/cli/init_images_catalog.go",
+          "internal/cli/update_catalog_arm_test.go"
+        ]
+      }
+    },
+    {
+      "id": "M2",
+      "title": "resolve the image for this machine",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/image/resolve.go",
+          "internal/image/resolve_test.go"
+        ]
+      }
+    },
+    {
+      "id": "M3",
+      "title": "tag readers take the x86 child",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/imagecheck/registry.go",
+          "internal/imagecheck/registry_test.go"
+        ]
+      }
+    },
+    {
+      "id": "R-placement-values",
+      "title": "amend the local claim contract: a third placement",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/identitywire/wire.go",
+          "docs/local-runs/contract-local-claim.md"
+        ]
+      },
+      "kind": "contract_change"
+    },
+    {
+      "id": "R-capacity",
+      "title": "amend the local backend contract: CPU in the capacity",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/local.go",
+          "docs/local-runs/contract-local-backend.md"
+        ]
+      },
+      "kind": "contract_change"
+    }
+  ],
+  "edges": [
+    {
+      "task": "T2",
+      "needs": "C1",
+      "reason": "the record's mark, routes and mode"
+    },
+    {
+      "task": "T4",
+      "needs": "C1",
+      "reason": "the run_ended code"
+    },
+    {
+      "task": "B2",
+      "needs": "C1",
+      "reason": "the field it sends"
+    },
+    {
+      "task": "L1",
+      "needs": "C1",
+      "reason": "the route list"
+    },
+    {
+      "task": "P1",
+      "needs": "C1",
+      "reason": "the project's mode"
+    },
+    {
+      "task": "P3",
+      "needs": "C1",
+      "reason": "the policy field"
+    },
+    {
+      "task": "T3",
+      "needs": "C1",
+      "reason": "the claim's shape and route list"
+    },
+    {
+      "task": "T3",
+      "needs": "C2",
+      "reason": "the platform codec"
+    },
+    {
+      "task": "T5",
+      "needs": "C2",
+      "reason": "the platform codec"
+    },
+    {
+      "task": "B3",
+      "needs": "C2",
+      "reason": "the codec's names"
+    },
+    {
+      "task": "P1",
+      "needs": "C2",
+      "reason": "the capacity interface and the key"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "one file, internal/runner/runner.go"
+    },
+    {
+      "task": "I1",
+      "needs": "C1",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "C2",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T1",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T2",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T3",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T4",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "T5",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "L1",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "B1",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "B2",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "B3",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "P1",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "P2",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "P3",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "I1",
+      "needs": "M2",
+      "reason": "it wires this side"
+    },
+    {
+      "task": "R-placement-values",
+      "needs": "C1",
+      "reason": "amends a file C1 creates"
+    },
+    {
+      "task": "R-capacity",
+      "needs": "C2",
+      "reason": "amends a file C2 creates"
+    },
+    {
+      "task": "P2",
+      "needs": "P3",
+      "reason": "the plugin test reads the rows P3 adds"
+    },
+    {
+      "task": "P3",
+      "needs": "C2",
+      "reason": "the key"
+    }
+  ],
+  "decoupling": [
+    {
+      "contract": "C1",
+      "was": {
+        "task": "T3",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "the runner needs the record's shape, not the ticket route"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "B2",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "the launcher needs the field, not the ticket route"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "T2",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "the later-call check needs the record's mark, not the ticket route"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "L1",
+        "needs": "T2"
+      },
+      "integration": "I1",
+      "reason": "the relay needs the route list, not the service"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "T4",
+        "needs": "T2"
+      },
+      "integration": "I1",
+      "reason": "the runner needs the code, not the service"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "P1",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "placement needs the mode's shape, not the ticket check"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "P3",
+        "needs": "T1"
+      },
+      "integration": "I1",
+      "reason": "the operator's row needs the field, not the ticket check"
+    },
+    {
+      "contract": "C2",
+      "was": {
+        "task": "P1",
+        "needs": "B1"
+      },
+      "integration": "I1",
+      "reason": "placement needs the capacity interface, not Docker"
+    },
+    {
+      "contract": "C2",
+      "was": {
+        "task": "B3",
+        "needs": "B1"
+      },
+      "integration": "I1",
+      "reason": "readers need the codec's names, not the backend"
+    },
+    {
+      "contract": "C2",
+      "was": {
+        "task": "T3",
+        "needs": "B1"
+      },
+      "integration": "I1",
+      "reason": "the runner needs the platform codec, not the backend"
+    },
+    {
+      "contract": "C2",
+      "was": {
+        "task": "T5",
+        "needs": "B1"
+      },
+      "integration": "I1",
+      "reason": "the fence needs the platform codec, not the backend"
+    },
+    {
+      "contract": "C2",
+      "was": {
+        "task": "P3",
+        "needs": "P1"
+      },
+      "integration": "I1",
+      "reason": "the rows need the key, not the placement code"
+    }
+  ],
+  "contract_changes": [
+    {
+      "change": "R-placement-values",
+      "contract": "C1",
+      "raised_by": "T1",
+      "reason": "if a third placement appears",
+      "affects": [
+        "T1",
+        "T2",
+        "T3",
+        "B2",
+        "L1"
+      ]
+    },
+    {
+      "change": "R-capacity",
+      "contract": "C2",
+      "raised_by": "P1",
+      "reason": "if the capacity check needs CPU",
+      "affects": [
+        "B1",
+        "P1"
+      ]
+    }
+  ]
+}
