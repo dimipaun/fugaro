@@ -23,8 +23,10 @@ type SummaryBlock struct {
 	Groups []SummaryGroup
 	// Other is the number of steps that had nothing to change.
 	Other int
-	Todo  []string
-	Log   string
+	// OtherNoun names what Other counts; empty keeps "steps", update's word.
+	OtherNoun string
+	Todo      []string
+	Log       string
 	// Rerun is the closing line of a failed run (G3), printed above the block.
 	Rerun string
 	ASCII bool
@@ -45,7 +47,11 @@ func (b SummaryBlock) Render(w io.Writer, s Style) {
 		fmt.Fprintf(w, "%s %s  %s\n", mark, g.Name, strings.Join(g.Steps, ", "))
 	}
 	if b.Other > 0 {
-		fmt.Fprintln(w, s.Dim(fmt.Sprintf("%s %d other steps, nothing to change", dot, b.Other)))
+		noun := b.OtherNoun
+		if noun == "" {
+			noun = "steps"
+		}
+		fmt.Fprintln(w, s.Dim(fmt.Sprintf("%s %d other %s, nothing to change", dot, b.Other, noun)))
 	}
 	if len(b.Todo) > 0 {
 		fmt.Fprintln(w, s.Bold("To do"))
