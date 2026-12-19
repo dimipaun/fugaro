@@ -722,3 +722,70 @@ func TestReposRmOwnerNameUnchanged(t *testing.T) {
 		t.Errorf("allow_repos = %v after a refused rm", w.allowRepos(t))
 	}
 }
+
+func TestReposAddBulkRefusesWhenNothingIsAdmitted(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/repo-b")
+	w.serve(t, nil, nil, 3)
+	before := readFileString(t, w.cfg)
+	out, _, err := w.bulk(t, "bitbucket/ws/*")
+	if err == nil || !strings.Contains(err.Error(), "--allow-list-only") {
+		t.Fatalf("err = %v, want the refusal naming --allow-list-only\n%s", err, out)
+	}
+	if len(err.Error()) > 140 {
+		t.Errorf("the refusal is %d characters: %v", len(err.Error()), err)
+	}
+	if readFileString(t, w.cfg) != before {
+		t.Error("the refused batch wrote the config")
+	}
+}
+
+func TestReposAddBulkTypedPrefixBeatsTheAllowList(t *testing.T) {
+	w := newBulkWorld(t, "bitbucket/acme/dup", "github/acme/dup", "github/owner/repo-b")
+	out, errOut, err := w.bulk(t, "bitbucket/acme/dup", "owner/repo-b")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	if w.openedOf("bitbucket/acme/dup") != 1 || w.openedOf("github/acme/dup") != 0 {
+		t.Errorf("opened %v, want only the typed bitbucket repository", w.opened)
+	}
+}
+
+func TestReposAddBulkNoPolicyPublished(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/repo-b", "github/owner/repo-c")
+	w.db.Set(projectpolicy.PathShared(), nil)
+	out, _, err := w.bulk(t, "github/owner/repo-b", "github/owner/repo-c")
+	if err == nil || !strings.Contains(err.Error(), "no policy is published") {
+		t.Fatalf("err = %v, want the no-policy refusal\n%s", err, out)
+	}
+	if len(w.opened) != 0 {
+		t.Errorf("opened %v", w.opened)
+	}
+}
+
+// A repository path may nest in the allow-list, but this machine's config keys
+// repos by owner/name, so the batch is refused whole and writes nothing.
+func TestReposAddBulkNestedName(t *testing.T) {
+	w := newBulkWorld(t, "github/owner/grp/name", "github/owner/repo-b")
+	before := readFileString(t, w.cfg)
+	out, _, err := w.bulk(t, "github/owner/grp/name", "github/owner/repo-b")
+	if err == nil || !strings.Contains(err.Error(), "owner/grp/name") || !strings.Contains(err.Error(), "must look like owner/name") {
+		t.Fatalf("err = %v, want the refusal naming the nested name\n%s", err, out)
+	}
+	if readFileString(t, w.cfg) != before {
+		t.Error("the refused batch wrote the config")
+	}
+}
+
+func TestReposAddBulkPatternAndBareName(t *testing.T) {
+	w := newBulkWorld(t, "bitbucket/ws/app-*", "github/owner/repo-b")
+	w.serve(t, nil, wsProjects[1:], 0)
+	out, errOut, err := w.bulk(t, "bitbucket/ws/*", "owner/repo-b")
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, errOut)
+	}
+	for _, n := range []string{"bitbucket/ws/app-one", "bitbucket/ws/app-two", "github/owner/repo-b"} {
+		if !strings.Contains(out, n+": done: enrolled") || w.openedOf(n) != 1 {
+			t.Errorf("%s not enrolled once:\n%s", n, out)
+		}
+	}
+}

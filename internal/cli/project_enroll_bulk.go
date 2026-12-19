@@ -193,6 +193,9 @@ func runProjectReposEnrollBulk(cmd *cobra.Command, o *projectReposOptions, args 
 				return userErr("nothing was enrolled: see the lines above")
 			}
 		}
+		if notAdmitted > 0 {
+			return userErr("nothing was enrolled: no listed repository is on the allow-list; `--allow-list-only` admits one")
+		}
 		return nil
 	}
 	imageMap, imageNew := bulkImageMap(plans)

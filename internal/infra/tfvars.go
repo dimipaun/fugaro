@@ -411,41 +411,6 @@ type CredentialsServiceSpec struct {
 	//   - a pointer to the owner's list: written as it is. The account is never
 	//     ADDED to it: a union would admit an identity `[]` cannot remove.
 	VerifierAccounts *[]string `json:"verifier_accounts,omitempty"`
-	// SharedJobAccounts are the installation's SHARED project jobs
-	// SharedJobAccounts are the installation's SHARED project jobs
-	// (CredentialsSharedJob): the shared coding class's admitted set (B5.1),
-	// one row per (profile, provider, account) the deployer creates a shared
-	// job for, plus the repositories that profile serves. It is neither of the
-	// two tables above and it is not a row of either: a shared job is ONE job
-	// for every repository a profile serves, so its account is admitted to the
-	// repositories of its profile and to nothing else, and a repository that
-	// runs on a per-repository job (a JobAccounts row) is admitted to its own
-	// repository alone.
-	//
-	// The rows carry the triple and never the account's email, for the reason
-	// the two tables above do (credsvc.SharedJobAccountFor over
-	// the job model's retired shared-job account): a shared job's service account is a hash of
-	// (profile, provider, account), and a list of addresses here would be a
-	// second derivation that can drift from the accounts the deployer creates.
-	// Account is the axis's OWN spelling, in which the empty string is the
-	// profile's no-account job, and it is NOT
-	// ReviewVariantAccount's mapping: this class's caller is the coding job,
-	// which the axis spells as it is.
-	//
-	// Repos is the profile's own allow_repos, or — a profile that names none —
-	// the repositories this installation's own config records for the profile's
-	// provider (sharedJobRepos), and it is REQUIRED and may be empty: an empty
-	// Repos is the deny-all profile and not a refusal, while a row the service
-	// read as deny-all because the member was missing would be a job it refuses
-	// every call of (internal/cli's credentialsServiceSharedJobAccounts refuses
-	// the document rather than guess).
-	//
-	// It is left out of an installation that deploys no shared job at all — no
-	// profile on a provider a shared job serves — which is an installation
-	// whose service admits no shared caller: the fail-closed state, and not an
-	// error, since the class is inert until a job of it exists. It is the
-	// review table's rule and not JobAccounts' one, for the same reason.
-	SharedJobAccounts []CredentialsSharedJob `json:"shared_job_accounts,omitempty"`
 	// SignerAccount is the runs' signer account the service signs a run's
 	// identity as (launcher-does-not-mint plan tasks LM12 and LM13; D3121):
 	// the account the installation's Firebase root creates, as the bare
@@ -642,37 +607,6 @@ type CredentialsReviewJob struct {
 	Profile  string `json:"profile"`
 	Provider string `json:"provider"`
 	Account  string `json:"account"`
-}
-
-// CredentialsSharedJob is one SHARED project job of the installation as the
-// credentials service's environment carries it (B5.1): the
-// (profile, provider, account) triple the job and its service account are
-// derived from (the job model's retired shared-job account), plus the repositories that
-// profile serves.
-//
-// It is the review row's shape one axis over and it is not that row: Account
-// is the axis' own spelling (the empty string is the profile's no-account job) and never ReviewVariantAccount's mapping, because
-// the caller this row admits holds the CODING job — the same job the launcher
-// launches a repository of an admitted profile onto (internal/cli's
-// launchProjectJobFor). Repos is what the call's admission is read through
-// (credsvc's ClassShared over projectpolicy.AdmitRepo): the repositories the
-// profile serves, as patterns, and an empty list is the profile that serves
-// none — a row whose callers are all refused.
-type CredentialsSharedJob struct {
-	Profile  string   `json:"profile"`
-	Provider string   `json:"provider"`
-	Account  string   `json:"account"`
-	Repos    []string `json:"repos"`
-}
-
-// credentialsSharedJobKey is the shared table's row identity, the same rule
-// credentialsReviewJobKey states for the review table: two rows are one row
-// exactly when they name one job. Repos is deliberately NOT part of it — the
-// repositories a profile serves are a fact ABOUT the job and not part of
-// naming it, so a profile whose list moved is the same row with another
-// value, which is what lets the union below update it in place.
-func credentialsSharedJobKey(j CredentialsSharedJob) string {
-	return j.Profile + "\x00" + j.Provider + "\x00" + j.Account
 }
 
 // The credentials service's singletons. The account is what reads the bundle,
@@ -1077,15 +1011,15 @@ func credentialsReviewJobKey(j CredentialsReviewJob) string {
 }
 
 // RefreshCredentialsServiceJobAccounts returns vars with the credentials
-// service's three job tables — job_accounts, review_job_accounts and
-// shared_job_accounts — brought up to date with the installation the local
+// service's two job tables — job_accounts and review_job_accounts —
+// brought up to date with the installation the local
 // config names now, and every other member of the block — the image, the URL,
 // the bundle container, the database and the verifier list — exactly what it
 // was.
 //
-// The three tables are the members of the block this side composes out of the
+// The two tables are the members of the block this side composes out of the
 // local config (CredentialsJobAccounts over lc.Repos, CredentialsReviewJobAccounts
-// and CredentialsSharedJobAccounts over lc.Profiles), and the deploy is their only other writer: Credentials
+// over lc.Profiles), and the deploy is their only other writer: Credentials
 // fills them in on the run that CREATES the block, and every later run carries
 // the block as it is found (CarriedCredentialsService). A repository onboarded
 // after that deploy is therefore in the table of nobody — its root still grants
@@ -1105,14 +1039,10 @@ func credentialsReviewJobKey(j CredentialsReviewJob) string {
 // no token is ever minted for, while a row a refresh DROPPED is a job that
 // holds an invoker grant and is refused. It is also what keeps an installation
 // whose config has not changed byte for byte what it was, which is what a
-// carried block owes its readers. The review and shared tables are read and
-// unioned the same way, with the one difference their own comments give: an
-// installation that names no profile — or no profile on a provider a shared job
-// serves — derives no row of them at all, so the empty table written here is
-// the class's fail-closed state and not the refusal an empty job_accounts is.
-// The shared table's ONE other difference is that a row's repositories are not
-// part of its identity, so a row the config still derives is taken whole from
-// the config rather than kept as found (see the union below).
+// carried block owes its readers. The review table is read and unioned the same
+// way, with the one difference its own comment gives: an installation that names
+// no profile derives no row of it at all, so the empty table written here is the
+// class's fail-closed state and not the refusal an empty job_accounts is.
 //
 // The union is the rule for an installation whose job model switch is off.
 // Once the switch is on, the shared and review axes are retired whole (J5a,
@@ -1158,10 +1088,10 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	// that fails closed is the other way round). The drop is the retirement's
 	// own and only its own: `fugaro update` removes the two old project axes
 	// from the document this run plans (WithoutOldProjectJobs, J5d-a) and then
-	// holds the two legacy tables to what the document really declares
+	// holds the review table to what the document really declares
 	// (ForgetUndeclaredJobRows, applied by the caller), which drops a retired
 	// job's row and keeps the row of the job a run in flight carried back. The
-	// three tables here are the union below, the two legacy ones included.
+	// two tables here are the union below.
 	var found []CredentialsJob
 	if raw, ok := svc["job_accounts"]; ok && raw != nil {
 		b, err := json.Marshal(raw)
@@ -1203,14 +1133,12 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 }
 
 // ForgetUndeclaredJobRows returns vars with every row of the credentials
-// service's two legacy tables — shared_job_accounts and review_job_accounts —
-// whose job the document does not declare removed, and the rows it removed.
-// A row's job is the entry of the document's own project_jobs (a shared row)
-// or project_review_jobs (a review row) that states the same profile, provider
-// and account. The per-repository table is not touched: its rows are
+// service's review_job_accounts table whose job the document does not declare
+// removed, and the rows it removed. A row's job is the entry of the document's
+// own project_review_jobs that states the same profile, provider and account. The per-repository table is not touched: its rows are
 // retired with a repository's own root (ForgetRetiredRepoJobAccounts).
 //
-// It is the rule the credentials refresh applies to the two tables once the job
+// It is the rule the credentials refresh applies to the table once the job
 // model's switch is on (J5b), and the rule the retirement applies to the
 // document it has just composed (R1): a row for a job the installation no
 // longer declares binds an account the service would admit while the job it
@@ -1231,80 +1159,50 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 // later update): their triples count as declared, so the service still admits
 // the run. A kept job whose triple is unknown (a label missing) makes the whole
 // drop a no-op, because the row it would drop may be that job's.
-func ForgetUndeclaredJobRows(vars []byte, kept ...LiveProjectJob) ([]byte, []CredentialsSharedJob, []CredentialsReviewJob, error) {
+func ForgetUndeclaredJobRows(vars []byte, kept ...LiveProjectJob) ([]byte, []CredentialsReviewJob, error) {
 	for _, k := range kept {
 		if k.Profile == "" || k.Provider == "" || k.Account == "" {
-			return vars, nil, nil, nil
+			return vars, nil, nil
 		}
 	}
 	doc, err := varsDoc(vars)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+		return nil, nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
 	}
 	svc, _ := doc["credentials_service"].(map[string]any)
 	if svc == nil {
-		return vars, nil, nil, nil
+		return vars, nil, nil
 	}
-	// The jobs the document still declares, as (profile, provider, account):
-	// the entries state the triple themselves, so no name is derived. A job a
-	// run in flight kept is the only one left there.
+	// The review jobs the document still declares, as (profile, provider,
+	// account): the entries state the triple themselves, so no name is derived.
+	// A job a run in flight kept is the only one left there.
 	type triple struct{ profile, provider, account string }
-	declared := map[string]map[triple]bool{}
-	for _, key := range []string{ProjectJobsKey, ProjectReviewJobsKey} {
-		declared[key] = map[triple]bool{}
-		jobs, _ := doc[key].(map[string]any)
-		for _, raw := range jobs {
-			j, _ := raw.(map[string]any)
-			p, _ := j["profile"].(string)
-			v, _ := j["provider"].(string)
-			a, _ := j["account"].(string)
-			declared[key][triple{p, v, a}] = true
-		}
-		for _, k := range kept {
-			declared[key][triple{k.Profile, k.Provider, k.Account}] = true
-		}
+	declared := map[triple]bool{}
+	jobs, _ := doc[ProjectReviewJobsKey].(map[string]any)
+	for _, raw := range jobs {
+		j, _ := raw.(map[string]any)
+		p, _ := j["profile"].(string)
+		v, _ := j["provider"].(string)
+		a, _ := j["account"].(string)
+		declared[triple{p, v, a}] = true
 	}
-	var foundShared []CredentialsSharedJob
-	if raw, ok := svc["shared_job_accounts"]; ok && raw != nil {
-		b, err := json.Marshal(raw)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if err := json.Unmarshal(b, &foundShared); err != nil {
-			return nil, nil, nil, fmt.Errorf("the installation's credentials_service.shared_job_accounts is not a list of profile, provider, account and repos rows: %w", err)
-		}
+	for _, k := range kept {
+		declared[triple{k.Profile, k.Provider, k.Account}] = true
 	}
 	var foundReview []CredentialsReviewJob
 	if raw, ok := svc["review_job_accounts"]; ok && raw != nil {
 		b, err := json.Marshal(raw)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, err
 		}
 		if err := json.Unmarshal(b, &foundReview); err != nil {
-			return nil, nil, nil, fmt.Errorf("the installation's credentials_service.review_job_accounts is not a list of profile, provider and account rows: %w", err)
+			return nil, nil, fmt.Errorf("the installation's credentials_service.review_job_accounts is not a list of profile, provider and account rows: %w", err)
 		}
-	}
-	var droppedShared []CredentialsSharedJob
-	keptShared := make([]CredentialsSharedJob, 0, len(foundShared))
-	for _, r := range foundShared {
-		if declared[ProjectJobsKey][triple{r.Profile, r.Provider, r.Account}] {
-			keptShared = append(keptShared, r)
-			continue
-		}
-		droppedShared = append(droppedShared, r)
-	}
-	if len(keptShared) > 0 {
-		slices.SortFunc(keptShared, func(a, b CredentialsSharedJob) int {
-			return strings.Compare(credentialsSharedJobKey(a), credentialsSharedJobKey(b))
-		})
-		svc["shared_job_accounts"] = keptShared
-	} else {
-		delete(svc, "shared_job_accounts")
 	}
 	var droppedReview []CredentialsReviewJob
 	keptReview := make([]CredentialsReviewJob, 0, len(foundReview))
 	for _, r := range foundReview {
-		if declared[ProjectReviewJobsKey][triple{r.Profile, r.Provider, r.Account}] {
+		if declared[triple{r.Profile, r.Provider, r.Account}] {
 			keptReview = append(keptReview, r)
 			continue
 		}
@@ -1321,9 +1219,9 @@ func ForgetUndeclaredJobRows(vars []byte, kept ...LiveProjectJob) ([]byte, []Cre
 	doc["credentials_service"] = svc
 	out, err := sortedJSON(doc)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	return out, droppedShared, droppedReview, nil
+	return out, droppedReview, nil
 }
 
 // ForgetRetiredRepoJobAccounts returns vars with every row of the credentials

@@ -1033,6 +1033,9 @@ type initRun struct {
 	// covers the node's whole roster as it did before this read existed.
 	accessHeld     []string
 	accessHeldRead bool
+	// accessHeldUnreadable is a run that tried to read them and could not
+	// (confirmPlanned).
+	accessHeldUnreadable bool
 
 	// accessHeldOperators and accessHeldAdmins are what accessHeld is made of:
 	// the members the installation's own outputs hold at each of the two roles,
