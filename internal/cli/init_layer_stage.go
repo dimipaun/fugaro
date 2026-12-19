@@ -648,7 +648,7 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 		if err := layerGenerationRecord(s.e.r.w, p.configPath, p.lc, p.gen); err != nil {
 			return initflow.Outcome{}, err
 		}
-		return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("recorded the published project layer's generation (%d) in %s", p.gen, p.configPath)}, nil
+		return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("recorded the published project layer's generation (%d) in %s", p.gen, p.configPath), Summary: "recorded the layer generation"}, nil
 	}
 	return initflow.Outcome{Detail: fmt.Sprintf("the local layer file is the published project layer (generation %d)", p.gen)}, nil
 }
@@ -758,7 +758,7 @@ func (s *layerStage) writeShell(p *layerPlan) (initflow.Outcome, error) {
 		return initflow.Outcome{}, userErr("creating %s: %v", p.path, err)
 	}
 	fmt.Fprintf(w, "wrote the minimal local layer file %s: this project has published no layer, so edit it and run %s to publish it\n", p.path, selfCommand()+" update")
-	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("wrote the minimal local layer file %s", p.path)}, nil
+	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("wrote the minimal local layer file %s", p.path), Summary: "wrote the minimal layer file"}, nil
 }
 
 // isLayerShell reports whether data is exactly the minimal layer file
@@ -789,7 +789,7 @@ func (s *layerStage) seed(env initflow.Env, p *layerPlan) (initflow.Outcome, err
 	}
 	fmt.Fprintf(w, "seeded %s from the published project layer (generation %d, sha256 %s): edit it and run %s to publish it\n",
 		p.path, p.gen, config.LayerSum(p.published), selfCommand()+" update")
-	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("seeded %s from the published project layer (generation %d)", p.path, p.gen)}, nil
+	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("seeded %s from the published project layer (generation %d)", p.path, p.gen), Summary: "seeded the layer file"}, nil
 }
 
 // publish writes the local layer file to the canonical object, against the read
@@ -859,7 +859,8 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 		return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer (generation %d)", gen)},
 			remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run %s again", failed, selfCommand()+" update"))
 	}
-	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer from %s (generation %d)", p.path, gen)}, nil
+	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("published the project layer from %s (generation %d)", p.path, gen),
+		Summary: fmt.Sprintf("published the project layer (generation %d)", gen)}, nil
 }
 
 // printReseedState is D854's three-way state: the file this machine has, the
@@ -894,7 +895,7 @@ func (s *layerStage) reseed(env initflow.Env, p *layerPlan) (initflow.Outcome, e
 	}
 	fmt.Fprintf(out, "re-seeded %s from the published project layer (generation %d, sha256 %s); the file this run replaced is at %s\n",
 		p.path, p.gen, config.LayerSum(p.published), backup)
-	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("re-seeded %s from the published project layer (generation %d)", p.path, p.gen)}, nil
+	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("re-seeded %s from the published project layer (generation %d)", p.path, p.gen), Summary: "re-seeded the layer file"}, nil
 }
 
 // Verify reads back what this run wrote: the object for a publish, the file for

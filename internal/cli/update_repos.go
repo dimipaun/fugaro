@@ -444,8 +444,13 @@ func (s *rereadStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 	if hold != nil {
 		return initflow.Outcome{}, hold
 	}
-	return initflow.Outcome{Changed: true, Warned: warned,
-		Detail: fmt.Sprintf("read %d repositories after the move", len(fresh))}, nil
+	out := initflow.Outcome{Changed: true, Warned: warned,
+		Detail: fmt.Sprintf("read %d repositories after the move", len(fresh))}
+	// A warned re-check keeps its Detail on the screen beside the warning.
+	if !warned {
+		out.Summary = fmt.Sprintf("read %d %s after the move", len(fresh), plural(len(fresh), "repository", "repositories"))
+	}
+	return out, nil
 }
 
 // recheckWarning is the screen line: the re-check's name and as much of the
