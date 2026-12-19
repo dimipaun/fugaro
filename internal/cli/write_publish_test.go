@@ -484,7 +484,10 @@ func TestAfterWriteRunsTheLayerStageForAProjectLayerKey(t *testing.T) {
 	if got := afterWriteLogs(t); !strings.Contains(got, "the project layer's bucket") {
 		t.Errorf("the layer stage's own line is not in the run's log:\n%s\nscreen:\n%s", got, out.String())
 	}
-	if strings.Contains(out.String(), "Publishing the project layer") {
+	if got := out.String(); !strings.Contains(got, "Warning: ") || !strings.Contains(got, "not published: the project layer's bucket") {
+		t.Errorf("a publish the stage skipped says nothing on the screen:\n%s", got)
+	}
+	if strings.Contains(out.String(), "– Publishing") {
 		t.Errorf("a step that changed nothing has a line on the screen:\n%s", out.String())
 	}
 }
@@ -809,5 +812,31 @@ func TestAfterWritePrintsNoClosingLine(t *testing.T) {
 		if strings.Contains(s, "Done in ") || strings.Contains(s, "Failed in ") {
 			t.Errorf("a closing line was printed:\n%s", s)
 		}
+	}
+}
+
+func TestAfterWriteSaysWhenThePolicyHasNoDatabase(t *testing.T) {
+	r := updateRig(t)
+	r.managedRuns(t, initProjectName, initProject)
+	r.save(t)
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	_ = publishAfterWrite(t.Context(), cmd, change)
+	if got := out.String(); !strings.Contains(got, "not published: ") {
+		t.Errorf("a policy publish with no database to publish to says nothing on the screen:\n%s", got)
+	}
+}
+
+func TestAfterWriteSaysWhenThePolicyIsHeld(t *testing.T) {
+	r := newConvergeRig(t, v7Node())
+	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	r.save(t)
+	r.managedRuns(t, initProjectName, initProject)
+	t.Setenv("CLAUDECODE", "1")
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	_ = publishAfterWrite(t.Context(), cmd, change)
+	if got := out.String(); !strings.Contains(got, "not published: the published policy is version") {
+		t.Errorf("a policy publish held at its version says nothing on the screen:\n%s", got)
 	}
 }
