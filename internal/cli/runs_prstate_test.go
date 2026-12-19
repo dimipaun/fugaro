@@ -3,15 +3,20 @@ package cli
 //fugaro:labels runs
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/recipe"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -507,5 +512,119 @@ func TestPRStateReadsAReviewRunsTask(t *testing.T) {
 		if rows[i].PRState != want {
 			t.Errorf("row %s carries pr_state %q, want %q", rows[i].RunID, rows[i].PRState, want)
 		}
+	}
+}
+
+// seedManyPauses seeds n pauses, a third overdue with nothing resuming them
+// and the rest standing, and answers the client that reads their nodes.
+func seedManyPauses(t *testing.T, n int) (*cloudFixture, *rtdb.Client) {
+	t.Helper()
+	f := newCloudFixture(t)
+	for i := range n {
+		due := time.Hour
+		if i%3 == 0 {
+			due = -(pauseOverdue + time.Duration(i)*time.Minute)
+		}
+		run := wallRunIDAt(0, "170000", fmt.Sprintf("%04x", i))
+		pausedRun(t, f, run, "", 0, time.Now().UTC().Truncate(time.Second))
+		pausedNode(t, f, run, run, time.Now().Add(due), false)
+	}
+	db, err := rtdb.New(f.budget.DB.URL, rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, db
+}
+
+func openPauseBucket(t *testing.T, f *cloudFixture) *blobx.Bucket {
+	t.Helper()
+	b, err := blobx.Open(context.Background(), f.bucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Close() })
+	return b
+}
+
+func TestPauseFiguresReadsInParallel(t *testing.T) {
+	f, db := seedManyPauses(t, 40)
+	var cur, peak atomic.Int32
+	prev := readPauseRecord
+	readPauseRecord = func(ctx context.Context, b *blobx.Bucket, slug, run string) (*runstore.Record, error) {
+		n := cur.Add(1)
+		defer cur.Add(-1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+		return prev(ctx, b, slug, run)
+	}
+	t.Cleanup(func() { readPauseRecord = prev })
+	pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now())
+	if p := peak.Load(); p < 2 || p > pauseReadsAtOnce {
+		t.Errorf("peak concurrent reads = %d, want between 2 and %d", p, pauseReadsAtOnce)
+	}
+}
+
+func TestPauseFiguresSameAnswer(t *testing.T) {
+	const n = 200
+	f, db := seedManyPauses(t, n)
+	paused, standing, overdue := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now())
+	wantOverdue := (n + 2) / 3
+	if paused != n || standing != n-wantOverdue || len(overdue) != wantOverdue {
+		t.Fatalf("paused, standing, overdue = %d, %d, %d; want %d, %d, %d", paused, standing, len(overdue), n, n-wantOverdue, wantOverdue)
+	}
+	for i := 1; i < len(overdue); i++ {
+		if overdue[i].at.Before(overdue[i-1].at) {
+			t.Fatalf("overdue not oldest first at %d", i)
+		}
+	}
+}
+
+func TestPauseFiguresOrdersEqualInstantsByRunID(t *testing.T) {
+	f := newCloudFixture(t)
+	at := time.Now().Add(-(pauseOverdue + time.Hour))
+	for _, hex := range []string{"0c0c", "0a0a", "0f0f", "0b0b", "0e0e", "0d0d", "090a", "0909", "0808", "0707", "0606", "0505"} {
+		run := wallRunIDAt(0, "170000", hex)
+		pausedRun(t, f, run, "", 0, time.Now().UTC().Truncate(time.Second))
+		pausedNode(t, f, run, run, at, false)
+	}
+	db, err := rtdb.New(f.budget.DB.URL, rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, overdue := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now())
+	if len(overdue) != 12 {
+		t.Fatalf("overdue = %d, want 12", len(overdue))
+	}
+	if !slices.IsSortedFunc(overdue, func(a, b overduePause) int { return strings.Compare(a.run, b.run) }) {
+		t.Errorf("equal instants are not ordered by run id: %v", overdue)
+	}
+}
+
+func TestPauseFiguresBoundsEachRead(t *testing.T) {
+	f, db := seedManyPauses(t, 3)
+	prevT, prevR := pauseReadTimeout, readPauseRecord
+	pauseReadTimeout = 50 * time.Millisecond
+	readPauseRecord = func(ctx context.Context, _ *blobx.Bucket, _, _ string) (*runstore.Record, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	t.Cleanup(func() { pauseReadTimeout, readPauseRecord = prevT, prevR })
+	done := make(chan int)
+	go func() {
+		paused, _, _ := pauseFigures(context.Background(), openPauseBucket(t, f), db, nil, time.Now())
+		done <- paused
+	}()
+	select {
+	case paused := <-done:
+		if paused != 0 {
+			t.Errorf("paused = %d, want 0: a read that timed out is dropped", paused)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("pauseFigures did not return: the read is not bounded")
 	}
 }

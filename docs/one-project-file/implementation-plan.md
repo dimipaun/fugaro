@@ -225,6 +225,66 @@ the publish work.
 - Commit: `one project file: retire the key classes, converge an older installation`
 - Reviewer tier: opus.
 
+### Slice C: repos-rename (added 2026-12-18; reconciliation §10, D4480–D4482)
+
+**Not approved.** The approval of the rest of this plan does not cover N1–N3.
+
+#### N1: rename the project layer to the repo settings, and move it
+- Acceptance: `localcfg.ReposFile` returns `projects/<name>.repos.yaml` (`LayerFile` is gone).
+  `config.ReposKey` is `fugaro/project-repos.yaml` and `config.ReposCopyKey(slug)` is
+  `builds/<slug>/project-repos.yaml`. `fugaro config layer` is `fugaro config repos`;
+  `fugaro image render`'s `--layer-bucket`, `--layer-slug` and `--layer-sha256` are `--repos-bucket`,
+  `--repos-slug` and `--repos-sha256`, and `images/derived/cloudbuild.yaml` passes the new flags. The
+  layer cache directory is `project-repos/`. Go identifiers say `Repos` where they named this artifact
+  (`ParseProjectLayer`, `LayerMaxBytes`, `readLayerFile`, `publishLayer`, …), never where "layer" is a
+  rank of the merge (R21). `schemas/project-layer.schema.json` is `schemas/project-repos.schema.json`.
+  The D4481 wire names are unchanged. `fugaro update` moves the file and the objects (R20). The IAM
+  condition and the config mirror file follow (R23). User-facing lines say "repo settings".
+- Files: `internal/config/layer.go`, `internal/config/resolve.go`, `internal/config/ab.go`,
+  `internal/localcfg/localcfg.go`, `internal/localcfg/layercache.go`, `internal/cli/*layer*.go`,
+  `internal/cli/config_publish.go`, `internal/cli/config_status.go`, `internal/cli/image.go`,
+  `internal/cli/init.go`, `internal/cli/update_repos_move.go` (new), `internal/credsvc/configmirror.go`,
+  `deploy/terraform/gcp/modules/installation/credentials.tf` and its `.tftest.hcl`,
+  `images/derived/cloudbuild.yaml`, `schemas/`, `website/content/cli-reference.md` (generated), and the
+  touched packages' tests.
+- Interfaces: consumes F1's finished seam; produces `ReposFile`, `ReposKey`, `ReposCopyKey`.
+- Tests: `TestUpdateMovesLayerFile`, `TestUpdateKeepsReposFileWhenBothExist`,
+  `TestUpdateMovesLayerObject`, `TestUpdateMergesBeforeMove`, `TestConfigReposCommand`, the renamed
+  `TestConfigLayer*`, `TestImageRender*` and `TestConfigMirror*`, and the terraform test.
+- Command: `go test ./internal/cli/ -run 'TestUpdateMoves|TestUpdateKeepsReposFile|TestUpdateMergesBeforeMove|TestConfigRepos|TestImageRender|TestConfigMirror|TestConfigPublish|TestUpdateLeavesARunInFlightRunning' -count=1 && go test ./internal/config/ ./internal/localcfg/ ./internal/credsvc/ -count=1 && go test -tags terraform ./internal/infra/... -run Credentials -count=1`
+- Red step: `TestUpdateMovesLayerFile` fails while `.layer.yaml` is still read.
+- Depends on: F1 (`localcfg.go`, `config_status.go`, `init.go` and the update path).
+- Commit: `cli: the project layer is the project's repo settings`
+- Reviewer tier: opus (the IAM condition and the move).
+
+#### N2: the current docs and the website
+- Acceptance: `docs/project-layer.md` is `docs/repo-settings.md`, and every link to it follows
+  (`website/src/pages/docs.astro`, `website/src/components/Benefits.astro`). `README.md`, `SECURITY.md`,
+  `website/content/security.md` and the current docs (`docs/*.md`: `multi-model`, `release`, `recipes`,
+  `gcp-setup`, `gcp-live-checklist`, `project-claude-accounts`, `troubleshooting-for-agents`,
+  `rigor-modes`, `triage`) say "repo settings", `<project>.repos.yaml` and `fugaro config repos`.
+  Merged specs and plans are not edited (R21). Pinned sentences change with their tests.
+- Files: the docs above, the two website links, `internal/cli/docs_*_test.go`, `website/test/*.mjs`.
+- Interfaces: consumes N1's command name.
+- Tests: the Docs tests and `npm run check` in `website/`.
+- Command: `go test ./internal/cli/ -run Docs -count=1 && (cd website && npm run check)`
+- Red step: a Docs test that names `docs/repo-settings.md` fails before the move.
+- Depends on: N1 (the command and file names the docs cite).
+- Commit: `docs: the project layer is the project's repo settings`
+- Reviewer tier: opus (`SECURITY.md`).
+
+#### N3: the plugin skills
+- Acceptance: `plugin/skills/**` say "repo settings", `<project>.repos.yaml` and `fugaro config repos`;
+  the plugin tests that check named commands and flags pass.
+- Files: `plugin/skills/**`, `plugin/setup_skill_test.go`, `plugin/parallelism_decoupling_test.go`.
+- Interfaces: consumes N1's command name.
+- Tests: `go test ./plugin/...`.
+- Command: `go test ./plugin/... -count=1`
+- Red step: the plugin's command check fails on `fugaro config repos` before N1.
+- Depends on: N1.
+- Commit: `plugin: the project layer is the project's repo settings`
+- Reviewer tier: opus (plugin skills).
+
 ## Parallel execution
 
 | Level | Tasks |
@@ -235,6 +295,8 @@ the publish work.
 | 3 | O2 |
 | 4 | O3, O4 |
 | 5 | F1 |
+| 6 | N1 |
+| 7 | N2, N3 |
 
 Critical path, as `fugaro plan graph` reads it: K1 → S1 → S2 → O2 → O3 → F1 (six levels; O4 runs beside O3).
 
@@ -272,6 +334,11 @@ No level holds two writers of one file.
   `cmp <(gcloud storage cat gs://fugaro-runs-fugaro-sandbox/fugaro/project-config.yaml) ~/.config/fugaro/projects/sandbox.yaml`
   prints nothing. `~/.config/fugaro/projects/sandbox.local.yaml` holds `user` and the generation
   records. `ls ~/.config/fugaro/projects/sandbox.yaml.bak-2* | wc -l` is 10 or fewer.
+
+- **Check 1381 (owner-run, after the release).** On `sandbox`: `fugaro update`, then
+  `ls ~/.config/fugaro/projects/sandbox.layer.yaml` fails, `~/.config/fugaro/projects/sandbox.repos.yaml` exists,
+  `gcloud storage ls gs://fugaro-runs-fugaro-sandbox/fugaro/project-repos.yaml` lists it and
+  `gcloud storage ls gs://fugaro-runs-fugaro-sandbox/fugaro/project-layer.yaml` fails.
 
 ## After-deploy steps
 
