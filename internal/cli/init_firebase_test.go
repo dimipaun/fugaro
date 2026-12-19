@@ -1999,7 +1999,7 @@ func TestUpdateDeploysStaleRulesWithoutFirebaseProjectFlag(t *testing.T) {
 		t.Fatalf("fugaro update did not deploy stale rules: %v\n%s%s", err, out, errOut)
 	}
 	account := reportLines(out)
-	if l := stepLineOf(account, initflow.Firebase); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Firebase)) {
+	if l := stepLineOf(account, initflow.Firebase); !strings.HasPrefix(l, markSkipped+" "+initflow.Firebase) {
 		t.Errorf("the firebase stage is %q: no --firebase-project was given, so the rules stage is what deploys the rules", l)
 	}
 	if l := stepLineOf(account, initflow.Rules); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Rules)) {
@@ -2070,7 +2070,7 @@ func TestUpdateNeverDowngradesNewerRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a newer deployed generation stopped the whole update: %v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Rules)) {
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.Rules) {
 		t.Errorf("the rules stage is %q, want skipped: nothing may be deployed over a newer generation:\n%s", l, out)
 	}
 	if db.RulePuts() != 0 {
@@ -2109,7 +2109,7 @@ func TestUpdateLeavesCurrentRulesAlone(t *testing.T) {
 	}
 	// The rules the run found are already its own generation, so the stage
 	// ends unchanged rather than ticked (D3474) and deploys nothing.
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Rules)) {
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markUnchanged+" "+initflow.Rules) {
 		t.Errorf("the rules stage is %q, want the unchanged mark:\n%s", l, out)
 	}
 	if db.RulePuts() != 0 {
@@ -2146,7 +2146,7 @@ func TestUpdateWithoutSharedBudgetDoesNotTouchFirebase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Rules)) {
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.Rules) {
 		t.Errorf("the rules stage is %q, want skipped:\n%s", l, out)
 	}
 	if detail := out + errOut + newestLog(t, "update"); !strings.Contains(detail, "budget.firebase_project") {
@@ -2232,7 +2232,7 @@ func TestUpdateRulesStageReportsADatabaseThatIsNotOurs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a database that is not ours stopped the whole update: %v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Rules)) {
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.Rules) {
 		t.Errorf("the rules stage is %q, want skipped:\n%s", l, out)
 	}
 	if detail := out + errOut + newestLog(t, "update"); !strings.Contains(detail, "no Fugaro mark") {
@@ -2338,7 +2338,7 @@ func TestUpdateRulesSkipsUnadoptedSeparateFirebaseProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a Firebase project the installation never adopted stopped the whole update: %v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Rules)) {
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.Rules) {
 		t.Errorf("the rules stage is %q, want skipped:\n%s", l, out)
 	}
 	detail := out + errOut + newestLog(t, "update")
@@ -2375,7 +2375,7 @@ func TestUpdateRulesNeverAdoptedSeparateProjectDoesNotMark(t *testing.T) {
 	if err != nil {
 		t.Fatalf("another installation's database stopped the whole update: %v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Rules)) {
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.Rules) {
 		t.Errorf("the rules stage is %q, want skipped:\n%s", l, out)
 	}
 	detail := out + errOut + newestLog(t, "update")
@@ -2453,7 +2453,7 @@ func TestUpdatePolicyMigrationSkipsUnadoptedSeparateFirebaseProject(t *testing.T
 	if err != nil {
 		t.Fatalf("another installation's database stopped the whole update: %v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Policy); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Policy)) {
+	if l := stepLineOf(reportLines(out), initflow.Policy); !strings.HasPrefix(l, markSkipped+" "+initflow.Policy) {
 		t.Errorf("the policy stage is %q, want skipped:\n%s", l, out)
 	}
 	detail := out + errOut + newestLog(t, "update")
@@ -2494,7 +2494,7 @@ func TestUpdatePolicyMigrationNamesTheWayOutBeforeItReadsTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a config naming another project stopped the whole update: %v\n%s%s", err, out, errOut)
 	}
-	if l := stepLineOf(reportLines(out), initflow.Policy); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Policy)) {
+	if l := stepLineOf(reportLines(out), initflow.Policy); !strings.HasPrefix(l, markSkipped+" "+initflow.Policy) {
 		t.Errorf("the policy stage is %q, want skipped:\n%s", l, out)
 	}
 	detail := out + errOut + newestLog(t, "update")
@@ -2641,10 +2641,10 @@ func TestUpdatePolicyStageSkipsTheDatabaseTheRulesStageSkipped(t *testing.T) {
 				t.Fatalf("a database the pair does not prove is ours stopped the whole update: %v\n%s%s", err, out, errOut)
 			}
 			account := reportLines(out)
-			if l := stepLineOf(account, initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Rules)) {
+			if l := stepLineOf(account, initflow.Rules); !strings.HasPrefix(l, markSkipped+" "+initflow.Rules) {
 				t.Errorf("the rules stage is %q, want skipped:\n%s", l, out)
 			}
-			if l := stepLineOf(account, initflow.Policy); !strings.HasPrefix(l, markSkipped+" "+initflow.DisplayName(initflow.Policy)) {
+			if l := stepLineOf(account, initflow.Policy); !strings.HasPrefix(l, markSkipped+" "+initflow.Policy) {
 				t.Errorf("the policy stage is %q, want skipped: the rules stage skipped this database, and the migration behind it wrote there anyway\n%s", l, out)
 			}
 			detail := out + errOut + newestLog(t, "update")
@@ -2964,7 +2964,7 @@ func TestUpdateTwiceLeavesTheRulesAndMarkerAlone(t *testing.T) {
 	}
 	// The second run deploys nothing, so its rules stage ends unchanged rather
 	// than ticked (D3474) — and it still says so in a line of its own.
-	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Rules)) {
+	if l := stepLineOf(reportLines(out), initflow.Rules); !strings.HasPrefix(l, markUnchanged+" "+initflow.Rules) && !strings.HasPrefix(l, markUnchanged+" "+initflow.DisplayName(initflow.Rules)) {
 		t.Errorf("the rules stage is %q on the second update, want the unchanged mark:\n%s", l, out)
 	}
 	if db.RulePuts() != puts {

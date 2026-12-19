@@ -124,6 +124,10 @@ type Options struct {
 	// the same command, and no step runs outside the loop that the line must
 	// wait for — only the blocks the run owes.
 	DeferClosingLine bool
+	// SummaryOnly draws a stage that changed or did nothing as its Summary, or
+	// its name when it has none, never a cut of Detail (D4445); the log keeps
+	// the whole of Detail.
+	SummaryOnly bool
 	// SharedState says the caller's stages drive one machine's state — one
 	// engine, one writer, one workdir — and so may not run together even
 	// where the graph leaves them free of each other. A wave's stages are
@@ -1508,9 +1512,9 @@ func (l *loop) record(r StageResult) {
 	r.DurationMS = l.dur.Milliseconds()
 	r = l.reposOf(l.settling, r)
 	shown := r.Detail
-	if r.Summary != "" && (r.State == Changed || r.State == Done) && l.leftFor(r.Name) == nil {
-		// A summary is written for people; a cut of Detail is the fallback
-		// until every stage has one (D4445).
+	if (r.Summary != "" || l.o.SummaryOnly) && (r.State == Changed || r.State == Done) && l.leftFor(r.Name) == nil {
+		// A summary is written for people; where it is missing the door that
+		// asked (SummaryOnly) draws the name alone (D4445).
 		shown = r.Summary
 		if r.Detail != "" && l.o.Report.KeepsLog() {
 			l.logRow(r)

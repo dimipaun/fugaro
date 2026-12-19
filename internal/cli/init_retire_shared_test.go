@@ -525,6 +525,7 @@ func planDestroys(calls [][]string) [][]string {
 // they are in the summary's KEPT list, the state removal names them, no plan
 // deletes them, and Secret Manager is untouched afterwards.
 func TestUpdateRetiringARootLeavesItsSecretContainers(t *testing.T) {
+	screenOnly(t)
 	r := newSharedRetireRig(t, sharedRetireOpts{proxy: true})
 	id := gcp.SecretID(r.slug, sharedOAuthName)
 	r.sm.Seed(id, map[string]string{gcp.LabelManaged: gcp.ManagedValue}, []byte(tokenValue))

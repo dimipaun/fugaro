@@ -115,6 +115,12 @@ func stepName(line string) string {
 		if waitsRE.MatchString(rest) {
 			return ""
 		}
+		// A group line of the update's summary block is no step.
+		for _, g := range summaryGroupOrder {
+			if strings.HasPrefix(rest, g+"  ") {
+				return ""
+			}
+		}
 		if name, ok := stageNameOf(rest); ok {
 			return name
 		}
@@ -174,7 +180,7 @@ func stepLineOf(account []string, name string) string {
 // exactly these and nothing else, because two runs never agree on them.
 var (
 	elapsedRE    = regexp.MustCompile(`(?m)^(Done|Left for you|Failed) in [0-9.]+s[,.]`)
-	fullOutputRE = regexp.MustCompile(`(?m)^ +Log:  .*\n`)
+	fullOutputRE = regexp.MustCompile(`(?m)^ *Log: +.*\n`)
 	// helpRE is the line under a failure that names the command explaining it:
 	// the run's ID is the log's own name, so two runs never agree on it either
 	// (report.Style's Help label).
@@ -325,7 +331,7 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 // names no log the way a failure does.
 func TestUpdatePlanOnlyKeepsThePlanOnTheTerminal(t *testing.T) {
 	applyingRig(t)
-	out, errOut, err := executeStdin(t, "", "update", "--plan-only")
+	out, errOut, err := executeScreen(t, "", "update", "--plan-only")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
@@ -536,7 +542,7 @@ func TestUpdateWithoutALogKeepsItsAccount(t *testing.T) {
 // pins for the plan as well.
 func TestUpdateVerboseKeepsTheLogOffTheScreen(t *testing.T) {
 	applyingRig(t)
-	out, errOut, err := executeStdin(t, "", "update", "-v")
+	out, errOut, err := executeScreen(t, "", "update", "-v")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
@@ -556,7 +562,7 @@ func TestUpdateLogHoldsTheFullTerraformOutput(t *testing.T) {
 	r := applyingRig(t)
 	r.script["apply"] = map[string]any{"exit": 0, "stderr": "STDERR-NOISE\n"}
 	r.save(t)
-	out, errOut, err := executeStdin(t, "", "update")
+	out, errOut, err := executeScreen(t, "", "update")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
@@ -1107,9 +1113,10 @@ func planRowOf(out, stage string) string {
 // `fugaro update` has --json in, so its steps are the stderr half of the rule
 // and stdout is the run's document (D3437, agent_json_test.go).
 func TestUpdateUnderAgentMarkerPrintsTheSameSteps(t *testing.T) {
+	screenOnly(t)
 	clearAgentMarkers(t)
 	person := applyingRig(t)
-	outPerson, _, errPerson := executeStdin(t, "", "update")
+	outPerson, _, errPerson := executeScreen(t, "", "update")
 	if errPerson != nil {
 		t.Fatalf("the person's run: %v\n%s", errPerson, outPerson)
 	}
@@ -1119,7 +1126,7 @@ func TestUpdateUnderAgentMarkerPrintsTheSameSteps(t *testing.T) {
 
 	t.Setenv("CLAUDECODE", "1")
 	agent := applyingRig(t)
-	outAgent, errAgentOut, errAgent := executeStdin(t, "", "update")
+	outAgent, errAgentOut, errAgent := executeScreen(t, "", "update")
 	if !json.Valid([]byte(strings.TrimSpace(outAgent))) {
 		t.Fatalf("an agent's session did not print the run's document on stdout (D3437):\n%s", outAgent)
 	}
@@ -1132,8 +1139,10 @@ func TestUpdateUnderAgentMarkerPrintsTheSameSteps(t *testing.T) {
 	// the plugin, this machine's own and initflow.MachineLocal, runs past that
 	// stop and is named after it. So the agent's steps are the person's, less
 	// the ones that only waited.
-	personStages := stepNames(outPerson)
-	agentStages := stepNames(errAgentOut)
+	// The screen leaves out a step that changed nothing (D4441), so the accounts
+	// are compared where every step is: each run's own log.
+	personStages := stepNames(namedLog(t, outPerson))
+	agentStages := stepNames(namedLog(t, errAgentOut))
 	if len(agentStages) == 0 || len(personStages) < len(agentStages) {
 		t.Fatalf("the runs' accounts name %v and %v, want the agent's the person's own less the stages that waited:\nperson:\n%s\nagent:\n%s",
 			personStages, agentStages, outPerson, errAgentOut)
@@ -1148,15 +1157,14 @@ func TestUpdateUnderAgentMarkerPrintsTheSameSteps(t *testing.T) {
 		rest = rest[i+1:]
 	}
 	// And what the marker does change is in the account too: the agent's run
-	// reaches the machine-local plugin stage in both runs — the stage whose own
-	// writes are on this machine, which is what it is named in both.
+	// reaches the machine-local plugin stage in both runs.
 	if !slices.Contains(agentStages, initflow.Plugin) || !slices.Contains(personStages, initflow.Plugin) {
 		t.Errorf("an account does not name the machine-local plugin stage:\nperson: %v\nagent: %v", personStages, agentStages)
 	}
 	for _, out := range []string{outPerson, errAgentOut} {
 		lines := reportLines(out)
-		if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Done in ") && !strings.HasPrefix(last, "Left for you in ") {
-			t.Errorf("the run does not end in the reporter's closing line: %q", last)
+		if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Log: ") {
+			t.Errorf("the run does not end on the summary's log line: %q", last)
 		}
 	}
 	// What the marker changes on a managed project is the sentence, and not

@@ -172,7 +172,7 @@ func TestAnOwnerChosenObserveIsNeverRaised(t *testing.T) {
 	_, db := budgetModeUpdateRig(t, budget.ModeObserve, budget.ChosenByOwner)
 	budgetModeCaps(db)
 	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, "", "update")
+	out, errOut, err := executeScreen(t, "", "update")
 	if err != nil {
 		t.Fatalf("fugaro update: %v\n%s\n%s", err, out, errOut)
 	}
