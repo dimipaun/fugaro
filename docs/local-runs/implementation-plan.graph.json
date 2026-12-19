@@ -100,6 +100,7 @@
           "internal/runner/runner.go",
           "internal/runner/budget_session.go",
           "internal/runner/reviewartifact.go",
+          "internal/gateway/gateway.go",
           "internal/runner/gateway_test.go"
         ]
       }
@@ -244,7 +245,9 @@
         "prediction": true,
         "paths": [
           "internal/settings/registry.go",
-          "internal/settings/registry_test.go"
+          "internal/settings/registry_test.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/init_policy_publish_test.go"
         ]
       }
     },

@@ -10,7 +10,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - No secret-shaped literal in a test or fixture. Live checks are the owner's (Checks 1410–1412).
 - Fugaro asks for nothing: a refused local placement falls back to the cloud with one info line, never a question.
 - `fugaro update` is the whole upgrade: `local_runs.max_jobs` defaults to 0, so an installation that updates changes nothing until someone sets it; the ARM build is a stage of `update`, never a separate command, and it skips with its cause rather than failing.
-- A field never changes meaning: `placement` and the `run_ended` code are new names; a reader that does not know them ignores them.
+- A field never changes meaning: `placement` and the `run_ended` code are new names. The ticket route and the record reader decode strictly (`identitywire.DecodeStrict`), so an older service refuses a local ticket; B2 turns that into a cloud placement with one line (O7).
 - Always: targeted tests before each commit. Ask first: a new dependency (none planned; the Docker CLI is called, not linked). Never: mount the host's Docker socket or a host path (D4531), pass a secret in `docker run`'s argv, put the person's token in the container, make `backend: local` a value, or touch `fugaro exec`'s D149 path.
 
 ## Global constraints and review focus
@@ -38,7 +38,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 ## Tasks
 
 ### C1: the local claim contract (`local-identity`)
-- Acceptance: `identitywire.TicketRequest` and `identitywire.Record` carry `placement` (`""` = cloud, `"local"`); the class `ClassLocalRun` is named; the project policy carries `local_runs.mode` (`off` | `no-secrets` | `all`, absent = `off`) and a per-repository value that may only tighten it, with `projectpolicy.LocalRunsFor(repo)` returning the effective mode (D4539); the contract lists, by constant, the routes a local record may call (`identitywire.ClaimPath`, `credsvc.StorageTokenPath`, `MintPath`, `ContextTokenPath`, `SlipClaimPath`, `MessagesPath`, `ProviderRoutePath`, the git-forward and keep-warm routes T3 names, and `WorkflowSecretsPath` under `all` only) and says every other route, `SignPath`, `VerifyPath`, `SlipPath`, `GitHubReadPath` and `MergeMintPath` among them, refuses it; the wire code `run_ended` is defined in `credsvc/wire.go` and mirrored in `gateway/service.go`; the document says what the service, the relay, the launcher and the runner may each rely on.
+- Acceptance: `identitywire.TicketRequest` and `identitywire.Record` carry `placement` (`""` = cloud, `"local"`); the class `ClassLocalRun` is named; the project policy carries `local_runs.mode` (`off` | `no-secrets` | `all`, absent = `off`) and a per-repository value that may only tighten it, with `projectpolicy.LocalRunsFor(repo)` returning the effective mode (D4539); the contract lists, by constant, the routes a local record may call (`identitywire.ClaimPath`, `credsvc.StorageTokenPath`, `MintPath`, `ContextTokenPath`, `SlipClaimPath`, `MessagesPath`, `CountTokensPath`, `ProviderRoutePath`, `ProviderCountTokensPath`, `WorkspaceKeepWarmPath`, `gateway.GitProxyPrefix`, `runstore.PausePath`, and `WorkflowSecretsPath` under `all` only, taken from every service route `internal/runner` and `internal/gateway` reach) and says every other route, `SignPath`, `VerifyPath`, `SlipPath`, `GitHubReadPath` and `MergeMintPath` among them, refuses it; the wire code `run_ended` is defined in `credsvc/wire.go` and mirrored in `gateway/service.go`; the document says what the service, the relay, the launcher and the runner may each rely on.
 - Files: `internal/identitywire/wire.go`, `internal/identitywire/wire_test.go`, `internal/credsvc/wire.go`, `internal/gateway/service.go`, `internal/projectpolicy/policy.go`, `docs/local-runs/contract-local-claim.md` (new).
 - Interfaces: consumed by T1, T2, T3, T4, B2, L1, P1, P3.
 - Tests: `TestTicketRequestPlacementRoundTrip`, `TestRecordPlacementBadValueRefused`, `TestRunEndedCodeMirrored`, `TestLocalRunsDefaultOff`, `TestLocalRunsRepoOnlyTightens`.
@@ -60,10 +60,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus (T3 consumes it on the identity path).
 
 ### T1: the service issues and admits a local ticket (`local-identity`)
-- Acceptance: a `ClassPerson` caller's ticket request with `placement: local` yields a record with the mark, the caller and no account, unless the repository's `local_runs.mode` is `off`, which refuses it; any other class asking one is refused (D4527); a claim on that record is admitted once with the ticket alone when the door's bearer is the record's caller, and refused when it is anyone else; a claim on a cloud record without a job token is refused as today.
+- Acceptance: a `ClassPerson` caller's ticket request with `placement: local` yields a record with the mark, the caller, no account and an expiry (`token.ExpiryFX`) at the launch's own timeout, unless the repository's `local_runs.mode` is `off`, which refuses it; any other class asking one is refused (D4527); a claim on that record is admitted once with the ticket alone when the door's bearer is the record's caller, and refused when it is anyone else; a claim on a cloud record without a job token is refused as today.
 - Files: `internal/credsvc/identity_ticket.go`, `internal/credsvc/identity_claim.go`, `internal/credsvc/identity_ticket_test.go`, `internal/credsvc/identity_claim_test.go`.
 - Interfaces: consumes C1.
-- Tests: `TestLocalTicketPersonOnly`, `TestLocalTicketRefusedWhenOff`, `TestLocalClaimSamePerson`, `TestLocalClaimOtherPersonRefused`, `TestCloudClaimStillNeedsJobToken`.
+- Tests: `TestLocalTicketPersonOnly`, `TestLocalTicketRefusedWhenOff`, `TestLocalTicketExpiresAtTimeout`, `TestLocalClaimSamePerson`, `TestLocalClaimOtherPersonRefused`, `TestCloudClaimStillNeedsJobToken`.
 - Command: `go test ./internal/credsvc/ -run 'LocalTicket|LocalClaim|CloudClaimStill' -count=1`
 - Red step: `TestLocalClaimSamePerson` fails with today's `ClassJobAccount` refusal.
 - Depends on: C1, launched after it merges (O3).
@@ -71,10 +71,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus, mandatory independent review; lands on the owner's word.
 
 ### T2: later calls of a local record, and SECURITY.md (`local-identity`)
-- Acceptance: for a record marked local, `Authenticator.Verify` returns `ClassLocalRun` for the run token plus the record's person at the door, on C1's routes only, and refuses every other route; `WorkflowSecretsPath` refuses a local record unless the repository's mode is `all`; every listed route refuses the person's token without a run token or ticket; the record expires at the launch's own timeout; after `RunEnded` it refuses with `run_ended` (for every record), which `validErrorType` (`credsvc/audit.go`) records and an older runner reads as any other refusal; a cloud record without the job token is refused as today. `SECURITY.md` and `website/content/security.md` gain a "Local runs" paragraph: the relay, the run token's bound, the three modes and what each puts on the launching machine, that a member can take a local run's credentials by hand (D4537), that `docker inspect` shows a container's environment to anyone with the Docker socket, and that `fugaro exec` keeps D149.
+- Acceptance: for a record marked local, `Authenticator.Verify` returns `ClassLocalRun` for the run token plus the record's person at the door, on C1's routes only, and refuses every other route; `WorkflowSecretsPath` refuses a local record unless the repository's mode is `all`; every listed route refuses the person's token without a run token or ticket; `Verify` refuses a local record past its expiry (T1 sets it); after `RunEnded` it refuses with `run_ended` (for every record), which `validErrorType` (`credsvc/audit.go`) records and an older runner reads as any other refusal; a cloud record without the job token is refused as today. `SECURITY.md` and `website/content/security.md` gain a "Local runs" paragraph: the relay, the run token's bound, the three modes and what each puts on the launching machine, that a member can take a local run's credentials by hand (D4537), that `docker inspect` shows a container's environment to anyone with the Docker socket, that the run token crosses Docker Desktop's VM link to the relay in cleartext, and that `fugaro exec` keeps D149.
 - Files: `internal/credsvc/auth.go`, `internal/credsvc/auth_test.go`, `internal/credsvc/server.go`, `internal/credsvc/audit.go`, `SECURITY.md`, `website/content/security.md`.
 - Interfaces: consumes C1.
-- Tests: `TestLocalRecordRoutesOnly`, `TestLocalRecordSecretsOnlyUnderAll`, `TestLocalRoutesRefusePersonTokenAlone`, `TestLocalRecordOtherPersonRefused`, `TestLocalRecordExpiresAtTimeout`, `TestRunEndedCode`, `TestCloudRecordNeedsJobToken`; `go test ./internal/cli/ -run Docs`.
+- Tests: `TestLocalRecordRoutesOnly`, `TestLocalRecordSecretsOnlyUnderAll`, `TestLocalRoutesRefusePersonTokenAlone`, `TestLocalRecordOtherPersonRefused`, `TestLocalRecordRefusedAfterExpiry`, `TestRunEndedCode`, `TestCloudRecordNeedsJobToken`; `go test ./internal/cli/ -run Docs`.
 - Command: `go test ./internal/credsvc/ -run 'LocalRecord|RunEndedCode|CloudRecordNeeds' -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: `TestLocalRecordRoutesOnly` fails on the missing job token.
 - Depends on: C1.
@@ -82,10 +82,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus, mandatory independent review; lands on the owner's word.
 
 ### T3: the runner claims and calls without a metadata server (`local-identity`)
-- Acceptance: on the `docker-local` platform, no caller of `metadataIDToken` (the claim, the gateway's service upstream, the storage token, the git mint, the slip, the review artifact) reaches a metadata server or attaches a job token, and each still works against a fake service; every route those callers reach is on C1's list; every other runner path is the cloud path, fence included, not `Deps.Local`.
-- Files: `internal/runner/gateway.go`, `internal/runner/identity_claim.go`, `internal/runner/runner.go`, `internal/runner/budget_session.go`, `internal/runner/reviewartifact.go`, `internal/runner/gateway_test.go`.
+- Acceptance: on the `docker-local` platform, no caller of `metadataIDToken` (the claim, the gateway's service upstream, the storage token, the git mint, the slip, the review artifact) reaches a metadata server or attaches a job token, and each still works against a fake service; the slip's and the gateway's cleartext guards (`checkSlipServiceURL`, `gateway.checkBaseURL`) admit `http://host.docker.internal` on `docker-local` only; every route those callers reach is on C1's list; every other runner path is the cloud path, fence included, not `Deps.Local`.
+- Files: `internal/runner/gateway.go`, `internal/runner/identity_claim.go`, `internal/runner/runner.go`, `internal/runner/budget_session.go`, `internal/runner/reviewartifact.go`, `internal/gateway/gateway.go`, `internal/runner/gateway_test.go`. Seven files: the metadata callers are one change.
 - Interfaces: consumes C1 and C2.
-- Tests: `TestDockerLocalNoMetadataCalls` (a fake metadata host that fails the test when dialled), `TestDockerLocalServiceUpstream`, `TestDockerLocalRoutesOnList`.
+- Tests: `TestDockerLocalNoMetadataCalls` (a fake metadata host that fails the test when dialled), `TestDockerLocalServiceUpstream`, `TestDockerLocalRoutesOnList`, `TestRelayURLAdmittedOnDockerLocalOnly`.
 - Command: `go test ./internal/runner/ -run 'DockerLocal' -count=1`
 - Red step: the claim dials the fake metadata host.
 - Depends on: C1, C2.
@@ -115,7 +115,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus.
 
 ### L1: the host relay (`local-identity`)
-- Acceptance: `fugaro local relay` (hidden) listens on loopback, forwards C1's routes to the service URL of its own project config (never one a caller names) with the person's own Google ID token (their ADC) at the door and the caller's headers otherwise untouched, answers every other path 404, refuses a request whose Host is not loopback or that carries an `Origin` header, follows no redirect, never logs a token, and exits after 10 minutes with no Fugaro container running; one relay per service URL and person; `localrelay.Ensure` starts it detached when none answers and returns its address (D4533, D4536).
+- Acceptance: `fugaro local relay` (hidden) listens on loopback, forwards C1's routes to the service URL of its own project config (never one a caller names) with the person's own Google ID token (their ADC) at the door and the caller's headers otherwise untouched, answers every other path 404, refuses a request whose Host is neither loopback nor `host.docker.internal` or that carries an `Origin` header, follows no redirect, never logs a token, and exits after 10 minutes with no Fugaro container running; one relay per service URL and person; `localrelay.Ensure` starts it detached when none answers and returns its address (D4533, D4536).
 - Files: `internal/localrelay/relay.go` (new), `internal/localrelay/relay_test.go` (new), `internal/cli/local_relay.go` (new), `internal/cli/local_relay_test.go` (new).
 - Interfaces: consumes C1's route list; produces `Ensure` for I1.
 - Tests: `TestRelayForwardsLocalRoutes`, `TestRelayRefusesOtherRoutes`, `TestRelayLoopbackOnly`, `TestRelayRefusesOriginAndForeignHost`, `TestRelayNoRedirect`, `TestRelayPerServiceAndPerson`, `TestRelayIdleExit`.
@@ -137,10 +137,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus.
 
 ### B2: the launcher asks a local ticket (`local-backend`)
-- Acceptance: `launchTicketFor` sends `placement: local` when the placement is local and nothing new otherwise.
+- Acceptance: `launchTicketFor` sends `placement: local` when the placement is local and nothing new otherwise; a service that refuses the field (an older release, O7) yields a typed refusal I1 turns into a cloud placement with one line.
 - Files: `internal/cli/launch_identity.go`, `internal/cli/launch_identity_test.go`.
 - Interfaces: consumes C1.
-- Tests: `TestLaunchTicketLocalPlacement`, `TestLaunchTicketCloudUnchanged`.
+- Tests: `TestLaunchTicketLocalPlacement`, `TestLaunchTicketCloudUnchanged`, `TestLaunchTicketOlderServiceFallsBack`.
 - Command: `go test ./internal/cli/ -run 'LaunchTicket(Local|Cloud)' -count=1`
 - Red step: the request carries no placement.
 - Depends on: C1.
@@ -181,11 +181,11 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus (plugin skill).
 
 ### P3: the settings rows (`placement`)
-- Acceptance: `local_runs.mode` is a settings row on the policy layer (operators write it, `off` by default) published with the project policy, and `fugaro settings` shows the effective value per repository; `local_runs.max_jobs` is a row on this machine's layer that any session may write (D4535).
-- Files: `internal/settings/registry.go`, `internal/settings/registry_test.go`.
+- Acceptance: `local_runs.mode` is a settings row on the policy layer, at project scope and at repository scope (a repository's value may only tighten), operators write it, `off` by default, published with the project policy; raising it (`off` → `no-secrets` → `all`) is a loosening (`policyCeilingValues`, `settingsLoosens`), so it takes the existing loosening fence; `fugaro settings` shows the effective value per repository; `local_runs.max_jobs` is a row on this machine's layer that any session may write (D4535).
+- Files: `internal/settings/registry.go`, `internal/settings/registry_test.go`, `internal/cli/init_policy_publish.go`, `internal/cli/init_policy_publish_test.go`.
 - Interfaces: consumes C1's field and C2's key.
-- Tests: `TestLocalRunsModeRow`, `TestLocalRunsModeOperatorOnly`, `TestLocalRunsMaxJobsRow`.
-- Command: `go test ./internal/settings/ -run 'LocalRuns' -count=1`
+- Tests: `TestLocalRunsModeRow`, `TestLocalRunsModeOperatorOnly`, `TestLocalRunsModeRepoTightensOnly`, `TestLocalRunsMaxJobsRow`, `TestRaisingLocalRunsModeIsLoosening`.
+- Command: `go test ./internal/settings/ ./internal/cli/ -run 'LocalRuns' -count=1`
 - Red step: no such row.
 - Depends on: C1, C2.
 - Commit: `settings: local_runs.mode and local_runs.max_jobs (D4535, D4539)`
@@ -203,14 +203,14 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Reviewer tier: opus.
 
 ### M1: an operator's update builds the ARM half (`multi-arch`)
-- Acceptance: on an arm64 host, as an operator, `fugaro update`'s images stage takes each catalog entry whose `latest` is not an index holding its recorded x86 digest and, holding the entry's catalog build lease (`imagecheck.TakeLease`), builds `linux/arm64` from the same source the x86 record names, smoke-tests it, pushes it, re-reads `latest` and, only if it still resolves to the recorded x86 digest, points it at an index of that digest and the arm64 one; it then re-reads `latest` and, if its amd64 child is no longer the recorded digest, points it back at that digest alone (O5); otherwise it skips the entry with one line. No stored digest changes (D4522). Not arm64, not an operator, no Docker or buildx, or a refused push: one line naming the cause, nothing built, the update goes on. Runs in flight are untouched.
+- Acceptance: on an arm64 host, as an operator, `fugaro update`'s images stage takes each catalog entry whose `latest` is not an index holding its recorded x86 digest and, holding the entry's catalog build lease (`imagecheck.TakeLease`), fetches the source the x86 record names with the operator's own read mint (`GitHubReadPath`), builds `linux/arm64` from it, smoke-tests it, pushes it, re-reads `latest` and, only if it still resolves to the recorded x86 digest, points it at an index of that digest and the arm64 one; it then re-reads `latest` and, if its amd64 child is no longer the recorded digest, points it back at that digest alone (O5); otherwise it skips the entry with one line. An entry whose build declares secrets is skipped with one line (D4525). It also tags the two children (`latest-amd64`, `latest-arm64`) so the registry's untagged cleanup cannot remove them (U6). No stored digest changes (D4522). Not arm64, not an operator, no Docker or buildx, or a refused push: one line naming the cause, nothing built, the update goes on. Runs in flight are untouched.
 - Files: `internal/image/arm.go` (new), `internal/image/arm_test.go` (new), `internal/cli/init_images_catalog.go`, `internal/cli/update_catalog_arm_test.go` (new).
 - Interfaces: produces the index M2 and M3 read.
-- Tests: `TestArmHalfBuiltForStaleEntry`, `TestArmHalfKeepsRecordedDigest`, `TestArmHalfHoldsLease`, `TestArmHalfSkipsWhenLatestMoved`, `TestArmHalfRestoresOnRace`, `TestArmHalfSmokeFailureSkips`, `TestArmHalfSkippedOffArm`, `TestArmHalfSkippedForNonOperator`, `TestArmHalfNoBuildxSkips`.
+- Tests: `TestArmHalfBuiltForStaleEntry`, `TestArmHalfKeepsRecordedDigest`, `TestArmHalfHoldsLease`, `TestArmHalfSkipsWhenLatestMoved`, `TestArmHalfRestoresOnRace`, `TestArmHalfSmokeFailureSkips`, `TestArmHalfSkippedOffArm`, `TestArmHalfSkippedForNonOperator`, `TestArmHalfNoBuildxSkips`, `TestArmHalfSkipsBuildSecrets`, `TestArmHalfTagsChildren`.
 - Command: `go test ./internal/image/ ./internal/cli/ -run 'ArmHalf' -count=1`
 - Red step: no ARM build exists.
 - Depends on: none; launched only after Check 1412 has passed (U4).
-- Commit: `update: build the ARM half of each catalog image on an operator's ARM Mac (D4521, D4523)`
+- Commit: `update: build the ARM half of each catalog image on an operator's ARM Mac (D4521, D4523, D4525)`
 - Reviewer tier: opus (it writes the tag cloud jobs run).
 
 ### M2: resolve the image for this machine (`multi-arch`)
@@ -269,7 +269,8 @@ Shared files: no level holds two writers of one file.
 | File | Writers (level) |
 | --- | --- |
 | `internal/runner/runner.go` | T3 (1), T4 (2) |
-| `internal/runner/gateway.go` | T3 (1) |
+| `internal/runner/gateway.go`, `internal/gateway/gateway.go` | T3 (1) |
+| `internal/cli/init_policy_publish.go` | P3 (1) |
 | `internal/runner/egress.go` | T5 (1) |
 | `internal/credsvc/wire.go`, `internal/gateway/service.go` | C1 (0) |
 | `internal/credsvc/server.go`, `auth.go` | T2 (1) |
@@ -292,7 +293,7 @@ Contract changes anticipated: `R-placement-values` (C1) if a third placement app
 
 - **Check 1410.** On an ARM Mac with Docker Desktop: `fugaro settings set local_runs.mode no-secrets` (as an operator), `fugaro settings set local_runs.max_jobs 2`, then `fugaro run` a small task twice; both reach `ready` locally (`docker ps` shows them), their logs show the fence probe passed, and `ps` shows one `fugaro local relay`. Repeat with an entry that has no ARM half (Rosetta).
 - **Check 1411.** Launch a local run, sleep the Mac for 30 minutes (the sweep runs every 15 and waits out a 5-minute stale heartbeat), wake it: `fugaro runs ls` shows it crashed, and no Fugaro container remains a minute later.
-- **Check 1412 (before M1 launches).** As an operator on a sandbox installation, push an index for one catalog entry by hand (`docker buildx imagetools create`) whose amd64 child is the recorded digest, and run a cloud job of that entry on Cloud Run and on Batch: both run. Then, after the release, as an operator on an ARM Mac: `fugaro update`; `docker buildx imagetools inspect <entry>:latest` lists linux/amd64 (the recorded digest) and linux/arm64; a following local run pulls arm64, and a following cloud run of the same entry still runs.
+- **Check 1412 (before M1 launches).** As an operator on a sandbox installation, push an index for one catalog entry by hand (`docker buildx imagetools create`) whose amd64 child is the recorded digest, and run a cloud job of that entry on Cloud Run and on Batch: both run; after the registry's next cleanup pass, both children are still present (U4, U6). Then, after the release, as an operator on an ARM Mac: `fugaro update`; `docker buildx imagetools inspect <entry>:latest` lists linux/amd64 (the recorded digest) and linux/arm64; a following local run pulls arm64, and a following cloud run of the same entry still runs.
 
 ## After-deploy steps
 
