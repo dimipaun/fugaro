@@ -186,6 +186,8 @@ These have one defensible answer each, so they are stated rather than asked.
 
 ## Open items
 
+- O3. D4454's second sentence ("the step's line names the count it read when it takes over 10s") is open for the
+  owner; no task carries it (2026-12-19).
 - O2. Closed 2026-12-18: the owner confirmed D4444's amendment.
 - O1. The nightly check still builds the recorded commit (F14). D4442 only covers the rebuilds update does. Whether
   the nightly job should follow the branch is a separate decision, not in this spec. It is **not** planned here.
@@ -193,11 +195,11 @@ These have one defensible answer each, so they are stated rather than asked.
 ## UNVERIFIED
 
 - U1. Which writer put the old generation back (F15). Candidates: the `next := *lc` sites in `init.go`
-  (`writeRepoConfig`), `update_routing_migrate.go`, `init_firebase.go`, `init_new_machine.go`. Settled by B2's red
-  test; the fix (D4453) does not depend on knowing which.
+  (`writeRepoConfig`), `update_routing_migrate.go`, `init_firebase.go`, `init_new_machine.go`. Settled by B2 (#5934): the
+  floor covers every writer, so none is named; the fix (D4453) did not depend on knowing which.
 - U2. Whether the owner's run printed a closing line (A3). Settled by the owner's next update, or the log of
   2026-12-18 12:58Z.
-- U3. How many pause nodes the owner's project holds (F16). Settled by Check 1381.
+- U3. How many pause nodes the owner's project holds (F16). Settled by Check 1411.
 - U4. The writer `jobModelLines` uses (F12). Settled in task S6a: if it is not `r.w`, S6a routes it.
 - U5. Whether `catalog.Resolve` reads a context entry whole for every provider (F14). Settled by B1a's tests per
   provider fake.

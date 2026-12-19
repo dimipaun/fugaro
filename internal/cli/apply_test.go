@@ -359,6 +359,9 @@ func TestApplyKeepsThePolicyStepOwedForACallerTheRolesRefuse(t *testing.T) {
 	if err == nil {
 		t.Fatalf("apply exited 0 with the policy edit unpublished:\n%s", got)
 	}
+	if !strings.Contains(got, policyKeptNeeds) || strings.Contains(got, "run `fugaro apply` again") {
+		t.Errorf("a warned policy step does not name what it needs:\n%s", got)
+	}
 	if got := nodeVersionOn(t, db); got != projectpolicy.Version {
 		t.Errorf("the node is version %d, want the migration to %d", got, projectpolicy.Version)
 	}
@@ -1387,5 +1390,61 @@ func applySchemaCheck(t *testing.T, args []string, out string) {
 	}
 	if err := sch.Validate(inst); err != nil {
 		t.Fatalf("%v does not match schemas/apply-status.schema.json: %v\n%s", args, err, out)
+	}
+}
+
+// TestUpdateKeepsAWarnedPolicyStepOwed: a policy stage that warned left the
+// local edit unpublished, so update must not clear its step as answered.
+func TestUpdateKeepsAWarnedPolicyStepOwed(t *testing.T) {
+	r := updateRig(t)
+	updating(t, r)
+	owed(t, initflow.Policy, apply.Change{Kind: apply.Setting, Key: "budget.per_run_usd"})
+	owed(t, initflow.Installation, apply.Change{Kind: apply.Setting, Key: "layer.defaults.agent.model"})
+	lc, err := localcfg.Load(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := stageEngine(t, "", &initOptions{door: updateDoor.name})
+	e.lc = lc
+	e.readOwedBefore()
+	e.clearAnsweredSteps(&initflow.Result{Stages: []initflow.StageResult{
+		{Name: initflow.Policy, State: initflow.Changed, Warned: true},
+		{Name: initflow.Installation, State: initflow.Changed},
+	}})
+	got := pendingSteps(record(t))
+	if !slices.Contains(got, initflow.Policy) || slices.Contains(got, initflow.Installation) {
+		t.Errorf("owed after update = %v, want the warned policy step kept and the installation cleared", got)
+	}
+}
+
+// TestApplyKeptLineNamesWhatAPolicyStepNeeds: `fugaro apply` again cannot
+// publish a policy this caller may not, so the line says who can.
+func TestApplyKeptLineNamesWhatAPolicyStepNeeds(t *testing.T) {
+	var b strings.Builder
+	applyKeptLineFor(&b, []string{initflow.Policy}, true)
+	got := b.String()
+	if strings.Contains(got, "`fugaro apply` again") || !strings.Contains(got, "admin") || !strings.Contains(got, "`fugaro update`") {
+		t.Errorf("kept warned policy line:\n%s", got)
+	}
+	// Merely owed: apply finishes it, so the line says apply.
+	b.Reset()
+	applyKeptLine(&b, []string{initflow.Policy})
+	if got := b.String(); !strings.Contains(got, "`fugaro apply` again") || strings.Contains(got, "admin") {
+		t.Errorf("kept owed policy line:\n%s", got)
+	}
+}
+
+// TestApplyKeptErrorNamesWhatAPolicyStepNeeds: the exit error of a run that
+// kept the policy step must not send the person back to `fugaro apply`.
+func TestApplyKeptErrorNamesWhatAPolicyStepNeeds(t *testing.T) {
+	got := applyKeptError([]string{initflow.Layer, initflow.Policy}, true).Error()
+	if !strings.Contains(got, policyKeptNeeds) || strings.Contains(got, "run `fugaro apply` again") {
+		t.Errorf("kept policy error: %s", got)
+	}
+	if got := applyKeptError([]string{initflow.Layer, initflow.Policy}, false).Error(); !strings.Contains(got, "run `fugaro apply` again") || strings.Contains(got, "admin") {
+		t.Errorf("owed policy error: %s", got)
+	}
+	if got := applyKeptError([]string{initflow.Layer}, true).Error(); !strings.Contains(got, "run `fugaro apply` again") {
+		t.Errorf("kept layer error: %s", got)
 	}
 }

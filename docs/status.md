@@ -140,7 +140,7 @@ As of 2026-12-18 (US Eastern), read from `main` at `65e1deb9a5`.
 | Spec | State |
 | --- | --- |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
-| one-project-file | plan only, 0/13 merged (P1..F1 and the rename N1–N3, #5936); D4440–D4444 and D4480–D4482 answered; all approved by the owner 2026-12-18, N1–N3 after F1, none launched; docs/one-project-file |
+| one-project-file | plan only, 0/13 merged (P1..F1 and the rename N1–N3, #5936); D4483–D4487 and D4480–D4482 answered; all approved by the owner 2026-12-18, N1–N3 after F1, none launched; docs/one-project-file |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done

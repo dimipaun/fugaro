@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -825,7 +826,10 @@ func TestTheLineStaysDownThroughAWholeQuestion(t *testing.T) {
 
 	if err := run.asking(func() error {
 		fmt.Fprint(run.w, "the policy node this run writes:\n  allow_repos: [aurora]\n")
-		_, err := askAtTerminal(cmd, policyReseedWhat+"?", initflow.AskRefusal)
+		ok, err := askAtTerminal(cmd, policyReseedWhat+"?", initflow.AskRefusal)
+		if err == nil && !ok {
+			err = errors.New("the question was not answered yes")
+		}
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -1174,5 +1178,28 @@ func TestUpdateUnderAgentMarkerPrintsTheSameSteps(t *testing.T) {
 	}
 	if strings.Contains(all, "left for you (installation") {
 		t.Errorf("a managed project's admitted step was left for the user:\n%s", all)
+	}
+}
+
+// TestAskingPausesTheLine: a step running when a question opens has its line
+// taken down before the first byte of the question (initRun.asking).
+func TestAskingPausesTheLine(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	clearAgentMarkers(t)
+	var out bytes.Buffer
+	run := newInitRun(NewRootCmd(), &initOptions{})
+	run.rep = report.New(report.Options{Out: &out, Getenv: os.Getenv,
+		IsTerminal: func(io.Writer) bool { return true }})
+	step := run.rep.Step("policy")
+	defer step.Done("")
+	var during string
+	if err := run.asking(func() error {
+		during = out.String()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(during, "\r\x1b[K") {
+		t.Errorf("the line in flight was not taken down before the question: %q", during)
 	}
 }

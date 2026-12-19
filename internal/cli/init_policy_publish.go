@@ -1217,8 +1217,8 @@ func policyLoosening(old, new *projectpolicy.Policy) []policyCeiling {
 
 // policyEgressWidening is the image_egress hosts this publish adds: an entry
 // whose host set is not a subset of the one the node carries, a new entry
-// included. It rides policyLoosening so the gate, the agent fence and the
-// typed-name waivers (which test that function empty) all see it; a removed
+// included. It rides policyLoosening so the gate and the agent fence
+// both see it; a removed
 // host or entry only narrows the fence and is skipped.
 func policyEgressWidening(old, new *projectpolicy.Policy) []policyCeiling {
 	if new == nil {

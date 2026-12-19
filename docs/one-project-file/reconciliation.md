@@ -55,7 +55,7 @@ Checked against `origin/main` at `449273308d` on 2026-12-18; amended after revie
   with `ProjectPart`, which drops `locations`, `intake`, `secret_expires`, `secret_rotation_days`,
   `issues` and `escalation` (personal in its table). Against a base that holds them, it publishes their
   deletion (`configmerge.mergeValue`: ours missing, theirs equal to base). A newer CLI then accepts
-  that deletion the same way. D4443.
+  that deletion the same way. D4486.
 - **F4. Rule: no version gate.** Jobs build their config from the project document
   (`readBootstrap` with `project` set, `jobBootstrap`), so raising the document's `version` would make
   every job on an older image refuse it (`checkProjectDocument`'s `errProjectNewer`). CLAUDE.md:
@@ -77,7 +77,7 @@ Checked against `origin/main` at `449273308d` on 2026-12-18; amended after revie
 - **F9. Rule: intake's security note.** `localcfg.Config.Intake`'s comment, `sharedForbidden` and
   SECURITY.md (F7 of intake-standalone) say the key is never published, because a launcher could name
   its own host. That reason is the legacy shared file's: the project document is operator-only (A2),
-  and D4102 trusts operators equally. D4441 publishes it. `sharedForbidden` keeps it for the legacy
+  and D4102 trusts operators equally. D4484 publishes it. `sharedForbidden` keeps it for the legacy
   file. This is a security path: its task gets the opus reviewer.
 - **F10. Exists: discovery.** `<project>.local.yaml` has a dot in the stem, so `localcfg.Projects`
   skips it with no change, and the console discovers projects unchanged.
@@ -103,8 +103,8 @@ Checked against `origin/main` at `449273308d` on 2026-12-18; amended after revie
 - **F17. Gap: the guard's inputs.** `ReadMaxStrict` returns no object metadata. A clean pull bypasses
   `mergeProject`. A dev build's `Version` is `dev` (`internal/cli/root.go`). R12 (amended).
 - **F18. Gap: the intake host.** `validIntakeURL` checks only the `fugaro-intake-` prefix, so
-  `https://fugaro-intake-x.evil.com` passes. Once the value is published (D4441), one operator's value
-  reaches every teammate. D4444.
+  `https://fugaro-intake-x.evil.com` passes. Once the value is published (D4484), one operator's value
+  reaches every teammate. D4487.
 - **F19. Gap: YAML the old publish normalised.** The old publish uploaded `Marshal` output, so anchors
   or tags in the file never reached the bucket. With the file's own bytes, `checkProjectDocument`
   refuses them, and the publish is a skip with one warning line naming the cause. R2.
@@ -133,19 +133,19 @@ Checked against `origin/main` at `449273308d` on 2026-12-18; amended after revie
 
 | # | Module | Question | Answer (2026-12-18) |
 | --- | --- | --- | --- |
-| D4440 | one-file | Byte-identical or key-identical | **Byte-identical**, as recommended: a pull writes the bucket's bytes, a publish uploads the file's bytes, comments included |
-| D4441 | one-file | `intake`: shared or local | **Shared**, as recommended. An operator who edits it redirects teammates' tokens until their next update rewrites it from the installation output (R5); operators are trusted equally (D4102) |
-| D4442 | one-file | Where `setup_pending`, `rigor_pending` and `node_removals` go | **`<project>.local.yaml`**, as recommended; amends the spec's `pending.json`. One new file, one migration; `internal/apply`'s document is unchanged |
-| D4443 | one-file | An older CLI's publish deletes the newly shared keys (F3) | **Guard in the merge**, as recommended. A newer CLI's merge reads one of the six keys missing from a document whose `fugaro-version` is older than the move's release, or unknown, as not deleted, and keeps ours. A deletion a newer CLI publishes carries its own version, so it stands. *Mechanics amended after review round 1 (F17, R12); the intent is unchanged. A missing or unknown version keeps the key and prints its cause; it never refuses (CLAUDE.md, "Unknown is not older")* |
-| D4444 | one-file | Tighten `validIntakeURL` now that `intake` is published (F18) | **Require a `.run.app` host besides the prefix**, as recommended (asked after review round 1). Fugaro never deploys the intake behind a custom domain. The check is on `u.Hostname()`, so a port cannot change it |
+| D4483 | one-file | Byte-identical or key-identical | **Byte-identical**, as recommended: a pull writes the bucket's bytes, a publish uploads the file's bytes, comments included |
+| D4484 | one-file | `intake`: shared or local | **Shared**, as recommended. An operator who edits it redirects teammates' tokens until their next update rewrites it from the installation output (R5); operators are trusted equally (D4102) |
+| D4485 | one-file | Where `setup_pending`, `rigor_pending` and `node_removals` go | **`<project>.local.yaml`**, as recommended; amends the spec's `pending.json`. One new file, one migration; `internal/apply`'s document is unchanged |
+| D4486 | one-file | An older CLI's publish deletes the newly shared keys (F3) | **Guard in the merge**, as recommended. A newer CLI's merge reads one of the six keys missing from a document whose `fugaro-version` is older than the move's release, or unknown, as not deleted, and keeps ours. A deletion a newer CLI publishes carries its own version, so it stands. *Mechanics amended after review round 1 (F17, R12); the intent is unchanged. A missing or unknown version keeps the key and prints its cause; it never refuses (CLAUDE.md, "Unknown is not older")* |
+| D4487 | one-file | Tighten `validIntakeURL` now that `intake` is published (F18) | **Require a `.run.app` host besides the prefix**, as recommended (asked after review round 1). Fugaro never deploys the intake behind a custom domain. The check is on `u.Hostname()`, so a port cannot change it |
 
 The spec's other choices were the owner's on 2026-12-18 and are taken as written: the key
-disposition table (with D4441 and D4442 amending it), and backups kept at 10.
+disposition table (with D4484 and D4485 amending it), and backups kept at 10.
 
 ## 6. Resolutions
 
 - **R1. "Identical" is checked at rest.** After a publish or a pull, `<project>.yaml` holds exactly the
-  generation's bytes. The one exception is a pull on which D4443's guard keeps a key: the file then holds it and the bucket does not, so `config status` names it unpublished and the next publish restores it. `fugaro config status` names any difference as unpublished, as it does today.
+  generation's bytes. The one exception is a pull on which D4486's guard keeps a key: the file then holds it and the bucket does not, so `config status` names it unpublished and the next publish restores it. `fugaro config status` names any difference as unpublished, as it does today.
 - **R2. The publish.** Ours is the file's bytes. The merge runs on whole documents, and the merged bytes
   are written to the bucket (conditionally, as today) and then to `<project>.yaml` (through
   `writeFileAtomic`, backed up first). A pull writes the bucket's bytes, or the three-way merge's bytes
@@ -168,12 +168,13 @@ disposition table (with D4441 and D4442 amending it), and backups kept at 10.
 - **R7. Settings provenance.** `LayerLocal` keeps its name and `--json` value and covers both of this
   machine's files. The human line names the file a key was read from.
 - **R8. The upgrade.** The first `fugaro update` on the new release does R4's move, publishes the
-  newly shared keys through the normal merge (D4443 protects them), rewrites `<project>.yaml` from the published bytes, and prunes every backup group in `projects/` (R11). Its `### For operators` line is "run `fugaro update`". It touches no run.
+  newly shared keys through the normal merge (D4486 protects them), rewrites `<project>.yaml` from the published bytes, and prunes every backup group in `projects/` (R11). Its `### For operators` line is "run `fugaro update`". It touches no run.
 - **R9. The agent session's view.** It is the bucket's current generation parsed as a document, plus
   this machine's `<project>.local.yaml`. It replaces `WithProjectKeysOf` with the same effect (D4104,
   D4105, R28 stand).
-- **R10. Derived keys.** `bucket_url` and `registry` are never written to either file; the loader still
-  reads them from an old file and computes them otherwise.
+- **R10. Derived keys.** `bucket_url` and `registry` are never added to either file; one the file already holds is
+  kept on a write (amended 2026-12-19, as the owner accepted); the loader reads them from an old file and computes
+  them otherwise.
 - **R11. Pruning.** After `backupFile` writes, it removes all but the newest 10 files matching
   `<path>.bak-<YYYYMMDDTHHMMSSZ>` or `<path>.bak-<YYYYMMDDTHHMMSSZ>-<N>`. Order is by the timestamp
   in the name, then N. A removal that fails is one warning line, never an error. No setting controls it.
@@ -191,7 +192,7 @@ disposition table (with D4441 and D4442 amending it), and backups kept at 10.
 - **R14. The overlay is local keys only (F16; amended after review round 3).** A project key in `<project>.local.yaml` is refused
   with its name. `credentials_service` is admitted only as a mapping whose sole key is `repo_claim_deployed_at`; any other sub-key, `url` above all, is refused by name. It is a file this binary owns end to end, so a strict read is right.
 
-- **R15. The first publish of a newly shared key (F20).** For the six keys of D4443, when the base
+- **R15. The first publish of a newly shared key (F20).** For the six keys of D4486, when the base
   lacks the key and both sides hold different values, theirs wins and the differing value is listed (for a key R5 covers that this converge read from the cloud, R5 wins),
   as R7 of project-config-publishing does for a first publish. It never stops an update.
 - **R16. Unknown keys (F21).** The read of the joined document sets aside the top-level keys of the
