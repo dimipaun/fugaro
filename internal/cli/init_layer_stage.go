@@ -148,6 +148,9 @@ type layerPlan struct {
 	// owed (initflow.Status.Undone). The other skip — no local layer file and
 	// no published object — is nothing to do and leaves this false.
 	skipUndone bool
+	// skipIdle marks the skips that are "nothing to do", as skipUndone marks
+	// the ones that are not.
+	skipIdle bool
 	// shell: there is no local file of the owner's and the project has
 	// published none, so this run writes the minimal file (version, project,
 	// gcp_project) a project-layer write needs and leaves it unpublished.
@@ -418,6 +421,7 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 	case !p.exists && !p.pubExists:
 		if p.shellHere {
 			p.skip = fmt.Sprintf("the local layer file %s is the minimal one fugaro update writes: this project has published no layer, so edit it and run %s to publish it", p.path, selfCommand()+" update")
+			p.skipIdle = true
 			break
 		}
 		p.shell = true
@@ -538,7 +542,7 @@ func (s *layerStage) Check(ctx context.Context) (initflow.Status, error) {
 	}
 	switch {
 	case p.skip != "":
-		return initflow.Status{State: initflow.Skipped, Detail: p.skip, Undone: p.skipUndone}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: p.skip, Undone: p.skipUndone, Idle: p.skipIdle}, nil
 	case p.rigor != nil && p.pubSkip != "":
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the wizard's rigor answer (%s) is written into %s: this run writes it and leaves the project layer unpublished, because %s. The next step for the unpublished layer is %s", p.rigor.mode, p.path, p.pubSkip, selfCommand()+" update")}, nil
 	case p.rigor != nil:

@@ -44,6 +44,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/updatecheck"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 // doctorCheck is one read-only check's result, in the shape `doctor --json`
@@ -240,6 +241,10 @@ type doctorOutput struct {
 	// Error is why doctor could not run its checks (an unreadable or invalid
 	// local config, no credentials), so --json prints an object on every outcome.
 	Error string `json:"error,omitempty"`
+
+	// requiredStamp is the read of the project's required-CLI stamp; the screen
+	// judges "update did not fix this" from it, so it never reaches the wire.
+	requiredStamp versionstamp.Result
 }
 
 // doctorLookPath finds executables for doctor's checks; a package variable so
@@ -460,6 +465,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// own answer rather than refusing a command
 	// (TestDoctorOnTheSharedConfigPassesBelowTheStamp).
 	requiredCLI, requiredStamp := doctorRequiredStamp(ctx, lc, Version, budgetNow())
+	o.requiredStamp = requiredStamp
 	o.Checks = append(o.Checks, requiredCLI)
 	// The workspace's own installation whose Firebase is another project's: the
 	// one state W3's root cannot converge, which `fugaro update` skips with the
@@ -1046,6 +1052,10 @@ func doctorOrchestratorUnit(ctx context.Context) doctorCheck {
 	return doctorOrchestratorDaemon(ctx, id, u)
 }
 
+// orchestratorDaemonCheckID is the daemon-not-running finding's own ID: the
+// unit's ID keeps the template meaning, so one ID never says two things.
+const orchestratorDaemonCheckID = "orchestrator-daemon"
+
 // doctorOrchestratorDaemon is the check's other half, and the one file drift
 // cannot see: a unit whose text is exactly what this release renders, running a
 // daemon that stops as soon as it starts. The file is right and the manager
@@ -1065,7 +1075,7 @@ func doctorOrchestratorDaemon(ctx context.Context, id string, u service.Unit) do
 	}
 	st, err := m.Status(ctx, u)
 	if err != nil {
-		return doctorCheck{ID: id, unread: true, ownFix: true, Severity: "warning",
+		return doctorCheck{ID: orchestratorDaemonCheckID, unread: true, ownFix: true, Severity: "warning",
 			Problem: "the service manager could not say whether the login unit at " + safetext.Field(u.Path) + " is running: " + oneLineCLI(err.Error()),
 			Fix:     "run doctor in the person's own login session, or write the unit again with `" + selfCommand() + " orchestrator install`"}
 	}
@@ -1080,7 +1090,7 @@ func doctorOrchestratorDaemon(ctx context.Context, id string, u service.Unit) do
 	if u.LogPath != "" {
 		where = safetext.Field(u.LogPath) + " is where the daemon writes what it says"
 	}
-	return doctorCheck{ID: id, Severity: "warning", ownFix: true,
+	return doctorCheck{ID: orchestratorDaemonCheckID, Severity: "warning", ownFix: true,
 		Problem: problem,
 		Fix:     where + ", and `" + selfCommand() + " orchestrator install` loads the unit again"}
 }
@@ -2136,28 +2146,32 @@ func doctorCheckLine(c doctorCheck) string {
 	return line
 }
 
-// printDoctorSecrets prints the repository's secrets by name, never a
-// value: nothing when doctor never attempted to list them (secrets is nil),
-// "none stored" for an empty but reachable list.
-func printDoctorSecrets(w io.Writer, secrets []secretEntry) {
-	if secrets == nil {
-		return
+// doctorContextChecks are the release and the repository's secrets as info
+// findings: context doctor read, shown by --all and --json's checks, and never
+// part of the screen's count.
+func doctorContextChecks(o doctorOutput) []doctorCheck {
+	var out []doctorCheck
+	if l := releaseLine(); l != "" {
+		out = append(out, doctorCheck{ID: "release", Severity: "info", Problem: l})
 	}
-	if len(secrets) == 0 {
-		fmt.Fprintln(w, "secrets: none stored")
-		return
+	if o.Secrets != nil {
+		names := make([]string, len(o.Secrets))
+		for i, sec := range o.Secrets {
+			names[i] = sec.Name
+		}
+		p := "no repository secrets stored"
+		if len(names) > 0 {
+			p = "repository secrets: " + strings.Join(names, ", ")
+		}
+		out = append(out, doctorCheck{ID: "secrets", Severity: "info", Problem: p})
 	}
-	names := make([]string, len(secrets))
-	for i, s := range secrets {
-		names[i] = s.Name
-	}
-	fmt.Fprintln(w, "secrets: "+strings.Join(names, ", "))
+	return out
 }
 
 func emitDoctor(cmd *cobra.Command, o doctorOutput, asJSON bool, view doctorView) error {
 	// The class is attached here, on every path and for every reader, so the
 	// human view and --json are the same classification of the same checks.
-	o.Checks = classifyDoctorChecks(o.Checks)
+	o.Checks = classifyDoctorChecks(append(o.Checks, doctorContextChecks(o)...))
 	if asJSON {
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
@@ -2166,17 +2180,6 @@ func emitDoctor(cmd *cobra.Command, o doctorOutput, asJSON bool, view doctorView
 		}
 	} else {
 		out := cmd.OutOrStdout()
-		// The release line is the "a tag can be moved" audit sentence, three
-		// hundred characters of it; the project line and the secret list are
-		// context, not work. All three belong to --all: the default view ends
-		// with its pointer lines, and a line after them is a line a reader who
-		// stopped at the pointer never sees (a clean installation prints the one
-		// ok line and nothing else).
-		if view.all {
-			if l := releaseLine(); l != "" {
-				fmt.Fprintln(out, l)
-			}
-		}
 		printDoctorReport(out, o.Checks, view)
 		// The notes follow the report in every view, as validate prints them:
 		// a key the project now owns or a value the merge dropped is something
@@ -2189,7 +2192,6 @@ func emitDoctor(cmd *cobra.Command, o doctorOutput, asJSON bool, view doctorView
 			if p := o.Project; p != nil {
 				fmt.Fprintf(out, "project: %s (GCP %s, %s)\n", p.Name, p.GCPProject, p.Region)
 			}
-			printDoctorSecrets(out, o.Secrets)
 		}
 	}
 	if !o.OK {

@@ -317,7 +317,7 @@ func (s *workspaceProjectStage) Check(ctx context.Context) (initflow.Status, err
 		return initflow.Status{}, userErr("%v", err)
 	}
 	if !ok {
-		return initflow.Status{State: initflow.Skipped, Detail: why, Undone: undone}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: why, Undone: undone, Idle: !undone}, nil
 	}
 	plan, _, err := s.readPlan(ctx, false)
 	if err == nil && plan == nil {

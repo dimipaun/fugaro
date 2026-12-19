@@ -87,6 +87,7 @@ model_prices:
 // command prints about a price below the catalog's floor, which is the other
 // thing R4 owes the one command the owner runs.
 func TestUpdateMigratesCacheReadKey(t *testing.T) {
+	screenOnly(t)
 	r := newConvergeRig(t, currentNode())
 	r.appendConfig(t, cacheKeyFixture)
 	// The keys go in before the copy the door reads is taken: the rig clears

@@ -1,0 +1,189 @@
+package cli
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/report"
+)
+
+// summaryGroupOrder is the order the summary lists its groups in (D4446).
+var summaryGroupOrder = []string{
+	initflow.GroupPreflight, initflow.GroupInfrastructure, initflow.GroupImages,
+	initflow.GroupCredentials, initflow.GroupRepositories, initflow.GroupMachine,
+}
+
+// drawsSummary is whether the run ends on the summary block: only an update
+// that applied and kept a log, since the block names the log's path and the
+// closing line stays for every other run.
+func (e *initEngine) drawsSummary() bool {
+	r := e.r
+	return r.rep != nil && r.repLog != nil && r.o.doorName() == updateDoor.name && !r.o.planOnly
+}
+
+// endScreen closes the run's account: the reporter's own closing line, or for
+// an update the summary block that replaces it (D4447). It is the one call the
+// two ends of the converge make where they called Summary.
+func (e *initEngine) endScreen(res *initflow.Result) {
+	r := e.r
+	if r.rep == nil {
+		return
+	}
+	e.flushWarnRepeats()
+	o := r.rep.Summary()
+	if !e.drawsSummary() {
+		return
+	}
+	e.summaryBlock(res, o).Render(r.screen(), r.rep.Style)
+}
+
+// summaryBlock files each stage's and tail step's result under its group: a
+// step that changed, warned, failed or left something is named by its summary
+// (or its own name), and every other step is only counted.
+func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report.SummaryBlock {
+	r := e.r
+	type item struct {
+		name, summary string
+		state         initflow.State
+		warned        bool
+		todo          []string
+		undone        string
+	}
+	var items []item
+	if res != nil {
+		for _, s := range res.Stages {
+			it := item{s.Name, s.Summary, s.State, s.Warned, s.Todo, ""}
+			if s.State == initflow.Skipped && s.Undone {
+				it.undone = s.Detail
+			}
+			items = append(items, it)
+		}
+	}
+	for _, t := range e.tailResults {
+		items = append(items, item{t.Name, t.Summary, t.State, t.Warned, t.Todo, ""})
+	}
+	rank := map[report.Kind]int{report.KindDone: 0, report.KindLeft: 1, report.KindFailed: 2}
+	kinds := map[string]report.Kind{}
+	steps := map[string][]string{}
+	other := 0
+	var todo []string
+	for _, it := range items {
+		todo = append(todo, it.todo...)
+		if it.undone != "" {
+			todo = append(todo, initflow.DisplayName(it.name)+": "+report.Short(it.undone))
+		}
+		g := initflow.Group(it.name)
+		kind := report.KindDone
+		switch {
+		case it.state == initflow.Failed:
+			kind = report.KindFailed
+		case it.state == initflow.NeedsYou || it.warned || it.undone != "":
+			kind = report.KindLeft
+		case it.state != initflow.Changed:
+			other++
+			continue
+		}
+		if g == "" {
+			continue
+		}
+		text := it.summary
+		if text == "" {
+			text = initflow.DisplayName(it.name)
+		}
+		if _, seen := kinds[g]; !seen || rank[kind] > rank[kinds[g]] {
+			kinds[g] = kind
+		}
+		steps[g] = append(steps[g], text)
+	}
+	b := report.SummaryBlock{Header: e.summaryHeader(o), Other: other, ASCII: boolFlag(r.cmd, "ascii")}
+	for _, g := range summaryGroupOrder {
+		if len(steps[g]) > 0 {
+			b.Groups = append(b.Groups, report.SummaryGroup{Kind: kinds[g], Name: g, Steps: steps[g]})
+		}
+	}
+	if res != nil {
+		for _, l := range res.Left {
+			todo = append(todo, l.Text)
+		}
+	}
+	todo = append(todo, r.owed...)
+	for _, t := range todo {
+		if t != "" && !slices.Contains(b.Todo, t) {
+			b.Todo = append(b.Todo, t)
+		}
+	}
+	if r.repLog != nil {
+		b.Log = r.repLog.Path()
+	}
+	b.Rerun = r.rep.RerunLine()
+	return b
+}
+
+// summaryHeader is `fugaro update <release> · <project> (<GCP project>) ·
+// <elapsed>`, with the runs in flight when there are any.
+func (e *initEngine) summaryHeader(o report.Outcome) string {
+	ver := releaseVersion()
+	if ver == "" {
+		ver = Version
+	}
+	parts := []string{"fugaro update " + ver}
+	if name := e.lc.Name; name != "" {
+		if gcp := e.lc.GCPProject; gcp != "" {
+			name += " (" + gcp + ")"
+		}
+		parts = append(parts, name)
+	}
+	parts = append(parts, fmt.Sprintf("%.1fs", o.Elapsed.Seconds()))
+	if n := runsCount(e.inFlightAgents) + e.inFlightPaused; n > 0 {
+		parts = append(parts, runsPhrase(n))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// flushWarnRepeats says, for each warning that came more than once since the
+// last call, how often: the text printed once when it first came, and a step
+// that ends is where the count is shown (D4449). The text is cut short, since
+// the full one is above.
+func (e *initEngine) flushWarnRepeats() {
+	r := e.r
+	r.warnMu.Lock()
+	var lines []string
+	for msg, n := range r.warnRepeats {
+		if d := n - e.repeatsShown[msg]; d > 1 {
+			lines = append(lines, fmt.Sprintf("%s (×%d)", report.Short(msg), d))
+		}
+		if e.repeatsShown == nil {
+			e.repeatsShown = map[string]int{}
+		}
+		e.repeatsShown[msg] = n
+	}
+	r.warnMu.Unlock()
+	slices.Sort(lines)
+	for _, l := range lines {
+		fmt.Fprintln(r.screen(), r.qs.Warning(l))
+	}
+}
+
+// screenKeeps are the marks of a line the update screen never hides: a
+// warning, a confirmation, what is left for the person, a stop and its fix, a
+// refusal or a failure (G1, G8).
+var screenKeeps = []string{
+	"warning:", "confirm", "needs you", "left for you", "stopped at", "fix:", "refus",
+	"not finished", "failed", "error", "could not", "couldn't", "cannot", "can't",
+	"not deployed", "not published", "not written", "in flight:", "retire", "delet", "destroy", "replacing", "this update moves", "can no longer", "what will stop", "needs an admin", "run stopped",
+	"billable", "git diff", "grant", "it admits", "agent.auth",
+	"rerun", "revoke", "read access", "heads-up", "re-attempt", "alive in gcp", "needs fugaro update", "owed", "bound the", "admission",
+}
+
+// screenLine is whether the update screen keeps the line (see screenKeeps).
+func screenLine(line string) bool {
+	low := strings.ToLower(line)
+	for _, k := range screenKeeps {
+		if strings.Contains(low, k) {
+			return true
+		}
+	}
+	return false
+}

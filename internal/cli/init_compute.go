@@ -137,7 +137,7 @@ func (s *computeStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{}, err
 	}
 	if skip != "" {
-		return initflow.Status{State: initflow.Skipped, Detail: skip}, nil
+		return initflow.Status{State: initflow.Skipped, Detail: skip, Idle: true}, nil
 	}
 	return initflow.Status{State: initflow.Todo, Detail: "plans when applied"}, nil
 }

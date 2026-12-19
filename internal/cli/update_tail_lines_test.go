@@ -68,7 +68,8 @@ func tailStepLineOf(lines []string, name string) string {
 }
 
 // TestTailStepsPrintLines: an update draws every tail step of the converge as a
-// step line, and the closing line comes after the last of them.
+// step line in its log, a step that changed something on the screen too, and
+// the summary block comes after the last of them.
 func TestTailStepsPrintLines(t *testing.T) {
 	r := newConvergeRig(t, v7Node())
 	// A run index whose summary the history job has written, so the index's own
@@ -76,45 +77,35 @@ func TestTailStepsPrintLines(t *testing.T) {
 	r.fs.SetDatabase("us-east5")
 	r.fs.Set(runindex.SummaryCollection, runindex.SummaryDocument, map[string]any{"version": int64(runindex.Version), "complete": true})
 
-	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	out := screenOf(convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
 	lines := reportLines(out)
-	closing := -1
+	header := -1
 	for i, l := range lines {
-		if isClosingLine(l) {
-			closing = i
+		if strings.HasPrefix(l, "fugaro update ") {
+			header = i
 		}
 	}
-	if closing < 0 {
-		t.Fatalf("the run printed no closing line:\n%s", out)
+	if header < 0 {
+		t.Fatalf("the run printed no summary block:\n%s", out)
 	}
-	last := -1
+	for _, l := range lines[header:] {
+		if stepName(l) == "" && isClosingLine(l) {
+			t.Errorf("the run printed the closing line %q under the summary:\n%s", l, out)
+		}
+	}
+	for i, l := range lines {
+		for _, name := range tailStepNames {
+			if namesStage(strings.TrimLeft(strings.TrimPrefix(strings.TrimSpace(l), markDone), " "), name) && i > header {
+				t.Errorf("the tail step line %q prints under the summary block:\n%s", l, out)
+			}
+		}
+	}
+	// The log holds every tail step, the quiet ones too.
+	_, log := onlyLog(t, "update")
+	logged := reportLines(log)
 	for _, name := range tailStepNames {
-		i := tailStepLineIndex(lines, name)
-		if i < 0 {
-			t.Errorf("the run does not draw the tail step %q as a step line:\n%s", name, out)
-			continue
+		if tailStepLineIndex(logged, name) < 0 {
+			t.Errorf("the log does not hold the tail step %q as a step line:\n%s", name, log)
 		}
-		if i > last {
-			last = i
-		}
-	}
-	if last < 0 {
-		return
-	}
-	if last > closing {
-		t.Errorf("the tail step %q prints under the closing line, so the run's last word came before its own steps:\n%s",
-			lines[last], out)
-	}
-	// And the steps above the closing line are counted by it: a run that prints
-	// steps and closes on a count of none of them is the reading D3474 is for.
-	steps := 0
-	for _, l := range lines[:closing] {
-		if stepName(l) != "" {
-			steps++
-		}
-	}
-	if steps < len(tailStepNames) {
-		t.Errorf("the closing line counts %d step(s) above it, want at least the %d tail steps:\n%s",
-			steps, len(tailStepNames), out)
 	}
 }

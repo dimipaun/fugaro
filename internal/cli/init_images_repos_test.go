@@ -92,6 +92,7 @@ func TestImageKindsAreTheUnion(t *testing.T) {
 // published node and the profile this same run writes), so what holds the
 // entry is the repository being unread and nothing else.
 func TestDefaultEntryHeldWhileARepositoryIsUnread(t *testing.T) {
+	screenOnly(t)
 	const sibling = "acme/other"
 	node := currentNode()
 	node["allow_repos"] = []string{"github/acme/app", "github/" + sibling}
