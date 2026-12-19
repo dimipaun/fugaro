@@ -1065,14 +1065,29 @@ func policyMigrationConfirm(ctx context.Context, cmd *cobra.Command, m *policyMi
 		// the rest. A grant, and the account the owner just chose with the
 		// command they typed, are written either way (D1542, D2097).
 		if loosening := m.loosening(); len(loosening) > 0 {
-			if stdinIsTerminal(cmd.InOrStdin()) {
+			// Only the --json the person typed is no person: the internal runs of
+			// settings set, accounts add and repos add set c.JSON themselves and
+			// still publish at a terminal (D4460).
+			terminal := stdinIsTerminal(cmd.InOrStdin())
+			typedJSON := boolFlag(cmd, "json")
+			if terminal && !typedJSON {
 				fmt.Fprintf(w, "%s\n", m.looseningWhy(loosening))
+				if ask {
+					if err := confirmStageWrite(cmd, m.lc, restoreAsk(c, true), managed, yes, m.what()); err != nil {
+						return err
+					}
+				}
 			} else if !(m.grantOnly(loosening) || (ownerHand && m.accountChoiceOnly(loosening))) {
 				fix := "run " + selfCommand() + " update at a terminal"
-				if !m.cutTo(w, "a widening needs a terminal", fix, fix+" to publish them") {
+				cause, cc := "a widening needs a terminal", c
+				if terminal {
+					cause = "a widening needs no --json"
+					cc.Terminal, cc.JSON, cc.Ask = false, false, false
+				}
+				if !m.cutTo(w, cause, fix, fix+" to publish them") {
 					return nil
 				}
-				if err := confirmOwnWrite(cmd, m.lc, restoreAsk(c, ask), managed, yes, m.what()); err != nil {
+				if err := confirmOwnWrite(cmd, m.lc, restoreAsk(cc, ask && !terminal), managed, yes, m.what()); err != nil {
 					return err
 				}
 			}
@@ -1400,7 +1415,10 @@ func (m *policyMigration) printGenerationState(w io.Writer) {
 // access gate refused with err, and prints the one warning. It reports whether
 // a node write is left.
 func (m *policyMigration) cutForRefusal(w io.Writer, err error) bool {
-	cause := oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: "))
+	cause := "the caller could not be read"
+	if strings.Contains(err.Error(), "needs admin") {
+		cause = "you are not a project admin"
+	}
 	return m.cutTo(w, cause, "a project admin's "+selfCommand()+" update migrates it", "ask a project admin to publish them")
 }
 
@@ -2170,6 +2188,7 @@ func (m *policyMigration) planDetail() string {
 // `fugaro project policy publish --delete`'s, the same reading
 // (internal/cli/project_cmd.go).
 func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
+	defer s.e.reloadOld()
 	docWritten, err := s.publishDocument(ctx)
 	if err != nil {
 		return initflow.Outcome{}, err

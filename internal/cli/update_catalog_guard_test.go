@@ -167,7 +167,7 @@ func guardLines(out string) []string {
 // guardRead is the file the run holds, after the guard ran.
 func guardRead(t *testing.T, h *migrationRig) string {
 	t.Helper()
-	data, err := os.ReadFile(h.s.e.path)
+	data, err := localcfg.ReadConfigFile(h.s.e.path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,8 +198,11 @@ func TestUpdateCatalogGuardRemovesAStalePin(t *testing.T) {
 	// The pin is out of the file, and nothing else about it moved: the comment
 	// above the source and every other byte are the bytes they were.
 	after := guardRead(t, h)
-	want := strings.Replace(before, "        branch: fugaro/2026-11-01-abc\n", "", 1)
-	if after != want {
+	canon, err := localcfg.CanonicalConfig(h.s.e.path, []byte(strings.Replace(before, "        branch: fugaro/2026-11-01-abc\n", "", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := string(canon); after != want {
 		t.Errorf("the file after the guard:\n%s\nwant the pin's line gone and nothing else moved:\n%s", after, want)
 	}
 	// The value that went is not lost: the file the run replaced is beside it,

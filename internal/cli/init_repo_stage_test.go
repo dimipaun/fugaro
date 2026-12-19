@@ -395,10 +395,7 @@ func rigEngine(t *testing.T, r *initRig, o *initOptions) *initEngine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
+	old := readJoined(t, r.cfg)
 	cmd := NewRootCmd()
 	cmd.SetIn(strings.NewReader(""))
 	cmd.SetErr(&syncBuf{})

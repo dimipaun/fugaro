@@ -905,7 +905,7 @@ func reposEnrolmentWriteLocal(out io.Writer, plan reposEnrolment) error {
 		next.WorkflowImages = plan.imageMap
 		// The bytes the first write left, re-read rather than re-marshalled:
 		// userSave's old is the file the write replaces.
-		data, err := os.ReadFile(plan.path)
+		data, err := localcfg.ReadConfigFile(plan.path)
 		if err != nil {
 			return userErr("reading %s: %v", safetext.Field(plan.path), err)
 		}

@@ -31,7 +31,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -584,7 +583,7 @@ func reposRemovalWriteLocal(out io.Writer, plan reposRemoval) error {
 		// The bytes the first write left, re-read rather than re-marshalled:
 		// userSave's old is the file the write replaces, and a marshal of the
 		// parsed value is not the same bytes as the document it was parsed from.
-		data, err := os.ReadFile(plan.path)
+		data, err := localcfg.ReadConfigFile(plan.path)
 		if err != nil {
 			return userErr("reading %s: %v", safetext.Field(plan.path), err)
 		}

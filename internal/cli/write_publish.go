@@ -169,7 +169,21 @@ func publishAfterWrite(ctx context.Context, cmd *cobra.Command, change afterWrit
 		// is the one thing the command itself says about it (D2614).
 		return afterWriteOwed(lc, change, afterWriteKept(names, unanswered, res))
 	}
+	// A warned policy step ran and published nothing live (cut or refused); a
+	// Repository skip is not one and keeps its own line and exit 0.
+	if policyWarned(res) {
+		return afterWriteOwed(lc, change, afterWriteKept(names, unanswered, res))
+	}
 	return nil
+}
+
+func policyWarned(res *initflow.Result) bool {
+	for _, st := range res.Stages {
+		if st.Name == initflow.Policy && st.Warned {
+			return true
+		}
+	}
+	return false
 }
 
 // afterWriteKept is the steps a run that stopped short did not answer, in the

@@ -616,3 +616,54 @@ func TestWritePublishRefusesUnmanaged(t *testing.T) {
 		}
 	})
 }
+
+// TestAfterWriteExitsNonZeroOnACutPolicy: a policy step the publish cut
+// (nobody at the session to widen) is saved and not live, so the hook exits
+// non-zero and files the step owed.
+func TestAfterWriteExitsNonZeroOnACutPolicy(t *testing.T) {
+	noTerminal(t)
+	t.Setenv("CLAUDECODE", "")
+	_, db := afterWriteFixture(t)
+	db.Set(projectpolicy.PathShared(), v3Node(map[string]any{"orchestrator": map[string]any{"max_running": 3}}))
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	err := publishAfterWrite(t.Context(), cmd, change)
+	if err == nil {
+		t.Fatalf("the hook exited 0 although the policy step was cut:\n%s", out.String())
+	}
+	if got, want := ErrorText(err), ErrorText(afterWriteNotLive(change)); got != want {
+		t.Errorf("the command ends on %q, want %q", got, want)
+	}
+	if steps := owedStepsAfterTheHook(t); !slices.Contains(steps, initflow.Policy) {
+		t.Errorf("owed steps %v lack the policy step", steps)
+	}
+}
+
+// TestAfterWritePublishedPolicyExitsZero: a policy that published is live, so
+// the hook exits 0.
+func TestAfterWritePublishedPolicyExitsZero(t *testing.T) {
+	_, db := afterWriteFixture(t)
+	cmd, out := afterWriteCmd(t, "settings", "set")
+	change := afterWriteChange{Key: "orchestrator.max_running", Store: settings.StoreLocal}
+	if err := publishAfterWrite(t.Context(), cmd, change); err != nil {
+		t.Fatalf("exit non-zero: %q\n%s", ErrorText(err), out.String())
+	}
+	if v := nodeVersionOn(t, db); v != projectpolicy.Version {
+		t.Errorf("node at version %d, want %d", v, projectpolicy.Version)
+	}
+}
+
+// TestPolicyWarnedReadsOnlyThePolicyStage: a warning on another stage (a
+// Repository skip) never makes the hook non-zero.
+func TestPolicyWarnedReadsOnlyThePolicyStage(t *testing.T) {
+	res := func(sts ...initflow.StageResult) *initflow.Result { return &initflow.Result{Stages: sts} }
+	if policyWarned(res(initflow.StageResult{Name: initflow.Repository, Warned: true})) {
+		t.Error("a warned Repository stage counted as a warned policy")
+	}
+	if policyWarned(res(initflow.StageResult{Name: initflow.Policy})) {
+		t.Error("an unwarned policy stage counted as warned")
+	}
+	if !policyWarned(res(initflow.StageResult{Name: initflow.Repository}, initflow.StageResult{Name: initflow.Policy, Warned: true})) {
+		t.Error("a warned policy stage was not seen")
+	}
+}
