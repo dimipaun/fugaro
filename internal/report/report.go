@@ -64,6 +64,9 @@ type Options struct {
 	// screen (D4441): the log still gets its line, and the spinner named it
 	// while it ran. The update screen says what changed, not what did not.
 	QuietUnchanged bool
+	// NoClosingLine keeps the closing line off the screen and in the log: the
+	// update screen ends on its summary block instead (D4447).
+	NoClosingLine bool
 	// Now is the clock the summary's elapsed time is read from, and the one
 	// the line in flight and the heartbeat count a step with.
 	Now func() time.Time
@@ -270,7 +273,9 @@ func (r *Reporter) Summary() Outcome {
 	if !r.summarised && o.Steps > 0 {
 		logged, shown := r.closingLine(o)
 		r.logLine(logged + "\n")
-		fmt.Fprintln(r.human, shown)
+		if !r.o.NoClosingLine {
+			fmt.Fprintln(r.human, shown)
+		}
 	}
 	r.summarised = true
 	return o

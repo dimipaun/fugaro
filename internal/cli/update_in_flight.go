@@ -152,6 +152,8 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 			// prints nothing and counts nothing, so the run's account is what
 			// it was.
 			step.Abandon()
+		} else if runsCount(e.inFlightAgents)+paused == 0 {
+			step.Unchanged("")
 		} else {
 			step.Done("")
 		}
