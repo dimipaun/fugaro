@@ -32,8 +32,7 @@
         "paths": [
           "internal/infra/hardening.go",
           "internal/cli/doctor_job_mounts.go",
-          "internal/cli/doctor_signers.go",
-          "internal/cli/doctor_signers_test.go"
+          "internal/infra/hardening_test.go"
         ]
       }
     },
@@ -49,7 +48,9 @@
         "paths": [
           "internal/cli/update_signer_rows_test.go",
           "internal/cli/update_*.go",
-          "internal/infra/tokensigners.go"
+          "internal/infra/tokensigners.go",
+          "internal/cli/doctor_signers.go",
+          "internal/cli/doctor_orchestrator_identity.go"
         ]
       }
     },
@@ -58,15 +59,16 @@
       "title": "checks in parallel, with progress",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 1.5,
+      "tier": "large",
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/cli/doctor.go",
           "internal/cli/doctor_parallel.go",
           "internal/cli/doctor_progress.go",
-          "internal/cli/doctor_parallel_test.go"
+          "internal/cli/doctor_parallel_test.go",
+          "internal/cli/doctor_progress_test.go"
         ]
       }
     },
@@ -115,7 +117,8 @@
           "internal/cli/doctor.go",
           "internal/cli/doctor_explain.go",
           "console/docs/json-contract.md",
-          "internal/cli/doctor_views_test.go"
+          "internal/cli/doctor_views_test.go",
+          "internal/cli/doctor_launcher_test.go"
         ]
       }
     },
@@ -167,6 +170,11 @@
       "task": "DOCU",
       "needs": "DS2b",
       "reason": "the docs describe the result"
+    },
+    {
+      "task": "DS2a",
+      "needs": "BUG1",
+      "reason": "the required-CLI stamp BUG1 keeps"
     }
   ],
   "decoupling": [],

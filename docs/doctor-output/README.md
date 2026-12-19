@@ -26,6 +26,6 @@ the highest on `main`; no documents pull request was open.
 **What this amends.** The owner's doctor-screen rulings of 2026-10-30 (PR #1428) and 2026-12-08 (PR #5046) stand;
 D4491 keeps their action blocks against the spec's D2, and D4492 keeps the one-line clean run against the spec's D6.
 
-**Builds on** [update-output](../update-output/) S2 (the summary block): DS2a starts after it merges.
+**Builds on** [update-output](../update-output/)'s summary block, `report.SummaryBlock`, already merged (#5932).
 
 No spec typo was fixed.
