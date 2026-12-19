@@ -767,7 +767,7 @@ func TestWorkflowSecretsIgnoresTheRunJobHeader(t *testing.T) {
 // the whole point.
 func TestWorkflowSecretsRefusesUnmappedProfileReviewLauncherAndPersonCallers(t *testing.T) {
 	sharedReads := newWorkflowReads(t)
-	shared := newSharedCodingSvc(t, sharedReads.wire)
+	shared := newProfileJobSvc(t, sharedReads.wire)
 	// The claim names a profile job the policy does not map the repository to;
 	// the fixture's own base job is admitted since b14b20c0ff and would be served.
 	withClaims(t, testClaimSet(testSlug(t, testRepoPath)))
@@ -1324,7 +1324,7 @@ func TestWorkflowSecretsV2RefusesEachOtherClass(t *testing.T) {
 	})
 	t.Run("a profile job whose claim does not map to the repository", func(t *testing.T) {
 		reads := newWorkflowReads(t)
-		shared := newSharedCodingSvc(t, reads.wire)
+		shared := newProfileJobSvc(t, reads.wire)
 		// The claim names a profile job the policy does not map the repository to;
 		// the fixture's own base job is admitted since b14b20c0ff and would be served.
 		withClaims(t, testClaimSet(testSlug(t, testRepoPath)))
