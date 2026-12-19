@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"gocloud.dev/gcerrors"
@@ -550,10 +552,28 @@ func announce(o cloudOptions, sel localcfg.Selection, lc *localcfg.Config) error
 }
 
 // printProjectHeader says which project a command acts on: the first line
-// every cloud command writes to stderr.
+// every cloud command writes to stderr. A command run inside another (update's
+// refreshes) writes to the same stream, so a line is written once per stream.
 func printProjectHeader(w io.Writer, lc *localcfg.Config) {
-	fmt.Fprintf(w, "project: %s (GCP %s)\n", lc.Name, lc.GCPProject)
+	line := fmt.Sprintf("project: %s (GCP %s)\n", lc.Name, lc.GCPProject)
+	stream := w
+	if rw, ok := w.(runWriter); ok {
+		stream = rw.out
+	}
+	if t := reflect.TypeOf(stream); t != nil && t.Comparable() {
+		if _, seen := headersPrinted.LoadOrStore(headerKey{stream, line}, true); seen {
+			return
+		}
+	}
+	fmt.Fprint(w, line)
 }
+
+type headerKey struct {
+	w    io.Writer
+	line string
+}
+
+var headersPrinted sync.Map
 
 // errw is the command's stderr.
 func (o cloudOptions) errw() io.Writer {

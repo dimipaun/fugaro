@@ -50,7 +50,7 @@
 #
 # Every fact below is READ and none is typed: the installation, its GCP project
 # and its region out of the checkout's own `fugaro doctor --json`; the Fugaro
-# project and the two repositories out of `fugaro budget show --all --json`;
+# project and the two repositories out of `fugaro project show --json`;
 # the credentials service, its URL and the runs bucket out of Cloud Run; the
 # profile jobs out of their own `fugaro_profile` label; the job this
 # repository's runs are placed on out of the installation's own run history and
@@ -340,7 +340,7 @@ Check 981 plan — nothing is called: no gcloud, no curl, no fugaro.
 
 What it would do, in order:
 
-  premise    fugaro doctor --json; fugaro budget show --all --json; the config in force; the checkout's
+  premise    fugaro doctor --json; fugaro project show --json; the config in force; the checkout's
              fugaro.yaml; gcloud run services list and describe (the credentials service, its URL and
              the runs bucket its container names); gcloud run jobs list and describe (the profile jobs
              by their own fugaro_profile label, the account one runs as and its GitHub App ID); fugaro
@@ -546,6 +546,10 @@ run_capture() {
 
 reader() { python3 "$SCRATCH/read.py" "$@"; }
 
+# in_repo CMD...: runs CMD inside --repo's checkout, so a fugaro call answers for
+# that checkout's project and not for whatever the caller's directory belongs to.
+in_repo() { (cd "$REPO" && "$@"); }
+
 ANSWER=""
 STATUS=""
 
@@ -587,6 +591,7 @@ refusal_detail() { printf '%s — %s' "$(refusal_code)" "$(one_line "$(refusal_m
 write_reader() {
   cat >"$SCRATCH/read.py" <<'PY'
 import datetime
+import hashlib
 import json
 import re
 import sys
@@ -646,35 +651,50 @@ elif what == "workflow":
     kv("count", len(names))
     for name in names:
         print("workflow=%s" % name)
-elif what == "budget":
-    # The installation's own state: the Fugaro project, and the repositories it
-    # has state for (repo is the canonical owner/name, slug the run key). The
-    # sandbox is the one named after the checkout's own directory, else the only
-    # repository there is — never a pick among several.
+elif what == "enrolled":
+    # The installation's enrolment: the Fugaro project, and the repositories its
+    # allow-list names one by one (a pattern names no single repository). The
+    # slug is task.Slug's: the canonical path made readable, then 16 hex of
+    # sha256(provider NUL canonical path). The sandbox is the one named after
+    # the checkout's own directory, else the only repository there is — never a
+    # pick among several.
     doc = load()
     if not isinstance(doc, dict):
         sys.exit(1)
     want = sys.argv[3] if len(sys.argv) > 3 else ""
-    rows = [r for r in (doc.get("repos") or [])
-            if isinstance(r, dict) and r.get("repo") and r.get("slug")]
+    rows, seen = [], set()
+    for entry in doc.get("allow_repos") or []:
+        m = re.match(r"^([a-z][a-z0-9-]*)/([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+)$", str(entry))
+        if not m:
+            continue
+        provider, path = m.group(1), m.group(2)
+        c = path.translate(str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"))
+        if c.endswith(".git"):
+            c = c[:-4]
+        if any(seg in (".", "..") for seg in c.split("/")) or (provider, c) in seen:
+            continue
+        seen.add((provider, c))
+        readable = re.sub(r"[^a-z0-9]+", "-", c).strip("-")[:46].rstrip("-") or "repo"
+        digest = hashlib.sha256((provider + "\x00" + c).encode()).hexdigest()[:16]
+        rows.append({"repo": provider + "/" + c, "slug": readable + "-" + digest})
     kv("project", doc.get("project") or "")
     kv("repos", len(rows))
     for row in rows:
-        print("candidate=%s" % (row.get("repo") or ""))
+        print("candidate=%s" % row["repo"])
     if want:
-        mine = [r for r in rows if str(r.get("repo") or "").split("/")[-1] == want]
+        mine = [r for r in rows if r["repo"].split("/")[-1] == want.lower()]
         if not mine:
             sys.exit(2)
     elif len(rows) == 1:
         mine = rows[:1]
     else:
         sys.exit(3)
-    kv("repo", mine[0].get("repo") or "")
-    kv("slug", mine[0].get("slug") or "")
+    kv("repo", mine[0]["repo"])
+    kv("slug", mine[0]["slug"])
     for row in rows:
-        if row.get("slug") != mine[0].get("slug"):
-            kv("other_repo", row.get("repo") or "")
-            kv("other_slug", row.get("slug") or "")
+        if row["slug"] != mine[0]["slug"]:
+            kv("other_repo", row["repo"])
+            kv("other_slug", row["slug"])
             break
 elif what == "runs":
     # The job this repository's runs are placed on, read from the installation's
@@ -912,8 +932,8 @@ identity() { # identity <varname> <slug> <run id>
   reader claims "$SIGNER" "$slug" "$runid" "$now" "$FPROJ" "$BRANCH" "$WORKFLOW_NAME" code "$JOB" \
     "$SCRATCH/claims.json" ||
     { say "the custom token's claims could not be written"; return 1; }
-  gcloud iam service-accounts sign-jwt --iam-account="$SIGNER" --project="$FB" \
-    "$SCRATCH/claims.json" "$SCRATCH/custom.jwt" >/dev/null 2>"$SCRATCH/sign.err" || {
+  iam_retry "$SCRATCH/sign.err" gcloud iam service-accounts sign-jwt --iam-account="$SIGNER" --project="$FB" \
+    "$SCRATCH/claims.json" "$SCRATCH/custom.jwt" >/dev/null || {
     say "the signer $SIGNER would not sign, so no run identity could be minted"
     sed -n '1,3p' "$SCRATCH/sign.err" >&2 || true
     return 1
@@ -1067,27 +1087,29 @@ step_premise() {
   [ -n "$WORKFLOW_NAME" ] ||
     stop "the workflow the run implements could not be read from ${REPO}/fugaro.yaml: name it with CHECK981_WORKFLOW"
 
-  # The installation's own state: the Fugaro project (the run identity's fp claim,
-  # which the service holds to its own installation) and its repositories.
-  if ! run_capture "$SCRATCH/budget.json" fugaro budget show --all --json --project "$NAME"; then
-    stop "'fugaro budget show --all --json --project ${NAME}' did not answer, so this check cannot read the installation's own state: run it yourself from a checkout of a repository this installation manages"
+  # The installation's own enrolment: the Fugaro project (the run identity's fp
+  # claim, which the service holds to its own installation) and the repositories
+  # its allow-list names. Not budget show: that lists only today's counters.
+  if ! run_capture "$SCRATCH/project.json" in_repo fugaro project show --json --project "$NAME"; then
+    stop "'fugaro project show --json --project ${NAME}' did not answer in ${REPO}, so this check cannot read the installation's enrolment"
   fi
   local bstatus=0 repos
-  reader budget "$SCRATCH/budget.json" "$(basename "$REPO")" >"$SCRATCH/budget.txt" 2>/dev/null || bstatus=$?
-  FPROJ=$(field "$SCRATCH/budget.txt" project)
-  SLUG=$(field "$SCRATCH/budget.txt" slug)
-  REPO_NAME=$(field "$SCRATCH/budget.txt" repo)
-  OTHER_SLUG=$(field "$SCRATCH/budget.txt" other_slug)
-  OTHER_REPO=$(field "$SCRATCH/budget.txt" other_repo)
-  repos=$(field "$SCRATCH/budget.txt" repos)
-  [ -n "$FPROJ" ] || stop "'fugaro budget show --all --json' named no Fugaro project, so the run identity's fp claim could not be written"
-  CANDIDATES=$(sed -n 's/^candidate=//p' "$SCRATCH/budget.txt" | tr '\n' ' ')
+  reader enrolled "$SCRATCH/project.json" "$(basename "$REPO")" >"$SCRATCH/enrolled.txt" 2>/dev/null || bstatus=$?
+  FPROJ=$(field "$SCRATCH/enrolled.txt" project)
+  SLUG=$(field "$SCRATCH/enrolled.txt" slug)
+  REPO_NAME=$(field "$SCRATCH/enrolled.txt" repo)
+  OTHER_SLUG=$(field "$SCRATCH/enrolled.txt" other_slug)
+  OTHER_REPO=$(field "$SCRATCH/enrolled.txt" other_repo)
+  repos=$(field "$SCRATCH/enrolled.txt" repos)
+  [ -n "$FPROJ" ] || stop "'fugaro project show --json' named no Fugaro project, so the run identity's fp claim could not be written"
+  CANDIDATES=$(sed -n 's/^candidate=//p' "$SCRATCH/enrolled.txt" | tr '\n' ' ')
+  CANDIDATES=${CANDIDATES% }
   case "$bstatus" in
   2)
-    stop "$(basename "$REPO") is not one of this installation's repositories with state: name the sandbox repository's checkout with --repo. The installation's repositories are ${CANDIDATES}"
+    stop "$(basename "$REPO") is not in ${NAME}'s allow-list (${CANDIDATES:-empty}): name the sandbox repository's checkout with --repo, or enrol it"
     ;;
   3)
-    stop "this installation has ${repos:-0} repositories with state (${CANDIDATES})and none is named after ${REPO}'s own directory, so this check cannot tell which one is the sandbox: run it from that repository's checkout, or name its checkout with --repo"
+    stop "${NAME}'s allow-list names ${repos:-0} repositories (${CANDIDATES:-none}), none named after ${REPO}'s directory: name the sandbox checkout with --repo"
     ;;
   esac
   case "$REPO_NAME" in
@@ -1096,7 +1118,7 @@ step_premise() {
     ;;
   esac
   [ -n "$OTHER_SLUG" ] ||
-    stop "the installation has state for one repository only (${REPO_NAME}), and this check needs a second one: a run of one repository is served nothing of another's, and there is no other here to be served"
+    stop "${NAME}'s allow-list names one repository only (${REPO_NAME}); this check needs a second: enrol one"
 
   # The credentials service, out of its own label, and the runs bucket its
   # container names — the bucket the storage answer's boundary is drawn on.
@@ -1129,7 +1151,7 @@ step_premise() {
   # The job this repository's runs are placed on, out of the installation's own
   # run history — and the profile jobs the project really deploys, which is what
   # that name is held to.
-  if ! run_capture "$SCRATCH/runs.json" fugaro runs ls --json --project "$NAME" --limit 200; then
+  if ! run_capture "$SCRATCH/runs.json" in_repo fugaro runs ls --json --project "$NAME" --limit 200; then
     stop "'fugaro runs ls --json --project ${NAME}' did not answer, so the job this repository's runs are placed on could not be read"
   fi
   reader runs "$SCRATCH/runs.json" "$(basename "$REPO")" >"$SCRATCH/runs.txt" 2>/dev/null ||
@@ -1180,7 +1202,23 @@ step_premise() {
   [ -n "$FIREKEY" ] || stop "${CFG} carries no firebase_api_key, so this check cannot exchange a run identity: run 'fugaro update --firebase-project <id>'"
   [ -n "$FB" ] || stop "${CFG} carries no firebase_project, so this check cannot delete the Auth users its exchanges create: run 'fugaro update --firebase-project <id>'"
 
-  fact premise PASS "the checkout ${REPO} belongs to the installation ${NAME} (GCP project ${GCLOUD_PROJECT}, region ${REGION}, Fugaro project ${FPROJ}); its fugaro.yaml is valid and declares the workflow ${WORKFLOW_NAME}; the credentials service is ${SVC}, serving at its own URL$([ -n "$BUCKET" ] && printf ' and reading the runs bucket %s' "$BUCKET" || printf ', and its container names NO runs bucket, so the half of the storage claim that spends the token is not measurable'); the ${JOBS_COUNT} profile job(s) deployed are ${JOBS_LIST}, and the one this check names is ${JOB}$([ "$DERIVED" = yes ] && printf ', read from the run history of %s' "${REPO_NAME}")$([ -n "$JOB_PROFILE" ] && printf ' (profile %s)' "$JOB_PROFILE"), running as ${JOB_SA}$([ -n "$APPID" ] && printf ', carrying the GitHub App ID a mint is signed as' || printf ', carrying NO GitHub App ID, so the git route cannot mint for it'); the two repositories are ${REPO_NAME} (slug ${SLUG}) and ${OTHER_REPO} (slug ${OTHER_SLUG}) of the ${repos} this installation has state for; the config in force carries the Firebase project ${FB}, a signer there and the restricted web API key (read, never printed)"
+  fact premise PASS "the checkout ${REPO} belongs to the installation ${NAME} (GCP project ${GCLOUD_PROJECT}, region ${REGION}, Fugaro project ${FPROJ}); its fugaro.yaml is valid and declares the workflow ${WORKFLOW_NAME}; the credentials service is ${SVC}, serving at its own URL$([ -n "$BUCKET" ] && printf ' and reading the runs bucket %s' "$BUCKET" || printf ', and its container names NO runs bucket, so the half of the storage claim that spends the token is not measurable'); the ${JOBS_COUNT} profile job(s) deployed are ${JOBS_LIST}, and the one this check names is ${JOB}$([ "$DERIVED" = yes ] && printf ', read from the run history of %s' "${REPO_NAME}")$([ -n "$JOB_PROFILE" ] && printf ' (profile %s)' "$JOB_PROFILE"), running as ${JOB_SA}$([ -n "$APPID" ] && printf ', carrying the GitHub App ID a mint is signed as' || printf ', carrying NO GitHub App ID, so the git route cannot mint for it'); the two repositories are ${REPO_NAME} (slug ${SLUG}) and ${OTHER_REPO} (slug ${OTHER_SLUG}) of the ${repos} its allow-list names; the config in force carries the Firebase project ${FB}, a signer there and the restricted web API key (read, never printed)"
+}
+
+# iam_retry ERRFILE CMD...: runs CMD, its stderr in ERRFILE, again every 10 s
+# for up to two minutes while it answers PERMISSION_DENIED: the token-creator
+# bindings this check adds take that long to reach IAM, and a mint made at once
+# is refused although the grant is in place.
+iam_retry() { # iam_retry <errfile> <cmd...>
+  local err=$1 n=0
+  shift
+  while :; do
+    "$@" 2>"$err" && return 0
+    grep -q 'PERMISSION_DENIED' "$err" && [ "$n" -lt 12 ] || return 1
+    n=$((n + 1))
+    [ "$n" -eq 1 ] && say "IAM has not applied the token-creator binding yet; retrying for up to two minutes"
+    sleep 10
+  done
 }
 
 # step_caller reads the two caller identities every call below is made with. The
@@ -1195,8 +1233,8 @@ step_caller() {
     fact caller FAIL "the token-creator grant this check needs on ${PROFILE_JOB_ACCOUNT} (to speak as a run) and on ${SIGNER} (to sign the claim set) was refused, so no run identity was minted and no run-scope route was called. Grant it yourself and run the check again: gcloud iam service-accounts add-iam-policy-binding ${PROFILE_JOB_ACCOUNT} --project ${GCLOUD_PROJECT} --member=<you> --role=roles/iam.serviceAccountTokenCreator"
     return 0
   fi
-  if CALLER_TOK=$(gcloud auth print-identity-token --impersonate-service-account="$PROFILE_JOB_ACCOUNT" \
-    --audiences="$SVCURL" --include-email 2>"$SCRATCH/impersonate.err") && [ -n "$CALLER_TOK" ]; then
+  if CALLER_TOK=$(iam_retry "$SCRATCH/impersonate.err" gcloud auth print-identity-token --impersonate-service-account="$PROFILE_JOB_ACCOUNT" \
+    --audiences="$SVCURL" --include-email) && [ -n "$CALLER_TOK" ]; then
     :
   else
     fact caller FAIL "no Google ID token for ${PROFILE_JOB_ACCOUNT} could be minted even with token creator bound on it, so no run-scope route (the storage token, the git token, the workflow secrets) was called: $(last_line "$SCRATCH/impersonate.err"). That account is the one every profile job's runs claim from (identitywire.ProfileJobAccount), and this check speaks as it because a run does"
