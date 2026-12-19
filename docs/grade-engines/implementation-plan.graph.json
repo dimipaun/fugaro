@@ -285,7 +285,8 @@
           "schemas/project-layer.schema.json",
           "schemas/schemas_test.go",
           "schemas/settings.schema.json",
-          "schemas/task.schema.json"
+          "schemas/task.schema.json",
+          "testdata/task/valid/model-grade-unknown.json"
         ]
       }
     },

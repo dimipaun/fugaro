@@ -45,9 +45,9 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 
 ### L1: the local config's escalation keys retire
 
-- Change: `escalation.r2_coder` and `escalation.merge_judge` stay as decoded fields, marked retired, and are read by nothing: one warning ("retired: rung 2 picks an engine by strength"), and the rigor row is no longer overridden. `localcfg.Config.ModelGrades` is not touched here (X1a).
+- Change: `escalation.r2_coder` and `escalation.merge_judge` stay as decoded fields, marked retired, and are read by nothing: one warning ("retired: rung 2 picks an engine by strength"), and the rigor row is no longer overridden. `badEscalationGrade`, `escalationGradeNames`, `escalationGrade` and `EscalationMergeJudge` go, so nothing in `internal/localcfg` names `escalation.Grade`. `localcfg.Config.ModelGrades` is not touched here (X1a).
 - Files: `internal/localcfg/escalation.go`, `internal/localcfg/escalation_test.go`, `internal/localcfg/escalation_retired_test.go` (new).
-- Acceptance: `TestRetiredEscalationKeysWarnOnce`; thresholds come from the rigor defaults.
+- Acceptance: `TestRetiredEscalationKeysWarnOnce`; thresholds come from the rigor defaults; `git grep -n 'escalation.Grade' -- internal/localcfg` finds nothing.
 - Verification: `go test ./internal/localcfg/ -run 'Escalation' -count=1`.
 - Tier: small.
 
@@ -103,9 +103,9 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 
 ### M1: update migrates grades to engines
 
-- Change: the migration runs inside update's policy stage, on the copy of the local config `policyMigrateStage.plan` hands `routingForPublish` (`init_policy_migrate.go`, `update_routing_migrate.go`), so the node the stage publishes already holds the engines. It reads `model_grades` as raw YAML from the local config file and the project layer's `defaults.model_grades`, and, when neither has one, the published node's raw `model_grades` member (`readPolicyNode`). It writes `grade-strong` (strength 10) and `grade-strongest` (strength 20), each `crafts: {coder: {model: <grade's model>}}`, and removes the blocks it read. A name already taken keeps its engine and prints one line; a grade's access prints one line naming `fugaro routing set`. With no grade anywhere it is silent and does nothing. It changes nothing a run in flight holds: each run carries its own copy of the layer, and none carries a grade from the ladder (F2).
+- Change: the migration runs inside update's policy stage, on the copy of the local config `policyMigrateStage.plan` hands `routingForPublish` (`init_policy_migrate.go`, `update_routing_migrate.go`), so the node the stage publishes already holds the engines. It reads `model_grades` as raw YAML from the local config file and from the project layer file the stage publishes (`defaults.model_grades`), and, when neither has one, the published node's raw `model_grades` member (`readPolicyNode`). It writes `grade-strong` (strength 10) and `grade-strongest` (strength 20), each `crafts: {coder: {model: <grade's model>}}`, and removes the blocks it read. A name already taken keeps its engine and prints one line. A strength already taken (10 or 20) leaves the migrated engine without a strength and prints one line naming `fugaro engines set grade-strong --strength N`, so nothing is lost and the publish is not refused; a grade's access prints one line naming `fugaro routing set`. With no grade anywhere it is silent and does nothing. It changes nothing a run in flight holds: each run carries its own copy of the layer, and none carries a grade from the ladder (F2).
 - Files: `internal/cli/update_grades_migrate.go` (new), `internal/cli/init_policy_migrate.go` (the hook in the stage's plan), `internal/cli/update_grades_migrate_test.go` (new).
-- Acceptance: `TestUpdateMigratesGradesToEngines`, `TestUpdateGradeMigrationNameTaken`, `TestUpdateGradeMigrationIdempotent`, `TestUpdateGradeMigrationFromTheNode`, `TestUpdateConvergesFromGrades`; `TestUpdateLeavesARunInFlightRunning` still passes.
+- Acceptance: `TestUpdateMigratesGradesToEngines`, `TestUpdateGradeMigrationNameTaken`, `TestUpdateGradeMigrationStrengthTaken`, `TestUpdateGradeMigrationIdempotent`, `TestUpdateGradeMigrationFromTheNode`, `TestUpdateConvergesFromGrades`; `TestUpdateLeavesARunInFlightRunning` still passes.
 - Verification: `go test ./internal/cli/ -run 'TestUpdate.*Grade|TestUpdateConverges|TestUpdateLeavesARunInFlightRunning' -count=1`.
 - Depends on: S1 (the field), U2 (`init_policy_migrate.go`).
 - Tier: medium.
@@ -142,13 +142,13 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 - Change: delete `internal/config/grades.go`, `Config.ModelGrades`, the project layer's `Defaults.ModelGrades` and `localcfg.Config.ModelGrades` (with `shared.go`'s line and `projectkeys.go`'s row). Before the strict decode, the project layer and the local config fold `model_grades` away with one line naming `fugaro update`: a new top-level fold in `localcfg.go` (the `foldRetiredRepoAccounts` family) and the same fold in `ParseProjectLayer` (`layer.go`). `model_grades` in a repository file stays a lifted key, now pointing at `fugaro engines set --strength` (`lifted.go`). Their scope and validation rows go. Update the `dead_keys`, `lifted_*`, `retired_*` and `scope_*` tests, `internal/testutil/pins_test.go`, `localcfg/cascade_carrier_test.go` and `cli/sharedcfg_test.go`'s grade line.
 - Files: `internal/config/grades.go`, `internal/config/config.go`, `internal/config/layer.go`, `internal/config/validate.go`, `internal/config/lifted.go`, `internal/config/scope.go`, `internal/localcfg/localcfg.go`, `internal/localcfg/shared.go`, `internal/localcfg/projectkeys.go`, and the tests above.
 - Acceptance: `go build ./...` with no grade type left; `TestLocalConfigWithModelGradesLoads`, `TestLayerWithModelGradesLoads`; a repository file that writes `model_grades` loads with the lifted line.
-- Verification: `go build ./... && go vet ./...`; `go test ./internal/config/ ./internal/localcfg/ ./internal/testutil/ -count=1`; `go test ./internal/cli/ -run 'TestPublishShared|TestInitConfig' -count=1`.
+- Verification: `go build ./... && go vet ./...`; `go test ./internal/config/ ./internal/localcfg/ ./internal/testutil/ -count=1`; `go test ./internal/cli/ -run 'TestPublishShared|TestInitConfig|TestUpdate.*Grade|TestUpdateConvergesFromGrades' -count=1`, so M1's raw reads are checked after the fold.
 - Depends on: R1, K1, K2, U1, U2, M1, X2, X1b.
 - Tier: large.
 
 ### X1c: the ladder and the task contract
 
-- Change: delete `escalation.Grade`, `Grades`, `KnownGrade`, `Strong`, `Strongest`, `Row.Grade`, `Step.Grade` and `r2Grade` (`rung.go`, `thresholds.go`, `decide.go`), and their cases in `decide_test.go` and `thresholds_test.go`. `task.Spec.ModelGrade` becomes a plain string marked retired (`task.go`): `Validate` accepts any value so a stored task keeps decoding, and `GradeList` goes. `testdata/task/valid/model-grade.json` stays valid; `invalid/model-grade-unknown.json` moves to `valid/`.
+- Change: delete `escalation.Grade`, `Grades`, `KnownGrade`, `Strong`, `Strongest`, `Row.Grade`, `Step.Grade` and `r2Grade` (`rung.go`, `thresholds.go`, `decide.go`), and their cases in `decide_test.go` and `thresholds_test.go`. `task.Spec.ModelGrade` becomes a plain string marked retired (`task.go`): `Validate` accepts any value so a stored task keeps decoding, and `GradeList` goes. `testdata/task/valid/model-grade.json` stays valid; `invalid/model-grade-unknown.json` is deleted here and comes back under `valid/` in X1d, with the schema that admits it.
 - Files: `internal/escalation/rung.go`, `internal/escalation/thresholds.go`, `internal/escalation/decide.go`, `internal/task/task.go`, `testdata/task/invalid/model-grade-unknown.json`, and the tests above.
 - Acceptance: `TestStoredTaskWithModelGradeDecodes`; nothing names `escalation.Grade`.
 - Verification: `go build ./... && go vet ./...`; `go test ./internal/escalation/ ./internal/task/ -count=1`.
@@ -157,8 +157,8 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 
 ### X1d: schemas
 
-- Change: drop `model_grades` from `fugaro.schema.json`, `project-layer.schema.json` and `settings.schema.json`, and mark `model_grade` retired in `task.schema.json`. Update `schemas/schemas_test.go`. `run-summary.schema.json` keeps its description.
-- Files: `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/settings.schema.json`, `schemas/task.schema.json`, `schemas/schemas_test.go`.
+- Change: drop `model_grades` from `fugaro.schema.json`, `project-layer.schema.json` and `settings.schema.json`, and mark `model_grade` retired in `task.schema.json`, dropping its enum. Add `testdata/task/valid/model-grade-unknown.json` (the file X1c deleted). Update `schemas/schemas_test.go`. `run-summary.schema.json` keeps its description.
+- Files: `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`, `schemas/settings.schema.json`, `schemas/task.schema.json`, `schemas/schemas_test.go`, `testdata/task/valid/model-grade-unknown.json` (new).
 - Acceptance: the schema tests pass.
 - Verification: `go test ./schemas/ -count=1`.
 - Depends on: X1a, X1c.
@@ -196,6 +196,10 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 
 `planning.decoupling` is on. S1 is the contract: the `strength` field is all C1 and M1 need, so they start as soon as it lands. E1 is an expansion, so nothing waits for a rename: `PickEngine` takes a map of strengths, not the config type, and `Grade` stays until X1c. The edges into X1a, X1c and X1d are kept: a deletion needs every reader gone, which is behaviour, not interface. M1 → U2 and K1 → M1 are kept because they share a file. D1 → C1 is kept because the plugin tests check the flag exists.
 
+## Release
+
+The whole plan ships in one release, and no build is cut between U2 and M1: U2 stops publishing `model_grades`, and only M1 carries a grade held in the node into an engine.
+
 ## Shared files
 
 | File | Writers, by level |
@@ -215,10 +219,13 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md) (
 - An overlay of the grade's engine on the repository's (spec question 1): declined by D4574.
 - A second refusal of `model_grade` in task validation: it would make stored tasks unreadable. The runner's bootstrap refusal is the only one.
 - Dropping `model_grades` from the policy node's known keys or the shared fence: either would refuse or admit what the previous release wrote.
+- Historical contract docs that still describe `model_grades` (`docs/contracts/config-ownership.md`, `docs/credentials-belong-to-models/contract-access.md`, `docs/outer-loop-escalation/README.md`, `docs/repo-override-rulings/contract-lift-keys.md`): no test pins them; a follow-up at most.
 
 ## Review rounds
 
 Round 1 found: verification names that matched no test; strict decoders that would refuse an unmigrated file before update could migrate it; a rename at level 0 that broke the build until level 3, now expand then contract; files and tests no task owned; and where M1 runs. Its reading that D4574 contradicts the ladder's "never changes the spec" rule was checked and does not hold: that rule is about the item's approved attempt, and O1 rewords the comment.
+
+Round 3 found: a task fixture moved before the schema admitted it (now in X1d); a strength the owner already uses would collide with the migrated engines (now left unset with one line); M1's raw reads were not rechecked after X1a's fold; and L1's task text did not name the helpers it removes.
 
 Round 2 found: the node's known keys and the shared fence must keep `model_grades`; the fold needs a new top-level member; four build breaks in the order (L1 against U2 and K1, settings rows after the deletions, and a converge test two tasks wrote), now fixed by moving the local config's field to X1a, the settings rows to X1b before the deletions, and the test to U2; and the unowned `access_key_test.go`, golden file, docs tests and owner-check scripts.
 
