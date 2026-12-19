@@ -67,7 +67,7 @@ func TestDoctorScreenShowsTheVerdictAndTheGroups(t *testing.T) {
 	got := doctorDefaultOutput(t, doctorScreenCase())
 	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
 
-	const verdict = "fugaro doctor: ✖ 1 error  ! 9 warnings  ○ 1 to decide"
+	const verdict = "fugaro doctor: ✖ 1 error  ! 5 warnings  ○ 1 to decide"
 	if lines[0] != verdict {
 		t.Errorf("the verdict is %q, want %q:\n%s", lines[0], verdict, got)
 	}

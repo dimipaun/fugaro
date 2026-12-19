@@ -449,3 +449,33 @@ func TestLauncherGrantUpgradeThroughGuard(t *testing.T) {
 		t.Error("a banner with nothing allowed")
 	}
 }
+
+// TestJobTokenGrantAdviceIsProjectWide: update is one project-wide command, so
+// no job-token-grant finding names a release, a checkout or a repository.
+func TestJobTokenGrantAdviceIsProjectWide(t *testing.T) {
+	const b = "fugaro-runs-proj-1234"
+	const sa = "serviceAccount:fugaro-acme-web-1a2b3c4d@proj-1234.iam.gserviceaccount.com"
+	runs := func(title, expr string) *storage.PolicyBindings {
+		return &storage.PolicyBindings{Role: "roles/storage.objectUser", Members: []string{sa},
+			Condition: &storage.Expr{Title: title, Expression: expr}}
+	}
+	cases := map[string]*storage.PolicyBindings{
+		"a repository's job without its tokens grant":     runs(gcp.BucketConditionTitle("fugaro-acme-web-1a2b3c4d"), gcp.BucketCondition(b, gcp.JobBucketPrefixes, "acme-web-0123456789abcdef")),
+		"a repository's job in a shape not this fugaro's": runs("x", gcp.BucketCondition(b, gcp.JobBucketPrefixes, "acme-web-0123456789abcdef")),
+		"a shared job without its tokens grant":           runs(gcp.BucketConditionTitle("fugaro-acme-web-1a2b3c4d"), gcp.ProjectBucketCondition(b, gcp.JobBucketPrefixes)),
+		"a shared job whose title is not this fugaro's":   runs("x", gcp.ProjectBucketCondition(b, gcp.JobBucketPrefixes)),
+	}
+	for name, bd := range cases {
+		t.Run(name, func(t *testing.T) {
+			fs := JobTokenGrantFindings(&storage.Policy{Bindings: []*storage.PolicyBindings{bd}}, b, hardeningProject)
+			if len(fs) != 1 {
+				t.Fatalf("findings = %+v, want one", fs)
+			}
+			f := fs[0].Fix
+			if !strings.HasPrefix(f, "an operator runs fugaro update") || strings.Contains(f, "later") || strings.Contains(f, "checkout") ||
+				strings.Contains(f, "repository") || strings.ContainsAny(f, "0123456789") {
+				t.Fatalf("fix = %q, want fugaro update with no release, checkout or repository", f)
+			}
+		})
+	}
+}
