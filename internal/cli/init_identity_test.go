@@ -299,6 +299,7 @@ func carriesMinterSwitch(t *testing.T, root string) bool {
 // orchestrator's row and the run stops at the guard, which is asked to admit a
 // delete nothing licensed.
 func TestUpdateMovesTheGrantOnlyAfterTheIssuerAnswers(t *testing.T) {
+	screenOnly(t)
 	r := newGrantRig(t)
 	var imageAtProbe any
 	asked := stubIdentityProbe(t, func(string) (identitywire.ProbeResponse, error) {
@@ -343,6 +344,7 @@ func keepGrantPlans(t *testing.T, r *convergeRig) {
 // nothing. The update converges as it would have without the move — the service
 // is still put on this release's image — and the next update asks again.
 func TestUpdateKeepsTheGrantAndSaysWhy(t *testing.T) {
+	screenOnly(t)
 	for _, tc := range []struct {
 		why    string
 		answer func(string) (identitywire.ProbeResponse, error)
@@ -440,6 +442,7 @@ func TestProbeRefusalWithoutACodeNamesTheStatus(t *testing.T) {
 // earlier, and a signer that is not this installation's is a service whose
 // every run would be refused at its claim (R8).
 func TestUpdateKeepsTheGrantWhenTheIssuerCannotSign(t *testing.T) {
+	screenOnly(t)
 	for _, tc := range []struct {
 		why    string
 		answer identitywire.ProbeResponse
@@ -709,6 +712,7 @@ func TestUpdateFromThePreviousReleaseConverges(t *testing.T) {
 // names the rows it removes (infra.IdentityAllowDelete), so the run carries it
 // out with no --allow-delete and no step left for the person.
 func TestUpdateMovesTheGrantOnAManagedProject(t *testing.T) {
+	screenOnly(t)
 	r := newGrantRig(t)
 	stubSelfCommand(t)
 	stubIdentityProbe(t, signedAs(grantSigner))

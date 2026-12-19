@@ -268,6 +268,9 @@ type run struct {
 	// repository's runs at all (diagnose.go, T-TC4, D2402). Set once at
 	// bootstrap, from the recipe the run resolved.
 	diagnose bool
+	// judgeModel is the merge-judge craft's model when the recipe judges and a
+	// layer named one, "" otherwise: the judge then runs the coder slot.
+	judgeModel string
 	// rebase is whether the resolved recipe's one step is the rebase step
 	// (recipe.UsesRebase, E5): the run puts its branch on its base, resolves
 	// the conflicts, runs the workflow's tests again and pushes — with no

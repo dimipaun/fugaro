@@ -233,7 +233,7 @@ func TestEagerBuildFailureFailsStep(t *testing.T) {
 	}
 
 	fakeTerminal(t)
-	out, errOut, err := executeStdin(t, "", "update")
+	out, errOut, err := executeScreen(t, "", "update")
 	if err == nil {
 		t.Fatalf("a run whose eager rebuild failed reported success:\n%s", out)
 	}

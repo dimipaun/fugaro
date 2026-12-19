@@ -193,10 +193,12 @@ func (c *converging) converges(t *testing.T) {
 }
 
 func TestUpdateConvergesFrom0383(t *testing.T) {
+	screenOnly(t)
 	the0383Installation(t, true).converges(t)
 }
 
 func TestUpdateConvergesFrom0390EmptyAppKey(t *testing.T) {
+	screenOnly(t)
 	the0383Installation(t, false).converges(t)
 }
 

@@ -598,9 +598,8 @@ var grantRules = map[string]map[string]who{
 	"google_cloud_run_v2_job_iam_member": {
 		// toOrchestrator is the design's run.jobs.run / run.jobs.runWithOverrides
 		// row (§4.3): the resident orchestrator starts this installation's jobs,
-		// which is what a launch is. It is the one row of that table whose grant
-		// the installation root writes rather than the module, because the jobs
-		// are the root's project jobs.
+		// which is what a launch is. No Terraform of this release writes it
+		// (modules/project went in #5670), so a grant here is one a person made.
 		customKey + "fugaroJobRunner": toPeople | toAccounts | toOrchestrator,
 		"roles/run.invoker":           toAccounts,
 	},

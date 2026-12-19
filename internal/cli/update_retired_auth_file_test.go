@@ -112,6 +112,7 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
 // that is the state the removal is allowed in (removeRetiredAuth has the
 // argument). TestTheRetiredAuthRemovalWaitsForTheTable is the other half.
 func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
+	screenOnly(t)
 	// A repository of its own, so the rig's own checkout of acme/app is not the
 	// entry the removal reads (checkoutKeyFor keys on the identity).
 	r, _ := retiredAuthRig(t, "acme/other")
@@ -158,6 +159,7 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
 // left unwritten — must find the held checkout's file exactly as it was, with
 // the retired key still in it and named to the person.
 func TestTheRetiredAuthRemovalWaitsForTheTable(t *testing.T) {
+	screenOnly(t)
 	r, _ := retiredAuthRig(t, "acme/other")
 	// The project's second enrolled repository, which this machine holds no
 	// checkout of: the routing migration reads it as unseen, so it writes no

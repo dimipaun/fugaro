@@ -181,6 +181,9 @@ func (r *run) gatewayRoutes() ([]gateway.Route, error) {
 	if r.diagnose {
 		models = append(models, r.stageModel(stageDiagnose))
 	}
+	if r.judgeModel != "" {
+		models = append(models, r.judgeModel)
+	}
 	used := map[string]bool{}
 	for _, m := range models {
 		if name, _, ok := config.ProviderFor(r.modelProviders(), m); ok {

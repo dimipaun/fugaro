@@ -185,6 +185,7 @@ func runAccountsCascadeSet(cmd *cobra.Command, o accountsCascadeOptions) error {
 		return err
 	}
 	widened := accountsCascadeWidened(wrote)
+	var details []string
 	edit := settingsEdit{
 		Path:     target.path,
 		Old:      old,
@@ -194,6 +195,7 @@ func runAccountsCascadeSet(cmd *cobra.Command, o accountsCascadeOptions) error {
 		Command:  accountsCascadeCommand(cmd, o),
 		Typed:    len(widened) > 0,
 		TypedWhy: accountsCascadeTypedWhy(widened),
+		Collect:  &details,
 	}
 	if err := applySettingsEdit(cmd, lc, edit); err != nil {
 		return err
@@ -204,7 +206,7 @@ func runAccountsCascadeSet(cmd *cobra.Command, o accountsCascadeOptions) error {
 	// the policy stage, and the sentence that stage prints is what says whether
 	// the node carries it yet. The member named is the first this run wrote,
 	// which is the one a person reading the sentence looks for.
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: wrote[0].key, Store: settings.StoreLocal})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: wrote[0].key, Store: settings.StoreLocal, Details: strings.Join(details, "")})
 }
 
 // accountsCascadeWritten is one member a run wrote: the registry key the hook is

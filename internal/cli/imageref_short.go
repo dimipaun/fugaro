@@ -37,6 +37,11 @@ func (r *initRun) sayShort(short, full string) {
 		_, _ = io.WriteString(r.w, full)
 		return
 	}
+	if r.logOnly([]byte(short)) {
+		r.divert([]byte(short))
+		_, _ = io.WriteString(r.progress(), full)
+		return
+	}
 	r.rep.Pause()
 	_, _ = io.WriteString(w.out, short)
 	if r.questions == 0 {

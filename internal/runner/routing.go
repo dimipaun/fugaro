@@ -171,13 +171,15 @@ func (r *run) routeModel(model string) (string, error) {
 //
 // The write lands in the coder's *own* slot (agent.models.coder) rather than
 // in agent.model, the one place a pin is set by hand instead of through
-// pinSlots. That slot is what the judge stage pins — stageRole gives the judge
-// the coder's role, whether it is a registered step's stage or the merge
-// judge's own (stageMergeJudge) — so a single write moves the coder's passes
-// and the judge's, which is the whole of "one stronger single pass"
-// (TestRoutingGradeAppliesToCoderAndJudge). The reviewer and the background
-// model fall back to agent.model, and a grade is a model the ladder reserved
-// for one pass, not for every stage that named none.
+// pinSlots. That slot is what a judge that names no model of its own pins —
+// stageRole gives the judge the coder's role, whether it is a registered
+// step's stage or the merge judge's own (stageMergeJudge) — so a single write
+// moves the coder's passes and that judge's, which is the whole of "one
+// stronger single pass" (TestRoutingGradeAppliesToCoderAndJudge). A judge whose
+// craft names a model keeps it: the grade moves the coder slot only
+// (D4592). The reviewer and the background model fall back to agent.model, and a
+// grade is a model the ladder reserved for one pass, not for every stage that
+// named none.
 //
 // A grade that names no credential writes none: policy.Grade.Access is "" for
 // the project's default credential (D1624), and the run's own coder craft — a
@@ -470,6 +472,7 @@ func (r *run) pinSlots() []pinSlot {
 		// exactly as it moves the slot the level sits in.
 		slots = append(slots, r.levelSlot(s.level))
 	}
+	slots = append(slots, r.judgeSlot())
 	if r.shadow {
 		// The champion's coder is pinned nowhere in a challenger arm, but the
 		// plan is derived from it (bootstrap): the switch rewrites it as it
@@ -509,6 +512,13 @@ func (r *run) roleSlot(role *string, roleModel config.Role) pinSlot {
 func (r *run) visionSlot() pinSlot {
 	a := &r.cfg.Agent
 	return pinSlot{get: func() string { return a.Models.Vision }, set: func(m string) { a.Models.Vision = m }}
+}
+
+// judgeSlot is the judge's own model as a pin, so routing.claude rewrites it as
+// it does every other model a stage runs. It reads "" for a run that judges on
+// the coder's slot, which routeModel leaves alone.
+func (r *run) judgeSlot() pinSlot {
+	return pinSlot{get: func() string { return r.judgeModel }, set: func(m string) { r.judgeModel = m }}
 }
 
 // levelSlot is the pin slot of a review level's own model (L4.5): the model the
@@ -694,6 +704,9 @@ func (r *run) stageModel(stage string) string {
 		// than through a role slot for the reason diagnoseModel gives, and it
 		// is the model the gateway's stage set admits and prices.
 		return r.diagnoseModel()
+	}
+	if stage == stageMergeJudge && r.judgeModel != "" {
+		return r.judgeModel
 	}
 	if level, ok := stageLevel(stage); ok {
 		if m := r.levelModel(level); m != "" {
