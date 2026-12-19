@@ -1513,7 +1513,7 @@ func (s *workspaceStage) Apply(ctx context.Context, env initflow.Env) (initflow.
 			return initflow.Outcome{}, err
 		}
 	}
-	return initflow.Outcome{Changed: true, Detail: p.doneDetail()}, nil
+	return initflow.Outcome{Changed: true, Detail: p.doneDetail(), Summary: p.summary()}, nil
 }
 
 // confirm is the confirmation this write is made behind. A write that ADMITS
@@ -1812,4 +1812,20 @@ func (s *workspaceStage) Verify(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// summary is doneDetail for the screen.
+func (p *workspacePublication) summary() string {
+	creds := p.creds != nil && p.creds.body != nil
+	record := "published the workspace record"
+	if len(p.changes) > 0 {
+		record = "migrated the workspace record"
+	}
+	switch {
+	case p.body == nil:
+		return "published the workspace credentials"
+	case creds:
+		return record + " and credentials"
+	}
+	return record
 }
