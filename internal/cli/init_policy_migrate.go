@@ -2188,6 +2188,7 @@ func (m *policyMigration) planDetail() string {
 // `fugaro project policy publish --delete`'s, the same reading
 // (internal/cli/project_cmd.go).
 func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
+	defer s.e.reloadOld()
 	docWritten, err := s.publishDocument(ctx)
 	if err != nil {
 		return initflow.Outcome{}, err

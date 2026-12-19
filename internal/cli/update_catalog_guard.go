@@ -100,7 +100,7 @@ func (e *initEngine) guardCatalogEntries(ctx context.Context) {
 	// this stage is the run's first, so the two are the same bytes, and a file
 	// this run cannot read is not this stage's to report — the local config's
 	// own write says what is wrong with it.
-	src, err := os.ReadFile(e.path)
+	src, err := localcfg.ReadConfigFile(e.path)
 	if err != nil {
 		return
 	}
@@ -348,12 +348,12 @@ func (g *catalogGuard) unpin(ent config.Entry) {
 		g.pinEdit(what, ent)
 		return
 	}
-	backup, err := backupFile(g.e.path, g.src, time.Now())
+	backup, err := backupConfigFile(g.e.path, time.Now())
 	if err != nil {
 		g.pinEdit(what, ent)
 		return
 	}
-	if err := writeFileAtomic(g.e.path, out); err != nil {
+	if err := localcfg.WriteConfigFile(g.e.path, out); err != nil {
 		g.pinEdit(what, ent)
 		return
 	}

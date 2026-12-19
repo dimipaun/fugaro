@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -95,7 +94,7 @@ func (e *initEngine) nameUnadmittedRepos(ctx context.Context) {
 	}
 	var retired []string
 	if e.path != "" {
-		if src, err := os.ReadFile(e.path); err == nil {
+		if src, err := localcfg.ReadConfigFile(e.path); err == nil {
 			retired = retiredProfileAllowRepos(src)
 		}
 	}
