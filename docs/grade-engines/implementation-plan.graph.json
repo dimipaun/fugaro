@@ -41,21 +41,17 @@
     },
     {
       "id": "L1",
-      "title": "the local config retires its grade keys",
+      "title": "the local config's escalation keys retire",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 2,
+      "tier": "small",
+      "size": 1.5,
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/localcfg/cascade_carrier_test.go",
           "internal/localcfg/escalation.go",
-          "internal/localcfg/escalation_test.go",
-          "internal/localcfg/grades_retired_test.go",
-          "internal/localcfg/localcfg.go",
-          "internal/localcfg/projectkeys.go",
-          "internal/localcfg/shared.go"
+          "internal/localcfg/escalation_retired_test.go",
+          "internal/localcfg/escalation_test.go"
         ]
       }
     },
@@ -108,6 +104,7 @@
           "internal/cli/accounts_craft.go",
           "internal/cli/recipes_skew.go",
           "internal/cli/run.go",
+          "internal/cli/testdata/writer_gaps.golden",
           "internal/cli/writers_craft_access.go",
           "website/content/cli-reference.md"
         ]
@@ -115,7 +112,7 @@
     },
     {
       "id": "U2",
-      "title": "publishing and settings writes stop carrying grades",
+      "title": "publishing stops carrying grades",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -123,16 +120,29 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/init_policy_*_test.go",
           "internal/cli/init_policy_migrate.go",
           "internal/cli/init_policy_publish.go",
-          "internal/cli/policy_loosening_grants_test.go",
           "internal/cli/project_cmd.go",
-          "internal/cli/project_policy_test.go",
-          "internal/cli/project_reconcile_test.go",
           "internal/cli/settings_set.go",
-          "internal/cli/sharedcfg.go",
-          "internal/cli/sharedcfg_test.go"
+          "internal/cli/sharedcfg.go"
+        ]
+      }
+    },
+    {
+      "id": "X1b",
+      "title": "settings rows go",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/testdata/writer_gaps.golden",
+          "internal/settings/meta_agent.go",
+          "internal/settings/meta_layer.go",
+          "internal/settings/registry.go",
+          "internal/settings/registry_test.go"
         ]
       }
     },
@@ -163,8 +173,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/update.go",
-          "internal/cli/update_converge_test.go",
+          "internal/cli/init_policy_migrate.go",
           "internal/cli/update_grades_migrate.go",
           "internal/cli/update_grades_migrate_test.go"
         ]
@@ -199,6 +208,7 @@
           "internal/craft/access.go",
           "internal/craft/access_stub.go",
           "internal/craft/legacy.go",
+          "internal/credsvc/access_key_test.go",
           "internal/runner/access_stub.go"
         ]
       }
@@ -226,8 +236,8 @@
       "title": "config deletes the grade types",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 2,
+      "tier": "large",
+      "size": 3,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -236,7 +246,10 @@
           "internal/config/layer.go",
           "internal/config/lifted.go",
           "internal/config/scope.go",
-          "internal/config/validate.go"
+          "internal/config/validate.go",
+          "internal/localcfg/localcfg.go",
+          "internal/localcfg/projectkeys.go",
+          "internal/localcfg/shared.go"
         ]
       }
     },
@@ -259,8 +272,8 @@
       }
     },
     {
-      "id": "X1b",
-      "title": "schemas and settings",
+      "id": "X1d",
+      "title": "schemas",
       "run": null,
       "version": null,
       "tier": "small",
@@ -268,11 +281,9 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/settings/meta_agent.go",
-          "internal/settings/meta_layer.go",
-          "internal/settings/registry.go",
           "schemas/fugaro.schema.json",
           "schemas/project-layer.schema.json",
+          "schemas/schemas_test.go",
           "schemas/settings.schema.json",
           "schemas/task.schema.json"
         ]
@@ -289,7 +300,6 @@
         "prediction": true,
         "paths": [
           "docs/gcp-live-checklist.md",
-          "scripts/live-checks/_test.sh",
           "scripts/live-checks/check-885-retired-keys.sh",
           "scripts/live-checks/check-910-lift-snapshot.sh",
           "scripts/live-checks/check-911-lift-compare.sh",
@@ -311,12 +321,24 @@
           "docs/multi-model.md",
           "docs/outer-loop-escalation/reconciliation.md",
           "docs/project-layer.md",
+          "internal/cli/docs_config_management_test.go",
+          "internal/cli/docs_project_layer_test.go",
           "plugin/skills/working/reference/escalation.md"
         ]
       }
     }
   ],
   "edges": [
+    {
+      "task": "X1b",
+      "needs": "U1",
+      "reason": "the golden file"
+    },
+    {
+      "task": "X1b",
+      "needs": "U2",
+      "reason": "`settings_set.go` reads these rows"
+    },
     {
       "task": "C1",
       "needs": "S1",
@@ -330,7 +352,12 @@
     {
       "task": "M1",
       "needs": "S1",
-      "reason": "removal order"
+      "reason": "the field"
+    },
+    {
+      "task": "M1",
+      "needs": "U2",
+      "reason": "`init_policy_migrate.go`"
     },
     {
       "task": "O1",
@@ -343,6 +370,11 @@
       "reason": "`internal/runner` is R1's at level 0"
     },
     {
+      "task": "K1",
+      "needs": "M1",
+      "reason": "`update_routing_migrate.go`'s seam M1 uses"
+    },
+    {
       "task": "X2",
       "needs": "R1",
       "reason": "removal order"
@@ -351,6 +383,11 @@
       "task": "X2",
       "needs": "U2",
       "reason": "removal order"
+    },
+    {
+      "task": "X2",
+      "needs": "M1",
+      "reason": "M1 reads the raw member before this deletes the typed one"
     },
     {
       "task": "X1a",
@@ -384,12 +421,12 @@
     },
     {
       "task": "X1a",
-      "needs": "L1",
+      "needs": "X2",
       "reason": "removal order"
     },
     {
       "task": "X1a",
-      "needs": "X2",
+      "needs": "X1b",
       "reason": "removal order"
     },
     {
@@ -413,13 +450,28 @@
       "reason": "removal order"
     },
     {
-      "task": "X1b",
+      "task": "X1c",
+      "needs": "X1b",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1d",
       "needs": "X1a",
+      "reason": "removal order"
+    },
+    {
+      "task": "X1d",
+      "needs": "X1c",
       "reason": "removal order"
     },
     {
       "task": "V1",
       "needs": "X1a",
+      "reason": "removal order"
+    },
+    {
+      "task": "V1",
+      "needs": "C1",
       "reason": "removal order"
     },
     {
@@ -429,7 +481,7 @@
     },
     {
       "task": "D1",
-      "needs": "X1b",
+      "needs": "X1d",
       "reason": "removal order"
     }
   ]
