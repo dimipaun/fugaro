@@ -724,6 +724,10 @@ func TestPlanOnlyWritesNoNodeAndLandsNoList(t *testing.T) {
 //
 // Mutation (fold in the roles step, as it was): the node holds the member the
 // declined run named and this fails.
+//
+// With no terminal and no --ask, update applies what a terminal applies with
+// nothing typed (D4424): the flag's member is announced (heldAccess), so the
+// list lands. --ask with nobody to answer it is the declined run.
 func TestADeclinedRunLandsNoFlagList(t *testing.T) {
 	operators := []string{"user:ops@example.com"}
 	r, db := accessRig(t, operators, nil, operators, nil)
@@ -731,9 +735,9 @@ func TestADeclinedRunLandsNoFlagList(t *testing.T) {
 	// The plan has changes, so the run reaches its confirmation instead of
 	// reporting an installation that already matches.
 	updating(t, r)
-	out, errOut, err := executeStdin(t, "", "update", "--operator", "user:new@example.com")
+	out, errOut, err := executeStdin(t, "", "update", "--ask", "--operator", "user:new@example.com")
 	all := accessOut(out, errOut, err)
-	if err == nil || !strings.Contains(all, "real terminal") {
+	if err == nil || !(strings.Contains(all, "real terminal") || strings.Contains(all, "no terminal on its input")) {
 		t.Fatalf("a run whose confirmation was not given did not stop: %v\n%s", err, all)
 	}
 	if calls := subcommands(r.calls(t)); slices.Contains(calls, "apply") {
@@ -741,6 +745,27 @@ func TestADeclinedRunLandsNoFlagList(t *testing.T) {
 	}
 	if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{"user:ops@example.com (operator)"}) {
 		t.Errorf("the node holds %v, want the roster it held: a run that applied nothing may not have changed the roles\n%s", got, all)
+	}
+}
+
+// TestANoTerminalRunLandsTheFlagList: update with no terminal applies what a
+// terminal applies with nothing typed (D4424), and a member the run named on its
+// own --operator is announced (heldAccess), so the run applies and lands the list.
+func TestANoTerminalRunLandsTheFlagList(t *testing.T) {
+	operators := []string{"user:ops@example.com"}
+	r, db := accessRig(t, operators, nil, operators, nil)
+	db.Set(accesslib.PathNode, accessNodeDoc(projectGrant("user:ops@example.com", accesslib.RoleOperator)))
+	updating(t, r)
+	out, errOut, err := executeStdin(t, "", "update", "--operator", "user:new@example.com")
+	all := accessOut(out, errOut, err)
+	if err != nil {
+		t.Fatalf("an update with no terminal refused what a terminal applies with nothing typed: %v\n%s", err, all)
+	}
+	if len(r.ran(t, "apply")) == 0 {
+		t.Errorf("the run applied nothing:\n%s", all)
+	}
+	if got := grantLines(accessGrants(t, db)); !slices.Equal(got, []string{"user:new@example.com (operator)"}) {
+		t.Errorf("the node holds %v, want this run's --operator list\n%s", got, all)
 	}
 }
 
@@ -1018,7 +1043,9 @@ func TestAGrantTheInstallationNeverHeldNamesItself(t *testing.T) {
 		r.setPlanAt(t, "installation", grantChange("runs_launcher", extra, "roles/storage.objectUser", "create"))
 		out, errOut, err := executeStdin(t, "", "update")
 		all := accessOut(out, errOut, err)
-		if err == nil || !strings.Contains(all, "real terminal") {
+		// D4428: with no terminal an unannounced grant still stops, in one line
+		// naming the member and the terminal.
+		if err == nil || !strings.Contains(ErrorText(err), "no terminal: ") || !strings.Contains(ErrorText(err), "would grant "+extra+", which the review did not announce; run fugaro update at the terminal") {
 			t.Fatalf("a plan granting a member the review did not announce was confirmed with nobody at a terminal: %v\n%s", err, all)
 		}
 		if calls := subcommands(r.calls(t)); slices.Contains(calls, "apply") {
