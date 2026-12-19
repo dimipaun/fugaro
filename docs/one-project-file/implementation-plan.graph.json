@@ -233,6 +233,69 @@
      "docs/backlog/*.md"
     ]
    }
+  },
+  {
+   "id": "N1",
+   "title": "rename the project layer to the repo settings, and move it",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/layer.go",
+     "internal/config/resolve.go",
+     "internal/config/ab.go",
+     "internal/localcfg/localcfg.go",
+     "internal/localcfg/layercache.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/config_status.go",
+     "internal/cli/image.go",
+     "internal/cli/init.go",
+     "internal/cli/update_repos_move.go",
+     "internal/credsvc/configmirror.go",
+     "deploy/terraform/gcp/modules/installation/credentials.tf",
+     "images/derived/cloudbuild.yaml",
+     "schemas/project-repos.schema.json",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "N2",
+   "title": "the current docs and the website",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/repo-settings.md",
+     "README.md",
+     "SECURITY.md",
+     "website/content/security.md",
+     "website/src/pages/docs.astro",
+     "website/src/components/Benefits.astro"
+    ]
+   }
+  },
+  {
+   "id": "N3",
+   "title": "the plugin skills",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "plugin/skills/**",
+     "plugin/setup_skill_test.go",
+     "plugin/parallelism_decoupling_test.go"
+    ]
+   }
   }
  ],
  "edges": [
@@ -290,6 +353,21 @@
    "task": "F1",
    "needs": "P1",
    "reason": "its upgrade test covers the update's prune"
+  },
+  {
+   "task": "N1",
+   "needs": "F1",
+   "reason": "it writes localcfg.go, config_status.go, init.go and the update path after F1"
+  },
+  {
+   "task": "N2",
+   "needs": "N1",
+   "reason": "the docs cite N1's command and file names"
+  },
+  {
+   "task": "N3",
+   "needs": "N1",
+   "reason": "the plugin tests check the command N1 adds"
   }
  ],
  "decoupling": [],
