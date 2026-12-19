@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1152,5 +1154,86 @@ func TestConfigPublishFailedCopyStaysOnScreen(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), "acme/app: copied to "+config.LayerCopyKey(appSlug)) || strings.Contains(log.String(), "skipped") {
 		t.Errorf("log %q: the copy belongs to the log alone", log.String())
+	}
+}
+
+// publishWithRepos runs `config publish` of the fixture's layer over a local
+// config whose repositories are exactly repos (one "name: provider" per entry,
+// an empty provider being a copy the fan-out cannot write), and returns what
+// the screen said.
+func publishWithRepos(t *testing.T, repos map[string]string) (string, error) {
+	t.Helper()
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, "")
+	noAgentSession(t)
+	path := os.Getenv("FUGARO_CONFIG")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const old = "repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
+	if !strings.Contains(string(raw), old) {
+		t.Fatal("the fixture's repos block moved")
+	}
+	block := "repos:\n"
+	if len(repos) == 0 {
+		block = "repos: {}\n"
+	}
+	for _, name := range slices.Sorted(maps.Keys(repos)) {
+		block += "  " + name + ": { provider: " + repos[name] + ", workflows: [web] }\n"
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), old, block, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, testProjectLayer))
+	return out, err
+}
+
+func TestConfigPublishSaysHowManyRepositoriesReadIt(t *testing.T) {
+	out, err := publishWithRepos(t, map[string]string{"acme/a": "github", "acme/b": "github", "acme/c": "github"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "published the project layer of aurora, 3 repositories read it\n") {
+		t.Errorf("the layer step does not say 3 repositories read it:\n%s", out)
+	}
+}
+
+func TestConfigPublishCountIsSingularForOne(t *testing.T) {
+	out, err := publishWithRepos(t, map[string]string{"acme/a": "github"})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "published the project layer of aurora, 1 repository read it\n") {
+		t.Errorf("the layer step does not say 1 repository read it:\n%s", out)
+	}
+}
+
+func TestConfigPublishWithNoReposHasNoCount(t *testing.T) {
+	out, err := publishWithRepos(t, nil)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "published the project layer of aurora\n") || strings.Contains(out, "read it") {
+		t.Errorf("a project with no repositories says who read it:\n%s", out)
+	}
+}
+
+func TestConfigPublishCountExcludesFailedCopies(t *testing.T) {
+	out, err := publishWithRepos(t, map[string]string{"acme/a": "github", "acme/b": "github", "acme/bad": ""})
+	if err == nil || !strings.Contains(err.Error(), "1 repository copy(ies) failed") {
+		t.Fatalf("a failed copy must fail the command: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "published the project layer of aurora, 2 repositories read it\n") {
+		t.Errorf("the count includes the failed copy:\n%s", out)
+	}
+	if !strings.Contains(out, "acme/bad") {
+		t.Errorf("the failed copy is not named on the screen:\n%s", out)
+	}
+
+	out, err = publishWithRepos(t, map[string]string{"acme/bad": ""})
+	if err == nil || !strings.Contains(out, "published the project layer of aurora\n") || strings.Contains(out, "read it") {
+		t.Errorf("every copy failed, yet a reader is claimed (err %v):\n%s", err, out)
 	}
 }
