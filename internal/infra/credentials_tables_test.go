@@ -11,27 +11,23 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 )
 
-// The credentials service's three job tables are members this side composes out
-// of the local config (CredentialsJobAccounts, CredentialsReviewJobAccounts and
-// CredentialsSharedJobAccounts) and that the deploy is the only other writer of
+// The credentials service's two job tables are members this side composes out
+// of the local config (CredentialsJobAccounts and CredentialsReviewJobAccounts) and that the deploy is the only other writer of
 // (Credentials). A machine whose config names FEWER repositories or profiles than
 // the installation carries must never write a table that drops a row: a row a
 // refresh dropped is a job that still holds roles/run.invoker on the service and
 // is refused by it whole (CredentialsJobAccounts' own comment — Check 580's 403).
 // RefreshCredentialsServiceJobAccounts therefore unions each table with the rows
 // the document already carries and sorts it (D3472); the tests here pin the
-// shared table's three properties, one per acceptance bullet.
+// tables' properties, one per acceptance bullet.
 
 // undeclaredRowsDoc is a tfvars document declaring the given project-job names
-// and carrying the given shared and review rows, for the two
-// ForgetUndeclaredJobRows tests: the two legacy axes are declared by name,
-// exactly as the installation root's document declares them (DeclaredProjectJobs
-// reads the maps' keys), and the rows are the credentials service's own two
-// tables.
-func undeclaredRowsDoc(t *testing.T, shared []CredentialsSharedJob, review []CredentialsReviewJob, declaredJobs []CredentialsSharedJob, declaredReview []CredentialsReviewJob) []byte {
+// and carrying the given review rows, for the ForgetUndeclaredJobRows tests:
+// the review axis is declared by name, exactly as the installation root's
+// document declares it (DeclaredProjectJobs reads the maps' keys).
+func undeclaredRowsDoc(t *testing.T, review []CredentialsReviewJob, declaredReview []CredentialsReviewJob) []byte {
 	t.Helper()
 	svc := credsVarsSpec()
-	svc.SharedJobAccounts = shared
 	svc.ReviewJobAccounts = review
 	vars, err := SetCredentialsService([]byte(credsVarsDiscovered), svc)
 	if err != nil {
@@ -41,15 +37,10 @@ func undeclaredRowsDoc(t *testing.T, shared []CredentialsSharedJob, review []Cre
 	if err := json.Unmarshal(vars, &doc); err != nil {
 		t.Fatal(err)
 	}
-	jobs := map[string]any{}
-	for i, r := range declaredJobs {
-		jobs[fmt.Sprint("job", i)] = map[string]any{"profile": r.Profile, "provider": r.Provider, "account": r.Account}
-	}
 	reviews := map[string]any{}
 	for i, r := range declaredReview {
 		reviews[fmt.Sprint("job", i)] = map[string]any{"profile": r.Profile, "provider": r.Provider, "account": r.Account}
 	}
-	doc[ProjectJobsKey] = jobs
 	doc[ProjectReviewJobsKey] = reviews
 	out, err := sortedJSON(doc)
 	if err != nil {
@@ -58,29 +49,19 @@ func undeclaredRowsDoc(t *testing.T, shared []CredentialsSharedJob, review []Cre
 	return out
 }
 
-// TestForgetUndeclaredJobRowsDropsSharedAndReviewRows is T1's red step: the
-// filter holds the credentials service's two legacy tables to the document's
-// declared jobs, dropping a shared or review row whose job the document does
-// not name and returning it, so the caller can say what it dropped. A row for a
-// job the installation no longer declares binds an account the service would
-// admit while the job it names is gone (R1, J5b), and it is the row that keeps
-// a retired job's account in the service's environment for the installation's
-// lifetime (CR7, CR11).
-func TestForgetUndeclaredJobRowsDropsSharedAndReviewRows(t *testing.T) {
-	keptShared := CredentialsSharedJob{Profile: "standard", Provider: "github", Account: "", Repos: []string{"github/acme/webapp"}}
-	goneShared := CredentialsSharedJob{Profile: "gone", Provider: "github", Account: "", Repos: []string{"github/acme/old"}}
+// TestForgetUndeclaredJobRowsDropsReviewRows is T1's red step: the filter holds
+// the credentials service's review table to the document's declared jobs,
+// dropping a row whose job the document does not name and returning it, so the
+// caller can say what it dropped. A row for a job the installation no longer
+// declares binds an account the service would admit while the job it names is
+// gone (R1, J5b).
+func TestForgetUndeclaredJobRowsDropsReviewRows(t *testing.T) {
 	keptReview := CredentialsReviewJob{Profile: "standard", Provider: "github", Account: config.DefaultClaudeAccount}
 	goneReview := CredentialsReviewJob{Profile: "gone", Provider: "github", Account: config.DefaultClaudeAccount}
-	vars := undeclaredRowsDoc(t,
-		[]CredentialsSharedJob{keptShared, goneShared},
-		[]CredentialsReviewJob{keptReview, goneReview},
-		[]CredentialsSharedJob{keptShared}, []CredentialsReviewJob{keptReview})
-	out, droppedShared, droppedReview, err := ForgetUndeclaredJobRows(vars)
+	vars := undeclaredRowsDoc(t, []CredentialsReviewJob{keptReview, goneReview}, []CredentialsReviewJob{keptReview})
+	out, droppedReview, err := ForgetUndeclaredJobRows(vars)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if want := []CredentialsSharedJob{goneShared}; !reflect.DeepEqual(droppedShared, want) {
-		t.Errorf("the filter returned the shared rows it dropped as %+v, want %+v", droppedShared, want)
 	}
 	if want := []CredentialsReviewJob{goneReview}; !reflect.DeepEqual(droppedReview, want) {
 		t.Errorf("the filter returned the review rows it dropped as %+v, want %+v", droppedReview, want)
@@ -90,9 +71,6 @@ func TestForgetUndeclaredJobRowsDropsSharedAndReviewRows(t *testing.T) {
 	}
 	if err := json.Unmarshal(out, &doc); err != nil {
 		t.Fatalf("the result is not a tfvars document: %v\n%s", err, out)
-	}
-	if have := doc.CredentialsService.SharedJobAccounts; !reflect.DeepEqual(have, []CredentialsSharedJob{keptShared}) {
-		t.Errorf("the shared table after the filter = %+v, want only the declared row %+v: a row for a job the document does not declare is an account the service admits while the job is gone", have, keptShared)
 	}
 	if have := doc.CredentialsService.ReviewJobAccounts; !reflect.DeepEqual(have, []CredentialsReviewJob{keptReview}) {
 		t.Errorf("the review table after the filter = %+v, want only the declared row %+v: a row for a job the document does not declare is an account the service admits while the job is gone", have, keptReview)
@@ -106,21 +84,17 @@ func TestForgetUndeclaredJobRowsDropsSharedAndReviewRows(t *testing.T) {
 // The document is returned byte for byte, which is what a run that retires
 // nothing writes.
 func TestForgetUndeclaredJobRowsKeepsDeclaredOnes(t *testing.T) {
-	shared := []CredentialsSharedJob{
-		{Profile: "apikey", Provider: "github", Account: "", Repos: []string{"github/acme/webapp"}},
-		{Profile: "standard", Provider: "github", Account: "acme-personal", Repos: []string{"github/acme/webapp"}},
-	}
 	review := []CredentialsReviewJob{
 		{Profile: "apikey", Provider: "github", Account: config.DefaultClaudeAccount},
 		{Profile: "standard", Provider: "github", Account: config.DefaultClaudeAccount},
 	}
-	vars := undeclaredRowsDoc(t, shared, review, shared, review)
-	out, droppedShared, droppedReview, err := ForgetUndeclaredJobRows(vars)
+	vars := undeclaredRowsDoc(t, review, review)
+	out, droppedReview, err := ForgetUndeclaredJobRows(vars)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(droppedShared) != 0 || len(droppedReview) != 0 {
-		t.Errorf("the filter dropped rows of jobs the document declares: shared %+v, review %+v", droppedShared, droppedReview)
+	if len(droppedReview) != 0 {
+		t.Errorf("the filter dropped rows of jobs the document declares: %+v", droppedReview)
 	}
 	if string(out) != string(vars) {
 		t.Errorf("a document whose every row's job is declared changed:\nwant %s\ngot  %s", vars, out)
@@ -135,8 +109,8 @@ func TestForgetUndeclaredJobRowsKeepsDeclaredOnes(t *testing.T) {
 // installation — so the refusal is the fail-closed direction, exactly as
 // CredentialsJobAccounts' own comment states for a config it cannot describe.
 //
-// Mutation (verified, run and restored): on an unreadable shared member, skip it
-// and carry on (treat `svc["shared_job_accounts"]` as absent) — the refresh
+// Mutation (verified, run and restored): on an unreadable job_accounts member, skip it
+// and carry on (treat `svc["job_accounts"]` as absent) — the refresh
 // returns a document with the member dropped and this test fails on it.
 func TestUnreadListKeepsDeployedBlock(t *testing.T) {
 	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+m5Additions+credentialsBudgetLC+projectAccountLCBlock)
@@ -369,19 +343,19 @@ func TestRefreshCredentialsServiceGitHubAppIDsKeepsTheDeploymentsRows(t *testing
 // declared by nothing in the document, and its row has to stay or the service
 // refuses the run on it; a kept job whose triple is unknown drops nothing.
 func TestForgetUndeclaredJobRowsKeepsAKeptJobsRow(t *testing.T) {
-	busy := CredentialsSharedJob{Profile: "standard", Provider: "github", Account: "acme", Repos: []string{"github/acme/webapp"}}
-	gone := CredentialsSharedJob{Profile: "gone", Provider: "github", Account: "acme", Repos: []string{"github/acme/old"}}
-	vars := undeclaredRowsDoc(t, []CredentialsSharedJob{busy, gone}, nil, nil, nil)
+	busy := CredentialsReviewJob{Profile: "standard", Provider: "github", Account: "acme"}
+	gone := CredentialsReviewJob{Profile: "gone", Provider: "github", Account: "acme"}
+	vars := undeclaredRowsDoc(t, []CredentialsReviewJob{busy, gone}, nil)
 
-	_, droppedShared, _, err := ForgetUndeclaredJobRows(vars, LiveProjectJob{Name: "j", Profile: "standard", Provider: "github", Account: "acme"})
+	_, dropped, err := ForgetUndeclaredJobRows(vars, LiveProjectJob{Name: "j", Profile: "standard", Provider: "github", Account: "acme"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []CredentialsSharedJob{gone}; !reflect.DeepEqual(droppedShared, want) {
-		t.Errorf("dropped %+v, want only %+v: the kept job's row stays", droppedShared, want)
+	if want := []CredentialsReviewJob{gone}; !reflect.DeepEqual(dropped, want) {
+		t.Errorf("dropped %+v, want only %+v: the kept job's row stays", dropped, want)
 	}
-	out, droppedShared, _, err := ForgetUndeclaredJobRows(vars, LiveProjectJob{Name: "j", Profile: "standard"})
-	if err != nil || len(droppedShared) != 0 || string(out) != string(vars) {
-		t.Errorf("a kept job with an unknown triple must drop nothing: %v %+v", err, droppedShared)
+	out, dropped, err := ForgetUndeclaredJobRows(vars, LiveProjectJob{Name: "j", Profile: "standard"})
+	if err != nil || len(dropped) != 0 || string(out) != string(vars) {
+		t.Errorf("a kept job with an unknown triple must drop nothing: %v %+v", err, dropped)
 	}
 }
