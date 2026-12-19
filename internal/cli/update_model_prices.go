@@ -214,7 +214,11 @@ func (s *modelPricesStage) Apply(ctx context.Context, env initflow.Env) (initflo
 		return initflow.Outcome{Detail: p.converged()}, nil
 	}
 	s.wrote = wrote
-	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("renamed %s in %s", modelPriceRenamesText(wrote), p.path)}, nil
+	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("renamed %s in %s", modelPriceRenamesText(wrote), p.path), Summary: modelPricesSummary(len(wrote))}, nil
+}
+
+func modelPricesSummary(n int) string {
+	return fmt.Sprintf("renamed %d cache %s", n, plural(n, "price", "prices"))
 }
 
 // Verify reads the file back: a rename this run claimed has to be in it, and a
