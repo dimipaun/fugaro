@@ -896,7 +896,11 @@ type initRun struct {
 	// before it runs so that a plan pass and an apply pass of the same run do
 	// not report two different things.
 	declined string
-	printed  bool // the --json result has been printed
+	// carriedLiveBlock is set when a run that deploys nothing wrote a
+	// credentials block at the live image: the installation plan must then
+	// change neither service (carriedBlockPlanChange).
+	carriedLiveBlock bool
+	printed          bool // the --json result has been printed
 	// events is the --events feed (setup_events.go), or nil for every run
 	// that did not ask for one — which is what keeps a run without the flag
 	// byte for byte the run it was: no line is written, and the loop's three
@@ -5216,6 +5220,14 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		retireAllowed := infra.RetireAllowDelete(plan, jobsRetired)
 		allowed := append(append(append(slices.Clone(hardening), upgrade...), identity...), retireAllowed...)
 		counts := infra.CountPlan(plan)
+		// Before the gate, which admits a plan on a managed project and leaves
+		// the guard unrun (D1016): a held run's carried block is no deploy only
+		// while the plan changes neither service.
+		if r.carriedLiveBlock {
+			if what := carriedBlockPlanChange(plan); what != "" {
+				return plan, userErr("this run deploys nothing and the plan changes %s: run fugaro update at your own terminal", what)
+			}
+		}
 		// The managed gate judges the plan BEFORE the guard and the
 		// confirmation, and replaces both when it admits it (D1016,
 		// update_managed.go): a session that may not confirm anything reads

@@ -104,6 +104,9 @@ type Run struct {
 	// answers the 404 an installation that deployed none answers, which is
 	// what every rig that never deployed the credentials service wants.
 	serviceURIs map[string]string
+	// serviceImages are the images the serving revisions of a service run, by
+	// short name (SetServiceImages).
+	serviceImages map[string][]string
 }
 
 // projectJobTriple is the (profile, provider, account) a shared project
@@ -221,7 +224,7 @@ type runExec struct {
 // NewRun starts a Cloud Run fake that lives until the test ends.
 func NewRun(t *testing.T) *Run {
 	t.Helper()
-	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}, serviceURIs: map[string]string{}}
+	f := &Run{jobs: map[string]*runJob{}, execs: map[execKey]*runExec{}, pending: map[string]*runOp{}, policies: map[string][]Binding{}, serviceURIs: map[string]string{}, serviceImages: map[string][]string{}}
 	f.Server = newServer(t, f.handle)
 	return f
 }
@@ -235,6 +238,16 @@ func (f *Run) AddServiceURI(name, uri string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.serviceURIs[name] = uri
+}
+
+// SetServiceImages makes the service exist and serve one revision per image: a
+// single image takes all the traffic through the latest-revision target, several
+// split it by revision, which is what a roll-out in progress looks like. A
+// revisions get answers each image, and the template carries the first.
+func (f *Run) SetServiceImages(name string, images ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.serviceImages[name] = images
 }
 
 // SetJobPolicy sets job name's IAM policy: who may start it, as
@@ -728,13 +741,41 @@ func (f *Run) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 	defer f.mu.Unlock()
 	switch {
 	case r.Method == http.MethodGet && strings.Contains(p, "/services/") && !strings.Contains(p, ":"):
-		// A service this rig deployed (AddServiceURI) answers its own record; any
-		// other answer is the 404 of an installation that deployed none.
-		if uri, ok := f.serviceURIs[p[strings.LastIndex(p, "/services/")+len("/services/"):]]; ok {
-			writeJSON(w, http.StatusOK, map[string]any{"name": p, "uri": uri})
+		// A service this rig deployed (AddServiceURI, SetServiceImages) answers
+		// its own record; any other answer is the 404 of an installation that
+		// deployed none.
+		rest := p[strings.LastIndex(p, "/services/")+len("/services/"):]
+		name, rev, isRev := strings.Cut(rest, "/revisions/")
+		images := f.serviceImages[name]
+		if isRev {
+			i, err := strconv.Atoi(strings.TrimPrefix(rev, "rev-"))
+			if err != nil || i < 0 || i >= len(images) {
+				writeError(w, http.StatusNotFound, "NOT_FOUND", "Revision not found.")
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"name": p, "containers": []any{map[string]any{"image": images[i]}}})
 			return
 		}
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "Service not found.")
+		uri, hasURI := f.serviceURIs[name]
+		if !hasURI && len(images) == 0 {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "Service not found.")
+			return
+		}
+		body := map[string]any{"name": p, "uri": uri}
+		if len(images) > 0 {
+			base := p[:strings.LastIndex(p, "/services/")+len("/services/")] + name + "/revisions/rev-"
+			traffic := []any{map[string]any{"type": "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", "percent": 100}}
+			if len(images) > 1 {
+				traffic = nil
+				for i := range images {
+					traffic = append(traffic, map[string]any{"type": "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION", "percent": 100 / len(images), "revision": base + strconv.Itoa(i)})
+				}
+			}
+			body["latestReadyRevision"] = base + "0"
+			body["template"] = map[string]any{"containers": []any{map[string]any{"image": images[0]}}}
+			body["traffic"] = traffic
+		}
+		writeJSON(w, http.StatusOK, body)
 	case r.Method == http.MethodPost && strings.HasSuffix(p, ":testIamPermissions"):
 		f.testJobPermissions(w, r, strings.TrimSuffix(p, ":testIamPermissions"), body)
 	case r.Method == http.MethodPost && strings.HasSuffix(p, ":run"):
