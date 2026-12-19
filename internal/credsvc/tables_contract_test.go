@@ -2,9 +2,9 @@ package credsvc
 
 // The credentials service's job tables may be absent (J5d-b10, job-model).
 //
-// The three keys an installation's document carries -- job_accounts,
-// shared_job_accounts and review_job_accounts -- are optional from this tree
-// on. This file is the CONTRACT J5d-b14b (the reader,
+// The job keys an installation's document carried -- job_accounts and the
+// retired shared_job_accounts and review_job_accounts -- are optional from this
+// tree on. This file is the CONTRACT J5d-b14b (the reader,
 // internal/cli/credentials_serve.go) and J5d-b15 (the writer,
 // internal/infra/tfvars.go) are developed against: it holds the service's OWN
 // boundary, where NewServer starts with the tables empty and the only class

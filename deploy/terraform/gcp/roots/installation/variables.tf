@@ -380,12 +380,6 @@ variable "credentials_service" {
       provider = string
       account  = string
     })), [])
-    shared_job_accounts = optional(list(object({
-      profile  = string
-      provider = string
-      account  = string
-      repos    = list(string)
-    })), [])
     verifier_accounts       = optional(list(string))
     url                     = optional(string)
     signer_account          = optional(string, "")
@@ -408,13 +402,7 @@ variable "credentials_service" {
   # accounts may call it), review_job_accounts the review-only variants of
   # those project jobs — the review class's admitted set, one {profile,
   # provider, account} row per variant, empty for an installation that deploys
-  # none — shared_job_accounts the shared coding class's own set, one
-  # {profile, provider, account, repos} row per shared job the deployment
-  # composes, with the repositories its profile serves (B5.1; the type is the
-  # module's, whose validation holds each row to a profile, a provider and a
-  # repositories list with no empty entry — an empty account is the profile's
-  # no-account CODING job and is served, which is the one place this table
-  # differs from the review one) — github_app_ids the GitHub App ID this
+  # none — github_app_ids the GitHub App ID this
   # project records for each of its GitHub repositories (D3813), one {repo,
   # app_id} row each, which is what a read mint that names no App ID of its
   # own is signed as, and the member is declared here as well as in the
