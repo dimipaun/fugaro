@@ -2,7 +2,7 @@
 
 **Status: plan only; nothing is implemented; no task approved.** See [docs/status.md](../status.md).
 
-The merge judge may run any model, not only the coder's. An engine's or a layer's `merge-judge` model is honoured, and a grade still wins.
+The merge judge may run any model, not only the coder's. An engine's or a layer's `merge-judge` model is honoured. Grades are being retired ([docs/grade-engines](../grade-engines/README.md)), so a grade moves only the coder slot.
 
 - Owner: Dimi Paun. Written 2026-12-19.
 - [spec.md](spec.md): the spec as received, byte for byte (no typo fixed).

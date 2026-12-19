@@ -26,11 +26,11 @@ Checked against `main` at `56d5fad125` on 2026-12-19. Where this disagrees with 
 | # | Question | Answer |
 | --- | --- | --- |
 | D4560 | Own `Role` (as the spec wrote it) or model only? | **Model only** (owner, 2026-12-19). `stageModel(stageMergeJudge)` answers the merge-judge craft's effective model, else the coder slot. `StageRole` is unchanged, so the judge keeps the coder's output limit and managed-settings role, and no config key or hash changes. Amended after review round 1 (F10): the judge model is held in a run field with its own pin slot in `pinSlots`, a `gatewayRoutes` entry and a `judgeAgents` entry in `modelAgents`, each only when the recipe uses the judge, as the vision model is. |
-| D4561 | Does a task grade beat the merge-judge craft on the judge stage? | **Grade wins** (owner, 2026-12-19). D1660's ladder stands: grade > engine > craft > role slot. `mergeJudgeProblem` is deleted, so an engine's `merge-judge` may name any model; D4131 is amended by this line alone. |
+| D4561 | Does a task grade beat the merge-judge craft on the judge stage? | **Amended 2026-12-19 (owner, D4579 of [docs/grade-engines](../grade-engines/reconciliation.md)): the judge craft wins.** Grades are being retired, judge runs never carry one (F7), and a grade moves only the coder slot, which the judge reads when it names no model of its own. First answered "grade wins". `mergeJudgeProblem` is deleted, so an engine's `merge-judge` may name any model; D4131's merge-judge clause is withdrawn by this line alone. |
 | D4562 | Old job images refuse a layer whose engine judge differs from its coder. Reorder `fugaro update`, or accept the window? | **Accept the window** (owner, 2026-12-19; not the recommendation). No code. The release notes say a launch between the layer publish and the image rebuild may fail at bootstrap and is relaunched. |
 | D4563 | Resolution: the launch writes the judge model as the run does, so D1665's checks judge it when the recipe uses the judge. | Stated, no question. |
 | D4564 | Resolution: the project layer's `agent.crafts.merge-judge.model` is now honoured, with no new key. A layer that set it today got the coder's model silently; it now gets what it wrote. | Stated, no question. |
-| D4565 | Resolution (review round 2): the launch mirrors the run's grade rule. `CraftJudgeModel` takes the task's grade and answers "" when one is named, so a rung-3 launch at a grade is not refused over a judge model the run never uses. | Stated, no question. |
+| D4565 | Withdrawn 2026-12-19 with D4561's amendment: the launch takes no grade for the judge. | Withdrawn. |
 
 ## Open tensions and items
 
