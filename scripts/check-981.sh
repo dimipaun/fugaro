@@ -131,7 +131,7 @@
 #
 # Knobs, each with a default so an unset shell runs it as written:
 # CHECK981_REPO (or --repo), CHECK981_PROJECT (or --project), CHECK981_JOB (or
-# --job), CHECK981_WORKFLOW, CHECK981_RUN, CHECK981_LOG_TRIES (18),
+# --job), CHECK981_WORKFLOW, CHECK981_RUN, CHECK981_LOG_TRIES (48),
 # CHECK981_LOG_POLL (5), CHECK981_NO_PROBE (or --no-probe), CHECK981_KEEP_SCRATCH
 # and CHECK981_DRY_RUN.
 set -euo pipefail
@@ -282,7 +282,7 @@ WORKFLOW_NAME=${CHECK981_WORKFLOW:-}
 RUN=${CHECK981_RUN:-}
 DRY_RUN=no
 NO_PROBE=no
-LOG_TRIES=${CHECK981_LOG_TRIES:-18}
+LOG_TRIES=${CHECK981_LOG_TRIES:-48}
 LOG_POLL=${CHECK981_LOG_POLL:-5}
 KEEP_SCRATCH=${CHECK981_KEEP_SCRATCH:-}
 [ "${CHECK981_DRY_RUN:-}" = "1" ] && DRY_RUN=yes
@@ -560,13 +560,15 @@ STATUS=""
 # none). The answer is in ANSWER and the HTTP status in STATUS.
 call_service() {
   local path=$1 body=$2 runtok=${3:-} out cfg
-  cfg=$(printf 'url = "%s"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' \
-    "$SVCURL$path" "$CALLER_TOK")
+  # printf -v keeps each line's newline: $(...) strips it, which glued every
+  # appended line onto the one before and curl never sent the run identity.
+  printf -v cfg 'url = "%s"\nheader = "Authorization: Bearer %s"\nheader = "Content-Type: application/json"\n' \
+    "$SVCURL$path" "$CALLER_TOK"
   if [ -n "$runtok" ]; then
-    cfg="${cfg}"$(printf 'header = "X-Fugaro-Run-Identity: %s"\nheader = "X-Fugaro-Run-Job: %s"\n' "$runtok" "$JOB")
+    printf -v cfg '%sheader = "X-Fugaro-Run-Identity: %s"\nheader = "X-Fugaro-Run-Job: %s"\n' "$cfg" "$runtok" "$JOB"
   fi
   if [ -n "$body" ]; then
-    cfg="${cfg}"$(printf 'data = "@%s"\n' "$body")
+    printf -v cfg '%sdata = "@%s"\n' "$cfg" "$body"
   else
     cfg="${cfg}"$'data = ""\n'
   fi
@@ -1240,7 +1242,13 @@ step_caller() {
     fact caller FAIL "no Google ID token for ${PROFILE_JOB_ACCOUNT} could be minted even with token creator bound on it, so no run-scope route (the storage token, the git token, the workflow secrets) was called: $(last_line "$SCRATCH/impersonate.err"). That account is the one every profile job's runs claim from (identitywire.ProfileJobAccount), and this check speaks as it because a run does"
     return 0
   fi
-  if PERSON_TOK=$(gcloud auth print-identity-token --audiences="$SVCURL" 2>"$SCRATCH/person.err") && [ -n "$PERSON_TOK" ]; then
+  # A user account cannot mint for an audience, so it mints the plain token, as
+  # the CLI does (personIdentityArgs): its audience is gcloud's own client id,
+  # which the service's person class also admits (credsvc.GcloudAudience).
+  PERSON_TOK=$(gcloud auth print-identity-token --audiences="$SVCURL" 2>"$SCRATCH/person.err") ||
+    { grep -q 'Invalid account type' "$SCRATCH/person.err" &&
+      PERSON_TOK=$(gcloud auth print-identity-token --quiet 2>"$SCRATCH/person.err"); } || PERSON_TOK=""
+  if [ -n "$PERSON_TOK" ]; then
     :
   else
     PERSON_TOK=""
