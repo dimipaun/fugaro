@@ -129,7 +129,7 @@ func TestUpdateManagedGatesTheVersionStampStage(t *testing.T) {
 	if !strings.HasPrefix(line, markDone) {
 		t.Errorf("the required-CLI step reads %q, want a step this run applied: the gate admitted the document it judged\n%s", line, got)
 	}
-	if !strings.Contains(line, "required CLI: none → "+releaseVersion()) {
+	if !strings.Contains(line, "required CLI raised to "+releaseVersion()) {
 		t.Errorf("the step does not say which fence it moved: %q", line)
 	}
 }
