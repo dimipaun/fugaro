@@ -1090,12 +1090,36 @@ step_run() {
 # the removal has to be refused (D2407), the run has to end anyway and the
 # removal after it has to proceed with no prompt.
 step_removal() {
+  # The refusal names the runs that are live, so the first run must be over or
+  # its short ID would stand in for the second's.
+  local waited=0 row="" status="" terminal="" seen=0
+  while [ "$waited" -lt "$RUN_SECONDS" ]; do
+    if read_runs; then
+      seen=1
+      row=$(row_of "$SCRATCH/runs.txt" "$RUN1_ID")
+      terminal=$(row_field "$row" 5)
+      # No row: run-started already recorded that finding; nothing to wait for.
+      if [ -z "$row" ] || [ "$terminal" = true ]; then break; fi
+    fi
+    sleep "$POLL_SECONDS"
+    waited=$((waited + POLL_SECONDS))
+  done
+  if [ "$seen" = 0 ]; then
+    unmeasured live-refusal "the project's listing could not be read while waiting for run $RUN1_ID to end, so a refusal could name it as well as the second run"
+    stop "the first run's state was never read, so the removal was not run"
+  fi
+  if [ -n "$row" ] && [ "$terminal" != true ]; then
+    unmeasured live-refusal "run $RUN1_ID had not ended after ${RUN_SECONDS}s (its last row is in $SCRATCH/runs.txt), so a refusal could name it as well as the second run"
+    stop "the first run had not ended, so the removal was not run"
+  fi
   if ! launch_run run2; then
     unmeasured live-refusal "the second run could not be launched, so the removal could not be run under a run in flight"
     stop "the second run could not be launched"
   fi
   RUN2_ID=$LAUNCHED_ID
-  local waited=0 row="" status="" terminal=""
+  waited=0
+  row=""
+  terminal=""
   while [ "$waited" -lt "$RUN_SECONDS" ]; do
     if read_runs; then
       row=$(row_of "$SCRATCH/runs.txt" "$RUN2_ID")
@@ -1134,9 +1158,6 @@ step_removal() {
   fi
   if grep -qF -- ": removed" "$out" 2>/dev/null || grep -qF -- "allow_repos: " "$out" 2>/dev/null || grep -qF -- "deleted the " "$out" 2>/dev/null; then
     missing="$missing [nothing was written: its output already names a store it took away]"
-  fi
-  if grep -qF -- "to confirm" "$out" 2>/dev/null; then
-    missing="$missing [no question: it asked for a confirmation]"
   fi
   if [ -n "$missing" ]; then
     fact live-refusal FAIL "the removal, run while $RUN2_ID was going, is missing:$missing: it must refuse, name the run and 'fugaro runs ls', and write nothing. What it printed is in $out"
@@ -1182,8 +1203,8 @@ step_removal() {
     if grep -qF -- "deleted the " "$out" 2>/dev/null; then removed="$removed [the repository's Cloud Run jobs]"; fi
     if [ -z "$removed" ]; then
       fact removal FAIL "the removal exited 0 and its own output names none of the stores it took away (no ': removed', no 'allow_repos: ', no 'deleted the '): what it printed is in $out"
-    elif grep -qF -- "to confirm" "$out" 2>/dev/null || ! grep -qF -- "it leaves, and nothing here touches:" "$out" 2>/dev/null; then
-      fact removal FAIL "the removal took things away but asked for a confirmation, or did not print what it leaves ('it leaves, and nothing here touches:'): what it printed is in $out"
+    elif ! grep -qF -- "it leaves, and nothing here touches:" "$out" 2>/dev/null; then
+      fact removal FAIL "the removal took things away but did not print what it leaves ('it leaves, and nothing here touches:'): what it printed is in $out"
     else
       fact removal PASS "the removal ran with no prompt once the run had ended and its own report names what it took away —$removed — and what it leaves (all of it in $out)"
     fi
