@@ -135,7 +135,7 @@ func runProjectBinariesAllow(cmd *cobra.Command, pattern string) error {
 	return projectBinariesWrite(cmd, sel, lc, old, next, settingsEdit{
 		Old:      old,
 		New:      next,
-		What:     fmt.Sprintf("add %s to binaries.allow in %s", safetext.Field(pattern), sel.Path),
+		What:     fmt.Sprintf("binaries.allow → add %s", safetext.Field(pattern)),
 		Typed:    true,
 		TypedWhy: projectBinariesAllowWhy(lc, pattern),
 		Command:  fmt.Sprintf("fugaro project binaries allow %s", quoteWord(pattern)),
@@ -211,7 +211,7 @@ func runProjectBinariesDeny(cmd *cobra.Command, pattern string) error {
 	return projectBinariesWrite(cmd, sel, lc, old, next, settingsEdit{
 		Old:     old,
 		New:     next,
-		What:    fmt.Sprintf("remove %s from binaries.allow in %s", safetext.Field(pattern), sel.Path),
+		What:    fmt.Sprintf("binaries.allow → remove %s", safetext.Field(pattern)),
 		Command: fmt.Sprintf("fugaro project binaries deny %s", quoteWord(pattern)),
 	}, binariesAllowKey)
 }
@@ -261,7 +261,7 @@ func runProjectBinariesMaxBytes(cmd *cobra.Command, value string) error {
 	return projectBinariesWrite(cmd, sel, lc, old, next, settingsEdit{
 		Old:      old,
 		New:      next,
-		What:     fmt.Sprintf("set binaries.max_bytes to %d in %s", n, sel.Path),
+		What:     fmt.Sprintf("binaries.max_bytes → %d", n),
 		Typed:    typed,
 		TypedWhy: why,
 		Command:  fmt.Sprintf("fugaro project binaries max-bytes %d", n),
@@ -305,10 +305,14 @@ func projectBinariesWrite(cmd *cobra.Command, sel localcfg.Selection, lc *localc
 		return err
 	}
 	e.Path, e.Kind = sel.Path, settingsDocLocal
+	// A failed edit has already printed what it collected (applySettingsEdit's
+	// fail), so an error here is returned without printing it again.
+	var details []string
+	e.Collect = &details
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, "")})
 }
 
 // projectBinariesPath is the key's own path in a document: the two members are
