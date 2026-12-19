@@ -218,8 +218,13 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 	// A failure after the diff was collected prints what was collected first,
 	// so a refusal shows its path and diff as it did before there was a collector.
 	fail := func(err error) error {
-		if e.Collect != nil && !diffShown {
-			printSettingsDetails(out, *e.Collect)
+		if e.Collect != nil {
+			if !diffShown {
+				printSettingsDetails(out, *e.Collect)
+			}
+			// Printed here, so the caller that returns this error has nothing
+			// left to print.
+			*e.Collect = nil
 		}
 		return err
 	}

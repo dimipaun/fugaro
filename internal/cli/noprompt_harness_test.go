@@ -322,7 +322,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 		args:    []string{"--backoff-cap", "1h"},
 		reaches: "write the credentials cascade: backoff.cap = 1h",
 	},
-	"fugaro settings set":   {args: []string{"base_branch", "main"}, reaches: "write base_branch in"},
+	"fugaro settings set":   {args: []string{"base_branch", "main"}, reaches: "base_branch → main"},
 	"fugaro settings unset": {args: []string{"base_branch"}, reaches: "remove base_branch from", seed: closedStdinSetBaseBranch},
 	// The two workflow writes are repository-scoped, so their fixture's world
 	// is a checkout of a repository of the world's own project, whose file
@@ -466,13 +466,13 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// set changes a leaf the seed leaves out.
 	"fugaro models provider set": {
 		args:    []string{"acme", "--price-policy", "highest"},
-		reaches: "set providers.acme in",
+		reaches: "providers.acme: price_policy → highest",
 		seed:    closedStdinSetProvider,
 	},
 	"fugaro models provider rm": {args: []string{"acme"}, reaches: "remove the provider acme from", seed: closedStdinSetProvider},
 	"fugaro models price set": {
 		args:    []string{"claude-sonnet-5-5", "--input-per-m", "3", "--output-per-m", "15"},
-		reaches: "set model_prices.claude-sonnet-5-5 in",
+		reaches: "model_prices.claude-sonnet-5-5: input_per_m → 3",
 	},
 	"fugaro pair revoke":         {args: []string{"--uid", "uid-1"}},
 	"fugaro project profile add": {args: []string{"standard", "--cpu", "2", "--memory", "4Gi"}},

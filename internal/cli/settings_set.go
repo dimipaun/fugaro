@@ -3160,11 +3160,12 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if refusal == "" {
 		refusal = reserved
 	}
+	var details []string
 	edit := settingsEdit{
 		Path:         target.path,
 		Old:          old,
 		New:          newData,
-		What:         fmt.Sprintf("write %s in %s", key, target.path),
+		What:         settingsSetWhat(key, newValue),
 		Typed:        typed,
 		TypedWhy:     why,
 		AgentWrite:   true,
@@ -3174,6 +3175,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		Command:      settingsWriteCommand("set", key, value, o, target.layer),
 		Yes:          o.yes,
 		Ask:          o.ask,
+		Collect:      &details,
 	}
 	if o.dryRun {
 		dry := &settingsDryRun{key: key, layer: target.layer, oldValue: oldValue, newValue: newValue, jsonOut: o.jsonOut}
@@ -3244,9 +3246,20 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// dry run applies nothing, and an edit that reached applySettingsEdit wrote
 	// or was refused, so this call is the only one this command makes (D1014).
 	if err := gate.recorded(cmd.Context()); err != nil {
+		printSettingsDetails(cmd.OutOrStdout(), details)
 		return err
 	}
-	return settingsChain(cmd, lc, sel, target, checked.Key, o)
+	return settingsChainDetails(cmd, lc, sel, target, checked.Key, o, strings.Join(details, ""))
+}
+
+// settingsSetWhat is the sentence a write is announced with: the key and what
+// it holds after the edit, cut at one line.
+func settingsSetWhat(key, value string) string {
+	v := oneLine(value)
+	if r := []rune(v); len(r) > 80 {
+		v = string(r[:80]) + "…"
+	}
+	return key + " → " + v
 }
 
 // runSettingsUnset is `settings unset`: remove the key from one layer so the
@@ -3405,8 +3418,15 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 // (D1564): the branch's merge is what makes it live, no step of this machine's
 // can run before it, and nothing is pending.
 func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions) error {
+	return settingsChainDetails(cmd, lc, sel, target, key, o, "")
+}
+
+// settingsChainDetails is settingsChain for a write that collected its detail
+// lines: the hook takes them, and every path that does not reach it prints them.
+func settingsChainDetails(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selection, target settingsTarget, key string, o settingsWriteOptions, details string) error {
 	out := cmd.OutOrStdout()
 	if target.layer == settingsLayerRepo {
+		fmt.Fprint(out, details)
 		fmt.Fprintf(out, "%s is written in %s: nothing is pending, because no step of this machine's can make it live — a checkout's file is live once the change is merged\n",
 			safetext.Field(key), target.path)
 		return nil
@@ -3414,6 +3434,7 @@ func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selecti
 	change := apply.Change{Kind: apply.Setting, Key: key}
 	steps := apply.WriteSteps(change, writersTableStore(target.layer))
 	if len(steps) == 0 {
+		fmt.Fprint(out, details)
 		// A key no step of this machine's serves — the local config's own keys,
 		// the workspace member's pin — is live once the file is written, and
 		// the write above is the whole of it. Nothing is recorded: a record
@@ -3422,6 +3443,7 @@ func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selecti
 	}
 	pending, err := apply.LoadPending(os.Getenv, lc.Name, lc.GCPProject)
 	if err != nil {
+		fmt.Fprint(out, details)
 		return userErr("%v", err)
 	}
 	for _, step := range steps {
@@ -3433,9 +3455,11 @@ func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selecti
 		})
 	}
 	if err := apply.SavePending(os.Getenv, lc.Name, pending); err != nil {
+		fmt.Fprint(out, details)
 		return userErr("%v", err)
 	}
 	if o.noApply {
+		fmt.Fprint(out, details)
 		// D1565: the change is saved and none of its steps ran, which is
 		// D1563's sentence and the one command it names. The record above is
 		// what makes that sentence true — `fugaro apply` reads it and runs
@@ -3443,7 +3467,7 @@ func settingsChain(cmd *cobra.Command, lc *localcfg.Config, sel localcfg.Selecti
 		applyKeptLine(out, steps)
 		return nil
 	}
-	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: writersTableStore(target.layer)}); err != nil {
+	if err := runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: writersTableStore(target.layer), Details: details}); err != nil {
 		// The steps stay queued, and the hook's own sentence says what
 		// happened: the change is saved and it is not live. Its wording is the
 		// contract's one helper (afterWriteNotLive, D2614), which every other
