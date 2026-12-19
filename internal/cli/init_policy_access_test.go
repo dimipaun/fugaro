@@ -75,7 +75,7 @@ func TestUpdatePolicyStageMigratesForACallerTheRolesRefuse(t *testing.T) {
 	if p := publishedPolicy(t, f); p.Budget.PerRunUSD != 9 {
 		t.Errorf("the refused caller's budget was published: per_run_usd = %v", p.Budget.PerRunUSD)
 	}
-	if strings.Count(out, "warning: ") != 1 || !strings.Contains(out, "admin at project scope") || !strings.Contains(out, "ask a project admin to publish them") {
+	if strings.Count(out, "warning: ") != 1 || !strings.Contains(out, "you are not a project admin") || !strings.Contains(out, "ask a project admin to publish them") {
 		t.Errorf("no single warning carrying the gate's refusal:\n%s", out)
 	}
 	if err := h.s.Verify(context.Background()); err != nil {
@@ -218,7 +218,7 @@ func TestUpdatePolicyStageSkipLineNamesUpdate(t *testing.T) {
 			line = l
 		}
 	}
-	if !strings.Contains(line, "no credential in this test") || !strings.HasSuffix(line, " update migrates it") || strings.Contains(line, "nothing was written") {
+	if !strings.Contains(line, "the caller could not be read") || !strings.HasSuffix(line, " update migrates it") || strings.Contains(line, "nothing was written") {
 		t.Errorf("the skip line does not carry the gate's cause and name update:\n%s", out)
 	}
 }

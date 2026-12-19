@@ -996,11 +996,6 @@ type projectSyncOptions struct {
 	bitbucketProject string
 	// check is --check: print the difference and write nothing.
 	check bool
-	// yes is the flag the batch's typed confirmation used to be answered with.
-	// The policy removed that confirmation, so the flag is registered and inert
-	// until the change that removes --yes and --non-interactive together
-	// removes it (see runProjectSync).
-	yes bool
 }
 
 func newProjectSyncCmd() *cobra.Command {
@@ -1053,10 +1048,7 @@ func newProjectSyncCmd() *cobra.Command {
 // What it never does is remove: the list it writes is the list it read plus
 // what it was told to add. It asks nothing: the policy removed the typed
 // confirmation this batch used to take, and what it wrote is printed after the
-// write (putAllowRepos). The --yes that answered that confirmation is still
-// registered and now changes nothing: `--yes` and `--non-interactive` are
-// removed together, by T11 of docs/no-prompt-policy/implementation-plan.md,
-// which owns every flag that registers them.
+// write (putAllowRepos).
 func runProjectSync(cmd *cobra.Command, o *projectSyncOptions) error {
 	ctx := cmd.Context()
 	// D3425 lifted the refusal this command used to carry: sync writes the same
