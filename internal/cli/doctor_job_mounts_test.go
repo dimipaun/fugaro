@@ -140,3 +140,17 @@ func TestDoctorJobMountsJSON(t *testing.T) {
 		}
 	}
 }
+
+// TestJobMountAdviceIsProjectWide: re-applying is the one project-wide update,
+// never one run in a repository's checkout.
+func TestJobMountAdviceIsProjectWide(t *testing.T) {
+	r := newDoctorRig(t)
+	r.mountJob(t, "fugaro-acme-app-web", map[string]string{"NPM_TOKEN": gcp.SecretID("acme-app-ab12cd34", "npm-token")})
+	c, ok := doctorCheckByID(r.runDoctorJSON(t).Checks, doctorJobMountID)
+	if !ok {
+		t.Fatal("no job-mounts line")
+	}
+	if !strings.Contains(c.Fix, " update ") || strings.Contains(c.Fix, "checkout") || strings.Contains(c.Fix, "in that repository") {
+		t.Fatalf("fix = %q, want update with no checkout", c.Fix)
+	}
+}

@@ -431,3 +431,14 @@ func TestDoctorJobTokenGrantNeverSilentlyGreen(t *testing.T) {
 		}
 	})
 }
+
+// TestJobTokenGrantSummaryAdviceIsProjectWide: the job-token-grant summary
+// names the one project-wide command, not an update in each repository.
+func TestJobTokenGrantSummaryAdviceIsProjectWide(t *testing.T) {
+	for _, sev := range []string{"info", "warning"} {
+		cs := tokenGrantChecks([]infra.BucketFinding{{Severity: sev, Problem: "p", Fix: "f"}})
+		if got := cs[0].Fix; got != "an admin runs fugaro update" {
+			t.Fatalf("%s summary fix = %q, want %q", sev, got, "an admin runs fugaro update")
+		}
+	}
+}
