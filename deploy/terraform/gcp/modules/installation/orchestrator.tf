@@ -264,13 +264,8 @@ resource "google_project_iam_member" "orchestrator_state_read" {
 # The table's `run.jobs.run` and `run.jobs.runWithOverrides` row is the ONE row
 # this file cannot carry, and it is one row of the table rather than a gap in
 # it: the account must be able to start the installation's jobs, and the jobs
-# are the installation root's project jobs, which this module does not create
-# and cannot name. The grant is the root's own, beside the module call that
-# makes them (deploy/terraform/gcp/roots/installation/main.tf,
-# google_cloud_run_v2_job_iam_member.orchestrator_runner), and it reads the
-# same custom role the project module already hands its launchers
-# (module.installation.role_ids.job_runner), so the two grants of that role
-# cannot drift apart.
+# are not created here. No Terraform grants it since modules/project went (#5670),
+# so an update never applies this row; doctor says the gcloud grant.
 #
 # The launcher's write: runs/, tokens/ and issues/ of the runs bucket, under
 # the launchers' own condition — the SAME title and expression every launcher
