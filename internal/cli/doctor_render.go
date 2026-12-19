@@ -233,6 +233,10 @@ var doctorDecisionIDs = map[string]bool{
 // shape is not the one this Fugaro writes — and the severity guard in
 // doctorClassOf is what keeps those in the default view.
 var doctorMeasureIDs = map[string]bool{
+	// This binary's tag and commit, and the secrets stored for the repository:
+	// what doctor read, never something to do.
+	"release": true,
+	"secrets": true,
 	// The update lookup did not answer. Nothing about this installation is
 	// wrong, and the newer-release case is the warning variant of the same ID.
 	"cli-version": true,
@@ -689,18 +693,27 @@ func doctorStyle(w io.Writer) report.Style {
 }
 
 // doctorVerdictLine is the one line that says how much there is, in the run's
-// alphabet: red errors, yellow warnings, and the choices beside them. An
-// info-severity item counts as a warning here — it needs the reader all the
-// same, and the screen keeps one word for "needs you" — and the update class is
-// counted like any other, its own header naming which of them it is.
+// alphabet: red errors, yellow warnings, and the choices beside them. It counts
+// what the body lists, one per line: the update group is one line, a folded
+// series is one, and an info-severity item counts as a warning — it needs the
+// reader all the same, and the screen keeps one word for "needs you".
 func doctorVerdictLine(s report.Style, todo, decisions []doctorCheck) string {
 	errors, warnings := 0, 0
-	for _, c := range todo {
-		if c.Severity == "warning" || c.Severity == "info" {
-			warnings++
-			continue
+	count := func(items []doctorCheck) {
+		for _, c := range items {
+			if c.Severity != "warning" && c.Severity != "info" {
+				errors++
+				return
+			}
 		}
-		errors++
+		warnings++
+	}
+	update, needs := doctorSplitUpdate(todo)
+	if len(update) > 0 {
+		count(update)
+	}
+	for _, g := range doctorCollapse(needs) {
+		count(g.items)
 	}
 	var parts []string
 	if errors > 0 {
@@ -1254,7 +1267,8 @@ var doctorShorts = map[string]doctorShort{
 	// so the entry carries no fix of its own: the class's command is the whole
 	// fix, and `fugaro orchestrator install` is the by-hand form the check's own
 	// text keeps for --all and --json.
-	"orchestrator-unit": {"the login unit that runs the orchestrator daemon was written from an older template.", ""},
+	"orchestrator-unit":   {"the login unit that runs the orchestrator daemon was written from an older template.", ""},
+	"orchestrator-daemon": {"the orchestrator's login unit is loaded but its daemon is not running.", ""},
 	// The plugin Claude Code has installed is not the version Fugaro wants:
 	// the checkout's pin where it carries one, this binary's own release
 	// otherwise (D942). The sentence says the version rather than the pin
