@@ -41,6 +41,11 @@ var configMirrorPublished = func(ctx context.Context, lc *localcfg.Config) (*pro
 // mirrorPublished mirrors one generation just written. It prints at most one
 // line and returns nothing: the publish it follows has already landed.
 func mirrorPublished(ctx context.Context, w io.Writer, lc *localcfg.Config, document string, gen int64) {
+	mirrorPublishedSplit(ctx, w, w, lc, document, gen)
+}
+
+// mirrorPublishedSplit puts the success line on log and keeps a warning on w.
+func mirrorPublishedSplit(ctx context.Context, w, log io.Writer, lc *localcfg.Config, document string, gen int64) {
 	if lc == nil || gen <= 0 || configuredCredentialsServiceURL(lc) == "" || agentMarker(os.Getenv, stdinIsTerminal(os.Stdin)) != "" {
 		return
 	}
@@ -55,7 +60,7 @@ func mirrorPublished(ctx context.Context, w io.Writer, lc *localcfg.Config, docu
 		owe(lc, w)
 		return
 	}
-	fmt.Fprintf(w, "mirrored the %s, generation %d\n", document, gen)
+	fmt.Fprintf(log, "mirrored the %s, generation %d\n", document, gen)
 	settleMirror(lc)
 }
 
