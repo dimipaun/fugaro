@@ -155,7 +155,7 @@ func TestSecretsRmPutsTheEntryBackWhenTheDeleteFails(t *testing.T) {
 	if err == nil {
 		t.Fatalf("a failed delete was reported as a removal:\nstdout %s\nstderr %s", out, errOut)
 	}
-	if after := readFileString(t, path); after != before {
+	if after := readFileString(t, path); after != canonicalConfig(t, path, before) {
 		t.Fatalf("the entry was not put back:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 	if got := sm.Latest(id); got == nil {
@@ -198,7 +198,11 @@ func TestSecretsRmLeavesAChangedFileAloneWhenTheDeleteFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("a failed delete was reported as a removal")
 	}
-	if after := readFileString(t, path); after != moved {
+	raw, rerr := os.ReadFile(path)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if after := string(raw); after != moved {
 		t.Fatalf("the undo overwrote what someone else wrote:\nwant:\n%s\ngot:\n%s", moved, after)
 	}
 	if got := sm.Latest(id); got == nil {

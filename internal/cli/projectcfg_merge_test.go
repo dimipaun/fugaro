@@ -145,6 +145,10 @@ func (r *pubRig) file() string {
 
 func (r *pubRig) edit(old, new string) {
 	r.t.Helper()
+	if strings.Contains(old, "project_config_generation") {
+		setConfigJoined(r.t, r.path, func(s string) string { return strings.Replace(s, old, new, 1) })
+		return
+	}
 	s := r.file()
 	if !strings.Contains(s, old) {
 		r.t.Fatalf("the working copy has no %q:\n%s", old, s)

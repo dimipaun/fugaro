@@ -462,7 +462,7 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 	if err := installationMemberRefusal(ctx, lc, "written", installationMemberDoor(verb)); err != nil {
 		return err
 	}
-	old, err := os.ReadFile(sel.Path)
+	old, err := localcfg.ReadConfigFile(sel.Path)
 	if err != nil {
 		return userErr("reading the project config: %v", err)
 	}
@@ -475,7 +475,7 @@ func userEdit(cmd *cobra.Command, o cloudOptions, role, member string, add bool)
 	// --gcp-project needs no such care: Override refuses one that is not the
 	// config's own. (restore.go's planConfig writes from the file for the same
 	// reason.)
-	onDisk, err := localcfg.Parse(old)
+	onDisk, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return userErr("the project config %s: %v", safetext.Field(sel.Path), err)
 	}
@@ -671,7 +671,7 @@ func sameUserMembers(a, b []string) bool {
 // validation accepts it, and backs the file it replaces up the way every other
 // writer of this file does (writeLocalConfig): this machine's lists are the
 // only copy of what the next apply will write.
-func userSave(w io.Writer, path string, old []byte, next *localcfg.Config) error {
+func userSave(w io.Writer, path string, _ []byte, next *localcfg.Config) error {
 	data, err := next.Marshal()
 	if err != nil {
 		return err
@@ -682,11 +682,11 @@ func userSave(w io.Writer, path string, old []byte, next *localcfg.Config) error
 	if _, err := localcfg.Parse(data); err != nil {
 		return userErr("the new project config: %v", err)
 	}
-	backup, err := backupFile(path, old, time.Now())
+	backup, err := backupConfigFile(path, time.Now())
 	if err != nil {
 		return userErr("backing up the project config: %v", err)
 	}
-	if err := writeFileAtomic(path, data); err != nil {
+	if err := localcfg.WriteConfigFile(path, data); err != nil {
 		return userErr("writing the project config: %v", err)
 	}
 	fmt.Fprintf(w, "wrote %s (the old file is at %s)\n", safetext.Field(path), safetext.Field(backup))

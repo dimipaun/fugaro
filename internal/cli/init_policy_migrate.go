@@ -1854,7 +1854,7 @@ func (m *policyMigration) writeLocalImageMap(cmd *cobra.Command) error {
 	if m.next == nil || m.path == "" {
 		return nil
 	}
-	old, err := os.ReadFile(m.path)
+	old, err := localcfg.ReadConfigFile(m.path)
 	if err != nil {
 		return userErr("rewriting %s with the migrated repository-to-image map: %v", m.path, err)
 	}
@@ -1863,7 +1863,7 @@ func (m *policyMigration) writeLocalImageMap(cmd *cobra.Command) error {
 	// the credentials service's switch and the key switches on a repository
 	// entry, the base images — and the parse the run started with would take
 	// those records away with the member this write removes.
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return userErr("rewriting %s with the migrated repository-to-image map: %v", m.path, err)
 	}
@@ -2735,11 +2735,11 @@ func (e *initEngine) defaultCatalogEntryAfterMove(ctx context.Context, _ []repoV
 	if e.lc.ImageCatalog == before {
 		return nil
 	}
-	old, err := os.ReadFile(e.path)
+	old, err := localcfg.ReadConfigFile(e.path)
 	if err != nil {
 		return err
 	}
-	next, err := localcfg.Parse(old)
+	next, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return err
 	}

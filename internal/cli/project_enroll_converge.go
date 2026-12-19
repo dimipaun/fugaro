@@ -980,7 +980,7 @@ func reposEnrolmentStages(ctx context.Context, cmd *cobra.Command, o *projectRep
 	// The file as the enrolment just wrote it: the stages' write compares against
 	// it, and an older copy makes them re-read the file and drop what only the
 	// run's own preamble holds in memory.
-	cur, err := os.ReadFile(plan.path)
+	cur, err := localcfg.ReadConfigFile(plan.path)
 	if err != nil {
 		return userErr("reading %s: %v", plan.path, err)
 	}

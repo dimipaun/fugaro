@@ -62,7 +62,7 @@ func settingsWriteCheckout(t *testing.T, fugaroYAML string) string {
 
 func readFileString(t *testing.T, path string) string {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	data, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestSettingsSetAskInAProjectThatIsNotManagedIsANoOp(t *testing.T) {
 // two runs this test compares.
 func settingsRunAgain(t *testing.T, path, text string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+	if err := localcfg.WriteConfigFile(path, []byte(text)); err != nil {
 		t.Fatal(err)
 	}
 	backups, err := filepath.Glob(path + ".bak-*")

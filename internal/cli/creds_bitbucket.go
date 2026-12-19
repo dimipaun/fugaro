@@ -34,7 +34,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -306,11 +305,11 @@ func bitbucketWriters(ctx context.Context, sel localcfg.Selection, lc *localcfg.
 // (userSave): a document the config's own validation refuses fails here rather
 // than being written.
 func (w *bitbucketStateWriters) writeRecord(out io.Writer, rec config.BitbucketToken) error {
-	old, err := os.ReadFile(w.sel.Path)
+	old, err := localcfg.ReadConfigFile(w.sel.Path)
 	if err != nil {
 		return userErr("reading the project config %s: %v", safetext.Field(w.sel.Path), err)
 	}
-	onDisk, err := localcfg.Parse(old)
+	onDisk, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return userErr("the project config %s: %v", safetext.Field(w.sel.Path), err)
 	}

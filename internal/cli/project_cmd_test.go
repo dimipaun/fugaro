@@ -612,6 +612,9 @@ func TestPolicyPublishInAnAgentSessionRefusesAWidenedFollowup(t *testing.T) {
 	if got := ExitCode(err); got != ExitUserError {
 		t.Errorf("exit %d, want %d", got, ExitUserError)
 	}
+	if strings.Contains(err.Error(), "could not be read") {
+		t.Errorf("the refusal is a read failure, not the fence: %v", err)
+	}
 	for _, want := range []string{"followup", "coding agent"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)

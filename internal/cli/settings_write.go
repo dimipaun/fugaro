@@ -252,11 +252,20 @@ func applySettingsEdit(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit) 
 		return userErr("%s changed since it was read: nothing was written; read it again and repeat the edit", e.Path)
 	}
 
-	backup, err := backupFile(e.Path, e.Old, time.Now())
+	var backup string
+	if e.Kind == settingsDocLocal {
+		backup, err = backupConfigFile(e.Path, time.Now())
+	} else {
+		backup, err = backupFile(e.Path, e.Old, time.Now())
+	}
 	if err != nil {
 		return userErr("backing up %s before writing it: %v", e.Path, err)
 	}
-	if err := writeFileAtomic(e.Path, e.New); err != nil {
+	write := writeFileAtomic
+	if e.Kind == settingsDocLocal {
+		write = localcfg.WriteConfigFile
+	}
+	if err := write(e.Path, e.New); err != nil {
 		return userErr("writing %s: %v", e.Path, err)
 	}
 	fmt.Fprintf(out, "wrote %s (backup at %s)\n", e.Path, backup)
@@ -277,7 +286,7 @@ func (e settingsEdit) insideRepo() bool { return e.Kind == settingsDocRepo }
 // reader of that file in this package reads the person's own dotfile.
 func readSettingsCurrent(e settingsEdit) ([]byte, error) {
 	if e.Kind == settingsDocLocal {
-		return os.ReadFile(e.Path)
+		return localcfg.ReadConfigFile(e.Path)
 	}
 	return config.ReadRegular(e.Path, config.LayerMaxBytes)
 }

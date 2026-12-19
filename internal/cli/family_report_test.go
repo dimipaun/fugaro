@@ -212,7 +212,7 @@ func TestSecretsRmFailureIsACrossAndALog(t *testing.T) {
 	}
 	// The failure is a failure and not a half-done removal: the value is where
 	// it was and the config entry is back (secretsRmUndo).
-	if got := sm.Latest(id); string(got) != tokenValue || readFileString(t, path) != before {
+	if got := sm.Latest(id); string(got) != tokenValue || readFileString(t, path) != canonicalConfig(t, path, before) {
 		t.Errorf("the failed removal changed something: value %q, config %s", got, readFileString(t, path))
 	}
 }

@@ -12,7 +12,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"slices"
 
 	"github.com/spf13/cobra"
@@ -78,11 +77,11 @@ func (m *policyMigration) writeLocalPoolPrincipals(cmd *cobra.Command) error {
 	if len(m.poolsGiven) == 0 || m.path == "" || m.pub == nil {
 		return nil
 	}
-	old, err := os.ReadFile(m.path)
+	old, err := localcfg.ReadConfigFile(m.path)
 	if err != nil {
 		return userErr("writing the project principal of pool %s into %s: %v", m.poolsGiven[0], m.path, err)
 	}
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return userErr("writing the project principal of pool %s into %s: %v", m.poolsGiven[0], m.path, err)
 	}

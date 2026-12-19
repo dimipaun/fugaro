@@ -21,7 +21,7 @@ import (
 // allowFile reads the fixture's project config back as the command left it.
 func allowFile(t *testing.T) *localcfg.Config {
 	t.Helper()
-	lc, err := localcfg.Parse([]byte(readFileString(t, os.Getenv("FUGARO_CONFIG"))))
+	lc, err := localcfg.Parse(readJoined(t, os.Getenv("FUGARO_CONFIG")))
 	if err != nil {
 		t.Fatalf("the config after the write: %v", err)
 	}

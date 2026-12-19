@@ -95,7 +95,7 @@ func TestUpdateMigratesCacheReadKey(t *testing.T) {
 	registerInstallation(t, r.initRig)
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	written := string(readFile(t, installationConfigPath()))
+	written := string(readJoined(t, installationConfigPath()))
 	for _, want := range []string{
 		"cache_read_mult: 0.0042",
 		"cache_write_5m_mult: 1.4",
@@ -171,7 +171,7 @@ func TestUpdateRenameKeepsTheCommentsItDoesNotRewrite(t *testing.T) {
 	if len(wrote) != 3 {
 		t.Fatalf("the rename wrote %d key(s), want the three the file holds: %v", len(wrote), wrote)
 	}
-	written := string(readFile(t, path))
+	written := string(readJoined(t, path))
 	for _, kept := range []string{
 		"# the note above the providers",
 		"# the note above the entry",
@@ -269,7 +269,7 @@ func TestUpdateMigrationIdempotent(t *testing.T) {
 	// would write back out of them keeps the name the run just wrote: the two
 	// spellings agree, which is what the run's own later writes to this file —
 	// and the local-config write of a stage behind this one — read.
-	lc := parseLocalConfigBytes(t, readFile(t, path))
+	lc := parseLocalConfigBytes(t, readJoined(t, path))
 	mp := lc.ModelPrices["deepseek/deepseek-v4.1-flash"]
 	for _, c := range []struct {
 		what string

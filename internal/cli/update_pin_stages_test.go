@@ -5,7 +5,7 @@ package cli
 import (
 	"context"
 	"io"
-	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -22,14 +22,11 @@ import (
 func withStorageEndpoint(t *testing.T, f *projectFixture) {
 	t.Helper()
 	gcs := gcpfake.NewGCS(t)
-	b, err := os.ReadFile(f.path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := strings.Replace(string(b), "endpoints: { firestore:", "endpoints: { storage: "+gcs.URL+"/storage/v1/, firestore:", 1)
-	if err := os.WriteFile(f.path, []byte(got), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// The endpoints are a local key, so the local half is where they are edited
+	// and where they would otherwise shadow the edit.
+	setConfigJoined(t, f.path, func(s string) string {
+		return regexp.MustCompile(`endpoints: \{ ?firestore:`).ReplaceAllString(s, "endpoints: {storage: "+gcs.URL+"/storage/v1/, firestore:")
+	})
 }
 
 // countLayerReads counts the stages' fresh reads of the published layer.

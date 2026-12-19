@@ -961,11 +961,11 @@ func (s *computeStage) recordBatchBlock(ctx context.Context) error {
 		fmt.Fprintln(r.w, "the batch block was not recorded: this run has no project config file to write it to (the project is read from somewhere else, such as --config with no file of its own)")
 		return nil
 	}
-	old, err := os.ReadFile(s.e.path)
+	old, err := localcfg.ReadConfigFile(s.e.path)
 	if err != nil {
 		return userErr("reading the local config to record the batch block: %v", err)
 	}
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return userErr("%s: %v", s.e.path, err)
 	}

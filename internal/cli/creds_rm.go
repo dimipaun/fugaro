@@ -319,11 +319,11 @@ func credsRmDisableCopies(ctx context.Context, w io.Writer, lc *localcfg.Config,
 // credsRmRecord drops the token's record from this machine's project config,
 // through the same read-validate-backup-write writeRecord uses.
 func credsRmRecord(out io.Writer, w *bitbucketStateWriters, account string) error {
-	old, err := os.ReadFile(w.sel.Path)
+	old, err := localcfg.ReadConfigFile(w.sel.Path)
 	if err != nil {
 		return userErr("reading the project config %s: %v", safetext.Field(w.sel.Path), err)
 	}
-	onDisk, err := localcfg.Parse(old)
+	onDisk, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return userErr("the project config %s: %v", safetext.Field(w.sel.Path), err)
 	}

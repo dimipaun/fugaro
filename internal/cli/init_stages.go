@@ -42,6 +42,9 @@ type initEngine struct {
 	spec infra.InstallationSpec
 	path string
 	old  []byte
+	// budgetOffFound: the file said the retired budget word when the run found
+	// it, which the rewrite then moved out of e.old.
+	budgetOffFound bool
 
 	// forgeDefaultsGone are the per-forge default profiles no workflow names,
 	// which the tail step takes out of the published node (job-model P4).
@@ -1224,11 +1227,11 @@ func (e *initEngine) recordLocations(ctx context.Context) {
 // diff of the file twice for nothing would be noise on every update. It is the
 // same comparison writeLocalConfig makes, for the same reason.
 func (r *initRun) writeRecordedLocations(record *localcfg.Locations, path string) (bool, error) {
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return false, err
 	}
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return false, err
 	}

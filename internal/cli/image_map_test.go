@@ -32,7 +32,7 @@ import (
 func imageMapFile(t *testing.T) (string, map[string]string) {
 	t.Helper()
 	path := os.Getenv("FUGARO_CONFIG")
-	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
+	lc, err := localcfg.Parse(readJoined(t, path))
 	if err != nil {
 		t.Fatalf("the config after the write: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestImageMapSetWritesProviderKey(t *testing.T) {
 	if !strings.Contains(out, "github/acme/app") {
 		t.Errorf("image map set printed %q, want the key it wrote", out)
 	}
-	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
+	lc, err := localcfg.Parse(readJoined(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -672,7 +673,7 @@ func TestUpdateConvergesFromAPolicyWithoutRouting(t *testing.T) {
 	// D854's other state — the node has moved past this file — whose answer is
 	// a re-seed of the file rather than the publish this test is about.
 	recorded := recordedGeneration(t, f)
-	setConfig(t, f, func(s string) string {
+	setConfigJoined(t, f.path, func(s string) string {
 		out := strings.Replace(s, "policy_generation: "+recorded, "policy_generation: "+nodeETag(t, f), 1)
 		if out == s {
 			t.Fatalf("the fixture's config does not record %q:\n%s", recorded, s)
@@ -810,13 +811,13 @@ func TestUpdateMovesBothPoolBlocksTogether(t *testing.T) {
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)
 	}
-	setConfig(t, f, func(s string) string {
-		out := strings.Replace(s,
-			"  - { name: acme-main, type: anthropic }\n",
-			"  - { name: acme-main, type: anthropic }\n  - { name: acme-second, type: anthropic }\n", 1)
-		return strings.Replace(out,
-			"    members: [acme-main]\n    owner: owner@example.com\n",
-			"    members: [acme-main, acme-second]\n    owner: new@example.com\n    allowed_users: [mate@example.com]\n", 1)
+	// The publish above re-rendered the file, so the lines are matched by their
+	// words, not their spacing.
+	setConfigJoined(t, f.path, func(s string) string {
+		out := regexp.MustCompile(`(?m)^(\s*- \{ ?name: acme-main, type: anthropic ?\})\n`).
+			ReplaceAllString(s, "$1\n  - { name: acme-second, type: anthropic }\n")
+		out = regexp.MustCompile(`members: \[acme-main\]`).ReplaceAllString(out, "members: [acme-main, acme-second]")
+		return regexp.MustCompile(`owner: owner@example.com`).ReplaceAllString(out, "owner: new@example.com\n    allowed_users: [mate@example.com]")
 	})
 
 	h := newMigrationRig(t, f, &initOptions{})

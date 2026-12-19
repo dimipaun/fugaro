@@ -875,7 +875,7 @@ func TestUpdatePolicyStageRefreshesAStaleRecordWhenTheNodeMatches(t *testing.T) 
 	if gen == "" {
 		t.Fatal("the door recorded no generation, so this test is not about a stale record")
 	}
-	setConfig(t, f, func(s string) string {
+	setConfigJoined(t, f.path, func(s string) string {
 		return strings.Replace(s, "policy_generation: "+gen, "policy_generation: etag-from-an-earlier-publish", 1)
 	})
 	before, err := json.Marshal(f.db.Value(projectpolicy.PathShared()))
@@ -1964,7 +1964,7 @@ func TestUpdatePublishUnchangedNodeAsksNothingNew(t *testing.T) {
 	if gen == "" {
 		t.Fatal("the door recorded no generation, so this test is not about an unchanged node meeting the stage")
 	}
-	setConfig(t, f, func(s string) string {
+	setConfigJoined(t, f.path, func(s string) string {
 		return strings.Replace(s, "policy_generation: "+gen, "policy_generation: etag-from-an-earlier-publish", 1)
 	})
 	h := newMigrationRig(t, f, &initOptions{})
@@ -2749,7 +2749,7 @@ func nodeWithCloneURLs(t *testing.T, f *projectFixture) {
 	// run meets D854's three-way state (the node has moved past the one the
 	// file was written from) and answers a re-seed instead of the import.
 	recorded := recordedGeneration(t, f)
-	setConfig(t, f, func(s string) string {
+	setConfigJoined(t, f.path, func(s string) string {
 		out := strings.Replace(s, "policy_generation: "+recorded, "policy_generation: "+nodeETag(t, f), 1)
 		if out == s {
 			t.Fatalf("the fixture's config does not record %q:\n%s", recorded, s)
@@ -2923,7 +2923,7 @@ func TestUpdatePublishesTheCloneURLsTheConfigStates(t *testing.T) {
 		"github%2Facme%2Fother": "https://github.com/acme/other.git",
 	}
 	f.db.Set(projectpolicy.PathShared(), node)
-	setConfig(t, f, func(s string) string {
+	setConfigJoined(t, f.path, func(s string) string {
 		// An edit of the file is what a run records a generation for: the
 		// record is what refuses a publish over a newer node (D854), and this
 		// run is about the block alone.

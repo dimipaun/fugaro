@@ -3159,7 +3159,7 @@ func loadInitConfig(ctx context.Context, o *initOptions) (lc *localcfg.Config, p
 	created := false // this run starts the config, so its region is not written anywhere yet
 	if lc != nil {
 		path = sel.Path
-		if old, err = os.ReadFile(path); err != nil {
+		if old, err = localcfg.ReadConfigFile(path); err != nil {
 			return nil, "", nil, userErr("reading the project config: %v", err)
 		}
 	} else {
@@ -5570,7 +5570,7 @@ func nameFromOutputs(lc *localcfg.Config, outs infra.InstallationOutputs) (*loca
 	case existing.GCPProject != lc.GCPProject:
 		return nil, "", nil, userErr("%s is project %s's config, for GCP project %s, but --gcp-project says %s; the installation's project name is %s", path, name, existing.GCPProject, lc.GCPProject, name)
 	}
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return nil, "", nil, userErr("reading the project config: %v", err)
 	}
@@ -5767,8 +5767,8 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	// have rewritten the file since it was read: build on its bytes, or the
 	// write would drop that edit and the stale-write check would refuse it.
 	if old != nil {
-		if cur, err := os.ReadFile(path); err == nil && !bytes.Equal(cur, old) {
-			if fresh, err := localcfg.Parse(cur); err == nil && fresh.GCPProject == lc.GCPProject {
+		if cur, moved, err := configMoved(path, old); err == nil && moved {
+			if fresh, err := localcfg.ParseJoined(cur); err == nil && fresh.GCPProject == lc.GCPProject {
 				if r.agentPub != nil {
 					fresh = fresh.WithProjectKeysOf(r.agentPub)
 				}
@@ -6029,11 +6029,11 @@ func (r *initRun) refreshLocalOptIn(path, publishedOptIn string) {
 	if path == "" {
 		return
 	}
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return
 	}
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil || cur.Batch == nil || cur.Batch.OptIn == publishedOptIn {
 		return
 	}
@@ -6083,7 +6083,7 @@ func keepNewerGeneration(next *localcfg.Config, old []byte) {
 	if old == nil {
 		return
 	}
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
 		return
 	}
@@ -6116,6 +6116,16 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	// the confirmation: the notes describe the file as it now is, and a config
 	// the migration converted whole has none.
 	migrationNotes := migrateCraftKeys(next)
+	// The document the run read: both halves joined, which is what next was
+	// built from; old is kept as the caller read it for the swap below.
+	readOld := old
+	if old != nil {
+		cur, err := localcfg.ReadConfigFile(path)
+		if err != nil {
+			return userErr("re-reading %s before writing it: %v", path, err)
+		}
+		old = cur
+	}
 	keepNewerGeneration(next, old)
 	data, err := next.Marshal()
 	if err != nil {
@@ -6127,6 +6137,11 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 		}
 	}
 	if _, err := localcfg.Parse(data); err != nil {
+		return userErr("the new local config: %v", err)
+	}
+	// What the next read returns, so the comparison and the diff below see the
+	// document as the two files will hold it.
+	if data, err = localcfg.CanonicalConfig(path, data); err != nil {
 		return userErr("the new local config: %v", err)
 	}
 	r.res.Config = path
@@ -6151,11 +6166,9 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 	// names the one thing to do. A creation (old == nil) has nothing to compare
 	// against and nothing to lose.
 	if old != nil {
-		current, err := os.ReadFile(path)
-		if err != nil {
+		if _, moved, err := configMoved(path, readOld); err != nil {
 			return userErr("re-reading %s before writing it: %v", path, err)
-		}
-		if !bytes.Equal(current, old) {
+		} else if moved {
 			return userErr("%s changed since this run read it: nothing was written; repeat the command", path)
 		}
 	}
@@ -6209,14 +6222,14 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 		return userErr("%v", err)
 	}
 	if old != nil {
-		backup, err := backupFile(path, old, time.Now())
+		backup, err := backupConfigFile(path, time.Now())
 		if err != nil {
 			return userErr("backing up the local config: %v", err)
 		}
 		r.res.Backup = backup
 		fmt.Fprintf(r.configWriteAccount(), "backed up the old local config to %s\n", backup)
 	}
-	if err := writeFileAtomic(path, data); err != nil {
+	if err := localcfg.WriteConfigFile(path, data); err != nil {
 		return userErr("writing the local config: %v", err)
 	}
 	fmt.Fprintf(r.stageDetail(), "wrote %s\n", path)
@@ -6235,6 +6248,35 @@ func (r *initRun) noteSecondProject() {
 	if names, err := localcfg.Projects(os.Getenv); err == nil && len(names) > 1 {
 		fmt.Fprintln(r.w, "note: two project configs now exist; commands outside a checkout need FUGARO_PROJECT=<name> or --project <name> (a checkout's fugaro.yaml project: selects by itself)")
 	}
+}
+
+// configMoved reports whether the project config at path is no longer the
+// joined document a run read as old; cur is what is on disk now.
+func configMoved(path string, old []byte) (cur []byte, moved bool, err error) {
+	if cur, err = localcfg.ReadConfigFile(path); err != nil {
+		return nil, false, err
+	}
+	return cur, !bytes.Equal(old, cur), nil
+}
+
+// backupConfigFile backs up the project file as it is now and, when there is
+// one, its local half; the name returned is the project file's.
+func backupConfigFile(path string, now time.Time) (string, error) {
+	own, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	backup, err := backupFile(path, own, now)
+	if err != nil {
+		return "", err
+	}
+	lp := localcfg.LocalHalfPath(path)
+	if local, err := os.ReadFile(lp); err == nil {
+		if _, err := backupFile(lp, local, now); err != nil {
+			return "", err
+		}
+	}
+	return backup, nil
 }
 
 // backupFile writes old next to path as path.bak-<UTC timestamp>, mode
@@ -7288,7 +7330,7 @@ func loadRepoConfigAt(ctx context.Context, o *initOptions, dir string, at func(c
 	if o.name != "" && o.name != lc.Name {
 		return nil, "", nil, userErr("--name %s is not the selected project %s", o.name, lc.Name)
 	}
-	if old, err = os.ReadFile(sel.Path); err != nil {
+	if old, err = localcfg.ReadConfigFile(sel.Path); err != nil {
 		return nil, "", nil, userErr("reading the project config: %v", err)
 	}
 	return lc, sel.Path, old, nil

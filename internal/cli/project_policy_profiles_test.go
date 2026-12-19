@@ -4,13 +4,13 @@ package cli
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // projectProfilesYAML is an operator's profiles block: the default profile
@@ -86,17 +86,13 @@ func TestPublishWithoutProfilesDropsThemAndSaysSo(t *testing.T) {
 		t.Fatal("the first publish wrote no profiles")
 	}
 	// The same config, with the profiles: block taken back out.
-	raw, err := os.ReadFile(f.path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	without := strings.Replace(string(raw), projectProfilesYAML, "", 1)
-	if without == string(raw) {
-		t.Fatal("the fixture config does not carry the profiles block this test removes")
-	}
-	if err := os.WriteFile(f.path, []byte(without), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setConfigJoined(t, f.path, func(s string) string {
+		out, err := yamledit.RemoveKey([]byte(s), []string{"profiles"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	})
 	out, _, err := execute(t, "project", "policy", "publish")
 	if err != nil {
 		t.Fatal(err)

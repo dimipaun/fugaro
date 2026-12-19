@@ -1291,7 +1291,7 @@ func accountsRmPublishPolicyNode(t *testing.T, r *addRig, node map[string]any) {
 	} else {
 		text += line + "\n"
 	}
-	if err := os.WriteFile(r.cfg, []byte(text), 0o600); err != nil {
+	if err := localcfg.WriteConfigFile(r.cfg, []byte(text)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1444,7 +1444,7 @@ func accountsRmAnswerSecrets(t *testing.T, cfg string, read int) {
 		t.Fatal(err)
 	}
 	url := lc.Endpoints.SecretManager
-	data, err := os.ReadFile(cfg)
+	data, err := localcfg.ReadConfigFile(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1452,7 +1452,7 @@ func accountsRmAnswerSecrets(t *testing.T, cfg string, read int) {
 		t.Fatalf("the config names the Secret Manager endpoint %q %d times, and this fixture replaces exactly one", url, n)
 	}
 	swapped := strings.Replace(string(data), url, srv.URL, 1)
-	if err := os.WriteFile(cfg, []byte(swapped), 0o600); err != nil {
+	if err := localcfg.WriteConfigFile(cfg, []byte(swapped)); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -35,7 +35,7 @@ import (
 // this release would refuse cannot pass for a converge.
 func updatedConfig(t *testing.T) *localcfg.Config {
 	t.Helper()
-	return parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
+	return parseLocalConfigBytes(t, readJoined(t, installationConfigPath()))
 }
 
 // installationProfileJobs is the job set the installation stage wrote into its

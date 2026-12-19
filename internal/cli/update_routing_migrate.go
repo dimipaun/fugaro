@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
@@ -271,12 +270,12 @@ func (e *initEngine) migrateRouting(res *initflow.Result) {
 	// write from e.lc would put the whole of that back. This step writes the
 	// table's three members where there is one, drops the retired members, and
 	// leaves every other one as the file has it.
-	old, err := os.ReadFile(e.path)
+	old, err := localcfg.ReadConfigFile(e.path)
 	if err != nil {
 		r.warn(fmt.Sprintf(routingUnreadableWarn, e.path, safetext.FieldErr(err)))
 		return
 	}
-	cur, err := localcfg.Parse(old)
+	cur, err := localcfg.ParseJoined(old)
 	if err != nil {
 		r.warn(fmt.Sprintf(routingUnreadableWarn, e.path, safetext.FieldErr(err)))
 		return

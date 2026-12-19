@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -922,13 +923,9 @@ func TestConfigPublishRecordsTheGenerationItWroteAt(t *testing.T) {
 	// for every object, so a record this door WRITES by mistake would otherwise
 	// be the value already there.
 	cfgPath := os.Getenv("FUGARO_CONFIG")
-	cfgData, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cfgPath, bytes.Replace(cfgData, []byte("layer_generation: 0"), []byte("layer_generation: 5"), 1), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setConfigJoined(t, cfgPath, func(s string) string {
+		return regexp.MustCompile(`layer_generation: "?0"?`).ReplaceAllString(s, `layer_generation: "5"`)
+	})
 	other := filepath.Join(t.TempDir(), "elsewhere-layer.yaml")
 	if err := os.WriteFile(other, []byte(testProjectLayer+"governance: { review_ratio: 20 }\n"), 0o600); err != nil {
 		t.Fatal(err)

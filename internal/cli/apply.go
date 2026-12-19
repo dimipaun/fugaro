@@ -336,7 +336,7 @@ func applyRunRecord(cmd *cobra.Command, r *initRun, run *stepRun, lc *localcfg.C
 	if err != nil {
 		return err
 	}
-	old, _ := os.ReadFile(path)
+	old, _ := localcfg.ReadConfigFile(path)
 	e := &initEngine{r: r, lc: lc, spec: spec, path: path, old: old}
 	// The run's own cover, for the gate: this door builds no review (a chain
 	// asks nothing), so the plan of a step it runs is judged by the cover the

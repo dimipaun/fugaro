@@ -641,7 +641,7 @@ func layerGenerationRecord(w io.Writer, path string, lc *localcfg.Config, gen in
 	if path == "" {
 		return nil
 	}
-	old, err := os.ReadFile(path)
+	old, err := localcfg.ReadConfigFile(path)
 	if err != nil {
 		return userErr("recording the published project layer's generation in %s: %v", path, err)
 	}
@@ -654,11 +654,11 @@ func layerGenerationRecord(w io.Writer, path string, lc *localcfg.Config, gen in
 		lc.LayerGeneration = value
 		return nil
 	}
-	backup, err := backupFile(path, old, time.Now())
+	backup, err := backupConfigFile(path, time.Now())
 	if err != nil {
 		return userErr("backing up %s before recording the published project layer's generation: %v", path, err)
 	}
-	if err := writeFileAtomic(path, out); err != nil {
+	if err := localcfg.WriteConfigFile(path, out); err != nil {
 		return userErr("recording the published project layer's generation in %s: %v", path, err)
 	}
 	fmt.Fprintf(w, "recorded the published project layer's generation in %s (backup at %s)\n", path, backup)
