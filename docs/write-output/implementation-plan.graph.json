@@ -33,13 +33,14 @@
           "internal/cli/write_publish.go",
           "internal/cli/after_write.go",
           "internal/cli/init.go",
+          "internal/cli/report_flags.go",
           "internal/cli/write_publish_test.go"
         ]
       }
     },
     {
       "id": "LP",
-      "title": "fanOutLayer counts, config publish logs its details",
+      "title": "publishLayer splits screen from log; config publish uses it",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -48,8 +49,6 @@
         "prediction": true,
         "paths": [
           "internal/cli/config_publish.go",
-          "internal/cli/update_layer_routing.go",
-          "internal/cli/init_layer_stage.go",
           "internal/cli/config_publish_test.go",
           "internal/cli/report_writers_test.go"
         ]
@@ -66,8 +65,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/init_layer_stage.go",
-          "internal/cli/init_layer_stage_test.go",
-          "internal/cli/config_ownership_e2e_test.go"
+          "internal/cli/init_layer_stage_test.go"
         ]
       }
     },
@@ -97,10 +95,10 @@
         "prediction": true,
         "paths": [
           "internal/cli/models_use.go",
-          "internal/cli/models_write.go",
+          "internal/cli/models_provider.go",
           "internal/cli/settings_set.go",
           "internal/cli/settings_set_test.go",
-          "internal/cli/models_provider_test.go"
+          "internal/cli/models_after_write_test.go"
         ]
       }
     },
@@ -117,8 +115,7 @@
           "internal/cli/accounts_cascade.go",
           "internal/cli/accounts_craft.go",
           "internal/cli/accounts_pool.go",
-          "internal/cli/accounts_craft_test.go",
-          "internal/cli/accounts_pool_test.go"
+          "internal/cli/accounts_after_write_test.go"
         ]
       }
     },
@@ -202,7 +199,7 @@
     {
       "task": "LS",
       "needs": "LP",
-      "reason": "the count, and init_layer_stage.go"
+      "reason": "the split form of publishLayer"
     },
     {
       "task": "LS",

@@ -6,8 +6,7 @@ Plan only: **no task is approved.** Against `origin/main` at `f4c2601b48`, 2026-
 ## Conventions
 
 - Tests are hermetic (`t.TempDir()`, `t.Setenv("HOME", …)`, `internal/gcpfake`) and carry the label
-  `docs/test-labels/map.json` gives their file (`settings` for `settings_*`, `write` for the hook, `init` for the
-  stages).
+  `docs/test-labels/map.json` gives their file.
 - Scope: a write that goes on to publish, and `config publish`. `fugaro update`, setup and the other callers of the
   shared code print what they print today, and a task that changes their screen is wrong.
 - A pinned line changes in the same task as the code that prints it.
@@ -31,7 +30,7 @@ on the first. No task here waits for them.
 - Acceptance: `settingsEdit` gains a details collector; with one, `applySettingsEdit` puts the bare path, the diff and
   the "wrote … (backup at …)" line into it and prints `✔ saved <path>`, with `~` for the home directory and the style
   `questionStyle` resolves; the diff stays on screen for a widening and for an edit that changes more than one key or
-  deletes one, counted by keys (D4564); with none, every line is as today.
+  deletes one, counted by keys (D4564); a refusal inside it prints as today; with none, every line is as today.
 - Files: `internal/cli/settings_write.go`, `internal/cli/settings_write_lines_test.go` (new).
 - Tests: `TestSettingsWriteCollectsDetails`, `TestSettingsWriteKeepsTheWideningDiff`,
   `TestSettingsWriteKeepsTheDiffForMoreKeys`, `TestSettingsWriteSavedLineObeysNoColor`,
@@ -43,16 +42,16 @@ on the first. No task here waits for them.
 - Reviewer tier: standard.
 
 ### HR: the after-write run has a reporter
-- Acceptance: `publishAfterWrite` opens a brief reporter with `reporterFor` for the calling command's door, quiet on
-  unchanged steps, hands it to the run with `ReportBorrowed` and closes it, printing nothing more on success; it
-  writes the write's collected lines (`afterWriteChange` gains them) into that reporter's log first, and prints them
-  as today when no stage is owed; `initOptions` gains `afterWrite`, set by the hook alone; no "fugaro X: result", no
-  stage table, no preview header or "○ will do" row prints (D4563); a failing stage keeps its line and
-  `afterWriteOwed`'s sentence (D4567).
+- Acceptance: `publishAfterWrite` opens a reporter for the calling command's door, brief and quiet on unchanged steps
+  (a new opener in `report_flags.go`), sets `r.rep`, `r.repLog` and `ReportBorrowed` as `accountsAddRunStages` does,
+  and closes it, printing nothing more on success; it writes the write's collected lines (`afterWriteChange` gains
+  them) into that reporter's log first, and prints them as today on every path that opens no reporter; `initOptions` gains `afterWrite`, set by the hook alone; no "fugaro X: result", no
+  stage table, no preview header or "○ will do" row prints (D4563); a failing stage keeps the reporter's failure
+  block and `afterWriteOwed`'s sentence (D4567).
 - Files: `internal/cli/write_publish.go`, `internal/cli/after_write.go`, `internal/cli/init.go` (the field),
-  `internal/cli/write_publish_test.go`.
+  `internal/cli/report_flags.go`, `internal/cli/write_publish_test.go`.
 - Tests: `TestAfterWriteHasNoResultHeader`, `TestAfterWriteHasNoPreview`, `TestAfterWriteLogsTheWriteDetails`,
-  `TestAfterWriteWithNoStagePrintsTheDetails`, `TestAfterWriteFailureKeepsItsSentence`, and the existing
+  `TestAfterWriteWithNoReporterPrintsTheDetails`, `TestAfterWriteFailureKeepsItsSentence`, and the existing
   `TestAfterWrite*`.
 - Command: `go test ./internal/cli/ -run 'TestAfterWrite' -count=1`.
 - Red step: a fake one-key write prints "fugaro settings set: result".
@@ -60,43 +59,45 @@ on the first. No task here waits for them.
 - Commit: `feat(settings): the publish after a write uses the step reporter (D4563, D4567)`.
 - Reviewer tier: standard.
 
-### LP: `fanOutLayer` counts, `config publish` logs its details
-- Acceptance: `fanOutLayer` also returns how many repositories it copied the layer for, and its callers
-  (`config_publish.go`, `update_layer_routing.go`, `init_layer_stage.go`) take the new value without changing what
-  they print; `config publish` hands `publishLayer` and `fanOutLayer` its reporter's log, so its sha256, diff,
-  generation and copy lines leave the screen, while a failed copy stays (D4565).
-- Files: `internal/cli/config_publish.go`, `internal/cli/update_layer_routing.go`, `internal/cli/init_layer_stage.go`
-  (the call site only), `internal/cli/config_publish_test.go`, `internal/cli/report_writers_test.go`.
-- Tests: `TestFanOutLayerCountsCopies`, `TestConfigPublishDetailsGoToTheLog`,
-  `TestConfigPublishFailedCopyStaysOnScreen`, and the existing `TestConfigPublish*` and `TestUpdateLayerStage*`.
-- Command: `go test ./internal/cli/ -run 'TestFanOutLayer|TestConfigPublish|TestUpdateLayerStage|TestUpdateLayerRouting' -count=1`.
+### LP: `publishLayer` splits screen from log; `config publish` uses it
+- Acceptance: `publishLayer` gains a form taking a screen and a log writer, and the old form calls it with one writer
+  for both, so `config rollback`, update's routing and the layer stage print as today; in the new form the sha256
+  line, diff and generation line go to the log, while the executable-key banner and the conflict refusal stay on
+  screen; `config publish` uses it, sends `fanOutLayer`'s copies to its log (a failed copy stays) and its step line
+  drops the bucket path, generation and sha256 to the log (D4565).
+- Files: `internal/cli/config_publish.go`, `internal/cli/config_publish_test.go`, `internal/cli/report_writers_test.go`.
+- Tests: `TestPublishLayerSplitKeepsTheBannerOnScreen`, `TestConfigPublishDetailsGoToTheLog`,
+  `TestConfigPublishFailedCopyStaysOnScreen`, and the existing `TestConfigPublish*`.
+- Command: `go test ./internal/cli/ -run 'TestPublishLayer|TestConfigPublish|TestRollback' -count=1`.
 - Red step: `config publish` to a fake bucket prints "copied to builds/".
 - Depends on: none.
 - Commit: `feat(config): config publish keeps hashes and copies in its log (D4565)`.
 - Reviewer tier: standard.
 
 ### LS: the layer stage under `afterWrite`
-- Acceptance: under `afterWrite`, the layer stage hands `publishLayer` and `fanOutLayer` its reporter's log, its own
-  "published … (generation, sha256)" line goes there too, its outcome is `published, N repositories read it at their
-  next run` (`published` when N is 0), a failed copy is one line with the count, and `layerStage.confirmWrite` prints
-  no `note:` line (D4565, D4566); without `afterWrite`, nothing it prints changes.
-- Files: `internal/cli/init_layer_stage.go`, `internal/cli/init_layer_stage_test.go`,
-  `internal/cli/config_ownership_e2e_test.go`.
+- Acceptance: under `afterWrite`, the layer stage calls LP's split form (the banner and the conflict refusal stay on
+  screen), sends `fanOutLayer`'s copies and its own "published … (generation, sha256)" and "adopts" lines to its
+  reporter's log, its Outcome reads `published, N repositories read it at their next run` with N =
+  `len(lc.Repos) - failed` (`published` when N is 0), a failed copy is one line with the count, and
+  `layerStage.confirmWrite` prints no `note:` line (D4565, D4566); without `afterWrite`, nothing it prints changes.
+- Files: `internal/cli/init_layer_stage.go`, `internal/cli/init_layer_stage_test.go`.
 - Tests: `TestTheLayerStageAfterAWriteSaysWhoReadsIt`, `TestTheLayerStageAfterAWriteHasNoNote`,
-  `TestTheLayerStageAfterAWriteWithNoRepos`, `TestTheLayerStageUnderUpdateIsUnchanged`, and the existing
-  `TestTheLayerStage*`, `TestUpdateLayerStage*`, `TestUpdatePublishes*`, `TestConfigOwnership*`.
+  `TestTheLayerStageAfterAWriteWithNoRepos`, `TestTheLayerStageAfterAWriteShowsTheBanner`,
+  `TestTheLayerStageUnderUpdateIsUnchanged`, and the existing `TestTheLayerStage*`, `TestUpdateLayerStage*`,
+  `TestUpdatePublishes*`, `TestConfigOwnership*`.
 - Command: `go test ./internal/cli/ -run 'TestTheLayerStage|TestUpdateLayerStage|TestUpdatePublishes|TestConfigOwnership' -count=1`.
 - Red step: an after-write publish prints "copied to builds/".
-- Depends on: LP (the count, and the same file); HR (the `afterWrite` field).
+- Depends on: LP (the split form); HR (the `afterWrite` field).
 - Commit: `feat(config): a publish after a write says who reads it and asks nothing (D4565, D4566)`.
 - Reviewer tier: standard.
 
 ### PS: the Policy stage under `afterWrite`
 - Acceptance: under `afterWrite`, the Policy stage's `confirmStageWrite` notes are skipped and its diff goes to the
-  reporter's log; its step line stays; without `afterWrite`, nothing it prints changes (D4566).
+  reporter's log, both where `Plan` prints it and in `policyMigrationConfirm`, except a loosening's diff and
+  `looseningWhy`, which stay on screen; its step line stays; without `afterWrite`, nothing it prints changes (D4566).
 - Files: `internal/cli/init_policy_migrate.go`, `internal/cli/init_policy_after_write_test.go` (new).
 - Tests: `TestPolicyStageAfterAWriteHasNoNote`, `TestPolicyStageAfterAWriteLogsItsDiff`,
-  `TestPolicyStageUnderUpdateIsUnchanged`, and the existing `TestUpdatePolicyMigrat*`.
+  `TestPolicyStageAfterAWriteShowsALoosening`, `TestPolicyStageUnderUpdateIsUnchanged`, and the existing `TestUpdatePolicyMigrat*`.
 - Command: `go test ./internal/cli/ -run 'TestPolicyStage|TestUpdatePolicyMigrat|TestUpdateMigration' -count=1`.
 - Red step: `accounts pool` against a fake prints a `note: this rewrites` line.
 - Depends on: HR (the `afterWrite` field).
@@ -104,11 +105,12 @@ on the first. No task here waits for them.
 - Reviewer tier: standard.
 
 ### WA1: `models` and `settings set` hand over their details
-- Acceptance: `models use`, `models provider` (`modelsEditLocal`) and `settings set` pass a collector to the write
-  and the lines to `runAfterWrite`; `modelsUseWhat` reads `vision → moonshotai/kimi-k3 (project fugaro)`; the tests
-  that pinned the bare path or the backup line move to the new lines.
-- Files: `internal/cli/models_use.go`, `internal/cli/models_write.go`, `internal/cli/settings_set.go`,
-  `internal/cli/settings_set_test.go`, `internal/cli/models_provider_test.go`.
+- Acceptance: `models use`, `models provider` (each of its three after-write calls) and `settings set` set a collector
+  on the edit and hand the lines to `runAfterWrite`; `models_write.go` is untouched, so `models add` and `models rm`
+  print as today; `modelsUseWhat` reads `vision → moonshotai/kimi-k3 (project layer)`, and the agent refusal that
+  quotes it changes with it; the tests that pinned the old lines move.
+- Files: `internal/cli/models_use.go`, `internal/cli/models_provider.go`, `internal/cli/settings_set.go`,
+  `internal/cli/settings_set_test.go`, `internal/cli/models_after_write_test.go` (new).
 - Tests: `TestModelsUseWhatIsShort`, `TestSettingsSetAfterWriteIsTwoLines`, and the existing `TestSettingsSet*`,
   `TestProvider*`.
 - Command: `go test ./internal/cli/ -run 'TestModelsUse|TestSettingsSet|TestProvider|TestModelsProvider' -count=1`.
@@ -120,7 +122,7 @@ on the first. No task here waits for them.
 ### WA2: `accounts` hand over their details
 - Acceptance: `accounts` cascade, craft and pool pass a collector and hand the lines over, as WA1; their tests move.
 - Files: `internal/cli/accounts_cascade.go`, `internal/cli/accounts_craft.go`, `internal/cli/accounts_pool.go`,
-  `internal/cli/accounts_craft_test.go`, `internal/cli/accounts_pool_test.go`.
+  `internal/cli/accounts_after_write_test.go` (new).
 - Tests: the existing craft, pool and cascade tests, and `TestAccountsPoolAfterWriteIsTwoLines`.
 - Command: `go test ./internal/cli/ -run 'Craft|Pool|Cascade' -count=1`.
 - Red step: `accounts pool` on a fake prints its path on a line of its own.
@@ -142,10 +144,11 @@ on the first. No task here waits for them.
 
 ### PIN: the line counts
 - Acceptance: on a fake project, `models use vision <id> --layer project` prints 3 lines on a terminal and the same 3
-  without colour off one; a failed publish prints 4 (D4569); no line is over 140 characters; `fugaro update`'s screen
+  without colour off one; a failed publish prints the `What`, `✔ saved`, the reporter's failure block and
+  `afterWriteOwed`'s sentence, with no stage table (D4569); no line is over 140 characters; `fugaro update`'s screen
   for the same fake is byte for byte what it was before this plan.
 - Files: `internal/cli/write_output_test.go` (new).
-- Tests: `TestModelsUseOneKeyIsThreeLines`, `TestModelsUseFailedPublishIsFourLines`, `TestWriteOutputLinesAreShort`,
+- Tests: `TestModelsUseOneKeyIsThreeLines`, `TestModelsUseFailedPublishHasNoTable`, `TestWriteOutputLinesAreShort`,
   `TestWriteOutputLeavesUpdateAlone`.
 - Command: `go test ./internal/cli/ -run 'TestModelsUseOneKey|TestModelsUseFailedPublish|TestWriteOutput' -count=1`.
 - Red step: the test counts 19 lines.
@@ -182,7 +185,7 @@ are, and both tasks are small. LS → LP was declined the same way.
 ### Dependencies kept
 
 - **WA1, WA2, WA3 → WC**: the collector; **→ HR**: the lines on `afterWriteChange`.
-- **LS → LP**: the count, and `init_layer_stage.go`; **LS → HR**, **PS → HR**: the `afterWrite` field.
+- **LS → LP**: the split form of `publishLayer`; **LS → HR**, **PS → HR**: the `afterWrite` field.
 - **PIN → WA1, WA2, WA3, LS, PS**: it pins what they print.
 - **DOCU → PIN**: the docs describe the result.
 
@@ -191,13 +194,12 @@ are, and both tasks are small. LS → LP was declined the same way.
 | File | Writers, by level |
 | --- | --- |
 | `internal/cli/settings_write.go` | WC (L0) |
-| `internal/cli/write_publish.go`, `after_write.go`, `init.go`, `write_publish_test.go` | HR (L0) |
-| `internal/cli/config_publish.go`, `update_layer_routing.go`, `config_publish_test.go`, `report_writers_test.go` | LP (L0) |
-| `internal/cli/init_layer_stage.go` | LP (L0), LS (L1) |
-| `internal/cli/init_layer_stage_test.go`, `config_ownership_e2e_test.go` | LS (L1) |
+| `internal/cli/write_publish.go`, `after_write.go`, `init.go`, `report_flags.go`, `write_publish_test.go` | HR (L0) |
+| `internal/cli/config_publish.go`, `config_publish_test.go`, `report_writers_test.go` | LP (L0) |
+| `internal/cli/init_layer_stage.go`, `init_layer_stage_test.go` | LS (L1) |
 | `internal/cli/init_policy_migrate.go` | PS (L1) |
-| `internal/cli/models_use.go`, `models_write.go`, `settings_set.go`, `settings_set_test.go`, `models_provider_test.go` | WA1 (L1) |
-| `internal/cli/accounts_cascade.go`, `accounts_craft.go`, `accounts_pool.go`, `accounts_craft_test.go`, `accounts_pool_test.go` | WA2 (L1) |
+| `internal/cli/models_use.go`, `models_provider.go`, `settings_set.go`, `settings_set_test.go`, `models_after_write_test.go` | WA1 (L1) |
+| `internal/cli/accounts_cascade.go`, `accounts_craft.go`, `accounts_pool.go`, `accounts_after_write_test.go` | WA2 (L1) |
 | `internal/cli/secrets_expiry.go`, `project_binaries.go` | WA3 (L1) |
 
 No level holds two writers of one file.
