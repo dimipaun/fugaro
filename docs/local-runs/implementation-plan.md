@@ -7,7 +7,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - `CLAUDE.md` and the rules the paths load: `.claude/rules/credentials-service.md` (C1, T1, T2, `SECURITY.md`), `.claude/rules/tests.md` (every test file).
 - A new or changed test file in an opted-in package carries its `//fugaro:labels` (`docs/test-labels/map.json`).
 - Hermetic tests: Docker and the relay's upstream are faked; anything needing a real daemon sits behind `//go:build docker`; no live cloud.
-- No secret-shaped literal in a test or fixture. Live checks are the owner's (Checks 1410–1412).
+- No secret-shaped literal in a test or fixture. Live checks are the owner's (Checks 1420–1422).
 - Fugaro asks for nothing: a refused local placement falls back to the cloud with one info line, never a question.
 - `fugaro update` is the whole upgrade: `local_runs.max_jobs` defaults to 0, so an installation that updates changes nothing until someone sets it; the ARM build is a stage of `update`, never a separate command, and it skips with its cause rather than failing.
 - A field never changes meaning: `placement` and the `run_ended` code are new names. The ticket route and the record reader decode strictly (`identitywire.DecodeStrict`), so an older service refuses a local ticket; B2 turns that into a cloud placement with one line (O7).
@@ -26,7 +26,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 | No secret in a `docker run` argv; the flags are an allow-list | B1 |
 | Reviews, the daemon, serve and intake never place locally | P1 |
 | The fence refuses the LAN and the host on a local run | T5 |
-| A run marked crashed while frozen exits on wake | T4, Check 1411 |
+| A run marked crashed while frozen exits on wake | T4, Check 1421 |
 | `latest` is never written over an x86 digest other than the one just read; stored digests stay the x86 child's | M1, M3 |
 
 ## Slices
@@ -209,7 +209,7 @@ Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). 
 - Tests: `TestArmHalfBuiltForStaleEntry`, `TestArmHalfKeepsRecordedDigest`, `TestArmHalfHoldsLease`, `TestArmHalfSkipsWhenLatestMoved`, `TestArmHalfRestoresOnRace`, `TestArmHalfSmokeFailureSkips`, `TestArmHalfSkippedOffArm`, `TestArmHalfSkippedForNonOperator`, `TestArmHalfNoBuildxSkips`, `TestArmHalfSkipsBuildSecrets`, `TestArmHalfTagsChildren`.
 - Command: `go test ./internal/image/ ./internal/cli/ -run 'ArmHalf' -count=1`
 - Red step: no ARM build exists.
-- Depends on: none; launched only after Check 1412 has passed (U4).
+- Depends on: none; launched only after Check 1422 has passed (U4).
 - Commit: `update: build the ARM half of each catalog image on an operator's ARM Mac (D4521, D4523, D4525)`
 - Reviewer tier: opus (it writes the tag cloud jobs run).
 
@@ -291,9 +291,9 @@ Contract changes anticipated: `R-placement-values` (C1) if a third placement app
 
 ## Checks (owner-run; after the release unless marked)
 
-- **Check 1410.** On an ARM Mac with Docker Desktop: `fugaro settings set local_runs.mode no-secrets` (as an operator), `fugaro settings set local_runs.max_jobs 2`, then `fugaro run` a small task twice; both reach `ready` locally (`docker ps` shows them), their logs show the fence probe passed, and `ps` shows one `fugaro local relay`. Repeat with an entry that has no ARM half (Rosetta).
-- **Check 1411.** Launch a local run, sleep the Mac for 30 minutes (the sweep runs every 15 and waits out a 5-minute stale heartbeat), wake it: `fugaro runs ls` shows it crashed, and no Fugaro container remains a minute later.
-- **Check 1412 (before M1 launches).** As an operator on a sandbox installation, push an index for one catalog entry by hand (`docker buildx imagetools create`) whose amd64 child is the recorded digest, and run a cloud job of that entry on Cloud Run and on Batch: both run; after the registry's next cleanup pass, both children are still present (U4, U6). Then, after the release, as an operator on an ARM Mac: `fugaro update`; `docker buildx imagetools inspect <entry>:latest` lists linux/amd64 (the recorded digest) and linux/arm64; a following local run pulls arm64, and a following cloud run of the same entry still runs.
+- **Check 1420.** On an ARM Mac with Docker Desktop: `fugaro settings set local_runs.mode no-secrets` (as an operator), `fugaro settings set local_runs.max_jobs 2`, then `fugaro run` a small task twice; both reach `ready` locally (`docker ps` shows them), their logs show the fence probe passed, and `ps` shows one `fugaro local relay`. Repeat with an entry that has no ARM half (Rosetta).
+- **Check 1421.** Launch a local run, sleep the Mac for 30 minutes (the sweep runs every 15 and waits out a 5-minute stale heartbeat), wake it: `fugaro runs ls` shows it crashed, and no Fugaro container remains a minute later.
+- **Check 1422 (before M1 launches).** As an operator on a sandbox installation, push an index for one catalog entry by hand (`docker buildx imagetools create`) whose amd64 child is the recorded digest, and run a cloud job of that entry on Cloud Run and on Batch: both run; after the registry's next cleanup pass, both children are still present (U4, U6). Then, after the release, as an operator on an ARM Mac: `fugaro update`; `docker buildx imagetools inspect <entry>:latest` lists linux/amd64 (the recorded digest) and linux/arm64; a following local run pulls arm64, and a following cloud run of the same entry still runs.
 
 ## After-deploy steps
 

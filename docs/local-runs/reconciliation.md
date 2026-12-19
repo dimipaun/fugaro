@@ -1,6 +1,6 @@
 # Local runs: reconciliation
 
-The amended spec. Where it disagrees with [spec.md](spec.md), this document wins. Checked against `origin/main` at `6deda6ae99`, 2026-12-19. Owner: Dimi Paun. Decisions D4520–D4539 and Checks 1410–1419 are this work's block. It first took D4500 and Check 1400; `docs/doctor-output` merged with D4490–D4509 and Checks 1400–1409 meanwhile, so every number here moved up by 20 and 10.
+The amended spec. Where it disagrees with [spec.md](spec.md), this document wins. Checked against `origin/main` at `6deda6ae99`, 2026-12-19. Owner: Dimi Paun. Decisions D4520–D4539 and Checks 1420–1429 are this work's block. It first took D4500 and Check 1400; `docs/doctor-output` merged with D4490–D4509 and Checks 1400–1409 meanwhile, and `docs/update-output` then took Checks 1410–1411, so decisions moved up by 20 and checks to 1420–1429.
 
 ## Capability map (approved 2026-12-19)
 
@@ -40,7 +40,7 @@ Build order: `local-identity` → `local-backend` → `placement`; `multi-arch` 
 - **F2 (Gap; identity).** After the claim, every call presents the run's Firebase token **and** a fresh job ID token (`auth.go` `Authenticator.Verify`, its `Request` argument). A local run has no second token. **Consequence:** for a record marked local, the service accepts the run token alone (D4520); the run token becomes a bearer for that run's life, bounded by the claim-once fence (`identity_record.go` `rtdbIssuanceStore.Claim`) and `RunEnded`.
 - **F3 (Gap; runner mode).** `runner.Deps.Local` and `Platform.InCloud()` switch off the fence (`runner/isolation.go` `isolated`), the service upstream (`serviceUpstream`), self-upgrade and cascade (`cascadeLocalRefusal`). **Consequence:** a local-backend job is **not** `Local`: it needs its own platform codec (`backend/codec.go` `codecs`, modelled on `codec_batch.go`) so the runner takes the cloud path, fence included.
 - **F4 (Wrong; backend selection).** The spec treats local as "one more backend" beside Cloud Run and VM. `backend:` is a project key (`localcfg/projectkeys.go`, `ClassProject`), published to every machine, and one backend is opened per command (`openCloudFor`). **Consequence:** local is a per-launch placement above `backend.Open`, holding the local backend and the installation's cloud backend, never a value of `backend:` (D4526).
-- **F5 (Gap; fence on Docker Desktop).** The fence needs `CLONE_NEWUSER` and a fresh `/proc` mount inside the container. Cloud Run gen2 allows both. Docker's default seccomp profile and masked `/proc` paths may not (U1). `fence.Probe` fails the bootstrap closed. **Consequence:** the local backend's `docker run` flags are settled by Check 1410, not assumed.
+- **F5 (Gap; fence on Docker Desktop).** The fence needs `CLONE_NEWUSER` and a fresh `/proc` mount inside the container. Cloud Run gen2 allows both. Docker's default seccomp profile and masked `/proc` paths may not (U1). `fence.Probe` fails the bootstrap closed. **Consequence:** the local backend's `docker run` flags are settled by Check 1420, not assumed.
 - **F6 (Wrong; architectures).** "Cloud images are x86-64 only" is half true: the base is already x86+ARM. What is x86-only is the catalog images Cloud Build makes (`images/derived/cloudbuild.yaml`, plain `docker build`, no worker pool) and the credentials and history service images, which local runs do not need. **Consequence:** `multi-arch` covers catalog entries only.
 - **F7 (Gap; digests).** Every stored catalog digest names the x86 image: the build record (`BuildResult.Digest`), `latest` promotion, smoke-by-digest, `HasManifest` (`cli/doctor.go`, `cli/init_images_catalog.go`, `cli/image_prune.go`) and `imagecheck`'s base comparison. An index under the tag changes what the tag resolves to. **Consequence:** D4522.
 - **F8 (Rule; build identity).** The owner's ruling of 2026-12-08 ("catalog builds are the project's": one build identity, `fugaro update` rebuilds every entry) has no second builder. A Mac pushing the ARM half is one. **Consequence:** D4523 amends it: the second builder is an operator's own `fugaro update`.
@@ -100,9 +100,9 @@ The spec's own open points: CPU and battery signals are later work (declined her
 
 ## UNVERIFIED
 
-- U1. Whether Docker Desktop's default seccomp profile and `/proc` masking allow the fence (`unshare -Urnpf --mount-proc`), on arm64 and under Rosetta. Settled by Check 1410 (owner-run).
-- U2. Whether Docker Desktop freezes or kills containers on macOS sleep (F12). D4529 covers both; Check 1411 observes it.
-- U4. Whether Cloud Run jobs and Batch pick the linux/amd64 child when the image is an index. Settled by Check 1412, which runs before M1 launches.
-- U5. Whether a Docker Desktop container reaches a relay on the host's loopback through `host.docker.internal`. Settled by Check 1410.
-- U6. Whether Artifact Registry's `delete-untagged` cleanup (`modules/installation/registry.tf`) spares the children of an index tagged `latest`. M1 tags both children too; Check 1412 settles it before M1 launches.
-- U3. Whether `docker buildx imagetools create` into the installation's STANDARD Artifact Registry repository works with an operator's ADC. Settled by Check 1412.
+- U1. Whether Docker Desktop's default seccomp profile and `/proc` masking allow the fence (`unshare -Urnpf --mount-proc`), on arm64 and under Rosetta. Settled by Check 1420 (owner-run).
+- U2. Whether Docker Desktop freezes or kills containers on macOS sleep (F12). D4529 covers both; Check 1421 observes it.
+- U4. Whether Cloud Run jobs and Batch pick the linux/amd64 child when the image is an index. Settled by Check 1422, which runs before M1 launches.
+- U5. Whether a Docker Desktop container reaches a relay on the host's loopback through `host.docker.internal`. Settled by Check 1420.
+- U6. Whether Artifact Registry's `delete-untagged` cleanup (`modules/installation/registry.tf`) spares the children of an index tagged `latest`. M1 tags both children too; Check 1422 settles it before M1 launches.
+- U3. Whether `docker buildx imagetools create` into the installation's STANDARD Artifact Registry repository works with an operator's ADC. Settled by Check 1422.

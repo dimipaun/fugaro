@@ -2,7 +2,7 @@
 
 Status: plan only; nothing is implemented; no task approved.
 
-Owner: Dimi Paun. Received and reconciled 2026-12-19. Numbers taken: D4520–D4539 (all used) and Check 1410–1419 (1410–1412 used); renumbered from D4500 and Check 1400 after docs/doctor-output took those blocks.
+Owner: Dimi Paun. Received and reconciled 2026-12-19. Numbers taken: D4520–D4539 (all used) and Check 1420–1429 (1420–1422 used); renumbered from D4500 and Check 1400 after docs/doctor-output took those blocks, and from Check 1410 after docs/update-output took 1410–1411.
 
 Run Fugaro jobs on the launching machine's Docker when there is room, and in the cloud otherwise, with the same command.
 
