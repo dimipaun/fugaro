@@ -190,6 +190,10 @@ type StageResult struct {
 	Name   string `json:"name"`
 	State  State  `json:"state"`
 	Detail string `json:"detail,omitempty"`
+	// Summary is the line the screen shows for the step, or its name when it
+	// has none; Todo are lines for the To do list. Detail keeps its meaning.
+	Summary string   `json:"summary,omitempty"`
+	Todo    []string `json:"todo,omitempty"`
 	// After names the stage a will-do stage waits for: the plan cannot be
 	// complete up front (the Firebase root needs the installation's
 	// outputs), and the view says so.
@@ -1361,7 +1365,11 @@ func stageLeft(s Stage, lf *Left) Left {
 // the stage is done with what this session may do, and the run still has
 // something only the user can do, which is what the exit code has to say.
 func (l *loop) applied(stage string, out Outcome) {
-	r := StageResult{Name: stage, State: Changed, Detail: l.redact(oneLine(out.Detail)), Warned: out.Warned}
+	r := StageResult{Name: stage, State: Changed, Detail: l.redact(oneLine(out.Detail)), Warned: out.Warned,
+		Summary: l.redact(oneLine(out.Summary))}
+	for _, t := range out.Todo {
+		r.Todo = append(r.Todo, l.redact(oneLine(t)))
+	}
 	if !out.Changed {
 		r.State = Done
 	}
@@ -1500,6 +1508,14 @@ func (l *loop) record(r StageResult) {
 	r.DurationMS = l.dur.Milliseconds()
 	r = l.reposOf(l.settling, r)
 	shown := r.Detail
+	if r.Summary != "" && (r.State == Changed || r.State == Done) && l.leftFor(r.Name) == nil {
+		// A summary is written for people; a cut of Detail is the fallback
+		// until every stage has one (D4445).
+		shown = r.Summary
+		if r.Detail != "" && l.o.Report.KeepsLog() {
+			l.logRow(r)
+		}
+	}
 	if l.ranPast != nil && !waitingState(r.State) {
 		// The stage ran although the run was stopped: the result says so
 		// before whatever the stage has to say about itself, because that is

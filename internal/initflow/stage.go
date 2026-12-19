@@ -778,6 +778,11 @@ type Plan struct {
 type Outcome struct {
 	Changed bool   // false: the stage found nothing to do ("No changes")
 	Detail  string // one line
+	// Summary is what the screen shows for the step (at most 60 characters,
+	// written for people); Todo are lines for the run's To do list. Both are
+	// redacted like Detail.
+	Summary string
+	Todo    []string
 	// Left is a step the stage applied what it could without: something of
 	// its work this session may not do (the checkout's cloud half in a coding
 	// agent's session, where every write must be on this machine —
