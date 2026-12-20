@@ -197,3 +197,19 @@ func TestRunScopeWireShape(t *testing.T) {
 		}
 	})
 }
+
+// TestStoragePrefixesUnchanged: the skill store is read-only for a run, so it
+// is never one of the run's read-write roots, and no root reaches into it.
+func TestStoragePrefixesUnchanged(t *testing.T) {
+	if identitywire.SkillsReadPrefix != "fugaro/skills/" {
+		t.Errorf("SkillsReadPrefix = %q", identitywire.SkillsReadPrefix)
+	}
+	for _, p := range identitywire.StoragePrefixes("acme-sandbox") {
+		if strings.HasPrefix(identitywire.SkillsReadPrefix, p) || strings.HasPrefix(p, identitywire.SkillsReadPrefix) {
+			t.Errorf("read-write root %q overlaps the read-only skill store", p)
+		}
+	}
+	if n := len(identitywire.StoragePrefixes("acme-sandbox")); n != 4 {
+		t.Errorf("StoragePrefixes has %d roots, want 4", n)
+	}
+}
