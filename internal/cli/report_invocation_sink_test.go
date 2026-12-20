@@ -229,11 +229,14 @@ func TestSinkLogsPlainTextWhileTheScreenKeepsCodes(t *testing.T) {
 	line := "\x1b[33m!\x1b[0m token-signers\x1b[K\n"
 	fmt.Fprint(tee, line)
 	fmt.Fprint(tee, "50%\r\x1b[K\x1b[1;34m==>\x1b[0m done\r\n")
+	fmt.Fprint(tee, "step one\x1b[2A\r\x1b[K\n")
+	fmt.Fprint(tee, "spinner\r\x1b[K\n")
+	fmt.Fprint(tee, "\x1b[H\x1b[2Jtop\n")
 	s.Close()
 	if !strings.HasPrefix(screen.String(), line) {
 		t.Errorf("screen = %q: want the codes kept", screen.String())
 	}
-	if got := readLog(t, path); got != "! token-signers\n==> done\n" {
+	if got := readLog(t, path); got != "! token-signers\n==> done\n\n\ntop\n" {
 		t.Errorf("log = %q: want plain text", got)
 	}
 }

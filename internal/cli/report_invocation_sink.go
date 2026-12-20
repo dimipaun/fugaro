@@ -15,8 +15,8 @@ import (
 var (
 	keyBegin = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----`)
 	keyEnd   = regexp.MustCompile(`-----END [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----`)
-	// termCodes are the colour and erase-line sequences the screen gets; the log is plain text.
-	termCodes = regexp.MustCompile(`\x1b\[[0-9;]*[mK]`)
+	// termCodes is any CSI sequence (colour, erase, cursor moves) the screen gets; the log is plain text.
+	termCodes = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
 )
 
 // invocationSink is the root log's sink. exec copies a child's stdout and
@@ -134,7 +134,8 @@ func (f *lineFilter) line(l string) {
 // plainLine is what the screen shows of l: no colour or erase codes, and of
 // a line redrawn with carriage returns, only its last draw.
 func plainLine(l string) string {
-	l = strings.TrimSuffix(termCodes.ReplaceAllString(l, ""), "\r")
+	// Only a real line-end \r is trimmed: "text\r\x1b[K" is a cleared line, so its old draw must go.
+	l = termCodes.ReplaceAllString(strings.TrimSuffix(l, "\r"), "")
 	if i := strings.LastIndexByte(l, '\r'); i >= 0 {
 		l = l[i+1:]
 	}
