@@ -337,7 +337,7 @@ func TestUpdatePolicyStageWritesUnderTheETag(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the publish overwrote a node that moved while its write was in flight:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "changed while this publish was being confirmed") {
+	if !strings.Contains(err.Error(), "changed since this publish read it") {
 		t.Errorf("the refusal is not the ETag one: %v", err)
 	}
 	raw, jerr := json.Marshal(f.db.Value(projectpolicy.PathShared()))
@@ -366,7 +366,7 @@ func TestUpdatePolicyStageRefusesWhenTheNodeMovedUnderIt(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the publish overwrote a node that changed under it:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "changed while this publish was being confirmed") {
+	if !strings.Contains(err.Error(), "changed since this publish read it") {
 		t.Errorf("the refusal is not the ETag one, or it names the wrong write: %v", err)
 	}
 	if got := nodeVersionOn(t, f.db); got != projectpolicy.Version {
