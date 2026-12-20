@@ -182,3 +182,17 @@ func TestSkillsPublishEmptyFolderEmptiesTheSet(t *testing.T) {
 		t.Fatalf("an empty publish = %+v, %v", m, err)
 	}
 }
+
+func TestSkillsPublishRefusesSecret(t *testing.T) {
+	dir := layout(t)
+	// Built from parts: no secret-shaped literal in this file.
+	token := "gh" + "p_" + strings.Repeat("A1b2", 9)
+	write(t, dir, map[string]string{"lint/ref.md": "intro\nuse " + token + "\n"})
+	_, err := Collect(dir)
+	if err == nil || !strings.Contains(err.Error(), "lint/ref.md line 2 looks like a GitHub token") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(err.Error(), token[4:]) {
+		t.Fatalf("the refusal repeats the token: %v", err)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/redact"
 )
 
 // PluginFugaro is Fugaro's own plugin, never published: a run cannot launch
@@ -121,6 +122,11 @@ func (s *Set) walk(root, plugin, prefix string) error {
 			return err
 		}
 		s.bytes += int64(len(data))
+		// A published file reaches every repository's runs, so a pasted
+		// credential refuses the whole publish (D4547).
+		if found := redact.Detect(string(data)); len(found) > 0 {
+			return fmt.Errorf("%s line %d looks like a %s: remove it", shown, found[0].Line, found[0].Pattern)
+		}
 		info, err := d.Info()
 		if err != nil {
 			return err
