@@ -1,6 +1,7 @@
 package localcfg
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -227,15 +228,16 @@ func (c *Config) EscalationReadyDrafts() bool {
 // every mode's r2_coder before the strict decode (docs/grade-engines D4577):
 // rung 2 picks an engine by strength, so a file that still writes one loads
 // and Warnings says so once. A document that is not the YAML this expects is
-// returned as it came, for the typed decode to report.
-func foldRetiredEscalation(data []byte) ([]byte, bool) {
+// returned as it came, for the typed decode to report; err is a key whose
+// alias the rest of the file uses and the fold cannot write out.
+func foldRetiredEscalation(data []byte) ([]byte, bool, error) {
 	var root yaml.Node
 	if !decodesSafely(data) || yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
-		return data, false
+		return data, false, nil
 	}
 	esc := mappingValue(root.Content[0], "escalation")
 	if esc == nil || esc.Kind != yaml.MappingNode {
-		return data, false
+		return data, false, nil
 	}
 	dropped, err := dropMappingKeys(root.Content[0], esc, "r2_coder", "merge_judge")
 	if modes := mappingValue(esc, "modes"); err == nil && modes != nil && modes.Kind == yaml.MappingNode {
@@ -248,37 +250,48 @@ func foldRetiredEscalation(data []byte) ([]byte, bool) {
 		}
 	}
 	if err != nil {
-		return data, false
+		return data, false, aliasRefusal("escalation", err)
 	}
 	if !dropped {
-		return data, false
+		return data, false, nil
 	}
 	out, err := yaml.Marshal(&root)
 	if err != nil {
-		return data, false
+		return data, false, nil
 	}
-	return out, true
+	return out, true, nil
+}
+
+// aliasRefusal is a fold's refusal of an alias into the block at key that
+// the rest of the file uses and that cannot be written out (a cycle, a bomb).
+func aliasRefusal(key string, err error) error {
+	return fmt.Errorf("%s holds a cyclic or oversized YAML alias the file uses: write the values out (%w)", key, err)
 }
 
 // foldRetiredGrades takes the top-level model_grades block out of data before
-// the strict decode and hands it back, so Marshal can keep it (D4577).
-func foldRetiredGrades(data []byte) ([]byte, *yaml.Node) {
+// the strict decode and hands it back, so Marshal can keep it (D4577); err is
+// as foldRetiredEscalation's.
+func foldRetiredGrades(data []byte) ([]byte, *yaml.Node, error) {
 	var root yaml.Node
 	if !decodesSafely(data) || yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
-		return data, nil
+		return data, nil, nil
 	}
 	block := mappingValue(root.Content[0], "model_grades")
 	if block == nil {
-		return data, nil
+		return data, nil, nil
 	}
-	if dropped, err := dropMappingKeys(root.Content[0], root.Content[0], "model_grades"); !dropped || err != nil {
-		return data, nil
+	dropped, err := dropMappingKeys(root.Content[0], root.Content[0], "model_grades")
+	if err != nil {
+		return data, nil, aliasRefusal("model_grades", err)
+	}
+	if !dropped {
+		return data, nil, nil
 	}
 	out, err := yaml.Marshal(&root)
 	if err != nil {
-		return data, nil
+		return data, nil, nil
 	}
-	return out, block
+	return out, block, nil
 }
 
 // dropMappingKeys removes keys from the mapping m, reporting whether any was

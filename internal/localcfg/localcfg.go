@@ -3029,8 +3029,14 @@ func Parse(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("local config: %w", err)
 	}
-	folded, retiredEscalation := foldRetiredEscalation(folded)
-	folded, retiredGrades := foldRetiredGrades(folded)
+	folded, retiredEscalation, err := foldRetiredEscalation(folded)
+	if err != nil {
+		return nil, fmt.Errorf("local config: %w", err)
+	}
+	folded, retiredGrades, err := foldRetiredGrades(folded)
+	if err != nil {
+		return nil, fmt.Errorf("local config: %w", err)
+	}
 	var c Config
 	dec := yaml.NewDecoder(bytes.NewReader(folded))
 	dec.KnownFields(true)

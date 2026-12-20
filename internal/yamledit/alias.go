@@ -7,15 +7,66 @@ import (
 )
 
 // MaxInlinedNodes bounds what InlineAliasesInto may copy: far above any real
-// config, far below what an alias bomb expands to.
+// retired block, far below what an alias bomb expands to.
 const MaxInlinedNodes = 10000
 
-// ErrAliasCycle and ErrAliasBudget are InlineAliasesInto's refusals; root is
-// then left part inlined and the caller drops it rather than use it.
+// MaxExpandedNodes bounds a whole document read with its aliases and merge
+// keys expanded: far above any real file's legitimate reuse, far below what a
+// kilobyte of nested aliases expands to.
+const MaxExpandedNodes = 1_000_000
+
+// ErrAliasCycle and ErrAliasBudget are the refusals of this file's walks;
+// after InlineAliasesInto's, root is left part inlined and the caller drops it
+// rather than use it.
 var (
-	ErrAliasCycle  = errors.New("an alias contains itself")
-	ErrAliasBudget = errors.New("the aliases expand too far")
+	ErrAliasCycle  = errors.New("a YAML alias contains itself")
+	ErrAliasBudget = errors.New("YAML aliases expand too far")
 )
+
+// CheckAliases walks n with every alias (a merge key's too) followed, and
+// refuses a cycle or more than budget nodes. yaml.v3's own decode does not
+// refuse a merge key whose mapping holds itself (it skips a merged key the
+// mapping sets), so a reader that expands merges asks this first.
+func CheckAliases(n *yaml.Node, budget int) error {
+	onPath := map[*yaml.Node]bool{}
+	var walk func(n *yaml.Node) error
+	walk = func(n *yaml.Node) error {
+		if n == nil {
+			return nil
+		}
+		if n.Kind == yaml.AliasNode {
+			n = n.Alias
+			if n == nil {
+				return nil
+			}
+		}
+		if onPath[n] {
+			return ErrAliasCycle
+		}
+		if budget--; budget < 0 {
+			return ErrAliasBudget
+		}
+		onPath[n] = true
+		defer delete(onPath, n)
+		for _, c := range n.Content {
+			if err := walk(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk(n)
+}
+
+// Expand is a copy of n with every alias replaced by what it points at and no
+// anchor, so it marshals on its own; it refuses a cycle or more than budget
+// nodes.
+func Expand(n *yaml.Node, budget int) (*yaml.Node, error) {
+	if n == nil {
+		return nil, nil
+	}
+	return deepCopy(n, map[*yaml.Node]bool{}, &budget)
+}
 
 // InlineAliasesInto replaces every alias under root that points into sub with
 // a copy of what it points to, so sub can be cut out of the document and the

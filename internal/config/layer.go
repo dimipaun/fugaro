@@ -762,7 +762,10 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 	if d, ok := tree["defaults"].(map[string]any); ok {
 		if _, had := d["model_grades"]; had {
 			delete(d, "model_grades")
-			decoded, _ = dropRetiredGradesBytes(data, "defaults", "model_grades")
+			var err error
+			if decoded, _, err = dropRetiredGradesBytes(data, "defaults", "model_grades"); err != nil {
+				return nil, retiredGradesProblem("defaults.model_grades")
+			}
 		}
 	}
 	var ps []Problem

@@ -93,3 +93,57 @@ func TestRetiredFoldsRefuseHostileAliases(t *testing.T) {
 		}
 	}
 }
+
+// TestRetiredFoldsProbeFirst: a cycle yaml.v3 refuses, held inside a folded
+// block and used nowhere else, is left in place for the strict decode to
+// refuse, never cut out so the file loads.
+func TestRetiredFoldsProbeFirst(t *testing.T) {
+	if out, block, err := foldRetiredGrades([]byte("model_grades: &x {a: *x}\nversion: 1\n")); block != nil || err != nil || !strings.Contains(string(out), "model_grades") {
+		t.Errorf("grades: block=%v err=%v: the fold cut a block yaml.v3 refuses", block != nil, err)
+	}
+	if out, dropped, err := foldRetiredEscalation([]byte("escalation:\n  r2_coder: &x {a: *x}\nversion: 1\n")); dropped || err != nil || !strings.Contains(string(out), "r2_coder") {
+		t.Errorf("escalation: dropped=%v err=%v: the fold cut a key yaml.v3 refuses", dropped, err)
+	}
+}
+
+// TestRetiredFoldsRefuseAnAliasTheyCannotWriteOut: a merge key whose mapping
+// holds itself passes yaml.v3's decode; the inliner's refusal is the fold's
+// answer, and Parse says what is wrong with the file in one line.
+func TestRetiredFoldsRefuseAnAliasTheyCannotWriteOut(t *testing.T) {
+	grades := "model_grades: &b {k: {k: 1, <<: *b}}\nzzz: *b\n"
+	escalation := "escalation:\n  r2_coder: &b {k: {k: 1, <<: *b}}\nzzz: *b\n"
+	if _, _, err := foldRetiredGrades([]byte(grades)); err == nil {
+		t.Error("grades: the fold took an alias it cannot write out")
+	}
+	if _, _, err := foldRetiredEscalation([]byte(escalation)); err == nil {
+		t.Error("escalation: the fold took an alias it cannot write out")
+	}
+	for name, doc := range map[string]string{"grades": grades, "escalation": escalation} {
+		_, err := Parse([]byte(sample + doc))
+		if err == nil || !strings.Contains(err.Error(), "cyclic or oversized YAML alias") || len(err.Error()) > 140 {
+			t.Errorf("%s: Parse said %v", name, err)
+		}
+	}
+}
+
+// TestParseRefusesHostileMerges: merge keys yaml.v3 accepts that hold
+// themselves, or nest into billions of nodes, are refused fast.
+func TestParseRefusesHostileMerges(t *testing.T) {
+	bomb := "l0: &l0 {v: 0}\n"
+	for i := 1; i <= 8; i++ {
+		bomb += fmt.Sprintf("l%d: &l%d [%s]\n", i, i, strings.TrimSuffix(strings.Repeat(fmt.Sprintf("{v: 0, <<: {v: *l%d}}, ", i-1), 10), ", "))
+	}
+	for name, doc := range map[string]string{
+		"merge cycle":          "a: &b {k: {k: 1, <<: *b}}\n",
+		"merge cycle in a seq": "a: [&b {k3: {k3: true, <<: *b}}]\n",
+		"merge bomb":           bomb,
+	} {
+		start := time.Now()
+		if _, err := Parse([]byte(sample + doc)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("%s: took %s", name, d)
+		}
+	}
+}
