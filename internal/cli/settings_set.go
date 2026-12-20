@@ -148,6 +148,7 @@ var settingsGenericKeys = map[string]bool{
 	"bake_repos":            true,
 	"base_branch":           true,
 	"max_parallel":          true,
+	"readonly_paths":        true,
 	"update_check":          true,
 	"commit_name":           true,
 	"commit_email":          true,
@@ -1016,6 +1017,7 @@ var settingsHintListKeys = map[string]bool{
 	"followup.trusted":             true, // config.Followup.Trusted
 	"git.pr.labels":                true, // config.PRSettings.Labels
 	"git.pr.reviewers":             true, // config.PRSettings.Reviewers
+	"readonly_paths":               true, // config.Config.ReadonlyPaths
 	"layer.defaults.git.pr.labels": true, // config.LayerPR.Labels
 	// The pause block's step list (C1 of docs/credsrv-on-exhausted/): the steps
 	// a run takes when a credential is exhausted past the in-job floor, each

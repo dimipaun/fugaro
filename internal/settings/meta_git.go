@@ -126,6 +126,16 @@ var metaGit = []struct {
 		},
 	},
 	{
+		key: "readonly_paths",
+		m: Meta{
+			Label:       "Read-only paths",
+			Description: "The globs a coding run restores to its start commit before every push, unless launched with --write-readonly.",
+			Group:       GroupRepositories,
+			// A string list, for git.pr.labels' reason.
+			Type: TypeString,
+		},
+	},
+	{
 		key: "followup.trusted",
 		m: Meta{
 			Label:       "Trusted comment authors",
