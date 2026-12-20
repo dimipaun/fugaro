@@ -633,6 +633,7 @@ flag	doctor	bool		--strict
 flag	doctor	bool	-h	--help
 flag	doctor	value		--config
 flag	doctor	value		--dir
+flag	doctor	value		--explain
 flag	doctor	value		--gcp-project
 flag	doctor	value		--project
 flag	doctor	value		--region
