@@ -4373,36 +4373,59 @@ func TestSkipGateDryRunPlansTheSkip(t *testing.T) {
 }
 
 // TestGateHonoursTheSkipLineOnlyInAnAnnotatedTag: in a tag workflow the gate
-// passes a red commit only when the tag is annotated and its message holds the
-// exact skip line; a lightweight tag, a message without it, or the line buried
-// inside another line refuses as before.
+// passes a red commit only when the tag is annotated, is on the gated commit and
+// its message holds the exact skip line; a lightweight tag, a message without
+// it, the line buried inside another line, a tag on another commit, or any of it
+// outside a workflow refuses as before. A tag off main is refused before the
+// line is read.
 func TestGateHonoursTheSkipLineOnlyInAnAnnotatedTag(t *testing.T) {
+	withLine := []string{"-a", "-m", "Fugaro v0.12.0\n\n" + skipGateLine}
 	cases := []struct {
 		name string
 		tag  []string
-		pass bool
 		// commitLine puts the skip line in the tagged commit's own message, which
 		// a lightweight tag's contents would show.
 		commitLine bool
+		// otherCommit tags HEAD~1 while the gate reads HEAD.
+		otherCommit bool
+		// offMain gates a commit that is not on origin/main.
+		offMain  bool
+		terminal bool
+		pass     bool
+		refusal  string
 	}{
-		{"annotated with the line", []string{"-a", "-m", "Fugaro v0.12.0\n\n" + skipGateLine}, true, false},
-		{"lightweight", nil, false, false},
-		{"lightweight on a commit whose message has the line", nil, false, true},
-		{"annotated without the line", []string{"-a", "-m", "Fugaro v0.12.0"}, false, false},
-		{"line inside another line", []string{"-a", "-m", "Fugaro v0.12.0\n\nnot " + skipGateLine}, false, false},
+		{name: "annotated with the line", tag: withLine, pass: true},
+		{name: "annotated with the line at a terminal", tag: withLine, terminal: true},
+		{name: "lightweight"},
+		{name: "lightweight on a commit whose message has the line", commitLine: true},
+		{name: "annotated without the line", tag: []string{"-a", "-m", "Fugaro v0.12.0"}},
+		{name: "line inside another line", tag: []string{"-a", "-m", "Fugaro v0.12.0\n\nnot " + skipGateLine}},
+		{name: "annotated with the line on another commit", tag: withLine, otherCommit: true},
+		{name: "annotated with the line off main", tag: withLine, offMain: true, refusal: "is not on main"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := newReleaseRepo(t)
-			if c.commitLine {
+			if c.commitLine || c.otherCommit {
 				testutil.Git(t, r.local, "commit", "--quiet", "--allow-empty", "-m", "docs: note\n\n"+skipGateLine)
 				testutil.Git(t, r.local, "push", "--quiet", "origin", "main")
 			}
+			if c.offMain {
+				testutil.Git(t, r.local, "commit", "--quiet", "--allow-empty", "-m", "off main")
+			}
 			sha := tagCommit(t, r)
+			target := sha
+			if c.otherCommit {
+				target = strings.TrimSpace(testutil.Git(t, r.local, "rev-parse", "HEAD~1"))
+			}
 			g := newGHState(t, r, greenChecks()).with("FAKE_GH_CHECK_TEST=failed")
 			ciRuns(t, g, sha+"\tci (full)\t"+sha)
-			testutil.Git(t, r.local, append(append([]string{"tag"}, c.tag...), "v0.12.0", sha)...)
-			res := runGate(t, r, g, sha, "v0.12.0")
+			testutil.Git(t, r.local, append(append([]string{"tag"}, c.tag...), "v0.12.0", target)...)
+			actions := "GITHUB_ACTIONS=true"
+			if c.terminal {
+				actions = "GITHUB_ACTIONS="
+			}
+			res := runGateEnv(t, r, g, sha, "v0.12.0", actions)
 			if c.pass {
 				res.requireSuccess(t)
 				if !strings.Contains(res.out, "release gate SKIPPED for v0.12.0") {
@@ -4410,7 +4433,11 @@ func TestGateHonoursTheSkipLineOnlyInAnAnnotatedTag(t *testing.T) {
 				}
 				return
 			}
-			res.requireFailureContaining(t, "required check 'test' is failed")
+			refusal := c.refusal
+			if refusal == "" {
+				refusal = "required check 'test' is failed"
+			}
+			res.requireFailureContaining(t, refusal)
 		})
 	}
 }
