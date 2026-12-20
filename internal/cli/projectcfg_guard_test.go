@@ -3,13 +3,18 @@ package cli
 //fugaro:labels sharedcfg
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"maps"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 const guardKey = "secret_rotation_days: 30\n"
@@ -194,5 +199,30 @@ func TestFreshConvergeKeyBeatsFirstPublish(t *testing.T) {
 	}
 	if obj, _ := r.object(); !strings.Contains(string(obj), "fugaro-intake-ours") {
 		t.Errorf("published:\n%s", obj)
+	}
+}
+
+// TestInitMarksTheKeysItReadFromTheCloud: the converge's publish resolves to
+// ours exactly the keys this run set from the installation's own record (R5).
+func TestInitMarksTheKeysItReadFromTheCloud(t *testing.T) {
+	r := &initRun{o: &initOptions{planOnly: true}, w: &strings.Builder{},
+		in: bufio.NewReader(strings.NewReader("")), cmd: NewRootCmd()}
+	lc, err := newProjectConfig("aurora", "proj-1234", "us-east5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "aurora.yaml")
+	if err := r.writeConfig(t.Context(), lc, infra.InstallationSpec{StateBucket: "fugaro-state-proj-1234"},
+		infra.InstallationOutputs{}, path, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"credentials_service": true, "intake": true}; !maps.Equal(r.convergeRead, want) {
+		t.Errorf("after the config write: %v, want %v", r.convergeRead, want)
+	}
+	if _, err := r.writeRecordedLocations(&localcfg.Locations{}, path); err != nil {
+		t.Fatal(err)
+	}
+	if !r.convergeRead["locations"] || len(r.convergeRead) != 3 {
+		t.Errorf("after the locations write: %v, want locations added", r.convergeRead)
 	}
 }
