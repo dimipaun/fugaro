@@ -23,25 +23,32 @@ func (r *run) readonlyStartSHA() string {
 
 // readonlyGlobs reads readonly_paths from the start commit's fugaro.yaml, so
 // an edit the agent makes to the file does not turn the guard off (R6). A
-// file the start commit cannot give names none, with a warning; a failed read
-// is not kept, so the next push reads again.
-func (r *run) readonlyGlobs(ctx context.Context, start string) []string {
+// start commit with no fugaro.yaml names none. A failed read is an error, so
+// no push goes out unguarded, and is not kept: the next push reads again.
+func (r *run) readonlyGlobs(ctx context.Context, start string) ([]string, error) {
 	if r.readonlyRead {
-		return r.readonly
+		return r.readonly, nil
+	}
+	entry, err := r.repo.TreeEntry(ctx, start, "fugaro.yaml")
+	if err != nil {
+		return nil, fmt.Errorf("reading the start commit's fugaro.yaml: %w", err)
+	}
+	if entry == "" {
+		r.readonlyRead = true
+		return nil, nil
 	}
 	data, err := r.repo.ShowFile(ctx, start, "fugaro.yaml")
 	if err != nil {
-		r.d.Log.Warn("read-only guard off for this push: the start commit's fugaro.yaml cannot be read", "err", r.redact(err.Error()))
-		return nil
+		return nil, fmt.Errorf("reading the start commit's fugaro.yaml: %w", err)
 	}
 	r.readonlyRead = true
 	c, ok := config.RepoOf(data)
 	if !ok {
 		r.d.Log.Warn("read-only guard off: the start commit's fugaro.yaml cannot be decoded")
-		return nil
+		return nil, nil
 	}
 	r.readonly = c.ReadonlyPaths
-	return r.readonly
+	return r.readonly, nil
 }
 
 // readonlyChanged lists the paths the run's own commits changed from start to
@@ -54,9 +61,9 @@ func (r *run) readonlyChanged(ctx context.Context, start, to string) ([]string, 
 	if r.review || r.evaluate || r.spec.WriteReadonly || r.repo == nil || start == "" {
 		return nil, nil
 	}
-	globs := r.readonlyGlobs(ctx, start)
-	if len(globs) == 0 {
-		return nil, nil
+	globs, err := r.readonlyGlobs(ctx, start)
+	if err != nil || len(globs) == 0 {
+		return nil, err
 	}
 	changed, err := r.repo.ChangedPathsBetween(ctx, start, to)
 	if err != nil {

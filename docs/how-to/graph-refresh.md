@@ -11,7 +11,7 @@ readonly_paths:
   - graphify-out/**
 ```
 
-Before its final push, its early draft and a verified tip, a coding run puts any path it changed under these globs back to the content it started from, in one commit, and names them in its pull request. A checkpoint carrying such a change is skipped; a change merged in from the base branch is kept. It reads the list from its start commit, so an edit to `fugaro.yaml` in the same run does not switch it off. This guards against conflicts; it is not a security fence.
+Before its final push, its early draft, a verified tip and a pause, a coding run puts any path it changed under these globs back to the content it started from, in one commit, and names them in its pull request. A checkpoint carrying such a change is skipped; a change merged in from the base branch is kept. It reads the list from its start commit, so an edit to `fugaro.yaml` in the same run does not switch it off. This guards against conflicts; it is not a security fence.
 
 ## The refresh run (**per repository**)
 

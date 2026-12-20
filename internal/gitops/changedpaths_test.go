@@ -278,3 +278,42 @@ func TestRestorePathsGitlink(t *testing.T) {
 		t.Fatalf("RestorePaths = %v, want a submodule refusal", err)
 	}
 }
+
+// A graft the agent writes cannot move the merge base: it would make the
+// base's later commit the fork point and so excuse a revert as the base's.
+func TestMergeBaseIgnoresGrafts(t *testing.T) {
+	repo, _ := setup(t)
+	fork := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"base.txt": "base\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "base moves on")
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "checkout", "--quiet", "--detach", fork)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"pr.txt": "pr\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the pull request")
+	head := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(repo.Dir, ".git", "info", "grafts"), []byte(head+" "+base+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.MergeBase(t.Context(), head, base); err != nil || got != fork {
+		t.Fatalf("MergeBase = %s, %v; want the fork %s", got, err, fork)
+	}
+}
+
+// ShowFile reads the object the commit holds, not a refs/replace stand-in
+// the agent planted: a replaced fugaro.yaml would switch the read-only
+// guard off.
+func TestShowFileIgnoresReplaceRefs(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"cfg.yaml": "real\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "cfg")
+	real := testutil.Git(t, repo.Dir, "rev-parse", "HEAD:cfg.yaml")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"forged.txt": "forged\n"})
+	forged := testutil.Git(t, repo.Dir, "hash-object", "-w", "forged.txt")
+	testutil.Git(t, repo.Dir, "replace", real, forged)
+	if got, err := repo.ShowFile(t.Context(), "HEAD", "cfg.yaml"); err != nil || string(got) != "real\n" {
+		t.Fatalf("ShowFile = %q, %v", got, err)
+	}
+}

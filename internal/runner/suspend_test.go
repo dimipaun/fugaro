@@ -941,6 +941,35 @@ func TestSuspendKeepsWhatTheAgentLeftUncommitted(t *testing.T) {
 	}
 }
 
+// TestSuspendRestoresReadonlyPaths: a resume starts from the commit a pause
+// pushes, so a read-only change in it would become the start content the
+// guard restores to. The pause restores first.
+func TestSuspendRestoresReadonlyPaths(t *testing.T) {
+	svc := &pauseService{}
+	b := pauseRunCfg(t, svc, secretsConfig(t, "  first_line_review: off\n")+"readonly_paths:\n  - graph/**\n")
+	handle := watchRun(t)
+	runner.SetCredsWait(t, noWait(t))
+	reset := time.Now().Add(3 * time.Minute)
+	resumeAt := reset.Add(30 * time.Minute)
+	var st []int
+	inner := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		res, err := calling(&st, implement("feature"), call{sonnet, 4000})(t, ctx, req)
+		shell(t, req, "mkdir -p graph && echo new > graph/new.json")
+		return res, err
+	}
+	rec, err := b.run(t, suspendingStage(handle, reset, resumeAt, inner))
+	if err != nil || rec.Status != runstore.StatusPaused {
+		t.Fatalf("rec = %+v, err = %v; want a suspended run", rec, err)
+	}
+	p, err := b.store.ReadPause(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files := testutil.Git(t, b.harness.remote, "ls-tree", "-r", "--name-only", p.Checkpoint); strings.Contains(files, "graph/new.json") {
+		t.Errorf("the pause checkpoint %s carries a read-only path:\n%s", p.Checkpoint[:7], files)
+	}
+}
+
 // TestPauseRecordWhy: the cause the credentials service named rides with the
 // suspension (C3, contract-pause "why"). The run keeps it in pause.json's own
 // `why` — the record a resume reads — and in the reason it ends with, keeping

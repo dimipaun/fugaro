@@ -145,19 +145,63 @@ func TestReadonlyFollowUpRevertRestored(t *testing.T) {
 	}
 }
 
-// A fugaro.yaml the start commit cannot give leaves this push unguarded with
-// a warning, and is read again at the next push rather than kept.
-func TestReadonlyGlobsReadFailureWarnsAndRetries(t *testing.T) {
+// A start commit whose fugaro.yaml cannot be read fails the push it guards
+// (finalize's included) rather than push unguarded, and is read again at
+// the next push rather than kept.
+func TestReadonlyGlobsReadFailureFailsClosed(t *testing.T) {
 	g := newRORig(t)
+	g.commit(t, map[string]string{"graph/a.json": "agent\n"})
 	g.r.readonly, g.r.readonlyRead = nil, false
-	if globs := g.r.readonlyGlobs(t.Context(), g.start); globs != nil {
-		t.Fatalf("globs = %q from a start commit with no fugaro.yaml", globs)
-	}
-	if !strings.Contains(g.logs.String(), "read-only guard off") {
-		t.Fatalf("no warning logged:\n%s", g.logs)
+	g.r.startSHA = strings.Repeat("1", 40)
+	if _, err := g.r.restoreReadonly(t.Context()); err == nil {
+		t.Fatal("a push went on with the start commit's fugaro.yaml unread")
 	}
 	if g.r.readonlyRead {
 		t.Fatal("a failed read was kept for the rest of the run")
+	}
+}
+
+// A start commit with no fugaro.yaml names no read-only path.
+func TestReadonlyGlobsNoConfig(t *testing.T) {
+	g := newRORig(t)
+	g.r.readonly, g.r.readonlyRead = nil, false
+	if globs, err := g.r.readonlyGlobs(t.Context(), g.start); err != nil || globs != nil {
+		t.Fatalf("readonlyGlobs = %q, %v", globs, err)
+	}
+}
+
+// A base tip with no merge base with the start (an unrelated history the
+// remote's main was replaced by) excuses nothing, though it holds the
+// agent's content.
+func TestReadonlyNoMergeBaseExcusesNothing(t *testing.T) {
+	g := newRORig(t)
+	g.commit(t, map[string]string{"graph/a.json": "agent\n"})
+	other := t.TempDir()
+	testutil.Git(t, other, "init", "--quiet", "-b", "main")
+	testutil.WriteFiles(t, other, map[string]string{"graph/a.json": "agent\n"})
+	testutil.Git(t, other, "add", "-A")
+	testutil.Git(t, other, "commit", "--quiet", "-m", "unrelated")
+	testutil.Git(t, other, "push", "--quiet", "--force", g.origin, "HEAD:refs/heads/main")
+	testutil.Git(t, g.dir, "fetch", "--quiet", "origin", "main")
+	if got := g.changed(t, "HEAD"); !slices.Equal(got, []string{"graph/a.json"}) {
+		t.Fatalf("readonlyChanged = %q, want the change kept in the guard", got)
+	}
+}
+
+// The checkpoint judges the commit it is handed, not HEAD: with HEAD moved
+// off a tip carrying a read-only change, nothing is pushed.
+func TestReadonlyCheckpointPushJudgesItsCommit(t *testing.T) {
+	g := newRORig(t)
+	g.commit(t, map[string]string{"feature.txt": "feature\n"})
+	tip := g.commit(t, map[string]string{"graph/a.json": "agent\n"})
+	testutil.Git(t, g.dir, "checkout", "--quiet", "--detach", "HEAD~1")
+	g.r.ckpt.sched = newCheckpointSchedule(g.start)
+	g.r.checkpointPush(t.Context(), "implement", tip, true)
+	if out := testutil.Git(t, g.origin, "for-each-ref", "refs/heads/"+roBranch); out != "" {
+		t.Fatalf("a checkpoint pushed a tip carrying a read-only change: %s", out)
+	}
+	if !strings.Contains(g.logs.String(), "checkpoint skipped") {
+		t.Fatalf("no skip logged:\n%s", g.logs)
 	}
 }
 

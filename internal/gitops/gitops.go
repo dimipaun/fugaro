@@ -1425,7 +1425,7 @@ func (r *Repo) ShowFile(ctx context.Context, rev, path string) ([]byte, error) {
 	if !cleanRelPath(path) {
 		return nil, fmt.Errorf("refusing to read %q: the path must be relative and clean, without ..", path)
 	}
-	return r.gitRaw(ctx, "show", "--no-textconv", rev+":"+path)
+	return r.gitRaw(ctx, "--no-replace-objects", "show", "--no-textconv", rev+":"+path)
 }
 
 // TrackedPaths returns the paths the index holds under dir, relative to the
