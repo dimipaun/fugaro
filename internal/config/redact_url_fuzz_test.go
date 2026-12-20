@@ -45,3 +45,41 @@ func TestRedactURLNeverLeaksTheUserinfo(t *testing.T) {
 		}
 	}
 }
+
+// TestRedactURLsInNeverLeaksTheUserinfo is the same seeded junk inside a
+// sentence, the shape an error message or an argv element carries a URL in:
+// the userinfo goes and the words around the URL stay.
+func TestRedactURLsInNeverLeaksTheUserinfo(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	pieces := []string{"a", "Z", "9", "/", "#", "?", "@", ":", "%", "%40", "é", "日", "://", "https:", "//", "+", ".", "-", "_", "[", "]", "\\", "&", "=", "\""}
+	gen := func() string {
+		var b strings.Builder
+		b.WriteString("fk")
+		for i, n := 0, 1+r.Intn(6); i < n; i++ {
+			b.WriteString(pieces[r.Intn(len(pieces))])
+		}
+		return b.String()
+	}
+	templates := []string{
+		"https://U:P@h", "see https://U:P@h/x now", "--base-url=https://U:P@h", "-base-url=http://U:P@h:8/x",
+		"x \"https://U:P@h\" must be", "a,https://U:P@h b", "ftp://U:P@h", "https://U@h\nnext line",
+		"in -s=Https://U:P@h/p@th", "https://U:P@h/?q=a@b and https://v:q@h2", "\thttps://U:P@[::1]:8/x\t",
+	}
+	for n := 0; n < 20000; n++ {
+		u, p := gen(), gen()
+		tpl := templates[r.Intn(len(templates))]
+		in := strings.NewReplacer("U", u, "P", p).Replace(tpl)
+		out := RedactURLsIn(in)
+		if len(out) > len(in) {
+			t.Fatalf("grew %q -> %q", in, out)
+		}
+		if (strings.Contains(tpl, "P") && strings.Contains(out, p)) || strings.Contains(out, u) {
+			t.Fatalf("leak tpl=%q u=%q p=%q -> %q", tpl, u, p, out)
+		}
+		for _, word := range []string{"see", "now", "must be", "--base-url=", "-base-url=", "next line", "in -s="} {
+			if strings.Contains(tpl, word) && !strings.Contains(out, word) {
+				t.Fatalf("lost %q: %q -> %q", word, in, out)
+			}
+		}
+	}
+}

@@ -404,11 +404,11 @@ func workspacePinValue(name string, o *workspaceAddOptions, at string) string {
 // sentence says there is one and does not print it.
 func workspaceAddWhat(project, name string, o *workspaceAddOptions) string {
 	what := fmt.Sprintf("join project %s to workspace %s: pin its Firebase project %s, its issuer %s, an assertion key, and the workspace service account %s",
-		project, name, o.firebaseProject, o.issuer, o.serviceAccount)
+		project, name, o.firebaseProject, config.RedactURL(o.issuer), o.serviceAccount)
 	if o.serviceAddress == "" {
 		return what + ", and take no workspace credential (no service address)"
 	}
-	return what + ", and call the workspace's credentials service at " + o.serviceAddress
+	return what + ", and call the workspace's credentials service at " + config.RedactURL(o.serviceAddress)
 }
 
 // workspacePinFlags holds the four pin values to what `workspace add` writes:
@@ -433,12 +433,12 @@ func workspacePinFlags(o *workspaceAddOptions) error {
 	}
 	if want := localcfg.WorkspaceIssuer(o.firebaseProject); o.issuer != want {
 		return userErr("--issuer %s must be %s, the issuer of Firebase project %s: the signature is verified against Google's one published set of Firebase signing keys, the same document for every project, so the aud/iss pair is what tells one project's tokens from another's",
-			o.issuer, want, o.firebaseProject)
+			config.RedactURL(o.issuer), want, o.firebaseProject)
 	}
 	if o.serviceAddress != "" {
 		u, err := url.Parse(o.serviceAddress)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return userErr("--service-address %s must be an https URL with a host and no userinfo, query or fragment: it is where this project's runs call the workspace's own credentials service, so a signed POST to a URL with a query or a fragment would reach a resource this pin does not name", o.serviceAddress)
+			return userErr("--service-address %s must be an https URL with a host and no userinfo, query or fragment: it is where this project's runs call the workspace's own credentials service, so a signed POST to a URL with a query or a fragment would reach a resource this pin does not name", config.RedactURL(o.serviceAddress))
 		}
 	}
 	return nil
@@ -450,9 +450,9 @@ func workspacePinFlags(o *workspaceAddOptions) error {
 // assertion key is the one value it does not spell, because it is a key.
 func workspaceAddCommand(name string, o *workspaceAddOptions) string {
 	cmd := fmt.Sprintf("fugaro workspace add %s --firebase-project %s --issuer %s --assertion-key <key> --service-account %s",
-		name, o.firebaseProject, o.issuer, o.serviceAccount)
+		name, o.firebaseProject, config.RedactURL(o.issuer), o.serviceAccount)
 	if o.serviceAddress != "" {
-		cmd += " --service-address " + o.serviceAddress
+		cmd += " --service-address " + config.RedactURL(o.serviceAddress)
 	}
 	return cmd
 }
@@ -550,7 +550,7 @@ func workspaceMemberAddWhat(workspace, project string, o *workspaceMemberAddOpti
 		verb = "replace the entry for member"
 	}
 	what := fmt.Sprintf("%s %s in workspace %s: job service accounts %s, Firebase project %s, fp %s, exchange URL %s",
-		verb, project, workspace, workspaceJobAccountsPhrase(o), o.firebaseProject, o.fp, o.exchangeURL)
+		verb, project, workspace, workspaceJobAccountsPhrase(o), o.firebaseProject, o.fp, config.RedactURL(o.exchangeURL))
 	if o.databaseRegion != "" {
 		what += ", database region " + o.databaseRegion
 	}

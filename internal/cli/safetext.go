@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
@@ -37,7 +38,7 @@ func ErrorText(err error) string {
 	if err == nil {
 		return ""
 	}
-	return multiLine(err.Error())
+	return multiLine(config.RedactURLsIn(err.Error()))
 }
 
 // shownError is a failure the command has already printed: the step that

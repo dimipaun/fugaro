@@ -4258,7 +4258,7 @@ func validateWorkspace(c *Config, bad func(string, ...any)) {
 	if p.ServiceAddress != "" {
 		u, err := url.Parse(p.ServiceAddress)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			bad("workspace_pin.service_address %q must be an https URL with a host and no userinfo, query or fragment: it is where this member's runs call the workspace's own credentials service", p.ServiceAddress)
+			bad("workspace_pin.service_address %q must be an https URL with a host and no userinfo, query or fragment: it is where this member's runs call the workspace's own credentials service", config.RedactURL(p.ServiceAddress))
 		}
 	}
 	if c.WorkspaceMembers != nil {
@@ -4330,7 +4330,7 @@ func validateWorkspace(c *Config, bad func(string, ...any)) {
 			if m.ExchangeURL != "" {
 				u, err := url.Parse(m.ExchangeURL)
 				if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-					bad("workspace_members.%s: exchange_url %q must be an https URL with a host and no userinfo", name, m.ExchangeURL)
+					bad("workspace_members.%s: exchange_url %q must be an https URL with a host and no userinfo", name, config.RedactURL(m.ExchangeURL))
 				}
 			}
 		}
