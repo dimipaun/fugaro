@@ -1,8 +1,10 @@
 package localcfg
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestRetiredGradesSurviveAWriteWithAnAlias: the retired block is written back
@@ -61,6 +63,33 @@ func TestRetiredFoldsKeepAnAnchorTheRestUses(t *testing.T) {
 		}
 		if c.GCPProject != "my-project" {
 			t.Errorf("%s: gcp_project = %q, want the anchor's value", name, c.GCPProject)
+		}
+	}
+}
+
+// TestRetiredFoldsRefuseHostileAliases: a local config whose folded block
+// (model_grades, or a retired escalation key) holds an alias cycle or an alias
+// bomb is refused quickly, never a crash or an expansion.
+func TestRetiredFoldsRefuseHostileAliases(t *testing.T) {
+	bomb := func(block string) string {
+		s := block + "\n  l0: &l0 [x, x, x, x, x, x, x, x, x, x]\n"
+		for i := 1; i <= 6; i++ {
+			s += fmt.Sprintf("  l%d: &l%d [%s]\n", i, i, strings.TrimSuffix(strings.Repeat(fmt.Sprintf("*l%d, ", i-1), 10), ", "))
+		}
+		return s + "zzz: *l6\n"
+	}
+	for name, doc := range map[string]string{
+		"grades cycle":     "model_grades: &x\n  a: *x\nzzz: *x\n",
+		"grades bomb":      bomb("model_grades:"),
+		"escalation cycle": "escalation:\n  r2_coder: &x\n    a: *x\nzzz: *x\n",
+		"escalation bomb":  strings.Replace(bomb("escalation:\n  r2_coder:"), "\n  l", "\n    l", -1),
+	} {
+		start := time.Now()
+		if _, err := Parse([]byte(sample + doc)); err == nil {
+			t.Errorf("%s: the file was accepted", name)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("%s: took %s", name, d)
 		}
 	}
 }

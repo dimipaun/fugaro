@@ -1,6 +1,11 @@
 package config
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
 
 // TestLayerWithModelGradesLoads: a project layer that still writes
 // defaults.model_grades loads, the block folded away; fugaro update removes it
@@ -28,4 +33,33 @@ func TestRetiredGradesKeepAnAnchorTheRestUses(t *testing.T) {
 		t.Errorf("the repository file: problems %v", ps)
 	}
 
+}
+
+// hostileGrades are a model_grades block holding an alias cycle, and one whose
+// aliases expand tenfold per level (a few hundred bytes, a million nodes),
+// both used outside the block the fold drops.
+func hostileGrades(prefix string) map[string]string {
+	bomb := prefix + "model_grades:\n  l0: &l0 [x, x, x, x, x, x, x, x, x, x]\n"
+	for i := 1; i <= 6; i++ {
+		bomb += fmt.Sprintf("  l%d: &l%d [%s]\n", i, i, strings.TrimSuffix(strings.Repeat(fmt.Sprintf("*l%d, ", i-1), 10), ", "))
+	}
+	return map[string]string{
+		"cycle": prefix + "model_grades: &x\n  a: *x\nzzz: *x\n",
+		"bomb":  bomb + "zzz: *l6\n",
+	}
+}
+
+// TestRetiredGradesRefuseHostileAliases: a repository file whose dropped
+// grades hold an alias cycle or an alias bomb is refused quickly, never a
+// crash or an expansion (every reader of a fugaro.yaml folds the grades).
+func TestRetiredGradesRefuseHostileAliases(t *testing.T) {
+	for name, doc := range hostileGrades("") {
+		start := time.Now()
+		if _, _, ps := Resolve([]byte(doc), nil); len(ps) == 0 {
+			t.Errorf("%s: the file was accepted", name)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("%s: took %s", name, d)
+		}
+	}
 }

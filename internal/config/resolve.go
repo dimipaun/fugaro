@@ -1044,10 +1044,16 @@ func setsWorkflowAB(tree map[string]any) []string {
 	return sortedKeys(names)
 }
 
-// docTree is a YAML document as Resolve merges it (nodeTree).
+// docTree is a YAML document as Resolve merges it (nodeTree). nodeTree
+// expands aliases with no guard of its own, so yaml.v3's decode is asked
+// first: it refuses an alias cycle and excessive aliasing in its own words.
 func docTree(doc *yaml.Node) (map[string]any, []Problem) {
 	if len(doc.Content) == 0 {
 		return map[string]any{}, nil
+	}
+	var probe any
+	if err := doc.Decode(&probe); err != nil {
+		return nil, []Problem{problemFromYAML(err.Error())}
 	}
 	t, p := nodeTree("", doc.Content[0])
 	if p != nil {

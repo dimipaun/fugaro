@@ -230,20 +230,25 @@ func (c *Config) EscalationReadyDrafts() bool {
 // returned as it came, for the typed decode to report.
 func foldRetiredEscalation(data []byte) ([]byte, bool) {
 	var root yaml.Node
-	if yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
+	if !decodesSafely(data) || yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
 		return data, false
 	}
 	esc := mappingValue(root.Content[0], "escalation")
 	if esc == nil || esc.Kind != yaml.MappingNode {
 		return data, false
 	}
-	dropped := dropMappingKeys(root.Content[0], esc, "r2_coder", "merge_judge")
-	if modes := mappingValue(esc, "modes"); modes != nil && modes.Kind == yaml.MappingNode {
-		for i := 1; i < len(modes.Content); i += 2 {
-			if m := modes.Content[i]; m.Kind == yaml.MappingNode && dropMappingKeys(root.Content[0], m, "r2_coder") {
-				dropped = true
+	dropped, err := dropMappingKeys(root.Content[0], esc, "r2_coder", "merge_judge")
+	if modes := mappingValue(esc, "modes"); err == nil && modes != nil && modes.Kind == yaml.MappingNode {
+		for i := 1; i < len(modes.Content) && err == nil; i += 2 {
+			if m := modes.Content[i]; m.Kind == yaml.MappingNode {
+				var d bool
+				d, err = dropMappingKeys(root.Content[0], m, "r2_coder")
+				dropped = dropped || d
 			}
 		}
+	}
+	if err != nil {
+		return data, false
 	}
 	if !dropped {
 		return data, false
@@ -259,11 +264,14 @@ func foldRetiredEscalation(data []byte) ([]byte, bool) {
 // the strict decode and hands it back, so Marshal can keep it (D4577).
 func foldRetiredGrades(data []byte) ([]byte, *yaml.Node) {
 	var root yaml.Node
-	if yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
+	if !decodesSafely(data) || yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
 		return data, nil
 	}
 	block := mappingValue(root.Content[0], "model_grades")
-	if block == nil || !dropMappingKeys(root.Content[0], root.Content[0], "model_grades") {
+	if block == nil {
+		return data, nil
+	}
+	if dropped, err := dropMappingKeys(root.Content[0], root.Content[0], "model_grades"); !dropped || err != nil {
 		return data, nil
 	}
 	out, err := yaml.Marshal(&root)
@@ -275,17 +283,28 @@ func foldRetiredGrades(data []byte) ([]byte, *yaml.Node) {
 
 // dropMappingKeys removes keys from the mapping m, reporting whether any was
 // there. An alias elsewhere in root to an anchor inside a dropped value is
-// replaced by a copy first, so the rest of the document still decodes.
-func dropMappingKeys(root, m *yaml.Node, keys ...string) bool {
+// replaced by a copy first, so the rest of the document still decodes; one
+// that cannot be (a cycle, a bomb) is an error, and root is then unusable.
+func dropMappingKeys(root, m *yaml.Node, keys ...string) (bool, error) {
 	dropped := false
 	for i := 0; i+1 < len(m.Content); {
 		if k := m.Content[i]; k.Kind == yaml.ScalarNode && slices.Contains(keys, k.Value) {
-			yamledit.InlineAliasesInto(root, m.Content[i+1])
+			if err := yamledit.InlineAliasesInto(root, m.Content[i+1]); err != nil {
+				return false, err
+			}
 			m.Content = append(m.Content[:i], m.Content[i+2:]...)
 			dropped = true
 			continue
 		}
 		i += 2
 	}
-	return dropped
+	return dropped, nil
+}
+
+// decodesSafely is whether yaml.v3's own decode takes data: its refusal of an
+// alias cycle or excessive aliasing comes before any inlining, and the strict
+// decode then refuses the file in yaml.v3's words.
+func decodesSafely(data []byte) bool {
+	var probe any
+	return yaml.Unmarshal(data, &probe) == nil
 }

@@ -12,16 +12,19 @@ import (
 // that still writes one loads. The tree a note is read from keeps the block,
 // so the lifted key's note still names it (LiftedKeys).
 
-// dropRetiredGradesNode removes key from m and reports whether it was there.
-// An alias elsewhere in root to an anchor inside the dropped value is replaced
-// by a copy first, so the rest of the document still decodes.
+// dropRetiredGradesNode removes key from m and reports whether it did. An
+// alias elsewhere in root to an anchor inside the dropped value is replaced by
+// a copy first, so the rest of the document still decodes; one that cannot be
+// (a cycle, a bomb) leaves root unusable and reports false.
 func dropRetiredGradesNode(root, m *yaml.Node, key string) bool {
 	if m == nil || m.Kind != yaml.MappingNode {
 		return false
 	}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if k := m.Content[i]; k.Kind == yaml.ScalarNode && k.Value == key {
-			yamledit.InlineAliasesInto(root, m.Content[i+1])
+			if yamledit.InlineAliasesInto(root, m.Content[i+1]) != nil {
+				return false
+			}
 			m.Content = append(m.Content[:i], m.Content[i+2:]...)
 			return true
 		}
@@ -44,10 +47,13 @@ func mappingChild(m *yaml.Node, key string) *yaml.Node {
 
 // dropRetiredGradesBytes is data without the grade block at path (one or two
 // keys deep), and whether it had one. A document that is not a mapping is
-// returned as it came, for the strict decode to refuse in its own words.
+// returned as it came, for the strict decode to refuse in its own words; so is
+// one yaml.v3 will not decode (an alias cycle, excessive aliasing), which is
+// probed before any alias is inlined.
 func dropRetiredGradesBytes(data []byte, path ...string) ([]byte, bool) {
 	var doc yaml.Node
-	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 {
+	var probe any
+	if yaml.Unmarshal(data, &probe) != nil || yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 {
 		return data, false
 	}
 	m := doc.Content[0]
