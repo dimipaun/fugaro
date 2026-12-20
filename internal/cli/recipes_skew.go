@@ -657,14 +657,15 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 		// The model half's own checks (MC14, D1665): the allow-list, the route, the
 		// price and the access, each at the key of the document that wrote the
 		// craft's model. It is the verdict `fugaro validate` prints, from the same
-		// function, and the one the run's bootstrap reaches through the slots MC12
-		// writes — so a configuration that cannot be served stops the launch here,
-		// where the task is not yet written and no job is paid for.
+		// function, and in its allow-list, route and price halves the one the run's
+		// bootstrap reaches through the slots MC12 writes — so a configuration that
+		// cannot be served stops the launch here, where the task is not yet written
+		// and no job is paid for.
 		//
 		// The crafts judged are the ones this run reads (launchCraftsRead), not
-		// every craft the layers resolve: the sentence below says the run refuses
-		// the same configuration, and a craft whose level the run's own layers left
-		// off reaches no slot at all, so the run neither runs it nor refuses it.
+		// every craft the layers resolve: the launch refuses only what the run
+		// reads, and a craft whose level the run's own layers left off reaches no slot at all, so
+		// the run neither runs it nor refuses it.
 		//
 		// The documents the access half is judged against are the installation's own
 		// (env.lc's credentials, pools and accounts) and not the node's, which is
@@ -686,7 +687,7 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 			for _, p := range ps {
 				lines = append(lines, p.String())
 			}
-			craftErr = userErr("the crafts this run would resolve cannot be served: %s; the run this launch would start refuses the same configuration at bootstrap, so the launch is refused before any execution exists",
+			craftErr = userErr("the crafts this run would resolve cannot be served: %s; the launch is refused before any execution exists",
 				strings.Join(lines, "; "))
 		}
 	}
@@ -705,7 +706,7 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 // (F14 — a craft decides a level's model, never whether it runs), and a craft
 // written nowhere the run looks is a craft the run charges nothing for and
 // refuses nothing for. Judging one at a launch would refuse a launch the run
-// serves, with a sentence saying the run refuses the same configuration, and
+// serves, with a sentence claiming the run refuses it too, and
 // the way out would be editing a key the refused run never reads.
 //
 // The set is the write's own answer rather than a second copy of the rule: the
