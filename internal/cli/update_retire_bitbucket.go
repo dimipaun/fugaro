@@ -92,7 +92,7 @@ func (r *initRun) retireSharedJobBitbucketCopies(ctx context.Context, lc *localc
 			r.warn(fmt.Sprintf("%s's own %s copy was not fully disabled (%s); a later update retries", cp.name, config.BitbucketSecret, safetext.FieldErr(err)))
 			continue
 		}
-		fmt.Fprintf(r.w, "%s's own %s copy is disabled (%d %s); the project's token is what its runs use\n",
+		fmt.Fprintf(r.screen(), "%s's own %s copy retired (%d %s): runs use the project's token\n",
 			cp.name, config.BitbucketSecret, n, plural(n, "version", "versions"))
 	}
 }

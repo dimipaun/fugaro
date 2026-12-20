@@ -831,7 +831,6 @@
 "admin list: %d project admin(s) in %s, the object the intake reads before it writes to the shared prefix. It lags a role change until the next `fugaro update`: a grant or a revocation reaches the intake in the run after it.\n"
 "backlog: would fold %d open item(s) from every repository's %s into the standing backlog, queued and unapproved: each runs once a person approves it (fugaro orchestrator patch)\n"
 "backlog: folded %d open item(s) from every repository's %s into the standing backlog, queued and unapproved: each runs once a person approves it (fugaro orchestrator patch)\n"
-"budget mode: %s -> %s (managed project): the project-wide caps now bound every run, and an image build leases its estimated cost before it is submitted. A mode you choose yourself — `fugaro budget set --global --mode observe` — is recorded as yours, and no later update touches it.\n"
 "budget.mode: %s said off, which is not a budget mode any more: it now says %s (the file this run replaced is at %s). Review it with git diff and commit it like any change.\n"
 "--%s is the converge's, and --check runs none of it: fugaro update --check reads this project's own repositories, prints what each of its steps would do and writes nothing. Pass --check alone (with the cloud step's own flags if the deployment is set apart), or drop --check to run the converge"
 "fugaro update --check takes no PATH: it reads every repository of this project through the credentials service, the same list plain fugaro update reads (fugaro update --check)"

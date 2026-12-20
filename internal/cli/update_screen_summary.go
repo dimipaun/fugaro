@@ -13,7 +13,12 @@ import (
 var summaryGroupOrder = []string{
 	initflow.GroupPreflight, initflow.GroupInfrastructure, initflow.GroupImages,
 	initflow.GroupCredentials, initflow.GroupRepositories, initflow.GroupMachine,
+	groupOther,
 }
+
+// groupOther holds a step no group names, so a new step is never left off the
+// group lines.
+const groupOther = "Other"
 
 // drawsSummary is whether the run ends on the summary block: only an update
 // that applied and kept a log, since the block names the log's path and the
@@ -72,7 +77,7 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 	for _, it := range items {
 		todo = append(todo, it.todo...)
 		if it.undone != "" {
-			todo = append(todo, initflow.DisplayName(it.name)+": "+report.Short(it.undone))
+			todo = append(todo, initflow.DisplayName(it.name)+": "+strings.TrimSpace(strings.SplitN(it.undone, "\n", 2)[0]))
 		}
 		g := initflow.Group(it.name)
 		kind := report.KindDone
@@ -86,7 +91,7 @@ func (e *initEngine) summaryBlock(res *initflow.Result, o report.Outcome) report
 			continue
 		}
 		if g == "" {
-			continue
+			g = groupOther
 		}
 		text := it.summary
 		if text == "" {
