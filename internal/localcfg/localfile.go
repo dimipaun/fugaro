@@ -51,6 +51,59 @@ func pairIndex(m *yaml.Node, key string) int {
 	return -1
 }
 
+// cutPairs is doc without the top-level pairs whose key index drop holds, cut
+// by their lines so every other byte stays as written: a file a person keeps
+// is not respelt by a write that moves or drops a key (D4483). ok is false
+// when the lines cannot be told apart (a flow mapping, an indented root).
+func cutPairs(doc []byte, m *yaml.Node, drop map[int]bool) (out []byte, ok bool) {
+	if len(drop) == 0 {
+		return doc, true
+	}
+	if m.Style&yaml.FlowStyle != 0 {
+		return nil, false
+	}
+	lines := bytes.SplitAfter(doc, []byte("\n"))
+	cut := make([]bool, len(lines))
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if !drop[i] {
+			continue
+		}
+		k := m.Content[i]
+		if k.Column != 1 || k.Line < 1 || k.Line > len(lines) {
+			return nil, false
+		}
+		start, end := k.Line-1, len(lines)
+		if i+2 < len(m.Content) {
+			end = m.Content[i+2].Line - 1
+		}
+		// Blank and comment lines before the next key are that key's.
+		for end > start+1 && isTrivia(lines[end-1]) {
+			end--
+		}
+		// A comment right above the key is its own and leaves with it.
+		for start > 0 && isComment(lines[start-1]) {
+			start--
+		}
+		for j := start; j < end; j++ {
+			cut[j] = true
+		}
+	}
+	var buf bytes.Buffer
+	for j, l := range lines {
+		if !cut[j] {
+			buf.Write(l)
+		}
+	}
+	return buf.Bytes(), true
+}
+
+func isComment(line []byte) bool { return bytes.HasPrefix(line, []byte("#")) }
+
+func isTrivia(line []byte) bool {
+	t := bytes.TrimSpace(line)
+	return len(t) == 0 || t[0] == '#'
+}
+
 func newMapping(pairs ...*yaml.Node) *yaml.Node {
 	return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: pairs}
 }
@@ -66,12 +119,16 @@ func SplitLocal(doc []byte, isLocal func(string) bool) (project, local []byte, e
 		return nil, nil, err
 	}
 	var kept, moved []*yaml.Node
+	movedAt := map[int]bool{}
+	splice := true
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		k, v := m.Content[i], m.Content[i+1]
 		switch {
 		case isLocal(k.Value):
 			moved = append(moved, k, v)
+			movedAt[i] = true
 		case k.Value == credentialsServiceKey && v.Kind == yaml.MappingNode && pairIndex(v, repoClaimKey) >= 0:
+			splice = false
 			j := pairIndex(v, repoClaimKey)
 			moved = append(moved, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k.Value}, newMapping(v.Content[j], v.Content[j+1]))
 			v.Content = append(v.Content[:j:j], v.Content[j+2:]...)
@@ -86,12 +143,17 @@ func SplitLocal(doc []byte, isLocal func(string) bool) (project, local []byte, e
 		return doc, nil, nil
 	}
 	step := indentUnit(m)
+	cutDoc, cutOK := cutPairs(doc, m, movedAt)
 	m.Content = kept
-	if project, err = renderMapping(m, step); err != nil {
-		return nil, nil, err
-	}
-	if len(kept) == 0 {
+	switch {
+	case len(kept) == 0:
 		project = nil
+	case splice && cutOK:
+		project = cutDoc
+	default:
+		if project, err = renderMapping(m, step); err != nil {
+			return nil, nil, err
+		}
 	}
 	local, err = renderMapping(newMapping(moved...), step)
 	return project, local, err
@@ -130,6 +192,9 @@ func JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)
 	if len(p.Content) == 0 {
 		step = indentUnit(l)
 	}
+	if out, ok := appendLocal(project, p, l, step); ok {
+		return out, nil
+	}
 	for i := 0; i+1 < len(l.Content); i += 2 {
 		k, v := l.Content[i], l.Content[i+1]
 		j := pairIndex(p, k.Value)
@@ -148,4 +213,27 @@ func JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)
 		}
 	}
 	return renderMapping(p, step)
+}
+
+// appendLocal is the join as the project's own bytes with the local pairs
+// after them, when the project holds none of them: SplitLocal then cuts those
+// lines off again and the project file comes back byte for byte.
+func appendLocal(project []byte, p, l *yaml.Node, step int) ([]byte, bool) {
+	if p.Style&yaml.FlowStyle != 0 {
+		return nil, false
+	}
+	for i := 0; i+1 < len(l.Content); i += 2 {
+		if pairIndex(p, l.Content[i].Value) >= 0 {
+			return nil, false
+		}
+	}
+	tail, err := renderMapping(newMapping(l.Content...), step)
+	if err != nil {
+		return nil, false
+	}
+	out := append([]byte{}, project...)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return append(out, tail...), true
 }

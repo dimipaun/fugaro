@@ -189,3 +189,36 @@ func TestIntakeURLMustBeRunApp(t *testing.T) {
 		t.Errorf("a Cloud Run host was refused: %v", err)
 	}
 }
+
+// A write through the seam splices: the project file keeps its own bytes (flow
+// spacing, comments) around the one edit, and a local key moves out by its
+// lines, so a byte-identical file stays byte-identical (D4483).
+func TestWriteConfigFileKeepsProjectBytes(t *testing.T) {
+	const proj = cfgBase + "build: { service_account: b@x.example }\n# the repos\nrepos:\n  acme/a: { provider: github }\n"
+	p := cfgDir(t, proj, "user: me@example.com\n")
+	data, err := ReadConfigFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteConfigFile(p, []byte(strings.Replace(string(data), "provider: github", "provider: bitbucket", 1))); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readFile(t, p), strings.Replace(proj, "provider: github", "provider: bitbucket", 1); got != want {
+		t.Errorf("project file = %q, want %q", got, want)
+	}
+	if l := readFile(t, localPathOf(p)); l != "user: me@example.com\n" {
+		t.Errorf("local half = %q", l)
+	}
+
+	p = cfgDir(t, cfgBase+"user: me@example.com # mine\nendpoints: { no_auth: true }\nbuild: { service_account: b@x.example }\n", "")
+	data, _ = ReadConfigFile(p)
+	if err := WriteConfigFile(p, data); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readFile(t, p), cfgBase+"build: { service_account: b@x.example }\n"; got != want {
+		t.Errorf("an old file's local keys moved out with the rest respelt: %q, want %q", got, want)
+	}
+	if l := readFile(t, localPathOf(p)); !strings.Contains(l, "user: me@example.com # mine") || !strings.Contains(l, "no_auth: true") {
+		t.Errorf("local half = %q", l)
+	}
+}
