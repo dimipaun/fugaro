@@ -354,7 +354,6 @@ var doctorOwnCommandIDs = []string{
 	"orchestrator-daemon",
 	"orchestrator-breaker",
 	"pause-overdue",
-	"policy-rules-skew",
 	"reviews-due",
 	"run-index-incomplete",
 	"token-signers-",

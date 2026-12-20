@@ -721,7 +721,7 @@ func catalogImageChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, re
 			}
 			out = append(out, doctorCheck{ID: "image-catalog-" + name, Severity: "warning",
 				Problem: fmt.Sprintf("workflow %s runs the project image catalog's entry %s, which no build has built: its jobs have no image to start", name, e.Name),
-				Fix:     "fugaro image build " + e.Name + " from " + from + " builds it once, and the daily image check rebuilds it from then on"})
+				Fix:     "run `fugaro image build " + e.Name + "` in " + from + " to build it once; the daily image check rebuilds it from then on"})
 			continue
 		}
 		key, err := config.CatalogDockerfileKey(e.Name)
@@ -739,7 +739,7 @@ func catalogImageChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, re
 		}
 		out = append(out, doctorCheck{ID: "image-catalog-" + name, Severity: "warning",
 			Problem: fmt.Sprintf("workflow %s runs the project image catalog's entry %s, whose image was built from another definition than the runs bucket holds now (sha256 %s, built from %s)", name, e.Name, shortSHA(built), shortSHA(rec.DefinitionSHA256)),
-			Fix:     "the daily image check rebuilds it; to do it now: fugaro image build " + e.Name})
+			Fix:     "the daily image check rebuilds it; to do it now, run `fugaro image build " + e.Name + "`"})
 	}
 	return out
 }
@@ -771,7 +771,7 @@ func prebuiltSmokeChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, s
 	if rec == nil {
 		return []doctorCheck{{ID: id + workflow, Severity: "warning",
 			Problem: fmt.Sprintf("workflow %s runs the project image catalog's entry %s, the prebuilt image %s, and no smoke of that reference has been recorded: either it was never smoked or its smoke failed, and its jobs start on an image nothing has checked against the runtime contract", workflow, e.Name, e.Source.Image),
-			Fix:     "fugaro image build " + e.Name + " smokes it in Cloud Build, which fails there if the image is not one a job can start on"}}
+			Fix:     "`fugaro image build " + e.Name + "` smokes it in Cloud Build, which fails there if the image is not one a job can start on"}}
 	}
 	if rec.Image == e.Source.Image {
 		return nil
@@ -782,7 +782,7 @@ func prebuiltSmokeChecks(ctx context.Context, env *cloudEnv, rb *blobx.Bucket, s
 	}
 	return []doctorCheck{{ID: id + workflow, Severity: "warning",
 		Problem: fmt.Sprintf("workflow %s runs the project image catalog's entry %s, the prebuilt image %s, and the last smoke of the entry tested %s: the reference its jobs start on has not been smoked", workflow, e.Name, e.Source.Image, tested),
-		Fix:     "fugaro image build " + e.Name + " smokes the reference the entry names now"}}
+		Fix:     "`fugaro image build " + e.Name + "` smokes the reference the entry names now"}}
 }
 
 // workflowCatalogEntry is the catalog entry the workflow w runs, and whether

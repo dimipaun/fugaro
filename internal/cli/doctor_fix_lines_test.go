@@ -3,11 +3,15 @@ package cli
 //fugaro:labels doctor
 
 import (
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/dimipaun/fugaro/internal/infra"
+	storage "google.golang.org/api/storage/v1"
 )
 
 // doctorFixLineRe is the one shape a fix line or a To do item has: one command.
@@ -131,12 +135,14 @@ func TestDoctorOwnCommandIsTheOneCommand(t *testing.T) {
 		doctorProseFixes[0]: "fugaro update",
 		doctorProseFixes[1]: "",
 		doctorProseFixes[2]: "",
-		doctorProseFixes[3]: "gcloud projects remove-iam-policy-binding proj-1234 --member=user:a@example.com --role=roles/admin",
+		doctorProseFixes[3]: "",
 		doctorProseFixes[4]: "fugaro orchestrator patch -f -",
 		"/home/u/.local/state/fugaro/orchestrator.log is where the daemon writes what it says, and `fugaro orchestrator install` loads the unit again": "fugaro orchestrator install",
-		"the daily image check rebuilds it; to do it now: fugaro image build go":                                                                       "fugaro image build go",
+		"the daily image check rebuilds it; to do it now, run `fugaro image build go`":                                                                 "fugaro image build go",
+		"fugaro image build go smokes the reference the entry names now":                                                                               "",
+		"to review the signer's policy: gcloud iam service-accounts get-iam-policy s@p.iam.gserviceaccount.com --project p":                            "gcloud iam service-accounts get-iam-policy s@p.iam.gserviceaccount.com --project p",
 		"run `fugaro secrets set NAME`": "",
-		"review the role, or gcloud storage buckets remove-iam-policy-binding gs://b --member=user:a@example.com --role=roles/x": "gcloud storage buckets remove-iam-policy-binding gs://b --member=user:a@example.com --role=roles/x",
+		"review the role, or gcloud storage buckets remove-iam-policy-binding gs://b --member=user:a@example.com --role=roles/x": "",
 	} {
 		got := doctorOneCommand(fix)
 		if doctorRun(got) == "" {
@@ -193,11 +199,9 @@ func TestDoctorOwnerScreenOf044(t *testing.T) {
 	)
 	got := doctorDefaultOutput(t, checks)
 	for _, want := range []string{
-		"  token-signers-1: run `gcloud projects remove-iam-policy-binding proj-1234 --member=user:a@example.com --role=roles/admin`\n",
-		"  token-signers-2: run `fugaro doctor --explain token-signers-2`\n",
 		"  fix: run `fugaro orchestrator patch -f -`\n",
 		"  fix: run `fugaro orchestrator install`\n",
-		"· 1 other check, nothing to change; 2 notes in --all\n",
+		"· 1 other check, nothing to change; 2 findings in --all\n",
 		"To do\n" +
 			"  1. run `fugaro doctor --explain token-signers`\n" +
 			"  2. run `fugaro doctor --explain token-signers-managed`\n" +
@@ -214,6 +218,7 @@ func TestDoctorOwnerScreenOf044(t *testing.T) {
 	for _, unwanted := range []string{
 		"security findings:", "more findings:", "`fugaro doctor --security`", "`fugaro doctor --all`",
 		"run the command under", "findings above", "the choice is the owner's", "§", "<job>", "pools.<name>",
+		"remove-iam-policy-binding",
 	} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("the screen still carries %q:\n%s", unwanted, got)
@@ -230,14 +235,82 @@ func TestDoctorOwnerScreenOf044(t *testing.T) {
 	}
 }
 
-// TestDoctorIdentityCarriesTheOneJobsCommand: a value only the check knows (the
-// job) is carried by the check, so the fix line is the command with it filled.
-func TestDoctorIdentityCarriesTheOneJobsCommand(t *testing.T) {
-	c := doctorCheck{ID: "orchestrator-identity", Severity: "warning", Problem: "the account cannot start a run",
-		Fix:        doctorProseFixes[1],
-		fixCommand: "gcloud run jobs add-iam-policy-binding fugaro-app --region us-east5 --member serviceAccount:orch@proj-1234.iam.gserviceaccount.com --role projects/proj-1234/roles/fugaroJobRunner"}
+// doctorIsRealCommand reports whether an extracted command is a command and
+// not the prose around one: a known head, and no clause of a sentence.
+func doctorIsRealCommand(cmd string) bool {
+	head, _, _ := strings.Cut(cmd, " ")
+	if head != "fugaro" && head != "gcloud" && head != "brew" {
+		return false
+	}
+	for _, prose := range []string{", ", " the ", " it ", " which ", " to ", " once", " now"} {
+		if strings.Contains(cmd, prose) {
+			return false
+		}
+	}
+	return true
+}
+
+// TestDoctorOwnCommandsOfRealChecks: the Fix text the listed checks really
+// write, built by their own constructors, gives a real command or none, and
+// never a removal to paste.
+func TestDoctorOwnCommandsOfRealChecks(t *testing.T) {
+	withSelfCommand(t, "fugaro")
+	var checks []doctorCheck
+	for i, f := range []infra.SignerFinding{
+		{Kind: infra.SignerSigns, Member: "user:a@example.com", Role: "roles/admin"},
+		{Kind: infra.SignerGrants, Member: "user:a@example.com", Role: "roles/iam.securityAdmin", Account: "signer@proj-1234.iam.gserviceaccount.com"},
+		{Kind: infra.SignerSigns, OldMinter: true, Member: "user:b@example.com", Role: "projects/proj-1234/roles/fugaroTokenMinter", Account: "signer@proj-1234.iam.gserviceaccount.com"},
+		{Kind: infra.SignerSigns, OldMinter: true, Member: "group:ops@example.com", Role: "projects/proj-1234/roles/fugaroTokenMinter", Account: "signer@proj-1234.iam.gserviceaccount.com"},
+		{Kind: infra.SignerUnread, Account: "signer@proj-1234.iam.gserviceaccount.com", Err: "denied"},
+		{Kind: infra.SignerUnread, Member: "user:c@example.com", Role: "roles/custom", Err: "denied"},
+	} {
+		checks = append(checks, signerCheck(fmt.Sprintf("token-signers-%d", i+1), "proj-1234", f, ""))
+	}
+	writer := &storage.Policy{Bindings: []*storage.PolicyBindings{
+		{Role: "roles/storage.objectAdmin", Members: []string{"user:x@example.com", "allUsers"}},
+	}}
+	checks = append(checks, findingChecks(infra.RunsBucketFindings(writer, "fugaro-runs-proj-1234", "proj-1234", nil, nil))...)
+	checks = append(checks, findingChecks(infra.RunsBucketFindings(writer, "fugaro-runs-proj-1234", "proj-1234", []string{"user:l@example.com"}, []string{"user:o@example.com"}))...)
+	checks = append(checks, tokenGrantChecks(infra.JobTokenGrantFindings(&storage.Policy{}, "fugaro-runs-proj-1234", "proj-1234"))...)
+	warnRoot, infoRoot := t.TempDir(), t.TempDir()
+	reviewsWrite(t, warnRoot, "2026-W43", "2026-11-01")
+	reviewsWrite(t, infoRoot, "2026-10-23")
+	checks = append(checks,
+		reviewsMiss(t, warnRoot, "2026-11-02"),
+		reviewsMiss(t, infoRoot, "2026-10-30"),
+		doctorCheck{ID: runIndexIncompleteCheckID, Fix: runIndexFix},
+		doctorCheck{ID: "orchestrator-breaker", Fix: breakerFix},
+	)
+	extracted := 0
+	for _, c := range checks {
+		if !doctorOwnCommand(c.ID) || c.Fix == "" {
+			continue
+		}
+		cmd := doctorOneCommand(c.Fix)
+		line := doctorRun(cmd)
+		if line == "" {
+			continue
+		}
+		extracted++
+		if !doctorIsRealCommand(cmd) {
+			t.Errorf("%s: %q is not a command, from the Fix %q", c.ID, cmd, c.Fix)
+		}
+		if why := doctorFixLineFault(line); why != "" {
+			t.Errorf("%s: the fix line %s: %q", c.ID, why, line)
+		}
+	}
+	if extracted == 0 {
+		t.Fatal("no listed check gave a command: the test reads no real Fix")
+	}
+}
+
+// TestDoctorNeverOffersARemoval: token-signers-1's removal of roles/admin is
+// not a fix line and not a To do item; the To do sends the reader to --explain.
+func TestDoctorNeverOffersARemoval(t *testing.T) {
+	withSelfCommand(t, "fugaro")
+	c := signerCheck("token-signers-1", "proj-1234", infra.SignerFinding{Kind: infra.SignerSigns, Member: "user:a@example.com", Role: "roles/admin"}, "")
 	got := doctorDefaultOutput(t, []doctorCheck{c})
-	if !strings.Contains(got, "  fix: run `"+c.fixCommand+"`\n") || !strings.Contains(got, "  1. run `"+c.fixCommand+"`\n") {
-		t.Errorf("the check's own command is not the fix and the To do:\n%s", got)
+	if strings.Contains(got, "remove-iam-policy-binding") || !strings.Contains(got, ". run `fugaro doctor --explain token-signers") {
+		t.Errorf("the removal is offered on the screen, or the To do does not explain it:\n%s", got)
 	}
 }

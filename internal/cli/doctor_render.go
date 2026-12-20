@@ -22,7 +22,7 @@ import (
 // sentences of six hundred characters) and asked who was meant to read it. The
 // measurements and the audit findings are still there, behind --all; the
 // security ones behind --security as well. An installation with nothing wrong
-// prints one line and no pointer (the owner's rule of 2026-10-31): what doctor
+// prints one line and no count (the owner's rule of 2026-10-31): what doctor
 // measured is not a finding to announce, so the classes below keep the two
 // apart and the unclassified default is the finding.
 //
@@ -62,7 +62,7 @@ const (
 	// 2026-10-31), and a measurement is not a finding to announce. --all prints
 	// them, and --security prints the security half of them.
 	doctorClassMeasure = "measure"
-	// doctorClassAudit is a finding the default view counts in its pointer line
+	// doctorClassAudit is a finding the default view counts in its summary
 	// rather than printing: the IAM and security sweep's own (an unverified
 	// provider privacy setting, a bucket grant whose shape is not the one this
 	// Fugaro writes), and every info check doctor has not classified at all,
@@ -71,7 +71,7 @@ const (
 	doctorClassAudit = "audit"
 	// doctorClassSecurity is the one class the default view both prints and
 	// counts: an item with its fix, and a count in the "N security findings"
-	// pointer the screen ends with. It is for a security finding the reader
+	// count the summary ends with. It is for a security finding the reader
 	// acts on now rather than reviews later (the owner's ruling of 2026-11-01),
 	// and no check is in it today: its one member was the model key in the
 	// agent's reach, which RT7 removed with the credential rule it was about. Every
@@ -84,7 +84,7 @@ const (
 // prints as items and counts (doctorClassSecurity). It is a list rather than
 // the whole sweep because what the class asks is whether the reader acts on
 // the line now: the sweep's other findings — a grant doctor could not derive,
-// a provider setting nobody can read from here — are the ones the pointer line
+// a provider setting nobody can read from here — are the ones the summary's count
 // exists for.
 //
 // It holds no ID today: its one member was "model-key-in-agent", a model
@@ -172,7 +172,7 @@ var doctorUpdatePrefixes = []string{
 // and a finding (warning), and a warning one is an item of the default view
 // like any other. The other exception is the class, not the severity: a check
 // in doctorShownSecurityIDs is printed by the default view whatever its
-// severity, and counted in the same pointer line.
+// severity, and counted in the same summary line.
 var doctorSecurityPrefixes = []string{
 	"token-signers",
 	"secret-readers-unexpected",
@@ -230,7 +230,7 @@ var doctorDecisionIDs = map[string]bool{
 // The list is explicit, and it is a list rather than a rule (an "info severity
 // and not ok" test would swallow them all) because the default of
 // doctorClassOf is the safe one: an info check doctor has not classified is a
-// finding the pointer line counts, never a measurement nobody hears about.
+// finding the summary's count counts, never a measurement nobody hears about.
 //
 // Measured once, at an info severity: every one of these IDs also has a
 // warning-or-worse line that is a finding — a stale catalog, a drift, a
@@ -285,7 +285,7 @@ var doctorMeasureIDs = map[string]bool{
 	// whether an account's calls are held under zero data retention is a
 	// privacy setting Fugaro reads nowhere. It is emitted on every
 	// installation whose route the catalog prices (require_zdr is on by
-	// default), so a class that counted it would put a pointer on a screen
+	// default), so a class that counted it would put a count on a screen
 	// with nothing wrong in it — and nothing is: the note names no fact about
 	// this installation that a reader could act on. --all and --json carry it
 	// whole. The check sets no unread marker for the same reason: the fact it
@@ -308,7 +308,7 @@ var doctorMeasureIDs = map[string]bool{
 // emits is a finding — the sweep's own (runs-bucket-iam-1, job-token-grant-1,
 // token-signers-2), and plugin-settings-<n>, one line per notice of what the
 // wiring carries, which printed in the default view before doctor had classes
-// and is counted by the pointer line since. The one fixed plugin-settings
+// and is counted by the summary's count since. The one fixed plugin-settings
 // line, plugin-settings-caveat, is an exact ID in the list above; the
 // per-notice IDs are deliberately not a prefix here, since a prefix is what
 // would hide them.
@@ -320,7 +320,7 @@ var doctorActionableInfoIDs = map[string]bool{
 	"gcp-project-line": true,
 	// The issues this machine saved and has not filed: nothing about the
 	// installation is wrong, so it is an info line and never a failure, but
-	// filing one is a command the reader runs and the pointer line alone
+	// filing one is a command the reader runs and the summary's count alone
 	// would hide it (T-IS13 of docs/troubleshoot-issue).
 	"issues-pending": true,
 	// The repositories still on their per-repository jobs, each named with the
@@ -331,7 +331,7 @@ var doctorActionableInfoIDs = map[string]bool{
 	// The run index not keeping up (RI6, F9): an index still building or one
 	// whose fold stopped is the ordinary state of a young installation and never
 	// a failure, but the one thing to do about it is `fugaro runs reindex`, and
-	// the pointer line alone would hide a command the reader has to run before a
+	// the summary's count alone would hide a command the reader has to run before a
 	// listing means anything.
 	"run-index-incomplete": true,
 	// The orchestrator state node close to its size cap: the daemon compacts by
@@ -347,7 +347,7 @@ var doctorActionableInfoIDs = map[string]bool{
 	// An unanswered breaker question holding the orchestrator, under an hour
 	// old. Its severity is info until the question is older than an hour
 	// (doctorOrchestratorBreaker), but the one thing to do about it is a
-	// command, so it is an item and never a measurement the pointer line hides.
+	// command, so it is an item and never a measurement the summary's count hides.
 	"orchestrator-breaker": true,
 }
 
@@ -373,7 +373,7 @@ func doctorClassOf(c doctorCheck) string {
 		// view's total counts it, because a skip is not a finding. Its severity
 		// is "info", so it fails nothing, with or without --strict; the
 		// `skipped` member is what tells a reader it was not checked, and the
-		// default view's own pointer line says how many there were.
+		// default view's summary says how many there were.
 		return doctorClassMeasure
 	case c.OK && c.Severity == "" && !c.unread:
 		// doctor's own bookkeeping: nothing prints it, in any view. A check that
@@ -393,7 +393,7 @@ func doctorClassOf(c doctorCheck) string {
 	case doctorShownSecurityIDs[c.ID]:
 		// A security finding the one screen prints and counts: the item first
 		// (the check's own fix is what the reader runs), the count after it, so
-		// a reader who skims the pointer still learns the sweep has something
+		// a reader who skims the summary still learns the sweep has something
 		// and a reader who reads the item is not sent to --security to find
 		// what the screen in front of them already says.
 		return doctorClassSecurity
@@ -423,7 +423,7 @@ func doctorClassOf(c doctorCheck) string {
 		}
 		// The sweep's own finding at an info severity: a grant it could not
 		// derive, a provider setting nobody can read from here. Counted in the
-		// pointer line, printed under --security and --all.
+		// summary, printed under --security and --all.
 		return doctorClassAudit
 	case finding:
 		// A finding is an item whatever its ID: taking a list of measured IDs
@@ -436,7 +436,7 @@ func doctorClassOf(c doctorCheck) string {
 		// measurement, it is work.
 		return doctorClassActionable
 	case c.Severity == "info":
-		// An info check doctor has not classified: a finding the pointer line
+		// An info check doctor has not classified: a finding the summary
 		// counts, never a measurement nobody hears about (the ruling's default,
 		// so a check added later is never hidden).
 		return doctorClassAudit
@@ -484,9 +484,9 @@ type doctorView struct {
 // doctorAuditHeld are the audit findings a view left out of its lines: the
 // security sweep's, and the rest of the audit class. Only a finding
 // (doctorIsFinding) is counted: the measurements are what doctor read and found
-// nothing in, and a pointer to them on every clean run is how a reader learns
+// nothing in, and a count of them on every clean run is how a reader learns
 // to skip the line (the owner's rule of 2026-10-31: an installation with
-// nothing wrong prints one line and no pointer).
+// nothing wrong prints one line and no count).
 type doctorAuditHeld struct {
 	security int
 	other    int
@@ -521,8 +521,8 @@ func doctorAuditFindingCount(cs []doctorCheck) int {
 // doctorVisible are the checks a view prints, in the order doctor ran them: the
 // items, the audit half of the security sweep when --security asked for it, and
 // the audit findings the view left out, counted by kind. An audit line is never
-// dropped in silence: the counts are what the pointer lines at the end of the
-// default screen are made of. A doctorClassSecurity check is the one that is
+// dropped in silence: the summary at the end of the default
+// screen counts them. A doctorClassSecurity check is the one that is
 // both an item and a count, so it appears in shown and in held.security.
 func doctorVisible(checks []doctorCheck, v doctorView) (shown, auditSecurity []doctorCheck, held doctorAuditHeld) {
 	for _, c := range checks {
@@ -544,7 +544,7 @@ func doctorVisible(checks []doctorCheck, v doctorView) (shown, auditSecurity []d
 			shown = append(shown, c)
 			if class == doctorClassSecurity && !v.security {
 				// The one class in two buckets: the item above, and the count
-				// the pointer line is made of. Under --security the reader has
+				// the summary's count is made of. Under --security the reader has
 				// already asked for the sweep, so the count would point at the
 				// flag they just passed; the item is on the screen either way.
 				held.security++
@@ -627,7 +627,7 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp ve
 			return slices.ContainsFunc(auditSecurity, func(i doctorCheck) bool { return i.ID == c.ID })
 		}), shown)
 		if n := held.security + held.other; n > 0 {
-			b.OtherNote = doctorCount(n, "note") + " in --all"
+			b.OtherNote = doctorCount(n, "finding") + " in --all"
 		}
 		b.Render(w, style)
 	}
@@ -1394,13 +1394,18 @@ func doctorShortFix(c doctorCheck) string {
 }
 
 // doctorRun is a command as a fix line words it, or nothing for no command or
-// one with a placeholder in it: a command with a hole is not one to paste.
+// one with a placeholder in it: a command with a hole is not one to paste. A
+// removal of a grant, a role or an account is not printed either: a check
+// words it "review before running", and --explain carries it with that caution.
 func doctorRun(cmd string) string {
-	if cmd == "" || doctorPlaceholder.MatchString(cmd) {
+	if cmd == "" || doctorPlaceholder.MatchString(cmd) || doctorRemoval.MatchString(cmd) {
 		return ""
 	}
 	return "run `" + cmd + "`"
 }
+
+// doctorRemoval is a command that takes a grant, a role or an account away.
+var doctorRemoval = regexp.MustCompile(`remove-iam-policy-binding|\bdelete\b`)
 
 // doctorPlaceholder is a value a person has to fill in: <job>, NAME, an ellipsis.
 var doctorPlaceholder = regexp.MustCompile("[<>…]|\\.\\.\\.|\\b[A-Z][A-Z_]{2,}\\b")
@@ -1446,15 +1451,12 @@ func doctorOneCommand(fix string) string {
 	return cmds[0]
 }
 
-// doctorTailCommand is a bare command that is the whole Fix or ends it after
-// ": " or ", or " ("review before running: gcloud ...", "to do it now: fugaro
-// image build go"), or "" when the Fix goes on past it.
+// doctorTailCommand is a bare command that ends a Fix after ": " or ", or "
+// ("review before running: gcloud ..."), or "" when the Fix goes on past it.
+// A bare command that opens a Fix is not taken: nothing marks where it ends.
 func doctorTailCommand(fix string) string {
 	at := -1
 	for _, head := range []string{"gcloud ", "fugaro ", selfCommand() + " "} {
-		if strings.HasPrefix(fix, head) {
-			at = 0
-		}
 		for _, sep := range []string{": ", ", or "} {
 			if i := strings.LastIndex(fix, sep+head); i != -1 && i+len(sep) > at {
 				at = i + len(sep)
@@ -1497,12 +1499,6 @@ func doctorShortFor(id string) (doctorShort, bool) {
 		}
 	}
 	return doctorShort{}, false
-}
-
-// doctorFits reports whether a fix fits beside the item's own head on one line.
-func doctorFits(c doctorCheck, fix string) bool {
-	head := doctorSeverityWord(c) + " " + c.ID + ": " + doctorShortProblem(c)
-	return len([]rune(head))+1+len([]rune(fix)) <= doctorLineLimit
 }
 
 // doctorExpand fills a short form's %s with the instance's own name: the

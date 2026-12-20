@@ -1132,7 +1132,7 @@ func TestDoctorCountsABundleItCouldNotRead(t *testing.T) {
 	if strings.Contains(def, "credentials-service-deployed") {
 		t.Errorf("the default view prints the unread line instead of counting it:\n%s", def)
 	}
-	if !strings.Contains(def, "1 note in --all") {
+	if !strings.Contains(def, "1 finding in --all") {
 		t.Errorf("the state is not counted in the default view:\n%s", def)
 	}
 	if all := doctorAllOutput(t, cs); !strings.Contains(all, "could not be read") {
@@ -2046,7 +2046,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		if strings.Contains(def, "bitbucket-direct") {
 			t.Errorf("an audit line is printed on the default screen:\n%s", def)
 		}
-		counted(t, def, "1 note in --all")
+		counted(t, def, "1 finding in --all")
 	})
 
 	t.Run("a job still mounts the token after the flip", func(t *testing.T) {

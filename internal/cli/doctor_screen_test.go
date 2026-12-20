@@ -422,7 +422,7 @@ func TestDoctorUnreadIsNotOK(t *testing.T) {
 		{ID: "provider-price-catalog", Severity: "info", OK: true, unread: true, Problem: "the catalog could not be read"},
 	}
 	got := doctorDefaultOutput(t, checks)
-	if strings.Contains(got, "everything checked is ok") || !strings.Contains(got, "1 note in --all") || !strings.Contains(got, "· 1 other check,") {
+	if strings.Contains(got, "everything checked is ok") || !strings.Contains(got, "1 finding in --all") || !strings.Contains(got, "· 1 other check,") {
 		t.Errorf("an unread check reads as ok:\n%s", got)
 	}
 }
