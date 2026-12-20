@@ -930,17 +930,16 @@ func TestDoctorUpdateItemsAreOneCommand(t *testing.T) {
 		}
 	}
 
-	// policy-newer-than-binary's line names two moves, because the state needs
-	// two: the release that understands the node is not installed yet, so the
-	// upgrade comes first, and `fugaro update` behind it is what brings the
-	// installation and the checkout to that release (CLAUDE.md's hard rule).
+	// policy-newer-than-binary's line is the one command the state starts with:
+	// the release that understands the node is not installed yet, and the update
+	// behind it is the class's own line once the binary is new.
 	// The check's own text, which names the release the table knows, is what
 	// --all still prints.
 	newer := doctorCheck{ID: "policy-newer-than-binary", Severity: "warning",
 		Problem: "the project policy is version 2, and this Fugaro understands version 1",
 		Fix:     "upgrade Fugaro to 0.8.5, the release that introduced version 2, then run the update that follows it"}
-	if line := doctorItemLine(t, newer); !strings.Contains(line, "upgrade Fugaro (`brew upgrade fugaro`), then run `fugaro update`") {
-		t.Errorf("policy-newer-than-binary's line does not name the upgrade and the update behind it: %q", line)
+	if line := doctorItemLine(t, newer); !strings.Contains(line, "run `brew upgrade fugaro`") {
+		t.Errorf("policy-newer-than-binary's line does not name the upgrade: %q", line)
 	}
 	if all := doctorAllOutput(t, []doctorCheck{newer}); !strings.Contains(all, "0.8.5") {
 		t.Errorf("--all does not carry the check's own text:\n%s", all)

@@ -33,15 +33,9 @@ const (
 	// (F14).
 	CraftSecurityReview = "security-review"
 	// CraftMergeJudge is the merge judge (E6, D2031): the stage a judge run
-	// charges its one call to. It follows the coder, and both halves of a craft
-	// have to answer for one model: the judge stage runs the coder's role slot
-	// (config.StageRole knows no merge_judge case, and the ladder's grade is
-	// written into the coder's slot, E4), so a judge that took the senior
-	// review's access while running the coder's model would be served by a pool
-	// whose members are judged against a model it does not run (F23,
-	// poolMember) — a project whose senior review goes out on a pool of its own
-	// would then refuse every judge stage, and a refused judge is a veto on
-	// every head.
+	// charges its one call to. It names its own model and access, and when it
+	// names none it inherits the coder's, so a project that sets nothing here
+	// runs the judge as the coder.
 	CraftMergeJudge = "merge-judge"
 )
 
