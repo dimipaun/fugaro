@@ -567,14 +567,12 @@ func applyKeptLineFor(w io.Writer, kept []string, policyWarned bool) {
 		fmt.Fprintln(w, "Run `fugaro apply` in a checkout of the repository the change was made for: the redeploy is that repository's own Terraform root, and this machine has none of it.")
 		return
 	}
-	// A kept workspace-project is not a step this command can ever answer: its
-	// confirmation is a name typed at a prompt (workspace_create.go) and apply
-	// runs with no terminal of its own, so "run `fugaro apply` again" would
-	// promise a second run that reaches the same wall and says the same thing.
-	// The door that asks the question is `fugaro update`, in the owner's own
-	// terminal.
+	// A kept workspace-project is not a step this command can ever answer: it
+	// is an access grant, the owner's own at their terminal (workspace_create.go),
+	// and apply runs with no terminal of its own, so "run `fugaro apply` again"
+	// would promise a second run that reaches the same wall.
 	if slices.Contains(kept, initflow.WorkspaceProject) {
-		fmt.Fprintln(w, "Run `fugaro update` in your own terminal window, not through a coding agent or a pipe: the workspace's own project confirms this step by the name typed at its terminal, and no flag and no run of this command can give that word.")
+		fmt.Fprintln(w, "Run `fugaro update` in your own terminal, not through a coding agent or a pipe: this step grants access and is the owner's.")
 		return
 	}
 	if policyWarned && slices.Contains(kept, initflow.Policy) {
