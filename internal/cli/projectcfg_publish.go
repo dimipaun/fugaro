@@ -8,7 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
-	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -691,10 +691,38 @@ func withoutTopLevel(data []byte, drop func(string) bool) ([]byte, []string) {
 	for _, k := range names {
 		var err error
 		if out, err = yamledit.RemoveKey(out, []string{k}); err != nil {
-			return data, nil
+			// A shape the splice refuses (a tab in a block scalar) is still
+			// cut: the fence never lets a local key through.
+			return renderedWithout(&doc, func(path []string) bool { return len(path) == 1 && drop(path[0]) }), names
 		}
 	}
 	return out, names
+}
+
+// renderedWithout is doc re-rendered without the pairs drop names by path;
+// "{}" when it cannot be rendered, which the document's own check refuses.
+func renderedWithout(doc *yaml.Node, drop func(path []string) bool) []byte {
+	var cut func(m *yaml.Node, path []string)
+	cut = func(m *yaml.Node, path []string) {
+		var kept []*yaml.Node
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			p := append(slices.Clone(path), m.Content[i].Value)
+			if drop(p) {
+				continue
+			}
+			if m.Content[i+1].Kind == yaml.MappingNode {
+				cut(m.Content[i+1], p)
+			}
+			kept = append(kept, m.Content[i], m.Content[i+1])
+		}
+		m.Content = kept
+	}
+	cut(doc.Content[0], nil)
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return []byte("{}\n")
+	}
+	return out
 }
 
 // bucketLocalKey is a key no published document may carry: a local one, a
@@ -706,9 +734,17 @@ func bucketLocalKey(k string) bool { return localcfg.IsLocalKey(k) || localcfg.N
 func withoutDocumentLocalKeys(data []byte, warn func(string)) []byte {
 	out, names := withoutTopLevel(data, bucketLocalKey)
 	if cs := projectKeyNodes(out)["credentials_service"]; cs != nil && cs.Kind == yaml.MappingNode && pairAt(cs, "repo_claim_deployed_at") >= 0 {
+		names = append(names, "credentials_service.repo_claim_deployed_at")
 		if o, err := yamledit.RemoveKey(out, []string{"credentials_service", "repo_claim_deployed_at"}); err == nil {
 			out = o
-			names = append(names, "credentials_service.repo_claim_deployed_at")
+		} else {
+			var doc yaml.Node
+			if yaml.Unmarshal(out, &doc) != nil {
+				return []byte("{}\n")
+			}
+			out = renderedWithout(&doc, func(p []string) bool {
+				return len(p) == 2 && p[0] == "credentials_service" && p[1] == "repo_claim_deployed_at"
+			})
 		}
 	}
 	if len(names) > 0 && warn != nil {
@@ -927,7 +963,7 @@ func insertPairAfter(data []byte, after string, pair []byte) []byte {
 	}
 	for _, cand := range [][]byte{out, end, rerenderedWith(data, pair)} {
 		var got map[string]any
-		if cand != nil && yaml.Unmarshal(cand, &got) == nil && reflect.DeepEqual(got, want) {
+		if cand != nil && yaml.Unmarshal(cand, &got) == nil && localcfg.SameValues(got, want) {
 			return cand
 		}
 	}

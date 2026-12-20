@@ -147,3 +147,37 @@ func TestKeepChompedValueAtTheEndSurvives(t *testing.T) {
 		}
 	}
 }
+
+// TestFoldedValueSurvivesARerender: a folded scalar yaml would re-emit with a
+// line more (a more-indented line) reads back as held after a join and split
+// that re-render, round after round.
+func TestFoldedValueSurvivesARerender(t *testing.T) {
+	d := []byte("name: b\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\nzz: >-\n  first\n    deeper\n")
+	var want map[string]any
+	if err := yaml.Unmarshal(d, &want); err != nil {
+		t.Fatal(err)
+	}
+	for round := 0; round < 3; round++ {
+		p, l, err := SplitLocal(d, isLocalTest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err = JoinLocal(p, l, isLocalTest); err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := yaml.Unmarshal(d, &got); err != nil || got["zz"] != want["zz"] {
+			t.Fatalf("round %d: zz = %q, want %q:\n%s", round, got["zz"], want["zz"], d)
+		}
+	}
+}
+
+// TestNaNValueIsTheSameValue: a .nan in the file reads back as itself, so a
+// re-rendered split neither refuses the write nor drops the closing comment.
+func TestNaNValueIsTheSameValue(t *testing.T) {
+	doc := []byte("name: b\nzz: .nan\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\n\n# c\n")
+	p, _, err := SplitLocal(doc, isLocalTest)
+	if err != nil || !bytes.Contains(p, []byte("# c")) || !bytes.Contains(p, []byte(".nan")) {
+		t.Errorf("%v:\n%s", err, p)
+	}
+}

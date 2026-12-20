@@ -2241,3 +2241,22 @@ func TestExpandEmptyMappingLeavesEveryOtherShapeAlone(t *testing.T) {
 		})
 	}
 }
+
+// TestRemoveKeyLeavesAQuotedScalarsCommentLikeLine: a quoted scalar's
+// continuation line that starts with # is its text, not a comment above the
+// next key, and stays when that key is removed.
+func TestRemoveKeyLeavesAQuotedScalarsCommentLikeLine(t *testing.T) {
+	src := []byte("a: \"multi\n  # line\"\nb:\n  c: 1\nd: 2\n")
+	out, err := yamledit.RemoveKey(src, []string{"b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "a: \"multi\n  # line\"\nd: 2\n"; string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+	// A real head comment still goes with its key.
+	out, err = yamledit.RemoveKey([]byte("a: 1\n# about b\nb: 2\n"), []string{"b"})
+	if err != nil || string(out) != "a: 1\n" {
+		t.Errorf("got %q (%v)", out, err)
+	}
+}

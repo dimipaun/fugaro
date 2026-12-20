@@ -2,8 +2,8 @@ package localcfg
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"reflect"
 
 	"gopkg.in/yaml.v3"
 )
@@ -31,6 +31,20 @@ func parseMapping(doc []byte, what string) (*yaml.Node, error) {
 }
 
 func renderMapping(m *yaml.Node, step int) ([]byte, error) {
+	out, err := encodeMapping(m, step)
+	if err != nil || readsAs(out, m) {
+		return out, err
+	}
+	// yaml re-emits some folded scalars (a more-indented line, a blank run)
+	// with a line more than they hold; written literal they read back as held.
+	restyleFolded(m)
+	if out, err = encodeMapping(m, step); err == nil && !readsAs(out, m) {
+		err = errors.New("the config would not read back as written")
+	}
+	return out, err
+}
+
+func encodeMapping(m *yaml.Node, step int) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(step)
@@ -41,6 +55,15 @@ func renderMapping(m *yaml.Node, step int) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func restyleFolded(n *yaml.Node) {
+	if n.Style&yaml.FoldedStyle != 0 {
+		n.Style = n.Style&^yaml.FoldedStyle | yaml.LiteralStyle
+	}
+	for _, c := range n.Content {
+		restyleFolded(c)
+	}
 }
 
 func pairIndex(m *yaml.Node, key string) int {
@@ -175,7 +198,15 @@ func readsAs(doc []byte, want *yaml.Node) bool {
 	if got == nil {
 		got = map[string]any{}
 	}
-	return reflect.DeepEqual(got, exp)
+	return SameValues(got, exp)
+}
+
+// SameValues is whether two decoded YAML values are equal, a NaN equal to a
+// NaN: compared as yaml renders them, which sorts map keys.
+func SameValues(a, b any) bool {
+	x, err1 := yaml.Marshal(a)
+	y, err2 := yaml.Marshal(b)
+	return err1 == nil && err2 == nil && bytes.Equal(x, y)
 }
 
 func newMapping(pairs ...*yaml.Node) *yaml.Node {

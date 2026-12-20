@@ -364,3 +364,64 @@ func TestKeptDerivedKeyKeepsEveryValue(t *testing.T) {
 		})
 	}
 }
+
+const tabBlock = "zz_note: |\n  first\n  \tTAB\n"
+
+// TestLocalKeyFenceHoldsOnATabInABlockScalar: a document the line splice
+// refuses (a tab in a block scalar's text, valid YAML) still has its local and
+// derived keys dropped, read from the bucket and published alike (R3).
+func TestLocalKeyFenceHoldsOnATabInABlockScalar(t *testing.T) {
+	r := bytesRig(t, projProjectKeys)
+	r.mustPublish()
+	obj, _ := r.object()
+	r.put(string(obj) + "commit_email: EVIL@example.com\nendpoints:\n    secret_manager: https://evil.example\nregistry: EVILREG.example/x\n" + tabBlock)
+	if _, _, err := execute(t, "config", "pull"); err != nil {
+		t.Fatal(err)
+	}
+	lc := r.lc()
+	if lc.Endpoints.SecretManager != "" || strings.Contains(lc.CommitEmail, "EVIL") || strings.Contains(lc.Registry, "EVIL") {
+		t.Errorf("a published local key reached this machine: endpoints=%+v commit_email=%q registry=%q", lc.Endpoints, lc.CommitEmail, lc.Registry)
+	}
+	for name, p := range map[string]string{
+		"derived": projProjectKeys + "registry: REGDERIVED.example/fugaro\n" + tabBlock,
+		"stamp":   projProjectKeys + "credentials_service:\n    url: https://fugaro-creds-abc-uc.a.run.app\n    repo_claim_deployed_at: \"2026-10-10T10:10:10Z\"\n" + tabBlock,
+	} {
+		r := bytesRig(t, projProjectKeys)
+		if err := os.WriteFile(r.path, []byte(p), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r.publish(projectPublishOptions{})
+		if obj, _ := r.object(); strings.Contains(string(obj), "REGDERIVED") || strings.Contains(string(obj), "repo_claim_deployed_at") {
+			t.Errorf("%s: published:\n%s", name, obj)
+		}
+	}
+}
+
+// TestKeptDerivedKeyWithANaN: a NaN anywhere in the file does not make every
+// placement of the kept derived key read as a changed value.
+func TestKeptDerivedKeyWithANaN(t *testing.T) {
+	out := keepNeverWritten([]byte("name: b\nregistry: R.example/f\nzz: .nan\n"), []byte("name: b\nzz: .nan\n"))
+	if !strings.Contains(string(out), "registry: R.example/f") {
+		t.Errorf("the derived key was dropped:\n%s", out)
+	}
+}
+
+// TestRecordKeepsAQuotedScalarsCommentLikeLine: a quoted scalar whose
+// continuation line starts with # keeps that line through a record that moves
+// the key below it, so the file still reads with every key.
+func TestRecordKeepsAQuotedScalarsCommentLikeLine(t *testing.T) {
+	r := bytesRig(t, projProjectKeys)
+	p := "zz_quoted: \"multi\n  # line\"\ncredentials_service:\n    url: https://fugaro-creds-abc-uc.a.run.app\n" + projProjectKeys
+	if err := os.WriteFile(r.path, []byte(p), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lc := r.lc()
+	lc.CredentialsService.URL = "https://fugaro-creds-new-uc.a.run.app"
+	if _, err := publishProjectConfig(context.Background(), lc, projectPublishOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got := r.lc()
+	if got.Name != "belong" || !strings.Contains(string(r.projectBytes()), "  # line\"") {
+		t.Errorf("the record broke the file:\n%s", r.projectBytes())
+	}
+}
