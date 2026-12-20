@@ -101,20 +101,22 @@ func TestEnginesBadNameRefused(t *testing.T) {
 	}
 }
 
-// TestEnginesMergeJudgeMustMatchCoder: the merge judge runs the coder's slot
-// (config.CraftMergeJudge), so a merge-judge model that differs from the
-// engine's coder model is refused at the key (D4131).
-func TestEnginesMergeJudgeMustMatchCoder(t *testing.T) {
-	ps := enginesLayer(t, "  engines:\n    fast:\n      crafts:\n"+
-		"        coder: {model: vendor/model-a}\n"+
-		"        merge-judge: {model: vendor/model-b}\n")
-	if got := strings.Join(problemTexts(ps), "\n"); !strings.Contains(got, "defaults.engines.fast.crafts.merge-judge.model") {
-		t.Errorf("refusals =\n%s\nwant one naming defaults.engines.fast.crafts.merge-judge.model", got)
+// TestEnginesMergeJudgeMayDifferFromCoder: an engine's merge-judge names its
+// own model, with or without a coder beside it.
+func TestEnginesMergeJudgeMayDifferFromCoder(t *testing.T) {
+	for name, crafts := range map[string]string{
+		"differs":  "        coder: {model: vendor/model-a}\n        merge-judge: {model: vendor/model-b}\n",
+		"no coder": "        merge-judge: {model: vendor/model-b}\n",
+	} {
+		ps := enginesLayer(t, "  engines:\n    fast:\n      crafts:\n"+crafts)
+		if len(ps) > 0 {
+			t.Errorf("%s: refusals = %v, want none", name, problemTexts(ps))
+		}
 	}
 }
 
 // TestEnginesValidCatalogPasses: a catalog that keeps every rule yields no
-// problem — a merge judge that matches the coder it inherits included — and
+// problem — a merge judge with a model of its own included — and
 // the exported rule answers the same way the load does, so T7 can call it on a
 // write.
 func TestEnginesValidCatalogPasses(t *testing.T) {
@@ -128,7 +130,7 @@ func TestEnginesValidCatalogPasses(t *testing.T) {
 		"        review: {model: vendor/model-b}\n"+
 		"        senior-review: {model: vendor/model-c}\n"+
 		"        security-review: {model: vendor/model-c}\n"+
-		"        merge-judge: {model: vendor/model-a}\n"+
+		"        merge-judge: {model: vendor/model-e}\n"+
 		"    careful:\n"+
 		"      extends: fast\n"+
 		"      crafts:\n"+

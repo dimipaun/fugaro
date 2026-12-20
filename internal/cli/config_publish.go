@@ -236,19 +236,21 @@ func newConfigPublishCmd() *cobra.Command {
 			bucket := "fugaro-runs-" + env.lc.GCPProject
 			_ = localcfg.SaveLayerCache(os.Getenv, env.lc.Name, localcfg.SharedCacheEntry{GCPProject: env.lc.GCPProject, Bucket: bucket, Generation: gen, CheckedAt: time.Now(), YAML: string(l.Raw)})
 			fmt.Fprintf(rep.Log(), "published the project layer of %s to gs://%s/%s (generation %d, sha256 %s)\n", env.lc.Name, bucket, config.LayerKey, gen, l.SHA256)
-			step.Done("published the project layer of " + env.lc.Name)
 			// A profile secret is a key a Fugaro one release behind does not
 			// know: it refuses the whole layer and every launch that resolves
 			// it until it is upgraded, the cost the policy node's own skew
 			// warning names for its members (D4030). Said once, after the
 			// write, as a claim about the layer that now is.
 			if layerDeclaresProfileSecrets(l) {
+				rep.Pause()
 				fmt.Fprintln(cmd.ErrOrStderr(), layerProfileSecretsSkew)
+				rep.Resume()
 			}
-			// The fan-out is one step per repository, reported by the fan-out
-			// itself: the layer's step is already ended above, because the
-			// object IS published whatever the copies do.
+			// The layer's step ends after the fan-out so its line can say how
+			// many repositories read the object; the object IS published
+			// whatever the copies do, so a failed copy only lowers the count.
 			failed := fanOutLayerSplit(ctx, rep, nil, rep.Log(), env, l, gen)
+			step.DoneWhole("published the project layer of " + env.lc.Name + readersClause(len(env.lc.Repos)-failed))
 			if failed > 0 {
 				return remote(fmt.Errorf("the project layer is published, but %d repository copy(ies) failed (listed above); run fugaro config publish again", failed))
 			}
@@ -259,6 +261,18 @@ func newConfigPublishCmd() *cobra.Command {
 	addMergeFlags(cmd, &merge)
 	addCloudFlags(cmd, &o)
 	return cmd
+}
+
+// readersClause is the tail of a publish's line: how many repositories hold the
+// layer's copy. None says nothing rather than "0 repositories read it".
+func readersClause(n int) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n == 1:
+		return ", 1 repository read it"
+	}
+	return fmt.Sprintf(", %d repositories read it", n)
 }
 
 // projectLayerProblems parses a layer's bytes and judges its model claims

@@ -65,6 +65,9 @@ func (r *run) applyCrafts(ctx context.Context) error {
 		}
 	}
 	WriteCraftRoles(r.cfg, crafts, r.rcp)
+	// The judge's model is held beside the role slots rather than in one: the
+	// judge keeps the coder's role for its output limit (D4591).
+	r.judgeModel = CraftJudgeModel(crafts, r.rcp)
 	// The levels are settled once, after the role models are in place
 	// (FirstLineOn reads them), and the same answer decides which of them the
 	// engine's own level models overwrite (D4136).
@@ -196,4 +199,15 @@ func (r *run) craftLevelsRunning() map[policy.Level]bool {
 		CatalogDefault: r.derived,
 		Providers:      r.modelProviders(),
 	})
+}
+
+// CraftJudgeModel is the model the merge-judge craft names for a run of rcp, ""
+// when the recipe never judges or no layer named one. A launch asks it too
+// (internal/cli), so it judges the model the run will read.
+func CraftJudgeModel(crafts map[string]craft.Effective, rcp *recipe.Recipe) string {
+	if rcp == nil || !recipe.UsesMergeJudge(rcp) {
+		return ""
+	}
+	m, _ := craft.ModelFor(crafts, stageMergeJudge)
+	return m
 }

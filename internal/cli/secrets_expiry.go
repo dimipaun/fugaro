@@ -240,7 +240,11 @@ func secretsSettingsRecord(cmd *cobra.Command, o secretsOptions, change secretsS
 	if _, err := localcfg.Parse(next); err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
+	// A failed edit has already printed what it collected (applySettingsEdit's
+	// fail), so an error here is returned without printing it again.
+	var details []string
 	if err := applySettingsEdit(cmd, lc, settingsEdit{
+		Collect: &details,
 		Path:    target.path,
 		Old:     old,
 		New:     next,
@@ -263,7 +267,7 @@ func secretsSettingsRecord(cmd *cobra.Command, o secretsOptions, change secretsS
 	if o.dryRun || !yamledit.Changed(old, next) {
 		return nil
 	}
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: change.key, Store: secretsSettingsStore(change.key)})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: change.key, Store: secretsSettingsStore(change.key), Details: strings.Join(details, "")})
 }
 
 // secretsSettingsChanges reads the three flags into the records this run
@@ -298,7 +302,7 @@ func secretsSettingsChanges(cmd *cobra.Command, o secretsOptions, name string) (
 		out = append(out, secretsSettingsChange{
 			key:  "secret_expires",
 			name: name,
-			what: fmt.Sprintf("record in secret_expires that %s expires on %s, the day fugaro doctor warns ahead of", pluginwire.Printable(name), date),
+			what: fmt.Sprintf("secret_expires.%s → %s", pluginwire.Printable(name), date),
 			set:  func(path []string, old []byte) ([]byte, error) { return yamledit.SetScalar(old, path, date) },
 		})
 	}
@@ -309,7 +313,7 @@ func secretsSettingsChanges(cmd *cobra.Command, o secretsOptions, name string) (
 		days := strconv.Itoa(o.rotationDays)
 		out = append(out, secretsSettingsChange{
 			key:  "secret_rotation_days",
-			what: fmt.Sprintf("record secret_rotation_days as %s days, the period this installation means to go between rotations", days),
+			what: fmt.Sprintf("secret_rotation_days → %s", days),
 			set:  func(path []string, old []byte) ([]byte, error) { return yamledit.SetScalar(old, path, days) },
 		})
 	}
@@ -319,7 +323,7 @@ func secretsSettingsChanges(cmd *cobra.Command, o secretsOptions, name string) (
 		}
 		out = append(out, secretsSettingsChange{
 			key:  "bitbucket_api_roots",
-			what: fmt.Sprintf("add %s to bitbucket_api_roots, the roots a run may send the Bitbucket token to", pluginwire.Printable(root)),
+			what: fmt.Sprintf("bitbucket_api_roots → add %s", pluginwire.Printable(root)),
 			// A root already in the list is left alone and the run answers "no
 			// change": the key is the owner's list, and this flag adds to it
 			// rather than writing it whole, so no invocation of this command
@@ -335,7 +339,7 @@ func secretsSettingsChanges(cmd *cobra.Command, o secretsOptions, name string) (
 		}
 		out = append(out, secretsSettingsChange{
 			key:  "bitbucket_api_roots",
-			what: fmt.Sprintf("take %s out of bitbucket_api_roots, the roots a run may send the Bitbucket token to", pluginwire.Printable(root)),
+			what: fmt.Sprintf("bitbucket_api_roots → remove %s", pluginwire.Printable(root)),
 			set:  func(path []string, old []byte) ([]byte, error) { return secretsRemoveAPIRoot(old, path, root) },
 		})
 	}
