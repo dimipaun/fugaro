@@ -128,6 +128,9 @@ func TestLocalConfigSharedDropsBitbucketTokens(t *testing.T) {
 // a date this file cannot use is refused here, where the operator wrote it,
 // rather than becoming a doctor check that silently says nothing.
 func TestLocalConfigBitbucketTokenExpiryIsADate(t *testing.T) {
+	if _, err := Parse([]byte(sample + "bitbucket_tokens:\n  - name: ci\n    type: repo\n    coverage: [acme/api]\n    expires: soonpasted")); err != nil && strings.Contains(err.Error(), "soonpasted") {
+		t.Errorf("the refusal echoes the value: %v", err)
+	}
 	if _, err := Parse([]byte(sample + "bitbucket_tokens:\n  - name: ci\n    type: repo\n    coverage: [acme/api]\n    expires: soon\n")); err == nil {
 		t.Fatal("an expiry that is not a date was accepted")
 	} else if !strings.Contains(err.Error(), "bitbucket_tokens.ci.expires") {

@@ -3866,7 +3866,7 @@ func (c *Config) validate() error {
 			continue
 		}
 		if _, err := time.Parse(SecretExpiryLayout, c.BitbucketTokens[i].Expires); err != nil {
-			bad("%s.expires %q is not a date (YYYY-MM-DD)", config.BitbucketTokenPath(c.BitbucketTokens, i), c.BitbucketTokens[i].Expires)
+			bad("%s.expires is not a date (YYYY-MM-DD)", config.BitbucketTokenPath(c.BitbucketTokens, i))
 		}
 	}
 	// workflow_secrets' name-only rules are config.ValidateWorkflowSecrets';
