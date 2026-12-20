@@ -23,17 +23,18 @@ func (r *run) readonlyStartSHA() string {
 
 // readonlyGlobs reads readonly_paths from the start commit's fugaro.yaml, so
 // an edit the agent makes to the file does not turn the guard off (R6). A
-// file the start commit cannot give names none, with one warning.
+// file the start commit cannot give names none, with a warning; a failed read
+// is not kept, so the next push reads again.
 func (r *run) readonlyGlobs(ctx context.Context, start string) []string {
 	if r.readonlyRead {
 		return r.readonly
 	}
-	r.readonlyRead = true
 	data, err := r.repo.ShowFile(ctx, start, "fugaro.yaml")
 	if err != nil {
-		r.d.Log.Warn("read-only guard off: the start commit's fugaro.yaml cannot be read", "err", r.redact(err.Error()))
+		r.d.Log.Warn("read-only guard off for this push: the start commit's fugaro.yaml cannot be read", "err", r.redact(err.Error()))
 		return nil
 	}
+	r.readonlyRead = true
 	c, ok := config.RepoOf(data)
 	if !ok {
 		r.d.Log.Warn("read-only guard off: the start commit's fugaro.yaml cannot be decoded")
@@ -83,10 +84,12 @@ func (r *run) readonlyChanged(ctx context.Context, start, to string) ([]string, 
 	return hit, nil
 }
 
-// sameAsABase reports whether one of tips changed path since start and to
-// holds that tip's entry. A tip the checkout lacks proves nothing and is
-// passed over; one that never changed path (a ref without it, for a run cut
-// from another) does not excuse the run's edit.
+// sameAsABase reports whether to holds path's entry at one of tips and that
+// tip changed path since its fork point with start. The fork point, not
+// start: a follow-up's start is the pull request's head, which differs from
+// the base on every path the pull request changed, and setting one back to
+// the base's old content is the run's own revert. A tip the checkout lacks,
+// or any read that fails, excuses nothing.
 func (r *run) sameAsABase(ctx context.Context, path, start, to string, tips []string) (bool, error) {
 	if len(tips) == 0 {
 		return false, nil
@@ -95,12 +98,16 @@ func (r *run) sameAsABase(ctx context.Context, path, start, to string, tips []st
 	if err != nil {
 		return false, err
 	}
-	was, err := r.repo.TreeEntry(ctx, start, path)
-	if err != nil {
-		return false, err
-	}
 	for _, tip := range tips {
-		if base, err := r.repo.TreeEntry(ctx, tip, path); err == nil && base == at && base != was {
+		base, err := r.repo.TreeEntry(ctx, tip, path)
+		if err != nil || base != at {
+			continue
+		}
+		mb, err := r.repo.MergeBase(ctx, start, tip)
+		if err != nil {
+			continue
+		}
+		if fork, err := r.repo.TreeEntry(ctx, mb, path); err == nil && fork != base {
 			return true, nil
 		}
 	}
