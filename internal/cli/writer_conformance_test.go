@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/settings"
 )
 
@@ -455,7 +456,12 @@ func writerStoreValue(t *testing.T, rig *writerRig, store settings.Store, key st
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(path)
+	read := os.ReadFile
+	if store == settings.StoreLocal {
+		// A local key lands in the local half beside the project file.
+		read = localcfg.ReadConfigFile
+	}
+	data, err := read(path)
 	if err != nil {
 		return "", fmt.Errorf("reading %s: %v", path, err)
 	}
