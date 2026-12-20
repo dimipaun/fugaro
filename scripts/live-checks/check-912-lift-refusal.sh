@@ -375,7 +375,7 @@ import hashlib, os, sys
 # that states the key in its new home. A refusal that names no fix for the key it
 # refuses is not the refusal release B prints.
 FIXES = ("fugaro models use --layer project", "ab.repos.",
-         "fugaro rigor set", "defaults.model_grades.")
+         "fugaro rigor set", "fugaro engines set --strength")
 
 FIXED = [("ab", "rate"), ("agent", "model"), ("rigor", "default"), ("rigor", "areas"),
          ("model_grades", "strong", "model"), ("model_grades", "strongest", "model")]

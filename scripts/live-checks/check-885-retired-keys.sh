@@ -5,8 +5,8 @@
 # `model-credentials-routing` takes a repository's auth mode away: a model's
 # source is a table entry (C1), not a key a repository writes. Release 2 retires
 # the keys that mode was written with — `agent.auth` (in a repository's file and
-# in a project layer's `defaults:`), `agent.oauth_token`, a craft's `access` and
-# a grade's `access` in a repository's file, and `default_claude_account`,
+# in a project layer's `defaults:`), `agent.oauth_token` and a craft's `access`
+# in a repository's file, and `default_claude_account`,
 # `stages.<stage>.claude_account` and `routing.claude` in the INSTALLATION's own
 # config (X2, R3) — and rejects a document that still writes one, at `validate`,
 # at `update` and at a default-branch launch, naming the key and the fix. Every
@@ -29,7 +29,6 @@
 #               naming the key.
 #   oauth-token the same, with `agent.oauth_token` (CM29).
 #   craft-access the same, with `agent.crafts.<craft>.access`.
-#   grade-access the same, with `model_grades.<grade>.access`.
 #   stage-account a copy of the INSTALLATION's OWN CONFIG with
 #               `stages.<stage>.claude_account` inserted, resolved by `fugaro
 #               validate --offline` in a checkout of the repository: the
@@ -234,7 +233,6 @@ What it would do, in order:
                -> it must be REFUSED, naming agent.auth and the fix (fugaro update).
   oauth-token  the same copy with agent.oauth_token inserted        -> REFUSED, naming it.
   craft-access the same copy with agent.crafts.coder.access inserted -> REFUSED, naming it.
-  grade-access the same copy with model_grades.strong.access        -> REFUSED, naming it.
   stage-account a copy of the config above with stages.implement.claude_account inserted, resolved in a
                scratch XDG_CONFIG_HOME as the installation's own config  -> REFUSED, naming it.
   default-account the same with default_claude_account inserted     -> REFUSED, naming it.
@@ -344,9 +342,9 @@ trap finish EXIT
 
 # retired_keys FILE prints the retired keys a `fugaro.yaml` writes, one per line:
 # `agent.auth` and `agent.oauth_token` under the `agent` block,
-# `agent.crafts.<craft>.access` under it, and `model_grades.<grade>.access` at
-# the top level (X2's list; the fields are internal/config's — config.Agent.Auth,
-# config.Agent.OAuthToken, config.Craft.Access and the grades' — and a
+# and `agent.crafts.<craft>.access` under it (X2's list, less the grades, which
+# docs/grade-engines retired whole; the fields are internal/config's —
+# config.Agent.Auth, config.Agent.OAuthToken and config.Craft.Access — and a
 # `providers.<name>.auth`, which is NOT retired, is skipped by reading the
 # section each key sits in rather than the key's name alone). It is a scan of
 # the file's indentation, and it is only ever a PREMISE here: the rows that
@@ -374,8 +372,6 @@ for line in lines:
     if key == "access" and value:
         if sec == "agent" and sub == "crafts" and subsub:
             found.append("agent.crafts.%s.access" % subsub)
-        elif sec == "model_grades" and sub:
-            found.append("model_grades.%s.access" % sub)
         continue
     if indent <= 2:
         sub, subsub = key, ""
@@ -766,7 +762,6 @@ step_clean
 step_shape agent-auth bent-agent-auth agent.auth oauth
 step_shape oauth-token bent-oauth-token agent.oauth_token obsolete
 step_shape craft-access bent-craft-access agent.crafts.coder.access oauth
-step_shape grade-access bent-grade-access model_grades.strong.access oauth
 step_config_key stage-account stages.implement.claude_account default
 step_config_key default-account default_claude_account default
 step_layer
