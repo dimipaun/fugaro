@@ -138,10 +138,10 @@
   },
   "devDependencies": {
     "@electron/fuses": "2.1.3",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "@sentry/cli": "4.8.0",
     "@types/node": "26.6.12",
-    "electron": "45.7.0",
+    "electron": "45.8.1",
     "electron-builder": "26.18.0",
     "elkjs": "0.12.2",
     "typescript": "7.0.2",
