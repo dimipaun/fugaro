@@ -146,3 +146,54 @@ func TestRollbackWritesBucketBytes(t *testing.T) {
 		t.Errorf("file after the rollback:\n%s\nwant generation %d's bytes:\n%s", got, first, projCommented)
 	}
 }
+
+// TestPublishUploadsFileUnchanged: a file that already holds the converge's
+// own edits (registry_host, the batch block) is uploaded as it is (R19).
+func TestPublishUploadsFileUnchanged(t *testing.T) {
+	file := "# kept\n" + projProjectKeys + projBatch
+	r := bytesRig(t, file)
+	r.mustPublish()
+	if obj, _ := r.object(); string(obj) != file {
+		t.Errorf("published:\n%s\nwant the file unchanged:\n%s", obj, file)
+	}
+	if got := string(r.projectBytes()); got != file {
+		t.Errorf("the publish rewrote the file:\n%s", got)
+	}
+}
+
+// TestBootstrapDropsDocumentLocalKey: a document's local or derived key never
+// reaches the config a teammate or a job bootstraps from (R3).
+func TestBootstrapDropsDocumentLocalKey(t *testing.T) {
+	doc := projProjectKeys + "user: other@example.com\ncommit_email: other@example.com\nendpoints:\n    no_auth: true\n"
+	c, err := parseProjectDoc([]byte(doc), SharedAnchor{Name: "belong", GCPProject: "fugaro-belong", Bucket: projRunsBucket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.User != "" || c.CommitEmail != "" || c.Endpoints != (localcfg.Endpoints{}) {
+		t.Errorf("a document's local key reached the bootstrapped config: user=%q email=%q endpoints=%+v", c.User, c.CommitEmail, c.Endpoints)
+	}
+}
+
+// TestUpdateNotStoppedByDocumentLocalKey: the publish an update runs goes on
+// past a published document that carries a local key, and republishes it
+// without the key (R3).
+func TestUpdateNotStoppedByDocumentLocalKey(t *testing.T) {
+	r := bytesRig(t, projProjectKeys)
+	r.mustPublish()
+	r.put(strings.Replace(projProjectKeys, "max_parallel: 20", "max_parallel: 30", 1) + "endpoints:\n    no_auth: true\n")
+	var warned []string
+	res, err := r.publish(projectPublishOptions{Warn: func(m string) { warned = append(warned, m) }})
+	if err != nil {
+		t.Fatalf("the publish stopped: %v", err)
+	}
+	if len(warned) != 1 || !strings.Contains(warned[0], "endpoints") {
+		t.Errorf("warnings = %q, want one naming endpoints", warned)
+	}
+	obj, _ := r.object()
+	if res.Written && strings.Contains(string(obj), "endpoints") {
+		t.Errorf("the republished document still carries the key:\n%s", obj)
+	}
+	if strings.Contains(string(r.projectBytes()), "endpoints") {
+		t.Errorf("the key reached the project file:\n%s", r.projectBytes())
+	}
+}

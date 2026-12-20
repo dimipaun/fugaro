@@ -67,7 +67,9 @@ type pubRig struct {
 func newPubRig(t *testing.T, file string) *pubRig {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "belong.yaml")
-	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+	// The seam's write puts the fixture's local keys (projPersonalKeys) in the
+	// local half, where this release keeps them.
+	if err := localcfg.WriteConfigFile(path, []byte(file)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("FUGARO_CONFIG", path)
