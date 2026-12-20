@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/pricing"
@@ -1128,8 +1129,65 @@ func RedactURL(s string) string {
 	return s[i+1:]
 }
 
+// RedactURLQuery is RedactURL without the query or fragment either: a ?key=
+// token is the other place a key typed into a URL hides. The cut comes after
+// RedactURL, so a '?' in a password cannot leave the rest of it.
+func RedactURLQuery(s string) string {
+	s = RedactURL(s)
+	if k := strings.IndexAny(s, "?#"); k >= 0 {
+		s = s[:k]
+	}
+	return s
+}
+
+// RedactURLIn is s with the userinfo, query and fragment of the URL in it
+// dropped, keeping the text before the URL's scheme (a flag name, a quote):
+// from the first "://", RedactURLQuery takes the rest of s when an '@', '?'
+// or '#' follows. Text with no "://" is unchanged, so an email or a
+// git@host:path is left alone.
+func RedactURLIn(s string) string {
+	j := strings.Index(s, "://")
+	if j < 0 || !strings.ContainsAny(s[j:], "@?#") {
+		return s
+	}
+	k := j
+	for k > 0 && (isASCIIAlnum(s[k-1]) || strings.IndexByte("+-.", s[k-1]) >= 0) {
+		k--
+	}
+	return s[:k] + RedactURLQuery(s[k:])
+}
+
+// RedactURLsIn runs RedactURLIn over each whitespace-separated field of text,
+// keeping the whitespace, so a URL inside an error message loses its userinfo
+// and query and the sentence around it stays.
+func RedactURLsIn(text string) string {
+	if !strings.Contains(text, "://") {
+		return text
+	}
+	var b strings.Builder
+	for len(text) > 0 {
+		i := strings.IndexFunc(text, unicode.IsSpace)
+		if i < 0 {
+			i = len(text)
+		}
+		b.WriteString(RedactURLIn(text[:i]))
+		text = text[i:]
+		n := strings.IndexFunc(text, func(r rune) bool { return !unicode.IsSpace(r) })
+		if n < 0 {
+			n = len(text)
+		}
+		b.WriteString(text[:n])
+		text = text[n:]
+	}
+	return b.String()
+}
+
+func isASCIIAlnum(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
 func checkProviderURL(s string) error {
-	shown := RedactURL(s)
+	shown := RedactURLQuery(s)
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
 		return fmt.Errorf("%q must be a URL with a scheme and a host, no credentials, query or fragment", shown)

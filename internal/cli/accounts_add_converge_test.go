@@ -208,11 +208,10 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; len(got) != 0 {
 		t.Errorf("claude_accounts.team-a.allow_data_to = %v after the rotation, want no list", got)
 	}
-	// A rotation writes no pool (the owner's ruling of 2026-11-25): the pool of
-	// one belongs to a NEW account, so a replace of a name that is already an
-	// account leaves pools alone and the run reports no change.
-	if _, ok := accountsPoolOf(lc, "team-a"); ok {
-		t.Errorf("the rotation wrote a pool of one for %s: %+v", "team-a", lc.Pools)
+	// A rotation writes no pool (the owner's ruling of 2026-11-25): the first
+	// run's pool of one is the only pool, and the run reports no change.
+	if pool, ok := accountsPoolOf(lc, "team-a"); !ok || len(lc.Pools) != 1 || !slices.Equal(pool.Members, []string{"team-a"}) {
+		t.Errorf("the pools after the rotation are %+v, want the first run's pool of one alone", lc.Pools)
 	}
 	if !strings.Contains(out, ": no change") {
 		t.Errorf("the second run reported a change although a rotation writes no key:\n%s", out)

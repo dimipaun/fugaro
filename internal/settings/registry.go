@@ -1242,7 +1242,7 @@ var localRows = []Row{
 	// repository nor a published layer may name an account, and a key that
 	// could would be a way around an account's own allow_data_to — and the
 	// generic path writes them, no family having been given one.
-	locLocal("default_claude_account", "none: the run's own chain decides (the repository's agent.oauth_token, then the unsuffixed default)", "settings set", docModels),
+	locLocal("default_claude_account", "none: the unsuffixed default", "settings set", docModels),
 	locLocal("stages.*.claude_account", "the project's default account", "settings set", docModels),
 	{
 		Key:      "claude_account_auto",
