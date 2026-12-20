@@ -85,15 +85,6 @@
             "recipe": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$" }
           }
         },
-        "model_grades": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "The escalation ladder's two model grades for every repository of the project (docs/outer-loop-escalation, E2, D2039): `strong`, the model the ladder's coder becomes and its merge judge runs on, and `strongest`, the one a critical-path pull request, Critical rigor or Hotfix runs. Each is the pair a craft carries — a model and the credential or pool its calls go out on — and this is the one block of the crafts' kind the project layer may name an access in (config.Scopes): a grade is a model choice the project owns (G3), and a repository's own entry is dropped rather than honoured — no layer of a run's merge carries one (internal/policy's tightenGrades takes the project layer's grades alone) — so this layer is where a grade's credential or pool is chosen at all. A grade nobody sets is no grade: the rung that needs one refuses and asks, never a hidden default. Needs fugaro 0.24.0: Fugaro before that release refuses the key, in every repository of the project.",
-          "properties": {
-            "strong": { "$ref": "#/$defs/grade", "description": "the ladder's rung above the run's own model: what its coder becomes and what the merge judge runs" },
-            "strongest": { "$ref": "#/$defs/grade", "description": "the model a critical-path pull request, Critical rigor or Hotfix runs" }
-          }
-        },
         "engines": {
           "type": ["object", "null"],
           "description": "The project's engines, by name: a named block of craft models defined once for every repository of the project (D4120). An engine's crafts are the five craft names and each holds a model and never an access (D4131): the craft's access stays the project's, and the routing table is what serves the model. Engines live in the project layer and nowhere else — a repository's own file names no engine, because a model choice written in a repository's file is one its branch can change (D4122) — and a run reaches one by name, `fugaro run --engine`, never by naming a model (D4130). The layer is decoded strictly, so a job image older than the release that reads it fails at bootstrap on a key its runner does not know; the runner upgrades itself to the launcher's release before it reads the task, so no per-key image gate is needed (D4134).",
@@ -702,15 +693,6 @@
       "description": "One craft's model. The access is deliberately absent: it names a credential or pool the local config allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them (config.Scopes, the same rule agent.oauth_token is held to), and a layer that writes one is refused.",
       "properties": {
         "model": { "type": "string", "maxLength": 100, "pattern": "^\\S*$", "description": "the model this craft's calls use" }
-      }
-    },
-    "grade": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "One model grade: the model a rung of the escalation ladder runs and the credential or pool its calls go out on, the pair a craft carries. Unlike $defs/craft, the access is here and may be set — a repository's own entry for a grade is dropped rather than honoured — no layer of a run's merge carries one (internal/policy's tightenGrades takes the project layer's grades alone) — so the project layer is the only layer that can choose a grade's credential at all (config.Scopes).",
-      "properties": {
-        "model": { "type": "string", "maxLength": 100, "pattern": "^\\S*$", "description": "the model this grade's rungs run" },
-        "access": { "type": "string", "maxLength": 31, "pattern": "^[a-z](?:[a-z0-9]|-[a-z0-9]){0,30}$", "description": "the credential or pool its calls go out on, by name; the secret is a Secret Manager entry under that name and never appears in a config. An unset access is the project's default credential (D1624)." }
       }
     }
   }

@@ -6678,82 +6678,36 @@ func TestSchemasDecodeTheVisionKey(t *testing.T) {
 	}
 }
 
-// TestSchemasDecodeTheModelGradesKey (E2, D2039): the escalation ladder's two
-// grades are one block in three schemas — the project layer's
-// defaults.model_grades, the DEFAULT column $defs.keyDefaults is, and, until
-// release B (XB3), a repository's model_grades:. A consumer of the settings
-// read checks against the documents, so a key the Go types carry and a
-// document does not is a configuration the CLI accepts and a checker refuses.
-// A grade's model is the project's (D3237, L13), so the repository's file
-// writes no model — the schema refuses one that does and the decoder drops it
-// on an older ref — and what is left for a repository to state there is the
-// grade's access, model-credentials-routing's until its release 2.
-//
-// The layer's block is the one place the pair's second half is admitted: a
-// grade named in a project layer may carry an access, which is why
-// project-layer.schema.json carries its own $defs/grade rather than reusing the
-// model-only $defs/craft beside it. Both files refuse a grade the ladder does
-// not have, a key the block does not have and an access that is not a
-// credential name.
-func TestSchemasDecodeTheModelGradesKey(t *testing.T) {
+// TestSchemasRefuseTheRetiredGrades (docs/grade-engines D4577): the grades
+// are gone from both schemas, so a checker refuses a model_grades block in a
+// repository's file and in the project layer — the loaders fold one away, and
+// fugaro update turns it into engines — while the settings document keeps the
+// two lifted model rows the registry still carries.
+func TestSchemasRefuseTheRetiredGrades(t *testing.T) {
 	const head = "version: 1\nproject: acme\ngit: { provider: github }\nworkflows:\n  default:\n    commands: { build: make, test: make test }\n"
 	const layerHead = "version: 1\nproject: acme\ngcp_project: acme-1a2b3c\n"
 	const grade = "anthropic/claude-sonnet-5.5"
 	for _, tc := range []struct {
-		file string
-		sch  *jsonschema.Schema
-		head string
-		ok   []string
-		bad  []string
-		// lifted is the repository's own spelling of a grade's model, which
-		// release B (XB3) refuses: the project layer states the grade's model
-		// (D3237, L13) and the repository's file writes none.
-		lifted []string
+		file, head string
+		bad        []string
 	}{
-		{
-			file: "fugaro.schema.json", sch: compile(t, "fugaro.schema.json"), head: head,
-			ok: []string{
-				// A grade's access is retired in a repository's file (X2) and
-				// its model is lifted (XB3), so the file states no grade; the
-				// project layer below carries both.
-				"model_grades: {}\n",
-			},
-			bad: []string{
-				"model_grades:\n  strng: { access: ai-gateway-main }\n",
-				"model_grades:\n  strong: { access: \"two words\" }\n",
-				"model_grades:\n  strong: { access: ai-gateway-main, creds: x }\n",
-			},
-			lifted: []string{
-				"model_grades:\n  strong: { model: " + grade + ", access: ai-gateway-main }\n",
-				"model_grades:\n  strongest: { model: " + grade + " }\n",
-				"model_grades:\n  strong: { model: \"two words\" }\n",
-			},
-		},
-		{
-			file: "project-layer.schema.json", sch: compile(t, "project-layer.schema.json"), head: layerHead,
-			ok: []string{
-				"defaults:\n  model_grades:\n    strong: { model: " + grade + ", access: ai-gateway-main }\n",
-				"defaults:\n  model_grades:\n    strongest: { model: " + grade + " }\n",
-			},
-			bad: []string{
-				"defaults:\n  model_grades:\n    stronger: { model: " + grade + " }\n",
-				"defaults:\n  model_grades:\n    strong: { model: " + grade + ", creds: x }\n",
-			},
-		},
+		{"fugaro.schema.json", head, []string{
+			"model_grades: {}\n",
+			"model_grades:\n  strong: { access: ai-gateway-main }\n",
+			"model_grades:\n  strongest: { model: " + grade + " }\n",
+		}},
+		{"project-layer.schema.json", layerHead, []string{
+			"defaults:\n  model_grades: {}\n",
+			"defaults:\n  model_grades:\n    strong: { model: " + grade + ", access: ai-gateway-main }\n",
+		}},
 	} {
-		for _, ok := range tc.ok {
-			if err := tc.sch.Validate(yamlInstance(t, []byte(tc.head+ok))); err != nil {
-				t.Errorf("%s refuses %q: %v", tc.file, ok, err)
-			}
+		sch := compile(t, tc.file)
+		if err := sch.Validate(yamlInstance(t, []byte(tc.head))); err != nil {
+			t.Fatalf("%s refuses the head alone: %v", tc.file, err)
 		}
 		for _, bad := range tc.bad {
-			if err := tc.sch.Validate(yamlInstance(t, []byte(tc.head+bad))); err == nil {
-				t.Errorf("%s accepts %q", tc.file, bad)
-			}
-		}
-		for _, lifted := range tc.lifted {
-			if err := tc.sch.Validate(yamlInstance(t, []byte(tc.head+lifted))); err == nil {
-				t.Errorf("%s accepts %q, and a repository's file writes no grade's model from release B on (D3237, L13; XB3)", tc.file, lifted)
+			if err := sch.Validate(yamlInstance(t, []byte(tc.head+bad))); err == nil {
+				t.Errorf("%s accepts %q, and the grades are retired", tc.file, bad)
 			}
 		}
 	}
