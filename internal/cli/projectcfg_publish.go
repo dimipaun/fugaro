@@ -843,6 +843,15 @@ func keepNeverWritten(prev, project []byte) []byte {
 		if !localcfg.NeverWritten(pm.Content[i].Value) {
 			continue
 		}
+		// Rendered bare: the comments around it stay where project has them.
+		pm.Content[i].HeadComment, pm.Content[i].FootComment = "", ""
+		for n := pm.Content[i+1]; n != nil; {
+			n.FootComment = ""
+			if len(n.Content) == 0 {
+				break
+			}
+			n = n.Content[len(n.Content)-1]
+		}
 		rendered, err := yaml.Marshal(&yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{pm.Content[i], pm.Content[i+1]}})
 		if err != nil {
 			continue
@@ -863,40 +872,69 @@ func keepNeverWritten(prev, project []byte) []byte {
 // not there; the result must read back with the pair, or data comes back as
 // it was with the pair at its end.
 func insertPairAfter(data []byte, after string, pair []byte) []byte {
-	appendAt := func() []byte {
-		out := append([]byte{}, data...)
-		if len(out) > 0 && out[len(out)-1] != '\n' {
-			out = append(out, '\n')
-		}
-		return append(out, pair...)
-	}
-	var doc yaml.Node
-	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || doc.Content[0].Style&yaml.FlowStyle != 0 {
-		return appendAt()
-	}
-	m := doc.Content[0]
-	next := -1
-	switch j := pairAt(m, after); {
-	case after == "" && len(m.Content) > 0:
-		next = 0
-	case j >= 0 && j+2 < len(m.Content):
-		next = j + 2
-	}
 	lines := bytes.SplitAfter(data, []byte("\n"))
-	if next < 0 || m.Content[next].Column != 1 || m.Content[next].Line < 1 || m.Content[next].Line > len(lines) {
-		return appendAt()
+	var doc yaml.Node
+	line := localcfg.ClosingCommentLine(lines) + 1 // appended: above the closing comment block
+	if yaml.Unmarshal(data, &doc) == nil && len(doc.Content) == 1 && doc.Content[0].Kind == yaml.MappingNode && doc.Content[0].Style&yaml.FlowStyle == 0 {
+		m := doc.Content[0]
+		next := -1
+		switch j := pairAt(m, after); {
+		case after == "" && len(m.Content) > 0:
+			next = 0
+		case j >= 0 && j+2 < len(m.Content):
+			next = j + 2
+		}
+		if next >= 0 && m.Content[next].Column == 1 && m.Content[next].Line >= 1 && m.Content[next].Line <= len(lines) {
+			line = m.Content[next].Line
+			// Above the next key's own comment lines, which stay with it.
+			for line > 1 && bytes.HasPrefix(lines[line-2], []byte("#")) {
+				line--
+			}
+		}
 	}
-	line := m.Content[next].Line
 	var out []byte
+	inserted := false
 	for k, l := range lines {
 		if k == line-1 {
+			if k == 0 && bytes.HasPrefix(l, []byte("\ufeff")) {
+				out = append(out, "\ufeff"...)
+				l = l[len("\ufeff"):]
+			}
+			if len(out) > 0 && out[len(out)-1] != '\n' && string(out) != "\ufeff" {
+				out = append(out, '\n')
+			}
 			out = append(out, pair...)
+			inserted = true
 		}
 		out = append(out, l...)
 	}
-	var got map[string]any
-	if yaml.Unmarshal(out, &got) != nil {
-		return appendAt()
+	if !inserted {
+		if len(out) > 0 && out[len(out)-1] != '\n' {
+			out = append(out, '\n')
+		}
+		out = append(out, pair...)
+	}
+	// The result must hold data's keys and the pair's, in a document that reads.
+	want := topKeys(data)
+	for k := range topKeys(pair) {
+		want[k] = true
+	}
+	got := topKeys(out)
+	if len(got) != len(want) {
+		return data
+	}
+	for k := range want {
+		if !got[k] {
+			return data
+		}
+	}
+	return out
+}
+
+func topKeys(data []byte) map[string]bool {
+	out := map[string]bool{}
+	for k := range projectKeyNodes(data) {
+		out[k] = true
 	}
 	return out
 }

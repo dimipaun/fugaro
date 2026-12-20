@@ -106,7 +106,9 @@ func TestSplitJoinRoundTrip(t *testing.T) {
 		sort.Strings(s)
 		return s
 	}
-	if !bytes.Equal(p, p2) || !reflect.DeepEqual(ls(l), ls(l2)) {
+	// The join of a credentials_service sub-field re-renders, and that path
+	// drops the local half's comments (so none can reach the project half).
+	if !bytes.Equal(p, p2) || !reflect.DeepEqual(ls([]byte(strings.Replace(string(l), " # mine", "", 1))), ls(l2)) {
 		t.Errorf("round trip drifted:\n%s\n--\n%s\n%s\n--\n%s", p, p2, l, l2)
 	}
 	for _, s := range []string{"name: belong", "user: dimi", "intake:", "repo_claim_deployed_at", "url:"} {

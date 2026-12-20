@@ -233,9 +233,22 @@ func SplitLocal(doc []byte, isLocal func(string) bool) (project, local []byte, e
 	case splice && cutOK:
 		project = cutDoc
 	default:
+		// The closing comment block goes back as written: rendered, yaml would
+		// hang it on the last kept pair or drop it.
+		lines := bytes.SplitAfter(doc, []byte("\n"))
+		tc := trailingCommentLine(lines)
+		closing := bytes.Join(lines[tc:], nil)
+		if hasComment(lines[tc:]) && len(kept) >= 2 {
+			clearFoot(kept[len(kept)-2])
+			clearFoot(kept[len(kept)-1])
+			m.FootComment = ""
+		} else {
+			closing = nil
+		}
 		if project, err = renderMapping(m, step); err != nil {
 			return nil, nil, err
 		}
+		project = append(project, closing...)
 	}
 	local, err = renderMapping(newMapping(moved...), step)
 	return project, local, err
@@ -283,8 +296,23 @@ func JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)
 	if out, ok := appendLocal(project, p, l, step); ok {
 		return out, nil
 	}
+	// The re-render takes the project without its closing comment block, which
+	// goes back at the end as written: rendered, yaml would hang it on the last
+	// pair, and the split would give it to whichever half that pair is in.
+	pl := bytes.SplitAfter(project, []byte("\n"))
+	tc := trailingCommentLine(pl)
+	closing := bytes.Join(pl[tc:], nil)
+	if p, err = parseMapping(bytes.Join(pl[:tc], nil), "the project config"); err != nil {
+		return nil, err
+	}
 	for i := 0; i+1 < len(l.Content); i += 2 {
 		k, v := l.Content[i], l.Content[i+1]
+		// On this path the local half's comments are dropped from the joined
+		// document, a known limit: re-rendered here, the split could read one
+		// as a project node's comment and publish it.
+		k.HeadComment, k.LineComment, k.FootComment = "", "", ""
+		v.HeadComment, v.LineComment = "", ""
+		clearFoot(v)
 		j := pairIndex(p, k.Value)
 		switch {
 		case j < 0:
@@ -300,7 +328,12 @@ func JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)
 			p.Content[j+1] = v
 		}
 	}
-	return renderMapping(p, step)
+	out, err := renderMapping(p, step)
+	if err != nil || !hasComment(pl[tc:]) {
+		return out, err
+	}
+	// Still the file's closing block, where the split keeps it in the project half.
+	return append(out, closing...), nil
 }
 
 // appendLocal is the join as the project's own bytes with the local pairs
@@ -344,3 +377,7 @@ func appendLocal(project []byte, p, l *yaml.Node, step int) ([]byte, bool) {
 	}
 	return out, true
 }
+
+// ClosingCommentLine is trailingCommentLine for a writer outside this package
+// that places a pair in a project file above its closing comment block.
+func ClosingCommentLine(lines [][]byte) int { return trailingCommentLine(lines) }

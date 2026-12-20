@@ -223,3 +223,99 @@ func TestRepoClaimStampNeverPublished(t *testing.T) {
 		t.Errorf("published:\n%s\nwant the new url and no stamp", obj)
 	}
 }
+
+// TestLocalCommentNeverPublishedWithKeyInBothHalves: a local key in both halves
+// (a file from before the split, or a crash between the two writes) makes the
+// join re-render; the local file's comments never reach the published bytes.
+func TestLocalCommentNeverPublishedWithKeyInBothHalves(t *testing.T) {
+	r := newPubRig(t, projProjectKeys)
+	if err := os.WriteFile(r.path, []byte(projProjectKeys+"user: old@example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localcfg.LocalHalfPath(r.path), []byte("commit_name: Me\n# my personal note\n\nuser: me@example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setConfigJoined(t, r.path, func(s string) string { return strings.Replace(s, "commit_name: Me", "commit_name: Me2", 1) })
+	if p, _ := os.ReadFile(r.path); strings.Contains(string(p), "personal note") || strings.Contains(string(p), "user:") {
+		t.Errorf("the project file holds local text:\n%s", p)
+	}
+	r.mustPublish()
+	if obj, _ := r.object(); strings.Contains(string(obj), "personal note") {
+		t.Errorf("a local file's comment was published:\n%s", obj)
+	}
+}
+
+// TestProjectClosingCommentStaysOnAReRenderedJoin: when the stamp forces the
+// join to re-render, the project file's closing comment stays in the project
+// file as written, and is published (D4483).
+func TestProjectClosingCommentStaysOnAReRenderedJoin(t *testing.T) {
+	cs := "credentials_service:\n    url: https://fugaro-creds-abc-uc.a.run.app\n"
+	project := strings.Replace(projProjectKeys, "runs_bucket:", "# the shared bucket\nruns_bucket:", 1) + cs + "\n# project closing note\n"
+	r := newPubRig(t, projProjectKeys)
+	os.WriteFile(r.path, []byte(project), 0o600)
+	os.WriteFile(localcfg.LocalHalfPath(r.path), []byte("user: me@example.com\ncredentials_service:\n    repo_claim_deployed_at: \"2026-01-01T00:00:00Z\"\n\n# my closing\n"), 0o600)
+	setConfigJoined(t, r.path, func(s string) string { return strings.Replace(s, "@example.com", "@example.org", 1) })
+	if p, _ := os.ReadFile(r.path); string(p) != project {
+		t.Errorf("the project file drifted:\n%q\nwant\n%q", p, project)
+	}
+	if l, _ := os.ReadFile(localcfg.LocalHalfPath(r.path)); strings.Contains(string(l), "project closing note") {
+		t.Errorf("the project's closing comment moved to the local file:\n%s", l)
+	}
+}
+
+// TestKeptDerivedKeyDoesNotGrowComments: a derived key the file holds (R10) is
+// put back without its comments, above the next key's own comment lines, so
+// three records leave the file and the published document as they were.
+func TestKeptDerivedKeyDoesNotGrowComments(t *testing.T) {
+	for name, file := range map[string]string{
+		"middle": strings.Replace(projProjectKeys, "scheduler_region:", "registry: us-east5-docker.pkg.dev/fugaro-belong/fugaro\n# note\nscheduler_region:", 1),
+		"last":   projProjectKeys + "registry: us-east5-docker.pkg.dev/fugaro-belong/fugaro\n# closing\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := bytesRig(t, projProjectKeys)
+			if err := os.WriteFile(r.path, []byte(file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 3; i++ {
+				r.mustPublish()
+			}
+			got := string(r.projectBytes())
+			if got != file {
+				t.Errorf("three records changed the file:\n%q\nwant\n%q", got, file)
+			}
+			for _, c := range []string{"# note", "# closing"} {
+				if strings.Count(got, c) != strings.Count(file, c) {
+					t.Errorf("%q is not there as often as written:\n%s", c, got)
+				}
+			}
+			if !strings.Contains(got, "registry: ") {
+				t.Errorf("the derived key was dropped:\n%s", got)
+			}
+			obj, _ := r.object()
+			if strings.Contains(string(obj), "registry: ") || strings.Count(string(obj), "# note")+strings.Count(string(obj), "# closing") > 1 {
+				t.Errorf("published:\n%s", obj)
+			}
+		})
+	}
+}
+
+// TestKeptDerivedKeyKeepsTheBOM: a byte-order mark stays the file's first bytes
+// when the derived key put back was the file's first key.
+func TestKeptDerivedKeyKeepsTheBOM(t *testing.T) {
+	file := "\ufeffregistry: us-east5-docker.pkg.dev/fugaro-belong/fugaro\n" + projProjectKeys
+	r := bytesRig(t, projProjectKeys)
+	if err := os.WriteFile(r.path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.mustPublish()
+	got := r.projectBytes()
+	if string(got) != file {
+		t.Errorf("the record changed the file:\n%q\nwant\n%q", got, file)
+	}
+	if !bytes.HasPrefix(got, []byte("\ufeff")) || bytes.Count(got, []byte("\ufeff")) != 1 {
+		t.Errorf("the BOM moved:\n%q", got)
+	}
+	if _, err := localcfg.Load(r.path); err != nil {
+		t.Errorf("the file no longer reads: %v", err)
+	}
+}
