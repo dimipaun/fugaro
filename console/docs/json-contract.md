@@ -1153,8 +1153,10 @@ about the checkout — a key the project now owns that its `fugaro.yaml` still
 writes, a value the merge dropped with the project's that stands instead, and
 the recipes cleanup diff. A renderer shows them as text, after the checks.
 
-`doctorCheck`: `id`, `ok` bool, `problem`°, `fix`°,
-`severity`°, **`skipped`°** (CLI 0.24.0, the plugin-user-scope plan's U3: the
+`doctorCheck`: `id`, `ok` bool, `problem`°, `fix`°, `title`° and `command`°
+(the one sentence and the one command the CLI's screen prints for the check;
+`problem` and `fix` keep the full text, and a `skipped` check carries neither
+`title` nor `command`), `severity`°, **`skipped`°** (CLI 0.24.0, the plugin-user-scope plan's U3: the
 check was not run at all, which only `doctor --offline` ever writes). **The
 environment view renders `problem` and `fix` verbatim**, as
 the CLI worded them — including the "not on the `PATH` the console gives the
@@ -1184,7 +1186,9 @@ note covers both of the marks findings, which are answered by one read of the
 subtree.
 
 **Flags** (`newDoctorCmd`): `--dir` (default `.`), `--plugin`, `--strict`,
-`--json`, **`--offline`** (CLI 0.24.0: the update class's local-file checks
+`--json`, `--explain <id>` (the full `problem` and `fix` of one finding as
+text, not a document, even in a coding agent's session; only an explicit
+`--json` turns it into the document, and the console never passes it), **`--offline`** (CLI 0.24.0: the update class's local-file checks
 plus a recorded skip for every check that would need a credential or the
 network, which is the session-start nudge the skills run), **`--check-github-app`**
 — the last of which reads the App's private

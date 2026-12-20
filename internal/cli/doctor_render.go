@@ -473,6 +473,7 @@ func classifyDoctorChecks(checks []doctorCheck) []doctorCheck {
 type doctorView struct {
 	all      bool
 	security bool
+	explain  string
 }
 
 // doctorAuditHeld are the audit findings a view left out of its lines: the

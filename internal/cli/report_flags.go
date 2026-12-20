@@ -131,6 +131,11 @@ func agentJSON(cmd *cobra.Command) {
 	if changed(jsonRefusedWith[cmd.CommandPath()]) {
 		return
 	}
+	// doctor --explain answers in text: the finding's own words are the answer,
+	// and only an explicit --json turns them into the document.
+	if cmd.CommandPath() == "fugaro doctor" && cmd.Flags().Changed("explain") {
+		return
+	}
 	// Set cannot fail: Lookup found the flag, and a bool parses "true".
 	_ = cmd.Flags().Set(jsonFlag, "true")
 }

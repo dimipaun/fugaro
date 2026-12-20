@@ -3773,7 +3773,7 @@ the flags.
 
 Exit 1 when a check fails, with the one-line fix to run.
 
-Usage: `fugaro doctor [--json] [--all] [--security] [--plugin] [--strict] [--offline]`
+Usage: `fugaro doctor [--json] [--all] [--security] [--plugin] [--strict] [--offline] [--explain <id>]`
 
 Flags:
 
@@ -3784,6 +3784,7 @@ Flags:
 | `--check-github-app` | bool | `false` | no | also check each recorded GitHub App is installed with the permissions runs ask for: the credentials service asks GitHub as the App and answers a verdict (refused in a coding agent's session) |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dir` | string | `.` | no | a directory in the checkout, for the plugin wiring |
+| `--explain` | string | "" | no | print the full problem and fix of one finding (an ID, or a series' ID without its number) instead of the report |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for doctor |
 | `--json` | bool | `false` | no | print machine-readable output |
