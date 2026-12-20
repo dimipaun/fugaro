@@ -221,3 +221,19 @@ func TestSinkDropsAKeyBlockStartingAfterTheCut(t *testing.T) {
 		}
 	}
 }
+
+func TestSinkLogsPlainTextWhileTheScreenKeepsCodes(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	var screen strings.Builder
+	tee := newTermTee(&screen, out)
+	line := "\x1b[33m!\x1b[0m token-signers\x1b[K\n"
+	fmt.Fprint(tee, line)
+	fmt.Fprint(tee, "50%\r\x1b[K\x1b[1;34m==>\x1b[0m done\r\n")
+	s.Close()
+	if !strings.HasPrefix(screen.String(), line) {
+		t.Errorf("screen = %q: want the codes kept", screen.String())
+	}
+	if got := readLog(t, path); got != "! token-signers\n==> done\n" {
+		t.Errorf("log = %q: want plain text", got)
+	}
+}

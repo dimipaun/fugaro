@@ -59,3 +59,17 @@ func TestTroubleshootDoctorCaptureHasNoProgress(t *testing.T) {
 		t.Fatalf("the evidence capture holds a progress frame: %q", out)
 	}
 }
+
+func TestDoctorProgressStaysOffTheInvocationLog(t *testing.T) {
+	newDoctorRig(t)
+	isolateState(t)
+	asTerminal(t, true)
+	_, errOut, _ := runLogged(t, "", "doctor", "--dir", t.TempDir())
+	if !strings.Contains(errOut, "Reading ") {
+		t.Fatalf("the terminal got no progress: %q", errOut)
+	}
+	_, body := onlyLog(t, "doctor")
+	if strings.Contains(body, "Reading ") || strings.ContainsAny(body, "\r\x1b") {
+		t.Fatalf("the log holds a frame or a terminal code:\n%q", body)
+	}
+}

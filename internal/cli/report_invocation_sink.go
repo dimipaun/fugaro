@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/dimipaun/fugaro/internal/redact"
@@ -14,6 +15,8 @@ import (
 var (
 	keyBegin = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----`)
 	keyEnd   = regexp.MustCompile(`-----END [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----`)
+	// termCodes are the colour and erase-line sequences the screen gets; the log is plain text.
+	termCodes = regexp.MustCompile(`\x1b\[[0-9;]*[mK]`)
 )
 
 // invocationSink is the root log's sink. exec copies a child's stdout and
@@ -121,10 +124,21 @@ func (f *lineFilter) walk(s string) (touched bool, end int) {
 // line writes one line through the pattern pass; a private key block is
 // dropped from its BEGIN line to its END line, or to the stream's end.
 func (f *lineFilter) line(l string) {
+	l = plainLine(l)
 	drop := f.inKey
 	if touched, _ := f.walk(l); !drop && !touched {
 		_, _ = io.WriteString(f.s.log, redact.Text(l, nil)+"\n")
 	}
+}
+
+// plainLine is what the screen shows of l: no colour or erase codes, and of
+// a line redrawn with carriage returns, only its last draw.
+func plainLine(l string) string {
+	l = strings.TrimSuffix(termCodes.ReplaceAllString(l, ""), "\r")
+	if i := strings.LastIndexByte(l, '\r'); i >= 0 {
+		l = l[i+1:]
+	}
+	return l
 }
 
 func (f *lineFilter) flush() {
