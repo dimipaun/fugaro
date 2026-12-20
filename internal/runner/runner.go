@@ -7175,6 +7175,10 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	} else {
 		r.warnAgentUnfenced(name)
 	}
+	// No stage starts an MCP server, the checkout's own .mcp.json included:
+	// no fence holes and a reproducible run (D4541). Set here, where every
+	// stage passes, so no request builder can forget it.
+	req.StrictMCPConfig = true
 	stopVerify := r.serveVerify(stageCtx, name, &req)
 	defer stopVerify()
 	res, err := r.d.Agent.Run(stageCtx, req)
