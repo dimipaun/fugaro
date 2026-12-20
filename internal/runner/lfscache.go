@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gitops"
@@ -29,6 +30,11 @@ type lfsPointer struct {
 // pointer.
 const lfsPointerMax = 1024
 
+// lfsCacheBound bounds each of restoreLFS and saveLFS: the 10-minute cap of
+// the runtime cache's own restore (restoreBound), since the workflow's total,
+// which that bound also reads, is not known before the checkout.
+const lfsCacheBound = 10 * time.Minute
+
 // restoreLFS fills .git/lfs/objects from cache2/<repo>/_lfs/<oid> (D4548, F23)
 // for the LFS pointers in ref's tree, before the checkout whose smudge would
 // otherwise download them. A cached object is placed only when its bytes hash
@@ -43,6 +49,8 @@ func (r *run) restoreLFS(ctx context.Context, repo *gitops.Repo, ref string) []l
 		r.d.Log.Info("lfs cache skipped: this run's bucket access has no cache root")
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, lfsCacheBound)
+	defer cancel()
 	ptrs, err := lfsPointers(ctx, repo, ref)
 	if err != nil {
 		r.d.Log.Warn("lfs cache skipped: reading the tree's pointers failed", "err", r.redact(err.Error()))
@@ -95,6 +103,8 @@ func (r *run) saveLFS(ctx context.Context, repo *gitops.Repo, pending []lfsPoint
 	if len(pending) == 0 {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, lfsCacheBound)
+	defer cancel()
 	dir, err := lfsObjectsDir(ctx, repo)
 	if err != nil {
 		r.d.Log.Warn("lfs cache save skipped", "err", r.redact(err.Error()))
@@ -111,8 +121,10 @@ func (r *run) saveLFS(ctx context.Context, repo *gitops.Repo, pending []lfsPoint
 			r.d.Log.Warn("lfs object does not match its oid; not cached", "oid", p.oid)
 			continue
 		}
-		_, _, err = r.d.Bucket.PutFile(ctx, r.lfsKey(p.oid), path, "application/octet-stream", true)
+		_, put, err := r.d.Bucket.PutFile(ctx, r.lfsKey(p.oid), path, "application/octet-stream", true)
 		switch {
+		case err == nil && put != p.oid:
+			r.d.Log.Warn("lfs object changed during its save; the cached copy does not match its oid", "oid", p.oid)
 		case err == nil:
 			saved++
 		case errors.Is(err, blobx.ErrExists):
@@ -197,7 +209,24 @@ func lfsPointers(ctx context.Context, repo *gitops.Repo, ref string) ([]lfsPoint
 			_, _ = lfsGit(ctx, repo, strings.NewReader(strings.Join(want, "\n")+"\n"), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "origin", "--stdin")
 		}
 	}
-	out, err := lfsGit(ctx, repo, strings.NewReader(list), "cat-file", "--batch")
+	// Only blobs small enough to be pointers are read: a path marked
+	// filter=lfs can hold real content, and --batch would load all of it.
+	sizes, err := lfsGit(ctx, repo, strings.NewReader(list), "cat-file", "--batch-check")
+	if err != nil {
+		return nil, err
+	}
+	var small []string
+	for _, line := range strings.Split(string(sizes), "\n") {
+		if f := strings.Fields(line); len(f) == 3 && f[1] == "blob" {
+			if n, err := strconv.Atoi(f[2]); err == nil && n < lfsPointerMax {
+				small = append(small, f[0])
+			}
+		}
+	}
+	if len(small) == 0 {
+		return nil, nil
+	}
+	out, err := lfsGit(ctx, repo, strings.NewReader(strings.Join(small, "\n")+"\n"), "cat-file", "--batch")
 	if err != nil {
 		return nil, err
 	}
@@ -279,6 +308,9 @@ func lfsGitEnv(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.
 	cmd.Dir = repo.Dir
 	cmd.Env = append(repo.Environ(), extra...)
 	cmd.Stdin = stdin
+	// A credential helper's leftover child can hold the pipes open after git
+	// exits, as gitops' gitWaitDelay explains.
+	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

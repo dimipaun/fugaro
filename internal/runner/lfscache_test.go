@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -32,11 +33,23 @@ func lfsOid(s string) string {
 // lfsFixture is a blobless clone of a remote whose tree holds two LFS
 // pointers (g0.bin, g1.bin), and a run whose bucket is the cache.
 func lfsFixture(t *testing.T) (*run, *gitops.Repo, *bytes.Buffer) {
+	return lfsFixtureWith(t, nil)
+}
+
+func lfsPointerText(oid string, size int) string {
+	return fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", oid, size)
+}
+
+// lfsFixtureWith is lfsFixture with extra files in the remote's tree.
+func lfsFixtureWith(t *testing.T, extra map[string]string) (*run, *gitops.Repo, *bytes.Buffer) {
 	t.Helper()
 	testutil.IsolateGit(t)
 	files := map[string]string{".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n", "README.md": "hi\n"}
 	for i, g := range lfsGraphs {
-		files[fmt.Sprintf("g%d.bin", i)] = fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", lfsOid(g), len(g))
+		files[fmt.Sprintf("g%d.bin", i)] = lfsPointerText(lfsOid(g), len(g))
+	}
+	for k, v := range extra {
+		files[k] = v
 	}
 	remote := testutil.NewRemote(t, files)
 	testutil.Git(t, remote, "config", "uploadpack.allowFilter", "true")
@@ -192,5 +205,148 @@ func TestLFSCacheReadFailureCarriesOn(t *testing.T) {
 	}
 	if _, err := os.Stat(lfsLocal(repo2, lfsOid(lfsGraphs[0]))); err == nil {
 		t.Error("restored with no cache root")
+	}
+}
+
+// TestLFSCacheReadsOnlyPointerSizedBlobs: a blob under a filter=lfs path that
+// is too large to be a pointer is never handed to cat-file --batch, and the
+// pointers beside it are still found.
+//
+// Mutation (run, restore): feed every listed oid to --batch instead of the
+// small ones and the large blob's bytes appear in --batch's input.
+func TestLFSCacheReadsOnlyPointerSizedBlobs(t *testing.T) {
+	big := strings.Repeat("real content, committed before the lfs rule\n", 4096)
+	_, repo, _ := lfsFixtureWith(t, map[string]string{"big.bin": big})
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, seen := t.TempDir(), filepath.Join(t.TempDir(), "batch-input")
+	script := "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = --batch ]; then tee -a '" + seen + "' | '" + real + "' \"$@\"; exit $?; fi; done\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ptrs, err := lfsPointers(context.Background(), repo, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := oidsOf(ptrs); len(ids) != 2 {
+		t.Errorf("pointers = %v, want g0 and g1", ids)
+	}
+	input, _ := os.ReadFile(seen)
+	bigOid := strings.TrimSpace(testutil.Git(t, repo.Dir, "rev-parse", "FETCH_HEAD:big.bin"))
+	if len(input) == 0 || strings.Contains(string(input), bigOid) {
+		t.Errorf("cat-file --batch input = %q; want the pointer blobs and never %s", input, bigOid)
+	}
+}
+
+// TestLFSPointerParse pins what an oid may be: it names a bucket object and a
+// local path, so anything but 64 lowercase hex characters, or a pointer at or
+// over 1024 bytes, is not a pointer.
+//
+// Mutation (run, restore): drop the hex check, the length check or the size cap
+// in parseLFSPointer and a case fails.
+func TestLFSPointerParse(t *testing.T) {
+	good := lfsOid("x")
+	if p, ok := parseLFSPointer([]byte(lfsPointerText(good, 1))); !ok || p.oid != good || p.size != 1 {
+		t.Fatalf("a valid pointer was refused: %+v %v", p, ok)
+	}
+	for name, oid := range map[string]string{
+		"traversal": "../../../../" + good[12:],
+		"uppercase": strings.ToUpper(good),
+		"short":     good[:63],
+		"long":      good + "0",
+	} {
+		if _, ok := parseLFSPointer([]byte(lfsPointerText(oid, 1))); ok {
+			t.Errorf("%s oid %q was accepted", name, oid)
+		}
+	}
+	padded := lfsPointerText(good, 1) + "ext-0-x " + strings.Repeat("a", lfsPointerMax) + "\n"
+	if _, ok := parseLFSPointer([]byte(padded)); ok {
+		t.Error("a pointer over the 1024-byte cap was accepted")
+	}
+}
+
+// TestLFSCacheBadOidTouchesNothing: a pointer whose oid would climb out of
+// .git/lfs/objects is dropped before any path is built from it.
+//
+// Mutation (run, restore): accept any oid in parseLFSPointer and a directory
+// appears outside .git/lfs/objects.
+func TestLFSCacheBadOidTouchesNothing(t *testing.T) {
+	bad := "../../../../escape/" + strings.Repeat("a", 45)
+	r, repo, _ := lfsFixtureWith(t, map[string]string{"bad.bin": lfsPointerText(bad, 4)})
+	if pending := r.restoreLFS(context.Background(), repo, "main"); len(pending) != 2 {
+		t.Errorf("pending = %v, want g0 and g1 only", oidsOf(pending))
+	}
+	if _, err := os.Stat(filepath.Join(repo.Dir, ".git", "lfs", "objects", "..", "..", "..", "..", "escape")); err == nil {
+		t.Error("a directory was made from a bad oid")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(repo.Dir), "escape")); err == nil {
+		t.Error("a directory was made from a bad oid")
+	}
+}
+
+// TestLFSCacheSaveIsCreateOnly: a save never overwrites an object already
+// cached under that oid.
+//
+// Mutation (run, restore): pass ifNotExist=false to PutFile and the cached
+// object is replaced.
+func TestLFSCacheSaveIsCreateOnly(t *testing.T) {
+	r, repo, _ := lfsFixture(t)
+	oid1 := lfsOid(lfsGraphs[1])
+	putLFS(t, r, oid1, "graph TWO, larger\n")
+	pending := r.restoreLFS(context.Background(), repo, "main")
+	writeLocalLFS(t, repo, oid1, lfsGraphs[1])
+	r.saveLFS(context.Background(), repo, pending)
+	if got, _ := r.d.Bucket.ReadAll(context.Background(), lfsKey(oid1)); string(got) != "graph TWO, larger\n" {
+		t.Errorf("cached object = %q; a save overwrote it", got)
+	}
+}
+
+// TestLFSCacheRunsNoHooks: the cache's own git calls run with hooks off, so a
+// hook in the checkout (here reference-transaction, which a fetch fires) is
+// never run by the runner.
+//
+// Mutation (run, restore): drop the core.hooksPath override in lfsGitEnv and
+// the hook's marker appears.
+func TestLFSCacheRunsNoHooks(t *testing.T) {
+	r, repo, _ := lfsFixture(t)
+	marker := filepath.Join(t.TempDir(), "hook-ran")
+	hook := filepath.Join(repo.Dir, ".git", "hooks", "reference-transaction")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	remote := strings.TrimPrefix(testutil.Git(t, repo.Dir, "remote", "get-url", "origin"), "file://")
+	seed := filepath.Join(t.TempDir(), "seed")
+	testutil.Git(t, filepath.Dir(seed), "clone", "-q", remote, seed)
+	testutil.Git(t, seed, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "move")
+	testutil.Git(t, seed, "push", "-q", "origin", "HEAD:refs/heads/main")
+	r.restoreLFS(context.Background(), repo, "main")
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("a checkout hook ran during the cache's fetch")
+	}
+}
+
+// TestLFSCacheNotInReviewOrEvaluate: review and evaluate checkouts never touch
+// the LFS cache; a coding run's does (the control).
+//
+// Mutation (run, restore): call restoreLFS before the switch in checkoutTree
+// and the review and evaluate cases log it.
+func TestLFSCacheNotInReviewOrEvaluate(t *testing.T) {
+	for _, mode := range []string{"review", "evaluate", "coding"} {
+		r, repo, log := lfsFixture(t)
+		r.d.CacheRoot = ""
+		r.spec = &task.Spec{Ref: "main", RunID: "run1"}
+		r.review, r.evaluate = mode == "review", mode == "evaluate"
+		if err := r.checkoutTree(context.Background(), repo); err != nil {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		if called := strings.Contains(log.String(), "lfs cache"); called != (mode == "coding") {
+			t.Errorf("%s: lfs cache called = %v\n%s", mode, called, log)
+		}
 	}
 }
