@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -411,6 +412,15 @@ func TestSecondUpdateWaitsThenSkips(t *testing.T) {
 		t.Errorf("the lease names pid %d, want this process (%d)", holder.PID, os.Getpid())
 	}
 
+	// Two runs in one second share a log name, and the second then runs with no
+	// log and draws the whole account instead of the summary block: unlink the
+	// first run's log (it keeps writing to its open file) so the second always
+	// keeps its own.
+	for name := range logNames(t, "update") {
+		if err := os.Remove(filepath.Join(logDir(t), name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	second := startUpdate(false, "--wait")
 	// What a waiting update says: the holder, the machine it is on, and how
 	// long this run has waited. It says it on stderr, which is where a run's own
@@ -468,10 +478,12 @@ func TestSecondUpdateWaitsThenSkips(t *testing.T) {
 		}
 		t.Errorf("the second update wrote %s %s", rq.Method, rq.Path)
 	}
-	// And it says so in the installation's own line: "unchanged", which is a
-	// stage that read the record, not a plan that found nothing to change.
-	if !strings.Contains(out, "unchanged") {
-		t.Errorf("the second update does not report an unchanged root:\n%s%s", out, errOut)
+	// And its log says so in the installation's own row: "unchanged", which is
+	// a stage that read the record, not a plan that found nothing to change.
+	// The screen leaves a step that changed nothing out (D4441), so the row is
+	// the log's.
+	if log := newestLog(t, "update"); !regexp.MustCompile(`installation +unchanged: nothing it plans with has moved`).MatchString(log) {
+		t.Errorf("the second update does not report an unchanged root:\n%s%s\nlog:\n%s", out, errOut, log)
 	}
 	// And the lease came back with it: the installation is nobody's again.
 	if _, _, there := leaseOf(t, r); there {
