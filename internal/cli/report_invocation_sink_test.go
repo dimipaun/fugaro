@@ -240,3 +240,16 @@ func TestSinkLogsPlainTextWhileTheScreenKeepsCodes(t *testing.T) {
 		t.Errorf("log = %q: want plain text", got)
 	}
 }
+
+// A key's BEGIN line a redraw overwrote still drops the block: the log is
+// fail-closed on keys whatever the screen last showed.
+func TestSinkDropsAKeyWhoseBeginWasRedrawn(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	tee := newTermTee(&strings.Builder{}, out)
+	fmt.Fprint(tee, "-----BEGIN RSA PRIVATE KEY-----\rprogress\nMIIBOGUSBODY\n-----END RSA PRIVATE KEY-----\nafter\n")
+	s.Close()
+	got := readLog(t, path)
+	if strings.Contains(got, "MIIBOGUSBODY") || !strings.Contains(got, "after") {
+		t.Fatalf("log = %q: want the key block dropped and the line after it kept", got)
+	}
+}

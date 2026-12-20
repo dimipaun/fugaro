@@ -124,10 +124,11 @@ func (f *lineFilter) walk(s string) (touched bool, end int) {
 // line writes one line through the pattern pass; a private key block is
 // dropped from its BEGIN line to its END line, or to the stream's end.
 func (f *lineFilter) line(l string) {
-	l = plainLine(l)
 	drop := f.inKey
-	if touched, _ := f.walk(l); !drop && !touched {
-		_, _ = io.WriteString(f.s.log, redact.Text(l, nil)+"\n")
+	// The walk sees every draw, codes removed: a marker a redraw overwrote on
+	// screen still opens or closes a key block, and one a colour split is whole.
+	if touched, _ := f.walk(termCodes.ReplaceAllString(l, "")); !drop && !touched {
+		_, _ = io.WriteString(f.s.log, redact.Text(plainLine(l), nil)+"\n")
 	}
 }
 
