@@ -214,12 +214,7 @@ func withLocalClosing(lp string, local []byte) []byte {
 	if !bytes.Contains(closing, []byte("#")) {
 		return local
 	}
-	ll := bytes.SplitAfter(local, []byte("\n"))
-	out := append([]byte{}, bytes.Join(ll[:trailingCommentLine(ll)], nil)...)
-	if len(out) > 0 && out[len(out)-1] != '\n' {
-		out = append(out, '\n')
-	}
-	return append(out, closing...)
+	return withClosing(cutClosing(local), closing)
 }
 
 // ReadConfigHalves is the file's two halves as written: the project half with

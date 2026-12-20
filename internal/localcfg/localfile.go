@@ -280,7 +280,7 @@ func SplitLocal(doc []byte, isLocal func(string) bool) (project, local []byte, e
 			clearFoot(kept[n-1])
 			m.FootComment = ""
 			out, err := renderMapping(m, step)
-			if out = append(out, bytes.Join(lines[tc:], nil)...); err == nil && readsAs(out, newMapping(kept...)) {
+			if out = withClosing(out, bytes.Join(lines[tc:], nil)); err == nil && readsAs(out, newMapping(kept...)) {
 				project = out
 			}
 		}
@@ -374,7 +374,7 @@ func JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)
 		return out, err
 	}
 	// Still the file's closing block, where the split keeps it in the project half.
-	return append(out, closing...), nil
+	return withClosing(out, closing), nil
 }
 
 // appendLocal is the join as the project's own bytes with the local pairs
@@ -393,8 +393,7 @@ func appendLocal(project []byte, p, l *yaml.Node, step int) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	tl := bytes.SplitAfter(tail, []byte("\n"))
-	tail = bytes.Join(tl[:trailingCommentLine(tl)], nil)
+	tail = cutClosing(tail)
 	// The local pairs go above the project's closing comment block, so the
 	// comment stays the project half's and the cut never meets it above a
 	// moved key.
@@ -403,16 +402,11 @@ func appendLocal(project []byte, p, l *yaml.Node, step int) ([]byte, bool) {
 	for _, l := range lines[:trailingCommentLine(lines)] {
 		at += len(l)
 	}
-	out := append([]byte{}, project[:at]...)
-	if len(out) > 0 && out[len(out)-1] != '\n' {
-		out = append(out, '\n')
+	head := append([]byte{}, project[:at]...)
+	if len(head) > 0 && head[len(head)-1] != '\n' {
+		head = append(head, '\n')
 	}
-	out = append(out, tail...)
-	closing := project[at:]
-	if len(closing) > 0 && closing[len(closing)-1] != '\n' {
-		closing = append(append([]byte{}, closing...), '\n')
-	}
-	out = append(out, closing...)
+	out := withClosing(append(head, tail...), project[at:])
 	if !readsAs(out, newMapping(append(append([]*yaml.Node{}, p.Content...), l.Content...)...)) {
 		return nil, false
 	}
@@ -422,3 +416,42 @@ func appendLocal(project []byte, p, l *yaml.Node, step int) ([]byte, bool) {
 // ClosingCommentLine is trailingCommentLine for a writer outside this package
 // that places a pair in a project file above its closing comment block.
 func ClosingCommentLine(lines [][]byte) int { return trailingCommentLine(lines) }
+
+// cutClosing is b without its closing comment block, or b as written when a
+// keep-chomped value at the end owns the block's blank lines.
+func cutClosing(b []byte) []byte {
+	lines := bytes.SplitAfter(b, []byte("\n"))
+	if head := bytes.Join(lines[:trailingCommentLine(lines)], nil); sameDoc(head, b) {
+		return head
+	}
+	return b
+}
+
+// withClosing puts a closing block below head. A keep-chomped value at the
+// end of head would take the block's blank lines: then the block goes without
+// them, and not at all when even that changes a value.
+func withClosing(head, closing []byte) []byte {
+	head = append([]byte{}, head...)
+	if len(head) > 0 && head[len(head)-1] != '\n' {
+		head = append(head, '\n')
+	}
+	if len(closing) > 0 && closing[len(closing)-1] != '\n' {
+		closing = append(append([]byte{}, closing...), '\n')
+	}
+	lines := bytes.SplitAfter(closing, []byte("\n"))
+	blank := 0
+	for blank < len(lines) && len(lines[blank]) > 0 && len(bytes.TrimSpace(lines[blank])) == 0 {
+		blank++
+	}
+	for _, c := range [][]byte{closing, bytes.Join(lines[blank:], nil)} {
+		if out := append(append([]byte{}, head...), c...); sameDoc(head, out) {
+			return out
+		}
+	}
+	return head
+}
+
+func sameDoc(a, b []byte) bool {
+	var x, y any
+	return yaml.Unmarshal(a, &x) == nil && yaml.Unmarshal(b, &y) == nil && SameValues(x, y)
+}

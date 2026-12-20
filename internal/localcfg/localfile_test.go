@@ -2,6 +2,8 @@ package localcfg
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -187,5 +189,37 @@ func TestNaNValueIsTheSameValue(t *testing.T) {
 func TestDuplicateKeyStillRenders(t *testing.T) {
 	if _, _, err := SplitLocal([]byte("name: b\nuser: me\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\nname: c\n"), isLocalTest); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestKeepChompedLocalValueAtTheEndSurvives: a keep-chomped value last in the
+// local file keeps its blank lines through the join (both paths) and the
+// write that carries the local file's closing comment.
+func TestKeepChompedLocalValueAtTheEndSurvives(t *testing.T) {
+	const want = "SECRETNAME\n\n\n"
+	for name, c := range map[string][2]string{
+		"appended":    {"name: b\n\n# closing\n", "user: me\ncommit_name: |+\n  SECRETNAME\n\n\n"},
+		"re-rendered": {"name: b\nuser: old\n\n# closing\n", "user: me\ncommit_name: |+\n  SECRETNAME\n\n\n"},
+	} {
+		j, err := JoinLocal([]byte(c[0]), []byte(c[1]), IsLocalKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v map[string]any
+		if err := yaml.Unmarshal(j, &v); err != nil || v["commit_name"] != want {
+			t.Errorf("%s: joined commit_name = %q (%v):\n%s", name, v["commit_name"], err, j)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "p.yaml")
+	if err := os.WriteFile(LocalHalfPath(path), []byte("commit_name: OLD\n# mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteConfigFile(path, []byte("name: b\ncommit_name: |+\n  SECRETNAME\n\n\n")); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(LocalHalfPath(path))
+	var v map[string]any
+	if err := yaml.Unmarshal(got, &v); err != nil || v["commit_name"] != want {
+		t.Errorf("local file commit_name = %q (%v):\n%s", v["commit_name"], err, got)
 	}
 }

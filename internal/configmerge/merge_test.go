@@ -399,3 +399,29 @@ func doc(t *testing.T, data []byte) map[string]string {
 	}
 	return out
 }
+
+// TestMergeKeepsAFoldedValue: yaml re-emits a keep-folded scalar holding a
+// tab and a more-indented line with a different value; the merge must not.
+func TestMergeKeepsAFoldedValue(t *testing.T) {
+	theirs := "a: 1\nb: >+\n  first\n    deeper2\n  \tTAB\n"
+	var want map[string]any
+	if err := yaml.Unmarshal([]byte(theirs), &want); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Merge3([]byte("a: 1\n"), []byte("a: 2\n"), []byte(theirs))
+	if err != nil {
+		t.Fatalf("Merge3: %v", err)
+	}
+	var got map[string]any
+	if err := yaml.Unmarshal(res.Merged, &got); err != nil || got["b"] != want["b"] || got["a"] != 2 {
+		t.Errorf("merged b = %q, want %q (%v):\n%s", got["b"], want["b"], err, res.Merged)
+	}
+	out, err := Resolve(res, Resolution{All: SideOurs})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	got = nil
+	if err := yaml.Unmarshal(out, &got); err != nil || got["b"] != want["b"] {
+		t.Errorf("resolved b = %q, want %q (%v):\n%s", got["b"], want["b"], err, out)
+	}
+}
