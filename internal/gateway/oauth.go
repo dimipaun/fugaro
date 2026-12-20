@@ -3,12 +3,13 @@ package gateway
 import (
 	"errors"
 	"fmt"
-	"github.com/dimipaun/fugaro/internal/config"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // TIER A (D132). Everything in this file exists for one thing: a
