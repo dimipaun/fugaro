@@ -113,6 +113,7 @@ func (r *orchestratorIdentityRig) asDesigned(t *testing.T) {
 		{Role: "roles/storage.objectViewer", Members: []string{oiMember}},
 	})
 	r.run.AddJob(oiJob, "1", "512Mi")
+	r.run.SetJob(oiJob, map[string]string{"fugaro": "managed", "fugaro_profile": "standard"}, "img:1")
 	r.run.SetJobPolicy(oiJob, gcpfake.Binding{Role: oiRunnerRole, Members: []string{oiMember}})
 }
 
