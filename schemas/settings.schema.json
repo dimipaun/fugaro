@@ -1749,6 +1749,9 @@
         "providers.*.secret": {
           "default": "unset = none"
         },
+        "readonly_paths": {
+          "default": "unset = none"
+        },
         "region": {
           "default": "unset = the file is refused (region: is required)"
         },
