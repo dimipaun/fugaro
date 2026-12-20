@@ -570,4 +570,30 @@ excluded:
     reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
   - spec: hidden-prompt-echo
     reason: "Built after 0.42.1 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: fixes-after-0-42-2
+    reason: "Fixes after a release, not a capability of their own."
+  - spec: fixes-after-0-42-2-followups
+    reason: "Fixes after a release, not a capability of their own."
+  - spec: fixes-after-0-43-0
+    reason: "Fixes after a release, not a capability of their own."
+  - spec: fixes-after-0-43-0-followups
+    reason: "Fixes after a release, not a capability of their own."
+  - spec: update-executable-changes
+    reason: "Fixes after a release, not a capability of their own."
+  - spec: repos-add-bulk
+    reason: "Built after 0.43.0 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: one-project-file
+    reason: "Built after 0.43.0 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: cloud-skills-plugins
+    reason: "Built after 0.43.0 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: grade-engines
+    reason: "Built after 0.43.0 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: local-runs
+    reason: "Built after 0.43.0 or not shipped yet: nothing a user can run in a release; it joins a feature when it ships."
+  - spec: update-output
+    reason: "Changes how existing commands print their result, not a capability of their own."
+  - spec: doctor-output
+    reason: "Changes how existing commands print their result, not a capability of their own."
+  - spec: write-output
+    reason: "Changes how existing commands print their result, not a capability of their own."
 retired: []
