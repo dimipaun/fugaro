@@ -497,3 +497,48 @@ func TestUpdateRemovesRetiredKeysFromFlowStyleProfile(t *testing.T) {
 		t.Errorf("profiles.big = %+v, want cpu kept:\n%s", got, data)
 	}
 }
+
+// TestUpdateRetiredProfileKeysWriteNothingElse: the step's write is a migration
+// that asks no role, so the node it writes differs from the node it read only by
+// the retired keys and the whole profiles forgeDefaultsGone names; every other
+// member, a key this release does not know included, is carried as it was read.
+//
+// Mutation (run, restored): drop a second profile in withoutRetiredProfileKeys — this fails.
+func TestUpdateRetiredProfileKeysWriteNothingElse(t *testing.T) {
+	node := forgeDefaultsNode()
+	node["a_later_release_key"] = map[string]any{"kept": true}
+	profiles := node["profiles"].(map[string]any)
+	profiles["standard"].(map[string]any)["claude_accounts"] = []any{"default"}
+	profiles["standard"].(map[string]any)["a_later_profile_key"] = "kept"
+	profiles["big"] = map[string]any{"cpu": 4, "memory": "8Gi", "secrets": []any{"deploy-key"}}
+	raw, err := json.Marshal(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, removed, err := withoutRetiredProfileKeys(raw, []string{"standard-bitbucket"})
+	if err != nil {
+		t.Fatalf("withoutRetiredProfileKeys: %v", err)
+	}
+
+	var want, got map[string]any
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("the written node does not parse: %v\n%s", err, out)
+	}
+	wantProfiles := want["profiles"].(map[string]any)
+	delete(wantProfiles, "standard-bitbucket")
+	for _, pr := range wantProfiles {
+		for _, key := range config.RetiredJobProfileKeys {
+			delete(pr.(map[string]any), key)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the written node differs from the read node by more than the retired keys and profiles.standard-bitbucket:\ngot  %s\nwant %v", out, want)
+	}
+	if !slices.Contains(removed, "profiles.standard-bitbucket") || !slices.Contains(removed, "claude_accounts") {
+		t.Errorf("removed = %v, want the profile and the retired keys named", removed)
+	}
+}

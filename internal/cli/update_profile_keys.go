@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -69,6 +70,10 @@ func profileKeysNames() string { return strings.Join(config.RetiredJobProfileKey
 // published node, in place and undated. It asks nothing, it is the update
 // door's alone, and it warns where it cannot write rather than failing the
 // update — the keys it could not remove are ones this release still reads.
+//
+// It is a migration-only write that asks no role, as withoutEdit is: what it
+// writes differs from what it read only by withoutRetiredProfileKeys' removals
+// (TestUpdateRetiredProfileKeysWriteNothingElse), so it never carries an edit.
 func (e *initEngine) removeRetiredProfileKeys(ctx context.Context) {
 	r, o := e.r, e.r.o
 	if o.doorName() != updateDoor.name || o.planOnly || o.forget || o.printVars {
@@ -100,18 +105,10 @@ func (e *initEngine) removeRetiredProfileKeys(ctx context.Context) {
 	if !found {
 		return
 	}
-	out, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
+	out, removed, err := withoutRetiredProfileKeys(raw, e.forgeDefaultsGone)
 	if err != nil {
 		r.warn(fmt.Sprintf(profileKeysWarn, profileKeysNames(), safetext.FieldErr(err)))
 		return
-	}
-	out, gone, err := projectpolicy.RemoveProfiles(out, e.forgeDefaultsGone)
-	if err != nil {
-		r.warn(fmt.Sprintf(profileKeysWarn, profileKeysNames(), safetext.FieldErr(err)))
-		return
-	}
-	for _, name := range gone {
-		removed = append(removed, "profiles."+name)
 	}
 	// Nothing to say on the second run over this installation: the node carries
 	// none of the keys, so the step is a silent no-op after the removal.
@@ -142,6 +139,23 @@ func (e *initEngine) removeRetiredProfileKeys(ctx context.Context) {
 		return
 	}
 	fmt.Fprintf(r.w, profileKeysLine+"\n", names)
+}
+
+// withoutRetiredProfileKeys is the node raw with every retired profile key and
+// every profile of gone taken out, and the names of what went.
+func withoutRetiredProfileKeys(raw json.RawMessage, gone []string) (json.RawMessage, []string, error) {
+	out, removed, err := projectpolicy.RemoveRetiredProfileKeys(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	out, names, err := projectpolicy.RemoveProfiles(out, gone)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range names {
+		removed = append(removed, "profiles."+name)
+	}
+	return out, removed, nil
 }
 
 // removeRetiredLocalProfileKeys is job-model P5's half of this step: the same
