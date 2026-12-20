@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // reviewSigningOrphanBundle holds alice's, bob's and the default token, and
@@ -64,7 +66,7 @@ func TestNoOrphanNoLine(t *testing.T) {
 	if cs := checksByID(o, doctorReviewSigningOrphanID); len(cs) != 0 {
 		t.Errorf("review-signing-orphan = %+v, want none: every key has its token\n%s", cs, out)
 	}
-	if got := reviewSigningOrphans(map[string]bool{"bob": true}, nil); len(got) != 0 {
+	if got := reviewSigningOrphans(nil, "", map[string]bool{"bob": true}, nil); len(got) != 0 {
 		t.Errorf("no key named orphans %v", got)
 	}
 }
@@ -103,7 +105,45 @@ func TestNoOrphanNoLineForTheDefaultKey(t *testing.T) {
 	if cs := checksByID(o, doctorReviewSigningOrphanID); len(cs) != 0 {
 		t.Errorf("review-signing-orphan = %+v, want none: the default key signs every review\n%s", cs, out)
 	}
-	if got := reviewSigningOrphans(map[string]bool{}, []string{config.ReviewSigningKeyPreviousSecret(config.DefaultClaudeAccount)}); len(got) != 0 {
+	if got := reviewSigningOrphans(nil, "", map[string]bool{}, []string{config.ReviewSigningKeyPreviousSecret(config.DefaultClaudeAccount)}); len(got) != 0 {
 		t.Errorf("the default's previous key named orphans %v", got)
+	}
+}
+
+// A declared account whose token is missing is account-in-bundle's to name
+// (creds set): accounts rm would remove the declaration too.
+func TestNoOrphanLineForADeclaredAccount(t *testing.T) {
+	r := doctorRoutingRig(t, doctorAccountsLines)
+	doc := config.ClaudeOAuthTokenPrefix + "alice: " + credsValue(t, "a") + "\n" +
+		config.ReviewSigningKeySecret("bob") + ": " + reviewSigningKeyValue(t, "b") + "\n"
+	bundleFixtureFor(t, r.sm, "aurora", []byte(doc))
+
+	o, out := doctorRoutingOutput(t)
+	if cs := checksByID(o, doctorReviewSigningOrphanID); len(cs) != 0 {
+		t.Errorf("review-signing-orphan = %+v, want none: bob is declared\n%s", cs, out)
+	}
+	if cs := checksByID(o, doctorAccountInBundleID); !slices.ContainsFunc(cs, func(c doctorCheck) bool { return strings.Contains(c.Problem, "bob") }) {
+		t.Errorf("account-in-bundle does not name bob: %+v", cs)
+	}
+
+	keys := []string{config.ReviewSigningKeySecret("bob"), config.ReviewSigningKeySecret("carol")}
+	for _, tc := range []struct {
+		name      string
+		lc        *localcfg.Config
+		published string
+	}{
+		{"declared", &localcfg.Config{ClaudeAccounts: map[string]config.ClaudeAccount{"carol": {}}}, ""},
+		{"local default", &localcfg.Config{DefaultClaudeAccount: "carol"}, ""},
+		{"published default", nil, "carol"},
+	} {
+		rr := &initRun{w: &bytes.Buffer{}, o: &initOptions{door: updateDoor.name}, credsRead: true, credsRecord: true,
+			credsNames: map[string]bool{"bob": true}, credsReviewSigning: keys}
+		if tc.published != "" {
+			rr.o.publishedPolicy = &projectpolicy.Policy{DefaultClaudeAccount: tc.published}
+		}
+		(&initEngine{r: rr, lc: tc.lc}).nameReviewSigningOrphans()
+		if len(rr.res.Warnings) != 0 {
+			t.Errorf("%s: update warned %q, want nothing", tc.name, rr.res.Warnings)
+		}
 	}
 }

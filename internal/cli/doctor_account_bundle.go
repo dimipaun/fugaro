@@ -41,7 +41,7 @@ func doctorAccountBundleChecks(ctx context.Context, lc *localcfg.Config, projSec
 			Fix:     unreadBundleFix()}}
 	}
 	var orphans []doctorCheck
-	for _, acct := range reviewSigningOrphans(names, run.credsReviewSigning) {
+	for _, acct := range reviewSigningOrphans(lc, "", names, run.credsReviewSigning) {
 		orphans = append(orphans, doctorCheck{ID: doctorReviewSigningOrphanID, Severity: "warning",
 			Problem: fmt.Sprintf(reviewSigningOrphanProblem, safetext.Field(acct)),
 			Fix:     reviewSigningOrphanFix(acct)})
