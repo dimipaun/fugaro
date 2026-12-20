@@ -59,6 +59,11 @@ type doctorCheck struct {
 	Problem  string `json:"problem,omitempty"`
 	Fix      string `json:"fix,omitempty"`
 	Severity string `json:"severity,omitempty"`
+	// Title and Command are the screen's one sentence and one command for the
+	// check (doctorShortProblem, doctorShortFix); Problem and Fix stay the full
+	// text. Added by classifyDoctorChecks, never by the check itself.
+	Title   string `json:"title,omitempty"`
+	Command string `json:"command,omitempty"`
 	// Class is which view prints the check: "actionable" (something is wrong,
 	// one fix), "update" (`fugaro update` puts it right), "decision" (the
 	// owner's choice, with the command for each), "measure" (what doctor
@@ -264,9 +269,10 @@ func newDoctorCmd() *cobra.Command {
 		showAll             bool
 		security            bool
 		offline             bool
+		explain             string
 	)
 	cmd := &cobra.Command{
-		Use:   "doctor [--json] [--all] [--security] [--plugin] [--strict] [--offline]",
+		Use:   "doctor [--json] [--all] [--security] [--plugin] [--strict] [--offline] [--explain <id>]",
 		Short: "Check that Fugaro is set up and ready, without changing anything",
 		Long: `doctor only ever reads: the environment, Terraform, the local project config
 and its installation's billing and IAM policy (with a budget backend, who can
@@ -340,7 +346,7 @@ the flags.
 Exit 1 when a check fails, with the one-line fix to run.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runDoctor(cmd, cloud, dir, plugin, strict, asJSON, checkApp, checkBitbucketToken, offline, doctorView{all: showAll, security: security})
+			return runDoctor(cmd, cloud, dir, plugin, strict, asJSON, checkApp, checkBitbucketToken, offline, doctorView{all: showAll, security: security, explain: explain})
 		},
 	}
 	addCloudFlags(cmd, &cloud)
@@ -353,6 +359,7 @@ Exit 1 when a check fails, with the one-line fix to run.`,
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable output")
 	cmd.Flags().BoolVar(&showAll, "all", false, "print every check, the informational and audit lines included")
 	cmd.Flags().BoolVar(&security, "security", false, "also print the IAM and security sweep (who may read a credential, who may sign a budget token, what a launcher may start)")
+	cmd.Flags().StringVar(&explain, "explain", "", "print the full problem and fix of one finding (an ID, or a series' ID without its number) instead of the report")
 	return cmd
 }
 
@@ -1996,6 +2003,18 @@ func emitDoctor(cmd *cobra.Command, o doctorOutput, asJSON bool, view doctorView
 	// The class is attached here, on every path and for every reader, so the
 	// human view and --json are the same classification of the same checks.
 	o.Checks = classifyDoctorChecks(append(o.Checks, doctorContextChecks(o)...))
+	for i := range o.Checks {
+		c := &o.Checks[i]
+		if c.Skipped {
+			continue
+		}
+		if c.Problem != "" {
+			c.Title = doctorShortProblem(*c)
+		}
+		if f := doctorShortFix(*c); f != "" && c.Class != "" {
+			c.Command = f
+		}
+	}
 	if asJSON {
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
@@ -2004,14 +2023,17 @@ func emitDoctor(cmd *cobra.Command, o doctorOutput, asJSON bool, view doctorView
 		}
 	} else {
 		out := cmd.OutOrStdout()
-		printDoctorReport(out, o.Checks, view)
-		// The notes follow the report in every view, as validate prints them:
-		// a key the project now owns or a value the merge dropped is something
-		// the reader acts on, so it is never behind `--all` — and a note is
-		// not a check, so it never moves the verdict above it.
+		if view.explain != "" {
+			return printDoctorExplain(out, o.Checks, view.explain)
+		}
+		// The notes come first in every view so the summary block is the last
+		// thing on the screen: a key the project now owns or a value the merge
+		// dropped is something the reader acts on, so it is never behind `--all`
+		// — and a note is not a check, so it never moves the verdict.
 		for _, n := range o.Notes {
 			fmt.Fprintln(out, "note: "+n.String())
 		}
+		printDoctorReport(out, o.Checks, view)
 		if view.all {
 			if p := o.Project; p != nil {
 				fmt.Fprintf(out, "project: %s (GCP %s, %s)\n", p.Name, p.GCPProject, p.Region)
