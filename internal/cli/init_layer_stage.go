@@ -856,7 +856,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	}
 	gen, err := publishLayerSplit(ctx, screen, pubLog, b, p.l, false, at, rec, confirm)
 	if errors.Is(err, errExecutableRefused) {
-		return initflow.Outcome{}, userErr("nothing was published: commands or image steps change (shown above); review them, then run %s config publish --executable-changes", selfCommand())
+		return initflow.Outcome{}, userErr("nothing was published: review the executable changes above, then run %s config publish --executable-changes", selfCommand())
 	}
 	if err != nil {
 		return initflow.Outcome{}, err

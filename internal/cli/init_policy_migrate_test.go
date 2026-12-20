@@ -1659,7 +1659,7 @@ func TestUpdatePolicyMigrationETagConflictWritesNothing(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the migration overwrote a node that changed under it:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "changed while this migration was being confirmed") {
+	if !strings.Contains(err.Error(), "changed since this migration read it") {
 		t.Errorf("the refusal is not the ETag one: %v", err)
 	}
 	if got := nodeVersionOn(t, f.db); got != 3 {

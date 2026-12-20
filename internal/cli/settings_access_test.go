@@ -190,9 +190,6 @@ func TestAccessSettingsRepoAdminCannotChangeProjectGuardrails(t *testing.T) {
 		if !strings.Contains(err.Error(), "admin at project scope") {
 			t.Errorf("the refusal does not name the role and the scope the write needs: %v", err)
 		}
-		if !strings.Contains(err.Error(), "finding F19") {
-			t.Errorf("the refusal does not say where the rule comes from: %v", err)
-		}
 		if !strings.Contains(err.Error(), "admin at bitbucket/acme/sandbox") {
 			t.Errorf("the refusal does not say what the caller holds: %v", err)
 		}
@@ -238,9 +235,6 @@ func TestAccessSettingsModelsUseCannotChangeTheProjectLayer(t *testing.T) {
 	if !strings.Contains(err.Error(), "admin at project scope") {
 		t.Errorf("the refusal does not name the role and the scope the write needs: %v", err)
 	}
-	if !strings.Contains(err.Error(), "finding F19") {
-		t.Errorf("the refusal does not say where the rule comes from: %v", err)
-	}
 	if !strings.Contains(err.Error(), "admin at bitbucket/acme/sandbox") {
 		t.Errorf("the refusal does not say what the caller holds: %v", err)
 	}
@@ -276,7 +270,7 @@ func TestAccessSettingsRepoAdminChangesRepoSettingWithinGuardrail(t *testing.T) 
 	if ExitCode(err) != ExitUserError {
 		t.Errorf("exit %d, want %d (a user error: nothing was attempted)", ExitCode(err), ExitUserError)
 	}
-	if !strings.Contains(err.Error(), "admin at a scope covering bitbucket/acme/other") {
+	if !strings.Contains(err.Error(), "needs admin on bitbucket/acme/other") {
 		t.Errorf("the refusal does not name the role and the repository the write needs: %v", err)
 	}
 	if readFileString(t, other) != otherBefore {
@@ -330,7 +324,7 @@ func TestAccessSettingsUnlistedCheckoutIsJudgedFromItsOrigin(t *testing.T) {
 	if err == nil {
 		t.Fatal("a repository-scoped admin wrote a repository their scope does not cover")
 	}
-	if !strings.Contains(err.Error(), "admin at a scope covering github/acme/unlisted") {
+	if !strings.Contains(err.Error(), "needs admin on github/acme/unlisted") {
 		t.Errorf("the refusal does not name the repository the origin names: %v", err)
 	}
 	if readFileString(t, file) != before {
@@ -354,7 +348,7 @@ func TestAccessSettingsUnlistedCheckoutIsJudgedFromItsOrigin(t *testing.T) {
 	if err == nil {
 		t.Fatal("a --repo naming a repository this machine's config does not list was written")
 	}
-	if !strings.Contains(err.Error(), "not a repository this machine's config lists") {
+	if !strings.Contains(err.Error(), "this machine's config does not list") {
 		t.Errorf("the refusal does not say what is missing: %v", err)
 	}
 	if strings.Contains(err.Error(), "name it canonically") {
@@ -621,7 +615,7 @@ func TestAccessSettingsUnreadableCallerIsRefused(t *testing.T) {
 		if ExitCode(err) != ExitUserError {
 			t.Errorf("exit %d, want %d (a user error: nothing was attempted)", ExitCode(err), ExitUserError)
 		}
-		for _, want := range []string{"nothing was written", "whose caller could not be read", "context deadline exceeded"} {
+		for _, want := range []string{"nothing was written", "could not read who this credential belongs to", "context deadline exceeded"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("the refusal does not say %q: %v", want, err)
 			}
@@ -817,4 +811,56 @@ func TestAccessConfigWritesAskTheResolver(t *testing.T) {
 			t.Error("the project admin's publish did not write the policy node")
 		}
 	})
+
+	t.Run("project policy publish --delete", func(t *testing.T) {
+		f := newProjectFixture(t, "")
+		noAgentSession(t)
+		f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
+		f.db.Set(accesslib.PathNode, accessNodeDoc(
+			userStored(t, settingsAccessRepoUser, accesslib.RoleAdmin, "bitbucket/acme/sandbox"),
+			userStored(t, settingsAccessProjectUser, accesslib.RoleAdmin, "project"),
+		))
+
+		userPairAs(t, settingsAccessRepoUser)
+		_, _, err := execute(t, "project", "policy", "publish", "--delete")
+		if err == nil {
+			t.Fatal("a repository-scoped admin deleted the project policy")
+		}
+		if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "admin at project scope") {
+			t.Errorf("the refusal is not the role's: exit %d, %v", ExitCode(err), err)
+		}
+		if f.db.Value(projectpolicy.PathShared()) == nil {
+			t.Error("the refused delete removed the policy node")
+		}
+
+		userPairAs(t, settingsAccessProjectUser)
+		if out, _, err := execute(t, "project", "policy", "publish", "--delete"); err != nil {
+			t.Fatalf("the project's own admin was refused the delete: %v\n%s", err, out)
+		}
+		if v := f.db.Value(projectpolicy.PathShared()); v != nil {
+			t.Errorf("the project admin's delete left the node: %v", v)
+		}
+	})
+}
+
+// TestSettingsAccessRefusalsAreShort: every refusal of the settings gate fits a
+// line once filled with a typical command, repository and grant, and none
+// carries an internal finding label.
+func TestSettingsAccessRefusalsAreShort(t *testing.T) {
+	held := "admin at bitbucket/acme/sandbox"
+	for name, err := range map[string]error{
+		"project":    settingsAccessRefused(accesslib.ActionManageProject, "", "fugaro project policy publish", held),
+		"repository": settingsAccessRefused(accesslib.ActionManageRepo, "github/acme/unlisted", "fugaro settings set", held),
+		"unreadable": settingsAccessUnreadable(errors.New("context deadline exceeded")),
+		"no origin":  settingsAccessNoOrigin(),
+		"unlisted":   settingsAccessUnlistedRepo("acme/unlisted"),
+	} {
+		text := ErrorText(err)
+		if n := len([]rune(text)); n > maxMessageChars {
+			t.Errorf("%s refusal is %d characters, over %d: %s", name, n, maxMessageChars, text)
+		}
+		if strings.Contains(text, "finding F") {
+			t.Errorf("%s refusal carries an internal label: %s", name, text)
+		}
+	}
 }

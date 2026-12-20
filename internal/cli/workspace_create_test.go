@@ -1263,8 +1263,8 @@ func TestWorkspaceProjectStageNeverConfirmsByTheRunsOwnAnswer(t *testing.T) {
 			if !asNeedsYou(err, &needs) {
 				t.Fatalf("apply = %v, want a step left for the operator", err)
 			}
-			if needs.Left.Stage != initflow.WorkspaceProject || !strings.Contains(needs.Left.Text, "type the project's name") {
-				t.Errorf("the step left for the operator is not this stage's own typed word: %+v", needs.Left)
+			if needs.Left.Stage != initflow.WorkspaceProject || !strings.Contains(needs.Left.Text, "grant the workspace its access") {
+				t.Errorf("the step left for the operator is not this stage's own: %+v", needs.Left)
 			}
 			// The door is the workspace's own project's config, so the command
 			// is the one the record stage names: `fugaro update` in it (W2).

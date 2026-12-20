@@ -189,7 +189,7 @@ func runModelsUse(cmd *cobra.Command, args []string, o *modelsUseOptions) error 
 	// asks it, before the refusals that read the edited document, so the answer
 	// a caller without the role gets is about the role and not about the value.
 	command := modelsUseCommand(target, scope, base, id)
-	if err := settingsAccessWrite(ctx, lc, opts, target, command); err != nil {
+	if err := settingsAccessWrite(ctx, lc, opts, target, "fugaro models use"); err != nil {
 		return err
 	}
 	if err := settingsReparse(target, next); err != nil {

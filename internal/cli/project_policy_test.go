@@ -1039,8 +1039,8 @@ func TestReadOnlyCommandsSurviveARepoWithNoProvider(t *testing.T) {
 	}
 }
 
-// policyChangedDuringDelete plants another publish's node while a --delete is
-// being confirmed: the window between the node this command read and validated
+// policyChangedDuringDelete plants another publish's node during a --delete:
+// the window between the node this command read and validated
 // (its ETag, the version refuseNewerPolicy checked) and the write that removes
 // it. It fires on the read of the child nodes, the first request after the
 // shared node was read.
@@ -1061,10 +1061,10 @@ func (c *policyChangedDuringDelete) RoundTrip(r *http.Request) (*http.Response, 
 
 // TestProjectPolicyDeleteDeletesUnderTheETagItValidated: --delete removes the
 // node it read, under the ETag it read it with — never "whatever is there when
-// the write happens". The in-flight check and the typed confirmation were made
-// about the node that was read, and a node rewritten to a version
-// refuseNewerPolicy refuses (P8) is exactly the one this binary must not delete
-// at all; reading the node again here would delete a publish nobody confirmed.
+// the write happens". The in-flight check was made about the node that was
+// read, and a node rewritten to a version refuseNewerPolicy refuses (P8) is
+// exactly the one this binary must not delete at all; reading the node again
+// here would delete a publish nobody read.
 //
 // Mutation (verified, run and restored): in deleteProjectPolicy, read the
 // shared node again with a fresh db.GetETag and delete under that one (the
@@ -1084,12 +1084,12 @@ func TestProjectPolicyDeleteDeletesUnderTheETagItValidated(t *testing.T) {
 	t.Cleanup(func() { budgetTransport = nil })
 
 	fakeTerminal(t)
-	out, _, err := executeStdin(t, "aurora\n", "project", "policy", "publish", "--delete")
+	out, _, err := executeStdin(t, "", "project", "policy", "publish", "--delete")
 	if err == nil {
-		t.Fatalf("a publish that landed while the deletion was being confirmed was deleted unconfirmed:\n%s", out)
+		t.Fatalf("a publish that landed after the node was read was deleted:\n%s", out)
 	}
 	if f.db.Value(projectpolicy.PathShared()) == nil {
-		t.Fatalf("the node another publish wrote was deleted, and its deletion was never confirmed:\n%s", out)
+		t.Fatalf("the node another publish wrote was deleted, though this command never read it:\n%s", out)
 	}
 	if !strings.Contains(err.Error(), projectpolicy.PathShared()) {
 		t.Errorf("the refusal does not name the node: %v", err)
@@ -1144,7 +1144,7 @@ func TestProjectPolicyDeleteRemovesChildrenThenTheSharedNode(t *testing.T) {
 	f.db.Set(child, map[string]any{"allow_repos": []string{"github/acme/app"}})
 
 	fakeTerminal(t)
-	out, _, err := executeStdin(t, "aurora\n", "project", "policy", "publish", "--delete")
+	out, _, err := executeStdin(t, "", "project", "policy", "publish", "--delete")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1183,7 +1183,7 @@ func TestProjectPolicyDeleteRemovesChildrenBeforeTheSharedNode(t *testing.T) {
 	f.db.Deny(projectpolicy.PathShared())
 
 	fakeTerminal(t)
-	out, _, err := executeStdin(t, "aurora\n", "project", "policy", "publish", "--delete")
+	out, _, err := executeStdin(t, "", "project", "policy", "publish", "--delete")
 	if err == nil {
 		t.Fatalf("a refused delete of the shared node was reported as a success:\n%s", out)
 	}
@@ -1235,9 +1235,8 @@ func TestProjectPolicyDeleteRefusesWhileARunIsInFlight(t *testing.T) {
 }
 
 // TestProjectPolicyDeleteRefusesTheTypedNameWhileARunIsInFlight is the same
-// gate at a terminal, the one session every other confirmation here is answered
-// at: typing the project's name is what confirmRemoval takes, and `--delete`
-// still refuses while a run is in flight — a run mid-flight keeps the policy
+// gate at a terminal: `--delete` still refuses while a run is in flight, and
+// nothing typed gets past it — a run mid-flight keeps the policy
 // until it finishes (B5). No flag stands in for the wait either (T11 of
 // docs/no-prompt-policy), so this test and the one above say it between them:
 // nothing deletes the policy while a run is in flight.
@@ -1253,9 +1252,9 @@ func TestProjectPolicyDeleteRefusesTheTypedNameWhileARunIsInFlight(t *testing.T)
 	}
 	f.db.Set(budget.PathAgent(slug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa", "startedAt": time.Now().UnixMilli()})
 
-	out, _, err := executeStdin(t, "aurora\n", "project", "policy", "publish", "--delete")
+	out, _, err := executeStdin(t, "", "project", "policy", "publish", "--delete")
 	if err == nil {
-		t.Fatalf("--delete was allowed with the project's name typed while a run is in flight:\n%s", out)
+		t.Fatalf("--delete at a terminal was allowed while a run is in flight:\n%s", out)
 	}
 	if !strings.Contains(err.Error(), "in flight") || !strings.Contains(err.Error(), "wait for them") {
 		t.Errorf("the refusal does not say the runs hold the policy and that waiting is the way through: %v", err)
@@ -3060,7 +3059,7 @@ func TestProjectPolicyPublishRefusesAnOlderNodeWithAWorkingRemedy(t *testing.T) 
 			}
 			// And the remedy it names works.
 			fakeTerminal(t)
-			if _, _, err := executeStdin(t, "aurora\n", "project", "policy", "publish", "--delete"); err != nil {
+			if _, _, err := executeStdin(t, "", "project", "policy", "publish", "--delete"); err != nil {
 				t.Fatalf("the remedy the refusal names does not work: %v", err)
 			}
 			if f.db.Value(projectpolicy.PathShared()) != nil {

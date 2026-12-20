@@ -171,8 +171,7 @@ func TestAccountsAddPoolJoinsOneThatExists(t *testing.T) {
 // leave behind, each refused before anything is written — a pool of a credential
 // whose value is a provider key, a pool whose name another credential of the
 // same config holds (the shared name is admitted only for the credential's own
-// pool of one, config.ValidatePools), and an account that declares no credential
-// at all for the pool to walk.
+// pool of one, config.ValidatePools).
 func TestAccountsAddPoolRefusesWhatAPoolMayNotHold(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -185,10 +184,6 @@ func TestAccountsAddPoolRefusesWhatAPoolMayNotHold(t *testing.T) {
 		// that credential and this one: the shared name means two things and
 		// the loader refuses it (config.ValidatePools).
 		{"a name another credential holds", accountsPoolTypedLocalSameType, []string{"team-a", "--type", "claude-oauth", "--pool", "key-one"}, "would walk more than that credential alone"},
-		// No type at all is a third state, and the refusal may not read as one
-		// with a blank where the type goes: nothing is declared for the pool to
-		// walk, and the sentence names the flag that leaves it that way.
-		{"no type at all", accountsAddLocal, []string{"team-a", "--pool", "paid"}, "team-a declares none"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := accountsAddFixture(t, tc.local)
@@ -689,7 +684,7 @@ func poolLsMatchesTheSchema(t *testing.T, out string) {
 // the edit never reaches the clearing of a pending pool removal either (that
 // record is consumed by the apply this rig runs, so the pool is what is read).
 func TestAccountsAddReplacingATokenLeavesPoolsAlone(t *testing.T) {
-	path := accountsAddFixture(t, accountsAddLocal)
+	path := accountsAddFixture(t, accountsAddLocal+"\ncredentials:\n  - name: legacy\n    type: claude-oauth\n")
 	ownerAtTheTerminal(t)
 
 	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy",

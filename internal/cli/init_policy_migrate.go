@@ -1753,13 +1753,13 @@ func (e *policyOwedError) Unwrap() error { return e.err }
 
 // write puts the migrated node back with the ETag it was read at. A concurrent
 // writer — another publish, a hand edit through the console — makes the
-// precondition fail, and that is a refusal, not a retry: the operator confirmed
-// a diff of the node this write replaces, and a write that suppressed a change
+// precondition fail, and that is a refusal, not a retry: the run showed a diff
+// of the node this write replaces, and a write that suppressed a change
 // nobody read would be exactly the unasked rewrite `--delete` exists to avoid.
 func (m *policyMigration) write(ctx context.Context) error {
 	if err := m.db.PutIfMatch(ctx, projectpolicy.PathShared(), m.etag, json.RawMessage(m.payload())); err != nil {
 		if errors.Is(err, rtdb.ErrPrecondition) {
-			return &policyOwedError{kind: policyMovedLine, err: userErr("the policy node at %s changed while this %s was being confirmed (another publish landed meanwhile), so nothing was written: read what the node now holds with 'fugaro project policy show', then run %s again",
+			return &policyOwedError{kind: policyMovedLine, err: userErr("%s changed since this %s read it; nothing was written, run %s again",
 				projectpolicy.PathShared(), m.writeName(), selfCommand()+" update")}
 		}
 		return dbErr(m.lc, err, true)

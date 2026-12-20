@@ -1737,14 +1737,14 @@ func (c *workspaceCredentialsPublication) print(w io.Writer) {
 // write puts the record back with the ETag it was read at. A concurrent writer —
 // another `fugaro update` on the owner's other machine, a hand edit through the
 // console — makes the precondition fail, and that is a refusal and not a retry:
-// the operator confirmed a diff of the node this write replaces, and a write
+// the run showed a diff of the node this write replaces, and a write
 // that suppressed a change nobody read would be exactly the unasked rewrite the
 // one command must not make.
 func (p *workspacePublication) write(ctx context.Context) error {
 	if p.body != nil {
 		if err := p.db.PutIfMatch(ctx, p.path, p.etag, json.RawMessage(p.body)); err != nil {
 			if errors.Is(err, rtdb.ErrPrecondition) {
-				return userErr("the workspace record at %s changed while this publish was being confirmed (another machine published it meanwhile), so nothing was written: run %s again to read what it now holds",
+				return userErr("%s changed since it was read; nothing was written, run %s again",
 					p.path, selfCommand()+" update")
 			}
 			return dbErr(p.lc, err, true)
@@ -1756,7 +1756,7 @@ func (p *workspacePublication) write(ctx context.Context) error {
 	if c := p.creds; c != nil && c.body != nil {
 		if err := c.db.PutIfMatch(ctx, c.path, c.etag, json.RawMessage(c.body)); err != nil {
 			if errors.Is(err, rtdb.ErrPrecondition) {
-				return userErr("the workspace credentials node at %s changed while this publish was being confirmed (another machine published it meanwhile), so nothing was written there: run %s again to read what it now holds",
+				return userErr("%s changed since it was read; nothing was written there, run %s again",
 					c.path, selfCommand()+" update")
 			}
 			return dbErr(p.lc, err, true)

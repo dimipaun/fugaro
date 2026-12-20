@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 	yaml "gopkg.in/yaml.v3"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -337,7 +338,7 @@ func TestUpdatePolicyStageWritesUnderTheETag(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the publish overwrote a node that moved while its write was in flight:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "changed while this publish was being confirmed") {
+	if !strings.Contains(err.Error(), "changed since this publish read it") {
 		t.Errorf("the refusal is not the ETag one: %v", err)
 	}
 	raw, jerr := json.Marshal(f.db.Value(projectpolicy.PathShared()))
@@ -366,7 +367,7 @@ func TestUpdatePolicyStageRefusesWhenTheNodeMovedUnderIt(t *testing.T) {
 	if err == nil {
 		t.Fatalf("the publish overwrote a node that changed under it:\n%s", out)
 	}
-	if !strings.Contains(err.Error(), "changed while this publish was being confirmed") {
+	if !strings.Contains(err.Error(), "changed since this publish read it") {
 		t.Errorf("the refusal is not the ETag one, or it names the wrong write: %v", err)
 	}
 	if got := nodeVersionOn(t, f.db); got != projectpolicy.Version {
@@ -3995,9 +3996,11 @@ func TestCutForRefusalWarningIsShort(t *testing.T) {
 	old := selfCommand
 	selfCommand = func() string { return "/Users/someone/go/bin/fugaro" }
 	t.Cleanup(func() { selfCommand = old })
-	for _, msg := range []string{
-		"nothing was written: x is a project-level write, and it needs admin at project scope — more words",
-		"nothing was written: x, and the credential this command would use is one whose caller could not be read: boom",
+	// The gate's own refusals, so a rewording that drops what cutForRefusal
+	// reads ("needs admin") fails here.
+	for cause, refusal := range map[string]error{
+		"you are not a project admin":  settingsAccessRefused(accesslib.ActionManageProject, "", "fugaro update", "operator at project"),
+		"the caller could not be read": settingsAccessUnreadable(errors.New("boom")),
 	} {
 		for _, node := range []any{nil, v3Node(map[string]any{"budget": map[string]any{"mode": "enforce", "per_run_usd": 5}})} {
 			f := looserPublishFixture(t)
@@ -4009,14 +4012,14 @@ func TestCutForRefusalWarningIsShort(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			m.cutForRefusal(h.out, errors.New(msg))
+			m.cutForRefusal(h.out, refusal)
 			for _, line := range strings.Split(h.out.String(), "\n") {
 				if strings.HasPrefix(line, "warning: ") && len(line) > 140 {
 					t.Errorf("the warning is %d characters: %s", len(line), line)
 				}
 			}
-			if !strings.Contains(h.out.String(), "warning: ") {
-				t.Errorf("no warning printed:\n%s", h.out)
+			if !strings.Contains(h.out.String(), "warning: ") || !strings.Contains(h.out.String(), cause) {
+				t.Errorf("the warning does not name %q:\n%s", cause, h.out)
 			}
 		}
 	}

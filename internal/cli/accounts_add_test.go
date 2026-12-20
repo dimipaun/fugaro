@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -185,7 +186,7 @@ diff:
 	// cut the rest of the diff off this reading rather than fail it: the
 	// sentence that names the write is asserted to be the very next line, and
 	// anything between the two is a line this command may not print there.
-	if end == len(rest) || !strings.HasPrefix(rest[end], "declare claude_accounts.team-a;") {
+	if end == len(rest) || !strings.HasPrefix(rest[end], "declare credentials.team-a.type = claude-oauth; declare claude_accounts.team-a;") {
 		t.Errorf("the line after the diff is not the sentence naming the write:\n%s", out)
 	}
 	if len(removed) != 0 {
@@ -194,9 +195,12 @@ diff:
 	}
 	// The keys the edit was asked for, in the file's own spelling: the
 	// claude_accounts block keeps the two-space indent it was written with, and
-	// the profile's list is the profile's own.
+	// an untyped add is a claude-oauth add (D4468): the credential and its pool.
 	if want := []string{
 		"  team-a: {}",
+		"credentials:", "  - name: team-a", "    type: claude-oauth",
+		"pools:", "  - name: team-a", "    members:", "      - team-a",
+		"    principal:", "      id: aurora", "      kind: project",
 	}; !slices.Equal(added, want) {
 		t.Errorf("the edit added %q, want exactly the two keys it was asked for: %q\n%s", added, want, out)
 	}
@@ -281,7 +285,7 @@ func TestAccountsAddConfirmsTheRotationItMakes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("accounts add: %v", err)
 	}
-	if !strings.Contains(out, "declare claude_accounts.legacy (a rotation") {
+	if !strings.Contains(out, "declare claude_accounts.legacy;") || !strings.Contains(out, "(a rotation") {
 		t.Errorf("the confirmation does not say the account already exists:\n%s", out)
 	}
 	if after := readFileString(t, path); strings.Contains(after, "acme/other") {
@@ -504,5 +508,84 @@ func TestSettingsAcceptsAStageAccountAliasTheConfigDeclares(t *testing.T) {
 	}
 	if _, _, err := execute(t, "settings", "set", "stages.review.claude_account", "nope", "--layer", "local"); err == nil {
 		t.Error("an undeclared name was accepted")
+	}
+}
+
+// accountsAddUntypedWritesClaudeOAuth asserts the file at path holds what
+// `--type claude-oauth` writes for name: the credential and the pool of one.
+func accountsAddUntypedWritesClaudeOAuth(t *testing.T, path, name string) *localcfg.Config {
+	t.Helper()
+	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
+	if err != nil {
+		t.Fatalf("the edited file does not read back: %v", err)
+	}
+	if c, ok := config.CredentialNamed(lc.Credentials, name); !ok || c.Type != config.CredentialTypeClaudeOAuth {
+		t.Errorf("credentials.%s is not claude-oauth: %+v", name, lc.Credentials)
+	}
+	if pool, ok := accountsPoolOf(lc, name); !ok || !slices.Equal(pool.Members, []string{name}) {
+		t.Errorf("pools.%s is not the pool of one: %+v", name, lc.Pools)
+	}
+	return lc
+}
+
+// TestAccountsAddUntypedIsClaudeOAuth: no --type and no credential of the name
+// is a claude-oauth add (D4468).
+func TestAccountsAddUntypedIsClaudeOAuth(t *testing.T) {
+	path := accountsAddFixture(t, accountsAddLocal)
+	ownerAtTheTerminal(t)
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a"); err != nil {
+		t.Fatalf("accounts add: %v\n%s", err, out)
+	}
+	accountsAddUntypedWritesClaudeOAuth(t, path, "team-a")
+}
+
+// TestAccountsAddUntypedRerunWritesThePool: an account a release behind
+// declared with no credential gets the credential and its pool on an untyped
+// re-run, though it is a rotation.
+func TestAccountsAddUntypedRerunWritesThePool(t *testing.T) {
+	path := accountsAddFixture(t, accountsAddLocal)
+	ownerAtTheTerminal(t)
+	out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy")
+	if err != nil {
+		t.Fatalf("accounts add: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "(a rotation") {
+		t.Errorf("the re-run is not named a rotation:\n%s", out)
+	}
+	accountsAddUntypedWritesClaudeOAuth(t, path, "legacy")
+}
+
+// TestAccountsAddUntypedKeepsAnExistingType: a name the config already holds
+// as a credential keeps its type, and a rotation writes no pool.
+func TestAccountsAddUntypedKeepsAnExistingType(t *testing.T) {
+	path := accountsAddFixture(t, accountsAddLocal+"\ncredentials:\n  - name: legacy\n    type: claude-oauth\n")
+	ownerAtTheTerminal(t)
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "legacy"); err != nil {
+		t.Fatalf("accounts add: %v\n%s", err, out)
+	}
+	lc, err := localcfg.Parse([]byte(readFileString(t, path)))
+	if err != nil {
+		t.Fatalf("the edited file does not read back: %v", err)
+	}
+	if _, ok := accountsPoolOf(lc, "legacy"); ok {
+		t.Errorf("a rotation of a typed account wrote a pool: %+v", lc.Pools)
+	}
+}
+
+// TestAccountsAddUntypedOnARoutingProjectIsServed: on a project with a routing
+// table, the untyped add leaves a token the table's checks serve: no lone
+// subscription token.
+func TestAccountsAddUntypedOnARoutingProjectIsServed(t *testing.T) {
+	path := accountsAddFixture(t, accountsAddLocalTwoRepos+"\nmodel_routing:\n  - match: vendor/model-x\n    chain:\n      - {kind: vertex}\n")
+	ownerAtTheTerminal(t)
+	if out, _, err := executeStdin(t, addToken()+"\n", "accounts", "add", "team-a"); err != nil {
+		t.Fatalf("accounts add: %v\n%s", err, out)
+	}
+	lc := accountsAddUntypedWritesClaudeOAuth(t, path, "team-a")
+	problems, _ := routing.Problems(routingCheckInput(lc, lc.ModelRouting))
+	for _, p := range problems {
+		if p.Code == routing.CodeLoneSubscription {
+			t.Errorf("the table refuses the token: %s", p.Message)
+		}
 	}
 }

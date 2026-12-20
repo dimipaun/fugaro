@@ -41,7 +41,8 @@ The Claude OAuth credential was one secret per repository: `claude-oauth-token`,
 job as `CLAUDE_CODE_OAUTH_TOKEN`
 ([named-oauth-tokens/spec.md](named-oauth-tokens/spec.md) §1). Named accounts
 ([named-oauth-tokens/spec.md](named-oauth-tokens/spec.md)) made *which* token a repository
-uses a choice: `agent.oauth_token` in `fugaro.yaml`, or the former `fugaro run --token`.
+uses a choice, through `agent.oauth_token` and `fugaro run --token`; both are retired, and the
+routing table picks a run's credential (§17).
 [project-named-oauth-tokens/spec.md](project-named-oauth-tokens/spec.md) carries that choice to
 the project job, where the credential is a fact of the **job** and not of the run.
 
@@ -159,9 +160,7 @@ prompt, never from an argument, a flag or the environment.
   entry stays. The command is the owner's: a coding agent's session is refused before anything is read, a
   caller who is not a project admin before anything is written, and it writes nothing while a live
   run is served by the account, naming those runs (a run that has had no model answer yet is not
-  seen). The bundle's last credential is refused until another is set with `fugaro creds set`. A committed `fugaro.yaml` that still names the account in
-  `agent.oauth_token` is warned about rather than edited — that file belongs to the repository, not
-  to this installation.
+  seen). The bundle's last credential is refused until another is set with `fugaro creds set`.
 
 ## 3. What the command writes
 
@@ -378,14 +377,7 @@ entry for it would publish a list on a node every run of the project can read.
 
 ## 6. Launch a run as a named account
 
-**Per repository checkout**, either in the repository's committed configuration or on the command
-line:
-
-```yaml
-# per repository checkout: fugaro.yaml
-agent:
-  oauth_token: acme-team
-```
+**Per repository checkout**, on the command line:
 
 ```bash
 # per repository checkout
@@ -396,25 +388,7 @@ The name chooses no credential: a run's credential is the routing table's (§17)
 the name, or `default` with none. `fugaro run --token` is refused naming `--pool`, which picks the pool a
 chain's `launcher-pool` source resolves to (`fugaro accounts add` writes a pool of one named after the
 account). A follow-up (`--pr N`) of a run that recorded an account launches on the table with one note.
-
-The `fugaro.yaml` that name is read from is the one **at the ref the run checks out** — the launcher
-reads it out of its own checkout's git objects and fetches nothing — and never the working tree's
-copy: the run resolves its account selection from that same document, and a checkout left on another branch,
-or carrying an uncommitted `agent.oauth_token` edit, cannot choose the account the launch runs as.
-A ref the launcher's checkout does not hold leaves the working tree's value standing, which is what
-a launch had before the ref was read for this; the run then resolves the ref's own file after
-cloning it. The same is true of the two other ways that read can come up short, and they are worth
-knowing because the launcher's answer — *unlike the run's* — is a judgment made from what this
-machine happens to hold: a `fugaro.yaml` at the ref that does not decode as one, and the account
-selection at a ref judged without the project layer that applies to it (the layer this command resolved for
-that checkout, which a fresh machine or a cache that has moved on may not have). In both the
-launcher falls back to the working tree's value, or to the file's own value where the layer would
-have changed it — so a launch can be judged on a document, or on an account selection, other than the
-one the run resolves. The run is the one that decides: it resolves the file it clones over the
-layer its task carries, and refuses a launch it resolves differently (and on a shared project job
-the launcher re-resolves that same credential before the claim). A launcher's refusal is therefore
-never wrong in the direction of starting a run the file does not permit; what it can be is a
-refusal, or an acceptance, that the run's own resolution then settles.
+`agent.oauth_token` in `fugaro.yaml` is retired and picks no account (§16).
 
 To see what a repository may choose, **per repository checkout** (offline, names only, no Secret
 Manager call and no value):
@@ -423,7 +397,7 @@ Manager call and no value):
 fugaro accounts ls
 ```
 
-It prints `default` first, then every `claude_accounts` name, sorted — that is the list `agent.oauth_token` may name. A name the `credentials` block declares a
+It prints `default` first, then every `claude_accounts` name, sorted — that is the list `default_claude_account` may name. A name the `credentials` block declares a
 key credential is not in that list: it is no Claude account's token.
 
 After the names it prints the `credentials` block, one line per entry, as
@@ -435,9 +409,6 @@ which of a project's two halves serves a credential is readable offline, without
 `fugaro runs ls` grows an `ACCOUNT` column
 once one of the runs it lists has an account, and `fugaro diagnose` prints an `Account:` line when
 that account is not `default`.
-
-A workflow's `agent.oauth_token` names an account the task records; naming one the project does not
-declare is refused.
 
 ## 7. How a refusal reads, and what to do
 
@@ -523,8 +494,7 @@ account. A name nothing declares is refused with the declared names; every decla
 every repository the project admits, so no other check applies.
 `unset` is the way back — the stage then runs on `default_claude_account`, the account every stage
 uses when nothing more specific does (§3). This is the command that repoints a stage when the
-account it runs on has run out; the committed `agent.oauth_token` stays the repository's own way of
-naming an account.
+account it runs on has run out.
 
 **Changing which repositories an account may reach** is an edit to the project's `allow_repos` in
 its local config (per installation), followed by a publish:
@@ -627,9 +597,8 @@ token in a **pool of one named after the account** — `pools.<name>.members = [
 pool the command declares is the project's: `principal: {kind: project, id: <project>}` and no owner,
 so it publishes as legacy-open and serves every run; a pool it joins is left as it was. A
 key credential gets no pool: no pool walks a provider key. The pool takes the credential's own name,
-which is the one collision §13's namespace rule admits. Without the flag the command writes exactly
-what it always wrote — `claude_accounts` and the profile — so nothing on this page changes for an
-installation that wants the account alone. A name the config already defines with another type is
+which is the one collision §13's namespace rule admits. Without the flag, a name no credential holds
+is a `claude-oauth` add: the entry and the pool of one, on an account already declared too. A name the config already defines with another type is
 **refused** rather than retyped: a type decides which half of a run serves the name, and the file is
 where a type is changed.
 
@@ -825,8 +794,7 @@ alias once nothing names it. `fugaro accounts rm <account>` is refused the same 
 stands for the account, naming the `alias set` that moves it (D2101).
 
 **What may name an alias (D2091):** `default_claude_account`, every `stages.<stage>.claude_account`
-(§8). Nothing else does: a committed
-`agent.oauth_token` in `fugaro.yaml` names an account and never an alias, because a repository's own
+(§8). Nothing else does: a repository's own
 file may not depend on a name only your config holds, and neither may the lists that decide which jobs
 exist — `profiles.<p>.claude_accounts` and `job_profiles.*.claude_accounts`.
 

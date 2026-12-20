@@ -125,22 +125,17 @@ func accountsAddTokenConfirmation(cmd *cobra.Command, name string) {
 // the step, not the design's vocabulary, and the rules themselves are in the
 // audit record the gate wrote and in this file's own comments above.
 //
-// A coding agent's session refused the credential entry has a step it can take
-// inside itself — dropping --type (D1628). Every other caller — a pipe, a run,
-// --yes — has no narrower step: the one next step is the owner's terminal.
+// No caller has a narrower step: the one next step is the owner's terminal.
 //
 // The account's name is bounded and quoted where it is printed, because it
 // comes from a command line.
-func accountsAddRefusal(marker, name string, claude bool, typ string) error {
+func accountsAddRefusal(marker, name, typ string) error {
 	what := fmt.Sprintf("This adds and stores the token of Claude account %s, and a managed project asks its owner for that.", pluginwire.Printable(name))
 	if typ != "" {
 		what = fmt.Sprintf("This creates the credential credentials.%s, and a managed project's owner is the one who creates credentials.", pluginwire.Printable(name))
 	}
 	next := "Run this in your own terminal."
-	switch {
-	case marker != "" && typ != "" && !claude:
-		next = "Declare the account without --type, or run this in your own terminal."
-	case marker != "":
+	if marker != "" {
 		next = "Run this in your own terminal, not in an agent session."
 	}
 	return userErr("%s\n%s", what, next)
@@ -229,7 +224,7 @@ func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Confi
 		// repository list before the prompt takes a value, so the step is
 		// refused before the file is touched and before the login is screened.
 		// The gate is not asked to judge a document nobody may write.
-		return initflow.Managed{}, managedGate{}, accountsAddRefusal(marker, name, o.claude, o.typ)
+		return initflow.Managed{}, managedGate{}, accountsAddRefusal(marker, name, o.typ)
 	}
 
 	// A coding agent's session: with no list to bound an account, no declaration
