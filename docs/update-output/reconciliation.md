@@ -134,6 +134,8 @@ The spec bundles three things that ship and are checked apart. The owner approve
   refactor. This run planned it three times: `install`, `installCatalogCheck`, and the credentials-service stage each
   render `terraform.tfvars.json` again from a spec an earlier stage moved (`initRun.rootUnchanged`, `installRoot`).
   Answered by D4443: the notice goes to the log now, and one render before the first plan is a separate later task.
+  Amended 2026-12-20 (owner): P2b plans the root twice on a version change, not once: the credentials image still
+  moves after the policy node (ruling of 2026-11-10); the base pin and the services' URLs move into the first plan.
 
 ## Decisions
 

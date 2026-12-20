@@ -23,6 +23,7 @@ generation going back), and the runs-in-flight check gets faster.
 The blocks start above D4439 and the Checks 1370–1379 that docs/fixes-after-0-43-0 reserves, the highest on `main`; no pull request was open.
 
 **What this amends.** D3474 (the `=` unchanged mark): no longer drawn on the update screen (D4441). D3477 (re-plans of
-the installation root): the notice is log-only now, and P2b plans the root once (D4443).
+the installation root): the notice is log-only now, and P2b plans the root twice on a version change, once before the policy node and once for
+the credentials image after it (D4443, amended 2026-12-20).
 
 No spec typo was fixed.

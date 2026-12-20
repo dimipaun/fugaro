@@ -47,7 +47,7 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 ## Slices
 
 1. **Bug fixes** (`update-bugs`): B1a then B1b, and B2. Each fix ships alone, as a hotfix if wanted.
-2. **Speed** (`update-speed`): P1 now; P2b later (D4443).
+2. **Speed** (`update-speed`): P1 now; P2b on the owner's go (D4443).
 3. **The screen** (`update-screen`): S0, S1, S2, S5 first; then S3a–d and S4; then S6a and S7; then I1; then DOCU.
 
 ## Tasks
@@ -274,16 +274,19 @@ D4445–D4454 are the reconciliation's resolutions. D4442 and D4444 were amended
 - Commit: `docs(update): the new screen`.
 - Reviewer tier: security-reviewer by path (plugin skills).
 
-### P2b: the installation root is planned once (later)
-- Acceptance: a version change plans and applies the installation root once: the base image pin, the catalog-check
-  job and the credentials-service image are known before its first plan; a repeat update plans it zero times (NU3).
+### P2b: the installation root is planned twice on a version change
+- Acceptance: a version change plans and applies the installation root twice: once with the base image pin, the
+  catalog-check, reports and profile jobs and the services' URLs the outputs already carry, all known before its first
+  plan, and once for the credentials-service image after the policy node (the owner's ruling of 2026-11-10 keeps that
+  order; amended 2026-12-20 from "once"); a first setup still needs its second apply, because the registry does not
+  exist yet; a repeat update plans it zero times (NU3).
 - Files: `internal/cli/init.go` (`installRoot`), `internal/cli/init_stages.go`, `internal/cli/update_one_plan_test.go`
   (new).
 - Tests: `TestVersionChangePlansInstallationOnce`, `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test ./internal/cli/ -run 'TestVersionChangePlansInstallationOnce|TestUpdateLeavesARunInFlightRunning' -count=1`.
 - Red step: a fake version change counts three plans of the installation root.
 - Depends on: I1, S6a (the same files). Launched only on the owner's separate go (D4443: "later").
-- Commit: `perf(update): the installation root is planned once (D4443, amends D3477)`.
+- Commit: `perf(update): a version change plans the installation root twice (D4443, amends D3477)`.
 - Reviewer tier: opus (update's stage order and the Terraform that carries IAM).
 
 ## Parallel execution

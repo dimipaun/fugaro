@@ -313,7 +313,7 @@
 "this change retires %d Cloud Run %s that no apply can delete: the state says deletion_protection = true and the %s left fugaro.yaml, so nothing is left to lower it:\n  %s\nRerun at a terminal: `fugaro update` removes %s from Terraform's state first (destroying nothing), applies, then deletes %s through the Cloud Run API:\n  %s"
 "\nReview: project %s (GCP %s) is a managed project, so its steps take no confirmation: the deterministic gate judges each document before it writes.\n"
 "  firebase:       Terraform applies of the installation root (GCP project %s) and of the Firebase root in %s, then the budget database's marks and rules and Identity Platform (planned when applied)\n"
-"  installation-2: Terraform apply of the installation root again once the images stage has put the history image and the catalog's base image in place, deploying the jobs that run FROM them (planned when applied)"
+"  installation-2: Terraform apply of the installation root again where the first apply could not carry the history job or the base image this run pins (planned when applied)"
 "  credentials-service: Terraform apply of the installation root again, moving the credentials service onto this release's image after the policy migration — the service reads the published node on every call and refuses a node its own binary does not understand (planned when applied)"
 "Fixed, announced and free, so they need no plan: the Terraform state bucket (cents a month) and the Cloud Resource Manager API when missing, the local config (its diff is shown first)."
 "Who gets access (the effective lists; a plan that grants anyone else is shown and then applied, and where nobody is at the terminal the run leaves it to you):"

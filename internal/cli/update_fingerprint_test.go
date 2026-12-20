@@ -297,14 +297,13 @@ func TestInstallationRootPlannedOnce(t *testing.T) {
 
 	plans := len(tfRan(t, r.initRig, "installation", "plan"))
 	moved := strings.Count(out, "moved since this run planned it")
-	// The audience fill plans the root itself after writing the service URL into
-	// the tfvars: a plan of its own, not a stage's move.
-	audience := strings.Count(out, "audience is its own URL: https://fugaro-credentials")
+	// The outputs already carry the service's URL, so the audience rides the
+	// first plan rather than one of its own (D4443).
 	if plans == 0 {
 		t.Fatal("the update planned the installation root not at all")
 	}
-	if plans != moved+audience+1 {
-		t.Errorf("the update planned the installation root %d times and named a moved input %d times; want one plan per input state — one, plus one for each move a stage made and for the audience fill (D3477)\n%s", plans, moved, out)
+	if plans != moved+1 {
+		t.Errorf("the update planned the installation root %d times and named a moved input %d times; want one plan per input state — one, plus one for each move a stage made (D3477, D4443)\n%s", plans, moved, out)
 	}
 }
 

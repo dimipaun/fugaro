@@ -91,6 +91,9 @@ type initEngine struct {
 	// and the two stages it asks about (init_review.go).
 	previewed []initflow.StageResult
 	images    *imagesStage
+	// audienceFirst is whether fillAudienceFirst wrote the services' URLs
+	// before the first plan, so the fill after it still says so.
+	audienceFirst bool
 	// catalogBuiltAt is the commit each context-free Dockerfile entry's last
 	// build recorded, read by the update's catalog guard, so the rebuilt line
 	// can name what the rebuild builds.
@@ -2825,6 +2828,62 @@ func (e *initEngine) recordedCredentialsImage() ([]byte, string, error) {
 	return nil, "", nil
 }
 
+// fillAudienceFirst writes the services' own URLs into the installation root's
+// tfvars before its first plan, when the outputs of an earlier apply already
+// carry them: that plan then carries the audience, and fillCredentialsAudience
+// finds nothing to apply (D4443). An output it cannot read, or one with no URL,
+// is left to fillCredentialsAudience, which refuses it with the reason.
+func (e *initEngine) fillAudienceFirst(ctx context.Context) {
+	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || e.r.o.planOnly || e.r.declined != "" {
+		return
+	}
+	vars, err := e.wd.Vars()
+	if err != nil {
+		return
+	}
+	_, haveBlock, err := infra.CredentialsServiceImageOf(vars)
+	if err != nil {
+		return
+	}
+	_, haveIntake, err := infra.IntakeOf(vars)
+	if err != nil || (!haveBlock && !haveIntake) {
+		return
+	}
+	// A repeat run's tfvars carry both URLs already: it reads no outputs here,
+	// so a root the fingerprint covers is not touched (NU3).
+	url, _ := infra.CredentialsServiceURLOf(vars)
+	intakeURL, _ := infra.IntakeURLOf(vars)
+	if (!haveBlock || url != "") && (!haveIntake || intakeURL != "") {
+		return
+	}
+	raw, err := e.t.Output(ctx)
+	if err != nil {
+		return
+	}
+	outs, err := infra.DecodeOutputs(raw)
+	if err != nil {
+		return
+	}
+	updated := vars
+	if haveBlock && outs.CredentialsService != nil && outs.CredentialsService.URL != "" {
+		if updated, err = infra.SetCredentialsServiceURL(updated, outs.CredentialsService.URL); err != nil {
+			return
+		}
+	}
+	if haveIntake && outs.Intake != nil && outs.Intake.URL != "" {
+		if updated, err = infra.SetIntakeURL(updated, outs.Intake.URL); err != nil {
+			return
+		}
+	}
+	if !bytes.Equal(updated, vars) {
+		if err := e.wd.WriteVars(updated); err != nil {
+			fmt.Fprintf(e.r.progress(), "the services' URLs are written after the first apply: %v\n", err)
+			return
+		}
+		e.audienceFirst = true
+	}
+}
+
 // fillCredentialsAudience writes the services' own URLs into the installation's
 // tfvars from the module's outputs and applies it, when they differ — the
 // credentials service's and the secrets intake's, each with or without the
@@ -2990,6 +3049,15 @@ func (e *initEngine) fillCredentialsAudience(ctx context.Context) (bool, error) 
 		return false, err
 	}
 	if current == url && currentIntake == intakeURL && !peopleChanged {
+		if e.audienceFirst {
+			e.audienceFirst = false
+			if haveBlock {
+				fmt.Fprintf(r.w, "the credentials service's audience is its own URL: %s\n", url)
+			}
+			if haveIntake {
+				e.sayIntakeAudience(intakeURL)
+			}
+		}
 		return false, nil
 	}
 	updated := vars
@@ -3214,6 +3282,16 @@ func newInstallationStage(e *initEngine) *engineStage {
 			if err := e.ensureCredentialsService(ctx); err != nil {
 				return err
 			}
+			// What the second apply and the audience fill would move, put in
+			// this apply's spec and tfvars, so a version change plans the root
+			// once before the policy node and once for the credentials image
+			// after it (D4443).
+			if next, ok := e.pinBaseFirst(ctx); ok {
+				if pinned, err := installOptions(e.r.o, next); err == nil {
+					e.spec.CatalogCheck, e.spec.Reports, e.spec.ProfileJobs = pinned.CatalogCheck, pinned.Reports, pinned.ProfileJobs
+				}
+			}
+			e.fillAudienceFirst(ctx)
 			if err := e.r.install(ctx, e.c, e.t, e.wd, e.lc, e.spec, e.path, e.old); err != nil {
 				return err
 			}
