@@ -28,6 +28,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitproxy"
@@ -271,5 +272,32 @@ func TestLFSUploadOtherBranchRefused(t *testing.T) {
 	}
 	if line := s.onlyAuditLine(t); line["status"] != ErrorRequestRefused {
 		t.Errorf("the audit line = %v", line)
+	}
+}
+
+// TestLFSBatchEncodedRefused: the operation is read out of the body, so an
+// encoded batch is refused as an encoded push is, before any upstream call.
+func TestLFSBatchEncodedRefused(t *testing.T) {
+	s, up, _ := proxySvc(t)
+	resp, ans := s.proxyCall(t, http.MethodPost, proxyPath(nestedLFSPath(testBitbucketRepo, "batch")), []byte(nestedLFSDownload),
+		func(r *http.Request) { r.Header.Add("Content-Encoding", "gzip") })
+	proxyRefused(t, resp, ans, http.StatusBadRequest, ErrorRequestRefused, refusalEncodedBody)
+	if n := up.count(); n != 0 {
+		t.Fatalf("the upstream saw %d calls", n)
+	}
+}
+
+// TestLFSUploadForbiddenIsWriteScope: a 403 on an upload batch is the token's
+// missing write scope, as a push's 403 is.
+func TestLFSUploadForbiddenIsWriteScope(t *testing.T) {
+	s, up, _, _ := proxyReactSvc(t)
+	reactAnswerEveryWay(up, proxyAnswer{status: http.StatusForbidden})
+	body := `{"operation":"upload","ref":{"name":"refs/heads/` + s.proxyBranch() + `"},"objects":[{"oid":"` + nestedOID + `","size":1}]}`
+	resp, ans := s.proxyCall(t, http.MethodPost, proxyPath(nestedLFSPath(testBitbucketRepo, "batch")), []byte(body))
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("the upload answered %d, want the upstream's 403 (%s)", resp.StatusCode, ans)
+	}
+	if logged := s.logs.String(); !strings.Contains(logged, "class="+string(bbtokens.ClassWriteScopeMissing)) {
+		t.Errorf("the log does not carry %q: %s", bbtokens.ClassWriteScopeMissing, logged)
 	}
 }

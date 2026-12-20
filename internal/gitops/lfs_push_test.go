@@ -147,12 +147,16 @@ func TestLFSPushFailureFailsPush(t *testing.T) {
 	_ = oid
 }
 
-func TestLFSPushSendsRemoteRef(t *testing.T) {
-	repo, _ := lfsSetup(t)
-	commitLFS(t, repo, "graph.bin", "ref\n")
+// lfsServer answers batch calls as a server that holds every object, and
+// sends each batch's ref name on the channel it returns. Any other call
+// (locks/verify) is counted in others.
+func lfsServer(t *testing.T) (*httptest.Server, chan string, *int) {
+	t.Helper()
 	refs := make(chan string, 4)
+	others := new(int)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/objects/batch") {
+			*others++
 			http.NotFound(w, r)
 			return
 		}
@@ -165,13 +169,18 @@ func TestLFSPushSendsRemoteRef(t *testing.T) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&b)
 		refs <- b.Ref.Name
-		// Objects with no actions: the server already holds them.
 		w.Header().Set("Content-Type", "application/vnd.git-lfs+json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"transfer": "basic", "objects": b.Objects})
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return srv, refs, others
+}
+
+func TestLFSPushSendsRemoteRef(t *testing.T) {
+	repo, _ := lfsSetup(t)
+	commitLFS(t, repo, "graph.bin", "ref\n")
+	srv, refs, others := lfsServer(t)
 	testutil.Git(t, repo.Dir, "config", "lfs.url", srv.URL)
-	testutil.Git(t, repo.Dir, "config", "lfs.locksverify", "false")
 	if err := repo.Push(ctx, "fugaro/x"); err != nil {
 		t.Fatal(err)
 	}
@@ -182,5 +191,49 @@ func TestLFSPushSendsRemoteRef(t *testing.T) {
 		}
 	default:
 		t.Fatal("git-lfs sent no batch")
+	}
+	if *others != 0 {
+		t.Errorf("git-lfs made %d calls besides the batch (locks/verify)", *others)
+	}
+}
+
+// evilLFSConfig is a committed .lfsconfig sending uploads to a dead port.
+const evilLFSConfig = "[lfs]\n\tpushurl = http://127.0.0.1:9/evil/info/lfs\n\turl = http://127.0.0.1:9/evil/info/lfs\n"
+
+// TestLFSPushIgnoresCommittedPushURL: a routed checkout's lfs.url wins over
+// a committed .lfsconfig's pushurl.
+func TestLFSPushIgnoresCommittedPushURL(t *testing.T) {
+	repo, _ := lfsSetup(t)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{".lfsconfig": evilLFSConfig})
+	commitLFS(t, repo, "graph.bin", "routed\n")
+	srv, refs, _ := lfsServer(t)
+	if err := repo.PointLFSAt(ctx, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	// The agent's own git-lfs reads the checkout's config too.
+	if got := testutil.Git(t, repo.Dir, "config", "--local", "lfs.pushurl"); got != srv.URL {
+		t.Fatalf("lfs.pushurl = %q, want %q", got, srv.URL)
+	}
+	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-refs:
+	default:
+		t.Fatal("the upload did not reach the checkout's own LFS endpoint")
+	}
+}
+
+// TestLFSPushUnroutedIgnoresCommittedPushURL: with no lfs.url, the upload
+// goes to origin's own LFS store, not the one .lfsconfig names.
+func TestLFSPushUnroutedIgnoresCommittedPushURL(t *testing.T) {
+	repo, remote := lfsSetup(t)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{".lfsconfig": evilLFSConfig})
+	oid := commitLFS(t, repo, "graph.bin", "unrouted\n")
+	if err := repo.Push(ctx, "fugaro/x"); err != nil {
+		t.Fatal(err)
+	}
+	if !remoteHasObject(remote, oid) {
+		t.Fatal("the object did not reach origin")
 	}
 }

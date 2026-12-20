@@ -697,7 +697,12 @@ func (r *Repo) PointSubmoduleAt(ctx context.Context, name, url string) error {
 // the local lfs.url) — which is the other reason the route is written here
 // and not into a file the repository's own content decides.
 func (r *Repo) PointLFSAt(ctx context.Context, url string) error {
-	_, err := r.git(ctx, "config", "lfs.url", url)
+	if _, err := r.git(ctx, "config", "lfs.url", url); err != nil {
+		return err
+	}
+	// git-lfs reads lfs.pushurl before lfs.url for an upload, and takes it
+	// from a committed .lfsconfig; a local one outranks that file.
+	_, err := r.git(ctx, "config", "lfs.pushurl", url)
 	return err
 }
 
@@ -1518,7 +1523,9 @@ func (r *Repo) Push(ctx context.Context, branch string) error {
 // pushLFS uploads the LFS objects sha reaches and tip does not, before the
 // ref moves (F19): every runner git call runs with hooks off, so git-lfs's
 // own pre-push hook never does. It feeds git-lfs the hook's input, so the
-// batch names ref and uses origin's credential and lfs.url as the push does.
+// batch names ref. The upload endpoint is pinned on the command line to the
+// checkout's own lfs.url, else origin's store, so a committed .lfsconfig
+// cannot redirect it; locks/verify is skipped, since nothing here locks.
 // A tree whose .gitattributes name no lfs filter runs nothing.
 func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 	if uses, err := r.usesLFS(ctx, sha); err != nil || !uses {
@@ -1527,7 +1534,17 @@ func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 	if tip == "" {
 		tip = strings.Repeat("0", len(sha))
 	}
-	if _, err := r.gitIn(ctx, ref+" "+sha+" "+ref+" "+tip+"\n", "lfs", "pre-push", "origin"); err != nil {
+	endpoint, err := r.lfsPushEndpoint(ctx)
+	if err != nil {
+		return err
+	}
+	// The endpoint goes in the prefix, which an error never prints.
+	prefix := append(slices.Clone(noHooks), "-c", "lfs.locksverify=false")
+	if endpoint != "" {
+		prefix = append(prefix, "-c", "lfs.pushurl="+endpoint)
+	}
+	var out bytes.Buffer
+	if err := r.gitRun(ctx, r.processEnv(), prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), &out, "lfs", "pre-push", "origin"); err != nil {
 		msg := strings.TrimSpace(err.Error())
 		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
 			msg = msg[i+1:]
@@ -1535,6 +1552,34 @@ func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
 		return fmt.Errorf("uploading LFS objects: %s", msg)
 	}
 	return nil
+}
+
+// lfsPushEndpoint is the checkout's own lfs.url, else the store git-lfs
+// derives from origin's URL: the repository itself for a local one, and
+// <url>.git/info/lfs over http(s).
+func (r *Repo) lfsPushEndpoint(ctx context.Context) (string, error) {
+	if url, err := r.git(ctx, "config", "--local", "--get", "lfs.url"); err == nil && url != "" {
+		return url, nil
+	}
+	origin, err := r.OriginURL(ctx)
+	if err != nil {
+		return "", err
+	}
+	origin = strings.TrimSuffix(origin, "/")
+	switch {
+	case filepath.IsAbs(origin):
+		return "file://" + origin, nil
+	case strings.HasPrefix(origin, "file://"):
+		return origin, nil
+	case strings.HasPrefix(origin, "https://"), strings.HasPrefix(origin, "http://"):
+		if !strings.HasSuffix(origin, ".git") {
+			origin += ".git"
+		}
+		return origin + "/info/lfs", nil
+	}
+	// shortcut: an ssh or scp-like origin (local runs only; a cloud run's
+	// remote is https) is not pinned, so its .lfsconfig still applies.
+	return "", nil
 }
 
 // usesLFS reports whether any .gitattributes in sha's tree names the lfs

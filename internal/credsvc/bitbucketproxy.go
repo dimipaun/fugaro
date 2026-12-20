@@ -442,13 +442,13 @@ func snapshotValue(snap bbtokens.Snapshot, name bbtokens.Name) (string, bool) {
 }
 
 // proxyWrite reports whether a classified call changes something upstream,
-// which is the flag the selection is asked with (T8, D2355): a git push, and
-// the three REST writes CheckPRWrite exists for. It is gitproxy's own set (its
-// Call.writes, which is unexported) read off the classification this route has
-// already made, and every other call this route names — the advertisement, a
-// fetch, the REST reads — is a read.
+// which is the flag the selection is asked with (T8, D2355): a git push, an
+// LFS upload batch, and the three REST writes CheckPRWrite exists for. It is
+// gitproxy's own set (its Call.writes, which is unexported) read off the
+// classification this route has already made; the advertisement, a fetch, an
+// LFS download and the REST reads are reads.
 func proxyWrite(req gitproxy.Request) bool {
-	if req.Kind == gitproxy.KindPush {
+	if req.Kind == gitproxy.KindPush || (req.LFS == gitproxy.LFSBatch && req.LFSOperation == gitproxy.LFSOperationUpload) {
 		return true
 	}
 	switch req.Call {
@@ -879,6 +879,12 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	// on the way out.
 	var lfsBody []byte
 	if req.LFS == gitproxy.LFSBatch {
+		// The operation is read out of the body, so it must be the bytes
+		// bitbucket.org reads: an encoded body is refused as a push's is.
+		if !identityEncoded(r.Header.Values("Content-Encoding")) {
+			s.refuseProxy(ctx, w, id, purpose, credential, refusalEncodedBody)
+			return
+		}
 		operation, consumed, err := gitproxy.ReadLFSBatch(r.Body, maxLFSBatchBodyBytes)
 		if err != nil {
 			// One class for every way the body can be unreadable, as a push's
