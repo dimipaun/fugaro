@@ -4067,11 +4067,3 @@ dispatch after the copy-in shows.
 **Why a snippet and not a copy of `ci.yml`.** A staged `ci.yml` may differ from the real one only inside the `shard` job (`images/cloudbuild_test.go`'s `TestStagedCIWorkflowIsTheRealOnePlusTheShardTimings`, which exists so an old snapshot cannot revert main's edits), and this change is in the `terraform` job. The two `.snippet` files beside this one are the same case: a change to one line of a workflow a run may not push.
 
 **Copy in.** Apply the edit in `docs/pending-workflows/ci-terraform-root-loop.yml.snippet` to `.github/workflows/ci.yml` (the `for r in installation firebase repo compute workspace; do` of that step becomes `for r in installation firebase compute workspace; do`), commit, then delete the snippet and this section. The `terraform` job passes once the line is in, and `TestCIWorkflowTestsEveryTerraformRoot` turns strict with the snippet gone.
-
-## `ci-rules-java25.yml.snippet`
-
-**Status: staged and pending (2026-12-20).** A one-line change to `ci.yml`'s `rules` job: `java-version` goes from `"21"` to `"25"`, and the comment above the job follows.
-
-**Why.** The `rules` check fails on every run since #6038 bumped `firebase-tools`: `Error: firebase-tools no longer supports Java version before 25` (full `ci` on `main`, 2026-12-20). `rules` is one of the three checks the release gate requires, so no release passes the gate until this is in.
-
-**Copy in.** Apply the edit in `docs/pending-workflows/ci-rules-java25.yml.snippet` to `.github/workflows/ci.yml`, commit, dispatch `gh workflow run ci --ref main -f full=true` and check `rules` is green, then delete the snippet and this section. `docs/dogfooding.md` line 103 and the `firestore` job's Java 21 in `portal-tests.yml` are separate: the `firestore` emulator is not firebase-tools 16's, leave it unless its job fails the same way.

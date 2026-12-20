@@ -332,7 +332,7 @@ jobs:
   # The budget database rules are the only thing between a compromised run's
   # token and every shared counter, so their tests run against the Realtime
   # Database emulator: a firebase-tools pinned by
-  # internal/budget/rules/emulator/package-lock.json, Java 21 and Node 22. No
+  # internal/budget/rules/emulator/package-lock.json, Java 25 and Node 22. No
   # step has a Firebase account or credential (the project id is a demo- id the
   # emulator treats as local); the only network use is the package and
   # emulator-jar downloads. FUGARO_REQUIRE_EMULATOR makes a missing emulator a
@@ -352,7 +352,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
