@@ -556,6 +556,9 @@ func TestUpdateLayerStageRefusesExecutableChangesWithoutTheFlag(t *testing.T) {
 	r := newLayerRig(t, testProjectLayer)
 	fakeTerminal(t)
 	recordLayer(t, executableEdit, "0")
+	old := selfCommand
+	selfCommand = func() string { return "/opt/homebrew/bin/fugaro" }
+	t.Cleanup(func() { selfCommand = old })
 
 	out, errOut, err := executeStdin(t, "", "update")
 	if err == nil || ExitCode(err) != ExitUserError {
@@ -563,8 +566,8 @@ func TestUpdateLayerStageRefusesExecutableChangesWithoutTheFlag(t *testing.T) {
 	}
 	all := out + errOut + err.Error()
 	if !strings.Contains(all, "=== EXECUTABLE CHANGES") || !strings.Contains(err.Error(), "config publish --executable-changes") ||
-		strings.Contains(err.Error(), "run again with") || len(err.Error()) >= 140 {
-		t.Errorf("the refusal is not the one the gate gives:\n%s", all)
+		strings.Contains(err.Error(), "run again with") || len(err.Error()) > maxMessageChars {
+		t.Errorf("the refusal is not the one the gate gives (%d characters):\n%s", len(err.Error()), all)
 	}
 	if got, ok := layerObject(t, r); !ok || got != testProjectLayer {
 		t.Errorf("the object was written past the executable gate: %q", got)
