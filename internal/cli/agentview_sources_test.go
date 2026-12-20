@@ -130,6 +130,7 @@ func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
 // is not a converge's read: converges reach the view through setProject, and
 // indirect helpers (selectProject, loadRepoConfig) are not judged here (R28).
 var loaderReadAllow = map[string]string{
+	"projectcfg_publish.go:withMemoryChanges":             "reads the file only to tell which project keys the caller changed in memory; the publish source is the file's own bytes",
 	"accounts_add.go:runAccountsAdd":                      "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_alias.go:accountsAliasResolve":              "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_alias.go:accountsAliasRmResolve":            "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",

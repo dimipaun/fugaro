@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -329,10 +330,11 @@ func (e *projectConflictError) Error() string {
 func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool) ([]byte, error) {
 	// A working copy with no change of its own takes the published bytes whole,
 	// comments and spelling included (R1, R6).
-	if mine, derr := configmerge.Diff(base, ours); derr == nil && len(mine) == 0 {
+	mbase, mtheirs := matchCacheSpellings(base, ours, theirs)
+	if mine, derr := configmerge.Diff(mbase, ours); derr == nil && len(mine) == 0 {
 		return theirs, nil
 	}
-	r, err := configmerge.Merge3(base, ours, theirs)
+	r, err := configmerge.Merge3(mbase, ours, mtheirs)
 	if err != nil {
 		return nil, userErr("nothing was published: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
@@ -361,28 +363,119 @@ func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out
 	return nil, &projectConflictError{keys: keys}
 }
 
-// oldCacheNames rewrites the model_prices rows of a published document that
-// 0.42.0 and 0.42.1 wrote under the per-million or _mult cache keys onto the old
-// names, which the document keeps (D2646): the key-level merge would otherwise
-// hold two spellings of one price. A row that cannot fold (a per-million price
-// with no positive input_per_m, or the old key already there) is left, and the
-// document's own check names it.
-func oldCacheNames(data []byte) []byte {
+// cacheDims are the cache prices a model_prices row may spell three ways: the
+// old name and its _mult alias (a multiplier of input_per_m) or _per_m (dollars
+// per million tokens).
+var cacheDims = []string{"cache_read", "cache_write_5m", "cache_write_1h"}
+
+// matchCacheSpellings respells base's and theirs' model_prices rows onto the
+// spelling this file uses for each row and dimension, so the key-level merge
+// holds one spelling of one price (R6). The file is never respelt: a dimension
+// the file does not hold takes theirs' spelling. A value that cannot convert
+// (a per-million price with no positive input_per_m) is left, for the
+// document's own check to name.
+func matchCacheSpellings(base, ours, theirs []byte) ([]byte, []byte) {
+	want := map[string]map[string]string{}
+	oursRows := priceRows(ours)
+	for model, row := range priceRows(theirs) {
+		want[model] = map[string]string{}
+		for _, d := range cacheDims {
+			if sp, _, ok := cacheSpelling(row, d); ok {
+				want[model][d] = sp
+			}
+		}
+	}
+	for model, row := range oursRows {
+		if want[model] == nil {
+			want[model] = map[string]string{}
+		}
+		for _, d := range cacheDims {
+			if sp, _, ok := cacheSpelling(row, d); ok {
+				want[model][d] = sp
+			}
+		}
+	}
+	return respellCache(base, want, oursRows), respellCache(theirs, want, oursRows)
+}
+
+// priceRows maps each model_prices row of a document to its mapping node.
+func priceRows(data []byte) map[string]*yaml.Node {
+	out := map[string]*yaml.Node{}
+	mp := projectKeyNodes(data)["model_prices"]
+	if mp == nil || mp.Kind != yaml.MappingNode {
+		return out
+	}
+	for i := 0; i+1 < len(mp.Content); i += 2 {
+		if mp.Content[i+1].Kind == yaml.MappingNode {
+			out[mp.Content[i].Value] = mp.Content[i+1]
+		}
+	}
+	return out
+}
+
+// cacheSpelling is the suffix a row spells dimension d with ("", "_mult" or
+// "_per_m") and the index of its key.
+func cacheSpelling(row *yaml.Node, d string) (string, int, bool) {
+	for _, sp := range []string{"", "_mult", "_per_m"} {
+		if k := pairAt(row, d+sp); k >= 0 {
+			return sp, k, true
+		}
+	}
+	return "", 0, false
+}
+
+func respellCache(data []byte, want map[string]map[string]string, oursRows map[string]*yaml.Node) []byte {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return data
+	}
+	root := doc.Content[0]
+	i := pairAt(root, "model_prices")
+	if i < 0 || root.Content[i+1].Kind != yaml.MappingNode {
 		return data
 	}
 	changed := false
-	root := doc.Content[0]
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value != "model_prices" || root.Content[i+1].Kind != yaml.MappingNode {
+	rows := root.Content[i+1].Content
+	for j := 0; j+1 < len(rows); j += 2 {
+		model, row := rows[j].Value, rows[j+1]
+		if row.Kind != yaml.MappingNode {
 			continue
 		}
-		rows := root.Content[i+1].Content
-		for j := 0; j+1 < len(rows); j += 2 {
-			if rows[j+1].Kind == yaml.MappingNode && foldRowToOldNames(rows[j+1]) {
-				changed = true
+		input := 0.0
+		if k := pairAt(row, "input_per_m"); k >= 0 {
+			input, _ = strconv.ParseFloat(row.Content[k+1].Value, 64)
+		}
+		for _, d := range cacheDims {
+			to, ok := want[model][d]
+			from, k, has := cacheSpelling(row, d)
+			if !ok || !has || from == to {
+				continue
 			}
+			v, err := strconv.ParseFloat(row.Content[k+1].Value, 64)
+			if err != nil {
+				continue
+			}
+			switch {
+			case from == "_per_m" && input > 0:
+				v /= input
+			case to == "_per_m" && input > 0:
+				v *= input
+			case from == "_per_m" || to == "_per_m":
+				continue
+			}
+			text := strconv.FormatFloat(v, 'g', -1, 64)
+			// The file's own text for an equal price, so float noise in the
+			// conversion never reads as a change.
+			if or := oursRows[model]; or != nil {
+				if _, ok2, has2 := cacheSpelling(or, d); has2 {
+					if ov, err := strconv.ParseFloat(or.Content[ok2+1].Value, 64); err == nil && math.Abs(ov-v) <= 1e-9*math.Max(1, math.Abs(ov)) {
+						text = or.Content[ok2+1].Value
+					}
+				}
+			}
+			row.Content[k].Value = d + to
+			row.Content[k+1].Value, row.Content[k+1].Tag, row.Content[k+1].Style = text, "", 0
+			changed = true
 		}
 	}
 	if !changed {
@@ -393,41 +486,6 @@ func oldCacheNames(data []byte) []byte {
 		return data
 	}
 	return out
-}
-
-func foldRowToOldNames(row *yaml.Node) bool {
-	field := func(key string) (int, bool) {
-		for k := 0; k+1 < len(row.Content); k += 2 {
-			if row.Content[k].Value == key {
-				return k, true
-			}
-		}
-		return 0, false
-	}
-	input := 0.0
-	if k, ok := field("input_per_m"); ok {
-		input, _ = strconv.ParseFloat(row.Content[k+1].Value, 64)
-	}
-	changed := false
-	for _, old := range []string{"cache_read", "cache_write_5m", "cache_write_1h"} {
-		if _, has := field(old); has {
-			continue
-		}
-		if k, ok := field(old + "_mult"); ok {
-			row.Content[k].Value = old
-			changed = true
-		} else if k, ok := field(old + "_per_m"); ok && input > 0 {
-			v, err := strconv.ParseFloat(row.Content[k+1].Value, 64)
-			if err != nil {
-				continue
-			}
-			row.Content[k].Value = old
-			row.Content[k+1].Value = strconv.FormatFloat(v/input, 'g', -1, 64)
-			row.Content[k+1].Tag = ""
-			changed = true
-		}
-	}
-	return changed
 }
 
 func cappedLine(s string) string {
@@ -489,6 +547,11 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
+	if path != "" {
+		if data, err = withMemoryChanges(data, path, lc); err != nil {
+			return nil, err
+		}
+	}
 	top := projectKeyNodes(data)
 	if _, ok := top["registry_host"]; !ok {
 		if host, herr := infra.RegistryHost(lc); herr == nil && host != "" {
@@ -512,6 +575,38 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 		}
 	}
 	return withBaseUnknownKeys(data, base), nil
+}
+
+// withMemoryChanges sets in data, whole, each project key whose value in lc
+// differs from the file's: a converge that changed lc and publishes before it
+// writes the file publishes what it holds, and every other line keeps its bytes.
+func withMemoryChanges(data []byte, path string, lc *localcfg.Config) ([]byte, error) {
+	file, err := localcfg.Load(path)
+	if err != nil {
+		return data, nil
+	}
+	fileData, err1 := file.Marshal()
+	memData, err2 := lc.Marshal()
+	if err1 != nil || err2 != nil {
+		return data, nil
+	}
+	have, want, nodes := projectKeyTexts(fileData), projectKeyTexts(memData), projectKeyNodes(memData)
+	for key, text := range want {
+		if have[key] == text {
+			continue
+		}
+		if data, err = setTopLevelKey(data, key, nodes[key], text); err != nil {
+			return nil, err
+		}
+	}
+	for key := range have {
+		if _, ok := want[key]; !ok {
+			if data, err = yamledit.RemoveKey(data, []string{key}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return data, nil
 }
 
 // projectHalf is a joined config's project half: the local keys and the

@@ -773,15 +773,14 @@ const kimiPrices = `model_prices:
 `
 
 func TestProjectPublishKeepsOneCacheSpellingPerDimension(t *testing.T) {
-	// A second row the published node lacks: its multiplier has to come from this
-	// machine's own file.
+	// A second row the published node lacks.
 	r := newPubRig(t, projProjectKeys+kimiPrices+`    other/model:
         input_per_m: 5
         output_per_m: 10
         cache_read_per_m: 1
 `+projPersonalKeys)
-	// The published node already holds the row under the old names, as every
-	// earlier release wrote it.
+	// The published node holds the row under the old names, as every earlier
+	// release wrote it: the merge matches it to the file's spelling (R6).
 	r.put(projProjectKeys + `model_prices:
     moonshotai/kimi-k3:
         input_per_m: 4.5
@@ -792,21 +791,22 @@ func TestProjectPublishKeepsOneCacheSpellingPerDimension(t *testing.T) {
 `)
 	r.mustPublish()
 	got := string(mustObject(r))
-	for _, bad := range []string{"cache_read_per_m", "cache_write_5m_per_m", "_mult"} {
+	for _, bad := range []string{"cache_read: ", "cache_write_5m: ", "_mult"} {
 		if strings.Contains(got, bad) {
-			t.Errorf("the published document carries %s:\n%s", bad, got)
+			t.Errorf("the published document carries a second spelling %q:\n%s", bad, got)
 		}
 	}
-	if !strings.Contains(got, "cache_read: 0.1111111111111111") || !strings.Contains(got, "cache_read: 0.2\n") {
-		t.Errorf("the published document lost the multiplier:\n%s", got)
+	if !strings.Contains(got, "cache_read_per_m: 0.5") || !strings.Contains(got, "cache_write_5m_per_m: 5.625") || !strings.Contains(got, "cache_read_per_m: 1") {
+		t.Errorf("the published document lost a price:\n%s", got)
 	}
 	if err := checkProjectDocumentForTest(got); err != nil {
 		t.Errorf("the published document is invalid: %v", err)
 	}
 }
 
-// 0.42.0 and 0.42.1 published the per-million spelling; a machine with no
-// recorded generation merges against it with a base of nothing.
+// 0.42.0 and 0.42.1 published the per-million spelling, and a node may mix
+// spellings; a machine with no recorded generation merges against it with a
+// base of nothing.
 func TestProjectPublishConvergesFromAPerMillionNode(t *testing.T) {
 	differs := strings.Replace(kimiPrices, "cache_read_per_m: 0.5", "cache_read_per_m: 0.9", 1)
 	for name, c := range map[string]struct {
@@ -814,20 +814,19 @@ func TestProjectPublishConvergesFromAPerMillionNode(t *testing.T) {
 		side configmerge.Side
 		want string
 	}{
-		"same":            {kimiPrices, configmerge.SideOurs, "cache_read: 0.1111111111111111"},
-		"differs, theirs": {differs, configmerge.SideTheirs, "cache_read: 0.1111111111111111"},
+		"same":            {kimiPrices, configmerge.SideOurs, "cache_read_per_m: 0.5"},
+		"differs, theirs": {differs, configmerge.SideTheirs, "cache_read_per_m: 0.5"},
 	} {
 		ours := c.ours
 		t.Run(name, func(t *testing.T) {
 			r := newPubRig(t, projProjectKeys+ours+projPersonalKeys)
 			r.put(projProjectKeys + strings.Replace(kimiPrices, "cache_write_5m_per_m: 5.625", "cache_write_5m_mult: 1.25", 1))
-			res, err := r.publish(projectPublishOptions{Resolve: configmerge.Resolution{All: c.side}})
-			if err != nil {
+			if _, err := r.publish(projectPublishOptions{Resolve: configmerge.Resolution{All: c.side}}); err != nil {
 				t.Fatal(err)
 			}
 			got := string(mustObject(r))
-			if !res.Written || strings.Contains(got, "_per_m: 0") || strings.Contains(got, "_mult") || strings.Contains(got, "cache_read_per_m") {
-				t.Errorf("written=%v, a second spelling is left:\n%s", res.Written, got)
+			if strings.Contains(got, "_mult") || !strings.Contains(got, "cache_write_5m_per_m: 5.625") {
+				t.Errorf("a second spelling is left:\n%s", got)
 			}
 			if !strings.Contains(got, c.want) {
 				t.Errorf("want %s:\n%s", c.want, got)
@@ -839,25 +838,29 @@ func TestProjectPublishConvergesFromAPerMillionNode(t *testing.T) {
 	}
 }
 
-// The recorded generation, the merge's base, may itself be a per-million
-// document from 0.42.0 or 0.42.1; a teammate then changes the row.
+// The recorded generation, the merge's base, is a per-million document; a
+// teammate then changes the row, in either spelling.
 func TestProjectPublishMergesFromAPerMillionBase(t *testing.T) {
 	for name, theirs := range map[string]string{
 		"old names": projProjectKeys + strings.Replace(kimiPrices, "cache_write_5m_per_m: 5.625\n        cache_read_per_m: 0.5", "cache_write_5m: 1.25\n        cache_read: 0.2", 1),
 		"per m":     projProjectKeys + strings.Replace(kimiPrices, "cache_read_per_m: 0.5", "cache_read_per_m: 0.9", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newPubRig(t, projProjectKeys+kimiPrices+projPersonalKeys)
+			r := bytesRig(t, projProjectKeys+kimiPrices)
 			r.put(projProjectKeys + kimiPrices)
 			_, gen := r.object()
-			r.edit("endpoints:", "project_config_generation: \""+strconv.FormatInt(gen, 10)+"\"\nendpoints:")
+			r.setLocal("project_config_generation", strconv.FormatInt(gen, 10))
 			r.put(theirs)
 			if _, err := r.publish(projectPublishOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			got := string(mustObject(r))
-			if !strings.Contains(got, "cache_read: 0.2") || strings.Contains(got, "_per_m: 0.") {
-				t.Errorf("the teammate's change is not kept as the old name:\n%s", got)
+			// This file changed nothing, so the published bytes stand as the
+			// teammate spelt them (R1); either way one spelling per price.
+			perM := strings.Contains(got, "cache_read_per_m: 0.9") && !strings.Contains(got, "cache_read: ")
+			old := strings.Contains(got, "cache_read: 0.2") && !strings.Contains(got, "cache_read_per_m")
+			if !perM && !old {
+				t.Errorf("the teammate's change is not kept in one spelling:\n%s", got)
 			}
 		})
 	}
@@ -871,58 +874,71 @@ const wholePrices = `model_prices:
         cache_write_5m_per_m: 4
 `
 
-// A whole-number per-million price is an int node; folding it keeps no tag, or
-// the document is refused for an explicit one.
+// A price respelt onto the file's whole-number per-million spelling carries no
+// tag, or the document is refused for an explicit one.
 func TestProjectPublishFoldsWholeNumbersWithoutATag(t *testing.T) {
+	oldNames := strings.NewReplacer("cache_read_per_m: 1", "cache_read: 0.5", "cache_write_5m_per_m: 4", "cache_write_5m: 2").Replace(wholePrices)
 	for name, setup := range map[string]func(r *pubRig){
-		"theirs": func(r *pubRig) { r.put(projProjectKeys + wholePrices) },
+		"theirs": func(r *pubRig) { r.put(projProjectKeys + oldNames) },
 		"base": func(r *pubRig) {
-			r.put(projProjectKeys + wholePrices)
+			r.put(projProjectKeys + oldNames)
 			_, gen := r.object()
-			r.edit("endpoints:", "project_config_generation: \""+strconv.FormatInt(gen, 10)+"\"\nendpoints:")
-			r.put(projProjectKeys + strings.Replace(wholePrices, "output_per_m: 8", "output_per_m: 9", 1))
+			r.setLocal("project_config_generation", strconv.FormatInt(gen, 10))
+			r.put(projProjectKeys + strings.Replace(oldNames, "output_per_m: 8", "output_per_m: 9", 1))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newPubRig(t, projProjectKeys+wholePrices+projPersonalKeys)
+			r := bytesRig(t, projProjectKeys+wholePrices)
 			setup(r)
 			if _, err := r.publish(projectPublishOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			got := string(mustObject(r))
-			if !strings.Contains(got, "cache_read: 0.5\n") || !strings.Contains(got, "cache_write_5m: 2\n") || strings.Contains(got, "!!") {
-				t.Errorf("want cache_read 0.5 and cache_write_5m 2, no tag:\n%s", got)
+			perM := strings.Contains(got, "cache_read_per_m: 1\n") && !strings.Contains(got, "cache_read: ")
+			old := strings.Contains(got, "cache_read: 0.5\n") && !strings.Contains(got, "cache_read_per_m")
+			if strings.Contains(got, "!!") || !perM && !old {
+				t.Errorf("want one spelling of each price and no tag:\n%s", got)
+			}
+			if err := checkProjectDocumentForTest(got); err != nil {
+				t.Errorf("the published document is invalid: %v", err)
 			}
 		})
 	}
 }
 
-// The bucket differs from this machine's file in spelling alone: the write has
-// to happen, and carry the old names.
+// The bucket differs from this machine's file in spelling alone: that is no
+// change (R6), so nothing is written and the file takes the published bytes.
 func TestProjectPublishRewritesASpellingOnlyDifference(t *testing.T) {
-	r := newPubRig(t, projProjectKeys+kimiPrices+projPersonalKeys)
+	r := bytesRig(t, projProjectKeys+kimiPrices)
 	r.mustPublish()
-	respelt := strings.NewReplacer("cache_read: 0.1111111111111111", "cache_read_per_m: 0.5", "cache_write_5m: 1.25", "cache_write_5m_per_m: 5.625").Replace(string(mustObject(r)))
+	respelt := strings.NewReplacer("cache_read_per_m: 0.5", "cache_read: 0.1111111111111111", "cache_write_5m_per_m: 5.625", "cache_write_5m: 1.25").Replace(string(mustObject(r)))
 	r.put(respelt)
+	_, before := r.object()
 	res, err := r.publish(projectPublishOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := string(mustObject(r))
-	if !res.Written || strings.Contains(got, "_per_m: 0.5") || !strings.Contains(got, "cache_read: 0.1111111111111111") {
-		t.Errorf("written=%v, the per-million spelling stays published:\n%s", res.Written, got)
+	if _, after := r.object(); res.Written || after != before {
+		t.Errorf("a spelling-only difference was published again: %+v", res)
+	}
+	if got := string(r.projectBytes()); got != respelt {
+		t.Errorf("the file did not take the published bytes:\n%s", got)
 	}
 }
 
-// A teammate's row this machine lacks is renamed, never dropped.
+// A teammate's row this machine lacks is carried as the teammate spelt it.
 func TestProjectPublishKeepsATheirsOnlyMultRow(t *testing.T) {
-	r := newPubRig(t, projProjectKeys+projPersonalKeys)
+	r := bytesRig(t, projProjectKeys)
 	r.put(projProjectKeys + "model_prices:\n    their/model:\n        input_per_m: 2\n        output_per_m: 8\n        cache_read_mult: 0.25\n")
 	if _, err := r.publish(projectPublishOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := string(mustObject(r)); !strings.Contains(got, "cache_read: 0.25") || strings.Contains(got, "_mult") {
-		t.Errorf("the teammate's row is not carried under the old name:\n%s", got)
+	got := string(mustObject(r))
+	if !strings.Contains(got, "cache_read_mult: 0.25") {
+		t.Errorf("the teammate's row is not carried:\n%s", got)
+	}
+	if err := checkProjectDocumentForTest(got); err != nil {
+		t.Errorf("the published document is invalid: %v", err)
 	}
 }
 

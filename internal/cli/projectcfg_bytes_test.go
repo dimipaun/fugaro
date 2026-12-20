@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // bytesRig is a pubRig whose local keys already sit in the local half, the
@@ -30,6 +31,20 @@ func (r *pubRig) projectBytes() []byte {
 		r.t.Fatal(err)
 	}
 	return b
+}
+
+// setLocal writes one key of the local half, as a record of this machine's.
+func (r *pubRig) setLocal(key, value string) {
+	r.t.Helper()
+	lp := localcfg.LocalHalfPath(r.path)
+	cur, _ := os.ReadFile(lp)
+	out, err := yamledit.SetScalar(cur, []string{key}, value)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(lp, out, 0o600); err != nil {
+		r.t.Fatal(err)
+	}
 }
 
 const projCommented = "# the project's own note\n" + projProjectKeys + "# routes stay here\n"
