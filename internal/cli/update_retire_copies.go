@@ -452,7 +452,12 @@ func (r *initRun) retireGitCopies(ctx context.Context, c *infra.Clients, lc *loc
 	var project []infra.ProjectCopy
 	var repoOwn []gitCandidate
 	for _, cand := range cands {
-		if why := r.gitCopyKeepCause(ctx, svc, root, cand, spec); why != "" {
+		// A container project_secrets plans is the job mount of a repository the
+		// service does not proxy: in use, not a copy, so it stays without a word.
+		if _, planned := spec.ProjectSecrets[cand.logical]; cand.project && planned {
+			continue
+		}
+		if why := r.gitCopyKeepCause(ctx, svc, root, cand); why != "" {
 			r.warn(fmt.Sprintf("%s was kept: %s", safetext.Field(cand.id), why))
 			continue
 		}
@@ -550,10 +555,7 @@ func gitCandidates(ctx context.Context, svc *gcp.Secrets, lc *localcfg.Config, w
 
 // gitCopyKeepCause is why a candidate stays, or "" when the bundle holds its
 // value and it may be retired. An empty container holds nothing to lose.
-func (r *initRun) gitCopyKeepCause(ctx context.Context, svc *gcp.Secrets, root *yaml.Node, cand gitCandidate, spec infra.InstallationSpec) string {
-	if _, planned := spec.ProjectSecrets[cand.logical]; cand.project && planned {
-		return "project_secrets still plans it"
-	}
+func (r *initRun) gitCopyKeepCause(ctx context.Context, svc *gcp.Secrets, root *yaml.Node, cand gitCandidate) string {
 	info, _, err := svc.Container(ctx, cand.id)
 	if err != nil {
 		return fmt.Sprintf("its container could not be read (%s); a later update retries", safetext.FieldErr(err))

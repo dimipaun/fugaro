@@ -160,11 +160,11 @@ func TestUpdateKeepsDisabledGitCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	why := h.eng.r.gitCopyKeepCause(context.Background(), svc, root, gitCandidate{id: disabled, logical: config.BitbucketSecret, project: true}, infra.InstallationSpec{})
+	why := h.eng.r.gitCopyKeepCause(context.Background(), svc, root, gitCandidate{id: disabled, logical: config.BitbucketSecret, project: true})
 	if !strings.Contains(why, "disabled") {
 		t.Errorf("a disabled-only container has keep cause %q, want one naming the disabled versions", why)
 	}
-	if why := h.eng.r.gitCopyKeepCause(context.Background(), svc, root, gitCandidate{id: empty, logical: config.GitHubAppKeySecret, project: true}, infra.InstallationSpec{}); why != "" {
+	if why := h.eng.r.gitCopyKeepCause(context.Background(), svc, root, gitCandidate{id: empty, logical: config.GitHubAppKeySecret, project: true}); why != "" {
 		t.Errorf("an empty container has keep cause %q, want none", why)
 	}
 }
@@ -230,5 +230,26 @@ func TestUpdateGitRetireOwedRowIsFalseInASession(t *testing.T) {
 		if h.eng.gitRetireOwed(context.Background()) {
 			t.Errorf("the note names the retirement under %s", marker)
 		}
+	}
+}
+
+// TestUpdateKeepsPlannedGitCopyQuietly: the project-wide container a
+// project_secrets entry plans is a job's mount, not a copy: update keeps it,
+// reads none of its value and prints no "was kept" line, even where the bundle's value
+// differs.
+func TestUpdateKeepsPlannedGitCopyQuietly(t *testing.T) {
+	h := newGitCopyRig(t, []byte(config.BitbucketSecret+": "+credsValue(t, "other")+"\n"), "")
+	id := gcp.ProjectSecretID(initProjectName, config.BitbucketSecret)
+	h.sm.Seed(id, gitRetireProjectLabels(config.BitbucketSecret), []byte(credsValue(t, "token")))
+	h.sm.AllowAccess()
+	h.eng.r.retireGitCopies(context.Background(), &infra.Clients{}, h.eng.lc, infra.InstallationSpec{ProjectSecrets: map[string]string{config.BitbucketSecret: id}})
+	if d := h.sm.Deleted(); len(d) != 0 {
+		t.Errorf("deleted = %v, want nothing", d)
+	}
+	if a := h.sm.Accessed(); slices.Contains(a, id) {
+		t.Errorf("values read = %v, want none of %s", a, id)
+	}
+	if out := h.out.String(); strings.Contains(out, "was kept") {
+		t.Errorf("a planned container drew a keep line:\n%s", out)
 	}
 }
