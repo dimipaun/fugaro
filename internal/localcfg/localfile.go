@@ -3,6 +3,7 @@ package localcfg
 import (
 	"bytes"
 	"fmt"
+	"reflect"
 
 	"gopkg.in/yaml.v3"
 )
@@ -54,37 +55,33 @@ func pairIndex(m *yaml.Node, key string) int {
 // cutPairs is doc without the top-level pairs whose key index drop holds, cut
 // by their lines so every other byte stays as written: a file a person keeps
 // is not respelt by a write that moves or drops a key (D4483). ok is false
-// when the lines cannot be told apart (a flow mapping, an indented root).
+// when the cut cannot be trusted (a flow mapping, an indented root, a line
+// break yaml counts and a split on "\n" does not, or a result that does not
+// read back as the kept pairs); the caller then re-renders.
 func cutPairs(doc []byte, m *yaml.Node, drop map[int]bool) (out []byte, ok bool) {
 	if len(drop) == 0 {
 		return doc, true
 	}
-	if m.Style&yaml.FlowStyle != 0 {
+	if m.Style&yaml.FlowStyle != 0 || oddLineBreak(doc) {
 		return nil, false
 	}
 	lines := bytes.SplitAfter(doc, []byte("\n"))
 	cut := make([]bool, len(lines))
+	var kept []*yaml.Node
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if !drop[i] {
+			kept = append(kept, m.Content[i], m.Content[i+1])
 			continue
 		}
 		k := m.Content[i]
 		if k.Column != 1 || k.Line < 1 || k.Line > len(lines) {
 			return nil, false
 		}
-		start, end := k.Line-1, len(lines)
+		end := len(lines)
 		if i+2 < len(m.Content) {
 			end = m.Content[i+2].Line - 1
 		}
-		// Blank and comment lines before the next key are that key's.
-		for end > start+1 && isTrivia(lines[end-1]) {
-			end--
-		}
-		// A comment right above the key is its own and leaves with it.
-		for start > 0 && isComment(lines[start-1]) {
-			start--
-		}
-		for j := start; j < end; j++ {
+		for j := k.Line - 1; j < end; j++ {
 			cut[j] = true
 		}
 	}
@@ -94,14 +91,37 @@ func cutPairs(doc []byte, m *yaml.Node, drop map[int]bool) (out []byte, ok bool)
 			buf.Write(l)
 		}
 	}
+	if !readsAs(buf.Bytes(), newMapping(kept...)) {
+		return nil, false
+	}
 	return buf.Bytes(), true
 }
 
-func isComment(line []byte) bool { return bytes.HasPrefix(line, []byte("#")) }
+// oddLineBreak is whether doc holds a line break yaml counts and a split on
+// "\n" does not: a lone CR, NEL, LS or PS.
+func oddLineBreak(doc []byte) bool {
+	if bytes.ContainsAny(doc, "\u0085\u2028\u2029") {
+		return true
+	}
+	for i, b := range doc {
+		if b == '\r' && (i+1 == len(doc) || doc[i+1] != '\n') {
+			return true
+		}
+	}
+	return false
+}
 
-func isTrivia(line []byte) bool {
-	t := bytes.TrimSpace(line)
-	return len(t) == 0 || t[0] == '#'
+// readsAs is whether doc decodes to the same value as want: a splice is kept
+// only when it means what the re-render would.
+func readsAs(doc []byte, want *yaml.Node) bool {
+	var got, exp any
+	if yaml.Unmarshal(doc, &got) != nil || want.Decode(&exp) != nil {
+		return false
+	}
+	if got == nil {
+		got = map[string]any{}
+	}
+	return reflect.DeepEqual(got, exp)
 }
 
 func newMapping(pairs ...*yaml.Node) *yaml.Node {
@@ -235,5 +255,9 @@ func appendLocal(project []byte, p, l *yaml.Node, step int) ([]byte, bool) {
 	if len(out) > 0 && out[len(out)-1] != '\n' {
 		out = append(out, '\n')
 	}
-	return append(out, tail...), true
+	out = append(out, tail...)
+	if !readsAs(out, newMapping(append(append([]*yaml.Node{}, p.Content...), l.Content...)...)) {
+		return nil, false
+	}
+	return out, true
 }
