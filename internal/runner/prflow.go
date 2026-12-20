@@ -191,6 +191,13 @@ func (r *run) pushBranch(ctx context.Context, sha string) error {
 		return nil
 	}
 	r.refreshForPush(ctx)
+	if restored, err := r.restoreReadonly(ctx); err != nil {
+		return err
+	} else if restored {
+		if sha, err = r.repo.HeadSHA(ctx); err != nil {
+			return err
+		}
+	}
 	if rej := r.workflowGuard(ctx); rej != nil {
 		return rej // no network call for a push GitHub is sure to refuse
 	}
@@ -471,7 +478,7 @@ func (r *run) fixesLine() string {
 //
 // It carries the pinned-context footer too, for the same reason.
 func (r *run) withFixes(body string) string {
-	for _, line := range []string{r.fixesLine(), r.contextFooter()} {
+	for _, line := range []string{r.fixesLine(), r.contextFooter(), r.readonlyFooter()} {
 		if line != "" {
 			body += "\n\n" + line
 		}

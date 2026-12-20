@@ -907,6 +907,30 @@ func (r *Repo) CommitAllExcept(ctx context.Context, msg string, except []string)
 	return err == nil, err
 }
 
+// RestorePaths puts each path back to its content at rev, removing one rev
+// does not hold, and commits only those paths (stamped like CommitAll's),
+// leaving anything else staged or changed as it was. The paths are literals
+// relative to the root, as ChangedPaths returns them.
+func (r *Repo) RestorePaths(ctx context.Context, rev, msg string, paths []string) error {
+	if !IsFullSHA(rev) {
+		return fmt.Errorf("refusing to restore from %q: not a full commit SHA", rev)
+	}
+	for _, p := range paths {
+		if _, err := r.git(ctx, "--no-replace-objects", "cat-file", "-e", rev+":"+p); err == nil {
+			_, err = r.git(ctx, "--no-replace-objects", "--literal-pathspecs", "checkout", "--no-overlay", rev, "--", p)
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := r.git(ctx, "--literal-pathspecs", "rm", "-q", "-f", "--ignore-unmatch", "--", p); err != nil {
+			return err
+		}
+	}
+	_, err := r.gitCommit(ctx, append([]string{"--literal-pathspecs", "commit", "--quiet", "--no-verify", "-m", msg, "--only", "--"}, paths...)...)
+	return err
+}
+
 // CommitEmpty makes a commit with no changes, so a PR can exist for a branch
 // where the agent committed nothing. It is stamped like CommitAll's.
 func (r *Repo) CommitEmpty(ctx context.Context, msg string) error {
