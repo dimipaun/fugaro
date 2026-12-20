@@ -221,3 +221,35 @@ func TestSinkDropsAKeyBlockStartingAfterTheCut(t *testing.T) {
 		}
 	}
 }
+
+func TestSinkLogsPlainTextWhileTheScreenKeepsCodes(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	var screen strings.Builder
+	tee := newTermTee(&screen, out)
+	line := "\x1b[33m!\x1b[0m token-signers\x1b[K\n"
+	fmt.Fprint(tee, line)
+	fmt.Fprint(tee, "50%\r\x1b[K\x1b[1;34m==>\x1b[0m done\r\n")
+	fmt.Fprint(tee, "step one\x1b[2A\r\x1b[K\n")
+	fmt.Fprint(tee, "spinner\r\x1b[K\n")
+	fmt.Fprint(tee, "\x1b[H\x1b[2Jtop\n")
+	s.Close()
+	if !strings.HasPrefix(screen.String(), line) {
+		t.Errorf("screen = %q: want the codes kept", screen.String())
+	}
+	if got := readLog(t, path); got != "! token-signers\n==> done\n\n\ntop\n" {
+		t.Errorf("log = %q: want plain text", got)
+	}
+}
+
+// A key's BEGIN line a redraw overwrote still drops the block: the log is
+// fail-closed on keys whatever the screen last showed.
+func TestSinkDropsAKeyWhoseBeginWasRedrawn(t *testing.T) {
+	s, out, _, path := newTestSink(t)
+	tee := newTermTee(&strings.Builder{}, out)
+	fmt.Fprint(tee, "-----BEGIN RSA PRIVATE KEY-----\rprogress\nMIIBOGUSBODY\n-----END RSA PRIVATE KEY-----\nafter\n")
+	s.Close()
+	got := readLog(t, path)
+	if strings.Contains(got, "MIIBOGUSBODY") || !strings.Contains(got, "after") {
+		t.Fatalf("log = %q: want the key block dropped and the line after it kept", got)
+	}
+}

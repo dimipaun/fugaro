@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strings"
 	"sync"
 
 	"github.com/dimipaun/fugaro/internal/redact"
@@ -14,6 +15,8 @@ import (
 var (
 	keyBegin = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----`)
 	keyEnd   = regexp.MustCompile(`-----END [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----`)
+	// termCodes is any CSI sequence (colour, erase, cursor moves) the screen gets; the log is plain text.
+	termCodes = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
 )
 
 // invocationSink is the root log's sink. exec copies a child's stdout and
@@ -122,9 +125,22 @@ func (f *lineFilter) walk(s string) (touched bool, end int) {
 // dropped from its BEGIN line to its END line, or to the stream's end.
 func (f *lineFilter) line(l string) {
 	drop := f.inKey
-	if touched, _ := f.walk(l); !drop && !touched {
-		_, _ = io.WriteString(f.s.log, redact.Text(l, nil)+"\n")
+	// The walk sees every draw, codes removed: a marker a redraw overwrote on
+	// screen still opens or closes a key block, and one a colour split is whole.
+	if touched, _ := f.walk(termCodes.ReplaceAllString(l, "")); !drop && !touched {
+		_, _ = io.WriteString(f.s.log, redact.Text(plainLine(l), nil)+"\n")
 	}
+}
+
+// plainLine is what the screen shows of l: no colour or erase codes, and of
+// a line redrawn with carriage returns, only its last draw.
+func plainLine(l string) string {
+	// Only a real line-end \r is trimmed: "text\r\x1b[K" is a cleared line, so its old draw must go.
+	l = termCodes.ReplaceAllString(strings.TrimSuffix(l, "\r"), "")
+	if i := strings.LastIndexByte(l, '\r'); i >= 0 {
+		l = l[i+1:]
+	}
+	return l
 }
 
 func (f *lineFilter) flush() {

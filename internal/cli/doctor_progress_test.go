@@ -59,3 +59,34 @@ func TestTroubleshootDoctorCaptureHasNoProgress(t *testing.T) {
 		t.Fatalf("the evidence capture holds a progress frame: %q", out)
 	}
 }
+
+func TestDoctorProgressStaysOffTheInvocationLog(t *testing.T) {
+	newDoctorRig(t)
+	isolateState(t)
+	asTerminal(t, true)
+	_, errOut, _ := runLogged(t, "", "doctor", "--dir", t.TempDir())
+	if !strings.Contains(errOut, "Reading ") {
+		t.Fatalf("the terminal got no progress: %q", errOut)
+	}
+	_, body := onlyLog(t, "doctor")
+	if strings.Contains(body, "Reading ") || strings.ContainsAny(body, "\r\x1b") {
+		t.Fatalf("the log holds a frame or a terminal code:\n%q", body)
+	}
+}
+
+// The log's own redraw rule hides a frame followed by more text, so the tee's
+// sink itself must get no byte of progress.
+func TestDoctorProgressBypassesTheTee(t *testing.T) {
+	asTerminal(t, true)
+	var screen, sink strings.Builder
+	p := newDoctorProgress(newTermTee(&screen, &sink), false)
+	p.begin([]string{"Installation", "Credentials"})
+	p.finish(0)
+	p.clear()
+	if !strings.Contains(screen.String(), "Reading ") {
+		t.Fatalf("the screen got no frame: %q", screen.String())
+	}
+	if sink.Len() != 0 {
+		t.Fatalf("the tee's sink got progress: %q", sink.String())
+	}
+}

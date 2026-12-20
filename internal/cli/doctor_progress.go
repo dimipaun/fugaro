@@ -26,6 +26,10 @@ func newDoctorProgress(w io.Writer, asJSON bool) *doctorProgress {
 	if asJSON || !writerIsTerminal(w) {
 		return nil
 	}
+	// Past the invocation log's tee: a frame is for the screen, never the log.
+	for t, ok := w.(*termTee); ok; t, ok = w.(*termTee) {
+		w = t.w
+	}
 	return &doctorProgress{w: w, style: doctorStyle(w)}
 }
 
