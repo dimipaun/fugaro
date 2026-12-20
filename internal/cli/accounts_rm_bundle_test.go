@@ -19,12 +19,15 @@ import (
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-// accountsRmBundleDoc is a bundle holding team-a's token and one other entry,
-// so a removal never empties it.
+// accountsRmBundleDoc is a bundle of entries, each with a value of its kind.
 func accountsRmBundleDoc(entries ...string) []byte {
 	var b strings.Builder
 	for _, e := range entries {
-		b.WriteString(e + ": " + addToken() + "\n")
+		v := addToken()
+		if _, _, ok := config.ReviewSigningKeyAccount(e); ok {
+			v = strings.Repeat("ab", credsvc.ReviewSigningKeyBytes)
+		}
+		b.WriteString(e + ": " + v + "\n")
 	}
 	return []byte(b.String())
 }
@@ -414,4 +417,110 @@ func TestAccountsRmWithNoBundleEntryStillRemoves(t *testing.T) {
 	if _, err := credsvc.ParseBundle(seeded); err != nil {
 		t.Fatalf("the fixture's bundle does not load: %v", err)
 	}
+}
+
+// accountsRmKeys is the account's two review-signing entries.
+func accountsRmKeys(name string) []string {
+	return []string{config.ReviewSigningKeySecret(name), config.ReviewSigningKeyPreviousSecret(name)}
+}
+
+func TestAccountsRmRemovesTheReviewSigningKeys(t *testing.T) {
+	r := newAddRig(t)
+	r.add(t, "team-a")
+	entry, other := config.ClaudeAccountSecret("team-a"), config.ClaudeAccountSecret("team-b")
+	keys := accountsRmKeys("team-a")
+	id := accountsRmSeedBundle(t, r, append([]string{entry, other}, keys...)...)
+	adds := 0
+	r.sm.OnAddVersion = func(string) { adds++ }
+
+	out := r.rm(t, "team-a")
+
+	if got := accountsRmBundleNames(t, r, id); !slices.Equal(got, []string{other}) {
+		t.Errorf("the bundle holds %v, want only %s", got, other)
+	}
+	if adds != 1 {
+		t.Errorf("the removal wrote %d versions, want one", adds)
+	}
+	if line := "removed " + entry + ", " + keys[0] + ", " + keys[1] + " from " + id; !strings.Contains(out, line) {
+		t.Errorf("the run does not print %q:\n%s", line, out)
+	}
+}
+
+// A declared account whose token is already gone still loses its keys.
+func TestAccountsRmRemovesTheKeysWhenTheTokenIsGone(t *testing.T) {
+	r := newAddRig(t)
+	r.add(t, "team-a")
+	other := config.ClaudeAccountSecret("team-b")
+	id := accountsRmSeedBundle(t, r, append([]string{other}, accountsRmKeys("team-a")...)...)
+
+	r.rm(t, "team-a")
+
+	if got := accountsRmBundleNames(t, r, id); !slices.Equal(got, []string{other}) {
+		t.Errorf("the bundle holds %v, want only %s", got, other)
+	}
+}
+
+func TestAccountsRmRemovesOrphanKeysOfAnUndeclaredName(t *testing.T) {
+	r := newAddRig(t)
+	other := config.ClaudeAccountSecret("team-b")
+	keys := accountsRmKeys("team-z")
+	id := accountsRmSeedBundle(t, r, append([]string{other}, keys...)...)
+	before := readFileString(t, r.cfg)
+
+	out := r.rm(t, "team-z")
+
+	if got := accountsRmBundleNames(t, r, id); !slices.Equal(got, []string{other}) {
+		t.Errorf("the bundle holds %v, want only %s", got, other)
+	}
+	if !strings.Contains(out, "removed "+keys[0]+", "+keys[1]+" from "+id) {
+		t.Errorf("the run does not name the keys it removed:\n%s", out)
+	}
+	if after := readFileString(t, r.cfg); after != before {
+		t.Errorf("the orphan removal changed the config:\n%s", after)
+	}
+	if got := r.sm.Deleted(); len(got) != 0 {
+		t.Errorf("the orphan removal deleted %v", got)
+	}
+}
+
+func TestAccountsRmRefusesAnUndeclaredNameWithALiveToken(t *testing.T) {
+	r := newAddRig(t)
+	entry, other := config.ClaudeAccountSecret("team-z"), config.ClaudeAccountSecret("team-b")
+	id := accountsRmSeedBundle(t, r, append([]string{entry, other}, accountsRmKeys("team-z")...)...)
+	seeded := r.sm.Latest(id)
+
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+	if err == nil {
+		t.Fatalf("an undeclared name with a live token was removed:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "is not declared") {
+		t.Errorf("the refusal does not say the name is not declared: %v", err)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("the refused removal rewrote the bundle")
+	}
+}
+
+// The token and its keys are the whole bundle: the refusal counts the keys.
+func TestAccountsRmLastCredentialCountsTheKeys(t *testing.T) {
+	r := newAddRig(t)
+	name := strings.Repeat("a", config.MaxClaudeAccountNameLen)
+	r.add(t, name)
+	entry := config.ClaudeAccountSecret(name)
+	id := accountsRmSeedBundle(t, r, entry, config.ReviewSigningKeySecret(name))
+	before := readFileString(t, r.cfg)
+
+	out, _, err := executeStdin(t, "", "accounts", "rm", name)
+	if err == nil {
+		t.Fatalf("the removal emptied the bundle:\n%s", out)
+	}
+	for _, want := range []string{"signing keys", "fugaro creds set"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if n := len(err.Error()); n > 140 {
+		t.Errorf("the refusal is %d characters: %v", n, err)
+	}
+	accountsRmAssertNothingWritten(t, r, id, entry, before)
 }

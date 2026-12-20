@@ -207,6 +207,15 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	if err := settingsAccessGate(cmd.Context(), lc, "removing a model account"); err != nil {
 		return err
 	}
+	// An undeclared name may still own review-signing keys an earlier removal
+	// left: with its token gone they are all that is left of it, so only they go.
+	if _, ok := lc.ClaudeAccounts[name]; !ok {
+		err := accountsRmBundle(cmd.Context(), cmd, lc, name, config.ClaudeAccountSecret(name), true)
+		if errors.Is(err, errAccountsRmNoOrphan) {
+			return accountsRmUndeclared(name, sel.Path)
+		}
+		return err
+	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
 	if err != nil {
 		return err
@@ -271,7 +280,7 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	}
 	// The bundle entry goes first: while the config still lists the account a
 	// failed run is safe to repeat, and the other order can orphan the entry.
-	if err := accountsRmBundle(cmd.Context(), cmd, lc, plan.name, plan.secretName); err != nil {
+	if err := accountsRmBundle(cmd.Context(), cmd, lc, plan.name, plan.secretName, false); err != nil {
 		return err
 	}
 
@@ -326,11 +335,17 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	return accountsRmConverge(cmd.Context(), cmd, after, next, sel.Path, plan, secret, queued, names)
 }
 
+// accountsRmUndeclared is the refusal for a name the config does not declare
+// and the bundle holds no orphan review-signing key of.
+func accountsRmUndeclared(name, path string) error {
+	return userErr("claude_accounts.%s is not declared in %s, so there is nothing to remove; `fugaro accounts ls` lists the accounts this project's repositories may use", pluginwire.Printable(name), path)
+}
+
 // accountsRmResolve reads the config as it is and answers what this run
 // removes, or refuses. Nothing is written here.
 func accountsRmResolve(path string, lc *localcfg.Config, name string, old []byte) (accountsRmPlan, []byte, *localcfg.Config, error) {
 	if _, ok := lc.ClaudeAccounts[name]; !ok {
-		return accountsRmPlan{}, nil, nil, userErr("claude_accounts.%s is not declared in %s, so there is nothing to remove; `fugaro accounts ls` lists the accounts this project's repositories may use", pluginwire.Printable(name), path)
+		return accountsRmPlan{}, nil, nil, accountsRmUndeclared(name, path)
 	}
 	// An alias standing for this account is the reference this command may not
 	// answer for (docs/account-aliases, D2101): the removal takes the
@@ -1078,9 +1093,19 @@ func accountsRmServed(agents map[string]map[string]budget.AgentEntry, name strin
 		pluginwire.Printable(name), runs, strings.Join(ids, ", "))
 }
 
-// accountsRmBundle removes entry from the credentials bundle in one verified
-// version. An absent entry, container or version is not an error.
-func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, name, entry string) error {
+// errAccountsRmNoOrphan is an orphan-only removal that found no orphan: the
+// token is still there, or no review-signing key is.
+var errAccountsRmNoOrphan = errors.New("no orphan review-signing key")
+
+// accountsRmBundle removes entry and the account's two review-signing keys from
+// the credentials bundle in one verified version. An absent entry, container or
+// version is not an error. With orphan set it removes only the keys, and only
+// while entry is gone, answering errAccountsRmNoOrphan otherwise.
+func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, name, entry string, orphan bool) error {
+	noEntry := error(nil)
+	if orphan {
+		noEntry = errAccountsRmNoOrphan
+	}
 	store, err := openBundleStore(ctx, lc)
 	if err != nil {
 		return err
@@ -1090,14 +1115,14 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 	if _, err := store.svc.Projects.Secrets.Get(store.parent()).Context(ctx).Do(); err != nil {
 		var ge *googleapi.Error
 		if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
-			return nil
+			return noEntry
 		}
 		return remoteErr(store.apiErr("read", err), nil)
 	}
 	before, err := store.access(ctx, "latest")
 	switch {
 	case errors.Is(err, errNoBundleVersion):
-		return nil
+		return noEntry
 	case errors.Is(err, errBundleDisabled):
 		return credsDisabledRefusal(store.id, "written")
 	case err != nil:
@@ -1110,12 +1135,31 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 	if err != nil {
 		return err
 	}
-	held := len(rootMap.Content)
-	if deleteBundleNode(rootMap, entry); len(rootMap.Content) == held {
-		return nil
+	keys := []string{config.ReviewSigningKeySecret(name), config.ReviewSigningKeyPreviousSecret(name)}
+	entries := append([]string{entry}, keys...)
+	if orphan {
+		if bundleHasKey(rootMap, entry) {
+			return noEntry
+		}
+		entries = keys
+	}
+	var removed []string
+	keyGone := false
+	for _, e := range entries {
+		if bundleHasKey(rootMap, e) {
+			deleteBundleNode(rootMap, e)
+			removed = append(removed, safetext.Field(e))
+			keyGone = keyGone || e != entry
+		}
+	}
+	if len(removed) == 0 {
+		return noEntry
 	}
 	if len(rootMap.Content) == 0 {
-		return userErr("nothing was written: %s is the bundle's last credential; set another with fugaro creds set first", pluginwire.Printable(name))
+		if !keyGone {
+			return userErr("nothing was written: %s is the bundle's last credential; set another with fugaro creds set first", pluginwire.Printable(name))
+		}
+		return userErr("nothing was written: the bundle holds only %s and its signing keys; set another with fugaro creds set first", pluginwire.Printable(name))
 	}
 	doc, err := marshalBundle(root)
 	if err != nil {
@@ -1124,7 +1168,7 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 	if _, err := credsvc.ParseBundle(doc); err != nil {
 		return credsDocRefusal(store.id, err)
 	}
-	st := report.New(report.Options{}).Step("Removing " + safetext.Field(entry))
+	st := report.New(report.Options{}).Step("Removing " + strings.Join(removed, ", "))
 	res, err := bundleAddVerified(ctx, cmd, st, store, before, doc, nil)
 	var ee *ExitError
 	if errors.As(err, &ee) {
@@ -1142,7 +1186,7 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "removed %s from %s (version %s)\n", safetext.Field(entry), safetext.Field(store.id), safetext.Field(res.version))
+	fmt.Fprintf(cmd.OutOrStdout(), "removed %s from %s (version %s)\n", strings.Join(removed, ", "), safetext.Field(store.id), safetext.Field(res.version))
 	return nil
 }
 
