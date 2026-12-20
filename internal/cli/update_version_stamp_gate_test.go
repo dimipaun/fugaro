@@ -238,7 +238,7 @@ func TestGatedLostRaceRecordsNothingAndDoesNotRetry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a lost race failed the run: %v", err)
 	}
-	for _, want := range []string{"changed while this update was running", "nothing was written"} {
+	for _, want := range []string{"changed during this update", "nothing was written"} {
 		if !strings.Contains(outcome.Detail, want) {
 			t.Errorf("the line does not say %q: %q", want, outcome.Detail)
 		}

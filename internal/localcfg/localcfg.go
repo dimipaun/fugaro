@@ -3595,7 +3595,7 @@ func (c *Config) validate() error {
 			continue
 		}
 		if _, err := time.Parse(SecretExpiryLayout, c.SecretExpires[name]); err != nil {
-			bad("secret_expires.%s %q is not a date (YYYY-MM-DD)", name, c.SecretExpires[name])
+			bad("secret_expires.%s is not a date (YYYY-MM-DD)", name)
 		}
 	}
 	// Profile names: what a profile holds is otherwise refused where it is used

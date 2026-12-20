@@ -828,7 +828,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	if err := settingsAccessGate(ctx, p.lc, "publishing the project layer"); err != nil {
 		p.publish = false
 		cause := oneLineCLI(strings.TrimPrefix(err.Error(), "nothing was written: "))
-		fmt.Fprintf(w, "warning: the project layer is left unpublished: %s; a project admin publishes it with fugaro config publish\n", cause)
+		fmt.Fprintf(w, "warning: the project layer is left unpublished: %s; an admin runs fugaro config publish\n", cause)
 		return initflow.Outcome{Changed: p.rigor != nil, Detail: "left the project layer unpublished: " + cause}, nil
 	}
 	b, err := openRecordBucket(ctx, p.url)
