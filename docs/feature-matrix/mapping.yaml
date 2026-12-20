@@ -596,4 +596,6 @@ excluded:
     reason: "Changes how existing commands print their result, not a capability of their own."
   - spec: write-output
     reason: "Changes how existing commands print their result, not a capability of their own."
+  - spec: merge-judge-slot
+    reason: "Lets the merge judge run any model the project allows: a setting of an existing step, not a capability of its own."
 retired: []
