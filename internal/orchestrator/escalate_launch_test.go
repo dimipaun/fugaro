@@ -45,10 +45,18 @@ type ladderStub struct {
 	// a test read the node at that moment: the write a launch depends on either
 	// landed before the launcher was asked or it did not.
 	onLaunch func(orchestrator.LadderRequest)
+	// strengths and engine are the catalog and the item's own engine rung 2
+	// picks from; ladderTick sets the two engines the migrated grades become.
+	strengths map[string]int
+	engine    string
 }
 
 func (l *ladderStub) seams(th escalation.Thresholds) orchestrator.LadderSeams {
-	return orchestrator.LadderSeams{Thresholds: th, Read: l, Launch: l, Comment: l, Log: l}
+	return orchestrator.LadderSeams{Thresholds: th, Read: l, Launch: l, Comment: l, Log: l, Engines: l}
+}
+
+func (l *ladderStub) LadderEngines(_ context.Context, _ orchestrator.WorkItem) (map[string]int, string, error) {
+	return l.strengths, l.engine, nil
 }
 
 func (l *ladderStub) LadderFacts(_ context.Context, item orchestrator.WorkItem) (orchestrator.LadderReading, error) {
@@ -98,7 +106,8 @@ func (l *ladderStub) Append(_ context.Context, entry orchestrator.Entry) error {
 func ladderTick(t *testing.T, s orchestrator.State, now time.Time, runs ...string) (*harness, *ladderStub) {
 	t.Helper()
 	h := newHarness(t, s, now, runs...)
-	l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{}}
+	l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{},
+		strengths: map[string]int{engineStrong: 10, engineStrongest: 20}}
 	h.tick.Ladder = l.seams(escalation.DefaultThresholds())
 	return h, l
 }
@@ -172,7 +181,7 @@ func TestTickR0OncePerHead(t *testing.T) {
 		t.Fatalf("the ladder launched %d runs for an item stalled at a head no rebase has seen", len(l.launched))
 	}
 	req := l.launched[0]
-	if req.Recipe != orchestrator.RecipeRebase || req.Rung != escalation.R0 || req.Grade != "" {
+	if req.Recipe != orchestrator.RecipeRebase || req.Rung != escalation.R0 || req.Engine != "" {
 		t.Fatalf("the launch is %+v, and rung 0 is a rebase that runs at the item's own configuration", req)
 	}
 	if req.Item.ID != "wi-1" || req.RunID == "" {
@@ -220,7 +229,7 @@ func TestTickR2OnceThenR3Or4(t *testing.T) {
 		t.Fatalf("the ladder launched %d runs for an item past its rung 2 threshold", len(l.launched))
 	}
 	req := l.launched[0]
-	if req.Recipe != orchestrator.RecipeEscalate || req.Rung != escalation.R2 || req.Grade != escalation.Strong {
+	if req.Recipe != orchestrator.RecipeEscalate || req.Rung != escalation.R2 || req.Engine != engineStrong {
 		t.Fatalf("the launch is %+v, and rung 2 is the one stronger pass at the row's grade", req)
 	}
 	e := itemAt(t, h.state(), "wi-1").Escalation
@@ -270,7 +279,7 @@ func TestTickCriticalPathHalvesAndUsesStrongest(t *testing.T) {
 		t.Fatalf("the ladder launched %+v, and only the item another one waits on escalates", l.launched)
 	}
 	req := l.launched[0]
-	if req.Rung != escalation.R2 || req.Grade != escalation.Strongest {
+	if req.Rung != escalation.R2 || req.Engine != engineStrongest {
 		t.Fatalf("the launch is %+v, and a critical-path rung 2 runs at the strongest grade", req)
 	}
 	e1 := itemAt(t, h.state(), "wi-1").Escalation
@@ -399,7 +408,7 @@ func TestTickDependsOnCycleDoesNotLoop(t *testing.T) {
 	if len(l.launched) != 1 || l.launched[0].Item.ID != "wi-1" {
 		t.Fatalf("the ladder launched %+v, and only the item the cycle waits on is started", l.launched)
 	}
-	if req := l.launched[0]; req.Rung != escalation.R2 || req.Grade != escalation.Strongest {
+	if req := l.launched[0]; req.Rung != escalation.R2 || req.Engine != engineStrongest {
 		t.Fatalf("the launch is %+v, and an item a cycle waits on is on a critical path", req)
 	}
 	if rep.Escalated != 1 {
@@ -561,7 +570,7 @@ func TestTickUnapprovedDependsOnDoesNotHalve(t *testing.T) {
 
 		h.step()
 
-		if len(l.launched) != 1 || l.launched[0].Grade != escalation.Strongest {
+		if len(l.launched) != 1 || l.launched[0].Engine != engineStrongest {
 			t.Fatalf("the ladder launched %+v, and an approved waiter puts the item on a critical path", l.launched)
 		}
 	})
@@ -1031,7 +1040,8 @@ func overCap(t *testing.T, now time.Time, w orchestrator.WorkItem, its []orchest
 // read against, and every write it does not make is the assertion.
 func ladderHeldTick(t *testing.T, s orchestrator.State, now time.Time, caps orchestrator.Caps) (*orchestrator.Tick, *ladderStub) {
 	t.Helper()
-	l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{}}
+	l := &ladderStub{t: t, reads: map[string]orchestrator.LadderReading{},
+		strengths: map[string]int{engineStrong: 10, engineStrongest: 20}}
 	tick := &orchestrator.Tick{
 		Store:    &ladderHeldNode{s: s},
 		Runs:     ladderNoRuns{},
@@ -1083,4 +1093,49 @@ func itemAt(t *testing.T, s orchestrator.State, id string) orchestrator.WorkItem
 		t.Fatalf("the node carries no work item %q", id)
 	}
 	return w
+}
+
+const (
+	engineStrong    = "grade-strong"
+	engineStrongest = "grade-strongest"
+)
+
+// TestLadderLaunchCarriesTheEngine: rung 2 launches on the engine the pick
+// found (docs/grade-engines, D4572, D4574): the next strength above the item's
+// own, and the launch line names it.
+func TestLadderLaunchCarriesTheEngine(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now, "20261107-120000-c0de")
+	l.engine = engineStrong
+	l.reads["wi-1"] = reading(rigor.POC, 4*time.Hour, headA)
+
+	h.step()
+
+	if len(l.launched) != 1 || l.launched[0].Engine != engineStrongest {
+		t.Fatalf("the ladder launched %+v, want rung 2 on the next engine up", l.launched)
+	}
+	if len(l.lines) != 1 || !strings.Contains(l.lines[0].Text, "at engine "+engineStrongest) {
+		t.Errorf("the launch line is %+v, want it to name the engine", l.lines)
+	}
+}
+
+// TestLadderPickRefusalNamesTheFix: with nothing stronger than the item's own
+// engine, rung 2 starts nothing and asks a person, naming the strength write.
+func TestLadderPickRefusalNamesTheFix(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now, "20261107-120000-c0de")
+	l.engine = engineStrongest
+	l.reads["wi-1"] = reading(rigor.POC, 4*time.Hour, headA)
+
+	h.step()
+
+	if len(l.launched) != 0 {
+		t.Fatalf("the ladder launched %+v with nothing stronger to run", l.launched)
+	}
+	d, ok := h.state().Decision("wi-1-escalation")
+	if !ok || !strings.Contains(d.Question, "--strength") {
+		t.Fatalf("decision = %+v (found %v), want a question naming --strength", d, ok)
+	}
 }
