@@ -1,0 +1,320 @@
+package runner
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/gitops"
+)
+
+// lfsPointer is one LFS object a checkout's tree names.
+type lfsPointer struct {
+	oid  string
+	size int64
+}
+
+// lfsPointerMax is git-lfs's own bound: a blob this size or larger is never a
+// pointer.
+const lfsPointerMax = 1024
+
+// lfsCacheBound bounds each of restoreLFS and saveLFS: the 10-minute cap of
+// the runtime cache's own restore (restoreBound), since the workflow's total,
+// which that bound also reads, is not known before the checkout.
+const lfsCacheBound = 10 * time.Minute
+
+// restoreLFS fills .git/lfs/objects from cache2/<repo>/_lfs/<oid> (D4548, F23)
+// for the LFS pointers in ref's tree, before the checkout whose smudge would
+// otherwise download them. A cached object is placed only when its bytes hash
+// to its oid: one poisoned object would otherwise reach every later run of the
+// repository. It returns the pointers it did not restore, for saveLFS; any
+// failure only logs, because the forge still serves the object.
+func (r *run) restoreLFS(ctx context.Context, repo *gitops.Repo, ref string) []lfsPointer {
+	if r.d.Bucket == nil || r.d.Store == nil {
+		return nil
+	}
+	if r.d.CacheRoot == "" {
+		r.d.Log.Info("lfs cache skipped: this run's bucket access has no cache root")
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, lfsCacheBound)
+	defer cancel()
+	ptrs, err := lfsPointers(ctx, repo, ref)
+	if err != nil {
+		r.d.Log.Warn("lfs cache skipped: reading the tree's pointers failed", "err", r.redact(err.Error()))
+		return nil
+	}
+	if len(ptrs) == 0 {
+		return nil
+	}
+	dir, err := lfsObjectsDir(ctx, repo)
+	if err != nil {
+		r.d.Log.Warn("lfs cache skipped", "err", r.redact(err.Error()))
+		return nil
+	}
+	var pending []lfsPointer
+	restored := 0
+	for _, p := range ptrs {
+		dest := lfsObjectPath(dir, p.oid)
+		// Already here (a baked checkout's): nothing to restore, and it was
+		// not this run's download to save.
+		if _, err := os.Lstat(dest); err == nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			r.d.Log.Warn("lfs cache skipped", "err", r.redact(err.Error()))
+			return nil
+		}
+		_, _, err := r.d.Bucket.GetFileExactly(ctx, r.lfsKey(p.oid), dest, p.oid, p.size, false, false)
+		switch {
+		case err == nil:
+			restored++
+			continue
+		case errors.Is(err, blobx.ErrNotExist):
+		case errors.Is(err, blobx.ErrMismatch), errors.Is(err, blobx.ErrChanged), errors.Is(err, blobx.ErrTooLarge):
+			r.d.Log.Warn("lfs cache object does not match its oid; skipped", "oid", p.oid)
+		default:
+			r.d.Log.Warn("lfs cache read failed; the forge serves the objects", "err", r.redact(err.Error()))
+			return nil
+		}
+		pending = append(pending, p)
+	}
+	r.d.Log.Info("lfs cache restored", "objects", restored, "missed", len(pending))
+	return pending
+}
+
+// saveLFS writes each object restoreLFS did not restore, after the checkout
+// brought it in, to the cache. An object whose bytes do not hash to its oid is
+// never saved. It runs in bootstrap, before the agent starts, so nothing else
+// writes .git/lfs/objects between the hash and the upload.
+func (r *run) saveLFS(ctx context.Context, repo *gitops.Repo, pending []lfsPointer) {
+	if len(pending) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, lfsCacheBound)
+	defer cancel()
+	dir, err := lfsObjectsDir(ctx, repo)
+	if err != nil {
+		r.d.Log.Warn("lfs cache save skipped", "err", r.redact(err.Error()))
+		return
+	}
+	saved := 0
+	for _, p := range pending {
+		path := lfsObjectPath(dir, p.oid)
+		sum, err := fileSHA256(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || sum != p.oid {
+			r.d.Log.Warn("lfs object does not match its oid; not cached", "oid", p.oid)
+			continue
+		}
+		_, put, err := r.d.Bucket.PutFile(ctx, r.lfsKey(p.oid), path, "application/octet-stream", true)
+		switch {
+		case err == nil && put != p.oid:
+			r.d.Log.Warn("lfs object changed during its save; the cached copy does not match its oid", "oid", p.oid)
+		case err == nil:
+			saved++
+		case errors.Is(err, blobx.ErrExists):
+		default:
+			r.d.Log.Warn("lfs cache save failed", "err", r.redact(err.Error()))
+			return
+		}
+	}
+	r.d.Log.Info("lfs cache saved", "objects", saved)
+}
+
+func (r *run) lfsKey(oid string) string {
+	return r.d.CacheRoot + r.d.Store.Slug() + "/_lfs/" + oid
+}
+
+// shortcut: ignores a repository's lfs.storage override; read it if one appears.
+func lfsObjectsDir(ctx context.Context, repo *gitops.Repo) (string, error) {
+	out, err := lfsGit(ctx, repo, nil, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(strings.TrimSpace(string(out)), "lfs", "objects"), nil
+}
+
+func lfsObjectPath(dir, oid string) string {
+	return filepath.Join(dir, oid[:2], oid[2:4], oid)
+}
+
+// lfsPointers reads the LFS pointers in ref's tree without checking it out: the
+// paths .gitattributes marks filter=lfs, whose blobs a blobless clone then
+// fetches in one call before they are parsed.
+func lfsPointers(ctx context.Context, repo *gitops.Repo, ref string) ([]lfsPointer, error) {
+	if ref == "" || strings.HasPrefix(ref, "-") {
+		return nil, fmt.Errorf("refusing ref %q", ref)
+	}
+	if _, err := lfsGit(ctx, repo, nil, "fetch", "--quiet", "origin", ref); err != nil {
+		return nil, err
+	}
+	tree, err := lfsGit(ctx, repo, nil, "ls-tree", "-r", "-z", "FETCH_HEAD")
+	if err != nil {
+		return nil, err
+	}
+	blobOf := map[string]string{}
+	var paths bytes.Buffer
+	for _, e := range bytes.Split(tree, []byte{0}) {
+		meta, path, ok := strings.Cut(string(e), "\t")
+		if f := strings.Fields(meta); ok && len(f) == 3 && f[1] == "blob" {
+			blobOf[path] = f[2]
+			paths.WriteString(path + "\x00")
+		}
+	}
+	if len(blobOf) == 0 {
+		return nil, nil
+	}
+	attrs, err := lfsGit(ctx, repo, &paths, "check-attr", "-z", "--stdin", "--source=FETCH_HEAD", "filter")
+	if err != nil {
+		return nil, err
+	}
+	var oids []string
+	f := bytes.Split(attrs, []byte{0})
+	for i := 0; i+2 < len(f); i += 3 {
+		if string(f[i+2]) == "lfs" {
+			if oid, ok := blobOf[string(f[i])]; ok {
+				oids = append(oids, oid)
+			}
+		}
+	}
+	if len(oids) == 0 {
+		return nil, nil
+	}
+	list := strings.Join(oids, "\n") + "\n"
+	// One fetch for every missing pointer blob; a failure leaves cat-file below
+	// to fetch them one by one.
+	if missing, err := lfsGitEnv(ctx, repo, []string{"GIT_NO_LAZY_FETCH=1"}, strings.NewReader(list), "cat-file", "--batch-check"); err == nil {
+		var want []string
+		for _, line := range strings.Split(string(missing), "\n") {
+			if oid, ok := strings.CutSuffix(line, " missing"); ok {
+				want = append(want, oid)
+			}
+		}
+		if len(want) > 0 {
+			_, _ = lfsGit(ctx, repo, strings.NewReader(strings.Join(want, "\n")+"\n"), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "origin", "--stdin")
+		}
+	}
+	// Only blobs small enough to be pointers are read: a path marked
+	// filter=lfs can hold real content, and --batch would load all of it.
+	sizes, err := lfsGit(ctx, repo, strings.NewReader(list), "cat-file", "--batch-check")
+	if err != nil {
+		return nil, err
+	}
+	var small []string
+	for _, line := range strings.Split(string(sizes), "\n") {
+		if f := strings.Fields(line); len(f) == 3 && f[1] == "blob" {
+			if n, err := strconv.Atoi(f[2]); err == nil && n < lfsPointerMax {
+				small = append(small, f[0])
+			}
+		}
+	}
+	if len(small) == 0 {
+		return nil, nil
+	}
+	out, err := lfsGit(ctx, repo, strings.NewReader(strings.Join(small, "\n")+"\n"), "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	var ptrs []lfsPointer
+	seen := map[string]bool{}
+	br := bufio.NewReader(bytes.NewReader(out))
+	for {
+		head, err := br.ReadString('\n')
+		if err != nil {
+			break
+		}
+		f := strings.Fields(head)
+		if len(f) != 3 || f[1] != "blob" {
+			continue
+		}
+		n, err := strconv.Atoi(f[2])
+		if err != nil || n < 0 {
+			break
+		}
+		body := make([]byte, n+1)
+		if _, err := io.ReadFull(br, body); err != nil {
+			break
+		}
+		if p, ok := parseLFSPointer(body[:n]); ok && !seen[p.oid] {
+			seen[p.oid] = true
+			ptrs = append(ptrs, p)
+		}
+	}
+	return ptrs, nil
+}
+
+// parseLFSPointer accepts only a v1 pointer whose oid is 64 lowercase hex
+// characters: the oid becomes an object name and a local path.
+func parseLFSPointer(b []byte) (lfsPointer, bool) {
+	if len(b) >= lfsPointerMax {
+		return lfsPointer{}, false
+	}
+	lines := strings.Split(string(b), "\n")
+	if lines[0] != "version https://git-lfs.github.com/spec/v1" {
+		return lfsPointer{}, false
+	}
+	p := lfsPointer{size: -1}
+	for _, l := range lines[1:] {
+		if v, ok := strings.CutPrefix(l, "oid sha256:"); ok {
+			p.oid = v
+		} else if v, ok := strings.CutPrefix(l, "size "); ok {
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+				p.size = n
+			}
+		}
+	}
+	if len(p.oid) != 64 || p.size < 0 || strings.Trim(p.oid, "0123456789abcdef") != "" {
+		return lfsPointer{}, false
+	}
+	return p, true
+}
+
+func fileSHA256(path string) (string, error) {
+	f, err := blobx.OpenSource(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func lfsGit(ctx context.Context, repo *gitops.Repo, stdin io.Reader, args ...string) ([]byte, error) {
+	return lfsGitEnv(ctx, repo, nil, stdin, args...)
+}
+
+// lfsGitEnv runs git as gitops does: hooks off, the checkout's environment
+// (its git credentials, never the model key).
+func lfsGitEnv(ctx context.Context, repo *gitops.Repo, extra []string, stdin io.Reader, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
+	cmd.Dir = repo.Dir
+	cmd.Env = append(repo.Environ(), extra...)
+	cmd.Stdin = stdin
+	// A credential helper's leftover child can hold the pipes open after git
+	// exits, as gitops' gitWaitDelay explains.
+	cmd.WaitDelay = 5 * time.Second
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), nil
+}

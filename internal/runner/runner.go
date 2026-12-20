@@ -3639,16 +3639,20 @@ func (r *run) checkoutTree(ctx context.Context, repo *gitops.Repo) error {
 	ref := r.spec.Ref
 	switch {
 	case r.follow != nil:
+		pending := r.restoreLFS(ctx, repo, "refs/heads/"+r.spec.Branch)
 		if err := r.checkoutFollowUp(ctx, repo); err != nil {
 			return err
 		}
+		r.saveLFS(ctx, repo, pending)
 	case r.review, r.evaluate:
 		// Review and evaluate read their configuration from the base branch
 		// (readBaseConfig), which is origin/<ref>, so it is fetched here.
 	default:
+		pending := r.restoreLFS(ctx, repo, ref)
 		if err := repo.CheckoutNewBranch(ctx, ref, "fugaro/"+r.spec.RunID); err != nil {
 			return fmt.Errorf("checking out %s: %w", ref, err)
 		}
+		r.saveLFS(ctx, repo, pending)
 		return nil
 	}
 	if err := repo.FetchBase(ctx, ref); err != nil {
