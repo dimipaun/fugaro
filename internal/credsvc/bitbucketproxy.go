@@ -889,6 +889,7 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 			return
 		}
 		req.LFSOperation = operation
+		req.LFSRef = gitproxy.LFSBatchRef(consumed)
 		lfsBody = consumed
 	}
 

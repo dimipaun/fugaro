@@ -79,8 +79,9 @@ const (
 // as a download's with another operation in the body (LFSOperation), and the
 // lock calls live under .../info/lfs/locks/. None of them is a call this proxy
 // carries, and a call the file does not name - or a batch whose body names an
-// operation it does not carry - is one it refuses (Classify, Decide), which is
-// what "an LFS write is refused" means in one place instead of two.
+// operation it does not carry - is one it refuses (Classify, Decide). An
+// upload's batch is carried where a push to its ref would be (D4551); the
+// object PUTs it answers with go to bitbucket's hrefs and never pass here.
 type LFSKind string
 
 const (
@@ -95,12 +96,16 @@ const (
 	LFSObject LFSKind = "lfs_object"
 )
 
-// LFSOperationDownload is the one operation a git-lfs batch call may name: the
-// client asking for the objects it is about to download. An upload batch is
-// the same POST with "upload" in that field, and it is a write this proxy
-// refuses (R4) - decided on the operation the body named and never assumed
-// from the path.
+// LFSOperationDownload is a git-lfs batch call asking for the objects it is
+// about to download. An upload batch is the same POST with "upload" in that
+// field - decided on the operation the body named and never assumed from the
+// path.
 const LFSOperationDownload = "download"
+
+// LFSOperationUpload is a git-lfs batch call asking to upload objects. It
+// passes exactly where a push to the batch's ref would (D4551): the ref
+// bounds who uploads, while LFS storage itself is repository-wide.
+const LFSOperationUpload = "upload"
 
 // Call names one of the REST calls the Bitbucket adapter makes (G4). The list
 // is the adapter's own traffic and nothing else: internal/gitprov/bitbucket
@@ -251,10 +256,12 @@ type Request struct {
 	// (LFSBatch only), read before the rules see the request (ReadLFSBatch)
 	// and empty for every other request. It is a field of its own rather than
 	// part of LFS because it is not in the path: one POST is a download's
-	// batch and an upload's, and only this says which. A batch that names
-	// anything but LFSOperationDownload - an upload, or a body that named no
-	// operation at all, which leaves this empty - is refused by Decide.
+	// batch and an upload's, and only this says which. A batch naming neither
+	// - or no operation at all, which leaves this empty - is refused by Decide.
 	LFSOperation string
+	// LFSRef is the ref an upload batch's body named (ref.name, LFSBatchRef),
+	// empty when it named none. An upload is decided as a push to it.
+	LFSRef string
 	// OID is the object a git-lfs object call names (LFSObject only), held to
 	// the shape an object id has (validHash) before it is put here. It is the
 	// one segment of git-lfs's route that is a value rather than a name this
@@ -899,17 +906,11 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 		}
 	}
 	// A git-lfs batch call is the one fetch whose body says which call it is: a
-	// download's batch and an upload's are the same POST to the same path, and
-	// an upload is a write this route does not carry (R4). An operation that is
-	// not the download - an upload, or a body that named none at all, which
-	// leaves the field empty - is refused here, before a token is chosen and so
-	// before bitbucket.org can answer with the upload actions it would
-	// otherwise hand the run.
+	// download's batch and an upload's are the same POST to the same path. An
+	// upload is decided as a push to the ref it names, before a token is chosen
+	// and so before bitbucket.org can answer with upload actions.
 	if req.LFS == LFSBatch && req.LFSOperation != LFSOperationDownload {
-		// The refusal does not turn on whether this identity may write: a run's
-		// objects reach bitbucket.org through the refs it pushes, and an upload
-		// batch is a write nothing read a ref of.
-		return Verdict{Reason: ReasonCallNotAllowed}
+		return decideLFSUpload(req, id, context)
 	}
 	if context {
 		// A context repository is read-only whatever the token could do: the
@@ -955,6 +956,19 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 		return Verdict{Allow: true, Reason: string(req.Call)}
 	}
 	return Verdict{Reason: ReasonCallNotAllowed}
+}
+
+// decideLFSUpload answers for a batch that is not a download. An upload
+// passes exactly where a push to the ref its body names would: a context
+// repository, a person, a read-only identity, a body naming no ref and any
+// other operation are refused as calls this route does not carry.
+func decideLFSUpload(req Request, id Identity, context bool) Verdict {
+	if req.LFSOperation != LFSOperationUpload || context || id.Person || id.ReadOnly || id.Branch == "" || req.LFSRef == "" {
+		return Verdict{Reason: ReasonCallNotAllowed}
+	}
+	// The new id only has to be non-zero: an upload moves no ref, so it is
+	// never the deletion decidePush refuses.
+	return decidePush(Request{UpdatesRead: true, Updates: []RefUpdate{{Ref: req.LFSRef, New: "1"}}}, id)
 }
 
 // decidePush answers for a push: its refs are the whole of the decision, and
@@ -1196,6 +1210,20 @@ func lfsBatchOperation(body []byte) (string, bool) {
 	return b.Operation, true
 }
 
+// LFSBatchRef reads ref.name out of a batch body ReadLFSBatch has already
+// accepted, "" when it names none or the body is not that shape.
+func LFSBatchRef(body []byte) string {
+	var b struct {
+		Ref *struct {
+			Name string `json:"name"`
+		} `json:"ref"`
+	}
+	if json.Unmarshal(body, &b) != nil || b.Ref == nil {
+		return ""
+	}
+	return b.Ref.Name
+}
+
 // objectWithoutDuplicateKeys reports whether body is exactly one JSON value
 // that names no object key twice. A decoder's own decoder keeps the last of
 // two values silently, which is what this walks around: every object's keys
@@ -1222,7 +1250,7 @@ func objectWithoutDuplicateKeys(body []byte) bool {
 var readKeys = map[string]bool{
 	"source": true, "destination": true, "branch": true,
 	"name": true, "repository": true, "full_name": true,
-	"operation": true,
+	"operation": true, "ref": true,
 }
 
 // foldKey folds an object key the way a decoder's case-insensitive field
