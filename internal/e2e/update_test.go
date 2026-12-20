@@ -1170,16 +1170,15 @@ func TestUpdateStorageDisabledIsRemote(t *testing.T) {
 	}
 }
 
-// logNamedIn reads the run log a stage's failure names ("Log:  PATH", two
-// spaces after the label) when the terminal shows only its first line.
+// logNamedIn reads the run log the terminal names ("Log:  PATH" under a
+// stage's failure, "Log: PATH" under the summary) when it shows only a line.
 func logNamedIn(t *testing.T, stdout string) string {
 	t.Helper()
-	_, rest, ok := strings.Cut(stdout, "Log:  ")
-	if !ok {
+	m := regexp.MustCompile(`Log: +(\S+)`).FindStringSubmatch(stdout)
+	if m == nil {
 		return ""
 	}
-	path, _, _ := strings.Cut(rest, "\n")
-	b, err := os.ReadFile(strings.TrimSpace(path))
+	b, err := os.ReadFile(m[1])
 	if err != nil {
 		t.Fatal(err)
 	}
