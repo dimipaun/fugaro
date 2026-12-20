@@ -464,3 +464,61 @@ func TestDerivedKeyCutNeverChangesAFoldedValue(t *testing.T) {
 		}
 	}
 }
+
+// TestDerivedKeyCutRefusesWhatNoRenderKeeps: a document the splice refuses and
+// no render reads back as written is not published at all; the derived key it
+// carries never reaches the bucket (the fence fails closed).
+func TestDerivedKeyCutRefusesWhatNoRenderKeeps(t *testing.T) {
+	const file = "registry_host: us-east5-docker.pkg.dev/fugaro-belong\nscheduler_region: us-east5\nmax_parallel: 20\nname: belong\nbucket_url: gs://fugaro-runs-fugaro-belong\nversion: 3\ngcp_project: fugaro-belong\nruns_bucket: fugaro-runs-fugaro-belong\nregion: us-east5\nzz_endbs: |+2\n  first\n  \tTAB\n\n\n# after zz_endbs\n\n"
+	r := newPubRig(t, projProjectKeys)
+	if err := os.WriteFile(r.path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lc, err := localcfg.Load(r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publishProjectConfig(context.Background(), lc, projectPublishOptions{Out: &strings.Builder{}}); err == nil {
+		t.Error("the publish went through")
+	}
+	if r.hasObject() {
+		if obj, _ := r.object(); strings.Contains(string(obj), "bucket_url") {
+			t.Errorf("bucket_url reached the bucket:\n%s", obj)
+		}
+	}
+}
+
+const noReadBackDoc = "registry_host: us-east5-docker.pkg.dev/fugaro-belong\nscheduler_region: us-east5\nmax_parallel: 20\nname: belong\nbucket_url: gs://fugaro-runs-fugaro-belong\nversion: 3\ngcp_project: fugaro-belong\nruns_bucket: fugaro-runs-fugaro-belong\nregion: us-east5\nzz_endbs: |+2\n  first\n  \tTAB\n\n\n# after zz_endbs\n\n"
+
+// TestPublishRefusesABucketDocumentNoCutKeeps: a published document whose
+// derived key cannot be cut without changing a value is refused, never merged
+// as it is.
+func TestPublishRefusesABucketDocumentNoCutKeeps(t *testing.T) {
+	r := bytesRig(t, projProjectKeys)
+	r.mustPublish()
+	r.put(noReadBackDoc)
+	r.edit("max_parallel: 20", "max_parallel: 25")
+	if _, err := r.publish(projectPublishOptions{}); err == nil {
+		t.Error("the publish went through")
+	}
+	if f, _ := os.ReadFile(r.path); strings.Contains(string(f), "bucket_url") {
+		t.Errorf("bucket_url reached the file:\n%s", f)
+	}
+}
+
+// TestRecordRefusesAMergeNoCutKeeps: the record step never writes a merged
+// document whose derived key it cannot cut.
+func TestRecordRefusesAMergeNoCutKeeps(t *testing.T) {
+	r := bytesRig(t, projProjectKeys)
+	before, _ := os.ReadFile(r.path)
+	lc, err := localcfg.Load(r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recordProjectConfig(lc, nil, []byte(noReadBackDoc), 7, nil); err == nil {
+		t.Error("the record went through")
+	}
+	if f, _ := os.ReadFile(r.path); !bytes.Equal(f, before) {
+		t.Errorf("the file changed:\n%s", f)
+	}
+}
