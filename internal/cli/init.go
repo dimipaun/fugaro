@@ -2684,6 +2684,15 @@ func (r *initRun) stageDetail() io.Writer {
 	return streamOut(r.rep, r.repLog, r.w)
 }
 
+// afterWriteLog is the run's log when it publishes after a config command, and
+// nil for every other door, so a stage that asks keeps printing as it did.
+func (r *initRun) afterWriteLog() io.Writer {
+	if !r.o.afterWrite {
+		return nil
+	}
+	return r.stageDetail()
+}
+
 // configWriteAccount is where the prose of a config write goes — the diff of
 // the file and the path its backup landed at: the log always, and the terminal
 // only where the run has no log to keep it in (G5's read-only state directory,
