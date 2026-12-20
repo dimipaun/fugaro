@@ -612,12 +612,10 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"the profile, and not an IAM grant, is the boundary between the repositories one job serves",
 		"**A shared coding run is served by the service for its profile's repositories, and no shared job loses a mount here**",
 		"the job keeps the GitHub App key, the profile's provider keys and its Claude account's token",
-		// The class has no deployment: the table its callers are read from is
-		// rendered by no module, so every deployed service starts empty and
-		// refuses the class whole. Stated rather than left to be discovered,
-		// because it is the difference between "served" and "served here".
-		"its table is `FUGARO_SHARED_JOB_ACCOUNTS`",
-		"refuses the class whole",
+		// What admits the class is the published policy's mapping, not a
+		// table of the deployment (#5894, RS1).
+		"**What admits the class is the published policy**",
+		"the job a launch names must be one the policy maps the run's repository to",
 		"fugaro creds set",
 		// S3 (B3.5). The service brokers a workflow's own `secrets:` too, and
 		// the claim that matters is the one F4 makes: the reach does NOT
@@ -882,19 +880,13 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		"FUGARO_CREDENTIALS_SERVICE_URL",
 		"a served repository's job declares no model credential at all",
 		"its account holds `secretAccessor` on none of them",
-		// B5.4 rewrote this limit, deliberately: B5.2 hands a switched
-		// profile's shared job the address on the same switch a repository's
-		// own job is judged with, B5.1 pairs its account, and B5.4's own
-		// follow-up landed the table — FUGARO_SHARED_JOB_ACCOUNTS is rendered
-		// by the installation module, so a service that installation carries
-		// after a re-apply admits the class. What is left is the installation
-		// that has not been re-applied: its service keeps the empty shared set
-		// and refuses the class whole. Stated rather than dropped: an owner who
-		// reads "wired" and finds a shared run refused at the door has to be
-		// able to find out why here.
+		// B5.2 hands a switched profile's shared job the address on the same
+		// switch a repository's own job is judged with; the service admits it
+		// from the published policy's mapping (#5894, RS1). An owner who finds
+		// a shared run refused at the door has to be able to find out why here.
 		"**A shared project job is wired too, and it is the last job the switch reaches**",
-		"the class's own table (`FUGARO_SHARED_JOB_ACCOUNTS`) is rendered by the installation module",
-		"a service not re-applied since that release still carries an empty shared set and refuses the class whole",
+		"**the service admits the class from the published policy**",
+		"a run of an unmapped job is refused at the service's door (D143)",
 		"a repository whose root has not been re-applied with the switch on is byte for byte what it was",
 		// S3's limit (B3.5) as IS6 leaves it: the flip has landed, so the
 		// read has left the job for a name `fugaro update` has copied — and

@@ -1,0 +1,105 @@
+﻿---
+
+gcp_project: {a: PVALb_c,
+   b: "PVAL-d"
+   }
+
+build: "PVALtab\there\n
+   #PVALa \
+   PVALtrue" # PVALc: k
+
+# NOTE
+
+runs_bucket: PVALé_ü
+# PVALc - l
+credentials_service:
+   url: PVALu
+   repo_claim_deployed_at: LSECclaim
+
+pause:
+   # PVALc
+   - # PVALc: k
+   # PVALc
+   - k1: PVAL-d
+        PVAL[s]
+     k2: PVALtrue
+   -
+      # PVALc - l
+      k3: ''
+      ключ: {a: PVALtrue,
+         b: "PVAL\\back"
+         }
+   -
+      # PVALc | >
+      -
+      - k1: PVALx#y # PVALc - l
+        k2: PVAL[s]
+      - PVALx#y
+      - # PVALc - l
+         user_x: PVALtab	here
+            PVALtrue
+         # PVALc | >
+         k3: PVAL[s]
+         build: |
+
+            PVAL-d
+
+            #PVALq:_z
+            PVAL@at
+      # PVALc | >
+      - 'PVALb_c
+         #PVALtab	here
+
+         PVAL%p'
+
+# NOTE
+
+update_check: LSECb_c # LSECc - l
+
+zz_future: "PVALq:_z\n
+   #PVAL\\back \
+   PVAL-d"
+# LSECc
+endpoints:
+   's:k':
+   # LSECc | >
+   - k1:
+        build: LSECx#y
+        user_x: 'LSEC%p
+           #LSECtab	here
+
+           LSECé_ü'
+     k2: LSECtrue
+user: [LSEC1,
+   'LSEC1', {k: v,
+     m: [1, 2]}]
+user_x: PVAL[s]
+   PVALa
+
+# NOTE
+
+"version": !!str PVAL[s] # PVALc | >
+policy_generation:
+- k1: &la1
+     's:k': 'LSECa
+        #LSECq:_z
+
+        LSECx#y'
+     k2: [LSECtab	here,
+        'LSEC%p', {k: v,
+          m: [1, 2]}]
+     "q k": !!str LSECq:_z # LSECc
+  k2: LSECq:_z
+# LSECc
+- k1: |-
+     #LSECa
+       LSECx#y
+     LSECit's
+  k2: LSEC-d
+
+# NOTE
+
+name: ''
+
+"commit_name": *la1
+zz_new: PVALnew

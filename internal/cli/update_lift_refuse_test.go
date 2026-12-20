@@ -133,9 +133,9 @@ func TestUpdateNamesALiftedKeyStillWritten(t *testing.T) {
 			if !strings.Contains(out, want) {
 				t.Errorf("the run never says %q:\n%s", want, out)
 			}
-			// Said once, though the loop reads this stage twice (the preview's
-			// pass and the execution pass): the plan is one read.
-			if got := strings.Count(out, want); got != 1 {
+			// Said once on the screen, though the loop reads this stage twice
+			// (the preview's pass and the execution pass): the plan is one read.
+			if got := strings.Count(screenOf(out), want); got != 1 {
 				t.Errorf("%q is printed %d times, want once:\n%s", want, got, out)
 			}
 		}

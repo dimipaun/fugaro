@@ -160,7 +160,7 @@ func agentJSON(cmd *cobra.Command) {
 // mid-line. Every failure to open one is "no log" and never a failed command
 // (G5), so the error is not returned and the sink is nil.
 func reporterFor(cmd *cobra.Command, name string, secrets func() []string) (*report.Reporter, report.Sink) {
-	return openReporter(cmd, name, secrets, false)
+	return openReporter(cmd, name, secrets, false, false)
 }
 
 // doorLogName is the name a run opened by a door is filed under (D1351): the
@@ -184,23 +184,19 @@ func doorLogName(door string) string { return strings.ReplaceAll(door, " ", "-")
 // the reporter is reporterFor's, so the two cannot disagree about colour, the
 // spinner or the log.
 func convergeReporter(cmd *cobra.Command, name string, secrets func() []string) (*report.Reporter, report.Sink) {
-	return openReporter(cmd, name, secrets, true)
-}
-
-// openReporter builds one reporter for one command's run, and turns the brief
-// account on only for a run that got a log: what Brief cuts, the log holds.
-func openReporter(cmd *cobra.Command, name string, secrets func() []string, converge bool) (*report.Reporter, report.Sink) {
-	return openReporterQuiet(cmd, name, secrets, converge, false)
+	return openReporter(cmd, name, secrets, true, false)
 }
 
 // afterWriteReporter is the converge's reporter for the run a config write
 // owes: brief, and with no line for a step that changed nothing, since the
 // command already said what it wrote.
 func afterWriteReporter(cmd *cobra.Command, name string, secrets func() []string) (*report.Reporter, report.Sink) {
-	return openReporterQuiet(cmd, name, secrets, true, true)
+	return openReporter(cmd, name, secrets, true, true)
 }
 
-func openReporterQuiet(cmd *cobra.Command, name string, secrets func() []string, converge, quiet bool) (*report.Reporter, report.Sink) {
+// openReporter builds one reporter for one command's run, and turns the brief
+// account on only for a run that got a log: what Brief cuts, the log holds.
+func openReporter(cmd *cobra.Command, name string, secrets func() []string, converge, quiet bool) (*report.Reporter, report.Sink) {
 	o := report.Options{
 		QuietUnchanged: quiet,
 		Out:            cmd.OutOrStdout(),

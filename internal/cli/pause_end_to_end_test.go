@@ -237,6 +237,9 @@ func (w *pauseWorld) publish(t *testing.T, mutate ...func(node map[string]any)) 
 		}
 		node["profiles"] = map[string]any{"standard": map[string]any{"provider": chainProviderA, "cpu": 2, "memory": "4Gi", "timeout_class": "6h"}}
 		node["workflow_images"] = map[string]any{strings.ReplaceAll(key, "/", "%2F"): "app-web"}
+		// The service holds a ticket's job to the repository's own entry
+		// (RS1), so the repository maps to the job its workflow runs in.
+		node["repo_images"] = map[string]any{strings.ReplaceAll(chainCanonical(t, chainProviderA, chainAppRepo), "/", "%2F"): "app-web"}
 	}
 	if w.pauseBlock != nil {
 		node["pause"] = w.pauseBlock
@@ -277,7 +280,7 @@ func (w *pauseWorld) pauseAnswers() {
 		Auth:            auth,
 		AuditLog:        slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}),
 		Bundles:         &credsvc.BundleLoader{Source: e2eBundle{chainBundleDoc(t)}},
-		Policy:          pjPolicy{inner: credsvc.RTDBPolicy{DB: w.db}, repos: []string{chainCanonical(t, chainProviderA, chainAppRepo), chainCanonical(t, chainProviderB, chainOtherRepo)}},
+		Policy:          credsvc.RTDBPolicy{DB: w.db},
 		State:           &creds.RTDBStore{DB: w.db},
 		Kills:           credsvc.RTDBKills{DB: w.db},
 		DB:              w.db,
@@ -530,6 +533,7 @@ func (w *pauseWorld) ticket(t *testing.T, slug string, spec *task.Spec) string {
 		Run: spec.RunID, Account: chainAppAccount, Launcher: pauseOwner,
 		Branch: "fugaro/" + spec.RunID, MaxRuntimeSeconds: int(pauseTicketRuntime / time.Second),
 		Workflow: spec.Workflow, Purpose: identitywire.PurposeCode,
+		ProfileJob: pauseJobName,
 	})
 	if err != nil {
 		t.Fatalf("asking the installation's credentials service for run %s's ticket: %v", spec.RunID, err)

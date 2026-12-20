@@ -479,8 +479,10 @@ func (s *liftStage) say(p *liftPlan) {
 	}
 	s.said = true
 	p.applyAuthEdits()
+	// Each line is the person's to act on in a repository, so the update
+	// screen keeps it rather than the log alone (D4444).
 	for _, ln := range p.lines {
-		fmt.Fprintln(s.e.r.w, ln)
+		fmt.Fprintln(s.e.r.screen(), ln)
 	}
 }
 

@@ -280,6 +280,7 @@ func TestThePauseSwitchLeavesTheFileInPlace(t *testing.T) {
 		noAgentSession(t)
 		r := updateRig(t)
 		r.appendConfig(t, "pause:\n  mode: off\n")
+		splitConfig(t, r.cfg)
 		before, err := os.ReadFile(r.cfg)
 		if err != nil {
 			t.Fatal(err)

@@ -873,7 +873,8 @@ func (r *psRig) migrate(t *testing.T) cliResult {
 	if got := op.hosts(); got[psBudgetHost] == 0 || got[psUserinfoHost] == 0 {
 		t.Errorf("the operator's own account was asked for %v, want the database at %s and the identity at %s", got, psBudgetHost, psUserinfoHost)
 	}
-	if !strings.Contains(res.stdout, "1 copied into the "+secretname.ProjectPrefix+" grammar") {
+	// The step's detail is the log's; the screen keeps its summary (D4445).
+	if !strings.Contains(res.stdout+logNamedIn(t, res.stdout), "1 copied into the "+secretname.ProjectPrefix+" grammar") {
 		t.Errorf("the door's own summary does not say it copied the name:\n%s", res.stdout)
 	}
 	return res

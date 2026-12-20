@@ -135,27 +135,46 @@ func splitForWrite(path string, data []byte) (project, local []byte, err error) 
 	step := indentUnit(m)
 	old, oldErr := parseMapping(existing, path)
 	var kept []*yaml.Node
+	dropped := map[int]bool{}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		// A derived key is never added, but one the file already holds is a
 		// value a person set (bucket_url for a fixture bucket, registry for the
 		// legacy images): dropping it would change what the next read computes.
 		if k := m.Content[i].Value; !NeverWritten(k) || (oldErr == nil && pairIndex(old, k) >= 0) {
 			kept = append(kept, m.Content[i], m.Content[i+1])
+		} else {
+			dropped[i] = true
 		}
 	}
+	carried := false
 	if oldErr == nil {
 		for i := 0; i+1 < len(old.Content); i += 2 {
 			if k := old.Content[i].Value; unknownKey(k) && pairIndex(m, k) < 0 {
 				kept = append(kept, old.Content[i], old.Content[i+1])
+				carried = true
 			}
 		}
 	}
-	m.Content = kept
-	doc, err := renderMapping(m, step)
-	if err != nil {
+	doc, ok := cutPairs(data, m, dropped)
+	if carried || !ok {
+		m.Content = kept
+		if doc, err = renderMapping(m, step); err != nil {
+			return nil, nil, err
+		}
+	}
+	if project, local, err = SplitLocal(doc, IsLocalKey); err != nil {
 		return nil, nil, err
 	}
-	return SplitLocal(doc, IsLocalKey)
+	// A re-render can produce bytes yaml does not read back (a comment inside
+	// a nested list); such a write is refused rather than saved unreadable.
+	joined, err := JoinLocal(project, local, IsLocalKey)
+	if err == nil {
+		_, err = parseMapping(joined, path)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: the config would not read back as written", path)
+	}
+	return project, local, nil
 }
 
 // CanonicalConfig is what ReadConfigFile returns once data has been written to

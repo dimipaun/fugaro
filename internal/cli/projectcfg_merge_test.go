@@ -134,9 +134,11 @@ func (r *pubRig) put(doc string) {
 	}
 }
 
+// file is the working copy as a read finds it: the project file with its local
+// half joined in, where the personal keys now live.
 func (r *pubRig) file() string {
 	r.t.Helper()
-	data, err := os.ReadFile(r.path)
+	data, err := localcfg.ReadConfigFile(r.path)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -145,13 +147,15 @@ func (r *pubRig) file() string {
 
 func (r *pubRig) edit(old, new string) {
 	r.t.Helper()
-	if strings.Contains(old, "project_config_generation") {
+	raw, err := os.ReadFile(r.path)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	s := string(raw)
+	// A local key lives in the local half: edit it through the seam.
+	if !strings.Contains(s, old) {
 		setConfigJoined(r.t, r.path, func(s string) string { return strings.Replace(s, old, new, 1) })
 		return
-	}
-	s := r.file()
-	if !strings.Contains(s, old) {
-		r.t.Fatalf("the working copy has no %q:\n%s", old, s)
 	}
 	if err := os.WriteFile(r.path, []byte(strings.Replace(s, old, new, 1)), 0o600); err != nil {
 		r.t.Fatal(err)

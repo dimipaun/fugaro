@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -260,7 +261,7 @@ func TestAgentRepoEnrolmentKeepsUnpublishedKeys(t *testing.T) {
 	p.appendConfig(t, "max_parallel: 7\n")
 	p.publishedTheirMaxParallel(t, "33")
 	r, lc := agentRun(t, p)
-	old, err := os.ReadFile(p.cfg)
+	old, err := localcfg.ReadConfigFile(p.cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,8 +280,8 @@ func TestAgentConvergeWithNoRecordReadsTheBucket(t *testing.T) {
 	p := newPinRig(t)
 	p.publishedTheirMaxParallel(t, "33")
 	f := filepath.Join(filepath.Dir(p.cfg), "norecord.yaml")
-	body := strings.Split(readFileString(t, p.cfg), "project_config_generation")[0]
-	if err := os.WriteFile(f, []byte(body), 0o600); err != nil {
+	body := regexp.MustCompile(`(?m)^project_config_generation:.*\n`).ReplaceAll(readJoined(t, p.cfg), nil)
+	if err := os.WriteFile(f, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p.cfg = f
@@ -317,10 +318,9 @@ func TestAgentUnreadableDefaultBucketRefuses(t *testing.T) {
 	p.appendConfig(t, "max_parallel: 7\n")
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
-	got := strings.Replace(readFileString(t, p.cfg), p.gcs.URL+"/storage/v1/", dead.URL+"/storage/v1/", 1)
-	if err := os.WriteFile(p.cfg, []byte(got), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	setConfigJoined(t, p.cfg, func(s string) string {
+		return strings.Replace(s, p.gcs.URL+"/storage/v1/", dead.URL+"/storage/v1/", 1)
+	})
 	r, lc := agentRun(t, p)
 	if r.agentViewErr == nil || lc.MaxParallel == 33 {
 		t.Fatalf("an unreadable default bucket did not hold a refusal: %v", r.agentViewErr)
@@ -367,7 +367,7 @@ func TestAgentStagesAfterARecordReadThePull(t *testing.T) {
 	if err := os.WriteFile(p.cfg, append(old, []byte("# edited by an earlier step\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	old, _ = os.ReadFile(p.cfg)
+	old, _ = localcfg.ReadConfigFile(p.cfg)
 	next := *lc
 	if err := r.writeLocalConfig(&next, p.cfg, old, true); err != nil {
 		t.Fatal(err)
