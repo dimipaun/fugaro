@@ -86,11 +86,6 @@ func newAccountsRmCmd() *cobra.Command {
 		Long: `Remove a named Claude OAuth account from this project and converge the
 installation on its absence.
 
-If a repository's committed fugaro.yaml still names the account in
-agent.oauth_token, the command warns instead, naming the repository and the run
-that stops at launch: that file belongs to the repository and not to this
-installation, so your own edit is not blocked by one this command cannot write.
-
 Its first write removes the account's entry from the credentials
 bundle, and it refuses, writing nothing, while a live run is served by the
 account. A key credential's provider-key--<provider> entry stays: the provider
@@ -551,7 +546,6 @@ func craftAccessKeys(crafts []string) string {
 // origin in a session, and — the document every row of the walk comes from —
 // this machine's record of its own checkouts, when that cannot be read.
 type accountsRmReferrers struct {
-	referrers  []string // a committed fugaro.yaml names the account in agent.oauth_token
 	unseen     []string // no checkout here: the question was never asked (D783's warning)
 	unresolved []string // read here, and not evidence about origin in a session
 	unread     []string // the committed document, or the ref it lives at, could not be read
@@ -678,7 +672,7 @@ func accountsRmRepos(ctx context.Context, env *cloudEnv, name string, session bo
 		// absence of one, and a repository that is both is reported as what it is —
 		// a referrer, and therefore a refusal for a session and a warning for the
 		// owner either way.
-		var named, failed bool
+		var failed bool
 		seen := map[string]bool{}
 		queue := slices.Clone(refs)
 		for len(queue) > 0 {
@@ -693,21 +687,17 @@ func accountsRmRepos(ctx context.Context, env *cloudEnv, name string, session bo
 				failed = true
 				continue
 			}
-			agent, ok := config.AgentOf(data)
-			if !ok {
+			// agent.oauth_token is retired (D4383) and names no account: only
+			// whether the file reads is asked.
+			if _, ok := config.AgentOf(data); !ok {
 				failed = true
 				continue
-			}
-			if agent.OAuthToken == name {
-				named = true
 			}
 			if base != "" && !seen[base] {
 				queue = append(queue, base)
 			}
 		}
 		switch {
-		case named:
-			read.referrers = append(read.referrers, repo)
 		case failed:
 			read.unread = append(read.unread, repo)
 		case session:
@@ -811,9 +801,7 @@ func accountsRmCommittedYAML(ctx context.Context, dir, ref string) ([]byte, stri
 
 // accountsRmWarn is the whole of the protection spec §4 step 2 leaves for a
 // reference this command cannot edit (D783's shape, as `fugaro models rm` warns
-// about a pin): it names every repository this machine can see whose committed
-// fugaro.yaml names the account, what that repository's next run does once the
-// declaration is gone, and the repositories whose state it could not read at
+// about a pin): it names the repositories whose state it could not read at
 // all — no checkout here, a checkout whose own file did not resolve, and the
 // record of the checkouts itself when that document could not be read, which is
 // every repository at once. It is a warning and never a block — that file is a
@@ -824,14 +812,8 @@ func accountsRmCommittedYAML(ctx context.Context, dir, ref string) ([]byte, stri
 // The session-only bucket is not read here: a session holding one was refused
 // by the gate before this point, and the owner's own run never fills it.
 func accountsRmWarn(cmd *cobra.Command, plan accountsRmPlan, read accountsRmReferrers) {
-	referrers, unseen, unread, state := read.referrers, read.unseen, read.unread, read.state
+	unseen, unread, state := read.unseen, read.unread, read.state
 	out := cmd.OutOrStdout()
-	if len(referrers) > 0 {
-		fmt.Fprintf(out, "warning: %s is named by %s's committed fugaro.yaml in agent.oauth_token\n",
-			pluginwire.Printable(plan.name), strings.Join(referrers, ", "))
-		fmt.Fprintf(out, "warning: the next run of each stops at launch: named Claude account %s is not one it may use once the declaration is gone. Take the name out of that file, or put the account back with `fugaro accounts add %s`\n",
-			pluginwire.Printable(plan.name), quoteWord(plan.name))
-	}
 	if len(unseen) > 0 {
 		fmt.Fprintf(out, "warning: this machine has no checkout of %s, so a reference there is unknown: run `fugaro accounts ls` in that checkout to see it\n",
 			strings.Join(unseen, ", "))
@@ -971,10 +953,7 @@ func accountsRmGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config
 // was used. It is the only rule that fires for a session and no other path: the
 // owner reads the same buckets as warnings, and the sentence the write prints.
 func accountsRmRules(plan accountsRmPlan, read accountsRmReferrers) (applied, refused []string) {
-	referrers, unread, state := read.referrers, read.unread, read.state
-	if len(referrers) > 0 {
-		refused = append(refused, "the committed fugaro.yaml of "+strings.Join(referrers, ", ")+" names "+pluginwire.Printable(plan.name)+" in agent.oauth_token, so the next run of each stops at launch: that file belongs to a repository this command cannot write, and repairing it is the owner's own edit (D783)")
-	}
+	unread, state := read.unread, read.state
 	if len(unread) > 0 {
 		refused = append(refused, "this machine holds a checkout of "+strings.Join(unread, ", ")+" and could not read the committed fugaro.yaml its agent.oauth_token resolves from, so whether it names "+pluginwire.Printable(plan.name)+" is a value this step cannot resolve at plan time, and an unresolved value is a refusal and never a pass (managed spec §4.1)")
 	}
@@ -1006,7 +985,7 @@ func accountsRmRules(plan accountsRmPlan, read accountsRmReferrers) (applied, re
 	if read.session {
 		refused = append(refused, "no read a coding agent's session makes is evidence about origin, so run `"+accountsRmCommand(plan)+"` in your own terminal window, where the same removal prints every reference it finds before it goes ahead: the committed fugaro.yaml it reads is the copy at refs/remotes/origin/<ref> (else the branch of the same name) in a checkout the session owns, the record of which checkouts this machine holds is a document the session writes, and so is the installation's own list of enrolled repositories — so whether a repository still names "+pluginwire.Printable(plan.name)+" is a value this step cannot resolve at plan time in a session, and an unresolved value is a refusal and never a pass (managed spec §4.1)")
 	}
-	if len(referrers) == 0 && len(unread) == 0 && len(read.unresolved) == 0 && state == "" && !read.session {
+	if len(unread) == 0 && len(read.unresolved) == 0 && state == "" && !read.session {
 		applied = append(applied, "no repository this machine holds a checkout of names "+pluginwire.Printable(plan.name)+" in the committed agent.oauth_token of its fugaro.yaml")
 	}
 	return applied, refused

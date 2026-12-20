@@ -1073,11 +1073,6 @@ Remove a named Claude account, its secret and the job that served it
 Remove a named Claude OAuth account from this project and converge the
 installation on its absence.
 
-If a repository's committed fugaro.yaml still names the account in
-agent.oauth_token, the command warns instead, naming the repository and the run
-that stops at launch: that file belongs to the repository and not to this
-installation, so your own edit is not blocked by one this command cannot write.
-
 Its first write removes the account's entry from the credentials
 bundle, and it refuses, writing nothing, while a live run is served by the
 account. A key credential's provider-key--<provider> entry stays: the provider
