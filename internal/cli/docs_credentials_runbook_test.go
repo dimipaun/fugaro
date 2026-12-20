@@ -134,7 +134,7 @@ func TestDocsCredentialsRunbookSaysWhatTheLaunchWires(t *testing.T) {
 		"so does the shared project job a switched profile sends its runs to",
 		"shared project job",
 		"byte for byte what it was",
-		"refuses the class whole",
+		"A *told* shared job is admitted by the published policy",
 		"serviceUpstream",
 		"fails",
 		"infra_error",
@@ -158,6 +158,9 @@ func TestDocsCredentialsRunbookSaysWhatTheLaunchWires(t *testing.T) {
 		if strings.Contains(flat, banned) {
 			t.Errorf("%s says %q: internal/cli/run.go's credentialsServiceLaunchEnv sets `FUGARO_CREDENTIALS_SERVICE_URL` on an opted-in installation's repository job, so this is the release that wires it and an operator reading that sentence would not opt in", credentialsRunbook, banned)
 		}
+	}
+	if strings.Contains(flat, "FUGARO_SHARED_JOB_ACCOUNTS") {
+		t.Errorf("%s names FUGARO_SHARED_JOB_ACCOUNTS: the shared class's table is retired, and no service renders or reads it", credentialsRunbook)
 	}
 }
 
