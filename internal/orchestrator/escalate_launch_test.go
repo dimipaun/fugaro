@@ -339,18 +339,18 @@ func TestTickCrashMidRungIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestTickUnsetGradeRefuses is G5 through the executor: a grade no layer set is
-// a model nobody chose, and the ladder asks a person instead of running the one
-// stronger pass at whatever a default would have been. The question is asked
+// TestTickUnsetPickRefuses is G5 through the executor: a row with no engine
+// pick is a choice nobody made, and the ladder asks a person instead of running
+// the one stronger pass on whatever a default would have been. The question is asked
 // once, under the item's own id, so a daemon that restarts into it asks nothing
 // more.
-func TestTickUnsetGradeRefuses(t *testing.T) {
+func TestTickUnsetPickRefuses(t *testing.T) {
 	now := o6Now()
 	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
 	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now)
 	th := escalation.DefaultThresholds()
 	row := th.Rows[rigor.POC]
-	row.Grade = ""
+	row.Pick = ""
 	th.Rows[rigor.POC] = row
 	h.tick.Ladder = l.seams(th)
 	l.reads["wi-1"] = reading(rigor.POC, 4*time.Hour, headA)

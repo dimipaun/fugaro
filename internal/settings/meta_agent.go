@@ -2,7 +2,6 @@ package settings
 
 import (
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/escalation"
 )
 
 // The `agent.`, `escalation.`, `stages.`, `orchestrator.`, `issues.` and
@@ -20,8 +19,8 @@ import (
 // `escalation.r3_after_hours` and `escalation.cost_ceiling` are *more* than
 // zero, and Meta has no exclusive bound, so the console draws their field
 // unbounded and the dry run is what refuses a zero. An enum is the closed set
-// the loader admits, named by the constant that holds it — config.Efforts,
-// config.Providers and escalation.Grades — so a value added to one of those
+// the loader admits, named by the constant that holds it — config.Efforts
+// and config.Providers — so a value added to one of those
 // lists is a value the select offers without a second edit here.
 // TestSettingsMetaAgentBoundariesAreAccepted (internal/cli) is what holds every
 // one of them to the strict decode.
@@ -540,16 +539,9 @@ func metaAgentEffort(label, description string) Meta {
 	}
 }
 
-// metaEscalationGrades is escalation.Grades as the strings a document writes:
-// the ladder names a grade and never a model (D2033, G11), and the closed set
-// is the ladder's own.
-func metaEscalationGrades() []string {
-	out := make([]string, 0, len(escalation.Grades))
-	for _, g := range escalation.Grades {
-		out = append(out, string(g))
-	}
-	return out
-}
+// metaEscalationGrades is the two retired grade names the r2_coder and
+// merge_judge rows still offer until those rows go (docs/grade-engines X1b).
+func metaEscalationGrades() []string { return []string{"strong", "strongest"} }
 
 // The registration is a package init and its error is a programming error: a
 // key another family already claimed, a group outside the order or a control

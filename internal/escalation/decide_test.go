@@ -16,15 +16,15 @@ import (
 var specTable = map[rigor.Rigor]struct {
 	runs    int
 	hours   float64
-	grade   Grade
+	pick    Pick
 	ceiling float64
 	action  CeilingAction
 }{
-	rigor.POC:      {runs: 1, hours: 3, grade: Strong, ceiling: 5, action: CeilingAutoMerge},
-	rigor.Startup:  {runs: 2, hours: 6, grade: Strong, ceiling: 9, action: CeilingAutoMerge},
-	rigor.Pro:      {runs: 3, hours: 9, grade: Strong, ceiling: 12, action: CeilingAutoMergeNotify},
-	rigor.Critical: {runs: 3, hours: 9, grade: Strongest, ceiling: 12, action: CeilingWaitPerson},
-	rigor.Hotfix:   {runs: 0, hours: 0, grade: Strongest, ceiling: 3, action: CeilingAutoMergeNotify},
+	rigor.POC:      {runs: 1, hours: 3, pick: Next, ceiling: 5, action: CeilingAutoMerge},
+	rigor.Startup:  {runs: 2, hours: 6, pick: Next, ceiling: 9, action: CeilingAutoMerge},
+	rigor.Pro:      {runs: 3, hours: 9, pick: Next, ceiling: 12, action: CeilingAutoMergeNotify},
+	rigor.Critical: {runs: 3, hours: 9, pick: Highest, ceiling: 12, action: CeilingWaitPerson},
+	rigor.Hotfix:   {runs: 0, hours: 0, pick: Highest, ceiling: 3, action: CeilingAutoMergeNotify},
 }
 
 func atHours(h float64) time.Duration { return time.Duration(h * float64(time.Hour)) }
@@ -71,19 +71,16 @@ func TestDecideTable(t *testing.T) {
 			if cp {
 				scale, path = th.CriticalPathFactor, "/CriticalPath"
 			}
-			grade, pick := row.grade, Next
-			if grade == Strongest {
-				pick = Highest
-			}
+			pick := row.pick
 			if cp {
-				grade, pick = Strongest, Highest
+				pick = Highest
 			}
 			// straight is the Hotfix reading of a case below the ceiling: the
 			// row is "straight to Tier 2", so its answer comes from the mode
 			// and not from the threshold the case is about.
 			straight := func(s Step, r Reason) (Step, Reason) {
 				if hotfix {
-					return Step{Rung: R2, Grade: Strongest, Pick: Highest}, ReasonHotfix
+					return Step{Rung: R2, Pick: Highest}, ReasonHotfix
 				}
 				return s, r
 			}
@@ -127,7 +124,7 @@ func TestDecideTable(t *testing.T) {
 					facts: on(mode, func(f *Facts) {
 						f.Elapsed = atHours(row.hours * scale)
 					}),
-					want:       Step{Rung: R2, Grade: grade, Pick: pick},
+					want:       Step{Rung: R2, Pick: pick},
 					wantReason: clockReason(cp),
 				},
 				{
@@ -135,7 +132,7 @@ func TestDecideTable(t *testing.T) {
 					facts: on(mode, func(f *Facts) {
 						f.Attempts = row.runs
 					}),
-					want:       Step{Rung: R2, Grade: grade, Pick: pick},
+					want:       Step{Rung: R2, Pick: pick},
 					wantReason: ReasonAttempts,
 				},
 				{
@@ -163,7 +160,7 @@ func TestDecideTable(t *testing.T) {
 				},
 			}
 			// Every case of the critical-path pass carries the flag: it is
-			// what the halved clock and the strongest grade are read from.
+			// what the halved clock and the highest engine are read from.
 			for i := range cases {
 				cases[i].facts.BlocksOthers = cp
 			}
@@ -256,7 +253,7 @@ func TestDecideSameFindingR2ThenR4(t *testing.T) {
 	th := DefaultThresholds()
 	first := on(rigor.Startup, func(f *Facts) { f.Churn = KindSame })
 	got, reason := Decide(first, th)
-	if got != (Step{Rung: R2, Grade: Strong, Pick: Next}) || reason != ReasonChurnSame {
+	if got != (Step{Rung: R2, Pick: Next}) || reason != ReasonChurnSame {
 		t.Fatalf("first = %+v, %q; want rung 2, %q", got, reason, ReasonChurnSame)
 	}
 	again := first
@@ -264,11 +261,11 @@ func TestDecideSameFindingR2ThenR4(t *testing.T) {
 	if got, reason := Decide(again, th); got != (Step{Rung: R4}) || reason != ReasonChurnSame {
 		t.Fatalf("again = %+v, %q; want rung 4, %q", got, reason, ReasonChurnSame)
 	}
-	// A critical-path item runs its one rung 2 at the strongest grade.
+	// A critical-path item runs its one rung 2 on the highest engine.
 	path := first
 	path.BlocksOthers = true
-	if got, _ := Decide(path, th); got.Grade != Strongest {
-		t.Errorf("grade = %q; want %q", got.Grade, Strongest)
+	if got, _ := Decide(path, th); got.Pick != Highest {
+		t.Errorf("pick = %q; want %q", got.Pick, Highest)
 	}
 }
 
@@ -332,8 +329,8 @@ func TestDecideHotfixStraightToR2(t *testing.T) {
 	th := DefaultThresholds()
 	burnt := young(rigor.Hotfix)
 	got, reason := Decide(burnt, th)
-	if got != (Step{Rung: R2, Grade: Strongest, Pick: Highest}) || reason != ReasonHotfix {
-		t.Fatalf("Decide(%+v) = %+v, %q; want rung 2 at %q, %q", burnt, got, reason, Strongest, ReasonHotfix)
+	if got != (Step{Rung: R2, Pick: Highest}) || reason != ReasonHotfix {
+		t.Fatalf("Decide(%+v) = %+v, %q; want rung 2 at %q, %q", burnt, got, reason, Highest, ReasonHotfix)
 	}
 	// Its own ceiling still wins: three hours is production on fire's hard
 	// stop, and past it the answer is rung 3 with the mode's notification.
@@ -368,8 +365,7 @@ func TestDecideUnknownModeRefuses(t *testing.T) {
 		{name: "UnknownMode", f: settled("prod"), th: th},
 		{name: "ModeWithoutRow", f: settled(rigor.Pro), th: edit(func(t *Thresholds) { delete(t.Rows, rigor.Pro) })},
 		{name: "NoThresholds", f: settled(rigor.Pro), th: Thresholds{}},
-		{name: "GradeUnset", f: settled(rigor.Pro), th: editRow(rigor.Pro, func(r *Row) { r.Grade = "" })},
-		{name: "GradeUnknown", f: settled(rigor.Pro), th: editRow(rigor.Pro, func(r *Row) { r.Grade = "opus" })},
+		{name: "PickUnset", f: settled(rigor.Pro), th: editRow(rigor.Pro, func(r *Row) { r.Pick = "" })},
 		{name: "CeilingUnset", f: settled(rigor.Pro), th: editRow(rigor.Pro, func(r *Row) { r.CeilingHours = 0 })},
 		{name: "RunsNegative", f: settled(rigor.Pro), th: editRow(rigor.Pro, func(r *Row) { r.RunsBeforeR2 = -1 })},
 		{name: "HoursNegative", f: settled(rigor.Pro), th: editRow(rigor.Pro, func(r *Row) { r.R2Hours = -1 })},

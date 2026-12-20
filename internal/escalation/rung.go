@@ -76,27 +76,3 @@ func (r Rung) Rank() int {
 // the rebase loop terminate: a rebase run pushes a new head, and without the
 // cap an item could rebase forever.
 const MaxRebases = 2
-
-// Grade is a model's name in the ladder's own vocabulary: "strong" and
-// "strongest", the two the project layer defines (D2039, G11). A rung names a
-// grade and never a model or a credential — what a grade resolves to is the
-// project layer's answer, read by the runner (E2, E4) — so a repository that
-// runs the ladder has no way to name one from here.
-type Grade string
-
-const (
-	// Strong is the grade a rung 2 run starts from: the spec's "project-level
-	// strong model".
-	Strong Grade = "strong"
-	// Strongest is the grade a critical-path item, Critical and Hotfix run
-	// rung 2 at (spec.md's table and "Urgency modifiers").
-	Strongest Grade = "strongest"
-)
-
-// Grades is the whole vocabulary, in order. It is closed, the way Rungs is.
-var Grades = []Grade{Strong, Strongest}
-
-// KnownGrade reports whether g is one of Grades. The zero Grade — a threshold
-// row that names no model — is not, and a rung 2 this code would launch at no
-// grade refuses instead of picking one (D2039, G5).
-func KnownGrade(g Grade) bool { return slices.Contains(Grades, g) }

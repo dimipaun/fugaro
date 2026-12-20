@@ -19,11 +19,11 @@ func TestDefaultThresholdsIsTheSpecTable(t *testing.T) {
 		t.Errorf("CostCeiling = %v; want 0 (the key has no default)", th.CostCeiling)
 	}
 	want := map[rigor.Rigor]Row{
-		rigor.POC:      {RunsBeforeR2: 1, R2Hours: 3, Grade: Strong, Pick: Next, CeilingHours: 5, AtCeiling: CeilingAutoMerge},
-		rigor.Startup:  {RunsBeforeR2: 2, R2Hours: 6, Grade: Strong, Pick: Next, CeilingHours: 9, AtCeiling: CeilingAutoMerge},
-		rigor.Pro:      {RunsBeforeR2: 3, R2Hours: 9, Grade: Strong, Pick: Next, CeilingHours: 12, AtCeiling: CeilingAutoMergeNotify},
-		rigor.Critical: {RunsBeforeR2: 3, R2Hours: 9, Grade: Strongest, Pick: Highest, CeilingHours: 12, AtCeiling: CeilingWaitPerson},
-		rigor.Hotfix:   {RunsBeforeR2: 0, R2Hours: 0, Grade: Strongest, Pick: Highest, CeilingHours: 3, AtCeiling: CeilingAutoMergeNotify},
+		rigor.POC:      {RunsBeforeR2: 1, R2Hours: 3, Pick: Next, CeilingHours: 5, AtCeiling: CeilingAutoMerge},
+		rigor.Startup:  {RunsBeforeR2: 2, R2Hours: 6, Pick: Next, CeilingHours: 9, AtCeiling: CeilingAutoMerge},
+		rigor.Pro:      {RunsBeforeR2: 3, R2Hours: 9, Pick: Next, CeilingHours: 12, AtCeiling: CeilingAutoMergeNotify},
+		rigor.Critical: {RunsBeforeR2: 3, R2Hours: 9, Pick: Highest, CeilingHours: 12, AtCeiling: CeilingWaitPerson},
+		rigor.Hotfix:   {RunsBeforeR2: 0, R2Hours: 0, Pick: Highest, CeilingHours: 3, AtCeiling: CeilingAutoMergeNotify},
 	}
 	if len(th.Rows) != len(want) {
 		t.Fatalf("rows = %d; want %d", len(th.Rows), len(want))
@@ -82,9 +82,6 @@ func TestVocabulary(t *testing.T) {
 	if want := []Rung{"R0", "R1", "R2", "R3", "R4"}; !reflect.DeepEqual(Rungs, want) {
 		t.Errorf("Rungs = %v; want %v", Rungs, want)
 	}
-	if want := []Grade{"strong", "strongest"}; !reflect.DeepEqual(Grades, want) {
-		t.Errorf("Grades = %v; want %v", Grades, want)
-	}
 	if want := []Kind{"none", "same", "new_minor"}; !reflect.DeepEqual(Kinds, want) {
 		t.Errorf("Kinds = %v; want %v", Kinds, want)
 	}
@@ -106,11 +103,6 @@ func TestVocabulary(t *testing.T) {
 			t.Errorf("KnownRung(%q) is false", r)
 		}
 	}
-	for _, g := range Grades {
-		if !KnownGrade(g) {
-			t.Errorf("KnownGrade(%q) is false", g)
-		}
-	}
 	for _, k := range Kinds {
 		if !KnownKind(k) {
 			t.Errorf("KnownKind(%q) is false", k)
@@ -129,9 +121,6 @@ func TestVocabulary(t *testing.T) {
 
 	if KnownRung("") || KnownRung("R5") || KnownRung("r0") {
 		t.Error("KnownRung accepts a name outside the vocabulary")
-	}
-	if KnownGrade("") || KnownGrade("opus-5-5") {
-		t.Error("KnownGrade accepts a name outside the vocabulary")
 	}
 	if KnownKind("") || KnownKind("churning") {
 		t.Error("KnownKind accepts a name outside the vocabulary")
