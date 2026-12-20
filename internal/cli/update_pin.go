@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
@@ -226,7 +227,31 @@ func readAgentView(ctx context.Context, lc *localcfg.Config) (pub *localcfg.Conf
 		// The published text is unvalidated: no part of it is echoed.
 		return nil, 0, nil, false, errors.New("it is invalid")
 	}
+	agentViewWriters.Store(bucket+"#"+strconv.FormatInt(o.Generation, 10), o.Metadata["fugaro-version"])
 	return pub, o.Generation, data, true, nil
+}
+
+// agentViewWriters holds the fugaro-version of each generation readAgentView
+// read, from the same object read, so the view asks no second call.
+var agentViewWriters sync.Map
+
+// agentViewWriter is the fugaro-version of a generation of lc's project
+// document, "" when it is not known. A seam for tests.
+var agentViewWriter = func(lc *localcfg.Config, gen int64) string {
+	v, _ := agentViewWriters.Load("fugaro-runs-" + lc.GCPProject + "#" + strconv.FormatInt(gen, 10))
+	s, _ := v.(string)
+	return s
+}
+
+// keepMovedKeys is the keep of WithPublished for a document of gen: while the
+// bucket's generation was written before moveRelease, or by a writer nobody
+// can name, the view keeps the keys that release made shared from the file
+// where the document lacks them (R17).
+func keepMovedKeys(lc *localcfg.Config, gen int64) func(string) bool {
+	if !writtenBeforeMove(agentViewWriter(lc, gen)) {
+		return nil
+	}
+	return func(k string) bool { return movedKeys[k] }
 }
 
 // agentViewRead is a test seam over readAgentView, for the tests whose world has
@@ -278,7 +303,7 @@ func (r *initRun) pullAgentView(lc *localcfg.Config) {
 	default:
 		file := *lc
 		r.agentFile, r.agentPub, r.agentData, r.agentGen = &file, pub, data, gen
-		*lc = *lc.WithProjectKeysOf(pub)
+		*lc = *lc.WithPublished(pub, keepMovedKeys(lc, gen))
 	}
 }
 
@@ -300,7 +325,7 @@ func agentPolicyView(ctx context.Context, lc *localcfg.Config, w io.Writer) erro
 	if lc.GCPProject == "" {
 		return nil
 	}
-	pub, _, _, found, err := agentViewRead(ctx, lc)
+	pub, gen, _, found, err := agentViewRead(ctx, lc)
 	if err != nil {
 		return viewReadErr(err, "run it in your own terminal")
 	}
@@ -310,15 +335,15 @@ func agentPolicyView(ctx context.Context, lc *localcfg.Config, w io.Writer) erro
 	if keys := unpublishedProjectKeys(lc, pub); len(keys) > 0 {
 		fmt.Fprintln(w, cappedLine(fmt.Sprintf("unpublished project keys (%s) wait for the owner's fugaro apply", conflictKeys(keys))))
 	}
-	*lc = *lc.WithProjectKeysOf(pub)
+	*lc = *lc.WithPublished(pub, keepMovedKeys(lc, gen))
 	return nil
 }
 
 // unpublishedProjectKeys names the project keys the file holds that differ from
 // the published document: the agent's own, waiting for the owner.
 func unpublishedProjectKeys(file, pub *localcfg.Config) []string {
-	a, err1 := file.ProjectPart().Marshal()
-	b, err2 := pub.ProjectPart().Marshal()
+	a, err1 := file.Marshal()
+	b, err2 := pub.Marshal()
 	if err1 != nil || err2 != nil {
 		return nil
 	}
@@ -341,7 +366,7 @@ func (r *initRun) agentMinimalWrite(old, next []byte) ([]byte, error) {
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
-	base, err := cur.WithProjectKeysOf(r.agentPub).Marshal()
+	base, err := r.agentViewOf(cur).Marshal()
 	if err != nil {
 		return nil, err
 	}

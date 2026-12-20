@@ -1297,3 +1297,32 @@ func snapshotTree(t *testing.T, dir string) string {
 	}
 	return b.String()
 }
+
+// TestSettingsReadLocalFile: --why names the file a local level was read from:
+// commit_name from <project>.local.yaml, a project key from <project>.yaml,
+// while --json keeps the layer `local` (R7).
+func TestSettingsReadLocalFile(t *testing.T) {
+	settingsFixture(t, "max_parallel: 7\n")
+	path := os.Getenv("FUGARO_CONFIG")
+	local := localcfg.LocalHalfPath(path)
+	if err := os.WriteFile(local, []byte("commit_name: Aurora Bot\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := execute(t, "settings", "commit_name", "max_parallel", "--why")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "local ("+filepath.Base(local)+")") {
+		t.Errorf("commit_name is not named as read from %s:\n%s", filepath.Base(local), out)
+	}
+	if !strings.Contains(out, "local ("+filepath.Base(path)+")") {
+		t.Errorf("max_parallel is not named as read from %s:\n%s", filepath.Base(path), out)
+	}
+	for _, r := range readSettingsJSON(t, "commit_name", "--why").Settings {
+		for _, l := range r.Levels {
+			if l.Layer != "local" && l.Layer != "default" {
+				t.Errorf("--json level = %q, want local", l.Layer)
+			}
+		}
+	}
+}

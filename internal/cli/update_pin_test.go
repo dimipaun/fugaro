@@ -79,11 +79,7 @@ func (p *pinRig) ourProjectDocument(t *testing.T) []byte {
 		}
 	}
 	lc.Build.ServiceAccount = ""
-	data, err := lc.ProjectPart().Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
+	return projectDocOf(t, lc)
 }
 
 // moveProject is another operator's publish of the project document.

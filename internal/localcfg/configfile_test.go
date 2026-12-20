@@ -1,6 +1,7 @@
 package localcfg
 
 import (
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -220,5 +221,136 @@ func TestWriteConfigFileKeepsProjectBytes(t *testing.T) {
 	}
 	if l := readFile(t, localPathOf(p)); !strings.Contains(l, "user: me@example.com # mine") || !strings.Contains(l, "no_auth: true") {
 		t.Errorf("local half = %q", l)
+	}
+}
+
+// TestWriteKeepsTrailingCommentInProjectFile: a comment closing the project
+// file stays there, once, through a write with a change and repeated writes;
+// the local half gets none of it and the project file none of the local half.
+func TestWriteKeepsTrailingCommentInProjectFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "aurora.yaml")
+	project := cfgBase + "# tail note\n"
+	if err := os.WriteFile(path, []byte(project), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(LocalHalfPath(path), []byte("# who I am\nuser: me@example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var first []byte
+	for i := 0; i < 3; i++ {
+		joined, err := ReadConfigFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			joined = []byte(strings.Replace(string(joined), "region: us-central1", "region: us-east5", 1))
+		}
+		if err := WriteConfigFile(path, joined); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(path)
+		local, _ := os.ReadFile(LocalHalfPath(path))
+		if strings.Count(string(got), "# tail note") != 1 || !strings.Contains(string(got), "region: us-east5") {
+			t.Fatalf("write %d: project file:\n%s", i, got)
+		}
+		if strings.Contains(string(local), "tail note") {
+			t.Errorf("write %d: the project's comment moved to the local half:\n%s", i, local)
+		}
+		for _, leak := range []string{"user", "me@example.com", "who I am"} {
+			if strings.Contains(string(got), leak) {
+				t.Errorf("write %d: the project file holds %q:\n%s", i, leak, got)
+			}
+		}
+		if strings.Count(string(local), "# who I am") != 1 {
+			t.Errorf("write %d: the local comment is not there once:\n%s", i, local)
+		}
+		if i == 1 {
+			first = got
+		} else if i == 2 && string(got) != string(first) {
+			t.Errorf("repeated writes are not idempotent:\n%s\nthen\n%s", first, got)
+		}
+	}
+}
+
+// TestLocalClosingCommentNeverReachesTheProjectFile: the local file's closing
+// comment stays in the local file, once, through writes, and the project file
+// never holds it (it would be published).
+func TestLocalClosingCommentNeverReachesTheProjectFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "aurora.yaml")
+	if err := os.WriteFile(path, []byte(cfgBase), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(LocalHalfPath(path), []byte("user: me@example.com\n# my personal note\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var prev []byte
+	for i := 0; i < 3; i++ {
+		joined, err := ReadConfigFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			joined = []byte(strings.Replace(string(joined), "region: us-central1", "region: us-east5", 1))
+		}
+		if err := WriteConfigFile(path, joined); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(path)
+		local, _ := os.ReadFile(LocalHalfPath(path))
+		if strings.Contains(string(got), "personal note") || strings.Contains(string(got), "me@example.com") {
+			t.Fatalf("write %d: the project file holds local text:\n%s", i, got)
+		}
+		if strings.Count(string(local), "# my personal note") != 1 {
+			t.Errorf("write %d: the local comment is not there once:\n%s", i, local)
+		}
+		if i == 2 && string(got)+string(local) != string(prev) {
+			t.Errorf("repeated writes are not idempotent")
+		}
+		prev = append(got, local...)
+	}
+}
+
+// TestJoinSplitFuzzNoLocalTextLeaks: seeded variations of a project file and a
+// local file, each ending in comments or not, written three times: no local
+// key, value or comment ever reaches the project file, and no comment doubles.
+func TestJoinSplitFuzzNoLocalTextLeaks(t *testing.T) {
+	projectTails := []string{"", "# tail note\n", "\n# tail note\n\n", "build:\n    machine_type: e2\n# tail note\n", "#  a\n#  b\n"}
+	localHeads := []string{"", "# who I am\n"}
+	localTails := []string{"", "# my personal note\n", "\n# my personal note\n", "# n1\n# n2\n"}
+	rng := rand.New(rand.NewSource(1))
+	for n := 0; n < 200; n++ {
+		pt, lh, lt := projectTails[rng.Intn(len(projectTails))], localHeads[rng.Intn(len(localHeads))], localTails[rng.Intn(len(localTails))]
+		dir := t.TempDir()
+		path := filepath.Join(dir, "aurora.yaml")
+		os.WriteFile(path, []byte(cfgBase+pt), 0o600)
+		os.WriteFile(LocalHalfPath(path), []byte(lh+"user: me@example.com\ncommit_name: Me\n"+lt), 0o600)
+		for i := 0; i < 3; i++ {
+			joined, err := ReadConfigFile(path)
+			if err != nil {
+				t.Fatalf("case %q %q %q: %v", pt, lh, lt, err)
+			}
+			if err := WriteConfigFile(path, joined); err != nil {
+				t.Fatalf("case %q %q %q: %v", pt, lh, lt, err)
+			}
+		}
+		got, _ := os.ReadFile(path)
+		local, _ := os.ReadFile(LocalHalfPath(path))
+		for _, leak := range []string{"user", "me@example.com", "commit_name", "who I am", "personal note", "n1", "n2"} {
+			if strings.Contains(string(got), leak) {
+				t.Errorf("case %q %q %q: the project file holds %q:\n%s", pt, lh, lt, leak, got)
+			}
+		}
+		for _, c := range []string{"# tail note", "#  a", "#  b"} {
+			if strings.Count(string(got), c) > 1 || strings.Count(string(got), c) != strings.Count(pt, c) {
+				t.Errorf("case %q %q %q: %q is not in the project file exactly as written:\n%s", pt, lh, lt, c, got)
+			}
+		}
+		for _, c := range []string{"# my personal note", "# n1", "# who I am"} {
+			if strings.Count(string(local), c) > 1 {
+				t.Errorf("case %q %q %q: %q doubled in the local file:\n%s", pt, lh, lt, c, local)
+			}
+		}
 	}
 }

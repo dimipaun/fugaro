@@ -32,7 +32,13 @@ func (r *initRun) viewOf(lc *localcfg.Config) (*localcfg.Config, error) {
 	if r.agentPub == nil {
 		return lc, nil
 	}
-	return lc.WithProjectKeysOf(r.agentPub), nil
+	return r.agentViewOf(lc), nil
+}
+
+// agentViewOf is lc with the published document's project keys and lc's own
+// local ones (R9, R14, R17).
+func (r *initRun) agentViewOf(lc *localcfg.Config) *localcfg.Config {
+	return lc.WithPublished(r.agentPub, keepMovedKeys(lc, r.agentGen))
 }
 
 // reloadWritten is loadView for bytes a stage just wrote itself: the view of
@@ -56,6 +62,6 @@ func (r *initRun) adoptView(from *initRun, lc *localcfg.Config) {
 	r.agentPub, r.agentFile, r.agentData, r.agentGen = from.agentPub, from.agentFile, from.agentData, from.agentGen
 	r.lc = lc
 	if r.agentPub != nil {
-		*lc = *lc.WithProjectKeysOf(r.agentPub) // idempotent: lc may be a fresh read of the file
+		*lc = *r.agentViewOf(lc) // idempotent: lc may be a fresh read of the file
 	}
 }

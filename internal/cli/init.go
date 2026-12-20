@@ -1249,6 +1249,9 @@ type initRun struct {
 	// module and so no lifecycle block to lift, which is the one thing the
 	// plan's own configuration does for the copy (retirePlan).
 	retireFromStateOnly bool
+	// convergeRead names the project keys this run set from what it read from
+	// the cloud: the publish resolves a conflict under one to ours (R5).
+	convergeRead map[string]bool
 }
 
 // initResult is what --json prints.
@@ -5872,7 +5875,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		if cur, moved, err := configMoved(path, old); err == nil && moved {
 			if fresh, err := localcfg.ParseJoined(cur); err == nil && fresh.GCPProject == lc.GCPProject {
 				if r.agentPub != nil {
-					fresh = fresh.WithProjectKeysOf(r.agentPub)
+					fresh = r.agentViewOf(fresh)
 				}
 				*lc, old = *fresh, cur
 			}
@@ -5928,6 +5931,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	// person to write this value by hand, because there is no way for them to
 	// know it (Cloud Run's URL carries the project number).
 	next.CredentialsService = credentialsServiceBlock(outs.CredentialsService)
+	r.readFromCloud("credentials_service", "intake")
 	// And the block's one local fact, which no output carries (T13 of
 	// docs/credentials-identity-repo): the time this machine first deployed a
 	// service that signs the repository claim. The outputs name the service's
@@ -5942,9 +5946,9 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 	// (docs/intake-standalone, D3770): the module's `intake` output carries the
 	// URL Cloud Run assigned the service, and this record is where `fugaro
 	// secrets` reads it. It is set from the OUTPUTS and not from a flag for the
-	// service's own reason above — only the deployment knows the address — and
-	// unlike the service's block it is never published, so this is the only
-	// place a teammate's callers get it. An installation whose outputs carry no
+	// service's own reason above — only the deployment knows the address. It is
+	// published with the project document (D4484), and each machine's converge
+	// writes its own value here from the outputs (R5). An installation whose outputs carry no
 	// intake clears the key: an address left for an intake that is gone is one
 	// a person's token would be sent to for nothing.
 	next.Intake = intakeBlock(outs.Intake)
@@ -8130,5 +8134,14 @@ func printCeiling(w io.Writer, lc *localcfg.Config, cfg *config.Config) {
 	for _, ig := range policy.Merge(runCeiling(lc, cfg), runner.FileLayer(cfg)).Ignored {
 		p := clampWarning(ig)
 		fmt.Fprintf(w, "  fugaro.yaml %s: %s\n", p.Path, p.Message)
+	}
+}
+
+func (r *initRun) readFromCloud(keys ...string) {
+	if r.convergeRead == nil {
+		r.convergeRead = map[string]bool{}
+	}
+	for _, k := range keys {
+		r.convergeRead[k] = true
 	}
 }

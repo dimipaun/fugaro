@@ -82,6 +82,9 @@ type level struct {
 	Layer   string
 	Value   string
 	Outcome string
+	// File is the base name of the file a local level was read from: the
+	// text line names it, the --json layer stays `local` (R7).
+	File string
 }
 
 // matches is the --grep test: the pattern, unanchored, against the key and
@@ -517,6 +520,7 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 	if writeErr != nil && row.Owner == settingsOwnerDefaultToken {
 		owner = ""
 	}
+	var localFile string
 	s := setting{
 		Key:          row.Key,
 		Scope:        "project",
@@ -566,6 +570,7 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 		if _, ok := valueAt(r.localTree, localPath(row.Key)); ok {
 			if v, ok := valueAt(r.local, localPath(row.Key)); ok {
 				s.Value, s.Wins = v, settings.LayerLocal
+				localFile = r.localFileOf(row.Key)
 			}
 		}
 	case isYAMLKey(row) && r.layer != nil && r.layer.SetsDefault(row.Key):
@@ -594,7 +599,7 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 		s.Value = sensitiveText(s.Value, s.Wins)
 	}
 	if s.Wins != settings.LayerDefault {
-		s.Levels = append(s.Levels, level{Layer: s.Wins, Value: s.Value, Outcome: "wins"})
+		s.Levels = append(s.Levels, level{Layer: s.Wins, Value: s.Value, Outcome: "wins", File: localFile})
 	}
 	return r.cloudProjectRow(s, row)
 }
@@ -1020,4 +1025,15 @@ func renderValue(v reflect.Value) string {
 		return string(b)
 	}
 	return fmt.Sprint(v.Interface())
+}
+
+// localFileOf is the base name of the file a local row's key is read from: a
+// local key lives in <project>.local.yaml, every other key in <project>.yaml.
+func (r *settingsRead) localFileOf(key string) string {
+	p := localPath(key)
+	top, _, _ := strings.Cut(p, ".")
+	if localcfg.IsLocalKey(top) || localcfg.IsLocalKey(p) {
+		return filepath.Base(localcfg.LocalHalfPath(r.localPath))
+	}
+	return filepath.Base(r.localPath)
 }

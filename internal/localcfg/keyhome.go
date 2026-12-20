@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
 )
@@ -78,4 +79,75 @@ func LocalFile(getenv func(string) string, name string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(d, name+".local.yaml"), nil
+}
+
+// WithPublished is an agent session's view (R9): every project key from pub,
+// the published document, and every local key from c, this machine's file, with
+// credentials_service's local sub-field kept from c. A key keep accepts is kept
+// from c where pub holds none of it (R17: a document an older release wrote
+// lacks the keys this release made shared).
+func (c *Config) WithPublished(pub *Config, keep func(key string) bool) *Config {
+	out := *c
+	v, from := reflect.ValueOf(&out).Elem(), reflect.ValueOf(pub).Elem()
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		key := yamlKeyOf(f)
+		if home, ok := KeyHome(key); f.PkgPath != "" || !ok || home != HomeProject || NeverWritten(key) {
+			continue
+		}
+		if keep != nil && keep(key) && from.Field(i).IsZero() {
+			continue
+		}
+		v.Field(i).Set(cloneRef(from.Field(i)))
+	}
+	if c.CredentialsService != nil && c.CredentialsService.RepoClaimDeployedAt != "" && out.CredentialsService != nil {
+		cs := *out.CredentialsService
+		cs.RepoClaimDeployedAt = c.CredentialsService.RepoClaimDeployedAt
+		out.CredentialsService = &cs
+	}
+	return &out
+}
+
+// yamlKeyOf is the key a field of Config is written as.
+func yamlKeyOf(f reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+	return name
+}
+
+// cloneRef copies a map or slice so the overlay shares none with pub.
+func cloneRef(v reflect.Value) reflect.Value {
+	switch v.Kind() {
+	case reflect.Map:
+		if v.IsNil() {
+			return v
+		}
+		m := reflect.MakeMapWithSize(v.Type(), v.Len())
+		for it := v.MapRange(); it.Next(); {
+			m.SetMapIndex(it.Key(), it.Value())
+		}
+		return m
+	case reflect.Ptr:
+		if v.IsNil() {
+			return v
+		}
+		n := reflect.New(v.Type().Elem())
+		n.Elem().Set(cloneRef(v.Elem()))
+		return n
+	case reflect.Struct:
+		out := reflect.New(v.Type()).Elem()
+		out.Set(v)
+		for i := 0; i < v.NumField(); i++ {
+			if f := out.Field(i); f.CanSet() {
+				f.Set(cloneRef(v.Field(i)))
+			}
+		}
+		return out
+	case reflect.Slice:
+		if v.IsNil() {
+			return v
+		}
+		return reflect.AppendSlice(reflect.MakeSlice(v.Type(), 0, v.Len()), v)
+	}
+	return v
 }

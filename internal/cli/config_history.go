@@ -66,6 +66,7 @@ func newConfigHistoryCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
 			doc := configHistoryDoc{Version: configHistoryVersion, Project: s.lc.Name, Documents: []historyDocument{}}
 			for _, d := range s.docs(only) {

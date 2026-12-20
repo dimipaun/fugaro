@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -1099,6 +1100,13 @@ func jobBootstrap(ctx context.Context) bool { v, _ := ctx.Value(jobBootstrapKey{
 
 // parseProjectDoc is the read of a project document a teammate bootstraps from.
 func parseProjectDoc(data []byte, a SharedAnchor) (*localcfg.Config, error) {
+	// Defense in depth: fugaro/ is operator-only (docs/bucket-iam/spec.md §3), but
+	// a local key (endpoints, user, bucket_url) must never reach a teammate's or
+	// a job's config from a document (R3).
+	data, err := withoutDocumentLocalKeys(data, func(m string) { fmt.Fprintln(os.Stderr, m) })
+	if err != nil {
+		return nil, err
+	}
 	if err := checkProjectDocument(data, a); err != nil {
 		return nil, err
 	}
@@ -1106,10 +1114,7 @@ func parseProjectDoc(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Defense in depth: fugaro/ is operator-only (docs/bucket-iam/spec.md §3), but
-	// a personal key (endpoints, user, bucket_url) must never reach a teammate's
-	// or a job's config from a document.
-	return c.ProjectPart(), nil
+	return c, nil
 }
 
 // checkMarker reads the project marker the way checkCloudName does (at most

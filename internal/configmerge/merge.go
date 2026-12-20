@@ -1,6 +1,8 @@
 package configmerge
 
 import (
+	"bytes"
+	"errors"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -143,9 +145,41 @@ func keyNodeOf(n *yaml.Node, key string) *yaml.Node {
 }
 
 // marshal renders a document node the way every writer of these documents
-// does, so the merged bytes are the shape the readers expect.
+// does, so the merged bytes are the shape the readers expect. yaml re-emits
+// some folded scalars (a more-indented line, a tab) with another value;
+// written literal they read back as held, and a merge that would still change
+// a value is refused.
 func marshal(doc *yaml.Node) ([]byte, error) {
-	return yaml.Marshal(doc)
+	out, err := yaml.Marshal(doc)
+	var held any
+	if err != nil || doc.Decode(&held) != nil || readsAs(out, held) {
+		return out, err
+	}
+	lit := copyNode(doc)
+	restyleFolded(lit)
+	if out, err = yaml.Marshal(lit); err == nil && !readsAs(out, held) {
+		err = errors.New("the merged config would not read back as written")
+	}
+	return out, err
+}
+
+func readsAs(doc []byte, want any) bool {
+	var got any
+	if yaml.Unmarshal(doc, &got) != nil {
+		return false
+	}
+	x, err1 := yaml.Marshal(got)
+	y, err2 := yaml.Marshal(want)
+	return err1 == nil && err2 == nil && bytes.Equal(x, y)
+}
+
+func restyleFolded(n *yaml.Node) {
+	if n.Style&yaml.FoldedStyle != 0 {
+		n.Style = n.Style&^yaml.FoldedStyle | yaml.LiteralStyle
+	}
+	for _, c := range n.Content {
+		restyleFolded(c)
+	}
 }
 
 // keyString spells a path the way a --ours=KEY flag names one key: the path's

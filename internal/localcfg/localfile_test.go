@@ -2,10 +2,14 @@ package localcfg
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func isLocalTest(k string) bool { return k == "user" || k == "setup_pending" }
@@ -106,12 +110,116 @@ func TestSplitJoinRoundTrip(t *testing.T) {
 		sort.Strings(s)
 		return s
 	}
-	if !bytes.Equal(p, p2) || !reflect.DeepEqual(ls(l), ls(l2)) {
+	// The join of a credentials_service sub-field re-renders, and that path
+	// drops the local half's comments (so none can reach the project half).
+	if !bytes.Equal(p, p2) || !reflect.DeepEqual(ls([]byte(strings.Replace(string(l), " # mine", "", 1))), ls(l2)) {
 		t.Errorf("round trip drifted:\n%s\n--\n%s\n%s\n--\n%s", p, p2, l, l2)
 	}
 	for _, s := range []string{"name: belong", "user: dimi", "intake:", "repo_claim_deployed_at", "url:"} {
 		if !strings.Contains(string(j), s) {
 			t.Errorf("joined lost %q:\n%s", s, j)
 		}
+	}
+}
+
+// TestKeepChompedValueAtTheEndSurvives: the blank lines after a keep-chomped
+// block scalar at the end are its value, not the file's closing block, so a
+// re-rendered join or split neither drops nor grows them.
+func TestKeepChompedValueAtTheEndSurvives(t *testing.T) {
+	for _, doc := range []string{
+		"name: b\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\nzz: |+\n  x\n\n# c\n",
+		"name: b\nuser: me\nzz: |+\n  x\n\n# c\n",
+		"name: b\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\nzz: |+\n  x\n\n",
+	} {
+		d := []byte(doc)
+		for round := 0; round < 3; round++ {
+			p, l, err := SplitLocal(d, isLocalTest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d, err = JoinLocal(p, l, isLocalTest); err != nil {
+				t.Fatal(err)
+			}
+			for name, b := range map[string][]byte{"project half": p, "joined": d} {
+				var v map[string]any
+				if err := yaml.Unmarshal(b, &v); err != nil || v["zz"] != "x\n\n" {
+					t.Fatalf("%q round %d: %s zz = %q (%v):\n%s", doc, round, name, v["zz"], err, b)
+				}
+			}
+		}
+	}
+}
+
+// TestFoldedValueSurvivesARerender: a folded scalar yaml would re-emit with a
+// line more (a more-indented line) reads back as held after a join and split
+// that re-render, round after round.
+func TestFoldedValueSurvivesARerender(t *testing.T) {
+	d := []byte("name: b\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\nzz: >-\n  first\n    deeper\n")
+	var want map[string]any
+	if err := yaml.Unmarshal(d, &want); err != nil {
+		t.Fatal(err)
+	}
+	for round := 0; round < 3; round++ {
+		p, l, err := SplitLocal(d, isLocalTest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err = JoinLocal(p, l, isLocalTest); err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := yaml.Unmarshal(d, &got); err != nil || got["zz"] != want["zz"] {
+			t.Fatalf("round %d: zz = %q, want %q:\n%s", round, got["zz"], want["zz"], d)
+		}
+	}
+}
+
+// TestNaNValueIsTheSameValue: a .nan in the file reads back as itself, so a
+// re-rendered split neither refuses the write nor drops the closing comment.
+func TestNaNValueIsTheSameValue(t *testing.T) {
+	doc := []byte("name: b\nzz: .nan\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\n\n# c\n")
+	p, _, err := SplitLocal(doc, isLocalTest)
+	if err != nil || !bytes.Contains(p, []byte("# c")) || !bytes.Contains(p, []byte(".nan")) {
+		t.Errorf("%v:\n%s", err, p)
+	}
+}
+
+// TestDuplicateKeyStillRenders: a document with a key written twice is left
+// for the read that names it, as before, not refused by the render's check.
+func TestDuplicateKeyStillRenders(t *testing.T) {
+	if _, _, err := SplitLocal([]byte("name: b\nuser: me\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\nname: c\n"), isLocalTest); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestKeepChompedLocalValueAtTheEndSurvives: a keep-chomped value last in the
+// local file keeps its blank lines through the join (both paths) and the
+// write that carries the local file's closing comment.
+func TestKeepChompedLocalValueAtTheEndSurvives(t *testing.T) {
+	const want = "SECRETNAME\n\n\n"
+	for name, c := range map[string][2]string{
+		"appended":    {"name: b\n\n# closing\n", "user: me\ncommit_name: |+\n  SECRETNAME\n\n\n"},
+		"re-rendered": {"name: b\nuser: old\n\n# closing\n", "user: me\ncommit_name: |+\n  SECRETNAME\n\n\n"},
+	} {
+		j, err := JoinLocal([]byte(c[0]), []byte(c[1]), IsLocalKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v map[string]any
+		if err := yaml.Unmarshal(j, &v); err != nil || v["commit_name"] != want {
+			t.Errorf("%s: joined commit_name = %q (%v):\n%s", name, v["commit_name"], err, j)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "p.yaml")
+	if err := os.WriteFile(LocalHalfPath(path), []byte("commit_name: OLD\n# mine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteConfigFile(path, []byte("name: b\ncommit_name: |+\n  SECRETNAME\n\n\n")); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(LocalHalfPath(path))
+	var v map[string]any
+	if err := yaml.Unmarshal(got, &v); err != nil || v["commit_name"] != want {
+		t.Errorf("local file commit_name = %q (%v):\n%s", v["commit_name"], err, got)
 	}
 }

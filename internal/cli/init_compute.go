@@ -990,7 +990,7 @@ func (s *computeStage) recordBatchBlock(ctx context.Context) error {
 	s.e.lc = &next
 	if r.agentPub != nil {
 		// The engine keeps the pulled view and takes only this stage's member.
-		view := next.WithProjectKeysOf(r.agentPub)
+		view := r.agentViewOf(&next)
 		view.Batch = next.Batch
 		s.e.lc = view
 	}

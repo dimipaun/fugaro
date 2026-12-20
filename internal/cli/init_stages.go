@@ -1272,6 +1272,7 @@ func (r *initRun) writeRecordedLocations(record *localcfg.Locations, path string
 	}
 	next := *cur
 	next.Locations = record
+	r.readFromCloud("locations")
 	data, err := next.Marshal()
 	if err != nil {
 		return false, err

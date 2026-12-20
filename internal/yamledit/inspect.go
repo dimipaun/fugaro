@@ -553,7 +553,25 @@ func (d *doc) entryStart(op string, e *entry) (int, error) {
 	line := d.lines.lineOf(keyStart)
 	lineStart := d.lines.start(line)
 	indent := leadingSpaces(d.src[lineStart:d.lines.contentEnd(line)])
-	return d.absorbComments(lineStart, indent), nil
+	return d.ownComments(lineStart, d.absorbComments(lineStart, indent), e.key.HeadComment), nil
+}
+
+// ownComments is from when the lines between from and start are the comment
+// yaml read as the node's head comment, and start otherwise: a line that only
+// looks like one (the text of a quoted scalar above, "  # line\"") is another
+// node's, and is not taken with this one.
+func (d *doc) ownComments(start, from int, head string) int {
+	if from == start {
+		return start
+	}
+	var block []string
+	for _, l := range strings.Split(strings.TrimRight(string(d.src[from:start]), "\r\n"), "\n") {
+		block = append(block, strings.TrimSpace(l))
+	}
+	if !strings.HasSuffix(strings.TrimSpace(head), strings.Join(block, "\n")) {
+		return start
+	}
+	return from
 }
 
 // absorbComments walks upward over the comment lines that belong to an entry:
@@ -611,7 +629,7 @@ func (d *doc) itemStart(op string, item *yaml.Node) (int, error) {
 	line := d.lines.lineOf(off)
 	lineStart := d.lines.start(line)
 	indent := leadingSpaces(d.src[lineStart:d.lines.contentEnd(line)])
-	return d.absorbComments(lineStart, indent), nil
+	return d.ownComments(lineStart, d.absorbComments(lineStart, indent), item.HeadComment), nil
 }
 
 // itemSpan returns the bytes a sequence item occupies.

@@ -52,6 +52,16 @@ type cfgSession struct {
 	anchor  SharedAnchor
 	layer   *cfgDoc
 	project *cfgDoc // nil when the installation publishes no project document
+	// warn takes what a read sets aside (R3); nil is stderr.
+	warn io.Writer
+}
+
+func (s *cfgSession) warnLine(m string) {
+	w := s.warn
+	if w == nil {
+		w = os.Stderr
+	}
+	fmt.Fprintln(w, m)
 }
 
 func (s *cfgSession) docs(only string) []*cfgDoc {
@@ -116,6 +126,11 @@ func (s *cfgSession) read(ctx context.Context, d *cfgDoc) error {
 		return userErr("the published %s is over %d KiB: fugaro config rollback restores one that is not", d.name, d.limit>>10)
 	case err != nil:
 		return bucketErr("gs://"+s.anchor.Bucket, "reading "+d.key, err)
+	}
+	if d.name == docProject {
+		if data, err = withoutDocumentLocalKeys(data, s.warnLine); err != nil {
+			return userErr("the published project config: %v", err)
+		}
 	}
 	d.theirs, d.exists, d.gen = data, true, gen
 	return nil
@@ -185,6 +200,7 @@ func newConfigStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
 			doc := configStatusDoc{Version: configStatusVersion, Project: s.lc.Name}
 			for _, d := range s.docs("") {
@@ -325,6 +341,7 @@ func newConfigDiffCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
 			w := cmd.OutOrStdout()
 			for _, d := range s.docs(only) {
@@ -388,7 +405,7 @@ func newConfigPullCmd() *cobra.Command {
 		Short: "Merge the published project layer and project config into this machine's files",
 		Long: "Merge the published documents into this machine's working copies and record the generations " +
 			"they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. " +
-			"A personal key of the local config is never touched.",
+			"A key of this machine's own <project>.local.yaml is never touched.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			resolve, err := merge.resolution()
@@ -400,6 +417,7 @@ func newConfigPullCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
 			plan := make([]*pullPlan, 0, 2)
 			for _, d := range s.docs("") {
@@ -473,7 +491,11 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if d.name == docLayer && !d.hasOurs {
 		return &pullPlan{d: d, merged: d.theirs}, nil
 	}
-	merged, err := mergeProject(base, ours, d.theirs, resolve, out, known && s.check(d, base) != nil)
+	theirs := d.theirs
+	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
+		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
+	}
+	merged, err := mergeProject(base, ours, theirs, resolve, out, known && s.check(d, base) != nil, nil)
 	var ce *projectConflictError
 	if errors.As(err, &ce) {
 		return nil, &pullConflictError{doc: d.name, keys: ce.keys}

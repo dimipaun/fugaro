@@ -141,7 +141,11 @@ func writeSettingsTable(w io.Writer, rows []setting, why, name bool) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Key, s.Scope, s.Value, s.Wins, s.Default, s.State)
 		if why {
 			for _, l := range s.Levels {
-				fmt.Fprintf(tw, "  %s\t\t%s\t%s\t\t\n", l.Layer, l.Value, l.Outcome)
+				layer := l.Layer
+				if l.File != "" {
+					layer += " (" + l.File + ")"
+				}
+				fmt.Fprintf(tw, "  %s\t\t%s\t%s\t\t\n", layer, l.Value, l.Outcome)
 			}
 		}
 	}

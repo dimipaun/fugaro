@@ -130,6 +130,7 @@ func TestEveryConfigWriteIsAllowlisted(t *testing.T) {
 // is not a converge's read: converges reach the view through setProject, and
 // indirect helpers (selectProject, loadRepoConfig) are not judged here (R28).
 var loaderReadAllow = map[string]string{
+	"projectcfg_publish.go:withMemoryChanges":             "reads the file only to tell which project keys the caller changed in memory; the publish source is the file's own bytes",
 	"accounts_add.go:runAccountsAdd":                      "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_alias.go:accountsAliasResolve":              "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"accounts_alias.go:accountsAliasRmResolve":            "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
@@ -176,7 +177,6 @@ var loaderReadAllow = map[string]string{
 	"project_enroll_bulk.go:runProjectReposEnrollBulk":    "reads back its own write, as reposEnrolmentApply does",
 	"project_enroll_converge.go:reposEnrolmentWriteLocal": "validates bytes it is about to write, or just wrote; steers nothing",
 	"project_repos_rm.go:reposRemovalWriteLocal":          "validates bytes it is about to write, or just wrote; steers nothing",
-	"projectcfg_publish.go:projectWriteBack":              "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"rigor_floor.go:runRigorFloor":                        "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"rigor_floor.go:runRigorFloorShow":                    "read-only report",
 	"routing.go:routingWrite":                             "validates bytes it is about to write, or just wrote; steers nothing",

@@ -399,3 +399,41 @@ func doc(t *testing.T, data []byte) map[string]string {
 	}
 	return out
 }
+
+// TestMergeKeepsAFoldedValue: yaml re-emits a keep-folded scalar holding a
+// tab and a more-indented line with a different value; the merge must not.
+func TestMergeKeepsAFoldedValue(t *testing.T) {
+	theirs := "a: 1\nb: >+\n  first\n    deeper2\n  \tTAB\n"
+	var want map[string]any
+	if err := yaml.Unmarshal([]byte(theirs), &want); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Merge3([]byte("a: 1\n"), []byte("a: 2\n"), []byte(theirs))
+	if err != nil {
+		t.Fatalf("Merge3: %v", err)
+	}
+	var got map[string]any
+	if err := yaml.Unmarshal(res.Merged, &got); err != nil || got["b"] != want["b"] || got["a"] != 2 {
+		t.Errorf("merged b = %q, want %q (%v):\n%s", got["b"], want["b"], err, res.Merged)
+	}
+	out, err := Resolve(res, Resolution{All: SideOurs})
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	got = nil
+	if err := yaml.Unmarshal(out, &got); err != nil || got["b"] != want["b"] {
+		t.Errorf("resolved b = %q, want %q (%v):\n%s", got["b"], want["b"], err, out)
+	}
+}
+
+// TestMergeRefusesAValueNoRenderKeeps: a document yaml re-emits with another
+// value even written literal is refused, not merged with the value changed.
+func TestMergeRefusesAValueNoRenderKeeps(t *testing.T) {
+	base := "registry_host: r\nscheduler_region: us-east5\n# note\nmax_parallel: 20\nname: belong\nzz_bs1: >-\n  first\n  alpha2\n\n\nversion: 3\nzz_fold: >\n    folded\n    text\nregion: us-east5\nzz_endbs: |+2\n  first\n  \tTAB\n\n\n# after zz_endbs\n\n"
+	theirs := strings.Replace(base, "max_parallel: 20", "max_parallel: 30", 1)
+	ours := strings.Replace(base, "us-east5\n# note", "us-west1\n# note", 1)
+	res, err := Merge3([]byte(base), []byte(ours), []byte(theirs))
+	if err == nil || !strings.Contains(err.Error(), "would not read back") {
+		t.Errorf("Merge3 = %v, want a refusal:\n%s", err, res.Merged)
+	}
+}

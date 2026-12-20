@@ -1208,7 +1208,7 @@ func (s *imagesStage) record(ctx context.Context, pl []planned) error {
 		return userErr("%s: %v", s.e.path, err)
 	}
 	if r.agentPub != nil {
-		cur = cur.WithProjectKeysOf(r.agentPub)
+		cur = r.agentViewOf(cur)
 	}
 	next := *cur
 	next.BaseImages = maps.Clone(cur.BaseImages)
