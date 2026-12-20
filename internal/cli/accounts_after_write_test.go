@@ -135,3 +135,28 @@ func TestAccountsPoolFailedWriteDoesNotPrintTheDetailsTwice(t *testing.T) {
 		t.Errorf("the diff and the sentence should each print once:\n%s", screen)
 	}
 }
+
+func TestAccountsPoolAddWithAMemberAfterWriteIsTwoLines(t *testing.T) {
+	path := accountsPoolOwnerHome(t)
+	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "add", "fresh", "oauth-one", "--owner", "owner@example.com")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	accountsAfterWriteTwoLines(t, screen, handed, "pools.fresh.members = [oauth-one", path)
+}
+
+// The publish after the write takes the pool off the node, so the sentence must
+// not say the node keeps serving it.
+func TestAccountsPoolRmSaysThePublishTakesItOffTheNode(t *testing.T) {
+	accountsPoolOwnerHome(t)
+	screen, handed, err := accountsAfterWriteRun(t, "accounts", "pool", "rm", "claude")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, screen)
+	}
+	if len(handed) != 1 {
+		t.Fatalf("the hook ran %d time(s), want once", len(handed))
+	}
+	if !strings.Contains(screen, "so the publish takes it off the node") || strings.Contains(screen, "goes on serving") {
+		t.Errorf("the sentence misstates what happens to the node:\n%s", screen)
+	}
+}
