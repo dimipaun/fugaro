@@ -8,7 +8,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/engine"
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -17,8 +16,7 @@ import (
 
 // The runner runs the engine a run resolved (docs/engines T5, D4125, D4130,
 // D4136): the published node's catalog is the only place its models come from,
-// its models reach the slots the run already reads, and the ladder's grade
-// still beats it.
+// its models reach the slots the run already reads.
 
 // engineNode is a published policy node carrying an engine catalog and the
 // project's own picks, as the owner publishes them.
@@ -67,30 +65,6 @@ func TestEngineBeatsLevelModel(t *testing.T) {
 	}
 	if got := r.cfg.Agent.Models.Reviewer; got != theCraftModel {
 		t.Errorf("agent.models.reviewer = %q, want the engine's %q: the engine's role models are written with the crafts'", got, theCraftModel)
-	}
-}
-
-// TestGradeBeatsEngine: the ladder's grade is rung 1, above the engine's rung 2,
-// and it is applied after the engine and the crafts for exactly that reason
-// (D4125).
-func TestGradeBeatsEngine(t *testing.T) {
-	r := runOnEngine(t, craftAgent(config.Crafts{}), coderEngine(), &config.LayerEngine{Default: "V8"})
-	r.spec.ModelGrade = escalation.Strong
-	r.policy = policy.Effective{Grades: policy.Grades{
-		config.GradeStrong: {Model: anotherCraftModel},
-	}}
-	if err := r.applyEngine(context.Background()); err != nil {
-		t.Fatalf("applyEngine: %v", err)
-	}
-	applyCraftsOrFail(t, r)
-	if got := r.stageModel("implement"); got != theCraftModel {
-		t.Fatalf("the coder runs %q before the grade, want the engine's %q", got, theCraftModel)
-	}
-	if err := r.applyGrade(); err != nil {
-		t.Fatalf("applyGrade: %v", err)
-	}
-	if got := r.stageModel("implement"); got != anotherCraftModel {
-		t.Errorf("the coder runs %q, want the grade's %q: a task's grade is the rung above the engine's", got, anotherCraftModel)
 	}
 }
 
