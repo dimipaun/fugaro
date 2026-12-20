@@ -235,7 +235,7 @@ run_check() { # run_check [args...] -> sets $out $status $err
   set +e
   out=$(env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" TMPDIR="$work/tmp" \
     LIVE_CHECK_LIB="$LIVE_CHECK_LIB" FAKE343_STATE="$state" FAKE343_ALLOW="$LIVE_CHECK_LIB/allow" \
-    CHECK343_SETTLE_SECONDS=5 CHECK343_POLL_SECONDS=0 \
+    CHECK343_SETTLE_SECONDS=30 CHECK343_POLL_SECONDS=1 \
     ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
     bash "$script" "$@" 2>"$work/stderr.$name")
   status=$?

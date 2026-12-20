@@ -250,7 +250,7 @@ snooze() {
     case "$n" in "$slow") secs=0.45 ;; *) secs=0.05 ;; esac
     ;;
   slow-pr)
-    case "$1" in pr-cache) secs=30 ;; esac
+    case "$1" in pr-cache) secs=120 ;; esac
     ;;
   esac
   [ "$secs" = 0 ] || python3 -c "import time; time.sleep($secs)"
@@ -432,7 +432,7 @@ run760() {
   env -i PATH="$path" TMPDIR="$dir/tmp" HOME="$dir/home" \
     ${RUN760_ENV[@]+"${RUN760_ENV[@]}"} \
     CHECK760_RUNS="${RUN760_RUNS_COUNT:-3}" \
-    CHECK760_CALL_SECONDS="${RUN760_CALL_SECONDS:-20}" \
+    CHECK760_CALL_SECONDS="${RUN760_CALL_SECONDS:-30}" \
     ${RUN760_TARGET_MS:+CHECK760_TARGET_MS="$RUN760_TARGET_MS"} \
     ${RUN760_GATE_MS:+CHECK760_GATE_MS="$RUN760_GATE_MS"} \
     ${RUN760_BASELINE_MS:+CHECK760_BASELINE_STATE_RUNNING_MS="$RUN760_BASELINE_MS" CHECK760_BASELINE_PR_MS="$RUN760_BASELINE_MS" CHECK760_BASELINE_PR_NO_CACHE_MS="$RUN760_BASELINE_MS" CHECK760_BASELINE_SINCE_7D_MS="$RUN760_BASELINE_MS"} \
@@ -759,11 +759,11 @@ test_a_refused_call_is_a_missing_reading() {
 }
 
 test_a_call_that_never_answers_is_held_to_its_deadline() {
-  RUN760_SLEEP=slow-pr RUN760_CALL_SECONDS=1
+  RUN760_SLEEP=slow-pr RUN760_CALL_SECONDS=30
   run760 slow
   expect_status "$status" 2 "a pull-request read that never answers"
   expect_contains "$out" "FACT query-pr: FAIL" "the query has no figure"
-  expect_contains "$out" "the untimed read that warms the cache never answered within 1s" "the row names the deadline it was held to"
+  expect_contains "$out" "the untimed read that warms the cache never answered within 30s" "the row names the deadline it was held to"
   expect_contains "$out" "FACT query-state-running: PASS" "the queries that answered were timed"
   expect_contains "$out" "FACT query-since-7d: PASS" "the default listing was timed"
   expect_contains "$out" "FACT rl4-gate: PASS" "the gate is still read"

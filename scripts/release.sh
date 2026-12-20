@@ -137,6 +137,13 @@ at=""
 # set up yet. It is a flag a person types, never a default, and the release
 # summary says in so many words that the rehearsal is owed.
 skip_rehearsal=0
+# skip_gate is the owner's explicit cut word, ruling of 2026-12-20 ("I decide
+# the cut, not the CI"): the release gate is not run, nothing waits for CI, and
+# the annotated tag carries skip_gate_line, which is what lets the tag
+# workflows' own scripts/release-gate.sh pass. Typed only on that word, never a
+# default.
+skip_gate=0
+skip_gate_line="release-gate: skipped on the owner's word (--skip-gate)"
 # fixes is the `--fix` commits, space-separated by design: this runs under bash
 # 3.2 on macOS, where "${#arr[@]}" on an empty array under set -u is an error.
 fixes=""
@@ -146,6 +153,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry_run=1 ;;
     --hotfix) hotfix=1 ;;
     --skip-rehearsal) skip_rehearsal=1 ;;
+    --skip-gate) skip_gate=1 ;;
     --at)
       # A sha, `HEAD` or a branch name is never a flag: a value that starts
       # with - is the next option this one would otherwise swallow, and the
@@ -188,9 +196,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ -z "$version" ]; then
-  echo "usage: $0 X.Y.Z [--yes] [--dry-run] [--skip-rehearsal] [--timeout-minutes N]
-       $0 X.Y.Z --at SHA [--dry-run] [--skip-rehearsal] [--timeout-minutes N]
-       $0 X.Y.Z --hotfix [--fix SHA]... [--dry-run] [--timeout-minutes N]" >&2
+  echo "usage: $0 X.Y.Z [--yes] [--dry-run] [--skip-rehearsal] [--skip-gate] [--timeout-minutes N]
+       $0 X.Y.Z --at SHA [--dry-run] [--skip-rehearsal] [--skip-gate] [--timeout-minutes N]
+       $0 X.Y.Z --hotfix [--fix SHA]... [--dry-run] [--skip-gate] [--timeout-minutes N]" >&2
   exit 2
 fi
 if ! [[ $timeout_minutes =~ ^[1-9][0-9]*$ ]]; then
@@ -869,19 +877,23 @@ $missing_text
 Commit them on $branch (git fetch origin $branch && git switch -c $branch origin/$branch), push, then re-run \"$rerun\": it resumes from the pushed branch and picks up from here. The tag is not created until they are there, because the tag's own workflows refuse without them." >&2
     return 1
   fi
-  dispatch_row=$(latest_ci_run) || return 1
-  before=$(run_number_of "$dispatch_row")
-  # shellcheck disable=SC2086 # word splitting is the point: $ci_inputs is the flags
-  if ! dispatch_err=$(gh workflow run ci --ref "$branch" $ci_inputs 2>&1); then
-    printf '%s\n' "$dispatch_err" >&2
-    echo "could not dispatch CI on $branch (\"gh workflow run ci --ref $branch$ci_inputs\"). The branch is pushed and carries the release's text; dispatch it by hand, then re-run \"$rerun\"" >&2
-    return 1
+  if [ "$skip_gate" = 1 ]; then
+    run_release_gate "$tip"
+  else
+    dispatch_row=$(latest_ci_run) || return 1
+    before=$(run_number_of "$dispatch_row")
+    # shellcheck disable=SC2086 # word splitting is the point: $ci_inputs is the flags
+    if ! dispatch_err=$(gh workflow run ci --ref "$branch" $ci_inputs 2>&1); then
+      printf '%s\n' "$dispatch_err" >&2
+      echo "could not dispatch CI on $branch (\"gh workflow run ci --ref $branch$ci_inputs\"). The branch is pushed and carries the release's text; dispatch it by hand, then re-run \"$rerun\"" >&2
+      return 1
+    fi
+    echo "dispatched CI on $branch; waiting up to ${timeout_minutes}m for the required checks..."
+    wait_for_ci_full_run "$tip" "$before"
+    run_release_gate "$tip"
   fi
-  echo "dispatched CI on $branch; waiting up to ${timeout_minutes}m for the required checks..."
-  wait_for_ci_full_run "$tip" "$before"
-  run_release_gate "$tip"
 
-  git tag -a "$tag" -m "Fugaro $tag" "$tip"
+  git tag -a "$tag" -m "$tag_message" "$tip"
   if ! tag_err=$(git push origin "refs/tags/$tag" 2>&1); then
     printf '%s\n' "$tag_err" >&2
     echo "pushing tag $tag failed. It exists locally at $tip; once the cause is fixed, push it with:
@@ -909,8 +921,21 @@ EOF
 # nowhere restated.
 run_release_gate() {
   local sha=$1
+  if [ "$skip_gate" = 1 ]; then
+    gate_skipped "$sha"
+    return 0
+  fi
   echo "waiting for test, terraform and rules to pass on $sha (up to ${timeout_minutes}m)..."
   GITHUB_SHA="$sha" GITHUB_REPOSITORY="$repo" GATE_WAIT_SECONDS="$timeout_seconds" GATE_POLL_SECONDS="$poll_seconds" scripts/release-gate.sh "$tag"
+}
+
+# gate_skipped SHA is --skip-gate's loud line, with the required checks that are
+# not green on SHA read once from GitHub, best effort: a failed read is said
+# and never stops the cut.
+gate_skipped() {
+  local not_green
+  not_green=$(gh api "repos/$repo/commits/$1/check-runs?per_page=100" --jq '([.check_runs[] | {(.name): (.conclusion // .status)}] | add // {}) as $m | ["test", "terraform", "rules"] | map(select($m[.] != "success") | "\(.) (\($m[.] // "missing"))") | join(", ")' 2>/dev/null) || not_green="could not be read"
+  echo "--skip-gate: the release gate is NOT run for $1, on the owner's cut word (ruling of 2026-12-20); checks not green there: ${not_green:-none}" >&2
 }
 
 # finish_the_release is everything after the gate, shared by the ordinary path
@@ -968,13 +993,17 @@ finish_the_release() {
   else
     rehearsal_summary="rehearsal: this repository's own go catalog entry built for real in $FUGARO_LIVE_GCP_PROJECT (scripts/release-rehearsal.sh's record, above)"
   fi
+  checks_summary="checks:  test, terraform and rules all succeeded, on $head_sha or on the identical-tree head of the merged PR (scripts/release-gate.sh says which, above)"
+  if [ "$skip_gate" = 1 ]; then
+    checks_summary=$skip_gate_line
+  fi
   cat <<EOF
 
 Release summary
   tag:     $tag
   name:    $stream_name
   commit:  $head_sha ($subject)
-  checks:  test, terraform and rules all succeeded, on $head_sha or on the identical-tree head of the merged PR (scripts/release-gate.sh says which, above)
+  $checks_summary
   $rehearsal_summary
 
 A pushed tag is permanent: the Go module proxy and the public ghcr.io images
@@ -987,12 +1016,16 @@ EOF
       echo "tag $tag already exists locally at $existing, not the verified merge commit $head_sha; delete it (git tag -d $tag) and re-run" >&2
       exit 1
     fi
+    if [ "$skip_gate" = 1 ] && ! git for-each-ref --format='%(contents)' "refs/tags/$tag" | grep -qxF "$skip_gate_line"; then
+      echo "tag $tag exists locally without the --skip-gate line, so the tag workflows would refuse it; delete it (git tag -d $tag) and re-run" >&2
+      exit 1
+    fi
     echo "Tag $tag already exists locally at this commit but is not on origin; pushing it."
   fi
 
   # 6. Tag and push.
   if [ "$local_tag" != 1 ]; then
-    git tag -a "$tag" -m "Fugaro $tag" "$head_sha"
+    git tag -a "$tag" -m "$tag_message" "$head_sha"
   fi
   # A failed push is repeated only on a dropped connection, and only once origin
   # has been read again and found without the tag: a push that reached origin
@@ -1050,6 +1083,14 @@ if ! [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
   exit 1
 fi
 tag="v$version"
+# tag_message is the annotated tag's message; under --skip-gate it carries the
+# line the tag workflows' release gate honours.
+tag_message="Fugaro $tag"
+if [ "$skip_gate" = 1 ]; then
+  tag_message="$tag_message
+
+$skip_gate_line"
+fi
 branch="release/$tag"
 
 if [ -n "$(git status --porcelain)" ]; then
@@ -1389,7 +1430,13 @@ if [ -n "$at" ]; then
 else
   echo "checking that main's checks are green at $local_main (waiting up to ${timeout_minutes}m for any still running)..."
 fi
-if [ "$dry_run" = 1 ]; then
+if [ "$skip_gate" = 1 ]; then
+  if [ "$dry_run" = 1 ]; then
+    echo "--skip-gate: the real run would skip the release gate for $gate_sha and wait for no CI; the tag would say \"$skip_gate_line\""
+  else
+    gate_skipped "$gate_sha"
+  fi
+elif [ "$dry_run" = 1 ]; then
   GITHUB_SHA="$gate_sha" GITHUB_REPOSITORY="$repo" GATE_DRY_RUN=1 GATE_WAIT_SECONDS="$timeout_seconds" GATE_POLL_SECONDS="$poll_seconds" scripts/release-gate.sh "$tag"
 else
   GITHUB_SHA="$gate_sha" GITHUB_REPOSITORY="$repo" GATE_WAIT_SECONDS="$timeout_seconds" GATE_POLL_SECONDS="$poll_seconds" scripts/release-gate.sh "$tag"
@@ -1723,7 +1770,9 @@ scripts/bump-plugin-version.sh --check "$version"
 # on no commit by itself, so the release puts that run on the merge commit here
 # (R12). It usually has none: nothing dispatches CI for a merge, and the gate
 # would wait out --timeout-minutes on checks that will never appear.
-if bump_inherits_parent "$head_sha" "$tag"; then
+if [ "$skip_gate" = 1 ]; then
+  :
+elif bump_inherits_parent "$head_sha" "$tag"; then
   echo "$head_sha only bumps the version: the gate reads the full ci run of its parent $bump_parent, and none is dispatched"
 else
   ensure_full_ci_run "$head_sha"

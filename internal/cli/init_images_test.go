@@ -592,14 +592,25 @@ func TestHistoryLatestNeedsReplaceImage(t *testing.T) {
 	if r.dst.tags[initProject+"/fugaro-base/history:latest"] != other || r.dst.puts != 0 {
 		t.Fatal("history:latest was replaced")
 	}
+	// Two runs in one second share a log name, and the second then runs with no
+	// log and prints full digests: clear the first run's log so the second
+	// always keeps its own.
+	for name := range logNames(t, "setup") {
+		if err := os.Remove(filepath.Join(logDir(t), name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// The database exists by now (the run above made it): only the
 	// replacement's confirmation is left, and the terminal is its answer.
 	out, _, err := executeStdin(t, initProjectName+"\n", "setup", "--firebase-project", fpID, "--replace-image", "history")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out, "REPLACES "+other+" with sha256:") || r.dst.tags[initProject+"/fugaro-base/history:latest"] == other {
-		t.Fatalf("not replaced visibly:\n%s", out)
+	// The screen names both digests by seven hex and the log by the full
+	// digest (D4451).
+	_, log := onlyLog(t, "setup")
+	if !strings.Contains(out, "REPLACES "+hex7(other)+" with ") || !strings.Contains(log, "REPLACES "+other+" with sha256:") || r.dst.tags[initProject+"/fugaro-base/history:latest"] == other {
+		t.Fatalf("not replaced visibly:\n%s\nlog:\n%s", out, log)
 	}
 }
 
