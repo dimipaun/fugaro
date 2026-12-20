@@ -1568,6 +1568,11 @@ func TestTheLayerStageAfterAWriteShowsTheDiffOfAnAdopt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, screen)
 	}
+	// The write differs from the published layer at its key alone, so the diff
+	// below is on the screen for the adopt and for nothing else.
+	if local, err := os.ReadFile(path); err != nil || !layerDiffersOnlyAt([]byte(testProjectLayer), local, "layer.defaults.agent.max_budget_usd") {
+		t.Fatalf("the adopt's write is more than its key (%v):\n%s", err, local)
+	}
 	if !strings.Contains(screen, "replacing the project layer") {
 		t.Errorf("an adopt published with no diff on the screen:\n%s", screen)
 	}
@@ -1590,9 +1595,14 @@ func TestTheLayerStageAfterAWriteKeepsEveryLineWhenTheLogCannotOpen(t *testing.T
 	if err := os.WriteFile(dir, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	screen, err := afterWriteSetBudget(t)
+	out, errOut, err := execute(t, "settings", "set", "layer.defaults.agent.max_budget_usd", "30", "--layer", "project")
+	screen := out + errOut
 	if err != nil {
 		t.Fatalf("%v\n%s", err, screen)
+	}
+	// stdout is the write's own answer; the run's lines, the note among them, are stderr's.
+	if !strings.Contains(errOut, "note: this rewrites the published project layer") || strings.Contains(out, "note:") {
+		t.Errorf("the log-less note is not on stderr alone:\nstdout:\n%s\nstderr:\n%s", out, errOut)
 	}
 	for _, want := range []string{"replacing the project layer", "note: this rewrites the published project layer", "copied to builds/", "published the project layer of aurora (generation"} {
 		if !strings.Contains(screen, want) {
@@ -1638,6 +1648,8 @@ func TestLayerDiffersOnlyAt(t *testing.T) {
 		{"a document that does not parse", "agent: [", "layer.agent.max_budget_usd", false},
 		{"a wildcard key", "version: 1\nagent: { max_budget_usd: 50 }\n", "layer.agent.*", false},
 		{"a longer name", "version: 1\nagent: { max_budget_usd_x: 50, max_budget_usd: 30 }\n", "layer.agent.max_budget_usd", false},
+		{"a dotted key beside the block", "version: 1\nagent: { max_budget_usd: 30 }\n\"agent.max_budget_usd\": 50\n", "layer.agent.max_budget_usd", false},
+		{"a dotted key for the key", "version: 1\n\"agent.max_budget_usd\": 50\n", "layer.agent.max_budget_usd", false},
 	} {
 		if got := layerDiffersOnlyAt([]byte(old), []byte(c.next), c.key); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
@@ -1645,5 +1657,26 @@ func TestLayerDiffersOnlyAt(t *testing.T) {
 	}
 	if layerDiffersOnlyAt(nil, []byte("version: 1\nagent: { max_budget_usd: 50 }\n"), "layer.agent.max_budget_usd") {
 		t.Error("a first publish counts as the one key")
+	}
+}
+
+func TestTheLayerStageLogsTheAccessWarningOnce(t *testing.T) {
+	r := newLayerRig(t, testProjectLayer)
+	r.appendConfig(t, "terraform:\n  launchers: ['"+layerGateOperator+"']\n  operators: ['"+layerGateAdmin+"']\n")
+	fakeTerminal(t)
+	recordLayer(t, localEdit, "0")
+	settingsAccessCallerFails(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, errOut)
+	}
+	if log := newestLog(t, "update"); strings.Count(log, "warning: the project layer is left unpublished") != 1 {
+		t.Errorf("the log holds the warning %d times:\n%s", strings.Count(log, "warning: the project layer is left unpublished"), log)
+	}
+}
+
+func TestSettingsEditIsBroadReadsADottedKeyAsOne(t *testing.T) {
+	if !settingsEditIsBroad([]byte("agent: { max_budget_usd: 30 }\n"), []byte("agent: { max_budget_usd: 30 }\n\"agent.max_budget_usd\": 50\nx: 1\n")) {
+		t.Error("two added leaves, one spelled as a dotted key, read as one change")
 	}
 }

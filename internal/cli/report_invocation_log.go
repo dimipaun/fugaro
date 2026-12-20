@@ -120,6 +120,7 @@ func discardForNoLogFlags(cmd *cobra.Command) {
 var urlFlags = map[string]bool{
 	"base-url": true, "exchange-url": true, "budget-identity-url": true,
 	"bitbucket-api-root": true, "remove-bitbucket-api-root": true,
+	"service-address": true, "issuer": true, "remote": true,
 }
 
 // redactArgv hides what argv cannot show: the value of a secret flag, and the
@@ -133,7 +134,7 @@ func redactArgv(argv []string) []string {
 	for _, a := range argv {
 		switch {
 		case nextURL:
-			a, nextURL = config.RedactURL(a), false
+			a, nextURL = config.RedactURLQuery(a), false
 		case next == "env":
 			a, next = envPlaceholder(a), ""
 		case next != "":
@@ -144,7 +145,7 @@ func redactArgv(argv []string) []string {
 			case secretFlags[name] && has:
 				a = "--" + name + "=" + redactedArg
 			case urlFlags[name] && has:
-				a = "--" + name + "=" + config.RedactURL(val)
+				a = "--" + name + "=" + config.RedactURLQuery(val)
 			case urlFlags[name]:
 				nextURL = true
 			case name == "env" && has:
@@ -153,6 +154,9 @@ func redactArgv(argv []string) []string {
 				next = name
 			}
 		}
+		// A URL anywhere else (a positional argument, --repo=, a one-dash typo of a
+		// flag) loses its userinfo too; an email has no "://" and is kept.
+		a = config.RedactURLIn(a)
 		out = append(out, logQuote(redact.Text(a, nil)))
 	}
 	return out
