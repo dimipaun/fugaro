@@ -147,9 +147,8 @@ func (r *run) accountAuto(ctx context.Context) bool {
 
 // accountWalkApplies reports whether this run stands on the rung the walk
 // replaces. The walk is §11.2's rung 5, so an explicit account above it —
-// the --token flag, a stage's own key, the committed agent.oauth_token or the
-// project default, all of which reach this run as spec.OAuthToken or as the
-// resolved agent.oauth_token — leaves the walk nothing to choose, and
+// a recorded name or the project default, which reach this run as
+// spec.OAuthToken — leaves the walk nothing to choose, and
 // accounts are an OAuth feature: a run authenticating another way names no
 // account at all (claudeAccountAllowed refuses one before any launch).
 func (r *run) accountWalkApplies() bool {
@@ -168,10 +167,7 @@ func (r *run) accountWalkApplies() bool {
 	if claudeAccountOf(r.spec.OAuthToken) != "" {
 		return false
 	}
-	if r.cfg == nil || r.modelAuth() != "oauth" {
-		return false
-	}
-	return claudeAccountOf(r.cfg.Agent.OAuthToken) == ""
+	return r.cfg != nil && r.modelAuth() == "oauth"
 }
 
 // noteStageExhausted records that the attempt of stage that has just ended was

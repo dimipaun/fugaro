@@ -692,7 +692,7 @@
           "default": "unset = none: the credentials service is not deployed"
         },
         "default_claude_account": {
-          "default": "unset = none: the run's own chain decides (the repository's agent.oauth_token, then the unsuffixed default)"
+          "default": "unset = none: the unsuffixed default"
         },
         "engine": {
           "default": "unset = none"
