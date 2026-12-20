@@ -278,14 +278,13 @@ func onlyLog(t *testing.T, cmdName string) (string, string) {
 	return path, string(b)
 }
 
-// TestUpdateDefaultOutputIsShort: the run's own account is one line per stage
-// and the closing line, and the Terraform stream that used to be part of it is
-// in the log instead (D1352). The plan view printed before the confirmation is
-// CL5a's — the review screen, which is not a step — and everything from the
-// first step line on is the account.
+// TestUpdateDefaultOutputIsShort: the screen is one line per step that did
+// something and the summary block ending on the log's path (D4441, D4447), and
+// the Terraform stream that used to be part of it is in the log instead
+// (D1352).
 func TestUpdateDefaultOutputIsShort(t *testing.T) {
 	applyingRig(t)
-	out, errOut, err := executeStdin(t, "", "update")
+	out, errOut, err := executeScreen(t, "", "update")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
@@ -296,9 +295,6 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 	if n := len(stepNames(out)); n < 6 {
 		t.Fatalf("the run printed %d steps, want update's own list:\n%s", n, out)
 	}
-	if last := lines[len(lines)-1]; !isClosingLine(last) {
-		t.Errorf("the closing line is %q, want the reporter's summary", last)
-	}
 	seen := map[string]bool{}
 	for _, name := range stepNames(out) {
 		if seen[name] {
@@ -306,20 +302,17 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	if !seen[initflow.Installation] || !seen[initflow.Preflight] {
-		t.Errorf("the account does not name the stages the run ran: %v\n%s", seen, out)
-	}
 	// The rig has something to apply, so the installation's step is a tick
 	// carrying what it did, not a skip or a plan.
-	if l := stepLineOf(lines, "installation"); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") || !strings.Contains(l, "creates") {
+	if l := stepLineOf(lines, "installation"); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") || !strings.Contains(l, "changed") {
 		t.Errorf("the stage that applied does not say so: %q\n%s", l, out)
 	}
 	path, log := onlyLog(t, "update")
 	if !strings.Contains(log, convergeNoise) {
 		t.Errorf("the log does not hold Terraform's output:\n%s", log)
 	}
-	if strings.Contains(out, "Log:  "+path) {
-		t.Errorf("a run that succeeded printed a log path:\n%s", out)
+	if last := lines[len(lines)-1]; last != "Log: "+path {
+		t.Errorf("the screen ends on %q, want the summary block's Log line for %s", last, path)
 	}
 }
 
@@ -701,6 +694,14 @@ func TestUpdateJSONUnchanged(t *testing.T) {
 	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
 		t.Fatalf("the person's own run before the --json one failed: %v\n%s%s", err, out, errOut)
 	}
+	// Two runs in one second share a log name, and the second then runs with no
+	// log and draws the whole account instead of the summary block: clear the
+	// first run's log so the --json run always keeps its own.
+	for name := range logNames(t, "update") {
+		if err := os.Remove(filepath.Join(logDir(t), name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	out, errOut, err := executeStdin(t, "", "update", "--json")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
@@ -715,13 +716,14 @@ func TestUpdateJSONUnchanged(t *testing.T) {
 	if len(res.Stages) == 0 || res.state("installation") == "" {
 		t.Errorf("the document does not carry the run's stages: %+v", res.Stages)
 	}
-	// The account is on stderr whatever the step's own end: this run is the
-	// second over the same installation, so the stage that wrote nothing the
-	// first time round is drawn unchanged (D3474).
-	if l := stepLineOf(reportLines(errOut), initflow.Installation); !strings.Contains(l, initflow.DisplayName(initflow.Installation)) {
-		t.Errorf("the account is not on stderr under --json:\n%s", errOut)
+	// The account is on stderr in the screen's own shape (A2): this run is the
+	// second over the same installation, so it changes nothing, leaves no step
+	// line for the installation (D4441) and ends on the summary block (D4447).
+	log := newestLog(t, "update")
+	if !strings.Contains(errOut, "fugaro update 0.2.0 · ") || !strings.Contains(errOut, "nothing to change") || !strings.Contains(errOut, "Log: ") {
+		t.Errorf("the summary block is not on stderr under --json:\n%s", errOut)
 	}
-	if log := newestLog(t, "update"); !strings.Contains(log, convergeNoise) {
+	if !strings.Contains(log, convergeNoise) {
 		t.Errorf("a --json run of a mutating command kept no log of its output")
 	}
 }

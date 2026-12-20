@@ -4940,6 +4940,22 @@ func (r *initRun) install(ctx context.Context, c *infra.Clients, t *tf.TF, wd *i
 	return r.writeConfig(ctx, lc, spec, outs, path, old, r.res.Applied)
 }
 
+// refinedJobs completes the spec's jobs and budget block from the cloud, in
+// the order every writer of the installation root's tfvars must use.
+func (r *initRun) refinedJobs(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.InstallationSpec) (infra.InstallationSpec, error) {
+	var err error
+	if spec, err = r.historyJob(ctx, c, lc, spec); err != nil {
+		return spec, err
+	}
+	if spec, err = r.coordinatorJob(ctx, c, lc, spec); err != nil {
+		return spec, err
+	}
+	if spec, err = r.licenceJob(lc, spec); err != nil {
+		return spec, err
+	}
+	return r.carriedBudget(ctx, c, spec)
+}
+
 // installationPlanInputs is every input the installation root's tfvars and plan
 // are made from: the spec refined from the cloud as this run finds it, the
 // discovery that comes with it, this run's effective verifier list and the
@@ -4959,17 +4975,8 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	// its bytes — a file that is not there, or one the published object has
 	// moved past (D854).
 	spec = r.publishedJobsPaused(ctx, lc, spec)
-	var err error
-	if spec, err = r.historyJob(ctx, c, lc, spec); err != nil {
-		return spec, infra.Imports{}, nil, nil, err
-	}
-	if spec, err = r.coordinatorJob(ctx, c, lc, spec); err != nil {
-		return spec, infra.Imports{}, nil, nil, err
-	}
-	if spec, err = r.licenceJob(lc, spec); err != nil {
-		return spec, infra.Imports{}, nil, nil, err
-	}
-	if spec, err = r.carriedBudget(ctx, c, spec); err != nil {
+	spec, err := r.refinedJobs(ctx, c, lc, spec)
+	if err != nil {
 		return spec, infra.Imports{}, nil, nil, err
 	}
 	// The project copies D3325 retires, marked before discovery reads the
@@ -5776,10 +5783,11 @@ func (r *initRun) readOutputs(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		return infra.InstallationOutputs{}, err
 	}
 	// This prepare rewrites the installation root's tfvars from its spec, so the
-	// budget block is carried into it here too: a document left without the key
-	// by this stage is the alert's deletion in the next plan of this root, and
-	// the same rule as installRoot's read applies (carriedBudget).
-	spec, err = r.carriedBudget(ctx, c, spec)
+	// spec is refined as installRoot's is: a document this read leaves with an
+	// unrefined job (the history job's deploy_job false, a licence block with no
+	// coordinator job) or without the budget key is that job's or the alert's
+	// change in the next apply of this root.
+	spec, err = r.refinedJobs(ctx, c, lc, spec)
 	if err != nil {
 		return infra.InstallationOutputs{}, err
 	}

@@ -1392,7 +1392,7 @@ func TestUpdateLayerStageSkipLineCarriesTheGateCause(t *testing.T) {
 	}
 }
 
-const layerRepoLine = "  acme/sandbox: {provider: bitbucket, base_branch: master, workflows: [web]}\n"
+const layerRepoLine = "  acme/sandbox: { provider: bitbucket, base_branch: master, workflows: [web] }\n"
 
 // afterWriteLayerPublish is a `settings set` on the project layer of a rig
 // whose repositories block is repos ("" for none): the write that owes a
