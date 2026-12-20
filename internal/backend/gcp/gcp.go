@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	logging "google.golang.org/api/logging/v2"
 	"google.golang.org/api/option"
 	run "google.golang.org/api/run/v2"
@@ -50,12 +51,10 @@ type Backend struct {
 // RedactURL is u without userinfo, for error messages: the one helper for
 // that, shared by the CLI and the build path.
 func RedactURL(u string) string {
-	p, err := url.Parse(u)
-	if err != nil {
+	if _, err := url.Parse(u); err != nil {
 		return "<unparseable URL>"
 	}
-	p.User = nil
-	return p.String()
+	return config.RedactURL(u)
 }
 
 // discardLogger is every client's logger. Without one, a Google client

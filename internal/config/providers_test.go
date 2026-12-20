@@ -442,3 +442,59 @@ func TestIsServiceHeldSecretName(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderBaseURLRefusalNeverPrintsUserinfo(t *testing.T) {
+	for _, s := range []string{
+		"https://fakeuser:fakepass@example.com/x",
+		"http://fakeuser:fakepass@example.com/x",
+		"https://fakeuser:fakepass@example.com:badport/x",
+		"https://fakeuser:fakepass@example.com/a/../x",
+		" https://fakeuser:fakepass@example.com/x",
+		"https://fakeuser:fake/pass@example.com/x",
+		"https://fakeuser:fake#pass@example.com/x",
+		"fakeuser:fakepass@example.com/x",
+		"fakepass@example.com",
+		"//fakeuser:fakepass@example.com/x",
+		"https:/fakeuser:fakepass@example.com/x",
+		"see fk0:fakepass@h and https://v:q@example.com",
+		"u0:fake://pass@h/x",
+		"fkuser://fkpass@example.com",
+		"fk.Z99://fkuser@example.com",
+		"fk ://fkuser@example.com",
+		"fk\t://fkuser@example.com",
+		"fkuser:fakepass@h and https://v:q@h2",
+		"see https://fakeuser:fakepass@example.com/x and https://other:otherpass@example.org",
+	} {
+		err := CheckProviderBaseURL(s)
+		if err == nil {
+			t.Fatalf("%q: want a refusal", s)
+		}
+		for _, secret := range []string{"fakeuser", "fakepass", "fake/pass", "fake#pass", "otherpass", "pass@", "q@", "fkpass", "fkuser"} {
+			if strings.Contains(err.Error(), secret) {
+				t.Fatalf("%q: refusal prints %q: %v", s, secret, err)
+			}
+		}
+	}
+}
+
+func TestRedactURL(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"https://example.com/api", "https://example.com/api"},
+		{"https://u:p@example.com/x", "https://example.com/x"},
+		{"https://u:p/q@example.com/x", "https://example.com/x"},
+		{"u:p@example.com/x", "example.com/x"},
+		{" https://u:p@h/x", "https://h/x"},
+		{"tok@api.example.com", "api.example.com"},
+		{"https://a:b@h/x and https://c:d@h2", "https://h2"},
+		{"see fk0:fakepass@h and https://v:q@example.com", "example.com"},
+		{"u0:pa://ss0@h/x", "h/x"},
+		{"fkuser://fkpass@h", "h"},
+		{"fk.Z99://x@h", "h"},
+		{"fk\t://x@h", "h"},
+		{"HTTPS://u:p@h", "HTTPS://h"},
+	} {
+		if got := RedactURL(tc.in); got != tc.want {
+			t.Errorf("RedactURL(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

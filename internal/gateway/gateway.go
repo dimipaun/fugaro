@@ -55,6 +55,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/pricing"
 )
 
@@ -940,7 +941,7 @@ func checkBaseURL(s string) error {
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("gateway: upstream base %q must be a scheme and a host only", s)
+		return fmt.Errorf("gateway: upstream base %q must be a scheme and a host only", config.RedactURL(s))
 	}
 	switch u.Scheme {
 	case "https":
@@ -950,7 +951,7 @@ func checkBaseURL(s string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("gateway: upstream base %q must be https, or http on a loopback address", s)
+	return fmt.Errorf("gateway: upstream base %q must be https, or http on a loopback address", config.RedactURL(s))
 }
 
 // upstreamClient never follows a redirect (it would carry the credential

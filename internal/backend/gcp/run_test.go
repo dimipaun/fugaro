@@ -690,3 +690,9 @@ func TestLaunchCarriesTheSecretEnvInTheOverride(t *testing.T) {
 		t.Fatalf("override env = %v, want the secret entry in it", gotEnv)
 	}
 }
+
+func TestRedactURLDropsASchemeLessUserinfo(t *testing.T) {
+	if got := RedactURL("fakeuser:fakepass@host/o/r"); strings.Contains(got, "fake") || !strings.Contains(got, "host/o/r") {
+		t.Errorf("RedactURL = %q", got)
+	}
+}

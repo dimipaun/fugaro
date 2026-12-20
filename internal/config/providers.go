@@ -1109,17 +1109,37 @@ func CheckModelPattern(m string) string {
 // empty "?"), fragment, escaped path or dot segment.
 func CheckProviderBaseURL(s string) error { return checkProviderURL(s) }
 
+// RedactURL drops the userinfo of s: everything up to the last '@', keeping a
+// scheme only when what precedes "://" is http or https (any other word could
+// itself be the user), so a token typed in a URL never
+// reaches a message or a log whatever shape the text has (no scheme, a '/' in
+// the password, a URL inside a sentence). It over-redacts an '@' in a path,
+// which a refusal can afford. A query token is not its business.
+func RedactURL(s string) string {
+	i := strings.LastIndex(s, "@")
+	if i < 0 {
+		return s
+	}
+	if j := strings.Index(s, "://"); j >= 0 && j < i {
+		if sch := strings.TrimSpace(s[:j]); strings.EqualFold(sch, "https") || strings.EqualFold(sch, "http") {
+			return sch + "://" + s[i+1:]
+		}
+	}
+	return s[i+1:]
+}
+
 func checkProviderURL(s string) error {
+	shown := RedactURL(s)
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
-		return fmt.Errorf("%q must be a URL with a scheme and a host, no credentials, query or fragment", s)
+		return fmt.Errorf("%q must be a URL with a scheme and a host, no credentials, query or fragment", shown)
 	}
 	if u.RawPath != "" || strings.ContainsAny(u.Path, "\\%") {
-		return fmt.Errorf("%q has an escaped path", s)
+		return fmt.Errorf("%q has an escaped path", shown)
 	}
 	for _, seg := range strings.Split(strings.Trim(u.Path, "/"), "/") {
 		if seg == "." || seg == ".." {
-			return fmt.Errorf("%q has a dot segment", s)
+			return fmt.Errorf("%q has a dot segment", shown)
 		}
 	}
 	switch u.Scheme {
@@ -1130,7 +1150,7 @@ func checkProviderURL(s string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%q must be https (http only on a loopback address, for tests)", s)
+	return fmt.Errorf("%q must be https (http only on a loopback address, for tests)", shown)
 }
 
 // CheckProviderGateway refuses a provider model unless the budget gateway is

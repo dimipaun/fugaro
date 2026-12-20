@@ -414,3 +414,37 @@ func TestLogNamesAreTheCommandPathWithDashes(t *testing.T) {
 		}
 	}
 }
+
+func TestBaseURLUserinfoNeverReachesTheLogArgv(t *testing.T) {
+	for _, args := range [][]string{
+		{"--base-url", "see fkuser:fakepass@h and https://fkuser2:fakepass2@example.com/x"},
+		{"--base-url=u0x:pa://fakepass@h/x"},
+		{"--base-url", "fkuser://fakepass@example.com"},
+	} {
+		isolateState(t)
+		modelsWriteHome(t)
+		runLogged(t, "", append([]string{"models", "provider", "set", "openrouter"}, args...)...)
+		if len(logFiles(t)) != 1 {
+			t.Fatalf("%v: no log to check", args)
+		}
+		for name, body := range logFiles(t) {
+			for _, leak := range []string{"fakepass", "fkuser", "u0x"} {
+				if strings.Contains(body, leak) {
+					t.Errorf("%v: %s holds %q:\n%s", args, name, leak, body)
+				}
+			}
+		}
+	}
+}
+
+func TestEveryURLFlagIsAFlagSomeCommandHas(t *testing.T) {
+	for name := range urlFlags {
+		found := false
+		for _, c := range cliRefEveryCommand(cliRefRoot()) {
+			found = found || c.Flags().Lookup(name) != nil
+		}
+		if !found {
+			t.Errorf("urlFlags names --%s, which no command has", name)
+		}
+	}
+}

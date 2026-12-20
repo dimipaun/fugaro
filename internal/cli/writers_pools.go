@@ -26,8 +26,8 @@ import (
 // node keeps a pool this config says nothing about, so the name written beside
 // the block is what says the pool was taken away rather than never stated. The
 // node's copy is what the reconcile changes, which is why that row states Node
-// too — and no reconcile is in this release, so the record is a fact in the
-// file and the node goes on serving the pool until one lands.
+// too: the publish after the write takes the pool off the node and clears the
+// record.
 //
 // A template carries the two words ArgvFor fills: settings.ValuePlaceholder
 // where the value the caller supplies goes, and `<1>` where the key's own

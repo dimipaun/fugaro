@@ -565,3 +565,45 @@ func modelsCR1SegmentPlaceholders(t *testing.T) bool {
 	}
 	return true
 }
+
+// TestProviderSetNeverPrintsABaseURLsUserinfo: a token typed into --base-url
+// reaches neither the refusal, the diff nor the command line it prints.
+func TestProviderSetNeverPrintsABaseURLsUserinfo(t *testing.T) {
+	const bad = "https://fakeuser:fake/pass@example.com/x"
+	for _, agent := range []bool{false, true} {
+		_, path := modelsWriteHome(t)
+		before := readFileString(t, path)
+		if agent {
+			t.Setenv(agentenv.Markers[0], "1")
+		}
+		out, errOut, err := execute(t, "models", "provider", "set", "openrouter", "--base-url", bad)
+		all := out + errOut
+		if err != nil {
+			all += err.Error()
+		}
+		if strings.Contains(all, "fakeuser") || strings.Contains(all, "fake/pass") || strings.Contains(all, "fakepass") {
+			t.Errorf("agent=%v: the userinfo is printed:\n%s", agent, all)
+		}
+		if err == nil || readFileString(t, path) != before {
+			t.Errorf("agent=%v: a base_url with credentials was written: %v", agent, err)
+		}
+	}
+}
+
+func TestModelsLsNeverPrintsABaseURLsUserinfo(t *testing.T) {
+	_, path := modelsWriteHome(t)
+	raw := readFileString(t, path)
+	if err := os.WriteFile(path, []byte(strings.Replace(raw, "https://openrouter.ai/api", "https://fakeuser:fake/pass@openrouter.example/api", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"models", "ls"}, {"models", "ls", "--json"}} {
+		out, errOut, err := execute(t, args...)
+		all := out + errOut
+		if err != nil {
+			all += err.Error()
+		}
+		if strings.Contains(all, "fakeuser") || strings.Contains(all, "fake/pass") || strings.Contains(all, "fakepass") {
+			t.Errorf("%v prints the userinfo:\n%s", args, all)
+		}
+	}
+}
