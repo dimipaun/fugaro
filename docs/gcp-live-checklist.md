@@ -1259,6 +1259,13 @@ probe account carries predefined grants only).
 | 1120 | **A workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads** ([`docs/command-lists/`](command-lists/implementation-plan.md), its **Check 1120** and task **T9**; **T1**, **T2**, **T7**): after the command-lists release and `fugaro update`, `update`, `doctor` and `validate` each name a repository still on version 1 with T7's line; a version-1 command still runs unchanged; a three-item `test` list runs every item; a list whose first item sets `set -e` and fails stops there; a version-2 project layer of lists is accepted where one writing a string is refused; and a CLI from before the release refuses a version-2 repository with the `brew upgrade` line | See "Check 1120" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]` (refused in a coding agent's session; **never `belong`**); **no agent runs any step of it** | It reads `fugaro doctor`, `version` and `config show` and runs its own scratch documents through `sh`; **step 5 is the one row that attempts a launch** — with `--old-cli`, which a pre-release binary refuses before anything is charged, and the check refuses a `--old-cli` reporting the installed CLI's own version. Its one write is the `fugaro update` of step 1, in the checkout you name, the update you run anyway and idempotent. **OWNER-RUN, NOT RUN.** |
 | 1130 | **A sharded workflow runs the shards a change selects** ([`docs/test-shards/`](test-shards/implementation-plan.md), its **Check 1130** and task **T11**; **T4**, **T6**, **T7**): after the test-shards release and `fugaro update`, on a version-2 repository with shards, a docs-only change runs no shard but the always ones and ends ready; a change under one shard's paths runs that shard and the always shards and no other; `--env` adds its shard; and `fugaro runs show` names each shard with why, the skipped ones and the variable | See "Check 1130" below; **you** run it, at your own terminal, on a sharded repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1130-test-shards.sh --checkout <the checkout> --docs-file <path> --shard <name> --shard-file <path> --env <NAME=VALUE> --env-shard <name>` (refused in a coding agent's session); **no agent runs any step of it** | Three paid runs on the repository, each bounded by its per-run cap; their pull requests stay yours to close. **OWNER-RUN, NOT RUN.** |
 | 1131 | **A cache entry with a `warm` misses, restores, falls back and survives a failing warm** ([`docs/cache-fallback-warm/`](cache-fallback-warm/implementation-plan.md), its **Check 1131** and task **T7**; **T4**, **T5**): after the release and `fugaro update`, a cold run logs `cache miss` then `cache written after warm`; a second run logs `cache restored` and does not warm; a run on a branch that changes a key file logs `cache restored from fallback`, writes after its `warm` and nothing at the end; a run whose `warm` exits 1 logs `cache warm failed`, writes nothing and ends as that run did | See "Check 1131: cache fallback and warm" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | Four paid runs and two pushed branches. **OWNER-RUN, NOT RUN.** |
+| 1400 | **Doctor no longer flags what `fugaro update` fixes** ([`docs/doctor-output/`](doctor-output/implementation-plan.md), its **Check 1400** and task **UB**; U1): after `fugaro update` on project `fugaro`, `fugaro doctor --all` lists neither `token-signers-2` nor `orchestrator-identity`, or lists them with "fugaro update did not fix this" | See "Check 1400" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: one update and one doctor. **OWNER-RUN, NOT RUN.** |
+| 1401 | **The doctor screen's time and shape** ([`docs/doctor-output/`](doctor-output/implementation-plan.md), its **Check 1401**; U3): after the release, `time fugaro doctor` on project `fugaro`, before and after; the default screen has no line over 140 characters and its counts match its lines | See "Check 1401" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: two doctor reads. **OWNER-RUN, NOT RUN.** |
+| 1410 | **The update screen's length** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1410**): after the release, `fugaro update` on project `fugaro` twice with no run in flight; the first screen is at most 25 lines and the second at most 12, besides warnings and To do items, both ending with the summary and a log path that opens | See "Check 1410" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: two updates. **OWNER-RUN, NOT RUN.** |
+| 1411 | **Runs in flight are read fast, and the project config generation is recorded** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1411**; U3): the "Checking for runs in flight" step of Check 1410's first update takes under 15s, and `project_config_generation` in the local config equals the published generation | See "Check 1411" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: reads only. **OWNER-RUN, NOT RUN.** |
+| 1440 | **A one-key model write prints three lines** ([`docs/write-output/`](write-output/implementation-plan.md), its **Check 1440**): after the release, `fugaro models use vision moonshotai/kimi-k3 --layer project` on project `fugaro` prints 3 lines | See "Check 1440" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: one write and one publish. **OWNER-RUN, NOT RUN.** |
+| 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
+| 1432 | **The run token reads published skills and nothing else of `fugaro/`** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1432** and task **S5**; U6): after the release carrying S5, a run's storage token reads `fugaro/skills/objects/<sha>`, and Cloud Storage refuses it a write there and a read of any other `fugaro/` object | See "Check 1432" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: three storage calls. **OWNER-RUN, NOT RUN.** |
 | 1340 | **`repos add` enrols a Bitbucket workspace pattern and never reads its archive project** ([`docs/repos-add-bulk/`](repos-add-bulk/implementation-plan.md), its **Check 1340** and task **T4**; **T1**, **T2**, **T3**, U2): after the release and `fugaro update`, `fugaro project repos add 'bitbucket/<ws>/*'` with an archive project in `exclude_repos` enrols every admitted repository that has a `fugaro.yaml`, `repos status` shows no layer-copy failure for them, and no `fugaro.yaml` in the archive project is read; it also settles U2 live | See "Check 1340" below; **you** run it, at your own terminal; **no agent runs any step of it** | No paid run: one listing, one publish and one apply. **OWNER-RUN, NOT RUN.** |
 | 1320 | **The hidden prompts draw stars and a line count on real terminals** ([`docs/hidden-prompt-echo/`](hidden-prompt-echo/implementation-plan.md), its **Check 1320** and task **T3**; **T1**, **T2**, U1, #5500): after the release, on a sandbox installation, in Terminal.app, iTerm2 and one Linux terminal, the one-line prompt draws one `*` per character, the stars wrap, Backspace across the wrap leaves no stray star, Ctrl-U clears every row, Ctrl-C restores the terminal and stores nothing, the App key's prompt shows a line count that rises with the paste, and a pasted tail the prompt did not read never reaches the shell | See "Check 1320" below; **you** run it, at your own terminal; **no script**, because what a screen draws only a person sees, and **no agent runs any step of it** | A dummy value and no cloud spend beyond a throwaway installation. **OWNER-RUN, NOT RUN.** |
 | 1300 | **A sharded build runs the shards a change selects** ([`docs/build-shards/`](build-shards/implementation-plan.md), its **Check 1300** and task **T13**; **T5**, **T6**, **T9**): after the release and `fugaro update`, on a repository with two build shards, a recipe's `command: build` check step runs both (why `all`); an agent's `fugaro verify build` on a change only one selects runs that one and skips the other, and the pull request's status section has a build line naming both; a workflow with no build makes no build record and no build line | See "Check 1300: a sharded build" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | Three paid runs. **OWNER-RUN, NOT RUN.** |
@@ -29738,6 +29745,164 @@ Use a dummy of 150 characters that is not a credential. Repeat steps 1 to 4 and 
 **Passes when** steps 1 to 5 and 8 hold in all three terminals. **Fails when** a stray star stays, a row is left uncleared, a character of the value shows, the terminal stays raw, anything is stored, or the shell runs the tail. Record the terminal, its width and the outcome of each step.
 
 **Restore.** Step 6 removes the dummy; nothing else was written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1400: doctor no longer flags what `fugaro update` fixes (project `fugaro`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/doctor-output/`](doctor-output/implementation-plan.md) task **UB**. **Owner-run**, after a release carrying UB and a `fugaro update` of project `fugaro`. It is the live read of **U1**: why `token-signers-2` and `orchestrator-identity` stayed flagged after an update. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1400: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1400 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1400 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1400 ready"
+```
+
+1. `fugaro update --project fugaro`, to the end.
+2. `fugaro doctor --all --project fugaro`.
+
+**Passes when** step 2 lists neither `token-signers-2` nor `orchestrator-identity`, or lists them with "fugaro update did not fix this". **Fails when** either is listed with advice to run `fugaro update`. Record both lines as printed.
+
+**Restore.** Nothing to undo: the update is the one the release asks for, and doctor writes nothing.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1401: the doctor screen's time and shape (project `fugaro`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/doctor-output/`](doctor-output/implementation-plan.md), the plan's own check. **Owner-run**, after the release. It settles **U3**: how long the owner's doctor takes. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1401: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1401 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1401 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1401 ready"
+```
+
+1. On the release before (if this machine still has it): `time fugaro doctor --project fugaro`. Record the wall time.
+2. On the release: `time fugaro doctor --project fugaro > ~/check1401.txt`. Record the wall time.
+3. `perl -CSD -nle 'print length, ": $_" if length > 140' ~/check1401.txt` prints nothing.
+4. Count the lines of each kind in `~/check1401.txt` against the counts its summary line gives.
+
+**Passes when** step 3 prints nothing and step 4's counts match. **Fails when** a line is over 140 characters or a count differs from its lines. Record both times.
+
+**Restore.** `rm ~/check1401.txt`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1410: the update screen's length (project `fugaro`, no run in flight; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/update-output/`](update-output/implementation-plan.md), the plan's own check. **Owner-run**, after the release, with no run in flight. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1410: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1410 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1410 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1410 ready"
+```
+
+1. `fugaro update --project fugaro 2>&1 | tee ~/check1410-1.txt`. Note how long the "Checking for runs in flight" line stays up (Check 1411).
+2. `fugaro update --project fugaro 2>&1 | tee ~/check1410-2.txt`.
+3. Count each file's lines, less its warning and To do lines. Open the log path each file ends with.
+
+**Passes when** the first screen is at most 25 lines and the second at most 12, besides warnings and To do items, and both end with the summary and a log path that opens. **Fails when** either screen is longer, or the summary or the log is missing. Record both counts.
+
+**Restore.** `rm ~/check1410-1.txt ~/check1410-2.txt`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1411: runs in flight are read fast, and the project config generation is recorded (project `fugaro`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/update-output/`](update-output/implementation-plan.md), the plan's own check. **Owner-run**, read off Check 1410's first update. It settles **U3**: how many pause nodes the owner's project holds. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1411: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1411 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1411 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1411 ready"
+```
+
+1. From Check 1410 step 1: the time the "Checking for runs in flight" step took (its line shows its elapsed time while it runs).
+2. `grep project_config_generation ~/.config/fugaro/projects/fugaro.yaml`.
+3. In a checkout of a `fugaro` repository: `fugaro config status --json`. Read the `project` document's `generation`.
+
+**Passes when** step 1 is under 15s and step 2's value equals step 3's `generation`. **Fails when** the step takes 15s or more, or the two generations differ. Record the time.
+
+**Restore.** Nothing to undo: it reads only.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1440: a one-key model write prints three lines (project `fugaro`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/write-output/`](write-output/implementation-plan.md), the plan's own check. **Owner-run**, after the release. It writes and publishes one key of the project's config. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1440: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1440 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1440 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1440 ready"
+```
+
+1. In a checkout of a `fugaro` repository, note `agent.models.vision` as `fugaro config show` prints it.
+2. `FUGARO_PROJECT=fugaro fugaro models use vision moonshotai/kimi-k3 --layer project`. Paste the lines.
+
+**Passes when** step 2 prints 3 lines: what changed, where it was saved, and that it is published. **Fails when** it prints more, or a confirmation, a hash, a generation or a backup path. Record the lines.
+
+**Restore.** If step 1's model differs: `FUGARO_PROJECT=fugaro fugaro models use vision <step 1's model> --layer project`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1450: the merge judge runs the model its craft names (a project whose ladder launches the merge judge, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md) tasks **J1** to **J3**. **Owner-run**, after the release and `fugaro update`. The plan names no check of its own; this one is its acceptance read live. There is **no script**: the steps are by hand.
+
+```bash
+# === Check 1450: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1450 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1450 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1450 stopped: never belong" >&2; exit 1; }
+echo "Check 1450 ready"
+```
+
+Pick a repository `<repo>`, the engine `<engine>` it runs now (`fugaro engines list`), that engine's coder model `<coder>`, and a catalog model `<judge>` that differs from it and that `<repo>` may send code to.
+
+1. `fugaro engines set check1450 --extends <engine> --craft merge-judge=<judge>`, `fugaro engines use check1450 --repo <repo>`, then `fugaro update`. **FACT:** each is accepted.
+2. In a checkout of `<repo>`: `fugaro craft ls`. **FACT:** the merge judge shows `<judge>`, the coder `<coder>`.
+3. When the ladder next launches the merge judge on `<repo>`: `fugaro runs show <run> --json`. **FACT:** `merge_judge.model` is `<judge>`.
+
+**Passes when** steps 1 to 3 hold. **Fails when** the engine is refused for a judge that differs from its coder, the judge run is refused at bootstrap or launch, or `merge_judge.model` names `<coder>`. Record the run's short ID.
+
+**Restore.** `fugaro engines use <engine> --repo <repo>`, `fugaro engines rm check1450`, then `fugaro update`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1432: the run token reads published skills and nothing else of `fugaro/` (a sandbox installation, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md) task **S5**. **Owner-run**, after the release carrying S5 and `fugaro update`, on a sandbox installation with a published skill set. It settles **U6**: whether Cloud Storage enforces the token's second boundary rule as written. There is **no script** yet; a run's storage token is minted the way Check 981's `storage` row mints it (`scripts/check-981.sh`).
+
+```bash
+# === Check 1432: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1432 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1432 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1432 stopped: never belong" >&2; exit 1; }
+echo "Check 1432 ready"
+```
+
+1. `fugaro skills publish <dir> --project <sandbox>`, then `fugaro update --project <sandbox>`.
+2. With a run's storage token, read one object under `fugaro/skills/objects/<sha>` in the runs bucket. **FACT:** it reads.
+3. With the same token, write an object under `fugaro/skills/objects/`. **FACT:** Cloud Storage refuses it.
+4. With the same token, read an object under `fugaro/` outside `fugaro/skills/`. **FACT:** Cloud Storage refuses it.
+
+**Passes when** steps 2 to 4 hold. **Fails when** step 2 is refused, or step 3 or 4 succeeds.
+
+**Restore.** `fugaro skills publish` with an empty folder empties the skill set, if the sandbox had none before.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 

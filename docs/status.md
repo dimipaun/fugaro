@@ -48,7 +48,7 @@ As of 2026-12-20 (US Eastern), read from `main` at `38acda678f`.
 | console-windows | not counted | owner Check 119 |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
-| doctor-output | 11/11 | owner-run Checks 1400 and 1401, runnable on 0.44.0 (released 2026-12-20; neither is in `docs/gcp-live-checklist.md` yet); D4490–D4506 answered; docs/doctor-output |
+| doctor-output | 11/11 | owner-run Checks 1400 and 1401, runnable on 0.44.0 (released 2026-12-20); D4490–D4506 answered; docs/doctor-output |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
 | enrolment-after-0-41-0 | 7/7 | T8 is absorbed by job-model J5d-b14a2 and b14b (#5564, #5592): no shared rows remain; no owner step; docs/enrolment-after-0-41-0 |
 | failure-classes | not counted | owner Check 350 |
@@ -75,7 +75,7 @@ As of 2026-12-20 (US Eastern), read from `main` at `38acda678f`.
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
 | location-preference | 18/18 | owner-run Checks 820 and 821; the owner redeploys the key service with LP15 |
 | managed-flag-ergonomics | 12/12 | owner Check 860 (docs/managed-flag-ergonomics; 861 passed 2026-12-06); D2211-D2219 and D3160 answered |
-| merge-judge-slot | 4/4 | owner-run live check of a named judge model, runnable on 0.44.0 (released 2026-12-20); D4591–D4596 answered; docs/merge-judge-slot |
+| merge-judge-slot | 4/4 | owner-run Check 1450 (a named judge model), runnable on 0.44.0 (released 2026-12-20); D4591–D4596 answered; docs/merge-judge-slot |
 | mobile | 73/75 | owner P2.3 and P4.4 and their owner-run checks 81, 82 and 89. Not counted in the 75: the voice-session plan (6/26), which has no row here and waits on D207 and the approval of VS2 |
 | mobile-auth | not counted | owner Checks 620 to 627; P5's D231 gap (revoking the last device empties the node, so the next publish re-seeds the revoked entry), a follow-up awaiting the owner's decision |
 | model-ab-testing | not counted | owner Checks 210 to 212 |
@@ -121,7 +121,7 @@ As of 2026-12-20 (US Eastern), read from `main` at `38acda678f`.
 | workspace-pattern-enrolment | 12/12 | owner Checks 1110 and 1111; D3930, D3931, D3932, D3934, D3935 and D3937 answered by the owner 2026-12-10 |
 | workspace-projects-users | 26/26 | owner-run Checks 720 and 721 |
 | workspace-service | 25/25 | owner-run Checks 770–773, once the installation has fugaro 0.27.0 and `fugaro update` |
-| write-output | 11/11 | owner-run Check 1440, runnable on 0.44.0 (released 2026-12-20; not in `docs/gcp-live-checklist.md` yet); D4560–D4569, D4590 answered; docs/write-output |
+| write-output | 11/11 | owner-run Check 1440, runnable on 0.44.0 (released 2026-12-20); D4560–D4569, D4590 answered; docs/write-output |
 
 ## Nearly There (NT)
 
@@ -131,7 +131,7 @@ As of 2026-12-20 (US Eastern), read from `main` at `38acda678f`.
 | fixes-after-0-43-0-followups | 28/31 | S4, S5 and F2 approved by the owner 2026-12-18, not launched; in 0.45.0; docs/fixes-after-0-43-0-followups |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
-| update-output | 18/19 | P2b (the installation-root speed-up) later, on the owner's go (D4443); owner-run Checks 1410 and 1411, runnable on 0.44.0 (not in `docs/gcp-live-checklist.md` yet); docs/update-output |
+| update-output | 18/19 | P2b (the installation-root speed-up) later, on the owner's go (D4443); owner-run Checks 1410 and 1411, runnable on 0.44.0; docs/update-output |
 
 ## Work in progress (WIP)
 
