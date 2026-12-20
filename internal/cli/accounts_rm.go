@@ -86,11 +86,6 @@ func newAccountsRmCmd() *cobra.Command {
 		Long: `Remove a named Claude OAuth account from this project and converge the
 installation on its absence.
 
-If a repository's committed fugaro.yaml still names the account in
-agent.oauth_token, the command warns instead, naming the repository and the run
-that stops at launch: that file belongs to the repository and not to this
-installation, so your own edit is not blocked by one this command cannot write.
-
 Its first write removes the account's entry from the credentials
 bundle, and it refuses, writing nothing, while a live run is served by the
 account. A key credential's provider-key--<provider> entry stays: the provider
@@ -212,6 +207,25 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	if err := settingsAccessGate(cmd.Context(), lc, "removing a model account"); err != nil {
 		return err
 	}
+	// An undeclared name may still own review-signing keys an earlier removal
+	// left: with its token gone they are all that is left of it, so only they go.
+	if _, ok := lc.ClaudeAccounts[name]; !ok {
+		// The default account's key signs every profile job's review even with
+		// no default token: it is live, never an orphan.
+		if name == config.DefaultClaudeAccount {
+			return accountsRmUndeclared(name, sel.Path)
+		}
+		// The published policy may still use the name another machine declares;
+		// its key then signs live reviews, so an unread node refuses too.
+		if err := accountsRmPublishedUse(cmd.Context(), lc, name); err != nil {
+			return err
+		}
+		err := accountsRmBundle(cmd.Context(), cmd, lc, name, config.ClaudeAccountSecret(name), true)
+		if errors.Is(err, errAccountsRmNoOrphan) {
+			return accountsRmUndeclared(name, sel.Path)
+		}
+		return err
+	}
 	old, err := settingsReadDocument(settingsTarget{kind: settingsDocLocal, path: sel.Path})
 	if err != nil {
 		return err
@@ -276,7 +290,7 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	}
 	// The bundle entry goes first: while the config still lists the account a
 	// failed run is safe to repeat, and the other order can orphan the entry.
-	if err := accountsRmBundle(cmd.Context(), cmd, lc, plan.name, plan.secretName); err != nil {
+	if err := accountsRmBundle(cmd.Context(), cmd, lc, plan.name, plan.secretName, false); err != nil {
 		return err
 	}
 
@@ -331,11 +345,17 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	return accountsRmConverge(cmd.Context(), cmd, after, next, sel.Path, plan, secret, queued, names)
 }
 
+// accountsRmUndeclared is the refusal for a name the config does not declare
+// and the bundle holds no orphan review-signing key of.
+func accountsRmUndeclared(name, path string) error {
+	return userErr("claude_accounts.%s is not declared in %s, so there is nothing to remove; `fugaro accounts ls` lists the accounts this project's repositories may use", pluginwire.Printable(name), path)
+}
+
 // accountsRmResolve reads the config as it is and answers what this run
 // removes, or refuses. Nothing is written here.
 func accountsRmResolve(path string, lc *localcfg.Config, name string, old []byte) (accountsRmPlan, []byte, *localcfg.Config, error) {
 	if _, ok := lc.ClaudeAccounts[name]; !ok {
-		return accountsRmPlan{}, nil, nil, userErr("claude_accounts.%s is not declared in %s, so there is nothing to remove; `fugaro accounts ls` lists the accounts this project's repositories may use", pluginwire.Printable(name), path)
+		return accountsRmPlan{}, nil, nil, accountsRmUndeclared(name, path)
 	}
 	// An alias standing for this account is the reference this command may not
 	// answer for (docs/account-aliases, D2101): the removal takes the
@@ -551,7 +571,6 @@ func craftAccessKeys(crafts []string) string {
 // origin in a session, and — the document every row of the walk comes from —
 // this machine's record of its own checkouts, when that cannot be read.
 type accountsRmReferrers struct {
-	referrers  []string // a committed fugaro.yaml names the account in agent.oauth_token
 	unseen     []string // no checkout here: the question was never asked (D783's warning)
 	unresolved []string // read here, and not evidence about origin in a session
 	unread     []string // the committed document, or the ref it lives at, could not be read
@@ -678,7 +697,7 @@ func accountsRmRepos(ctx context.Context, env *cloudEnv, name string, session bo
 		// absence of one, and a repository that is both is reported as what it is —
 		// a referrer, and therefore a refusal for a session and a warning for the
 		// owner either way.
-		var named, failed bool
+		var failed bool
 		seen := map[string]bool{}
 		queue := slices.Clone(refs)
 		for len(queue) > 0 {
@@ -693,21 +712,17 @@ func accountsRmRepos(ctx context.Context, env *cloudEnv, name string, session bo
 				failed = true
 				continue
 			}
-			agent, ok := config.AgentOf(data)
-			if !ok {
+			// agent.oauth_token is retired (D4383) and names no account: only
+			// whether the file reads is asked.
+			if _, ok := config.AgentOf(data); !ok {
 				failed = true
 				continue
-			}
-			if agent.OAuthToken == name {
-				named = true
 			}
 			if base != "" && !seen[base] {
 				queue = append(queue, base)
 			}
 		}
 		switch {
-		case named:
-			read.referrers = append(read.referrers, repo)
 		case failed:
 			read.unread = append(read.unread, repo)
 		case session:
@@ -811,9 +826,7 @@ func accountsRmCommittedYAML(ctx context.Context, dir, ref string) ([]byte, stri
 
 // accountsRmWarn is the whole of the protection spec §4 step 2 leaves for a
 // reference this command cannot edit (D783's shape, as `fugaro models rm` warns
-// about a pin): it names every repository this machine can see whose committed
-// fugaro.yaml names the account, what that repository's next run does once the
-// declaration is gone, and the repositories whose state it could not read at
+// about a pin): it names the repositories whose state it could not read at
 // all — no checkout here, a checkout whose own file did not resolve, and the
 // record of the checkouts itself when that document could not be read, which is
 // every repository at once. It is a warning and never a block — that file is a
@@ -824,14 +837,8 @@ func accountsRmCommittedYAML(ctx context.Context, dir, ref string) ([]byte, stri
 // The session-only bucket is not read here: a session holding one was refused
 // by the gate before this point, and the owner's own run never fills it.
 func accountsRmWarn(cmd *cobra.Command, plan accountsRmPlan, read accountsRmReferrers) {
-	referrers, unseen, unread, state := read.referrers, read.unseen, read.unread, read.state
+	unseen, unread, state := read.unseen, read.unread, read.state
 	out := cmd.OutOrStdout()
-	if len(referrers) > 0 {
-		fmt.Fprintf(out, "warning: %s is named by %s's committed fugaro.yaml in agent.oauth_token\n",
-			pluginwire.Printable(plan.name), strings.Join(referrers, ", "))
-		fmt.Fprintf(out, "warning: the next run of each stops at launch: named Claude account %s is not one it may use once the declaration is gone. Take the name out of that file, or put the account back with `fugaro accounts add %s`\n",
-			pluginwire.Printable(plan.name), quoteWord(plan.name))
-	}
 	if len(unseen) > 0 {
 		fmt.Fprintf(out, "warning: this machine has no checkout of %s, so a reference there is unknown: run `fugaro accounts ls` in that checkout to see it\n",
 			strings.Join(unseen, ", "))
@@ -971,10 +978,7 @@ func accountsRmGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config
 // was used. It is the only rule that fires for a session and no other path: the
 // owner reads the same buckets as warnings, and the sentence the write prints.
 func accountsRmRules(plan accountsRmPlan, read accountsRmReferrers) (applied, refused []string) {
-	referrers, unread, state := read.referrers, read.unread, read.state
-	if len(referrers) > 0 {
-		refused = append(refused, "the committed fugaro.yaml of "+strings.Join(referrers, ", ")+" names "+pluginwire.Printable(plan.name)+" in agent.oauth_token, so the next run of each stops at launch: that file belongs to a repository this command cannot write, and repairing it is the owner's own edit (D783)")
-	}
+	unread, state := read.unread, read.state
 	if len(unread) > 0 {
 		refused = append(refused, "this machine holds a checkout of "+strings.Join(unread, ", ")+" and could not read the committed fugaro.yaml its agent.oauth_token resolves from, so whether it names "+pluginwire.Printable(plan.name)+" is a value this step cannot resolve at plan time, and an unresolved value is a refusal and never a pass (managed spec §4.1)")
 	}
@@ -1006,7 +1010,7 @@ func accountsRmRules(plan accountsRmPlan, read accountsRmReferrers) (applied, re
 	if read.session {
 		refused = append(refused, "no read a coding agent's session makes is evidence about origin, so run `"+accountsRmCommand(plan)+"` in your own terminal window, where the same removal prints every reference it finds before it goes ahead: the committed fugaro.yaml it reads is the copy at refs/remotes/origin/<ref> (else the branch of the same name) in a checkout the session owns, the record of which checkouts this machine holds is a document the session writes, and so is the installation's own list of enrolled repositories — so whether a repository still names "+pluginwire.Printable(plan.name)+" is a value this step cannot resolve at plan time in a session, and an unresolved value is a refusal and never a pass (managed spec §4.1)")
 	}
-	if len(referrers) == 0 && len(unread) == 0 && len(read.unresolved) == 0 && state == "" && !read.session {
+	if len(unread) == 0 && len(read.unresolved) == 0 && state == "" && !read.session {
 		applied = append(applied, "no repository this machine holds a checkout of names "+pluginwire.Printable(plan.name)+" in the committed agent.oauth_token of its fugaro.yaml")
 	}
 	return applied, refused
@@ -1099,9 +1103,19 @@ func accountsRmServed(agents map[string]map[string]budget.AgentEntry, name strin
 		pluginwire.Printable(name), runs, strings.Join(ids, ", "))
 }
 
-// accountsRmBundle removes entry from the credentials bundle in one verified
-// version. An absent entry, container or version is not an error.
-func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, name, entry string) error {
+// errAccountsRmNoOrphan is an orphan-only removal that found no orphan: the
+// token is still there, or no review-signing key is.
+var errAccountsRmNoOrphan = errors.New("no orphan review-signing key")
+
+// accountsRmBundle removes entry and the account's two review-signing keys from
+// the credentials bundle in one verified version. An absent entry, container or
+// version is not an error. With orphan set it removes only the keys, and only
+// while entry is gone, answering errAccountsRmNoOrphan otherwise.
+func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, name, entry string, orphan bool) error {
+	noEntry := error(nil)
+	if orphan {
+		noEntry = errAccountsRmNoOrphan
+	}
 	store, err := openBundleStore(ctx, lc)
 	if err != nil {
 		return err
@@ -1111,14 +1125,14 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 	if _, err := store.svc.Projects.Secrets.Get(store.parent()).Context(ctx).Do(); err != nil {
 		var ge *googleapi.Error
 		if errors.As(err, &ge) && ge.Code == http.StatusNotFound {
-			return nil
+			return noEntry
 		}
 		return remoteErr(store.apiErr("read", err), nil)
 	}
 	before, err := store.access(ctx, "latest")
 	switch {
 	case errors.Is(err, errNoBundleVersion):
-		return nil
+		return noEntry
 	case errors.Is(err, errBundleDisabled):
 		return credsDisabledRefusal(store.id, "written")
 	case err != nil:
@@ -1131,12 +1145,35 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 	if err != nil {
 		return err
 	}
-	held := len(rootMap.Content)
-	if deleteBundleNode(rootMap, entry); len(rootMap.Content) == held {
-		return nil
+	keys := []string{config.ReviewSigningKeySecret(name), config.ReviewSigningKeyPreviousSecret(name)}
+	entries := append([]string{entry}, keys...)
+	if orphan {
+		// A key credential of the name is a live token too.
+		if bundleHasKey(rootMap, entry) || bundleHasKey(rootMap, config.CredentialSecret(name)) {
+			return noEntry
+		}
+		entries = keys
+	}
+	var removed []string
+	keyGone := false
+	for _, e := range entries {
+		if bundleHasKey(rootMap, e) {
+			deleteBundleNode(rootMap, e)
+			removed = append(removed, safetext.Field(e))
+			keyGone = keyGone || e != entry
+		}
+	}
+	if len(removed) == 0 {
+		return noEntry
 	}
 	if len(rootMap.Content) == 0 {
-		return userErr("nothing was written: %s is the bundle's last credential; set another with fugaro creds set first", pluginwire.Printable(name))
+		if orphan {
+			return userErr("nothing was written: the bundle holds only %s's signing keys; set another with fugaro creds set first", pluginwire.Printable(name))
+		}
+		if !keyGone {
+			return userErr("nothing was written: %s is the bundle's last credential; set another with fugaro creds set first", pluginwire.Printable(name))
+		}
+		return userErr("nothing was written: the bundle holds only %s and its signing keys; set another with fugaro creds set first", pluginwire.Printable(name))
 	}
 	doc, err := marshalBundle(root)
 	if err != nil {
@@ -1145,7 +1182,7 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 	if _, err := credsvc.ParseBundle(doc); err != nil {
 		return credsDocRefusal(store.id, err)
 	}
-	st := report.New(report.Options{}).Step("Removing " + safetext.Field(entry))
+	st := report.New(report.Options{}).Step("Removing " + strings.Join(removed, ", "))
 	res, err := bundleAddVerified(ctx, cmd, st, store, before, doc, nil)
 	var ee *ExitError
 	if errors.As(err, &ee) {
@@ -1163,7 +1200,7 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "removed %s from %s (version %s)\n", safetext.Field(entry), safetext.Field(store.id), safetext.Field(res.version))
+	fmt.Fprintf(cmd.OutOrStdout(), "removed %s from %s (version %s)\n", strings.Join(removed, ", "), safetext.Field(store.id), safetext.Field(res.version))
 	return nil
 }
 
@@ -1325,6 +1362,42 @@ func accountsRmNode(ctx context.Context, lc *localcfg.Config, name string) (carr
 	}
 	_, ok := p.Accounts[name]
 	return ok, ""
+}
+
+// accountsRmPublishedUse refuses an orphan-key removal of a name the published
+// policy uses, or when the node cannot be read.
+func accountsRmPublishedUse(ctx context.Context, lc *localcfg.Config, name string) error {
+	used, read := publishedPolicyUses(ctx, lc, name)
+	if !read {
+		return userErr("nothing was written: the published policy was not read to check %s is unused; run this again once it reads", pluginwire.Printable(name))
+	}
+	if used {
+		return userErr("nothing was written: the published policy uses %s, so its review-signing keys are live and stay", pluginwire.Printable(name))
+	}
+	return nil
+}
+
+// publishedPolicyUses reports whether the published policy uses name as its
+// default, an account or a stage's account; read is false where the node could
+// not be read. Nothing published uses no name.
+func publishedPolicyUses(ctx context.Context, lc *localcfg.Config, name string) (used, read bool) {
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return false, false
+	}
+	_, found, raw, err := readPolicyNode(ctx, db, lc)
+	if err != nil {
+		return false, false
+	}
+	if !found {
+		return false, true
+	}
+	p, err := publishedPolicyOf(raw, found)
+	if err != nil {
+		return false, false
+	}
+	_, account := p.Accounts[name]
+	return account || p.DefaultClaudeAccount == name || slices.Contains(slices.Collect(maps.Values(p.ClaudeAccountStages)), name), true
 }
 
 // accountsRmReport is the command's answer: one block naming what each step

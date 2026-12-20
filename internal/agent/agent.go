@@ -51,8 +51,12 @@ type Request struct {
 	// reviewed checkout's .mcp.json (and any MCP server a settings file
 	// declares) loads nothing.
 	StrictMCPConfig bool
-	Dir             string
-	Env             []string
+	// PluginDirs passes one --plugin-dir per entry: the project's published
+	// skill set, laid out by the runner outside the checkout and ~/.claude,
+	// for coding stages only (docs/cloud-skills-plugins R5).
+	PluginDirs []string
+	Dir        string
+	Env        []string
 	// Fence, when set, is the argv prefix this session runs under, so that
 	// the process running repository-controlled code — the agent's own
 	// tools above all — cannot reach the job's identity or read the
@@ -185,6 +189,9 @@ func Args(req Request) []string {
 	}
 	if req.StrictMCPConfig {
 		args = append(args, "--strict-mcp-config")
+	}
+	for _, d := range req.PluginDirs {
+		args = append(args, "--plugin-dir", d)
 	}
 	return args
 }

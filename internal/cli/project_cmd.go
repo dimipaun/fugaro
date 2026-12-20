@@ -262,7 +262,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			if err := policyPublishProceed(agent, out, m, true); err != nil {
 				return err
 			}
-			if err := deleteProjectPolicy(cmd, lc, db, out, exists, etag, o); err != nil {
+			if err := deleteProjectPolicy(cmd, lc, db, out, exists, etag); err != nil {
 				return err
 			}
 			// The record of an admitted removal, where a removal that was ever
@@ -3818,7 +3818,7 @@ func accountsText(p *projectpolicy.Policy) string {
 // carries a version this binary refuses to overwrite (P8), of a node it must
 // not delete at all. A failed precondition is therefore a refusal, not a retry:
 // a deletion is not repeated behind an operator's back.
-func deleteProjectPolicy(cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Client, out io.Writer, exists bool, etag string, o *projectPolicyPublishOptions) error {
+func deleteProjectPolicy(cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Client, out io.Writer, exists bool, etag string) error {
 	ctx := cmd.Context()
 	children, err := policyRepoChildren(ctx, db, lc)
 	if err != nil {
@@ -3864,8 +3864,8 @@ func deleteProjectPolicy(cmd *cobra.Command, lc *localcfg.Config, db *rtdb.Clien
 	if exists {
 		if err := db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, nil); err != nil {
 			if errors.Is(err, rtdb.ErrPrecondition) {
-				return userErr("the policy node at %s changed while this deletion was being confirmed (another publish landed meanwhile), so it was not removed: the child nodes under %s are deleted first and are gone; read what the node now holds with 'fugaro project policy show', then run 'fugaro project policy publish --delete' again",
-					projectpolicy.PathShared(), projectpolicy.PathRepos())
+				return userErr("%s changed since it was read and was not removed (its children are gone); check fugaro project policy show, then rerun --delete",
+					projectpolicy.PathShared())
 			}
 			return dbErr(lc, err, true)
 		}

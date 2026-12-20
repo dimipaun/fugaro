@@ -3,15 +3,20 @@ package cli
 //fugaro:labels launch
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // launch_no_auth_test.go is plan task RA4 of docs/retire-agent-auth: the four
@@ -160,4 +165,41 @@ func funcDecl(file *ast.File, name string) *ast.FuncDecl {
 		}
 	}
 	return nil
+}
+
+// TestLaunchIgnoresARetiredOAuthTokenKey: agent.oauth_token is retired, so a
+// launch whose file still writes it picks the account a file without it picks,
+// whether the name is read at the ref or from the working tree's config.
+func TestLaunchIgnoresARetiredOAuthTokenKey(t *testing.T) {
+	const doc = "version: 1\nagent:\n  oauth_token: team-a\n"
+	env := &cloudEnv{lc: &localcfg.Config{ClaudeAccounts: map[string]config.ClaudeAccount{"team-a": {}}}}
+
+	co := &config.Config{}
+	co.Agent.OAuthToken = "team-a"
+	t.Run("working tree", func(t *testing.T) {
+		name, _, err := claudeAccountChoice(context.Background(), env, "acme/app", "", "", "", co, nameWritten)
+		if err != nil || name != config.DefaultClaudeAccount {
+			t.Errorf("account = %q, %v; want %q: the retired key picked a name", name, err, config.DefaultClaudeAccount)
+		}
+	})
+
+	t.Run("at the ref", func(t *testing.T) {
+		testutil.IsolateGit(t)
+		dir := t.TempDir()
+		testutil.Git(t, dir, "init", "-q", "-b", "main")
+		testutil.Git(t, dir, "remote", "add", "origin", "https://github.com/acme/app.git")
+		if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Git(t, dir, "add", "fugaro.yaml")
+		testutil.Git(t, dir, "commit", "-q", "-m", "c")
+		t.Chdir(dir)
+		if _, read := agentAtRef(context.Background(), "acme/app", "main"); !read {
+			t.Fatal("the committed file was not read: the arm under test is not reached")
+		}
+		name, _, err := claudeAccountChoice(context.Background(), env, "acme/app", "", "", "main", nil, nameWritten)
+		if err != nil || name != config.DefaultClaudeAccount {
+			t.Errorf("account = %q, %v; want %q: the retired key picked a name", name, err, config.DefaultClaudeAccount)
+		}
+	})
 }

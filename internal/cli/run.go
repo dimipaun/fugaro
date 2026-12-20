@@ -162,9 +162,8 @@ const retryAlreadyStarted = "retry_already_started"
 
 // launchAccount is the Claude account a launch resolved and the alias it read
 // it through. Alias is "" when the flag or the key named the account itself, or
-// when the name came from a place no alias lives (the committed
-// agent.oauth_token, D2090), which is what makes the launch's own line print the
-// pair only where an alias really decided it.
+// when the name came from a place no alias lives, which is what makes the
+// launch's own line print the pair only where an alias really decided it.
 type launchAccount struct {
 	Name  string
 	Alias string
@@ -3410,8 +3409,7 @@ func reviewTitle(prs []int) string {
 // G12): there is no branch, no previous run and no follow-up chain, unlike
 // prSpec's. --token is honoured the same way a first run's is (newSpec):
 // there is no previous run's account to inherit, so a review-mode launch
-// is always resolved from the flag, else agent.oauth_token, else default,
-// never silently ignored.
+// is always resolved from the flag, else default, never silently ignored.
 func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedRecipe, text string, total time.Duration, warn io.Writer) (string, *task.Spec, error) {
 	repo := o.repo
 	var err error
@@ -3510,8 +3508,7 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 }
 
 // claudeAccountFor is the Claude account name a launch records in its task:
-// a recorded name (a follow-up's, a retry's, a repeat's) as written, else
-// agent.oauth_token of the fugaro.yaml at the ref the run checks out, else the
+// a recorded name (a follow-up's, a retry's, a repeat's) as written, else the
 // unsuffixed default (config.DefaultClaudeAccount). The name chooses no
 // credential: the routing table picks it (D4383). A written --token is refused
 // naming --pool, and a recorded name launches with one note and no check
@@ -3546,7 +3543,7 @@ const (
 // name is the account's own. The second answer stays for its callers' launch
 // line (docs/account-aliases/spec.md §7).
 func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, ref string, co *config.Config, origin nameOrigin) (string, string, error) {
-	a, read := agentAtRef(ctx, repo, ref)
+	_, read := agentAtRef(ctx, repo, ref)
 	// The stage accounts are retired (config.RetiredStageAccounts): a key
 	// `fugaro update` has not stripped yet is skipped with one note per launch.
 	declared, note := config.RetiredStageAccounts(stageAccountsOf(env.lc))
@@ -3574,8 +3571,7 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 	// exactly the launch that has to fail closed, so the default is checked
 	// here, where nothing else will (claudeAccountAllowed's `""` arm, F21). A
 	// launch that read a document takes the vertex arm, where the key can never
-	// apply, and a --token or an agent.oauth_token that names an allowed account
-	// leaves the default unused and unjudged.
+	// apply.
 	//
 	// The default resolves here, and this check is the only reader of it: the
 	// walk below hands it to no run any more. Rung 4 of the accounts design's
@@ -3608,19 +3604,13 @@ func claudeAccountChoice(ctx context.Context, env *cloudEnv, repo, flag, stage, 
 		fmt.Fprint(launchWarn, noteLine("the account "+flag+" this run recorded is not used: the routing table picks its credential"))
 		return flag, "", nil
 	}
-	name, alias := flag, ""
-	if name == "" {
-		switch {
-		case read:
-			name = a.OAuthToken
-		case co != nil:
-			name = co.Agent.OAuthToken
-		}
-	}
+	// agent.oauth_token is retired (D4383): a file that still writes it picks
+	// the account a file without it picks.
+	name := flag
 	if name == "" {
 		name = config.DefaultClaudeAccount
 	}
-	return name, alias, claudeAccountAllowed(env, repo, name, read)
+	return name, "", claudeAccountAllowed(env, repo, name, read)
 }
 
 // tokenRetiredErr is the refusal of a written --token, wherever a launch
@@ -3768,8 +3758,8 @@ func defaultBranchPolicyLayer(ctx context.Context, repo string) policy.Layer {
 		AllowedModels: p.AllowedModels, MaxOutputCoder: p.MaxOutputTokens.Coder, MaxOutputReviewer: p.MaxOutputTokens.Reviewer}
 }
 
-// claudeAccountAllowed judges the name a launch read from its document
-// (agent.oauth_token) or the default; a written --token and a recorded name
+// claudeAccountAllowed judges the name a launch resolved, which is the default
+// now that agent.oauth_token is retired; a written --token and a recorded name
 // never reach it (claudeAccountChoice). read is whether the launch could read
 // the document (agentAtRef's second answer): a launch that read one refuses a
 // named account, because the routing table picks the credential and the name
@@ -4718,7 +4708,7 @@ func adoptStoredProjectLayer(ctx context.Context, s *runstore.Store, spec *task.
 		return err
 	}
 	if string(a) == string(b) {
-		spec.ProjectLayer = have.ProjectLayer
+		spec.ProjectLayer, spec.Skills = have.ProjectLayer, have.Skills
 	}
 	return nil
 }
@@ -4781,15 +4771,16 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// between the first launch and the repeat would make this call embed a
 	// different project_layer into the in-memory spec than what launchRun
 	// and the --json report actually describe.
-	spec.ProjectLayer = have.ProjectLayer
+	spec.ProjectLayer, spec.Skills = have.ProjectLayer, have.Skills
 	return nil
 }
 
 // repeatTaskBytes is spec.Marshal with the launcher's own fields left out
 // entirely, so a repeated --run-id is judged on everything the caller actually
 // chose (repo, ref, workflow, task text, overrides, recipe...), never on the
-// project layer or the stamp: embedProjectLayer re-reads the bucket on every
-// call (decision L13, no fresh window), so its content can legitimately differ
+// project layer, the skill set it pinned (the same re-read) or the stamp:
+// embedProjectLayer re-reads the bucket on every call (decision L13, no fresh
+// window), so its content can legitimately differ
 // between the first launch and a repeat (a republish, or just a new
 // generation of unchanged bytes), and the stamp is the release that happened
 // to run the repeat, which is no part of the request — a repeated --run-id
@@ -4798,7 +4789,7 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 // repeated --run-id spuriously look like "a different task".
 func repeatTaskBytes(spec *task.Spec) ([]byte, error) {
 	clone := *spec
-	clone.ProjectLayer = nil
+	clone.ProjectLayer, clone.Skills = nil, nil
 	clone.CLIVersion = ""
 	return clone.Marshal()
 }

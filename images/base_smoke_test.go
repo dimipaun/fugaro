@@ -111,3 +111,12 @@ func TestSmokeBaseChecksBaseJSONAgainstEveryPin(t *testing.T) {
 		}
 	}
 }
+
+// TestSmokeBaseNeedsPluginDir: an image whose Claude Code has no --plugin-dir
+// cannot load the project's skills, so the smoke fails naming the flag.
+func TestSmokeBaseNeedsPluginDir(t *testing.T) {
+	out, err := runSmokeBase(t, "", "FAKE_CLAUDE_NO_PLUGIN_DIR=1")
+	if err == nil || !strings.Contains(out, "--plugin-dir") {
+		t.Fatalf("an image with no --plugin-dir passed: %v\n%s", err, out)
+	}
+}

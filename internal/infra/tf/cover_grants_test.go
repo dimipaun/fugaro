@@ -3584,3 +3584,51 @@ func TestProfileJobAccountIsItsOwnPrincipalKind(t *testing.T) {
 		})
 	}
 }
+
+// TestCredentialsSkillsCondition pins the skill store read's expression: one
+// prefix by object name, no list half, nothing else of fugaro/.
+func TestCredentialsSkillsCondition(t *testing.T) {
+	got := CredentialsSkillsCondition("B")
+	if got != `resource.name.startsWith("projects/_/buckets/B/objects/fugaro/skills/")` {
+		t.Fatalf("CredentialsSkillsCondition = %s", got)
+	}
+	if strings.Contains(got, "objectListPrefix") {
+		t.Fatal("the skills read can list")
+	}
+}
+
+// TestCoverJudgeTellsConfigFromSkills: the two objectViewer bindings of the
+// credentials account each pass only under their own condition, and the skill
+// store binding is never more than a read (D4545).
+//
+// Mutation: pick the expected condition by role alone and the skills binding
+// is refused, while the config binding under the skills condition is not.
+func TestCoverJudgeTellsConfigFromSkills(t *testing.T) {
+	const credentials = "serviceAccount:" + CredentialsAccountID + "@proj-1.iam.gserviceaccount.com"
+	const bucket = "fugaro-runs-proj-1"
+	const pre = "module.installation.google_storage_bucket_iam_member."
+	cond := func(expr string) []any {
+		return []any{map[string]any{"title": "t", "expression": expr, "description": nil}}
+	}
+	for _, tc := range []struct {
+		name, addr, role, expr string
+		covered                bool
+	}{
+		{"skills binding, skills condition", pre + "credentials_skills[0]", "roles/storage.objectViewer", CredentialsSkillsCondition(bucket), true},
+		{"config binding, config condition", pre + "credentials_config[0]", "roles/storage.objectViewer", CredentialsConfigCondition(bucket), true},
+		{"skills binding, config condition", pre + "credentials_skills[0]", "roles/storage.objectViewer", CredentialsConfigCondition(bucket), false},
+		{"config binding, skills condition", pre + "credentials_config[0]", "roles/storage.objectViewer", CredentialsSkillsCondition(bucket), false},
+		{"skills binding, objectAdmin", pre + "credentials_skills[0]", "roles/storage.objectAdmin", CredentialsSkillsCondition(bucket), false},
+		{"skills binding, objectAdmin on the run roots", pre + "credentials_skills[0]", "roles/storage.objectAdmin", CredentialsRunsCondition(bucket), false},
+		{"skills binding with a list half", pre + "credentials_skills[0]", "roles/storage.objectViewer", CredentialsSkillsCondition(bucket) + ` || api.getAttribute('storage.googleapis.com/objectListPrefix', '').startsWith('fugaro/skills/')`, false},
+		{"skills binding on all of fugaro/", pre + "credentials_skills[0]", "roles/storage.objectViewer", `resource.name.startsWith("projects/_/buckets/` + bucket + `/objects/fugaro/")`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ch := ResourceChange{Address: tc.addr, Type: "google_storage_bucket_iam_member", Change: Change{Actions: []string{"create"},
+				After: map[string]any{"member": credentials, "role": tc.role, "bucket": bucket, "condition": cond(tc.expr)}, AfterUnknown: map[string]any{}}}
+			if why := testCover.credentialsRunsBucketGrant(ch); (why == "") != tc.covered {
+				t.Errorf("credentialsRunsBucketGrant = %q, accepted want %v", why, tc.covered)
+			}
+		})
+	}
+}

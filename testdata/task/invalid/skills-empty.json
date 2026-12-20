@@ -1,0 +1,1 @@
+{ "version": 1, "run_id": "20261219-120000-a1b2", "repo": "acme/server", "ref": "main", "task": "Use the skill.", "skills": { "manifest_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "files": [] } }

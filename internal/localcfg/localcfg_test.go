@@ -3508,3 +3508,24 @@ func TestConfigMirrorNotInShared(t *testing.T) {
 		}
 	}
 }
+
+// TestURLRefusalsNeverEchoTheUserinfo: a service_address or exchange_url
+// refused for its userinfo is named without it, since a token typed there is
+// the value the refusal must not print.
+func TestURLRefusalsNeverEchoTheUserinfo(t *testing.T) {
+	for _, yaml := range []string{
+		workspaceSample + "  service_address: https://fkuser:fakepass@workspace.example.com\n",
+		workspaceSample + "  service_address: https://fktoken@workspace.example.com\n",
+		sample + "workspace_members:\n  aurora:\n    exchange_url: https://fkuser:fakepass@exchange.example.com/v1\n",
+	} {
+		_, err := Parse([]byte(yaml))
+		if err == nil || !strings.Contains(err.Error(), "example.com") {
+			t.Fatalf("err = %v, want a refusal naming the host", err)
+		}
+		for _, leak := range []string{"fkuser", "fakepass", "fktoken"} {
+			if strings.Contains(err.Error(), leak) {
+				t.Errorf("the refusal prints %q: %v", leak, err)
+			}
+		}
+	}
+}

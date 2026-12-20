@@ -24,7 +24,8 @@ package credsvc
 // four prefixes of ONE repository — `runs/<slug>/`, `locks/<slug>/`,
 // `tokens/<slug>/` and `cache2/<slug>/` — and nothing else in the bucket: not
 // another repository's, not a sibling repository whose slug starts the same
-// way, and not the bucket's root.
+// way, and not the bucket's root. Its one other reach is a read, by name, of
+// the published skill store (storageSkillsRule, D4545).
 //
 // The mechanism and the exact boundary are RS0's spike, measured against live
 // GCS (scripts/spike-run-scope.sh, docs/job-model/spike-rs0.md), and this file
@@ -143,6 +144,19 @@ func storageBoundaryRule(bucket, slug string) downscopeRule {
 		AvailableResource:    "//storage.googleapis.com/projects/_/buckets/" + bucket,
 		AvailablePermissions: []string{"inRole:roles/storage.objectAdmin"},
 		Condition:            &downscopeCondition{Expression: cond},
+	}
+}
+
+// storageSkillsRule is the boundary's second rule: objects under the published
+// skill store, read by name (D4545). objectViewer is the upper bound, so no
+// write; and it names no objectListPrefix clause, so no list, since the runner
+// fetches each object by its pinned key.
+func storageSkillsRule(bucket string) downscopeRule {
+	return downscopeRule{
+		AvailableResource:    "//storage.googleapis.com/projects/_/buckets/" + bucket,
+		AvailablePermissions: []string{"inRole:roles/storage.objectViewer"},
+		Condition: &downscopeCondition{Expression: fmt.Sprintf(
+			"resource.name.startsWith('projects/_/buckets/%s/objects/%s')", bucket, identitywire.SkillsReadPrefix)},
 	}
 }
 
@@ -271,7 +285,8 @@ func (s *Server) storageToken(ctx context.Context, w http.ResponseWriter, id Ide
 }
 
 // mintStorageToken mints the boundary token: the account's own token as the
-// subject of a token exchange whose one rule is storageBoundaryRule.
+// subject of a token exchange whose rules are storageBoundaryRule and
+// storageSkillsRule.
 //
 // The lifetime is the security token service's own answer and nothing this
 // service chose: what the answer carries back is the boundary token's expiry,
@@ -288,7 +303,7 @@ func (s *Server) mintStorageToken(ctx context.Context, bucket, slug string) (*oa
 	}
 	ts, err := downscope.NewTokenSource(ctx, downscope.DownscopingConfig{
 		RootSource: root,
-		Rules:      []downscope.AccessBoundaryRule{storageBoundaryRule(bucket, slug)},
+		Rules:      []downscope.AccessBoundaryRule{storageBoundaryRule(bucket, slug), storageSkillsRule(bucket)},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrStorageTokenUnavailable, err)

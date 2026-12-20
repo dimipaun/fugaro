@@ -1687,3 +1687,24 @@ func TestAccountsRmRemovesTheValueToo(t *testing.T) {
 		t.Errorf("the credentials block still declares team-a: %v", lc.Credentials)
 	}
 }
+
+// TestAccountsRmIgnoresARetiredOAuthTokenKey: agent.oauth_token is retired, so
+// a checkout whose committed file still writes it is scanned as one that does
+// not: no referrer, no unknown, and the removal goes ahead.
+func TestAccountsRmIgnoresARetiredOAuthTokenKey(t *testing.T) {
+	r := newAddRig(t)
+	r.add(t, "team-a")
+	accountsRmCheckout(t, "owner/repo-a", accountsRmRepoYAML)
+	id := gcp.ProjectSecretID("aurora", config.ClaudeAccountSecret("team-a"))
+
+	out := r.rm(t, "team-a")
+
+	for _, bad := range []string{"is named by", "agent.oauth_token", "could not read the committed fugaro.yaml"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("the run prints %q over a retired key:\n%s", bad, out)
+		}
+	}
+	if got := r.sm.Deleted(); !slices.Equal(got, []string{id}) {
+		t.Errorf("the secret deletes were %v, want %v", got, id)
+	}
+}

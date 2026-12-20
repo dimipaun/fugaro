@@ -1256,3 +1256,17 @@ func TestCascadeAgentEnvHoldsNoCredential(t *testing.T) {
 		t.Errorf("the managed settings route cascade to %v", vars)
 	}
 }
+
+// TestArgsPluginDirs: one --plugin-dir per folder, after the posture flags;
+// none when the request names none.
+func TestArgsPluginDirs(t *testing.T) {
+	got := Args(Request{SessionID: "s1", PluginDirs: []string{"/state/skills/project", "/state/skills/tools"}})
+	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions",
+		"--session-id", "s1", "--plugin-dir", "/state/skills/project", "--plugin-dir", "/state/skills/tools"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Args = %q\nwant   %q", got, want)
+	}
+	if slices.Contains(Args(Request{SessionID: "s1"}), "--plugin-dir") {
+		t.Fatal("a request with no plugin dirs carries the flag")
+	}
+}

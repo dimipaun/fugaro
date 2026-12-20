@@ -74,6 +74,7 @@ Subcommands:
 - `fugaro security` -- Answer what this repository treats as security-sensitive
 - `fugaro settings` -- Show every setting, what decides it, and its default
 - `fugaro setup` -- Create a fresh GCP project and stand up its installation, or a repository's cloud resources, through Terraform
+- `fugaro skills` -- Publish and list the project's skills and plugins, loaded by every cloud run
 - `fugaro stats` -- Aggregate one installation's run records into figures a page can publish
 - `fugaro tell` -- Send a message to a run that is already going
 - `fugaro troubleshoot` -- Explain a Fugaro command that failed on this machine, locally
@@ -217,8 +218,8 @@ carries the address and auth a routed call is served with. An OpenRouter model
 gets its route with fugaro models add <model id>. An anthropic key is stored
 under the credential's own derived secret name (credential-<name>-key). vertex
 is built in and is never defined, and the two types the spec lists as future
-work are refused in words that say so. Without the flag nothing but
-claude_accounts is written.
+work are refused in words that say so. Without the flag a name no credential
+holds is declared claude-oauth.
 
 --pool NAME puts the token in the named pool: the pool is declared with this
 account's credential as its one member where the config defines no pool of that
@@ -229,7 +230,7 @@ A subscription token lives in a pool (a single token is a pool of one), and a
 pool is what a craft's access, a launcher's designation and a run's --pool name,
 so this is the flag that makes a new account usable by them. Without it a
 subscription token is put in a pool of one named after the account, and a key
-credential is put in none. It is refused without --type claude-oauth — a key
+credential is put in none. It is refused for a key credential — a key
 credential is not a subscription token, and no pool walks one — and it is
 refused for a name a credential of this config already holds, because a craft's
 access names a credential or a pool and does not say which: the two may share a
@@ -269,8 +270,8 @@ Flags:
 | `--claude` | bool | `false` | no | run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt |
 | `-h`, `--help` | bool | `false` | no | help for add |
 | `--personal` | bool | `false` | no | with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --type, --ask and --yes |
-| `--pool` | string | "" | no | put the token in the named pool: declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
-| `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, the name is declared in claude_accounts alone, as it always was) |
+| `--pool` | string | "" | no | put the token in the named pool: declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone |
+| `--type` | string | "" | no | declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth) |
 
 Subcommands:
 
@@ -1072,11 +1073,6 @@ Remove a named Claude account, its secret and the job that served it
 
 Remove a named Claude OAuth account from this project and converge the
 installation on its absence.
-
-If a repository's committed fugaro.yaml still names the account in
-agent.oauth_token, the command warns instead, naming the repository and the run
-that stops at launch: that file belongs to the repository and not to this
-installation, so your own edit is not blocked by one this command cannot write.
 
 Its first write removes the account's entry from the credentials
 bundle, and it refuses, writing nothing, while a live run is served by the
@@ -11465,6 +11461,68 @@ Flags:
 | `--runs-bucket` | string | "" | no | the runs bucket (default: the project config's, else fugaro-runs-<gcp-project>) |
 | `--scheduler-region` | string | "" | no | Cloud Scheduler region of the daily image checks (default: the region, or the nearest one Scheduler offers) |
 | `--state-bucket` | string | "" | no | the Terraform state bucket (default: the project config's, else fugaro-tfstate-<gcp-project>) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro skills`
+
+Publish and list the project's skills and plugins, loaded by every cloud run
+
+The project's skills live in fugaro/skills/ in the runs bucket. Each launch pins the
+published set; coding stages load it with --plugin-dir. MCP servers never start.
+See docs/how-to/project-skills.md.
+
+Usage: `fugaro skills`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for skills |
+
+Subcommands:
+
+- `fugaro skills ls` -- List the project's published skill set
+- `fugaro skills publish` -- Publish DIR's plugins, skills and commands as the project's skill set (an empty DIR empties it)
+
+## `fugaro skills ls`
+
+List the project's published skill set
+
+Usage: `fugaro skills ls`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print the set as JSON |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro skills publish`
+
+Publish DIR's plugins, skills and commands as the project's skill set (an empty DIR empties it)
+
+Usage: `fugaro skills publish DIR`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for publish |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 

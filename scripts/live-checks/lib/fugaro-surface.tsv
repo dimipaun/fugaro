@@ -237,6 +237,9 @@ cmd	settings get
 cmd	settings set
 cmd	settings unset
 cmd	setup
+cmd	skills
+cmd	skills ls
+cmd	skills publish
 cmd	stats
 cmd	stats runs
 cmd	tell
@@ -1612,6 +1615,19 @@ flag	setup	value		--rigor
 flag	setup	value		--runs-bucket
 flag	setup	value		--scheduler-region
 flag	setup	value		--state-bucket
+flag	skills	bool	-h	--help
+flag	skills	bool	-v	--verbose
+flag	skills ls	bool		--json
+flag	skills ls	bool	-h	--help
+flag	skills ls	value		--config
+flag	skills ls	value		--gcp-project
+flag	skills ls	value		--project
+flag	skills ls	value		--region
+flag	skills publish	bool	-h	--help
+flag	skills publish	value		--config
+flag	skills publish	value		--gcp-project
+flag	skills publish	value		--project
+flag	skills publish	value		--region
 flag	stats	bool	-h	--help
 flag	stats	bool	-v	--verbose
 flag	stats runs	bool		--json

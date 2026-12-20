@@ -819,7 +819,9 @@ func (s *layerStage) seed(env initflow.Env, p *layerPlan) (initflow.Outcome, err
 // m.print before policyMigrationConfirm). publishLayer's own executable-key gate
 // still withholds the write afterwards, with the banner that names the keys.
 func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan) (initflow.Outcome, error) {
-	w := loggedOut(s.e.r.w, s.e.r.repLog)
+	// The run's writer keeps its own copy in the log: a second one would
+	// log every line of the publish twice.
+	w := s.e.r.w
 	// The role config publish asks (#5784). A refusal skips only the publish,
 	// with no error, so the rest of update still runs; Verify then checks the
 	// local file alone.
@@ -854,7 +856,7 @@ func (s *layerStage) publish(ctx context.Context, env initflow.Env, p *layerPlan
 	}
 	gen, err := publishLayerSplit(ctx, screen, pubLog, b, p.l, false, at, rec, confirm)
 	if errors.Is(err, errExecutableRefused) {
-		return initflow.Outcome{}, userErr("nothing was published: commands or image steps change (shown above); review them, then run %s config publish --executable-changes", selfCommand())
+		return initflow.Outcome{}, userErr("nothing was published: review the executable changes above, then run %s config publish --executable-changes", selfCommand())
 	}
 	if err != nil {
 		return initflow.Outcome{}, err
@@ -910,7 +912,7 @@ func layerDiffersOnlyAt(published, next []byte, key string) bool {
 	if !okA || !okB {
 		return false
 	}
-	at := "." + path
+	at := settingsLeafKey(strings.Split(path, "."))
 	for k, v := range a {
 		if w, ok := b[k]; (!ok || !reflect.DeepEqual(v, w)) && k != at {
 			return false

@@ -389,9 +389,10 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 		// 146: `internal/engine` is a new package of the module, it imports
 		// `internal/config`, and that package's tests import `internal/policy`,
 		// so the reverse closure of a change to either file now holds one
-		// package more. Nothing the read map says moved with it.
-		{"internal/policy/policy.go", 147},
-		{"internal/cli/creds.go", 147},
+		// package more. Nothing the read map says moved with it. `internal/skillset` (project skills
+		// in cloud runs) is one more, the same way.
+		{"internal/policy/policy.go", 148},
+		{"internal/cli/creds.go", 148},
 		// A document: the readers alone (R7), which is the map and nothing
 		// else. 17 since the leak-scan allowance (issue #5146): its over-broad
 		// patterns ("*", "**", ".*") stand in internal/backend/gcp's catalog

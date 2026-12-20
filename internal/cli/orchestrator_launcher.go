@@ -363,7 +363,7 @@ func (l *residentLauncher) Launch(ctx context.Context, spec orchestrator.Spec, r
 // The other fields this fence cannot reach are the ones the launch itself
 // RESOLVES from the installation rather than reading off the item: the ref and
 // the base branch the repository's configuration names, the workflow that
-// decides the job, the project layer the launch embeds, the mode the resolved
+// decides the job, the project layer and skill set the launch embeds, the mode the resolved
 // recipe carries, the account a named token mounts, the author the launch
 // records, the release the launch stamps (cli_version), and an override of the
 // run's wall clock. An honest task carries them
@@ -473,6 +473,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		{ts.ReviewLevels != nil, "review levels"},
 		{ts.VerifyRun != "" || ts.VerifyPackages != "", "a verify scope"},
 		{len(ts.ShardEnv) > 0, "test shard variables"},
+		{ts.WriteReadonly, "a read-only paths exemption"},
 		{ts.ExpectedScope != nil, "an expected scope"},
 		{ts.FollowUpOf != nil, "a follow-up link"},
 		{ts.ModelGrade != "", "a model grade"},

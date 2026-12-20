@@ -126,7 +126,6 @@ project_cloneurl.go	run fugaro update
 project_cloneurl.go	run through fugaro update
 project_cloneurl.go	then run fugaro update
 project_cmd.go	fugaro update with a Fugaro that deploys them
-project_cmd.go	now holds with fugaro project policy show, then run fugaro project policy publish
 project_cmd.go	now is one the runs it bounds cannot read; run fugaro update
 project_cmd.go	re-run fugaro update
 project_cmd.go	run fugaro update
@@ -161,6 +160,7 @@ secrets_allow.go	next: fugaro update
 secrets_intake.go	fugaro update, which writes it
 secrets_intake.go	run fugaro update
 secrets_intake.go	run.app): run fugaro update
+settings_access.go	run this in its checkout, or run fugaro update
 setup.go	runs flag: fugaro update
 sharedcfg.go	next fugaro update
 sharedcfg.go	rerun fugaro update
