@@ -310,7 +310,7 @@ run_check() { # run_check [args...] -> sets $out $status $err
   set +e
   out=$(env -i PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" TMPDIR="$work/tmp" \
     LIVE_CHECK_LIB="$LIVE_CHECK_LIB" FAKE341_STATE="$state" FAKE341_ALLOW="$LIVE_CHECK_LIB/allow" \
-    CHECK341_WAIT_MINUTES=1 CHECK341_POLL_SECONDS=0 FAKE341_FIRE_AFTER=0 \
+    CHECK341_WAIT_MINUTES=1 CHECK341_POLL_SECONDS=1 FAKE341_FIRE_AFTER=0 \
     ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
     bash "$script" "$@" 2>"$work/stderr.$name")
   status=$?
@@ -414,7 +414,7 @@ test_it_requires_a_firing_after_its_own_update() {
 
 test_the_wait_retries_and_finds_the_firing() {
   reset_state
-  EXTRA_ENV=(FAKE341_FIRE_AFTER=1 CHECK341_WAIT_MINUTES=1 CHECK341_POLL_SECONDS=0)
+  EXTRA_ENV=(FAKE341_FIRE_AFTER=1 CHECK341_WAIT_MINUTES=1 CHECK341_POLL_SECONDS=1)
   run_check
   unset EXTRA_ENV
   expect_status "$status" 0 "the second read finds it"
