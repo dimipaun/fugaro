@@ -66,10 +66,8 @@ var pipeIntoPythonHeredocRE = regexp.MustCompile(`\|\s*python3?\s[^\n]*<<`)
 //     its own job or its profile's shared one — the key not read in-job, and the
 //     variable absent on every job of a repository whose root has not been
 //     re-applied with the switch on. A shared project job's row is judged the
-//     same way and the run then stops on it, because the class has no
-//     deployment: its table, FUGARO_SHARED_JOB_ACCOUNTS, is rendered by no
-//     module under deploy/terraform/ yet, so every row below would read the
-//     class's own refusal rather than the release. The sentence it
+//     same way, and the service admits it as a profile job, so the run goes on.
+//     The sentence it
 //     used to carry ("nothing on this tree sets it", the variable expected
 //     absent, the key still read in-job) is now false and is banned below.
 //   - The service reads the installation's database on this tree: its
@@ -203,10 +201,8 @@ func TestDocsCheck96IsWrittenAndSaysWhatIsNotYetTrue(t *testing.T) {
 		// whose root has not been re-applied with the switch on.
 		"the expected answer on a switched-on repository's repository job is `true`",
 		"On a **shared project job** the same switch judges it (B5.2), so the expected answer there is `true` on a switched-on repository and `false` on one whose root has not been re-applied",
-		"that job is then where the run **stops** (exit `2`)",
 		"**What to expect on a switched-on repository is therefore `FUGARO_CREDENTIALS_SERVICE_URL` present on a per-repository job's execution and, on the same switch, on the shared project job's, and the App key not read in-job",
-		"**What a told shared job is admitted by is the installation's own deployment**",
-		"and whether its container carries `FUGARO_SHARED_JOB_ACCOUNTS`, the shared class's own table",
+		"**What a told shared job is admitted by is the published policy**",
 		"**The launch is what puts it there, as of 0.10.1**",
 		"credentialsServiceLaunchEnv",
 		"held until the live result of this check proves the deployed service mints",
