@@ -107,7 +107,7 @@ func migrateGradesForPublish(lc *localcfg.Config, configPath, layerPath string, 
 		g.settled = false
 		e := config.Engine{Crafts: map[string]config.Craft{"coder": {Model: gr.Model}}}
 		if other := strengthHolder(catalog, ge.strength); other != "" {
-			lines = append(lines, fmt.Sprintf("strength %d is taken by %s: fugaro engines set %s --strength N", ge.strength, other, ge.engine))
+			lines = append(lines, fmt.Sprintf("strength %d is taken by %s: fugaro engines set %s --craft coder=%s --strength N", ge.strength, other, ge.engine, gr.Model))
 		} else {
 			s := ge.strength
 			e.Strength = &s

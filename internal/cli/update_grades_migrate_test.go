@@ -134,7 +134,7 @@ func TestUpdateGradeMigrationStrengthTaken(t *testing.T) {
 		t.Errorf("grade-strong = %+v (found %v), want the model with no strength", e, ok)
 	}
 	joined := strings.Join(lines, "\n")
-	for _, want := range []string{"fugaro engines set grade-strong --strength N", "fugaro routing set"} {
+	for _, want := range []string{"fugaro engines set grade-strong --craft coder=anthropic/claude-sonnet-5.5 --strength N", "fugaro routing set"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("lines = %q, want one naming %q", lines, want)
 		}
