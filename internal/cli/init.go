@@ -1527,12 +1527,17 @@ func endsLine(p []byte) bool { return len(p) > 0 && p[len(p)-1] == '\n' }
 // the answer typed under that is drawn over (G1), where a stage opened its own
 // step and asks in the middle of its minutes.
 func (r *initRun) asking(f func() error) error {
-	if r.rep == nil {
+	if r.rep == nil || r.cmd == nil {
 		return f()
 	}
 	r.rep.Pause()
 	r.questions++
+	// The helpers write to the command, not to r.w, so the lines a stage kept
+	// off the screen (its diff) are shown by this writer before the question.
+	cmd, held := r.cmd, r.cmd.OutOrStdout()
+	cmd.SetOut(questionWriter{r: r, out: held})
 	defer func() {
+		cmd.SetOut(held)
 		r.questions--
 		// Only the last question puts the line back: a question asked inside
 		// another one (a stage that confirms by name and then asks something
@@ -1542,6 +1547,20 @@ func (r *initRun) asking(f func() error) error {
 		}
 	}()
 	return f()
+}
+
+// questionWriter replays what the run diverted to the log when a CONFIRM line
+// or a prompt is written, as runWriter does for the run's own writer.
+type questionWriter struct {
+	r   *initRun
+	out io.Writer
+}
+
+func (w questionWriter) Write(p []byte) (int, error) {
+	if !endsLine(p) || strings.Contains(strings.ToUpper(string(p)), "CONFIRM") {
+		w.r.replayDiverted(w.out)
+	}
+	return w.out.Write(p)
 }
 
 // lockTheDoor takes this run's locks and returns the function that gives them
