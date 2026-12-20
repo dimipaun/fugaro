@@ -52,6 +52,8 @@ type cfgSession struct {
 	anchor  SharedAnchor
 	layer   *cfgDoc
 	project *cfgDoc // nil when the installation publishes no project document
+	// warn takes what a read sets aside (R3); nil is stderr.
+	warn io.Writer
 }
 
 func (s *cfgSession) docs(only string) []*cfgDoc {
@@ -116,6 +118,13 @@ func (s *cfgSession) read(ctx context.Context, d *cfgDoc) error {
 		return userErr("the published %s is over %d KiB: fugaro config rollback restores one that is not", d.name, d.limit>>10)
 	case err != nil:
 		return bucketErr("gs://"+s.anchor.Bucket, "reading "+d.key, err)
+	}
+	if d.name == docProject {
+		w := s.warn
+		if w == nil {
+			w = os.Stderr
+		}
+		data = withoutDocumentLocalKeys(data, func(m string) { fmt.Fprintln(w, m) })
 	}
 	d.theirs, d.exists, d.gen = data, true, gen
 	return nil
@@ -185,6 +194,7 @@ func newConfigStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
 			doc := configStatusDoc{Version: configStatusVersion, Project: s.lc.Name}
 			for _, d := range s.docs("") {
@@ -325,6 +335,7 @@ func newConfigDiffCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
 			w := cmd.OutOrStdout()
 			for _, d := range s.docs(only) {
@@ -400,6 +411,7 @@ func newConfigPullCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
 			plan := make([]*pullPlan, 0, 2)
 			for _, d := range s.docs("") {

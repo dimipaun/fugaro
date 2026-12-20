@@ -196,6 +196,63 @@ func WriteConfigFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
+	return writeHalves(path, project, local)
+}
+
+// ReadConfigHalves is the file's two halves as written: the project half with
+// any local key a file from before the split still holds cut out, and the
+// local half with those keys joined under its own, its value winning (R4). A
+// missing local half is nil.
+func ReadConfigHalves(path string) (project, local []byte, err error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := singleDocument(raw, path); err != nil {
+		return nil, nil, err
+	}
+	project, moved, err := SplitLocal(raw, IsLocalKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	lp := localPathOf(path)
+	own, err := os.ReadFile(lp)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("reading %s: %w", lp, err)
+	}
+	if err := singleDocument(own, lp); err != nil {
+		return nil, nil, err
+	}
+	if _, err := JoinLocal(nil, own, IsLocalKey); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", lp, err)
+	}
+	if moved == nil {
+		return project, own, nil
+	}
+	if local, err = JoinLocal(moved, own, IsLocalKey); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", lp, err)
+	}
+	return project, local, nil
+}
+
+// WriteConfigHalves writes a project half and a local half as they are, the
+// local one first (R18): a publish's write, whose project half is the bucket's
+// document byte for byte (R2). The halves must join, or nothing is written.
+func WriteConfigHalves(path string, project, local []byte) error {
+	joined, err := JoinLocal(project, local, IsLocalKey)
+	if err == nil {
+		_, err = parseMapping(joined, path)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if len(bytes.TrimSpace(local)) == 0 {
+		local = nil
+	}
+	return writeHalves(path, project, local)
+}
+
+func writeHalves(path string, project, local []byte) error {
 	lp := localPathOf(path)
 	if local != nil {
 		if err := writeCacheFile(lp, local); err != nil {

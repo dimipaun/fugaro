@@ -176,7 +176,6 @@ var loaderReadAllow = map[string]string{
 	"project_enroll_bulk.go:runProjectReposEnrollBulk":    "reads back its own write, as reposEnrolmentApply does",
 	"project_enroll_converge.go:reposEnrolmentWriteLocal": "validates bytes it is about to write, or just wrote; steers nothing",
 	"project_repos_rm.go:reposRemovalWriteLocal":          "validates bytes it is about to write, or just wrote; steers nothing",
-	"projectcfg_publish.go:projectWriteBack":              "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"rigor_floor.go:runRigorFloor":                        "re-reads the file to edit key by key and write back; the unpublished keys stay in the file",
 	"rigor_floor.go:runRigorFloorShow":                    "read-only report",
 	"routing.go:routingWrite":                             "validates bytes it is about to write, or just wrote; steers nothing",

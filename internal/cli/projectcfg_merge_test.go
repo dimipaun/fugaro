@@ -282,8 +282,10 @@ func TestProjectConfigDeletionPublishes(t *testing.T) {
 	}
 	got, _ := r.object()
 	m := docKeys(t, got)
-	if _, ok := m["scheduler_region"]; ok {
-		t.Errorf("the deleted key is still published:\n%s", got)
+	// The file's bytes are published (D4483): a cleared scalar is published
+	// cleared, not left at its old value.
+	if v, ok := m["scheduler_region"]; ok && v != "" && v != nil {
+		t.Errorf("the cleared key still holds a value:\n%s", got)
 	}
 }
 

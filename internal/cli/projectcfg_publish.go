@@ -150,6 +150,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	}
 	seen = gen
 	if exists {
+		theirs = withoutDocumentLocalKeys(theirs, warn)
 		if err := checkProjectDocument(theirs, a); err != nil {
 			// What the published document says is unvalidated text: the reason
 			// is never echoed, except the one that carries no value of it.
@@ -195,9 +196,15 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		baseBad = checkProjectDocument(base, a) != nil
 	}
 
+	base = withoutDocumentLocalKeys(base, nil)
 	ours, err := projectOurs(lc, o.OptIn, base)
 	if err != nil {
 		return res, gen, false, err
+	}
+	if hasAnchorsOrTags(ours) {
+		warn("not publishing the project config: it uses YAML anchors or tags; write the values out")
+		res.Skipped = true
+		return res, gen, false, nil
 	}
 	// What this machine would publish by itself is judged first: a document
 	// teammates would refuse is a warning and the converge goes on, as the
@@ -287,7 +294,11 @@ func projectFirstDocument(ctx context.Context, b *blobx.Bucket, a SharedAnchor, 
 	if legacy == nil {
 		return ours, nil
 	}
-	theirs, err := legacy.ProjectPart().Marshal()
+	full, err := legacy.Marshal()
+	if err != nil {
+		return nil, err
+	}
+	theirs, err := projectHalf(full)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +327,12 @@ func (e *projectConflictError) Error() string {
 // returned as an error: nothing is written on one. A base that is not a valid
 // document is unvalidated text, so its values are hidden.
 func mergeProject(base, ours, theirs []byte, resolve configmerge.Resolution, out io.Writer, hideBase bool) ([]byte, error) {
-	r, err := configmerge.Merge3(oldCacheNames(base), ours, oldCacheNames(theirs))
+	// A working copy with no change of its own takes the published bytes whole,
+	// comments and spelling included (R1, R6).
+	if mine, derr := configmerge.Diff(base, ours); derr == nil && len(mine) == 0 {
+		return theirs, nil
+	}
+	r, err := configmerge.Merge3(base, ours, theirs)
 	if err != nil {
 		return nil, userErr("nothing was published: %s", pluginwire.Printable(oneLineCLI(err.Error())))
 	}
@@ -448,47 +464,179 @@ func projectConflictLine(c configmerge.Conflict, hideBase bool) string {
 	return fmt.Sprintf("  %s: base %s, yours %s, published %s", key, base, show(c.Ours), show(c.Theirs))
 }
 
-// projectOurs is this machine's side of the merge: the project keys of its
-// config, with the top-level keys of the base this release does not know
-// carried through as they are, so a key a newer release wrote is never read as
-// a deletion here (R13).
+// projectOurs is this machine's side of the merge: the project half of its
+// file, as written (R2). The converge's own edits (R19) are made to those bytes:
+// the registry host it derives, the retired batch.secrets, and the opt-in fact
+// a writer of it passes. The top-level keys of the base this release does not
+// know are carried at the end, so a key a newer release wrote is never read as
+// a deletion here (R16). A config with no file (a job's) is marshalled.
 func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error) {
-	src := *lc
-	if src.RegistryHost == "" {
-		if host, err := infra.RegistryHost(lc); err == nil {
-			src.RegistryHost = host
+	path := policyConfigPath(lc)
+	var data []byte
+	if path == "" {
+		var err error
+		if data, err = lc.Marshal(); err != nil {
+			return nil, err
 		}
-	}
-	part := src.ProjectPart()
-	if part.Batch != nil {
-		batch := *part.Batch
-		// The Secret Manager mounts are retired (R10): the update drops them from
-		// the machine's file after this document is built, and a teammate's
-		// bootstrap must never be handed one.
-		batch.Secrets = nil
-		if optIn != "" {
-			batch.OptIn = optIn
+	} else {
+		project, _, err := localcfg.ReadConfigHalves(path)
+		if err != nil {
+			return nil, userErr("reading %s: %v", path, err)
 		}
-		part.Batch = &batch
+		data = project
 	}
-	data, err := part.Marshal()
+	data, err := projectHalf(data)
 	if err != nil {
 		return nil, err
 	}
-	var ours, from yaml.Node
-	if err := yaml.Unmarshal(data, &ours); err != nil || len(ours.Content) != 1 {
-		return data, err
-	}
-	if err := yaml.Unmarshal(base, &from); err != nil || len(from.Content) != 1 || from.Content[0].Kind != yaml.MappingNode {
-		return data, nil
-	}
-	root := ours.Content[0]
-	for i := 0; i+1 < len(from.Content[0].Content); i += 2 {
-		if _, known := localcfg.ProjectKeyOf(from.Content[0].Content[i].Value); !known {
-			root.Content = append(root.Content, from.Content[0].Content[i], from.Content[0].Content[i+1])
+	top := projectKeyNodes(data)
+	if _, ok := top["registry_host"]; !ok {
+		if host, herr := infra.RegistryHost(lc); herr == nil && host != "" {
+			if data, err = yamledit.SetScalar(data, []string{"registry_host"}, host); err != nil {
+				return nil, err
+			}
 		}
 	}
-	return yaml.Marshal(&ours)
+	if b, ok := top["batch"]; ok && b.Kind == yaml.MappingNode {
+		// The Secret Manager mounts are retired (R10): a teammate's bootstrap
+		// must never be handed one.
+		if pairAt(b, "secrets") >= 0 {
+			if data, err = yamledit.RemoveKey(data, []string{"batch", "secrets"}); err != nil {
+				return nil, err
+			}
+		}
+		if optIn != "" {
+			if data, err = yamledit.SetScalar(data, []string{"batch", "opt_in"}, optIn); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return withBaseUnknownKeys(data, base), nil
+}
+
+// projectHalf is a joined config's project half: the local keys and the
+// derived ones are cut out by their lines, every other byte kept.
+func projectHalf(joined []byte) ([]byte, error) {
+	project, _, err := localcfg.SplitLocal(joined, localcfg.IsLocalKey)
+	if err != nil {
+		return nil, err
+	}
+	project, _ = withoutTopLevel(project, localcfg.NeverWritten)
+	if len(project) == 0 {
+		project = []byte("{}\n")
+	}
+	return project, nil
+}
+
+func pairAt(m *yaml.Node, key string) int {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return i
+		}
+	}
+	return -1
+}
+
+// withBaseUnknownKeys appends the base's top-level keys this release does not
+// know and data lacks, rendered after data's own bytes.
+func withBaseUnknownKeys(data, base []byte) []byte {
+	var from yaml.Node
+	if yaml.Unmarshal(base, &from) != nil || len(from.Content) != 1 || from.Content[0].Kind != yaml.MappingNode {
+		return data
+	}
+	have := projectKeyNodes(data)
+	tail := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	for i := 0; i+1 < len(from.Content[0].Content); i += 2 {
+		k := from.Content[0].Content[i].Value
+		if _, known := localcfg.KeyHome(k); known {
+			continue
+		}
+		if _, ok := have[k]; ok {
+			continue
+		}
+		tail.Content = append(tail.Content, from.Content[0].Content[i], from.Content[0].Content[i+1])
+	}
+	if len(tail.Content) == 0 {
+		return data
+	}
+	rendered, err := yaml.Marshal(tail)
+	if err != nil {
+		return data
+	}
+	out := append([]byte{}, data...)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return append(out, rendered...)
+}
+
+// withoutTopLevel cuts the top-level keys drop accepts out of a document, by
+// their lines where that is safe, and names them. A document that does not
+// parse is returned as it is, for its read to refuse.
+func withoutTopLevel(data []byte, drop func(string) bool) ([]byte, []string) {
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return data, nil
+	}
+	var names []string
+	for i := 0; i+1 < len(doc.Content[0].Content); i += 2 {
+		if k := doc.Content[0].Content[i].Value; drop(k) {
+			names = append(names, k)
+		}
+	}
+	if len(names) == 0 {
+		return data, nil
+	}
+	out := data
+	for _, k := range names {
+		var err error
+		if out, err = yamledit.RemoveKey(out, []string{k}); err != nil {
+			return data, nil
+		}
+	}
+	return out, names
+}
+
+// bucketLocalKey is a key no published document may carry: a local one, a
+// derived one, or the local sub-field of credentials_service (R3).
+func bucketLocalKey(k string) bool { return localcfg.IsLocalKey(k) || localcfg.NeverWritten(k) }
+
+// withoutDocumentLocalKeys drops what R3 says a document read from the bucket
+// never carries into this machine, and warns once naming it.
+func withoutDocumentLocalKeys(data []byte, warn func(string)) []byte {
+	out, names := withoutTopLevel(data, bucketLocalKey)
+	if cs := projectKeyNodes(out)["credentials_service"]; cs != nil && cs.Kind == yaml.MappingNode && pairAt(cs, "repo_claim_deployed_at") >= 0 {
+		if o, err := yamledit.RemoveKey(out, []string{"credentials_service", "repo_claim_deployed_at"}); err == nil {
+			out = o
+			names = append(names, "credentials_service.repo_claim_deployed_at")
+		}
+	}
+	if len(names) > 0 && warn != nil {
+		warn(fmt.Sprintf("the published project config holds %s, which stays on each machine: ignored (fugaro config rollback removes it)", strings.Join(names, ", ")))
+	}
+	return out
+}
+
+// hasAnchorsOrTags is whether a document uses YAML anchors, aliases or explicit
+// tags, which the published document's check refuses (F19).
+func hasAnchorsOrTags(data []byte) bool {
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil {
+		return false
+	}
+	var walk func(n *yaml.Node) bool
+	walk = func(n *yaml.Node) bool {
+		if n.Anchor != "" || n.Kind == yaml.AliasNode || (n.Style&yaml.TaggedStyle != 0) {
+			return true
+		}
+		for _, c := range n.Content {
+			if walk(c) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(&doc)
 }
 
 // errProjectNewer marks a document written by a newer release.
@@ -511,8 +659,7 @@ func checkProjectDocument(data []byte, a SharedAnchor) error {
 	return err
 }
 
-// withoutUnknownKeys drops the top-level keys no row of localcfg.ProjectKeys
-// names. A document that does not parse is returned as it is, for the read to
+// withoutUnknownKeys drops the top-level keys Config does not have. A document that does not parse is returned as it is, for the read to
 // refuse.
 func withoutUnknownKeys(data []byte) []byte {
 	var doc yaml.Node
@@ -522,7 +669,7 @@ func withoutUnknownKeys(data []byte) []byte {
 	root := doc.Content[0]
 	kept := root.Content[:0:0]
 	for i := 0; i+1 < len(root.Content); i += 2 {
-		if _, known := localcfg.ProjectKeyOf(root.Content[i].Value); known {
+		if _, known := localcfg.KeyHome(root.Content[i].Value); known {
 			kept = append(kept, root.Content[i], root.Content[i+1])
 		}
 	}
@@ -537,45 +684,43 @@ func withoutUnknownKeys(data []byte) []byte {
 	return out
 }
 
-// recordProjectConfig writes the merged project keys back into the working
-// copy and records the generation they are written from (R1, R2): key by key
-// through yamledit, never touching a personal key, backing the file up first.
-// A working copy that already holds them is not written. A file that cannot
-// be found is not an error: a run with no local file has nothing to record in.
+// recordProjectConfig writes merged, the document the bucket holds, as the
+// file's project half byte for byte, keeps this machine's local half, and
+// records the generation (R1, R2). A local key the file still held moves to the
+// local half on the way (R4). A file that cannot be found is not an error: a
+// run with no local file has nothing to record in.
 func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w io.Writer) error {
 	path := policyConfigPath(lc)
 	if path == "" {
 		return nil
 	}
-	old, err := localcfg.ReadConfigFile(path)
+	prev, local, err := localcfg.ReadConfigHalves(path)
 	if err != nil {
 		return userErr("recording the published project config in %s: %v", path, err)
 	}
-	out, err := projectWriteBack(old, ours, merged)
-	if err != nil {
-		return userErr("recording the published project config in %s: %v", path, err)
-	}
-	keysMoved := yamledit.Changed(old, out)
+	oldLocal := local
 	if gen > 0 {
-		value := strconv.FormatInt(gen, 10)
-		if out, err = yamledit.SetScalar(out, []string{"project_config_generation"}, value); err != nil {
+		if len(local) == 0 {
+			local = []byte("{}\n")
+		}
+		if local, err = yamledit.SetScalar(local, []string{"project_config_generation"}, strconv.FormatInt(gen, 10)); err != nil {
 			return userErr("recording the published project config's generation in %s: %v", path, err)
 		}
 	}
-	if yamledit.Changed(old, out) {
+	project := keepNeverWritten(prev, withoutDocumentLocalKeys(merged, nil))
+	if !bytes.Equal(prev, project) || !bytes.Equal(oldLocal, local) {
 		// A record of the generation alone is bookkeeping and is not backed up;
-		// a change to the keys is what the backup is for.
+		// a change to the project half is what the backup is for.
 		backup := ""
-		if keysMoved {
-			var err error
+		if !bytes.Equal(prev, project) {
 			if backup, err = backupConfigFile(path, time.Now()); err != nil {
 				return userErr("backing up %s before recording the published project config: %v", path, err)
 			}
 		}
-		if err := localcfg.WriteConfigFile(path, out); err != nil {
+		if err := localcfg.WriteConfigHalves(path, project, local); err != nil {
 			return userErr("recording the published project config in %s: %v", path, err)
 		}
-		if w != nil && backup != "" {
+		if w != nil && backup != "" && projectKeysMoved(prev, project) {
 			fmt.Fprintf(w, "recorded the published project config in %s (backup at %s)\n", path, backup)
 		}
 	}
@@ -585,82 +730,47 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 	return nil
 }
 
-// projectWriteBack brings the project keys of the file old to those of merged:
-// a changed key is set (a scalar in place, any other value replaced whole), a
-// key merged away is removed, and a key of another class, or one this release
-// does not know, is left as the file has it. The result is read back and held
-// to merged before it is returned, so a splice that did not land is an error
-// and not a silent drift.
-func projectWriteBack(old, ours, merged []byte) ([]byte, error) {
-	cur, err := localcfg.Parse(old)
+// keepNeverWritten appends to project the derived keys the file already held
+// (bucket_url for a fixture bucket, registry for the legacy images): no document
+// carries them, and dropping one would change what the next read computes (R10).
+func keepNeverWritten(prev, project []byte) []byte {
+	var doc yaml.Node
+	if yaml.Unmarshal(prev, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return project
+	}
+	tail := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	for i := 0; i+1 < len(doc.Content[0].Content); i += 2 {
+		if localcfg.NeverWritten(doc.Content[0].Content[i].Value) {
+			tail.Content = append(tail.Content, doc.Content[0].Content[i], doc.Content[0].Content[i+1])
+		}
+	}
+	if len(tail.Content) == 0 {
+		return project
+	}
+	rendered, err := yaml.Marshal(tail)
 	if err != nil {
-		return nil, err
+		return project
 	}
-	curData, err := cur.ProjectPart().Marshal()
-	if err != nil {
-		return nil, err
+	out := append([]byte{}, project...)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
 	}
-	// Both sides are read through Parse, so a value the reader normalizes is not
-	// taken for a change, and the read-back below compares like with like.
-	norm, err := localcfg.Parse(withoutUnknownKeys(merged))
-	if err != nil {
-		return nil, fmt.Errorf("the merged keys do not parse: %w", err)
+	return append(out, rendered...)
+}
+
+// projectKeysMoved is whether a write changes a project key's value, not just
+// the bytes it is spelled in.
+func projectKeysMoved(old, doc []byte) bool {
+	a, b := projectKeyTexts(old), projectKeyTexts(doc)
+	if len(a) != len(b) {
+		return true
 	}
-	normData, err := norm.ProjectPart().Marshal()
-	if err != nil {
-		return nil, err
-	}
-	have, want := projectKeyTexts(curData), projectKeyTexts(normData)
-	nodes := projectKeyNodes(normData)
-	// A key the file lacks and the merge left as this machine derived it (the
-	// registry host a publish fills in) is the machine's own value, not one a
-	// teammate published: the file does not grow it.
-	mine := projectKeyTexts(ours)
-	for key, text := range want {
-		if _, inFile := have[key]; !inFile && mine[key] == text {
-			delete(want, key)
+	for k, v := range a {
+		if b[k] != v {
+			return true
 		}
 	}
-	out := old
-	for key, text := range want {
-		if have[key] == text {
-			continue
-		}
-		if out, err = setTopLevelKey(out, key, nodes[key], text); err != nil {
-			return nil, err
-		}
-	}
-	for key := range have {
-		if _, kept := want[key]; kept {
-			continue
-		}
-		if out, err = yamledit.RemoveKey(out, []string{key}); err != nil {
-			return nil, err
-		}
-	}
-	after, err := localcfg.Parse(out)
-	if err != nil {
-		return nil, fmt.Errorf("the merged keys do not read back: %w", err)
-	}
-	afterData, err := after.ProjectPart().Marshal()
-	if err != nil {
-		return nil, err
-	}
-	got := projectKeyTexts(afterData)
-	for key, text := range want {
-		if got[key] != text {
-			return nil, fmt.Errorf("%s did not read back as merged", key)
-		}
-	}
-	for key := range got {
-		if _, ok := want[key]; !ok && have[key] == "" {
-			continue
-		}
-		if _, ok := want[key]; !ok {
-			return nil, fmt.Errorf("%s was not removed", key)
-		}
-	}
-	return out, nil
+	return false
 }
 
 // setTopLevelKey sets one top-level key to node. A scalar is set in place when
@@ -709,7 +819,7 @@ func projectKeyNodes(data []byte) map[string]*yaml.Node {
 func projectKeyTexts(data []byte) map[string]string {
 	out := map[string]string{}
 	for key, n := range projectKeyNodes(data) {
-		if row, ok := localcfg.ProjectKeyOf(key); !ok || row.Class != localcfg.ClassProject {
+		if home, ok := localcfg.KeyHome(key); !ok || home != localcfg.HomeProject || localcfg.NeverWritten(key) {
 			continue
 		}
 		if b, err := yaml.Marshal(n); err == nil {

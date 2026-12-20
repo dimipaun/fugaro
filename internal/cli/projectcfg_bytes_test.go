@@ -1,0 +1,133 @@
+package cli
+
+//fugaro:labels sharedcfg
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/configmerge"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+)
+
+// bytesRig is a pubRig whose local keys already sit in the local half, the
+// shape every file has once it has been written by this release.
+func bytesRig(t *testing.T, project string) *pubRig {
+	t.Helper()
+	r := newPubRig(t, project)
+	if err := os.WriteFile(localcfg.LocalHalfPath(r.path), []byte(projPersonalKeys), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (r *pubRig) projectBytes() []byte {
+	r.t.Helper()
+	b, err := os.ReadFile(r.path)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return b
+}
+
+const projCommented = "# the project's own note\n" + projProjectKeys + "# routes stay here\n"
+
+// TestPublishFileIsBucketBytes: the publish uploads the file's project half
+// as it is, comments included, and the file is left byte-equal to it (R2).
+func TestPublishFileIsBucketBytes(t *testing.T) {
+	r := bytesRig(t, projCommented)
+	r.mustPublish()
+	obj, _ := r.object()
+	if !bytes.Equal(obj, []byte(projCommented)) {
+		t.Errorf("published:\n%s\nwant the file's bytes:\n%s", obj, projCommented)
+	}
+	if got := r.projectBytes(); !bytes.Equal(got, obj) {
+		t.Errorf("file after the publish:\n%s\nwant the published bytes:\n%s", got, obj)
+	}
+	if local, _ := os.ReadFile(localcfg.LocalHalfPath(r.path)); !strings.Contains(string(local), "user: me@example.com") {
+		t.Errorf("the local half lost its keys:\n%s", local)
+	}
+}
+
+// TestPublishKeepsComments: a merge with a teammate's change keeps this
+// file's comments in the bucket and in the file alike.
+func TestPublishKeepsComments(t *testing.T) {
+	r := bytesRig(t, projCommented)
+	res := r.mustPublish()
+	r.put(strings.Replace(projProjectKeys, "max_parallel: 20", "max_parallel: 30", 1))
+	lc := r.lc()
+	lc.ProjectConfigGeneration = ""
+	_ = res
+	if _, err := r.publish(projectPublishOptions{Resolve: configmerge.Resolution{All: configmerge.SideTheirs}}); err != nil {
+		t.Fatal(err)
+	}
+	obj, _ := r.object()
+	if !bytes.Equal(r.projectBytes(), obj) {
+		t.Errorf("file and bucket differ:\nfile:\n%s\nbucket:\n%s", r.projectBytes(), obj)
+	}
+}
+
+// TestPullWritesBucketBytes: a clean working copy takes the published bytes
+// whole, comments included (R1).
+func TestPullWritesBucketBytes(t *testing.T) {
+	r := bytesRig(t, projProjectKeys)
+	r.mustPublish()
+	theirs := "# a teammate's note\n" + strings.Replace(projProjectKeys, "max_parallel: 20", "max_parallel: 30", 1)
+	r.put(theirs)
+	if _, _, err := execute(t, "config", "pull"); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.projectBytes(); string(got) != theirs {
+		t.Errorf("file after the pull:\n%s\nwant the published bytes:\n%s", got, theirs)
+	}
+}
+
+// TestPublishKeepsCacheSpelling: a per-million cache price is published as
+// the file spells it, never folded onto the old names (R6).
+func TestPublishKeepsCacheSpelling(t *testing.T) {
+	doc := projProjectKeys + "model_prices:\n    claude-sonnet-5-5:\n        input_per_m: 2\n        output_per_m: 8\n        cache_read_per_m: 0.2\n"
+	r := bytesRig(t, doc)
+	r.mustPublish()
+	obj, _ := r.object()
+	if !strings.Contains(string(obj), "cache_read_per_m: 0.2") {
+		t.Errorf("the cache price was respelt:\n%s", obj)
+	}
+}
+
+// TestDocumentLocalKeyDroppedOnPull: a published document carrying a local or
+// derived key has it dropped, named in one line, and never written to either
+// file (R3).
+func TestDocumentLocalKeyDroppedOnPull(t *testing.T) {
+	r := bytesRig(t, projProjectKeys)
+	r.mustPublish()
+	r.put(projProjectKeys + "user: other@example.com\nbucket_url: gs://elsewhere\n")
+	_, errOut, err := execute(t, "config", "pull")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errOut, "user") || !strings.Contains(errOut, "bucket_url") {
+		t.Errorf("no line names the dropped keys:\n%s", errOut)
+	}
+	if got := string(r.projectBytes()); strings.Contains(got, "user:") || strings.Contains(got, "bucket_url") {
+		t.Errorf("a document's local key reached the project file:\n%s", got)
+	}
+	if local, _ := os.ReadFile(localcfg.LocalHalfPath(r.path)); strings.Contains(string(local), "other@example.com") {
+		t.Errorf("a document's local key reached the local file:\n%s", local)
+	}
+}
+
+// TestRollbackWritesBucketBytes: a rollback leaves the file byte-equal to
+// the generation it published again.
+func TestRollbackWritesBucketBytes(t *testing.T) {
+	r := bytesRig(t, projCommented)
+	_, first := func() ([]byte, int64) { r.mustPublish(); return r.object() }()
+	r.put(strings.Replace(projProjectKeys, "max_parallel: 20", "max_parallel: 30", 1))
+	if _, _, err := execute(t, "config", "rollback", itoa64(first)); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.projectBytes(); string(got) != projCommented {
+		t.Errorf("file after the rollback:\n%s\nwant generation %d's bytes:\n%s", got, first, projCommented)
+	}
+}

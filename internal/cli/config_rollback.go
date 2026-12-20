@@ -41,6 +41,7 @@ func newConfigRollbackCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			s.warn = cmd.ErrOrStderr()
 			defer s.b.Close()
 			if err := requireManaged(ctx, cmd, s.lc); err != nil {
 				return err
