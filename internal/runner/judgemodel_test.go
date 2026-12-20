@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -147,4 +148,64 @@ func TestJudgeModelThatIsAPinIsJudgedOnce(t *testing.T) {
 	if len(ps) != 1 || ps[0].Path != coderPinPath {
 		t.Errorf("problems = %+v, want the coder's alone", ps)
 	}
+}
+
+// judgeRouteRun is a judge run whose merge-judge craft names model, on a
+// provider that claims only the models matching claim.
+func judgeRouteRun(t *testing.T, model, claim string) *run {
+	t.Helper()
+	r := judgeCraftRun(t, model)
+	r.spec.Repo = "acme/app"
+	r.d.Providers = map[string]config.ModelProvider{
+		"openrouter": {
+			Kind: config.ModelProviderKind, BaseURL: "https://openrouter.ai/api", Auth: "bearer",
+			Secret: "openrouter-api-key", Models: []string{claim},
+		},
+	}
+	return r
+}
+
+// TestJudgeModelWithoutAPriceRowIsRefused: the pin check the run makes under a
+// budget (CheckPins) judges the judge's model through the same bootstrap read
+// as the coder's, at the key the owner wrote it under.
+func TestJudgeModelWithoutAPriceRowIsRefused(t *testing.T) {
+	r := judgeRouteRun(t, judgeOwnModel, "vendor/*")
+	prices, err := r.priceTable(nil)
+	if err != nil {
+		t.Fatalf("priceTable: %v", err)
+	}
+	ps := r.checkModels(func(a config.Agent) []config.Problem { return config.CheckPins(a, prices) })
+	if len(ps) != 1 || ps[0].Path != judgeModelPath || !strings.Contains(ps[0].Message, judgeOwnModel) {
+		t.Fatalf("problems = %+v, want one under %s naming %s", ps, judgeModelPath, judgeOwnModel)
+	}
+	if ps := judgeRouteRun(t, "claude-opus-5-5", "vendor/*").checkModels(func(a config.Agent) []config.Problem { return config.CheckPins(a, prices) }); len(ps) != 0 {
+		t.Errorf("a priced judge model drew problems %+v", ps)
+	}
+}
+
+// TestJudgeModelOnARouteTheRepositoryHasNoClaimForIsRefused: a judge model no
+// provider the repository may use claims is refused at bootstrap, as the
+// coder's is, rather than sent direct to Anthropic on an ID it cannot answer.
+func TestJudgeModelOnARouteTheRepositoryHasNoClaimForIsRefused(t *testing.T) {
+	r := judgeRouteRun(t, judgeOwnModel, "other/*")
+	err := r.checkProviderModels()
+	if err == nil || !strings.Contains(err.Error(), "the models are not approved for this repository") ||
+		!strings.Contains(err.Error(), judgeModelPath) || !strings.Contains(err.Error(), judgeOwnModel) {
+		t.Fatalf("err = %v, want the judge's model refused under %s", err, judgeModelPath)
+	}
+	if err := judgeRouteRun(t, judgeOwnModel, "vendor/*").checkProviderModels(); err != nil && strings.Contains(err.Error(), judgeModelPath) && !strings.Contains(err.Error(), "has no price") {
+		t.Errorf("a provider that claims the model still refused the judge's route: %v", err)
+	}
+}
+
+// TestJudgeSlotIsAPin: the routing switch reads the judge's model through
+// pinSlots, so a judge left out of it would run a model the switch never saw.
+func TestJudgeSlotIsAPin(t *testing.T) {
+	r := judgeCraftRun(t, judgeOwnModel)
+	for _, s := range r.pinSlots() {
+		if s.get() == judgeOwnModel {
+			return
+		}
+	}
+	t.Errorf("no pin slot reads the judge's model %q", judgeOwnModel)
 }

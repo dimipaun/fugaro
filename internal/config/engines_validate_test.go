@@ -32,13 +32,15 @@ func TestEnginesUnknownCraftRefused(t *testing.T) {
 
 // TestEnginesAccessRefused: an engine names a model and never a credential
 // (D4131), because the craft's access stays the project's and the routing
-// table is what serves the model with it. This is the red step: nothing
-// refuses an access in an engine until ValidateEngines exists.
+// table is what serves the model with it. It walks CraftNames, so a craft
+// added without the refusal fails here rather than slipping an access in.
 func TestEnginesAccessRefused(t *testing.T) {
-	ps := enginesLayer(t, "  engines:\n    fast:\n      crafts:\n        coder: {model: vendor/model-a, access: openrouter-main}\n")
-	got := strings.Join(problemTexts(ps), "\n")
-	if !strings.Contains(got, "defaults.engines.fast.crafts.coder.access") {
-		t.Errorf("refusals =\n%s\nwant one naming defaults.engines.fast.crafts.coder.access", got)
+	for _, name := range CraftNames {
+		ps := enginesLayer(t, "  engines:\n    fast:\n      crafts:\n        "+name+": {model: vendor/model-a, access: openrouter-main}\n")
+		got := strings.Join(problemTexts(ps), "\n")
+		if want := "defaults.engines.fast.crafts." + name + ".access"; !strings.Contains(got, want) {
+			t.Errorf("craft %s: refusals =\n%s\nwant one naming %s", name, got, want)
+		}
 	}
 }
 

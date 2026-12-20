@@ -654,7 +654,7 @@ func TestDoctorNeverPrintsSecretValues(t *testing.T) {
 	const value = "super-secret-token-value-ABC123"
 	putSecret(t, r.sm, "proj-1234", mustSlug("github", "acme/app"), "claude-oauth-token", []byte(value))
 
-	out, errOut, err := execute(t, "doctor", "--all")
+	out, errOut, err := executeDoctorAll(t)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, errOut)
 	}
@@ -806,7 +806,7 @@ func TestDoctorOffline(t *testing.T) {
 	if strings.Contains(view, "more finding") {
 		t.Errorf("the default view counts a skipped check as a finding:\n%s", view)
 	}
-	all, _, err := execute(t, "doctor", "--offline", "--all", "--dir", dir)
+	all, _, err := executeDoctorAll(t, "--offline", "--dir", dir)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, all)
 	}
@@ -1912,7 +1912,7 @@ func TestDoctorSaysNothingWhenTheCoderSees(t *testing.T) {
 	if !strings.Contains(c.Problem, "image rate") {
 		t.Errorf("the measurement does not say what lets the coder read one: %s", c.Problem)
 	}
-	all, _, err := execute(t, "doctor", "--all")
+	all, _, err := executeDoctorAll(t)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, all)
 	}

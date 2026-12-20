@@ -1920,63 +1920,6 @@ func doctorRefusals(checks []doctorCheck, strict bool) []doctorCheck {
 	return out
 }
 
-// printDoctorChecks prints one line per check doctor means to show (its
-// problem and fix), or a single "ok" line when none failed.
-//
-// An ok check with no Severity is doctor's own bookkeeping and stays out of
-// the human output. A Severity is the opposite: it is how the checks that
-// report what doctor measured rather than what it found wrong — the launcher
-// grants over the Cloud Run jobs, the project's Claude account jobs and the
-// repositories each token may be used by — ask to be read, and skipping those
-// by their OK flag left them in --json alone.
-func printDoctorChecks(w io.Writer, checks []doctorCheck) {
-	failed := false
-	for _, c := range checks {
-		if c.OK && c.Severity == "" {
-			continue
-		}
-		// An "info" check is what doctor *measured*, never what it found
-		// wrong (checksFail: an info check does not fail doctor, with or
-		// without --strict), so it must not suppress the summary line either:
-		// counting it as a failure said "something is wrong" — by printing no
-		// "everything checked is ok" — on an installation whose only line was
-		// the launcher grants it had just measured. The surface a person has
-		// to be able to read is the whole point of such a check, and the
-		// summary line is exactly what tells them the read found nothing.
-		if !c.OK && c.Severity != "info" {
-			failed = true
-		}
-		fmt.Fprintln(w, doctorCheckLine(c))
-	}
-	if !failed {
-		fmt.Fprintln(w, "fugaro doctor: everything checked is ok")
-	}
-}
-
-// doctorCheckLine is one check in doctor's long-standing line shape: the
-// severity, the id, the whole problem and the whole fix. --all prints every
-// check this way, and --security prints the security half of the sweep this
-// way, since what it answers is long by nature and a clipped answer does not.
-//
-// A skipped check says "skipped" where the others say their severity: it is
-// the one word that tells a reader of --all which lines `--offline` did not
-// ask (D946), and its own problem says why. --json carries the same fact as
-// the `skipped` member, which is what a script reads.
-func doctorCheckLine(c doctorCheck) string {
-	line := c.ID + ": "
-	switch {
-	case c.Skipped:
-		line = "skipped " + line
-	case c.Severity != "":
-		line = c.Severity + " " + line
-	}
-	line += c.Problem
-	if c.Fix != "" {
-		line += " (" + c.Fix + ")"
-	}
-	return line
-}
-
 // doctorContextChecks are the release and the repository's secrets as info
 // findings: context doctor read, shown by --all and --json's checks, and never
 // part of the screen's count.
