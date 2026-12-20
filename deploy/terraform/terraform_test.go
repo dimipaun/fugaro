@@ -5521,12 +5521,12 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 			continue
 		}
 		conditioned++
-		if blk.name != "google_project_iam_member.credentials_prefix_accessor" && blk.name != runRootsGrant && blk.name != "google_storage_bucket_iam_member.credentials_config" {
+		if blk.name != "google_project_iam_member.credentials_prefix_accessor" && blk.name != runRootsGrant && blk.name != "google_storage_bucket_iam_member.credentials_config" && blk.name != "google_storage_bucket_iam_member.credentials_skills" {
 			t.Errorf("%s: %s carries a condition block. The two this file is allowed are the dynamic class's prefix accessor (D1931) and the storage token route's runs bucket grant (RS3, D3613); Q6's bundle grant holds one unconditioned accessor on one container, and the account's precondition is a lifecycle block rather than an IAM condition:\n%s", path, blk.name, squash(blk.body))
 		}
 	}
-	if conditioned != 3 {
-		t.Errorf("%s: %d resources carry a condition block, want exactly three — credentials_prefix_accessor (D1931), credentials_runs (RS3, D3613) and credentials_config, the read-only config documents grant (TestCredentialsServiceConfigReadIsTwoObjectsReadOnly)", path, conditioned)
+	if conditioned != 4 {
+		t.Errorf("%s: %d resources carry a condition block, want exactly four — credentials_prefix_accessor (D1931), credentials_runs (RS3, D3613), credentials_config, the read-only config documents grant (TestCredentialsServiceConfigReadIsTwoObjectsReadOnly), and credentials_skills, the read-only skill store grant (TestCredentialsServiceSkillsReadIsReadOnly)", path, conditioned)
 	}
 
 	// Every resource in the file is gated on the one boolean, which is what the
@@ -6103,6 +6103,44 @@ func TestCredentialsServiceConfigReadIsTwoObjectsReadOnly(t *testing.T) {
 	for _, bad := range []string{"objectAdmin", "objectUser", "objectCreator", "startsWith", "objectListPrefix"} {
 		if strings.Contains(body, bad) || strings.Contains(m[1], bad) {
 			t.Errorf("the config read names %q: it is get on two objects and never a write, a prefix or a listing", bad)
+		}
+	}
+}
+
+// TestCredentialsServiceSkillsReadIsReadOnly pins the account's read of the
+// published skill store (D4545): objectViewer under fugaro/skills/ by object
+// name, no list half, no write, and nothing else under fugaro/.
+func TestCredentialsServiceSkillsReadIsReadOnly(t *testing.T) {
+	b, err := os.ReadFile("gcp/modules/installation/credentials.tf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := stripComments(string(b))
+	m := regexp.MustCompile(`(?m)^\s*credentials_skills_condition\s*=\s*"(.*)"\s*$`).FindStringSubmatch(code)
+	if m == nil {
+		t.Fatal("credentials.tf no longer declares the local credentials_skills_condition")
+	}
+	want := `resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/fugaro/skills/\")`
+	if m[1] != want {
+		t.Errorf("credentials_skills_condition = %s\nwant exactly the skill store by object name:\n%s", m[1], want)
+	}
+	hcl := strings.NewReplacer(`\"`, `"`, "${var.runs_bucket}", "B").Replace(m[1])
+	if got := tf.CredentialsSkillsCondition("B"); got != hcl {
+		t.Errorf("tf.CredentialsSkillsCondition = %s, credentials.tf says %s", got, hcl)
+	}
+	g := regexp.MustCompile(`(?s)resource\s+"google_storage_bucket_iam_member"\s+"credentials_skills"\s*\{(.*?)\n\}`).FindStringSubmatch(code)
+	if g == nil {
+		t.Fatal("credentials.tf no longer declares google_storage_bucket_iam_member.credentials_skills")
+	}
+	body := squash(g[1])
+	for _, need := range []string{`role = "roles/storage.objectViewer"`, `member = google_service_account.credentials[0].member`, `expression = local.credentials_skills_condition`} {
+		if !strings.Contains(body, need) {
+			t.Errorf("credentials_skills lacks %q, so it is not the read-only grant this test pins:\n%s", need, body)
+		}
+	}
+	for _, bad := range []string{"objectAdmin", "objectUser", "objectCreator", "objectListPrefix"} {
+		if strings.Contains(body, bad) || strings.Contains(m[1], bad) {
+			t.Errorf("the skills read names %q: it is a get by name and never a write or a listing", bad)
 		}
 	}
 }
