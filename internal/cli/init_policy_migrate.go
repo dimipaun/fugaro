@@ -162,6 +162,8 @@ type policyMigration struct {
 	// own warnings (m.pub.warns), deduplicated, so the two halves of one write
 	// cannot say the same thing twice.
 	derivedWarns []string
+	// grades is what the retired grades' migration found (update_grades_migrate.go).
+	grades *gradeMigration
 
 	// raw is the published node as read, before anything is derived into it:
 	// what withoutEdit migrates for a caller the access gate refuses.
@@ -255,6 +257,10 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	if err != nil {
 		return nil, false, err
 	}
+	// The retired grades become engines on the copy this publish is built from
+	// (docs/grade-engines M1), so the node written below already holds them.
+	layerPath, _ := localcfg.LayerFile(os.Getenv, lc.Name)
+	lc, grades, gradeWarns := migrateGradesForPublish(lc, configPath, layerPath, raw)
 	if !found {
 		// #1656: a project that has never published a node is not always a
 		// project with nothing to do. The local config can state something only
@@ -307,7 +313,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	_ = json.Unmarshal(raw, &head)
 	m = &policyMigration{lc: lc, db: db, etag: etag, moved: moved, changes: changes,
 		from: head.Version, path: configPath, recorded: lc.PolicyGeneration,
-		derived: derivedMembers(base, raw), identities: identities, derivedWarns: derivedWarns, raw: raw}
+		derived: derivedMembers(base, raw), identities: identities, derivedWarns: append(derivedWarns, gradeWarns...), raw: raw, grades: grades}
 	// The publish half reads the same node, through the same ownership gate and
 	// the same ETag: the stage is one writer, and a publish that opened a second
 	// read path would be the second writer — with its own, weaker gate — that
@@ -2084,6 +2090,9 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		lc := s.e.r.routingForPublish(s.e.lc)
 		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos)
 		s.m, s.published, s.err = m, published, err
+		if m != nil {
+			s.e.r.gradeMig = m.grades
+		}
 	}
 	return s.m, s.published, s.err
 }
@@ -2351,6 +2360,9 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	// held, which is what RepoLines reports. A confirmation whose whole work was
 	// the generation record writes no node (writesNode) and sets nothing.
 	s.wrote = m.writesNode()
+	if m.grades != nil && s.wrote {
+		m.grades.published = true
+	}
 	if admitted {
 		// The record follows the write (D1014) and not the admission: what an
 		// owner reads is that this node was published, and a step that failed
