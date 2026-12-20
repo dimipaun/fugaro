@@ -251,7 +251,7 @@ func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []by
 		n, onNode := node[ge.grade]
 		if inFile && f.Model != "" && (!onNode || n.Model != f.Model) {
 			if have, ok := catalog[ge.engine]; !ok || !sameGradeEngine(have, f.Model, ge.strength) {
-				lines = append(lines, fmt.Sprintf("grade %s differs from the published one: fugaro engines set %s --craft coder=%s", ge.grade, ge.engine, f.Model))
+				lines = append(lines, fmt.Sprintf("grade %s differs from the published one: fugaro engines set %s --craft coder=%s --strength %d", ge.grade, ge.engine, f.Model, ge.strength))
 			}
 		}
 		if !onNode || n.Model == "" {

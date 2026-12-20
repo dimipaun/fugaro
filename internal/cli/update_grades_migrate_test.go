@@ -349,7 +349,7 @@ func TestUpdateStaleFileDoesNotBringBackADeletedEngine(t *testing.T) {
 	if strings.Contains(readFileString(t, local), "model_grades") {
 		t.Error("the stale file's grade block is still in the file")
 	}
-	if !strings.Contains(out+errOut, "grade strong differs from the published one: fugaro engines set grade-strong") {
+	if !strings.Contains(out+errOut, "grade strong differs from the published one: fugaro engines set grade-strong --craft coder=anthropic/claude-sonnet-5.5 --strength 10\n") {
 		t.Errorf("the update did not name the grade it left:\n%s%s", out, errOut)
 	}
 }
@@ -486,5 +486,24 @@ func TestNodeGradeMigrationKeepsAnEngineFieldItDoesNotKnow(t *testing.T) {
 	}
 	if !strings.Contains(string(patched), `"future_field":"kept"`) || !strings.Contains(string(patched), "grade-strong") {
 		t.Errorf("the patched node lost a field or the engine:\n%s", patched)
+	}
+}
+
+// TestNodeGradeMigrationRemedyKeepsTheLadder: the line for a file grade the
+// node does not hold names the strength its engine needs (an engine with none
+// is never escalated to), and stays one short line for the longer grade.
+func TestNodeGradeMigrationRemedyKeepsTheLadder(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "c.yaml")
+	if err := os.WriteFile(file, []byte("model_grades:\n  strongest: {model: anthropic/claude-sonnet-5.5}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, lines, err := nodeGradeMigration(gradeNode(t, map[string]any{"version": projectpolicy.Version}), file, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "grade strongest differs from the published one: fugaro engines set grade-strongest --craft coder=anthropic/claude-sonnet-5.5 --strength 20"
+	if len(lines) != 1 || lines[0] != want || len(want) > 140 {
+		t.Errorf("lines = %q, want [%q] (at most 140 characters)", lines, want)
 	}
 }
