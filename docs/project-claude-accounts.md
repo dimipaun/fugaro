@@ -155,9 +155,10 @@ prompt, never from an argument, a flag or the environment.
   ```
 - **Removing an account.** `fugaro accounts rm <name>` is the inverse and converges the same way: it
   takes the declaration and the secret together. Its first write removes the account's
-  `claude-oauth-token-<name>` entry (`credential-<name>-key` for a key credential) from the credentials
-  bundle, so a failed removal is safe to run again; a key credential's `provider-key--<provider>`
-  entry stays. The command is the owner's: a coding agent's session is refused before anything is read, a
+  `claude-oauth-token-<name>` entry (`credential-<name>-key` for a key credential) and its two
+  review-signing keys from the credentials bundle in one version, so a failed removal is safe to run
+  again; a key credential's `provider-key--<provider>` entry stays. A name no longer declared whose
+  token is gone but whose review-signing keys remain loses only those keys. The command is the owner's: a coding agent's session is refused before anything is read, a
   caller who is not a project admin before anything is written, and it writes nothing while a live
   run is served by the account, naming those runs (a run that has had no model answer yet is not
   seen). The bundle's last credential is refused until another is set with `fugaro creds set`.

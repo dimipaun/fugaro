@@ -1123,6 +1123,10 @@ type initRun struct {
 	// project whose model calls ride the provider key serves its own model kind
 	// (update_route.go's modelServes).
 	credsProviderKey bool
+	// credsReviewSigning is the same reading's review-signing entry names
+	// (config.ReviewSigningKeySecret), which credsNames does not carry: they
+	// are no model credential. reviewSigningOrphans reads them.
+	credsReviewSigning []string
 
 	// managed is true once this run read that the project it installs into
 	// is managed (managedProject): a guard refusal's text is then the managed

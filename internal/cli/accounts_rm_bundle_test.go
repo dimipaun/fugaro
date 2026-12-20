@@ -16,15 +16,19 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-// accountsRmBundleDoc is a bundle holding team-a's token and one other entry,
-// so a removal never empties it.
+// accountsRmBundleDoc is a bundle of entries, each with a value of its kind.
 func accountsRmBundleDoc(entries ...string) []byte {
 	var b strings.Builder
 	for _, e := range entries {
-		b.WriteString(e + ": " + addToken() + "\n")
+		v := addToken()
+		if _, _, ok := config.ReviewSigningKeyAccount(e); ok {
+			v = strings.Repeat("ab", credsvc.ReviewSigningKeyBytes)
+		}
+		b.WriteString(e + ": " + v + "\n")
 	}
 	return []byte(b.String())
 }
@@ -413,5 +417,208 @@ func TestAccountsRmWithNoBundleEntryStillRemoves(t *testing.T) {
 	}
 	if _, err := credsvc.ParseBundle(seeded); err != nil {
 		t.Fatalf("the fixture's bundle does not load: %v", err)
+	}
+}
+
+// accountsRmKeys is the account's two review-signing entries.
+func accountsRmKeys(name string) []string {
+	return []string{config.ReviewSigningKeySecret(name), config.ReviewSigningKeyPreviousSecret(name)}
+}
+
+func TestAccountsRmRemovesTheReviewSigningKeys(t *testing.T) {
+	r := newAddRig(t)
+	r.add(t, "team-a")
+	entry, other := config.ClaudeAccountSecret("team-a"), config.ClaudeAccountSecret("team-b")
+	keys := accountsRmKeys("team-a")
+	id := accountsRmSeedBundle(t, r, append([]string{entry, other}, keys...)...)
+	adds := 0
+	r.sm.OnAddVersion = func(string) { adds++ }
+
+	out := r.rm(t, "team-a")
+
+	if got := accountsRmBundleNames(t, r, id); !slices.Equal(got, []string{other}) {
+		t.Errorf("the bundle holds %v, want only %s", got, other)
+	}
+	if adds != 1 {
+		t.Errorf("the removal wrote %d versions, want one", adds)
+	}
+	if line := "removed " + entry + ", " + keys[0] + ", " + keys[1] + " from " + id; !strings.Contains(out, line) {
+		t.Errorf("the run does not print %q:\n%s", line, out)
+	}
+}
+
+// A declared account whose token is already gone still loses its keys.
+func TestAccountsRmRemovesTheKeysWhenTheTokenIsGone(t *testing.T) {
+	r := newAddRig(t)
+	r.add(t, "team-a")
+	other := config.ClaudeAccountSecret("team-b")
+	id := accountsRmSeedBundle(t, r, append([]string{other}, accountsRmKeys("team-a")...)...)
+
+	r.rm(t, "team-a")
+
+	if got := accountsRmBundleNames(t, r, id); !slices.Equal(got, []string{other}) {
+		t.Errorf("the bundle holds %v, want only %s", got, other)
+	}
+}
+
+func TestAccountsRmRemovesOrphanKeysOfAnUndeclaredName(t *testing.T) {
+	r := newAddRig(t)
+	other := config.ClaudeAccountSecret("team-b")
+	keys := accountsRmKeys("team-z")
+	id := accountsRmSeedBundle(t, r, append([]string{other}, keys...)...)
+	before := readFileString(t, r.cfg)
+
+	out := r.rm(t, "team-z")
+
+	if got := accountsRmBundleNames(t, r, id); !slices.Equal(got, []string{other}) {
+		t.Errorf("the bundle holds %v, want only %s", got, other)
+	}
+	if !strings.Contains(out, "removed "+keys[0]+", "+keys[1]+" from "+id) {
+		t.Errorf("the run does not name the keys it removed:\n%s", out)
+	}
+	if after := readFileString(t, r.cfg); after != before {
+		t.Errorf("the orphan removal changed the config:\n%s", after)
+	}
+	if got := r.sm.Deleted(); len(got) != 0 {
+		t.Errorf("the orphan removal deleted %v", got)
+	}
+}
+
+func TestAccountsRmRefusesAnUndeclaredNameWithALiveToken(t *testing.T) {
+	r := newAddRig(t)
+	entry, other := config.ClaudeAccountSecret("team-z"), config.ClaudeAccountSecret("team-b")
+	id := accountsRmSeedBundle(t, r, append([]string{entry, other}, accountsRmKeys("team-z")...)...)
+	seeded := r.sm.Latest(id)
+
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+	if err == nil {
+		t.Fatalf("an undeclared name with a live token was removed:\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "is not declared") {
+		t.Errorf("the refusal does not say the name is not declared: %v", err)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("the refused removal rewrote the bundle")
+	}
+}
+
+// The token and its keys are the whole bundle: the refusal counts the keys.
+func TestAccountsRmLastCredentialCountsTheKeys(t *testing.T) {
+	r := newAddRig(t)
+	name := strings.Repeat("a", config.MaxClaudeAccountNameLen)
+	r.add(t, name)
+	entry := config.ClaudeAccountSecret(name)
+	id := accountsRmSeedBundle(t, r, entry, config.ReviewSigningKeySecret(name))
+	before := readFileString(t, r.cfg)
+
+	out, _, err := executeStdin(t, "", "accounts", "rm", name)
+	if err == nil {
+		t.Fatalf("the removal emptied the bundle:\n%s", out)
+	}
+	for _, want := range []string{"signing keys", "fugaro creds set"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if n := len(err.Error()); n > 140 {
+		t.Errorf("the refusal is %d characters: %v", n, err)
+	}
+	accountsRmAssertNothingWritten(t, r, id, entry, before)
+}
+
+// The default account's key signs every profile job's review even with no
+// default token, so `accounts rm default` leaves it alone.
+func TestAccountsRmKeepsTheDefaultReviewSigningKey(t *testing.T) {
+	r := newAddRig(t)
+	id := accountsRmSeedBundle(t, r, config.ClaudeAccountSecret("team-b"), config.ReviewSigningKeySecret(config.DefaultClaudeAccount))
+	seeded := r.sm.Latest(id)
+
+	out, _, err := executeStdin(t, "", "accounts", "rm", config.DefaultClaudeAccount)
+	if err == nil {
+		t.Fatalf("accounts rm default succeeded:\n%s", out)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("accounts rm default rewrote the bundle, so the live review-signing key may be gone")
+	}
+}
+
+// A key credential of an undeclared name is a live token: its keys stay.
+func TestAccountsRmKeepsTheKeysOfAnUndeclaredKeyCredential(t *testing.T) {
+	r := newAddRig(t)
+	id := accountsRmSeedBundle(t, r, append([]string{config.ClaudeAccountSecret("team-b"), config.CredentialSecret("team-z")}, accountsRmKeys("team-z")...)...)
+	seeded := r.sm.Latest(id)
+
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+	if err == nil {
+		t.Fatalf("the keys of a live key credential were removed:\n%s", out)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("the refused removal rewrote the bundle")
+	}
+}
+
+// Orphan keys that are the whole bundle are refused in words that are true.
+func TestAccountsRmOrphanKeysAloneRefused(t *testing.T) {
+	r := newAddRig(t)
+	keys := accountsRmKeys("team-z")
+	id := accountsRmSeedBundle(t, r, keys...)
+	seeded := r.sm.Latest(id)
+
+	_, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+	if err == nil || !strings.Contains(err.Error(), "only team-z's signing keys") {
+		t.Fatalf("err = %v, want the orphan-only refusal", err)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("the refused removal rewrote the bundle")
+	}
+}
+
+// A stale machine: the published policy's default is team-z, which this
+// config does not declare. Its keys sign live reviews and stay.
+func TestAccountsRmKeepsTheKeysThePublishedPolicyUses(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(node map[string]any)
+	}{
+		{"default", func(n map[string]any) { n["default_claude_account"] = "team-z" }},
+		{"stage", func(n map[string]any) { n["claude_account_stages"] = map[string]any{"review": "team-z"} }},
+		{"account", func(n map[string]any) {
+			n["accounts"] = map[string]any{"team-z": map[string]any{"allow_repos": []string{"github/owner/repo-a"}}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newAddRig(t)
+			node := addPolicyNode()
+			tc.set(node)
+			r.db.Set(projectpolicy.PathShared(), node)
+			id := accountsRmSeedBundle(t, r, append([]string{config.ClaudeAccountSecret("team-b")}, accountsRmKeys("team-z")...)...)
+			seeded := r.sm.Latest(id)
+
+			_, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+			if err == nil || !strings.Contains(err.Error(), "published policy uses team-z") {
+				t.Fatalf("err = %v, want the published-use refusal", err)
+			}
+			if n := len(err.Error()); n > 140 {
+				t.Errorf("the refusal is %d characters: %v", n, err)
+			}
+			if got := r.sm.Latest(id); string(got) != string(seeded) {
+				t.Errorf("the refused removal rewrote the bundle")
+			}
+		})
+	}
+}
+
+func TestAccountsRmOrphanRefusesAnUnreadPolicy(t *testing.T) {
+	r := newAddRig(t)
+	id := accountsRmSeedBundle(t, r, append([]string{config.ClaudeAccountSecret("team-b")}, accountsRmKeys("team-z")...)...)
+	seeded := r.sm.Latest(id)
+	r.db.DenyRead(projectpolicy.PathShared())
+
+	_, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+	if err == nil || !strings.Contains(err.Error(), "published policy was not read") {
+		t.Fatalf("err = %v, want the unread refusal", err)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("the refused removal rewrote the bundle")
 	}
 }
