@@ -13,7 +13,7 @@ How this page is written
 
 # Fugaro: status of every spec under docs/
 
-As of 2026-12-19 (US Eastern), read from `main` at `acbca4a08b`.
+As of 2026-12-19 (US Eastern), read from `main` at `c894044ef9`.
 
 [UAT](#uat) · [Nearly There (NT)](#nearly-there-nt) · [Work in progress (WIP)](#work-in-progress-wip) · [To do or parked](#to-do-or-parked) · [Done](#done)
 
@@ -48,6 +48,7 @@ As of 2026-12-19 (US Eastern), read from `main` at `acbca4a08b`.
 | console-windows | not counted | owner Check 119 |
 | credentials-service | not counted | owner-run Checks 91, 92, 94, 95 and 99 |
 | cross-repo-context | 15/15 | owner Check 1250; D4250–D4258 answered; docs/cross-repo-context |
+| doctor-output | 11/11 | owner-run Checks 1400 and 1401 after the 0.44.0 release; D4490–D4506 answered; docs/doctor-output |
 | engines | 20/20 | owner Check 1180 (docs/engines); decisions D4120–D4139 |
 | enrolment-after-0-41-0 | 7/7 | T8 is absorbed by job-model J5d-b14a2 and b14b (#5564, #5592): no shared rows remain; no owner step; docs/enrolment-after-0-41-0 |
 | failure-classes | not counted | owner Check 350 |
@@ -74,6 +75,7 @@ As of 2026-12-19 (US Eastern), read from `main` at `acbca4a08b`.
 | licensing | 23/24 | owner-run L0.2 (confirm the CLA bot's allow-list); the next Terms version is a redline with counsel |
 | location-preference | 18/18 | owner-run Checks 820 and 821; the owner redeploys the key service with LP15 |
 | managed-flag-ergonomics | 12/12 | owner Check 860 (docs/managed-flag-ergonomics; 861 passed 2026-12-06); D2211-D2219 and D3160 answered |
+| merge-judge-slot | 4/4 | owner-run live check of a named judge model after the 0.44.0 release; D4591–D4596 answered; docs/merge-judge-slot |
 | mobile | 73/75 | owner P2.3 and P4.4 and their owner-run checks 81, 82 and 89. Not counted in the 75: the voice-session plan (6/26), which has no row here and waits on D207 and the approval of VS2 |
 | mobile-auth | not counted | owner Checks 620 to 627; P5's D231 gap (revoking the last device empties the node, so the next publish re-seeds the revoked entry), a follow-up awaiting the owner's decision |
 | model-ab-testing | not counted | owner Checks 210 to 212 |
@@ -119,6 +121,7 @@ As of 2026-12-19 (US Eastern), read from `main` at `acbca4a08b`.
 | workspace-pattern-enrolment | 12/12 | owner Checks 1110 and 1111; D3930, D3931, D3932, D3934, D3935 and D3937 answered by the owner 2026-12-10 |
 | workspace-projects-users | 26/26 | owner-run Checks 720 and 721 |
 | workspace-service | 25/25 | owner-run Checks 770–773, once the installation has fugaro 0.27.0 and `fugaro update` |
+| write-output | 11/11 | owner-run Check 1440 after the 0.44.0 release; D4560–D4569, D4590 answered; docs/write-output |
 
 ## Nearly There (NT)
 
@@ -127,16 +130,14 @@ As of 2026-12-19 (US Eastern), read from `main` at `acbca4a08b`.
 | credsrv-on-exhausted | 10/12 | plan merged (#5090); T3a, T3b and T3c merged (#5160, #5162, #5163); I1 not launched; D3850 to D3853 answered 2026-12-09; T6 (slice 2, `continue:<token>`) is deferred to 0.39.0 and waits on owner Check 1040 and open items O1, O2; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
-| update-output | 15/19 | I1 (a fix round after its Opus review, no PR yet: a local agent's build or review) and DOCU open; P1b (added, #5978) not started; P2b later, on the owner's go; all approved 2026-12-18; I1 draws the warning's `(×N)`; in the 0.44.0 gate (owner 2026-12-19); docs/update-output |
+| update-output | 18/19 | P2b (the installation-root speed-up) later, on the owner's go (D4443), not in 0.44.0; docs/update-output |
 
 ## Work in progress (WIP)
 
 | Spec | Merged | Left |
 | --- | --- | --- |
-| doctor-output | 0/11 | BUG1 built and reviewed; BUG2 and UB in a local agent's build; RN, CK, SP1, DS1, DS2a, DS2e, DS2r and DOCU not started; all approved by the owner; ships only what is landed on the 0.44.0 cut day; docs/doctor-output |
 | fixes-after-0-43-0-followups | 16/31 | F1 queued; R2, R3, R4, R5, U2, U3, U4, S4, S5, S1, F2, E1, E2 and E3 approved by the owner 2026-12-18, not launched; ships only what is landed on the 0.44.0 cut day; docs/fixes-after-0-43-0-followups |
 | one-project-file | 4/13 | S2 partly merged (#5975); O2 to O5, F1 and N1–N3 (after F1) approved by the owner 2026-12-18, not launched; ships only what is landed on the 0.44.0 cut day; docs/one-project-file |
-| write-output | 0/11 | WC and LP built and reviewed, queued to land; HR in review; LS, PS, WA1, WA2, WA3, PIN and DOCU not started; the ten tasks approved by the owner 2026-12-19, CP (config publish says how many repositories read it, D4590) not yet approved; in the 0.44.0 gate (owner 2026-12-19); D4560–D4569, D4590; owner-run Check 1440 after the release; docs/write-output |
 
 ## To do or parked
 
