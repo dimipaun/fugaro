@@ -130,6 +130,11 @@ every other caller of the shared code print what they print today: update-output
 - **D4569. The pins (W9).** A test pins 3 lines for a one-key `models use --layer project` against a fake project,
   and, for a failed publish, the `What`, `✔ saved`, the reporter's failure block and `afterWriteOwed`'s sentence with
   no stage table; every line under 140 characters.
+- **D4590. `config publish` says how many repositories read it (owner, 2026-12-19).** LP moved the per-repository
+  copy lines to the log, and LS and PS give the count only to the layer stage under `afterWrite`, so a successful
+  `config publish` said only `published the project layer of <name>`. Task CP ends that step on `, N repositories read
+  it` (N = repositories - failed copies; singular for 1, no clause for 0); a failed copy stays on screen. Numbered after
+  D4589, the end of docs/grade-engines' block.
 
 `models use`'s `What` becomes `vision → moonshotai/kimi-k3` (A3 holds: no layer name), which also changes the agent
 refusal that quotes it; other commands keep their `What` sentences. The published line is the reporter's step row for the stage, under the stage's own name; the spec's

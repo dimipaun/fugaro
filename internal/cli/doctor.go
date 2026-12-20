@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -544,224 +545,47 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	if err != nil {
 		return failed(remote(err))
 	}
-	sameProjectFirebase := lc.Budget == nil || lc.Budget.FirebaseProject == "" || lc.Budget.FirebaseProject == lc.GCPProject
-	for _, c := range preflight.Billing(ctx, billingSvc, lc.GCPProject) {
-		dc := fromPreflight(c)
-		o.Checks = append(o.Checks, dc)
-	}
-	for _, c := range preflight.IAMPolicy(ctx, crmSvc, lc.GCPProject, sameProjectFirebase) {
-		o.Checks = append(o.Checks, fromPreflight(c))
-	}
-	o.Checks = append(o.Checks, doctorRunsBucketIAM(ctx, lc, crmSvc)...)
-	// The last managed agent apply (M7, D1014), beside the runs-bucket sweep
-	// for the same reason: both read the installation's own bucket, and this
-	// one reads it through the audit family's parser alone.
-	if c := doctorManagedAudit(ctx, lc, crmSvc); c != nil {
-		o.Checks = append(o.Checks, *c)
-	}
-	o.Checks = append(o.Checks, doctorLauncherReach(ctx, lc)...)
-	// The repositories still on their per-repository jobs, each named once with
-	// the shared job that replaces it (M3, R3). It reads the local config and
-	// reaches nothing, so it is not one of the checks --offline skips.
-	o.Checks = append(o.Checks, doctorRepoBoundJobs(sel, lc)...)
-	// The per-account jobs the installation still names, each reported once as
-	// one `fugaro update` retires (JX6, F48). It reads the local config and the
-	// credentials service's table and reaches nothing, so it is not one of the
-	// checks --offline skips.
-	// What a run drops of a job's own environment, per job (docs/image-env,
-	// reconciliation D1377): a measurement, so the default screen is untouched
-	// and --all and --json carry it.
-	o.Checks = append(o.Checks, doctorImageEnvChecks(ctx, lc)...)
-	// Every deployed run job that mounts a workflow secret, by job and variable
-	// name (IS10, D3331): the live reading of T3's class, and for the same
-	// reason a measurement — before the flip a vertex repository and one the
-	// flip does not serve keep those mounts by design.
-	o.Checks = append(o.Checks, doctorJobMountChecks(ctx, lc)...)
-	o.Checks = append(o.Checks, doctorOrphanProjectAccounts(ctx, lc)...)
-	// The secrets-brokering checks that read the installation rather than this
-	// checkout (plan B1.9): the credentials service and its callers' invoker
-	// grants, the age of the stored credentials, and — behind
-	// --check-bitbucket-token, already refused above — what the bundle holds.
-	o.Checks = append(o.Checks, doctorCredentialsServiceDeployed(ctx, lc)...)
-	// The Batch backend's live checks (plan 2026-10-19-compute-backend.md Task
-	// 8 step 5, design §4.4). They return nothing for an installation with no
-	// batch block: the backend's own name is refused by internal/localcfg until
-	// the enable task, so the block is the one signal that an operator intends
-	// this backend, and Task 10 is what turns these into the enable's gate.
-	o.Checks = append(o.Checks, doctorBatchChecks(ctx, lc, crmSvc)...)
-	// A retired profile allow_repos is read off the file: the struct drops it.
-	localSrc, _ := localcfg.ReadConfigFile(sel.Path)
-	o.Checks = append(o.Checks, doctorPolicyChecks(ctx, lc, retiredProfileAllowRepos(localSrc), doctorRoutingLayerOf(ctx, rf))...)
-	// The breaker question nobody has answered (the same read `orchestrator
-	// state` makes): the pause that holds the resume pass and every launch, and
-	// which prints nothing anywhere else. It reads the project's own state node
-	// and reaches no other database.
-	o.Checks = append(o.Checks, doctorOrchestratorBreaker(ctx, lc)...)
-	// What this release stops, beside the policy checks: the same lines the
-	// update prints before it changes anything (R8, doctorBudgetStopsChecks).
-	o.Checks = append(o.Checks, doctorBudgetStopsChecks(ctx, sel, lc)...)
-	// And the pause nothing brought back: the same walk the update's own note
-	// makes, from the one reading both take (pauseFigures), so the two lines a
-	// person meets — doctor's here and the update's before it acts — agree.
-	o.Checks = append(o.Checks, doctorPauseChecks(ctx, lc)...)
-	// The two dead values an older release left on a repository's default
-	// branch (U6b, R15) and what this release's credentials service stops, a
-	// Claude model a repository pins through a provider key (KS20, D3000,
-	// D3013), are all read off C1's enrolled list -- and one read answers all
-	// three: the list is a read of every enrolled repository, and a second one
-	// would read each of them twice for the same facts.
-	repoViews, _ := enrolledRepos(theUpdateLeavesTheRemoval(ctx), enrolledIn{LC: lc, ExtraPaths: repoNoticeExtra, PublishedLayer: true})
-	o.Checks = append(o.Checks, doctorRepoNoticeChecks(repoViews)...)
-	// And the version a default branch still writes its fugaro.yaml at, while
-	// the window that version is inside is open (CV2, D3423), off the same read.
-	o.Checks = append(o.Checks, doctorConfigVersionChecks(repoViews, requiredStamp)...)
-	o.Checks = append(o.Checks, doctorClaudeGateChecks(lc, repoViews)...)
-	// And the reach of each account the config names, which is the other half of
-	// the same question: which repositories a profile's account and a pool's
-	// member really serve (R20, D3).
-	// The pools the published policy serves (DS3.1, MC1): a legacy-open one is
-	// served to whoever asks and D1942 asks doctor to name it. It reads the
-	// published node for itself — the policy checks above read it through
-	// projectpolicy.Read and answer their own questions from it — and it is not
-	// gated on the credentials service — pools predate it.
-	o.Checks = append(o.Checks, doctorLegacyOpenPoolChecks(ctx, lc)...)
-	// The project's own routing table (RT7): the checks' answer for the table
-	// itself, and the states around it a run meets before a launch does — a
-	// subscription token in no pool, a source whose secret this installation's
-	// bundle does not hold (read behind --check-bitbucket-token, like the
-	// bundle's own checks above), a chain that goes out on the launcher's pool
-	// where the project declares none, and a table that can pause on an
-	// installation with no resident orchestrator.
-	o.Checks = append(o.Checks, doctorRoutingTableChecks(ctx, cmd, lc, checkBitbucketToken)...)
-	// The workspace this project is in, or the one it is (WS14, F20): the
-	// workspace's own three lines on the machine that deploys and publishes it,
-	// a member's pin and the credential route each of this project's
-	// repositories publishes on the machine that takes from it (R3, R4). It
-	// reads the cloud and writes nothing, and it computes no alarm (D2991).
-	o.Checks = append(o.Checks, doctorWorkspaceChecks(ctx, lc)...)
-	// The run index's own completeness (RI6, F9): the summary document in the
-	// installation's Firebase project, which is what tells a reader of a short
-	// list that the index is why. It answers nothing for a project with no
-	// Firebase backend, like the checks above it.
-	o.Checks = append(o.Checks, doctorRunIndexChecks(ctx, lc)...)
-
+	var iamSvc *iam.Service
 	if lc.Budget != nil && lc.Budget.FirebaseProject != "" {
-		iamSvc, err := iam.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.IAM)...)
-		if err != nil {
+		if iamSvc, err = iam.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.IAM)...); err != nil {
 			return failed(remote(err))
 		}
-		o.Checks = append(o.Checks, doctorTokenSigners(ctx, lc, crmSvc, iamSvc)...)
 	}
+	sameProjectFirebase := lc.Budget == nil || lc.Budget.FirebaseProject == "" || lc.Budget.FirebaseProject == lc.GCPProject
 
-	if checkApp {
-		o.Checks = append(o.Checks, doctorGitHubApps(ctx, lc)...)
+	if fyCheck != nil {
+		o.FugaroYAML = fy
 	}
-
-	o.Checks = append(o.Checks, doctorBaseImage(lc), doctorCosign(lc))
-	if c := doctorSharedImageCap(ctx, lc); c != nil {
-		o.Checks = append(o.Checks, *c)
-	}
-	o.Checks = append(o.Checks, doctorSharedImageDigests(ctx, lc)...)
-	// The login unit that runs the orchestrator daemon (O9): the one drift
-	// `fugaro update` re-renders in place, reported here like every other
-	// version drift so the person is told to update rather than handed a second
-	// command. It reads this machine's own file and reaches nothing.
-	o.Checks = append(o.Checks, doctorOrchestratorUnit(ctx))
-	// The resident orchestrator's own identity (P5.1b): the account exists only
-	// for an installation that opted into one, and when it does, this is the
-	// only place what it actually holds is read back against the design's
-	// section 4.3 table. Read-only, and it prints rather than asks.
-	o.Checks = append(o.Checks, doctorOrchestratorIdentity(ctx, lc, crmSvc)...)
-
-	// The installation's project-wide secret containers, listed once for
-	// doctor's three project-secret checks: the two per-repository ones
-	// below (inside the checkout) and the project-wide accessor one here.
-	projSM, projSecrets, projOK := doctorProjectSecrets(ctx, lc)
-	o.Checks = append(o.Checks, doctorProjectSecretAccessorChecks(ctx, lc, projSM, projSecrets)...)
-	o.Checks = append(o.Checks, doctorSecretManagerChecks(ctx, lc, projSM, crmSvc)...)
-	// This checkout's own secret containers, listed here rather than in the
-	// checkout branch below because secret-rotation-age measures both scopes:
-	// the operator's secret_expires is keyed by a secret's logical name, and
-	// bitbucket-token is stored in the repository's own container by default.
-	// nil outside a checkout, which is what doctorSecrets answers for one.
-	repoSecrets := doctorSecrets(cmd, lc)
-	o.Checks = append(o.Checks, doctorSecretRotationAge(ctx, lc, projSecrets, projOK, repoSecrets, doctorManagedSecrets(ctx, lc))...)
-	// The typed Bitbucket tokens' own dates (O3, T10): the records are this
-	// machine's own file, so this reads no credential and needs no flag — and
-	// the legacy credential's date is the secret_expires entry the check above
-	// already watches with the same lead.
-	o.Checks = append(o.Checks, doctorBitbucketTokenExpiry(lc)...)
-	if checkBitbucketToken {
-		o.Checks = append(o.Checks, doctorBundleChecks(ctx, lc)...)
-	}
-	// Read by default, outside an agent session, a run and http2debug (D4154):
-	// readCredentialsBundle refuses those itself.
-	o.Checks = append(o.Checks, doctorAccountBundleChecks(ctx, lc, projSecrets, projOK)...)
-
-	o.Project = &doctorProject{Name: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, RegistryHost: lc.RegistryHost, BaseImages: lc.BaseImages}
-
+	prog := newDoctorProgress(cmd.ErrOrStderr(), asJSON)
+	defer prog.clear()
+	outs, shared := runDoctorPhases(ctx, func(c context.Context) doctorShared {
+		// Both lists are read once, here, for every check that needs one; a
+		// failed or timed-out read is the same unread answer the checks already take.
+		var sh doctorShared
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sh.projSM, sh.projSecrets, sh.projOK = doctorProjectSecrets(c, lc)
+		}()
+		sh.repoSecrets = doctorSecrets(cmd, lc)
+		wg.Wait()
+		return sh
+	}, func(sh doctorShared) []doctorStage {
+		return doctorStages(cmd, doctorStageInputs{
+			lc: lc, sel: sel, crmSvc: crmSvc, billingSvc: billingSvc, iamSvc: iamSvc, shared: sh,
+			co: co, fyCheck: fyCheck, fy: fy, rf: rf, requiredStamp: requiredStamp,
+			checkApp: checkApp, checkBitbucketToken: checkBitbucketToken, offline: offline,
+			sameProjectFirebase: sameProjectFirebase,
+		})
+	}, prog)
 	if co != nil {
-		// This checkout's own report folder, read before anything that needs
-		// the installation: the reviews-due line is offline, and the checkout
-		// standing in front of the reader is what it is about (R2).
-		if c := doctorReviewsCheck(co.Root, budgetNow()); c != nil {
-			o.Checks = append(o.Checks, *c)
-		}
-		// The security list in force for this checkout (D1513): offline, and
-		// about this checkout's own defaults, so it sits with the reviews line
-		// rather than with the installation's checks.
-		o.Checks = append(o.Checks, doctorSecurityChecks(ctx, co.Root)...)
-		if fyCheck != nil {
-			o.Checks = append(o.Checks, *fyCheck)
-			o.FugaroYAML = fy
-			if fy.Valid && rf != nil {
-				o.Checks = append(o.Checks, doctorLayerChecks(ctx, lc, co.Root, *rf)...)
-			}
-		}
-		o.Secrets = repoSecrets
-		if repo, err := originRepo(ctx); err == nil {
-			if c := claudeAccountsStoredCheck(lc, repo, o.Secrets, projSecrets, projOK); c != nil {
-				o.Checks = append(o.Checks, *c)
-			}
-			// The two per-repository project-secret checks need the
-			// repository's own resolved fugaro.yaml (which logical names its
-			// jobs mount): an invalid one already failed its own check, so
-			// there is nothing to compute from.
-			if rf != nil && rf.Cfg != nil {
-				if facts, ok := doctorRepoSecretsOf(lc, rf, repo); ok {
-					o.Checks = append(o.Checks, doctorProjectSecretStoredChecks(ctx, lc, facts, o.Secrets, projSecrets, projOK)...)
-					if c := doctorProjectSecretScopeCheck(ctx, lc, facts, o.Secrets, projSecrets); c != nil {
-						o.Checks = append(o.Checks, *c)
-					}
-					o.Checks = append(o.Checks, doctorSecretScopeChecks(facts, o.Secrets, projSecrets, projOK)...)
-					o.Checks = append(o.Checks, doctorBitbucketDirect(ctx, lc, repo, rf.Cfg.Git.Provider, facts)...)
-				}
-			}
-			o.Checks = append(o.Checks, doctorVisionChecks(ctx, co.Root, lc, rf, repo)...)
-		} else {
-			if len(lc.ClaudeAccounts) > 0 {
-				// The repository itself could not be determined (no origin
-				// remote), so it is impossible to tell which named accounts, if
-				// any, apply to it. claude_accounts is configured for at least
-				// one repository somewhere, so staying silent here would fail
-				// open: an owner could not tell this checkout was never actually
-				// checked. Warn instead (fail closed).
-				o.Checks = append(o.Checks, doctorCheck{ID: "claude-accounts-stored", Severity: "warning",
-					Problem: "could not determine this checkout's repository (no origin remote), so whether its named Claude account(s) have a stored token could not be checked",
-					Fix:     "run doctor from a checkout with a parseable owner/name origin remote, or check by hand: " + selfCommand() + " secrets ls --repo OWNER/NAME"})
-			}
-		}
-		// This checkout's own notes, beside the file's check: the keys the
-		// project now owns that its fugaro.yaml still writes, the values the
-		// merge dropped, and the recipes cleanup diff (S2, spec §4, D3296).
-		// rf is the resolution fugaroYAMLCheck made and handed back only for a
-		// file with no problem, so a nil one is a file that did not resolve and
-		// answers no notes; the cleanup diff reaches the project store the way
-		// validate's does and is silence when it cannot.
-		if rf != nil && rf.Cfg != nil {
-			o.Notes = append(o.Notes, resolutionNotes(rf.Res)...)
-			o.Notes = append(o.Notes, recipesCleanupNotes(ctx, co.Root, rf.Cfg, lc, offline)...)
-		}
+		o.Secrets = shared.repoSecrets
+	}
+	o.Project = &doctorProject{Name: lc.Name, GCPProject: lc.GCPProject, Region: lc.Region, RegistryHost: lc.RegistryHost, BaseImages: lc.BaseImages}
+	for _, out := range outs {
+		o.Checks = append(o.Checks, out.checks...)
+		o.Notes = append(o.Notes, out.notes...)
 	}
 
 	o.OK = !checksFail(o.Checks, strict)

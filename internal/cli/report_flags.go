@@ -218,6 +218,11 @@ func openReporterQuiet(cmd *cobra.Command, name string, secrets func() []string,
 	// state directory that is a link, foreign-owned or read-only, G5 — cuts
 	// nothing: what it printed is all there is.
 	o.Brief, o.Sink = converge, sink
+	// The update door draws its own summary block, and a step that changed
+	// nothing leaves no line (D4441, D4447).
+	update := converge && name == updateDoor.name && !boolFlag(cmd, "plan-only")
+	o.QuietUnchanged = quiet || update
+	o.NoClosingLine = update
 	return report.New(o), sink
 }
 

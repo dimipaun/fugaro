@@ -630,7 +630,7 @@ func (e *initEngine) landSeed(ctx context.Context) error {
 	case err == nil:
 		// The roster is printed where it lands, so the migration is a thing the
 		// operator can see rather than a silent rewrite of who may do what.
-		e.r.note(accessMigrated(seed.Grants))
+		e.r.noteShown(accessMigrated(seed.Grants))
 		return nil
 	case errors.Is(err, rtdb.ErrPrecondition):
 		e.r.warn(accessNodeMoved)
@@ -658,7 +658,8 @@ func (e *initEngine) landMark(ctx context.Context) error {
 	err := accesslib.MarkMigrated(ctx, e.accessDB)
 	switch {
 	case err == nil:
-		e.r.note(accessMigratedNoGrants)
+		e.r.noteShown(accessMigratedNoGrants)
+		e.r.owe("grant a role in the grants node: fugaro update --budget-admin")
 		return nil
 	case errors.Is(err, rtdb.ErrPermission):
 		e.r.warn(accessMarkNeedsAdmin)
@@ -708,6 +709,18 @@ func accessMigrated(grants []accesslib.Grant) string {
 // line says.
 func (r *initRun) note(msg string) {
 	fmt.Fprintf(r.w, "%s%s\n", r.o.programPrefix(), msg)
+}
+
+// noteShown is note for a line the person must read, kept on the update screen.
+func (r *initRun) noteShown(msg string) {
+	fmt.Fprintf(r.screen(), "%s%s\n", r.o.programPrefix(), msg)
+}
+
+// owe records an action the update leaves to the person, for the summary's To do.
+func (r *initRun) owe(text string) {
+	r.warnMu.Lock()
+	defer r.warnMu.Unlock()
+	r.owed = append(r.owed, text)
 }
 
 // foldFlagLists lands this run's own --operator/--admin in the node.

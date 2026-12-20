@@ -1,0 +1,150 @@
+package runner
+
+import (
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/escalation"
+	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/recipe"
+)
+
+const (
+	judgeOwnModel   = "vendor/model-b"
+	judgeProvModel  = "deepseek/deepseek-v4-pro"
+	judgeClaudeID   = "claude-fable-5-1"
+	judgeRoutedID   = "anthropic/claude-fable-5.1"
+	judgeNoModelErr = "the judge stage runs %q, want %q"
+)
+
+// judgeCraftRun is a judge run at bootstrap: the recipe holds the judge step
+// and the merge-judge craft names model (or none).
+func judgeCraftRun(t *testing.T, model string) *run {
+	t.Helper()
+	r := craftRun(t, craftAgent(config.Crafts{MergeJudge: config.Craft{Model: model}}))
+	r.rcp = judgeRecipe()
+	applyCraftsOrFail(t, r)
+	return r
+}
+
+// TestJudgeWithoutCraftRunsTheCoderModel: a project that names no judge model
+// runs the judge on the coder's slot, as before.
+func TestJudgeWithoutCraftRunsTheCoderModel(t *testing.T) {
+	r := judgeCraftRun(t, "")
+	if got := r.stageModel(stageMergeJudge); got != coderRoleModel {
+		t.Errorf(judgeNoModelErr, got, coderRoleModel)
+	}
+}
+
+// TestJudgeCraftNamesItsOwnModel: the judge craft's model is the judge's, and
+// the coder's slot stays the coder's.
+func TestJudgeCraftNamesItsOwnModel(t *testing.T) {
+	r := judgeCraftRun(t, judgeOwnModel)
+	if got := r.stageModel(stageMergeJudge); got != judgeOwnModel {
+		t.Errorf(judgeNoModelErr, got, judgeOwnModel)
+	}
+	if got := r.stageModel("implement"); got != coderRoleModel {
+		t.Errorf("implement runs %q, want the coder's %q: the judge's model moves no other stage", got, coderRoleModel)
+	}
+}
+
+// TestJudgeCraftOnARunWithoutTheJudgeStepIsIgnored: a recipe that never judges
+// leaves the model unread, so no route, check or key is spent on it.
+func TestJudgeCraftOnARunWithoutTheJudgeStepIsIgnored(t *testing.T) {
+	r := craftRun(t, craftAgent(config.Crafts{MergeJudge: config.Craft{Model: judgeOwnModel}}))
+	r.rcp = &recipe.Recipe{Steps: []recipe.Step{{Kind: recipe.StepPlan}}}
+	applyCraftsOrFail(t, r)
+	if r.judgeModel != "" {
+		t.Errorf("a run with no judge step carries the judge model %q", r.judgeModel)
+	}
+	if got := CraftJudgeModel(r.stageCrafts(nil), nil); got != "" {
+		t.Errorf("CraftJudgeModel with no recipe = %q, want none", got)
+	}
+}
+
+// TestJudgeCraftBeatsGrade: a grade moves the coder slot only, so a judge that
+// names its own model keeps it, and one that names none follows the grade.
+func TestJudgeCraftBeatsGrade(t *testing.T) {
+	grades := policy.Grades{config.GradeStrong: {Model: "claude-opus-5-5"}}
+	for _, tc := range []struct{ name, craft, want string }{
+		{"craft", judgeOwnModel, judgeOwnModel},
+		{"none", "", "claude-opus-5-5"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := judgeCraftRun(t, tc.craft)
+			r.spec.ModelGrade = escalation.Strong
+			r.policy = policy.Effective{Grades: grades}
+			if err := r.applyGrade(); err != nil {
+				t.Fatalf("applyGrade: %v", err)
+			}
+			if got := r.stageModel(stageMergeJudge); got != tc.want {
+				t.Errorf(judgeNoModelErr, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestJudgeModelOffTheAllowListRefuses: the judge's model is judged by the
+// allow-list under the key the owner wrote it under.
+func TestJudgeModelOffTheAllowListRefuses(t *testing.T) {
+	r := judgeCraftRun(t, judgeOwnModel)
+	allowed := func(models ...string) []config.Problem {
+		return r.checkModels(func(a config.Agent) []config.Problem {
+			return config.CheckAllowed(a, policy.Effective{AllowedModels: models}, nil, nil, nil)
+		})
+	}
+	ps := allowed(coderRoleModel, reviewerRoleModel, "claude-haiku-4-5")
+	if len(ps) != 1 || ps[0].Path != judgeModelPath {
+		t.Fatalf("problems = %+v, want one under %s", ps, judgeModelPath)
+	}
+	if ps := allowed(coderRoleModel, reviewerRoleModel, "claude-haiku-4-5", judgeOwnModel); len(ps) != 0 {
+		t.Errorf("an allowed judge model drew problems %+v", ps)
+	}
+}
+
+// TestJudgeModelGetsARoute: a provider only the judge's model names still gets
+// its route, and a run with no judge step reads no key for it.
+func TestJudgeModelGetsARoute(t *testing.T) {
+	r := diagnoseRouteRun(false, "")
+	r.judgeModel = judgeProvModel
+	routes, err := r.gatewayRoutes()
+	if err != nil {
+		t.Fatalf("gatewayRoutes: %v", err)
+	}
+	if len(routes) != 1 || routes[0].Name != "openrouter" {
+		t.Fatalf("routes = %+v, want the judge model's own route", routes)
+	}
+	r.judgeModel = ""
+	if routes, _ := r.gatewayRoutes(); len(routes) != 0 {
+		t.Errorf("routes = %+v, want none without a judge model", routes)
+	}
+}
+
+// TestJudgeModelIsRouted: routing.claude rewrites the judge's Claude ID as it
+// does every other pin.
+func TestJudgeModelIsRouted(t *testing.T) {
+	r := routedRun(t, &config.RoutingClaude{Via: config.RouteOpenRouter, Models: []string{judgeClaudeID}}, "claude-sonnet-5-5", "claude-opus-5")
+	r.cfg.Agent.Models.Background = "claude-opus-5"
+	r.judgeModel = judgeClaudeID
+	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
+		t.Fatalf("applyRouting: %v", err)
+	}
+	if got := r.stageModel(stageMergeJudge); got != judgeRoutedID {
+		t.Errorf(judgeNoModelErr, got, judgeRoutedID)
+	}
+	if got := r.stageModel("implement"); got != "claude-sonnet-5-5" {
+		t.Errorf("implement runs %q: the switch did not name it", got)
+	}
+}
+
+// TestJudgeModelThatIsAPinIsJudgedOnce: a judge on the coder's own model draws
+// the coder's problem alone, not a second one under the judge's key.
+func TestJudgeModelThatIsAPinIsJudgedOnce(t *testing.T) {
+	r := judgeCraftRun(t, coderRoleModel)
+	ps := r.checkModels(func(a config.Agent) []config.Problem {
+		return config.CheckAllowed(a, policy.Effective{AllowedModels: []string{reviewerRoleModel, "claude-haiku-4-5"}}, nil, nil, nil)
+	})
+	if len(ps) != 1 || ps[0].Path != coderPinPath {
+		t.Errorf("problems = %+v, want the coder's alone", ps)
+	}
+}

@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -124,7 +125,8 @@ func TestASecondUpdateLeavesTheLicenceJobAlone(t *testing.T) {
 	// stage this test is about, and what it wrote is what is asserted.
 	fakeTerminal(t)
 	out, _, _ := executeStdin(t, "", "update")
-	if !strings.Contains(out, markUnchanged+" "+initflow.DisplayName(initflow.Installation)+" No changes") {
+	// The stage did nothing, so the screen has no line for it and the log has its row.
+	if !regexp.MustCompile(`\b` + initflow.Installation + `\s+No changes`).MatchString(out) {
 		t.Errorf("the second update did not leave the installation root with nothing to change:\n%s", out)
 	}
 	if second := licenceBlock(t, r); second != first {
@@ -359,6 +361,7 @@ func TestTheReviewCoversTheRenewalBindingTheUpdatePlans(t *testing.T) {
 // admitted, no note is printed, and the run announces as its own a grant to the
 // renewal account that nothing in this installation renews.
 func TestTheReviewRefusesABindingWithNoJobToHoldIt(t *testing.T) {
+	screenOnly(t)
 	r := newConvergeRig(t, v3Node(nil))
 	r.dst.onTag = nil // the early history copy lands and the registry still lists no tag, as in TestNoCoordinatorJobMeansNoLicenceJob
 	// The coordinator's opt-in without its image: this is the state the drop

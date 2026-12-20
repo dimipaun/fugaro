@@ -197,8 +197,8 @@ func TestSettingsSetWritesInAnAgentSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a coding agent's session was refused an ordinary key: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "+ max_parallel: 5") {
-		t.Errorf("the write does not print the diff:\n%s", out)
+	if !screenHasLine(out, "max_parallel → 5") {
+		t.Errorf("the write does not print the key and its value:\n%s", out)
 	}
 	if got := readFileString(t, localPath); !strings.Contains(got, "max_parallel: 5") {
 		t.Errorf("the local config does not carry the write:\n%s", got)
@@ -349,7 +349,14 @@ func TestSettingsSetAskInAProjectThatIsNotManagedIsANoOp(t *testing.T) {
 			if got := readFileString(t, localPath); got != written {
 				t.Errorf("--ask wrote a different document than the run without it:\n%s", got)
 			}
-			if stripped := strings.Replace(flagged, initflow.AskUnmanaged()+"\n", "", 1); withoutSettingsRunOwn(stripped) != withoutSettingsRunOwn(plain) {
+			// --ask keeps the diff on screen, as a question's diff is read first.
+			var kept []string
+			for _, l := range strings.Split(strings.Replace(flagged, initflow.AskUnmanaged()+"\n", "", 1), "\n") {
+				if !strings.HasPrefix(l, localPath) && !strings.HasPrefix(strings.TrimSpace(l), "+ ") && !strings.HasPrefix(l, "wrote ") {
+					kept = append(kept, l)
+				}
+			}
+			if stripped := strings.Join(kept, "\n"); withoutSettingsRunOwn(stripped) != withoutSettingsRunOwn(plain) {
 				t.Errorf("--ask changed the run in a project that is not managed (the flag's line stripped from the middle).\nwithout: %s\nwith:    %s", plain, flagged)
 			}
 		})
@@ -3209,4 +3216,67 @@ func TestSettingsSetRefusesAPlainValueOnAListKey(t *testing.T) {
 
 func TestSettingsSetDryRunRefusesAPlainValueOnAListKey(t *testing.T) {
 	settingsListKeyRefusal(t, "--dry-run")
+}
+
+func TestSettingsSetWhatNamesTheNewValue(t *testing.T) {
+	settingsWriteHome(t)
+	out, _, err := execute(t, "settings", "set", "base_branch", "main")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !screenHasLine(out, "base_branch → main") {
+		t.Errorf("the screen has no line naming the key and its new value:\n%s", out)
+	}
+	if strings.Contains(out, "backup at") {
+		t.Errorf("the backup line is on the screen:\n%s", out)
+	}
+}
+
+func TestSettingsSetNoApplyPrintsTheDetailsOnce(t *testing.T) {
+	settingsWriteHome(t)
+	out, _, err := execute(t, "settings", "set", "orchestrator.max_running", "3", "--no-apply")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"backup at", "+   max_running: 3"} {
+		if n := strings.Count(out, want); n != 1 {
+			t.Errorf("%q prints %d times without the hook:\n%s", want, n, out)
+		}
+	}
+}
+
+func TestSettingsSetAfterWriteIsTwoLines(t *testing.T) {
+	afterWriteFixture(t)
+	settingsWriteHome(t)
+	out, _, err := execute(t, "settings", "set", "orchestrator.max_running", "3")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !screenHasLine(out, "orchestrator.max_running → 3") {
+		t.Errorf("the screen has no line naming the key and its new value:\n%s", out)
+	}
+	for _, bare := range []string{"backup at", "\n  + "} {
+		if strings.Contains(out, bare) {
+			t.Errorf("the screen carries %q:\n%s", bare, out)
+		}
+	}
+}
+
+func TestSettingsSetFailureDoesNotPrintTheDetailsTwice(t *testing.T) {
+	_, path := settingsWriteHome(t)
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anywhere")
+	}
+	dir := filepath.Dir(path)
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := execute(t, "settings", "set", "base_branch", "main")
+	if err == nil {
+		t.Skipf("the write was not refused here:\n%s", out)
+	}
+	if n := strings.Count(out, "+ base_branch: main"); n != 1 {
+		t.Errorf("the diff prints %d times after a failed write:\n%s", n, out)
+	}
 }

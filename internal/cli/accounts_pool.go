@@ -907,10 +907,12 @@ func accountsPoolWrite(cmd *cobra.Command, lc *localcfg.Config, e settingsEdit, 
 	// so the file this write lands in is the one the installation resolved
 	// (accountsAimedAtTheInstallation).
 	e.AgentAimed = accountsAimedAtTheInstallation
+	var details []string
+	e.Collect = &details
 	if err := applySettingsEdit(cmd, lc, e); err != nil {
 		return err
 	}
-	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal})
+	return runAfterWrite(cmd.Context(), cmd, afterWriteChange{Key: key, Store: settings.StoreLocal, Details: strings.Join(details, "")})
 }
 
 // accountsPoolKey is one leaf of one pool, spelled the way the registry spells
