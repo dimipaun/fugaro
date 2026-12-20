@@ -1,0 +1,136 @@
+package cli
+
+//fugaro:labels doctor
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/config"
+)
+
+func emitDoctorText(t *testing.T, o doctorOutput, asJSON bool, v doctorView) (string, error) {
+	t.Helper()
+	var buf bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&buf)
+	err := emitDoctor(cmd, o, asJSON, v)
+	return buf.String(), err
+}
+
+func TestDoctorExplain(t *testing.T) {
+	long := "the grant on the runs bucket is not one Fugaro writes. " + strings.Repeat("More words about it. ", 12)
+	o := doctorOutput{Checks: []doctorCheck{
+		{ID: "runs-bucket-iam-1", Severity: "warning", Problem: long, Fix: "fugaro update. Then check the grant by hand."},
+		{ID: "runs-bucket-iam-2", Severity: "warning", Problem: "second grant", Fix: "fugaro update"},
+		{ID: "base-image", Problem: "no base image", Fix: "fugaro update"},
+	}}
+	if f := newDoctorCmd().Flags().Lookup("explain"); f == nil {
+		t.Fatal("doctor has no --explain flag")
+	}
+
+	out, err := emitDoctorText(t, o, false, doctorView{explain: "runs-bucket-iam-1"})
+	if err != nil {
+		t.Fatalf("explain of a failing finding returned %v", err)
+	}
+	if !strings.Contains(out, "More words about it. More words") || !strings.Contains(out, "Then check the grant by hand.") {
+		t.Errorf("explain does not print Problem and Fix in full:\n%s", out)
+	}
+	for _, l := range strings.Split(out, "\n") {
+		if len([]rune(l)) > 80 {
+			t.Errorf("line not wrapped (%d runes): %q", len([]rune(l)), l)
+		}
+	}
+	if strings.Contains(out, "fugaro doctor:") || strings.Contains(out, "base-image") || strings.Contains(out, "second grant") {
+		t.Errorf("explain printed more than the finding:\n%s", out)
+	}
+
+	// The series name matches every instance, and the IDs it matched are listed.
+	out, err = emitDoctorText(t, o, false, doctorView{explain: "runs-bucket-iam"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "runs-bucket-iam-1, runs-bucket-iam-2") || !strings.Contains(out, "second grant") {
+		t.Errorf("series explain misses an instance:\n%s", out)
+	}
+
+	_, err = emitDoctorText(t, o, false, doctorView{explain: "no-such-finding"})
+	if err == nil || !strings.Contains(err.Error(), "no-such-finding") {
+		t.Errorf("unknown id error = %v, want one naming it", err)
+	}
+}
+
+func TestDoctorJSONTitleAndCommand(t *testing.T) {
+	o := doctorOutput{OK: true, Checks: []doctorCheck{
+		{ID: "base-image", Problem: "no base image. Long second sentence.", Fix: "fugaro update"},
+		{ID: "policy-rules-skew", Severity: "warning", Problem: "rules old", Fix: "fugaro update"},
+		{ID: "cli-version", Severity: "info", Skipped: true, Problem: "needs the network", Fix: "run doctor without --offline"},
+	}}
+	out, err := emitDoctorText(t, o, true, doctorView{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Checks []map[string]any `json:"checks"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	skip := doc.Checks[2]
+	if _, ok := skip["title"]; ok {
+		t.Errorf("a skipped check carries a title: %v", skip)
+	}
+	if _, ok := skip["command"]; ok {
+		t.Errorf("a skipped check carries a command: %v", skip)
+	}
+	for _, c := range doc.Checks[:2] {
+		if c["title"] == nil || c["title"] == "" || c["command"] == nil || c["command"] == "" {
+			t.Errorf("%v: title and command must both be set", c["id"])
+		}
+		if c["problem"] == nil || c["fix"] == nil {
+			t.Errorf("%v: problem and fix must stay", c["id"])
+		}
+	}
+	if got, want := doc.Checks[0]["title"], doctorShortProblem(doctorCheck{ID: "base-image", Problem: o.Checks[0].Problem}); got != want {
+		t.Errorf("title = %q, want the screen's short %q", got, want)
+	}
+	if doc.Checks[0]["problem"] != "no base image. Long second sentence." {
+		t.Errorf("problem changed: %v", doc.Checks[0]["problem"])
+	}
+}
+
+func TestDoctorNotesPrintFirst(t *testing.T) {
+	o := doctorOutput{
+		Checks: []doctorCheck{{ID: "base-image", Problem: "no base image", Fix: "fugaro update"}},
+		Notes:  []config.Problem{{Message: "a key the project now owns"}},
+	}
+	out, _ := emitDoctorText(t, o, false, doctorView{})
+	n, v := strings.Index(out, "note: a key the project now owns"), strings.Index(out, "fugaro doctor:")
+	if n < 0 || v < 0 || n > v {
+		t.Errorf("the note must print before the report (note at %d, verdict at %d):\n%s", n, v, out)
+	}
+}
+
+func TestDoctorExplainInAnAgentSessionIsText(t *testing.T) {
+	noAgentSession(t)
+	t.Setenv("CLAUDECODE", "1")
+	pinStdinTerminal(t, false)
+	t.Setenv("HOME", t.TempDir())
+
+	out, _, err := execute(t, "doctor", "--offline", "--explain", "cli-version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "matched: cli-version") || json.Valid([]byte(out)) {
+		t.Errorf("explain in an agent session is not the finding's text:\n%s", out)
+	}
+
+	out, _, _ = execute(t, "doctor", "--offline", "--explain", "cli-version", "--json")
+	if !json.Valid([]byte(out)) {
+		t.Errorf("an explicit --json must still print the document:\n%s", out)
+	}
+}
