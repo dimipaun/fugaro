@@ -91,3 +91,19 @@ func TestUpdateNamesOrphanReviewSigningKeys(t *testing.T) {
 		t.Errorf("a run that read no bundle warned %q", got)
 	}
 }
+
+// The default key is live without a default token: never an orphan.
+func TestNoOrphanNoLineForTheDefaultKey(t *testing.T) {
+	r := doctorRoutingRig(t, doctorAccountsLines)
+	doc := config.ClaudeOAuthTokenPrefix + "team-b: " + credsValue(t, "b") + "\n" +
+		config.ReviewSigningKeySecret(config.DefaultClaudeAccount) + ": " + reviewSigningKeyValue(t, "d") + "\n"
+	bundleFixtureFor(t, r.sm, "aurora", []byte(doc))
+
+	o, out := doctorRoutingOutput(t)
+	if cs := checksByID(o, doctorReviewSigningOrphanID); len(cs) != 0 {
+		t.Errorf("review-signing-orphan = %+v, want none: the default key signs every review\n%s", cs, out)
+	}
+	if got := reviewSigningOrphans(map[string]bool{}, []string{config.ReviewSigningKeyPreviousSecret(config.DefaultClaudeAccount)}); len(got) != 0 {
+		t.Errorf("the default's previous key named orphans %v", got)
+	}
+}

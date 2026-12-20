@@ -524,3 +524,50 @@ func TestAccountsRmLastCredentialCountsTheKeys(t *testing.T) {
 	}
 	accountsRmAssertNothingWritten(t, r, id, entry, before)
 }
+
+// The default account's key signs every profile job's review even with no
+// default token, so `accounts rm default` leaves it alone.
+func TestAccountsRmKeepsTheDefaultReviewSigningKey(t *testing.T) {
+	r := newAddRig(t)
+	id := accountsRmSeedBundle(t, r, config.ClaudeAccountSecret("team-b"), config.ReviewSigningKeySecret(config.DefaultClaudeAccount))
+	seeded := r.sm.Latest(id)
+
+	out, _, err := executeStdin(t, "", "accounts", "rm", config.DefaultClaudeAccount)
+	if err == nil {
+		t.Fatalf("accounts rm default succeeded:\n%s", out)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("accounts rm default rewrote the bundle, so the live review-signing key may be gone")
+	}
+}
+
+// A key credential of an undeclared name is a live token: its keys stay.
+func TestAccountsRmKeepsTheKeysOfAnUndeclaredKeyCredential(t *testing.T) {
+	r := newAddRig(t)
+	id := accountsRmSeedBundle(t, r, append([]string{config.ClaudeAccountSecret("team-b"), config.CredentialSecret("team-z")}, accountsRmKeys("team-z")...)...)
+	seeded := r.sm.Latest(id)
+
+	out, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+	if err == nil {
+		t.Fatalf("the keys of a live key credential were removed:\n%s", out)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("the refused removal rewrote the bundle")
+	}
+}
+
+// Orphan keys that are the whole bundle are refused in words that are true.
+func TestAccountsRmOrphanKeysAloneRefused(t *testing.T) {
+	r := newAddRig(t)
+	keys := accountsRmKeys("team-z")
+	id := accountsRmSeedBundle(t, r, keys...)
+	seeded := r.sm.Latest(id)
+
+	_, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+	if err == nil || !strings.Contains(err.Error(), "only team-z's signing keys") {
+		t.Fatalf("err = %v, want the orphan-only refusal", err)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("the refused removal rewrote the bundle")
+	}
+}

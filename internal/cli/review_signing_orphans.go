@@ -19,7 +19,9 @@ const reviewSigningOrphanProblem = "%s: review-signing keys left in the bundle, 
 func reviewSigningOrphans(names map[string]bool, keys []string) []string {
 	var out []string
 	for _, k := range keys {
-		if acct, _, ok := config.ReviewSigningKeyAccount(k); ok && !names[acct] && !slices.Contains(out, acct) {
+		// The default account's key signs every profile job's review whether or
+		// not a default token exists, so it is never an orphan.
+		if acct, _, ok := config.ReviewSigningKeyAccount(k); ok && acct != config.DefaultClaudeAccount && !names[acct] && !slices.Contains(out, acct) {
 			out = append(out, acct)
 		}
 	}

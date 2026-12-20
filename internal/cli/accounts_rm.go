@@ -210,6 +210,11 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 	// An undeclared name may still own review-signing keys an earlier removal
 	// left: with its token gone they are all that is left of it, so only they go.
 	if _, ok := lc.ClaudeAccounts[name]; !ok {
+		// The default account's key signs every profile job's review even with
+		// no default token: it is live, never an orphan.
+		if name == config.DefaultClaudeAccount {
+			return accountsRmUndeclared(name, sel.Path)
+		}
 		err := accountsRmBundle(cmd.Context(), cmd, lc, name, config.ClaudeAccountSecret(name), true)
 		if errors.Is(err, errAccountsRmNoOrphan) {
 			return accountsRmUndeclared(name, sel.Path)
@@ -1138,7 +1143,8 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 	keys := []string{config.ReviewSigningKeySecret(name), config.ReviewSigningKeyPreviousSecret(name)}
 	entries := append([]string{entry}, keys...)
 	if orphan {
-		if bundleHasKey(rootMap, entry) {
+		// A key credential of the name is a live token too.
+		if bundleHasKey(rootMap, entry) || bundleHasKey(rootMap, config.CredentialSecret(name)) {
 			return noEntry
 		}
 		entries = keys
@@ -1156,6 +1162,9 @@ func accountsRmBundle(ctx context.Context, cmd *cobra.Command, lc *localcfg.Conf
 		return noEntry
 	}
 	if len(rootMap.Content) == 0 {
+		if orphan {
+			return userErr("nothing was written: the bundle holds only %s's signing keys; set another with fugaro creds set first", pluginwire.Printable(name))
+		}
 		if !keyGone {
 			return userErr("nothing was written: %s is the bundle's last credential; set another with fugaro creds set first", pluginwire.Printable(name))
 		}
