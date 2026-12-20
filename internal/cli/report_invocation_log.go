@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/redact"
 	"github.com/dimipaun/fugaro/internal/report"
 )
@@ -114,6 +115,13 @@ func discardForNoLogFlags(cmd *cobra.Command) {
 	}
 }
 
+// urlFlags are the flags whose value is a URL a person may have typed userinfo
+// into: the pattern pass below cannot tell every shape of one from text.
+var urlFlags = map[string]bool{
+	"base-url": true, "exchange-url": true, "budget-identity-url": true,
+	"bitbucket-api-root": true, "remove-bitbucket-api-root": true,
+}
+
 // redactArgv hides what argv cannot show: the value of a secret flag, and the
 // value of an --env pair, whatever shape it has; the pattern pass takes the
 // rest. Elements with whitespace or control characters are quoted, so no
@@ -121,8 +129,11 @@ func discardForNoLogFlags(cmd *cobra.Command) {
 func redactArgv(argv []string) []string {
 	out := make([]string, 0, len(argv))
 	var next string // the flag whose value is the next element
+	var nextURL bool
 	for _, a := range argv {
 		switch {
+		case nextURL:
+			a, nextURL = config.RedactURL(a), false
 		case next == "env":
 			a, next = envPlaceholder(a), ""
 		case next != "":
@@ -132,6 +143,10 @@ func redactArgv(argv []string) []string {
 			switch {
 			case secretFlags[name] && has:
 				a = "--" + name + "=" + redactedArg
+			case urlFlags[name] && has:
+				a = "--" + name + "=" + config.RedactURL(val)
+			case urlFlags[name]:
+				nextURL = true
 			case name == "env" && has:
 				a = "--env=" + envPlaceholder(val)
 			case secretFlags[name] || name == "env":
