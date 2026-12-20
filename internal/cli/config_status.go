@@ -388,7 +388,7 @@ func newConfigPullCmd() *cobra.Command {
 		Short: "Merge the published project layer and project config into this machine's files",
 		Long: "Merge the published documents into this machine's working copies and record the generations " +
 			"they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. " +
-			"A personal key of the local config is never touched.",
+			"A key of this machine's own <project>.local.yaml is never touched.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			resolve, err := merge.resolution()

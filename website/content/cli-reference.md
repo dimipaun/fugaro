@@ -2506,7 +2506,7 @@ This command has no subcommands.
 
 Merge the published project layer and project config into this machine's files
 
-Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A personal key of the local config is never touched.
+Merge the published documents into this machine's working copies and record the generations they were read at. A key changed here and there is a conflict: nothing is written, and --ours or --theirs settles it. A key of this machine's own <project>.local.yaml is never touched.
 
 Usage: `fugaro config pull`
 
@@ -2527,7 +2527,7 @@ This command has no subcommands.
 
 Publish an earlier generation of the project layer or project config again, as a new generation
 
-Read generation GEN (see fugaro config history), check it, and publish its content as a new generation: history is never rewritten. The project keys of this machine's working copy become the restored ones; a personal key is never touched. The default document is the project config. A coding agent's session is refused.
+Read generation GEN (see fugaro config history), check it, and publish its content as a new generation: history is never rewritten. The project keys of this machine's working copy become the restored ones; a key of this machine's own <project>.local.yaml is never touched. The default document is the project config. A coding agent's session is refused.
 
 Usage: `fugaro config rollback GEN`
 

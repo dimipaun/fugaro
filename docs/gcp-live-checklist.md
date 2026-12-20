@@ -29993,3 +29993,26 @@ gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_
 **Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1431-brief.md`.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1380: one project file, identical to the bucket's (the `sandbox` installation; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/one-project-file/`](one-project-file/implementation-plan.md) task **O5**. **Owner-run**, after the release carrying the one-project-file tasks.
+
+```bash
+# === Check 1380: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1380 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1380 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1380 ready"
+```
+
+1. `fugaro update`.
+2. `cmp <(gcloud storage cat gs://fugaro-runs-fugaro-sandbox/fugaro/project-config.yaml) ~/.config/fugaro/projects/sandbox.yaml`. **FACT:** it prints nothing.
+3. `cat ~/.config/fugaro/projects/sandbox.local.yaml`. **FACT:** it holds `user` and the recorded generations.
+4. `ls ~/.config/fugaro/projects/sandbox.yaml.bak-2* | wc -l`. **FACT:** 10 or fewer.
+
+**Passes when** steps 2 to 4 hold. **Fails when** `cmp` names a difference, `user` is still in `sandbox.yaml`, or more than 10 backups remain.
+
+**Restore.** Nothing to undo: the update is the change this check makes.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
