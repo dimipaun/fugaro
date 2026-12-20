@@ -32,7 +32,10 @@ func parseMapping(doc []byte, what string) (*yaml.Node, error) {
 
 func renderMapping(m *yaml.Node, step int) ([]byte, error) {
 	out, err := encodeMapping(m, step)
-	if err != nil || readsAs(out, m) {
+	var held any
+	if err != nil || m.Decode(&held) != nil || readsAs(out, m) {
+		// A mapping that does not decode (a duplicate key) is left for the
+		// read that refuses it by name.
 		return out, err
 	}
 	// yaml re-emits some folded scalars (a more-indented line, a blank run)

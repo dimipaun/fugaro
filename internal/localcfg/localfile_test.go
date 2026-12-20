@@ -181,3 +181,11 @@ func TestNaNValueIsTheSameValue(t *testing.T) {
 		t.Errorf("%v:\n%s", err, p)
 	}
 }
+
+// TestDuplicateKeyStillRenders: a document with a key written twice is left
+// for the read that names it, as before, not refused by the render's check.
+func TestDuplicateKeyStillRenders(t *testing.T) {
+	if _, _, err := SplitLocal([]byte("name: b\nuser: me\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\nname: c\n"), isLocalTest); err != nil {
+		t.Error(err)
+	}
+}
