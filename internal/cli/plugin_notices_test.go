@@ -62,7 +62,8 @@ func TestUpdateSkillsShowsWhatElseTheSettingsFileCarries(t *testing.T) {
 func TestDoctorStrictDoesNotFailOnSettingsNotices(t *testing.T) {
 	releaseBuild(t, "0.2.0")
 	wiringCheckout(t, hookedSettings)
-	out, _, err := executeStdin(t, "", "doctor", "--plugin", "--strict", "--all")
+	out, _, err := executeStdin(t, "", "doctor", "--plugin", "--strict", "--json", "--all")
+	out = doctorLongText(t, out)
 	if err != nil {
 		t.Fatalf("--strict failed on notices: %v\n%s", err, out)
 	}
@@ -79,7 +80,8 @@ func TestDoctorStrictDoesNotFailOnSettingsNotices(t *testing.T) {
 func TestCleanSettingsStillCarryTheCaveat(t *testing.T) {
 	releaseBuild(t, "0.2.0")
 	wiringCheckout(t, `{"model":"opus"}`)
-	out, _, _ := executeStdin(t, "", "doctor", "--plugin", "--all")
+	out, _, _ := executeStdin(t, "", "doctor", "--plugin", "--json", "--all")
+	out = doctorLongText(t, out)
 	if !strings.Contains(out, "this list is not exhaustive: read the file yourself") {
 		t.Errorf("doctor:\n%s", out)
 	}

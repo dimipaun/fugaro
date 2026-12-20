@@ -73,6 +73,20 @@ func TestSecretsExpiryAfterWriteIsTwoLines(t *testing.T) {
 		}
 		writeCallerNoDetails(t, screen)
 	})
+	t.Run("an API root removal", func(t *testing.T) {
+		// Seeded by hand: two commands of one process in one second would
+		// share a log name, and the second would print its details.
+		r, _ := afterWriteFixture(t)
+		r.appendConfig(t, "bitbucket_api_roots:\n  - https://bb.example.com\n  - https://bb2.example.com\n")
+		screen, err := writeCallerRun(t, "secrets", "set", "--remove-bitbucket-api-root", "https://bb.example.com")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, screen)
+		}
+		if lines := writeCallerLines(screen); lines[0] != "bitbucket_api_roots → remove https://bb.example.com" {
+			t.Errorf("the first line does not name the removed root:\n%s", screen)
+		}
+		writeCallerNoDetails(t, screen)
+	})
 	t.Run("an expiry", func(t *testing.T) {
 		afterWriteFixture(t)
 		screen, err := writeCallerRun(t, "secrets", "set", "github-app-key", "--expires", "2027-01-01")

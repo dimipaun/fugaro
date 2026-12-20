@@ -3165,7 +3165,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		Path:         target.path,
 		Old:          old,
 		New:          newData,
-		What:         settingsSetWhat(key, newValue),
+		What:         settingsSetWhat(key, settingsShownValue(mode, o, newValue)),
 		Typed:        typed,
 		TypedWhy:     why,
 		AgentWrite:   true,
@@ -3250,6 +3250,18 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 		return err
 	}
 	return settingsChainDetails(cmd, lc, sel, target, checked.Key, o, strings.Join(details, ""))
+}
+
+// settingsShownValue is what the What line shows after the arrow: the item a
+// list edit adds or removes, since the whole list would be cut at one line.
+func settingsShownValue(mode string, o settingsWriteOptions, newValue string) string {
+	switch mode {
+	case "add":
+		return "add " + o.add
+	case "remove":
+		return "remove " + o.remove
+	}
+	return newValue
 }
 
 // settingsSetWhat is the sentence a write is announced with: the key and what

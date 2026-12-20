@@ -332,8 +332,8 @@ func TestDocsCheck124SaysWhatTheEnableChanged(t *testing.T) {
 		// The healthy reading, in the direction the tree gives it: the one
 		// always-printed info line, the summary line that stays, and the
 		// non-zero-exit reading any other batch- line is.
-		"info batch-artifact-boundary",
-		"fugaro doctor: everything checked is ok",
+		"`batch-artifact-boundary` (under `Also read`",
+		"fugaro doctor: ok — everything checked is ok",
 		"exit: 0",
 		"batch-",
 		// The offline half, which the enable is what moved.

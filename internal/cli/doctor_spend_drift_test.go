@@ -118,7 +118,7 @@ func TestDriftAlarmOutsideBandOnly(t *testing.T) {
 	}
 	// What the one line leaves out — the dollars it measured against the band,
 	// and the key that sets a model's price — is in --all, whole.
-	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	all, _, _ := executeDoctorAll(t, "--dir", t.TempDir())
 	for _, want := range []string{model, "$1.10", "$0.75-$0.90", "model_prices"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("--all does not carry %q:\n%s", want, all)
@@ -229,7 +229,7 @@ func TestDriftAlarmUnreadDayIsNotAPass(t *testing.T) {
 	if strings.Contains(counted, spendDriftCheckID) {
 		t.Errorf("the default view prints the unread note instead of counting it:\n%s", counted)
 	}
-	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	all, _, _ := executeDoctorAll(t, "--dir", t.TempDir())
 	if !strings.Contains(all, node) {
 		t.Errorf("--all does not print the note:\n%s", all)
 	}

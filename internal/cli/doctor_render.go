@@ -536,7 +536,7 @@ func doctorVisible(checks []doctorCheck, v doctorView) (shown, auditSecurity []d
 			// security half of it (a reader who asks for the sweep gets the
 			// sweep's own answers). The default view never prints one and never
 			// counts one as a finding.
-			if security && v.security {
+			if v.all || security && v.security {
 				auditSecurity = append(auditSecurity, c)
 			}
 		case class != doctorClassAudit:
@@ -548,9 +548,7 @@ func doctorVisible(checks []doctorCheck, v doctorView) (shown, auditSecurity []d
 				// flag they just passed; the item is on the screen either way.
 				held.security++
 			}
-		case v.all:
-			// printDoctorReport hands --all to printDoctorChecks whole.
-		case security && v.security:
+		case v.all, security && v.security:
 			auditSecurity = append(auditSecurity, c)
 		case doctorIsFinding(c) && security:
 			held.security++
@@ -561,9 +559,8 @@ func doctorVisible(checks []doctorCheck, v doctorView) (shown, auditSecurity []d
 	return shown, auditSecurity, held
 }
 
-// printDoctorReport prints the human view: --all keeps doctor's long-standing
-// one-line-per-check output, and the default view (and --security) print the
-// verdict and then only what to do.
+// printDoctorReport prints the human view: one screen for every view; --security
+// and --all add the infos they ask for under it.
 //
 // The default screen is the owner's of 2026-12-08 (the second time, after
 // 2026-10-30): one verdict line, then the findings under `==>` headers by who
@@ -572,10 +569,6 @@ func doctorVisible(checks []doctorCheck, v doctorView) (shown, auditSecurity []d
 // instances is one line with a count, and the detail rows stay in --all and
 // --json.
 func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp versionstamp.Result) {
-	if v.all {
-		printDoctorChecks(w, checks)
-		return
-	}
 	checks = doctorMarkUpdateUnfixed(checks, stamp)
 	shown, auditSecurity, held := doctorVisible(checks, v)
 	todo, decisions := doctorSplit(shown)
@@ -616,9 +609,7 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp ve
 	// A reader who asked for the security sweep gets it whole: the sweep's
 	// answers are long by nature (who may read which container), and a clipped
 	// one answers nothing. The default view's budget is for the default view.
-	for _, c := range auditSecurity {
-		fmt.Fprintln(w, doctorCheckLine(c))
-	}
+	printDoctorInfos(w, style, auditSecurity)
 	// The screen ends with what it did not print: an audit finding the reader
 	// never hears about is an audit finding nobody acts on, and a flag is a
 	// question about detail, never about whether something exists.
@@ -634,12 +625,80 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp ve
 	// that passed from one that was never made — the silent pass the classes
 	// exist to prevent. The pointer names the count and sends the reader to
 	// --all, which prints each one in its own words.
-	if n := doctorSkippedCount(checks); n > 0 {
+	if n := doctorSkippedCount(checks); n > 0 && !v.all {
 		printDoctorSkippedNotice(w, n)
 	}
 	if len(shown) > 0 {
-		doctorSummary(checks, shown).Render(w, style)
+		doctorSummary(slices.DeleteFunc(slices.Clone(checks), func(c doctorCheck) bool {
+			return slices.ContainsFunc(auditSecurity, func(i doctorCheck) bool { return i.ID == c.ID })
+		}), shown).Render(w, style)
 	}
+}
+
+// printDoctorInfos lists what the view asked to read beyond the findings: the
+// measurements and the audit lines, folded like the findings, one line each.
+// A line that is a finding keeps its command; a read that found nothing has
+// none to give.
+func printDoctorInfos(w io.Writer, s report.Style, infos []doctorCheck) {
+	if len(infos) == 0 {
+		return
+	}
+	fmt.Fprintln(w, s.Header("Also read"))
+	for _, g := range doctorFoldTitled(doctorCollapse(infos)) {
+		kind := doctorInfoKind(g.items)
+		if len(g.items) == 1 {
+			c := g.items[0]
+			finding := doctorInfoIsFinding(c)
+			title := firstSentence(c.Problem)
+			if finding {
+				title = doctorShortProblem(c)
+			}
+			fmt.Fprintln(w, s.Mark(kind)+" "+s.Dim(c.ID)+"  "+doctorTitle(title, doctorTitleRoom(c.ID))+doctorTag(s, c.ID))
+			if finding {
+				printDoctorFix(w, doctorCommandLine(c))
+			}
+			continue
+		}
+		fmt.Fprintln(w, s.Mark(kind)+" "+s.Dim(g.key)+"  "+doctorTitle(doctorSeriesTitle(g.key, len(g.items)), doctorTitleRoom(g.key))+doctorTag(s, g.key))
+	}
+	fmt.Fprintln(w, s.Dim("details: fugaro doctor --explain <id>"))
+}
+
+// doctorFoldTitled keeps a series folded only where its count has a sentence
+// of its own; the instances of any other are separate reads, listed one each.
+func doctorFoldTitled(groups []doctorGroup) []doctorGroup {
+	var out []doctorGroup
+	for _, g := range groups {
+		if _, ok := doctorSeriesTitles[g.key]; ok || len(g.items) == 1 {
+			out = append(out, g)
+			continue
+		}
+		for _, c := range g.items {
+			out = append(out, doctorGroup{key: c.ID, items: []doctorCheck{c}})
+		}
+	}
+	return out
+}
+
+// doctorInfoIsFinding is an audit line that is a finding. A measurement says
+// what it read in its own Problem and is never one, even when it is not ok.
+func doctorInfoIsFinding(c doctorCheck) bool {
+	return doctorIsFinding(c) && doctorClassOf(c) == doctorClassAudit
+}
+
+// doctorInfoKind is the mark of a read: done when nothing in it is a finding,
+// skipped when the check did not run, left otherwise.
+func doctorInfoKind(items []doctorCheck) report.Kind {
+	kind := report.KindDone
+	for _, c := range items {
+		switch {
+		case doctorInfoIsFinding(c):
+			return report.KindLeft
+		case c.Skipped:
+			kind = report.KindSkipped
+		}
+	}
+	return kind
 }
 
 // doctorUpdateUnfixed opens the fix line of a project-wide update finding the

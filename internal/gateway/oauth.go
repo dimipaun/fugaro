@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // TIER A (D132). Everything in this file exists for one thing: a
@@ -203,10 +205,10 @@ func checkOAuthBaseURL(s string) error {
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Hostname() == "" {
-		return fmt.Errorf("gateway: the OAuth upstream's base %q isn't a host", s)
+		return fmt.Errorf("gateway: the OAuth upstream's base %q isn't a host", config.RedactURL(s))
 	}
 	if !oauthHostOK(u.Scheme, u.Host) {
-		return fmt.Errorf("gateway: the OAuth upstream's base %q isn't Anthropic's own endpoint: an OAuth token is only ever sent there (D133)", s)
+		return fmt.Errorf("gateway: the OAuth upstream's base %q isn't Anthropic's own endpoint: an OAuth token is only ever sent there (D133)", config.RedactURL(s))
 	}
 	return nil
 }
