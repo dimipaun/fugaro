@@ -582,6 +582,9 @@ func TestAccountsRmKeepsTheKeysThePublishedPolicyUses(t *testing.T) {
 	}{
 		{"default", func(n map[string]any) { n["default_claude_account"] = "team-z" }},
 		{"stage", func(n map[string]any) { n["claude_account_stages"] = map[string]any{"review": "team-z"} }},
+		{"account", func(n map[string]any) {
+			n["accounts"] = map[string]any{"team-z": map[string]any{"allow_repos": []string{"github/owner/repo-a"}}}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newAddRig(t)
