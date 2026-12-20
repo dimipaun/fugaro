@@ -1865,7 +1865,7 @@ func TestUpdateManagedGatesTheCredentialsServiceStage(t *testing.T) {
 // on a managed project, with the plan the gate refuses in front of the
 // credentials-service stage. The installation root's saved plan is shown more
 // than once in a run — every stage that judges that root reads it again — and
-// the credentials stage's own read is the ELEVENTH of them (the installation stage reads its plan three times, the intake's re-apply of the same root three more, DS4.1, and installation-2 — the stage that applies the root again for the scheduled jobs, whose preview pass and step read it four times, R7), so the refused
+// the credentials stage's own read is the FOURTH of them (the installation stage's one folded apply reads its plan three times; installation-2 and the audience fill plan nothing since D4443), so the refused
 // document is the last step of the ordered list (faketerraform's keyed script
 // consumes a list in order and repeats its last step). A run that reads the
 // root one more time before this stage leaves the list a step short, and the
