@@ -194,7 +194,7 @@ func TestDoctorIssuesUnreadStoreIsNotZero(t *testing.T) {
 	if strings.Contains(view, "issues-pending") {
 		t.Errorf("an unknown is printed as an item:\n%s", view)
 	}
-	if !strings.Contains(view, "1 more finding") {
+	if !strings.Contains(view, "1 finding in --all") {
 		t.Errorf("an unknown is neither printed nor counted:\n%s", view)
 	}
 }

@@ -495,8 +495,10 @@ func TestDoctorProjectUpdateIDsHaveAManualCommand(t *testing.T) {
 	}
 	for _, id := range doctorProjectUpdateIDs {
 		s, ok := doctorShortFor(id)
-		if !ok || s.fix == "" {
-			t.Errorf("%s: a project-wide update finding needs a manual command in its short's fix", id)
+		// policy-rules-skew carries its command (fixCommand): its project is
+		// the check's to know, and TestDoctorUpdateDidNotFixThis pins it.
+		if !ok || s.fix == "" && !doctorOwnCommand(id) && id != "policy-rules-skew" {
+			t.Errorf("%s: a project-wide update finding needs a manual command, in its short's fix or carried by the check", id)
 		}
 		if doctorHasPrefix(id, doctorUpdatePrefixes) == false {
 			t.Errorf("%s: not an update-class ID", id)

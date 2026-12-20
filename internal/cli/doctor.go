@@ -121,6 +121,9 @@ type doctorCheck struct {
 	// Unexported and absent from --json for the reason unread is: it is not a
 	// second class, only the one question a check answers about itself.
 	ownFix bool
+	// fixCommand is the one command the screen prints for this check when it
+	// needs a value only the check knows (a job, a project); --json keeps Fix.
+	fixCommand string
 }
 
 func fromPreflight(c preflight.Check) doctorCheck {
@@ -2947,7 +2950,7 @@ func doctorRulesSkew(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) 
 		// publish refuses with: one text per state, or the refusal and the
 		// report contradict each other (the reviews of PR #402 and of this
 		// branch).
-		return []doctorCheck{{ID: "policy-rules-skew", Severity: "warning",
+		return []doctorCheck{{ID: "policy-rules-skew", Severity: "warning", fixCommand: rulesDeployCommand(lc),
 			Problem: rulesMarkerPrePolicyText(gen),
 			Fix: fmt.Sprintf("re-run 'fugaro update' with fugaro >= %s in your own terminal: it deploys the rules a policy is read under and records generation %d in the marker (if the rules deployed here came from a newer Fugaro than this one, upgrade instead — this release's template would replace them)",
 				policySince, projectpolicy.RulesVersion)}}
@@ -3002,7 +3005,7 @@ func doctorRulesSkew(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) 
 		case gen >= rulesDeviceGeneration:
 			adds = "the coordinator's read grant"
 		}
-		return []doctorCheck{{ID: "policy-rules-skew", Severity: "warning",
+		return []doctorCheck{{ID: "policy-rules-skew", Severity: "warning", fixCommand: rulesDeployCommand(lc),
 			Problem: rulesMarkerOlderText(gen),
 			Fix: fmt.Sprintf("re-run 'fugaro update' in your own terminal from a Fugaro that deploys generation %d or newer: it deploys this release's document, which adds %s, and records its generation in the marker (if the rules deployed here came from a newer Fugaro than this one, upgrade instead — this release's template would replace them)",
 				projectpolicy.RulesVersion, adds)}}
@@ -3034,7 +3037,7 @@ func doctorRulesSkew(ctx context.Context, db *rtdb.Client, lc *localcfg.Config) 
 	}
 	// rulesSkewDocument: the marker records this generation and the deployed
 	// document is not the one this Fugaro generates.
-	return []doctorCheck{{ID: "policy-rules-skew", Severity: "warning",
+	return []doctorCheck{{ID: "policy-rules-skew", Severity: "warning", fixCommand: rulesDeployCommand(lc),
 		Problem: rulesSkewText(),
 		Fix:     fmt.Sprintf("re-run 'fugaro update' with fugaro >= %s in your own terminal: it redeploys the rules the policy is read under (if these rules came from a newer Fugaro than this one, upgrade instead — this template would replace them)", policySince)}}
 }
@@ -3374,4 +3377,10 @@ func cascadeSwitchOn(p *projectpolicy.Policy) bool {
 		return false
 	}
 	return p.Routing.Claude.ViaValue() == projectpolicy.RouteCascade
+}
+
+// rulesDeployCommand is the manual form of the update's rules stage, the
+// command a policy-rules-skew line gives once `fugaro update` has had its turn.
+func rulesDeployCommand(lc *localcfg.Config) string {
+	return "fugaro update --firebase-project " + firebaseProjectIDWord(lc.GCPProject)
 }

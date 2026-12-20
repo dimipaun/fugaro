@@ -306,7 +306,7 @@ func doctorCheckLine(c doctorCheck) string {
 // view may not do is print them line by line.
 //
 // The owner's correction of 2026-10-31 stands: what the view left out is counted
-// at the end, one pointer line per kind, so an audit nobody reads about is not
+// at the end, in the summary, so an audit nobody reads about is not
 // an audit nobody knows exists. The limits are the brief's: at most 25 lines,
 // and no head or sentence longer than 120 characters once its header or its
 // indent is taken off. A command is not held to that: it is printed whole
@@ -356,14 +356,13 @@ func TestDoctorDefaultIsOneScreen(t *testing.T) {
 	if want := []string{"Run fugaro update", "Needs you", "Yours to decide"}; !slices.Equal(heads, want) {
 		t.Errorf("the groups are %q, want %q:\n%s", heads, want, got)
 	}
-	// Every finding that needs a person is one head line and one command line:
-	// the command is the line under it, indented, and never a second one.
-	for i, l := range lines {
-		if !strings.HasPrefix(l, "! ") && !strings.HasPrefix(l, "✖ ") && !strings.HasPrefix(l, "○ ") {
-			continue
-		}
-		if i+1 >= len(lines) || !strings.HasPrefix(lines[i+1], "  ") {
-			t.Errorf("the item at line %d has no command line under it:\n%s", i+1, got)
+	// Every finding that needs a person is one head line and at most one
+	// command line under it: one command, or none.
+	for _, l := range lines {
+		if fix, ok := strings.CutPrefix(l, "  fix: "); ok {
+			if why := doctorFixLineFault(fix); why != "" {
+				t.Errorf("a fix line %s: %q", why, l)
+			}
 		}
 	}
 	// The update class is ONE line: a screen whose findings are all repaired by
@@ -397,16 +396,11 @@ func TestDoctorDefaultIsOneScreen(t *testing.T) {
 	// is the provider account's privacy setting, not this installation), so it
 	// earns no pointer — a pointer over a screen with nothing wrong in it is
 	// what a reader learns to skip.
-	if !strings.Contains(got, "1 more finding: `fugaro doctor --all`") {
-		t.Errorf("the default view hides its audit findings without saying so:\n%s", got)
+	if !strings.Contains(full, "; 3 findings in --all") {
+		t.Errorf("the default view hides its audit findings without counting them:\n%s", full)
 	}
-	if !strings.Contains(got, "2 security findings: `fugaro doctor --security`") {
-		t.Errorf("the default view does not count the sweep's own findings:\n%s", got)
-	}
-	// The pointers are the last thing on the screen: a reader who reads to the
-	// bottom of a short output learns that there is more of it.
-	if last := lines[len(lines)-1]; !strings.Contains(last, "`fugaro doctor --all`") {
-		t.Errorf("the default view does not end with the audit pointer: %q", last)
+	if strings.Contains(full, "findings: `fugaro doctor --") {
+		t.Errorf("the default view still prints a pointer line:\n%s", full)
 	}
 	// And the one finding the update does not repair on its own is still the
 	// reader's, with both of the commands its fix is.
@@ -490,7 +484,7 @@ func TestDoctorDefaultEndsWithAuditPointer(t *testing.T) {
 	})
 	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
 	if len(lines) != 3 {
-		t.Fatalf("the screen is %d lines, want the verdict and the two pointers:\n%s", len(lines), got)
+		t.Fatalf("the screen is %d lines, want the verdict and the summary:\n%s", len(lines), got)
 	}
 	// The verdict may never contradict the pointers: "everything checked is ok"
 	// above "2 more findings" is the reading the owner ruled out, so a screen
@@ -501,11 +495,8 @@ func TestDoctorDefaultEndsWithAuditPointer(t *testing.T) {
 	if strings.Contains(got, "everything checked is ok") {
 		t.Errorf("the verdict says everything is ok above a pointer to a finding:\n%s", got)
 	}
-	if lines[1] != "1 security finding: `fugaro doctor --security`" {
-		t.Errorf("the security pointer is not the second line: %q", lines[1])
-	}
-	if lines[2] != "1 more finding: `fugaro doctor --all`" {
-		t.Errorf("the audit pointer is not the last line: %q", lines[2])
+	if lines[1] != "Summary" || lines[2] != "· 6 other checks, nothing to change; 2 findings in --all" {
+		t.Errorf("the summary does not count what the view left out: %q", lines[1:])
 	}
 
 	// --security prints the sweep's own, and its pointer goes: a flag asks for
@@ -561,7 +552,7 @@ func TestDoctorSecurityIsBehindItsFlag(t *testing.T) {
 	if strings.Contains(quiet, "runs-bucket-iam") {
 		t.Errorf("the default view prints the bucket sweep:\n%s", quiet)
 	}
-	if !strings.Contains(quiet, "1 security finding: `fugaro doctor --security`") {
+	if !strings.Contains(quiet, "1 finding in --all") {
 		t.Errorf("the default view hides a security finding without saying so:\n%s", quiet)
 	}
 
@@ -655,7 +646,7 @@ func TestDoctorDefaultShowsAWarningSecurityFinding(t *testing.T) {
 			t.Errorf("a warning security finding is hidden: %q missing from\n%s", want, got)
 		}
 	}
-	if !strings.Contains(got, "1 security finding: ") {
+	if !strings.Contains(got, "1 finding in --all") {
 		t.Errorf("the one hidden info finding is not counted:\n%s", got)
 	}
 }
@@ -717,8 +708,8 @@ func TestDoctorSweepWarningsAreOneLine(t *testing.T) {
 	if strings.Contains(got, "grants on the runs bucket") {
 		t.Errorf("one grant is counted as a series of more than one:\n%s", got)
 	}
-	if !strings.Contains(got, "gcloud storage buckets remove-iam-policy-binding") {
-		t.Errorf("the default view does not print the grant's command whole:\n%s", got)
+	if strings.Contains(got, "remove-iam-policy-binding") || !strings.Contains(got, "run `fugaro doctor --explain runs-bucket-iam") {
+		t.Errorf("the default view offers the grant's removal to paste, or does not explain it:\n%s", got)
 	}
 	all, _, _ := executeDoctorAll(t, "--dir", t.TempDir())
 	for _, want := range []string{"runs-bucket-iam-1", "group:platform@example.com"} {
@@ -759,8 +750,8 @@ func TestDoctorManagedDeployerIsNotTheNumberedSigners(t *testing.T) {
 	if !strings.Contains(text, "! token-signers-managed  the managed deployer can sign here") {
 		t.Fatalf("the managed row is not a line of its own:\n%s", text)
 	}
-	if !strings.Contains(text, "the choice is the owner's") {
-		t.Errorf("the managed row lost its own fix for a pointer:\n%s", text)
+	if strings.Contains(text, "the choice is the owner's") || !strings.Contains(text, "run `fugaro doctor --explain token-signers-managed`") {
+		t.Errorf("the managed row prints its prose, or the To do does not explain it:\n%s", text)
 	}
 	// The count is the numbered signers' alone: without the guard the managed
 	// row joins the series and the line reads one higher.
@@ -796,7 +787,7 @@ func TestDoctorCatalogImageLineIsItsShortForm(t *testing.T) {
 	c := doctorCheck{ID: "image-catalog-app", Severity: "warning",
 		Problem: "workflow app runs the project image catalog's entry go, whose image was built from another definition than the runs bucket holds now (sha256 " +
 			strings.Repeat("a", 12) + ", built from " + strings.Repeat("b", 12) + ")",
-		Fix: "the daily image check rebuilds it; to do it now: fugaro image build go"}
+		Fix: "the daily image check rebuilds it; to do it now, run `fugaro image build go`"}
 	got := doctorItemLine(t, c)
 	want := doctorHead(c)
 	if !strings.HasPrefix(got, want) {
@@ -817,12 +808,12 @@ func TestDoctorCatalogImageLineIsItsShortForm(t *testing.T) {
 	smoked := doctorCheck{ID: "image-catalog-app", Severity: "warning",
 		Problem: "workflow app runs the project image catalog's entry node22, the prebuilt image docker.io/library/node:22, and no smoke of that reference has been recorded: " +
 			"either it was never smoked or its smoke failed, and its jobs start on an image nothing has checked against the runtime contract",
-		Fix: "fugaro image build node22 smokes it in Cloud Build, which fails there if the image is not one a job can start on"}
+		Fix: "`fugaro image build node22` smokes it in Cloud Build, which fails there if the image is not one a job can start on"}
 	line := doctorItemLine(t, smoked)
 	if !strings.HasPrefix(line, want) {
 		t.Errorf("the prebuilt entry's smoke check is not printed in the same short form:\n%s", line)
 	}
-	if !strings.Contains(line, "fugaro image build node22") {
+	if !strings.Contains(line, "fix: run `fugaro image build node22`") {
 		t.Errorf("the default view drops the prebuilt entry's fix:\n%s", line)
 	}
 }
@@ -909,24 +900,21 @@ func TestDoctorUpdateItemsAreOneCommand(t *testing.T) {
 		t.Errorf("policy-rules-skew's line, for a state the update repairs, is not the plain command: %q", line)
 	}
 
-	// And the two states it does not repair print their own fix (ownFix), in
-	// full, because it is the command that does the work: a marker no deploy
-	// writes is repaired by a deploy from a Fugaro that reads generations, and
-	// a marker above this binary's is repaired by the newer binary. The class
-	// is the ID's and stays what it was (--json is unchanged): what differs is
-	// which line the default view prints.
-	for id, want := range map[string]string{
+	// And the two states it does not repair leave the update block (ownFix)
+	// with no fix line: their own moves are more than one command, so
+	// --explain carries them. The class is the ID's and stays what it was.
+	for id, fix := range map[string]string{
 		"the hand-edited marker":    "re-run `fugaro update --firebase-project proj-1234` with fugaro >= 0.8.0 in your own terminal.",
 		"the marker above this one": "upgrade Fugaro (`brew upgrade fugaro`), then `fugaro update` with the newer binary.",
 	} {
 		c := doctorCheck{ID: "policy-rules-skew", Severity: "warning", ownFix: true,
 			Problem: "the deployed rules are not this Fugaro's to deploy over",
-			Fix:     want + " The rest of the check's own text stays where it is."}
+			Fix:     fix + " The rest of the check's own text stays where it is."}
 		if got := doctorClassOf(c); got != doctorClassUpdate {
 			t.Errorf("%s: the class is %q, want %q: ownFix changes the line, not the class", id, got, doctorClassUpdate)
 		}
-		if line := doctorItemLine(t, c); !strings.Contains(line, want) || strings.HasSuffix(line, "run `fugaro update`") {
-			t.Errorf("%s's line does not print the state's own fix (%q): %q", id, want, line)
+		if line := doctorItemLine(t, c); strings.Contains(line, "fix:") {
+			t.Errorf("%s's line prints a fix: %q", id, line)
 		}
 	}
 
@@ -950,12 +938,10 @@ func TestDoctorUpdateItemsAreOneCommand(t *testing.T) {
 	// installs the plugin on this machine now, so the class's command is what
 	// repairs "no plugin on this machine" and an older one. U3 turned this
 	// block around — it asserted the opposite until then, which is the
-	// executable form of the class comment's old "not here yet" note — and the
-	// line keeps Claude Code's by-hand form beside the command, because a
-	// machine with no claude on PATH has nothing else (noClaudeHint says the
-	// same, and the check's own fix string carries it too).
+	// executable form of the class comment's old "not here yet" note. The line is the one command; Claude Code's by-hand form, for a
+	// machine with no claude on PATH, is in the check's own fix (--explain).
 	for id, want := range map[string]string{
-		"plugin-install": "`fugaro update`, or install it in Claude Code",
+		"plugin-install": "run `fugaro update`",
 	} {
 		c := doctorCheck{ID: id, Severity: "warning", Problem: "what is wrong here",
 			Fix: "a fix long enough that the default view prints the short form instead: " + strings.Repeat("and its own words ", 10)}
@@ -1035,8 +1021,7 @@ func TestDoctorNeverHidesAFinding(t *testing.T) {
 		if got := doctorClassOf(info); got != doctorClassAudit {
 			t.Errorf("%s at an info severity is %q, want %q", id, got, doctorClassAudit)
 		}
-		if !strings.Contains(doctorDefaultOutput(t, []doctorCheck{info}), "1 more finding") &&
-			!strings.Contains(doctorDefaultOutput(t, []doctorCheck{info}), "1 security finding") {
+		if !strings.Contains(doctorDefaultOutput(t, []doctorCheck{info}), "1 finding in --all") {
 			t.Errorf("%s at an info severity is not counted anywhere in the default view:\n%s", id, doctorDefaultOutput(t, []doctorCheck{info}))
 		}
 	}
@@ -1130,23 +1115,23 @@ func TestDoctorReadFailureIsCounted(t *testing.T) {
 			_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
 			db.DenyRead(".settings/rules")
 			return doctorCheckEmitted(t, "policy-rules-skew")
-		}, "`fugaro doctor --all`"},
+		}, "in --all"},
 		{"creds-broken", func(t *testing.T) doctorCheck {
 			_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
 			db.DenyRead("creds")
 			return doctorCheckEmitted(t, "creds-broken")
-		}, "`fugaro doctor --all`"},
+		}, "in --all"},
 		{"creds-rules", func(t *testing.T) doctorCheck {
 			_, db := doctorPolicyRig(t, doctorPolicy(cascade), "")
 			db.Set(rules.PathCredsRulesMarker(), rules.CredsRulesVersion)
 			db.DenyRead(rules.PathCredsRulesMarker())
 			return doctorCheckEmitted(t, "creds-rules")
-		}, "`fugaro doctor --all`"},
+		}, "in --all"},
 		// The bucket policy a launcher's credentials may not read: the same
 		// unread state, emitted by the check itself.
 		{"job-token-grant", func(t *testing.T) doctorCheck {
 			return tokenGrantUnchecked(doctorOwnerBucket)
-		}, "`fugaro doctor --security`"},
+		}, "in --all"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			c := tc.emit(t)
@@ -1160,7 +1145,7 @@ func TestDoctorReadFailureIsCounted(t *testing.T) {
 			if strings.Contains(out, tc.id) {
 				t.Errorf("the default view prints the unread line instead of counting it:\n%s", out)
 			}
-			if !strings.Contains(out, "1 more finding") && !strings.Contains(out, "1 security finding") {
+			if !strings.Contains(out, "1 finding in --all") {
 				t.Errorf("%s is not counted in the default view:\n%s", tc.id, out)
 			}
 			if !strings.Contains(out, tc.flag) {
@@ -1202,7 +1187,7 @@ func TestDoctorUnreadCheckThatSaysOKIsCounted(t *testing.T) {
 			if strings.Contains(out, "everything checked is ok") {
 				t.Errorf("the ok line stands above an unread check:\n%s", out)
 			}
-			if !strings.Contains(out, "1 more finding: `fugaro doctor --all`") {
+			if !strings.Contains(out, "1 finding in --all") {
 				t.Errorf("an unread check is dropped from the default view:\n%s", out)
 			}
 		})
@@ -1397,12 +1382,8 @@ func TestDoctorRealFindingPrintsItAndThePointer(t *testing.T) {
 	if !strings.Contains(out, "! "+repoPluginPinCheckID+"  an older Fugaro's plugin pin is still in a repository's .claude/settings.json.") {
 		t.Errorf("the default view does not print the real item:\n%s", out)
 	}
-	if !strings.Contains(out, "1 security finding: `fugaro doctor --security`") {
+	if !strings.Contains(out, "1 finding in --all") {
 		t.Errorf("the default view does not count the real finding:\n%s", out)
-	}
-	lines := strings.Split(strings.TrimRight(beforeSummary(out), "\n"), "\n")
-	if last := lines[len(lines)-1]; !strings.Contains(last, "`fugaro doctor --security`") {
-		t.Errorf("the pointer is not the last line: %q\n%s", last, out)
 	}
 }
 
@@ -1411,9 +1392,9 @@ func TestDoctorRealFindingPrintsItAndThePointer(t *testing.T) {
 // item's own sentence is bounded to the line; the fix goes on its own line, in
 // full, however long it is.
 func TestDoctorDoesNotClipAFixCommand(t *testing.T) {
-	long := "gcloud storage buckets remove-iam-policy-binding gs://fugaro-runs-proj-1234 --member=user:a-very-long-member-name@example.com --role=roles/storage.objectAdmin"
+	long := "gcloud storage buckets get-iam-policy gs://fugaro-runs-proj-1234 --project proj-1234 --format=json --flatten=bindings[].members --filter=bindings.members:a-very-long-member-name@example.com"
 	got := doctorDefaultOutput(t, []doctorCheck{
-		{ID: "runs-bucket-iam-1", Severity: "warning", Problem: "a member holds a write role on the bucket", Fix: long},
+		{ID: "runs-bucket-iam-1", Severity: "warning", Problem: "a member holds a write role on the bucket", Fix: "read it: " + long},
 	})
 	if !strings.Contains(got, long) {
 		t.Errorf("the fix command is not printed in full:\n%s", got)
@@ -1595,7 +1576,7 @@ func TestDoctorUnreadPolicyStatesAreCounted(t *testing.T) {
 			if strings.Contains(out, "everything checked is ok") {
 				t.Errorf("an installation whose policy could not be read printed the ok line:\n%s", out)
 			}
-			if !strings.Contains(out, "`fugaro doctor --all`") {
+			if !strings.Contains(out, "in --all") {
 				t.Errorf("the default view hides the unread state without saying so:\n%s", out)
 			}
 			for _, id := range []string{"policy-published", "routing-resolution"} {
@@ -1639,7 +1620,7 @@ func TestDoctorPluginSettingsNoticeIsCounted(t *testing.T) {
 	if strings.Contains(out, "everything checked is ok") {
 		t.Errorf("a clean installation whose settings carry a hook printed the ok line:\n%s", out)
 	}
-	if !strings.Contains(out, "1 more finding: `fugaro doctor --all`") {
+	if !strings.Contains(out, "1 finding in --all") {
 		t.Errorf("the default view does not count the settings notice:\n%s", out)
 	}
 	if strings.Contains(out, "plugin-settings-1") {

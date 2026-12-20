@@ -301,8 +301,8 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		// repair it (the class is the ID's, and the state is the exception).
 		human, _, _ = execute(t, "doctor", "--dir", t.TempDir())
 		item := doctorHumanItem(t, human, olderHead)
-		if !strings.Contains(item, "fugaro project policy publish --delete") {
-			t.Errorf("the default view does not name the move the update cannot make: %q", item)
+		if strings.Contains(item, "fix:") || !strings.Contains(human, "run `fugaro doctor --explain policy-older-than-binary`") {
+			t.Errorf("the default view does not send the reader to the moves the update cannot make: %q\n%s", item, human)
 		}
 		if strings.Contains(item, "run `fugaro update`") {
 			t.Errorf("the default view sends the reader to the update for a node no migration step reaches: %q", item)
@@ -593,8 +593,8 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		// view is the surface (ownFix is unexported and a check read back from
 		// --json cannot carry it: the class is on the wire, the line is not).
 		out, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-		if !strings.Contains(out, "upgrade Fugaro (`brew upgrade fugaro`), then `fugaro update` with the newer binary.") {
-			t.Errorf("the default view does not print this state's own fix:\n%s", out)
+		if !strings.Contains(out, "run `fugaro doctor --explain policy-rules-skew`") || strings.Contains(updateGroupLine(out), "policy-rules-skew") {
+			t.Errorf("the default view does not send the reader to this state's own two moves:\n%s", out)
 		}
 	})
 
@@ -1029,15 +1029,13 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		if !strings.Contains(c.Fix, "fugaro >= "+policySince+" ") {
 			t.Errorf("the fix does not quote the release the policy model ships in (%s): %+v", policySince, c)
 		}
-		// The default view prints it, with the project the deploy goes to: this
-		// binary's rules stage reports a hand-edited marker rather than
-		// deploying over it, so the class's plain `fugaro update` is the one
-		// line that would leave the warning standing — and `--firebase-project`
-		// takes a value, so a line that stopped at the flag would fail on the
-		// missing one. The human view is the surface (ownFix is unexported and
-		// a check read back from --json cannot carry it).
+		// The default view never sends the reader to the class's plain `fugaro
+		// update`: this binary's rules stage reports a hand-edited marker
+		// rather than deploying over it (ownFix).
 		out, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-		want := "re-run `fugaro update --firebase-project " + initProject + "` with fugaro >= " + policySince + " in your own terminal."
+		// Its fix names the deploy twice (the second for adopting the project), so
+		// the line is no command, and the To do explains it.
+		want := "run `fugaro doctor --explain policy-rules-skew`"
 		if !strings.Contains(out, want) {
 			t.Errorf("the default view does not print this state's own fix (%q):\n%s", want, out)
 		}
@@ -1077,8 +1075,8 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		// is the line that would leave the warning standing, and a line that
 		// stopped at the flag would fail on the missing value.
 		out, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-		if !strings.Contains(out, "set "+projectpolicy.PathRulesMarker()+" to the integer generation of the deployed rules by hand, or delete the node:") {
-			t.Errorf("the default view does not print this state's own fix:\n%s", out)
+		if !strings.Contains(out, "run `fugaro doctor --explain policy-rules-skew`") || strings.Contains(out, "fix: run `fugaro update") {
+			t.Errorf("the default view does not send the reader to this state's own moves:\n%s", out)
 		}
 	})
 }

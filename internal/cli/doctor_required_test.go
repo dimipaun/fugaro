@@ -267,8 +267,8 @@ func TestDoctorCLIBelowRequiredIsNotOwnFix(t *testing.T) {
 	if !strings.Contains(c.Problem, versionstamp.Path) {
 		t.Errorf("the malformed stamp's line does not name the node: %q", c.Problem)
 	}
-	if got := doctorShortFix(c); got == cliBelowRequiredFix || got != firstSentence(c.Fix) {
-		t.Errorf("the malformed stamp's line is %q, want the error's own first sentence", got)
+	if got := doctorShortFix(c); got != "" {
+		t.Errorf("the malformed stamp's fix line is %q, want none: the error's own words are in --explain", got)
 	}
 }
 

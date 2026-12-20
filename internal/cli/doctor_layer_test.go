@@ -858,7 +858,7 @@ func TestDoctorCatalogImageNamesTheBuildCommand(t *testing.T) {
 		// inline, so no repository owns it and the checkout is this one (the
 		// dockerfile case, which names the entry's own repository, is
 		// TestDoctorImageCatalogFromThePublishedNode).
-		if c.Fix != "fugaro image build go from this checkout builds it once, and the daily image check rebuilds it from then on" {
+		if c.Fix != "run `fugaro image build go` in this checkout to build it once; the daily image check rebuilds it from then on" {
 			t.Errorf("fix = %q, want the entry's own build", c.Fix)
 		}
 	})
@@ -875,7 +875,7 @@ func TestDoctorCatalogImageNamesTheBuildCommand(t *testing.T) {
 		if c == nil || c.Severity != "warning" || !strings.Contains(c.Problem, "definition") {
 			t.Fatalf("check %+v", c)
 		}
-		if c.Fix != "the daily image check rebuilds it; to do it now: fugaro image build go" {
+		if c.Fix != "the daily image check rebuilds it; to do it now, run `fugaro image build go`" {
 			t.Errorf("fix = %q, want the entry's own build", c.Fix)
 		}
 	})
@@ -1001,7 +1001,7 @@ func TestDoctorImageCatalogFromThePublishedNode(t *testing.T) {
 		// own line says so: a rebuild is pinned to the commit the last build
 		// recorded, and there is none), so the fix is the build the entry's
 		// own repository's checkout submits, and it is named.
-		if c.Fix != "fugaro image build go from acme/app's checkout builds it once, and the daily image check rebuilds it from then on" {
+		if c.Fix != "run `fugaro image build go` in acme/app's checkout to build it once; the daily image check rebuilds it from then on" {
 			t.Errorf("fix = %q, want the entry's own build named with its checkout", c.Fix)
 		}
 	})
@@ -1241,7 +1241,7 @@ func TestPrebuiltEntrySmokedReportsInDoctor(t *testing.T) {
 			!strings.Contains(c.Problem, "docker.io/library/node:22") || !strings.Contains(c.Problem, "no smoke") {
 			t.Fatalf("check %+v", c)
 		}
-		if c.Fix != "fugaro image build node22 smokes it in Cloud Build, which fails there if the image is not one a job can start on" {
+		if c.Fix != "`fugaro image build node22` smokes it in Cloud Build, which fails there if the image is not one a job can start on" {
 			t.Errorf("fix = %q, want the entry's own smoke", c.Fix)
 		}
 	})
@@ -1261,7 +1261,7 @@ func TestPrebuiltEntrySmokedReportsInDoctor(t *testing.T) {
 		if c == nil || c.Severity != "warning" || !strings.Contains(c.Problem, "tested docker.io/library/node:20") {
 			t.Fatalf("check %+v", c)
 		}
-		if c.Fix != "fugaro image build node22 smokes the reference the entry names now" {
+		if c.Fix != "`fugaro image build node22` smokes the reference the entry names now" {
 			t.Errorf("fix = %q, want the entry's own smoke", c.Fix)
 		}
 	})

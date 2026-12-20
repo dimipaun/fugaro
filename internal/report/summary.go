@@ -25,6 +25,8 @@ type SummaryBlock struct {
 	Other int
 	// OtherNoun names what Other counts; empty keeps "steps", update's word.
 	OtherNoun string
+	// OtherNote ends the Other line: what the screen left out, and where it is.
+	OtherNote string
 	Todo      []string
 	Log       string
 	// Rerun is the closing line of a failed run (G3), printed above the block.
@@ -54,7 +56,13 @@ func (b SummaryBlock) Render(w io.Writer, s Style) {
 		if b.Other == 1 {
 			noun = strings.TrimSuffix(noun, "s")
 		}
-		fmt.Fprintln(w, s.Dim(fmt.Sprintf("%s %d other %s, nothing to change", dot, b.Other, noun)))
+		line := fmt.Sprintf("%s %d other %s, nothing to change", dot, b.Other, noun)
+		if b.OtherNote != "" {
+			line += "; " + b.OtherNote
+		}
+		fmt.Fprintln(w, s.Dim(line))
+	} else if b.OtherNote != "" {
+		fmt.Fprintln(w, s.Dim(dot+" "+b.OtherNote))
 	}
 	if len(b.Todo) > 0 {
 		fmt.Fprintln(w, s.Bold("To do"))
