@@ -442,3 +442,26 @@ func TestIsServiceHeldSecretName(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderBaseURLRefusalNeverPrintsUserinfo(t *testing.T) {
+	for _, s := range []string{
+		"https://fakeuser:fakepass@example.com/x",
+		"http://fakeuser:fakepass@example.com/x",
+		"https://fakeuser:fakepass@example.com:badport/x",
+		"https://fakeuser:fakepass@example.com/a/../x",
+	} {
+		err := CheckProviderBaseURL(s)
+		if err == nil {
+			t.Fatalf("%s: want a refusal", s)
+		}
+		if strings.Contains(err.Error(), "fakeuser") || strings.Contains(err.Error(), "fakepass") {
+			t.Fatalf("%s: refusal prints the userinfo: %v", s, err)
+		}
+	}
+}
+
+func TestRedactURLKeepsAURLWithoutUserinfo(t *testing.T) {
+	if got := RedactURL("https://example.com/api"); got != "https://example.com/api" {
+		t.Fatalf("got %q", got)
+	}
+}

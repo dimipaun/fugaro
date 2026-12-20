@@ -1109,17 +1109,25 @@ func CheckModelPattern(m string) string {
 // empty "?"), fragment, escaped path or dot segment.
 func CheckProviderBaseURL(s string) error { return checkProviderURL(s) }
 
+// RedactURL drops the userinfo of s, so a token typed in a URL never reaches
+// a message or a log. It works on the text, since a URL that does not parse
+// is printed too.
+func RedactURL(s string) string { return urlUserinfoRE.ReplaceAllString(s, "${1}") }
+
+var urlUserinfoRE = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@`)
+
 func checkProviderURL(s string) error {
+	shown := RedactURL(s)
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
-		return fmt.Errorf("%q must be a URL with a scheme and a host, no credentials, query or fragment", s)
+		return fmt.Errorf("%q must be a URL with a scheme and a host, no credentials, query or fragment", shown)
 	}
 	if u.RawPath != "" || strings.ContainsAny(u.Path, "\\%") {
-		return fmt.Errorf("%q has an escaped path", s)
+		return fmt.Errorf("%q has an escaped path", shown)
 	}
 	for _, seg := range strings.Split(strings.Trim(u.Path, "/"), "/") {
 		if seg == "." || seg == ".." {
-			return fmt.Errorf("%q has a dot segment", s)
+			return fmt.Errorf("%q has a dot segment", shown)
 		}
 	}
 	switch u.Scheme {
@@ -1130,7 +1138,7 @@ func checkProviderURL(s string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%q must be https (http only on a loopback address, for tests)", s)
+	return fmt.Errorf("%q must be https (http only on a loopback address, for tests)", shown)
 }
 
 // CheckProviderGateway refuses a provider model unless the budget gateway is
