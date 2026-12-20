@@ -214,3 +214,21 @@ func TestOrchestratorRunnerFixNamesTheJobs(t *testing.T) {
 		})
 	}
 }
+
+// A runner row on an installation job (the coordinator runs as another
+// account) is reach the table does not price, never the launch reach.
+func TestOrchestratorRunnerRowOnAnInstallationJobIsExtra(t *testing.T) {
+	r := newOrchestratorIdentityRig(t)
+	r.asDesigned(t)
+	r.run.SetJobPolicy(oiJob)
+	r.run.SetJob("fugaro-coordinator", map[string]string{"fugaro": "managed", "fugaro_role": "coordinator"}, "img:2")
+	r.run.SetJobPolicy("fugaro-coordinator", gcpfake.Binding{Role: oiRunnerRole, Members: []string{oiMember}})
+	o, err := r.doctor(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ck, _ := checkByID(o, "orchestrator-identity")
+	if ck.OK || !strings.Contains(ck.Problem, "cannot start a run") || !strings.Contains(ck.Problem, "installation Cloud Run job") {
+		t.Fatalf("a runner row on the coordinator reads as launch reach: %+v", ck)
+	}
+}

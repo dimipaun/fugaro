@@ -198,10 +198,13 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 			jread++
 			// Only a profile job is a launch target: the installation's own jobs
 			// (coordinator, reaper) run as other accounts, a reach the table does not price.
+			// A row on one counts as an extra grant, never as launch reach.
+			scope := "an installation Cloud Run job"
 			if lj.Labels[gcp.LabelProfile] != "" {
+				scope = "a Cloud Run job"
 				jobNames = append(jobNames, lj.Name[strings.LastIndex(lj.Name, "/")+1:])
 			}
-			got = append(got, orchestratorGrantsIn(runBindings(p.Bindings), account, "a Cloud Run job")...)
+			got = append(got, orchestratorGrantsIn(runBindings(p.Bindings), account, scope)...)
 		}
 	}
 
