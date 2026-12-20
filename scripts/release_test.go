@@ -4319,3 +4319,123 @@ func TestGateABumpCommitInheritsItsParentsGreen(t *testing.T) {
 		}
 	})
 }
+
+// skipGateLine is the one line a release cut with --skip-gate writes into its
+// annotated tag, and the only thing scripts/release-gate.sh honours in a tag
+// workflow in place of green checks.
+const skipGateLine = "release-gate: skipped on the owner's word (--skip-gate)"
+
+// TestSkipGateCutsOnARedCI: the owner decides the cut, not the CI (2026-12-20).
+// With --skip-gate a red `test` check refuses nothing: the gate is not run, the
+// run says so loudly, and the annotated tag carries the exact line the tag
+// workflows' gate reads.
+func TestSkipGateCutsOnARedCI(t *testing.T) {
+	r := newReleaseRepo(t)
+	sha := atBump(t, r, "0.12.0")
+	g := newGHState(t, r, greenChecks()).with("FAKE_GH_CHECK_TEST=failed")
+	ciRuns(t, g, sha+"\tci (full)\t"+sha)
+
+	res := runRelease(t, r, g, "", "0.12.0", "--at", sha, "--skip-gate")
+
+	res.requireSuccess(t)
+	if !strings.Contains(res.out, "--skip-gate: the release gate is NOT run for "+sha) {
+		t.Errorf("the release does not say loudly that the gate was skipped:\n%s", res.out)
+	}
+	if strings.Contains(res.out, "required check 'test'") {
+		t.Errorf("--skip-gate still ran the release gate:\n%s", res.out)
+	}
+	msg := testutil.Git(t, r.bare, "for-each-ref", "--format=%(objecttype)\n%(contents)", "refs/tags/v0.12.0")
+	if !strings.HasPrefix(msg, "tag\n") || !strings.Contains("\n"+msg+"\n", "\n"+skipGateLine+"\n") {
+		t.Errorf("tag v0.12.0 is not annotated with %q:\n%s", skipGateLine, msg)
+	}
+	if !strings.Contains(res.out, skipGateLine) {
+		t.Errorf("the release summary does not carry %q:\n%s", skipGateLine, res.out)
+	}
+}
+
+// TestSkipGateDryRunPlansTheSkip: the dry run runs no gate either and prints
+// the line the real run would take.
+func TestSkipGateDryRunPlansTheSkip(t *testing.T) {
+	r := newReleaseRepo(t)
+	sha := atBump(t, r, "0.12.0")
+	g := newGHState(t, r, greenChecks()).with("FAKE_GH_CHECK_TEST=failed")
+	ciRuns(t, g, sha+"\tci (full)\t"+sha)
+
+	res := runRelease(t, r, g, "", "0.12.0", "--at", sha, "--skip-gate", "--dry-run")
+
+	res.requireSuccess(t)
+	if !strings.Contains(res.out, "--skip-gate: the real run would skip the release gate") {
+		t.Errorf("the dry run does not plan the skipped gate:\n%s", res.out)
+	}
+	if strings.Contains(res.out, "required check 'test'") {
+		t.Errorf("the dry run ran the release gate under --skip-gate:\n%s", res.out)
+	}
+}
+
+// TestGateHonoursTheSkipLineOnlyInAnAnnotatedTag: in a tag workflow the gate
+// passes a red commit only when the tag is annotated and its message holds the
+// exact skip line; a lightweight tag, a message without it, or the line buried
+// inside another line refuses as before.
+func TestGateHonoursTheSkipLineOnlyInAnAnnotatedTag(t *testing.T) {
+	cases := []struct {
+		name string
+		tag  []string
+		pass bool
+		// commitLine puts the skip line in the tagged commit's own message, which
+		// a lightweight tag's contents would show.
+		commitLine bool
+	}{
+		{"annotated with the line", []string{"-a", "-m", "Fugaro v0.12.0\n\n" + skipGateLine}, true, false},
+		{"lightweight", nil, false, false},
+		{"lightweight on a commit whose message has the line", nil, false, true},
+		{"annotated without the line", []string{"-a", "-m", "Fugaro v0.12.0"}, false, false},
+		{"line inside another line", []string{"-a", "-m", "Fugaro v0.12.0\n\nnot " + skipGateLine}, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newReleaseRepo(t)
+			if c.commitLine {
+				testutil.Git(t, r.local, "commit", "--quiet", "--allow-empty", "-m", "docs: note\n\n"+skipGateLine)
+				testutil.Git(t, r.local, "push", "--quiet", "origin", "main")
+			}
+			sha := tagCommit(t, r)
+			g := newGHState(t, r, greenChecks()).with("FAKE_GH_CHECK_TEST=failed")
+			ciRuns(t, g, sha+"\tci (full)\t"+sha)
+			testutil.Git(t, r.local, append(append([]string{"tag"}, c.tag...), "v0.12.0", sha)...)
+			res := runGate(t, r, g, sha, "v0.12.0")
+			if c.pass {
+				res.requireSuccess(t)
+				if !strings.Contains(res.out, "release gate SKIPPED for v0.12.0") {
+					t.Errorf("the gate passed without its loud line:\n%s", res.out)
+				}
+				return
+			}
+			res.requireFailureContaining(t, "required check 'test' is failed")
+		})
+	}
+}
+
+// TestSkipGateOrdinaryPathDispatchesNothing: on the ordinary path --skip-gate
+// runs neither gate (main's tip, the merge commit), dispatches no ci run and
+// waits for none, and still tags the merge commit with the skip line.
+func TestSkipGateOrdinaryPathDispatchesNothing(t *testing.T) {
+	r := releaseMainWithCI(t, ciFullAndLiveScripts)
+	g := newGHState(t, r, greenChecks()).with(ownRunSubject, "FAKE_GH_CHECK_TEST=failed")
+	// A merge commit with no full run: without the flag the release dispatches one
+	// (TestReleaseDispatchesAFullRunForTheMergeCommit).
+	ciRuns(t, g, mainFullyGreen(t, r), "@merge\tci (selected)\t@merge-selected")
+
+	res := runRelease(t, r, g, "", "0.12.0", "--skip-gate")
+
+	res.requireSuccess(t)
+	if n := strings.Count(res.out, "--skip-gate: the release gate is NOT run for "); n != 2 {
+		t.Errorf("want the loud line for main's tip and for the merge commit, got %d:\n%s", n, res.out)
+	}
+	if dispatched := workflowRunLines(t, g); len(dispatched) != 0 {
+		t.Errorf("--skip-gate dispatched a ci run: %q", dispatched)
+	}
+	msg := testutil.Git(t, r.bare, "for-each-ref", "--format=%(contents)", "refs/tags/v0.12.0")
+	if !strings.Contains("\n"+msg+"\n", "\n"+skipGateLine+"\n") {
+		t.Errorf("tag v0.12.0 does not carry %q:\n%s", skipGateLine, msg)
+	}
+}

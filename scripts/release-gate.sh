@@ -133,6 +133,21 @@ if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
     exit 1
   fi
 fi
+# The owner decides the cut, not the CI (ruling of 2026-12-20): a tag that
+# scripts/release.sh --skip-gate made is annotated and carries the exact line
+# below, and the checks are then not required. Origin's tag object is fetched
+# first, since a checkout may hold the tag as a lightweight ref. Anyone who can
+# push a tag could already tag any commit: the repository's tag ruleset is the
+# fence, not this line. A lightweight tag, or one on another commit, is held to
+# the checks as before.
+skip_line="release-gate: skipped on the owner's word (--skip-gate)"
+git fetch --quiet --force origin "refs/tags/$tag:refs/tags/$tag" 2>/dev/null || true
+if [ "$(git cat-file -t "refs/tags/$tag" 2>/dev/null)" = tag ] \
+  && [ "$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}")" = "$GITHUB_SHA" ] \
+  && git for-each-ref --format='%(contents)' "refs/tags/$tag" | grep -qxF "$skip_line"; then
+  echo "::warning::release gate SKIPPED for $tag at $GITHUB_SHA: the tag says '$skip_line'; its checks were not required"
+  exit 0
+fi
 # A release's bump commit (scripts/release-bump.sh) changes nothing but the
 # version stamps, so the full `ci` run of its first parent on main vouches for it
 # (owner's ruling 2026-12-07): the checks below are read on that parent. Any
