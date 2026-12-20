@@ -862,8 +862,8 @@ func (p *routePublication) doneDetail() string {
 
 // write lands every row and every removal, each conditional on the ETag of the
 // node it replaces. A concurrent writer makes a precondition fail, and that is
-// a refusal and not a retry: the operator confirmed a diff of the documents
-// this write replaces.
+// a refusal and not a retry: the run showed a diff of the documents this
+// write replaces.
 func (p *routePublication) write(ctx context.Context) error {
 	for _, row := range p.rows {
 		if row.done {
@@ -884,7 +884,7 @@ func (p *routePublication) write(ctx context.Context) error {
 func (p *routePublication) put(ctx context.Context, path, etag string, body any) error {
 	if err := p.db.PutIfMatch(ctx, path, etag, body); err != nil {
 		if errors.Is(err, rtdb.ErrPrecondition) {
-			return userErr("the credential route at %s changed while this publish was being confirmed (another machine wrote it meanwhile), so nothing more was written: run %s again to read what it now holds",
+			return userErr("%s changed since it was read; nothing more was written, run %s again",
 				path, selfCommand()+" update")
 		}
 		return dbErr(p.lc, err, true)

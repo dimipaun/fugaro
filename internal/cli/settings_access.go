@@ -163,7 +163,7 @@ func settingsAccessJudge(ctx context.Context, in accesslib.Input, action accessl
 	case errors.Is(err, accesslib.ErrServiceAccount):
 		return nil
 	case err != nil:
-		return settingsAccessUnreadable(what, err)
+		return settingsAccessUnreadable(err)
 	}
 	if !settingsAccessPlaces(in, caller) {
 		return nil
@@ -245,7 +245,7 @@ func settingsAccessOriginRepo(ctx context.Context) (string, error) {
 // would then write is the one this machine remembers rather than the one it
 // runs in.
 func settingsAccessNoOrigin() error {
-	return userErr("nothing was written: this checkout's repository cannot be told from its origin (a github.com or bitbucket.org remote naming owner/name), so the repository whose settings this write would change — and the role that write needs — cannot be named: add the origin remote (git remote add origin <url>), or write that repository's settings from a checkout this machine remembers with --repo owner/name")
+	return userErr("nothing was written: this checkout's repository cannot be told from its origin; add a GitHub or Bitbucket origin, or pass --repo owner/name")
 }
 
 // settingsAccessUnlistedRepo is the refusal of a --repo naming a repository
@@ -253,7 +253,7 @@ func settingsAccessNoOrigin() error {
 // canonicalRepoArg's, whose advice (write the value as provider/owner/name) is
 // one this command cannot take: settingsRepoFile accepts owner/name alone.
 func settingsAccessUnlistedRepo(repo string) error {
-	return userErr("nothing was written: %s is not a repository this machine's config lists, and a --layer repo write is judged in the repository whose file it lands in: run it from that repository's checkout, where the origin remote names it, or add the repository to this machine's config (fugaro update in its checkout)", safetext.Field(repo))
+	return userErr("nothing was written: this machine's config does not list %s; run this in its checkout, or run fugaro update there first", safetext.Field(repo))
 }
 
 // settingsAccessInput is the resolver's own input, and whether this
@@ -314,12 +314,10 @@ func settingsAccessNode(ctx context.Context, lc *localcfg.Config) (accesslib.Nod
 
 // settingsAccessUnreadable refuses a write by a credential whose caller the CLI
 // cannot read. It is not a role refusal — there is no role to name, because the
-// caller is unknown — so it says which question could not be asked and what
-// answers it, rather than naming an admin the caller might go and find. It is
-// worded as `fugaro user grant` words the same refusal (user_grant.go): one
-// fact, one sentence, and the same remedy.
-func settingsAccessUnreadable(what string, err error) error {
-	return userErr("nothing was written: %s, and the credential this command would use is one whose caller could not be read: %v. The caller is the credential and never the local config's `user:` key or git config user.email (finding F21): sign in with gcloud auth application-default login and run this again, and ask a project admin to make the write if it is not yours to make", what, err)
+// caller is unknown — so it says what failed and what answers it, as
+// accessNoCaller does.
+func settingsAccessUnreadable(err error) error {
+	return userErr("nothing was written: could not read who this credential belongs to (%v); run gcloud auth application-default login", err)
 }
 
 // settingsAccessEveryRepo is the allow_repos this gate resolves under, and it
@@ -343,12 +341,12 @@ func settingsAccessPlaces(in accesslib.Input, caller string) bool {
 
 // settingsAccessRefused is the refusal of a write the caller's own roles do not
 // hold. It names the role and the scope the write needs and what the caller
-// holds (F14: a role refusal names both, and it never asks a question), and it
-// says which of the two rules refused rather than leaving the caller to work
-// out why their own repository's admin does not reach the project's file.
+// holds (F14: a role refusal names both, and it never asks a question). Both
+// keep "needs admin": cutForRefusal reads it to tell a role refusal from an
+// unreadable caller.
 func settingsAccessRefused(action accesslib.Action, repo, what, held string) error {
 	if action == accesslib.ActionManageProject {
-		return userErr("nothing was written: %s is a project-level write, and it needs admin at project scope — an all-repos admin manages every repository's own settings and none of the project's, and a repository-scoped admin holds their own repository's (finding F19). You hold %s; ask a project admin, or this installation's owner", what, held)
+		return userErr("nothing was written: %s needs admin at project scope (a project admin); you hold %s", what, held)
 	}
-	return userErr("nothing was written: %s changes %s's own settings, and it needs admin at a scope covering %s (finding F19). You hold %s; a viewer and an operator hold no settings write at all, and an admin's write reaches the repositories their scope names", what, safetext.Field(repo), safetext.Field(repo), held)
+	return userErr("nothing was written: %s needs admin on %s; you hold %s", what, safetext.Field(repo), held)
 }
