@@ -21,6 +21,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/rigor"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/skillset"
 	"github.com/dimipaun/fugaro/internal/tier"
 )
 
@@ -816,6 +817,16 @@ type Spec struct {
 	// fails at bootstrap (D3975). The values are not secrets, and the flag's
 	// help says so.
 	ShardEnv map[string]string `json:"shard_env,omitempty"`
+	// Skills is the project skill set the launch pinned (docs/cloud-skills-plugins,
+	// R4): the runner loads exactly these bytes, so a retry or resume of the task
+	// gets the same skills even after a new publish. Nil when the project
+	// publishes none, so such a task is byte-identical to the previous release's;
+	// a runner older than the field refuses a task carrying it (Parse is strict).
+	Skills *skillset.Pin `json:"skills,omitempty"`
+	// WriteReadonly exempts the run from the repository's readonly_paths
+	// (fugaro run --write-readonly, R6): a refresh run may change them. A
+	// conflict guard, not a security fence. False for every other launch.
+	WriteReadonly bool `json:"write_readonly,omitempty"`
 }
 
 // FollowUpOf is the parent a triage follow-up came from: the run whose
@@ -1958,6 +1969,11 @@ func (s *Spec) Validate() error {
 	}
 	if len(s.ShardEnv) > 0 && anyReview {
 		bad("task spec: a review job runs no verify of its own, so shard_env doesn't apply")
+	}
+	if s.Skills != nil {
+		if err := s.Skills.Validate(); err != nil {
+			bad("task spec: %v", err)
+		}
 	}
 	// The context repositories (Spec.ContextRepos, fugaro run --context): one
 	// to MaxContextRepos of them, each ContextReposProblem's rule, none twice.
