@@ -28,10 +28,18 @@ import (
 // writes .git/config, and with diff.ignoreSubmodules=all a submodule path drops
 // out of a --name-only read, hiding a change a shard's glob names (F22).
 func (r *Repo) ChangedPaths(ctx context.Context, from string) ([]string, error) {
+	return r.ChangedPathsBetween(ctx, from, "HEAD")
+}
+
+// ChangedPathsBetween is ChangedPaths up to to, a full commit SHA or HEAD.
+func (r *Repo) ChangedPathsBetween(ctx context.Context, from, to string) ([]string, error) {
 	if !IsFullSHA(from) {
 		return nil, fmt.Errorf("refusing to read the changed paths from %q: not a full commit SHA", from)
 	}
-	out, err := r.gitRaw(ctx, "-c", "core.commitGraph=false", "--no-replace-objects", "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--end-of-options", from, "HEAD")
+	if to != "HEAD" && !IsFullSHA(to) {
+		return nil, fmt.Errorf("refusing to read the changed paths to %q: not a full commit SHA", to)
+	}
+	out, err := r.gitRaw(ctx, "-c", "core.commitGraph=false", "--no-replace-objects", "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--end-of-options", from, to)
 	if err != nil {
 		return nil, err
 	}

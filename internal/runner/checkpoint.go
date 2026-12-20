@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -244,8 +245,8 @@ func (r *run) checkpointPush(ctx context.Context, stage, sha string, during bool
 	}
 	// A checkpoint makes no commit of its own (the agent may be mid-stage),
 	// so a change under readonly_paths waits for a push that restores it.
-	if paths, err := r.readonlyChanged(ctx, r.readonlyStartSHA()); err != nil || len(paths) > 0 {
-		r.d.Log.Info("checkpoint skipped: the run changed read-only paths", "paths", paths)
+	if paths, err := r.readonlyChanged(ctx, r.readonlyStartSHA(), sha); err != nil || len(paths) > 0 {
+		r.d.Log.Info("checkpoint skipped: the run changed read-only paths", "paths", r.redact(strings.Join(paths, ", ")))
 		return
 	}
 	err := r.pushCheckpoint(ctx, sha)

@@ -242,3 +242,39 @@ func forgeCommitGraph(t *testing.T, path, from, to string) {
 		t.Fatal(err)
 	}
 }
+
+// ChangedPathsBetween reads the range up to the commit it is given, not
+// HEAD: a checkpoint judges the tip it pushes, wherever HEAD is.
+func TestChangedPathsBetweenIgnoresHEAD(t *testing.T) {
+	repo, _ := setup(t)
+	start := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"tip.txt": "tip\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "tip")
+	tip := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "checkout", "--quiet", "--detach", start)
+	got, err := repo.ChangedPathsBetween(t.Context(), start, tip)
+	if err != nil || !reflect.DeepEqual(got, []string{"tip.txt"}) {
+		t.Fatalf("ChangedPathsBetween = %q, %v", got, err)
+	}
+	if _, err := repo.ChangedPathsBetween(t.Context(), start, "main"); err == nil {
+		t.Fatal("a branch name was accepted as the end of the range")
+	}
+}
+
+// RestorePaths refuses a gitlink rather than removing it: its entry is in
+// the tree although no object backs it, so an existence test on the object
+// would read it as absent and delete the submodule.
+func TestRestorePathsGitlink(t *testing.T) {
+	repo, _ := setup(t)
+	const absent = "1111111111111111111111111111111111111111"
+	testutil.Git(t, repo.Dir, "update-index", "--add", "--cacheinfo", "160000,"+absent+",sub")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "a submodule")
+	start := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "update-index", "--cacheinfo", "160000,"+strings.Repeat("2", 40)+",sub")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "move it")
+	err := repo.RestorePaths(t.Context(), start, "restore", []string{"sub"})
+	if err == nil || !strings.Contains(err.Error(), "submodule") {
+		t.Fatalf("RestorePaths = %v, want a submodule refusal", err)
+	}
+}

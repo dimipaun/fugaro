@@ -910,13 +910,20 @@ func (r *Repo) CommitAllExcept(ctx context.Context, msg string, except []string)
 // RestorePaths puts each path back to its content at rev, removing one rev
 // does not hold, and commits only those paths (stamped like CommitAll's),
 // leaving anything else staged or changed as it was. The paths are literals
-// relative to the root, as ChangedPaths returns them.
+// relative to the root, as ChangedPaths returns them. A submodule path is
+// refused, so the push it guards fails rather than carry the change.
 func (r *Repo) RestorePaths(ctx context.Context, rev, msg string, paths []string) error {
 	if !IsFullSHA(rev) {
 		return fmt.Errorf("refusing to restore from %q: not a full commit SHA", rev)
 	}
 	for _, p := range paths {
-		if _, err := r.git(ctx, "--no-replace-objects", "cat-file", "-e", rev+":"+p); err == nil {
+		if entry, err := r.TreeEntry(ctx, rev, p); err != nil {
+			return err
+		} else if strings.HasPrefix(entry, "160000 ") {
+			// commit --only reads a gitlink from the working tree, where no
+			// submodule is checked out: it cannot be put back this way.
+			return fmt.Errorf("cannot restore %s: it is a submodule", p)
+		} else if entry != "" {
 			_, err = r.git(ctx, "--no-replace-objects", "--literal-pathspecs", "checkout", "--no-overlay", rev, "--", p)
 			if err != nil {
 				return err
@@ -1466,18 +1473,27 @@ func (r *Repo) BlobSize(ctx context.Context, rev, path string) (int64, error) {
 // link, or "" when the tree has no such entry. path must be as ShowFile
 // accepts it.
 func (r *Repo) TreeEntryMode(ctx context.Context, rev, path string) (string, error) {
+	entry, err := r.TreeEntry(ctx, rev, path)
+	mode, _, _ := strings.Cut(entry, " ")
+	return mode, err
+}
+
+// TreeEntry returns path's entry in rev's tree as "<mode> <type> <id>", or ""
+// when the tree has none: two equal entries are the same content, a gitlink
+// included. path must be as ShowFile accepts it.
+func (r *Repo) TreeEntry(ctx context.Context, rev, path string) (string, error) {
 	if rev == "" || strings.HasPrefix(rev, "-") || strings.ContainsAny(rev, ": \t\n") {
 		return "", fmt.Errorf("refusing to read the tree of revision %q", rev)
 	}
 	if !cleanRelPath(path) {
 		return "", fmt.Errorf("refusing to look up %q: the path must be relative and clean, without ..", path)
 	}
-	out, err := r.git(ctx, "ls-tree", rev, "--", path)
+	out, err := r.git(ctx, "--no-replace-objects", "--literal-pathspecs", "ls-tree", rev, "--", path)
 	if err != nil || out == "" {
 		return "", err
 	}
-	mode, _, _ := strings.Cut(out, " ")
-	return mode, nil
+	entry, _, _ := strings.Cut(out, "\t")
+	return entry, nil
 }
 
 // cleanRelPath reports whether p is a relative, clean, slash-separated

@@ -82,3 +82,61 @@ func TestWriteReadonlyKeepsChanges(t *testing.T) {
 		t.Fatalf("pushed graph/a.json = %q, want the run's change kept", got)
 	}
 }
+
+// A read-only path the base branch changed, merged in by the agent, is the
+// base's change and is pushed as merged, not reverted to the start.
+func TestReadonlyMergedBaseChangeKept(t *testing.T) {
+	h := readonlyHarness(t, nil)
+	merge := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		advanceMain(t, h, func(dir string) { testutil.WriteFiles(t, dir, map[string]string{"graph/a.json": "refreshed\n"}) })
+		shell(t, req, "git fetch -q origin main && git merge -q --no-edit origin/main")
+		return implement("feature")(t, ctx, req)
+	}
+	if _, err := h.run(t, merge, review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := remoteFile(t, h, "graph/a.json"); got != "refreshed" {
+		t.Fatalf("pushed graph/a.json = %q, want the base's refresh kept", got)
+	}
+}
+
+// No push before finalize carries a read-only change: the checkpoint that
+// would open the early draft skips, and the pull request opens at finalize
+// with the path restored.
+func TestReadonlyNothingPushedMidRun(t *testing.T) {
+	h := prHarness(t, prCfg(t, 2, "")+"readonly_paths:\n  - graph/**\n")
+	mid := probe(func(t *testing.T) {
+		if _, ok := remoteFile(t, h, "graph/new.json"); ok {
+			t.Error("a mid-run push carried a read-only path")
+		}
+	}, review("ship", 0))
+	if _, err := h.run(t, implementTouching("mkdir -p graph && echo new > graph/new.json"), mid); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := remoteFile(t, h, "graph/new.json"); ok {
+		t.Fatal("finalize pushed a read-only path")
+	}
+	if _, ok := remoteFile(t, h, "feature.txt"); !ok {
+		t.Fatal("the run's own work was not pushed")
+	}
+}
+
+// A checkpoint never pushes a read-only change, and skips rather than
+// restoring, so the agent's working tree is left as it is mid-stage.
+func TestReadonlyCheckpointSkipped(t *testing.T) {
+	g := newCkptRig(t, prCfg(t, 2, ", early_draft: false")+"readonly_paths:\n  - graph/**\n")
+	long := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		shell(t, req, "mkdir -p graph && echo new > graph/new.json && git add -A && git commit -qm graph")
+		g.settle()
+		if remoteTip(t, g.harness) != "" {
+			t.Error("a checkpoint pushed a read-only change")
+		}
+		return implement("feature")(t, ctx, req)
+	}
+	if _, err := g.run(t, long, review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(g.logs.String(), "checkpoint skipped") {
+		t.Fatalf("no skip logged:\n%s", g.logs)
+	}
+}
