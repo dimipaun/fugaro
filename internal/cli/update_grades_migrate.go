@@ -98,9 +98,11 @@ func migrateGradesForPublish(lc *localcfg.Config, configPath, layerPath string, 
 			lines = append(lines, fmt.Sprintf("grade %s's access was dropped: route its model with fugaro routing set", ge.grade))
 		}
 		if have, taken := catalog[ge.engine]; taken {
+			// A name the owner already uses is theirs: the grade is named once,
+			// with its model, and its block goes like a migrated one, so the
+			// line does not come back on every update.
 			if !sameGradeEngine(have, gr.Model, ge.strength) {
-				g.settled = false
-				lines = append(lines, fmt.Sprintf("engine %s already exists, so grade %s was not migrated", ge.engine, ge.grade))
+				lines = append(lines, fmt.Sprintf("engine %s already exists, so grade %s (%s) was not migrated", ge.engine, ge.grade, gr.Model))
 			}
 			continue
 		}
