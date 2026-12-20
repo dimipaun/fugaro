@@ -40,6 +40,9 @@ type gradeMigration struct {
 	settled bool
 	// published is set by the stage once its write landed.
 	published bool
+	// lines are what the converge's tail prints when it removes the blocks,
+	// for a run whose node write carries none (no grades left on the node).
+	lines []string
 }
 
 // migrateGradesForPublish turns the grades into engines on a COPY of the config
@@ -184,6 +187,9 @@ func (e *initEngine) settleGrades() {
 			r.warn(fmt.Sprintf("%s: model_grades left in place: %s", path, err))
 		}
 	}
+	for _, line := range g.lines {
+		r.noteShown(line)
+	}
 	if g.fromLocal && e.path != "" {
 		drop(e.path, []string{"model_grades"})
 	}
@@ -224,21 +230,28 @@ func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []by
 	if raw, ok := doc["model_grades"]; ok {
 		_ = json.Unmarshal(raw, &node)
 	}
-	var catalog config.Engines
+	// The engines stay raw, so a field a newer release wrote survives; the
+	// typed catalog is only what the name and strength checks read.
+	rawEngines := map[string]json.RawMessage{}
 	if raw, ok := doc["engines"]; ok {
-		if err := json.Unmarshal(raw, &catalog); err != nil {
+		if err := json.Unmarshal(raw, &rawEngines); err != nil {
 			return nil, nil, nil, err
 		}
 	}
-	if catalog == nil {
-		catalog = config.Engines{}
+	catalog := config.Engines{}
+	for name, raw := range rawEngines {
+		var e config.Engine
+		if err := json.Unmarshal(raw, &e); err != nil {
+			return nil, nil, nil, err
+		}
+		catalog[name] = e
 	}
 	for _, ge := range gradeEngines {
 		f, inFile := file[ge.grade]
 		n, onNode := node[ge.grade]
 		if inFile && f.Model != "" && (!onNode || n.Model != f.Model) {
 			if have, ok := catalog[ge.engine]; !ok || !sameGradeEngine(have, f.Model, ge.strength) {
-				lines = append(lines, fmt.Sprintf("grade %s (%s) is not the published one, so it was not migrated", ge.grade, f.Model))
+				lines = append(lines, fmt.Sprintf("grade %s differs from the published one: fugaro engines set %s --craft coder=%s", ge.grade, ge.engine, f.Model))
 			}
 		}
 		if !onNode || n.Model == "" {
@@ -262,12 +275,15 @@ func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []by
 			lines = append(lines, fmt.Sprintf("grade %s is now engine %s (strength %d)", ge.grade, ge.engine, ge.strength))
 		}
 		catalog[ge.engine] = e
+		if rawEngines[ge.engine], err = json.Marshal(e); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	if _, ok := doc["model_grades"]; !ok {
 		return nil, g, lines, nil
 	}
 	delete(doc, "model_grades")
-	if doc["engines"], err = json.Marshal(catalog); err != nil {
+	if doc["engines"], err = json.Marshal(rawEngines); err != nil {
 		return nil, nil, nil, err
 	}
 	if patched, err = json.Marshal(doc); err != nil {

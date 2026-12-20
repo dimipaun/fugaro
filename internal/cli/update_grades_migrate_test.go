@@ -316,11 +316,16 @@ func TestUpdateStaleFileKeepsAnotherMachinesProviders(t *testing.T) {
 			"secret": "openrouter-key", "models": []string{"deepseek/*"}, "price_policy": "highest",
 		}}
 	})
-	if _, _, err := executeStdin(t, "aurora\n", "update"); err != nil {
-		t.Logf("update: %v", err)
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
 	}
-	if raw := nodeJSONOf(t, r); !strings.Contains(raw, "openrouter") {
+	raw := nodeJSONOf(t, r)
+	if !strings.Contains(raw, "openrouter") {
 		t.Errorf("another machine's providers are gone from the node:\n%s", raw)
+	}
+	if !strings.Contains(raw, "grade-strong") || strings.Contains(raw, "model_grades") {
+		t.Errorf("the node's grade was not migrated:\n%s", raw)
 	}
 }
 
@@ -331,8 +336,9 @@ func TestUpdateStaleFileDoesNotBringBackADeletedEngine(t *testing.T) {
 	r, local := staleGradesRig(t, "model_grades:\n  strong:\n    model: anthropic/claude-sonnet-5.5\n", func(n map[string]any) {
 		n["allow_repos"] = []string{"github/acme/app", "github/acme/other"}
 	})
-	if _, _, err := executeStdin(t, "aurora\n", "update"); err != nil {
-		t.Logf("update: %v", err)
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
 	}
 	if raw := nodeJSONOf(t, r); strings.Contains(raw, "grade-strong") {
 		t.Errorf("the stale file put grade-strong back:\n%s", raw)
@@ -340,7 +346,12 @@ func TestUpdateStaleFileDoesNotBringBackADeletedEngine(t *testing.T) {
 	if !strings.Contains(nodeJSONOf(t, r), "github/acme/other") {
 		t.Errorf("the other machine's allow_repos entry is gone:\n%s", nodeJSONOf(t, r))
 	}
-	_ = local
+	if strings.Contains(readFileString(t, local), "model_grades") {
+		t.Error("the stale file's grade block is still in the file")
+	}
+	if !strings.Contains(out+errOut, "grade strong differs from the published one: fugaro engines set grade-strong") {
+		t.Errorf("the update did not name the grade it left:\n%s%s", out, errOut)
+	}
 }
 
 // TestUpdateStaleFileGradeDoesNotWin: the node's grade is the newer one; the
@@ -349,11 +360,13 @@ func TestUpdateStaleFileGradeDoesNotWin(t *testing.T) {
 	r, _ := staleGradesRig(t, "model_grades:\n  strong:\n    model: anthropic/claude-sonnet-5.5\n", func(n map[string]any) {
 		n["model_grades"] = map[string]any{"strong": map[string]any{"model": "anthropic/claude-haiku-4.5"}}
 	})
-	if _, _, err := executeStdin(t, "aurora\n", "update"); err != nil {
-		t.Logf("update: %v", err)
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	if err != nil {
+		t.Fatalf("update: %v\n%s%s", err, out, errOut)
 	}
-	if raw := nodeJSONOf(t, r); strings.Contains(raw, "claude-sonnet-5.5") {
-		t.Errorf("the stale file's grade model reached the node:\n%s", raw)
+	raw := nodeJSONOf(t, r)
+	if strings.Contains(raw, "claude-sonnet-5.5") || !strings.Contains(raw, "claude-haiku-4.5") || !strings.Contains(raw, "grade-strong") {
+		t.Errorf("grade-strong does not run the node's own grade model:\n%s", raw)
 	}
 }
 
@@ -454,4 +467,24 @@ func TestNodeGradeMigrationNeverCarriesTheFile(t *testing.T) {
 		}
 	}
 	t.Logf("%d cases", cases)
+}
+
+// TestNodeGradeMigrationKeepsAnEngineFieldItDoesNotKnow: an engine a newer
+// release wrote with a field this one does not know keeps it, byte for byte,
+// when the node's grades are patched in beside it.
+func TestNodeGradeMigrationKeepsAnEngineFieldItDoesNotKnow(t *testing.T) {
+	base := gradeNode(t, map[string]any{
+		"version":      projectpolicy.Version,
+		"model_grades": map[string]any{"strong": map[string]any{"model": "anthropic/claude-sonnet-5.5"}},
+		"engines": map[string]any{"big": map[string]any{
+			"crafts": map[string]any{"coder": map[string]any{"model": "anthropic/claude-opus-5.5"}}, "future_field": "kept",
+		}},
+	})
+	patched, _, _, err := nodeGradeMigration(base, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(patched), `"future_field":"kept"`) || !strings.Contains(string(patched), "grade-strong") {
+		t.Errorf("the patched node lost a field or the engine:\n%s", patched)
+	}
 }

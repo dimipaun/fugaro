@@ -389,7 +389,13 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 				Changed: "model_grades became engines"})
 		}
 		m.grades = g
-		m.derivedWarns = append(m.derivedWarns, lines...)
+		if patched != nil {
+			m.derivedWarns = append(m.derivedWarns, lines...)
+		} else {
+			// Nothing goes to the node, so no diff prints them: the tail
+			// that removes the blocks does.
+			g.lines = lines
+		}
 	}
 	if len(m.drift) > 0 {
 		if err := publishPlanFor(ctx, db, lc, m, base, old); err != nil {
