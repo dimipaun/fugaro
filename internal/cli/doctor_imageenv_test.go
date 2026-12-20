@@ -57,7 +57,7 @@ func TestDoctorAllNamesAJobsDroppedImageVariables(t *testing.T) {
 		"NEXUS_BASEURL":      "https://example.invalid/repository/maven-public/",
 	})
 
-	out, _, err := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	out, _, err := executeDoctorAll(t, "--dir", t.TempDir())
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -116,7 +116,7 @@ func TestDoctorImageEnvReportsOnlyTheJobsARunLandsOn(t *testing.T) {
 			t.Errorf("--json carries no report for %s, which is a job a run lands on", job)
 		}
 	}
-	out, _, err := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	out, _, err := executeDoctorAll(t, "--dir", t.TempDir())
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -259,7 +259,7 @@ func TestDoctorAllPrintsNoImageValues(t *testing.T) {
 		"JAVA_TOOL_OPTIONS": "-Dmarker=" + marker,
 	})
 
-	out, _, err := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	out, _, err := executeDoctorAll(t, "--dir", t.TempDir())
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -305,7 +305,7 @@ func TestDoctorAllMarksAnUnstampedJob(t *testing.T) {
 		"NEXUS_BASEURL": "https://example.invalid/repository/maven-public/",
 	})
 
-	out, _, err := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	out, _, err := executeDoctorAll(t, "--dir", t.TempDir())
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -341,7 +341,7 @@ func TestDoctorDefaultIsStillOneScreen(t *testing.T) {
 	if strings.Contains(out, "image-env") {
 		t.Errorf("the default view prints the report:\n%s", out)
 	}
-	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	all, _, _ := executeDoctorAll(t, "--dir", t.TempDir())
 	if !strings.Contains(all, "image-env-fugaro-acme-app-web: ") {
 		t.Errorf("--all does not print the report:\n%s", all)
 	}

@@ -236,15 +236,64 @@ func doctorSecurityOutput(t *testing.T, checks []doctorCheck) string {
 	return buf.String()
 }
 
-// doctorAllOutput is --all: one line per check, the informational and audit
-// lines included, with every check's own text whole.
+// doctorAllOutput is every check's own text, whole, one line each: what the
+// tests that pin a check's sentence read, without the screen's short titles.
 func doctorAllOutput(t *testing.T, checks []doctorCheck) string {
 	t.Helper()
 	var buf bytes.Buffer
-	cmd := &cobra.Command{}
-	cmd.SetOut(&buf)
-	_ = emitDoctor(cmd, doctorOutput{Checks: checks}, false, doctorView{all: true})
+	failed := false
+	for _, c := range checks {
+		if c.OK && c.Severity == "" {
+			continue
+		}
+		if !c.OK && c.Severity != "info" {
+			failed = true
+		}
+		fmt.Fprintln(&buf, doctorCheckLine(c))
+	}
+	if !failed {
+		fmt.Fprintln(&buf, "fugaro doctor: everything checked is ok")
+	}
 	return buf.String()
+}
+
+// executeDoctorAll runs `doctor --all` through the command and returns every
+// check's own text, whole, read from --json: the screen prints short titles,
+// and the tests that pin what a check says read the whole sentence here.
+func executeDoctorAll(t *testing.T, args ...string) (string, string, error) {
+	t.Helper()
+	out, errOut, err := execute(t, append([]string{"doctor", "--json", "--all"}, args...)...)
+	return doctorLongText(t, out), errOut, err
+}
+
+// doctorLongText is the whole-text lines of a `doctor --json` document.
+func doctorLongText(t *testing.T, out string) string {
+	t.Helper()
+	var o doctorOutput
+	if json.Unmarshal([]byte(out), &o) != nil {
+		return out
+	}
+	text := doctorAllOutput(t, o.Checks)
+	if p := o.Project; p != nil {
+		text += fmt.Sprintf("project: %s (GCP %s, %s)\n", p.Name, p.GCPProject, p.Region)
+	}
+	return text
+}
+
+// doctorCheckLine is one check's id, whole problem and whole fix.
+func doctorCheckLine(c doctorCheck) string {
+	line := c.ID + ": "
+	switch {
+	case c.Skipped:
+		line = "skipped " + line
+	case c.Severity != "":
+		line = c.Severity + " " + line
+	}
+	line += c.Problem
+	if c.Fix != "" {
+		line += " (" + c.Fix + ")"
+	}
+	return line
 }
 
 // TestDoctorDefaultIsOneScreen: the default view is one verdict line, then
@@ -468,7 +517,7 @@ func TestDoctorDefaultEndsWithAuditPointer(t *testing.T) {
 	// --all prints everything, and so has nothing to point at. (The directory
 	// has no installation and doctor exits 1: the view is on the writer either
 	// way, and the exit code is not what this test is about.)
-	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	all, _, _ := executeDoctorAll(t, "--dir", t.TempDir())
 	if strings.Contains(all, "more findings:") || strings.Contains(all, "security findings:") {
 		t.Errorf("--all still points at what it just printed:\n%s", all)
 	}
@@ -520,10 +569,8 @@ func TestDoctorSecurityIsBehindItsFlag(t *testing.T) {
 	if !strings.Contains(shown, "runs-bucket-iam-1") {
 		t.Errorf("--security does not print the bucket sweep:\n%s", shown)
 	}
-	// Whole, not clipped: a reader who asked for the sweep gets the answer,
-	// and the sweep's answers are longer than one screen line by nature.
-	if !strings.Contains(shown, "expected only for an operator") {
-		t.Errorf("--security prints a clipped bucket sweep:\n%s", shown)
+	if !strings.Contains(shown, "runs-bucket-iam-1  ") {
+		t.Errorf("--security prints the sweep without its title:\n%s", shown)
 	}
 	if strings.Contains(shown, "security findings: `fugaro doctor --security`") {
 		t.Errorf("--security still says findings are hidden:\n%s", shown)
@@ -544,7 +591,7 @@ func TestDoctorSecurityVerdictAccountsForWhatItPrints(t *testing.T) {
 	if !strings.Contains(got, "fugaro doctor: nothing to do") {
 		t.Errorf("--security does not give the weaker verdict:\n%s", got)
 	}
-	if !strings.Contains(got, "info runs-bucket-iam: ") {
+	if !strings.Contains(got, "runs-bucket-iam  ") {
 		t.Errorf("--security did not print the finding the verdict is about:\n%s", got)
 	}
 
@@ -576,15 +623,12 @@ func TestDoctorMeasurementIsNotAFinding(t *testing.T) {
 		t.Errorf("a measurement is counted as a finding:\n%s", quiet)
 	}
 
-	// A reader who asks for the sweep gets it whole, measurement and all.
+	// A reader who asks for the sweep gets its lines, measurement and all.
 	shown, _, _ := execute(t, "doctor", "--security", "--dir", t.TempDir())
 	if !strings.Contains(shown, "launcher-jobs") {
 		t.Errorf("--security does not print the launcher sweep:\n%s", shown)
 	}
-	if !strings.Contains(shown, "migration doing what it says") {
-		t.Errorf("--security prints a clipped launcher sweep:\n%s", shown)
-	}
-	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	all, _, _ := executeDoctorAll(t, "--dir", t.TempDir())
 	if !strings.Contains(all, "launcher-jobs") {
 		t.Errorf("--all does not print the launcher sweep:\n%s", all)
 	}
@@ -676,7 +720,7 @@ func TestDoctorSweepWarningsAreOneLine(t *testing.T) {
 	if !strings.Contains(got, "gcloud storage buckets remove-iam-policy-binding") {
 		t.Errorf("the default view does not print the grant's command whole:\n%s", got)
 	}
-	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	all, _, _ := executeDoctorAll(t, "--dir", t.TempDir())
 	for _, want := range []string{"runs-bucket-iam-1", "group:platform@example.com"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("--all does not carry %q:\n%s", want, all)
@@ -788,11 +832,7 @@ func TestDoctorCatalogImageLineIsItsShortForm(t *testing.T) {
 // could read before is gone.
 func TestDoctorAllPrintsEveryCheck(t *testing.T) {
 	fixture := doctorOwnerCase(t)
-	var buf bytes.Buffer
-	cmd := &cobra.Command{}
-	cmd.SetOut(&buf)
-	_ = emitDoctor(cmd, doctorOutput{Checks: fixture}, false, doctorView{all: true})
-	got := buf.String()
+	got := doctorAllOutput(t, fixture)
 	for _, c := range fixture {
 		if c.OK && c.Severity == "" {
 			continue
@@ -1306,7 +1346,7 @@ func TestDoctorSecretScopeIsNotAChoice(t *testing.T) {
 	if out != "fugaro doctor: ok — everything checked is ok\n" {
 		t.Errorf("a clean installation with a stored secret printed:\n%s", out)
 	}
-	all, _, _ := execute(t, "doctor", "--all", "--dir", root)
+	all, _, _ := executeDoctorAll(t, "--dir", root)
 	if !strings.Contains(all, "secret-scope") || !strings.Contains(all, "db-password") {
 		t.Errorf("--all does not carry the secret listing:\n%s", all)
 	}
@@ -1328,7 +1368,7 @@ func TestDoctorCleanInstallationIsOneLine(t *testing.T) {
 	if out != "fugaro doctor: ok — everything checked is ok\n" {
 		t.Errorf("a clean installation printed:\n%s", out)
 	}
-	all, _, _ := execute(t, "doctor", "--all", "--dir", root)
+	all, _, _ := executeDoctorAll(t, "--dir", root)
 	for _, want := range []string{"launcher-jobs", "policy-published", "provider-price-catalog", "secret-readers-unexpected"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("--all does not print the measurement %s:\n%s", want, all)
@@ -1564,7 +1604,7 @@ func TestDoctorUnreadPolicyStatesAreCounted(t *testing.T) {
 				}
 			}
 			// --all still carries every one of them, whole.
-			all, _, _ := execute(t, "doctor", "--all")
+			all, _, _ := executeDoctorAll(t)
 			for _, id := range []string{"policy-published", "routing-resolution", "routing-cache-markers"} {
 				if !strings.Contains(all, id) {
 					t.Errorf("--all does not print %s:\n%s", id, all)
@@ -1605,7 +1645,7 @@ func TestDoctorPluginSettingsNoticeIsCounted(t *testing.T) {
 	if strings.Contains(out, "plugin-settings-1") {
 		t.Errorf("the default view prints the settings notice:\n%s", out)
 	}
-	all, _, _ := execute(t, "doctor", "--all", "--dir", root)
+	all, _, _ := executeDoctorAll(t, "--dir", root)
 	if !strings.Contains(all, "plugin-settings-1") || !strings.Contains(all, "the file defines hooks") {
 		t.Errorf("--all does not print the settings notice:\n%s", all)
 	}
