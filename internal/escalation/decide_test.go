@@ -71,16 +71,19 @@ func TestDecideTable(t *testing.T) {
 			if cp {
 				scale, path = th.CriticalPathFactor, "/CriticalPath"
 			}
-			grade := row.grade
+			grade, pick := row.grade, Next
+			if grade == Strongest {
+				pick = Highest
+			}
 			if cp {
-				grade = Strongest
+				grade, pick = Strongest, Highest
 			}
 			// straight is the Hotfix reading of a case below the ceiling: the
 			// row is "straight to Tier 2", so its answer comes from the mode
 			// and not from the threshold the case is about.
 			straight := func(s Step, r Reason) (Step, Reason) {
 				if hotfix {
-					return Step{Rung: R2, Grade: Strongest}, ReasonHotfix
+					return Step{Rung: R2, Grade: Strongest, Pick: Highest}, ReasonHotfix
 				}
 				return s, r
 			}
@@ -124,7 +127,7 @@ func TestDecideTable(t *testing.T) {
 					facts: on(mode, func(f *Facts) {
 						f.Elapsed = atHours(row.hours * scale)
 					}),
-					want:       Step{Rung: R2, Grade: grade},
+					want:       Step{Rung: R2, Grade: grade, Pick: pick},
 					wantReason: clockReason(cp),
 				},
 				{
@@ -132,7 +135,7 @@ func TestDecideTable(t *testing.T) {
 					facts: on(mode, func(f *Facts) {
 						f.Attempts = row.runs
 					}),
-					want:       Step{Rung: R2, Grade: grade},
+					want:       Step{Rung: R2, Grade: grade, Pick: pick},
 					wantReason: ReasonAttempts,
 				},
 				{
@@ -253,7 +256,7 @@ func TestDecideSameFindingR2ThenR4(t *testing.T) {
 	th := DefaultThresholds()
 	first := on(rigor.Startup, func(f *Facts) { f.Churn = KindSame })
 	got, reason := Decide(first, th)
-	if got != (Step{Rung: R2, Grade: Strong}) || reason != ReasonChurnSame {
+	if got != (Step{Rung: R2, Grade: Strong, Pick: Next}) || reason != ReasonChurnSame {
 		t.Fatalf("first = %+v, %q; want rung 2, %q", got, reason, ReasonChurnSame)
 	}
 	again := first
@@ -329,7 +332,7 @@ func TestDecideHotfixStraightToR2(t *testing.T) {
 	th := DefaultThresholds()
 	burnt := young(rigor.Hotfix)
 	got, reason := Decide(burnt, th)
-	if got != (Step{Rung: R2, Grade: Strongest}) || reason != ReasonHotfix {
+	if got != (Step{Rung: R2, Grade: Strongest, Pick: Highest}) || reason != ReasonHotfix {
 		t.Fatalf("Decide(%+v) = %+v, %q; want rung 2 at %q, %q", burnt, got, reason, Strongest, ReasonHotfix)
 	}
 	// Its own ceiling still wins: three hours is production on fire's hard

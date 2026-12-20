@@ -19,11 +19,11 @@ func TestDefaultThresholdsIsTheSpecTable(t *testing.T) {
 		t.Errorf("CostCeiling = %v; want 0 (the key has no default)", th.CostCeiling)
 	}
 	want := map[rigor.Rigor]Row{
-		rigor.POC:      {RunsBeforeR2: 1, R2Hours: 3, Grade: Strong, CeilingHours: 5, AtCeiling: CeilingAutoMerge},
-		rigor.Startup:  {RunsBeforeR2: 2, R2Hours: 6, Grade: Strong, CeilingHours: 9, AtCeiling: CeilingAutoMerge},
-		rigor.Pro:      {RunsBeforeR2: 3, R2Hours: 9, Grade: Strong, CeilingHours: 12, AtCeiling: CeilingAutoMergeNotify},
-		rigor.Critical: {RunsBeforeR2: 3, R2Hours: 9, Grade: Strongest, CeilingHours: 12, AtCeiling: CeilingWaitPerson},
-		rigor.Hotfix:   {RunsBeforeR2: 0, R2Hours: 0, Grade: Strongest, CeilingHours: 3, AtCeiling: CeilingAutoMergeNotify},
+		rigor.POC:      {RunsBeforeR2: 1, R2Hours: 3, Grade: Strong, Pick: Next, CeilingHours: 5, AtCeiling: CeilingAutoMerge},
+		rigor.Startup:  {RunsBeforeR2: 2, R2Hours: 6, Grade: Strong, Pick: Next, CeilingHours: 9, AtCeiling: CeilingAutoMerge},
+		rigor.Pro:      {RunsBeforeR2: 3, R2Hours: 9, Grade: Strong, Pick: Next, CeilingHours: 12, AtCeiling: CeilingAutoMergeNotify},
+		rigor.Critical: {RunsBeforeR2: 3, R2Hours: 9, Grade: Strongest, Pick: Highest, CeilingHours: 12, AtCeiling: CeilingWaitPerson},
+		rigor.Hotfix:   {RunsBeforeR2: 0, R2Hours: 0, Grade: Strongest, Pick: Highest, CeilingHours: 3, AtCeiling: CeilingAutoMergeNotify},
 	}
 	if len(th.Rows) != len(want) {
 		t.Fatalf("rows = %d; want %d", len(th.Rows), len(want))

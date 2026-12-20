@@ -106,6 +106,9 @@ type Step struct {
 	// Grade is the model grade the rung runs at, and only rung 2 has one: a
 	// rung 0, 1, 3 or 4 runs at the item's own configuration.
 	Grade Grade
+	// Pick is how rung 2 chooses its engine by strength, and only rung 2 has
+	// one (D4578).
+	Pick Pick
 	// AtCeiling is what rung 3 does in this mode — merge, merge and notify,
 	// or wait for a person — and only rung 3 reads it.
 	AtCeiling CeilingAction
@@ -226,7 +229,7 @@ func Decide(f Facts, th Thresholds) (Step, Reason) {
 		return Step{Rung: R3, AtCeiling: row.AtCeiling}, ReasonChurnNew
 	case KindSame:
 		if f.R2Runs == 0 {
-			return Step{Rung: R2, Grade: r2Grade(f, row)}, ReasonChurnSame
+			return Step{Rung: R2, Grade: r2Grade(f, row), Pick: r2Pick(f, row)}, ReasonChurnSame
 		}
 		return Step{Rung: R4}, ReasonChurnSame
 	}
@@ -246,7 +249,7 @@ func Decide(f Facts, th Thresholds) (Step, Reason) {
 		if f.Elapsed >= clock(f, row.CeilingHours, th) {
 			return Step{Rung: R3, AtCeiling: row.AtCeiling}, timeReason(f, row.CeilingHours)
 		}
-		return Step{Rung: R2, Grade: r2Grade(f, row)}, ReasonHotfix
+		return Step{Rung: R2, Grade: r2Grade(f, row), Pick: r2Pick(f, row)}, ReasonHotfix
 	}
 
 	if rebaseAvailable(f) {
@@ -258,10 +261,10 @@ func Decide(f Facts, th Thresholds) (Step, Reason) {
 	}
 
 	if f.Attempts >= row.RunsBeforeR2 {
-		return Step{Rung: R2, Grade: r2Grade(f, row)}, ReasonAttempts
+		return Step{Rung: R2, Grade: r2Grade(f, row), Pick: r2Pick(f, row)}, ReasonAttempts
 	}
 	if row.R2Hours > 0 && f.Elapsed >= clock(f, row.R2Hours, th) {
-		return Step{Rung: R2, Grade: r2Grade(f, row)}, timeReason(f, row.R2Hours)
+		return Step{Rung: R2, Grade: r2Grade(f, row), Pick: r2Pick(f, row)}, timeReason(f, row.R2Hours)
 	}
 
 	return Step{Rung: R1}, ""
@@ -302,7 +305,7 @@ func readable(f Facts, th Thresholds) bool {
 	if row.R2Hours >= row.CeilingHours || row.CeilingHours > maxHours {
 		return false
 	}
-	if !KnownGrade(row.Grade) || !KnownCeilingAction(row.AtCeiling) {
+	if !KnownGrade(row.Grade) || !KnownPick(row.Pick) || !KnownCeilingAction(row.AtCeiling) {
 		return false
 	}
 	if !(th.CriticalPathFactor > 0 && th.CriticalPathFactor <= 1) {
@@ -356,6 +359,15 @@ func r2Grade(f Facts, row Row) Grade {
 		return Strongest
 	}
 	return row.Grade
+}
+
+// r2Pick is r2Grade's twin for the engine pick: the row's own, raised to
+// Highest for an item that blocks other work.
+func r2Pick(f Facts, row Row) Pick {
+	if f.BlocksOthers {
+		return Highest
+	}
+	return row.Pick
 }
 
 // rebaseAvailable reports whether the cheap step is still the item's to take:

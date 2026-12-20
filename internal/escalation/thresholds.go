@@ -63,6 +63,10 @@ type Row struct {
 	// critical-path item's rung 2 is raised to Strongest whatever this says
 	// (spec.md "Urgency modifiers").
 	Grade Grade
+	// Pick is how rung 2 chooses its engine by strength (D4578): Next, or
+	// Highest for Critical and Hotfix. A critical-path item is raised to
+	// Highest whatever this says.
+	Pick Pick
 	// CeilingHours is the "Hard ceiling" column: at or past it the ladder
 	// merges under the gate rather than launching another pass
 	// (escalation.r3_after_hours).
@@ -110,11 +114,11 @@ type Thresholds struct {
 func DefaultThresholds() Thresholds {
 	return Thresholds{
 		Rows: map[rigor.Rigor]Row{
-			rigor.POC:      {RunsBeforeR2: 1, R2Hours: 3, Grade: Strong, CeilingHours: 5, AtCeiling: CeilingAutoMerge},
-			rigor.Startup:  {RunsBeforeR2: 2, R2Hours: 6, Grade: Strong, CeilingHours: 9, AtCeiling: CeilingAutoMerge},
-			rigor.Pro:      {RunsBeforeR2: 3, R2Hours: 9, Grade: Strong, CeilingHours: 12, AtCeiling: CeilingAutoMergeNotify},
-			rigor.Critical: {RunsBeforeR2: 3, R2Hours: 9, Grade: Strongest, CeilingHours: 12, AtCeiling: CeilingWaitPerson},
-			rigor.Hotfix:   {RunsBeforeR2: 0, R2Hours: 0, Grade: Strongest, CeilingHours: 3, AtCeiling: CeilingAutoMergeNotify},
+			rigor.POC:      {RunsBeforeR2: 1, R2Hours: 3, Grade: Strong, Pick: Next, CeilingHours: 5, AtCeiling: CeilingAutoMerge},
+			rigor.Startup:  {RunsBeforeR2: 2, R2Hours: 6, Grade: Strong, Pick: Next, CeilingHours: 9, AtCeiling: CeilingAutoMerge},
+			rigor.Pro:      {RunsBeforeR2: 3, R2Hours: 9, Grade: Strong, Pick: Next, CeilingHours: 12, AtCeiling: CeilingAutoMergeNotify},
+			rigor.Critical: {RunsBeforeR2: 3, R2Hours: 9, Grade: Strongest, Pick: Highest, CeilingHours: 12, AtCeiling: CeilingWaitPerson},
+			rigor.Hotfix:   {RunsBeforeR2: 0, R2Hours: 0, Grade: Strongest, Pick: Highest, CeilingHours: 3, AtCeiling: CeilingAutoMergeNotify},
 		},
 		CriticalPathFactor: 0.5,
 	}
