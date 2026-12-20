@@ -492,3 +492,77 @@ func TestDoctorLocalFindingsNeverSayUpdateDidNotFix(t *testing.T) {
 		t.Errorf("a machine-local or nightly finding says update did not fix it:\n%s", got)
 	}
 }
+
+func doctorViewWorld() []doctorCheck {
+	return []doctorCheck{
+		{ID: "fugaro-yaml", Problem: "this checkout's fugaro.yaml is not valid.", Fix: "run `fugaro validate` to see them"},
+		{ID: "base-image", Severity: "warning", Problem: "no base image recorded", Fix: "run `fugaro update`"},
+		{ID: "release", Severity: "info", OK: true, Problem: "fugaro 0.43.0"},
+		{ID: "shared-config", Severity: "info", OK: true, Problem: "the project's config is the shared file"},
+		{ID: "token-signers", Severity: "info", OK: true, Problem: "who can sign sign-in tokens: 1 service account"},
+		{ID: "runs-bucket-iam-1", Severity: "info", Problem: "a grant on the runs bucket that Fugaro does not write", Fix: "see `gcloud storage buckets get-iam-policy`"},
+		{ID: "runs-bucket-iam-2", Severity: "info", Problem: "another grant on the runs bucket that Fugaro does not write", Fix: "see `gcloud storage buckets get-iam-policy`"},
+		{ID: "xdg-temp-dir-1", Severity: "info", Problem: "XDG_CONFIG_HOME is inside the temporary directory"},
+		{ID: "xdg-temp-dir-2", Severity: "info", Problem: "XDG_CACHE_HOME is inside the temporary directory"},
+		{ID: "cosign", Severity: "info", Skipped: true, OK: true, Problem: "not checked offline"},
+	}
+}
+
+func TestDoctorAllUsesTheScreen(t *testing.T) {
+	var buf bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&buf)
+	_ = emitDoctor(cmd, doctorOutput{Checks: doctorViewWorld()}, false, doctorView{all: true})
+	got := buf.String()
+	if strings.Contains(got, "info release:") || strings.Contains(got, "warning base-image:") {
+		t.Errorf("--all still prints the long lines:\n%s", got)
+	}
+	for _, want := range []string{"fugaro doctor: ", "Needs you", "Also read", "release", "shared-config", "runs-bucket-iam", "Summary"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("--all lacks %q:\n%s", want, got)
+		}
+	}
+	if !strings.Contains(got, "2 grants on the runs bucket") || strings.Contains(got, "runs-bucket-iam-2") {
+		t.Errorf("--all does not fold the runs-bucket-iam series:\n%s", got)
+	}
+	if !strings.Contains(got, "xdg-temp-dir-1") || !strings.Contains(got, "xdg-temp-dir-2") {
+		t.Errorf("--all folds reads that have no count sentence into one:\n%s", got)
+	}
+	if !strings.Contains(got, "cosign") {
+		t.Errorf("--all does not list the skipped check:\n%s", got)
+	}
+	if !strings.Contains(got, "details: fugaro doctor --explain <id>\n") {
+		t.Errorf("--all's read block has no details hint:\n%s", got)
+	}
+	if strings.Contains(doctorDefaultOutput(t, doctorViewWorld()), "details: fugaro doctor --explain") {
+		t.Errorf("the default view prints the hint, which belongs to the read block")
+	}
+	if strings.Contains(got, "not run by `--offline`") {
+		t.Errorf("--all points at the skipped check it lists:\n%s", got)
+	}
+	if strings.Contains(got, "other checks") {
+		t.Errorf("--all counts infos it printed as other checks:\n%s", got)
+	}
+	for _, l := range strings.Split(got, "\n") {
+		if n := utf8.RuneCountInString(l); n > doctorHeadLimit {
+			t.Errorf("a --all line is %d characters: %q", n, l)
+		}
+	}
+}
+
+func TestDoctorSecurityAddsSecurityInfos(t *testing.T) {
+	got := doctorSecurityOutput(t, doctorViewWorld())
+	for _, want := range []string{"token-signers", "2 grants on the runs bucket"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("--security lacks %q:\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"shared-config", "release  "} {
+		if strings.Contains(got, not) {
+			t.Errorf("--security lists %q, which is not a security info:\n%s", not, got)
+		}
+	}
+	if strings.Contains(got, "info token-signers:") {
+		t.Errorf("--security still prints the long lines:\n%s", got)
+	}
+}

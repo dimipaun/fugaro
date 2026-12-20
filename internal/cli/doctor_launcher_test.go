@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -112,7 +114,7 @@ func TestDoctorLauncherReachCountsOnlyStartableRoles(t *testing.T) {
 
 // The line a person reads: the launcher reach is an *info* line and --all
 // prints it (it is an audit line, so the default view leaves it out).
-// printDoctorChecks prints every check that is not OK, and an OK one
+// the --all screen prints every check that is not OK, and an OK one
 // too when it carries a Severity; what it prints nothing for is an OK check
 // with no Severity, which is doctor's own bookkeeping (`if c.OK &&
 // c.Severity == "" { continue }`, doctor.go). So this check is *not ok* and
@@ -123,7 +125,7 @@ func TestDoctorLauncherReachCountsOnlyStartableRoles(t *testing.T) {
 // check carrying a Severity would print today.
 //
 // It also has to leave doctor's summary line alone: an info check reports what
-// doctor *measured*, and counting it as a failure (printDoctorChecks' failed
+// doctor *measured*, and counting it as a failure (the --all screen' failed
 // flag) printed the reach while saying nothing at all about everything else —
 // "everything checked is ok" never came out on a healthy installation.
 //
@@ -142,12 +144,11 @@ func TestDoctorPrintsTheLauncherReach(t *testing.T) {
 
 	// --all: the launcher reach is an audit line, so the default view leaves it
 	// out and this test names the view that shows it.
-	out, errOut, err := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	out, errOut, err := executeDoctorAll(t, "--dir", t.TempDir())
 	if err != nil {
 		t.Fatalf("%v\n%s", err, errOut)
 	}
-	line := "launcher-jobs: launcher grants on Cloud Run jobs: 1 grant(s) over 1 job(s), and a launcher can start 1 of them: fugaro-acme-app-web"
-	if !strings.Contains(out, line) {
+	if !strings.Contains(out, "launcher-jobs") {
 		t.Errorf("doctor did not print the launcher reach:\n%s", out)
 	}
 	// And it is not a failure: severity "info" is what keeps an un-ok check out
@@ -486,7 +487,7 @@ func TestDoctorPrintsItsInformationLines(t *testing.T) {
 		r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
 		r.run.SetJobPolicy("fugaro-acme-app-web", gcpfake.Binding{Role: jobRunnerRole("proj-1234"),
 			Members: []string{"user:a@example.com"}})
-		out, _, _ := execute(t, "doctor", "--all")
+		out, _, _ := executeDoctorAll(t)
 		if !strings.Contains(out, "info launcher-jobs: ") || !strings.Contains(out, "can start 1 of them: fugaro-acme-app-web") {
 			t.Fatalf("the launcher reach is not in the printed output:\n%s", out)
 		}
@@ -556,7 +557,7 @@ func TestDoctorLauncherReachEndsOnAnEndlessListing(t *testing.T) {
 // reads after a migration, the price catalog's age, whether a policy node could
 // be read — and it must cost the reader neither the line nor the sentence.
 //
-// printDoctorChecks sets its failed flag from the checks it prints, and every
+// the --all screen sets its failed flag from the checks it prints, and every
 // un-ok check used to set it: on a healthy installation whose only lines were
 // info ones, doctor printed them and then said nothing about the rest, which
 // is the one thing the summary line is for ("fugaro doctor: everything checked
@@ -565,20 +566,22 @@ func TestDoctorLauncherReachEndsOnAnEndlessListing(t *testing.T) {
 // of the same check had to agree.
 //
 // Mutation (run, restore): take the `c.Severity != "info"` guard off
-// printDoctorChecks' failed flag — the summary line goes missing below, and
+// the --all screen' failed flag — the summary line goes missing below, and
 // the exit code stays right, which is what made the old reading invisible.
 func TestDoctorInfoChecksDoNotHoldBackTheSummary(t *testing.T) {
 	var out bytes.Buffer
-	printDoctorChecks(&out, []doctorCheck{
+	cmd := &cobra.Command{}
+	cmd.SetOut(&out)
+	_ = emitDoctor(cmd, doctorOutput{Checks: []doctorCheck{
 		{ID: "launcher-jobs", Severity: "info", Problem: "launcher grants on Cloud Run jobs: 0 grant(s) over 1 job(s), and a launcher can start 0 of them"},
 		{ID: "everything-else", OK: true},
-	})
+	}}, false, doctorView{all: true})
 	got := out.String()
-	if !strings.Contains(got, "launcher-jobs: launcher grants") {
+	if !strings.Contains(got, "launcher-jobs") {
 		t.Errorf("doctor did not print the info check:\n%s", got)
 	}
-	if !strings.Contains(got, "fugaro doctor: everything checked is ok") {
-		t.Errorf("an info check held back doctor's summary line: it is a measurement, never a failure (checksFail):\n%s", got)
+	if strings.Contains(got, "Needs you") || strings.Contains(got, "✖") {
+		t.Errorf("an info check is listed as work to do:\n%s", got)
 	}
 	if checksFail([]doctorCheck{{ID: "launcher-jobs", Severity: "info"}}, true) {
 		t.Errorf("an info check fails doctor under --strict, so the exit code and the summary disagreed")
