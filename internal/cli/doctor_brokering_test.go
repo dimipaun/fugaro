@@ -1132,7 +1132,7 @@ func TestDoctorCountsABundleItCouldNotRead(t *testing.T) {
 	if strings.Contains(def, "credentials-service-deployed") {
 		t.Errorf("the default view prints the unread line instead of counting it:\n%s", def)
 	}
-	if !strings.Contains(def, "1 more finding") {
+	if !strings.Contains(def, "1 note in --all") {
 		t.Errorf("the state is not counted in the default view:\n%s", def)
 	}
 	if all := doctorAllOutput(t, cs); !strings.Contains(all, "could not be read") {
@@ -1906,12 +1906,8 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 	// nor counts would leave no line at all.
 	counted := func(t *testing.T, def, flag string) {
 		t.Helper()
-		last := strings.TrimRight(beforeSummary(def), "\n")
-		if i := strings.LastIndex(last, "\n"); i >= 0 {
-			last = last[i+1:]
-		}
-		if !strings.HasSuffix(last, flag) || !strings.Contains(last, "finding") {
-			t.Errorf("the default view does not end with the pointer for %s: %q\n%s", flag, last, def)
+		if !strings.Contains(def, "; "+flag+"\n") {
+			t.Errorf("the summary does not count %s:\n%s", flag, def)
 		}
 	}
 
@@ -1931,7 +1927,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		}
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def, "! credentials-service-deployed  the credentials service is not deployed in this project.",
-			"fugaro update", "re-applies the installation root")
+			"run `fugaro doctor --explain credentials-service-deployed`")
 	})
 
 	// The bundle states share the one sentence: what the reader has to know is
@@ -1949,7 +1945,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		}
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def, "! credentials-service-deployed  the credentials service has nothing in its bundle to serve a run.",
-			"creds set NAME")
+			"run `fugaro doctor --explain credentials-service-deployed`")
 	})
 
 	t.Run("the credentials service is deployed and its callers are granted", func(t *testing.T) {
@@ -2001,7 +1997,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def,
 			"! bundle-bitbucket-token  the credentials service's bundle holds no Bitbucket token, or could not be read.",
-			"creds set "+config.BitbucketSecret)
+			"run `fugaro doctor --explain bundle-bitbucket-token`")
 	})
 
 	t.Run("Bitbucket refuses the token", func(t *testing.T) {
@@ -2015,7 +2011,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def,
 			"! bitbucket-token-valid  Bitbucket refuses the bundle's Bitbucket token, or could not be asked about it.",
-			"creds set "+config.BitbucketSecret)
+			"run `fugaro doctor --explain bitbucket-token-valid`")
 	})
 
 	// The service not answering is information doctor must not lose, and the
@@ -2050,7 +2046,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		if strings.Contains(def, "bitbucket-direct") {
 			t.Errorf("an audit line is printed on the default screen:\n%s", def)
 		}
-		counted(t, def, "`fugaro doctor --all`")
+		counted(t, def, "1 note in --all")
 	})
 
 	t.Run("a job still mounts the token after the flip", func(t *testing.T) {
@@ -2065,7 +2061,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def,
 			"! bitbucket-direct  a job of a proxied Bitbucket repository still mounts its own token, or that could not be read.",
-			"update in workspace-a/repo-a's checkout")
+			"run `fugaro doctor --explain bitbucket-direct`")
 		if strings.Contains(def, "update --repo workspace-a/repo-a") {
 			t.Errorf("the fix passes the repository as --repo's argument, which takes a checkout's PATH:\n%s", def)
 		}

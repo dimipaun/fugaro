@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -610,15 +611,6 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp ve
 	// answers are long by nature (who may read which container), and a clipped
 	// one answers nothing. The default view's budget is for the default view.
 	printDoctorInfos(w, style, auditSecurity)
-	// The screen ends with what it did not print: an audit finding the reader
-	// never hears about is an audit finding nobody acts on, and a flag is a
-	// question about detail, never about whether something exists.
-	if held.security > 0 {
-		printDoctorSecurityNotice(w, held.security)
-	}
-	if held.other > 0 {
-		printDoctorAuditNotice(w, held.other)
-	}
 	// And what this view did not ask: a skipped check is not a finding and no
 	// total counts it (D946), but a screen that says "everything checked is ok"
 	// over four checks it never ran leaves the reader unable to tell a check
@@ -628,10 +620,16 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp ve
 	if n := doctorSkippedCount(checks); n > 0 && !v.all {
 		printDoctorSkippedNotice(w, n)
 	}
-	if len(shown) > 0 {
-		doctorSummary(slices.DeleteFunc(slices.Clone(checks), func(c doctorCheck) bool {
+	// The summary also counts what this view did not print: an audit finding
+	// the reader never hears about is one nobody acts on.
+	if len(shown) > 0 || held.security+held.other > 0 {
+		b := doctorSummary(slices.DeleteFunc(slices.Clone(checks), func(c doctorCheck) bool {
 			return slices.ContainsFunc(auditSecurity, func(i doctorCheck) bool { return i.ID == c.ID })
-		}), shown).Render(w, style)
+		}), shown)
+		if n := held.security + held.other; n > 0 {
+			b.OtherNote = doctorCount(n, "note") + " in --all"
+		}
+		b.Render(w, style)
 	}
 }
 
@@ -708,9 +706,10 @@ const doctorUpdateUnfixed = "fugaro update did not fix this: "
 // doctorMarkUpdateUnfixed marks the project-wide update findings that
 // `fugaro update` has already run for: the required-CLI stamp, which update
 // raises to the release it ran, is read and is at least this binary's version.
-// They leave the update block and carry the short's manual command (D4493). An
-// unread stamp, a dev build and the machine-local findings keep the class's
-// line: unknown is not older. The copy is the screen's; --json keeps the check.
+// They leave the update block and carry the manual command (D4493): the one the
+// check carries, else its short's. An unread stamp, a dev build and the
+// machine-local findings keep the class's line: unknown is not older.
+// The copy is the screen's; --json keeps the check.
 func doctorMarkUpdateUnfixed(checks []doctorCheck, stamp versionstamp.Result) []doctorCheck {
 	if !stamp.Found || stamp.Origin == versionstamp.OriginNone || !updatecheck.AtOrBelow(Version, stamp.Stamp.Min) {
 		return checks
@@ -720,9 +719,13 @@ func doctorMarkUpdateUnfixed(checks []doctorCheck, stamp versionstamp.Result) []
 		if !slices.Contains(doctorProjectUpdateIDs, c.ID) || !doctorIsUpdateWork(c) {
 			continue
 		}
-		if s, ok := doctorShortFor(c.ID); ok && s.fix != "" {
+		cmd := doctorRun(c.fixCommand)
+		if s, ok := doctorShortFor(c.ID); cmd == "" && ok {
+			cmd = s.fix
+		}
+		if cmd != "" {
 			out[i].ownFix = true
-			out[i].Fix = doctorUpdateUnfixed + s.fix
+			out[i].Fix = doctorUpdateUnfixed + cmd
 		}
 	}
 	return out
@@ -741,10 +744,6 @@ func doctorLogPath() string {
 	}
 	return p
 }
-
-// doctorTodoLimit is the longest command a To do line repeats; a longer one is
-// printed whole where it is listed, and the line points there.
-const doctorTodoLimit = 100
 
 // doctorSummary ends a screen that lists something: what needed nothing, the
 // steps to take in the order the blocks list them, and doctor's own log.
@@ -767,16 +766,10 @@ func doctorSummary(checks, shown []doctorCheck) report.SummaryBlock {
 	}
 	for _, g := range doctorCollapse(doctorNeedsYouOrder(needs)) {
 		cmd, shared := doctorGroupCommand(g.items)
-		switch {
-		case len(g.items) > 1 && !shared:
-			add(fmt.Sprintf("fix the %d %s findings above", len(g.items), g.key))
-		case cmd == "":
-			add("see " + g.key + " above")
-		case len([]rune(strings.TrimPrefix(cmd, doctorUpdateUnfixed))) > doctorTodoLimit:
-			add("run the command under " + g.key + " above")
-		default:
-			add(strings.TrimPrefix(cmd, doctorUpdateUnfixed))
+		if !shared || cmd == "" {
+			cmd = doctorExplain(g.key)
 		}
+		add(strings.TrimPrefix(cmd, doctorUpdateUnfixed))
 	}
 	for _, c := range doctorByID(decisions) {
 		add("decide " + c.ID)
@@ -937,12 +930,18 @@ func printDoctorNeedsYou(w io.Writer, s report.Style, items []doctorCheck) {
 const doctorSeriesInPlace = 5
 
 // doctorInstanceText is what one instance of such a series says: its command,
-// or its own first sentence when it has none.
+// or the command that explains it when it has none.
 func doctorInstanceText(c doctorCheck) string {
 	if cmd := doctorCommandLine(c); cmd != "" {
 		return cmd
 	}
-	return doctorTitle(c.Problem, doctorTitleLimit)
+	return doctorExplain(c.ID)
+}
+
+// doctorExplain is the command that prints a finding's whole text: what a line
+// with no command of its own sends the reader to.
+func doctorExplain(id string) string {
+	return "run `fugaro doctor --explain " + id + "`"
 }
 
 // printDoctorDecisions prints the choices that are the reader's, under their
@@ -957,10 +956,20 @@ func printDoctorDecisions(w io.Writer, s report.Style, items []doctorCheck) {
 	fmt.Fprintln(w, s.Header("Yours to decide"))
 	for _, c := range doctorByID(items) {
 		fmt.Fprintln(w, doctorItemHead(s, c))
-		for _, choice := range doctorChoices(doctorShortFix(c)) {
+		for _, choice := range doctorChoices(doctorDecisionText(c)) {
 			fmt.Fprintln(w, "  "+choice)
 		}
 	}
+}
+
+// doctorDecisionText is a decision's two ways, as the check words them: a
+// decision is not a fix line, and each way names its own command.
+func doctorDecisionText(c doctorCheck) string {
+	if own := firstSentence(c.Fix); own != "" {
+		return own
+	}
+	s, _ := doctorShortFor(c.ID)
+	return doctorExpand(s.fix, c.ID)
 }
 
 // doctorByID is the items sorted by id: the order a block of choices is drawn
@@ -1161,31 +1170,6 @@ func doctorGroupCommand(items []doctorCheck) (string, bool) {
 	return f, true
 }
 
-// printDoctorSecurityNotice is the line that keeps a hidden security finding
-// from being an unmentioned one: the classification is never silent, so a
-// short output is never read as a clean one. The owner's correction of
-// 2026-10-31 is the other half of the same rule — a finding that needs a person
-// is printed, and this line is for the ones the sweep measures rather than
-// finds.
-func printDoctorSecurityNotice(w io.Writer, n int) {
-	fmt.Fprintf(w, "%d security %s: `fugaro doctor --security`\n", n, doctorFindings(n))
-}
-
-// printDoctorAuditNotice is the same for the rest of the audit class: what
-// doctor measured, and what it noticed while measuring. "more" is the word
-// because the security line above it, when there is one, is the sweep's.
-func printDoctorAuditNotice(w io.Writer, n int) {
-	fmt.Fprintf(w, "%d more %s: `fugaro doctor --all`\n", n, doctorFindings(n))
-}
-
-// doctorFindings is the noun for a count of them.
-func doctorFindings(n int) string {
-	if n == 1 {
-		return "finding"
-	}
-	return "findings"
-}
-
 // doctorSkippedCount is how many checks this run did not make.
 func doctorSkippedCount(checks []doctorCheck) int {
 	n := 0
@@ -1356,15 +1340,6 @@ var doctorUpdateFixes = map[string]string{
 	// version (CLAUDE.md's hard rule: those two commands are the whole upgrade).
 	"cli-version":        cliBelowRequiredFix,
 	"cli-below-required": cliBelowRequiredFix,
-	// plugin-install's class is new (D942), and the check's own line was
-	// already the right one (#1500 re-pointed it at `fugaro update`): it keeps
-	// Claude Code's by-hand move beside the command, which is what a machine
-	// with no claude on PATH has left — the same fallback the check's own fix
-	// string and noClaudeHint name. A plain `fugaro update` would be the right
-	// command and a shorter line; it would also drop the one move the reader
-	// can make in a coding agent's session, where the write is refused.
-	"plugin-install": "run `fugaro update`, or install it in Claude Code",
-
 	// policy-vs-jobs has no line of its own, because the whole `fugaro update`
 	// is its remedy: the stage list (init_stages.go) is images — the rebuild
 	// the check's own text names — and then the checkout's repository stage,
@@ -1390,36 +1365,124 @@ func doctorShortProblem(c doctorCheck) string {
 	return firstSentence(c.Problem)
 }
 
-// doctorShortFix is the one fix the default view prints: the command or the one
-// action, and nothing else.
+// doctorShortFix is the one fix the screen prints: "run `<command>`" with the
+// values the check knows, or nothing. Never the check's prose: that stays in
+// --explain and --json.
 //
-// An update-class item gets its own command, because that is what the class is
-// for. Every other check keeps the fix it words itself whenever that fix fits
-// the line — the check knows its own state and doctor's text is the one the
-// operator's search will find — and falls back to its short form only when it
-// does not fit. That fallback is why a short fix in the table is reachable:
-// none of them is written to be replaced.
+// An update-class item gets the class's command, because that is what the class
+// is for, unless the state is not the update's work (ownFix). Every other check
+// prints the command it carries itself (fixCommand), the one its own Fix names
+// where its short says so (doctorOwnCommandIDs), or its short's.
 func doctorShortFix(c doctorCheck) string {
-	if c.ownFix {
-		// The state is not `fugaro update`'s work, whatever class its ID is
-		// in: the check's own first sentence is the command, and the rest of
-		// its text stays where it is (--all, --json).
-		if own := firstSentence(c.Fix); own != "" {
-			return own
-		}
+	if c.ownFix && strings.HasPrefix(c.Fix, doctorUpdateUnfixed) {
+		return c.Fix
 	}
-	if doctorClassOf(c) == doctorClassUpdate {
+	if !c.ownFix && doctorClassOf(c) == doctorClassUpdate {
 		if f, ok := doctorUpdateFixes[c.ID]; ok {
 			return f
 		}
 		return doctorUpdateCommand
 	}
-	own := firstSentence(c.Fix)
-	s, ok := doctorShortFor(c.ID)
-	if own != "" && (!ok || s.fix == "" || doctorFits(c, own)) {
-		return own
+	if c.fixCommand != "" {
+		return doctorRun(c.fixCommand)
 	}
+	if doctorOwnCommand(c.ID) {
+		return doctorRun(doctorOneCommand(c.Fix))
+	}
+	s, _ := doctorShortFor(c.ID)
 	return doctorExpand(s.fix, c.ID)
+}
+
+// doctorRun is a command as a fix line words it, or nothing for no command or
+// one with a placeholder in it: a command with a hole is not one to paste.
+func doctorRun(cmd string) string {
+	if cmd == "" || doctorPlaceholder.MatchString(cmd) {
+		return ""
+	}
+	return "run `" + cmd + "`"
+}
+
+// doctorPlaceholder is a value a person has to fill in: <job>, NAME, an ellipsis.
+var doctorPlaceholder = regexp.MustCompile("[<>…]|\\.\\.\\.|\\b[A-Z][A-Z_]{2,}\\b")
+
+// doctorOwnCommand reports whether a finding's command is the one in its own
+// Fix: its ID is listed, or it is an instance of a listed prefix with no short
+// of its own (token-signers-managed has one, and no command).
+func doctorOwnCommand(id string) bool {
+	for _, e := range doctorOwnCommandIDs {
+		if _, exact := doctorShorts[id]; id == e || !exact && strings.HasSuffix(e, "-") && strings.HasPrefix(id, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// doctorFixSpan is a backticked command in a check's Fix.
+var doctorFixSpan = regexp.MustCompile("`([^`]*)`")
+
+// doctorOneCommand is the one command a check's Fix names, or "" when it names
+// none or more than one. A command is a backticked fugaro, gcloud or brew line,
+// a bare "run fugaro ..." step, or a bare command that ends the Fix
+// (doctorTailCommand).
+func doctorOneCommand(fix string) string {
+	var cmds []string
+	for _, m := range doctorFixSpan.FindAllStringSubmatch(fix, -1) {
+		if doctorIsCommand(m[1]) {
+			cmds = append(cmds, m[1])
+		}
+	}
+	bare := doctorFixSpan.ReplaceAllString(fix, "")
+	for _, head := range slices.Compact([]string{"fugaro", selfCommand()}) {
+		for range strings.Count(bare, "run "+head+" ") {
+			cmds = append(cmds, "")
+		}
+	}
+	if cmd := doctorTailCommand(bare); cmd != "" {
+		cmds = append(cmds, cmd)
+	}
+	if len(cmds) != 1 {
+		return ""
+	}
+	return cmds[0]
+}
+
+// doctorTailCommand is a bare command that is the whole Fix or ends it after
+// ": " or ", or " ("review before running: gcloud ...", "to do it now: fugaro
+// image build go"), or "" when the Fix goes on past it.
+func doctorTailCommand(fix string) string {
+	at := -1
+	for _, head := range []string{"gcloud ", "fugaro ", selfCommand() + " "} {
+		if strings.HasPrefix(fix, head) {
+			at = 0
+		}
+		for _, sep := range []string{": ", ", or "} {
+			if i := strings.LastIndex(fix, sep+head); i != -1 && i+len(sep) > at {
+				at = i + len(sep)
+			}
+		}
+	}
+	if at == -1 {
+		return ""
+	}
+	cmd := strings.TrimSuffix(fix[at:], ".")
+	if strings.Contains(cmd, "; ") || strings.Contains(cmd, ". ") || strings.Contains(cmd, ", ") {
+		return ""
+	}
+	return cmd
+}
+
+// doctorIsCommand is a backticked span that is a command a person runs, not a
+// value or a key the prose quotes.
+func doctorIsCommand(span string) bool {
+	head, _, ok := strings.Cut(span, " ")
+	if !ok {
+		return false
+	}
+	switch filepath.Base(head) {
+	case "fugaro", "gcloud", "brew":
+		return true
+	}
+	return head == selfCommand()
 }
 
 // doctorShortFor is one check's short form, by its whole ID or by the prefix

@@ -83,7 +83,7 @@ func TestDoctorScreenShowsTheVerdictAndTheGroups(t *testing.T) {
 		t.Errorf("the groups are %q, want %q:\n%s", heads, want, got)
 	}
 	// The error follows the security finding and the breaker question, and every item is a head line
-	// with exactly one indented command under it.
+	// with at most one indented command under it.
 	needs := groupLines(t, lines, "Needs you")
 	if len(needs) < 3 || !strings.HasPrefix(needs[2], "✖ fugaro-yaml  ") {
 		t.Errorf("the error is not the first item of Needs you: %q\n%s", needs, got)
@@ -92,7 +92,7 @@ func TestDoctorScreenShowsTheVerdictAndTheGroups(t *testing.T) {
 		if !regexp.MustCompile(`^[!✖] `).MatchString(l) {
 			continue
 		}
-		if i+2 < len(lines) && strings.HasPrefix(lines[i+2], "  fix: ") {
+		if i+2 < len(lines) && strings.HasPrefix(lines[i+1], "  fix: ") && strings.HasPrefix(lines[i+2], "  fix: ") {
 			t.Errorf("the item at line %d has a second command line:\n%s", i+1, got)
 		}
 	}
@@ -126,8 +126,8 @@ func TestDoctorScreenCollapsesASeries(t *testing.T) {
 	if strings.Contains(got, "foo-1") || strings.Contains(got, "foo-managed") {
 		t.Errorf("the screen prints the collapsed rows of one series:\n%s", got)
 	}
-	if !strings.Contains(got, "  fix: run `fugaro fence foo`") {
-		t.Errorf("the series does not name the one command that repairs it:\n%s", got)
+	if !strings.Contains(got, ". run `fugaro doctor --explain foo`\n") || strings.Contains(got, "fugaro fence foo") {
+		t.Errorf("a series with no command of its own does not send the reader to --explain:\n%s", got)
 	}
 	// The three rows of profile-account-covered say the same thing three times
 	// under one ID, so they are one line too, under the sentence for the
@@ -188,7 +188,7 @@ func TestDoctorScreenBreakerComesFirst(t *testing.T) {
 		if len(first) == 0 || !strings.Contains(first[0], "orchestrator-breaker") {
 			t.Errorf("the breaker question is not the first item of Needs you (%s):\n%s", severity, got)
 		}
-		if !strings.Contains(got, "  fix: "+breakerFix) {
+		if !strings.Contains(got, "  fix: run `fugaro orchestrator patch -f -`\n") {
 			t.Errorf("the breaker's command is not printed in full under it (%s):\n%s", severity, got)
 		}
 	}
@@ -327,8 +327,9 @@ func readStamp(min string) versionstamp.Result {
 
 func rulesSkewCheck() doctorCheck {
 	return doctorCheck{ID: "policy-rules-skew", Severity: "warning",
-		Problem: "the deployed budget rules are older than this Fugaro's: no run reads the policy under them",
-		Fix:     "re-run 'fugaro update' with fugaro >= 0.20.0 in your own terminal: it deploys the rules"}
+		Problem:    "the deployed budget rules are older than this Fugaro's: no run reads the policy under them",
+		Fix:        "re-run 'fugaro update' with fugaro >= 0.20.0 in your own terminal: it deploys the rules",
+		fixCommand: "fugaro update --firebase-project proj-1234"}
 }
 
 // TestDoctorCleanIsOneLine: a run with nothing to list is the one pinned line
@@ -421,7 +422,7 @@ func TestDoctorUnreadIsNotOK(t *testing.T) {
 		{ID: "provider-price-catalog", Severity: "info", OK: true, unread: true, Problem: "the catalog could not be read"},
 	}
 	got := doctorDefaultOutput(t, checks)
-	if strings.Contains(got, "everything checked is ok") || !strings.Contains(got, "1 more finding") || !strings.Contains(got, "· 1 other check,") {
+	if strings.Contains(got, "everything checked is ok") || !strings.Contains(got, "1 note in --all") || !strings.Contains(got, "· 1 other check,") {
 		t.Errorf("an unread check reads as ok:\n%s", got)
 	}
 }
@@ -432,13 +433,13 @@ func TestDoctorUnreadIsNotOK(t *testing.T) {
 func TestDoctorUpdateDidNotFixThis(t *testing.T) {
 	withDoctorVersion(t, "0.44.0")
 	got := doctorScreenWith(t, []doctorCheck{rulesSkewCheck()}, readStamp("0.44.0"))
-	if !strings.Contains(got, "fix: fugaro update did not fix this: run `fugaro update --firebase-project <gcp-project-id>`") {
+	if !strings.Contains(got, "fix: fugaro update did not fix this: run `fugaro update --firebase-project proj-1234`") {
 		t.Errorf("the finding does not say update did not fix it:\n%s", got)
 	}
 	if strings.Contains(got, "==> Run fugaro update") || !strings.Contains(got, "==> Needs you") {
 		t.Errorf("the finding is still in the update block:\n%s", got)
 	}
-	if !strings.Contains(got, "\n  1. run `fugaro update --firebase-project <gcp-project-id>`\n") || strings.Contains(got, ". fugaro update did not fix this") {
+	if !strings.Contains(got, "\n  1. run `fugaro update --firebase-project proj-1234`\n") || strings.Contains(got, ". fugaro update did not fix this") {
 		t.Errorf("the To do entry is not the copyable command:\n%s", got)
 	}
 	// A stamp above this binary is the same answer: the installation is newer.

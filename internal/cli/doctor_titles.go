@@ -1,6 +1,9 @@
 package cli
 
-// doctorShort is one check's short form: the sentence and the fix.
+// doctorShort is one check's short form: the sentence and the fix. A fix is
+// one command, "run `<command>`", or empty: the screen never prints a check's
+// prose, which stays in --explain and --json. doctorOwnCommandIDs take it from the
+// check's own Fix instead.
 type doctorShort struct {
 	problem string
 	fix     string
@@ -49,7 +52,7 @@ var doctorShorts = map[string]doctorShort{
 	// one (D949) — and the line's own command, `fugaro update`, is what
 	// installs the right one either way.
 	"plugin-install": {"the plugin installed in Claude Code is not the version this Fugaro needs.",
-		"run `fugaro update`, or install it in Claude Code"},
+		"run `fugaro update`"},
 	"base-image": {"no Fugaro base image is recorded, so image builds start from whatever the repository names.", ""},
 	// The published policy node is older than this binary, in two states: one the
 	// policy stage of `fugaro update` migrates in place, and one no step reaches.
@@ -67,28 +70,28 @@ var doctorShorts = map[string]doctorShort{
 	// check's own Problem was rewritten to stop making; the fix line names what
 	// the redeploy adds for that generation (rulesMarkerOlderText), so the short
 	// stays at the fact the states share.
-	"policy-rules-skew": {"the deployed budget rules are older than the generation this Fugaro deploys.", "run `fugaro update --firebase-project <gcp-project-id>`"},
+	"policy-rules-skew": {"the deployed budget rules are older than the generation this Fugaro deploys.", ""},
 	"policy-vs-jobs":    {"the jobs run an image older than this Fugaro, so they do not read a published policy.", ""},
 	"installation":      {"no Fugaro installation is configured.", "run `fugaro setup`"},
-	"fugaro-yaml":       {"this checkout's fugaro.yaml is not valid.", "fix what `fugaro validate` prints"},
-	"gcp-project-line":  {"this checkout's fugaro.yaml has no gcp_project: line, so a run cannot tell its project.", "run `fugaro project repos add <owner/name>`"},
+	"fugaro-yaml":       {"this checkout's fugaro.yaml is not valid.", "run `fugaro validate`"},
+	"gcp-project-line":  {"this checkout's fugaro.yaml has no gcp_project: line, so a run cannot tell its project.", ""},
 	// The node is newer than this binary: the release that understands it is not
 	// installed yet, so the upgrade is the one command, and the update behind it
 	// is the class's line once the binary is new.
 	"policy-newer-than-binary":       {"the published policy is newer than this Fugaro, so no run reads it.", "run `brew upgrade fugaro`"},
-	"policy-unknown-keys":            {"an unknown key in the published policy stops every reader from reading it.", "remove the key `fugaro project policy show` prints"},
-	"allow-list-empty":               {"the published policy admits no repository, so every run stops before it starts.", "run `fugaro project repos add owner/name`"},
-	"project-secret-stored":          {"a secret this checkout's jobs mount has no stored version.", "run `fugaro secrets set NAME`"},
-	"account-in-bundle":              {"a Claude account's token is not in the credentials bundle.", "run `fugaro creds set claude-oauth-token-NAME`"},
-	"review-signing-orphan":          {"a removed account's review-signing keys are still in the credentials bundle.", "run `fugaro accounts rm NAME`"},
-	"claude-accounts-stored":         {"a named Claude account of this repository has no stored token.", "run `fugaro accounts add NAME`"},
-	"project-layer-copy":             {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish` in this checkout"},
+	"policy-unknown-keys":            {"an unknown key in the published policy stops every reader from reading it.", "run `fugaro project policy show`"},
+	"allow-list-empty":               {"the published policy admits no repository, so every run stops before it starts.", ""},
+	"project-secret-stored":          {"a secret this checkout's jobs mount has no stored version.", ""},
+	"account-in-bundle":              {"a Claude account's token is not in the credentials bundle.", ""},
+	"review-signing-orphan":          {"a removed account's review-signing keys are still in the credentials bundle.", ""},
+	"claude-accounts-stored":         {"a named Claude account of this repository has no stored token.", ""},
+	"project-layer-copy":             {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish`"},
 	"project-secret-extra-accessors": {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update`"},
-	"secret-scope":                   {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json` for that container's versions"},
+	"secret-scope":                   {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json`"},
 	"secret-scope-shadowed":          {"the project's copy is the one a run uses, so a repository copy stored beside it is not read.", ""},
 	"project-secret-scope-stale":     {"a deployed job mounts the copy the secret's scope no longer resolves to.", ""},
 	"project-secret-optional":        {"a workflow's optional key is not stored, and a run of it needs one.", "run `fugaro secrets set anthropic-api-key`"},
-	"provider-secret-name":           {"a provider's key is stored under a name Fugaro's convention does not give it.", "rename nothing: name a new provider's key `<provider>-api-key`"},
+	"provider-secret-name":           {"a provider's key is stored under a name Fugaro's convention does not give it.", ""},
 	// The vision warning spells the coder, the slot and every image file the
 	// base branch tracks, so on a repository with more than one picture it is
 	// longer than one screen line: the clip cut it where the file names are,
@@ -100,8 +103,8 @@ var doctorShorts = map[string]doctorShort{
 	// this line is written for that one state.
 	"vision-coder": {"the coder cannot read images, agent.models.vision is unset, and the repository tracks images.", ""},
 	"billing-api":  {"the Cloud Billing API is disabled on the project, so doctor and run cannot read the billing state.", ""},
-	"terraform":    {"terraform is not on the PATH.", "install terraform 1.9 or later"},
-	"docker":       {"docker is not on the PATH.", "install docker"},
+	"terraform":    {"terraform is not on the PATH.", ""},
+	"docker":       {"docker is not on the PATH.", ""},
 
 	// The security sweep's warnings. They are printed in the default view — a
 	// warning-severity finding is never hidden — and their own sentence names a
@@ -189,7 +192,7 @@ var doctorShorts = map[string]doctorShort{
 	"budget-mode":                    {"the project-wide budget mode could not be read, so whether caps are enforced is unknown.", ""},
 	"budget-stops":                   {"this release always budgets, and something here stops it.", "run `fugaro update`"},
 	"build-budget":                   {"whether an over-cap image build is refused could not be read.", ""},
-	"cosign":                         {"cosign is not on the PATH, so a base-image pin cannot be verified.", "install cosign"},
+	"cosign":                         {"cosign is not on the PATH, so a base-image pin cannot be verified.", ""},
 	"credential-version":             {"a repository's credential has no stored version in the credentials bundle.", ""},
 	"credentials-service":            {"the credentials service is not deployed, or could not be read.", ""},
 	"credentials-service-deployed":   {"the credentials service is not deployed, does not admit a job account, or could not be read.", ""},
@@ -198,7 +201,7 @@ var doctorShorts = map[string]doctorShort{
 	"default-service-accounts":       {"a default service account holds a primitive role on the project.", ""},
 	"dynamic-secret-name":            {"a stored secret has a name the name grammar refuses, so no reader resolves it.", ""},
 	"enrolment":                      {"the repository is not enrolled in this project, so no run of it can start.", ""},
-	"env-http2debug":                 {"GODEBUG sets http2debug, which prints credentials to stderr.", "unset GODEBUG"},
+	"env-http2debug":                 {"GODEBUG sets http2debug, which prints credentials to stderr.", ""},
 	"env-impersonation":              {"service-account impersonation is set, and Fugaro runs as your own credentials only.", ""},
 	"env-project":                    {"an environment variable names another project than the installation's.", ""},
 	"iam-policy":                     {"the project's IAM policy could not be read with your credentials.", ""},
@@ -340,4 +343,22 @@ var doctorOwnTitleIDs = map[string]bool{
 	"credentials-service-deployed": true,
 	"repo-bound-jobs":              true,
 	"security-list-unused":         true,
+}
+
+// doctorOwnCommandIDs are the findings (by ID or prefix) whose one command is in
+// the check's own Fix, because it carries what only the check knows: the member
+// a signer row names, the run a pause holds, the path of this binary. The screen
+// prints it only when that Fix names exactly one command (doctorOneCommand).
+var doctorOwnCommandIDs = []string{
+	"orchestrator-unit",
+	"orchestrator-daemon",
+	"orchestrator-breaker",
+	"pause-overdue",
+	"policy-rules-skew",
+	"reviews-due",
+	"run-index-incomplete",
+	"token-signers-",
+	"runs-bucket-iam-",
+	"job-token-grant-",
+	"image-catalog-",
 }

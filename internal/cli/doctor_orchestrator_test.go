@@ -143,17 +143,17 @@ func TestDoctorFlagsADAemonThatIsNotRunning(t *testing.T) {
 	if !doctorIsFinding(c) {
 		t.Error("a daemon that is not running is not counted as a finding: an unknown beside \"everything checked is ok\" is the silent pass")
 	}
-	// The fix is where the daemon's own words went — the log the unit writes on
-	// launchd, the journal where systemd collects it — and never `fugaro
-	// update`, which would re-render the file to the very bytes it already has
+	// The fix names where the daemon's own words went — the log the unit writes
+	// on launchd, the journal where systemd collects it — and the line is the
+	// one command, never `fugaro update`, which would re-render the file to the very bytes it already has
 	// (ownFix).
 	where := "journalctl --user -u " + u.Name
 	if u.LogPath != "" {
 		where = u.LogPath
 	}
 	line := doctorItemLine(t, c)
-	if !strings.Contains(line, where) {
-		t.Errorf("the line the default view prints is %q, want where the daemon says what happened (%s)", line, where)
+	if !strings.Contains(c.Fix, where) || !strings.Contains(line, "fix: run `"+selfCommand()+" orchestrator install`") {
+		t.Errorf("the line the default view prints is %q, want the one command, and the check's fix where the daemon says what happened (%s)", line, where)
 	}
 	if strings.HasSuffix(line, "run `"+selfCommand()+" update`") {
 		t.Errorf("the line sends the reader to `%s update` for a file that is already this release's: %q", selfCommand(), line)

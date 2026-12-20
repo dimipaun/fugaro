@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -179,6 +180,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 	// with no project job has nothing to launch and the account holds nothing —
 	// so what a job row is checked for is its ROLE, and the count is reported.
 	listed, jread := 0, 0
+	var jobNames []string
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
 		notRead = append(notRead, "the Cloud Run jobs' policies (this configuration reads no Cloud Run)")
 	} else if svc, err := runapi.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Run)...); err != nil {
@@ -188,6 +190,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 	} else {
 		listed = len(jobs)
 		for _, lj := range jobs {
+			jobNames = append(jobNames, path.Base(lj.Name))
 			p, err := svc.Projects.Locations.Jobs.GetIamPolicy(lj.Name).OptionsRequestedPolicyVersion(3).Context(ctx).Do()
 			if err != nil {
 				notRead = append(notRead, "the IAM policy of a Cloud Run job (the caller may not read it)")
@@ -332,8 +335,12 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		// No Terraform of this release declares the runner row on a job, so an update never applies it.
 		fix = "fugaro update does not grant it: gcloud run jobs add-iam-policy-binding <job> --region " + pluginwire.Printable(lc.Region) + " --member serviceAccount:" + psa + " --role projects/" + pluginwire.Printable(lc.GCPProject) + "/roles/" + infra.RoleJobRunner + "; then " + fix
 	}
-	return verdict("warning", head+": "+strings.Join(findings, "; ")+". The table is the design's whole answer for this account — a row missing is a launch, a `fugaro ls` or a mailbox write the resident orchestrator cannot make, and a row beside it is a reach the design has not priced",
+	out := verdict("warning", head+": "+strings.Join(findings, "; ")+". The table is the design's whole answer for this account — a row missing is a launch, a `fugaro ls` or a mailbox write the resident orchestrator cannot make, and a row beside it is a reach the design has not priced",
 		fix)
+	if jread > 0 && len(jobNames) == 1 && len(jobRows) == 0 {
+		out[0].fixCommand = "gcloud run jobs add-iam-policy-binding " + pluginwire.Printable(jobNames[0]) + " --region " + pluginwire.Printable(lc.Region) + " --member serviceAccount:" + psa + " --role projects/" + pluginwire.Printable(lc.GCPProject) + "/roles/" + infra.RoleJobRunner
+	}
+	return out
 }
 
 // orchestratorGrant is one grant the check found on the account, in the shape
