@@ -98,6 +98,7 @@ func TestUpdateDisablesTheStaleOwnBitbucketCopyOnASharedJob(t *testing.T) {
 		t.Fatalf("the fixture is not the state the warning is about: check %+v, present %v, err %v", c, ok, err)
 	}
 
+	screenOnly(t)
 	out, err := r.update(t)
 	if err != nil {
 		t.Fatalf("the update failed: %v\n%s", err, out)
@@ -112,10 +113,10 @@ func TestUpdateDisablesTheStaleOwnBitbucketCopyOnASharedJob(t *testing.T) {
 			t.Errorf("the update disabled %s, which is not %s's own copy", name, id)
 		}
 	}
-	if want := repo + "'s own " + config.BitbucketSecret + " copy is disabled"; !strings.Contains(out, want) {
+	if want := repo + "'s own " + config.BitbucketSecret + " copy retired"; !strings.Contains(out, want) {
 		t.Errorf("the run does not say %q:\n%s", want, out)
 	}
-	if !strings.Contains(out, "the project's token is what its runs use") {
+	if !strings.Contains(out, "runs use the project's token") {
 		t.Errorf("the run does not say what runs use instead:\n%s", out)
 	}
 	// Disabled is reversible; a delete or a destroy is not, and this step makes

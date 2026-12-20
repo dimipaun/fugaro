@@ -1,0 +1,55 @@
+package cli
+
+//fugaro:labels update
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/initflow"
+)
+
+// TestUpdateScreenToDoKeepsTheWholeInstruction: an undone step's To do item is
+// its instruction whole, including what a parenthesis in it says to do.
+func TestUpdateScreenToDoKeepsTheWholeInstruction(t *testing.T) {
+	e, out, _ := screenRun(t)
+	detail := "the policy was not published because the node moved (run fugaro update again after the other run ends)"
+	e.endScreen(&initflow.Result{Stages: []initflow.StageResult{
+		{Name: initflow.Policy, State: initflow.Skipped, Undone: true, Detail: detail},
+	}})
+	if !strings.Contains(out.String(), "(run fugaro update again after the other run ends)") {
+		t.Errorf("the To do item is cut:\n%s", out)
+	}
+}
+
+// TestUpdateScreenFilesAStepWithNoGroup: a step the groups do not know is still
+// named on the screen, under Other.
+func TestUpdateScreenFilesAStepWithNoGroup(t *testing.T) {
+	e, out, _ := screenRun(t)
+	e.endScreen(&initflow.Result{Stages: []initflow.StageResult{
+		{Name: "A step nobody grouped", State: initflow.Changed, Summary: "did a new thing"},
+	}})
+	if !strings.Contains(out.String(), "Other  did a new thing") {
+		t.Errorf("the step is missing from the group lines:\n%s", out)
+	}
+}
+
+// TestUpdateScreenToDoNamesTheGrantAfterAMarkOnlyMigration: the marker-only
+// migration leaves the person one numbered To do item, on the screen proper.
+func TestUpdateScreenToDoNamesTheGrantAfterAMarkOnlyMigration(t *testing.T) {
+	screenOnly(t)
+	noAgentSession(t)
+	legacy := []string{"group:eng@example.com", "domain:example.com"}
+	accessRig(t, legacy, legacy, legacy, legacy)
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update failed: %v\n%s\n%s", err, out, errOut)
+	}
+	item := regexp.MustCompile(`(?m)^\s+\d+\. grant a role in the grants node: fugaro update --budget-admin$`)
+	screen := screenOf(out)
+	if i := strings.Index(screen, "To do"); i < 0 || !item.MatchString(screen[i:]) {
+		t.Errorf("the screen's To do list lacks the grant item:\n%s", screen)
+	}
+}

@@ -141,9 +141,13 @@ func TestUpdateRaisesASeededObserveToEnforce(t *testing.T) {
 	_, db := budgetModeUpdateRig(t, budget.ModeObserve, "")
 	budgetModeCaps(db)
 	fakeTerminal(t)
+	screenOnly(t)
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
 		t.Fatalf("fugaro update: %v\n%s\n%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "budget mode: observe -> enforce: the caps now bound the runs") {
+		t.Errorf("the screen does not say the raise, which a person must read:\n%s", out)
 	}
 	if got := db.Value(budget.PathMode); got != budget.ModeEnforce {
 		t.Errorf("%s = %v after the update, want %s: a seeded observe is nobody's choice and this is the run that raises it (D1548, T6(b))", budget.PathMode, got, budget.ModeEnforce)

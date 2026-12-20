@@ -184,6 +184,6 @@ func (e *initEngine) raiseBudgetMode(ctx context.Context) {
 			budget.ModeEnforce, budget.PathModeSet, safetext.FieldErr(err)))
 		return
 	}
-	fmt.Fprintf(r.w, "budget mode: %s -> %s (managed project): the project-wide caps now bound every run, and an image build leases its estimated cost before it is submitted. A mode you choose yourself — `fugaro budget set --global --mode observe` — is recorded as yours, and no later update touches it.\n", cur, budget.ModeEnforce)
+	fmt.Fprintf(r.screen(), "budget mode: %s -> %s: the caps now bound the runs; to keep your own mode: fugaro budget set --global --mode observe\n", cur, budget.ModeEnforce)
 	return
 }
