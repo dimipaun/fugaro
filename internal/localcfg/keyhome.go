@@ -79,3 +79,31 @@ func LocalFile(getenv func(string) string, name string) (string, error) {
 	}
 	return filepath.Join(d, name+".local.yaml"), nil
 }
+
+// WithPublished is an agent session's view (R9): every project key from pub,
+// the published document, and every local key from c, this machine's file, with
+// credentials_service's local sub-field kept from c. A key keep accepts is kept
+// from c where pub holds none of it (R17: a document an older release wrote
+// lacks the keys this release made shared).
+func (c *Config) WithPublished(pub *Config, keep func(key string) bool) *Config {
+	out := *c
+	v, from := reflect.ValueOf(&out).Elem(), reflect.ValueOf(pub).Elem()
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		key := yamlKeyOf(f)
+		if home, ok := KeyHome(key); f.PkgPath != "" || !ok || home != HomeProject || NeverWritten(key) {
+			continue
+		}
+		if keep != nil && keep(key) && from.Field(i).IsZero() {
+			continue
+		}
+		v.Field(i).Set(cloneRef(from.Field(i)))
+	}
+	if c.CredentialsService != nil && c.CredentialsService.RepoClaimDeployedAt != "" && out.CredentialsService != nil {
+		cs := *out.CredentialsService
+		cs.RepoClaimDeployedAt = c.CredentialsService.RepoClaimDeployedAt
+		out.CredentialsService = &cs
+	}
+	return &out
+}

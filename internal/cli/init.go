@@ -5872,7 +5872,7 @@ func (r *initRun) writeConfig(ctx context.Context, lc *localcfg.Config, spec inf
 		if cur, moved, err := configMoved(path, old); err == nil && moved {
 			if fresh, err := localcfg.ParseJoined(cur); err == nil && fresh.GCPProject == lc.GCPProject {
 				if r.agentPub != nil {
-					fresh = fresh.WithProjectKeysOf(r.agentPub)
+					fresh = r.agentViewOf(fresh)
 				}
 				*lc, old = *fresh, cur
 			}

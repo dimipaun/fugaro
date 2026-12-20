@@ -76,3 +76,30 @@ func TestLocalFileName(t *testing.T) {
 		}
 	}
 }
+
+// TestWithPublishedTakesProjectKeysFromTheDocument: an agent's view takes every
+// project key from the published document and every local key from the file;
+// a key keep names is kept from the file only where the document lacks it.
+func TestWithPublishedTakesProjectKeysFromTheDocument(t *testing.T) {
+	file := &Config{Name: "aurora", MaxParallel: 9, User: "me@example.com", SecretRotationDays: 30,
+		CredentialsService: &CredentialsService{URL: "https://file.example", RepoClaimDeployedAt: "2026-01-01T00:00:00Z"}}
+	pub := &Config{Name: "aurora", MaxParallel: 2, CredentialsService: &CredentialsService{URL: "https://pub.example"}}
+	v := file.WithPublished(pub, nil)
+	if v.MaxParallel != 2 || v.User != "me@example.com" || v.SecretRotationDays != 0 {
+		t.Errorf("view = max_parallel %d, user %q, rotation %d; want the document's 2, the file's user, the document's none", v.MaxParallel, v.User, v.SecretRotationDays)
+	}
+	if v.CredentialsService.URL != "https://pub.example" || v.CredentialsService.RepoClaimDeployedAt != "2026-01-01T00:00:00Z" {
+		t.Errorf("credentials_service = %+v, want the document's url and the file's claim record", v.CredentialsService)
+	}
+	if pub.CredentialsService.RepoClaimDeployedAt != "" {
+		t.Error("the view wrote into the document")
+	}
+	kept := file.WithPublished(pub, func(k string) bool { return k == "secret_rotation_days" })
+	if kept.SecretRotationDays != 30 {
+		t.Errorf("rotation = %d, want the file's 30 kept where the document lacks it", kept.SecretRotationDays)
+	}
+	pub.SecretRotationDays = 7
+	if got := file.WithPublished(pub, func(k string) bool { return k == "secret_rotation_days" }).SecretRotationDays; got != 7 {
+		t.Errorf("rotation = %d, want the document's 7 once it holds one", got)
+	}
+}
