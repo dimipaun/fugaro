@@ -192,6 +192,9 @@ type run struct {
 	d          Deps
 	rec        *runstore.Record
 	spec       *task.Spec
+	// pluginDirs are the laid-out plugin folders of the task's pinned skill
+	// set (skills.go), passed to coding stages; nil when it pins none.
+	pluginDirs []string
 	// slug and runID are the run's own names, set at launch for a run whose
 	// identity is claimed before its store exists — the bucket opens on the
 	// run's token, so what the store would have said is known first (RS4).
@@ -4909,6 +4912,11 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := r.cloneContextRepos(ctx); err != nil {
 		return err
 	}
+	// The pinned skill set, after every refusal for the same reason as the
+	// context clone: a refused run never pays for the download.
+	if err := r.layOutSkills(ctx); err != nil {
+		return err
+	}
 	r.warmCaches(ctx)
 	r.save(ctx)
 	return nil
@@ -7179,6 +7187,13 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	// no fence holes and a reproducible run (D4541). Set here, where every
 	// stage passes, so no request builder can forget it.
 	req.StrictMCPConfig = true
+	// The project's skills reach the coding stages only: a stage that loads
+	// the checkout's own settings (no --setting-sources), and not the
+	// artifact plan (R5, A4). Review mode, triage, the judge and diagnose set
+	// their own sources.
+	if req.SettingSources == nil && name != "plan" {
+		req.PluginDirs = r.pluginDirs
+	}
 	stopVerify := r.serveVerify(stageCtx, name, &req)
 	defer stopVerify()
 	res, err := r.d.Agent.Run(stageCtx, req)
