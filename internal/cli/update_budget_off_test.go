@@ -129,6 +129,7 @@ func TestTheLocalConfigIsRewrittenInPlace(t *testing.T) {
 		noAgentSession(t)
 		r := updateRig(t)
 		r.appendConfig(t, offBudgetBlock)
+		splitConfig(t, r.cfg)
 		before, err := os.ReadFile(r.cfg)
 		if err != nil {
 			t.Fatal(err)

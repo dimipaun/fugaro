@@ -135,6 +135,20 @@ func setConfigJoined(t *testing.T, path string, mutate func(string) string) {
 	}
 }
 
+// splitConfig moves a fixture's local keys into the local half, as the first
+// write through the seam does, so a test of a later write's splice reads the
+// project file as that write finds it.
+func splitConfig(t *testing.T, path string) {
+	t.Helper()
+	b, err := localcfg.ReadConfigFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := localcfg.WriteConfigFile(path, b); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A local key already held by the local half must not hide a settings edit:
 // the edit reads the joined document and writes through the seam.
 func TestSettingsSetLocalKeyBeatsTheLocalHalf(t *testing.T) {
