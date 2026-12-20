@@ -7,180 +7,10 @@ import (
 	"go/printer"
 	"go/token"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 )
-
-// TestEveryConfigKeyIsClassified is the fence D4101 needs: a key a later task
-// adds to Config fails here until ProjectKeys names it. It reads one direction
-// only — a row whose field does not exist yet (project_config_generation,
-// which M3 adds) is allowed, so the table may land before the field.
-func TestEveryConfigKeyIsClassified(t *testing.T) {
-	rows := map[string]ConfigKey{}
-	for _, row := range ProjectKeys {
-		if row.Key == "" {
-			t.Fatalf("a row names no key: %+v", row)
-		}
-		if prev, ok := rows[row.Key]; ok {
-			t.Fatalf("%s has two rows: %+v and %+v", row.Key, prev, row)
-		}
-		switch row.Class {
-		case ClassProject, ClassPersonal, ClassDerived:
-		default:
-			t.Fatalf("%s is %q, which is no class", row.Key, row.Class)
-		}
-		if strings.TrimSpace(row.Why) == "" {
-			t.Fatalf("%s states no reason", row.Key)
-		}
-		rows[row.Key] = row
-	}
-	seen := 0
-	rt := reflect.TypeOf(Config{})
-	for i := 0; i < rt.NumField(); i++ {
-		f := rt.Field(i)
-		if f.PkgPath != "" {
-			continue
-		}
-		key := yamlKeyOf(f)
-		if key == "" || key == "-" {
-			t.Fatalf("Config field %s is written as no key", f.Name)
-		}
-		if _, ok := rows[key]; !ok {
-			t.Fatalf("Config field %s (key %s) has no row in ProjectKeys: a new key must be classified (D4101)", f.Name, key)
-		}
-		seen++
-	}
-	if seen == 0 {
-		t.Fatal("no Config field was read; the test proves nothing")
-	}
-	// The keys D4101 itself names, listed here and not read from the table:
-	// the drop test reads the table, so nothing in this file would notice a
-	// row moved to ClassProject — and a personal key wrongly called the
-	// project's is published to every operator.
-	for _, key := range namedPersonal {
-		row, ok := rows[key]
-		if !ok {
-			t.Errorf("%s has no row in ProjectKeys, though D4101 names it", key)
-			continue
-		}
-		if row.Class == ClassProject {
-			t.Errorf("%s is ClassProject, though D4101 names it one machine's", key)
-		}
-	}
-}
-
-// namedPersonal are the keys D4101 names as personal or derived, and intake,
-// which is never published from its first release (R9): its address is where a
-// person's token is sent, so a launcher naming a host of its own there would
-// collect the token (F7).
-var namedPersonal = []string{
-	"user", "commit_name", "commit_email", "endpoints", "bucket_url", "registry",
-	"orchestrator_daemon", "update_check", "rigor_pending", "layer_generation",
-	"policy_generation", "project_config_generation", "intake",
-}
-
-// TestProjectPartDropsPersonalKeys pins that nothing one machine's own reaches
-// the document and that no project key is dropped with it (R2, M3's
-// TestPersonalKeysNeverLeaveTheMachine).
-func TestProjectPartDropsPersonalKeys(t *testing.T) {
-	full := &Config{}
-	fillConfigValue(reflect.ValueOf(full).Elem())
-	part := full.ProjectPart()
-	filled := 0
-	for _, row := range ProjectKeys {
-		f, ok := configField(row.Key)
-		if !ok {
-			continue // a row whose field a later task adds
-		}
-		got := reflect.ValueOf(part).Elem().FieldByIndex(f.Index)
-		want := reflect.ValueOf(full).Elem().FieldByIndex(f.Index)
-		if row.Class == ClassProject {
-			wantVal := want.Interface()
-			if cs, ok := wantVal.(*CredentialsService); ok {
-				// The claim-deploy record is the one per-machine member a
-				// project key carries, and ProjectPart strips it (U6); it is
-				// asserted below.
-				wantVal = withoutRepoClaimDeployRecord(cs)
-			}
-			if mp, ok := wantVal.(map[string]ModelPrice); ok {
-				wantVal = withoutCacheSpellings(mp)
-			}
-			if !reflect.DeepEqual(got.Interface(), wantVal) {
-				t.Errorf("ProjectPart changed %s, a project key: %v -> %v", row.Key, wantVal, got.Interface())
-			}
-			continue
-		}
-		if !got.IsZero() {
-			t.Errorf("ProjectPart kept %s, which is %s and is never published: %v", row.Key, row.Class, got.Interface())
-		}
-		if !want.IsZero() {
-			filled++
-		}
-	}
-	if filled == 0 {
-		t.Fatal("no personal key could be filled, so the test proves nothing")
-	}
-	// credentials_service is the project's, and its record of when this
-	// machine's own update first found the claim-signing service is not: a
-	// published copy would date every teammate's file from one machine's
-	// deploy, and release the repository-table drop early (U6).
-	if full.CredentialsService == nil || full.CredentialsService.RepoClaimDeployedAt == "" {
-		t.Fatal("the test could not fill credentials_service.repo_claim_deployed_at, so nothing was proved")
-	}
-	cs := part.CredentialsService
-	if cs == nil || cs.URL == "" {
-		t.Fatalf("ProjectPart dropped credentials_service, which is the project's: %+v", cs)
-	}
-	if cs.RepoClaimDeployedAt != "" {
-		t.Errorf("ProjectPart kept credentials_service.repo_claim_deployed_at, one machine's own record (U6): %q", cs.RepoClaimDeployedAt)
-	}
-}
-
-// configField is Config's field written as key.
-func configField(key string) (reflect.StructField, bool) {
-	rt := reflect.TypeOf(Config{})
-	for i := 0; i < rt.NumField(); i++ {
-		if f := rt.Field(i); f.PkgPath == "" && yamlKeyOf(f) == key {
-			return f, true
-		}
-	}
-	return reflect.StructField{}, false
-}
-
-// fillConfigValue gives every settable field a value, so that a key
-// ProjectPart keeps is told apart from one it dropped.
-func fillConfigValue(v reflect.Value) {
-	switch v.Kind() {
-	case reflect.Ptr:
-		if v.IsNil() {
-			v.Set(reflect.New(v.Type().Elem()))
-		}
-		fillConfigValue(v.Elem())
-	case reflect.Map:
-		v.Set(reflect.MakeMapWithSize(v.Type(), 1))
-	case reflect.Slice:
-		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
-		fillConfigValue(v.Index(0))
-	case reflect.Struct:
-		for i := 0; i < v.NumField(); i++ {
-			if v.Field(i).CanSet() {
-				fillConfigValue(v.Field(i))
-			}
-		}
-	case reflect.String:
-		v.SetString("x")
-	case reflect.Bool:
-		v.SetBool(true)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		v.SetInt(7)
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		v.SetUint(7)
-	case reflect.Float32, reflect.Float64:
-		v.SetFloat(1)
-	}
-}
 
 // TestNoProjectKeyHoldsASecret is U4's fence: no key published to every
 // operator may hold a secret value, only the name of one. It looks inside the
@@ -189,15 +19,11 @@ func fillConfigValue(v reflect.Value) {
 func TestNoProjectKeyHoldsASecret(t *testing.T) {
 	fields := configFieldSources(t)
 	structs := packageStructs(t)
-	for _, row := range ProjectKeys {
-		if row.Class != ClassProject {
+	for key, src := range fields {
+		if home, ok := KeyHome(key); !ok || home != HomeProject {
 			continue
 		}
-		src, ok := fields[row.Key]
-		if !ok {
-			continue
-		}
-		for path, p := range secretProblems(row.Key, src, structs, "", 0) {
+		for path, p := range secretProblems(key, src, structs, "", 0) {
 			if _, ok := notSecretValues[path]; !ok {
 				t.Error(p)
 			}
@@ -208,6 +34,7 @@ func TestNoProjectKeyHoldsASecret(t *testing.T) {
 // notSecretValues are nested fields whose name says secret and whose value is
 // not one.
 var notSecretValues = map[string]string{
+	"secret_expires":                         "expiry dates keyed by secret name, never a value (D4486)",
 	"batch.Secrets":                          "secret resource names, never values (design §1.6)",
 	"providers.Secret":                       "the logical name of the secret holding the key, never the key (config/providers.go)",
 	"profiles.Secrets":                       "secret names a job profile selects, never values",
@@ -499,63 +326,4 @@ func scalarShape(e ast.Expr) bool {
 		return x.Name == "string" || x.Name == "byte"
 	}
 	return false
-}
-
-func TestWithProjectKeysOfKeepsPersonalKeys(t *testing.T) {
-	mine := &Config{Name: "a", MaxParallel: 7, User: "me", LayerGeneration: "5"}
-	pub := &Config{Name: "a", MaxParallel: 33, User: "other"}
-	got := mine.WithProjectKeysOf(pub)
-	if got.MaxParallel != 33 || got.User != "me" || got.LayerGeneration != "5" || mine.MaxParallel != 7 {
-		t.Errorf("overlay = %+v (source %+v)", got, mine)
-	}
-}
-
-func TestWithProjectKeysOfSharesNoPointerWithThePublishedView(t *testing.T) {
-	pub := &Config{Name: "a", Budget: &Budget{Mode: "enforce"}}
-	got := (&Config{Name: "a"}).WithProjectKeysOf(pub)
-	got.Budget.Mode = "off"
-	if pub.Budget.Mode != "enforce" {
-		t.Errorf("the overlay shares its budget block with the published view: %q", pub.Budget.Mode)
-	}
-}
-
-// TestProjectPartWritesTheOldCacheNames pins that the published project
-// document keeps the old cache keys and never a second spelling (D2646): a
-// merge with a node written by an earlier release would otherwise hold both.
-func TestProjectPartWritesTheOldCacheNames(t *testing.T) {
-	c, err := Parse([]byte(`version: 3
-name: p
-gcp_project: proj-one
-region: us-east5
-runs_bucket: runs-one
-model_prices:
-    moonshotai/kimi-k3:
-        input_per_m: 4.5
-        output_per_m: 22.5
-        cache_write_5m_per_m: 5.625
-        cache_read_per_m: 0.5
-        cache_write_1h_mult: 2.5
-        image_tokens: 6000
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := c.ProjectPart().Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(out)
-	for _, bad := range []string{"_per_m: 5.625", "cache_read_per_m", "_mult"} {
-		if strings.Contains(got, bad) {
-			t.Errorf("the project document carries %s:\n%s", bad, got)
-		}
-	}
-	for _, want := range []string{"cache_read: 0.1111", "cache_write_5m: 1.25", "cache_write_1h: 2.5", "input_per_m: 4.5"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the project document lacks %s:\n%s", want, got)
-		}
-	}
-	if m := c.ModelPrices["moonshotai/kimi-k3"]; m.CacheReadPerM == nil {
-		t.Error("ProjectPart changed the owner's own config")
-	}
 }

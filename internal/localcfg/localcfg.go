@@ -844,14 +844,12 @@ type Config struct {
 	//
 	// It is written from the INSTALLATION's own record — the installation root's
 	// `intake` output — and never hand-set, like the credentials service block
-	// beside it. Unlike that block it is NEVER published: the intake's address
-	// is where a person's token goes, so a launcher who could write it into the
-	// runs bucket's shared file could name a host of its own and collect the
-	// token, which is replayable at the real intake for about an hour
-	// (SECURITY.md, F7). The field, its shape check and its never-published rule
-	// land together, before anything writes the key, so there is no release in
-	// which it is published (R9). Shared drops it and internal/cli's ParseShared
-	// refuses the key besides.
+	// beside it. It is published to the operator-only project document
+	// (D4484), and NEVER to the legacy shared file a launcher can write: the
+	// intake's address is where a person's token goes, so a launcher who could
+	// write it there could name a host of its own and collect the token, which
+	// is replayable at the real intake for about an hour (SECURITY.md, F7, F9).
+	// Shared drops it and internal/cli's ParseShared refuses the key besides.
 	Intake *IntakeService `yaml:"intake,omitempty"`
 	// SecretRotationDays is how often the operator means the installation's
 	// stored credentials to be rotated, in days (plan B1.9, D503c): doctor's

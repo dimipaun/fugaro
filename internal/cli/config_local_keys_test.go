@@ -100,10 +100,7 @@ func TestGenerationRecordsLandInTheLocalHalf(t *testing.T) {
 	}
 	noneInProject("layerGenerationRecord")
 	t.Setenv("FUGARO_CONFIG", path)
-	doc, err := lc.ProjectPart().Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc := projectDocOf(t, lc)
 	if err := recordProjectConfig(lc, doc, doc, 5, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -225,4 +222,18 @@ func canonicalConfig(t *testing.T, path, data string) string {
 		t.Fatal(err)
 	}
 	return string(got)
+}
+
+// projectDocOf is lc's project half, the document a publish of it uploads.
+func projectDocOf(t *testing.T, lc *localcfg.Config) []byte {
+	t.Helper()
+	full, err := lc.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := projectHalf(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
 }
