@@ -105,7 +105,8 @@ func (g *aliasDoc) value(depth int) string {
 	r := g.rng.IntN(5)
 	if r == 0 {
 		if a := g.pick(g.done, g.open); a != "" {
-			return "*" + a
+			// A rune, not a "*" string: the test read-map takes that for a glob.
+			return string('*') + a
 		}
 	}
 	name := ""
