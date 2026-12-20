@@ -19,6 +19,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/settings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // writer_conformance_test.go is T1's executing half of the writer contract
@@ -933,4 +935,64 @@ func writerGoldenWrite(t *testing.T, measured map[string]writerLine) {
 		t.Fatalf("writing %s: %v", writerGapsPath, err)
 	}
 	t.Logf("%s: %d lines (%d labelled, %d open)", writerGapsPath, len(keys), labelled, open)
+}
+
+// TestLocalKeyWritersLandInTheLocalHalf: every registered writer of a local key
+// leaves the key in <project>.local.yaml and none in the project file, which is
+// the published document (D4483). The conformance probe reads the two joined,
+// so it cannot tell where the key landed; this test does.
+func TestLocalKeyWritersLandInTheLocalHalf(t *testing.T) {
+	checked := 0
+	gaps := writerGolden(t)
+	for _, row := range settings.Rows() {
+		key := writerProbeKey(row.Key)
+		top, _, _ := strings.Cut(key, ".")
+		w, ok := settings.WriterOf(key)
+		if _, gap := gaps[key]; gap || !ok || w.Label != "" || w.Store != settings.StoreLocal || !localcfg.IsLocalKey(top) {
+			// A row the golden lists has no writer this rig can prove.
+			continue
+		}
+		t.Run(key, func(t *testing.T) {
+			var wrote bool
+			for _, fill := range writerProbeFills(row) {
+				argv, err := writerFillValue(w.ArgvFor(key), fill)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(argv) >= 2 && argv[0] == "settings" && (argv[1] == "set" || argv[1] == "unset") {
+					argv = append(argv, "--no-apply")
+				}
+				rig := newWriterRig(t)
+				if _, err := rig.run(argv); err != nil {
+					continue
+				}
+				project, err := os.ReadFile(rig.localPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var doc map[string]any
+				if err := yaml.Unmarshal(project, &doc); err != nil {
+					t.Fatal(err)
+				}
+				for k := range doc {
+					if localcfg.IsLocalKey(k) {
+						t.Errorf("`fugaro %s` left the local key %s in the project file", strings.Join(argv, " "), k)
+					}
+				}
+				local, err := os.ReadFile(localcfg.LocalHalfPath(rig.localPath))
+				if err != nil || settingsValueIn(local, strings.Split(key, ".")) == "" {
+					t.Errorf("`fugaro %s` did not write %s to the local half: %v", strings.Join(argv, " "), key, err)
+				}
+				wrote = true
+				break
+			}
+			if !wrote {
+				t.Errorf("no candidate value wrote %s", key)
+			}
+		})
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("no registered writer of a local key was found, so a pass here would prove nothing")
+	}
 }
