@@ -34,8 +34,6 @@ var EngineNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,32}$`)
 //     engine says it inherits it.
 //   - extends names an engine of the catalog that extends none (D4120): a
 //     chain is a catalog nobody can read a craft's model off.
-//   - merge-judge, where the engine sets one, is the coder's model, because the
-//     judge runs the coder's slot (config.CraftMergeJudge, D4131).
 //   - default, every repos entry and every area's engine name a catalog engine.
 //
 // What is NOT here is whether a routing entry matches a model, or whether a
@@ -51,9 +49,7 @@ func ValidateEngines(engines Engines, pick LayerEngine, at, pickAt string) []Pro
 }
 
 // validateEngine reports the rules one engine's own block breaks. The catalog
-// is handed whole because two of them — extends and the merge judge's model —
-// read a second engine: the one extends names, and the coder a merge judge
-// must equal once the engine's crafts and its parent's are folded together.
+// is handed whole because extends reads a second engine: the one it names.
 func validateEngine(engines Engines, name, at string) []Problem {
 	e := engines[name]
 	base := at + "." + showKey(name)
@@ -82,9 +78,6 @@ func validateEngine(engines Engines, name, at string) []Problem {
 			ps = append(ps, Problem{Path: cat + ".model", Message: msg})
 		}
 	}
-	if msg := mergeJudgeProblem(engines, name); msg != "" {
-		ps = append(ps, Problem{Path: base + ".crafts." + CraftMergeJudge + ".model", Message: msg})
-	}
 	return ps
 }
 
@@ -107,56 +100,6 @@ func extendsProblem(engines Engines, name, target string) string {
 		return fmt.Sprintf("extends %s, which itself extends %s: an engine may extend only one that extends none — flatten the chain", showKey(target), showKey(parent.Extends))
 	}
 	return ""
-}
-
-// mergeJudgeProblem is D4131's rule for the merge judge: it runs the coder's
-// slot (config.CraftMergeJudge), so its model is the engine's coder model.
-// Both are read with extends and craft inheritance applied, because the slot
-// the judge runs is filled with the model the engine finally resolves to and
-// not the one its own block spells.
-func mergeJudgeProblem(engines Engines, name string) string {
-	coder, judge := engineCoderAndJudge(engines, name)
-	switch {
-	case judge == coder:
-		return ""
-	case coder == "":
-		return "the merge judge runs the coder's slot, and this engine's coder names no model: set the coder's model, or drop the key"
-	default:
-		return fmt.Sprintf("the merge judge runs the coder's slot, so it must be the coder's model %s: set it to that, or drop the key", coder)
-	}
-}
-
-// engineCoderAndJudge is the engine's coder and merge-judge models with its
-// parent's crafts folded under it and craft inheritance applied: the coder
-// inherits from nobody, and the merge judge follows it (Crafts.Inherited walks
-// the same craftParent chain the resolver does, so the two cannot drift).
-func engineCoderAndJudge(engines Engines, name string) (coder, judge string) {
-	e := engines[name]
-	merged := map[string]Craft{}
-	if parent, ok := engines[e.Extends]; ok {
-		for k, v := range parent.Crafts {
-			merged[k] = v
-		}
-	}
-	for k, v := range e.Crafts {
-		merged[k] = v
-	}
-	var crafts Crafts
-	for craft, v := range merged {
-		switch craft {
-		case CraftCoder:
-			crafts.Coder = v
-		case CraftReview:
-			crafts.Review = v
-		case CraftSeniorReview:
-			crafts.SeniorReview = v
-		case CraftSecurityReview:
-			crafts.SecurityReview = v
-		case CraftMergeJudge:
-			crafts.MergeJudge = v
-		}
-	}
-	return crafts.Inherited(CraftCoder).Model, crafts.Inherited(CraftMergeJudge).Model
 }
 
 // validateEnginePick reports the rules the project's pick breaks: its default,

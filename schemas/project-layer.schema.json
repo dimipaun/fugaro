@@ -62,7 +62,7 @@
                 "review": { "$ref": "#/$defs/craft", "description": "review, level 1" },
                 "senior-review": { "$ref": "#/$defs/craft", "description": "senior review, level 2" },
                 "security-review": { "$ref": "#/$defs/craft", "description": "security review, level 3; setting it does not turn the level on" },
-                "merge-judge": { "$ref": "#/$defs/craft", "description": "the merge judge, the escalation ladder's rung 3 (docs/outer-loop-escalation E6); it follows the coder, whose role slot its stage runs, and answers whether a handed-over pull request may merge" }
+                "merge-judge": { "$ref": "#/$defs/craft", "description": "the merge judge, the escalation ladder's rung 3 (docs/outer-loop-escalation E6); it takes the coder's model and access when it sets none, and answers whether a handed-over pull request may merge" }
               }
             },
             "review_rounds": { "type": "integer", "minimum": 1, "maximum": 10 },
@@ -662,7 +662,7 @@
             },
             "description": "One craft of an engine: a model only. The access is deliberately absent — the craft's access stays the project's, and the routing table is what serves the model with it — and an access written here is refused (D4131)."
           },
-          "description": "The models this engine runs, by craft name. A craft that sets no model here is the one the engine it extends sets. Where it sets the coder's model, a `merge-judge` model beside it has to be the same one: the judge runs the coder's slot, and a judge that took another model would be judged by a pool whose members serve a model it does not run (D4131, config.CraftMergeJudge)."
+          "description": "The models this engine runs, by craft name. A craft that sets no model here is the one the engine it extends sets."
         }
       }
     },
