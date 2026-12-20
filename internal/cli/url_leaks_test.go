@@ -37,6 +37,9 @@ func TestURLUserinfoNeverReachesTheTerminalOrTheLog(t *testing.T) {
 		"one-dash flag typo":        {"models", "provider", "set", "openrouter", "-base-url=https://fkuser:fakepass@example.com/v1"},
 		"positional url":            {"models", "provider", "set", "openrouter", "https://fkuser:fakepass@example.com/v1"},
 		"unknown flag url value":    {"models", "provider", "set", "openrouter", "--repo=https://fktoken@example.com/o/r"},
+		"base-url query":            {"models", "provider", "set", "openrouter", "--base-url", "https://example.com/v1?key=fktoken"},
+		"base-url= fragment":        {"models", "provider", "set", "openrouter", "--base-url=https://example.com/v1#fktoken"},
+		"one-dash query typo":       {"models", "provider", "set", "openrouter", "-base-url=https://example.com/v1?key=fktoken"},
 	}
 	for _, marker := range []string{"", "1"} {
 		for name, args := range cases {
@@ -95,10 +98,20 @@ func TestProjectAddExchangeURLUserinfoNeverPrinted(t *testing.T) {
 
 func TestRedactArgvURLs(t *testing.T) {
 	got := redactArgv([]string{"exec", "--remote", "fkuser:fakepass@git.example.com/o/r", "--repo", "https://fktoken@example.com/o/r",
-		"--remote=fktoken@example.com", "--service-account", "sa@x.iam.gserviceaccount.com", "git@github.com:o/r"})
+		"--remote=fktoken@example.com", "--service-account", "sa@x.iam.gserviceaccount.com", "git@github.com:o/r",
+		"--base-url", "https://h/v1?key=fktoken", "--base-url=https://h/v1#fktoken", "-base-url=https://h?key=fktoken", "https://h/x?t=fktoken", "--base-url=u:p@h.example?key=fktoken"})
 	want := []string{"exec", "--remote", "git.example.com/o/r", "--repo", "https://example.com/o/r",
-		"--remote=example.com", "--service-account", "sa@x.iam.gserviceaccount.com", "git@github.com:o/r"}
+		"--remote=example.com", "--service-account", "sa@x.iam.gserviceaccount.com", "git@github.com:o/r",
+		"--base-url", "https://h/v1", "--base-url=https://h/v1", "-base-url=https://h", "https://h/x", "--base-url=h.example"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("redactArgv = %q, want %q", got, want)
+	}
+}
+
+func TestWorkspaceAddIssuerWithUserinfoSaysSo(t *testing.T) {
+	workspaceWriteHome(t)
+	_, _, err := execute(t, workspaceAddArgsNoYes("--issuer", "https://fkuser:fakepass@securetoken.google.com/project-ws")...)
+	if err == nil || !strings.Contains(err.Error(), "--issuer carries userinfo") || strings.Contains(err.Error(), "fakepass") {
+		t.Errorf("err = %v", err)
 	}
 }

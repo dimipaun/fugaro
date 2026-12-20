@@ -509,9 +509,20 @@ func TestRedactURLsIn(t *testing.T) {
 		{"exchange_url \"https://u:p@h\" must be https", "exchange_url \"https://h\" must be https"},
 		{"a  https://u:p@h\n\tb", "a  https://h\n\tb"},
 		{"https://h/x then mail me@x", "https://h/x then mail me@x"},
+		{"-base-url=https://h?key=fktoken", "-base-url=https://h"},
+		{"see https://h/v1#fktoken now", "see https://h/v1 now"},
+		{"\"https://u:a?b@h/x?key=t\" must be", "\"https://h/x must be"},
 	} {
 		if got := RedactURLsIn(tc.in); got != tc.want {
 			t.Errorf("RedactURLsIn(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestRedactURLQuery(t *testing.T) {
+	for in, want := range map[string]string{"https://h/v1?key=t": "https://h/v1", "https://u:p@h#t": "https://h", "u:a?b@h/x": "h/x", "https://h/v1": "https://h/v1"} {
+		if got := RedactURLQuery(in); got != want {
+			t.Errorf("RedactURLQuery(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

@@ -1129,25 +1129,37 @@ func RedactURL(s string) string {
 	return s[i+1:]
 }
 
-// RedactURLIn is s with the userinfo of the URL in it dropped, keeping the text
-// before the URL's scheme (a flag name, a quote): from the first "://" that an
-// '@' follows, RedactURL takes the rest of s. Text with no such URL is
-// unchanged, so an email or a git@host:path is left alone.
+// RedactURLQuery is RedactURL without the query or fragment either: a ?key=
+// token is the other place a key typed into a URL hides. The cut comes after
+// RedactURL, so a '?' in a password cannot leave the rest of it.
+func RedactURLQuery(s string) string {
+	s = RedactURL(s)
+	if k := strings.IndexAny(s, "?#"); k >= 0 {
+		s = s[:k]
+	}
+	return s
+}
+
+// RedactURLIn is s with the userinfo, query and fragment of the URL in it
+// dropped, keeping the text before the URL's scheme (a flag name, a quote):
+// from the first "://", RedactURLQuery takes the rest of s when an '@', '?'
+// or '#' follows. Text with no "://" is unchanged, so an email or a
+// git@host:path is left alone.
 func RedactURLIn(s string) string {
 	j := strings.Index(s, "://")
-	if j < 0 || strings.LastIndex(s, "@") < j {
+	if j < 0 || !strings.ContainsAny(s[j:], "@?#") {
 		return s
 	}
 	k := j
 	for k > 0 && (isASCIIAlnum(s[k-1]) || strings.IndexByte("+-.", s[k-1]) >= 0) {
 		k--
 	}
-	return s[:k] + RedactURL(s[k:])
+	return s[:k] + RedactURLQuery(s[k:])
 }
 
 // RedactURLsIn runs RedactURLIn over each whitespace-separated field of text,
 // keeping the whitespace, so a URL inside an error message loses its userinfo
-// and the sentence around it stays.
+// and query and the sentence around it stays.
 func RedactURLsIn(text string) string {
 	if !strings.Contains(text, "://") {
 		return text
@@ -1175,13 +1187,7 @@ func isASCIIAlnum(c byte) bool {
 }
 
 func checkProviderURL(s string) error {
-	shown := RedactURL(s)
-	// The query and fragment go too: a ?key= token is the other place a key
-	// typed into a URL hides. Cut after RedactURL, so a '?' in a password
-	// cannot leave the rest of it.
-	if k := strings.IndexAny(shown, "?#"); k >= 0 {
-		shown = shown[:k]
-	}
+	shown := RedactURLQuery(s)
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
 		return fmt.Errorf("%q must be a URL with a scheme and a host, no credentials, query or fragment", shown)

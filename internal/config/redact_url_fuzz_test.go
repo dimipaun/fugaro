@@ -63,7 +63,7 @@ func TestRedactURLsInNeverLeaksTheUserinfo(t *testing.T) {
 	templates := []string{
 		"https://U:P@h", "see https://U:P@h/x now", "--base-url=https://U:P@h", "-base-url=http://U:P@h:8/x",
 		"x \"https://U:P@h\" must be", "a,https://U:P@h b", "ftp://U:P@h", "https://U@h\nnext line",
-		"in -s=Https://U:P@h/p@th", "https://U:P@h/?q=a@b and https://v:q@h2", "\thttps://U:P@[::1]:8/x\t",
+		"in -s=Https://U:P@h/p@th", "https://U:P@h/?q=a@b and https://v:q@h2", "\thttps://U:P@[::1]:8/x\t", "--base-url=https://h/v1?key=P now", "see https://h#P", "-base-url=https://U@h?k=P",
 	}
 	for n := 0; n < 20000; n++ {
 		u, p := gen(), gen()

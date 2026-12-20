@@ -134,7 +134,7 @@ func redactArgv(argv []string) []string {
 	for _, a := range argv {
 		switch {
 		case nextURL:
-			a, nextURL = config.RedactURL(a), false
+			a, nextURL = config.RedactURLQuery(a), false
 		case next == "env":
 			a, next = envPlaceholder(a), ""
 		case next != "":
@@ -145,7 +145,7 @@ func redactArgv(argv []string) []string {
 			case secretFlags[name] && has:
 				a = "--" + name + "=" + redactedArg
 			case urlFlags[name] && has:
-				a = "--" + name + "=" + config.RedactURL(val)
+				a = "--" + name + "=" + config.RedactURLQuery(val)
 			case urlFlags[name]:
 				nextURL = true
 			case name == "env" && has:

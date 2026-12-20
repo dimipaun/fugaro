@@ -431,7 +431,9 @@ func workspacePinFlags(o *workspaceAddOptions) error {
 		return userErr("a membership is pinned by all four values, and %s %s not given: the pin is the workspace's Firebase project the token's aud must be, the issuer the exchange requires, the key a member-bound assertion is verified against, and the workspace service account the grant binds to",
 			strings.Join(missing, ", "), wasWere(len(missing)))
 	}
-	if want := localcfg.WorkspaceIssuer(o.firebaseProject); o.issuer != want {
+	if want := localcfg.WorkspaceIssuer(o.firebaseProject); config.RedactURL(o.issuer) != o.issuer {
+		return userErr("--issuer carries userinfo: it must be %s, the issuer of Firebase project %s", want, o.firebaseProject)
+	} else if o.issuer != want {
 		return userErr("--issuer %s must be %s, the issuer of Firebase project %s: the signature is verified against Google's one published set of Firebase signing keys, the same document for every project, so the aud/iss pair is what tells one project's tokens from another's",
 			config.RedactURL(o.issuer), want, o.firebaseProject)
 	}
