@@ -67,3 +67,18 @@ func TestRowRefusesAnUnknownPick(t *testing.T) {
 		}
 	}
 }
+
+// TestPickEngineBreaksTiesByName: two engines at one strength (a catalog the
+// loader would refuse, but a map handed in by hand can hold) answer the same
+// engine every time, the first by name.
+func TestPickEngineBreaksTiesByName(t *testing.T) {
+	s := map[string]int{"zeta": 10, "alpha": 10, "beta": 10, "gamma": 10}
+	for range 50 {
+		if got, _ := PickEngine(s, "", Next); got != "alpha" {
+			t.Fatalf("Next = %q, want alpha", got)
+		}
+		if got, _ := PickEngine(s, "", Highest); got != "alpha" {
+			t.Fatalf("Highest = %q, want alpha", got)
+		}
+	}
+}

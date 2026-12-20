@@ -40,14 +40,21 @@ func PickEngine(strengths map[string]int, current string, p Pick) (string, bool)
 	for n := range strengths {
 		names = append(names, n)
 	}
-	sort.Slice(names, func(i, j int) bool { return strengths[names[i]] < strengths[names[j]] })
+	// Ties are broken by name so the same catalog always answers the same engine.
+	sort.Slice(names, func(i, j int) bool {
+		if a, b := strengths[names[i]], strengths[names[j]]; a != b {
+			return a < b
+		}
+		return names[i] < names[j]
+	})
 	base, has := strengths[current]
 	if p == Highest {
-		top := names[len(names)-1]
-		if has && strengths[top] <= base {
+		top := strengths[names[len(names)-1]]
+		if has && top <= base {
 			return "", false
 		}
-		return top, true
+		i, _ := slices.BinarySearchFunc(names, top, func(n string, s int) int { return strengths[n] - s })
+		return names[i], true
 	}
 	for _, n := range names {
 		if !has || strengths[n] > base {

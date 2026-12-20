@@ -1139,3 +1139,22 @@ func TestLadderPickRefusalNamesTheFix(t *testing.T) {
 		t.Fatalf("decision = %+v (found %v), want a question naming --strength", d, ok)
 	}
 }
+
+// TestLadderPickWithNoEnginesSeamAsks: a daemon wired with no engines seam
+// cannot pick a stronger engine, so rung 2 starts nothing and asks a person.
+func TestLadderPickWithNoEnginesSeamAsks(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
+	h, l := ladderTick(t, stack(t, now, []orchestrator.WorkItem{w}, its), now, "20261107-120000-c0de")
+	h.tick.Ladder.Engines = nil
+	l.reads["wi-1"] = reading(rigor.POC, 4*time.Hour, headA)
+
+	h.step()
+
+	if len(l.launched) != 0 {
+		t.Fatalf("the ladder launched %+v with no engines to pick from", l.launched)
+	}
+	if d, ok := h.state().Decision("wi-1-escalation"); !ok || !strings.Contains(d.Question, "--strength") {
+		t.Fatalf("decision = %+v (found %v), want a question naming --strength", d, ok)
+	}
+}

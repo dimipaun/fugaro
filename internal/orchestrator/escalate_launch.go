@@ -902,23 +902,23 @@ func ladderUnreadableQuestion(w WorkItem) string {
 }
 
 // ladderRefusedQuestion is what a person is asked about an item the ladder will
-// not decide a rung for: the thresholds or the grade that decide it are not
-// readable, and nothing here has a default — an unset grade, a mode with no row
-// and a threshold nobody set are each a model or a clock nobody chose.
+// not decide a rung for: the thresholds that decide it are not readable, and
+// nothing here has a default — a mode with no row and a threshold nobody set
+// are each a clock nobody chose.
 func ladderRefusedQuestion(w WorkItem) string {
 	return "The escalation ladder will not decide a rung for " + w.ID + ": the thresholds that decide it are not readable. Set them, or decide the item yourself."
 }
 
-// ladderFullQuestion is what a person is asked about an item whose ledger holds
-// more transitions than a ledger may: the ladder spends at most six, so this
-// one was written by something else, and every further rung would be a write
-// the state refuses.
 // ladderPickQuestion is what a person is asked when rung 2 finds no engine
 // stronger than the item's own (D4573): the fix is a strength above it.
 func ladderPickQuestion(w WorkItem) string {
 	return "Rung 2 found no stronger engine for " + w.ID + ": give one a higher strength (fugaro engines set NAME --strength N), or decide the item yourself."
 }
 
+// ladderFullQuestion is what a person is asked about an item whose ledger holds
+// more transitions than a ledger may: the ladder spends at most six, so this
+// one was written by something else, and every further rung would be a write
+// the state refuses.
 func ladderFullQuestion(w WorkItem) string {
 	return "The escalation ledger of " + w.ID + " is full: it carries more transitions than the state accepts, so no rung can be recorded for it. Read the item and decide what happens to it."
 }
