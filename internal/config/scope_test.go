@@ -165,6 +165,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"git.pr.reviewers":   InRepo,
 		"git.pr.early_draft": InProject | InRepo,
 		"git.pr.checkpoints": InProject | InRepo,
+		"readonly_paths":     InRepo,
 
 		"agent.auth": InProject | InRepo,
 		// D3237 lifted the model choice to the project, and release B took the

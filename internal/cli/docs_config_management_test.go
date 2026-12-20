@@ -498,8 +498,8 @@ const (
 // P4 of docs/job-model/ then took one row out and none of the allowlist: a job
 // profile's provider.
 const (
-	cfmRegistryRows   = 583
-	cfmAllowlistNamed = 129
+	cfmRegistryRows   = 584
+	cfmAllowlistNamed = 130
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

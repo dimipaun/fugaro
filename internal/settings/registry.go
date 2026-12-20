@@ -202,6 +202,7 @@ var yamlMeta = map[string]Row{
 	},
 	"git.pr.early_draft": {Default: value("true", "")},
 	"git.pr.checkpoints": {Default: unset("inherit")},
+	"readonly_paths":     {Default: unset("none")},
 	// agent.auth is retired and its document is the routing table's (F23 of
 	// docs/credentials-belong-to-models/reconciliation.md: the row named
 	// `docs/credentials-service.md`, which is no file — the folder is
