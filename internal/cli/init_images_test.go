@@ -324,7 +324,7 @@ func TestHistoryJobAppliedAfterMirror(t *testing.T) {
 			t.Errorf("%s: %q, want the %q line (%q)", stage, l, want, out)
 		}
 	}
-	if l := stepLineOf(account, "images"); !strings.Contains(l, "images copied and verified by digest") {
+	if l := stepLineOf(account, "images"); !strings.Contains(l, applySummary(true, 0)) {
 		t.Errorf("the images stage does not account for the copy it made: %q", l)
 	}
 	if got := strings.Join(r.applies(t), ","); got != "installation,firebase,installation" {
@@ -554,7 +554,7 @@ func TestManifestOnlyCopyIsAChange(t *testing.T) {
 	}
 	// --json confirms no step any more (T11), so the stage's own line, not a
 	// document, is where the change is read.
-	if l := stepLineOf(reportLines(out), "images"); !strings.Contains(l, "images copied and verified by digest") {
+	if l := stepLineOf(reportLines(out), "images"); !strings.Contains(l, applySummary(true, 0)) {
 		t.Fatalf("the images stage does not report the change: %q\n%s", l, out)
 	}
 	if r.dst.tags[initProject+"/fugaro-base/history:latest"] == "" {
@@ -655,7 +655,8 @@ func TestReplaceImageIsCoveredByATerminal(t *testing.T) {
 			if err == nil && !strings.Contains(out, "needs-you") && !strings.Contains(out, "needs you") {
 				t.Errorf("exit 0 without replacing, and not left for the user:\n%s", out)
 			}
-			if !strings.Contains(out, "REPLACES "+other) && tc.env == "" {
+			// The screen names it short when a log holds the full line (D4451).
+			if !strings.Contains(out, "REPLACES "+hex7(other)) && !strings.Contains(out, "REPLACES "+other) && tc.env == "" {
 				t.Errorf("the plan does not say what is replaced:\n%s", out)
 			}
 		})
