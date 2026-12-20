@@ -909,6 +909,7 @@ var tailSummaries = map[string]string{
 	"Naming the values a release behind left":          "named the values a release left",
 	layerRoutingStep:                                   "moved retired routing keys",
 	profileKeysStep:                                    "removed retired policy keys",
+	reviewSigningOrphansStep:                           "named orphan review-signing keys",
 	"Converging the creation fact":                     "recorded the creation fact",
 	"Publishing the project's admins":                  "published the project's admins",
 	"Checking the orchestrator state's size":           "checked the orchestrator state",
@@ -1020,6 +1021,10 @@ func (e *initEngine) outcome(ctx context.Context, res *initflow.Result, runErr e
 	// update either: the keys it could not remove are ones this release still
 	// reads.
 	e.tailStep(profileKeysStep, func() { e.removeRetiredProfileKeys(ctx) })
+	// And U4's of docs/fixes-after-0-43-0-followups (D4470): review-signing keys
+	// a removed account left in the bundle, named from this run's own reading of
+	// it (review_signing_orphans.go). It reads nothing more and writes nothing.
+	e.tailStep(reviewSigningOrphansStep, func() { e.nameReviewSigningOrphans() })
 	// And D1543's: the creation fact a release behind left at version 3 carries
 	// the image build count this one no longer bounds a build by, and a fact is
 	// migrated where it was written (update_marker_version.go). It converges

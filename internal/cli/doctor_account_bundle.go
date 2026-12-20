@@ -13,22 +13,41 @@ import (
 	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
-const doctorAccountInBundleID = "account-in-bundle"
+const (
+	doctorAccountInBundleID     = "account-in-bundle"
+	doctorReviewSigningOrphanID = "review-signing-orphan"
+)
 
 // doctorAccountBundleChecks asks the bundle, by served account name (R2),
 // whether it holds the token of each account `fugaro update` copies into it
 // (copyAccountSources). The read is readCredentialsBundle's, with its fences:
 // where it did not happen the answer is unknown, never absent.
+//
+// The same reading names review-signing keys a removed account left behind
+// (reviewSigningOrphans): no second read of the secret.
 func doctorAccountBundleChecks(ctx context.Context, lc *localcfg.Config, projSecrets []gcp.SecretInfo, projOK bool) []doctorCheck {
-	accounts := copyAccountSources(lc)
-	if lc.CredentialsService == nil || len(accounts) == 0 {
+	if lc.CredentialsService == nil {
 		return nil
 	}
-	names, read := (&initRun{w: io.Discard}).readCredentialsBundle(ctx, lc)
+	accounts := copyAccountSources(lc)
+	run := &initRun{w: io.Discard}
+	names, read := run.readCredentialsBundle(ctx, lc)
 	if !read {
+		if len(accounts) == 0 {
+			return nil
+		}
 		return []doctorCheck{{ID: doctorAccountInBundleID, Severity: "info", unread: true,
 			Problem: "the credentials bundle was not read here, so whether it holds the Claude account tokens could not be checked",
 			Fix:     unreadBundleFix()}}
+	}
+	var orphans []doctorCheck
+	for _, acct := range reviewSigningOrphans(names, run.credsReviewSigning) {
+		orphans = append(orphans, doctorCheck{ID: doctorReviewSigningOrphanID, Severity: "warning",
+			Problem: fmt.Sprintf(reviewSigningOrphanProblem, safetext.Field(acct)),
+			Fix:     reviewSigningOrphanFix(acct)})
+	}
+	if len(accounts) == 0 {
+		return orphans
 	}
 	have := map[string]bool{}
 	for _, s := range projSecrets {
@@ -57,11 +76,11 @@ func doctorAccountBundleChecks(ctx context.Context, lc *localcfg.Config, projSec
 			Fix:     fix})
 	}
 	if len(out) > 0 {
-		return out
+		return append(out, orphans...)
 	}
-	return []doctorCheck{{ID: doctorAccountInBundleID, OK: true, Severity: "info",
+	return append([]doctorCheck{{ID: doctorAccountInBundleID, OK: true, Severity: "info",
 		Problem: "the credentials bundle holds every Claude account's token",
-		Fix:     "nothing to run"}}
+		Fix:     "nothing to run"}}, orphans...)
 }
 
 // unreadBundleFix names the cause the read was refused for: only a session that

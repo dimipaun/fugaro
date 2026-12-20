@@ -1,0 +1,93 @@
+package cli
+
+//fugaro:labels doctor,update,accounts
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
+)
+
+// reviewSigningOrphanBundle holds alice's, bob's and the default token, and
+// the review-signing keys given.
+func reviewSigningOrphanBundle(t *testing.T, keys ...string) ([]byte, []string) {
+	t.Helper()
+	doc := config.ClaudeOAuthTokenPrefix + "alice: " + credsValue(t, "a") + "\n" +
+		config.ClaudeOAuthTokenPrefix + "bob: " + credsValue(t, "b") + "\n" +
+		config.ClaudeOAuthToken + ": " + credsValue(t, "d") + "\n"
+	var values []string
+	for i, k := range keys {
+		v := reviewSigningKeyValue(t, k+string(rune('0'+i)))
+		values = append(values, v)
+		doc += k + ": " + v + "\n"
+	}
+	return []byte(doc), values
+}
+
+func TestReviewSigningOrphansAreNamed(t *testing.T) {
+	r := doctorRoutingRig(t, doctorAccountsLines)
+	doc, values := reviewSigningOrphanBundle(t,
+		config.ReviewSigningKeySecret("bob"),
+		config.ReviewSigningKeySecret("carol"), config.ReviewSigningKeyPreviousSecret("carol"))
+	bundleFixtureFor(t, r.sm, "aurora", doc)
+
+	o, out := doctorRoutingOutput(t)
+	cs := checksByID(o, doctorReviewSigningOrphanID)
+	if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
+		t.Fatalf("review-signing-orphan = %+v, want one warning for carol:\n%s", cs, out)
+	}
+	if !strings.Contains(cs[0].Problem, "carol") || strings.Contains(cs[0].Problem, "bob") {
+		t.Errorf("problem does not name only carol: %q", cs[0].Problem)
+	}
+	if want := selfCommand() + " accounts rm carol"; cs[0].Fix != want {
+		t.Errorf("fix = %q, want %q", cs[0].Fix, want)
+	}
+	for _, v := range values {
+		if strings.Contains(out, v) {
+			t.Errorf("doctor printed a review-signing key's value:\n%s", out)
+		}
+	}
+	if line := strings.ReplaceAll(reviewSigningOrphanMessage(strings.Repeat("c", config.MaxClaudeAccountNameLen)), selfCommand(), "fugaro"); len(line) > 140 {
+		t.Errorf("the update's line is %d characters: %s", len(line), line)
+	}
+}
+
+func TestNoOrphanNoLine(t *testing.T) {
+	r := doctorRoutingRig(t, doctorAccountsLines)
+	doc, _ := reviewSigningOrphanBundle(t, config.ReviewSigningKeySecret("bob"), config.ReviewSigningKeySecret(config.DefaultClaudeAccount))
+	bundleFixtureFor(t, r.sm, "aurora", doc)
+
+	o, out := doctorRoutingOutput(t)
+	if cs := checksByID(o, doctorReviewSigningOrphanID); len(cs) != 0 {
+		t.Errorf("review-signing-orphan = %+v, want none: every key has its token\n%s", cs, out)
+	}
+	if got := reviewSigningOrphans(map[string]bool{"bob": true}, nil); len(got) != 0 {
+		t.Errorf("no key named orphans %v", got)
+	}
+}
+
+func TestUpdateNamesOrphanReviewSigningKeys(t *testing.T) {
+	keys := []string{
+		config.ReviewSigningKeySecret("bob"),
+		config.ReviewSigningKeySecret("carol"), config.ReviewSigningKeyPreviousSecret("carol"),
+	}
+	run := func(read bool) []string {
+		r := &initRun{w: &bytes.Buffer{}, o: &initOptions{door: updateDoor.name},
+			credsRead: read, credsRecord: read, credsNames: map[string]bool{"bob": true}, credsReviewSigning: keys}
+		(&initEngine{r: r}).nameReviewSigningOrphans()
+		return r.res.Warnings
+	}
+	got := run(true)
+	if !slices.Equal(got, []string{reviewSigningOrphanMessage("carol")}) {
+		t.Errorf("warnings = %q, want one line for carol", got)
+	}
+	if !strings.Contains(got[0], "accounts rm carol") {
+		t.Errorf("the line does not name the command: %q", got[0])
+	}
+	if got := run(false); len(got) != 0 {
+		t.Errorf("a run that read no bundle warned %q", got)
+	}
+}

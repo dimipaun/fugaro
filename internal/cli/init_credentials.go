@@ -340,6 +340,11 @@ func (r *initRun) readCredentialsBundle(ctx context.Context, lc *localcfg.Config
 	}
 	_, r.credsAppKey = b.AppKey()
 	_, r.credsProviderKey = b.ProviderKey()
+	for _, n := range b.Names() {
+		if _, _, ok := config.ReviewSigningKeyAccount(n); ok {
+			r.credsReviewSigning = append(r.credsReviewSigning, n)
+		}
+	}
 	return answer(names)
 }
 

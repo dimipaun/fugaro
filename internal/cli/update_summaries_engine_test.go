@@ -72,10 +72,10 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	consts := map[string]string{"layerRoutingStep": layerRoutingStep, "profileKeysStep": profileKeysStep}
+	consts := map[string]string{"layerRoutingStep": layerRoutingStep, "profileKeysStep": profileKeysStep, "reviewSigningOrphansStep": reviewSigningOrphansStep}
 	calls := regexp.MustCompile(`e\.tailStep\(("[^"]+"|\w+),`).FindAllStringSubmatch(string(src), -1)
-	if len(calls) != 15 {
-		t.Fatalf("%d tailStep calls, want 15", len(calls))
+	if len(calls) != 16 {
+		t.Fatalf("%d tailStep calls, want 16", len(calls))
 	}
 	for _, c := range calls {
 		name, ok := consts[c[1]]
@@ -86,8 +86,8 @@ func TestEveryTailStepHasAGroup(t *testing.T) {
 			t.Errorf("tail step %q has no summary", name)
 		}
 	}
-	if len(tailSummaries) != 15 {
-		t.Errorf("%d tail summaries, want 15", len(tailSummaries))
+	if len(tailSummaries) != 16 {
+		t.Errorf("%d tail summaries, want 16", len(tailSummaries))
 	}
 	for name, sum := range tailSummaries {
 		if initflow.Group(name) == "" {
