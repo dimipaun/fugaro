@@ -262,6 +262,9 @@
     "sharedcfg": [
       "internal/cli/sharedcfg*.go"
     ],
+    "skills": [
+      "internal/cli/skills_publish*.go"
+    ],
     "skillwarn": [
       "internal/cli/skillwarn*.go"
     ],

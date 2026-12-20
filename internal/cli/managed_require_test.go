@@ -173,6 +173,7 @@ var seamFencedCommands = []struct{ path, door string }{
 	{"orchestrator run", "runOrchestratorRun"},
 	{"project repos add", "reposEnrolmentStages"},
 	{"recipes publish", "newRecipesPublishCmd"},
+	{"skills publish", "newSkillsPublishCmd"},
 	{"review", "runReviewLaunch"},
 	{"run", "runRun"},
 	{"secrets rm", "secretsRm"},

@@ -2,7 +2,7 @@
 // owner publishes under fugaro/skills/, the pin a launch copies into the task,
 // and the rules both are held to (docs/cloud-skills-plugins/contract.md).
 //
-// Every function here is pure: the store is read and written by its callers.
+// The rules here are pure; publish.go reads a folder and writes through a Store.
 package skillset
 
 import (
