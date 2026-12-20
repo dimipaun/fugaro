@@ -3,11 +3,15 @@ package cli
 import (
 	"fmt"
 	"io"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/report"
+	"github.com/dimipaun/fugaro/internal/updatecheck"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 // The default view's budget. doctor prints a verdict and then only what the
@@ -33,9 +37,9 @@ const (
 	// sentence is not lost — --all and --json print it whole.
 	doctorTitleLimit = 100
 	// doctorHeadLimit is what one finding's whole head may take: the icon, the
-	// id and that title together, so a long per-instance id cannot push the
-	// line past the width a terminal draws without wrapping.
-	doctorHeadLimit = 120
+	// id, that title and the topic tag together, so a long per-instance id
+	// cannot push the line past 140 characters.
+	doctorHeadLimit = 140
 )
 
 // The classes a check falls in. Only the last four reach the default view.
@@ -567,11 +571,12 @@ func doctorVisible(checks []doctorCheck, v doctorView) (shown, auditSecurity []d
 // a person, the ones that are the reader's to decide. A series of one check's
 // instances is one line with a count, and the detail rows stay in --all and
 // --json.
-func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView) {
+func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView, stamp versionstamp.Result) {
 	if v.all {
 		printDoctorChecks(w, checks)
 		return
 	}
+	checks = doctorMarkUpdateUnfixed(checks, stamp)
 	shown, auditSecurity, held := doctorVisible(checks, v)
 	todo, decisions := doctorSplit(shown)
 	style := doctorStyle(w)
@@ -632,6 +637,92 @@ func printDoctorReport(w io.Writer, checks []doctorCheck, v doctorView) {
 	if n := doctorSkippedCount(checks); n > 0 {
 		printDoctorSkippedNotice(w, n)
 	}
+	if len(shown) > 0 {
+		doctorSummary(checks, shown).Render(w, style)
+	}
+}
+
+// doctorUpdateUnfixed opens the fix line of a project-wide update finding the
+// update has already had its turn at.
+const doctorUpdateUnfixed = "fugaro update did not fix this: "
+
+// doctorMarkUpdateUnfixed marks the project-wide update findings that
+// `fugaro update` has already run for: the required-CLI stamp, which update
+// raises to the release it ran, is read and is at least this binary's version.
+// They leave the update block and carry the short's manual command (D4493). An
+// unread stamp, a dev build and the machine-local findings keep the class's
+// line: unknown is not older. The copy is the screen's; --json keeps the check.
+func doctorMarkUpdateUnfixed(checks []doctorCheck, stamp versionstamp.Result) []doctorCheck {
+	if !stamp.Found || stamp.Origin == versionstamp.OriginNone || !updatecheck.AtOrBelow(Version, stamp.Stamp.Min) {
+		return checks
+	}
+	out := slices.Clone(checks)
+	for i, c := range out {
+		if !slices.Contains(doctorProjectUpdateIDs, c.ID) || !doctorIsUpdateWork(c) {
+			continue
+		}
+		if s, ok := doctorShortFor(c.ID); ok && s.fix != "" {
+			out[i].ownFix = true
+			out[i].Fix = doctorUpdateUnfixed + s.fix
+		}
+	}
+	return out
+}
+
+// doctorLogPath is the log of this doctor run, and nothing when the root's log
+// is another command's: `troubleshoot` runs doctor inside its own invocation.
+func doctorLogPath() string {
+	s := activeInvocationSink.Load()
+	if s == nil {
+		return ""
+	}
+	p := s.log.Path()
+	if !strings.HasPrefix(filepath.Base(p), "doctor-") {
+		return ""
+	}
+	return p
+}
+
+// doctorTodoLimit is the longest command a To do line repeats; a longer one is
+// printed whole where it is listed, and the line points there.
+const doctorTodoLimit = 100
+
+// doctorSummary ends a screen that lists something: what needed nothing, the
+// steps to take in the order the blocks list them, and doctor's own log.
+func doctorSummary(checks, shown []doctorCheck) report.SummaryBlock {
+	b := report.SummaryBlock{Header: "Summary", OtherNoun: "checks", Log: doctorLogPath()}
+	for _, c := range checks {
+		if cl := doctorClassOf(c); !c.Skipped && (cl == "" || cl == doctorClassMeasure) {
+			b.Other++
+		}
+	}
+	todo, decisions := doctorSplit(shown)
+	update, needs := doctorSplitUpdate(todo)
+	add := func(t string) {
+		if !slices.Contains(b.Todo, t) {
+			b.Todo = append(b.Todo, t)
+		}
+	}
+	if len(update) > 0 {
+		add(doctorUpdateCommand)
+	}
+	for _, g := range doctorCollapse(doctorNeedsYouOrder(needs)) {
+		cmd, shared := doctorGroupCommand(g.items)
+		switch {
+		case len(g.items) > 1 && !shared:
+			add(fmt.Sprintf("fix the %d %s findings above", len(g.items), g.key))
+		case cmd == "":
+			add("see " + g.key + " above")
+		case len([]rune(strings.TrimPrefix(cmd, doctorUpdateUnfixed))) > doctorTodoLimit:
+			add("run the command under " + g.key + " above")
+		default:
+			add(strings.TrimPrefix(cmd, doctorUpdateUnfixed))
+		}
+	}
+	for _, c := range doctorByID(decisions) {
+		add("decide " + c.ID)
+	}
+	return b
 }
 
 // doctorSplit is the items by what they ask of the reader: what has to be
@@ -763,8 +854,36 @@ func printDoctorNeedsYou(w io.Writer, s report.Style, items []doctorCheck) {
 			continue
 		}
 		fmt.Fprintln(w, doctorGroupHead(s, g))
-		fmt.Fprintln(w, "  "+doctorGroupCommand(g.items))
+		cmd, shared := doctorGroupCommand(g.items)
+		if shared {
+			printDoctorFix(w, cmd)
+			continue
+		}
+		for i, c := range g.items {
+			if i == doctorSeriesInPlace {
+				fmt.Fprintf(w, "  %d more: `fugaro doctor --explain %s`\n", len(g.items)-i, g.key)
+				break
+			}
+			label := ""
+			if c.ID != g.key {
+				label = c.ID + ": "
+			}
+			fmt.Fprintf(w, "  %s%s\n", label, doctorInstanceText(c))
+		}
 	}
+}
+
+// doctorSeriesInPlace is how many instances of a series whose fixes differ the
+// screen prints where they are; the rest are a count.
+const doctorSeriesInPlace = 5
+
+// doctorInstanceText is what one instance of such a series says: its command,
+// or its own first sentence when it has none.
+func doctorInstanceText(c doctorCheck) string {
+	if cmd := doctorCommandLine(c); cmd != "" {
+		return cmd
+	}
+	return doctorTitle(c.Problem, doctorTitleLimit)
 }
 
 // printDoctorDecisions prints the choices that are the reader's, under their
@@ -776,10 +895,8 @@ func printDoctorNeedsYou(w io.Writer, s report.Style, items []doctorCheck) {
 // wrong. It is the same rule the item's own command follows (doctorCommandLine
 // never clips); the whole of the check text is in --all and --json either way.
 func printDoctorDecisions(w io.Writer, s report.Style, items []doctorCheck) {
-	ordered := append([]doctorCheck(nil), items...)
-	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].ID < ordered[j].ID })
 	fmt.Fprintln(w, s.Header("Yours to decide"))
-	for _, c := range ordered {
+	for _, c := range doctorByID(items) {
 		fmt.Fprintln(w, doctorItemHead(s, c))
 		for _, choice := range doctorChoices(doctorShortFix(c)) {
 			fmt.Fprintln(w, "  "+choice)
@@ -787,13 +904,36 @@ func printDoctorDecisions(w io.Writer, s report.Style, items []doctorCheck) {
 	}
 }
 
+// doctorByID is the items sorted by id: the order a block of choices is drawn
+// in, security first.
+func doctorByID(items []doctorCheck) []doctorCheck {
+	out := append([]doctorCheck(nil), items...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if si, sj := doctorIsSecurity(out[i]), doctorIsSecurity(out[j]); si != sj {
+			return si
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// doctorIsSecurity is the sweep's findings and the security class: a block lists
+// them before anything else in it.
+func doctorIsSecurity(c doctorCheck) bool {
+	return doctorHasPrefix(c.ID, doctorSecurityPrefixes) || doctorClassOf(c) == doctorClassSecurity
+}
+
 // doctorNeedsYouOrder sorts the reader's items the way the screen prints them:
-// the orchestrator's breaker question first, then the errors, then the warnings
-// (and the info-severity items beside them), each group by id.
+// the security findings first, then the orchestrator's breaker question, then
+// the errors, then the warnings (and the info-severity items beside them), each
+// group by id.
 func doctorNeedsYouOrder(items []doctorCheck) []doctorCheck {
 	out := append([]doctorCheck(nil), items...)
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
+		if sa, sb := doctorIsSecurity(a), doctorIsSecurity(b); sa != sb {
+			return sa
+		}
 		if (a.ID == "orchestrator-breaker") != (b.ID == "orchestrator-breaker") {
 			return a.ID == "orchestrator-breaker"
 		}
@@ -926,7 +1066,7 @@ var doctorSeriesTitles = map[string]string{
 func doctorGroupHead(s report.Style, g doctorGroup) string {
 	mark := s.Mark(doctorGroupKind(g.items))
 	title := doctorSeriesTitle(g.key, len(g.items))
-	return mark + " " + s.Dim(g.key) + "  " + doctorTitle(title, doctorTitleRoom(g.key))
+	return mark + " " + s.Dim(g.key) + "  " + doctorTitle(title, doctorTitleRoom(g.key)) + doctorTag(s, g.key)
 }
 
 // doctorSeriesTitle is the sentence a collapsed series prints: its tabled title
@@ -949,17 +1089,17 @@ func doctorGroupKind(items []doctorCheck) report.Kind {
 	return report.KindLeft
 }
 
-// doctorGroupCommand is the one command under a collapsed series: the fix every
-// instance shares, or a pointer when they do not share one (the fix a series of
-// signers prints names its own member, so the pointer is the honest answer).
-func doctorGroupCommand(items []doctorCheck) string {
+// doctorGroupCommand is the one command under a collapsed series, and whether
+// every instance shares it (the fix a series of signers prints names its own
+// member, so those are printed in place instead).
+func doctorGroupCommand(items []doctorCheck) (string, bool) {
 	f := doctorCommandLine(items[0])
 	for _, c := range items[1:] {
 		if doctorCommandLine(c) != f {
-			return doctorSeeAll
+			return "", false
 		}
 	}
-	return f
+	return f, true
 }
 
 // printDoctorSecurityNotice is the line that keeps a hidden security finding
@@ -1017,21 +1157,58 @@ func printDoctorSkippedNotice(w io.Writer, n int) {
 // where a person has to read them.
 func printDoctorItem(w io.Writer, c doctorCheck) {
 	fmt.Fprintln(w, doctorItemHead(doctorStyle(w), c))
-	fmt.Fprintln(w, "  "+doctorCommandLine(c))
+	printDoctorFix(w, doctorCommandLine(c))
+}
+
+// printDoctorFix is a finding's `fix:` line, or nothing when it has no command.
+func printDoctorFix(w io.Writer, cmd string) {
+	if cmd != "" {
+		fmt.Fprintln(w, "  fix: "+cmd)
+	}
 }
 
 // doctorItemHead is one finding's head line: the mark of its severity, its id
 // dim, and its one-line title. A title that does not fit is cut at a word and
 // marked; the whole of it stays in --all and --json.
 func doctorItemHead(s report.Style, c doctorCheck) string {
-	return s.Mark(doctorKind(c)) + " " + s.Dim(c.ID) + "  " + doctorTitle(doctorShortProblem(c), doctorTitleRoom(c.ID))
+	return s.Mark(doctorKind(c)) + " " + s.Dim(c.ID) + "  " + doctorTitle(doctorShortProblem(c), doctorTitleRoom(c.ID)) + doctorTag(s, c.ID)
+}
+
+// doctorTopics are the topic tags, by id prefix, first match wins; an id none
+// of them names is the installation's.
+var doctorTopics = []struct {
+	tag      string
+	prefixes []string
+}{
+	{"orchestrator", []string{"orchestrator-", "pause-", "breaker"}},
+	{"images", []string{"image-", "base-image", "catalog-", "shared-image-", "launcher-", "job-", "batch-", "cosign"}},
+	{"credentials", []string{"creds", "secret", "project-secret", "provider-", "bitbucket-", "github-", "claude", "routing", "profile-account"}},
+	{"repository", []string{"fugaro-yaml", "repo-", "plugin", "project-layer", "shared-config", "security-list", "reviews-"}},
+}
+
+// doctorTopic is the short tag a finding's line ends with: where to look.
+func doctorTopic(id string) string {
+	if doctorHasPrefix(id, doctorSecurityPrefixes) {
+		return "security"
+	}
+	for _, t := range doctorTopics {
+		if doctorHasPrefix(id, t.prefixes) {
+			return t.tag
+		}
+	}
+	return "installation"
+}
+
+// doctorTag is the dim topic tag that ends a finding's head line.
+func doctorTag(s report.Style, id string) string {
+	return "  " + s.Dim("["+doctorTopic(id)+"]")
 }
 
 // doctorTitleRoom is how much of a title fits on a head line beside its mark and
 // its id. It never exceeds the one-sentence length the screen allows, and it
 // leaves a title something to say even beside a long id.
 func doctorTitleRoom(id string) int {
-	room := doctorHeadLimit - (2 + len([]rune(id)) + 2)
+	room := doctorHeadLimit - (2 + len([]rune(id)) + 2) - (4 + len(doctorTopic(id)) + 2)
 	if room > doctorTitleLimit {
 		room = doctorTitleLimit
 	}
@@ -1062,18 +1239,12 @@ func doctorTitle(problem string, room int) string {
 }
 
 // doctorCommandLine is the one command under a finding: the check's own fix, or
-// the pointer to --all when the check words none. A command longer than a screen
-// line is printed whole and left to wrap — a command cut in half is a command
-// somebody runs.
+// nothing when the check words none. A command longer than a screen line is
+// printed whole and left to wrap — a command cut in half is a command somebody
+// runs.
 func doctorCommandLine(c doctorCheck) string {
-	if fix := doctorShortFix(c); fix != "" {
-		return fix
-	}
-	return doctorSeeAll
+	return doctorShortFix(c)
 }
-
-// doctorSeeAll is the pointer a finding with no command of its own prints.
-const doctorSeeAll = "see: `fugaro doctor --all`"
 
 // doctorChoices splits a decision's fix into its choices. The checks word them
 // as "X, or Y" — the two containers a shadowed name can be stored in, the two

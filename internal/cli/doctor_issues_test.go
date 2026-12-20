@@ -152,7 +152,7 @@ func TestDoctorIssuesLineOnlyWhenUnsynced(t *testing.T) {
 	if doctorIssuesLineExists(NewRootCmd()) {
 		want = 1
 	}
-	if got := strings.Count(out, "issues-pending"); got != want {
+	if got := strings.Count(beforeSummary(out), "issues-pending"); got != want {
 		t.Errorf("the default view prints the issues line %d times, want %d:\n%s", got, want, out)
 	}
 }

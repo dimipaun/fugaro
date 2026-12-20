@@ -51,6 +51,9 @@ func (b SummaryBlock) Render(w io.Writer, s Style) {
 		if noun == "" {
 			noun = "steps"
 		}
+		if b.Other == 1 {
+			noun = strings.TrimSuffix(noun, "s")
+		}
 		fmt.Fprintln(w, s.Dim(fmt.Sprintf("%s %d other %s, nothing to change", dot, b.Other, noun)))
 	}
 	if len(b.Todo) > 0 {

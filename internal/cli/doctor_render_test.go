@@ -265,7 +265,12 @@ func doctorAllOutput(t *testing.T, checks []doctorCheck) string {
 // which really do run past the line.
 func TestDoctorDefaultIsOneScreen(t *testing.T) {
 	got := doctorDefaultOutput(t, doctorOwnerCase(t))
+	full := got
+	got = beforeSummary(got)
 	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
+	if n := strings.Count(full, "\n"); n > 35 {
+		t.Errorf("the screen with its summary is %d lines, at most 35:\n%s", n, full)
+	}
 
 	if len(lines) > 25 {
 		t.Errorf("the default view is %d lines; it must fit one screen (at most 25):\n%s", len(lines), got)
@@ -284,8 +289,8 @@ func TestDoctorDefaultIsOneScreen(t *testing.T) {
 		if inDecisions && strings.HasPrefix(l, "  ") {
 			continue
 		}
-		if n := len([]rune(strings.TrimLeft(l, " "))); n > 120 {
-			t.Errorf("line %d is %d characters; the default view may not print more than 120:\n%s", i+1, n, l)
+		if n := len([]rune(strings.TrimLeft(l, " "))); n > 140 {
+			t.Errorf("line %d is %d characters; the default view may not print more than 140:\n%s", i+1, n, l)
 		}
 	}
 	if !regexp.MustCompile(`^fugaro doctor: (✖ \d+ errors?)?\s*(! \d+ warnings?)?\s*(○ \d+ to decide)?$`).MatchString(lines[0]) {
@@ -360,10 +365,10 @@ func TestDoctorDefaultIsOneScreen(t *testing.T) {
 		t.Errorf("the upgrade the update needs first is not on the screen:\n%s", got)
 	}
 	// The order inside the groups is errors, then warnings, then the choices,
-	// each by id: the reader's eye lands on the breakage first.
+	// each by id (security findings ahead of both): the reader's eye lands on the breakage first.
 	needs := groupLines(t, lines, "Needs you")
 	for i := 1; i < len(needs); i++ {
-		if needs[i-1] > needs[i] {
+		if needs[i-1] > needs[i] && !strings.HasSuffix(needs[i-1], "[security]") {
 			t.Errorf("the Needs-you items are not in id order: %q before %q:\n%s", needs[i-1], needs[i], got)
 		}
 	}
@@ -626,8 +631,8 @@ func TestDoctorSweepWarningsAreOneLine(t *testing.T) {
 	fits := func(t *testing.T, c doctorCheck) {
 		t.Helper()
 		head := doctorHead(c)
-		if n := len([]rune(head)); n > 120 {
-			t.Errorf("%s's head does not fit one screen line: %d runes, limit 120: %q", c.ID, n, head)
+		if n := len([]rune(head)); n > 140 {
+			t.Errorf("%s's head does not fit one screen line: %d runes, limit 140: %q", c.ID, n, head)
 		}
 		if want := doctorShortProblem(c); !strings.Contains(head, c.ID+"  "+firstN(want, 20)) {
 			t.Errorf("%s's head does not print its short form: %q", c.ID, head)
@@ -1355,7 +1360,7 @@ func TestDoctorRealFindingPrintsItAndThePointer(t *testing.T) {
 	if !strings.Contains(out, "1 security finding: `fugaro doctor --security`") {
 		t.Errorf("the default view does not count the real finding:\n%s", out)
 	}
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(beforeSummary(out), "\n"), "\n")
 	if last := lines[len(lines)-1]; !strings.Contains(last, "`fugaro doctor --security`") {
 		t.Errorf("the pointer is not the last line: %q\n%s", last, out)
 	}
@@ -1604,4 +1609,17 @@ func TestDoctorPluginSettingsNoticeIsCounted(t *testing.T) {
 	if !strings.Contains(all, "plugin-settings-1") || !strings.Contains(all, "the file defines hooks") {
 		t.Errorf("--all does not print the settings notice:\n%s", all)
 	}
+}
+
+// beforeSummary is a default view without the summary block that ends it.
+func beforeSummary(out string) string {
+	body, _, _ := strings.Cut(out, "\nSummary\n")
+	return strings.TrimRight(body, "\n") + "\n"
+}
+
+// doctorItemText is one check's item as printed: its head and its fix line.
+func doctorItemText(c doctorCheck) string {
+	var buf bytes.Buffer
+	printDoctorItem(&buf, c)
+	return buf.String()
 }

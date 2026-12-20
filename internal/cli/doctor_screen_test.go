@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/report"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 // doctorScreenCase is the state the owner pasted on 2026-12-08 (the second
@@ -81,17 +82,17 @@ func TestDoctorScreenShowsTheVerdictAndTheGroups(t *testing.T) {
 	if strings.Join(heads, "|") != strings.Join(want, "|") {
 		t.Errorf("the groups are %q, want %q:\n%s", heads, want, got)
 	}
-	// The error is the first item of Needs you, and every item is a head line
+	// The error follows the security finding and the breaker question, and every item is a head line
 	// with exactly one indented command under it.
 	needs := groupLines(t, lines, "Needs you")
-	if len(needs) == 0 || !strings.HasPrefix(needs[1], "✖ fugaro-yaml  ") {
+	if len(needs) < 3 || !strings.HasPrefix(needs[2], "✖ fugaro-yaml  ") {
 		t.Errorf("the error is not the first item of Needs you: %q\n%s", needs, got)
 	}
 	for i, l := range lines {
 		if !regexp.MustCompile(`^[!✖] `).MatchString(l) {
 			continue
 		}
-		if i+2 < len(lines) && strings.HasPrefix(lines[i+2], "  ") && !strings.HasPrefix(lines[i+2], "==>") {
+		if i+2 < len(lines) && strings.HasPrefix(lines[i+2], "  fix: ") {
 			t.Errorf("the item at line %d has a second command line:\n%s", i+1, got)
 		}
 	}
@@ -125,13 +126,13 @@ func TestDoctorScreenCollapsesASeries(t *testing.T) {
 	if strings.Contains(got, "foo-1") || strings.Contains(got, "foo-managed") {
 		t.Errorf("the screen prints the collapsed rows of one series:\n%s", got)
 	}
-	if !strings.Contains(got, "  run `fugaro fence foo`") {
+	if !strings.Contains(got, "  fix: run `fugaro fence foo`") {
 		t.Errorf("the series does not name the one command that repairs it:\n%s", got)
 	}
 	// The three rows of profile-account-covered say the same thing three times
 	// under one ID, so they are one line too, under the sentence for the
 	// series.
-	if n := strings.Count(got, "profile-account-covered"); n != 1 {
+	if n := strings.Count(beforeSummary(got), "profile-account-covered"); n != 1 {
 		t.Errorf("the repeated rows of one check are printed %d times, want one line:\n%s", n, got)
 	}
 	if !strings.Contains(got, "3 profiles name accounts that do not cover their repositories") {
@@ -157,8 +158,8 @@ func TestDoctorScreenStaysWithinTheLine(t *testing.T) {
 		if strings.HasPrefix(l, "==> ") {
 			continue
 		}
-		if n := utf8.RuneCountInString(strings.TrimLeft(l, " ")); n > 120 {
-			t.Errorf("line %d is %d characters, over the 120 the screen allows: %q", i+1, n, l)
+		if n := utf8.RuneCountInString(strings.TrimLeft(l, " ")); n > 140 {
+			t.Errorf("line %d is %d characters, over the 140 the screen allows: %q", i+1, n, l)
 		}
 		if strings.HasPrefix(l, "  ") && strings.Contains(l, "…") {
 			t.Errorf("line %d is a clipped command: a command cut in half is a command somebody runs: %q", i+1, l)
@@ -187,7 +188,7 @@ func TestDoctorScreenBreakerComesFirst(t *testing.T) {
 		if len(first) == 0 || !strings.Contains(first[0], "orchestrator-breaker") {
 			t.Errorf("the breaker question is not the first item of Needs you (%s):\n%s", severity, got)
 		}
-		if !strings.Contains(got, "  "+breakerFix) {
+		if !strings.Contains(got, "  fix: "+breakerFix) {
 			t.Errorf("the breaker's command is not printed in full under it (%s):\n%s", severity, got)
 		}
 	}
@@ -300,5 +301,194 @@ func TestDoctorScreenStyleMarksAreTheRuns(t *testing.T) {
 	}
 	if s.HasColour() {
 		t.Error("the zero Style draws colour")
+	}
+}
+
+// doctorScreenWith renders the default view of checks under a read stamp.
+func doctorScreenWith(t *testing.T, checks []doctorCheck, stamp versionstamp.Result) string {
+	t.Helper()
+	var buf bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&buf)
+	_ = emitDoctor(cmd, doctorOutput{Checks: checks, requiredStamp: stamp}, false, doctorView{})
+	return buf.String()
+}
+
+func withDoctorVersion(t *testing.T, v string) {
+	t.Helper()
+	old := Version
+	Version = v
+	t.Cleanup(func() { Version = old })
+}
+
+func readStamp(min string) versionstamp.Result {
+	return versionstamp.Result{Found: true, Origin: versionstamp.OriginDatabase, Stamp: versionstamp.Stamp{Min: min}}
+}
+
+func rulesSkewCheck() doctorCheck {
+	return doctorCheck{ID: "policy-rules-skew", Severity: "warning",
+		Problem: "the deployed budget rules are older than this Fugaro's: no run reads the policy under them",
+		Fix:     "re-run 'fugaro update' with fugaro >= 0.20.0 in your own terminal: it deploys the rules"}
+}
+
+// TestDoctorCleanIsOneLine: a run with nothing to list is the one pinned line
+// and no summary, whatever passed or was only read.
+func TestDoctorCleanIsOneLine(t *testing.T) {
+	checks := []doctorCheck{
+		{ID: "gcp-auth", OK: true},
+		{ID: "project-layer", Severity: "info", OK: true, Problem: "project layer aurora generation 12 applies"},
+		{ID: "release", Severity: "info", Problem: "fugaro 0.44.0"},
+	}
+	if got, want := doctorDefaultOutput(t, checks), "fugaro doctor: ok — everything checked is ok\n"; got != want {
+		t.Errorf("a clean run is %q, want %q", got, want)
+	}
+}
+
+// TestDoctorSecurityFirst: a security finding heads its block whatever its id
+// sorts as, and the verdict's counts stay what the block lists.
+func TestDoctorSecurityFirst(t *testing.T) {
+	checks := []doctorCheck{
+		{ID: "aaa-plain", Severity: "warning", Problem: "a plain finding", Fix: "run `fugaro one`"},
+		{ID: "runs-bucket-iam-1", Severity: "warning", Problem: "a grant on the runs bucket", Fix: "run `fugaro two`"},
+	}
+	got := doctorDefaultOutput(t, checks)
+	if s, p := strings.Index(got, "runs-bucket-iam-1"), strings.Index(got, "aaa-plain"); s < 0 || p < 0 || s > p {
+		t.Errorf("the security finding is not listed first:\n%s", got)
+	}
+}
+
+// TestDoctorFixLineIsOneCommand: each finding is a head line and at most one
+// `fix:` line holding one command (the upgrade's own two-step aside), and no line of the screen is over 140
+// characters but a decision's choices, which are printed whole.
+func TestDoctorFixLineIsOneCommand(t *testing.T) {
+	for name, checks := range map[string][]doctorCheck{"screen": doctorScreenCase(), "owner": doctorOwnerCase(t)} {
+		got := doctorDefaultOutput(t, checks)
+		fixes := 0
+		for _, l := range strings.Split(strings.TrimRight(got, "\n"), "\n") {
+			if n := utf8.RuneCountInString(l); n > 140 && !strings.HasPrefix(l, "  ") {
+				t.Errorf("%s: a line is %d characters:\n%s", name, n, l)
+			}
+			rest, ok := strings.CutPrefix(l, "  fix: ")
+			if !ok {
+				continue
+			}
+			fixes++
+			if n := utf8.RuneCountInString(l); n > 140 {
+				t.Errorf("%s: a fix line is %d characters:\n%s", name, n, l)
+			}
+			rest = strings.ReplaceAll(rest, cliBelowRequiredFix, "")
+			if strings.Count(rest, "`") > 2 || strings.Contains(rest, "; ") || strings.Contains(rest, " && ") {
+				t.Errorf("%s: a fix line holds more than one command: %q", name, l)
+			}
+		}
+		if fixes == 0 {
+			t.Errorf("%s: no `fix:` line on the screen:\n%s", name, got)
+		}
+		if strings.Contains(got, "see: `fugaro doctor --all`") {
+			t.Errorf("%s: the screen points at --all:\n%s", name, got)
+		}
+	}
+}
+
+// TestDoctorSeriesPrintsInPlace: a series whose instances differ prints them
+// where they are, up to five, then a count and the id to explain.
+func TestDoctorSeriesPrintsInPlace(t *testing.T) {
+	var checks []doctorCheck
+	for _, n := range []string{"1", "2", "3", "4", "5", "6", "7"} {
+		checks = append(checks, doctorCheck{ID: "runs-bucket-iam-" + n, Severity: "warning",
+			Problem: "a grant on the runs bucket", Fix: "run `fugaro revoke member-" + n + "`"})
+	}
+	got := doctorDefaultOutput(t, checks)
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		if !strings.Contains(got, "fugaro revoke member-"+n) {
+			t.Errorf("instance %s is not printed in place:\n%s", n, got)
+		}
+	}
+	if strings.Contains(got, "member-6") || !strings.Contains(got, "2 more: `fugaro doctor --explain runs-bucket-iam`") {
+		t.Errorf("past five the series is not a count and the id to explain:\n%s", got)
+	}
+	if strings.Contains(got, "see: ") {
+		t.Errorf("the series sends the reader to --all:\n%s", got)
+	}
+}
+
+// TestDoctorUnreadIsNotOK: a read that did not answer is a finding, never one
+// of the checks counted as nothing to change.
+func TestDoctorUnreadIsNotOK(t *testing.T) {
+	checks := []doctorCheck{
+		{ID: "gcp-auth", OK: true},
+		{ID: "aaa-plain", Severity: "warning", Problem: "a plain finding", Fix: "run `fugaro one`"},
+		{ID: "provider-price-catalog", Severity: "info", OK: true, unread: true, Problem: "the catalog could not be read"},
+	}
+	got := doctorDefaultOutput(t, checks)
+	if strings.Contains(got, "everything checked is ok") || !strings.Contains(got, "1 more finding") || !strings.Contains(got, "· 1 other check,") {
+		t.Errorf("an unread check reads as ok:\n%s", got)
+	}
+}
+
+// TestDoctorUpdateDidNotFixThis: a project-wide update finding, with the
+// required-CLI stamp read at this binary's version, says so and gives the
+// manual command, in the block of what a person does.
+func TestDoctorUpdateDidNotFixThis(t *testing.T) {
+	withDoctorVersion(t, "0.44.0")
+	got := doctorScreenWith(t, []doctorCheck{rulesSkewCheck()}, readStamp("0.44.0"))
+	if !strings.Contains(got, "fix: fugaro update did not fix this: run `fugaro update --firebase-project <gcp-project-id>`") {
+		t.Errorf("the finding does not say update did not fix it:\n%s", got)
+	}
+	if strings.Contains(got, "==> Run fugaro update") || !strings.Contains(got, "==> Needs you") {
+		t.Errorf("the finding is still in the update block:\n%s", got)
+	}
+	if !strings.Contains(got, "\n  1. run `fugaro update --firebase-project <gcp-project-id>`\n") || strings.Contains(got, ". fugaro update did not fix this") {
+		t.Errorf("the To do entry is not the copyable command:\n%s", got)
+	}
+	// A stamp above this binary is the same answer: the installation is newer.
+	if got := doctorScreenWith(t, []doctorCheck{rulesSkewCheck()}, readStamp("0.45.0")); !strings.Contains(got, "did not fix this") {
+		t.Errorf("a stamp above the binary does not count:\n%s", got)
+	}
+}
+
+// TestDoctorUpdateDidNotFixThisNeedsAReadStamp: unknown is not older. No read,
+// an absent stamp, a stamp below this binary and a dev build all keep the
+// update block and its one line.
+func TestDoctorUpdateDidNotFixThisNeedsAReadStamp(t *testing.T) {
+	cases := map[string]struct {
+		version string
+		stamp   versionstamp.Result
+	}{
+		"unread":   {"0.44.0", versionstamp.Result{Origin: versionstamp.OriginNone, Found: true, Stamp: versionstamp.Stamp{Min: "0.44.0"}, Reason: "offline"}},
+		"notfound": {"0.44.0", versionstamp.Result{Origin: versionstamp.OriginDatabase, Stamp: versionstamp.Stamp{Min: "0.44.0"}}},
+		"zero":     {"0.44.0", versionstamp.Result{}},
+		"absent":   {"0.44.0", versionstamp.Result{Origin: versionstamp.OriginDatabase}},
+		"below":    {"0.44.0", readStamp("0.43.0")},
+		"dev":      {"dev", readStamp("0.44.0")},
+		"nonsemv":  {"0.44.0-rc1", readStamp("0.44.0")},
+	}
+	for name, c := range cases {
+		withDoctorVersion(t, c.version)
+		got := doctorScreenWith(t, []doctorCheck{rulesSkewCheck()}, c.stamp)
+		if strings.Contains(got, "did not fix") || !strings.Contains(got, "policy-rules-skew — fugaro update fixes these") {
+			t.Errorf("%s: the finding is judged without a read stamp at this version:\n%s", name, got)
+		}
+	}
+}
+
+// TestDoctorLocalFindingsNeverSayUpdateDidNotFix: the plugin, the login unit
+// and the nightly-rebuilt images are not what the project-wide stamp speaks of.
+func TestDoctorLocalFindingsNeverSayUpdateDidNotFix(t *testing.T) {
+	withDoctorVersion(t, "0.44.0")
+	// Even a local finding whose short holds a manual command is not judged by
+	// the project-wide stamp: only the ids in doctorProjectUpdateIDs are.
+	saved := doctorShorts["base-image"]
+	doctorShorts["base-image"] = doctorShort{problem: saved.problem, fix: "run `fugaro image refresh`"}
+	t.Cleanup(func() { doctorShorts["base-image"] = saved })
+	checks := []doctorCheck{
+		{ID: "plugin-install", Severity: "warning", Problem: "the plugin on this machine is older", Fix: "run `fugaro update`"},
+		{ID: "orchestrator-unit", Severity: "warning", Problem: "the unit is older", Fix: "run `fugaro update`"},
+		{ID: "image-config-web", Severity: "warning", Problem: "web runs an old image", Fix: "run `fugaro update`"},
+		{ID: "base-image", Severity: "warning", Problem: "no base image", Fix: "run `fugaro update`"},
+	}
+	got := doctorScreenWith(t, checks, readStamp("0.45.0"))
+	if strings.Contains(got, "did not fix") || updateGroupLine(got) == "" {
+		t.Errorf("a machine-local or nightly finding says update did not fix it:\n%s", got)
 	}
 }

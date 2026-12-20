@@ -2033,7 +2033,7 @@ func emitDoctor(cmd *cobra.Command, o doctorOutput, asJSON bool, view doctorView
 		for _, n := range o.Notes {
 			fmt.Fprintln(out, "note: "+n.String())
 		}
-		printDoctorReport(out, o.Checks, view)
+		printDoctorReport(out, o.Checks, view, o.requiredStamp)
 		if view.all {
 			if p := o.Project; p != nil {
 				fmt.Fprintf(out, "project: %s (GCP %s, %s)\n", p.Name, p.GCPProject, p.Region)
