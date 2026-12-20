@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -195,5 +196,30 @@ func TestUpdateNotStoppedByDocumentLocalKey(t *testing.T) {
 	}
 	if strings.Contains(string(r.projectBytes()), "endpoints") {
 		t.Errorf("the key reached the project file:\n%s", r.projectBytes())
+	}
+}
+
+// TestRepoClaimStampNeverPublished: the local stamp
+// credentials_service.repo_claim_deployed_at never reaches the uploaded bytes,
+// even when the in-memory config changes the block it sits in (R3).
+func TestRepoClaimStampNeverPublished(t *testing.T) {
+	r := bytesRig(t, projProjectKeys+"credentials_service:\n    url: https://fugaro-credentials-111111111111.us-east5.run.app\n")
+	r.setLocal("user", "me@example.com")
+	lp := localcfg.LocalHalfPath(r.path)
+	local, _ := os.ReadFile(lp)
+	if err := os.WriteFile(lp, append(local, []byte("credentials_service:\n    repo_claim_deployed_at: \"2026-01-01T00:00:00Z\"\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lc := r.lc()
+	if lc.CredentialsService == nil || lc.CredentialsService.RepoClaimDeployedAt == "" {
+		t.Fatalf("the rig's stamp did not load: %+v", lc.CredentialsService)
+	}
+	lc.CredentialsService.URL = "https://fugaro-credentials-222222222222.us-east5.run.app"
+	if _, err := publishProjectConfig(context.Background(), lc, projectPublishOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	obj, _ := r.object()
+	if strings.Contains(string(obj), "repo_claim_deployed_at") || !strings.Contains(string(obj), "222222222222") {
+		t.Errorf("published:\n%s\nwant the new url and no stamp", obj)
 	}
 }

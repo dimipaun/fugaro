@@ -574,6 +574,10 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 			}
 		}
 	}
+	// A local key or stamp the in-memory config carried in (withMemoryChanges
+	// sets whole blocks, credentials_service with its repo_claim_deployed_at)
+	// never reaches the bucket (R3).
+	data = withoutDocumentLocalKeys(data, nil)
 	return withBaseUnknownKeys(data, base), nil
 }
 
@@ -833,24 +837,68 @@ func keepNeverWritten(prev, project []byte) []byte {
 	if yaml.Unmarshal(prev, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return project
 	}
-	tail := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	for i := 0; i+1 < len(doc.Content[0].Content); i += 2 {
-		if localcfg.NeverWritten(doc.Content[0].Content[i].Value) {
-			tail.Content = append(tail.Content, doc.Content[0].Content[i], doc.Content[0].Content[i+1])
+	pm := doc.Content[0]
+	out := project
+	for i := 0; i+1 < len(pm.Content); i += 2 {
+		if !localcfg.NeverWritten(pm.Content[i].Value) {
+			continue
 		}
+		rendered, err := yaml.Marshal(&yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{pm.Content[i], pm.Content[i+1]}})
+		if err != nil {
+			continue
+		}
+		// In the place it had, after the key before it: a write that moved it
+		// would read as a change to the next converge.
+		after := ""
+		if i >= 2 {
+			after = pm.Content[i-2].Value
+		}
+		out = insertPairAfter(out, after, rendered)
 	}
-	if len(tail.Content) == 0 {
-		return project
+	return out
+}
+
+// insertPairAfter puts a rendered top-level pair into data on the line after
+// the pair whose key is after ("" for the top), or at the end when after is
+// not there; the result must read back with the pair, or data comes back as
+// it was with the pair at its end.
+func insertPairAfter(data []byte, after string, pair []byte) []byte {
+	appendAt := func() []byte {
+		out := append([]byte{}, data...)
+		if len(out) > 0 && out[len(out)-1] != '\n' {
+			out = append(out, '\n')
+		}
+		return append(out, pair...)
 	}
-	rendered, err := yaml.Marshal(tail)
-	if err != nil {
-		return project
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode || doc.Content[0].Style&yaml.FlowStyle != 0 {
+		return appendAt()
 	}
-	out := append([]byte{}, project...)
-	if len(out) > 0 && out[len(out)-1] != '\n' {
-		out = append(out, '\n')
+	m := doc.Content[0]
+	next := -1
+	switch j := pairAt(m, after); {
+	case after == "" && len(m.Content) > 0:
+		next = 0
+	case j >= 0 && j+2 < len(m.Content):
+		next = j + 2
 	}
-	return append(out, rendered...)
+	lines := bytes.SplitAfter(data, []byte("\n"))
+	if next < 0 || m.Content[next].Column != 1 || m.Content[next].Line < 1 || m.Content[next].Line > len(lines) {
+		return appendAt()
+	}
+	line := m.Content[next].Line
+	var out []byte
+	for k, l := range lines {
+		if k == line-1 {
+			out = append(out, pair...)
+		}
+		out = append(out, l...)
+	}
+	var got map[string]any
+	if yaml.Unmarshal(out, &got) != nil {
+		return appendAt()
+	}
+	return out
 }
 
 // projectKeysMoved is whether a write changes a project key's value, not just
