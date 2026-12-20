@@ -425,3 +425,15 @@ func TestMergeKeepsAFoldedValue(t *testing.T) {
 		t.Errorf("resolved b = %q, want %q (%v):\n%s", got["b"], want["b"], err, out)
 	}
 }
+
+// TestMergeRefusesAValueNoRenderKeeps: a document yaml re-emits with another
+// value even written literal is refused, not merged with the value changed.
+func TestMergeRefusesAValueNoRenderKeeps(t *testing.T) {
+	base := "registry_host: r\nscheduler_region: us-east5\n# note\nmax_parallel: 20\nname: belong\nzz_bs1: >-\n  first\n  alpha2\n\n\nversion: 3\nzz_fold: >\n    folded\n    text\nregion: us-east5\nzz_endbs: |+2\n  first\n  \tTAB\n\n\n# after zz_endbs\n\n"
+	theirs := strings.Replace(base, "max_parallel: 20", "max_parallel: 30", 1)
+	ours := strings.Replace(base, "us-east5\n# note", "us-west1\n# note", 1)
+	res, err := Merge3([]byte(base), []byte(ours), []byte(theirs))
+	if err == nil || !strings.Contains(err.Error(), "would not read back") {
+		t.Errorf("Merge3 = %v, want a refusal:\n%s", err, res.Merged)
+	}
+}

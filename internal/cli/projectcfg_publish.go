@@ -152,7 +152,9 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	}
 	seen = gen
 	if exists {
-		theirs = withoutDocumentLocalKeys(theirs, warn)
+		if theirs, err = withoutDocumentLocalKeys(theirs, warn); err != nil {
+			return res, gen, false, userErr("nothing was published: the published project config: %v", err)
+		}
 		if err := checkProjectDocument(theirs, a); err != nil {
 			// What the published document says is unvalidated text: the reason
 			// is never echoed, except the one that carries no value of it.
@@ -198,7 +200,9 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		baseBad = checkProjectDocument(base, a) != nil
 	}
 
-	base = withoutDocumentLocalKeys(base, nil)
+	if base, err = withoutDocumentLocalKeys(base, nil); err != nil {
+		return res, gen, false, userErr("nothing was published: the base project config: %v", err)
+	}
 	ours, err := projectOurs(lc, o.OptIn, base)
 	if err != nil {
 		return res, gen, false, err
@@ -578,7 +582,9 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 	// A local key or stamp the in-memory config carried in (withMemoryChanges
 	// sets whole blocks, credentials_service with its repo_claim_deployed_at)
 	// never reaches the bucket (R3).
-	data = withoutDocumentLocalKeys(data, nil)
+	if data, err = withoutDocumentLocalKeys(data, nil); err != nil {
+		return nil, err
+	}
 	return withBaseUnknownKeys(data, base), nil
 }
 
@@ -621,7 +627,9 @@ func projectHalf(joined []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	project, _ = withoutTopLevel(project, localcfg.NeverWritten)
+	if project, _, err = withoutTopLevel(project, localcfg.NeverWritten); err != nil {
+		return nil, err
+	}
 	if len(project) == 0 {
 		project = []byte("{}\n")
 	}
@@ -673,10 +681,10 @@ func withBaseUnknownKeys(data, base []byte) []byte {
 // withoutTopLevel cuts the top-level keys drop accepts out of a document, by
 // their lines where that is safe, and names them. A document that does not
 // parse is returned as it is, for its read to refuse.
-func withoutTopLevel(data []byte, drop func(string) bool) ([]byte, []string) {
+func withoutTopLevel(data []byte, drop func(string) bool) ([]byte, []string, error) {
 	var doc yaml.Node
 	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return data, nil
+		return data, nil, nil
 	}
 	var names []string
 	for i := 0; i+1 < len(doc.Content[0].Content); i += 2 {
@@ -685,7 +693,7 @@ func withoutTopLevel(data []byte, drop func(string) bool) ([]byte, []string) {
 		}
 	}
 	if len(names) == 0 {
-		return data, nil
+		return data, nil, nil
 	}
 	out := data
 	for _, k := range names {
@@ -693,15 +701,17 @@ func withoutTopLevel(data []byte, drop func(string) bool) ([]byte, []string) {
 		if out, err = yamledit.RemoveKey(out, []string{k}); err != nil {
 			// A shape the splice refuses (a tab in a block scalar) is still
 			// cut: the fence never lets a local key through.
-			return renderedWithout(&doc, func(path []string) bool { return len(path) == 1 && drop(path[0]) }), names
+			out, err := renderedWithout(&doc, func(path []string) bool { return len(path) == 1 && drop(path[0]) })
+			return out, names, err
 		}
 	}
-	return out, names
+	return out, names, nil
 }
 
-// renderedWithout is doc re-rendered without the pairs drop names by path;
-// "{}" when it cannot be rendered, which the document's own check refuses.
-func renderedWithout(doc *yaml.Node, drop func(path []string) bool) []byte {
+// renderedWithout is doc re-rendered without the pairs drop names by path.
+// yaml re-emits some folded scalars with another value: those go literal, and
+// a render that still changes a value is refused.
+func renderedWithout(doc *yaml.Node, drop func(path []string) bool) ([]byte, error) {
 	var cut func(m *yaml.Node, path []string)
 	cut = func(m *yaml.Node, path []string) {
 		var kept []*yaml.Node
@@ -718,11 +728,31 @@ func renderedWithout(doc *yaml.Node, drop func(path []string) bool) []byte {
 		m.Content = kept
 	}
 	cut(doc.Content[0], nil)
-	out, err := yaml.Marshal(doc)
-	if err != nil {
-		return []byte("{}\n")
+	var want any
+	if err := doc.Decode(&want); err != nil {
+		return nil, errNoReadBack
 	}
-	return out
+	for _, restyle := range []bool{false, true} {
+		if restyle {
+			literalFolded(doc)
+		}
+		var got any
+		if out, err := yaml.Marshal(doc); err == nil && yaml.Unmarshal(out, &got) == nil && localcfg.SameValues(got, want) {
+			return out, nil
+		}
+	}
+	return nil, errNoReadBack
+}
+
+var errNoReadBack = errors.New("the project config would not read back as written without its local keys")
+
+func literalFolded(n *yaml.Node) {
+	if n.Style&yaml.FoldedStyle != 0 {
+		n.Style = n.Style&^yaml.FoldedStyle | yaml.LiteralStyle
+	}
+	for _, c := range n.Content {
+		literalFolded(c)
+	}
 }
 
 // bucketLocalKey is a key no published document may carry: a local one, a
@@ -731,26 +761,31 @@ func bucketLocalKey(k string) bool { return localcfg.IsLocalKey(k) || localcfg.N
 
 // withoutDocumentLocalKeys drops what R3 says a document read from the bucket
 // never carries into this machine, and warns once naming it.
-func withoutDocumentLocalKeys(data []byte, warn func(string)) []byte {
-	out, names := withoutTopLevel(data, bucketLocalKey)
+func withoutDocumentLocalKeys(data []byte, warn func(string)) ([]byte, error) {
+	out, names, err := withoutTopLevel(data, bucketLocalKey)
+	if err != nil {
+		return nil, err
+	}
 	if cs := projectKeyNodes(out)["credentials_service"]; cs != nil && cs.Kind == yaml.MappingNode && pairAt(cs, "repo_claim_deployed_at") >= 0 {
 		names = append(names, "credentials_service.repo_claim_deployed_at")
 		if o, err := yamledit.RemoveKey(out, []string{"credentials_service", "repo_claim_deployed_at"}); err == nil {
 			out = o
 		} else {
 			var doc yaml.Node
-			if yaml.Unmarshal(out, &doc) != nil {
-				return []byte("{}\n")
+			if err := yaml.Unmarshal(out, &doc); err != nil {
+				return nil, errNoReadBack
 			}
-			out = renderedWithout(&doc, func(p []string) bool {
+			if out, err = renderedWithout(&doc, func(p []string) bool {
 				return len(p) == 2 && p[0] == "credentials_service" && p[1] == "repo_claim_deployed_at"
-			})
+			}); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if len(names) > 0 && warn != nil {
 		warn(fmt.Sprintf("the published project config holds %s, which stays on each machine: ignored (fugaro config rollback removes it)", strings.Join(names, ", ")))
 	}
-	return out
+	return out, nil
 }
 
 // hasAnchorsOrTags is whether a document uses YAML anchors, aliases or explicit
@@ -836,14 +871,18 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 	}
 	oldLocal := local
 	if gen > 0 {
+		// yamledit writes no key into an empty flow mapping.
 		if len(local) == 0 {
-			local = []byte("{}\n")
-		}
-		if local, err = yamledit.SetScalar(local, []string{"project_config_generation"}, strconv.FormatInt(gen, 10)); err != nil {
+			local = fmt.Appendf(nil, "project_config_generation: %q\n", strconv.FormatInt(gen, 10))
+		} else if local, err = yamledit.SetScalar(local, []string{"project_config_generation"}, strconv.FormatInt(gen, 10)); err != nil {
 			return userErr("recording the published project config's generation in %s: %v", path, err)
 		}
 	}
-	project := keepNeverWritten(prev, withoutDocumentLocalKeys(merged, nil))
+	cut, err := withoutDocumentLocalKeys(merged, nil)
+	if err != nil {
+		return userErr("recording the published project config in %s: %v", path, err)
+	}
+	project := keepNeverWritten(prev, cut)
 	if !bytes.Equal(prev, project) || !bytes.Equal(oldLocal, local) {
 		// A record of the generation alone is bookkeeping and is not backed up;
 		// a change to the project half is what the backup is for.

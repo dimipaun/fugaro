@@ -1103,7 +1103,10 @@ func parseProjectDoc(data []byte, a SharedAnchor) (*localcfg.Config, error) {
 	// Defense in depth: fugaro/ is operator-only (docs/bucket-iam/spec.md §3), but
 	// a local key (endpoints, user, bucket_url) must never reach a teammate's or
 	// a job's config from a document (R3).
-	data = withoutDocumentLocalKeys(data, func(m string) { fmt.Fprintln(os.Stderr, m) })
+	data, err := withoutDocumentLocalKeys(data, func(m string) { fmt.Fprintln(os.Stderr, m) })
+	if err != nil {
+		return nil, err
+	}
 	if err := checkProjectDocument(data, a); err != nil {
 		return nil, err
 	}

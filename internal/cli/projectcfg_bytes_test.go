@@ -425,3 +425,42 @@ func TestRecordKeepsAQuotedScalarsCommentLikeLine(t *testing.T) {
 		t.Errorf("the record broke the file:\n%s", r.projectBytes())
 	}
 }
+
+// TestDerivedKeyCutNeverChangesAFoldedValue: a project file holding a derived
+// key and a block scalar with a tab (which the line splice refuses) is cut by a
+// re-render; yaml re-emits a folded value with a more-indented line with an
+// extra blank line, so the cut must keep every value or refuse.
+func TestDerivedKeyCutNeverChangesAFoldedValue(t *testing.T) {
+	const file = "region: us-east5\nmax_parallel: 20\nzz_bs1: >-\n    first\n      deeper2\n\nname: belong\ngcp_project: fugaro-belong\nbucket_url: gs://fugaro-runs-fugaro-belong\nscheduler_region: us-east5\nversion: 3\nruns_bucket: fugaro-runs-fugaro-belong\nregistry_host: us-east5-docker.pkg.dev/fugaro-belong\nzz_bs2: |2+\n  first\n    deeper2\n\n  \tTAB\n\n"
+	var want map[string]any
+	if err := yaml.Unmarshal([]byte(file), &want); err != nil {
+		t.Fatal(err)
+	}
+	r := newPubRig(t, projProjectKeys)
+	if err := os.WriteFile(r.path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lc, err := localcfg.Load(r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, perr := publishProjectConfig(context.Background(), lc, projectPublishOptions{Out: &strings.Builder{}})
+	got, _ := os.ReadFile(r.path)
+	docs := map[string][]byte{"the file": got}
+	if perr == nil {
+		docs["the bucket"], _ = r.object()
+	} else if r.hasObject() {
+		t.Errorf("a refused publish wrote the bucket: %v", perr)
+	}
+	for where, b := range docs {
+		var v map[string]any
+		if err := yaml.Unmarshal(b, &v); err != nil {
+			t.Fatalf("%s: %v", where, err)
+		}
+		for _, k := range []string{"zz_bs1", "zz_bs2"} {
+			if v[k] != want[k] {
+				t.Errorf("%s: %s = %q, want %q (publish err %v):\n%s", where, k, v[k], want[k], perr, b)
+			}
+		}
+	}
+}

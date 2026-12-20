@@ -124,7 +124,9 @@ func (s *cfgSession) read(ctx context.Context, d *cfgDoc) error {
 		if w == nil {
 			w = os.Stderr
 		}
-		data = withoutDocumentLocalKeys(data, func(m string) { fmt.Fprintln(w, m) })
+		if data, err = withoutDocumentLocalKeys(data, func(m string) { fmt.Fprintln(w, m) }); err != nil {
+			return userErr("the published project config: %v", err)
+		}
 	}
 	d.theirs, d.exists, d.gen = data, true, gen
 	return nil
