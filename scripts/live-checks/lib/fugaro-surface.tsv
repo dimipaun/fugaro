@@ -1312,6 +1312,7 @@ flag	run	bool		--no-compression
 flag	run	bool		--no-personal-token
 flag	run	bool		--promote
 flag	run	bool		--security
+flag	run	bool		--write-readonly
 flag	run	bool	-h	--help
 flag	run	value		--attach
 flag	run	value		--attempts

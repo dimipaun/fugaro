@@ -50,8 +50,9 @@ doctor_budget_mode.go	next fugaro update
 doctor_budget_mode.go	run fugaro update
 doctor_catalog.go	then run fugaro image build
 doctor_imageenv.go	run fugaro update
-doctor_layer.go	now: fugaro image build
+doctor_layer.go	now, run fugaro image build
 doctor_layer.go	run fugaro config publish
+doctor_layer.go	run fugaro image build
 doctor_layer.go	run fugaro update
 doctor_orchestrator_identity.go	run fugaro update
 doctor_render.go	Run fugaro update
@@ -93,7 +94,6 @@ init.go	run fugaro update
 init_firebase.go	next fugaro update
 init_firebase.go	then run fugaro update
 init_images.go	then fugaro update
-init_layer_stage.go	with fugaro config publish
 init_new_machine.go	run fugaro update
 init_plugin_stage.go	then fugaro update
 init_policy_publish.go	fugaro update publishes it
