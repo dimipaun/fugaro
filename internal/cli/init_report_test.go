@@ -694,6 +694,14 @@ func TestUpdateJSONUnchanged(t *testing.T) {
 	if out, errOut, err := executeStdin(t, "", "update"); err != nil {
 		t.Fatalf("the person's own run before the --json one failed: %v\n%s%s", err, out, errOut)
 	}
+	// Two runs in one second share a log name, and the second then runs with no
+	// log and draws the whole account instead of the summary block: clear the
+	// first run's log so the --json run always keeps its own.
+	for name := range logNames(t, "update") {
+		if err := os.Remove(filepath.Join(logDir(t), name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	out, errOut, err := executeStdin(t, "", "update", "--json")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
@@ -708,13 +716,14 @@ func TestUpdateJSONUnchanged(t *testing.T) {
 	if len(res.Stages) == 0 || res.state("installation") == "" {
 		t.Errorf("the document does not carry the run's stages: %+v", res.Stages)
 	}
-	// The account is on stderr whatever the step's own end: this run is the
-	// second over the same installation, so the stage that wrote nothing the
-	// first time round is drawn unchanged (D3474).
-	if l := stepLineOf(reportLines(errOut), initflow.Installation); !strings.Contains(l, initflow.DisplayName(initflow.Installation)) {
-		t.Errorf("the account is not on stderr under --json:\n%s", errOut)
+	// The account is on stderr in the screen's own shape (A2): this run is the
+	// second over the same installation, so it changes nothing, leaves no step
+	// line for the installation (D4441) and ends on the summary block (D4447).
+	log := newestLog(t, "update")
+	if !strings.Contains(errOut, "fugaro update 0.2.0 · ") || !strings.Contains(errOut, "nothing to change") || !strings.Contains(errOut, "Log: ") {
+		t.Errorf("the summary block is not on stderr under --json:\n%s", errOut)
 	}
-	if log := newestLog(t, "update"); !strings.Contains(log, convergeNoise) {
+	if !strings.Contains(log, convergeNoise) {
 		t.Errorf("a --json run of a mutating command kept no log of its output")
 	}
 }
