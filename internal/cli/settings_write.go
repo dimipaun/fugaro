@@ -363,26 +363,37 @@ func settingsEditIsBroad(old, new []byte) bool {
 	return changed > 1
 }
 
-// settingsLeaves flattens a document to its scalar and list values by dotted
-// path.
+// settingsLeaves flattens a document to its scalar and list values, keyed by
+// settingsLeafKey of their path: a key with a dot in it stays one segment, so
+// a hand-written "a.b" key cannot pass for the a: { b } a write set.
 func settingsLeaves(doc []byte) (map[string]any, bool) {
 	var tree map[string]any
 	if yaml.Unmarshal(doc, &tree) != nil {
 		return nil, false
 	}
 	out := map[string]any{}
-	var walk func(prefix string, v any)
-	walk = func(prefix string, v any) {
+	var walk func(path []string, v any)
+	walk = func(path []string, v any) {
 		if m, ok := v.(map[string]any); ok && len(m) > 0 {
 			for k, c := range m {
-				walk(prefix+"."+k, c)
+				walk(append(slices.Clip(path), k), c)
 			}
 			return
 		}
-		out[prefix] = v
+		out[settingsLeafKey(path)] = v
 	}
-	walk("", tree)
+	walk(nil, tree)
 	return out, true
+}
+
+// settingsLeafKey is one map key for a path of segments, quoted so no two
+// paths share one.
+func settingsLeafKey(path []string) string {
+	q := make([]string, len(path))
+	for i, seg := range path {
+		q[i] = strconv.Quote(seg)
+	}
+	return strings.Join(q, ".")
 }
 
 // insideRepo reports whether the edit lands in a repository's own fugaro.yaml
