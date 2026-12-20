@@ -46,7 +46,7 @@ func TestDoctorJobMountsFlagsAWorkflowSecret(t *testing.T) {
 		t.Fatalf("the line is not a measurement (OK %v, class %q): before the flip these mounts are the vertex and unserved repositories' own, so it fails nothing", c.OK, c.Class)
 	}
 
-	out, _, err := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	out, _, err := executeDoctorAll(t, "--dir", t.TempDir())
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -93,7 +93,7 @@ func TestDoctorJobMountsIgnoresOtherClasses(t *testing.T) {
 			t.Fatalf("a job mounting only other classes got a line: %+v", c)
 		}
 	}
-	out, _, err := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	out, _, err := executeDoctorAll(t, "--dir", t.TempDir())
 	if err != nil {
 		t.Fatalf("%v", err)
 	}

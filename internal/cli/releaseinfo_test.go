@@ -52,7 +52,8 @@ func TestUpdateSkillsAndDoctorPluginPrintTheReleaseCommit(t *testing.T) {
 	}
 	// --all: the release line is an audit one, so the default view starts at
 	// the verdict and this names the view that prints it.
-	out, _, _ = executeStdin(t, "", "doctor", "--plugin", "--all")
+	out, _, _ = executeStdin(t, "", "doctor", "--plugin", "--json", "--all")
+	out = doctorLongText(t, out)
 	if !strings.Contains(out, testCommit) || !strings.Contains(out, "git ls-remote") {
 		t.Errorf("doctor --plugin --all:\n%s", out)
 	}

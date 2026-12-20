@@ -145,17 +145,17 @@ func TestDoctorReleaseAndSecretsKeepCleanOneLine(t *testing.T) {
 	}
 
 	all := doctorAllWithOutput(t, o)
-	for _, want := range []string{"info release: this fugaro is v0.2.0", "info secrets: repository secrets: deploy-key"} {
+	for _, want := range []string{"release  this fugaro is v0.2.0", "secrets  repository secrets: deploy-key"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("--all lacks %q:\n%s", want, all)
 		}
 	}
 	o.Secrets = []secretEntry{}
-	if all := doctorAllWithOutput(t, o); !strings.Contains(all, "info secrets: no repository secrets stored") {
+	if all := doctorAllWithOutput(t, o); !strings.Contains(all, "secrets  no repository secrets stored") {
 		t.Errorf("an empty list is not named:\n%s", all)
 	}
 	o.Secrets = nil
-	if all := doctorAllWithOutput(t, o); strings.Contains(all, "info secrets:") {
+	if all := doctorAllWithOutput(t, o); strings.Contains(all, "secrets  ") {
 		t.Errorf("secrets never listed, yet a finding:\n%s", all)
 	}
 

@@ -36,7 +36,7 @@ func doctorLocationsRow(t *testing.T) (doctorCheck, string, string) {
 	if !ok {
 		t.Fatalf("doctor reported no %s row: %+v", doctorLocationsCheckID, o.Checks)
 	}
-	all, _, err := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	all, _, err := executeDoctorAll(t, "--dir", t.TempDir())
 	if err != nil {
 		t.Fatalf("%v\n%s", err, all)
 	}
