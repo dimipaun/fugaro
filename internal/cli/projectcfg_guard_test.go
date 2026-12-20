@@ -226,3 +226,18 @@ func TestInitMarksTheKeysItReadFromTheCloud(t *testing.T) {
 		t.Errorf("after the locations write: %v, want locations added", r.convergeRead)
 	}
 }
+
+// TestGuardAloneStillPublishes: a key the guard keeps is a change to the
+// bucket even when this machine changed nothing else, so the publish writes
+// it rather than recording the bucket's generation as already holding it.
+func TestGuardAloneStillPublishes(t *testing.T) {
+	r, warn := guardRig(t, "0.44.0")
+	_, before := r.object()
+	res, err := r.publish(projectPublishOptions{Warn: func(m string) { warn.WriteString(m + "\n") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj, gen := r.object(); !res.Written || gen == before || !strings.Contains(string(obj), guardKey) {
+		t.Errorf("written=%v, generation %d (was %d):\n%s", res.Written, gen, before, obj)
+	}
+}

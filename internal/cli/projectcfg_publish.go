@@ -226,6 +226,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		res.Skipped = true
 		return res, gen, false, nil
 	}
+	published := theirs
 	if baseGen > 0 {
 		theirs = guardMovedKeys(ctx, b, baseGen, base, ours, theirs, warn)
 	}
@@ -252,7 +253,7 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 	res.Merged = merged
 	same := false
 	if exists {
-		changes, derr := configmerge.Diff(theirs, merged)
+		changes, derr := configmerge.Diff(published, merged)
 		if derr != nil {
 			return res, gen, false, userErr("nothing was published: %v", derr)
 		}
