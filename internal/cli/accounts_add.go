@@ -78,8 +78,8 @@ carries the address and auth a routed call is served with. An OpenRouter model
 gets its route with fugaro models add <model id>. An anthropic key is stored
 under the credential's own derived secret name (credential-<name>-key). vertex
 is built in and is never defined, and the two types the spec lists as future
-work are refused in words that say so. Without the flag nothing but
-claude_accounts is written.
+work are refused in words that say so. Without the flag a name no credential
+holds is declared claude-oauth.
 
 --pool NAME puts the token in the named pool: the pool is declared with this
 account's credential as its one member where the config defines no pool of that
@@ -90,7 +90,7 @@ A subscription token lives in a pool (a single token is a pool of one), and a
 pool is what a craft's access, a launcher's designation and a run's --pool name,
 so this is the flag that makes a new account usable by them. Without it a
 subscription token is put in a pool of one named after the account, and a key
-credential is put in none. It is refused without --type claude-oauth — a key
+credential is put in none. It is refused for a key credential — a key
 credential is not a subscription token, and no pool walks one — and it is
 refused for a name a credential of this config already holds, because a craft's
 access names a credential or a pool and does not say which: the two may share a
@@ -126,8 +126,8 @@ byte is written. A coding agent's session is refused on a managed project.`,
 	}
 	f := cmd.Flags()
 	f.BoolVar(&o.claude, "claude", false, "run Anthropic's own claude setup-token login on this terminal first, then paste the token at the hidden prompt")
-	f.StringVar(&o.typ, "type", "", "declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, the name is declared in claude_accounts alone, as it always was)")
-	f.StringVar(&o.pool, "pool", "", "put the token in the named pool: declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Requires --type claude-oauth; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
+	f.StringVar(&o.typ, "type", "", "declare the name as a typed credential too, so a craft or a pool may spend it: claude-oauth (this command's OAuth token step), or a key type (openrouter or anthropic), whose value is read the same way and stored under the credential's own derived secret name (without it, a name no credential holds is declared claude-oauth)")
+	f.StringVar(&o.pool, "pool", "", "put the token in the named pool: declare the pool, the project's, with this account's credential as its one member, or join the members it already has. Refused for a key credential; without the flag a subscription token goes in a pool of one named after the account, and a key credential in none. The name may not be one a credential of this config holds, unless the pool walks that credential alone")
 	f.BoolVar(&o.personal, "personal", false, "with --pool: keep the token in a pool of YOUR OWN, stored in your own container of this project through the intake rather than declared in the config (fugaro accounts pool add --personal declares the pool). Refuses --type, --ask and --yes")
 	f.BoolVar(&o.ask, "ask", false, "in a project whose marks say it is managed, ask the confirmation this declaration would otherwise get instead of writing on the gate's verdict: a managed project asks nothing by default, and this is the flag that puts the question back. Refused where nobody can answer it (a coding agent's session, a pipe); a no-op with a sentence in a project that is not managed")
 	return cmd
@@ -190,7 +190,14 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 				pluginwire.Printable(name), pluginwire.Printable(cur))
 		}
 	}
-	typ := accountsAddSecretType(lc, name, o.typ)
+	// An untyped add of a name no credential holds is a claude-oauth add
+	// (D4468): the token this command stores is a Claude OAuth token, and a
+	// token in no credential and no pool is one no routed call is served by.
+	declType, newCredential := o.typ, accountsAddCredentialType(lc, name) == ""
+	if declType == "" && newCredential {
+		declType = config.CredentialTypeClaudeOAuth
+	}
+	typ := accountsAddSecretType(lc, name, declType)
 	// --pool, decided here with the type because the two go together: a pool
 	// walks a subscription token, so a name that is not a claude-oauth
 	// credential is one no pool may hold, and the member the pool is written
@@ -203,28 +210,21 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// person typed, so the refusal quotes it.
 	poolName := ""
 	if o.pool != "" {
-		// No type resolved at all is the other state a pool may not hold: the
-		// account declares no credential, so there is nothing for the pool to
-		// walk. It is a state of its own rather than a type to quote, and the
-		// refusal names the flag that leaves it behind.
-		if typ == "" {
-			return userErr("--pool %s: a pool walks subscription tokens, and %s declares none: pass --type claude-oauth to declare the account's token as this pool's member, or drop --pool; nothing was written",
-				pluginwire.Printable(o.pool), pluginwire.Printable(name))
-		}
 		if typ != config.CredentialTypeClaudeOAuth {
 			return userErr("--pool %s: a pool walks subscription tokens, and %s is a %s credential, whose value a run sends as a provider key: pass --type claude-oauth, or drop --pool; nothing was written",
 				pluginwire.Printable(o.pool), pluginwire.Printable(name), pluginwire.Printable(typ))
 		}
 		poolName = o.pool
-		if held := accountsAddPoolNameHeld(lc, name, o.typ, poolName); held != "" {
+		if held := accountsAddPoolNameHeld(lc, name, declType, poolName); held != "" {
 			return userErr("--pool %s: a credential of this config holds that name, and this pool would walk more than that credential alone — a craft's access names a credential or a pool and does not say which, so the two may share a name only where the pool is that credential's own pool of one. Name the pool with --pool and a name no credential holds, or list it alone; nothing was written",
 				pluginwire.Printable(held))
 		}
-	} else if _, rotating := lc.ClaudeAccounts[name]; typ == config.CredentialTypeClaudeOAuth && !rotating {
+	} else if _, rotating := lc.ClaudeAccounts[name]; typ == config.CredentialTypeClaudeOAuth && (!rotating || newCredential) {
 		// The default PL2 gives every NEW subscription token: a pool of one named
 		// after the account (D3176). A rotation writes none and clears no pending
 		// removal (the owner's ruling of 2026-11-25): a pool the owner removed on
-		// purpose must not come back with a token replace. A pool is what a craft's access, a
+		// purpose must not come back with a token replace; an account declared
+		// with no credential gets its first one here, and its pool with it. A pool is what a craft's access, a
 		// launcher's designation and a run's --pool name, so a token left out
 		// of one is a token no launcher can name. The name is the account's own
 		// because that is what a person types, and the loader admits the
@@ -258,12 +258,11 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 		}
 	}
 	// The typed entry, on the same bytes: the name becomes a credential a
-	// pool's members may list (D1621, D1631). It is written only when --type
-	// was given, so a run of this command without the flag leaves the file
-	// byte-identical to what it has always written.
-	if o.typ != "" {
+	// pool's members may list (D1621, D1631). With no --type it is written
+	// only for a name no credential holds yet.
+	if declType != "" {
 		if next, err = yamledit.UpsertSeqItemByKey(next, []string{"credentials"}, "name", name,
-			map[string]string{"type": o.typ}); err != nil {
+			map[string]string{"type": declType}); err != nil {
 			return userErr("credentials.%s: %v", pluginwire.Printable(name), err)
 		}
 	}
@@ -320,7 +319,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// A name this file already defines is a rotation (spec §2.2 step 1): the
 	// token written for it replaces the one in use, and the sentence says so. It is read from the config as it was, before the edit above.
 	_, rotation := lc.ClaudeAccounts[name]
-	what := accountsAddWhat(after, name, rotation, o.typ, poolName)
+	what := accountsAddWhat(after, name, rotation, declType, poolName)
 	command := accountsAddCommand(name, o.claude, o.typ, poolName)
 	changed := yamledit.Changed(old, next)
 
@@ -439,7 +438,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// The converge (spec §2.2 steps 5–8). It runs on the file the edit above
 	// wrote — the stages read it, and the account is in it — and on its bytes,
 	// which the engines take for the same reason `fugaro update` does.
-	return accountsAddConverge(cmd.Context(), cmd, after, sel.Path, next, name, o.typ)
+	return accountsAddConverge(cmd.Context(), cmd, after, sel.Path, next, name, declType)
 }
 
 // accountsAddPoolNameHeld is the credential of the config this run would write

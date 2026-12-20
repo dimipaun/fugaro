@@ -627,9 +627,8 @@ token in a **pool of one named after the account** — `pools.<name>.members = [
 pool the command declares is the project's: `principal: {kind: project, id: <project>}` and no owner,
 so it publishes as legacy-open and serves every run; a pool it joins is left as it was. A
 key credential gets no pool: no pool walks a provider key. The pool takes the credential's own name,
-which is the one collision §13's namespace rule admits. Without the flag the command writes exactly
-what it always wrote — `claude_accounts` and the profile — so nothing on this page changes for an
-installation that wants the account alone. A name the config already defines with another type is
+which is the one collision §13's namespace rule admits. Without the flag, a name no credential holds
+is a `claude-oauth` add: the entry and the pool of one, on an account already declared too. A name the config already defines with another type is
 **refused** rather than retyped: a type decides which half of a run serves the name, and the file is
 where a type is changed.
 
