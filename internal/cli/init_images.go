@@ -213,6 +213,9 @@ type imagesStage struct {
 	// historyOnly limits the stage to the history image's copy and nothing
 	// else: copyHistoryFirst's own, which runs before the installation apply.
 	historyOnly bool
+	// basePinned is the base kind's verified read, kept so the stage's own
+	// read reuses the one pinBaseFirst made before the first plan.
+	basePinned *planned
 }
 
 func newImagesStage(e *initEngine) *imagesStage {
@@ -278,6 +281,52 @@ func (e *initEngine) copyHistoryFirst(ctx context.Context) {
 		}
 		fmt.Fprintf(e.r.w, "  %s: %s\n", p.item.label, res.Description)
 	}
+}
+
+// pinBaseFirst resolves and verifies the base pin the images stage is about to
+// record, before the installation root's first plan, and returns the local
+// config as that stage will leave it, so the first apply deploys the scheduled
+// and profile jobs from it and the second apply has nothing to plan (D4443).
+// It writes nothing: the images stage records the pin, reusing this read. It
+// keeps copyHistoryFirst's guards, and a read that fails leaves the jobs to
+// the second apply, as before.
+func (e *initEngine) pinBaseFirst(ctx context.Context) (*localcfg.Config, bool) {
+	if e.lc == nil || e.images == nil || !e.budgetDatabaseKnown() || e.r.o.planOnly || !e.images.pinsBase() {
+		return nil, false
+	}
+	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || e.r.o.ask || len(e.r.o.expectDigests) > 0 || !(e.r.o.yes || e.r.canType()) {
+		return nil, false
+	}
+	s := e.images
+	items, _, err := s.items(ctx)
+	if err != nil {
+		return nil, false
+	}
+	i := slices.IndexFunc(items, func(it imageItem) bool { return it.kind == config.BaseKind })
+	if i < 0 {
+		return nil, false
+	}
+	m, err := newMirror(ctx, e.lc, s.allow())
+	if err != nil {
+		return nil, false
+	}
+	p, err := s.readBase(ctx, m, items[i], nil)
+	if err != nil {
+		fmt.Fprintf(e.r.progress(), "the base image is pinned after the installation's first apply: %v\n", err)
+		return nil, false
+	}
+	host, err := infra.RegistryHost(e.lc)
+	if err != nil {
+		return nil, false
+	}
+	next := *e.lc
+	next.BaseImages = maps.Clone(e.lc.BaseImages)
+	if next.BaseImages == nil {
+		next.BaseImages = map[string]string{}
+	}
+	next.BaseImages[config.BaseKind] = p.pin
+	next.ImageCatalog, _ = repinnedDefaultCatalog(e.lc.ImageCatalog, host, baseOwner(e.lc), config.BaseKind, p.pin, p.item.version)
+	return &next, true
 }
 
 // recheck pins a base kind that only a repository read after the service moved
@@ -823,6 +872,20 @@ func (s *imagesStage) read(ctx context.Context, m *mirror.Mirror, items []imageI
 // and nothing is written. What comes out is the reference to record, not a
 // copy: the proxy serves those bytes, and the pin names them by digest.
 func (s *imagesStage) readBase(ctx context.Context, m *mirror.Mirror, it imageItem, expect map[string]string) (planned, error) {
+	if p := s.basePinned; p != nil && p.item.kind == it.kind && p.item.version == it.version && p.item.upstream == it.upstream {
+		if e := expect[it.key()]; e != "" && e != p.digest {
+			return planned{}, userErr("%s: --expect-digest says %s and the verified digest is %s: a pin is never written against a value that disagrees with the signature", it.label, e, p.digest)
+		}
+		return planned{item: it, pin: p.pin, digest: p.digest}, nil
+	}
+	p, err := s.readBaseOnce(ctx, m, it, expect)
+	if err == nil {
+		s.basePinned = &p
+	}
+	return p, err
+}
+
+func (s *imagesStage) readBaseOnce(ctx context.Context, m *mirror.Mirror, it imageItem, expect map[string]string) (planned, error) {
 	digest, err := resolvePinnedBase(ctx, s.allow()[0], it.kind, it.version)
 	if err != nil {
 		return planned{}, remote(fmt.Errorf("%s: %w", it.label, err))

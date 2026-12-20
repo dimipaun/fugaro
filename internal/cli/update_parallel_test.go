@@ -154,12 +154,18 @@ func submitOrder(t *testing.T, r *convergeRig) []string {
 // firstImage is the index of the images stage's first piece of work, or -1.
 // The history image's early copy (copyHistoryFirst) is left out: it is a tag
 // move, not a build, and it runs before the root is planned by design, so it
-// is the pair "start" and "copy <history>" that does not count.
+// is the pair "start" and "copy <history>" that does not count, nor is a start
+// that copies nothing.
 func firstImage(order []string) int {
 	history := "images copy " + initProject + "/fugaro-base/history:"
 	for i := 0; i < len(order); i++ {
 		if order[i] == "images start" && i+1 < len(order) && strings.HasPrefix(order[i+1], history) {
 			i++
+			continue
+		}
+		// pinBaseFirst's read: a mirror opened to verify the base pin before
+		// the first plan, with nothing copied or built (D4443).
+		if order[i] == "images start" && (i+1 == len(order) || !strings.HasPrefix(order[i+1], "images ")) {
 			continue
 		}
 		if strings.HasPrefix(order[i], "images ") {

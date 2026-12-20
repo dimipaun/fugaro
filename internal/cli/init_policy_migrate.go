@@ -2881,11 +2881,21 @@ func entryNotPublished(out initflow.Outcome) error {
 // baked image, or one whose image is not a base pin of this kind, is theirs and
 // is left alone.
 func (e *initEngine) repinDefaultCatalogEntry(next *localcfg.Config, host, owner, kind, pin, version string) {
-	if kind != config.BaseKind || next.ImageCatalog == nil || len(next.ImageCatalog.Entries) == 0 {
-		return
+	cat, moved := repinnedDefaultCatalog(next.ImageCatalog, host, owner, kind, pin, version)
+	for _, name := range moved {
+		fmt.Fprintf(e.r.w, "  the default catalog entry %s = %s (the base image this run pinned)\n", name, pin)
 	}
-	entries := slices.Clone(next.ImageCatalog.Entries)
-	moved := false
+	next.ImageCatalog = cat
+}
+
+// repinnedDefaultCatalog is cat with its default entry moved onto pin, and the
+// names of the entries it moved; cat itself is not changed.
+func repinnedDefaultCatalog(cat *config.Catalog, host, owner, kind, pin, version string) (*config.Catalog, []string) {
+	if kind != config.BaseKind || cat == nil || len(cat.Entries) == 0 {
+		return cat, nil
+	}
+	entries := slices.Clone(cat.Entries)
+	var moved []string
 	for i, entry := range entries {
 		if !entry.Default || entry.Source.Kind != config.SourceImage {
 			continue
@@ -2895,13 +2905,12 @@ func (e *initEngine) repinDefaultCatalogEntry(next *localcfg.Config, host, owner
 			continue
 		}
 		entries[i].Source.Image = pin
-		moved = true
-		fmt.Fprintf(e.r.w, "  the default catalog entry %s = %s (the base image this run pinned)\n", entry.Name, pin)
+		moved = append(moved, entry.Name)
 	}
-	if !moved {
-		return
+	if len(moved) == 0 {
+		return cat, nil
 	}
-	next.ImageCatalog = &config.Catalog{Entries: entries}
+	return &config.Catalog{Entries: entries}, moved
 }
 
 // withholdDefaultCatalogEntry is how this write says it did not write: one

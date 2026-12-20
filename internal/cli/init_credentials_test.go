@@ -736,10 +736,12 @@ func TestUpdateKeepsTheVarsFileWhereTheAudiencePlanReadsIt(t *testing.T) {
 	// creates the service, then the audience), and installation-2's, the stage
 	// that applies the root again for the scheduled jobs (R7) because this
 	// rig records no base image for the images stage to leave alone, and the
-	// credentials-image stage's, the fourth, which writes the resident
-	// orchestrator's block into the installation that has none (it is default-on).
-	if len(dirs) != 4 {
-		t.Fatalf("the installation root planned %d times, want 4 (the apply that creates the service, the audience, installation-2's, then the orchestrator block's): %v\n%s", len(dirs), dirs, s)
+	// credentials-image stage's, which writes the resident orchestrator's block
+	// into the installation that has none (it is default-on). Since D4443 the
+	// first plan folds what the outputs and the base pin already say, so one of
+	// the audience's and installation-2's plans is gone.
+	if len(dirs) != 3 {
+		t.Fatalf("the installation root planned %d times, want 3 (the apply that creates the service, one more of the audience's or installation-2's, then the orchestrator block's): %v\n%s", len(dirs), dirs, s)
 	}
 	// Both sides resolved, as computeCalls' comparison is: the fake records
 	// os.Getwd(), which answers a path with every symlink followed, while the
@@ -1409,8 +1411,11 @@ func TestUpdatePinsTheServiceImageByDigest(t *testing.T) {
 	// FROM (R7), which this rig has none of until that stage runs.
 	// And the fourth, the credentials-image stage's, which writes the resident
 	// orchestrator's block into an installation that has none (default-on).
-	if apps := r.ran(t, "apply"); len(apps) != 4 {
-		t.Errorf("applies = %v, want the installation root four times (the installation stage's, the audience's, installation-2's, and the orchestrator block's)", apps)
+	// Since D4443 the first apply carries what the outputs and the base pin
+	// already say (this rig's outputs name the service's URL before it runs),
+	// so one of the audience's and installation-2's applies folds into it.
+	if apps := r.ran(t, "apply"); len(apps) != 3 {
+		t.Errorf("applies = %v, want the installation root three times (the installation stage's with what it could fold, one more of the audience's or installation-2's, and the orchestrator block's)", apps)
 	}
 
 	// A development build has no released image, so there is nothing to resolve
@@ -1713,8 +1718,11 @@ func TestUpdateRepinsTheCredentialsImageOnAnOrdinaryUpdate(t *testing.T) {
 	// before the node it reads per call is one its own binary understands, so
 	// its apply is the stage after the policy migration rather than part of the
 	// installation stage's.
-	if apps := r.ran(t, "apply"); len(apps) != 4 {
-		t.Errorf("applies = %v, want the installation root's, the audience fill's own, installation-2's and the credentials-service stage's", apps)
+	// Since D4443 the first apply carries what the outputs and the base pin
+	// already say, so one of the audience fill's and installation-2's applies
+	// folds into it; the credentials-service stage's stays its own.
+	if apps := r.ran(t, "apply"); len(apps) != 3 {
+		t.Errorf("applies = %v, want the installation root's, one more of the audience fill's or installation-2's, and the credentials-service stage's", apps)
 	}
 
 	// The next ordinary update is the converged one, and it asks the registry
