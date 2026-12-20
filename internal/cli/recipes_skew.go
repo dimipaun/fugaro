@@ -751,6 +751,11 @@ func launchCraftWrites(cfg *config.Config, cr craftResolution, in config.LevelIn
 	run.Agent.Levels = launchLevelsCopy(cfg.Agent.Levels)
 	written := runner.WriteCraftRoles(&run, cr.eff, in.Recipe)
 	in.Config, in.CatalogDefault = &run, derived
+	// The judge's model has no config slot: the run holds it in a field of its
+	// own, so the launch marks the craft read by the run's own answer.
+	if runner.CraftJudgeModel(cr.eff, in.Recipe) != "" {
+		written[config.CraftMergeJudge] = true
+	}
 	running := runner.CraftLevelsRunning(in)
 	for name := range runner.WriteCraftLevels(&run, cr.eff, running) {
 		written[name] = true
