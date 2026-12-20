@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func isLocalTest(k string) bool { return k == "user" || k == "setup_pending" }
@@ -114,6 +116,34 @@ func TestSplitJoinRoundTrip(t *testing.T) {
 	for _, s := range []string{"name: belong", "user: dimi", "intake:", "repo_claim_deployed_at", "url:"} {
 		if !strings.Contains(string(j), s) {
 			t.Errorf("joined lost %q:\n%s", s, j)
+		}
+	}
+}
+
+// TestKeepChompedValueAtTheEndSurvives: the blank lines after a keep-chomped
+// block scalar at the end are its value, not the file's closing block, so a
+// re-rendered join or split neither drops nor grows them.
+func TestKeepChompedValueAtTheEndSurvives(t *testing.T) {
+	for _, doc := range []string{
+		"name: b\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\nzz: |+\n  x\n\n# c\n",
+		"name: b\nuser: me\nzz: |+\n  x\n\n# c\n",
+		"name: b\ncredentials_service:\n  url: u\n  repo_claim_deployed_at: t\nzz: |+\n  x\n\n",
+	} {
+		d := []byte(doc)
+		for round := 0; round < 3; round++ {
+			p, l, err := SplitLocal(d, isLocalTest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d, err = JoinLocal(p, l, isLocalTest); err != nil {
+				t.Fatal(err)
+			}
+			for name, b := range map[string][]byte{"project half": p, "joined": d} {
+				var v map[string]any
+				if err := yaml.Unmarshal(b, &v); err != nil || v["zz"] != "x\n\n" {
+					t.Fatalf("%q round %d: %s zz = %q (%v):\n%s", doc, round, name, v["zz"], err, b)
+				}
+			}
 		}
 	}
 }

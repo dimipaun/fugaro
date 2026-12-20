@@ -233,22 +233,23 @@ func SplitLocal(doc []byte, isLocal func(string) bool) (project, local []byte, e
 	case splice && cutOK:
 		project = cutDoc
 	default:
-		// The closing comment block goes back as written: rendered, yaml would
-		// hang it on the last kept pair or drop it.
-		lines := bytes.SplitAfter(doc, []byte("\n"))
-		tc := trailingCommentLine(lines)
-		closing := bytes.Join(lines[tc:], nil)
-		if hasComment(lines[tc:]) && len(kept) >= 2 {
-			clearFoot(kept[len(kept)-2])
-			clearFoot(kept[len(kept)-1])
-			m.FootComment = ""
-		} else {
-			closing = nil
-		}
 		if project, err = renderMapping(m, step); err != nil {
 			return nil, nil, err
 		}
-		project = append(project, closing...)
+		// The closing comment block goes back as written: rendered, yaml would
+		// hang it on the last kept pair or drop it. Not when its blank lines
+		// are a keep-chomped value's, which the render already holds.
+		lines := bytes.SplitAfter(doc, []byte("\n"))
+		tc := trailingCommentLine(lines)
+		if n := len(kept); hasComment(lines[tc:]) && n >= 2 {
+			clearFoot(kept[n-2])
+			clearFoot(kept[n-1])
+			m.FootComment = ""
+			out, err := renderMapping(m, step)
+			if out = append(out, bytes.Join(lines[tc:], nil)...); err == nil && readsAs(out, newMapping(kept...)) {
+				project = out
+			}
+		}
 	}
 	local, err = renderMapping(newMapping(moved...), step)
 	return project, local, err
@@ -302,8 +303,14 @@ func JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)
 	pl := bytes.SplitAfter(project, []byte("\n"))
 	tc := trailingCommentLine(pl)
 	closing := bytes.Join(pl[tc:], nil)
-	if p, err = parseMapping(bytes.Join(pl[:tc], nil), "the project config"); err != nil {
-		return nil, err
+	// A keep-chomped block scalar at the end owns the blank lines below it:
+	// the closing block is taken off only when that changes no value.
+	if head := bytes.Join(pl[:tc], nil); hasComment(pl[tc:]) && readsAs(head, p) {
+		if p, err = parseMapping(head, "the project config"); err != nil {
+			return nil, err
+		}
+	} else {
+		closing = nil
 	}
 	for i := 0; i+1 < len(l.Content); i += 2 {
 		k, v := l.Content[i], l.Content[i+1]
@@ -329,7 +336,7 @@ func JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)
 		}
 	}
 	out, err := renderMapping(p, step)
-	if err != nil || !hasComment(pl[tc:]) {
+	if err != nil || closing == nil {
 		return out, err
 	}
 	// Still the file's closing block, where the split keeps it in the project half.

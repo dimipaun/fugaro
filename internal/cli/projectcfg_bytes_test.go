@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/configmerge"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/yamledit"
+	"gopkg.in/yaml.v3"
 )
 
 // bytesRig is a pubRig whose local keys already sit in the local half, the
@@ -317,5 +319,48 @@ func TestKeptDerivedKeyKeepsTheBOM(t *testing.T) {
 	}
 	if _, err := localcfg.Load(r.path); err != nil {
 		t.Errorf("the file no longer reads: %v", err)
+	}
+}
+
+// TestKeepChompedValueAtTheEndPublishedAsWritten: a keep-chomped block scalar
+// at the end of the project file keeps its blank lines through a local-only
+// write and a publish, in both halves and in the published bytes.
+func TestKeepChompedValueAtTheEndPublishedAsWritten(t *testing.T) {
+	cs := "credentials_service:\n    url: https://fugaro-creds-abc-uc.a.run.app\n"
+	project := projProjectKeys + cs + "zz_keep: |+\n    kept\n\n\n# note\n"
+	r := newPubRig(t, projProjectKeys)
+	os.WriteFile(r.path, []byte(project), 0o600)
+	os.WriteFile(localcfg.LocalHalfPath(r.path), []byte("user: me@example.com\ncredentials_service:\n    repo_claim_deployed_at: \"2026-01-01T00:00:00Z\"\n"), 0o600)
+	setConfigJoined(t, r.path, func(s string) string { return strings.Replace(s, "@example.com", "@example.org", 1) })
+	r.mustPublish()
+	obj, _ := r.object()
+	for name, b := range map[string][]byte{"project file": r.projectBytes(), "published": obj} {
+		var v map[string]any
+		if err := yaml.Unmarshal(b, &v); err != nil || v["zz_keep"] != "kept\n\n\n" {
+			t.Errorf("%s: zz_keep = %q (%v):\n%s", name, v["zz_keep"], err, b)
+		}
+	}
+}
+
+// TestKeptDerivedKeyKeepsEveryValue: the derived key put back never changes
+// another value and is never dropped, whatever the file's shape.
+func TestKeptDerivedKeyKeepsEveryValue(t *testing.T) {
+	for name, c := range map[string][2]string{
+		"flow root":          {"{name: b, registry: R.example/f, max_parallel: 2}\n", "{name: b, max_parallel: 3}\n"},
+		"keep-chomped above": {"name: b\nzz: |+\n  x\n\nregistry: R.example/f\n# c\n", "name: b\nzz: |+\n  x\n\n# c\n"},
+		"keep-chomped last":  {"name: b\nregistry: R.example/f\nzz: |+\n  x\n\n", "name: b\nzz: |+\n  x\n\n"},
+		"quoted hash line":   {"name: b\nregistry: R.example/f\nnote: \"x\n# y\"\nmax_parallel: 2\n", "name: b\nnote: \"x\n# y\"\nmax_parallel: 3\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var want, got map[string]any
+			if err := yaml.Unmarshal([]byte(c[1]), &want); err != nil {
+				t.Fatal(err)
+			}
+			want["registry"] = "R.example/f"
+			out := keepNeverWritten([]byte(c[0]), []byte(c[1]))
+			if err := yaml.Unmarshal(out, &got); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("read back %v (%v), want %v:\n%q", got, err, want, out)
+			}
+		})
 	}
 }

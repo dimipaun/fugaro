@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -869,8 +870,8 @@ func keepNeverWritten(prev, project []byte) []byte {
 
 // insertPairAfter puts a rendered top-level pair into data on the line after
 // the pair whose key is after ("" for the top), or at the end when after is
-// not there; the result must read back with the pair, or data comes back as
-// it was with the pair at its end.
+// not there. The result must read back as data's values and the pair's; data
+// comes back unchanged only when no placement does.
 func insertPairAfter(data []byte, after string, pair []byte) []byte {
 	lines := bytes.SplitAfter(data, []byte("\n"))
 	var doc yaml.Node
@@ -914,27 +915,35 @@ func insertPairAfter(data []byte, after string, pair []byte) []byte {
 		}
 		out = append(out, pair...)
 	}
-	// The result must hold data's keys and the pair's, in a document that reads.
-	want := topKeys(data)
-	for k := range topKeys(pair) {
-		want[k] = true
-	}
-	got := topKeys(out)
-	if len(got) != len(want) {
+	// The result must read back as data's values and the pair's; else the pair
+	// at the very end, else data re-rendered with it.
+	var want map[string]any
+	if yaml.Unmarshal(data, &want) != nil || yaml.Unmarshal(pair, &want) != nil {
 		return data
 	}
-	for k := range want {
-		if !got[k] {
-			return data
+	end := append(bytes.Clone(data), pair...)
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		end = append(append(bytes.Clone(data), '\n'), pair...)
+	}
+	for _, cand := range [][]byte{out, end, rerenderedWith(data, pair)} {
+		var got map[string]any
+		if cand != nil && yaml.Unmarshal(cand, &got) == nil && reflect.DeepEqual(got, want) {
+			return cand
 		}
 	}
-	return out
+	return data
 }
 
-func topKeys(data []byte) map[string]bool {
-	out := map[string]bool{}
-	for k := range projectKeyNodes(data) {
-		out[k] = true
+func rerenderedWith(data, pair []byte) []byte {
+	var d, p yaml.Node
+	if yaml.Unmarshal(data, &d) != nil || yaml.Unmarshal(pair, &p) != nil || len(d.Content) != 1 || len(p.Content) != 1 || d.Content[0].Kind != yaml.MappingNode {
+		return nil
+	}
+	d.Content[0].Style = 0
+	d.Content[0].Content = append(d.Content[0].Content, p.Content[0].Content...)
+	out, err := yaml.Marshal(&d)
+	if err != nil {
+		return nil
 	}
 	return out
 }
