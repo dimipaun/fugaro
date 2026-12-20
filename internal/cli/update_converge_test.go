@@ -1026,8 +1026,8 @@ func TestUpdatePublishDropsTheModelGrades(t *testing.T) {
 	}
 	r := newConvergeRig(t, node)
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-	if p := convergeNode(t, r); p.ModelGrades != nil {
-		t.Errorf("after one fugaro update, the node still carries model_grades: %+v", p.ModelGrades)
+	if raw := nodeJSONOf(t, r); strings.Contains(raw, `"model_grades"`) {
+		t.Errorf("after one fugaro update, the node still carries model_grades:\n%s", raw)
 	}
 }
 

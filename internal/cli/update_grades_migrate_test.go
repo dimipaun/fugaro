@@ -90,8 +90,8 @@ func TestUpdateGradeMigrationFromTheNode(t *testing.T) {
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 	p := convergeNode(t, r)
 	wantGradeEngine(t, p.Engines, "grade-strongest", "anthropic/claude-opus-5.5", 20)
-	if p.ModelGrades != nil {
-		t.Errorf("the node still carries model_grades: %+v", p.ModelGrades)
+	if raw := nodeJSONOf(t, r); strings.Contains(raw, `"model_grades"`) {
+		t.Errorf("the node still carries model_grades:\n%s", raw)
 	}
 }
 
