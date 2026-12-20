@@ -254,6 +254,12 @@ func JoinLocal(project, local []byte, isLocal func(string) bool) ([]byte, error)
 	if len(l.Content) == 0 {
 		return project, nil
 	}
+	// The local file's closing comment is its own: in the joined document it
+	// would sit where the split gives it to the project half, and be published.
+	// WriteConfigFile carries it in the local file instead.
+	l.FootComment = ""
+	clearFoot(l.Content[len(l.Content)-2])
+	clearFoot(l.Content[len(l.Content)-1])
 	for i := 0; i+1 < len(l.Content); i += 2 {
 		k, v := l.Content[i], l.Content[i+1]
 		if k.Value == credentialsServiceKey {
@@ -313,6 +319,8 @@ func appendLocal(project []byte, p, l *yaml.Node, step int) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
+	tl := bytes.SplitAfter(tail, []byte("\n"))
+	tail = bytes.Join(tl[:trailingCommentLine(tl)], nil)
 	// The local pairs go above the project's closing comment block, so the
 	// comment stays the project half's and the cut never meets it above a
 	// moved key.

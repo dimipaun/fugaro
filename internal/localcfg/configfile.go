@@ -196,7 +196,30 @@ func WriteConfigFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return writeHalves(path, project, local)
+	return writeHalves(path, project, withLocalClosing(localPathOf(path), local))
+}
+
+// withLocalClosing gives local the closing comment block the local file on
+// disk ends with, which the joined document never carries (JoinLocal).
+func withLocalClosing(lp string, local []byte) []byte {
+	if local == nil {
+		return nil
+	}
+	old, err := os.ReadFile(lp)
+	if err != nil {
+		return local
+	}
+	ol := bytes.SplitAfter(old, []byte("\n"))
+	closing := bytes.Join(ol[trailingCommentLine(ol):], nil)
+	if !bytes.Contains(closing, []byte("#")) {
+		return local
+	}
+	ll := bytes.SplitAfter(local, []byte("\n"))
+	out := append([]byte{}, bytes.Join(ll[:trailingCommentLine(ll)], nil)...)
+	if len(out) > 0 && out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return append(out, closing...)
 }
 
 // ReadConfigHalves is the file's two halves as written: the project half with
