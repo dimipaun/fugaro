@@ -927,8 +927,7 @@ var layerRows = []Row{
 	// a token naming it would be a word no command runs. A craft's access is
 	// refused in an engine (D4131) — the catalog names models, and the routing
 	// table is what serves a model with the project's own access — which is why
-	// its row states the refusal rather than a default; and the two refusals of
-	// D4131 (an access, a merge-judge that differs from the coder) are T1's, so
+	// its row states the refusal rather than a default; that refusal is T1's, so
 	// this table's rows say what a file may state, not what a catalog must.
 	//
 	// The pick's two concrete rows name the generic writer instead: both are
