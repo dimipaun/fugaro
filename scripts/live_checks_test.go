@@ -1003,7 +1003,7 @@ var liveCheckScripts = []struct {
 // Mac with 3 shards per script (6 side by side): the package took 479s, the
 // longest shard 478s (check91 shard2); unsharded it took 854s (check90 503s
 // alone). Twelve minutes is 1.5x that, so a loaded machine has room, and it
-// fires well inside CI's -timeout 20m, so a hang is reported by name rather
+// fires well inside CI's -timeout 40m, so a hang is reported by name rather
 // than as a package-wide panic. Run `go test ./scripts` with -timeout 30m or
 // more locally: Go's default 10-minute package timeout is too short.
 //
