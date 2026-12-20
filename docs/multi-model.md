@@ -339,10 +339,11 @@ A run's five **crafts** — coder, first-line review, senior review, security re
 ladder's merge judge — each name a model and an **access**, the credential or pool their calls go out
 on, and the two halves inherit separately: the first-line review and the merge judge follow the coder,
 and the security review follows the senior review
-(§"The senior reviewer on a provider route" above is that rule for the reviewer's model). The judge
-follows the coder because it runs the coder's role slot — the ladder's grade is written there — so a
-craft that took the senior review's access would be served by a pool judged against a model the judge
-does not run.
+(§"The senior reviewer on a provider route" above is that rule for the reviewer's model). A merge judge that names
+a model runs it, on the coder's output limit: a judge model with a smaller maximum output needs
+`agent.max_output_tokens`. An engine's or layer's `merge-judge` model is honoured; a grade moves only
+the coder slot, which the judge reads when it names none. The judge follows the coder's access so a
+pool is not judged against a model the judge does not run.
 `fugaro craft ls` prints, per craft, the model it resolves to, where that came from, and the chain
 the model resolves to — the routing table's answer, empty where the table does not serve this
 repository.
