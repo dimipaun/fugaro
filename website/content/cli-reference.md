@@ -74,6 +74,7 @@ Subcommands:
 - `fugaro security` -- Answer what this repository treats as security-sensitive
 - `fugaro settings` -- Show every setting, what decides it, and its default
 - `fugaro setup` -- Create a fresh GCP project and stand up its installation, or a repository's cloud resources, through Terraform
+- `fugaro skills` -- Publish and list the project's skills and plugins, loaded by every cloud run
 - `fugaro stats` -- Aggregate one installation's run records into figures a page can publish
 - `fugaro tell` -- Send a message to a run that is already going
 - `fugaro troubleshoot` -- Explain a Fugaro command that failed on this machine, locally
@@ -11460,6 +11461,68 @@ Flags:
 | `--runs-bucket` | string | "" | no | the runs bucket (default: the project config's, else fugaro-runs-<gcp-project>) |
 | `--scheduler-region` | string | "" | no | Cloud Scheduler region of the daily image checks (default: the region, or the nearest one Scheduler offers) |
 | `--state-bucket` | string | "" | no | the Terraform state bucket (default: the project config's, else fugaro-tfstate-<gcp-project>) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro skills`
+
+Publish and list the project's skills and plugins, loaded by every cloud run
+
+The project's skills live in fugaro/skills/ in the runs bucket. Each launch pins the
+published set; coding stages load it with --plugin-dir. MCP servers never start.
+See docs/how-to/project-skills.md.
+
+Usage: `fugaro skills`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for skills |
+
+Subcommands:
+
+- `fugaro skills ls` -- List the project's published skill set
+- `fugaro skills publish` -- Publish DIR's plugins, skills and commands as the project's skill set (an empty DIR empties it)
+
+## `fugaro skills ls`
+
+List the project's published skill set
+
+Usage: `fugaro skills ls`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--json` | bool | `false` | no | print the set as JSON |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro skills publish`
+
+Publish DIR's plugins, skills and commands as the project's skill set (an empty DIR empties it)
+
+Usage: `fugaro skills publish DIR`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for publish |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 

@@ -498,3 +498,40 @@ func TestRedactURL(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactURLsIn(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"no url here", "no url here"},
+		{"sa@x.iam.gserviceaccount.com", "sa@x.iam.gserviceaccount.com"},
+		{"git@github.com:o/r", "git@github.com:o/r"},
+		{"--service-address=https://tok@h/x", "--service-address=https://h/x"},
+		{"unknown shorthand flag: 'b' in -base-url=https://u:p@h", "unknown shorthand flag: 'b' in -base-url=https://h"},
+		{"exchange_url \"https://u:p@h\" must be https", "exchange_url \"https://h\" must be https"},
+		{"a  https://u:p@h\n\tb", "a  https://h\n\tb"},
+		{"https://h/x then mail me@x", "https://h/x then mail me@x"},
+		{"-base-url=https://h?key=fktoken", "-base-url=https://h"},
+		{"see https://h/v1#fktoken now", "see https://h/v1 now"},
+		{"\"https://u:a?b@h/x?key=t\" must be", "\"https://h/x must be"},
+	} {
+		if got := RedactURLsIn(tc.in); got != tc.want {
+			t.Errorf("RedactURLsIn(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestRedactURLQuery(t *testing.T) {
+	for in, want := range map[string]string{"https://h/v1?key=t": "https://h/v1", "https://u:p@h#t": "https://h", "u:a?b@h/x": "h/x", "https://h/v1": "https://h/v1"} {
+		if got := RedactURLQuery(in); got != want {
+			t.Errorf("RedactURLQuery(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestProviderBaseURLRefusalDropsTheQuery(t *testing.T) {
+	for _, s := range []string{"https://h/v1?key=fkquerytok", "https://h/v1#fkquerytok", "https://u:a?fkquerytok@h/v1?key=fkquerytok"} {
+		err := CheckProviderBaseURL(s)
+		if err == nil || strings.Contains(err.Error(), "fkquerytok") || !strings.Contains(err.Error(), "https://h/v1") {
+			t.Errorf("%q: %v", s, err)
+		}
+	}
+}

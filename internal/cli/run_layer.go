@@ -113,6 +113,11 @@ func embedProjectLayer(ctx context.Context, env *cloudEnv, spec *task.Spec, warn
 	if err := checkLaunchWorkflowSecrets(ctx, env, data, l, root != "", spec, warn); err != nil {
 		return data, err
 	}
+	// The skill set pins here because every launch that resolves a layer
+	// passes here, and retry and resume, which keep their pin, do not (F22).
+	if err := pinProjectSkills(ctx, env, spec, warn); err != nil {
+		return data, err
+	}
 	return data, nil
 }
 

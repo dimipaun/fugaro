@@ -4708,7 +4708,7 @@ func adoptStoredProjectLayer(ctx context.Context, s *runstore.Store, spec *task.
 		return err
 	}
 	if string(a) == string(b) {
-		spec.ProjectLayer = have.ProjectLayer
+		spec.ProjectLayer, spec.Skills = have.ProjectLayer, have.Skills
 	}
 	return nil
 }
@@ -4771,15 +4771,16 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// between the first launch and the repeat would make this call embed a
 	// different project_layer into the in-memory spec than what launchRun
 	// and the --json report actually describe.
-	spec.ProjectLayer = have.ProjectLayer
+	spec.ProjectLayer, spec.Skills = have.ProjectLayer, have.Skills
 	return nil
 }
 
 // repeatTaskBytes is spec.Marshal with the launcher's own fields left out
 // entirely, so a repeated --run-id is judged on everything the caller actually
 // chose (repo, ref, workflow, task text, overrides, recipe...), never on the
-// project layer or the stamp: embedProjectLayer re-reads the bucket on every
-// call (decision L13, no fresh window), so its content can legitimately differ
+// project layer, the skill set it pinned (the same re-read) or the stamp:
+// embedProjectLayer re-reads the bucket on every call (decision L13, no fresh
+// window), so its content can legitimately differ
 // between the first launch and a repeat (a republish, or just a new
 // generation of unchanged bytes), and the stamp is the release that happened
 // to run the repeat, which is no part of the request — a repeated --run-id
@@ -4788,7 +4789,7 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 // repeated --run-id spuriously look like "a different task".
 func repeatTaskBytes(spec *task.Spec) ([]byte, error) {
 	clone := *spec
-	clone.ProjectLayer = nil
+	clone.ProjectLayer, clone.Skills = nil, nil
 	clone.CLIVersion = ""
 	return clone.Marshal()
 }

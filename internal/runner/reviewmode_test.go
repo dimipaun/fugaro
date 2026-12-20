@@ -2271,13 +2271,14 @@ func TestCodingRunStagesKeepTheirOwnSettingsPosture(t *testing.T) {
 				t.Errorf("stage %d of a coding run carries the review posture's %s: %s", i, key, raw)
 			}
 		}
-		// The posture's other half is its argv, and a coding run's stages
-		// carry none of that either: its in-loop review rounds are the
-		// rounds D894(a) leaves exactly as they are.
-		for _, flag := range []string{"--setting-sources", "--strict-mcp-config"} {
-			if slices.Contains(argvs[i], flag) {
-				t.Errorf("stage %d of a coding run carries %s: %q", i, flag, argvs[i])
-			}
+		// The posture's other half is its argv: a coding run's stages load
+		// the checkout's settings (no --setting-sources), and start no MCP
+		// server, as every runner stage does (D4541).
+		if slices.Contains(argvs[i], "--setting-sources") {
+			t.Errorf("stage %d of a coding run carries --setting-sources: %q", i, argvs[i])
+		}
+		if !slices.Contains(argvs[i], "--strict-mcp-config") {
+			t.Errorf("stage %d of a coding run lacks --strict-mcp-config: %q", i, argvs[i])
 		}
 	}
 }

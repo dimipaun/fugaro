@@ -44,6 +44,7 @@ import (
 	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -1083,7 +1084,7 @@ func workspaceProjectAddCommand(workspaceName, project string, o *workspaceMembe
 			cmd += " --job-repos " + a.account + "=" + repo
 		}
 	}
-	cmd += fmt.Sprintf(" --firebase-project %s --fp %s --exchange-url %s", o.firebaseProject, o.fp, o.exchangeURL)
+	cmd += fmt.Sprintf(" --firebase-project %s --fp %s --exchange-url %s", o.firebaseProject, o.fp, config.RedactURL(o.exchangeURL))
 	if o.databaseRegion != "" {
 		cmd += " --database-region " + o.databaseRegion
 	}

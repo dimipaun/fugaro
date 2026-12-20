@@ -246,6 +246,13 @@ func ProfileJobAccount(project string) string {
 // whose boundary reaches one root while the runner holds its answer to another.
 const StorageCacheRoot = "cache2/"
 
+// SkillsReadPrefix is the project's published skill store (fugaro/skills/,
+// docs/cloud-skills-plugins R1). A run's storage token READS objects under it
+// by name and never writes or lists it: a run that could write the store could
+// change every repository's skills. It is not one of StoragePrefixes, which are
+// the run's own read-write roots.
+const SkillsReadPrefix = "fugaro/skills/"
+
 // StoragePrefixes answers the object prefixes one repository's run is cut down
 // to: its own `runs/`, `locks/` and `tokens/`, and its own path under the
 // runtime cache root. It is the derivation both sides use — the service builds

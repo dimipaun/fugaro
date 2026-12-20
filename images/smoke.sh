@@ -41,6 +41,9 @@ case "$claude_version" in
   *) fail "claude --version reports '$claude_version', not pinned CLAUDE_CODE_VERSION=$CLAUDE_CODE_VERSION" ;;
 esac
 
+# The project's skills load with --plugin-dir (docs/cloud-skills-plugins S4, U1).
+run claude --help 2>/dev/null | grep -q -- '--plugin-dir' || fail "claude $CLAUDE_CODE_VERSION has no --plugin-dir, which loads the project's skills"
+
 gh_version_full=$(run gh --version) || fail "gh --version failed"
 gh_version=$(first_line "$gh_version_full")
 echo "$gh_version"

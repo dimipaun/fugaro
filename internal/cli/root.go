@@ -206,6 +206,7 @@ var managedFencedCommands = map[string]string{
 	"project sync":                "nothing was added: the offer is written into the project's published allow-list, which is what admits a repository to it",
 	"recipes publish":             "nothing was published: a recipe is written into the project's runs bucket",
 	"recipes rm":                  "nothing was removed: a recipe is removed from the project's runs bucket",
+	"skills publish":              "nothing was published: the skill set is written into the project's runs bucket",
 	"reaper":                      "nothing was swept: the reaper deletes the project's leaked jobs and VMs",
 	"restore":                     "nothing was restored: a restore rebuilds a managed project",
 	"resume":                      "no run was resumed: the run that continues the pause spends the project's budget and writes into its runs bucket",
@@ -382,6 +383,7 @@ var managedExemptCommands = map[string]string{
 	"project show":               "it only reads: the effective project, its caps, policy and allow-list",
 	"recipes ls":                 "it only reads: a listing of the recipes and which one wins for each name",
 	"recipes show":               "it only reads: the recipe a run would get for NAME",
+	"skills ls":                  "it only reads: the project's published skill set",
 	"recipes validate":           "it only reads: it checks a recipe file and contacts nothing",
 	"report":                     "a paid name: the stub this build shows refuses in one line and runs nothing, and the Subscription Edition's own command is not this table's to classify",
 	"review show":                "it only reads: a review run's verdict artifact and its markdown",
@@ -560,7 +562,7 @@ func newCoreRoot() *cobra.Command {
 	root.PersistentFlags().BoolP(verboseFlag, "v", false, "print the run's full output as it goes, not one line per step")
 	root.AddCommand(
 		newVersionCmd(), newValidateCmd(), newConfigCmd(), newVerifyCmd(), newExecCmd(), newImageCmd(),
-		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newEnginesCmd(), newWorkspaceCmd(), newRoutingCmd(),
+		newRunCmd(), newFollowUpsCmd(), newRecipesCmd(), newSkillsCmd(), newRunsCmd(), newEstimateCmd(), newStatsCmd(), newSeatsCmd(), newArtifactsCmd(), newLogsCmd(), newDiagnoseCmd(), newCancelCmd(), newResumeCmd(), newTellCmd(), newPauseCmd(), newSecretsCmd(), newCredsCmd(), newAccountsCmd(), newBackendsCmd(), newSetupCmd(), newUpdateCmd(), newRetiredInitCmd(), newBudgetCmd(), newWatchCmd(), newUpdateSkillsCmd(), newDoctorCmd(), newProjectCmd(), newSettingsCmd(), newWorkflowCmd(), newRigorCmd(), newManagedCmd(), newRestoreCmd(), newPlanCmd(), newReaperCmd(), newBacklogCmd(), newIssueCmd(), newPairCmd(), newMailboxCmd(), newUserCmd(), newModelsCmd(), newCraftCmd(), newEnginesCmd(), newWorkspaceCmd(), newRoutingCmd(),
 		// The independent review's own command. It is registered like any other
 		// core command, and its launch still refuses where one of E7's two
 		// halves is missing — an installation with no credentials service, or a
