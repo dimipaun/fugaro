@@ -4489,6 +4489,9 @@ func (c *Config) Warnings() []string {
 	if c.Build.ServiceAccount != "" {
 		w = append(w, "build.service_account is deprecated and will be ignored: each repository's builds run as its own build account; fugaro update drops it")
 	}
+	if c.retiredEscalationGrades() {
+		w = append(w, "escalation.r2_coder and merge_judge are retired: rung 2 picks an engine by strength")
+	}
 	return append(w, c.notes...)
 }
 

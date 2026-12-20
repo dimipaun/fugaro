@@ -80,16 +80,10 @@ type Escalation struct {
 	// launching another pass, so zero is refused rather than read as no
 	// ceiling: it would put every item at its ceiling the moment it opened.
 	R3AfterHours *float64 `yaml:"r3_after_hours,omitempty"`
-	// R2Coder is escalation.r2_coder: the model grade rung 2 runs at, in every
-	// mode. It names a grade and never a model, because a grade is the
-	// project's model choice and this file is not where a model is chosen
-	// (G11, D2033). A critical-path item's rung 2 is raised to Strongest
-	// whatever this says (spec.md "Urgency modifiers").
-	R2Coder *string `yaml:"r2_coder,omitempty"`
-	// MergeJudge is escalation.merge_judge: the grade the advisory judge runs
-	// on. It can only block (D2031), and a file that names no grade leaves the
-	// judge a question rather than a default — EscalationMergeJudge answers
-	// false for it.
+	// R2Coder and MergeJudge are retired (docs/grade-engines, D4577): rung 2
+	// picks an engine by strength. A file that still writes either loads, and
+	// Warnings says so once; nothing reads the value.
+	R2Coder    *string `yaml:"r2_coder,omitempty"`
 	MergeJudge *string `yaml:"merge_judge,omitempty"`
 	// CriticalPathFactor is escalation.critical_path_factor: the scale every
 	// time threshold of an item that blocks other work is multiplied by. The
@@ -127,7 +121,8 @@ type EscalationMode struct {
 	R2AfterHours    *float64 `yaml:"r2_after_hours,omitempty"`
 	R2AfterAttempts *int     `yaml:"r2_after_attempts,omitempty"`
 	R3AfterHours    *float64 `yaml:"r3_after_hours,omitempty"`
-	R2Coder         *string  `yaml:"r2_coder,omitempty"`
+	// R2Coder is retired, as Escalation.R2Coder is.
+	R2Coder *string `yaml:"r2_coder,omitempty"`
 }
 
 // validateEscalation holds the block's keys to the ranges the decision reads.
@@ -156,8 +151,6 @@ func (c *Config) validateEscalation(bad func(string, ...any)) {
 	if v := e.CostCeiling; v != nil && *v <= 0 {
 		bad("escalation.cost_ceiling %v must be more than zero: a file that sets none has no cost trigger, and a written zero would be that absence stated as a figure", *v)
 	}
-	badEscalationGrade(bad, "escalation.r2_coder", e.R2Coder)
-	badEscalationGrade(bad, "escalation.merge_judge", e.MergeJudge)
 	for _, name := range slices.Sorted(maps.Keys(e.Modes)) {
 		if _, ok := rigor.Parse(name); !ok {
 			bad("escalation.modes.%s is not a rigor mode (%s)", name, escalationModeNames())
@@ -173,7 +166,6 @@ func (c *Config) validateEscalation(bad func(string, ...any)) {
 		if v := row.R3AfterHours; v != nil && *v <= 0 {
 			bad("escalation.modes.%s.r3_after_hours %v must be more than zero hours: it is the ceiling the ladder merges at, and zero would be every item's ceiling from the moment it opened", name, *v)
 		}
-		badEscalationGrade(bad, "escalation.modes."+name+".r2_coder", row.R2Coder)
 	}
 }
 
@@ -208,9 +200,6 @@ func (c *Config) EscalationThresholds() escalation.Thresholds {
 		if v := e.R3AfterHours; v != nil {
 			row.CeilingHours = *v
 		}
-		if g, ok := escalationGrade(e.R2Coder); ok {
-			row.Grade = g
-		}
 		if own, ok := e.Modes[string(mode)]; ok {
 			if v := own.R2AfterHours; v != nil {
 				row.R2Hours = *v
@@ -220,9 +209,6 @@ func (c *Config) EscalationThresholds() escalation.Thresholds {
 			}
 			if v := own.R3AfterHours; v != nil {
 				row.CeilingHours = *v
-			}
-			if g, ok := escalationGrade(own.R2Coder); ok {
-				row.Grade = g
 			}
 		}
 		t.Rows[mode] = row
@@ -240,48 +226,20 @@ func (c *Config) EscalationReadyDrafts() bool {
 	return *c.Escalation.ReadyDrafts
 }
 
-// EscalationMergeJudge is escalation.merge_judge: the grade the advisory judge
-// runs on, and false when the file names none. There is no default grade here:
-// a judge nobody appointed is a question for the owner, not a model this code
-// picks for a call that can block a merge (G5, D2031).
-func (c *Config) EscalationMergeJudge() (escalation.Grade, bool) {
-	if c.Escalation == nil {
-		return "", false
+// retiredEscalationGrades reports whether the block still writes a retired
+// grade key anywhere, for Warnings' one line.
+func (c *Config) retiredEscalationGrades() bool {
+	e := c.Escalation
+	if e == nil {
+		return false
 	}
-	return escalationGrade(c.Escalation.MergeJudge)
-}
-
-// badEscalationGrade refuses a grade name outside the vocabulary. It names the
-// vocabulary rather than the value's own spelling: the near misses a person
-// writes here are model names ("sonnet") and the rungs' old word ("tier2"),
-// and both are answered by saying what a grade is.
-func badEscalationGrade(bad func(string, ...any), key string, v *string) {
-	if v == nil || escalation.KnownGrade(escalation.Grade(*v)) {
-		return
+	if e.R2Coder != nil || e.MergeJudge != nil {
+		return true
 	}
-	bad("%s %q is not a model grade (%s)", key, *v, escalationGradeNames())
-}
-
-// escalationGradeNames is the grade vocabulary as one refusal spells it, from
-// the package that owns it.
-func escalationGradeNames() string {
-	names := make([]string, 0, len(escalation.Grades))
-	for _, g := range escalation.Grades {
-		names = append(names, string(g))
+	for _, m := range e.Modes {
+		if m.R2Coder != nil {
+			return true
+		}
 	}
-	return strings.Join(names, ", ")
-}
-
-// escalationGrade is the grade a written value names, and false for one the
-// vocabulary does not hold. validate refuses such a value at load, so this is
-// the reading of a name that reached here without having been parsed.
-func escalationGrade(s *string) (escalation.Grade, bool) {
-	if s == nil {
-		return "", false
-	}
-	g := escalation.Grade(*s)
-	if !escalation.KnownGrade(g) {
-		return "", false
-	}
-	return g, true
+	return false
 }

@@ -27,12 +27,9 @@ const escalationBlock = `escalation:
   r3_after_hours: 18
   critical_path_factor: 0.4
   cost_ceiling: 40
-  r2_coder: strongest
-  merge_judge: strong
   modes:
     pro:
       r2_after_hours: 8
-      r2_coder: strong
 `
 
 // TestEscalationKeysDefaultsPerMode: the file states thresholds per rigor mode,
@@ -80,12 +77,12 @@ func TestEscalationKeysDefaultsPerMode(t *testing.T) {
 		row := th.Rows[mode]
 		// Pro is the mode whose own members the block overrides; every other
 		// mode reads the block's scalars.
-		wantHours, wantGrade := 6.0, escalation.Strongest
+		wantHours := 6.0
 		if mode == rigor.Pro {
-			wantHours, wantGrade = 8, escalation.Strong
+			wantHours = 8
 		}
-		if row.RunsBeforeR2 != 4 || row.R2Hours != wantHours || row.CeilingHours != 18 || row.Grade != wantGrade {
-			t.Errorf("%s: %+v, want the block's scalars over every mode, and pro's own member over them (4 runs, %v h before rung 2, 18 h ceiling, %s)", mode, row, wantHours, wantGrade)
+		if row.RunsBeforeR2 != 4 || row.R2Hours != wantHours || row.CeilingHours != 18 {
+			t.Errorf("%s: %+v, want the block's scalars over every mode, and pro's own member over them (4 runs, %v h before rung 2, 18 h ceiling)", mode, row, wantHours)
 		}
 	}
 	pro := th.Rows[rigor.Pro]
@@ -128,8 +125,8 @@ func TestEscalationReadyDraftsDefaultsOn(t *testing.T) {
 }
 
 // TestEscalationKeysRefuseUnreadableValues: every key is held to the range the
-// decision reads (G5). A threshold nothing can compare, a scale of zero and a
-// grade outside the vocabulary are refused where the file is loaded, so the
+// decision reads (G5). A threshold nothing can compare and a scale of zero
+// are refused where the file is loaded, so the
 // daemon never meets a figure it has to guess at.
 func TestEscalationKeysRefuseUnreadableValues(t *testing.T) {
 	for _, tc := range []struct{ key, value, want string }{
@@ -140,8 +137,6 @@ func TestEscalationKeysRefuseUnreadableValues(t *testing.T) {
 		{"critical_path_factor", "1.5", "critical_path_factor"},
 		{"cost_ceiling", "0", "cost_ceiling"},
 		{"cost_ceiling", "-5", "cost_ceiling"},
-		{"r2_coder", "tier2", "r2_coder"},
-		{"merge_judge", "medium", "merge_judge"},
 	} {
 		doc := sample + "escalation:\n  " + tc.key + ": " + tc.value + "\n"
 		_, err := Parse([]byte(doc))
@@ -157,7 +152,6 @@ func TestEscalationKeysRefuseUnreadableValues(t *testing.T) {
 	// the vocabulary rigor.Parse owns.
 	for _, tc := range []struct{ key, value, want string }{
 		{"modes.poc.r2_after_hours", "-2", "modes.poc.r2_after_hours"},
-		{"modes.poc.r2_coder", "sonnet", "modes.poc.r2_coder"},
 		{"modes.fast.r2_after_hours", "1", "fast"},
 	} {
 		doc := sample + "escalation:\n  " + tc.key + ": " + tc.value + "\n"
