@@ -1887,7 +1887,7 @@ func TestSecretRotationRecordRefused(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"a negative period", "secret_rotation_days: -1\n", "secret_rotation_days must be zero or more days"},
 		{"a period no age is outside", "secret_rotation_days: -30\n", "secret_rotation_days must be zero or more days"},
-		{"a date in the operator's own spelling", "secret_expires:\n  bitbucket-token: \"05/11/2026\"\n", `secret_expires.bitbucket-token "05/11/2026" is not a date (YYYY-MM-DD)`},
+		{"a date in the operator's own spelling", "secret_expires:\n  bitbucket-token: \"05/11/2026\"\n", `secret_expires.bitbucket-token is not a date (YYYY-MM-DD)`},
 		{"a date with a one-digit day", "secret_expires:\n  bitbucket-token: \"2026-11-5\"\n", "is not a date"},
 		{"a date that does not exist", "secret_expires:\n  bitbucket-token: \"2026-02-30\"\n", "is not a date"},
 		{"a date that is a number", "secret_expires:\n  bitbucket-token: 20261105\n", "is not a date"},
@@ -1897,6 +1897,9 @@ func TestSecretRotationRecordRefused(t *testing.T) {
 			c, err := Parse([]byte(sample + tc.body))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Parse = (%+v, %v), want an error naming %q", c, err, tc.want)
+			}
+			if strings.Contains(err.Error(), "05/11/2026") || strings.Contains(err.Error(), "2026-11-5") {
+				t.Errorf("the refusal echoes the value: %v", err)
 			}
 		})
 	}

@@ -466,7 +466,7 @@ func (p *versionStampPlan) write(ctx context.Context, body []byte) (*versionStam
 type versionStampLostRace struct{}
 
 func (e *versionStampLostRace) Error() string {
-	return fmt.Sprintf("%s changed while this update was running (another update or a hand edit landed meanwhile), so nothing was written: read what the node now holds with 'fugaro project policy show', then run %s again — the next update raises the stamp",
+	return fmt.Sprintf("%s changed during this update, so nothing was written: run %s again",
 		versionstamp.Path, selfCommand()+" update")
 }
 
