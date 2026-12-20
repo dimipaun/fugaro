@@ -127,13 +127,13 @@ func (workspaceProjectStage) Name() string { return initflow.WorkspaceProject }
 // would never be published by that session.
 func (workspaceProjectStage) SelfConfirming() {}
 
-// Left is the step this stage leaves when its own typed word cannot be given,
+// Left is the step this stage leaves when the owner's terminal cannot answer it,
 // and the door decides which command that is (workspaceConfirmLeft).
 func (s *workspaceProjectStage) Left() initflow.Left {
 	if s.e.r.o.door == applyName {
 		return workspaceConfirmLeft()
 	}
-	return promptLeft(initflow.WorkspaceProject, "type the project's name at the workspace's confirmation", s.e.r.o.doorName())
+	return promptLeft(initflow.WorkspaceProject, "run it to grant the workspace its access", s.e.r.o.doorName())
 }
 
 // workspaceConfirmLeft is the left of a run that cannot ask this stage's

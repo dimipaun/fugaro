@@ -572,7 +572,7 @@ func applyKeptLineFor(w io.Writer, kept []string, policyWarned bool) {
 	// and apply runs with no terminal of its own, so "run `fugaro apply` again"
 	// would promise a second run that reaches the same wall.
 	if slices.Contains(kept, initflow.WorkspaceProject) {
-		fmt.Fprintln(w, "Run `fugaro update` in your own terminal, not through a coding agent or a pipe: this step grants access and is the owner's.")
+		fmt.Fprintln(w, "Run `fugaro update` in your own terminal window, not through a coding agent or a pipe: this step grants access and is the owner's.")
 		return
 	}
 	if policyWarned && slices.Contains(kept, initflow.Policy) {
