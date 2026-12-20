@@ -74,19 +74,31 @@ func cutPairs(doc []byte, m *yaml.Node, drop map[int]bool) (out []byte, ok bool)
 			continue
 		}
 		k := m.Content[i]
-		// A comment above a moved key is the local half's to keep; a cut by
-		// lines would leave it here, and the next join would bring it back.
-		if k.HeadComment != "" || (k.Line >= 2 && k.Line <= len(lines) && bytes.HasPrefix(bytes.TrimLeft(lines[k.Line-2], " \t\ufeff"), []byte("#"))) {
+		if k.Column != 1 || k.Line < 1 || k.Line > len(lines) {
 			return nil, false
 		}
-		if k.Column != 1 || k.Line < 1 || k.Line > len(lines) {
+		// A comment right above a moved key is the local half's to keep, so the
+		// cut takes its lines too; one indented, or one yaml holds that is not
+		// on those lines, cannot be cut by lines and the caller re-renders.
+		start := k.Line - 1
+		for start > 0 && bytes.HasPrefix(lines[start-1], []byte("#")) {
+			start--
+		}
+		if start > 0 && bytes.HasPrefix(bytes.TrimLeft(lines[start-1], " \t\ufeff"), []byte("#")) {
+			return nil, false
+		}
+		if k.HeadComment != "" && start == k.Line-1 {
 			return nil, false
 		}
 		end := len(lines)
 		if i+2 < len(m.Content) {
 			end = m.Content[i+2].Line - 1
+		} else if tc := trailingCommentLine(lines); tc >= k.Line {
+			// The file's closing comment block is the project's, not the last
+			// pair's: the cut stops above it.
+			end = tc
 		}
-		for j := k.Line - 1; j < end; j++ {
+		for j := start; j < end; j++ {
 			cut[j] = true
 		}
 	}
@@ -100,6 +112,43 @@ func cutPairs(doc []byte, m *yaml.Node, drop map[int]bool) (out []byte, ok bool)
 		return nil, false
 	}
 	return buf.Bytes(), true
+}
+
+// trailingCommentLine is the index of the first line of doc's closing block of
+// blank lines and comments that start in the first column: a comment indented
+// under a key may be a block scalar's text, so it is never counted. It is
+// len(lines) when there is none.
+func trailingCommentLine(lines [][]byte) int {
+	at := len(lines)
+	for at > 0 {
+		l := bytes.TrimRight(lines[at-1], "\r\n")
+		if len(bytes.TrimSpace(l)) != 0 && !bytes.HasPrefix(l, []byte("#")) {
+			break
+		}
+		at--
+	}
+	return at
+}
+
+func hasComment(lines [][]byte) bool {
+	for _, l := range lines {
+		if bytes.HasPrefix(l, []byte("#")) {
+			return true
+		}
+	}
+	return false
+}
+
+// clearFoot drops the foot comment of n and of its last descendants, where
+// yaml may hang a comment that follows a block value.
+func clearFoot(n *yaml.Node) {
+	for n != nil {
+		n.FootComment = ""
+		if len(n.Content) == 0 {
+			return
+		}
+		n = n.Content[len(n.Content)-1]
+	}
 }
 
 // oddLineBreak is whether doc holds a line break yaml counts and a split on
@@ -166,6 +215,14 @@ func SplitLocal(doc []byte, isLocal func(string) bool) (project, local []byte, e
 	}
 	if len(moved) == 0 {
 		return doc, nil, nil
+	}
+	if n := len(m.Content); n >= 2 && movedAt[n-2] {
+		if lines := bytes.SplitAfter(doc, []byte("\n")); trailingCommentLine(lines) < len(lines) && hasComment(lines[trailingCommentLine(lines):]) {
+			// yaml hangs the file's closing comment on the last pair; it stays
+			// in the project half, so the local half does not carry it too.
+			clearFoot(m.Content[n-2])
+			clearFoot(m.Content[n-1])
+		}
 	}
 	step := indentUnit(m)
 	cutDoc, cutOK := cutPairs(doc, m, movedAt)
@@ -256,11 +313,24 @@ func appendLocal(project []byte, p, l *yaml.Node, step int) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	out := append([]byte{}, project...)
+	// The local pairs go above the project's closing comment block, so the
+	// comment stays the project half's and the cut never meets it above a
+	// moved key.
+	lines := bytes.SplitAfter(project, []byte("\n"))
+	at := 0
+	for _, l := range lines[:trailingCommentLine(lines)] {
+		at += len(l)
+	}
+	out := append([]byte{}, project[:at]...)
 	if len(out) > 0 && out[len(out)-1] != '\n' {
 		out = append(out, '\n')
 	}
 	out = append(out, tail...)
+	closing := project[at:]
+	if len(closing) > 0 && closing[len(closing)-1] != '\n' {
+		closing = append(append([]byte{}, closing...), '\n')
+	}
+	out = append(out, closing...)
 	if !readsAs(out, newMapping(append(append([]*yaml.Node{}, p.Content...), l.Content...)...)) {
 		return nil, false
 	}
