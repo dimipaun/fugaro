@@ -1,0 +1,349 @@
+{
+  "schema_version": 3,
+  "stream": "cli",
+  "plan": "docs/job-launch-grant/implementation-plan.md",
+  "decoupling": [
+    {
+      "contract": "C-launch",
+      "was": {
+        "task": "CL1",
+        "needs": "SV2"
+      },
+      "integration": "I-launch",
+      "reason": "the launcher needs the route's request and answer, not the handler"
+    },
+    {
+      "contract": "C-launch",
+      "was": {
+        "task": "DR1",
+        "needs": "SV2"
+      },
+      "integration": "I-launch",
+      "reason": "doctor needs the probe's shape, not the handler"
+    }
+  ],
+  "contract_changes": [
+    {
+      "change": "R-launch-ask",
+      "contract": "C-launch",
+      "raised_by": "SV2",
+      "reason": "if U3 finds the service cannot read the provider-keys marker",
+      "affects": [
+        "CL1",
+        "I-launch"
+      ]
+    },
+    {
+      "change": "R-launch-request",
+      "contract": "C-launch",
+      "raised_by": "SV1",
+      "reason": "if the owner answers O1 the other way",
+      "affects": [
+        "SV1",
+        "CL1",
+        "I-launch"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "C-launch",
+      "title": "the route's contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/identitywire/launch.go",
+          "internal/identitywire/wire.go",
+          "internal/runstore/launch_ask.go",
+          "internal/credsvc/launch_stub.go",
+          "docs/job-launch-grant/contract-launch.md"
+        ]
+      },
+      "kind": "contract",
+      "stubs": [
+        "internal/credsvc/launch_stub.go"
+      ]
+    },
+    {
+      "id": "SV1",
+      "title": "the route admits and validates",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/launch.go",
+          "internal/credsvc/launch_test.go",
+          "internal/credsvc/server.go",
+          "internal/credsvc/auth.go"
+        ]
+      }
+    },
+    {
+      "id": "SV2",
+      "title": "the service starts the profile job",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/launch_start.go",
+          "internal/credsvc/launch_start_test.go",
+          "internal/credsvc/identity_ticket.go",
+          "internal/credsvc/slip.go",
+          "internal/cli/credentials_serve.go"
+        ]
+      }
+    },
+    {
+      "id": "CL1",
+      "title": "the launcher uses the route",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/launch_route.go",
+          "internal/cli/launch_route_test.go"
+        ]
+      }
+    },
+    {
+      "id": "TF1",
+      "title": "the service may start each profile job",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "deploy/terraform/gcp/modules/profilejob/job.tf",
+          "deploy/terraform/gcp/modules/profilejob/variables.tf",
+          "deploy/terraform/gcp/roots/installation/main.tf",
+          "deploy/terraform/terraform_test.go",
+          "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
+          "internal/infra/tf/testdata/golden/**"
+        ]
+      }
+    },
+    {
+      "id": "TF2",
+      "title": "the cover row and the stale comments",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/tf/cover.go",
+          "internal/infra/tf/cover_test.go",
+          "deploy/terraform/gcp/modules/installation/iam.tf",
+          "deploy/terraform/gcp/modules/installation/orchestrator.tf"
+        ]
+      }
+    },
+    {
+      "id": "UP1",
+      "title": "update removes the orchestrator's hand grant",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/job_runner_cleanup.go",
+          "internal/infra/job_runner_cleanup_test.go",
+          "internal/cli/init_stages.go"
+        ]
+      }
+    },
+    {
+      "id": "DR1",
+      "title": "doctor asks whether the route can launch",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_launcher.go",
+          "internal/cli/doctor_launcher_test.go",
+          "internal/cli/doctor.go"
+        ]
+      }
+    },
+    {
+      "id": "DR2",
+      "title": "orchestrator-identity drops the job-runner row",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_orchestrator_identity.go",
+          "internal/cli/doctor_orchestrator_identity_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I-launch",
+      "title": "join the route and the launcher",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/launch_stub.go",
+          "internal/cli/launch_route_e2e_test.go"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "DOC1",
+      "title": "the design texts and the checks",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/design/v1.md",
+          "docs/mobile/design/always-on-orchestrator.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "DOC2",
+      "title": "SECURITY.md and the release notes",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md",
+          "docs/releases/*.md"
+        ]
+      }
+    },
+    {
+      "id": "R-launch-ask",
+      "title": "amend the contract: a provider-keys member in the launch ask",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runstore/launch_ask.go",
+          "docs/job-launch-grant/contract-launch.md"
+        ]
+      },
+      "kind": "contract_change"
+    },
+    {
+      "id": "R-launch-request",
+      "title": "amend the contract: the ask's members move into the request (O1)",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/identitywire/launch.go",
+          "internal/runstore/launch_ask.go",
+          "docs/job-launch-grant/contract-launch.md"
+        ]
+      },
+      "kind": "contract_change"
+    }
+  ],
+  "edges": [
+    {
+      "task": "CL1",
+      "needs": "C-launch",
+      "reason": "the wire and LaunchAsk"
+    },
+    {
+      "task": "DR1",
+      "needs": "C-launch",
+      "reason": "the probe's shape"
+    },
+    {
+      "task": "SV2",
+      "needs": "SV1",
+      "reason": "continues the launch SV1 validated, in the same handler"
+    },
+    {
+      "task": "I-launch",
+      "needs": "SV2",
+      "reason": "joins the real route"
+    },
+    {
+      "task": "I-launch",
+      "needs": "CL1",
+      "reason": "joins the launcher"
+    },
+    {
+      "task": "I-launch",
+      "needs": "DR1",
+      "reason": "joins doctor's probe"
+    },
+    {
+      "task": "DOC1",
+      "needs": "I-launch",
+      "reason": "describes the result"
+    },
+    {
+      "task": "DOC1",
+      "needs": "TF1",
+      "reason": "describes the grant"
+    },
+    {
+      "task": "DOC2",
+      "needs": "I-launch",
+      "reason": "describes the result"
+    },
+    {
+      "task": "DOC2",
+      "needs": "TF1",
+      "reason": "describes the grant"
+    },
+    {
+      "task": "R-launch-ask",
+      "needs": "C-launch",
+      "reason": "amends a file C-launch creates"
+    },
+    {
+      "task": "R-launch-request",
+      "needs": "C-launch",
+      "reason": "amends a file C-launch creates"
+    }
+  ]
+}
