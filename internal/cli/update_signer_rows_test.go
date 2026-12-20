@@ -183,15 +183,17 @@ func TestOrchestratorRunnerFixNamesTheJobs(t *testing.T) {
 		extra bool
 		want  string
 	}{
-		{"one job", false, "gcloud run jobs add-iam-policy-binding " + oiJob + " --region"},
-		{"two jobs", true, "for j in fugaro-shared " + oiJob + "; do gcloud run jobs add-iam-policy-binding \"$j\" --region"},
+		{"one job", false, "gcloud run jobs add-iam-policy-binding " + oiJob + " --project "},
+		{"two jobs", true, "for j in fugaro-shared " + oiJob + "; do gcloud run jobs add-iam-policy-binding \"$j\" --project "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newOrchestratorIdentityRig(t)
 			r.asDesigned(t)
 			r.run.SetJobPolicy(oiJob)
+			profile := map[string]string{"fugaro": "managed", "fugaro_profile": "standard"}
+			r.run.SetJob("fugaro-coordinator", map[string]string{"fugaro": "managed", "fugaro_role": "coordinator"}, "img:2")
 			if tc.extra {
-				r.run.AddJob("fugaro-shared", "1", "512Mi")
+				r.run.SetJob("fugaro-shared", profile, "img:1")
 			}
 			o, err := r.doctor(t)
 			if err != nil {
@@ -202,6 +204,9 @@ func TestOrchestratorRunnerFixNamesTheJobs(t *testing.T) {
 				if !strings.Contains(ck.Fix, want) {
 					t.Errorf("the fix does not carry %q:\n%s", want, ck.Fix)
 				}
+			}
+			if strings.Contains(ck.Fix, "fugaro-coordinator") {
+				t.Errorf("the fix grants the runner role on an installation job:\n%s", ck.Fix)
 			}
 			if strings.Contains(ck.Fix, "<job>") || strings.Contains(ck.Fix, "re-applies") {
 				t.Errorf("the fix names a placeholder or promises an update re-applies the row:\n%s", ck.Fix)

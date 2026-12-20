@@ -788,7 +788,7 @@ func workspaceReadMissing(managed map[string]bool, lc *localcfg.Config) bool {
 func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, stateBucket, fp string, lc *localcfg.Config, issuer string) (wait bool, why string) {
 	managed, ok := r.firebaseIndexesInState(ctx, c, bin, stateBucket, fp)
 	if !ok {
-		return false, " (the Firebase root's state could not be read, so the run index's composite indexes and the workspace's read wait for the update that can)"
+		return false, " (the Firebase root's state could not be read, so the run index's composite indexes, the workspace's read and the removal of people's minter rows wait for the update that can)"
 	}
 	indexes := len(runIndexIndexesMissing(managed)) > 0
 	read := workspaceReadMissing(managed, lc)

@@ -196,7 +196,11 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 				continue
 			}
 			jread++
-			jobNames = append(jobNames, lj.Name[strings.LastIndex(lj.Name, "/")+1:])
+			// Only a profile job is a launch target: the installation's own jobs
+			// (coordinator, reaper) run as other accounts, a reach the table does not price.
+			if lj.Labels[gcp.LabelProfile] != "" {
+				jobNames = append(jobNames, lj.Name[strings.LastIndex(lj.Name, "/")+1:])
+			}
 			got = append(got, orchestratorGrantsIn(runBindings(p.Bindings), account, "a Cloud Run job")...)
 		}
 	}
@@ -282,7 +286,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 	}
 
 	var findings []string
-	if jread > 0 && listed > 0 && len(jobRows) == 0 {
+	if len(jobNames) > 0 && len(jobRows) == 0 {
 		findings = append(findings, fmt.Sprintf("it holds the job runner's role on none of the %d Cloud Run %s of this project, so it cannot start a run", listed, plural(listed, "job", "jobs")))
 	}
 	if len(remains) > 0 {
@@ -331,7 +335,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		return verdict("info", summary, "no action")
 	}
 	fix := "review the bindings above before trusting the account: `fugaro update` in " + pluginwire.Printable(lc.GCPProject) + " re-applies the rows section 4.3 has and removes only the token-minter row the design moved; any other row the table does not have is one to remove by hand (gcloud projects get-iam-policy " + pluginwire.Printable(lc.GCPProject) + " shows the project's policy; the bucket's and each job's own policies carry theirs)"
-	if jread > 0 && listed > 0 && len(jobRows) == 0 {
+	if len(jobNames) > 0 && len(jobRows) == 0 {
 		// No Terraform of this release declares the runner row on a job, so an
 		// update never applies it: the grant is by hand, on the jobs read here.
 		slices.Sort(jobNames)
@@ -339,7 +343,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 		for i, n := range jobNames {
 			quoted[i] = shellword.Quote(pluginwire.Printable(n))
 		}
-		grant := " --region " + shellword.Quote(pluginwire.Printable(lc.Region)) + " --member serviceAccount:" + psa + " --role projects/" + pluginwire.Printable(lc.GCPProject) + "/roles/" + infra.RoleJobRunner
+		grant := " --project " + shellword.Quote(pluginwire.Printable(lc.GCPProject)) + " --region " + shellword.Quote(pluginwire.Printable(lc.Region)) + " --member serviceAccount:" + psa + " --role projects/" + pluginwire.Printable(lc.GCPProject) + "/roles/" + infra.RoleJobRunner
 		cmd := "gcloud run jobs add-iam-policy-binding " + quoted[0] + grant
 		if len(quoted) > 1 {
 			cmd = "for j in " + strings.Join(quoted, " ") + "; do gcloud run jobs add-iam-policy-binding \"$j\"" + grant + "; done"
