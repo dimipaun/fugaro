@@ -1,12 +1,17 @@
 package cli
 
 import (
+	"cmp"
 	"context"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // moveRelease is the release that ships one project file (docs/one-project-file):
@@ -38,17 +43,65 @@ func writtenBeforeMove(version string) bool {
 	return false
 }
 
-// projectGenWriter is the fugaro-version a generation of the project document
-// carries, "" when the listing does not name it. A seam for tests.
-var projectGenWriter = func(ctx context.Context, b *blobx.Bucket, gen int64) (string, error) {
-	vs, err := b.ListVersions(ctx, infra.ProjectConfigObject)
-	if err != nil {
-		return "", err
-	}
-	for _, v := range vs {
-		if v.Generation == gen {
-			return v.Metadata["fugaro-version"], nil
+// projectVersions lists the project document's generations with their
+// metadata. A seam for tests.
+var projectVersions = func(ctx context.Context, b *blobx.Bucket) ([]blobx.Generation, error) {
+	return b.ListVersions(ctx, infra.ProjectConfigObject)
+}
+
+// guardMovedKeys puts back into theirs each moved key the base held and theirs
+// lacks, with ours' value, when the first generation after the base that lacks
+// it was written before moveRelease: that writer dropped it as personal, it did
+// not delete it (R12). A deletion written at or after moveRelease stands. When
+// the generations cannot be listed, every such key is kept.
+func guardMovedKeys(ctx context.Context, b *blobx.Bucket, baseGen int64, base, ours, theirs []byte, warn func(string)) []byte {
+	baseKeys, theirKeys, ourNodes := projectKeyNodes(base), projectKeyNodes(theirs), projectKeyNodes(ours)
+	var lacking []string
+	for k := range movedKeys {
+		if baseKeys[k] != nil && theirKeys[k] == nil && ourNodes[k] != nil {
+			lacking = append(lacking, k)
 		}
 	}
-	return "", nil
+	if len(lacking) == 0 {
+		return theirs
+	}
+	slices.Sort(lacking)
+	vs, err := projectVersions(ctx, b)
+	if err != nil {
+		warn(fmt.Sprintf("kept %s: the project config's versions could not be listed: %s", strings.Join(lacking, ", "), safetext.FieldErr(err)))
+	}
+	slices.SortFunc(vs, func(a, c blobx.Generation) int { return cmp.Compare(a.Generation, c.Generation) })
+	out := theirs
+	for _, k := range lacking {
+		writer, judged := "", err != nil
+		for _, v := range vs {
+			if v.Generation <= baseGen || judged {
+				continue
+			}
+			data, rerr := b.ReadGeneration(ctx, infra.ProjectConfigObject, v.Generation)
+			if rerr != nil {
+				writer, judged = "", true
+				break
+			}
+			if projectKeyNodes(data)[k] == nil {
+				writer, judged = v.Metadata["fugaro-version"], true
+			}
+		}
+		if err == nil && !writtenBeforeMove(writer) {
+			continue
+		}
+		next, serr := setTopLevelKey(out, k, ourNodes[k], projectKeyTexts(ours)[k])
+		if serr != nil {
+			continue
+		}
+		out = next
+		if err == nil {
+			who := "an unknown Fugaro"
+			if writer != "" {
+				who = "Fugaro " + pluginwire.Printable(writer)
+			}
+			warn(fmt.Sprintf("kept %s: %s published without it, as a key of each machine", k, who))
+		}
+	}
+	return out
 }

@@ -56,6 +56,14 @@ type cfgSession struct {
 	warn io.Writer
 }
 
+func (s *cfgSession) warnLine(m string) {
+	w := s.warn
+	if w == nil {
+		w = os.Stderr
+	}
+	fmt.Fprintln(w, m)
+}
+
 func (s *cfgSession) docs(only string) []*cfgDoc {
 	var out []*cfgDoc
 	if s.layer != nil && (only == "" || only == docLayer) {
@@ -120,11 +128,7 @@ func (s *cfgSession) read(ctx context.Context, d *cfgDoc) error {
 		return bucketErr("gs://"+s.anchor.Bucket, "reading "+d.key, err)
 	}
 	if d.name == docProject {
-		w := s.warn
-		if w == nil {
-			w = os.Stderr
-		}
-		if data, err = withoutDocumentLocalKeys(data, func(m string) { fmt.Fprintln(w, m) }); err != nil {
+		if data, err = withoutDocumentLocalKeys(data, s.warnLine); err != nil {
 			return userErr("the published project config: %v", err)
 		}
 	}
@@ -487,7 +491,11 @@ func (s *cfgSession) planRead(ctx context.Context, d *cfgDoc, resolve configmerg
 	if d.name == docLayer && !d.hasOurs {
 		return &pullPlan{d: d, merged: d.theirs}, nil
 	}
-	merged, err := mergeProject(base, ours, d.theirs, resolve, out, known && s.check(d, base) != nil)
+	theirs := d.theirs
+	if baseGen, perr := strconv.ParseInt(d.baseGen, 10, 64); d.name == docProject && known && perr == nil {
+		theirs = guardMovedKeys(ctx, s.b, baseGen, base, ours, theirs, s.warnLine)
+	}
+	merged, err := mergeProject(base, ours, theirs, resolve, out, known && s.check(d, base) != nil, nil)
 	var ce *projectConflictError
 	if errors.As(err, &ce) {
 		return nil, &pullConflictError{doc: d.name, keys: ce.keys}
