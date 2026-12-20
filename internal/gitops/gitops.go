@@ -1504,8 +1504,48 @@ func (r *Repo) Push(ctx context.Context, branch string) error {
 			return fmt.Errorf("%s on origin is at %s, a commit this run never had: %w, so it is not overwritten", branch, tip, ErrForeignTip)
 		}
 	}
+	head, err := r.HeadSHA(ctx)
+	if err != nil {
+		return err
+	}
+	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
+		return err
+	}
 	_, err = r.git(ctx, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref)
 	return classified(err)
+}
+
+// pushLFS uploads the LFS objects sha reaches and tip does not, before the
+// ref moves (F19): every runner git call runs with hooks off, so git-lfs's
+// own pre-push hook never does. It feeds git-lfs the hook's input, so the
+// batch names ref and uses origin's credential and lfs.url as the push does.
+// A tree whose .gitattributes name no lfs filter runs nothing.
+func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
+	if uses, err := r.usesLFS(ctx, sha); err != nil || !uses {
+		return err
+	}
+	if tip == "" {
+		tip = strings.Repeat("0", len(sha))
+	}
+	if _, err := r.gitIn(ctx, ref+" "+sha+" "+ref+" "+tip+"\n", "lfs", "pre-push", "origin"); err != nil {
+		msg := strings.TrimSpace(err.Error())
+		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
+			msg = msg[i+1:]
+		}
+		return fmt.Errorf("uploading LFS objects: %s", msg)
+	}
+	return nil
+}
+
+// usesLFS reports whether any .gitattributes in sha's tree names the lfs
+// filter.
+func (r *Repo) usesLFS(ctx context.Context, sha string) (bool, error) {
+	_, err := r.git(ctx, "grep", "-q", "-F", "filter=lfs", sha, "--", ".gitattributes", ":(glob)**/.gitattributes")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // PushExisting pushes HEAD to a branch that must still be on origin at
@@ -1534,6 +1574,9 @@ func (r *Repo) PushExisting(ctx context.Context, branch, expected string) error 
 	}
 	if expected == "" || (tip != expected && tip != head) {
 		return fmt.Errorf("%s on origin is at %s, not %s where this run started: %w, so it is not overwritten", branch, tip, expected, ErrForeignTip)
+	}
+	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
+		return err
 	}
 	if _, err = r.git(ctx, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref); err != nil {
 		// A push that landed after the check fails the lease: that is
