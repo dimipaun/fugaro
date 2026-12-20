@@ -32,6 +32,9 @@ case "$cmd" in
   "claude --version")
     [ "$missing" = claude ] && fail_missing claude
     echo "$FAKE_CLAUDE_VERSION (Claude Code)" ;;
+  "claude --help")
+    [ "$missing" = claude ] && fail_missing claude
+    [ "${FAKE_CLAUDE_NO_PLUGIN_DIR:-}" = 1 ] || echo "  --plugin-dir <path>  Load a plugin from a folder" ;;
   "gh --version")
     [ "$missing" = gh ] && fail_missing gh
     printf 'gh version %s (2026-09-15)\nhttps://github.com/cli/cli/releases/tag/v%s\n' "$FAKE_GH_VERSION" "$FAKE_GH_VERSION" ;;

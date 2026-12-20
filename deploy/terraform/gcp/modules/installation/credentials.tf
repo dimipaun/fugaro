@@ -34,10 +34,10 @@
 
 locals {
   # The whole file is gated on the one variable: null creates nothing, and a
-  # single boolean keeps the 13 resources of this file in step (the account,
+  # single boolean keeps the 14 resources of this file in step (the account,
   # the bundle container, the accessor grant on it, the dynamic class's
   # conditioned accessor and its lister binding — D1931 — the runs bucket's
-  # object access for the storage token route (D3613) and its read-only config read, the database role and
+  # object access for the storage token route (D3613) and its read-only config and skill store reads, the database role and
   # its two bindings, this service's account's and the mobile service's own, the
   # Vertex role and its binding under local.credentials_vertex_on, and the
   # service — TestCredentialsServiceResourcesAreCounted is what holds this
@@ -85,6 +85,11 @@ locals {
   # object name and nothing else. Read-only: objectViewer's list permission is
   # inert here, since a LIST names no object and the condition has no list half.
   credentials_config_condition = "resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/project-layer.yaml\" || resource.name == \"projects/_/buckets/${var.runs_bucket}/objects/fugaro/project-config.yaml\""
+
+  # The published skill store (fugaro/skills/, D4545), read by object name so a
+  # run's boundary token can fetch pinned objects. Read-only and no list half:
+  # a run that could write the store could change every repository's skills.
+  credentials_skills_condition = "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/fugaro/skills/\")"
 
   # The release the image pin names, or "" when the reference carries no
   # released version. The digest says nothing about which process is inside it,
@@ -472,6 +477,21 @@ resource "google_storage_bucket_iam_member" "credentials_config" {
   condition {
     title      = "fugaro-credentials-config-read"
     expression = local.credentials_config_condition
+  }
+}
+
+# Read of the published skill store, which a run's storage token narrows to by
+# name (storageSkillsRule). Read-only (objectViewer, one prefix, no list half),
+# a binding of its own so neither read widens the other.
+resource "google_storage_bucket_iam_member" "credentials_skills" {
+  count = local.credentials_service_on ? 1 : 0
+
+  bucket = google_storage_bucket.runs.name
+  role   = "roles/storage.objectViewer"
+  member = google_service_account.credentials[0].member
+  condition {
+    title      = "fugaro-credentials-skills-read"
+    expression = local.credentials_skills_condition
   }
 }
 

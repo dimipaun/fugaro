@@ -1924,7 +1924,7 @@ func (c Cover) credentialsRunsBucketGrant(rc ResourceChange) string {
 	ch := rc.Change
 	role := str(ch.After["role"])
 	if role != "roles/storage.objectAdmin" && role != "roles/storage.objectViewer" {
-		return "grants the credentials service's account " + role + " on a bucket, and D3613 gives it roles/storage.objectAdmin on the runs bucket alone, plus objectViewer on the two config documents"
+		return "grants the credentials service's account " + role + " on a bucket, and D3613 gives it roles/storage.objectAdmin on the runs bucket alone, plus objectViewer on the two config documents and the skill store"
 	}
 	b := str(ch.After["bucket"])
 	if !slices.Contains(c.Buckets, b) {
@@ -1937,9 +1937,17 @@ func (c Cover) credentialsRunsBucketGrant(rc ResourceChange) string {
 	if len(conds) != 1 {
 		return "grants the credentials service's account its runs bucket role under " + strconv.Itoa(len(conds)) + " conditions, and the module sets one: the four run roots, so the account reaches nothing else of the bucket"
 	}
+	// The expected condition is the resource's, not the role's: the two
+	// objectViewer bindings each pass only under their own condition, so the
+	// skills prefix can never ride on the config binding or the reverse.
 	got, want := str(conds[0]["expression"]), CredentialsRunsCondition(b)
 	if role == "roles/storage.objectViewer" {
 		want = CredentialsConfigCondition(b)
+		if resourceName(rc.Address) == "credentials_skills" {
+			want = CredentialsSkillsCondition(b)
+		}
+	} else if resourceName(rc.Address) == "credentials_skills" {
+		return "grants the credentials service's account " + role + " on the skill store, which it may only read"
 	}
 	if got != want {
 		return "grants the credentials service's account its runs bucket role under the condition\n" + got + "\nwant exactly:\n" + want
@@ -1954,6 +1962,24 @@ func (c Cover) credentialsRunsBucketGrant(rc ResourceChange) string {
 func CredentialsConfigCondition(bucket string) string {
 	pre := `resource.name == "projects/_/buckets/` + bucket + `/objects/fugaro/`
 	return pre + `project-layer.yaml" || ` + pre + `project-config.yaml"`
+}
+
+// CredentialsSkillsCondition is the one expression of the account's read of
+// the published skill store (credentials.tf's credentials_skills_condition,
+// D4545): object names under fugaro/skills/, no list half, so a run's token
+// fetches pinned objects by key and lists nothing.
+func CredentialsSkillsCondition(bucket string) string {
+	return `resource.name.startsWith("projects/_/buckets/` + bucket + `/objects/fugaro/skills/")`
+}
+
+// resourceName is the resource's own name in a plan address, without its
+// module path or index: "credentials_skills" for
+// module.installation.google_storage_bucket_iam_member.credentials_skills[0].
+func resourceName(addr string) string {
+	if i := strings.LastIndexByte(addr, '['); i >= 0 {
+		addr = addr[:i]
+	}
+	return addr[strings.LastIndexByte(addr, '.')+1:]
 }
 
 // CredentialsRunsCondition is the one expression the credentials service's

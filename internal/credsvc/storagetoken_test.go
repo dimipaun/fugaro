@@ -259,15 +259,21 @@ func TestStorageTokenBoundary(t *testing.T) {
 		if err := json.Unmarshal([]byte(form.Get("options")), &opts); err != nil {
 			t.Fatalf("the exchange's options are not a credential access boundary: %v (%s)", err, form.Get("options"))
 		}
-		if len(opts.AccessBoundary.AccessBoundaryRules) != 1 {
-			t.Fatalf("the boundary carries %d rules, want one for the one bucket", len(opts.AccessBoundary.AccessBoundaryRules))
+		// Two rules: the run's own read-write roots, and the skill store read
+		// by name (D4545).
+		pinnedRules := []downscope.AccessBoundaryRule{
+			storageBoundaryRule(testStorageBucket, testSlug(t, testRepoPath)), storageSkillsRule(testStorageBucket)}
+		if len(opts.AccessBoundary.AccessBoundaryRules) != len(pinnedRules) {
+			t.Fatalf("the boundary carries %d rules, want %d", len(opts.AccessBoundary.AccessBoundaryRules), len(pinnedRules))
 		}
-		sent, pinned := opts.AccessBoundary.AccessBoundaryRules[0], storageBoundaryRule(testStorageBucket, testSlug(t, testRepoPath))
-		if sent.AvailableResource != pinned.AvailableResource || !slices.Equal(sent.AvailablePermissions, pinned.AvailablePermissions) {
-			t.Errorf("the requested rule is %+v, want %+v", sent, pinned)
-		}
-		if sent.Condition == nil || pinned.Condition == nil || sent.Condition.Expression != pinned.Condition.Expression {
-			t.Errorf("the requested condition is %+v, want %+v", sent.Condition, pinned.Condition)
+		for i, pinned := range pinnedRules {
+			sent := opts.AccessBoundary.AccessBoundaryRules[i]
+			if sent.AvailableResource != pinned.AvailableResource || !slices.Equal(sent.AvailablePermissions, pinned.AvailablePermissions) {
+				t.Errorf("the requested rule %d is %+v, want %+v", i, sent, pinned)
+			}
+			if sent.Condition == nil || pinned.Condition == nil || sent.Condition.Expression != pinned.Condition.Expression {
+				t.Errorf("the requested condition %d is %+v, want %+v", i, sent.Condition, pinned.Condition)
+			}
 		}
 
 		lines := auditLines(t, s.audit)
@@ -482,4 +488,29 @@ func TestStorageTokenRechecksThePublishedAdmission(t *testing.T) {
 			t.Errorf("the line's purpose is %v, want %v", got, PurposeStorageToken)
 		}
 	})
+}
+
+// TestStorageTokenSkillsReadOnly: the skill store rule reads objects under
+// fugaro/skills/ by name and nothing more. objectViewer cannot write, the
+// condition carries no list clause, and the read-write rule still names only
+// the run's own roots (D4545, F4).
+func TestStorageTokenSkillsReadOnly(t *testing.T) {
+	rule := storageSkillsRule(testStorageBucket)
+	if want := []string{"inRole:roles/storage.objectViewer"}; !slices.Equal(rule.AvailablePermissions, want) {
+		t.Errorf("the skills rule's permissions are %v, want %v", rule.AvailablePermissions, want)
+	}
+	if rule.AvailableResource != "//storage.googleapis.com/projects/_/buckets/"+testStorageBucket {
+		t.Errorf("the skills rule's resource is %q", rule.AvailableResource)
+	}
+	want := "resource.name.startsWith('projects/_/buckets/" + testStorageBucket + "/objects/fugaro/skills/')"
+	if rule.Condition == nil || rule.Condition.Expression != want {
+		t.Fatalf("the skills condition is %+v, want %s", rule.Condition, want)
+	}
+	if strings.Contains(rule.Condition.Expression, "objectListPrefix") {
+		t.Error("the skills rule can list the store")
+	}
+	own := storageBoundaryRule(testStorageBucket, "repoa-app").Condition.Expression
+	if strings.Contains(own, "fugaro/") {
+		t.Errorf("the read-write rule reaches fugaro/: %s", own)
+	}
 }
