@@ -42,9 +42,18 @@ func doctorAccountBundleChecks(ctx context.Context, lc *localcfg.Config, projSec
 	}
 	var orphans []doctorCheck
 	for _, acct := range reviewSigningOrphans(lc, "", names, run.credsReviewSigning) {
+		// This machine's config may be stale: the published policy has the last
+		// word on whether the key is live, and unread it earns no rm fix.
+		fix := reviewSigningOrphanFix(acct)
+		switch used, read := publishedPolicyUses(ctx, lc, acct); {
+		case used:
+			continue
+		case !read:
+			fix = "the published policy was not read; run " + selfCommand() + " doctor again once it reads"
+		}
 		orphans = append(orphans, doctorCheck{ID: doctorReviewSigningOrphanID, Severity: "warning",
 			Problem: fmt.Sprintf(reviewSigningOrphanProblem, safetext.Field(acct)),
-			Fix:     reviewSigningOrphanFix(acct)})
+			Fix:     fix})
 	}
 	if len(accounts) == 0 {
 		return orphans

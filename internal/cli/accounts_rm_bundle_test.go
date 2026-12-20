@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -566,6 +567,53 @@ func TestAccountsRmOrphanKeysAloneRefused(t *testing.T) {
 	_, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
 	if err == nil || !strings.Contains(err.Error(), "only team-z's signing keys") {
 		t.Fatalf("err = %v, want the orphan-only refusal", err)
+	}
+	if got := r.sm.Latest(id); string(got) != string(seeded) {
+		t.Errorf("the refused removal rewrote the bundle")
+	}
+}
+
+// A stale machine: the published policy's default is team-z, which this
+// config does not declare. Its keys sign live reviews and stay.
+func TestAccountsRmKeepsTheKeysThePublishedPolicyUses(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(node map[string]any)
+	}{
+		{"default", func(n map[string]any) { n["default_claude_account"] = "team-z" }},
+		{"stage", func(n map[string]any) { n["claude_account_stages"] = map[string]any{"review": "team-z"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newAddRig(t)
+			node := addPolicyNode()
+			tc.set(node)
+			r.db.Set(projectpolicy.PathShared(), node)
+			id := accountsRmSeedBundle(t, r, append([]string{config.ClaudeAccountSecret("team-b")}, accountsRmKeys("team-z")...)...)
+			seeded := r.sm.Latest(id)
+
+			_, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+			if err == nil || !strings.Contains(err.Error(), "published policy uses team-z") {
+				t.Fatalf("err = %v, want the published-use refusal", err)
+			}
+			if n := len(err.Error()); n > 140 {
+				t.Errorf("the refusal is %d characters: %v", n, err)
+			}
+			if got := r.sm.Latest(id); string(got) != string(seeded) {
+				t.Errorf("the refused removal rewrote the bundle")
+			}
+		})
+	}
+}
+
+func TestAccountsRmOrphanRefusesAnUnreadPolicy(t *testing.T) {
+	r := newAddRig(t)
+	id := accountsRmSeedBundle(t, r, append([]string{config.ClaudeAccountSecret("team-b")}, accountsRmKeys("team-z")...)...)
+	seeded := r.sm.Latest(id)
+	r.db.DenyRead(projectpolicy.PathShared())
+
+	_, _, err := executeStdin(t, "", "accounts", "rm", "team-z")
+	if err == nil || !strings.Contains(err.Error(), "published policy was not read") {
+		t.Fatalf("err = %v, want the unread refusal", err)
 	}
 	if got := r.sm.Latest(id); string(got) != string(seeded) {
 		t.Errorf("the refused removal rewrote the bundle")

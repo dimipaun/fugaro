@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // reviewSigningOrphanBundle holds alice's, bob's and the default token, and
@@ -29,8 +31,25 @@ func reviewSigningOrphanBundle(t *testing.T, keys ...string) ([]byte, []string) 
 	return []byte(doc), values
 }
 
+// reviewSigningBudgetRig is doctor's rig with a budget database, so the
+// published policy is read; publish it with b.DB.Set.
+func reviewSigningBudgetRig(t *testing.T) (*doctorRig, *testutil.Budget) {
+	t.Helper()
+	b := testutil.NewBudget(t)
+	b.DB.Set("fugaro/project", "aurora")
+	b.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	gen, err := rules.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.DB.SetRules(gen)
+	return doctorRoutingRig(t, doctorAccountsLines+
+		"budget: { mode: enforce, per_run_usd: 5, firebase_project: proj-1234, firebase_api_key: "+
+		testutil.BudgetAPIKey+", rtdb_url: "+b.URL()+", token_signer: "+testutil.BudgetSigner+" }\n"), b
+}
+
 func TestReviewSigningOrphansAreNamed(t *testing.T) {
-	r := doctorRoutingRig(t, doctorAccountsLines)
+	r, _ := reviewSigningBudgetRig(t)
 	doc, values := reviewSigningOrphanBundle(t,
 		config.ReviewSigningKeySecret("bob"),
 		config.ReviewSigningKeySecret("carol"), config.ReviewSigningKeyPreviousSecret("carol"))
@@ -145,5 +164,33 @@ func TestNoOrphanLineForADeclaredAccount(t *testing.T) {
 		if len(rr.res.Warnings) != 0 {
 			t.Errorf("%s: update warned %q, want nothing", tc.name, rr.res.Warnings)
 		}
+	}
+}
+
+// A stale machine: the published default is carol, so her key is live.
+func TestNoOrphanLineForThePublishedDefault(t *testing.T) {
+	r, b := reviewSigningBudgetRig(t)
+	node := addPolicyNode()
+	node["default_claude_account"] = "carol"
+	b.DB.Set(projectpolicy.PathShared(), node)
+	doc, _ := reviewSigningOrphanBundle(t, config.ReviewSigningKeySecret("carol"))
+	bundleFixtureFor(t, r.sm, "aurora", doc)
+
+	o, out := doctorRoutingOutput(t)
+	if cs := checksByID(o, doctorReviewSigningOrphanID); len(cs) != 0 {
+		t.Errorf("review-signing-orphan = %+v, want none: the published default is carol\n%s", cs, out)
+	}
+}
+
+// With the published policy unread, doctor names the keys but offers no rm.
+func TestReviewSigningOrphanUnreadPolicyNoRmFix(t *testing.T) {
+	r := doctorRoutingRig(t, doctorAccountsLines)
+	doc, _ := reviewSigningOrphanBundle(t, config.ReviewSigningKeySecret("carol"))
+	bundleFixtureFor(t, r.sm, "aurora", doc)
+
+	o, out := doctorRoutingOutput(t)
+	cs := checksByID(o, doctorReviewSigningOrphanID)
+	if len(cs) != 1 || strings.Contains(cs[0].Fix, "accounts rm") || !strings.Contains(cs[0].Fix, "not read") {
+		t.Errorf("review-signing-orphan = %+v, want one check with no rm fix\n%s", cs, out)
 	}
 }

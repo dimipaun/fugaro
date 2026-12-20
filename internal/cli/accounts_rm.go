@@ -215,6 +215,11 @@ func runAccountsRm(cmd *cobra.Command, name string, o accountsRmOptions) error {
 		if name == config.DefaultClaudeAccount {
 			return accountsRmUndeclared(name, sel.Path)
 		}
+		// The published policy may still use the name another machine declares;
+		// its key then signs live reviews, so an unread node refuses too.
+		if err := accountsRmPublishedUse(cmd.Context(), lc, name); err != nil {
+			return err
+		}
 		err := accountsRmBundle(cmd.Context(), cmd, lc, name, config.ClaudeAccountSecret(name), true)
 		if errors.Is(err, errAccountsRmNoOrphan) {
 			return accountsRmUndeclared(name, sel.Path)
@@ -1357,6 +1362,42 @@ func accountsRmNode(ctx context.Context, lc *localcfg.Config, name string) (carr
 	}
 	_, ok := p.Accounts[name]
 	return ok, ""
+}
+
+// accountsRmPublishedUse refuses an orphan-key removal of a name the published
+// policy uses, or when the node cannot be read.
+func accountsRmPublishedUse(ctx context.Context, lc *localcfg.Config, name string) error {
+	used, read := publishedPolicyUses(ctx, lc, name)
+	if !read {
+		return userErr("nothing was written: the published policy was not read to check %s is unused; run this again once it reads", pluginwire.Printable(name))
+	}
+	if used {
+		return userErr("nothing was written: the published policy uses %s, so its review-signing keys are live and stay", pluginwire.Printable(name))
+	}
+	return nil
+}
+
+// publishedPolicyUses reports whether the published policy uses name as its
+// default, an account or a stage's account; read is false where the node could
+// not be read. Nothing published uses no name.
+func publishedPolicyUses(ctx context.Context, lc *localcfg.Config, name string) (used, read bool) {
+	_, db, err := budgetDBFor(ctx, lc)
+	if err != nil {
+		return false, false
+	}
+	_, found, raw, err := readPolicyNode(ctx, db, lc)
+	if err != nil {
+		return false, false
+	}
+	if !found {
+		return false, true
+	}
+	p, err := publishedPolicyOf(raw, found)
+	if err != nil {
+		return false, false
+	}
+	_, account := p.Accounts[name]
+	return account || p.DefaultClaudeAccount == name || slices.Contains(slices.Collect(maps.Values(p.ClaudeAccountStages)), name), true
 }
 
 // accountsRmReport is the command's answer: one block naming what each step
