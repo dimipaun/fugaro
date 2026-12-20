@@ -29932,6 +29932,38 @@ Pick the workspace `<ws>` that `allow_repos` admits as `bitbucket/<ws>/*`, and i
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
+## Check 1430: a run uses a published project skill (a sandbox installation and one of its repositories, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md) task **I1**. **Owner-run**, after the release carrying C1 to S5 and `fugaro update`, which applies the skills read grant.
+
+```bash
+# === Check 1430: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1430 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1430 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1430 ready"
+```
+
+From a checkout of the sandbox repository:
+
+```sh
+mkdir -p /tmp/chk1430/chk1430 && printf -- '---\nname: chk1430\ndescription: Write CHECK1430.txt\n---\nWrite the word chk1430-used into CHECK1430.txt at the repository root.\n' > /tmp/chk1430/chk1430/SKILL.md
+fugaro skills publish /tmp/chk1430
+fugaro skills ls
+printf '# Task: Check 1430 use the chk1430 skill\nUse the chk1430 skill, commit what it writes and stop.\n' > /tmp/chk1430-brief.md
+fugaro run --title "Check 1430 use the chk1430 skill" /tmp/chk1430-brief.md
+```
+
+1. **Published.** **FACT:** `fugaro skills ls` lists `project/skills/chk1430/SKILL.md`. **The failure is an empty list or a refusal.**
+2. **Used.** **FACT:** the run's pull request holds `CHECK1430.txt` with `chk1430-used`, and `fugaro logs <the run id>` shows the skill invoked. **The failure is a run that never names the skill.**
+3. **No MCP.** **FACT:** the run's log names no MCP server starting. **The failure is any MCP server line.**
+
+**Passes when:** all three steps pass.
+
+**Restore.** Close the run's pull request; publish an empty folder or your real set; `rm -rf /tmp/chk1430 /tmp/chk1430-brief.md`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
 ## Check 1431: a run pushes a changed LFS object through the Bitbucket proxy (a proxied Bitbucket repository with an LFS-tracked file, never `belong`; run by you; NOT RUN)
 
 **NOT RUN.** [`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md) tasks **G3** and **G5**. **Owner-run**, after the release carrying both and `fugaro update`, on a sandbox Bitbucket repository `<ws>/<a>` with the proxy on, admitted in `bitbucket_token.allow_repos`, and an LFS-tracked `graph.bin` on its base branch.
