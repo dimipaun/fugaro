@@ -3,6 +3,7 @@ package gateway
 import (
 	"errors"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/config"
 	"net"
 	"net/http"
 	"net/url"
@@ -203,10 +204,10 @@ func checkOAuthBaseURL(s string) error {
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Hostname() == "" {
-		return fmt.Errorf("gateway: the OAuth upstream's base %q isn't a host", s)
+		return fmt.Errorf("gateway: the OAuth upstream's base %q isn't a host", config.RedactURL(s))
 	}
 	if !oauthHostOK(u.Scheme, u.Host) {
-		return fmt.Errorf("gateway: the OAuth upstream's base %q isn't Anthropic's own endpoint: an OAuth token is only ever sent there (D133)", s)
+		return fmt.Errorf("gateway: the OAuth upstream's base %q isn't Anthropic's own endpoint: an OAuth token is only ever sent there (D133)", config.RedactURL(s))
 	}
 	return nil
 }

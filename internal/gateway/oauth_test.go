@@ -749,3 +749,23 @@ func TestOAuthBaseURLIsNeverFromConfigOrEnv(t *testing.T) {
 		t.Fatal("the tier-A set lost oauth.go")
 	}
 }
+
+func TestBaseURLRefusalsNeverPrintUserinfo(t *testing.T) {
+	for name, err := range map[string]error{
+		"upstream":         checkBaseURL("https://fakeuser:fake/pass@example.com/x"),
+		"upstream http":    checkBaseURL("http://fakeuser:fakepass@example.com"),
+		"oauth no host":    checkOAuthBaseURL("fakeuser:fakepass@"),
+		"oauth not ours":   checkOAuthBaseURL("https://fakeuser:fake/pass@example.com"),
+		"oauth other host": checkOAuthBaseURL("https://fakeuser:fakepass@example.com"),
+	} {
+		if err == nil {
+			t.Errorf("%s: want a refusal", name)
+			continue
+		}
+		for _, secret := range []string{"fakeuser", "fakepass", "fake/pass"} {
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("%s: refusal prints %q: %v", name, secret, err)
+			}
+		}
+	}
+}
