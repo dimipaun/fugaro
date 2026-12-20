@@ -4,8 +4,10 @@ package cli
 
 import (
 	"encoding/json"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -280,4 +282,176 @@ func TestUpdateSettlesGradesAnotherMachineMigrated(t *testing.T) {
 	if again := convergeOn(t, r, nil); strings.Contains(again, "model_grades") || strings.Contains(again, "grade strong") {
 		t.Errorf("the next update spoke of the grades again:\n%s", again)
 	}
+}
+
+// staleGradesRig is a converged installation whose node another machine has
+// since moved (this file's recorded generation is stale), set by edit, with
+// fileGrades appended to this machine's file when it is not empty.
+func staleGradesRig(t *testing.T, fileGrades string, edit func(node map[string]any)) (*convergeRig, string) {
+	t.Helper()
+	r := newConvergeRig(t, currentNode())
+	registerInstallation(t, r.initRig)
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	convergeOn(t, r, nil)
+	local := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml")
+	if fileGrades != "" {
+		if err := localcfg.WriteConfigFile(local, []byte(readFileString(t, local)+fileGrades)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	node, _ := r.db.Value(projectpolicy.PathShared()).(map[string]any)
+	edit(node)
+	r.db.Set(projectpolicy.PathShared(), node)
+	return r, local
+}
+
+// TestUpdateStaleFileKeepsAnotherMachinesProviders: the node another machine
+// published holds providers this machine's stale file does not; migrating the
+// node's grades writes the node as read, so the providers stay.
+func TestUpdateStaleFileKeepsAnotherMachinesProviders(t *testing.T) {
+	r, _ := staleGradesRig(t, "", func(n map[string]any) {
+		n["model_grades"] = map[string]any{"strong": map[string]any{"model": "anthropic/claude-sonnet-5.5"}}
+		n["providers"] = map[string]any{"openrouter": map[string]any{
+			"kind": "anthropic-compat", "base_url": "https://openrouter.ai/api/v1", "auth": "bearer",
+			"secret": "openrouter-key", "models": []string{"deepseek/*"}, "price_policy": "highest",
+		}}
+	})
+	if _, _, err := executeStdin(t, "aurora\n", "update"); err != nil {
+		t.Logf("update: %v", err)
+	}
+	if raw := nodeJSONOf(t, r); !strings.Contains(raw, "openrouter") {
+		t.Errorf("another machine's providers are gone from the node:\n%s", raw)
+	}
+}
+
+// TestUpdateStaleFileDoesNotBringBackADeletedEngine: another machine migrated
+// the grades and deleted grade-strong; this machine's stale file still holds
+// the grade, and its update must not put the engine back.
+func TestUpdateStaleFileDoesNotBringBackADeletedEngine(t *testing.T) {
+	r, local := staleGradesRig(t, "model_grades:\n  strong:\n    model: anthropic/claude-sonnet-5.5\n", func(n map[string]any) {
+		n["allow_repos"] = []string{"github/acme/app", "github/acme/other"}
+	})
+	if _, _, err := executeStdin(t, "aurora\n", "update"); err != nil {
+		t.Logf("update: %v", err)
+	}
+	if raw := nodeJSONOf(t, r); strings.Contains(raw, "grade-strong") {
+		t.Errorf("the stale file put grade-strong back:\n%s", raw)
+	}
+	if !strings.Contains(nodeJSONOf(t, r), "github/acme/other") {
+		t.Errorf("the other machine's allow_repos entry is gone:\n%s", nodeJSONOf(t, r))
+	}
+	_ = local
+}
+
+// TestUpdateStaleFileGradeDoesNotWin: the node's grade is the newer one; the
+// engine it becomes runs the node's model, never the stale file's.
+func TestUpdateStaleFileGradeDoesNotWin(t *testing.T) {
+	r, _ := staleGradesRig(t, "model_grades:\n  strong:\n    model: anthropic/claude-sonnet-5.5\n", func(n map[string]any) {
+		n["model_grades"] = map[string]any{"strong": map[string]any{"model": "anthropic/claude-haiku-4.5"}}
+	})
+	if _, _, err := executeStdin(t, "aurora\n", "update"); err != nil {
+		t.Logf("update: %v", err)
+	}
+	if raw := nodeJSONOf(t, r); strings.Contains(raw, "claude-sonnet-5.5") {
+		t.Errorf("the stale file's grade model reached the node:\n%s", raw)
+	}
+}
+
+// TestNodeGradeMigrationNeverCarriesTheFile is the property of the path a
+// file that states nothing the node does not carry takes, whatever its
+// recorded generation: the node written is the node read with only engines
+// added and model_grades removed, every added engine runs the node's own
+// grade, and nothing of the file's grades reaches it. 3000 random cases.
+func TestNodeGradeMigrationNeverCarriesTheFile(t *testing.T) {
+	rng := rand.New(rand.NewPCG(4570, 4579))
+	models := []string{"anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5", "anthropic/claude-haiku-4.5", "deepseek/model-a"}
+	pick := func() string { return models[rng.IntN(len(models))] }
+	grades := func() map[string]any {
+		g := map[string]any{}
+		for _, name := range []string{"strong", "strongest", "stronger"} {
+			if rng.IntN(2) == 0 {
+				e := map[string]any{"model": pick()}
+				if rng.IntN(3) == 0 {
+					e["access"] = "pool-a"
+				}
+				g[name] = e
+			}
+		}
+		return g
+	}
+	dir := t.TempDir()
+	const cases = 3000
+	for i := range cases {
+		node := map[string]any{"version": projectpolicy.Version, "allow_repos": []string{"github/acme/app"}}
+		if rng.IntN(2) == 0 {
+			node["providers"] = map[string]any{"p": map[string]any{"kind": "anthropic-compat", "secret": "s"}}
+		}
+		if rng.IntN(3) != 0 {
+			node["model_grades"] = grades()
+		}
+		if rng.IntN(2) == 0 {
+			cat := map[string]any{}
+			for _, name := range []string{"grade-strong", "grade-strongest", "big"} {
+				if rng.IntN(2) == 0 {
+					e := map[string]any{"crafts": map[string]any{"coder": map[string]any{"model": pick()}}}
+					if rng.IntN(2) == 0 {
+						e["strength"] = []int{10, 20, 30}[rng.IntN(3)]
+					}
+					cat[name] = e
+				}
+			}
+			node["engines"] = cat
+		}
+		file := filepath.Join(dir, "c.yaml")
+		fileGrades := grades()
+		fb, _ := json.Marshal(map[string]any{"model_grades": fileGrades})
+		if err := os.WriteFile(file, fb, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		base := gradeNode(t, node)
+		patched, g, _, err := nodeGradeMigration(base, file, "")
+		if err != nil {
+			t.Fatalf("case %d: %v", i, err)
+		}
+		if g == nil || !g.settled {
+			t.Fatalf("case %d: migration %+v, want settled", i, g)
+		}
+		_, nodeHasGrades := node["model_grades"]
+		if patched == nil {
+			if nodeHasGrades {
+				t.Fatalf("case %d: the node holds grades and nothing is written", i)
+			}
+			continue
+		}
+		var got, want map[string]any
+		_ = json.Unmarshal(patched, &got)
+		_ = json.Unmarshal(base, &want)
+		if _, ok := got["model_grades"]; ok {
+			t.Fatalf("case %d: model_grades left on the node", i)
+		}
+		gotEngines, _ := got["engines"].(map[string]any)
+		wantEngines, _ := want["engines"].(map[string]any)
+		delete(got, "engines")
+		delete(want, "engines")
+		delete(want, "model_grades")
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("case %d: the node changed beyond engines:\n%v\nwant\n%v", i, got, want)
+		}
+		ng, _ := node["model_grades"].(map[string]any)
+		for name, e := range gotEngines {
+			if old, ok := wantEngines[name]; ok {
+				if !reflect.DeepEqual(e, old) {
+					t.Fatalf("case %d: engine %s was rewritten: %v, was %v", i, name, e, old)
+				}
+				continue
+			}
+			grade := strings.TrimPrefix(name, "grade-")
+			src, _ := ng[grade].(map[string]any)
+			model := e.(map[string]any)["crafts"].(map[string]any)["coder"].(map[string]any)["model"]
+			if src == nil || model != src["model"] {
+				t.Fatalf("case %d: added engine %s runs %v, not the node's grade %v (file %v)", i, name, model, src, fileGrades)
+			}
+		}
+	}
+	t.Logf("%d cases", cases)
 }

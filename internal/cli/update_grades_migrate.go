@@ -193,3 +193,85 @@ func (e *initEngine) settleGrades() {
 		}
 	}
 }
+
+// nodeGradeMigration is the grade migration of a run whose file states
+// nothing the node does not carry, which may be a file another machine has
+// since moved past (D854). Only the node's own grades migrate, and the node is
+// written as it was read with the engines they become added and model_grades
+// removed: nothing of this machine's file reaches it. A file's grade the node
+// does not hold, or holds differently, is named once and its block goes.
+//
+// patched is nil when the node holds no grades and there is nothing to write.
+func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []byte, g *gradeMigration, lines []string, err error) {
+	file := readFileGrades(configPath, func(doc map[string]any) any { return doc["model_grades"] })
+	g = &gradeMigration{fromLocal: len(file) > 0, settled: true}
+	if layer := readFileGrades(layerPath, func(doc map[string]any) any {
+		d, _ := doc["defaults"].(map[string]any)
+		return d["model_grades"]
+	}); len(layer) > 0 {
+		g.fromLayer = true
+		for k, v := range layer {
+			if _, ok := file[k]; !ok {
+				file[k] = v
+			}
+		}
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(base, &doc); err != nil {
+		return nil, nil, nil, err
+	}
+	var node map[string]rawGrade
+	if raw, ok := doc["model_grades"]; ok {
+		_ = json.Unmarshal(raw, &node)
+	}
+	var catalog config.Engines
+	if raw, ok := doc["engines"]; ok {
+		if err := json.Unmarshal(raw, &catalog); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	if catalog == nil {
+		catalog = config.Engines{}
+	}
+	for _, ge := range gradeEngines {
+		f, inFile := file[ge.grade]
+		n, onNode := node[ge.grade]
+		if inFile && f.Model != "" && (!onNode || n.Model != f.Model) {
+			if have, ok := catalog[ge.engine]; !ok || !sameGradeEngine(have, f.Model, ge.strength) {
+				lines = append(lines, fmt.Sprintf("grade %s (%s) is not the published one, so it was not migrated", ge.grade, f.Model))
+			}
+		}
+		if !onNode || n.Model == "" {
+			continue
+		}
+		if n.Access != "" {
+			lines = append(lines, fmt.Sprintf("grade %s's access was dropped: route its model with fugaro routing set", ge.grade))
+		}
+		if have, taken := catalog[ge.engine]; taken {
+			if !sameGradeEngine(have, n.Model, ge.strength) {
+				lines = append(lines, fmt.Sprintf("engine %s already exists, so grade %s (%s) was not migrated", ge.engine, ge.grade, n.Model))
+			}
+			continue
+		}
+		e := config.Engine{Crafts: map[string]config.Craft{"coder": {Model: n.Model}}}
+		if other := strengthHolder(catalog, ge.strength); other != "" {
+			lines = append(lines, fmt.Sprintf("strength %d is taken by %s: fugaro engines set %s --craft coder=%s --strength N", ge.strength, other, ge.engine, n.Model))
+		} else {
+			s := ge.strength
+			e.Strength = &s
+			lines = append(lines, fmt.Sprintf("grade %s is now engine %s (strength %d)", ge.grade, ge.engine, ge.strength))
+		}
+		catalog[ge.engine] = e
+	}
+	if _, ok := doc["model_grades"]; !ok {
+		return nil, g, lines, nil
+	}
+	delete(doc, "model_grades")
+	if doc["engines"], err = json.Marshal(catalog); err != nil {
+		return nil, nil, nil, err
+	}
+	if patched, err = json.Marshal(doc); err != nil {
+		return nil, nil, nil, err
+	}
+	return patched, g, lines, nil
+}

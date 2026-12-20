@@ -320,7 +320,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	_ = json.Unmarshal(raw, &head)
 	m = &policyMigration{lc: lc, db: db, etag: etag, moved: moved, changes: changes,
 		from: head.Version, path: configPath, recorded: lc.PolicyGeneration,
-		derived: derivedMembers(base, raw), identities: identities, derivedWarns: append(derivedWarns, gradeWarns...), raw: raw, grades: grades}
+		derived: derivedMembers(base, raw), identities: identities, derivedWarns: derivedWarns, raw: raw}
 	// The publish half reads the same node, through the same ownership gate and
 	// the same ETag: the stage is one writer, and a publish that opened a second
 	// read path would be the second writer — with its own, weaker gate — that
@@ -368,11 +368,30 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	m.lc = lc
 	m.importCloneURLs = cloneURLsToImport(lc, old, configPath)
 	m.drift = policyConfigDrift(lc, old, identities)
-	gradesPending := len(migrated.Engines) > len(lc.Engines)
-	if gradesPending {
-		m.gradeEngines = migrated.Engines
+	if len(m.drift) > 0 {
+		// The file differs from the node, so it is the publish's to write (or
+		// D854's to refuse): the grades this file and the node hold go with it.
+		if len(migrated.Engines) > len(lc.Engines) {
+			m.gradeEngines = migrated.Engines
+		}
+		m.grades = grades
+		m.derivedWarns = append(m.derivedWarns, gradeWarns...)
+	} else {
+		// Nothing of the file's goes to the node, which may be newer than the
+		// file: only the node's own grades migrate, patched onto it as read.
+		patched, g, lines, err := nodeGradeMigration(base, configPath, layerPath)
+		if err != nil {
+			return nil, true, err
+		}
+		if patched != nil {
+			moved, base, m.moved = patched, patched, patched
+			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
+				Changed: "model_grades became engines"})
+		}
+		m.grades = g
+		m.derivedWarns = append(m.derivedWarns, lines...)
 	}
-	if len(m.drift) > 0 || gradesPending {
+	if len(m.drift) > 0 {
 		if err := publishPlanFor(ctx, db, lc, m, base, old); err != nil {
 			return nil, true, err
 		}
@@ -409,7 +428,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	}
 	// A file whose grades the node already holds as engines still hands the
 	// stage its migration, so the converge's tail takes the block out.
-	gradesSettle := grades != nil && grades.settled && (grades.fromLocal || grades.fromLayer)
+	gradesSettle := m.grades != nil && m.grades.settled && (m.grades.fromLocal || m.grades.fromLayer)
 	if !writes && m.generations == nil && m.record == "" && len(m.importCloneURLs) == 0 && !gradesSettle {
 		return nil, true, nil
 	}
@@ -827,7 +846,7 @@ func publishPlanFor(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, m
 	if m.path == "" {
 		return nil
 	}
-	if len(m.drift) > 0 && lc.PolicyGeneration != "" && lc.PolicyGeneration != m.etag && !m.migratesTheNodesOwnMap() {
+	if lc.PolicyGeneration != "" && lc.PolicyGeneration != m.etag && !m.migratesTheNodesOwnMap() {
 		m.generations = &policyGenerationState{recorded: lc.PolicyGeneration, published: m.etag}
 		return nil
 	}
