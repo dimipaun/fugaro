@@ -214,6 +214,7 @@ func Validate(c *Config) []Problem {
 	if c.ModelGrades != nil {
 		ps = append(ps, ValidateModelGrades(*c.ModelGrades, "model_grades")...)
 	}
+	ps = append(ps, validateReadonlyPaths(c.ReadonlyPaths)...)
 	ps = append(ps, validateBudget(c.Budget)...)
 	ps = append(ps, validateFollowup(c.Git.Provider, c.Followup)...)
 	if c.Rigor != nil {
@@ -422,16 +423,34 @@ func validateRebuild(p string, r Rebuild) []Problem {
 		add(p+".max_age", "must be 0 (no age limit) or between 1h and 90d")
 	}
 	for i, g := range r.Paths {
-		gp := fmt.Sprintf("%s.paths[%d]", p, i)
-		switch {
-		case strings.TrimSpace(g) == "":
-			add(gp, "must not be empty")
-		case strings.HasPrefix(g, "/"):
-			add(gp, "must be relative to the repository, not start with /")
-		case slices.Contains(strings.Split(g, "/"), ".."):
-			add(gp, "must not contain a .. component")
-		case !doublestar.ValidatePattern(g):
-			add(gp, "is not a valid glob pattern")
+		if msg := repoGlobProblem(g); msg != "" {
+			add(fmt.Sprintf("%s.paths[%d]", p, i), "%s", msg)
+		}
+	}
+	return ps
+}
+
+// repoGlobProblem says what is wrong with a path glob of the repository's
+// own tree, "" for none.
+func repoGlobProblem(g string) string {
+	switch {
+	case strings.TrimSpace(g) == "":
+		return "must not be empty"
+	case strings.HasPrefix(g, "/"):
+		return "must be relative to the repository, not start with /"
+	case slices.Contains(strings.Split(g, "/"), ".."):
+		return "must not contain a .. component"
+	case !doublestar.ValidatePattern(g):
+		return "is not a valid glob pattern"
+	}
+	return ""
+}
+
+func validateReadonlyPaths(globs []string) []Problem {
+	var ps []Problem
+	for i, g := range globs {
+		if msg := repoGlobProblem(g); msg != "" {
+			ps = append(ps, Problem{Path: fmt.Sprintf("readonly_paths[%d]", i), Message: msg})
 		}
 	}
 	return ps

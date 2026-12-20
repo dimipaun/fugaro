@@ -29931,3 +29931,65 @@ Pick the workspace `<ws>` that `allow_repos` admits as `bitbucket/<ws>/*`, and i
 **Restore.** Nothing to undo: the entries are the enrolment this check makes. `fugaro project repos rm <name>` removes one.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1430: a run uses a published project skill (a sandbox installation and one of its repositories, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md) task **I1**. **Owner-run**, after the release carrying C1 to S5 and `fugaro update`, which applies the skills read grant.
+
+```bash
+# === Check 1430: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1430 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1430 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1430 ready"
+```
+
+From a checkout of the sandbox repository:
+
+```sh
+mkdir -p /tmp/chk1430/chk1430 && printf -- '---\nname: chk1430\ndescription: Write CHECK1430.txt\n---\nWrite the word chk1430-used into CHECK1430.txt at the repository root.\n' > /tmp/chk1430/chk1430/SKILL.md
+fugaro skills publish /tmp/chk1430
+fugaro skills ls
+printf '# Task: Check 1430 use the chk1430 skill\nUse the chk1430 skill, commit what it writes and stop.\n' > /tmp/chk1430-brief.md
+fugaro run --title "Check 1430 use the chk1430 skill" /tmp/chk1430-brief.md
+```
+
+1. **Published.** **FACT:** `fugaro skills ls` lists `project/skills/chk1430/SKILL.md`. **The failure is an empty list or a refusal.**
+2. **Used.** **FACT:** the run's pull request holds `CHECK1430.txt` with `chk1430-used`, and `fugaro logs <the run id>` shows the skill invoked. **The failure is a run that never names the skill.**
+3. **No MCP.** **FACT:** the run's log names no MCP server starting. **The failure is any MCP server line.**
+
+**Passes when:** all three steps pass.
+
+**Restore.** Close the run's pull request; publish an empty folder or your real set; `rm -rf /tmp/chk1430 /tmp/chk1430-brief.md`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1431: a run pushes a changed LFS object through the Bitbucket proxy (a proxied Bitbucket repository with an LFS-tracked file, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md) tasks **G3** and **G5**. **Owner-run**, after the release carrying both and `fugaro update`, on a sandbox Bitbucket repository `<ws>/<a>` with the proxy on, admitted in `bitbucket_token.allow_repos`, and an LFS-tracked `graph.bin` on its base branch.
+
+```bash
+# === Check 1431: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1431 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1431 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1431 ready"
+```
+
+From `<a>`'s checkout:
+
+```sh
+printf '# Task: Check 1431 change an LFS file\nAppend one line with the current time to graph.bin, commit it and stop.\n' > /tmp/chk1431-brief.md
+fugaro run --write-readonly --title "Check 1431 change an LFS file" /tmp/chk1431-brief.md
+gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="fugaro-credentials" jsonPayload.run="<the run id>"' --project=<sandbox project> --freshness=2h --limit=50 --format=json
+```
+
+1. **The object is on the remote.** **FACT:** the run's pull request shows `graph.bin` as a changed LFS file, and `git lfs pull` on its branch fetches the new content. **The failure is a pointer whose object is missing.**
+2. **One audit line per batch, no token.** **FACT:** the upload batch has one `ok` line naming `<a>`; no line holds a token, an href or a header. **The failure is a refusal, two lines, or a value in one.**
+3. **Another branch is refused.** **FACT:** a batch naming `refs/heads/main` from the run's container (the troubleshoot shell) is refused with the class `other_ref`. Skip and record if no shell is open.
+
+**Passes when:** steps 1 and 2 pass.
+
+**Restore.** Close the run's pull request and delete its branch; `rm /tmp/chk1431-brief.md`.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**

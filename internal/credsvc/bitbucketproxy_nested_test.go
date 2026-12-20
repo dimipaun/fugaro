@@ -28,6 +28,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitproxy"
@@ -201,15 +202,15 @@ func TestProxyForwardsAnLFSReadToTheLFSRoute(t *testing.T) {
 // forwarded the body unread would hand the caller exactly those actions - the
 // run getting a way to write objects into a repository whose refs alone it may
 // move - while the PUT that carries the bytes was refused and never reached.
-// The refusal is call_not_allowed for every identity, a writing one included,
-// and it is taken before a credential is chosen.
+// An upload naming no ref is call_not_allowed for every identity, a writing
+// one included, taken before a credential is chosen (D4551).
 //
 // A batch that names no operation is refused with it: what the call IS is the
 // operation, and a body the rules read no operation out of is a call they did
 // not decide about.
 func TestProxyRefusesAnLFSBatchUpload(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
-		{"an upload", `{"operation":"upload","objects":[{"oid":"` + nestedOID + `","size":1}]}`},
+		{"an upload naming no ref", `{"operation":"upload","objects":[{"oid":"` + nestedOID + `","size":1}]}`},
 		{"no operation at all", `{"transfers":["basic"],"objects":[{"oid":"` + nestedOID + `","size":1}]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -235,5 +236,68 @@ func TestProxyRefusesAnLFSBatchUpload(t *testing.T) {
 				t.Errorf("the operator's line carries an operation the caller sent: %s", s.logs.String())
 			}
 		})
+	}
+}
+
+// TestLFSUploadFollowsPushRule: an upload batch naming the run's own branch is
+// forwarded as written, and its answer (the upload hrefs) is relayed unchanged:
+// the object PUTs go to those hrefs and never pass this route (U4).
+func TestLFSUploadFollowsPushRule(t *testing.T) {
+	s, up, _ := proxySvc(t)
+	answer := `{"objects":[{"oid":"` + nestedOID + `","actions":{"upload":{"href":"https://storage.example/x"}}}]}`
+	up.answerWith(http.StatusOK, answer)
+	body := `{"operation":"upload","ref":{"name":"refs/heads/` + s.proxyBranch() + `"},"objects":[{"oid":"` + nestedOID + `","size":1}]}`
+
+	resp, ans := s.proxyCall(t, http.MethodPost, proxyPath(nestedLFSPath(testBitbucketRepo, "batch")), []byte(body))
+	if resp.StatusCode != http.StatusOK || string(ans) != answer {
+		t.Fatalf("the upload batch answered %d %q, want the upstream's answer", resp.StatusCode, ans)
+	}
+	if got := up.only(t); string(got.body) != body || got.path != "/"+nestedLFSPath(testBitbucketRepo, "batch") {
+		t.Errorf("the upstream got %q at %q, want the caller's body at the batch path", got.body, got.path)
+	}
+	if line := s.onlyAuditLine(t); line["status"] != StatusOK {
+		t.Errorf("the audit line = %v, want ok", line)
+	}
+}
+
+// TestLFSUploadOtherBranchRefused: an upload naming a ref the run may not push
+// is refused before bitbucket.org is asked, with one audit line.
+func TestLFSUploadOtherBranchRefused(t *testing.T) {
+	s, up, _ := proxySvc(t)
+	body := `{"operation":"upload","ref":{"name":"refs/heads/main"},"objects":[{"oid":"` + nestedOID + `","size":1}]}`
+	resp, ans := s.proxyCall(t, http.MethodPost, proxyPath(nestedLFSPath(testBitbucketRepo, "batch")), []byte(body))
+	proxyRefused(t, resp, ans, StatusRequestRefused, ErrorRequestRefused, gitproxy.ReasonOtherRef)
+	if n := up.count(); n != 0 {
+		t.Fatalf("the upstream saw %d calls", n)
+	}
+	if line := s.onlyAuditLine(t); line["status"] != ErrorRequestRefused {
+		t.Errorf("the audit line = %v", line)
+	}
+}
+
+// TestLFSBatchEncodedRefused: the operation is read out of the body, so an
+// encoded batch is refused as an encoded push is, before any upstream call.
+func TestLFSBatchEncodedRefused(t *testing.T) {
+	s, up, _ := proxySvc(t)
+	resp, ans := s.proxyCall(t, http.MethodPost, proxyPath(nestedLFSPath(testBitbucketRepo, "batch")), []byte(nestedLFSDownload),
+		func(r *http.Request) { r.Header.Add("Content-Encoding", "gzip") })
+	proxyRefused(t, resp, ans, http.StatusBadRequest, ErrorRequestRefused, refusalEncodedBody)
+	if n := up.count(); n != 0 {
+		t.Fatalf("the upstream saw %d calls", n)
+	}
+}
+
+// TestLFSUploadForbiddenIsWriteScope: a 403 on an upload batch is the token's
+// missing write scope, as a push's 403 is.
+func TestLFSUploadForbiddenIsWriteScope(t *testing.T) {
+	s, up, _, _ := proxyReactSvc(t)
+	reactAnswerEveryWay(up, proxyAnswer{status: http.StatusForbidden})
+	body := `{"operation":"upload","ref":{"name":"refs/heads/` + s.proxyBranch() + `"},"objects":[{"oid":"` + nestedOID + `","size":1}]}`
+	resp, ans := s.proxyCall(t, http.MethodPost, proxyPath(nestedLFSPath(testBitbucketRepo, "batch")), []byte(body))
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("the upload answered %d, want the upstream's 403 (%s)", resp.StatusCode, ans)
+	}
+	if logged := s.logs.String(); !strings.Contains(logged, "class="+string(bbtokens.ClassWriteScopeMissing)) {
+		t.Errorf("the log does not carry %q: %s", bbtokens.ClassWriteScopeMissing, logged)
 	}
 }

@@ -697,7 +697,12 @@ func (r *Repo) PointSubmoduleAt(ctx context.Context, name, url string) error {
 // the local lfs.url) — which is the other reason the route is written here
 // and not into a file the repository's own content decides.
 func (r *Repo) PointLFSAt(ctx context.Context, url string) error {
-	_, err := r.git(ctx, "config", "lfs.url", url)
+	if _, err := r.git(ctx, "config", "lfs.url", url); err != nil {
+		return err
+	}
+	// git-lfs reads lfs.pushurl before lfs.url for an upload, and takes it
+	// from a committed .lfsconfig; a local one outranks that file.
+	_, err := r.git(ctx, "config", "lfs.pushurl", url)
 	return err
 }
 
@@ -900,6 +905,37 @@ func (r *Repo) CommitAllExcept(ctx context.Context, msg string, except []string)
 	}
 	_, err = r.gitCommit(ctx, "commit", "--quiet", "--no-verify", "-m", msg)
 	return err == nil, err
+}
+
+// RestorePaths puts each path back to its content at rev, removing one rev
+// does not hold, and commits only those paths (stamped like CommitAll's),
+// leaving anything else staged or changed as it was. The paths are literals
+// relative to the root, as ChangedPaths returns them. A submodule path is
+// refused, so the push it guards fails rather than carry the change.
+func (r *Repo) RestorePaths(ctx context.Context, rev, msg string, paths []string) error {
+	if !IsFullSHA(rev) {
+		return fmt.Errorf("refusing to restore from %q: not a full commit SHA", rev)
+	}
+	for _, p := range paths {
+		if entry, err := r.TreeEntry(ctx, rev, p); err != nil {
+			return err
+		} else if strings.HasPrefix(entry, "160000 ") {
+			// commit --only reads a gitlink from the working tree, where no
+			// submodule is checked out: it cannot be put back this way.
+			return fmt.Errorf("cannot restore %s: it is a submodule", p)
+		} else if entry != "" {
+			_, err = r.git(ctx, "--no-replace-objects", "--literal-pathspecs", "checkout", "--no-overlay", rev, "--", p)
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := r.git(ctx, "--literal-pathspecs", "rm", "-q", "-f", "--ignore-unmatch", "--", p); err != nil {
+			return err
+		}
+	}
+	_, err := r.gitCommit(ctx, append([]string{"--literal-pathspecs", "commit", "--quiet", "--no-verify", "-m", msg, "--only", "--"}, paths...)...)
+	return err
 }
 
 // CommitEmpty makes a commit with no changes, so a PR can exist for a branch
@@ -1389,7 +1425,7 @@ func (r *Repo) ShowFile(ctx context.Context, rev, path string) ([]byte, error) {
 	if !cleanRelPath(path) {
 		return nil, fmt.Errorf("refusing to read %q: the path must be relative and clean, without ..", path)
 	}
-	return r.gitRaw(ctx, "show", "--no-textconv", rev+":"+path)
+	return r.gitRaw(ctx, "--no-replace-objects", "show", "--no-textconv", rev+":"+path)
 }
 
 // TrackedPaths returns the paths the index holds under dir, relative to the
@@ -1437,18 +1473,27 @@ func (r *Repo) BlobSize(ctx context.Context, rev, path string) (int64, error) {
 // link, or "" when the tree has no such entry. path must be as ShowFile
 // accepts it.
 func (r *Repo) TreeEntryMode(ctx context.Context, rev, path string) (string, error) {
+	entry, err := r.TreeEntry(ctx, rev, path)
+	mode, _, _ := strings.Cut(entry, " ")
+	return mode, err
+}
+
+// TreeEntry returns path's entry in rev's tree as "<mode> <type> <id>", or ""
+// when the tree has none: two equal entries are the same content, a gitlink
+// included. path must be as ShowFile accepts it.
+func (r *Repo) TreeEntry(ctx context.Context, rev, path string) (string, error) {
 	if rev == "" || strings.HasPrefix(rev, "-") || strings.ContainsAny(rev, ": \t\n") {
 		return "", fmt.Errorf("refusing to read the tree of revision %q", rev)
 	}
 	if !cleanRelPath(path) {
 		return "", fmt.Errorf("refusing to look up %q: the path must be relative and clean, without ..", path)
 	}
-	out, err := r.git(ctx, "ls-tree", rev, "--", path)
+	out, err := r.git(ctx, "--no-replace-objects", "--literal-pathspecs", "ls-tree", rev, "--", path)
 	if err != nil || out == "" {
 		return "", err
 	}
-	mode, _, _ := strings.Cut(out, " ")
-	return mode, nil
+	entry, _, _ := strings.Cut(out, "\t")
+	return entry, nil
 }
 
 // cleanRelPath reports whether p is a relative, clean, slash-separated
@@ -1504,8 +1549,88 @@ func (r *Repo) Push(ctx context.Context, branch string) error {
 			return fmt.Errorf("%s on origin is at %s, a commit this run never had: %w, so it is not overwritten", branch, tip, ErrForeignTip)
 		}
 	}
+	head, err := r.HeadSHA(ctx)
+	if err != nil {
+		return err
+	}
+	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
+		return err
+	}
 	_, err = r.git(ctx, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref)
 	return classified(err)
+}
+
+// pushLFS uploads the LFS objects sha reaches and tip does not, before the
+// ref moves (F19): every runner git call runs with hooks off, so git-lfs's
+// own pre-push hook never does. It feeds git-lfs the hook's input, so the
+// batch names ref. The upload endpoint is pinned on the command line to the
+// checkout's own lfs.url, else origin's store, so a committed .lfsconfig
+// cannot redirect it; locks/verify is skipped, since nothing here locks.
+// A tree whose .gitattributes name no lfs filter runs nothing.
+func (r *Repo) pushLFS(ctx context.Context, ref, sha, tip string) error {
+	if uses, err := r.usesLFS(ctx, sha); err != nil || !uses {
+		return err
+	}
+	if tip == "" {
+		tip = strings.Repeat("0", len(sha))
+	}
+	endpoint, err := r.lfsPushEndpoint(ctx)
+	if err != nil {
+		return err
+	}
+	// The endpoint goes in the prefix, which an error never prints.
+	prefix := append(slices.Clone(noHooks), "-c", "lfs.locksverify=false")
+	if endpoint != "" {
+		prefix = append(prefix, "-c", "lfs.pushurl="+endpoint)
+	}
+	var out bytes.Buffer
+	if err := r.gitRun(ctx, r.processEnv(), prefix, strings.NewReader(ref+" "+sha+" "+ref+" "+tip+"\n"), &out, "lfs", "pre-push", "origin"); err != nil {
+		msg := strings.TrimSpace(err.Error())
+		if i := strings.LastIndexByte(msg, '\n'); i >= 0 {
+			msg = msg[i+1:]
+		}
+		return fmt.Errorf("uploading LFS objects: %s", msg)
+	}
+	return nil
+}
+
+// lfsPushEndpoint is the checkout's own lfs.url, else the store git-lfs
+// derives from origin's URL: the repository itself for a local one, and
+// <url>.git/info/lfs over http(s).
+func (r *Repo) lfsPushEndpoint(ctx context.Context) (string, error) {
+	if url, err := r.git(ctx, "config", "--local", "--get", "lfs.url"); err == nil && url != "" {
+		return url, nil
+	}
+	origin, err := r.OriginURL(ctx)
+	if err != nil {
+		return "", err
+	}
+	origin = strings.TrimSuffix(origin, "/")
+	switch {
+	case filepath.IsAbs(origin):
+		return "file://" + origin, nil
+	case strings.HasPrefix(origin, "file://"):
+		return origin, nil
+	case strings.HasPrefix(origin, "https://"), strings.HasPrefix(origin, "http://"):
+		if !strings.HasSuffix(origin, ".git") {
+			origin += ".git"
+		}
+		return origin + "/info/lfs", nil
+	}
+	// shortcut: an ssh or scp-like origin (local runs only; a cloud run's
+	// remote is https) is not pinned, so its .lfsconfig still applies.
+	return "", nil
+}
+
+// usesLFS reports whether any .gitattributes in sha's tree names the lfs
+// filter.
+func (r *Repo) usesLFS(ctx context.Context, sha string) (bool, error) {
+	_, err := r.git(ctx, "grep", "-q", "-F", "filter=lfs", sha, "--", ".gitattributes", ":(glob)**/.gitattributes")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // PushExisting pushes HEAD to a branch that must still be on origin at
@@ -1534,6 +1659,9 @@ func (r *Repo) PushExisting(ctx context.Context, branch, expected string) error 
 	}
 	if expected == "" || (tip != expected && tip != head) {
 		return fmt.Errorf("%s on origin is at %s, not %s where this run started: %w, so it is not overwritten", branch, tip, expected, ErrForeignTip)
+	}
+	if err := r.pushLFS(ctx, ref, head, tip); err != nil {
+		return err
 	}
 	if _, err = r.git(ctx, "push", "--quiet", "--force-with-lease="+ref+":"+tip, "origin", "HEAD:"+ref); err != nil {
 		// A push that landed after the check fails the lease: that is

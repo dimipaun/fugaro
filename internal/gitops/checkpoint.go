@@ -126,6 +126,9 @@ func (r *Repo) PushFastForward(ctx context.Context, branch, sha string) error {
 			return fmt.Errorf("%s on origin is at %s: %w", branch, tip, ErrNotFastForward)
 		}
 	}
+	if err := r.pushLFS(ctx, ref, sha, tip); err != nil {
+		return hideURL(err, url)
+	}
 	if pushFFSeam != nil {
 		pushFFSeam()
 	}

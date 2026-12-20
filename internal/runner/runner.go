@@ -718,6 +718,11 @@ type run struct {
 	// values (checkpoint.go). They differ when the run starts from another
 	// ref than its base branch (--ref develop with base_branch main).
 	baseSHA, startSHA string
+	// readonly is readonly_paths as the start commit's fugaro.yaml names it,
+	// read once (readonlyRead); readonlyRestored is what the guard put back.
+	readonly         []string
+	readonlyRead     bool
+	readonlyRestored []string
 	// verifySettings is the verify settings bootstrap resolved from the
 	// workflow, handed to this run's own verifies from memory so a workflow.json
 	// the agent rewrites reaches neither the command nor the shard selection
@@ -8023,6 +8028,9 @@ func (r *run) finalize(ctx context.Context) error {
 				return fmt.Errorf("recording an empty commit: %w", err)
 			}
 		}
+	}
+	if _, err := r.restoreReadonly(ctx); err != nil {
+		return err
 	}
 	sha, err := r.repo.HeadSHA(ctx)
 	if err != nil {

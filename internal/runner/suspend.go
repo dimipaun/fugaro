@@ -205,6 +205,11 @@ func (r *run) pauseCheckpoint(ctx context.Context) (string, string) {
 	if _, err := r.repo.CommitAllExcept(ctx, pauseLeftover, strayPaths(strays)); err != nil {
 		return "", fmt.Sprintf("the run could not commit the work it had left uncommitted: %s", r.redact(err.Error()))
 	}
+	// A resume starts from this commit, so a read-only change it carried
+	// would become the start content the guard restores to.
+	if _, err := r.restoreReadonly(ctx); err != nil {
+		return "", fmt.Sprintf("the run could not restore its read-only paths: %s", r.redact(err.Error()))
+	}
 	sha, err := r.repo.HeadSHA(ctx)
 	if err != nil {
 		return "", fmt.Sprintf("the run could not read the commit to push: %s", r.redact(err.Error()))
