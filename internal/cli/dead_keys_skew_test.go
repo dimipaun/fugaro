@@ -17,10 +17,6 @@ import (
 // refused rather than noted, from release A and on the default branch alone
 // (R2, R11).
 
-// deadGradeModels is a file block writing one of L13's keys, the value being
-// an ordinary model ID so nothing in this block is what a test refuses.
-const deadGradeModels = "model_grades:\n  strong: { model: anthropic/claude-sonnet-5.5 }\n"
-
 // deadKeysSpec is the launch the checks below are called with: the workflow
 // l8Checkout's job carries, so the checkout is the one the gate reads.
 func deadKeysSpec() *task.Spec {

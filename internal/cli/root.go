@@ -266,8 +266,6 @@ var managedExemptCommands = map[string]string{
 	"accounts craft":             "a parent command: it prints its own help, and the work is in set and rm beside it",
 	"accounts craft rm":          "it writes this machine's project config, and nothing in the project",
 	"accounts craft set":         "it writes this machine's project config, and nothing in the project",
-	"accounts grade":             "a parent command: it prints its own help, and the work is in set beside it",
-	"accounts grade set":         "it writes this machine's project config, and nothing in the project",
 	"accounts ls":                "it only reads: a listing of the accounts this installation names",
 	"accounts pool":              "a parent command: it prints its own help, and the work is in ls, add, rm, designate, contribute, withdraw and rm-member beside it",
 	"accounts pool add":          "it writes this machine's project config, and nothing in the project",

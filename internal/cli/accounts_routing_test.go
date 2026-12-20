@@ -4,6 +4,7 @@ package cli
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -140,22 +141,6 @@ func TestAccountsCommandsWriteNoAccess(t *testing.T) {
 		accountsUnchanged(t, "accounts craft set", path, before)
 	})
 
-	t.Run("grade", func(t *testing.T) {
-		// The grade's access lives in a repository's own fugaro.yaml, the layer its
-		// registry row defaults to, and the refusal leaves that checkout untouched.
-		modelsWriteHomeWith(t, "")
-		path := modelsWriteGitCheckout(t, "owner/repo-a",
-			settingsRepoYAML("model_grades:\n  strong:\n    model: claude-sonnet-5-5\n"))
-		before := readFileString(t, path)
-
-		out, _, err := execute(t, "accounts", "grade", "set", "strong", "--access", "vertex")
-		if err == nil {
-			t.Fatalf("accounts grade set wrote a grade's access:\n%s", out)
-		}
-		accountsFixNamed(t, "accounts grade set", err.Error())
-		accountsUnchanged(t, "accounts grade set", path, before)
-	})
-
 	t.Run("cascade", func(t *testing.T) {
 		path := accountsCascadeHome(t)
 
@@ -196,8 +181,6 @@ func TestAccountsCommandsWriteNoAccess(t *testing.T) {
 func TestRetiredRowsNameTheRoutingCommand(t *testing.T) {
 	for _, key := range []string{
 		"crafts.coder.access",
-		"model_grades.strong.access",
-		"layer.defaults.model_grades.strong.access",
 	} {
 		t.Run(key, func(t *testing.T) {
 			w, ok := settings.WriterOf(key)
@@ -208,11 +191,26 @@ func TestRetiredRowsNameTheRoutingCommand(t *testing.T) {
 			if !strings.Contains(sentence, "run `fugaro routing set ") {
 				t.Errorf("the refusal prints no routing line, so it hands a person no way forward: %s", sentence)
 			}
-			for _, retired := range []string{"accounts craft set", "accounts grade set", "accounts cascade set"} {
+			for _, retired := range []string{"accounts craft set", "accounts cascade set"} {
 				if strings.Contains(sentence, retired) {
 					t.Errorf("the refusal names the retired command %q, which refuses in turn: %s", retired, sentence)
 				}
 			}
 		})
+	}
+}
+
+// TestRetiredGradeRowsNameTheEnginesCommand: a grade's access is retired with
+// the grade (docs/grade-engines, D4577), and its row answers with the engine's
+// strength write that replaced it.
+func TestRetiredGradeRowsNameTheEnginesCommand(t *testing.T) {
+	for _, key := range []string{"model_grades.strong.access", "layer.defaults.model_grades.strong.access"} {
+		w, ok := settings.WriterOf(key)
+		if !ok || w.Command != "fugaro engines set" || !slices.Contains(w.Argv, "--strength") {
+			t.Errorf("%s: the writer is %+v (found %v), want fugaro engines set --strength", key, w, ok)
+		}
+	}
+	if _, _, err := execute(t, "accounts", "grade", "set", "strong"); err == nil {
+		t.Error("fugaro accounts grade set still runs")
 	}
 }

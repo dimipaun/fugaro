@@ -108,39 +108,6 @@ func TestCraftAccessIsRetired(t *testing.T) {
 	}
 }
 
-// TestGradeAccessIsRetired is the same answer for the escalation ladder: a
-// grade's access is the same statement about a model's credential (D3170), so
-// `accounts grade set` writes nothing in either of the two layers the key had —
-// the repository's own file and the project layer are both left as they were —
-// and the refusal names the command that owns the write. The grade's own model
-// is the half the table does not state and it is left alone with the rest.
-func TestGradeAccessIsRetired(t *testing.T) {
-	for _, layer := range []string{"repo", "project"} {
-		t.Run(layer, func(t *testing.T) {
-			modelsWriteHomeWith(t, "")
-			path := modelsWriteGitCheckout(t, "owner/repo-a",
-				settingsRepoYAML("model_grades:\n  strong:\n    model: claude-sonnet-5-5\n"))
-			before := readFileString(t, path)
-
-			out, _, err := execute(t, "accounts", "grade", "set", "strong", "--access", "vertex", "--layer", layer)
-			if err == nil {
-				t.Fatalf("accounts grade set wrote a grade's access:\n%s", out)
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-			}
-			for _, want := range []string{"model_grades.strong.access", "is retired", "`fugaro routing set`", "`fugaro accounts pool add`", "nothing was written"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal does not say %q: %v", want, err)
-				}
-			}
-			if got := readFileString(t, path); got != before {
-				t.Errorf("the refused write changed the file:\n%s", got)
-			}
-		})
-	}
-}
-
 // TestAccountsCraftRmRecordsTheRemoval: a craft taken away is not a craft never
 // declared (F22, D2607). The published node keeps its own copy of the crafts
 // block, so silence in this file would leave the node serving the craft the owner
@@ -332,24 +299,6 @@ func TestAccountsCraftReadsNoStdin(t *testing.T) {
 		}
 	})
 
-	t.Run("grade set", func(t *testing.T) {
-		path := accountsCraftHome(t, "")
-		layer := settingsManagedLayerFile(t, accountsCraftLayerFile)
-		before, layerBefore := readFileString(t, path), readFileString(t, layer)
-		out, _, err := accountsPoolClosedStdin(t, "accounts", "grade", "set", "strong", "--access", "team-b", "--layer", "project")
-		if err == nil {
-			t.Fatalf("accounts grade set wrote with stdin closed:\n%s", out)
-		}
-		if !strings.Contains(err.Error(), "is retired") {
-			t.Errorf("the run with stdin closed stopped somewhere other than the retirement refusal: %v", err)
-		}
-		if got := readFileString(t, layer); got != layerBefore {
-			t.Errorf("the layer file changed with stdin closed:\n%s", got)
-		}
-		if got := readFileString(t, path); got != before {
-			t.Errorf("the local config changed with stdin closed:\n%s", got)
-		}
-	})
 }
 
 // assertAccessWriteRefused is a widening write's one refusal read the same way:
@@ -419,9 +368,8 @@ func TestCraftWritesRefuseAForeignLayerNamingTheRight(t *testing.T) {
 // pattern, with the argv that changes exactly that leaf, the store it lands in
 // and whether the node serves the key besides it. A craft's access and a
 // grade's are registered too, under the writer of the command that replaced
-// them (MG4): the row keeps answering so that a refusal prints a line, and the
-// line is `fugaro routing set` — the retired command itself would be a line
-// that refuses.
+// them (MG4; a grade's, docs/grade-engines): the row keeps answering so that a
+// refusal prints a line that runs.
 func TestAccountsCraftWritersRegisterTheirKeys(t *testing.T) {
 	for _, tc := range []struct {
 		key     string
@@ -433,8 +381,8 @@ func TestAccountsCraftWritersRegisterTheirKeys(t *testing.T) {
 		{"crafts.coder.access", "fugaro routing set", settings.StoreLocal, true, "routing set <pattern> <source>"},
 		{"node_removals.crafts", "fugaro accounts craft rm", settings.StoreLocal, true, "accounts craft rm <value>"},
 		{"node_removals.craft_credentials", "fugaro accounts rm", settings.StoreLocal, true, "accounts rm <value>"},
-		{"model_grades.strong.access", "fugaro routing set", settings.StoreLocal, true, "routing set <pattern> <source>"},
-		{"layer.defaults.model_grades.strongest.access", "fugaro routing set", settings.StoreLocal, true, "routing set <pattern> <source>"},
+		{"model_grades.strong.access", "fugaro engines set", settings.StoreLocal, true, "engines set <name> --strength <n>"},
+		{"layer.defaults.model_grades.strongest.access", "fugaro engines set", settings.StoreLocal, true, "engines set <name> --strength <n>"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			w, ok := settings.WriterOf(tc.key)

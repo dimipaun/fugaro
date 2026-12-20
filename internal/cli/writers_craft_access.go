@@ -48,11 +48,21 @@ var accountsCraftAccessWriters = []struct {
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
-	// A grade's access, retired the same way: the model a grade escalates to is
-	// served by the routing table's entry for that model, so the key has no
-	// write at either of the two layers it is spelled at.
-	{"model_grades.*.access", retiredRoutingWriter()},
-	{"layer.defaults.model_grades.*.access", retiredRoutingWriter()},
+	// A grade's access: grades are retired (docs/grade-engines, D4577), and a
+	// stronger pass is an engine with a strength, so the line names that write.
+	{"model_grades.*.access", retiredGradeWriter()},
+	{"layer.defaults.model_grades.*.access", retiredGradeWriter()},
+}
+
+// retiredGradeWriter is what a retired grade row answers with: rung 2 picks an
+// engine by its strength, which `fugaro engines set --strength` writes.
+func retiredGradeWriter() settings.Writer {
+	return settings.Writer{
+		Command: "fugaro engines set",
+		Argv:    []string{"engines", "set", "<name>", "--strength", "<n>"},
+		Store:   settings.StoreLocal,
+		Node:    true,
+	}
 }
 
 // retiredRoutingWriter is what a retired access row answers with (MG4): which
