@@ -1088,7 +1088,7 @@ func newestLog(t *testing.T, cmdName string) string {
 func planRowOf(out, stage string) string {
 	for _, l := range reportLines(out) {
 		row, ok := strings.CutPrefix(l, "  ")
-		if !ok {
+		if !ok || todoItemRE.MatchString(l) {
 			continue
 		}
 		for _, f := range strings.Fields(row) {

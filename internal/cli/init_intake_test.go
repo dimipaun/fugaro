@@ -611,7 +611,7 @@ func TestDeclinedApplySaysTheIntakeIsPlanned(t *testing.T) {
 	r.setPlanAt(t, "installation")
 
 	out, errOut, err := executeStdin(t, "", "update")
-	s := out + errOut + newestLog(t, "update")
+	s := out + errOut
 	if err != nil {
 		t.Fatalf("an update whose database the run may not create failed instead of saying its line: %v\n%s", err, s)
 	}
