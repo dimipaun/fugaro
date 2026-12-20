@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -24,55 +25,58 @@ func TestTheStubAccessorAnswersTheHandedEntryAndTheRule(t *testing.T) {
 		OAuthToken:  "alice",
 		Credentials: []config.Credential{{Name: "alice", Type: config.CredentialTypeClaudeOAuth}},
 	}
-	coder, ok := craft.LegacyAccess(in, "implement", "")
+	coder, ok := craft.LegacyAccess(in, "implement")
 	if !ok {
 		t.Fatal("the rule answered nothing for an oauth repository with a token")
 	}
-	reviewer, ok := craft.LegacyAccess(in, "review", "")
+	reviewer, ok := craft.LegacyAccess(in, "review")
 	if !ok {
 		t.Fatal("the rule answered nothing for the review stage")
 	}
 	handed, err := craft.Resolved{
 		Version: craft.ResolvedVersion,
 		Crafts:  map[string]craft.Access{config.CraftCoder: coder},
-		Grades:  map[string]craft.Access{config.GradeStrong: reviewer},
 	}.Encode()
 	if err != nil {
 		t.Fatalf("encoding the handed entry: %v", err)
 	}
 
 	t.Run("the entry answers the stage's craft", func(t *testing.T) {
-		got, err := stubAccess(handed, craft.LegacyInput{}, "implement", "")
+		got, err := stubAccess(handed, craft.LegacyInput{}, "implement")
 		if err != nil || got.Name != coder.Name {
 			t.Fatalf("stubAccess(implement) = %+v, err=%v; want the coder's entry %+v", got, err, coder)
 		}
 	})
 
-	t.Run("a task that names a grade is answered the grade's entry where the entry holds one", func(t *testing.T) {
-		got, err := stubAccess(handed, craft.LegacyInput{}, "review", config.GradeStrong)
-		if err != nil || got.Name != reviewer.Name {
-			t.Fatalf("stubAccess(review, strong) = %+v, err=%v; want the grade's entry %+v", got, err, reviewer)
+	t.Run("a handed entry holding grades reads, and the grades are ignored", func(t *testing.T) {
+		withGrades := strings.Replace(handed, `{"version":1,`, `{"version":1,"grades":{"strong":{"kind":"credential","name":"`+reviewer.Name+`"}},`, 1)
+		if withGrades == handed {
+			t.Fatalf("the fixture did not add a grades member to %s", handed)
+		}
+		got, err := stubAccess(withGrades, craft.LegacyInput{}, "implement")
+		if err != nil || got.Name != coder.Name {
+			t.Fatalf("stubAccess(implement) = %+v, err=%v; want the coder's entry", got, err)
 		}
 	})
 
 	t.Run("a craft the entry does not hold is refused, never served another's", func(t *testing.T) {
-		if got, err := stubAccess(handed, craft.LegacyInput{}, "adversarial", ""); !errors.Is(err, errStubAccess) {
+		if got, err := stubAccess(handed, craft.LegacyInput{}, "adversarial"); !errors.Is(err, errStubAccess) {
 			t.Fatalf("stubAccess(adversarial) = %+v, err=%v; want the stub's refusal", got, err)
 		}
 	})
 
 	t.Run("a stage the run's vocabulary has no craft for is refused", func(t *testing.T) {
-		if _, err := stubAccess(handed, craft.LegacyInput{}, "not_a_stage", ""); !errors.Is(err, errStubAccess) {
+		if _, err := stubAccess(handed, craft.LegacyInput{}, "not_a_stage"); !errors.Is(err, errStubAccess) {
 			t.Fatalf("stubAccess(not_a_stage) err=%v, want the stub's refusal", err)
 		}
 	})
 
 	t.Run("no entry at all is the migration's rule", func(t *testing.T) {
-		got, err := stubAccess("", in, "implement", "")
+		got, err := stubAccess("", in, "implement")
 		if err != nil || got.Name != coder.Name {
 			t.Fatalf("stubAccess(no entry, implement) = %+v, err=%v; want the rule's answer %+v", got, err, coder)
 		}
-		if _, err := stubAccess("", craft.LegacyInput{}, "implement", ""); !errors.Is(err, errStubAccess) {
+		if _, err := stubAccess("", craft.LegacyInput{}, "implement"); !errors.Is(err, errStubAccess) {
 			t.Fatalf("a run with no entry and no retired key: err=%v, want the stub's refusal", err)
 		}
 	})
@@ -86,7 +90,7 @@ func TestTheStubAccessorAnswersTheHandedEntryAndTheRule(t *testing.T) {
 			{"another version", `{"version":99}`, craft.ErrResolvedVersion},
 			{"not a document", "{not json", craft.ErrResolvedMalformed},
 		} {
-			got, err := stubAccess(tc.doc, in, "implement", "")
+			got, err := stubAccess(tc.doc, in, "implement")
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("%s: stubAccess err=%v, want %v", tc.name, err, tc.want)
 			}

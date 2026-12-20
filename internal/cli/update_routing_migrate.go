@@ -401,11 +401,11 @@ func routingRepo(lc *localcfg.Config, cfg, written *config.Config, rawAuth, name
 	// the resolved one: the field is gone, and the migration reads the document.
 	auth := rawAuth
 	in := legacyInput(lc, cfg, auth)
-	repo := routing.Repo{Name: name, Auth: auth, Models: routingRepoModels(lc, cfg, written, in.Grades)}
+	repo := routing.Repo{Name: name, Auth: auth, Models: routingRepoModels(lc, cfg, written)}
 	// The accounts the repository's stages go out on: the retired walk's answer
-	// for this repository, and the accounts a craft's or a grade's access names.
+	// for this repository, and the accounts a craft's access names.
 	for _, stage := range config.RunStages {
-		access, ok := craft.LegacyAccess(in, stage, "")
+		access, ok := craft.LegacyAccess(in, stage)
 		if !ok || access.Kind != craft.AccessCredential {
 			continue
 		}
@@ -431,9 +431,6 @@ func routingRepo(lc *localcfg.Config, cfg, written *config.Config, rawAuth, name
 	// own).
 	for _, name := range config.CraftNames {
 		classifyAccess(lc, &repo, cfg.Agent.Crafts.Inherited(name).Access)
-	}
-	for _, name := range config.GradeNames {
-		classifyAccess(lc, &repo, in.Grades.Of(name).Access)
 	}
 	return repo
 }
@@ -476,8 +473,8 @@ func isAccountName(lc *localcfg.Config, name string) bool {
 const routingAnyModel = "*"
 
 // routingRepoModels is every model the repository's file names, with the provider
-// entry that claims it: `agent.model`, `agent.models.*`, a craft's model and a
-// grade's (MG1's Repo.Models). A file and a layer that name none answer the one
+// entry that claims it: `agent.model`, `agent.models.*` and a craft's model
+// (MG1's Repo.Models). A file and a layer that name none answer the one
 // catch-all pattern instead, so such a repository reaches its credential rather
 // than nothing.
 //
@@ -489,14 +486,10 @@ const routingAnyModel = "*"
 // keys were dropped (D3237). A reader of the resolved config alone would answer
 // the layer's model for every repository whose file still chooses one, and write
 // a table with no entry for the model that repository calls.
-func routingRepoModels(lc *localcfg.Config, cfg, written *config.Config, grades config.ModelGrades) []routing.Model {
+func routingRepoModels(lc *localcfg.Config, cfg, written *config.Config) []routing.Model {
 	var w config.Config
 	if written != nil {
 		w = *written
-	}
-	var writtenGrades config.ModelGrades
-	if w.ModelGrades != nil {
-		writtenGrades = *w.ModelGrades
 	}
 	// A model the file writes wins; otherwise the resolved config answers, the
 	// project layer's default with it.
@@ -518,9 +511,6 @@ func routingRepoModels(lc *localcfg.Config, cfg, written *config.Config, grades 
 	}
 	for _, name := range config.CraftNames {
 		ids = appendName(ids, model(w.Agent.Crafts.Of(name).Model, cfg.Agent.Crafts.Of(name).Model))
-	}
-	for _, name := range config.GradeNames {
-		ids = appendName(ids, model(writtenGrades.Of(name).Model, grades.Of(name).Model))
 	}
 	// Nothing in the file or the layer names a model, so the run goes out on the
 	// agent's own built-in default: the catch-all pattern answers it and every
@@ -552,11 +542,6 @@ func legacyInput(lc *localcfg.Config, cfg *config.Config, auth string) craft.Leg
 		Credentials:    lc.Credentials,
 		Pools:          lc.Pools,
 		CascadePool:    cascadePoolOf(lc),
-	}
-	if cfg.ModelGrades != nil {
-		in.Grades = *cfg.ModelGrades
-	} else if lc.ModelGrades != nil {
-		in.Grades = *lc.ModelGrades
 	}
 	return in
 }

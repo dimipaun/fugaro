@@ -30,6 +30,6 @@ func StubResolver(in LegacyInput) Resolver { return stubResolver{in} }
 
 // AccessFor answers what the retired keys say about this stage, and whether they
 // say anything at all.
-func (s stubResolver) AccessFor(stage, grade string) (Access, bool) {
-	return LegacyAccess(s.in, stage, grade)
+func (s stubResolver) AccessFor(stage string) (Access, bool) {
+	return LegacyAccess(s.in, stage)
 }

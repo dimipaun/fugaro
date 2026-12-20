@@ -38,7 +38,7 @@ var errStubAccess = errors.New("runner: the stub accessor answers the retired vo
 // written by the launcher of the same release, so a document half understood is
 // one that could send a stage's calls to something the launcher never resolved,
 // and the rule reads a file the launcher may already have replaced.
-func stubAccess(handed string, in craft.LegacyInput, stage, grade string) (craft.Access, error) {
+func stubAccess(handed string, in craft.LegacyInput, stage string) (craft.Access, error) {
 	resolved, found, err := craft.ParseResolved(handed)
 	if err != nil {
 		return craft.Access{}, err
@@ -48,17 +48,12 @@ func stubAccess(handed string, in craft.LegacyInput, stage, grade string) (craft
 		if name == "" {
 			return craft.Access{}, errStubAccess
 		}
-		if grade != "" {
-			if a, ok := resolved.Grades[grade]; ok {
-				return a, nil
-			}
-		}
 		if a, ok := resolved.Crafts[name]; ok {
 			return a, nil
 		}
 		return craft.Access{}, errStubAccess
 	}
-	a, ok := craft.LegacyAccess(in, stage, grade)
+	a, ok := craft.LegacyAccess(in, stage)
 	if !ok {
 		return craft.Access{}, errStubAccess
 	}

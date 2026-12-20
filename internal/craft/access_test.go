@@ -25,8 +25,8 @@ func legacyVocabulary() ([]config.Credential, []config.Pool) {
 }
 
 // legacyHero is the rule's input for a repository whose file writes nothing of
-// the retired vocabulary: no auth, no token, no stage account, no access and no
-// grade. Every case below changes one of those.
+// the retired vocabulary: no auth, no token, no stage account and no access.
+// Every case below changes one of those.
 func legacyHero() LegacyInput {
 	creds, pools := legacyVocabulary()
 	return LegacyInput{
@@ -37,8 +37,7 @@ func legacyHero() LegacyInput {
 }
 
 // TestTheLegacyRuleAnswersEveryOldAuthValue is the contract's own pin over (c):
-// the access each old auth value, stage account, file access and grade access
-// means, and the answer a file that writes none of them gets — nothing, never
+// the access each old auth value, stage account and file access means, and the answer a file that writes none of them gets — nothing, never
 // Vertex (F49).
 //
 // It is also §2's row "a repository not yet migrated runs as its file says":
@@ -55,7 +54,6 @@ func TestTheLegacyRuleAnswersEveryOldAuthValue(t *testing.T) {
 		name  string
 		edit  func(*LegacyInput)
 		stage string
-		grade string
 		want  Access
 		ok    bool
 	}{
@@ -287,21 +285,6 @@ func TestTheLegacyRuleAnswersEveryOldAuthValue(t *testing.T) {
 			ok: true,
 		},
 		{
-			name: "the grade's access wins over the craft's, for the task that names it (F38)",
-			edit: func(in *LegacyInput) {
-				in.Auth = "oauth"
-				in.Grades.Strong = &config.Craft{Access: "alice"}
-			},
-			stage: "implement",
-			grade: config.GradeStrong,
-			want: Access{
-				Kind: AccessCredential, Name: "alice",
-				Members: credential("alice", config.CredentialTypeClaudeOAuth),
-				Chosen:  true,
-			},
-			ok: true,
-		},
-		{
 			// The crafts block is read WITH inheritance (Inherited), because the
 			// run's own resolution walks the same chain: the first-line review
 			// follows the coder, so a repository whose coder's craft names a pool
@@ -326,37 +309,20 @@ func TestTheLegacyRuleAnswersEveryOldAuthValue(t *testing.T) {
 		},
 		{
 			// The other half of the same chain: a craft that follows nobody is
-			// served no other craft's access, and the senior review is one — the
-			// grade is written into no craft it runs, so the retired keys answer
-			// it as they answer every other craft of a block that sets nothing.
+			// served no other craft's access, and the senior review is one, so
+			// the retired keys answer it as they answer every other craft of a
+			// block that sets nothing.
 			name: "a craft that follows nobody keeps the retired keys: the senior review is not moved onto the coder's pool",
 			edit: func(in *LegacyInput) {
 				in.Auth = "oauth"
 				in.DefaultAccount = "bob"
 				in.Pools = append(in.Pools, config.Pool{Name: "review-pool", Members: []string{"alice"}})
 				in.Accesses.Coder.Access = "review-pool"
-				in.Grades.Strong = &config.Craft{Access: "alice"}
 			},
 			stage: "review",
-			grade: config.GradeStrong,
 			want: Access{
 				Kind: AccessCredential, Name: "bob",
 				Members: credential("bob", config.CredentialTypeClaudeOAuth),
-				Chosen:  true,
-			},
-			ok: true,
-		},
-		{
-			name: "the grade's access reaches the merge judge, the other craft applyGrade writes it into",
-			edit: func(in *LegacyInput) {
-				in.Auth = "oauth"
-				in.Grades.Strong = &config.Craft{Access: "alice"}
-			},
-			stage: "merge_judge",
-			grade: config.GradeStrong,
-			want: Access{
-				Kind: AccessCredential, Name: "alice",
-				Members: credential("alice", config.CredentialTypeClaudeOAuth),
 				Chosen:  true,
 			},
 			ok: true,
@@ -372,20 +338,6 @@ func TestTheLegacyRuleAnswersEveryOldAuthValue(t *testing.T) {
 				Kind: AccessCredential, Name: config.CredentialVertex,
 				Members: credential(config.CredentialVertex, config.CredentialTypeVertex),
 				Chosen:  true,
-			},
-			ok: true,
-		},
-		{
-			name: "a task that names no grade reads no grade's access",
-			edit: func(in *LegacyInput) {
-				in.Auth = "oauth"
-				in.Grades.Strong = &config.Craft{Access: "alice"}
-			},
-			stage: "implement",
-			want: Access{
-				Kind: AccessCredential, Name: config.DefaultClaudeAccount,
-				Members: credential(config.DefaultClaudeAccount, config.CredentialTypeClaudeOAuth),
-				Chosen:  false,
 			},
 			ok: true,
 		},
@@ -410,73 +362,6 @@ func TestTheLegacyRuleAnswersEveryOldAuthValue(t *testing.T) {
 		},
 	}
 
-	// A grade's access is READ for the coder's craft and the merge judge's — the
-	// two crafts applyGrade writes it into (Crafts.Coder, Crafts.MergeJudge,
-	// internal/runner/routing.go) — and for no craft outright. A craft that
-	// follows one of them is served it anyway, because the block the caller hands
-	// carries the written grade and the read below inherits inside that block:
-	// reading the grade for every craft outright would take a senior review on a
-	// pool of its own onto the coder's credential (R3, F38).
-	//
-	// The shape is checked with auth vertex, where the grade's arm stands in
-	// front of the repository's own access: a craft answering Vertex is the whole
-	// of "no grade was read for it, and nothing it follows sets one".
-	graded := func() LegacyInput {
-		in := legacyHero()
-		in.Auth = "vertex"
-		in.Grades.Strong = &config.Craft{Access: "alice"}
-		return in
-	}
-	for _, stage := range []string{"plan", "implement", "fix", "merge_judge"} {
-		t.Run("a grade's access reaches "+stage+", a craft applyGrade writes it into", func(t *testing.T) {
-			got, ok := LegacyAccess(graded(), stage, config.GradeStrong)
-			if !ok || got.Name != "alice" {
-				t.Fatalf("LegacyAccess(%q, %q) = %+v, ok=%v; want the grade's access", stage, config.GradeStrong, got, ok)
-			}
-		})
-	}
-	for _, stage := range []string{"review", "review_first", "adversarial", "triage"} {
-		t.Run("a craft "+stage+" runs is read no grade, and follows nothing that sets one", func(t *testing.T) {
-			got, ok := LegacyAccess(graded(), stage, config.GradeStrong)
-			if !ok || got.Name != config.CredentialVertex {
-				t.Fatalf("LegacyAccess(%q, %q) = %+v, ok=%v; want the repository's own access, Vertex", stage, config.GradeStrong, got, ok)
-			}
-		})
-	}
-
-	// The block a graded run really hands: applyGrade has written the grade into
-	// the coder's craft, so the craft that follows the coder is served it too.
-	// That is the run's own answer today — a graded craft.Resolve answers the
-	// first-line review the grade's access, inherited from the coder — and the
-	// rule reproduces it rather than adding to it.
-	written := func() LegacyInput {
-		in := legacyHero()
-		in.Auth = "vertex"
-		in.Grades.Strong = &config.Craft{Access: "alice"}
-		in.Accesses.Coder.Access = "alice"
-		return in
-	}
-	for _, tc := range []struct {
-		stage string
-		want  string
-	}{
-		{"plan", "alice"},
-		{"implement", "alice"},
-		{"fix", "alice"},
-		{"merge_judge", "alice"},
-		{"review_first", "alice"},
-		{"review", config.CredentialVertex},
-		{"triage", config.CredentialVertex},
-		{"adversarial", config.CredentialVertex},
-	} {
-		t.Run("with the grade written into the coder's craft, "+tc.stage+" goes out on its craft's access", func(t *testing.T) {
-			got, ok := LegacyAccess(written(), tc.stage, config.GradeStrong)
-			if !ok || got.Name != tc.want {
-				t.Fatalf("LegacyAccess(%q, %q) = %+v, ok=%v; want %q", tc.stage, config.GradeStrong, got, ok, tc.want)
-			}
-		})
-	}
-
 	// The unsuffixed default's own spelling is a name an operator can write, and
 	// both keys that may carry one admit it deliberately (localcfg's
 	// choiceRefProblem): a stage key or an agent.oauth_token spelled `default`
@@ -498,7 +383,7 @@ func TestTheLegacyRuleAnswersEveryOldAuthValue(t *testing.T) {
 			in := legacyHero()
 			in.Auth = "oauth"
 			tc.edit(&in)
-			got, ok := LegacyAccess(in, "review_first", "")
+			got, ok := LegacyAccess(in, "review_first")
 			if !ok || got.Name != config.DefaultClaudeAccount || !got.Chosen {
 				t.Fatalf("LegacyAccess(review_first) = %+v, ok=%v; want the unsuffixed account named and chosen", got, ok)
 			}
@@ -509,19 +394,19 @@ func TestTheLegacyRuleAnswersEveryOldAuthValue(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			in := legacyHero()
 			tc.edit(&in)
-			got, ok := LegacyAccess(in, tc.stage, tc.grade)
+			got, ok := LegacyAccess(in, tc.stage)
 			if ok != tc.ok {
-				t.Fatalf("LegacyAccess(%q, %q) answered ok=%v, want %v (access %+v)", tc.stage, tc.grade, ok, tc.ok, got)
+				t.Fatalf("LegacyAccess(%q) answered ok=%v, want %v (access %+v)", tc.stage, ok, tc.ok, got)
 			}
 			if !tc.ok {
 				return
 			}
 			if got.Kind != tc.want.Kind || got.Name != tc.want.Name ||
 				got.Chosen != tc.want.Chosen || got.Cascade != tc.want.Cascade {
-				t.Errorf("LegacyAccess(%q, %q) = %+v, want %+v", tc.stage, tc.grade, got, tc.want)
+				t.Errorf("LegacyAccess(%q) = %+v, want %+v", tc.stage, got, tc.want)
 			}
 			if len(got.Members) != len(tc.want.Members) {
-				t.Fatalf("LegacyAccess(%q, %q) members = %+v, want %+v", tc.stage, tc.grade, got.Members, tc.want.Members)
+				t.Fatalf("LegacyAccess(%q) members = %+v, want %+v", tc.stage, got.Members, tc.want.Members)
 			}
 			for i, m := range got.Members {
 				if m != tc.want.Members[i] {
@@ -544,28 +429,27 @@ func TestTheStubAnswersTheLegacyRule(t *testing.T) {
 	inputs := []struct {
 		in    LegacyInput
 		stage string
-		grade string
 	}{
-		{func() LegacyInput { in := legacyHero(); in.Auth = "vertex"; return in }(), "implement", ""},
-		{func() LegacyInput { in := legacyHero(); in.Auth = "api-key"; return in }(), "implement", ""},
-		{func() LegacyInput { in := legacyHero(); in.Auth = "oauth"; return in }(), "plan", ""},
-		{func() LegacyInput { in := legacyHero(); in.Auth = "oauth"; in.OAuthToken = "alice"; return in }(), "fix", ""},
+		{func() LegacyInput { in := legacyHero(); in.Auth = "vertex"; return in }(), "implement"},
+		{func() LegacyInput { in := legacyHero(); in.Auth = "api-key"; return in }(), "implement"},
+		{func() LegacyInput { in := legacyHero(); in.Auth = "oauth"; return in }(), "plan"},
+		{func() LegacyInput { in := legacyHero(); in.Auth = "oauth"; in.OAuthToken = "alice"; return in }(), "fix"},
 		{
 			func() LegacyInput {
 				in := legacyHero()
 				in.Auth = "oauth"
 				in.StageAccounts = map[string]string{"review": "bob"}
 				return in
-			}(), "review", "",
+			}(), "review",
 		},
-		{func() LegacyInput { in := legacyHero(); in.Auth = "cascade"; return in }(), "implement", ""},
+		{func() LegacyInput { in := legacyHero(); in.Auth = "cascade"; return in }(), "implement"},
 		{
 			func() LegacyInput {
 				in := legacyHero()
 				in.Auth = "api-key"
 				in.DefaultAccount = "alice"
 				return in
-			}(), "triage", "",
+			}(), "triage",
 		},
 		{
 			func() LegacyInput {
@@ -574,15 +458,14 @@ func TestTheStubAnswersTheLegacyRule(t *testing.T) {
 				in.OAuthToken = "bob"
 				in.DefaultAccount = "alice"
 				return in
-			}(), "implement", "",
+			}(), "implement",
 		},
-		{func() LegacyInput { in := legacyHero(); in.Auth = "oauth"; return in }(), "implement", config.GradeStrong},
-		{legacyHero(), "implement", ""},
+		{legacyHero(), "implement"},
 	}
 
 	for i, tc := range inputs {
-		want, wantOK := LegacyAccess(tc.in, tc.stage, tc.grade)
-		got, gotOK := StubResolver(tc.in).AccessFor(tc.stage, tc.grade)
+		want, wantOK := LegacyAccess(tc.in, tc.stage)
+		got, gotOK := StubResolver(tc.in).AccessFor(tc.stage)
 		if gotOK != wantOK {
 			t.Errorf("case %d: the stub answered ok=%v, the rule ok=%v", i, gotOK, wantOK)
 			continue
@@ -601,7 +484,7 @@ func TestTheStubAnswersTheLegacyRule(t *testing.T) {
 	// The stub is fail-closed about the one thing it cannot decide: a file that
 	// writes none of the retired keys is refused rather than guessed at, and
 	// the refusal is the stub's own (an error), never Vertex (F49).
-	if _, ok := StubResolver(legacyHero()).AccessFor("implement", ""); ok {
+	if _, ok := StubResolver(legacyHero()).AccessFor("implement"); ok {
 		t.Error("the stub answered an access for a file that writes no retired key, want none")
 	}
 }
@@ -612,7 +495,7 @@ func TestTheStubAnswersTheLegacyRule(t *testing.T) {
 func TestTheHandedEntryIsTheAnswerItEncodes(t *testing.T) {
 	in := legacyHero()
 	in.Auth = "cascade"
-	coder, ok := LegacyAccess(in, "implement", "")
+	coder, ok := LegacyAccess(in, "implement")
 	if !ok {
 		t.Fatal("the rule answered nothing for a cascade repository")
 	}
@@ -659,7 +542,7 @@ func TestTheHandedEntryIsTheAnswerItEncodes(t *testing.T) {
 func TestTheHandedEntryRefusesWhatThisReleaseCannotReadBack(t *testing.T) {
 	in := legacyHero()
 	in.Auth = "oauth"
-	coder, ok := LegacyAccess(in, "implement", "")
+	coder, ok := LegacyAccess(in, "implement")
 	if !ok {
 		t.Fatal("the rule answered nothing for an oauth repository")
 	}
@@ -676,7 +559,6 @@ func TestTheHandedEntryRefusesWhatThisReleaseCannotReadBack(t *testing.T) {
 		{"a version this release does not know", strings.Replace(encoded, `"version":1`, `"version":99`, 1), ErrResolvedVersion},
 		{"a field this release does not model", strings.Replace(encoded, `"version":1`, `"version":1,"surprise":true`, 1), ErrResolvedMalformed},
 		{"a craft this vocabulary does not hold", strings.Replace(encoded, `"coder"`, `"sculptor"`, 1), ErrResolvedMalformed},
-		{"a craft name under grades", strings.Replace(encoded, `"crafts"`, `"grades"`, 1), ErrResolvedMalformed},
 		{"not a document at all", "{not json", ErrResolvedMalformed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -695,7 +577,6 @@ func TestTheHandedEntryRefusesWhatThisReleaseCannotReadBack(t *testing.T) {
 		doc  Resolved
 	}{
 		{"a craft this vocabulary does not hold", Resolved{Version: ResolvedVersion, Crafts: map[string]Access{"sculptor": coder}}},
-		{"a grade this vocabulary does not hold", Resolved{Version: ResolvedVersion, Grades: map[string]Access{"stout": coder}}},
 		{"a version this release does not write", Resolved{Version: ResolvedVersion + 1, Crafts: map[string]Access{config.CraftCoder: coder}}},
 	} {
 		t.Run("Encode refuses "+tc.name, func(t *testing.T) {
@@ -718,14 +599,35 @@ func TestARunWithNoHandedEntryAppliesTheLegacyRule(t *testing.T) {
 	}
 	in := legacyHero()
 	in.Auth = "api-key"
-	entry, _ := LegacyAccess(in, "plan", "")
+	entry, _ := LegacyAccess(in, "plan")
 	if entry.Name != config.CredentialAnthropicKey {
 		t.Fatalf("the fallback answered %+v, want the project's Anthropic credential", entry)
 	}
-	if _, ok := LegacyAccess(legacyHero(), "plan", ""); ok {
+	if _, ok := LegacyAccess(legacyHero(), "plan"); ok {
 		t.Error("the fallback answered for a file with no retired key, want a refusal")
 	}
 	if LegacyNoAccessRefusal("owner/name") == "" {
 		t.Error("the refusal for a run that can resolve nothing is empty")
+	}
+}
+
+// TestResolvedWithGradesReads: a handed access holding the grades member a
+// launcher one release behind writes still parses, its grades ignored, and
+// this release writes none (docs/grade-engines D4575).
+func TestResolvedWithGradesReads(t *testing.T) {
+	doc := `{"version":1,"crafts":{"coder":{"kind":"credential","name":"alice","members":[{"name":"alice","type":"claude-oauth"}],"chosen":true}},"grades":{"strong":{"kind":"credential","name":"bob","chosen":true}}}`
+	r, found, err := ParseResolved(doc)
+	if err != nil || !found {
+		t.Fatalf("ParseResolved = found %v, err %v; want the document read", found, err)
+	}
+	if r.Crafts[config.CraftCoder].Name != "alice" {
+		t.Errorf("coder = %+v, want alice", r.Crafts[config.CraftCoder])
+	}
+	out, err := r.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "grades") {
+		t.Errorf("the re-encoded document carries grades: %s", out)
 	}
 }
