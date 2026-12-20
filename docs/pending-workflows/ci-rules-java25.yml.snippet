@@ -1,0 +1,13 @@
+# A two-line change to .github/workflows/ci.yml's `rules` job. Not a workflow of
+# its own: staged here because a Fugaro run cannot push a `.github/workflows/**`
+# change. See docs/pending-workflows/README.md, `## ci-rules-java25.yml.snippet`.
+#
+# The `setup-java` step of that job becomes:
+#
+#       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+#         with:
+#           distribution: temurin
+#           java-version: "25"
+#
+# and the comment above the job reads "Java 25 and Node 22" where it says
+# "Java 21 and Node 22".
