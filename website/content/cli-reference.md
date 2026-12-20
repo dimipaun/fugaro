@@ -9440,6 +9440,7 @@ Flags:
 | `--verify-packages` | string | "" | no | the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe |
 | `--verify-run` | string | "" | no | scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own |
 | `--workflow` | string | "" | no | workflow to run (default: the repo's only workflow) |
+| `--write-readonly` | bool | `false` | no | let this run change the paths fugaro.yaml's readonly_paths names, which a coding run otherwise restores before every push; a follow-up does not inherit it |
 
 Subcommands:
 

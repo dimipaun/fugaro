@@ -97,6 +97,11 @@ type Config struct {
 	// with no json name would write a null key into every file that writes
 	// none, moving the hash of a file that did not change.
 	ModelGrades *ModelGrades `yaml:"model_grades,omitempty" json:"model_grades,omitempty"`
+	// ReadonlyPaths are globs a coding run restores to its start commit
+	// before every push, unless launched with --write-readonly (R6). A
+	// conflict guard, not a fence. The json tag keeps an absent key out of
+	// the resolved config's hash.
+	ReadonlyPaths []string `yaml:"readonly_paths,omitempty" json:"readonly_paths,omitempty"`
 
 	// Layer is the project layer Resolve resolved this config over, nil
 	// for none. It is never part of the file or of SHA256: a consumer that

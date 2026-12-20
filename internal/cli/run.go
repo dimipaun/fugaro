@@ -434,6 +434,9 @@ type runOptions struct {
 	// and the run's levels are resolved from its configuration and its mode
 	// alone, byte-identical to what the previous release wrote.
 	security bool
+	// writeReadonly is --write-readonly: this run may change the paths the
+	// repository's readonly_paths names (R6). A follow-up never inherits it.
+	writeReadonly bool
 	// noCompression is --no-compression: turn the repository's
 	// agent.compression off for this run only (docs/design/
 	// headroom-compression.md §4). The override is deliberately
@@ -639,6 +642,7 @@ func newRunCmd() *cobra.Command {
 	f.StringVar(&o.specFile, "spec", "", "review against the task in this FILE instead of the task of the run that opened the pull request: the way to review a pull request no run produced. Its text is redacted like any other a launcher adds, and a file over "+fmt.Sprint(task.MaxReviewSpecBytes)+" bytes is refused with its size. Needs a mode: review recipe and --pr, and refused with --code-only")
 	f.IntVar(&o.attempts, "attempts", 0, "launch N (2 to 4) independent runs of the same task, workflow, ref and recipe as a best-of-N batch (bestof-<first run id> unless --batch is given); refused with --pr, --run-id, --retry or a review-mode recipe")
 	f.BoolVar(&o.security, "security", false, "ask for the strongest review this run can get: it turns review level 3 on for the run whatever paths it changed, over the repository's own security: rows and the project layer's always_level_3. It only ever turns the level on — there is no way to ask for less — where --mode settles a mode up or down (LD3), and a run that says nothing resolves its levels from its configuration alone")
+	f.BoolVar(&o.writeReadonly, "write-readonly", false, "let this run change the paths fugaro.yaml's readonly_paths names, which a coding run otherwise restores before every push; a follow-up does not inherit it")
 	f.BoolVar(&o.noCompression, "no-compression", false, "turn agent.compression off for this run only, overriding fugaro.yaml; there is no flag to turn it on, which is a reviewed fugaro.yaml change")
 	f.BoolVar(&o.asJSON, "json", false, "print machine-readable output")
 	f.BoolVar(&o.noBudgetCheck, "no-budget-check", false, "skip the launch pre-check of the budget (kill switches, missing caps, no headroom); the run is held to the same limits when it starts")
@@ -648,7 +652,7 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "security", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"repo", "change-set", "fan-out", "repo-glob", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "security", "write-readonly", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
@@ -1454,6 +1458,11 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	// and a launch that passes no --security carries no field at all.
 	if o.security {
 		spec.Security = true
+	}
+	// --write-readonly as --security: only a launch that passes it carries
+	// the field, so a follow-up never inherits it from the run it continues.
+	if o.writeReadonly {
+		spec.WriteReadonly = true
 	}
 	// --engine writes the task's own field, on every launch shape below as
 	// --security does, and only when the flag names one: a launch with no
