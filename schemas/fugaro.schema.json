@@ -247,6 +247,12 @@
         "strongest": { "$ref": "#/$defs/craft", "description": "the grade a critical-path pull request, Critical rigor or Hotfix runs. The grade's model is the project's (D3237, L13), stated in the project layer's defaults.model_grades.strongest.model, and this file writes no model. The entry's access is model-credentials-routing's and stays honoured until its release 2." }
       }
     },
+    "readonly_paths": {
+      "type": ["array", "null"],
+      "maxItems": 100,
+      "description": "Path globs (doublestar, relative to the repository) a coding run restores to its start commit before every push, unless launched with `fugaro run --write-readonly`. A conflict guard for generated files such as a code graph, not a security fence. Fugaro before 0.45.0 refuses the key.",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "workflows": {
       "type": "object",
       "minProperties": 1,

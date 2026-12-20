@@ -401,7 +401,7 @@ func TestClassifyLFSWritesRefused(t *testing.T) {
 // not read is a batch it did not decide about.
 func TestDecideRefusesABatchThatIsNotADownload(t *testing.T) {
 	for _, tc := range []struct{ name, operation string }{
-		{"an upload", "upload"},
+		{"an upload naming no ref", "upload"},
 		{"an operation this file does not know", "verify"},
 		{"no operation at all", ""},
 	} {

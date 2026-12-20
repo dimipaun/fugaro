@@ -242,3 +242,78 @@ func forgeCommitGraph(t *testing.T, path, from, to string) {
 		t.Fatal(err)
 	}
 }
+
+// ChangedPathsBetween reads the range up to the commit it is given, not
+// HEAD: a checkpoint judges the tip it pushes, wherever HEAD is.
+func TestChangedPathsBetweenIgnoresHEAD(t *testing.T) {
+	repo, _ := setup(t)
+	start := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"tip.txt": "tip\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "tip")
+	tip := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "checkout", "--quiet", "--detach", start)
+	got, err := repo.ChangedPathsBetween(t.Context(), start, tip)
+	if err != nil || !reflect.DeepEqual(got, []string{"tip.txt"}) {
+		t.Fatalf("ChangedPathsBetween = %q, %v", got, err)
+	}
+	if _, err := repo.ChangedPathsBetween(t.Context(), start, "main"); err == nil {
+		t.Fatal("a branch name was accepted as the end of the range")
+	}
+}
+
+// RestorePaths refuses a gitlink rather than removing it: its entry is in
+// the tree although no object backs it, so an existence test on the object
+// would read it as absent and delete the submodule.
+func TestRestorePathsGitlink(t *testing.T) {
+	repo, _ := setup(t)
+	const absent = "1111111111111111111111111111111111111111"
+	testutil.Git(t, repo.Dir, "update-index", "--add", "--cacheinfo", "160000,"+absent+",sub")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "a submodule")
+	start := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "update-index", "--cacheinfo", "160000,"+strings.Repeat("2", 40)+",sub")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "move it")
+	err := repo.RestorePaths(t.Context(), start, "restore", []string{"sub"})
+	if err == nil || !strings.Contains(err.Error(), "submodule") {
+		t.Fatalf("RestorePaths = %v, want a submodule refusal", err)
+	}
+}
+
+// A graft the agent writes cannot move the merge base: it would make the
+// base's later commit the fork point and so excuse a revert as the base's.
+func TestMergeBaseIgnoresGrafts(t *testing.T) {
+	repo, _ := setup(t)
+	fork := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"base.txt": "base\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "base moves on")
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "checkout", "--quiet", "--detach", fork)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"pr.txt": "pr\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the pull request")
+	head := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	if err := os.WriteFile(filepath.Join(repo.Dir, ".git", "info", "grafts"), []byte(head+" "+base+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.MergeBase(t.Context(), head, base); err != nil || got != fork {
+		t.Fatalf("MergeBase = %s, %v; want the fork %s", got, err, fork)
+	}
+}
+
+// ShowFile reads the object the commit holds, not a refs/replace stand-in
+// the agent planted: a replaced fugaro.yaml would switch the read-only
+// guard off.
+func TestShowFileIgnoresReplaceRefs(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"cfg.yaml": "real\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "cfg")
+	real := testutil.Git(t, repo.Dir, "rev-parse", "HEAD:cfg.yaml")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"forged.txt": "forged\n"})
+	forged := testutil.Git(t, repo.Dir, "hash-object", "-w", "forged.txt")
+	testutil.Git(t, repo.Dir, "replace", real, forged)
+	if got, err := repo.ShowFile(t.Context(), "HEAD", "cfg.yaml"); err != nil || string(got) != "real\n" {
+		t.Fatalf("ShowFile = %q, %v", got, err)
+	}
+}
