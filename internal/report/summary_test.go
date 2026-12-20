@@ -107,3 +107,15 @@ func TestSummaryBlockOtherNounDefaultsToSteps(t *testing.T) {
 		t.Errorf("an empty noun keeps steps:\n%s", buf.String())
 	}
 }
+
+func TestSummaryBlockOtherNounSingular(t *testing.T) {
+	for noun, want := range map[string]string{"": "1 other step, nothing", "checks": "1 other check, nothing"} {
+		b := sampleBlock()
+		b.Other, b.OtherNoun = 1, noun
+		var buf bytes.Buffer
+		b.Render(&buf, Style{})
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("noun %q: one other is not singular:\n%s", noun, buf.String())
+		}
+	}
+}

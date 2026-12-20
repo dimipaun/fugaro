@@ -1458,7 +1458,7 @@ func TestDoctorNamesUncoveredAllowedRepository(t *testing.T) {
 		t.Errorf("the bundle's line does not name the typed token it holds: %q", bs[0].Problem)
 	}
 	def := doctorDefaultOutput(t, o.Checks)
-	if !strings.Contains(def, "! bitbucket-tokens-uncovered  a proxied repository no stored Bitbucket token covers is refused before its first git…") {
+	if !strings.Contains(def, "! bitbucket-tokens-uncovered  a proxied repository no stored Bitbucket token covers is refused before its first git call.") {
 		t.Errorf("the uncovered repository is not on the one screen:\n%s", def)
 	}
 }
@@ -1906,7 +1906,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 	// nor counts would leave no line at all.
 	counted := func(t *testing.T, def, flag string) {
 		t.Helper()
-		last := strings.TrimRight(def, "\n")
+		last := strings.TrimRight(beforeSummary(def), "\n")
 		if i := strings.LastIndex(last, "\n"); i >= 0 {
 			last = last[i+1:]
 		}

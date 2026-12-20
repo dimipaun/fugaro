@@ -98,8 +98,10 @@ func TestDoctorNamesAnOpenBreaker(t *testing.T) {
 	if !doctorIsFinding(c) {
 		t.Error("an open breaker is not counted as a finding: the pause would pass a clean doctor in silence")
 	}
-	if line := doctorItemLine(t, c); len(line) > 140 {
-		t.Errorf("the line is %d characters, over the message budget:\n%s", len(line), line)
+	for _, line := range strings.Split(strings.TrimRight(doctorItemText(c), "\n"), "\n") {
+		if len(line) > 140 {
+			t.Errorf("the line is %d characters, over the message budget:\n%s", len(line), line)
+		}
 	}
 }
 
