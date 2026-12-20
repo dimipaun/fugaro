@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
 // doctorOrchestratorIdentity is the orchestrator-identity check: the resident
@@ -179,6 +180,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 	// with no project job has nothing to launch and the account holds nothing —
 	// so what a job row is checked for is its ROLE, and the count is reported.
 	listed, jread := 0, 0
+	var jobNames []string
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
 		notRead = append(notRead, "the Cloud Run jobs' policies (this configuration reads no Cloud Run)")
 	} else if svc, err := runapi.NewService(ctx, doctorAPIOpts(lc, lc.Endpoints.Run)...); err != nil {
@@ -194,6 +196,7 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 				continue
 			}
 			jread++
+			jobNames = append(jobNames, lj.Name[strings.LastIndex(lj.Name, "/")+1:])
 			got = append(got, orchestratorGrantsIn(runBindings(p.Bindings), account, "a Cloud Run job")...)
 		}
 	}
@@ -329,8 +332,19 @@ func doctorOrchestratorIdentity(ctx context.Context, lc *localcfg.Config, c *crm
 	}
 	fix := "review the bindings above before trusting the account: `fugaro update` in " + pluginwire.Printable(lc.GCPProject) + " re-applies the rows section 4.3 has and removes only the token-minter row the design moved; any other row the table does not have is one to remove by hand (gcloud projects get-iam-policy " + pluginwire.Printable(lc.GCPProject) + " shows the project's policy; the bucket's and each job's own policies carry theirs)"
 	if jread > 0 && listed > 0 && len(jobRows) == 0 {
-		// No Terraform of this release declares the runner row on a job, so an update never applies it.
-		fix = "fugaro update does not grant it: gcloud run jobs add-iam-policy-binding <job> --region " + pluginwire.Printable(lc.Region) + " --member serviceAccount:" + psa + " --role projects/" + pluginwire.Printable(lc.GCPProject) + "/roles/" + infra.RoleJobRunner + "; then " + fix
+		// No Terraform of this release declares the runner row on a job, so an
+		// update never applies it: the grant is by hand, on the jobs read here.
+		slices.Sort(jobNames)
+		quoted := make([]string, len(jobNames))
+		for i, n := range jobNames {
+			quoted[i] = shellword.Quote(pluginwire.Printable(n))
+		}
+		grant := " --region " + shellword.Quote(pluginwire.Printable(lc.Region)) + " --member serviceAccount:" + psa + " --role projects/" + pluginwire.Printable(lc.GCPProject) + "/roles/" + infra.RoleJobRunner
+		cmd := "gcloud run jobs add-iam-policy-binding " + quoted[0] + grant
+		if len(quoted) > 1 {
+			cmd = "for j in " + strings.Join(quoted, " ") + "; do gcloud run jobs add-iam-policy-binding \"$j\"" + grant + "; done"
+		}
+		fix = "fugaro update does not grant it: " + cmd + "; then review any other row the table does not have and remove it by hand (gcloud projects get-iam-policy " + pluginwire.Printable(lc.GCPProject) + " shows the project's policy)"
 	}
 	return verdict("warning", head+": "+strings.Join(findings, "; ")+". The table is the design's whole answer for this account — a row missing is a launch, a `fugaro ls` or a mailbox write the resident orchestrator cannot make, and a row beside it is a reach the design has not priced",
 		fix)

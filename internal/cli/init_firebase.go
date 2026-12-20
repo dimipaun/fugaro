@@ -796,12 +796,19 @@ func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, s
 	// service's account is known (outputs); a state that cannot say is not read
 	// as missing.
 	grant := issuer != ""
+	// A people's minter row the state still holds is one only this root's
+	// apply removes (LM18: the module no longer declares it), so the skip
+	// must not keep it for ever.
+	minters := false
 	for a := range managed {
 		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.issuer_minter") {
 			grant = false
 		}
+		if strings.HasPrefix(a, "module.firebase.google_service_account_iam_member.minter[") {
+			minters = true
+		}
 	}
-	if !indexes && !read && !grant {
+	if !indexes && !read && !grant && !minters {
 		return false, " (and the state already carries the run index's composite indexes and the workspace's read)"
 	}
 	var what []string
@@ -813,6 +820,9 @@ func (r *initRun) firebaseRootWait(ctx context.Context, c *infra.Clients, bin, s
 	}
 	if grant {
 		what = append(what, "the issuer_minter grant on the token signer")
+	}
+	if minters {
+		what = append(what, "the removal of the people's minter rows on the token signer")
 	}
 	if may, err := infra.CanMakeIAMChanges(ctx, c, fp); err != nil || !may {
 		return false, " (and " + strings.Join(what, " and ") + " wait for an update that may make project " + fp + "'s IAM changes, which an apply of the Firebase root does)"
