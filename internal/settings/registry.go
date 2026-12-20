@@ -939,6 +939,7 @@ var layerRows = []Row{
 	// token.
 	layerRow("defaults.engines.*.description", "none", "config", docEngines),
 	layerRow("defaults.engines.*.extends", "none: the engine sets every craft it runs", "config", docEngines),
+	layerRow("defaults.engines.*.strength", "none: never escalated to", "config", docEngines),
 	layerRow("defaults.engines.*.crafts.*.model", "the engine it extends, or none", "config", docEngines),
 	layerRow("defaults.engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "config", docEngines),
 	layerRow("defaults.engine.default", "none: a project that names no engine runs as it did before engines existed", "settings set", docEngines),
@@ -1357,6 +1358,7 @@ var localRows = []Row{
 	// not `config`, whose rows are the layer file's alone.
 	locLocal("engines.*.description", "none", "project", docEngines),
 	locLocal("engines.*.extends", "none: the engine sets every craft it runs", "project", docEngines),
+	locLocal("engines.*.strength", "none: never escalated to", "project", docEngines),
 	locLocal("engines.*.crafts.*.model", "the engine it extends, or none", "project", docEngines),
 	locLocal("engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "project", docEngines),
 	locLocal("engine.default", "none: the run's own choice and the node's decide", "project", docEngines),

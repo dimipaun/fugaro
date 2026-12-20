@@ -45,6 +45,10 @@ type Engine struct {
 	// field the decoder does not know and report the line rather than the
 	// craft.
 	Crafts map[string]Craft `yaml:"crafts,omitempty" json:"crafts,omitempty"`
+	// Strength orders the catalog for the escalation ladder's rung 2, which
+	// picks the next strength up (D4571). Unique across the catalog and not
+	// passed down by extends: an engine with none is never escalated to.
+	Strength *int `yaml:"strength,omitempty" json:"strength,omitempty"`
 }
 
 // Engines is the catalog: every engine of the project, by name.

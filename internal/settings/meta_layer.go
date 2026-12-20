@@ -408,6 +408,12 @@ func registerLayerMeta() {
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
+	each("layer.defaults.engines.*.strength", Meta{
+		Label:       "Engine strength",
+		Description: "The engine's place in the order escalation picks a stronger engine by; unique across the catalog.",
+		Group:       GroupProfiles,
+		Type:        TypeInt,
+	})
 	each("layer.defaults.engines.*.crafts.*.model", Meta{
 		Label:       "Engine craft model",
 		Description: "The model one craft of an engine runs, in place of the engine it extends.",

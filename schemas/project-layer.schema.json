@@ -637,6 +637,11 @@
           "pattern": "^[A-Za-z0-9-]{1,32}$",
           "description": "The engine every craft this one leaves out inherits from, one level only. A name is 1 to 32 characters of letters, digits and dash (D4131). It is refused where it names no engine."
         },
+        "strength": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The engine's place in the escalation ladder's order: rung 2 picks the next strength up (D4571). Unique across the catalog, and not passed down by `extends`; an engine with none is never escalated to."
+        },
         "crafts": {
           "type": ["object", "null"],
           "propertyNames": {

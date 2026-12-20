@@ -733,6 +733,9 @@
         "engines.*.extends": {
           "default": "unset = none: the engine sets every craft it runs"
         },
+        "engines.*.strength": {
+          "default": "unset = none: never escalated to"
+        },
         "endpoints.api_keys": {
           "default": "unset = the global API Keys endpoint"
         },
@@ -1220,6 +1223,9 @@
         },
         "layer.defaults.engines.*.extends": {
           "default": "unset = none: the engine sets every craft it runs"
+        },
+        "layer.defaults.engines.*.strength": {
+          "default": "unset = none: never escalated to"
         },
         "layer.defaults.git.pr.checkpoints": {
           "default": "unset = inherit"

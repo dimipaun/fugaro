@@ -44,7 +44,32 @@ func ValidateEngines(engines Engines, pick LayerEngine, at, pickAt string) []Pro
 	for _, name := range sortedKeys(engines) {
 		ps = append(ps, validateEngine(engines, name, at)...)
 	}
+	ps = append(ps, validateEngineStrengths(engines, at)...)
 	ps = append(ps, validateEnginePick(pick, engines, pickAt)...)
+	return ps
+}
+
+// validateEngineStrengths reports a strength below 1 and two engines sharing
+// one (D4571): the ladder's pick needs a strict order, so a tie names both.
+func validateEngineStrengths(engines Engines, at string) []Problem {
+	var ps []Problem
+	holder := map[int]string{}
+	for _, name := range sortedKeys(engines) {
+		s := engines[name].Strength
+		if s == nil {
+			continue
+		}
+		path := at + "." + showKey(name) + ".strength"
+		if *s < 1 {
+			ps = append(ps, Problem{Path: path, Message: "a strength is a whole number from 1 up: raise it, or drop the key"})
+			continue
+		}
+		if other, ok := holder[*s]; ok {
+			ps = append(ps, Problem{Path: path, Message: fmt.Sprintf("engines %s and %s share strength %d: give one another strength", showKey(other), showKey(name), *s)})
+			continue
+		}
+		holder[*s] = name
+	}
 	return ps
 }
 

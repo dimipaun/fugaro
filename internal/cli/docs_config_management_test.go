@@ -498,7 +498,7 @@ const (
 // P4 of docs/job-model/ then took one row out and none of the allowlist: a job
 // profile's provider.
 const (
-	cfmRegistryRows   = 584
+	cfmRegistryRows   = 586
 	cfmAllowlistNamed = 130
 )
 
