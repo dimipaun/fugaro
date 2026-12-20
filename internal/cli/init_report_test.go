@@ -278,14 +278,13 @@ func onlyLog(t *testing.T, cmdName string) (string, string) {
 	return path, string(b)
 }
 
-// TestUpdateDefaultOutputIsShort: the run's own account is one line per stage
-// and the closing line, and the Terraform stream that used to be part of it is
-// in the log instead (D1352). The plan view printed before the confirmation is
-// CL5a's — the review screen, which is not a step — and everything from the
-// first step line on is the account.
+// TestUpdateDefaultOutputIsShort: the screen is one line per step that did
+// something and the summary block ending on the log's path (D4441, D4447), and
+// the Terraform stream that used to be part of it is in the log instead
+// (D1352).
 func TestUpdateDefaultOutputIsShort(t *testing.T) {
 	applyingRig(t)
-	out, errOut, err := executeStdin(t, "", "update")
+	out, errOut, err := executeScreen(t, "", "update")
 	if err != nil {
 		t.Fatalf("%v\n%s%s", err, out, errOut)
 	}
@@ -296,9 +295,6 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 	if n := len(stepNames(out)); n < 6 {
 		t.Fatalf("the run printed %d steps, want update's own list:\n%s", n, out)
 	}
-	if last := lines[len(lines)-1]; !isClosingLine(last) {
-		t.Errorf("the closing line is %q, want the reporter's summary", last)
-	}
 	seen := map[string]bool{}
 	for _, name := range stepNames(out) {
 		if seen[name] {
@@ -306,20 +302,17 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	if !seen[initflow.Installation] || !seen[initflow.Preflight] {
-		t.Errorf("the account does not name the stages the run ran: %v\n%s", seen, out)
-	}
 	// The rig has something to apply, so the installation's step is a tick
 	// carrying what it did, not a skip or a plan.
-	if l := stepLineOf(lines, "installation"); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") || !strings.Contains(l, "creates") {
+	if l := stepLineOf(lines, "installation"); !strings.HasPrefix(l, markDone+" "+initflow.DisplayName(initflow.Installation)+" ") || !strings.Contains(l, "changed") {
 		t.Errorf("the stage that applied does not say so: %q\n%s", l, out)
 	}
 	path, log := onlyLog(t, "update")
 	if !strings.Contains(log, convergeNoise) {
 		t.Errorf("the log does not hold Terraform's output:\n%s", log)
 	}
-	if strings.Contains(out, "Log:  "+path) {
-		t.Errorf("a run that succeeded printed a log path:\n%s", out)
+	if last := lines[len(lines)-1]; last != "Log: "+path {
+		t.Errorf("the screen ends on %q, want the summary block's Log line for %s", last, path)
 	}
 }
 
