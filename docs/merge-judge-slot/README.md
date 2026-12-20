@@ -9,4 +9,4 @@ The merge judge may run any model, not only the coder's. An engine's or a layer'
 - [reconciliation.md](reconciliation.md): checked against `main` at `56d5fad125`, with the owner's answers. Where it disagrees with the spec, it wins.
 - [implementation-plan.md](implementation-plan.md) and [its graph](implementation-plan.graph.json): 4 tasks in 2 levels. Nothing in it is approved.
 
-Numbers taken: decisions **D4591–D4600** (D4591–D4596 written, the rest reserved and unused), above write-output's D4560–D4569, grade-engines' D4570–D4589 and D4590. No check number.
+Numbers taken: decisions **D4591–D4600** (D4591–D4596 written, the rest reserved and unused), above write-output's D4560–D4569, grade-engines' D4570–D4589 and D4590. Check 1450, the live read of J1 to J3, added to the checklist 2026-12-20.
