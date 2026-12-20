@@ -1,6 +1,7 @@
 package escalation
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 )
@@ -53,7 +54,7 @@ func PickEngine(strengths map[string]int, current string, p Pick) (string, bool)
 		if has && top <= base {
 			return "", false
 		}
-		i, _ := slices.BinarySearchFunc(names, top, func(n string, s int) int { return strengths[n] - s })
+		i, _ := slices.BinarySearchFunc(names, top, func(n string, s int) int { return cmp.Compare(strengths[n], s) })
 		return names[i], true
 	}
 	for _, n := range names {

@@ -7,6 +7,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/dimipaun/fugaro/internal/yamledit"
+
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/rigor"
 )
@@ -235,10 +237,10 @@ func foldRetiredEscalation(data []byte) ([]byte, bool) {
 	if esc == nil || esc.Kind != yaml.MappingNode {
 		return data, false
 	}
-	dropped := dropMappingKeys(esc, "r2_coder", "merge_judge")
+	dropped := dropMappingKeys(root.Content[0], esc, "r2_coder", "merge_judge")
 	if modes := mappingValue(esc, "modes"); modes != nil && modes.Kind == yaml.MappingNode {
 		for i := 1; i < len(modes.Content); i += 2 {
-			if m := modes.Content[i]; m.Kind == yaml.MappingNode && dropMappingKeys(m, "r2_coder") {
+			if m := modes.Content[i]; m.Kind == yaml.MappingNode && dropMappingKeys(root.Content[0], m, "r2_coder") {
 				dropped = true
 			}
 		}
@@ -261,7 +263,7 @@ func foldRetiredGrades(data []byte) ([]byte, *yaml.Node) {
 		return data, nil
 	}
 	block := mappingValue(root.Content[0], "model_grades")
-	if block == nil || !dropMappingKeys(root.Content[0], "model_grades") {
+	if block == nil || !dropMappingKeys(root.Content[0], root.Content[0], "model_grades") {
 		return data, nil
 	}
 	out, err := yaml.Marshal(&root)
@@ -271,11 +273,14 @@ func foldRetiredGrades(data []byte) ([]byte, *yaml.Node) {
 	return out, block
 }
 
-// dropMappingKeys removes keys from the mapping m, reporting whether any was there.
-func dropMappingKeys(m *yaml.Node, keys ...string) bool {
+// dropMappingKeys removes keys from the mapping m, reporting whether any was
+// there. An alias elsewhere in root to an anchor inside a dropped value is
+// replaced by a copy first, so the rest of the document still decodes.
+func dropMappingKeys(root, m *yaml.Node, keys ...string) bool {
 	dropped := false
 	for i := 0; i+1 < len(m.Content); {
 		if k := m.Content[i]; k.Kind == yaml.ScalarNode && slices.Contains(keys, k.Value) {
+			yamledit.InlineAliasesInto(root, m.Content[i+1])
 			m.Content = append(m.Content[:i], m.Content[i+2:]...)
 			dropped = true
 			continue

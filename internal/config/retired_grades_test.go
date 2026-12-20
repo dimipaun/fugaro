@@ -17,3 +17,15 @@ func TestLayerWithModelGradesLoads(t *testing.T) {
 		t.Error("the layer's bytes and sum are not the file's own")
 	}
 }
+
+// TestRetiredGradesKeepAnAnchorTheRestUses: an anchor defined inside the
+// dropped grades and used elsewhere in a repository's file still reads (the
+// project layer refuses anchors outright).
+func TestRetiredGradesKeepAnAnchorTheRestUses(t *testing.T) {
+	repo := "model_grades:\n  strong: {model: &pr acme}\nversion: 1\nproject: *pr\ngcp_project: acme-fugaro\ngit: {provider: github}\n" + liftFileWorkflows
+	cfg, _, ps := Resolve([]byte(repo), nil)
+	if len(ps) > 0 || cfg == nil || cfg.Project != "acme" {
+		t.Errorf("the repository file: problems %v", ps)
+	}
+
+}

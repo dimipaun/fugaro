@@ -1,6 +1,10 @@
 package config
 
-import "gopkg.in/yaml.v3"
+import (
+	"gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/yamledit"
+)
 
 // The model grades are retired (docs/grade-engines, D4577): no type holds
 // them, so the block is dropped before every strict decode — a repository's
@@ -9,12 +13,15 @@ import "gopkg.in/yaml.v3"
 // so the lifted key's note still names it (LiftedKeys).
 
 // dropRetiredGradesNode removes key from m and reports whether it was there.
-func dropRetiredGradesNode(m *yaml.Node, key string) bool {
+// An alias elsewhere in root to an anchor inside the dropped value is replaced
+// by a copy first, so the rest of the document still decodes.
+func dropRetiredGradesNode(root, m *yaml.Node, key string) bool {
 	if m == nil || m.Kind != yaml.MappingNode {
 		return false
 	}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if k := m.Content[i]; k.Kind == yaml.ScalarNode && k.Value == key {
+			yamledit.InlineAliasesInto(root, m.Content[i+1])
 			m.Content = append(m.Content[:i], m.Content[i+2:]...)
 			return true
 		}
@@ -47,7 +54,7 @@ func dropRetiredGradesBytes(data []byte, path ...string) ([]byte, bool) {
 	for _, k := range path[:len(path)-1] {
 		m = mappingChild(m, k)
 	}
-	if !dropRetiredGradesNode(m, path[len(path)-1]) {
+	if !dropRetiredGradesNode(doc.Content[0], m, path[len(path)-1]) {
 		return data, false
 	}
 	out, err := yaml.Marshal(&doc)

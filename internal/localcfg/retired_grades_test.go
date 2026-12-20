@@ -44,3 +44,23 @@ func TestALoadedConfigCarriesNoRetiredGrades(t *testing.T) {
 		t.Errorf("the project part carries model_grades:\n%s", out)
 	}
 }
+
+// TestRetiredFoldsKeepAnAnchorTheRestUses: an anchor defined inside a block
+// the fold drops and used elsewhere still reads, for the retired grades and
+// the retired escalation keys alike.
+func TestRetiredFoldsKeepAnAnchorTheRestUses(t *testing.T) {
+	for name, tail := range map[string]string{
+		"model_grades": "model_grades:\n  strong: {model: &gp my-project}\n",
+		"escalation":   "escalation:\n  r2_coder: &gp my-project\n",
+	} {
+		doc := tail + strings.Replace(sample, "gcp_project: my-project", "gcp_project: *gp", 1)
+		c, err := Parse([]byte(doc))
+		if err != nil {
+			t.Errorf("%s: the file does not read: %v", name, err)
+			continue
+		}
+		if c.GCPProject != "my-project" {
+			t.Errorf("%s: gcp_project = %q, want the anchor's value", name, c.GCPProject)
+		}
+	}
+}

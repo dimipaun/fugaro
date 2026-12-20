@@ -1,6 +1,7 @@
 package escalation
 
 import (
+	"math"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -80,5 +81,14 @@ func TestPickEngineBreaksTiesByName(t *testing.T) {
 		if got, _ := PickEngine(s, "", Highest); got != "alpha" {
 			t.Fatalf("Highest = %q, want alpha", got)
 		}
+	}
+}
+
+// TestPickEngineAtTheIntExtremes: a map handed in by hand may hold any int;
+// the pick compares, never subtracts, so the extremes answer correctly.
+func TestPickEngineAtTheIntExtremes(t *testing.T) {
+	s := map[string]int{"low": math.MinInt, "high": math.MaxInt}
+	if got, _ := PickEngine(s, "", Highest); got != "high" {
+		t.Errorf("Highest = %q, want high", got)
 	}
 }
