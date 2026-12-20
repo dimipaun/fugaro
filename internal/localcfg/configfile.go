@@ -162,7 +162,19 @@ func splitForWrite(path string, data []byte) (project, local []byte, err error) 
 			return nil, nil, err
 		}
 	}
-	return SplitLocal(doc, IsLocalKey)
+	if project, local, err = SplitLocal(doc, IsLocalKey); err != nil {
+		return nil, nil, err
+	}
+	// A re-render can produce bytes yaml does not read back (a comment inside
+	// a nested list); such a write is refused rather than saved unreadable.
+	joined, err := JoinLocal(project, local, IsLocalKey)
+	if err == nil {
+		_, err = parseMapping(joined, path)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: the config would not read back as written", path)
+	}
+	return project, local, nil
 }
 
 // CanonicalConfig is what ReadConfigFile returns once data has been written to

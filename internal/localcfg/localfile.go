@@ -74,6 +74,11 @@ func cutPairs(doc []byte, m *yaml.Node, drop map[int]bool) (out []byte, ok bool)
 			continue
 		}
 		k := m.Content[i]
+		// A comment above a moved key is the local half's to keep; a cut by
+		// lines would leave it here, and the next join would bring it back.
+		if k.HeadComment != "" || (k.Line >= 2 && k.Line <= len(lines) && bytes.HasPrefix(bytes.TrimLeft(lines[k.Line-2], " \t\ufeff"), []byte("#"))) {
+			return nil, false
+		}
 		if k.Column != 1 || k.Line < 1 || k.Line > len(lines) {
 			return nil, false
 		}

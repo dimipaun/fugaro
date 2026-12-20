@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/yamledit"
 	"gopkg.in/yaml.v3"
 )
 
@@ -223,4 +224,88 @@ func noOpSplitHolds(t *testing.T, project, local []byte) bool {
 		}
 	}
 	return true
+}
+
+// A comment above a local key is the local half's: it never reaches the
+// project file, and it is not copied again by each later write. A second
+// read and write of the result is byte for byte the same.
+func TestLocalCommentStaysLocal(t *testing.T) {
+	for name, files := range map[string][2]string{
+		"in the local half": {cfgBase, "# my mail is secret-text\nuser: me@example.com\n"},
+		"in an old file":    {"# my mail is secret-text\nuser: me@example.com\n" + cfgBase, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := cfgDir(t, files[0], files[1])
+			for i := 0; i < 3; i++ {
+				data, err := ReadConfigFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if data, err = yamledit.SetScalar(data, []string{"layer_generation"}, fmt.Sprint(7+i)); err != nil {
+					t.Fatal(err)
+				}
+				if err := WriteConfigFile(p, data); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := readFile(t, p); strings.Contains(got, "secret-text") {
+				t.Errorf("the project file holds the local comment:\n%s", got)
+			}
+			if got := readFile(t, localPathOf(p)); strings.Count(got, "secret-text") != 1 {
+				t.Errorf("the local half holds the comment %d times, want once:\n%s", strings.Count(got, "secret-text"), got)
+			}
+			project, local := readFile(t, p), readFile(t, localPathOf(p))
+			data, err := ReadConfigFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := WriteConfigFile(p, data); err != nil {
+				t.Fatal(err)
+			}
+			if readFile(t, p) != project || readFile(t, localPathOf(p)) != local {
+				t.Errorf("a no-op write moved bytes:\n%s\n---\n%s", readFile(t, p), readFile(t, localPathOf(p)))
+			}
+		})
+	}
+}
+
+// A write whose re-render yaml cannot read back is refused, and the files on
+// disk are left as they were and still read (testdata/unreadable-render is a
+// generated document with comments inside nested lists).
+func TestWriteThatWouldNotReadBackIsRefused(t *testing.T) {
+	project, err := os.ReadFile("testdata/unreadable-render/project.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("testdata/unreadable-render/data.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfgDir(t, string(project), "")
+	err = WriteConfigFile(p, data)
+	if err == nil || !strings.Contains(err.Error(), "would not read back") {
+		t.Fatalf("the write = %v, want a refusal", err)
+	}
+	if readFile(t, p) != string(project) {
+		t.Errorf("a refused write changed the project file:\n%s", readFile(t, p))
+	}
+	if _, err := os.Stat(localPathOf(p)); !os.IsNotExist(err) {
+		t.Errorf("a refused write left a local half: %v", err)
+	}
+	if _, err := ReadConfigFile(p); err != nil {
+		t.Errorf("the file no longer reads after a refused write: %v", err)
+	}
+}
+
+// cutPairs keeps a cut only when it reads back as the kept pairs: here the cut
+// takes the anchor a kept key's alias names.
+func TestCutPairsRefusesACutThatChangesTheDocument(t *testing.T) {
+	doc := []byte("user: &a me\nname: *a\n")
+	m, err := parseMapping(doc, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, ok := cutPairs(doc, m, map[int]bool{0: true}); ok {
+		t.Errorf("a cut that leaves a dangling alias was kept:\n%s", out)
+	}
 }
