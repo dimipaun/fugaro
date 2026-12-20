@@ -58,15 +58,6 @@ func accountsCraftHome(t *testing.T, extra string) string {
 // carries, which are writeProject's own.
 const accountsCraftAnchor = "version: 1\nproject: aurora\ngcp_project: aurora-gcp\n"
 
-// accountsCraftLayerFile is this machine's project layer file carrying the
-// model_grades block a --layer project grade write is aimed at: the grade's own
-// model is what makes the document one the write may change (config.ValidateModelGrades).
-const accountsCraftLayerFile = accountsCraftAnchor + `defaults:
-  model_grades:
-    strong:
-      model: claude-sonnet-5-5
-`
-
 // accountsCraftLocal is the fixture's config as the loader reads it, so a test
 // asserts on what the file means and not only on its text.
 func accountsCraftLocal(t *testing.T, path string) *localcfg.Config {
@@ -381,8 +372,6 @@ func TestAccountsCraftWritersRegisterTheirKeys(t *testing.T) {
 		{"crafts.coder.access", "fugaro routing set", settings.StoreLocal, true, "routing set <pattern> <source>"},
 		{"node_removals.crafts", "fugaro accounts craft rm", settings.StoreLocal, true, "accounts craft rm <value>"},
 		{"node_removals.craft_credentials", "fugaro accounts rm", settings.StoreLocal, true, "accounts rm <value>"},
-		{"model_grades.strong.access", "fugaro engines set", settings.StoreLocal, true, "engines set <name> --strength <n>"},
-		{"layer.defaults.model_grades.strongest.access", "fugaro engines set", settings.StoreLocal, true, "engines set <name> --strength <n>"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			w, ok := settings.WriterOf(tc.key)
@@ -419,7 +408,7 @@ func TestAccountsCraftWritersRegisterTheirKeys(t *testing.T) {
 	// A retired access row states it too, and for the routing table's own
 	// reason: the entry lands in this machine's config and reaches runs out of
 	// the published policy, so the store alone names no stage (D2615).
-	for _, key := range []string{"crafts.coder.access", "model_grades.strong.access", "layer.defaults.model_grades.strongest.access"} {
+	for _, key := range []string{"crafts.coder.access"} {
 		w, ok := settings.WriterOf(key)
 		if !ok || !w.Node {
 			t.Errorf("%s: %+v (found %v), want a writer that states the node serves it (D2615)", key, w, ok)

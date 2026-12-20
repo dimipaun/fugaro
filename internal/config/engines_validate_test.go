@@ -176,3 +176,15 @@ func TestEnginesStrengthUnique(t *testing.T) {
 		t.Errorf("strength 0: refusals =\n%s\nwant one naming defaults.engines.fast.strength", low)
 	}
 }
+
+func problemTexts(ps []Problem) []string {
+	out := make([]string, 0, len(ps))
+	for _, p := range ps {
+		if p.Path == "" {
+			out = append(out, p.Message)
+			continue
+		}
+		out = append(out, p.Path+": "+p.Message)
+	}
+	return out
+}

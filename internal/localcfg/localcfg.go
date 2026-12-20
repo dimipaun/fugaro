@@ -388,25 +388,6 @@ type Config struct {
 	// one on a machine whose owner has not updated — loads at all; the fold and
 	// the member both go when a later release retires this reader.
 	Pause *projectpolicy.Pause `yaml:"pause,omitempty"`
-	// ModelGrades is the escalation ladder's two model grades as this file
-	// states them (E2, D2039, D2607): which model each rung runs and which
-	// credential or pool its calls go out on. The block is config.ModelGrades,
-	// the type the project layer's defaults.model_grades and the node's
-	// model_grades are decoded into, so a grade written here is the grade
-	// published there and is held to the same rules (ValidateModelGrades,
-	// asked at load below).
-	//
-	// The node's block is the only one a rung reads, and until this key no
-	// command of this release could write it: the project layer's
-	// defaults.model_grades is what the merge reads and the publisher wrote
-	// nothing from it, so a publish kept the node's block and nothing else
-	// could state one. It is local-only for the cascade's reason: a grade names
-	// a credential or pool, which is a grant, and the ladder's rungs are what
-	// decides how much a stalled pull request is worked.
-	//
-	// A pointer for the cascade's reason: silence keeps the node's grades, and
-	// a written block is this machine's statement of them.
-	ModelGrades *config.ModelGrades `yaml:"model_grades,omitempty"`
 	// Engines is the project's engines catalog as this file states it
 	// (docs/engines, D4120), and Engine is its pick of one for the project's
 	// repositories (D4124). They are config.Engines and config.LayerEngine, the
@@ -1102,6 +1083,14 @@ type Config struct {
 	// notes are warnings added after parsing (AddWarning), such as a
 	// published shared config's dropped legacy base_images entries.
 	notes []string
+	// retiredEscalation: the file wrote escalation.r2_coder, merge_judge or a
+	// mode's r2_coder, folded away before the decode (foldRetiredEscalation).
+	retiredEscalation bool
+	// retiredGrades is the retired model_grades block (docs/grade-engines,
+	// D4577), folded away before the decode and written back by Marshal, so a
+	// write of this file keeps it until fugaro update turns it into engines and
+	// removes it. Nothing reads its value.
+	retiredGrades *yaml.Node
 }
 
 // NodeRemovals is the explicit-unset record (D2607, F22), written in this
@@ -3040,6 +3029,8 @@ func Parse(data []byte) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("local config: %w", err)
 	}
+	folded, retiredEscalation := foldRetiredEscalation(folded)
+	folded, retiredGrades := foldRetiredGrades(folded)
 	var c Config
 	dec := yaml.NewDecoder(bytes.NewReader(folded))
 	dec.KnownFields(true)
@@ -3050,6 +3041,7 @@ func Parse(data []byte) (*Config, error) {
 	// it is the one thing at this depth that tells the owner's file from the
 	// published copy (see the note under the version stamp).
 	fileVersion := c.Version
+	c.retiredEscalation, c.retiredGrades = retiredEscalation, retiredGrades
 	if c.Version == 0 {
 		c.Version = 1 // the first spelling: a document that says nothing is version 1's
 	}
@@ -3742,15 +3734,6 @@ func (c *Config) validate() error {
 	if c.Pause != nil {
 		if err := projectpolicy.ValidPause(c.Pause, "pause"); err != nil {
 			bad("%v", err)
-		}
-	}
-	// The grades are held to the rule the node's own decode applies
-	// (projectpolicy's decodeModelGrades), so a file this loader accepts is a
-	// block the node can carry: a grade that names no model, or a model that is
-	// not a model ID, is refused here as it is there.
-	if c.ModelGrades != nil {
-		for _, p := range config.ValidateModelGrades(*c.ModelGrades, "model_grades") {
-			bad("%s: %s", p.Path, p.Message)
 		}
 	}
 	// The catalog and the pick are held to the rule the project layer's own
@@ -4489,8 +4472,11 @@ func (c *Config) Warnings() []string {
 	if c.Build.ServiceAccount != "" {
 		w = append(w, "build.service_account is deprecated and will be ignored: each repository's builds run as its own build account; fugaro update drops it")
 	}
-	if c.retiredEscalationGrades() {
+	if c.retiredEscalation {
 		w = append(w, "escalation.r2_coder and merge_judge are retired: rung 2 picks an engine by strength")
+	}
+	if c.retiredGrades != nil {
+		w = append(w, "model_grades is retired: fugaro update turns it into engines")
 	}
 	return append(w, c.notes...)
 }
@@ -4576,4 +4562,14 @@ func (c *Config) Me(ctx context.Context) (string, error) {
 }
 
 // Marshal encodes the config as YAML.
-func (c *Config) Marshal() ([]byte, error) { return yaml.Marshal(c) }
+func (c *Config) Marshal() ([]byte, error) {
+	out, err := yaml.Marshal(c)
+	if err != nil || c.retiredGrades == nil {
+		return out, err
+	}
+	tail, err := yaml.Marshal(map[string]*yaml.Node{"model_grades": c.retiredGrades})
+	if err != nil {
+		return nil, err
+	}
+	return append(out, tail...), nil
+}

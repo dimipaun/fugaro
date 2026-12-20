@@ -67,11 +67,6 @@ var retiredKeyReaders = []struct {
 		goReader: "a read of Agent.Crafts...Access",
 		why:      "a craft's calls go out on the table's source for the model the craft runs (whyRetiredCraftAccess)",
 	},
-	{
-		key:      "model_grades.strong.access",
-		goReader: "a read of Agent.ModelGrades...Access",
-		why:      "a grade's source is the project's own, named by the table (whyRetiredGradeAccess)",
-	},
 }
 
 // TestNoReaderOfTheRetiredKeys is the guard on the serving path's half of the

@@ -324,13 +324,6 @@ var metaAgent = []struct {
 		Type:        TypeFloat,
 		Max:         "1",
 	}},
-	{"escalation.merge_judge", Meta{
-		Label:       "Merge judge grade",
-		Description: "The model grade the advisory merge judge runs on.",
-		Group:       GroupRuns,
-		Type:        TypeEnum,
-		Enum:        metaEscalationGrades(),
-	}},
 	{"escalation.modes.*.r2_after_attempts", Meta{
 		Label:       "Mode rung 2 attempts",
 		Description: "How many runs of an item's normal recipe one mode spends before rung 2.",
@@ -344,13 +337,6 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeFloat,
 		Min:         "0",
-	}},
-	{"escalation.modes.*.r2_coder", Meta{
-		Label:       "Mode rung 2 grade",
-		Description: "The model grade one mode's rung 2 runs at.",
-		Group:       GroupRuns,
-		Type:        TypeEnum,
-		Enum:        metaEscalationGrades(),
 	}},
 	{"escalation.modes.*.r3_after_hours", Meta{
 		Label:       "Mode rung 3 hours",
@@ -371,13 +357,6 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeFloat,
 		Min:         "0",
-	}},
-	{"escalation.r2_coder", Meta{
-		Label:       "Rung 2 grade",
-		Description: "The model grade rung 2 runs at.",
-		Group:       GroupRuns,
-		Type:        TypeEnum,
-		Enum:        metaEscalationGrades(),
 	}},
 	{"escalation.r3_after_hours", Meta{
 		Label:       "Rung 3 hours",
@@ -538,10 +517,6 @@ func metaAgentEffort(label, description string) Meta {
 		Enum:        config.Efforts,
 	}
 }
-
-// metaEscalationGrades is the two retired grade names the r2_coder and
-// merge_judge rows still offer until those rows go (docs/grade-engines X1b).
-func metaEscalationGrades() []string { return []string{"strong", "strongest"} }
 
 // The registration is a package init and its error is a programming error: a
 // key another family already claimed, a group outside the order or a control

@@ -24,9 +24,6 @@ var wantRetired = func() []RetiredKey {
 	for _, craft := range CraftNames {
 		out = append(out, RetiredKey{Key: "agent.crafts." + craft + ".access", In: InRepo})
 	}
-	for _, grade := range GradeNames {
-		out = append(out, RetiredKey{Key: "model_grades." + grade + ".access", In: InRepo})
-	}
 	return append(out, RetiredKey{Key: "agent.oauth_token", In: InRepo})
 }()
 
@@ -154,11 +151,8 @@ func TestAFileWithNoRetiredKeySaysNothing(t *testing.T) {
 	}{
 		{"a repository's file", minimalYAML, InRepo},
 		{"a project layer", "version: 1\nproject: aurora\n", InProject},
-		// A grade's access is retired in a repository's file alone: the project
-		// layer is the one layer a grade's credential or pool may still be
-		// named in (F38 of docs/credentials-belong-to-models/reconciliation.md,
-		// whyGrade).
-		{"a layer that names a grade's access",
+		// The retired grades fold away before any note is read (D4577).
+		{"a layer that still writes the retired grades",
 			"defaults:\n  model_grades:\n    strong:\n      model: claude-opus-5-5\n      access: our-key\n", InProject},
 		{"a file with an empty agent block",
 			"version: 1\nproject: aurora\nagent:\nworkflows:\n  server:\n    commands: {build: b, test: t}\n", InRepo},
@@ -208,11 +202,8 @@ workflows:
 	if got := cfg.Agent.Crafts.Of(CraftCoder).Access; got != "" {
 		t.Errorf("agent.crafts.coder.access = %q, want it dropped", got)
 	}
-	if cfg.ModelGrades != nil && cfg.ModelGrades.Of(GradeStrong).Access != "" {
-		t.Errorf("model_grades.strong.access = %+v, want it dropped", cfg.ModelGrades)
-	}
-	if len(res.Retired) != 4 {
-		t.Errorf("the resolution names %d retired keys (%+v), want the four the file writes", len(res.Retired), res.Retired)
+	if len(res.Retired) != 3 {
+		t.Errorf("the resolution names %d retired keys (%+v), want the three the file writes; the grades fold away unnamed", len(res.Retired), res.Retired)
 	}
 	// The same file on the default branch is refused, naming the key and the fix.
 	if _, _, ps := ResolveDefaultBranch([]byte(doc), nil); !RefusesRetiredKeys(ps) {

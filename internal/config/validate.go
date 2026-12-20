@@ -211,9 +211,6 @@ func Validate(c *Config) []Problem {
 		add("agent.compression", "cannot be combined with a vertex run: the proxy is refused for a run that routes its calls that way (docs/headroom-compression/spec.md §4)")
 	}
 	ps = append(ps, validateAgentModels(c.Agent)...)
-	if c.ModelGrades != nil {
-		ps = append(ps, ValidateModelGrades(*c.ModelGrades, "model_grades")...)
-	}
 	ps = append(ps, validateReadonlyPaths(c.ReadonlyPaths)...)
 	ps = append(ps, validateBudget(c.Budget)...)
 	ps = append(ps, validateFollowup(c.Git.Provider, c.Followup)...)

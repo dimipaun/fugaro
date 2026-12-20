@@ -61,7 +61,7 @@ func TestLiftedRowsAreProjectOnly(t *testing.T) {
 				t.Errorf("%s: the registry admits the %s layer, and a lifted key is the project's (D3237): %v", k.Key, l, r.Layers)
 			}
 		}
-		if k.Key == "ab.rate" {
+		if k.Key == "ab.rate" || strings.HasPrefix(k.Key, "model_grades.") {
 			if len(r.Layers) != 0 {
 				t.Errorf("ab.rate: Layers = %v, want none: the path a repository wrote is one no layer of this table sets, and its replacement (ab.repos.<owner/name>) is the project layer's own ab: block", r.Layers)
 			}

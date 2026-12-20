@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/rigor"
 )
@@ -80,11 +82,6 @@ type Escalation struct {
 	// launching another pass, so zero is refused rather than read as no
 	// ceiling: it would put every item at its ceiling the moment it opened.
 	R3AfterHours *float64 `yaml:"r3_after_hours,omitempty"`
-	// R2Coder and MergeJudge are retired (docs/grade-engines, D4577): rung 2
-	// picks an engine by strength. A file that still writes either loads, and
-	// Warnings says so once; nothing reads the value.
-	R2Coder    *string `yaml:"r2_coder,omitempty"`
-	MergeJudge *string `yaml:"merge_judge,omitempty"`
 	// CriticalPathFactor is escalation.critical_path_factor: the scale every
 	// time threshold of an item that blocks other work is multiplied by. The
 	// value must be inside (0, 1], which escalation.Thresholds refuses
@@ -121,8 +118,6 @@ type EscalationMode struct {
 	R2AfterHours    *float64 `yaml:"r2_after_hours,omitempty"`
 	R2AfterAttempts *int     `yaml:"r2_after_attempts,omitempty"`
 	R3AfterHours    *float64 `yaml:"r3_after_hours,omitempty"`
-	// R2Coder is retired, as Escalation.R2Coder is.
-	R2Coder *string `yaml:"r2_coder,omitempty"`
 }
 
 // validateEscalation holds the block's keys to the ranges the decision reads.
@@ -226,20 +221,66 @@ func (c *Config) EscalationReadyDrafts() bool {
 	return *c.Escalation.ReadyDrafts
 }
 
-// retiredEscalationGrades reports whether the block still writes a retired
-// grade key anywhere, for Warnings' one line.
-func (c *Config) retiredEscalationGrades() bool {
-	e := c.Escalation
-	if e == nil {
-		return false
+// foldRetiredEscalation drops escalation.r2_coder, escalation.merge_judge and
+// every mode's r2_coder before the strict decode (docs/grade-engines D4577):
+// rung 2 picks an engine by strength, so a file that still writes one loads
+// and Warnings says so once. A document that is not the YAML this expects is
+// returned as it came, for the typed decode to report.
+func foldRetiredEscalation(data []byte) ([]byte, bool) {
+	var root yaml.Node
+	if yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
+		return data, false
 	}
-	if e.R2Coder != nil || e.MergeJudge != nil {
-		return true
+	esc := mappingValue(root.Content[0], "escalation")
+	if esc == nil || esc.Kind != yaml.MappingNode {
+		return data, false
 	}
-	for _, m := range e.Modes {
-		if m.R2Coder != nil {
-			return true
+	dropped := dropMappingKeys(esc, "r2_coder", "merge_judge")
+	if modes := mappingValue(esc, "modes"); modes != nil && modes.Kind == yaml.MappingNode {
+		for i := 1; i < len(modes.Content); i += 2 {
+			if m := modes.Content[i]; m.Kind == yaml.MappingNode && dropMappingKeys(m, "r2_coder") {
+				dropped = true
+			}
 		}
 	}
-	return false
+	if !dropped {
+		return data, false
+	}
+	out, err := yaml.Marshal(&root)
+	if err != nil {
+		return data, false
+	}
+	return out, true
+}
+
+// foldRetiredGrades takes the top-level model_grades block out of data before
+// the strict decode and hands it back, so Marshal can keep it (D4577).
+func foldRetiredGrades(data []byte) ([]byte, *yaml.Node) {
+	var root yaml.Node
+	if yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
+		return data, nil
+	}
+	block := mappingValue(root.Content[0], "model_grades")
+	if block == nil || !dropMappingKeys(root.Content[0], "model_grades") {
+		return data, nil
+	}
+	out, err := yaml.Marshal(&root)
+	if err != nil {
+		return data, nil
+	}
+	return out, block
+}
+
+// dropMappingKeys removes keys from the mapping m, reporting whether any was there.
+func dropMappingKeys(m *yaml.Node, keys ...string) bool {
+	dropped := false
+	for i := 0; i+1 < len(m.Content); {
+		if k := m.Content[i]; k.Kind == yaml.ScalarNode && slices.Contains(keys, k.Value) {
+			m.Content = append(m.Content[:i], m.Content[i+2:]...)
+			dropped = true
+			continue
+		}
+		i += 2
+	}
+	return dropped
 }

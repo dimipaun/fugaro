@@ -6766,27 +6766,21 @@ func TestSchemasDecodeTheModelGradesKey(t *testing.T) {
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	// All four rows the registry carries, twice: the repository's key and the
-	// layer's, each with the default the registry gives it, and the two halves
-	// answering differently — a grade nobody set is no grade, and the rung that
-	// needs one refuses and asks, while a grade naming no access takes the
-	// project's default credential, as a craft's access does.
-	for _, key := range []string{
-		"model_grades.strong.model", "model_grades.strongest.model",
-		"layer.defaults.model_grades.strong.model", "layer.defaults.model_grades.strongest.model",
-	} {
+	// The two lifted grade models stay registry rows, retired (D4577); the
+	// layer's grade rows and the access rows are gone with the grades.
+	for _, key := range []string{"model_grades.strong.model", "model_grades.strongest.model"} {
 		got, _ := nodeOf(t, doc, "$defs", "keyDefaults", "properties", key)["default"].(string)
-		if !strings.HasPrefix(got, "unset = ") || !strings.Contains(got, "refuses and asks") {
+		if !strings.HasPrefix(got, "unset = ") || !strings.Contains(got, "retired") {
 			t.Errorf("settings.schema.json %s: the default is %q, want the registry's unset sentence", key, got)
 		}
 	}
+	props := nodeOf(t, doc, "$defs", "keyDefaults", "properties")
 	for _, key := range []string{
 		"model_grades.strong.access", "model_grades.strongest.access",
-		"layer.defaults.model_grades.strong.access", "layer.defaults.model_grades.strongest.access",
+		"layer.defaults.model_grades.strong.model", "layer.defaults.model_grades.strongest.access",
 	} {
-		got, _ := nodeOf(t, doc, "$defs", "keyDefaults", "properties", key)["default"].(string)
-		if !strings.HasPrefix(got, "unset = ") || !strings.Contains(got, "default credential") {
-			t.Errorf("settings.schema.json %s: the default is %q, want the registry's unset sentence", key, got)
+		if _, ok := props[key]; ok {
+			t.Errorf("settings.schema.json still carries %s", key)
 		}
 	}
 }

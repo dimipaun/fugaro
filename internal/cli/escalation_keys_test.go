@@ -41,7 +41,6 @@ func TestSettingsEscalationKeysLiftExceptTheCostCeiling(t *testing.T) {
 				{edit: []string{"set", "escalation.r2_after_hours", "1"}, seed: "escalation:\n  r2_after_hours: 6\n", lands: "r2_after_hours: 1"},
 				{edit: []string{"set", "escalation.cost_ceiling", "80"}, seed: "escalation:\n  cost_ceiling: 40\n", want: "raises a budget"},
 				{edit: []string{"set", "escalation.modes.pro.r2_after_hours", "2"}, lands: "r2_after_hours: 2"},
-				{edit: []string{"unset", "escalation.merge_judge"}, seed: "escalation:\n  merge_judge: strong\n"},
 			} {
 				t.Run(strings.Join(c.edit, " "), func(t *testing.T) {
 					noTerminal(t)

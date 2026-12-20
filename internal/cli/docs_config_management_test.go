@@ -497,8 +497,11 @@ const (
 //
 // P4 of docs/job-model/ then took one row out and none of the allowlist: a job
 // profile's provider.
+//
+// X1b of docs/grade-engines/ then took nine rows out and none of the allowlist:
+// the grade rows of both layers and the escalation ladder's grade keys.
 const (
-	cfmRegistryRows   = 586
+	cfmRegistryRows   = 577
 	cfmAllowlistNamed = 129
 )
 

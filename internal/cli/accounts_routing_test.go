@@ -4,7 +4,6 @@ package cli
 
 import (
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -200,14 +199,12 @@ func TestRetiredRowsNameTheRoutingCommand(t *testing.T) {
 	}
 }
 
-// TestRetiredGradeRowsNameTheEnginesCommand: a grade's access is retired with
-// the grade (docs/grade-engines, D4577), and its row answers with the engine's
-// strength write that replaced it.
+// TestRetiredGradeRowsNameTheEnginesCommand: the grade rows went with the
+// grades (docs/grade-engines, D4577), and so did their command.
 func TestRetiredGradeRowsNameTheEnginesCommand(t *testing.T) {
 	for _, key := range []string{"model_grades.strong.access", "layer.defaults.model_grades.strong.access"} {
-		w, ok := settings.WriterOf(key)
-		if !ok || w.Command != "fugaro engines set" || !slices.Contains(w.Argv, "--strength") {
-			t.Errorf("%s: the writer is %+v (found %v), want fugaro engines set --strength", key, w, ok)
+		if _, ok := settings.Lookup(key); ok {
+			t.Errorf("%s: still a settings row, and the grades are gone", key)
 		}
 	}
 	if _, _, err := execute(t, "accounts", "grade", "set", "strong"); err == nil {

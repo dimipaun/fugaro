@@ -238,30 +238,6 @@ func registerLayerMeta() {
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
-	each("layer.defaults.model_grades.strong.model", Meta{
-		Label:       "Strong grade model",
-		Description: "The model the escalation ladder's strong rung runs on for every repository of the project.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
-	each("layer.defaults.model_grades.strong.access", Meta{
-		Label:       "Strong grade credential",
-		Description: "The credential or pool the strong rung's calls go out on for every repository of the project.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
-	each("layer.defaults.model_grades.strongest.model", Meta{
-		Label:       "Strongest grade model",
-		Description: "The model the escalation ladder's strongest rung runs on for every repository of the project.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
-	each("layer.defaults.model_grades.strongest.access", Meta{
-		Label:       "Strongest grade credential",
-		Description: "The credential or pool the strongest rung's calls go out on for every repository of the project.",
-		Group:       GroupProfiles,
-		Type:        TypeString,
-	})
 	each("layer.defaults.agent.review_rounds", Meta{
 		Label:       "Review rounds",
 		Description: "How many review rounds a run spends for every repository of the project, where 0 leaves it to the rigor mode.",

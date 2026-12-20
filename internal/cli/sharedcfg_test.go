@@ -1284,7 +1284,7 @@ func TestCascadeCarrierIsNeverSharedConfig(t *testing.T) {
 	}
 	f.appendConfig(t, block)
 	lc := publishable(t)
-	if lc.CredentialCascade == nil || lc.ModelGrades == nil || lc.NodeRemovals == nil {
+	if lc.CredentialCascade == nil || !slices.ContainsFunc(lc.Warnings(), func(w string) bool { return strings.Contains(w, "model_grades") }) || lc.NodeRemovals == nil {
 		t.Fatalf("the local fixture states none of the three: %+v", lc)
 	}
 	var warned []string
@@ -1398,7 +1398,6 @@ func TestSharedNeverPublishedCatchesTheDecodedSections(t *testing.T) {
 		// blocks are one statement and a pick naming no catalog engine is refused
 		// at the load (config.ValidateEngines, T1).
 		{"engine", "engine: {default: careful}\nengines:\n    careful:\n        crafts:\n            coder: {model: deepseek-v4-1}\n"},
-		{"model_grades", "model_grades:\n    strong: {model: anthropic/claude-sonnet-5.5, access: acme-main}\n"},
 		{"node_removals", "node_removals:\n    pools: [acme-pool]\n"},
 		{"reports_commit", "reports_commit: {repo: acme/reports}\n"},
 		{"workspace_shared", "workspace_shared:\n    anthropic-api-key: {kind: model, projects: [aurora]}\n"},

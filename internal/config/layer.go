@@ -252,14 +252,6 @@ type LayerDefaults struct {
 	Agent    LayerAgent    `yaml:"agent"`
 	Rigor    LayerRigor    `yaml:"rigor"`
 	Planning LayerPlanning `yaml:"planning"`
-	// ModelGrades is the escalation ladder's grades for every repository of
-	// the project (docs/outer-loop-escalation E2, D2039): the model each grade
-	// runs and the credential or pool its calls go out on, the pair a craft
-	// carries. It is a block of its own rather than part of defaults.agent
-	// because it is not an agent role: the ladder picks it per rung at run
-	// time, and a project that names no grade leaves it to the rung, which
-	// refuses and asks (D2039).
-	ModelGrades ModelGrades `yaml:"model_grades"`
 	// Engines is the catalog every run of the project resolves its engine
 	// from (docs/engines/spec.md, D4120), and Engine is the project's own pick
 	// of one of them for its repositories (D4124). They are the project's and
@@ -287,21 +279,6 @@ func (l *ProjectLayer) SetsPlanning() bool {
 	}
 	d, _ := l.tree["defaults"].(map[string]any)
 	_, ok := d["planning"]
-	return ok
-}
-
-// SetsModelGrades reports whether the layer's text writes
-// defaults.model_grades, at any value, for the question SetsPlanning answers
-// about defaults.planning: a runner before modelGradesSince decodes the layer
-// with KnownFields, so the key alone is what it refuses, and LayerDefaults'
-// block cannot tell an absent one from a written empty one (both empty it) —
-// while the skew gate judges the text, not the value.
-func (l *ProjectLayer) SetsModelGrades() bool {
-	if l == nil {
-		return false
-	}
-	d, _ := l.tree["defaults"].(map[string]any)
-	_, ok := d["model_grades"]
 	return ok
 }
 
@@ -779,6 +756,15 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 	if len(ps0) > 0 {
 		return nil, ps0
 	}
+	// The retired grades fold away before the scope check and the strict
+	// decode (D4577); fugaro update has already turned them into engines.
+	decoded := data
+	if d, ok := tree["defaults"].(map[string]any); ok {
+		if _, had := d["model_grades"]; had {
+			delete(d, "model_grades")
+			decoded, _ = dropRetiredGradesBytes(data, "defaults", "model_grades")
+		}
+	}
 	var ps []Problem
 	for _, k := range sortedKeys(tree) {
 		if msg, ok := layerReserved[k]; ok {
@@ -822,7 +808,7 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 		}
 	}
 	var l ProjectLayer
-	strict := yaml.NewDecoder(bytes.NewReader(data))
+	strict := yaml.NewDecoder(bytes.NewReader(decoded))
 	strict.KnownFields(true)
 	if err := strict.Decode(&l); err != nil {
 		return nil, safeProblems(err)
@@ -1213,9 +1199,6 @@ func validateLayer(l *ProjectLayer, a LayerAnchor) []Problem {
 	}
 	for _, p := range validateAgentModels(Agent{Model: ag.Model, Models: ag.Models, Crafts: ag.Crafts}) {
 		p.Path = "defaults." + p.Path
-		ps = append(ps, p)
-	}
-	for _, p := range ValidateModelGrades(l.Defaults.ModelGrades, "defaults.model_grades") {
 		ps = append(ps, p)
 	}
 	for _, p := range ValidateEngines(l.Defaults.Engines, l.Defaults.Engine, "defaults.engines", "defaults.engine") {
