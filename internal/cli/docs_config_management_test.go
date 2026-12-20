@@ -499,7 +499,7 @@ const (
 // profile's provider.
 const (
 	cfmRegistryRows   = 586
-	cfmAllowlistNamed = 130
+	cfmAllowlistNamed = 129
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

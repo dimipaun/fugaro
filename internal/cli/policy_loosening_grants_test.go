@@ -21,25 +21,16 @@ import (
 // session, and what a run with no terminal leaves for the owner — unless the
 // grants are the whole of it, which is the case a grant is published anyway.
 
-// TestGrantMembersAreLoosening: every member of the cascade and every grade's
-// access is a grant of the gate's own list, so a publish that adds one or
+// TestGrantMembersAreLoosening: every member of the cascade is a grant of the gate's own list, so a publish that adds one or
 // rewrites it is a step a coding agent's session is refused and a managed
 // project's --yes cannot make (D2617). A member this publish REMOVES is not one
-// — it takes a grant away — and neither is a grade's model, which decides what
-// a rung runs and not whose credential it spends.
+// — it takes a grant away.
 func TestGrantMembersAreLoosening(t *testing.T) {
 	// One budget block on both sides of every case, so the ceilings this
 	// comparison also reads are equal and what is left is the grants.
 	budget := projectpolicy.Budget{Mode: policy.ModeEnforce, PerRunUSD: 5, MaxRunTokens: 100}
-	none := &projectpolicy.Policy{Budget: budget}
 	cascade := func(c projectpolicy.Credentials) *projectpolicy.Policy {
 		return &projectpolicy.Policy{Budget: budget, Credentials: &c}
-	}
-	grades := func(g config.ModelGrades) *projectpolicy.Policy {
-		return &projectpolicy.Policy{Budget: budget, ModelGrades: &g}
-	}
-	grade := func(model, access string) *config.Craft {
-		return &config.Craft{Model: model, Access: access}
 	}
 	yes, four, eight := true, 4, 8
 	for _, tc := range []struct {
@@ -63,27 +54,11 @@ func TestGrantMembersAreLoosening(t *testing.T) {
 			}),
 			want: []string{"credentials concurrency_per_token"},
 		},
-		{
-			name: "a grade's access the node does not carry",
-			old:  none,
-			new:  grades(config.ModelGrades{Strong: grade("claude-opus-5-5", "acme-pool")}),
-			want: []string{"model_grades strong.access"},
-		},
-		{
-			name: "a grade's access that moves",
-			old:  grades(config.ModelGrades{Strong: grade("claude-opus-5-5", "acme-main")}),
-			new:  grades(config.ModelGrades{Strong: grade("claude-opus-5-5", "acme-pool")}),
-			want: []string{"model_grades strong.access"},
-		},
+
 		{
 			name: "a member the publish removes is no grant",
 			old:  cascade(projectpolicy.Credentials{Fallback: projectpolicy.FallbackAuto, WaitThreshold: "45s"}),
 			new:  cascade(projectpolicy.Credentials{Fallback: projectpolicy.FallbackAuto}),
-		},
-		{
-			name: "a grade's model is not a grant",
-			old:  grades(config.ModelGrades{Strong: grade("claude-sonnet-5", "acme-main")}),
-			new:  grades(config.ModelGrades{Strong: grade("claude-opus-5-5", "acme-main")}),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -136,7 +111,7 @@ func TestFollowupWideningIsNotWaived(t *testing.T) {
 		{
 			name:      "a craft grant alone is still waived",
 			old:       none,
-			new:       &projectpolicy.Policy{Budget: budget, ModelGrades: &config.ModelGrades{Strong: &config.Craft{Model: "claude-opus-5-5", Access: "acme-pool"}}},
+			new:       &projectpolicy.Policy{Budget: budget, Credentials: &projectpolicy.Credentials{Backoff: &projectpolicy.Backoff{Initial: "2s", Cap: "30s"}}},
 			grantOnly: true,
 		},
 	} {

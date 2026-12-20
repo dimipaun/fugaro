@@ -700,13 +700,9 @@ func firstPublishNodeOnlyMembers(lc *localcfg.Config) []string {
 	// nothing to do, which is the second command the HARD RULE forbids. Each is
 	// asked of the publisher's guard for it, the crafts family's rule one block
 	// up: a cascade block written with every member absent is no statement
-	// (credentialsStated, publishedCredentials' own guard), and a grades block
-	// stating no grade is none either (Empty, publishedModelGrades').
+	// (credentialsStated, publishedCredentials' own guard).
 	if credentialsStated(lc.CredentialCascade) {
 		out = append(out, "the credential cascade")
-	}
-	if lc.ModelGrades != nil && !lc.ModelGrades.Empty() {
-		out = append(out, "the model grades")
 	}
 	return out
 }

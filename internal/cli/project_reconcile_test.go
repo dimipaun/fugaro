@@ -17,7 +17,7 @@ import (
 
 // project_reconcile_test.go is the reconcile N4 adds to buildProjectPolicy
 // (docs/config-ownership/implementation-plan.md, section N4): the members the
-// local config became the carrier of — the credentials cascade, model_grades,
+// local config became the carrier of — the credentials cascade,
 // the crafts family (MC18) and the node_removals record — are merged into the
 // node the file's own statements are about, member by member, and never
 // rebuilt from the file alone (D2607, D2608, reconciliation.md F5, F6, F22,
@@ -31,10 +31,10 @@ import (
 
 // reconciledMemberKeys are the members this file's tests are about: MC18's
 // craft family and the two blocks N4 writes beside it.
-var reconciledMemberKeys = []string{"credentials", "model_grades", "crafts", "craft_credentials", "craft_pools"}
+var reconciledMemberKeys = []string{"credentials", "crafts", "craft_credentials", "craft_pools"}
 
 // reconcileBlocks is those members as another machine's publish leaves them in
-// the node: a cascade with every member written, two grades, a credential, a
+// the node: a cascade with every member written, a credential, a
 // pool of it with an owner, and a craft on the pool. The fallback is `auto` on
 // purpose — the fixture's budget block is enforcing with a positive ceiling, so
 // the node decodes — and it is the value a publish from a file that says
@@ -47,10 +47,6 @@ func reconcileBlocks() map[string]any {
 			"backoff":                          map[string]any{"initial": "1s", "cap": "30s"},
 			"stop_after_exhaustion_per_window": true,
 			"concurrency_per_token":            4,
-		},
-		"model_grades": map[string]any{
-			config.GradeStrong:    map[string]any{"model": "claude-sonnet-5", "access": "node-main"},
-			config.GradeStrongest: map[string]any{"model": "claude-opus-5-5"},
 		},
 		"craft_credentials": []any{map[string]any{"name": "node-main", "type": config.CredentialTypeAnthropic}},
 		"craft_pools": []any{map[string]any{
@@ -101,7 +97,7 @@ func reconciledMembers(t *testing.T, f *projectFixture) string {
 }
 
 // TestReconcileSilenceKeepsTheNode: a file that says nothing about the cascade,
-// the grades, the credentials, the pools and the crafts publishes the node's
+// the credentials, the pools and the crafts publishes the node's
 // own for every one of them (D2607's preserve half, F5, F6). Without it a
 // publish from a checkout whose file predates these keys would delete what
 // another machine wrote — every run of the project losing the cascade it falls
@@ -125,7 +121,6 @@ func TestReconcileSilenceKeepsTheNode(t *testing.T) {
 	}
 	for _, line := range []string{
 		"credentials kept: backoff.initial 1s, backoff.cap 30s, stop_after_exhaustion_per_window true, concurrency_per_token 4",
-		"model_grades kept: strong claude-sonnet-5 on node-main, strongest claude-opus-5-5",
 		"craft_credentials kept: node-main: anthropic",
 		"craft_pools kept: node-pool: members node-main, strategy failover, owner owner@example.com",
 		"crafts kept: coder: model claude-opus-5-5, access node-pool",
@@ -141,8 +136,7 @@ func TestReconcileSilenceKeepsTheNode(t *testing.T) {
 // node's — one block at a time and one half of a value at a time (D2607). A
 // file that writes `backoff.initial` has said nothing about the cap, and a
 // publish that read that silence as "the default" would put a project back on
-// a schedule nobody meant to change; a grade written with a model and no access
-// keeps the access the node serves it on. The two members R4 retired are the
+// a schedule nobody meant to change. The two members R4 retired are the
 // one exception, and the reason this test names them: the file's statement
 // under them is the migration's, and the node's own are what the block comes
 // out with, because the credentials service still reads them.
@@ -150,7 +144,6 @@ func TestReconcileWrittenValueWinsFieldByField(t *testing.T) {
 	f := newProjectFixture(t, "")
 	reconciledNode(t, f)
 	rewriteProjectConfig(t, f, "credential_cascade: { backoff: { initial: 2s } }\n"+
-		"model_grades:\n  strong: { model: claude-opus-5-5 }\n"+
 		"credentials:\n  - { name: node-main, type: anthropic }\n"+
 		"pools:\n  - { name: node-pool, members: [node-main] }\n"+
 		"crafts:\n  merge-judge: { model: claude-opus-5-5, access: node-pool }\n")
@@ -179,16 +172,6 @@ func TestReconcileWrittenValueWinsFieldByField(t *testing.T) {
 	}
 	if p.Credentials.ConcurrencyPerToken == nil || *p.Credentials.ConcurrencyPerToken != 4 {
 		t.Errorf("credentials.concurrency_per_token = %v, want the node's 4", p.Credentials.ConcurrencyPerToken)
-	}
-
-	if p.ModelGrades == nil {
-		t.Fatal("the publish dropped the grades the node carried")
-	}
-	if got := p.ModelGrades.Of(config.GradeStrong); got.Model != "claude-opus-5-5" || got.Access != "node-main" {
-		t.Errorf("model_grades.strong = %+v, want the file's model and the node's access", got)
-	}
-	if got := p.ModelGrades.Of(config.GradeStrongest); got.Model != "claude-opus-5-5" {
-		t.Errorf("model_grades.strongest = %+v, want the node's own: the file writes no grade of that name", got)
 	}
 
 	pools := map[string]config.Pool{}
@@ -382,7 +365,7 @@ func TestReconcileExplicitUnsetRemoves(t *testing.T) {
 // TestReconcileFirstRunNeverDeletes: the first reconcile of a node this
 // machine's file did not write is additive (D2607). The file states one cascade
 // member and nothing else, and every other member the node carries — the whole
-// craft family, the grades, the rest of the cascade — is left exactly as it
+// craft family, the rest of the cascade — is left exactly as it
 // was: a checkout that adopts a project another machine published must not
 // empty it on its first `fugaro update`.
 func TestReconcileFirstRunNeverDeletes(t *testing.T) {
@@ -535,13 +518,12 @@ func TestOwnerlessLocalPoolIsSkippedNotRefused(t *testing.T) {
 // TestPolicyPublishAndUpdateReconcileTheSameNode is the plan's red step: the
 // two doors build one node from one config, and the members N4 added are the
 // half MC18's TestUpdateStageAndTheExplicitDoorBuildTheSameNode cannot reach —
-// a written cascade, a written grade, a rewritten pool and an explicit unset.
+// a written cascade, a rewritten pool and an explicit unset.
 // A publish that reconciled these members one way and the update another would
 // leave a project whose node depends on which command the operator ran, which
 // is the state this release exists to remove (D2607).
 func TestPolicyPublishAndUpdateReconcileTheSameNode(t *testing.T) {
 	extra := "credential_cascade: { backoff: { initial: 2s } }\n" +
-		"model_grades:\n  strong: { model: claude-opus-5-5 }\n" +
 		"credentials:\n  - { name: acme-main, type: openrouter }\n" +
 		"pools:\n  - { name: node-pool, members: [acme-main], owner: owner@example.com }\n" +
 		"crafts:\n  coder: { model: claude-opus-5-5, access: node-pool }\n" +
@@ -574,9 +556,6 @@ func TestPolicyPublishAndUpdateReconcileTheSameNode(t *testing.T) {
 	}
 	if p.Credentials.Fallback != "" || p.Credentials.WaitThreshold != "" {
 		t.Errorf("credentials = %+v, want the node's retired members dropped: the service no longer reads them", p.Credentials)
-	}
-	if got := p.ModelGrades.Of(config.GradeStrong); got.Model != "claude-opus-5-5" || got.Access != "node-main" {
-		t.Errorf("model_grades.strong = %+v, want the file's model and the node's access", got)
 	}
 	if len(p.CraftCredentials) != 1 || p.CraftCredentials[0].Name != "acme-main" {
 		t.Errorf("craft_credentials = %+v, want the file's credential alone: node-main is the explicit unset", p.CraftCredentials)
