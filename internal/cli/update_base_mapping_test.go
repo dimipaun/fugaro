@@ -3,6 +3,7 @@ package cli
 //fugaro:labels update
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
@@ -34,10 +35,9 @@ func baseMappingEngine(t *testing.T, yaml string, wf map[string]string, cat *con
 // picks no entry and whose catalog marks none either runs the base entry, whose
 // job projectpolicy.ProfileJobEntries declares whatever the map says — so the
 // key is dropped and none is recorded (D3931 as D4193 amends it). A key naming
-// any other entry stays, because that entry's job is declared from the key
-// alone until ProfileJobEntries carries the marked default (T5, D4195);
-// TestUpdateKeepsMarkedDefaultMapping and
-// TestUpdateKeepsTheResolvedEntrysJobDeclared pin the two halves of that.
+// any other entry stays unless the published node marks it default too
+// (TestUpdateDropsAKeyNamingTheMarkedDefault); the keeping halves are pinned by
+// TestUpdateKeepsMarkedDefaultMapping and TestUpdateKeepsAKeyWhenTheTwoDefaultsDiffer.
 func TestUpdateDropsAPlainWorkflowKeyOnTheBaseEntry(t *testing.T) {
 	views := []repoView{jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil)}
 	_, mappings, dropped, _, _ := jobModelPlans(views, jobModelInput{})
@@ -77,11 +77,9 @@ func TestUpdateDeletesBaseMappingsFromThePublishedMap(t *testing.T) {
 }
 
 // TestUpdateKeepsMarkedDefaultMapping: a key naming the entry the resolver
-// answers stays when that entry is not the base entry (D3931 as D4193 amends
-// it). The catalog marks `tools` default here, so a launch resolves `tools` for
-// this workflow — and until projectpolicy.ProfileJobEntries carries the marked
-// default (T5, D4195) the key is the only thing that declares `tools`'s job, so
-// dropping it would refuse every launch of the workflow (F20).
+// answers stays when that entry is not the base entry and the published node
+// does not mark it default yet (D3931 as D4193 amends it): until the node
+// carries that default, nothing but the key declares its job (F20).
 func TestUpdateKeepsMarkedDefaultMapping(t *testing.T) {
 	e := baseMappingEngine(t, jobModelPlainYAML, map[string]string{baseKeyPlain: "tools"},
 		&config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}})
@@ -93,15 +91,11 @@ func TestUpdateKeepsMarkedDefaultMapping(t *testing.T) {
 	}
 }
 
-// TestUpdateKeepsTheResolvedEntrysJobDeclared is why the key survives: the map
-// is what the deployer turns into jobs (projectpolicy.ProfileJobEntries, read
-// by infra.ProfileJobs and by the runner's placement), and on this branch it
-// carries the catalog's marked default only through a key. A migration that
-// dropped such a key would leave the entry the launch resolves with no job at
-// all: every launch of the workflow refused "needs the team job: run fugaro
-// update" (D4194), and that command would drop the key again and never deploy
-// it — #5530's case, with `team` the marked default and a plain workflow
-// running it.
+// TestUpdateKeepsTheResolvedEntrysJobDeclared is the converge test: an
+// installation at the previous release keeps `team`'s key (no node marks it
+// default), and once the published node marks `team` default one update drops
+// the key while the launch still resolves `team` and the deployer still
+// declares its job (F20, #5530).
 func TestUpdateKeepsTheResolvedEntrysJobDeclared(t *testing.T) {
 	r := newInitRig(t)
 	e := repoJobImagesEngine(t, r)
@@ -110,10 +104,16 @@ func TestUpdateKeepsTheResolvedEntrysJobDeclared(t *testing.T) {
 		jobModelInlineEntry("team", nil, true),
 	}}
 	e.lc.Profiles = map[string]config.JobProfile{"standard": {}}
+	e.lc.WorkflowImages = map[string]string{baseKeyPlain: "team"}
+	publishedDefault(e, "team")
 	useJobModelRepos(t, jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil))
 	recordJobModelBuilds(t)
 
 	e.migrateJobModelImages(t.Context())
+
+	if _, ok := e.lc.WorkflowImages[baseKeyPlain]; ok {
+		t.Errorf("the key stays: %v", e.lc.WorkflowImages)
+	}
 
 	// The launch's own resolution for this workflow, over the config the
 	// migration just wrote.
@@ -220,6 +220,8 @@ func TestUpdateDropsTheKeyOfARemovedWorkflow(t *testing.T) {
 		"bitbucket/acme/plain/gone":  "docker-y",
 		"bitbucket/acme/unread/gone": "docker-z",
 	}, nil)
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/plain", jobModelPlainYAML, nil),
+		repoView{Repo: "acme/unread", Provider: "bitbucket", Unread: "no access"})
 
 	e.migrateJobModelImages(t.Context())
 
@@ -240,5 +242,36 @@ func TestUpdateKeepsAnOwnImageWorkflowsDefaultKey(t *testing.T) {
 
 	if got := e.lc.WorkflowImages[baseKeyPlain]; got == "" {
 		t.Errorf("no key for the own-image workflow: %v %s", e.lc.WorkflowImages, e.r.w.(*syncBuf).String())
+	}
+}
+
+// A pinned workflow's key is the only record of the entry its file picks.
+func TestUpdateKeepsAPinnedWorkflowsDefaultKey(t *testing.T) {
+	yaml := "version: 1\nproject: " + initProjectName + "\n" +
+		"git: { provider: bitbucket }\n" +
+		"workflows:\n  web:\n    image_name: tools\n    commands: { build: sh build.sh, test: sh test.sh }\n"
+	e := baseMappingEngine(t, yaml, map[string]string{baseKeyPlain: "tools"},
+		&config.Catalog{Entries: []config.Entry{jobModelInlineEntry("tools", nil, true)}})
+	publishedDefault(e, "tools")
+
+	e.migrateJobModelImages(t.Context())
+
+	if got := e.lc.WorkflowImages[baseKeyPlain]; got != "tools" {
+		t.Errorf("the pinned workflow's key is %q, want tools kept", got)
+	}
+}
+
+// A workflow still declared but skipped by the resolver keeps its key: only a
+// workflow the repository no longer has loses it.
+func TestUpdateKeepsTheKeyOfASkippedWorkflow(t *testing.T) {
+	e := baseMappingEngine(t, jobModelOwnImageYAML, map[string]string{baseKeyPlain: "docker-x"}, nil)
+
+	e.migrateJobModelImages(t.Context())
+
+	if got := e.lc.WorkflowImages[baseKeyPlain]; got != "docker-x" {
+		t.Errorf("the skipped workflow's key is %q, want docker-x kept: %s", got, e.r.w.(*syncBuf).String())
+	}
+	if !strings.Contains(e.r.w.(*syncBuf).String(), "keeps the image it runs today") {
+		t.Errorf("the workflow was not skipped: %s", e.r.w.(*syncBuf).String())
 	}
 }

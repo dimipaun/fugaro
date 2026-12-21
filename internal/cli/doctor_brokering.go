@@ -1077,7 +1077,7 @@ func doctorBitbucketTokenExpiry(lc *localcfg.Config) []doctorCheck {
 // applied before the flip: the next deploy of it would fail on a mount whose
 // accessor is gone, and the run would keep reaching the token the service is
 // supposed to hold. That is the warning.
-func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provider string, facts doctorRepoSecrets) []doctorCheck {
+func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provider string) []doctorCheck {
 	if provider != gitprov.KindBitbucket || lc.CredentialsService == nil {
 		return nil
 	}
