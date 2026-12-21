@@ -27,8 +27,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### C1: the two person clients send the identity header
 - Acceptance: `internal/creds` declares `PersonIdentityHeader = "X-Fugaro-Person-Identity"` with a one-line why (a front end replaces `Authorization`). `ServicePersonCheck.call` and `ServicePersonAct.post` set it to the same token as `Authorization`, right after that line. `credsvc.HeaderPersonIdentity` becomes `= creds.PersonIdentityHeader`, keeping its comment; `wire.go` gains its first import of `internal/creds` (no cycle: `credsvc` already imports it elsewhere). No other behaviour changes.
 - Files: `internal/creds/personcheck.go`, `internal/creds/personact.go`, `internal/credsvc/wire.go`, `internal/cli/person_identity_header_test.go`. `internal/cli` is opted in to test labels; the file is not new, so it keeps its labels.
-- Tests (new entries): `"person check"` and `"person act"` in `TestPersonCallsPresentTheTokenInBothHeaders`, calling `ServicePersonCheck.BitbucketTokens` and `ServicePersonAct.ConfigMirror` against the test's server (`checkServiceURL` admits loopback http) (the sweep asserts `Authorization` is `Bearer <tok>` and `X-Fugaro-Person-Identity` is `<tok>`). Existing: `TestPersonCheck*`, `TestPersonAct*` in `internal/creds`; the person-route tests in `internal/credsvc`; `TestReposAddBulk*`, `TestConfigMirror*`, `TestGitHubApp*`, `TestDoctorBitbucketToken*`, `TestDoctorBrokering*` in `internal/cli`. The workspace state save has no test of its own; the act entry covers its client.
-- Command: `go test ./internal/creds/ -run 'TestPersonCheck|TestPersonAct' -count=1 && go test ./internal/credsvc/ -run 'Person' -count=1 && go test ./internal/cli/ -run 'TestPersonCallsPresent|TestReposAddBulk|TestConfigMirror|TestGitHubApp|TestDoctorBitbucketToken|TestDoctorBrokering' -count=1`
+- Tests (new entries): `"person check"` and `"person act"` in `TestPersonCallsPresentTheTokenInBothHeaders`, calling `ServicePersonCheck.BitbucketTokens` and `ServicePersonAct.ConfigMirror` against the test's server (`checkServiceURL` admits loopback http) (the sweep asserts `Authorization` is `Bearer <tok>` and `X-Fugaro-Person-Identity` is `<tok>`). Existing: `TestPersonCheck*`, `TestPersonAct*` in `internal/creds`; the person-route tests in `internal/credsvc`; `TestReposAddBulk*`, `TestConfigMirror*`, `TestGitHubApp*`, `TestDoctorBitbucketToken*`, `TestDoctorBrokering*` in `internal/cli`. Also `TestStateSave*` and `TestEnrolStarter*` (`internal/cli`, the act client through `newStarterService`) and `TestChainWireNames` (`internal/credsvc`, which pins `HeaderPersonIdentity`).
+- Command: `go test ./internal/creds/ -run 'TestPersonCheck|TestPersonAct' -count=1 && go test ./internal/credsvc/ -run 'Person|TestChainWireNames' -count=1 && go test ./internal/cli/ -run 'TestPersonCallsPresent|TestStateSave|TestEnrolStarter|TestReposAddBulk|TestConfigMirror|TestGitHubApp|TestDoctorBitbucketToken|TestDoctorBrokering' -count=1`
 - Red step: both new entries fail today: the header is absent.
 - Depends on: none in code. Starts after the owner answers O1; if the answer is no, the entries become `TestPersonCheckClientSendsTheIdentityHeader` and `TestPersonActClientSendsTheIdentityHeader` in `internal/creds`.
 - Commit: `creds: the person check and act clients send the identity header (#6121)`
@@ -37,7 +37,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice D: `docs`
 
 #### D1: the release note and Check 1500
-- Acceptance: `docs/releases/v0.45.0.md` gains one highlight line: `fugaro project repos add` with a pattern lists the repositories, and `fugaro doctor --check-bitbucket-token`, the GitHub App check, `project sync --github-app-key`, the config mirror, the workspace state save and the starter `fugaro.yaml` pull request reach the credentials service. No `### For operators` line (R3). `docs/gcp-live-checklist.md` gains row 1500 in the table and a "Check 1500" section (below), NOT RUN, in the shape of Check 1490.
+- Acceptance: `docs/releases/v0.45.0.md` gains one highlight line: `fugaro project repos add` with a pattern, `doctor --check-bitbucket-token`, the GitHub App check and the config mirror reach the credentials service. No `### For operators` line (R3). `docs/gcp-live-checklist.md` gains row 1500 in the table and a "Check 1500" section (below), NOT RUN, in the shape of Check 1490.
 - Files: `docs/releases/v0.45.0.md`, `docs/gcp-live-checklist.md`.
 - Tests: `go test ./internal/cli/ -run Docs -count=1`.
 - Command: the same.
@@ -64,8 +64,8 @@ Critical path: C1 (one task). No edge was drawn, so none was broken or kept.
 ## Owner-run check
 
 - **Check 1500** (owner-run, on the real 0.45.0, a sandbox project, never `belong`). The guard block of Check 1490 with its number changed, then:
-  1. `fugaro project repos add 'bitbucket/<ws>/*' --allow-list-only --project <sandbox>`, then `fugaro project repos add 'bitbucket/<ws>/*' --project <sandbox>`. **FACT:** the listing is printed; no `not a bearer token` refusal.
-  2. `fugaro doctor --check-bitbucket-token --project <sandbox>`. **FACT:** it prints one verdict per token, not a refusal from the credentials service.
+  1. `fugaro project repos add 'bitbucket/<ws>/*' --allow-list-only --project <sandbox>`, then `fugaro project repos add 'bitbucket/<ws>/*' --project <sandbox>`. **FACT:** it prints `enrolling N repositories in project <sandbox>: this will change` and the list; no `not a bearer token` refusal.
+  2. `fugaro doctor --check-bitbucket-token --all --project <sandbox>`. **FACT:** the `bundle-bitbucket-token` line names the tokens the bundle holds, and no `the credentials service did not check the Bitbucket tokens` warning appears.
   3. On a project with a config mirror repository: `fugaro config publish --project <sandbox>`. **FACT:** no `warning: the layer was published but not mirrored` line, and the mirror repository gains a commit for the new generation.
   - Passes when all three hold. Restore: `fugaro project repos rm` for each repository step 1 enrolled that the sandbox should not keep, and close any starter `fugaro.yaml` pull request it opened.
 
