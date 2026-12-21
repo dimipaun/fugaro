@@ -28069,7 +28069,7 @@ a run was going.
 update's line about the runs in flight is removed, when a ticket is served twice, when the second account's ask is
 answered with a ticket, when the older binary accepts the raised node, when the transcript carries a question, and
 when the pairing falls back to the role that no longer mints.
-## Check 980: the job model's migration on a live installation (the installation `fugaro`, never `belong`; run by you; RUN 2026-12-18 on `sandbox`: FAIL)
+## Check 980: the job model's migration on a live installation (the installation `fugaro`, never `belong`; run by you; RUN 2026-12-20 on `sandbox`: PASS)
 
 **RUN 2026-12-17 (owner, 0.42.2, installation `sandbox`): FAIL (exit 1).** `premise`, `asked` and `restore` PASS. `before` and `after` FAIL: no run launched, because the published policy's `allow_repos` is empty and admits `github/dimipaun/fugaro-rehearsal` nowhere (the sandbox admitted it only through `profiles.standard.allow_repos`, which job-model P2 retired). `update` FAIL: exit 2 after 70 s, the plan refusing to destroy `credentials_bundle[0]`; `converged` UNVERIFIED for the same reason. `inflight` UNVERIFIED and `jobs` FAIL follow from no run. Both causes are under diagnosis; rerun after their fix.
 
@@ -28084,6 +28084,8 @@ when the pairing falls back to the role that no longer mints.
 **RUN 2026-12-18 (owner, 0.42.2, `sandbox`): INCOMPLETE (exit 3).** `premise`, `before` (run 1b04 read running, in flight across the update), `update` (exit 0, 74 s), `asked`, `converged` (empty plan), `after` (run 6252 read running), `jobs` (both on `fugaro-p-standard-base-cd48e4276865`) and `restore` PASS. `inflight` and `after` UNVERIFIED: both runs ended `failed` with `no_commits`, because the check's brief asked for a report and no commit, and named a file only the Fugaro repository has. The brief now asks for one new file and one commit; rerun.
 
 **RUN 2026-12-18, second (owner, 0.43.0, `sandbox`): FAIL (exit 1).** Every row PASS but `update`: with no terminal it exited 1 at "Publishing the policy", which asked for a typed confirmation because the image catalog differed. The in-flight run e9f9 ended ready with its pull request. Fixed by #5927 (an update with no terminal publishes a rewrite that loosens nothing, in one info line); the row passes once a release carries it.
+
+**RUN 2026-12-20 (owner, 0.44.0, `sandbox`): PASS (exit 0).** Every row PASS. `update` ended by itself in 79 s with exit 0 and asked nothing; the plan after it was empty. Run 0e89, in flight across the update, ended succeeded with its pull request ready; run 58fb, launched after, succeeded on `fugaro-p-standard-base-cd48e4276865`.
 
 Written by task **CK** of [docs/job-model/implementation-plan.md](job-model/implementation-plan.md), whose
 **Check 980** is that plan's owner-run half, and whose other half is Check 981 below. Nothing offline
