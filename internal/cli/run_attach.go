@@ -345,10 +345,14 @@ func attachLaunch(ctx context.Context, env *cloudEnv, slug string, spec *task.Sp
 	// carried a file. It is not a gate: the policy that already governs the
 	// model's own data governs this, and the run proceeds whatever it says.
 	ag := config.Agent{}
+	var crafts []string
 	if co := checkoutConfig(ctx, spec.Repo); co != nil {
 		ag = co.Agent
+		for _, m := range runCraftModels(env.lc, co, spec.Repo) {
+			crafts = append(crafts, m.Model)
+		}
 	}
-	attachProviderWarning(warn, attachProviders(env.lc, ag, spec.Repo))
+	attachProviderWarning(warn, attachProviders(env.lc, ag, spec.Repo, crafts...))
 	return caps, nil
 }
 
@@ -538,7 +542,7 @@ const attachRouteVertex = "Google Vertex AI"
 // one is a direct path); the branch is defensive, and
 // attachProviderWarning says so with the local wording rather than claiming
 // the file stays on the machine.
-func attachProviders(lc *localcfg.Config, ag config.Agent, repo string) []string {
+func attachProviders(lc *localcfg.Config, ag config.Agent, repo string, extra ...string) []string {
 	var providers map[string]config.ModelProvider
 	if lc != nil {
 		providers = lc.Providers
@@ -549,6 +553,12 @@ func attachProviders(lc *localcfg.Config, ag config.Agent, repo string) []string
 	if vision := ag.VisionModel(); vision != "" {
 		models = append(models, vision)
 	}
+	for _, l := range []*config.LevelSetting{ag.Levels.L1, ag.Levels.L2, ag.Levels.L3} {
+		if l != nil && l.Model != "" {
+			models = append(models, l.Model)
+		}
+	}
+	models = append(models, extra...)
 	for _, model := range models {
 		name, p, ok := config.ProviderFor(providers, model)
 		if ok && p.AllowsData(repo) {

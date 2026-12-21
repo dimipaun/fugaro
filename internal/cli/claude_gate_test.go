@@ -238,3 +238,65 @@ func TestDoctorReadsTheEnrolledListOnce(t *testing.T) {
 		t.Errorf("doctor read the enrolled list %d times, want 1: the three per-repository checks read the same list, and one read answers them all", reads)
 	}
 }
+
+// gateLinesFor is the gate's answer for one repository whose models the layer
+// holds and whose crafts and engines are the machine's own (lc).
+func gateLinesFor(t *testing.T, lc *localcfg.Config, layer string) []claudeGateLine {
+	t.Helper()
+	cacheLayerNow(t, "aurora", layer)
+	yaml := []byte(claudeGateYAML())
+	cfg, _, _ := config.Resolve(yaml, nil)
+	return claudeGateLines(lc, []repoView{{Repo: "acme/app", Provider: "github", YAML: yaml, Cfg: cfg}})
+}
+
+// TestClaudeGateNamesTheJudgeModel: the merge judge's model is a call a run
+// makes, so a provider that claims it stops the repository (D4669, #5985).
+// Mutation (drop runCraftModels from claudeGatePins): no line.
+func TestClaudeGateNamesTheJudgeModel(t *testing.T) {
+	lc := claudeGateLC(claudeGateRoute("acme/app"))
+	lc.Crafts.MergeJudge.Model = gatePinModel
+	lines := gateLinesFor(t, lc, claudeGateLayer("coder: "+gatePinOtherModel))
+	if len(lines) != 1 || !strings.Contains(lines[0].Detail, "crafts.merge-judge.model: "+gatePinModel) {
+		t.Fatalf("lines = %+v, want one naming the merge judge's model", lines)
+	}
+}
+
+// TestClaudeGateNamesACraftModel: a craft's own model is read, and a model a
+// pin already named earns no second line.
+func TestClaudeGateNamesACraftModel(t *testing.T) {
+	lc := claudeGateLC(claudeGateRoute("acme/app"))
+	lc.Crafts.SeniorReview.Model = gatePinModel
+	lines := gateLinesFor(t, lc, claudeGateLayer("coder: "+gatePinOtherModel))
+	if len(lines) != 1 || !strings.Contains(lines[0].Detail, "senior-review.model: "+gatePinModel) {
+		t.Fatalf("lines = %+v, want one naming the senior review's model", lines)
+	}
+	lines = gateLinesFor(t, lc, claudeGateLayer("coder: "+gatePinOtherModel+", reviewer: "+gatePinModel))
+	if len(lines) != 1 || strings.Count(lines[0].Detail, gatePinModel) != 1 {
+		t.Fatalf("lines = %+v, want the model named once", lines)
+	}
+}
+
+// TestClaudeGateNamesAnEngineLevelModel: the engine the project picks writes a
+// level craft's model, and the gate reads it where the launch does.
+func TestClaudeGateNamesAnEngineLevelModel(t *testing.T) {
+	lc := claudeGateLC(claudeGateRoute("acme/app"))
+	lc.Engines = config.Engines{"deep": {Crafts: map[string]config.Craft{config.CraftSecurityReview: {Model: gatePinModel}}}}
+	lc.Engine = config.LayerEngine{Default: "deep"}
+	lines := gateLinesFor(t, lc, claudeGateLayer("coder: "+gatePinOtherModel))
+	if len(lines) != 1 || !strings.Contains(lines[0].Detail, "engines.deep.crafts.security-review.model") {
+		t.Fatalf("lines = %+v, want one naming the engine's level model", lines)
+	}
+	lc.Engine = config.LayerEngine{}
+	if lines := gateLinesFor(t, lc, claudeGateLayer("coder: "+gatePinOtherModel)); len(lines) != 0 {
+		t.Fatalf("an engine nobody picks earned %+v", lines)
+	}
+}
+
+// TestClaudeGateNamesTheDiagnoseModel: the diagnose model is called like a pin.
+func TestClaudeGateNamesTheDiagnoseModel(t *testing.T) {
+	lc := claudeGateLC(claudeGateRoute("acme/app"))
+	lines := gateLinesFor(t, lc, claudeGateLayer("coder: "+gatePinOtherModel+", diagnose: "+gatePinModel))
+	if len(lines) != 1 || !strings.Contains(lines[0].Detail, "agent.models.diagnose: "+gatePinModel) {
+		t.Fatalf("lines = %+v, want one naming the diagnose model", lines)
+	}
+}
