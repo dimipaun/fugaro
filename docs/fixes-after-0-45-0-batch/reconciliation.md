@@ -92,7 +92,7 @@ Five groups of the issue, one module each. They share no interface, only a few f
 - R3 (F5). `lfsPointers` streams through `StdoutPipe` and a `bufio.Reader`; tests for `WaitDelay`, the timeout and `lfsPointerMax ± 1`.
 - R4 (F6, F7, F8). Publish refuses a non-object `plugin.json`; `layOutSkills` returns early for review, artifact and evaluate runs; `validateFiles` refuses plugin `fugaro`, so the launch refuses.
 - R5 (F9, F10). The docker smoke loads a one-hook plugin through `--plugin-dir` and checks its marker. Checks 1430 and 1431 gain summary-table rows like 1432's; running them stays the owner's.
-- R6 (F13). Accept the v0.44.0 refusal; the release notes that carry grade-engines say in one line to upgrade every publishing machine first and not to use `--delete`. Added to grade-engines' release entry by G2.
+- R6 (F13). Accept the v0.44.0 refusal; the release notes that carry grade-engines say in one line to upgrade every publishing machine first and not to use `--delete`. G1 adds it to `docs/releases/v0.45.0.md`, since G1 is in the 0.45.0 gate.
 - R7 (F12). The first-publish trigger also fires when the migrated file holds engines (`len(lc.Engines) > 0`), which covers grades and the older file-only engine case; `firstPolicyPublish` carries `grades` and `gradeWarns`.
 - R8 (F16). One warning line where the layer is loaded for a command, naming `fugaro update`; `ProjectLayer` keeps the dropped flag.
 - R9 (F12). The stale test name is renamed with G1.

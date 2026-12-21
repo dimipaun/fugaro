@@ -1,0 +1,442 @@
+{
+ "schema_version": 3,
+ "plan": "docs/fixes-after-0-45-0-batch/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "K1",
+   "title": "the rebase push is guarded",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/rebase.go",
+     "internal/runner/readonly.go",
+     "internal/runner/rebase_test.go",
+     "docs/cloud-skills-plugins/reconciliation.md"
+    ]
+   }
+  },
+  {
+   "id": "K2",
+   "title": "the restored-paths footer survives a resume",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runstore/runstore.go",
+     "internal/runner/runner.go",
+     "internal/runner/session.go",
+     "schemas/result.schema.json",
+     "internal/runner/resume_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K3",
+   "title": "pin the fork-point read and the merge base's commit-graph guard",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/readonly_internal_test.go",
+     "internal/gitops/changedpaths_test.go",
+     "internal/gitops/gitops.go"
+    ]
+   }
+  },
+  {
+   "id": "K4",
+   "title": "the read-only guard fails closed on its edges",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/readonly.go",
+     "internal/runner/readonly_internal_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K5",
+   "title": "the LFS cache drops a poisoned entry and streams",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/lfscache.go",
+     "internal/runner/lfscache_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K6",
+   "title": "the skills set refuses a bad `plugin.json` and a `fugaro` pin",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/skillset/publish.go",
+     "internal/skillset/publish_test.go",
+     "internal/skillset/skillset.go",
+     "internal/skillset/skillset_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K7",
+   "title": "review, artifact and evaluate runs skip the skills download",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/skills.go",
+     "internal/runner/skills_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K8",
+   "title": "the image smoke proves a plugin hook fires",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "images/smoke.sh",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "G1",
+   "title": "one update migrates grades on a project with no node",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_migrate_test.go",
+     "docs/releases/v0.45.0.md"
+    ]
+   }
+  },
+  {
+   "id": "G2",
+   "title": "a plain policy publish refuses while grades remain",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_cmd.go",
+     "internal/cli/project_policy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G3",
+   "title": "`--strength` works on a node-only engine",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/engines_set.go",
+     "internal/cli/engines_strength_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G4",
+   "title": "a layer file with grades says so, and update removes them",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/layer.go",
+     "internal/config/retired_grades_test.go",
+     "internal/cli/update_grades_layer_test.go",
+     "internal/cli/*.go"
+    ]
+   }
+  },
+  {
+   "id": "G5",
+   "title": "the grade migration lines reach `--json`",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_grades_migrate.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/update_grades_json_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O1",
+   "title": "the merge's refusals and notice name the right verb",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/config_status.go",
+     "internal/cli/projectcfg_merge_test.go",
+     "internal/cli/config_status_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O2",
+   "title": "the seam's comments state their limits",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/projectcfg_publish.go",
+     "internal/localcfg/configfile.go",
+     "internal/localcfg/localfile.go",
+     "docs/project-layer.md"
+    ]
+   }
+  },
+  {
+   "id": "O3",
+   "title": "a real update with a skipped publish keeps local keys local",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/update_one_file_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O4",
+   "title": "yamledit accepts a tab inside a block scalar",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/yamledit/inspect.go",
+     "internal/yamledit/yamledit_test.go",
+     "internal/cli/projectcfg_bytes_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "`fillAudienceFirst`'s guards are tested",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_one_plan_test.go",
+     "internal/cli/managed_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P2",
+   "title": "the deployed base pin is recorded at once",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_stages.go",
+     "internal/cli/init_images.go",
+     "internal/cli/update_base_pin_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M1",
+   "title": "redaction covers the issue's URL shapes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/providers.go",
+     "internal/config/redact_url_fuzz_test.go",
+     "internal/cli/report_invocation_log.go",
+     "internal/cli/url_leaks_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M2",
+   "title": "the two error sites redact, and `review.go` names the routing table",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/rtdb/client.go",
+     "internal/cli/workspace.go",
+     "internal/cli/review.go",
+     "internal/cli/review_token_test.go",
+     "internal/cli/url_error_sites_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M3",
+   "title": "`update --config-only` reads outputs and nothing else",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/init_new_machine.go",
+     "internal/cli/init_config_only_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M4",
+   "title": "two logs in one second both open",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/report/logsink.go",
+     "internal/report/logsink_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M5",
+   "title": "console unit tests in `ci.yml`, staged",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/ciselect/select.go",
+     "internal/ciselect/select_test.go",
+     "docs/pending-workflows/ci-console-unit.yml.snippet",
+     "docs/pending-workflows/README.md",
+     "docs/pending-workflows/console-unit-nightly.yml"
+    ]
+   }
+  },
+  {
+   "id": "M6",
+   "title": "the orchestrator grant points at job-launch-grant",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/doctor-output/reconciliation.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "K4",
+   "needs": "K1",
+   "reason": "one file: internal/runner/readonly.go"
+  },
+  {
+   "task": "K4",
+   "needs": "K3",
+   "reason": "one file: internal/runner/readonly_internal_test.go"
+  },
+  {
+   "task": "O2",
+   "needs": "O1",
+   "reason": "one file: internal/cli/projectcfg_publish.go"
+  },
+  {
+   "task": "O2",
+   "needs": "O4",
+   "reason": "the comments state the re-render paths O4 leaves"
+  },
+  {
+   "task": "O3",
+   "needs": "M3",
+   "reason": "one file: internal/cli/init.go"
+  },
+  {
+   "task": "G5",
+   "needs": "G1",
+   "reason": "one file: internal/cli/init_policy_migrate.go"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
