@@ -34,12 +34,16 @@ type SummaryBlock struct {
 	ASCII bool
 }
 
+// ruleWidth is the length of the lines that fence the block off the step lines above it.
+const ruleWidth = 60
+
 // Render writes the block in the style's colour and the block's alphabet.
 func (b SummaryBlock) Render(w io.Writer, s Style) {
-	dot := "·"
+	dot, rule := "·", strings.Repeat("─", ruleWidth)
 	if b.ASCII {
-		dot = "-"
+		dot, rule = "-", strings.Repeat("-", ruleWidth)
 	}
+	fmt.Fprintln(w, s.Dim(rule))
 	if b.Rerun != "" {
 		fmt.Fprintln(w, b.Rerun)
 	}
@@ -73,4 +77,5 @@ func (b SummaryBlock) Render(w io.Writer, s Style) {
 	if b.Log != "" {
 		fmt.Fprintln(w, s.Dim("Log: "+b.Log))
 	}
+	fmt.Fprintln(w, s.Dim(rule))
 }
