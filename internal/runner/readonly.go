@@ -10,6 +10,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // readonlyStartSHA is the commit the read-only guard restores to: the pull
@@ -138,8 +139,8 @@ func (r *run) restoreReadonly(ctx context.Context) (bool, error) {
 	}
 	r.d.Log.Info("restored read-only paths", "paths", r.redact(strings.Join(paths, ", ")))
 	for _, p := range paths {
-		if !slices.Contains(r.readonlyRestored, p) {
-			r.readonlyRestored = append(r.readonlyRestored, p)
+		if !slices.Contains(r.rec.ReadonlyRestored, p) {
+			r.rec.ReadonlyRestored = runstore.NewConflictPaths(append(r.rec.ReadonlyRestored, p))
 		}
 	}
 	return true, nil
@@ -147,11 +148,11 @@ func (r *run) restoreReadonly(ctx context.Context) (bool, error) {
 
 // readonlyFooter is the pull-request body's line naming what was restored.
 func (r *run) readonlyFooter() string {
-	if len(r.readonlyRestored) == 0 {
+	if len(r.rec.ReadonlyRestored) == 0 {
 		return ""
 	}
-	names := make([]string, len(r.readonlyRestored))
-	for i, p := range r.readonlyRestored {
+	names := make([]string, len(r.rec.ReadonlyRestored))
+	for i, p := range r.rec.ReadonlyRestored {
 		names[i] = inlineText(p)
 	}
 	return "Restored to their start content (readonly_paths): " + strings.Join(names, ", ") + ". Launch with --write-readonly to change them."
