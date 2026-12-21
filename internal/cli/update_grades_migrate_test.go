@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -505,5 +506,97 @@ func TestNodeGradeMigrationRemedyKeepsTheLadder(t *testing.T) {
 	want := "grade strongest differs from the published one: fugaro engines set grade-strongest --craft coder=anthropic/claude-sonnet-5.5 --strength 20"
 	if len(lines) != 1 || lines[0] != want || len(want) > 140 {
 		t.Errorf("lines = %q, want [%q] (at most 140 characters)", lines, want)
+	}
+}
+
+// TestGradeMigrationUnreadableBlockIsDroppedNotACrash: a model_grades block
+// with a list as a merged key makes a decode into `any` panic. The file still
+// loads (the block is set aside), so update reaches it: the block counts as
+// settled, goes with one line, and no other key of the file is read.
+func TestGradeMigrationUnreadableBlockIsDroppedNotACrash(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "c.yaml")
+	// A list as a key beside a merge key panics even the typed decode.
+	if err := os.WriteFile(file, []byte("model_grades: {? [x] : 1, <<: {y: 2}}\nother: {1: 2, <<: {? [y]: 1}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := func(lines []string) bool {
+		return slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "cannot be read") && len(l) <= 140 })
+	}
+	_, g, lines := migrateGradesForPublish(&localcfg.Config{}, file, "", nil)
+	if g == nil || !g.fromLocal || !g.settled || !unreadable(lines) {
+		t.Errorf("publish path: g=%+v lines=%q", g, lines)
+	}
+	_, g, lines, err := nodeGradeMigration(gradeNode(t, map[string]any{"version": projectpolicy.Version}), file, "")
+	if err != nil || g == nil || !g.fromLocal || !g.settled || !unreadable(lines) {
+		t.Errorf("node path: g=%+v lines=%q err=%v", g, lines, err)
+	}
+	layer := filepath.Join(dir, "layer.yaml")
+	if err := os.WriteFile(layer, []byte("defaults:\n  model_grades: {? {x: 1} : 1, <<: {y: 2}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, g, lines := migrateGradesForPublish(&localcfg.Config{}, "", layer, nil); g == nil || !g.fromLayer || !g.settled || !unreadable(lines) {
+		t.Errorf("layer file: g=%+v lines=%q", g, lines)
+	}
+	quiet := filepath.Join(dir, "q.yaml")
+	if err := os.WriteFile(quiet, []byte("other: {1: 2, <<: {? [y]: 1}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, g, lines := migrateGradesForPublish(&localcfg.Config{}, quiet, "", nil); g != nil || len(lines) > 0 {
+		t.Errorf("a file with no block: g=%+v lines=%q", g, lines)
+	}
+}
+
+// TestRetiredGradesNeverReachTheBucket: a project file that still holds
+// model_grades publishes a document without it; a bucket document that
+// carries it (an earlier release published it) does not hand it back to the
+// next publish, and the pull leaves the working copy's own block for update.
+func TestRetiredGradesNeverReachTheBucket(t *testing.T) {
+	const block = "model_grades:\n  strong:\n    model: anthropic/claude-sonnet-5.5\n"
+	r := newPubRig(t, projProjectKeys+projPersonalKeys+block)
+	r.mustPublish()
+	if got := string(mustObject(r)); strings.Contains(got, "model_grades") {
+		t.Fatalf("the published document carries model_grades:\n%s", got)
+	}
+	r.put(string(mustObject(r)) + block)
+	r.edit("max_parallel: 20", "max_parallel: 25")
+	r.mustPublish()
+	if got := string(mustObject(r)); strings.Contains(got, "model_grades") || !strings.Contains(got, "max_parallel: 25") {
+		t.Errorf("the next publish carried the base's model_grades back, or lost the edit:\n%s", got)
+	}
+	if !strings.Contains(r.file(), "model_grades") {
+		t.Errorf("the working copy's own block went before update settled it:\n%s", r.file())
+	}
+	// What this machine would publish (config status reads it too) holds the
+	// block neither from its file nor from a base that carries it.
+	pub, _ := r.object()
+	for name, base := range map[string][]byte{"no base": nil, "a base with the block": append(pub, block...)} {
+		ours, err := projectOurs(r.lc(), "", base)
+		if err != nil || strings.Contains(string(ours), "model_grades") {
+			t.Errorf("%s: projectOurs = %v\n%s", name, err, ours)
+		}
+	}
+}
+
+// TestRetiredGradesLeaveTheBucketAfterAPull: a teammate pulls a document a
+// release behind published with model_grades, so the base of their next
+// publish carries it; that publish removes it from the bucket.
+func TestRetiredGradesLeaveTheBucketAfterAPull(t *testing.T) {
+	a, b := newCfgMachines(t)
+	a.mustPublish()
+	data, _ := a.r.object()
+	a.use()
+	a.r.put(string(data) + "model_grades:\n  strong:\n    model: anthropic/claude-sonnet-5.5\n")
+	b.use()
+	if out, err := b.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	if _, err := localcfg.Load(b.r.path); err != nil {
+		t.Fatalf("the pulled file does not load: %v", err)
+	}
+	b.edit("max_parallel: 20", "max_parallel: 26")
+	b.mustPublish()
+	if got, _ := b.r.object(); strings.Contains(string(got), "model_grades") || !strings.Contains(string(got), "max_parallel: 26") {
+		t.Errorf("the publish kept the bucket's model_grades, or lost the edit:\n%s", got)
 	}
 }

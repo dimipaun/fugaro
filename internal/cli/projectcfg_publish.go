@@ -242,6 +242,11 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 		return res, gen, false, err
 	}
+	// theirs may hold the retired grades a release behind published: the merge
+	// keeps a key only theirs added, so it is cut from the result as well.
+	if merged, _, err = withoutTopLevel(merged, retiredProjectKey); err != nil {
+		return res, gen, false, userErr("nothing was published: %v", err)
+	}
 	if len(merged) > projectConfigMaxBytes {
 		return res, gen, false, userErr("nothing was published: the project config is %d bytes, over the %d KiB limit", len(merged), projectConfigMaxBytes>>10)
 	}
@@ -621,8 +626,17 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 	if data, err = withoutDocumentLocalKeys(data, nil); err != nil {
 		return nil, err
 	}
+	// The retired grades are fugaro update's to migrate out of this file; a
+	// copy in the bucket would be pulled back into every teammate's file.
+	if data, _, err = withoutTopLevel(data, retiredProjectKey); err != nil {
+		return nil, err
+	}
 	return withBaseUnknownKeys(data, base), nil
 }
+
+// retiredProjectKey is a top-level key no publish carries, from this file or
+// from the base: the bucket document a release behind wrote may still hold one.
+func retiredProjectKey(k string) bool { return k == "model_grades" }
 
 // withMemoryChanges sets in data, whole, each project key whose value in lc
 // differs from the file's: a converge that changed lc and publishes before it
@@ -692,7 +706,7 @@ func withBaseUnknownKeys(data, base []byte) []byte {
 	tail := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	for i := 0; i+1 < len(from.Content[0].Content); i += 2 {
 		k := from.Content[0].Content[i].Value
-		if _, known := localcfg.KeyHome(k); known {
+		if _, known := localcfg.KeyHome(k); known || retiredProjectKey(k) {
 			continue
 		}
 		if _, ok := have[k]; ok {
@@ -952,7 +966,9 @@ func keepNeverWritten(prev, project []byte) []byte {
 	pm := doc.Content[0]
 	out := project
 	for i := 0; i+1 < len(pm.Content); i += 2 {
-		if !localcfg.NeverWritten(pm.Content[i].Value) {
+		// The retired grades stay in the file, unpublished, until update
+		// migrates them: a publish that cut them would lose them.
+		if k := pm.Content[i].Value; !localcfg.NeverWritten(k) && !retiredProjectKey(k) {
 			continue
 		}
 		// Rendered bare: the comments around it stay where project has them.

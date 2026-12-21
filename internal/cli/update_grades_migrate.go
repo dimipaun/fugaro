@@ -54,19 +54,7 @@ func migrateGradesForPublish(lc *localcfg.Config, configPath, layerPath string, 
 		return lc, nil, nil
 	}
 	g := &gradeMigration{}
-	grades := readFileGrades(configPath, func(doc map[string]any) any { return doc["model_grades"] })
-	g.fromLocal = len(grades) > 0
-	if layer := readFileGrades(layerPath, func(doc map[string]any) any {
-		d, _ := doc["defaults"].(map[string]any)
-		return d["model_grades"]
-	}); len(layer) > 0 {
-		g.fromLayer = true
-		for k, v := range layer {
-			if _, ok := grades[k]; !ok {
-				grades[k] = v
-			}
-		}
-	}
+	grades, lines := fileGrades(configPath, layerPath, g)
 	var nodeDoc struct {
 		Grades  map[string]rawGrade `json:"model_grades"`
 		Engines config.Engines      `json:"engines"`
@@ -78,6 +66,10 @@ func migrateGradesForPublish(lc *localcfg.Config, configPath, layerPath string, 
 		grades = nodeDoc.Grades
 	}
 	if len(grades) == 0 {
+		if len(lines) > 0 {
+			g.settled = true
+			return lc, g, lines
+		}
 		return lc, nil, nil
 	}
 	catalog := maps.Clone(nodeDoc.Engines)
@@ -90,7 +82,6 @@ func migrateGradesForPublish(lc *localcfg.Config, configPath, layerPath string, 
 	if next.Engines == nil {
 		next.Engines = config.Engines{}
 	}
-	var lines []string
 	g.settled = true
 	for _, ge := range gradeEngines {
 		gr, ok := grades[ge.grade]
@@ -138,30 +129,76 @@ func strengthHolder(catalog config.Engines, strength int) string {
 	return ""
 }
 
-// readFileGrades reads a model_grades block raw out of a YAML file; an absent
-// or unreadable file holds none (the loaders name a broken file themselves).
-func readFileGrades(path string, pick func(map[string]any) any) map[string]rawGrade {
+// readFileGrades reads the model_grades block at path (keys, one or two deep)
+// raw out of a YAML file; an absent or unreadable file holds none (the loaders
+// name a broken file themselves). Only the block is decoded, so another key of
+// the file is never read. unreadable is a block that is there and does not
+// decode (a list as a merged key panics a decode): it holds no grade, and
+// update removes it like a migrated one.
+func readFileGrades(file string, path ...string) (grades map[string]rawGrade, unreadable bool) {
 	out := map[string]rawGrade{}
-	if path == "" {
-		return out
+	if file == "" {
+		return out, false
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(file)
 	if err != nil {
-		return out
+		return out, false
 	}
-	var doc map[string]any
-	if yaml.Unmarshal(data, &doc) != nil || doc == nil {
-		return out
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) != 1 {
+		return out, false
 	}
-	block, err := yaml.Marshal(pick(doc))
-	if err != nil {
-		return out
+	block := doc.Content[0]
+	for _, k := range path {
+		block = mappingChildNode(block, k)
+	}
+	if block == nil {
+		return out, false
 	}
 	var got map[string]rawGrade
-	if yaml.Unmarshal(block, &got) != nil || got == nil {
-		return out
+	if yamledit.SafeDecode(func() error { return block.Decode(&got) }) != nil {
+		return out, true
 	}
-	return got
+	if got == nil {
+		return out, false
+	}
+	return got, false
+}
+
+// mappingChildNode is the value under key in the mapping m, nil when m is no
+// mapping or holds no key.
+func mappingChildNode(m *yaml.Node, key string) *yaml.Node {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+// unreadableGradesLine names a grades block update removes unread.
+const unreadableGradesLine = "model_grades cannot be read as YAML, so it was removed without migrating: set an engine's strength instead"
+
+// fileGrades reads this machine's file's grades and the layer file's, the
+// file's winning a grade both hold, and says which files hold a block.
+func fileGrades(configPath, layerPath string, g *gradeMigration) (map[string]rawGrade, []string) {
+	var lines []string
+	grades, bad := readFileGrades(configPath, "model_grades")
+	g.fromLocal = len(grades) > 0 || bad
+	layer, badLayer := readFileGrades(layerPath, "defaults", "model_grades")
+	g.fromLayer = len(layer) > 0 || badLayer
+	if bad || badLayer {
+		lines = append(lines, unreadableGradesLine)
+	}
+	for k, v := range layer {
+		if _, ok := grades[k]; !ok {
+			grades[k] = v
+		}
+	}
+	return grades, lines
 }
 
 // settleGrades is the converge's tail for the grades: once the node holds the
@@ -209,19 +246,8 @@ func (e *initEngine) settleGrades() {
 //
 // patched is nil when the node holds no grades and there is nothing to write.
 func nodeGradeMigration(base []byte, configPath, layerPath string) (patched []byte, g *gradeMigration, lines []string, err error) {
-	file := readFileGrades(configPath, func(doc map[string]any) any { return doc["model_grades"] })
-	g = &gradeMigration{fromLocal: len(file) > 0, settled: true}
-	if layer := readFileGrades(layerPath, func(doc map[string]any) any {
-		d, _ := doc["defaults"].(map[string]any)
-		return d["model_grades"]
-	}); len(layer) > 0 {
-		g.fromLayer = true
-		for k, v := range layer {
-			if _, ok := file[k]; !ok {
-				file[k] = v
-			}
-		}
-	}
+	g = &gradeMigration{settled: true}
+	file, lines := fileGrades(configPath, layerPath, g)
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(base, &doc); err != nil {
 		return nil, nil, nil, err
