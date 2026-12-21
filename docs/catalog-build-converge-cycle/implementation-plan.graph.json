@@ -29,7 +29,6 @@
         "prediction": true,
         "paths": [
           "internal/infra/retirejobs.go",
-          "internal/infra/job_runner_cleanup.go",
           "internal/infra/livejobs_ready_test.go"
         ]
       }

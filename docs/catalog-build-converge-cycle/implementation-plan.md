@@ -2,11 +2,11 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. The fix is in the 0.45.0 gate (the owner held the cut for #6116). Answers that shaped the plan:
+**Status: nothing is implemented. All six tasks approved by the owner on 2026-12-21; none launched.** The fix is in the 0.45.0 gate (the owner held the cut for #6116). Answers that shaped the plan:
 - D4700: only the converge side is fixed; a build still needs the repository enrolled (S1).
-- D4701 (amended after review, O2): a live job (one that is Ready) stays planned whatever its build record says (I1, S1).
-- D4702: a failed read plans the jobs as today, with one warning; a disabled Cloud Run API or a missing runs bucket is not a failed read (I1, P1, S1).
-- D4703 (amended after review, O1): a launch refused because the profile job is not deployed names the build when its image entry is unbuilt, on the routed and the direct path (L1).
+- D4701 (amended after review, O2 confirmed): a live job (one that is Ready) stays planned whatever its build record says (I1, S1).
+- D4702 (amended after review, O3): a failed read plans the jobs as today, with one warning; a disabled Cloud Run API or a missing runs bucket is not a failed read (I1, P1, S1).
+- D4703 (amended after review, O1 confirmed): a launch onto a profile job that is not deployed names the build when its image entry is unbuilt: before the launch, on the routed refusal and on the direct path (L1).
 - D4704: `project repos add` of the repository an unbuilt entry is built from goes ahead (E1).
 
 ## Conventions
@@ -32,9 +32,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice R: `reads`
 
 #### P1: the unbuilt read judges prebuilt over the effective catalog
-- Acceptance: a new `unbuiltCatalogEntries(ctx, lc, published, entries)` returns every unbuilt entry. It judges "prebuilt" over `lc.ImageCatalogEffective(published)`, the catalog `ProfileJobs` uses (F7), and an undefined `config.DefaultCatalogEntry` is prebuilt only when that effective catalog does not define it. It returns `errNoRecords` when the config names no runs bucket or the bucket does not exist (R3), so a caller can treat that as unbuilt. `unbuiltCatalogEntry`'s signature and its callers' behaviour stay as they are, apart from F7.
+- Acceptance: a new `unbuiltCatalogEntries(ctx, lc, published, entries)` returns every unbuilt entry. `published` is the published node's catalog (`*config.Catalog`); it judges "prebuilt" over `lc.ImageCatalogEffective(published)`, the catalog `ProfileJobs` uses (F7), and an undefined `config.DefaultCatalogEntry` is prebuilt only when that effective catalog does not define it. It returns `errNoRecords` when the config names no runs bucket (R3), so a caller can treat that as unbuilt; a missing bucket already reads as unbuilt. It reads with `blobx.ReadStrict`, so a 403 is an error, not "unbuilt". `unbuiltCatalogEntry`'s signature and its callers' behaviour stay as they are, apart from F7.
 - Files: `internal/cli/update_job_model.go`, `internal/cli/update_job_model_unbuilt_test.go` (new).
-- Tests (new): `TestUnbuiltEntriesPublishedPrebuiltIsNotRead`, `TestUnbuiltEntriesPublishedDefinesDefault`, `TestUnbuiltEntriesNoRunsBucket`. Existing: `TestUpdateSwitchesJobs`, `TestUpdateKeepsTheMappingWhateverPieceIsMissing`, `TestUpdateSwitchesAPlainWorkflowOntoThePrebuiltDefault`.
+- Tests (new): `TestUnbuiltEntriesPublishedPrebuiltIsNotRead`, `TestUnbuiltEntriesPublishedDefinesDefault`, `TestUnbuiltEntriesNoRunsBucket`, `TestUnbuiltEntriesForbiddenIsAnError`. Existing: `TestUpdateSwitchesJobs`, `TestUpdateKeepsTheMappingWhateverPieceIsMissing`, `TestUpdateSwitchesAPlainWorkflowOntoThePrebuiltDefault`.
 - Command: `go test ./internal/cli/ -run 'TestUnbuiltEntries|TestUpdateSwitches|TestUpdateKeepsTheMapping' -count=1`
 - Red step: `TestUnbuiltEntriesPublishedPrebuiltIsNotRead` does not compile today (no such function); then it fails if the published catalog is ignored.
 - Depends on: none.
@@ -42,10 +42,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### I1: the live-jobs read says Ready and says a disabled API
-- Acceptance: `LiveProjectJob` gains `Ready bool` (the job's `terminalCondition` is `Ready` with state `CONDITION_SUCCEEDED`). `LiveProfileJobs` gains a `disabled bool` result that is true when the listing fails because the Cloud Run API is off (`absent(…, serviceRun, …)`), with no warning then. Every existing caller keeps its behaviour.
-- Files: `internal/infra/retirejobs.go`, `internal/infra/job_runner_cleanup.go`, `internal/infra/livejobs_ready_test.go` (new).
-- Tests (new): `TestLiveProfileJobsReportsReady`, `TestLiveProfileJobsRunAPIDisabled`. Existing: `TestLiveProjectJobsReadsTheProjectModulesOwnLabels`.
-- Command: `go test ./internal/infra/ -run 'TestLiveProfileJobs|TestLiveProjectJobs' -count=1`
+- Acceptance: `LiveProjectJob` gains `Ready bool` (the job's `terminalCondition` is `Ready` with state `CONDITION_SUCCEEDED`). A new `ProfileJobsListing(ctx, c, project, region) (jobs []LiveProjectJob, disabled bool, err error)` returns `disabled` when the listing fails because the Cloud Run API is off (`absent(…, serviceRun, …)`). `LiveProfileJobs` keeps its signature (two `internal/cli` func types hold it) and is built on the new function. Every existing caller keeps its behaviour.
+- Files: `internal/infra/retirejobs.go`, `internal/infra/livejobs_ready_test.go` (new).
+- Tests (new): `TestLiveProfileJobsReportsReady`, `TestProfileJobsListingRunAPIDisabled`. Existing: `TestLiveProjectJobsReadsTheProjectModulesOwnLabels`.
+- Command: `go test ./internal/infra/ -run 'TestLiveProfileJobs|TestProfileJobsListing|TestLiveProjectJobs' -count=1`
 - Red step: `TestLiveProfileJobsReportsReady` does not compile today (no `Ready` field).
 - Depends on: none.
 - Commit: `infra: the live profile jobs say whether they are ready (#6116)`
@@ -54,11 +54,11 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice S: `converge-skip`
 
 #### S1: the converge skips the profile jobs of an unbuilt entry
-- Acceptance: `refinedJobs` gains a step, beside `historyJob`, that removes from `spec.ProfileJobs` every job whose `Env[infra.ImageNameEnv]` names an entry `unbuiltCatalogEntries` returns (P1, with the effective catalog `ProfileJobs` used) and that `LiveProfileJobs` does not list as Ready (I1, R4). Entry `""` is never read. `errNoRecords` and a disabled API count as unbuilt and as no live job; any other failed read keeps the jobs and prints R3's warning. The reads are done once per run and reused across `refinedJobs`' calls (F15). R1's line prints once per entry, and `jobModelSwitch` and `startJobModelBuilds` print no line for an entry S1 named (F17). `leaveProjectJobsInSession` handles `ProfileJobAxis` (F16).
-- Files: `internal/cli/init.go`, `internal/cli/init_profile_jobs.go` (new), `internal/cli/init_profile_jobs_test.go` (new), `internal/cli/update_job_model_migrate.go`, `internal/cli/update_retire_jobs.go`. Plus a one-line edit in `jobModelSwitch` (`internal/cli/update_job_model.go`, P1's file, so S1 runs after P1). Six files, over the guideline by one: the dedupe and the axis are each a line or two.
+- Acceptance: `refinedJobs` gains a step, beside `historyJob`, that removes from `spec.ProfileJobs` every job whose `Env[infra.ImageNameEnv]` names an entry `unbuiltCatalogEntries` returns (P1, with the effective catalog `ProfileJobs` used) and that `ProfileJobsListing` does not list as Ready (I1, R4). The listing is asked only when some entry is unbuilt. Entry `""` is never read. `errNoRecords` and a disabled API count as unbuilt and as no live job; any other failed read keeps the jobs and prints R3's warning. The reads are done once per run and reused across `refinedJobs`' calls (F15). One run-level set of named entries makes R1's line, `jobModelSwitch`'s and `startJobModelBuilds`' print once per entry, whichever comes first (F17). `leaveProjectJobsInSession` leaves a profile job in an agent session only when S1 dropped it (unbuilt and not live); a Ready job the config dropped is refused as today (F16).
+- Files: `internal/cli/init.go`, `internal/cli/init_profile_jobs.go` (new), `internal/cli/init_profile_jobs_test.go` (new), `internal/cli/update_job_model_migrate.go`, `internal/cli/update_retire_jobs.go`. Plus the named-entries set in `jobModelSwitch` (`internal/cli/update_job_model.go`, P1's file, so S1 runs after P1). Six files, over the guideline by one: the dedupe and the axis are each a line or two.
 - Interfaces: consumes P1's `unbuiltCatalogEntries`, I1's `Ready` and `disabled`, `infra.ImageNameEnv`; produces the refined `spec.ProfileJobs`.
-- Tests (new): `TestRefinedJobsSkipsAnUnbuiltEntry`, `TestRefinedJobsKeepsALiveJobWithNoRecord`, `TestRefinedJobsDoesNotKeepAJobThatIsNotReady`, `TestRefinedJobsPlansAsTodayWhenTheReadFails`, `TestRefinedJobsRunAPIOffCountsNoLiveJob`, `TestRefinedJobsNoRunsBucketCountsUnbuilt`, `TestRefinedJobsPlansTheJobOnceBuilt`, `TestRefinedJobsReadsOncePerRun`, `TestUnbuiltEntryNamedOnce`, `TestRefinedJobsSkipInAnAgentSession`, `TestUpdateConvergesAfterTheFailedProfileJobCreate` (state holds the row, no record, owner terminal). Existing: `TestUpdateLeavesARunInFlightRunning`, `TestUpdateSwitchesJobs`, `TestUpdateKeepsTheMappingWhateverPieceIsMissing`.
-- Command: `go test ./internal/cli/ -run 'TestRefinedJobs|TestUnbuiltEntryNamedOnce|TestUpdateConvergesAfterTheFailedProfileJobCreate|TestUpdateLeavesARunInFlightRunning|TestUpdateSwitches|TestUpdateKeepsTheMapping|Docs' -count=1`
+- Tests (new): `TestRefinedJobsSkipsAnUnbuiltEntry`, `TestRefinedJobsKeepsALiveJobWithNoRecord`, `TestRefinedJobsDoesNotKeepAJobThatIsNotReady`, `TestRefinedJobsPlansAsTodayWhenTheReadFails`, `TestRefinedJobsRunAPIOffCountsNoLiveJob`, `TestRefinedJobsNoRunsBucketCountsUnbuilt`, `TestRefinedJobsPlansTheJobOnceBuilt`, `TestRefinedJobsReadsOncePerRun`, `TestUnbuiltEntryNamedOnce`, `TestRefinedJobsSkipInAnAgentSession`, `TestAgentSessionStillRefusesAReadyProfileJobTheConfigDropped`, `TestUpdateConvergesAfterTheFailedProfileJobCreate` (state holds the row, no record, owner terminal), `TestAccountsAddOnAFailedCreateRowNamesUpdate`. Existing: `TestUpdateLeavesARunInFlightRunning`, `TestUpdateSwitchesJobs`, `TestUpdateKeepsTheMappingWhateverPieceIsMissing`.
+- Command: `go test ./internal/cli/ -run 'TestRefinedJobs|TestUnbuiltEntryNamedOnce|TestAgentSessionStillRefuses|TestUpdateConvergesAfterTheFailedProfileJobCreate|TestAccountsAddOnAFailedCreateRow|TestUpdateLeavesARunInFlightRunning|TestUpdateSwitches|TestUpdateKeepsTheMapping|Docs' -count=1`, then once, because the tfvars of many update and init tests may move (golden files included): `go test ./internal/cli/ -run 'TestUpdate|TestInit|TestSetup|TestReposAdd|TestAccounts|TestSecrets' -count=1`
 - Red step: `TestRefinedJobsSkipsAnUnbuiltEntry` fails today: the job naming `catalog-<entry>:latest` is in the tfvars.
 - Depends on: P1 (one file, `update_job_model.go`, and the read it calls); I1 (the `Ready` and `disabled` results).
 - Commit: `update: the converge skips profile jobs whose image is not built (#6116)`
@@ -67,11 +67,11 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice L: `launch-line`
 
 #### L1: a launch refused for an undeployed job names the build
-- Acceptance: when a launch onto a profile job is refused because the job does not exist (the routed refusal `identitywire.LaunchNotDeployed`, handled in `run.go` before the `ErrRejected` branch; or the direct path's `backend.ErrNotFound`), and the entry that job's image is (`Env[infra.ImageNameEnv]` of the job in `infra.ProfileJobs`) is one `unbuiltCatalogEntries` returns (P1), the reason becomes `catalog entry <e> has no image yet: run fugaro image build <e>, then fugaro update`. On the direct path the wrapper and its `fugaro run --retry` hint stay; the routed line has no wrapper and gets none. Any other refusal, and a not-deployed refusal of a built or prebuilt entry, keep their line. A launch that succeeds does no extra read.
+- Acceptance: when a launch onto a profile job meets a job that does not exist (`projectJobMissingRefusal` before the launch, keyed today on the job's own entry; the routed refusal `identitywire.LaunchNotDeployed`, handled in `run.go` before the `ErrRejected` branch; or the direct path's `backend.ErrNotFound`), and the entry that job's image is (`Env[infra.ImageNameEnv]` of the job in `infra.ProfileJobs`) is one `unbuiltCatalogEntries` returns (P1), the error is one line of its own, `catalog entry <e> has no image yet: run fugaro image build <e>, then fugaro update; nothing started` (under 140 characters for a 20-character entry), not passed through `LaunchRefusalMessage`, whose fixed reasons `TestLaunchRefusalReasonsAreFixed` pins. On the direct path the `fugaro run --retry` wrapper stays. Any other refusal, and a not-deployed refusal of a built or prebuilt entry, keep their line. A launch that succeeds does no extra read.
 - Files: `internal/cli/launch_route.go`, `internal/cli/run.go`, `internal/cli/launch_unbuilt_test.go` (new).
 - Interfaces: consumes P1's `unbuiltCatalogEntries`, `infra.ProfileJobs`, `infra.ImageNameEnv`.
-- Tests (new): `TestLaunchNotDeployedOnAnUnbuiltEntryNamesTheBuild` (routed), `TestLaunchNotFoundOnAnUnbuiltEntryNamesTheBuild` (direct), `TestLaunchNotDeployedOnABuiltEntryKeepsItsLine`, `TestLaunchNamesTheImageEntryNotTheJobEntry`. Existing: `TestLaunchRefusal*`, `TestLaunchThroughTheRoute*`, `TestLaunchEndToEndRefused`.
-- Command: `go test ./internal/cli/ -run 'TestLaunchNotDeployed|TestLaunchNotFound|TestLaunchNamesTheImageEntry|TestLaunchRefusal|TestLaunchThroughTheRoute|TestLaunchEndToEndRefused' -count=1`
+- Tests (new): `TestLaunchMissingJobOnAnUnbuiltEntryNamesTheBuild` (before the launch), `TestLaunchNotDeployedOnAnUnbuiltEntryNamesTheBuild` (routed), `TestLaunchNotFoundOnAnUnbuiltEntryNamesTheBuild` (direct), `TestLaunchNotDeployedOnABuiltEntryKeepsItsLine`, `TestLaunchNamesTheImageEntryNotTheJobEntry`. Existing: `TestLaunchRefusal*` (including `TestLaunchRefusalReasonsAreFixed`), `TestLaunchThroughTheRoute*`, `TestLaunchEndToEndRefused`.
+- Command: `go test ./internal/cli/ -run 'TestLaunchMissingJob|TestLaunchNotDeployed|TestLaunchNotFound|TestLaunchNamesTheImageEntry|TestLaunchRefusal|TestLaunchThroughTheRoute|TestLaunchEndToEndRefused' -count=1`
 - Red step: `TestLaunchNotDeployedOnAnUnbuiltEntryNamesTheBuild` fails today: the line says `run fugaro update` alone.
 - Depends on: P1 (the read it calls).
 - Commit: `run: a launch refused for an unbuilt image names the build (#6116)`
@@ -82,8 +82,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### E1: `repos add` enrols the repository an unbuilt entry is built from
 - Acceptance: the unbuilt-image check of `fugaro project repos add` (single and bulk) leaves out every entry whose Dockerfile source is the repository being enrolled (`task.CanonicalRepo` on both sides). Such an enrolment goes ahead and prints no line of its own; its converge's S1 line names the build (F17). An unbuilt entry built from another repository is refused (single) or skipped (bulk) as today.
 - Files: `internal/cli/project_enroll_converge.go`, `internal/cli/project_enroll_bulk.go`, `internal/cli/project_enroll_unbuilt_test.go` (new).
-- Tests (new): `TestReposAddEnrolsTheSourceOfAnUnbuiltEntry`, `TestReposAddBulkEnrolsTheSourceOfAnUnbuiltEntry`, `TestReposAddStillRefusesAnotherRepositorysUnbuiltEntry`. Existing: `TestReposAddWithoutCheckoutSaysTheAdmissionStaysOnAnUnbuiltImage`.
-- Command: `go test ./internal/cli/ -run 'TestReposAddEnrols|TestReposAddBulkEnrols|TestReposAddStillRefuses|TestReposAddWithoutCheckout' -count=1`
+- Tests (new): `TestReposAddEnrolsTheSourceOfAnUnbuiltEntry`, `TestReposAddBulkEnrolsTheSourceOfAnUnbuiltEntry`, `TestReposAddStillRefusesAnotherRepositorysUnbuiltEntry`. Existing: `TestReposAddWithoutCheckoutSaysTheAdmissionStaysOnAnUnbuiltImage`, `TestReposAddRefusesAnImageNoBuildHasProduced`, and the bulk table test that checks `bulkUnbuiltDetail`.
+- Command: `go test ./internal/cli/ -run 'TestReposAddEnrols|TestReposAddBulk|TestReposAddStillRefuses|TestReposAddWithoutCheckout|TestReposAddRefusesAnImage' -count=1`
 - Red step: `TestReposAddEnrolsTheSourceOfAnUnbuiltEntry` fails today with `is not built yet … nothing was enrolled`.
 - Depends on: none in code. Check 1490 needs S1 and E1 together: without S1, E1's own converge hits the original failure.
 - Commit: `project: repos add enrols the repository an unbuilt entry is built from (#6116)`
@@ -118,7 +118,7 @@ Edges broken: none. Edges kept:
 | --- | --- |
 | `internal/cli/update_job_model.go` | P1 (level 0), then S1 (level 1, one line) |
 | `internal/cli/update_job_model_unbuilt_test.go` | P1 |
-| `internal/infra/retirejobs.go`, `internal/infra/job_runner_cleanup.go`, `internal/infra/livejobs_ready_test.go` | I1 |
+| `internal/infra/retirejobs.go`, `internal/infra/livejobs_ready_test.go` | I1 |
 | `internal/cli/init.go`, `internal/cli/init_profile_jobs*.go`, `internal/cli/update_job_model_migrate.go`, `internal/cli/update_retire_jobs.go` | S1 |
 | `internal/cli/launch_route.go`, `internal/cli/run.go`, `internal/cli/launch_unbuilt_test.go` | L1 |
 | `internal/cli/project_enroll_converge.go`, `internal/cli/project_enroll_bulk.go`, `internal/cli/project_enroll_unbuilt_test.go` | E1 |
@@ -132,7 +132,7 @@ Edges broken: none. Edges kept:
     2. `fugaro project repos add bitbucket/<ws>/<tools-repo>`, run outside a checkout, enrols it (D4704).
     3. `fugaro image build <entry>` builds (U2).
     4. `fugaro update` deploys the profile jobs; `gcloud run jobs list` shows them.
-  - **(b) Upgrade.** On a project where 0.44.x failed with `Image … not found`, `brew upgrade` and `fugaro update` apply and print R1's line, then steps (a) 2–4 follow.
+  - **(b) Upgrade.** On a project where 0.44.x failed with `Image … not found`, `brew upgrade` and `fugaro update` apply and print R1's line, then steps (a) 2–4 follow. (`accounts add` there before the update refuses with `run fugaro update`, as expected.)
   - It fails if any step errors with `Image … not found`, if a step is refused, or if the jobs need a command beyond these.
 
 ## Owner-run
@@ -148,4 +148,5 @@ None: `fugaro update` is the whole step, and it asks nothing new.
 - The spec's second option, a build that needs only `allow_repos` (F10, D4700).
 - A new Artifact Registry tag probe: the build record is the read J4, enrolment and doctor already trust, and D4701's live-job rule covers a pruned record.
 - Building a never-built entry inside `update`, or a converge after `image build` (F11): each is a new behaviour beyond the issue's ask; the lines name the next command instead.
+- A build record over a pruned or deleted tag, with no live job: the job is planned and fails as today. The owner's D4701 case (the job still exists) is covered; an Artifact Registry probe for this rarer one is not added.
 - A doctor row for skipped jobs: the update line and L1's launch line both name the fix.
