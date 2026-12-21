@@ -152,6 +152,75 @@ run "the_account_is_not_conditional_on_the_service" {
   }
 }
 
+# The profile job's one grant is the right to start it, on the credentials
+# service's account and on nobody else; with the service off there is none.
+run "profile_job_launch_grant" {
+  command = plan
+
+  module {
+    source = "../../modules/profilejob"
+  }
+
+  variables {
+    service_account = "fugaro-profile-job@proj-1234.iam.gserviceaccount.com"
+    launch_member   = "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com"
+    job = {
+      profile        = "web"
+      entry          = "default"
+      job            = "fugaro-p-web-default-0a1b2c3d"
+      image          = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/job:1"
+      cpu            = "2"
+      memory         = "4Gi"
+      task_timeout_s = 86400
+      env = {
+        FUGARO_PROJECT     = "aurora"
+        FUGARO_GCP_PROJECT = "proj-1234"
+        FUGARO_REGION      = "us-east5"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      one(google_cloud_run_v2_job_iam_member.launch[*].member) == "serviceAccount:fugaro-credentials@proj-1234.iam.gserviceaccount.com" &&
+      one(google_cloud_run_v2_job_iam_member.launch[*].role) == "projects/proj-1234/roles/fugaroJobRunner" &&
+      one(google_cloud_run_v2_job_iam_member.launch[*].name) == "fugaro-p-web-default-0a1b2c3d"
+    )
+    error_message = "the profile job must bind fugaroJobRunner to the credentials service's account, on that job"
+  }
+}
+
+run "profile_job_without_the_service_has_no_grant" {
+  command = plan
+
+  module {
+    source = "../../modules/profilejob"
+  }
+
+  variables {
+    service_account = "fugaro-profile-job@proj-1234.iam.gserviceaccount.com"
+    job = {
+      profile        = "web"
+      entry          = "default"
+      job            = "fugaro-p-web-default-0a1b2c3d"
+      image          = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/job:1"
+      cpu            = "2"
+      memory         = "4Gi"
+      task_timeout_s = 86400
+      env = {
+        FUGARO_PROJECT     = "aurora"
+        FUGARO_GCP_PROJECT = "proj-1234"
+        FUGARO_REGION      = "us-east5"
+      }
+    }
+  }
+
+  assert {
+    condition     = length(google_cloud_run_v2_job_iam_member.launch) == 0
+    error_message = "with no credentials service the job must carry no binding at all"
+  }
+}
+
 run "bucket_is_marked" {
   command = plan
 

@@ -86,6 +86,9 @@ module "profile_job" {
   # bucket grant: what a run may read is decided by the identity it claims,
   # and this account proves only that a Fugaro job called (F25).
   service_account = google_service_account.profile_job.email
+  # The credentials service starts the job for a launcher (the launch route).
+  # Written out like profile_job_invoker's member, so the cover names its kind.
+  launch_member = var.credentials_service == null ? "" : "serviceAccount:${var.credentials_service.account_id}@${var.project}.iam.gserviceaccount.com"
 
   # The bucket grant waits for the installation that
   # creates the bucket this job's environment names.
