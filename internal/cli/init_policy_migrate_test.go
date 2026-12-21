@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -491,7 +492,7 @@ func TestUpdatePublishesTheFirstPolicyNodeForTheCrafts(t *testing.T) {
 // whose backoff is not the schedule a node without one implies.
 const cascadeGradesYAML = "credential_cascade: { backoff: { initial: 1s, cap: 30s } }\n"
 
-// TestUpdatePublishesTheFirstPolicyNodeForTheCascadeAndTheGrades is N4's half of
+// TestUpdatePublishesTheFirstPolicyNodeForTheCascade is N4's half of
 // #1656, the crafts' entries one block over (D2607, F5, F6). The credentials
 // service reads the cascade off the published node — its backoff and D142's two
 // controls — so a project whose config states one and which has
@@ -500,7 +501,7 @@ const cascadeGradesYAML = "credential_cascade: { backoff: { initial: 1s, cap: 30
 // one command must not need: the stage reported there was nothing to do. The
 // publish's drift rows close that gap for a project that already holds a node;
 // this is the door for one that holds none.
-func TestUpdatePublishesTheFirstPolicyNodeForTheCascadeAndTheGrades(t *testing.T) {
+func TestUpdatePublishesTheFirstPolicyNodeForTheCascade(t *testing.T) {
 	f := newProjectFixture(t, cascadeGradesYAML)
 	h := newMigrationRig(t, f, &initOptions{})
 
@@ -2657,4 +2658,116 @@ func TestAReportsCommitNodeMigratesInPlaceOnceThePolicyStageRuns(t *testing.T) {
 			t.Errorf("the migrated node does not carry %s:\n%s", want, raw)
 		}
 	}
+}
+
+func noNodeGradesRig(t *testing.T, local, layer string) (r *convergeRig, localPath, layerPath string) {
+	t.Helper()
+	r = newConvergeRig(t, nil)
+	r.db.Set(projectpolicy.PathShared(), nil)
+	if local != "" {
+		r.appendConfig(t, local)
+	}
+	localPath = filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml")
+	layerPath, err := localcfg.LayerFile(os.Getenv, initProjectName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if layer != "" {
+		if err := os.WriteFile(layerPath, []byte(layer), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	registerInstallation(t, r.initRig)
+	return r, localPath, layerPath
+}
+
+func wantNoGradesAnywhere(t *testing.T, r *convergeRig, files ...string) {
+	t.Helper()
+	if got := nodeJSONOf(t, r); strings.Contains(got, "model_grades") {
+		t.Errorf("the node carries the retired block: %s", got)
+	}
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), "model_grades") {
+			t.Errorf("%s still holds model_grades:\n%s", f, b)
+		}
+	}
+}
+
+// TestUpdateFirstPublishMigratesGradesOnly: a project with no node whose only
+// node-only content is grades gets the first node, the engines and the block's
+// removal in one update; the second is silent and moves no byte.
+func TestUpdateFirstPublishMigratesGradesOnly(t *testing.T) {
+	r, local, _ := noNodeGradesRig(t, gradesLocalYAML, "")
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	p := convergeNode(t, r)
+	wantGradeEngine(t, p.Engines, "grade-strong", "anthropic/claude-sonnet-5.5", 10)
+	wantGradeEngine(t, p.Engines, "grade-strongest", "anthropic/claude-opus-5.5", 20)
+	if !strings.Contains(out, "grade strong is now engine grade-strong") {
+		t.Errorf("update did not say it migrated the grade:\n%s", out)
+	}
+	wantNoGradesAnywhere(t, r, local)
+	fileBefore, nodeBefore := readFileString(t, local), nodeJSONOf(t, r)
+	for i := 0; i < 3; i++ {
+		again := convergeOn(t, r, nil)
+		if strings.Contains(again, "grade ") || strings.Contains(again, "model_grades") {
+			t.Errorf("update %d spoke of grades again:\n%s", i+2, again)
+		}
+		if readFileString(t, local) != fileBefore || nodeJSONOf(t, r) != nodeBefore {
+			t.Fatalf("update %d changed the file or the node", i+2)
+		}
+	}
+}
+
+func TestUpdateFirstPublishWithNoGradesIsUnchanged(t *testing.T) {
+	r, _, _ := noNodeGradesRig(t, "", "")
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	if v := r.db.Value(projectpolicy.PathShared()); v != nil {
+		t.Errorf("a project with nothing node-only got a node: %v", v)
+	}
+}
+
+// TestFirstPublishGradesInBothFiles: with no node the local file's grade wins a
+// clash with the layer file's, and both files are marked for the tail to clean.
+func TestFirstPublishGradesInBothFiles(t *testing.T) {
+	dir := t.TempDir()
+	local, layer := filepath.Join(dir, "c.yaml"), filepath.Join(dir, "l.yaml")
+	if err := os.WriteFile(local, []byte(gradesLocalYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(layer, []byte("defaults:\n  model_grades:\n    strong:\n      model: other/layer\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	next, g, _ := migrateGradesForPublish(&localcfg.Config{}, local, layer, nil)
+	if g == nil || !g.fromLocal || !g.fromLayer {
+		t.Fatalf("migration = %+v, want both files marked", g)
+	}
+	wantGradeEngine(t, next.Engines, "grade-strong", "anthropic/claude-sonnet-5.5", 10)
+	if !firstPublishCarriesGrades(next, &localcfg.Config{}) {
+		t.Error("the first publish does not fire for migrated grades")
+	}
+}
+
+// TestUpdateFirstPublishWithAStaleGeneration: a file that records a generation
+// for a node that is gone still migrates in one update.
+func TestUpdateFirstPublishWithAStaleGeneration(t *testing.T) {
+	r, local, _ := noNodeGradesRig(t, "policy_generation: old-etag\n"+gradesLocalYAML, "")
+	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	wantGradeEngine(t, convergeNode(t, r).Engines, "grade-strong", "anthropic/claude-sonnet-5.5", 10)
+	wantNoGradesAnywhere(t, r, local)
+}
+
+// TestUpdateFirstPublishWithAHostileGradesBlock: a block no reader can decode
+// neither panics nor hangs the update, and never reaches the bucket.
+func TestUpdateFirstPublishWithAHostileGradesBlock(t *testing.T) {
+	r, local, _ := noNodeGradesRig(t, "model_grades: {? [x] : 1, <<: {y: 2}}\n", "")
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "cannot be read") && len(l) > 140 {
+			t.Errorf("warning over 140 characters: %q", l)
+		}
+	}
+	if v := r.db.Value(projectpolicy.PathShared()); v != nil {
+		wantNoGradesAnywhere(t, r)
+	}
+	_ = local
 }
