@@ -200,7 +200,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		return
 	}
 	job := gcp.ProfileJobName(req.Profile, req.Entry)
-	mapped, err := s.ticketAccountAdmitted(ctx, sc, canonical, account, job)
+	mapped, err := s.ticketAccountAdmitted(ctx, sc, canonical, spec.Workflow, account, job)
 	if err != nil {
 		unavailable("the published policy could not be read", err)
 		return

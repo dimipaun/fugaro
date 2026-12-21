@@ -27,7 +27,11 @@ const maxLaunchAnswerBytes = 64 << 10
 // launchRouteCall is the one POST to the launch route, and a package variable
 // for the reason launchAskTicket is one: TestMain answers it with a service
 // that does not serve the route, so no other test reaches a service.
-var launchRouteCall = func(ctx context.Context, i *launchIssuer, req identitywire.LaunchRequest, timeout time.Duration) (int, []byte, error) {
+var launchRouteCall = postLaunchRoute
+
+// postLaunchRoute is launchRouteCall's real body, named so a test can drive it
+// against a service of its own.
+func postLaunchRoute(ctx context.Context, i *launchIssuer, req identitywire.LaunchRequest, timeout time.Duration) (int, []byte, error) {
 	actx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	identity, err := i.identity(actx, i.service)

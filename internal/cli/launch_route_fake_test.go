@@ -17,21 +17,18 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/recipe"
-	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // fixtureRoute is the credentials service's launch route for a fixture: it
 // records every request it is sent and, unless a test programs another answer,
 // admits a probe and starts the execution on a backend with the environment
-// the direct path builds, so the tests that read an execution's environment
-// read the same one through the route.
+// the service builds (credsvc.LaunchEnvFor), so the tests that read an
+// execution's environment read the same one through the route.
 type fixtureRoute struct {
 	mu   sync.Mutex
 	reqs []identitywire.LaunchRequest
@@ -218,7 +215,7 @@ func (r *fixtureRoute) answerLaunch(f func(identitywire.LaunchRequest) (int, []b
 
 // startFixtureExecution is what the service does on a launch: it reads the
 // run's task from the bucket, builds the execution's environment from the
-// request with the CLI's own builders, and starts it on the backend.
+// request with the service's own builder, and starts it on the backend.
 func startFixtureExecution(ctx context.Context, t *testing.T, r *fixtureRoute, service string, req identitywire.LaunchRequest) (int, []byte) {
 	t.Helper()
 	lc, err := localcfg.Load(os.Getenv("FUGARO_CONFIG"))
@@ -244,18 +241,10 @@ func startFixtureExecution(ctx context.Context, t *testing.T, r *fixtureRoute, s
 		withService.CredentialsService = &localcfg.CredentialsService{URL: service}
 		lc = &withService
 	}
-	env := credentialsServiceLaunchEnv(lc, req.Profile, spec.Repo, "", false)
-	if req.Slip != "" {
-		env = append(env, envSlip+"="+req.Slip)
-	}
-	if req.PersonSlip != "" {
-		env = append(env, creds.PersonSlipEnv+"="+req.PersonSlip)
-	}
-	env = append(env, servicesLaunchEnv(config.Entry{Services: req.Services}))
-	if spec.Mode == recipe.ModeReview || spec.ReviewClass {
-		env = append(env, runner.EnvReviewJob+"=1")
-	}
-	env = append(env, identitywire.TicketEnv+"="+ticketValue)
+	env := credsvc.LaunchEnvFor(req, credsvc.Launched{
+		Ticket: ticketValue, URL: lc.CredentialsService.URL, KeysServed: true,
+		Review: spec.Mode == recipe.ModeReview || spec.ReviewClass,
+	})
 	be, err := openBackend(ctx, lc)
 	if err != nil {
 		t.Fatalf("the fake route could not open the backend: %v", err)

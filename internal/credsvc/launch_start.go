@@ -260,7 +260,14 @@ func (l *launchRun) run(ctx context.Context, w http.ResponseWriter) {
 		l.settle(ctx, launchStarted)
 		s.refuseLaunch(ctx, w, who, StatusRequestRefused, identitywire.LaunchLaunched)
 		return
-	case errors.Is(err, ErrLaunched), errors.Is(err, ErrJobAlreadyRegistered):
+	case errors.Is(err, ErrLaunched):
+		s.refuseLaunch(ctx, w, who, StatusRequestRefused, identitywire.LaunchLaunched)
+		return
+	case errors.Is(err, ErrJobAlreadyRegistered):
+		// A mark this POST took over is left to its own lease.
+		if l.created {
+			l.settle(ctx, "")
+		}
 		s.refuseLaunch(ctx, w, who, StatusRequestRefused, identitywire.LaunchLaunched)
 		return
 	case errors.Is(err, identitywire.ErrAnotherCaller):

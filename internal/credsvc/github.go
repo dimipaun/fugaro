@@ -501,7 +501,7 @@ func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identit
 	if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
 		return fmt.Errorf("%w: the project's published policy does not admit the run's repository", ErrUnverified)
 	}
-	if profileJobMapped(p, canonical, scope.Job) {
+	if profileJobMapped(p, canonical, scope.Workflow, scope.Job) {
 		return nil
 	}
 	return fmt.Errorf("%w: the profile job the run's claim set names is not one the published policy maps its repository to", ErrUnverified)
