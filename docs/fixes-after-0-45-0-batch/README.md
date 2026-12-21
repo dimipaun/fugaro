@@ -11,6 +11,6 @@ Owner: Dimi Paun. `spec.md` holds issue #6064, unchanged. It was reconciled and 
 | [implementation-plan.md](implementation-plan.md) | 26 tasks in two levels; the grade tasks wait for grade-engines on `main`, and G1 is in the 0.45.0 gate. Nothing is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
-Numbers taken: decisions D4680–D4699 (D4680–D4692 used), Checks 1480–1489 (none used).
+Numbers taken: decisions D4680–D4699 (D4680–D4694 used), Checks 1480–1489 (none used).
 
 No typo was fixed in `spec.md`.
