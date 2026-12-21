@@ -2742,7 +2742,7 @@ func TestLaunchWithoutCheckoutWithoutACredentialsServiceNamesTheCheckout(t *test
 	}
 	// The launch identity refuses first (J5d-a): the read that would name the
 	// checkout is never reached.
-	for _, want := range []string{"acme/app", "no credentials service address", "update"} {
+	for _, want := range []string{"can't take launches yet", "update"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}

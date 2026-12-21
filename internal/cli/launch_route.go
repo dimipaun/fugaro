@@ -142,12 +142,17 @@ func (e *cloudEnv) routeLaunchRequest(slug string, spec *task.Spec, job *launchP
 }
 
 // launchRouteFor reports whether this launch goes through the route, by a
-// probe that starts nothing. A service that is absent, a release behind or not
-// yet serving it leaves the launch on the direct path until that path goes.
+// probe that starts nothing. A profile job on Cloud Run has no other way to
+// start: a service that is absent, a release behind or not yet serving the
+// route is a refusal that names `update`. The paths the route does not take
+// (Batch, a per-repository job, a review-only job) are not asked.
 func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, deployedReview bool, now time.Time) (bool, error) {
-	service := e.ticketServiceURL()
-	if service == "" || job == nil || !job.ProfileJob || deployedReview || launchBackend(e.be) != backend.CloudRun {
+	if job == nil || !job.ProfileJob || deployedReview || launchBackend(e.be) != backend.CloudRun {
 		return false, nil
+	}
+	service := e.ticketServiceURL()
+	if service == "" {
+		return false, errLaunchRouteAbsent()
 	}
 	if err := checkSlipServiceURL(service); err != nil {
 		return false, err
@@ -162,7 +167,7 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 	ans, kind, typ := readRouteAnswer(status, body)
 	switch {
 	case kind == lrAbsent:
-		return false, nil
+		return false, errLaunchRouteAbsent()
 	case kind == lrRefused:
 		return false, routeRefusalErr(typ)
 	case kind == lrOK && ans.Admitted:
