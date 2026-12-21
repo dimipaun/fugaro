@@ -128,3 +128,14 @@ func TestExistingFieldsUnchanged(t *testing.T) {
 		t.Errorf("version = %d, want 1: the field is additive", got.Version)
 	}
 }
+
+func TestStageEffortsRoundTripAndOmitted(t *testing.T) {
+	b, err := json.Marshal(Record{StageEfforts: map[string]string{"implement": "high"}})
+	if err != nil || !strings.Contains(string(b), `"stage_efforts":{"implement":"high"}`) {
+		t.Fatalf("marshal = %s, %v", b, err)
+	}
+	b, _ = json.Marshal(Record{})
+	if strings.Contains(string(b), "stage_efforts") {
+		t.Fatalf("an empty map is written: %s", b)
+	}
+}
