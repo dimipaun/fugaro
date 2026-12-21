@@ -310,6 +310,24 @@
      "internal/runner/budget_entry_internal_test.go"
     ]
    }
+  },
+  {
+   "id": "J4",
+   "title": "the Claude gate and the `--attach` line read every model a run calls",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/claude_gate.go",
+     "internal/cli/claude_gate_test.go",
+     "internal/cli/run_attach.go",
+     "internal/cli/run_attach_test.go",
+     "internal/cli/recipes_skew.go"
+    ]
+   }
   }
  ],
  "edges": [

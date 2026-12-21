@@ -7,6 +7,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4662, D4663 (both amended after review): `localcfg` fills an entry's missing `provider` from the layer's `defaults.git.provider`, and its missing `base_branch` from the config's own `base_branch`, when it loads. `Marshal` leaves out a value equal to the fill (E1, E1b, E2). D4668: a machine with no layer at all gets today's refusal.
 - D4664, D4667: the service and the launcher share one per-workflow rule; the refusal is short and has a fix line (W1 to W4).
 - D4665: the ADC quota project pays for the first enables, after a preflight (C1, C2).
+- D4669: the Claude gate and the `--attach` line read every model a run calls, not only the pins and levels (J4).
 
 ## Conventions
 
@@ -228,6 +229,16 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Commit: `runner: the live budget row names the judge model on a judge run (#5985)`
 - Reviewer tier: standard.
 
+#### J4: the Claude gate and the `--attach` line read every model a run calls
+- Acceptance: `claudeGatePins` names a Claude model claimed by a provider that admits the repository when it is the merge judge's, a craft's role or level model, an engine's level model or the diagnose model, not only a pin or a level's own model. Each is read as the launch resolves it (`launchCraftWrites`, `runner.CraftJudgeModel`), reused, not restated. `attachProviders` reads the same set, minus diagnose, so a provider that claims only the judge or a level is named. A model already counted earns no second line; nothing that today reads nothing starts refusing.
+- Files: `internal/cli/claude_gate.go`, `internal/cli/claude_gate_test.go`, `internal/cli/run_attach.go`, `internal/cli/run_attach_test.go`, `internal/cli/recipes_skew.go` (only to share the resolution).
+- Tests: `TestClaudeGateNamesTheJudgeModel`, `TestClaudeGateNamesACraftModel`, `TestClaudeGateNamesAnEngineLevelModel`, `TestClaudeGateNamesTheDiagnoseModel`, `TestAttachProvidersNamesTheJudgeAndLevelProviders` (all new); the existing `claude_gate_test.go` and `run_attach_test.go` tests.
+- Command: `go test ./internal/cli/ -run 'TestClaudeGate|TestAttachProvider|TestLaunchCraft' -count=1`
+- Red step: `TestClaudeGateNamesTheJudgeModel` fails today: the judge's model is not read.
+- Depends on: none.
+- Commit: `cli: the Claude gate and the attach line read every model a run calls (#5985)`
+- Reviewer tier: standard.
+
 ## Parallel execution
 
 Edges kept (each has its reason in the graph):
@@ -237,11 +248,11 @@ Edges kept (each has its reason in the graph):
 - P2 needs P1: it writes the file P1 reads, and edits P1's refusal.
 - File edges: E2 needs K2 (`project_enroll_converge_test.go`); P2 needs K2 (`cli-reference.md`).
 
-Levels: **1** K1, C1, E1, P1, W1, J1, J2, J3. **2** K2, C2, E1b, P3, P4, W2, W3. **3** E2, P2, W4. That is 18 tasks in three levels. The critical path is three tasks long: K1, K2, then E2 or P2; E1, E1b, E2; and W1, W2, W4.
+Levels: **1** K1, C1, E1, P1, W1, J1, J2, J3, J4. **2** K2, C2, E1b, P3, P4, W2, W3. **3** E2, P2, W4. That is 19 tasks in three levels. The critical path is three tasks long: K1, K2, then E2 or P2; E1, E1b, E2; and W1, W2, W4.
 
 Edges broken: none. The decoupling pass ran on every edge. Each interface-only edge's provider is one small function with its own tests, so a contract task would cost as much as the task it splits; each other edge is behaviour or a shared file. `fugaro plan graph` reads three levels and a critical path of three tasks. Contract changes anticipated: none.
 
-If all 18 are launched, that is 18 runs. Five are opus-reviewed: W1, W2, W3 and W4 on the credentials path, and K2 for its plugin skill reference.
+If all 19 are launched, that is 19 runs. Five are opus-reviewed: W1, W2, W3 and W4 on the credentials path, and K2 for its plugin skill reference.
 
 ### Shared files
 
@@ -268,6 +279,7 @@ If all 18 are launched, that is 18 runs. Five are opus-reviewed: W1, W2, W3 and 
 | `internal/config/config.go`, `layer.go`, `resolve.go`, `internal/cli/recipes_skew_test.go` | J1 |
 | `internal/config/pins.go`, `pins_test.go`, `internal/runner/gateway.go`, `judgemodel_test.go` | J2 |
 | `internal/runner/budget_session.go`, `budget_entry_internal_test.go` | J3 |
+| `internal/cli/claude_gate.go`, `claude_gate_test.go`, `run_attach.go`, `run_attach_test.go`, `recipes_skew.go` | J4 |
 
 ## Checks
 

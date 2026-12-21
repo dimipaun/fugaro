@@ -154,4 +154,8 @@ Follow-ups from reconciling docs/merge-judge-slot (2026-12-19), out of that plan
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
+Comment (owner, 2026-12-19):
+
+> Also: the Claude gates (`claude_gate.go`, `run_attach.go`) read only the pins and levels, so a judge model (after J1) skips them.
+
 
