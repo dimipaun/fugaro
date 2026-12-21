@@ -6,6 +6,8 @@ import (
 	"fmt"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 const (
@@ -33,7 +35,13 @@ func parseMapping(doc []byte, what string) (*yaml.Node, error) {
 func renderMapping(m *yaml.Node, step int) ([]byte, error) {
 	out, err := encodeMapping(m, step)
 	var held any
-	if err != nil || m.Decode(&held) != nil || readsAs(out, m) {
+	derr := yamledit.SafeDecode(func() error { return m.Decode(&held) })
+	if errors.Is(derr, yamledit.ErrUnreadable) {
+		// A list as a merged key panics the decode: no read can refuse it by
+		// name later, so this is the refusal.
+		return nil, fmt.Errorf("the config %w", derr)
+	}
+	if err != nil || derr != nil || readsAs(out, m) {
 		// A mapping that does not decode (a duplicate key) is left for the
 		// read that refuses it by name.
 		return out, err

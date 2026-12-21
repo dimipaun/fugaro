@@ -217,3 +217,18 @@ func TestRetiredGradesHaveNoKeyHome(t *testing.T) {
 		t.Errorf("no warning names model_grades: %q", c.Warnings())
 	}
 }
+
+// TestParseJoinedRefusesAListKeyNotAPanic: setting an unknown key aside
+// re-renders the file, and a list as a merged key elsewhere in it panics a
+// decode: the read is a one-line refusal instead.
+func TestParseJoinedRefusesAListKeyNotAPanic(t *testing.T) {
+	for _, doc := range []string{
+		"escalation: {1: 2, <<: {? [x]: 1}}\nmodel_grades: {strong: {model: m}}\n",
+		"escalation: {1: 2, <<: {? [x]: 1}}\nfoo: 1\n",
+	} {
+		_, err := ParseJoined([]byte(sample + doc))
+		if err == nil || !strings.Contains(err.Error(), "cannot be read as YAML") || len(err.Error()) > 140 {
+			t.Errorf("%q: %v", doc, err)
+		}
+	}
+}
