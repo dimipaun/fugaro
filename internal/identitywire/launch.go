@@ -25,10 +25,11 @@ type LaunchRequest struct {
 	// Slip and PersonSlip are slip ids, handles and never secrets.
 	Slip       string `json:"slip,omitempty"`
 	PersonSlip string `json:"person_slip,omitempty"`
-	// Resumes is the orchestrator's alone, as on the ticket ask.
+	// Resumes is a valid run id the service checks against its own pause record.
+	// The orchestrator sends exactly one of Resumes and Attempt, never both, and
+	// no other class sends either.
 	Resumes string `json:"resumes,omitempty"`
-	// Attempt names the orchestrator's recorded attempt; the orchestrator class
-	// must send it.
+	// Attempt names the orchestrator's recorded, unstarted attempt.
 	Attempt AttemptID `json:"attempt,omitempty"`
 	// Probe asks only whether the caller would be admitted; nothing starts.
 	Probe bool `json:"probe,omitempty"`
@@ -87,9 +88,6 @@ func LaunchRefusalMessage(reason string) string {
 	return "the credentials service refused the launch: " + reason + "; nothing started"
 }
 
-// LaunchServices is the closed set of services a launch may name.
+// LaunchServices is the closed set of services a launch may name. It repeats
+// config.ServiceNames, which this package cannot import; a test holds them equal.
 var LaunchServices = []string{"postgres", "redis", "firebase"}
-
-// MaxLaunchTimeoutSeconds bounds a request's timeout in the contract itself,
-// before the service's own installation maximum applies.
-const MaxLaunchTimeoutSeconds = 24 * 60 * 60

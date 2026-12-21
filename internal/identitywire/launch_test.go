@@ -3,9 +3,12 @@ package identitywire_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
@@ -39,18 +42,16 @@ func TestLaunchRequestRoundTrips(t *testing.T) {
 	}
 }
 
-// A field a caller could use to name a command, an env value or a job would
-// give it reach the service never granted (D4607).
+// The tag set is pinned exactly: a field a caller could use to name a
+// command, an env value, a job or an identity would give it reach the service
+// never granted (D4607), and every field is omitempty, so a round trip cannot
+// catch an added one.
 func TestLaunchRequestFieldsAreBounded(t *testing.T) {
 	rt := reflect.TypeOf(identitywire.LaunchRequest{})
+	var got []string
 	for i := range rt.NumField() {
 		f := rt.Field(i)
-		name := strings.ToLower(f.Tag.Get("json"))
-		for _, bad := range []string{"args", "env", "command", "job", "account", "ticket", "named_pool"} {
-			if strings.Contains(name, bad) {
-				t.Errorf("field %s names %q, which a caller may not choose", f.Name, bad)
-			}
-		}
+		got = append(got, strings.Split(f.Tag.Get("json"), ",")[0])
 		switch f.Type.Kind() {
 		case reflect.String, reflect.Int, reflect.Bool:
 		case reflect.Slice:
@@ -60,6 +61,18 @@ func TestLaunchRequestFieldsAreBounded(t *testing.T) {
 		default:
 			t.Errorf("field %s has the unbounded type %s", f.Name, f.Type)
 		}
+	}
+	want := []string{"slug", "run", "profile", "entry", "timeout_seconds", "services", "slip", "person_slip", "resumes", "attempt", "probe"}
+	sort.Strings(got)
+	sort.Strings(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("LaunchRequest's fields are %v, want exactly %v", got, want)
+	}
+}
+
+func TestLaunchServicesAreTheCatalogsClosedSet(t *testing.T) {
+	if !slices.Equal(identitywire.LaunchServices, config.ServiceNames) {
+		t.Errorf("LaunchServices %v differs from config.ServiceNames %v", identitywire.LaunchServices, config.ServiceNames)
 	}
 }
 

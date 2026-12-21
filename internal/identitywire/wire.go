@@ -161,7 +161,8 @@ var routes = []Route{
 // service mounts these paths one by one (internal/credsvc's servedRoute), and
 // the registration is mounted by BR17 — until then a caller that reaches the
 // path gets the unknown-path answer at the door and no refusal of this
-// contract's.
+// contract's. That holds only because servedRoute lists the mounted paths: a
+// path in this table but not in servedRoute is unmounted.
 func Routes() []Route {
 	out := make([]Route, len(routes))
 	for i, rt := range routes {
