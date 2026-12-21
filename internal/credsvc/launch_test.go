@@ -150,25 +150,25 @@ func TestLaunchRefusesNoTitle(t *testing.T) {
 func TestLaunchRefusesOutOfScope(t *testing.T) {
 	r := newLaunchRig(t)
 	viewer := r.launcherTokenOf(testNoScopeLauncher)
-	r.answered(t, viewer, r.ask(), StatusUnverified, identitywire.LaunchNoScope)
+	r.answered(t, viewer, r.ask(), StatusRequestRefused, identitywire.LaunchNoScope)
 	// A run nobody wrote answers the same, so the answer teaches nothing.
 	delete(r.tasks.objs, "runs/"+r.slug+"/"+r.run+"/task.json")
-	r.answered(t, viewer, r.ask(), StatusUnverified, identitywire.LaunchNoScope)
+	r.answered(t, viewer, r.ask(), StatusRequestRefused, identitywire.LaunchNoScope)
 	// A task of another repository is no run of this slug.
 	r.putTask(`{"run_id":"` + r.run + `","repo":"acme/other","title":"T"}`)
-	r.answered(t, r.launcherToken(), r.ask(), StatusUnverified, identitywire.LaunchNoScope)
+	r.answered(t, r.launcherToken(), r.ask(), StatusRequestRefused, identitywire.LaunchNoScope)
 }
 
 func TestLaunchOrchestratorNamesTheAttempt(t *testing.T) {
 	r := newLaunchRig(t)
 	tok := r.orchestratorToken()
-	r.answered(t, tok, r.ask(), StatusUnverified, identitywire.LaunchNoScope)
+	r.answered(t, tok, r.ask(), StatusRequestRefused, identitywire.LaunchNoScope)
 	both := r.ask()
 	both.Attempt, both.Resumes = identitywire.AttemptID(r.orchestratorAttempt(t)), r.run
-	r.answered(t, tok, both, StatusUnverified, identitywire.LaunchNoScope)
+	r.answered(t, tok, both, StatusRequestRefused, identitywire.LaunchNoScope)
 	unknown := r.ask()
 	unknown.Attempt = "wi-9:1"
-	r.answered(t, tok, unknown, StatusUnverified, identitywire.LaunchNoScope)
+	r.answered(t, tok, unknown, StatusRequestRefused, identitywire.LaunchNoScope)
 	bad := r.ask()
 	bad.Attempt = "no-colon"
 	r.answered(t, tok, bad, StatusRequestRefused, identitywire.LaunchBadAsk)
@@ -283,8 +283,15 @@ func TestLaunchReadsTheTaskOnce(t *testing.T) {
 
 func TestLaunchProbeStartsNothing(t *testing.T) {
 	r := newLaunchRig(t)
-	before := len(r.lines(t))
 	resp, body := r.post(t, r.launcherToken(), identitywire.LaunchRequest{Probe: true})
+	if resp.StatusCode != StatusUnavailable || refusal(t, resp.StatusCode, body).Error != identitywire.RefusalNotServed {
+		t.Fatalf("a probe while the start is the stub is answered %d %s, want not_served", resp.StatusCode, body)
+	}
+	old := launchServed
+	launchServed = func() bool { return true }
+	t.Cleanup(func() { launchServed = old })
+	before := len(r.lines(t))
+	resp, body = r.post(t, r.launcherToken(), identitywire.LaunchRequest{Probe: true})
 	var ans identitywire.LaunchResponse
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &ans) != nil || !ans.Admitted || ans.Execution != "" {
 		t.Fatalf("the probe is answered %d %s, want admitted and nothing started", resp.StatusCode, body)
@@ -344,7 +351,7 @@ func TestLaunchRefusesAVerifierOrCoordinatorRosterAccount(t *testing.T) {
 			}
 			cfg.Auth, s.auth = auth, auth
 		})
-		r.answered(t, r.serviceAccountToken(testRosterSA), r.ask(), StatusUnverified, identitywire.LaunchNotAdmitted)
+		r.answered(t, r.serviceAccountToken(testRosterSA), r.ask(), StatusRequestRefused, identitywire.LaunchNotAdmitted)
 		r.notServed(t, r.launcherToken(), r.ask())
 	}
 }
@@ -364,5 +371,5 @@ func TestLaunchOrchestratorMeetsTheAllowList(t *testing.T) {
 	doc := strings.Replace(testPolicyDoc(), `"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"],`, `"allow_repos": ["`+testOtherRepo+`"],`, 1)
 	r.db.Set(projectpolicy.PathShared(), json.RawMessage(doc))
 	r.policy.shared = decodeTestPolicy(t, doc)
-	r.answered(t, r.orchestratorToken(), a, StatusUnverified, identitywire.LaunchNoScope)
+	r.answered(t, r.orchestratorToken(), a, StatusRequestRefused, identitywire.LaunchNoScope)
 }

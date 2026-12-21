@@ -90,7 +90,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 	}
 	route, _ := identitywire.RouteFor(identitywire.LaunchPath)
 	if !route.AdmitsClass(caller.Class) {
-		refuse(StatusUnverified, identitywire.LaunchNotAdmitted)
+		refuse(StatusRequestRefused, identitywire.LaunchNotAdmitted)
 		return
 	}
 	if caller.Class == identitywire.ClassServiceAccount {
@@ -100,7 +100,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 			return
 		}
 		if o.HoldsVerifierOrCoordinator(caller.Account) {
-			refuse(StatusUnverified, identitywire.LaunchNotAdmitted)
+			refuse(StatusRequestRefused, identitywire.LaunchNotAdmitted)
 			return
 		}
 	}
@@ -124,6 +124,10 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		return
 	}
 	if req.Probe {
+		if !launchServed() {
+			s.launchNotServed(ctx, w, who)
+			return
+		}
 		s.launchProbeAnswer(ctx, w, who)
 		return
 	}
@@ -137,7 +141,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		if errors.Is(err, blobx.ErrNotExist) {
 			// A run nobody wrote is indistinguishable from one the caller may
 			// not launch, so the answer teaches nothing about either.
-			refuse(StatusUnverified, identitywire.LaunchNoScope)
+			refuse(StatusRequestRefused, identitywire.LaunchNoScope)
 			return
 		}
 		unavailable("task.json could not be read", err)
@@ -151,7 +155,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		canonical, ok = launchRepoOf(req.Slug, spec.Repo)
 	}
 	if !ok {
-		refuse(StatusUnverified, identitywire.LaunchNoScope)
+		refuse(StatusRequestRefused, identitywire.LaunchNoScope)
 		return
 	}
 
@@ -176,7 +180,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 		unavailable("the launch scope could not be judged", err)
 		return
 	default:
-		refuse(StatusUnverified, identitywire.LaunchNoScope)
+		refuse(StatusRequestRefused, identitywire.LaunchNoScope)
 		return
 	}
 	if _, err := ticketRepoClaim(ctx, sc, req.Slug, canonical); err != nil {
@@ -185,7 +189,7 @@ func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller gr
 			unavailable("the allow-list could not be read", err)
 			return
 		}
-		refuse(StatusUnverified, identitywire.LaunchNoScope)
+		refuse(StatusRequestRefused, identitywire.LaunchNoScope)
 		return
 	}
 
@@ -293,6 +297,9 @@ func slipIsThisLaunchs(sl creds.Slip, caller grantCaller, req identitywire.Launc
 }
 
 // refuseLaunch answers one refusal with the type's fixed reason and records it.
+//
+// A typed refusal is never a 403: the CLI re-POSTs a 403 with a second identity,
+// and a refusal is final. The door's own caller refusals keep their 403.
 func (s *Server) refuseLaunch(ctx context.Context, w http.ResponseWriter, caller string, status int, typ string) {
 	reason, _ := identitywire.LaunchReason(typ)
 	msg := identitywire.LaunchRefusalMessage(reason)
@@ -328,9 +335,18 @@ func (s *Server) launchProbeAnswer(ctx context.Context, w http.ResponseWriter, c
 	writeSlipAnswer(w, body)
 }
 
-// startLaunch is the seam SV2 fills. Until then a validated launch is answered
-// "not served" with one audit line, and nothing starts.
-func (s *Server) startLaunch(ctx context.Context, w http.ResponseWriter, caller string, _ launchedAsk) {
+// launchServed is the one place that says this service can start a launch. SV2
+// flips it with the body of startLaunch; the probe and the launch both ask it,
+// so a probe never promises what the start would refuse.
+var launchServed = func() bool { return false }
+
+// launchNotServed answers "not served" with one audit line, and nothing starts.
+func (s *Server) launchNotServed(ctx context.Context, w http.ResponseWriter, caller string) {
 	s.writeLaunchLine(ctx, caller, ErrorStateUnavailable, "the launch start is not served")
 	s.refuseLaunchNotServed(w)
+}
+
+// startLaunch is the seam SV2 fills.
+func (s *Server) startLaunch(ctx context.Context, w http.ResponseWriter, caller string, _ launchedAsk) {
+	s.launchNotServed(ctx, w, caller)
 }
