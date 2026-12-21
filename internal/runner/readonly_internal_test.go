@@ -301,3 +301,17 @@ func TestReadonlyNoStartCommitFailsClosed(t *testing.T) {
 		t.Fatal("the guard went off with no start commit")
 	}
 }
+
+// The base moved to a fugaro.yaml nobody can read after the run started: the
+// rebase push has no read-only paths to judge by and refuses.
+func TestRebasePushRefusesAnUndecodableBaseConfig(t *testing.T) {
+	g := newRORig(t)
+	g.r.follow = &followState{startSHA: g.start}
+	g.r.spec.WriteReadonly = false
+	testutil.Git(t, g.dir, "checkout", "--quiet", "-b", "moved", g.start)
+	bad := g.commit(t, map[string]string{"fugaro.yaml": "readonly_paths: [unclosed\n"})
+	testutil.Git(t, g.dir, "checkout", "--quiet", roBranch)
+	if _, err := g.r.guardRebase(t.Context(), bad, g.start); err == nil || !strings.Contains(err.Error(), "cannot be decoded") {
+		t.Fatalf("err = %v, want a refusal naming the base's config", err)
+	}
+}

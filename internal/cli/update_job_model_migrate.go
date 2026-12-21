@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -84,6 +85,10 @@ type jobModelInput struct {
 	RepoImages     map[string]string
 	FromRepoImages bool
 	Backend        catalog.Backend
+	// NodeDefault is the published node's default entry, "" when none is read;
+	// Keys is the workflow_images map in effect.
+	NodeDefault string
+	Keys        map[string]string
 }
 
 // jobModelSkip is one workflow the migration could not map, with the reason it
@@ -129,11 +134,17 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 		return
 	}
 	images, fromRepoImages := e.lc.RepoImagesEffective(p)
+	keys := e.lc.WorkflowImages
+	if keys == nil && p != nil {
+		keys = p.WorkflowImages
+	}
 	entries, mappings, baseKeys, skips, warnings := jobModelPlans(views, jobModelInput{
 		Catalog:        e.lc.ImageCatalogEffective(published),
 		RepoImages:     images,
 		FromRepoImages: fromRepoImages,
 		Backend:        catalog.Backend(e.lc.Backend()),
+		NodeDefault:    p.DefaultEntry(),
+		Keys:           keys,
 	})
 	e.dropRedundantMappings(baseKeys, p)
 	for _, s := range skips {
@@ -379,8 +390,20 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 	// The project's default entry, resolved once: every workflow the resolver
 	// answers SourceRepo or SourceBase for maps to it.
 	defaultEntry := jobModelDefaultEntry(in)
+	nodeDefault := cmp.Or(in.NodeDefault, config.DefaultCatalogEntry)
 	for _, v := range jobModelOrder(views) {
 		canonical, cerr := projectpolicy.Canonical(v.Provider, v.Repo)
+		// A key of a workflow the repository no longer has resolves for no
+		// launch; a repository this run did not read keeps all of its keys.
+		if cerr == nil {
+			for _, key := range slices.Sorted(maps.Keys(in.Keys)) {
+				if repo, wf, ok := projectpolicy.CutWorkflowImageKey(key); ok && repo == canonical {
+					if _, there := v.Cfg.Workflows[wf]; !there {
+						baseKeys = append(baseKeys, jobModelMapping{Repo: v.Repo, Provider: v.Provider, Canonical: canonical, Workflow: wf})
+					}
+				}
+			}
+		}
 		for _, name := range slices.Sorted(maps.Keys(v.Cfg.Workflows)) {
 			w := v.Cfg.Workflows[name]
 			if cerr != nil {
@@ -398,17 +421,10 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 					Repo: v.Repo, Provider: v.Provider, Canonical: canonical,
 					Workflow: name, Entry: entry, Named: w.ImageName,
 				}
-				// A workflow is left to the launch — its key is dropped — only
-				// when the resolver places it on the base entry, the one entry
-				// projectpolicy.ProfileJobEntries declares whatever the map says,
-				// so the key says what the launch resolves anyway (D3931 as D4193
-				// amends it). Every other entry is deployed from the key and only
-				// from the key until ProfileJobEntries carries the catalog's
-				// marked default and repo_images (T5, D4195): a workflow the
-				// resolver places on one, whether its own file picked it or not,
-				// keeps its key, or the deployer would stop declaring the job the
-				// launch resolves (F20).
-				if !jobModelPinsEntry(w) && entry == config.DefaultCatalogEntry {
+				// A workflow is left to the launch — its key is dropped — when the
+				// key says what the launch resolves anyway: ProfileJobEntries
+				// declares the published default's job whatever the map says.
+				if workflowKeyRedundant(w, entry, defaultEntry, nodeDefault) {
 					baseKeys = append(baseKeys, m)
 					continue
 				}
@@ -445,15 +461,10 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 	return entries, mappings, baseKeys, skips, warnings
 }
 
-// dropRedundantMappings deletes the keys of workflows the launch places on the
-// base entry (D3931 as D4193 amends it): that entry's job is declared whatever
-// the map says (projectpolicy.ProfileJobEntries), so a key naming it is the
-// same answer written twice and the launch resolves it without one. It starts
-// from the published map when the local config holds none, so the node the
-// policy stage publishes next cannot keep a key this run deleted; every other
-// key stays, because until ProfileJobEntries carries the catalog's marked
-// default and repo_images (T5, D4195) the key is what declares that entry's job
-// (F20).
+// dropRedundantMappings deletes the keys the launch resolves without (see
+// workflowKeyRedundant) and the keys of workflows a read repository no longer
+// has. It starts from the published map when the local config holds none, so
+// the node the policy stage publishes next cannot keep a key this run deleted.
 func (e *initEngine) dropRedundantMappings(baseKeys []jobModelMapping, published *projectpolicy.Policy) {
 	if len(baseKeys) == 0 {
 		return
@@ -509,6 +520,14 @@ func jobModelResolvedEntry(v repoView, w config.Workflow, in jobModelInput, defa
 // (projectpolicy.ProfileJobEntries).
 func jobModelDefaultEntry(in jobModelInput) string {
 	return jobImageDefaultEntry(in.Catalog, in.Backend)
+}
+
+// workflowKeyRedundant reports whether a workflow's key says nothing the launch
+// does not resolve anyway: the workflow's file pins no entry and no image of its
+// own, and the entry it resolves is the default both in this run's catalog and
+// in the published node, whose job ProfileJobEntries declares without the key.
+func workflowKeyRedundant(w config.Workflow, entry, planDefault, nodeDefault string) bool {
+	return !jobModelWorkflow(w) && !jobModelPinsEntry(w) && entry == planDefault && entry == nodeDefault
 }
 
 // jobModelPinsEntry reports whether the workflow's own file is what picks the
