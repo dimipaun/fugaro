@@ -46,6 +46,7 @@ func bodies() []body {
 		// The registration and its answer (C1 of docs/batch-run-identity): the
 		// run the record belongs to, the job the ticket ask named, and the id
 		// the platform gave that job.
+		{"LaunchRequest", identitywire.LaunchRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","profile":"standard","entry":"base","timeout_seconds":3600}`},
 		{"JobRequest", identitywire.JobRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","job":"projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271","job_id":"job-8271"}`},
 		{"JobResponse", identitywire.JobResponse{}, `{}`},
 		// The record's claims are the signer's own type (token.Claims), which
@@ -233,6 +234,7 @@ func TestIdentityWireHasNoCallerChosenIdentity(t *testing.T) {
 		{"PairingRequest", identitywire.PairingRequest{}, `{}`},
 		{"DeviceRequest", identitywire.DeviceRequest{}, `{}`},
 		{"ProbeRequest", identitywire.ProbeRequest{}, `{}`},
+		{"LaunchRequest", identitywire.LaunchRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","profile":"standard","entry":"base","timeout_seconds":3600}`},
 		{"JobRequest", identitywire.JobRequest{}, `{"slug":"acme-sandbox","run":"fb-20261120-041919-8271","job":"projects/acme-sandbox/locations/europe-west1/jobs/fb-20261120-041919-8271","job_id":"job-8271"}`},
 	} {
 		typ := reflect.TypeOf(r.zero)
@@ -267,8 +269,8 @@ func TestIdentityWireHasNoCallerChosenIdentity(t *testing.T) {
 // BR17's, and its own test is what holds that.
 func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 	routes := identitywire.Routes()
-	if len(routes) != 6 {
-		t.Fatalf("the contract declares %d routes, want R2's five paths and this plan's registration", len(routes))
+	if len(routes) != 7 {
+		t.Fatalf("the contract declares %d routes, want R2's five paths, the registration and the launch", len(routes))
 	}
 	want := map[string][]identitywire.CallerClass{
 		identitywire.TicketPath:  {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
@@ -277,6 +279,7 @@ func TestIdentityWireRoutesAdmitTheRosterClasses(t *testing.T) {
 		identitywire.DevicePath:  {identitywire.ClassPerson},
 		identitywire.ProbePath:   {identitywire.ClassPerson},
 		identitywire.JobPath:     {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
+		identitywire.LaunchPath:  {identitywire.ClassPerson, identitywire.ClassServiceAccount, identitywire.ClassOrchestrator},
 	}
 	operatorsOnly := 0
 	for _, rt := range routes {

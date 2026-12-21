@@ -148,6 +148,9 @@ var routes = []Route{
 	// (D3123, R20) and the resident orchestrator launches attempts it re-issues
 	// under its own class (D3136), so both are here beside the person.
 	{Path: JobPath, Admits: []CallerClass{ClassPerson, ClassServiceAccount, ClassOrchestrator}},
+	// The launch (D4605): the launcher classes only, and a job, build, review or
+	// verifier caller is refused.
+	{Path: LaunchPath, Admits: []CallerClass{ClassPerson, ClassServiceAccount, ClassOrchestrator}},
 }
 
 // Routes answers the routes as the service mounts them: the path, the classes
@@ -158,7 +161,8 @@ var routes = []Route{
 // service mounts these paths one by one (internal/credsvc's servedRoute), and
 // the registration is mounted by BR17 — until then a caller that reaches the
 // path gets the unknown-path answer at the door and no refusal of this
-// contract's.
+// contract's. That holds only because servedRoute lists the mounted paths: a
+// path in this table but not in servedRoute is unmounted.
 func Routes() []Route {
 	out := make([]Route, len(routes))
 	for i, rt := range routes {

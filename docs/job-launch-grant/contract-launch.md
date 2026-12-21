@@ -1,0 +1,34 @@
+# Contract: the launch route
+
+`POST /v1/launch` on the credentials service. Declared in `internal/identitywire/launch.go`; the route row admits the
+person, service-account and orchestrator classes, and refuses a job, build, review or verifier caller (D4605).
+
+## Request
+`LaunchRequest{slug, run, profile, entry, timeout_seconds, services, slip, person_slip, resumes, attempt, probe}`.
+Every field is a name, a bound or a public handle: there is no command, `args`, env or job name (D4607).
+
+| Field | The service checks it against |
+| --- | --- |
+| `slug`, `run` | `task.ValidRunID`; the `task.json` it reads once, with its generation, must carry the same slug and run |
+| `profile`, `entry` | non-empty; the job they name must satisfy `profileJobMapped` for the repository |
+| `timeout_seconds` | positive and at most the installation's `MaxRuntime`; refused, never clamped |
+| `services` | the closed set `postgres`, `redis`, `firebase` |
+| `slip`, `person_slip` | the slip-id shape; `slip` must be one granted to this caller for this run and this profile-job account |
+| `attempt` | `AttemptID.Valid()`; the orchestrator sends exactly one of `attempt` and `resumes`, never both, and it must be a recorded, unstarted attempt; no other class sends either |
+| `resumes` | a valid run id, checked against the service's own pause record (`checkResume`); orchestrator only |
+| `probe` | answers `admitted`, starts nothing |
+
+## Response
+Success: `{execution, job, log_url}`. A probe: `{admitted}`. A refusal is `{error, message}` (credsvc `WireError`), the closed type in `error`:
+`not_admitted`, `no_scope`, `bad_ask`, `no_title`, `launched`, `not_deployed`, `rejected` and the non-refusal
+`unknown`. The message is `the credentials service refused the launch: <reason>; nothing started`, the reason fixed per
+type (`identitywire.LaunchReason`), under 140 characters.
+
+## What each side may rely on
+- Caller: a refusal is final, no retry loop. `rejected` and `not_deployed` drop its claim. `unknown` keeps it and
+  points at `--retry`. It never reads a ticket from an answer.
+- Service: one POST per run starts at most one execution; every verified call writes one audit line with no ticket,
+  slip or caller text.
+- The service refuses a roster service account that is also the verifier's or the coordinator's address (O6).
+- Until SV1 mounts the route it answers 404, as does a release behind. From SV1 until SV2 it answers `not_served`
+  (503). All three mean `this installation can't take launches yet: run fugaro update`.
