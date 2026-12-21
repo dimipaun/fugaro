@@ -28,7 +28,7 @@
         "needs": "SV2"
       },
       "integration": "I-launch",
-      "reason": "the seam needs the env builder's signature, not its body"
+      "reason": "the seam needs the request's shape; it builds the env with the CLI's builders until I-launch"
     }
   ],
   "contract_changes": [
@@ -85,6 +85,23 @@
       }
     },
     {
+      "id": "SVM",
+      "title": "the launch mark",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/launch_mark.go",
+          "internal/credsvc/launch_mark_test.go",
+          "internal/credsvc/identity_record.go",
+          "internal/credsvc/identity_record_test.go"
+        ]
+      }
+    },
+    {
       "id": "SV2",
       "title": "the service starts the profile job",
       "run": null,
@@ -97,7 +114,6 @@
           "internal/credsvc/launch_start.go",
           "internal/credsvc/launch_start_test.go",
           "internal/credsvc/identity_ticket.go",
-          "internal/credsvc/identity_record.go",
           "internal/cli/credentials_serve.go"
         ]
       }
@@ -163,8 +179,7 @@
         "paths": [
           "internal/cli/run.go",
           "internal/cli/launch_route.go",
-          "internal/cli/launch_route_test.go",
-          "internal/cli/run_credentials_env_test.go"
+          "internal/cli/launch_route_test.go"
         ]
       }
     },
@@ -262,7 +277,8 @@
         "prediction": true,
         "paths": [
           "internal/credsvc/launch_stub.go",
-          "internal/cli/launch_route_e2e_test.go"
+          "internal/cli/launch_route_e2e_test.go",
+          "internal/cli/cloud_test.go"
         ]
       },
       "kind": "integration"
@@ -330,7 +346,7 @@
     {
       "task": "CL2a",
       "needs": "C-launch",
-      "reason": "the env builder's signature"
+      "reason": "the request's shape"
     },
     {
       "task": "CL2a",
@@ -341,6 +357,11 @@
       "task": "SV2",
       "needs": "SV1",
       "reason": "continues the launch SV1 validated, in the same handler"
+    },
+    {
+      "task": "SV2",
+      "needs": "SVM",
+      "reason": "the launch mark"
     },
     {
       "task": "CL2b",
@@ -360,7 +381,7 @@
     {
       "task": "I-launch",
       "needs": "CL2a",
-      "reason": "the seam calls the real builder"
+      "reason": "switches the seam to the real builder"
     },
     {
       "task": "I-launch",

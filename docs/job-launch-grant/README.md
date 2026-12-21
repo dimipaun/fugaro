@@ -1,6 +1,6 @@
 # Who may start a profile job
 
-**Status: plan only; nothing is implemented; no task approved.** O1–O4 are answered (O2 is not the recommendation); O5, from review round 1, waits on the owner.
+**Status: plan only; nothing is implemented; no task approved.** O1–O4 are answered (O2 is not the recommendation); O5 and O6, from the reviews, wait on the owner.
 
 **Spec owner:** Dimi Paun. Received, reconciled and planned on 2026-12-20, against `89494fecb2`.
 
@@ -11,9 +11,11 @@ service checks them, mints the run's ticket and starts the job. The CLI's direct
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Findings F1–F17, the owner's D4601–D4604, resolutions D4605–D4620, the owner's answers to O1–O4, the open O5 and F17, UNVERIFIED U1–U6. **It wins over the spec** |
-| [implementation-plan.md](implementation-plan.md) | 15 tasks in six slices and six levels, one contract, the critical path, the shared files and Checks 1451–1452. Nothing in it is approved |
+| [reconciliation.md](reconciliation.md) | Findings F1–F17, the owner's D4601–D4604, resolutions D4605–D4620, the owner's answers to O1–O4, the open O5 and O6, and F17, UNVERIFIED U1–U6. **It wins over the spec** |
+| [implementation-plan.md](implementation-plan.md) | 16 tasks in six slices and six levels, one contract, the critical path, the shared files and Checks 1451–1452. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan as `fugaro plan graph` reads it |
 
 **Numbers taken:** decisions D4601–D4620 (all used); Checks 1451–1452. They start above D4600 and Check 1450, the
 highest on `main`.
+
+Whoever merges this pull request adds its row to `docs/status.md` (CLAUDE.md, "`docs/status.md` follows the specs").

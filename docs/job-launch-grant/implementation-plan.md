@@ -46,7 +46,7 @@ The answers that shaped it:
 ## Slices
 
 1. **The contract**: C-launch.
-2. **The service**: SV1, SV2.
+2. **The service**: SV1, SVM, SV2.
 3. **The launcher**: CL1, CL2a, CL2b, CL3. CL1 to CL3 ship in one release.
 4. **The grant**: TF1, TF2, UP1.
 5. **Doctor**: DR1, DR2.
@@ -90,6 +90,7 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
   - The job must satisfy `profileJobMapped` (W1). An empty `entry` is refused before `gcp.ProfileJobName` is called.
   - A runtime above `MaxRuntime` is refused. `services` must be in the closed set. Both slips must have the
     slip-id shape. `resumes` is refused for any class but the orchestrator.
+  - It refuses a roster service account that is also the verifier's or the coordinator's address (D4606, O6).
   - Every outcome writes one audit line.
   - It ends by handing a validated launch to SV2's seam, which returns "not served" until SV2 lands.
   - It corrects the `auth.go` header (F1) and the `maxSlipRuntime` comment (F6).
@@ -100,39 +101,63 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
   - `TestLaunchRefusesOutOfScope`, `TestLaunchOrchestratorNamesTheAttempt`, `TestLaunchResumesIsOrchestratorOnly`;
   - `TestLaunchJobMustBeMapped`, `TestLaunchRefusesAnEmptyEntry`, `TestLaunchRefusesARuntimeAboveTheMax`;
   - `TestLaunchServicesAreTheClosedSet`, `TestLaunchSlipShapes`, `TestLaunchRefusesAForeignSlip`;
-  - `TestLaunchReadsTheTaskOnce`, `TestLaunchProbeStartsNothing`, `TestLaunchWritesOneAuditLine`.
+  - `TestLaunchReadsTheTaskOnce`, `TestLaunchProbeStartsNothing`, `TestLaunchWritesOneAuditLine`;
+  - `TestLaunchRefusesAVerifierOrCoordinatorRosterAccount`.
 - Command: `go test ./internal/credsvc/ -run 'TestLaunch' -count=1`.
 - Red step: a launcher's POST is answered 404.
-- Depends on: none in the graph. It is the route's provider and is written to `contract-launch.md`; C-launch is a
-  half-size patch that lands first, and SV1 rebases on it before its pull request. It writes none of C-launch's files.
+- Depends on: C-launch, in prose only. `fugaro plan graph` refuses an edge from a contract's provider to its contract
+  unless a broken edge from that provider is recorded, and SV1 broke none. C-launch is a half-size patch that lands
+  first, and SV1 rebases on it before its pull request. SV1 writes none of C-launch's files.
 - Commit: `feat(credsvc): the launch route admits a launcher and checks its ask (D4605, D4606, D4608)`.
+- Reviewer tier: opus, with an independent review.
+
+### SVM: the launch mark
+- Acceptance:
+  - `internal/credsvc/launch_mark.go` owns the node `PathLaunchMark(slug, run)`, beside the issuance record and never
+    a field of `identitywire.Record` (D4609; `decodeRecord` is `DecodeStrict`).
+  - The node holds `{caller, state, execution}`, where `state` is `starting`, `started` or `unknown`. It has a
+    create-only write, an ETag update and a delete, and it decodes leniently.
+  - `rtdbIssuanceStore.Put` reads the mark before its ETag write. When a mark exists, it refuses to replace the
+    record with `ErrLaunched`, as it refuses one with a `JobID`.
+- Files: `internal/credsvc/launch_mark.go` (new), `internal/credsvc/launch_mark_test.go` (new),
+  `internal/credsvc/identity_record.go`, `internal/credsvc/identity_record_test.go`.
+- Tests: `TestLaunchMarkIsCreateOnly`, `TestLaunchMarkReaderIgnoresUnknown`, `TestTicketRecordRefusesToReplaceALaunchedRecord`,
+  and the existing `TestTicketRecord*`.
+- Command: `go test ./internal/credsvc/ -run 'TestLaunchMark|TestTicketRecord' -count=1`.
+- Red step: a ticket-route re-issue after a mark replaces the record.
+- Depends on: none.
+- Commit: `feat(credsvc): a launch mark the ticket route respects (D4609)`.
 - Reviewer tier: opus, with an independent review.
 
 ### SV2: the service starts the profile job
 - Acceptance:
   - For a validated launch, the service mints the ticket through the ticket route's own issuance, from the same read
     of the task.
-  - It sets the `launched` mark on the issuance record under its ETag compare-and-set before it calls `Launch`
-    (M1). A second POST for the same task ID gets `launched`, with no re-issue and no new execution. A refused
-    `Launch` clears the mark.
+  - Its order is D4609's:
+    1. create the mark, `starting`;
+    2. re-issue the record with `Put`;
+    3. call `Launch`;
+    4. set the mark `started` with the execution, delete it on a definitive refusal, or set it `unknown` on an
+       ambiguous answer.
+  - A second POST is answered `launched` when the record is claimed or the mark is `started`.
+  - A mark in `unknown` or `starting` with an unclaimed record lets the same caller re-issue and relaunch (M2).
   - It gives `LaunchEnvFor` its body: D4609's env. The timeout is `timeout_seconds`, and `Launch` adds the slack
     itself.
   - It starts the job with `gcp.Backend.Launch`, never setting `args`.
   - It answers `{execution, job, log_url}`, and maps Cloud Run's errors as D4610 says.
-  - The ticket is never answered and never logged.
+  - The ticket is never in the answer and never logged.
   - `credentials_serve.go` gives the server a Cloud Run backend for the installation's project and region.
-  - It re-pins on the service side the cases of `run_credentials_env_test.go` that CL3 deletes.
   - It settles U3: it reads the provider-keys marker from what the service holds, or raises R-launch-fields.
 - Files: `internal/credsvc/launch_start.go` (new), `internal/credsvc/launch_start_test.go` (new),
-  `internal/credsvc/identity_ticket.go` (the issuance callable in process), `internal/credsvc/identity_record.go`
-  (the mark), `internal/cli/credentials_serve.go`.
+  `internal/credsvc/identity_ticket.go` (the issuance callable in process), `internal/cli/credentials_serve.go`.
 - Tests:
-  - `TestLaunchBuildsTodaysEnv`, `TestLaunchSetsNoArgs`, `TestLaunchTicketIsNotAnswered`;
-  - `TestLaunchAddsNoSlack`, `TestLaunchTwiceStartsOnce`, `TestLaunchRefusedClearsTheMark`;
-  - `TestLaunchMapsRejectedAndUnknown`, and the existing `TestIdentityTicket*`.
-- Command: `go test ./internal/credsvc/ -run 'TestLaunch|TestIdentityTicket|TestIssuance' -count=1 && go test ./internal/cli/ -run 'TestCredentialsServe' -count=1`.
+  - `TestLaunchBuildsTodaysEnv`, `TestLaunchSetsNoArgs`, `TestLaunchTicketIsNotAnswered`, `TestLaunchAddsNoSlack`;
+  - `TestLaunchTwiceStartsOnce`, `TestLaunchRefusedClearsTheMark`, `TestLaunchAmbiguousRelaunchesOnce`;
+  - `TestTicketReissueAfterLaunchKeepsTheMarkAndStartsNothing`, `TestLaunchMapsRejectedAndUnknown`;
+  - the existing `TestTicket*` and `TestCredentialsServe*`.
+- Command: `go test ./internal/credsvc/ -run 'TestLaunch|TestTicket' -count=1 && go test ./internal/cli/ -run 'TestCredentialsServe' -count=1`.
 - Red step: a validated launch is answered "not served".
-- Depends on: SV1 (the validated launch it continues; same handler).
+- Depends on: SV1 (the validated launch it continues; same handler); SVM (the mark).
 - Commit: `feat(credsvc): the credentials service starts the profile job it validated (D4609, D4610)`.
 - Reviewer tier: opus, with an independent review.
 
@@ -141,6 +166,8 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
   - For a Cloud Run launch, `launchRun` calls the route with the task ID and the launch fields. The caller
     authenticates with the person's or the account's ID token.
   - It no longer asks for the ticket itself.
+  - It keeps `catalogDockerOn`'s refusal before the POST: the request has no docker field, and `Launch` refuses
+    `spec.Docker`.
   - On success it records `launch.json` as today.
   - On a refusal it drops the claim and prints D4618's line, with the reason fixed for its type.
   - On `unknown` it keeps the claim and points at `--retry`.
@@ -148,9 +175,9 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
   - Batch launches are untouched (O3).
 - Files: `internal/cli/run.go`, `internal/cli/launch_route.go` (new), `internal/cli/launch_route_test.go` (new).
 - Tests: `TestLaunchThroughTheRoute`, `TestLaunchRefusalIsFinal`, `TestLaunchUnknownKeepsTheClaim`,
-  `TestLaunchSendsTheCheckedFields`, `TestLaunchRefusalReasonsAreFixed` (one case per type, each line ≤140), and the
-  existing `TestRunTitle*`.
-- Command: `go test ./internal/cli/ -run 'TestLaunchThrough|TestLaunchRefusal|TestLaunchUnknown|TestLaunchSends|TestRunTitle' -count=1`.
+  `TestLaunchSendsTheCheckedFields`, `TestLaunchRefusalReasonsAreFixed` (one case per type, each line ≤140),
+  `TestLaunchDockerIsRefusedBeforeThePost`, and the existing `TestRunTitle*`.
+- Command: `go test ./internal/cli/ -run 'TestLaunchThrough|TestLaunchRefusal|TestLaunchUnknown|TestLaunchSends|TestLaunchDocker|TestRunTitle' -count=1`.
 - Red step: a launch against the stub's server still calls `env.be.Launch`.
 - Depends on: C-launch (the wire).
 - Commit: `feat(run): launches go through the credentials service (D4601, D4602)`.
@@ -159,14 +186,16 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 ### CL2a: the fake route in the shared launch seam
 - Acceptance:
   - `serveTickets` (`cloud_test.go`) and `main_test.go`'s stub of `launchAskTicket` are replaced by one fake route.
-  - The fake records the request, builds the env with `credsvc.LaunchEnvFor` and starts the execution on the
-    fixture's `gcpfake` Cloud Run.
-  - The tests that read the execution's env keep passing unchanged.
+  - The fake records the request. It builds the execution's env with the CLI's own builders, which stay until CL3
+    and some beyond it (`credentialsServiceLaunchEnv`, `servicesLaunchEnv`, the slip and person-slip env). Then it
+    starts the execution on the fixture's `gcpfake` Cloud Run.
+  - The tests that read the execution's env keep passing unchanged. I-launch switches the fake to the service's
+    `LaunchEnvFor`.
 - Files: `internal/cli/cloud_test.go`, `internal/cli/main_test.go`.
-- Tests: every test of the package that launches; the targeted set below.
-- Command: `go test ./internal/cli/ -run 'TestServices|TestRunSlip|TestRunPersonal|TestRunServiceURL|TestProjectJob|TestSharedJob|TestRun' -count=1`.
+- Tests: the existing env-reading tests named in the command.
+- Command: `go test ./internal/cli/ -run 'TestServices|TestRunRequestsSlip|TestTheSlip|TestRunFallsBack|TestTheGrantCall|TestASlip|TestALaunch|TestNoGrant|TestNoTokenHeld|TestTheFlagSkips|TestAFailedGrant|TestTheGrantCarries|TestTheLaunchSays|TestAServiceAccountLaunch|TestEveryRunReachesTheService|TestProjectJob|TestSharedJob|TestReviewOnAProfileJob|TestSlipIDNotInTaskFile|TestRunTitle' -count=1`.
 - Red step: with the direct path off, a fixture launch starts no execution.
-- Depends on: C-launch (the builder's signature); CL1 (the route call it fakes).
+- Depends on: C-launch (the request's shape); CL1 (the route call it fakes).
 - Commit: `test(run): one fake credentials service for every launch test`.
 - Reviewer tier: standard.
 
@@ -180,7 +209,8 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
   `internal/cli/launch_budget_test.go`, `internal/cli/orchestrator_serve_resume_test.go`,
   `internal/cli/pause_end_to_end_test.go`.
 - Tests: the files' own.
-- Command: `go test ./internal/cli/ -run 'TestLaunchIdentity|TestLaunchBudget|TestOrchestratorServeResume|TestPauseEndToEnd' -count=1`.
+- Command: `go test ./internal/cli/ -run 'TestLaunch|TestNotServed|TestResident|TestTicket|TestTheLauncher|TestPolicyExists|TestTheTicket|TestPrecheck|TestRunAttempts|TestNoBudgetCheck|TestPauseEndToEnd|TestABudget|TestBackendWithoutSigner|TestAFailedAsk|TestProxiedRepoPolicyInput|TestProxySince|TestOlderCLI' -count=1`
+  (it matches every test of the five files on `origin/main`).
 - Red step: a test still reads `ticketAsks` and finds none.
 - Depends on: CL2a (the fake that records the request).
 - Commit: `test(run): pin the launch's request, not a ticket ask`.
@@ -189,15 +219,17 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 ### CL3: the direct path goes
 - Acceptance:
   - `launchRun` never calls `env.be.Launch` for Cloud Run, and no longer asks for a ticket.
-  - `credentialsServiceLaunchEnv` and its test file go. SV2 re-pinned the cases.
+  - `credentialsServiceLaunchEnv` stays: `launch_batch.go`, `launch_identity.go` and two other places in `run.go`
+    call it, and `docs_check96_test.go` pins it. Only its use on the Cloud Run launch path goes.
+  - `catalogDockerOn`'s refusal before the POST stays.
   - With no service URL, a 404 or "not served", the launch is refused at once with `this installation can't take
     launches yet: run fugaro update`. It drops the claim and starts nothing (O2, D4611).
   - Cloud Batch keeps `env.be.Launch`.
-- Files: `internal/cli/run.go`, `internal/cli/launch_route.go`, `internal/cli/launch_route_test.go`,
-  `internal/cli/run_credentials_env_test.go` (deleted).
+- Files: `internal/cli/run.go`, `internal/cli/launch_route.go`, `internal/cli/launch_route_test.go`.
 - Tests: `TestLaunchWithoutRouteIsRefused`, `TestLaunchRefusalLineIsShort`,
-  `TestLaunchRunNeverCallsTheBackendForCloudRun`, `TestBatchLaunchIsUnchanged`.
-- Command: `go test ./internal/cli/ -run 'TestLaunch|TestBatchLaunch|TestRun' -count=1`.
+  `TestLaunchRunNeverCallsTheBackendForCloudRun`, and the existing `TestABatchLaunch*`, `TestTheJobIsRegistered*` and
+  Docs tests.
+- Command: `go test ./internal/cli/ -run 'TestLaunch|TestRun|TestABatchLaunch|TestTheJobIsRegistered|Docs' -count=1`.
 - Red step: a launch against a 404 route still starts an execution.
 - Depends on: I-launch (the route proven end to end); CL2a, CL2b (the tests that would break).
 - **Owner gate:** Check 1451 must PASS first. It runs on a build of `main` after I-launch and TF1, with `fugaro update`
@@ -209,6 +241,8 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 ### TF1: the service may start each profile job
 - Acceptance:
   - `modules/profilejob` binds `fugaroJobRunner` (a literal role path) to `launch_member` when that is not empty.
+  - The binding carries `depends_on = [google_project_iam_custom_role.job_runner]`, through the module's input, as
+    the other literal-role grants order on their role.
   - The root passes the service's account as a literal member when the service is on, and `""` otherwise.
   - The static test admits exactly that one binding.
   - The installation `tftest` asserts the member and that no other job binding is planned.
@@ -244,7 +278,7 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
     that binding.
   - It prints D4613's line when it removed any, and nothing when there was none.
   - A read it cannot make is a warning naming the job, never a refusal.
-  - It runs only if U6 shows 0.44.0 shipped the `gcloud` line; otherwise the task is dropped.
+  - v0.44.0 ships the `gcloud` line (U6, settled), so the task is needed.
 - Files: `internal/infra/job_runner_cleanup.go` (new), `internal/infra/job_runner_cleanup_test.go` (new),
   `internal/cli/init_stages.go`.
 - Tests: `TestCleanupTouchesOnlyTheOrchestratorRow`, `TestCleanupIsQuietWhenThereIsNone`,
@@ -285,7 +319,7 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 
 ### I-launch: join the route and the launcher
 - Acceptance:
-  - `launch_stub.go` is deleted, and `LaunchEnvFor` is SV2's.
+  - `launch_stub.go` is deleted, `LaunchEnvFor` is SV2's, and CL2a's fake route builds the env with it.
   - One end-to-end test drives `launchRun` → the real route handler → the fake backend, and covers the following:
     - the stored task has a title;
     - the request's fields are checked;
@@ -294,7 +328,8 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
     - a second POST starts nothing;
     - a refused launch starts nothing;
     - doctor's probe is answered by the real route.
-- Files: `internal/credsvc/launch_stub.go` (deleted), `internal/cli/launch_route_e2e_test.go` (new).
+- Files: `internal/credsvc/launch_stub.go` (deleted), `internal/cli/launch_route_e2e_test.go` (new),
+  `internal/cli/cloud_test.go` (the fake's builder).
 - Tests: `TestLaunchEndToEnd`, `TestLaunchEndToEndTwice`, `TestLaunchEndToEndRefused`, `TestDoctorProbeEndToEnd`.
 - Command: `go test ./internal/cli/ -run 'TestLaunchEndToEnd|TestDoctorProbeEndToEnd' -count=1 && go test ./internal/credsvc/ -count=1`.
 - Red step: the stub answers "not served" and the launch is refused.
@@ -317,8 +352,9 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 
 ### DOC2: SECURITY.md and the release notes
 - Acceptance:
-  - `SECURITY.md` says the ticket is no longer answered to the launcher. It also says that anyone with
-    `run.executions.get` can still read the ticket off the execution until the run claims it, as today (F3).
+  - `SECURITY.md` says what is true of the ticket. The launch route mints it in the service. The ticket route stays
+    open to launchers, because Batch launches use it. Anyone with `run.executions.get` can read a Cloud Run ticket
+    off the execution until the run claims it, as today (F3).
   - It states D4616's blast radius, the accepted exposure of a launcher launching another's stored task, the launcher's reach (D4615), that a CLI ahead of `fugaro update`
     cannot launch (O2), and that Batch launches are out of scope (O3).
   - The website page is regenerated with `go run ./internal/clidoc`.
@@ -333,7 +369,7 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 
 | Level | Tasks |
 | --- | --- |
-| L0 | C-launch, SV1, TF1, TF2, UP1, DR2 |
+| L0 | C-launch, SV1, SVM, TF1, TF2, UP1, DR2 |
 | L1 | SV2, CL1, DR1 |
 | L2 | CL2a |
 | L3 | CL2b, I-launch |
@@ -346,15 +382,18 @@ only after the launch tests stop depending on it and Check 1451 passes.
 ### Dependencies broken
 
 - **CL1 → SV2**, **DR1 → SV2** and **CL2a → SV2**, broken by C-launch (integration I-launch). The launcher, doctor
-  and the test seam need the route's types and the env builder's signature, not the handler.
+  and the test seam need the route's types, not the handler. The seam builds the env with the CLI's own builders
+  until I-launch switches it to `LaunchEnvFor`.
 
-`fugaro plan graph` reads the graph with no refusal: 3 edges broken, 9 kept, 3 tasks added. The critical path goes
+`fugaro plan graph` reads the graph with no refusal: 3 edges broken, 10 kept, 3 tasks added. The critical path goes
 from 7 tasks (weight 9.5) to 6 (weight 6.5), and the bottleneck is C-launch.
 
 ### Dependencies kept
 
 - **CL1, DR1 → C-launch**: the wire and the probe's shape. SV1, the provider, has no edge (see its task).
 - **SV2 → SV1**: the same handler. SV2 continues the launch SV1 validated, which is behaviour, not an interface.
+  **SV2 → SVM**: the mark.
+- **SV1 → C-launch** is kept in prose only (see SV1).
 - **CL2a → CL1**: it fakes the route call CL1 makes. **CL2b → CL2a**: the fake records the request.
 - **I-launch → SV2, CL1, CL2a, DR1**: it joins them.
 - **CL3 → I-launch, CL2a, CL2b**: the route must be proven end to end, and the tests moved, before the direct path
@@ -369,6 +408,9 @@ from 7 tasks (weight 9.5) to 6 (weight 6.5), and the bottleneck is C-launch.
 ### Considered and declined
 
 - `launch-ask.json`, a second stored object for the launch fields: withdrawn by O1.
+- The launch mark as a field of `identitywire.Record`: refused, because a strict reader one release behind would fail
+  on it (D4609).
+- A retry loop on Cloud Run's 403: one final refusal with a fixed reason instead (D4610).
 - Batch launches through the service: O3. Follow-up: decide whether Batch launches go through the service, in their
   own spec.
 - Removing permissions from `fugaroLauncher`: the CLI still uses every one of them (F17).
@@ -380,10 +422,11 @@ from 7 tasks (weight 9.5) to 6 (weight 6.5), and the bottleneck is C-launch.
 | `internal/identitywire/launch.go`, `wire.go`, `docs/job-launch-grant/contract-launch.md` | C-launch (L0) |
 | `internal/credsvc/launch_stub.go` | C-launch (L0, creates), I-launch (L3, deletes) |
 | `internal/credsvc/launch.go`, `launch_test.go`, `server.go`, `auth.go`, `slip.go` | SV1 (L0) |
-| `internal/credsvc/launch_start.go`, `launch_start_test.go`, `identity_ticket.go`, `identity_record.go`, `internal/cli/credentials_serve.go` | SV2 (L1) |
+| `internal/credsvc/launch_mark.go`, `launch_mark_test.go`, `identity_record.go`, `identity_record_test.go` | SVM (L0) |
+| `internal/credsvc/launch_start.go`, `launch_start_test.go`, `identity_ticket.go`, `internal/cli/credentials_serve.go` | SV2 (L1) |
 | `internal/cli/run.go`, `launch_route.go`, `launch_route_test.go` | CL1 (L1), CL3 (L4) |
-| `internal/cli/run_credentials_env_test.go` | CL3 (L4, deletes) |
-| `internal/cli/cloud_test.go`, `main_test.go` | CL2a (L2) |
+| `internal/cli/cloud_test.go` | CL2a (L2), I-launch (L3) |
+| `internal/cli/main_test.go` | CL2a (L2) |
 | `internal/cli/launch_identity_test.go`, `launch_identity_e2e_test.go`, `launch_budget_test.go`, `orchestrator_serve_resume_test.go`, `pause_end_to_end_test.go` | CL2b (L3) |
 | `deploy/terraform/gcp/modules/profilejob/*`, `roots/installation/main.tf`, `terraform_test.go`, `installation.tftest.hcl`, golden plans | TF1 (L0) |
 | `internal/infra/tf/cover.go`, `cover_test.go`, `modules/installation/iam.tf`, `orchestrator.tf` | TF2 (L0) |
@@ -413,6 +456,6 @@ Nothing beyond `fugaro update` (D4613). DOC2 writes it under `### For operators`
 
 ## Cost
 
-Fifteen tasks (fourteen runs if UP1 is dropped). Ten of them have an opus reviewer, and four of those (C-launch, SV1,
-SV2, TF1) also get an independent review. None is launched until
+Sixteen tasks. Eleven of them have an opus reviewer, and five of those (C-launch, SV1, SVM, SV2, TF1) also get an
+independent review. None is launched until
 the owner approves it.

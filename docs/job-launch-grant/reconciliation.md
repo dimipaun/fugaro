@@ -87,7 +87,8 @@ and doctor. No capability map is needed.
 - **F11. Gap: the hand grants doctor asked for.** `doctorOrchestratorIdentity`
   (`internal/cli/doctor_orchestrator_identity.go:350`) prints a `gcloud run jobs add-iam-policy-binding` for
   `fugaro-orch` (#6058). Any grant an owner made from it outlives this change. If 0.44.0 shipped that line, `fugaro
-  update` must remove that one row, or the owner is left with a manual repair (U6).
+  update` must remove that one row, or the owner is left with a manual repair. v0.44.0 ships that line
+  (`git show v0.44.0:internal/cli/doctor_orchestrator_identity.go`), so the removal is needed (UP1).
 - **F12. Exists: every launch path meets in one function.** `fugaro run`, the local orchestrator, the resident one
   (`residentLauncher.Launch`, `internal/cli/orchestrator_launcher.go:203`), `resume` and the pause path all call
   `launchRun`, which calls `env.be.Launch` (`internal/cli/run.go:5992`). The console spawns `fugaro run --task-file -`
@@ -129,8 +130,9 @@ and doctor. No capability map is needed.
   orchestrator class, the run must be a recorded, unstarted attempt (D3136). The request names that attempt (`attempt`).
   The service asks `checkOrchestrated` and `orchestrator.ReissuableAttempt(state, attempt, run)` exactly as the ticket
   route does, so no attempt is looked up by run id. `resumes` stays orchestrator-only, as the ticket route enforces
-  (`identity_ticket.go`). A roster service account that is also the verifier's or the coordinator's address is
-  admitted, as `auth.go` admits it on the ticket route (G4).
+  (`identity_ticket.go`). **Amended after review (round 2):** the launch route refuses a roster service account that
+  is also the verifier's or the coordinator's address. `auth.go` admits that overlap on the ticket route (G4), where
+  IAM on the job is a second fence. Here admission alone launches (O6).
 - **D4607. What the service reads.** ~~A second object, `runs/<slug>/<run>/launch-ask.json`~~ (withdrawn by O1).
   - `runs/<slug>/<run>/task.json`, decoded for the fields it reads (F5), through the service's existing `runs/`
     grant (`credentials_runs`, `credentials.tf`). No grant is widened.
@@ -152,9 +154,9 @@ and doctor. No capability map is needed.
      - `attempt` is `Valid()` when present;
      - the task's own slug and run match the request;
   2. the title: `TitleLine()` is not empty (the HARD RULE);
-  3. the run is not launched yet. The service's own mark decides this, not the caller's `launch.json`: the issuance
-     record carries a `launched` mark (D4609). A second POST for the same task ID gets `launched`, with no re-issue
-     and no new execution;
+  3. the run is not launched yet. The service's own launch mark decides this, not the caller's `launch.json`
+     (D4609). A mark whose run has claimed its ticket, or one whose `Launch` succeeded, answers `launched`, with no
+     re-issue and no new execution;
   4. the launch scope (D4606);
   5. the job: `gcp.ProfileJobName(profile, entry)` must satisfy `profileJobMapped(policy, canonical, job)`
      (`identity_scope.go`), the check the ticket route and every run-scoped call share. There is no second copy, and
@@ -175,17 +177,35 @@ and doctor. No capability map is needed.
   - the identity ticket, minted in process with the ticket route's own issuance (F3).
 
   The timeout is `timeout_seconds`. `gcp.Backend.Launch` adds `backend.TaskTimeoutSlack` itself, so the service adds
-  nothing. No `args` and no other env. Before it calls `Launch`, the service sets the `launched` mark on the run's
-  issuance record, under the record's own ETag compare-and-set (`identity_record.go`). A conflict is answered
-  `launched`. A `Launch` that is refused clears the mark; an ambiguous one keeps it.
-- **D4610. The answer.** Success is `{execution, job, log_url}`. The CLI writes `launch.json` from it as today. A
+  nothing. No `args` and no other env.
+
+  **The launch mark.** The mark is its own node, `identitywire.PathLaunchMark(slug, run)`, beside the issuance record,
+  owned by `internal/credsvc/launch_mark.go`. It is not a field of `identitywire.Record`. `decodeRecord` reads the
+  record with `DecodeStrict`, so a service one release behind, on a rollback or during a revision overlap, would
+  refuse every record that carried the new field. The mark holds `{caller, state, execution}`, where `state` is
+  `starting`, `started` or `unknown`.
+  - **Order.** The service creates the mark, `starting`, create-only on the node's ETag. Then it re-issues the record
+    through `Put`. Then it calls `Launch`. A success sets `started` with the execution. A definitive refusal deletes
+    the mark. An ambiguous answer sets `unknown`.
+  - **The ticket route (M1).** `Put` refuses to replace a record whose launch mark exists, as it refuses one with a
+    `JobID`, with `ErrLaunched`. It reads the mark node inside its update function, before its ETag write. The two
+    nodes cannot be written in one compare-and-set, so that read is not atomic with the record's write. A ticket ask
+    that read "no mark" just before the launch wrote it lands before the launch's own `Put`. The launch's `Put`
+    replaces it, for the same caller only (`ErrAnotherCaller`), and the replaced ticket dies. The record holds one
+    ticket hash and `Claim` succeeds once, so whatever the interleaving, at most one execution ever claims the run.
+    A pin test covers this: a ticket-route re-issue after a launch neither clears the mark nor lets a second
+    execution claim.
+  - **An ambiguous launch is not stuck (M2).** A mark in `unknown` or `starting` whose record is unclaimed lets a POST
+    from the same caller re-issue and relaunch: the old ticket dies on the re-issue, so at most one execution claims.
+    A claimed record answers `launched`. `--retry`, for a run that never started, reaches the same POST through
+    `launchRun` and keeps working. A test covers it.- **D4610. The answer.** Success is `{execution, job, log_url}`. The CLI writes `launch.json` from it as today. A
   refusal is `{type, message}` with a closed set of types: `not_admitted`, `no_scope`, `bad_ask`, `no_title`,
   `launched`, `not_deployed`, `rejected`, `unknown`. Cloud Run's errors map as `launchError` maps them:
   - a definitive 4xx is `rejected`, and the CLI drops its claim;
   - anything ambiguous is `unknown`, and the CLI keeps its claim and points at `--retry`, as today.
 
-  A 403 from Cloud Run on a profile job is `rejected`, with the fix "retry in a minute; if it persists, run `fugaro
-  update`" (F15, U2).
+  A 403 from Cloud Run on a profile job is `rejected`, which is final: one refusal, a fixed reason (D4618) and no retry
+  loop. A 403 can be transient while a fresh binding propagates (F15, U2), so the reason says so.
 - **D4611. Mixed versions** (as amended by O2). The CLI has no direct path. `launchRun` starts a Cloud Run run only
   through the route. If the installation has no service URL, the route answers 404 (an older service), or the route
   answers "not served" (no issuer yet), the launch is refused at once with `this installation can't take launches
@@ -227,6 +247,10 @@ and doctor. No capability map is needed.
   **Accepted exposure (M3).** A launcher in scope can launch a `task.json` another launcher stored, before that
   launcher does. It is the same today: any launcher with bucket write can do it. Nothing binds a task to its writer
   (O5).
+
+  **Accepted exposure (round 2).** The runner does not pin the `task.json` generation the service checked. A
+  launcher with bucket write can rewrite the task between the check and the run's read, as it can today between its
+  own launch and the run. The single read of D4607 binds the checks and the ticket claims, not the runner's copy.
 - **D4617. The other surfaces.**
   - The console reaches the route through `fugaro run` (F12).
   - `ee/ab` launches nothing yet.
@@ -248,6 +272,7 @@ and doctor. No capability map is needed.
     | `launched` | `this run was already launched` |
     | `not_deployed` | `its profile job is not deployed; run fugaro update` |
     | `rejected` | `Cloud Run refused it` |
+    | `rejected` (403) | `Cloud Run denied it; a new job's grant may take minutes, else run fugaro update` |
 
     `unknown` is not a refusal. It keeps today's "outcome unknown" line, which points at `--retry`.
   - Doctor's warning: `the credentials service cannot start N profile jobs; run fugaro update`.
@@ -274,6 +299,7 @@ and doctor. No capability map is needed.
 | O3 | Should Cloud Batch launches go through the service (F13)? | No, out of scope | As recommended. Considered and declined, because it would need `batch.jobs.create` and `actAs` on the profile account. Follow-up: decide whether Batch launches go through the service, in their own spec |
 | O4 | Amend L3 for D4603 (F8)? | Amend it | As recommended. The grant grows with jobs, and never with people, credentials or secrets |
 | O5 | Should a task be bound to the launcher who wrote it (D4616's accepted exposure)? | Open: ask the owner | Open |
+| O6 | Confirm the fence: `/v1/launch` refuses a roster service account that is also the verifier's or the coordinator's address (D4606, amended after review) | Refuse | Open |
 
 - **F17. What O2's "at once" reaches.**
   - **Unaffected:** every launch path goes through `launchRun`. That covers `fugaro run`, `--retry`, `--pr`
@@ -288,9 +314,12 @@ and doctor. No capability map is needed.
       seam:
       - the ticket-ask pins `launch_identity_test.go`, `launch_identity_e2e_test.go`, `launch_budget_test.go`,
         `orchestrator_serve_resume_test.go` and `pause_end_to_end_test.go` (CL2b);
-      - `run_credentials_env_test.go`, whose function moves to the service (CL3, re-pinned in SV2).
+      - none other by grep. `credentialsServiceLaunchEnv` stays, because it has callers beyond the launch:
+        `launch_batch.go`, `launch_identity.go` and two in `run.go`. `docs_check96_test.go` and other test files pin
+        it. CL3 removes only its use on the Cloud Run launch path.
 
-      The env-reading tests keep passing, because the fake route builds the env with the service's own builder.
+      The env-reading tests keep passing: until I-launch, the fake route builds the env with the CLI's own builders,
+      and from I-launch on, with the service's `LaunchEnvFor`.
       `launch_batch_test.go` is Batch's and does not change.
     - `fugaroLauncher` keeps every permission, because the CLI still uses them:
       - `run.jobs.get`: `JobImage` in `projectJobMissingRefusal`, and `deployedCatalogEntry`;
@@ -310,4 +339,4 @@ and doctor. No capability map is needed.
   joins the request (R-launch-fields).
 - **U4.** Closed: the request carries `attempt` (M2), so no attempt is looked up by run id.
 - **U5.** The mobile app has no launch path. Settled by a read of `internal/credsvc/mobile_server.go` and `mobile/`.
-- **U6.** Whether 0.44.0 shipped #6058's `gcloud` line. That decides whether UP1 is needed.
+- **U6.** Settled: v0.44.0 ships #6058's `gcloud` line, so UP1 stays.
