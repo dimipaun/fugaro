@@ -65,6 +65,7 @@
     "prediction": true,
     "paths": [
      "internal/runner/readonly.go",
+     "internal/runner/runner.go",
      "internal/runner/readonly_internal_test.go"
     ]
    }
@@ -434,6 +435,11 @@
    "task": "K4",
    "needs": "K3",
    "reason": "one file: internal/runner/readonly_internal_test.go"
+  },
+  {
+   "task": "K4",
+   "needs": "K2",
+   "reason": "one file: internal/runner/runner.go"
   },
   {
    "task": "O2",

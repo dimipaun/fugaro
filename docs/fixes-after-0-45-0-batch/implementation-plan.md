@@ -3,19 +3,19 @@
 Builds `spec.md` as amended by `reconciliation.md`.
 
 **Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. The orchestrator-grant item is job-launch-grant's (R17) and has only a pointer task (M6). Answers that shaped the plan:
-- D4650 (not the recommendation): every grade item is planned here and waits for grade-engines to land on `main` (G1–G5).
-- D4651: G1 joins the 0.45.0 gate.
-- D4652: the rebase push gets a rebase-aware read-only guard; this amends cloud-skills-plugins F20 (K1).
-- D4653 (not the recommendation): a non-file `fugaro.yaml` at the start commit, and an unreadable start commit, refuse the push (K4).
-- D4654: a mismatched LFS cache entry is deleted on the generation read (K5).
-- D4655: a plain `project policy publish` refuses while grades remain (G2).
-- D4656: `engines set --strength` copies a node-only engine into the file (G3).
-- D4657: the base pin the first apply deployed is recorded right then (P2).
-- D4658: scheme-less redaction covers `user:pass@` only (M1).
-- D4659: `update` writes the split when it finds a pre-split file (O3).
-- D4660: `update --config-only` and adopt read the outputs with no `prepare` (M3).
-- D4661: the grade migration lines go into `warnings` (G5).
-- D4662: the staged `console-unit-nightly.yml` is dropped (M5).
+- D4680 (not the recommendation): every grade item is planned here and waits for grade-engines to land on `main` (G1–G5).
+- D4681: G1 joins the 0.45.0 gate.
+- D4682: the rebase push gets a rebase-aware read-only guard; this amends cloud-skills-plugins F20 (K1).
+- D4683 (not the recommendation), D4693, D4694: a non-file or undecodable `fugaro.yaml` at the start commit refuses the push; an unreadable start commit stops the run at bootstrap (K4).
+- D4684: a mismatched LFS cache entry is deleted on the generation read (K5).
+- D4685: a plain `project policy publish` refuses while grades remain (G2).
+- D4686: `engines set --strength` copies a node-only engine into the file (G3).
+- D4687: the base pin the first apply deployed is recorded right then (P2).
+- D4688: scheme-less redaction covers `user:pass@` only (M1).
+- D4689: `update` writes the split when it finds a pre-split file (O3).
+- D4690: `update --config-only` and adopt read the outputs with no `prepare` (M3).
+- D4691: the grade migration lines go into `warnings` (G5).
+- D4692: the staged `console-unit-nightly.yml` is dropped (M5).
 
 ## Conventions
 
@@ -23,13 +23,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - A test name the plan gives that is not in the code today is a new test. Hermetic tests only: `internal/gcpfake`, `internal/testutil`, `t.TempDir()`. No secret-shaped literal: a URL with userinfo in a test uses an obvious placeholder (`u:p@`).
 - Messages are one short line, under about 140 characters once filled, with no decision number or internal name. A message on `internal/cli/testdata/laconic_allowlist.txt` that a task shortens leaves the list in the same commit.
 - **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`, and `go test ./internal/cli/ -run Docs` when a doc changes. **Ask first:** a change to a wire field's meaning, a new dependency. **Never:** a `.github/workflows` edit (M5 stages a snippet), a live cloud action by an agent, a credential value in a log, message or test, or a confirmation prompt.
+- grade-engines lands before the 0.45.0 cut and also touches `init.go`, `init_stages.go`, `projectcfg_publish.go`, `config/layer.go`, `localcfg`'s config files and `yamledit`: O1–O4, M3 and P2 start after it lands, or rebase on it.
 - A `grade-edges` task starts only once grade-engines is on `main`, and re-checks its finding there first; one already fixed closes with a note in the pull request.
 - The decoupling pass is on (`planning.decoupling: true`).
 
 ## Global constraints and review focus
 
 - No push of a coding run carries a read-only change the run did not restore, the rebase push included (K1's `TestRebasePushRestoresAReadonlyPathThePRNeverChanged`, `TestRebasePushRefusesAReadonlyPathBothSidesChanged`).
-- The read-only guard never turns itself off without refusing (K4's `TestReadonlyGitlinkConfigRefusesThePush`, `TestReadonlyEmptyStartRefusesThePush`).
+- The read-only guard never turns itself off without refusing (K4's `TestReadonlyGitlinkConfigRefusesThePush`, `TestReadonlyUndecodableConfigRefusesThePush`, `TestUnreadableStartStopsAtBootstrap`).
 - A cache entry is deleted only at the generation the run read and found wrong (K5's `TestLFSCacheDeletesAMismatchedEntryAtItsGeneration`).
 - One `fugaro update` migrates grades on a project with no node (G1's `TestUpdateFirstPublishMigratesGradesOnly`).
 - A rebase never pushes an agent's edit to a read-only path (K1's `TestRebasePushRestoresAnAgentEditToAPROnlyPath`).
@@ -44,9 +45,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice K: `runner-guards`
 
 #### K1: the rebase push is guarded
-- Acceptance: before `verify.Run` in `rebaseStep`, the guard reads `readonly_paths` from the old head's and the new base's `fugaro.yaml` (the union) and checks every matching path (R0): a path the pull request never changed (fork..old head) is reset to `baseSHA`'s content; a path only the pull request changed must equal the old head's content, else it is restored to it; a path both the pull request and the base changed refuses the rebase push in one line naming the path. Restores are one commit. `head` is re-read after the restore, so the verified commit is the pushed one. `--write-readonly` still exempts. cloud-skills-plugins `reconciliation.md` F20 says the rebase push is guarded (D4652).
+- Acceptance: before `verify.Run` in `rebaseStep`, the guard reads `readonly_paths` from the old head's and the new base's `fugaro.yaml` (the union) and checks every matching path changed in diff(`baseSHA`, new head) or in diff(fork, old head) (R0): a path the pull request never changed (fork..old head) is reset to `baseSHA`'s content; a path only the pull request changed must equal the old head's content, else it is restored to it; a path both the pull request and the base changed refuses the rebase push in one line naming the path. Restores are one commit. `head` is re-read after the restore, so the verified commit is the pushed one. `--write-readonly` still exempts. cloud-skills-plugins `reconciliation.md` F20 says the rebase push is guarded (D4682).
 - Files: `internal/runner/rebase.go`, `internal/runner/readonly.go`, `internal/runner/rebase_test.go`, `docs/cloud-skills-plugins/reconciliation.md`.
-- Tests: `TestRebasePushRestoresAReadonlyPathThePRNeverChanged`, `TestRebasePushRestoresAnAgentEditToAPROnlyPath`, `TestRebasePushReadsTheBasesNewReadonlyPaths`, `TestRebasePushRefusesAReadonlyPathBothSidesChanged`, `TestRebasePushKeepsTheBasesReadonlyChange`, `TestRebasePushWriteReadonlyExempts` (all new); `TestRecipeRebaseResolvesAndPushes`, `TestRecipeRebaseResolvesASecondConflict`.
+- Tests: `TestRebasePushRestoresAReadonlyPathThePRNeverChanged`, `TestRebasePushRestoresAnAgentEditToAPROnlyPath`, `TestRebasePushReadsTheBasesNewReadonlyPaths`, `TestRebasePushRefusesAReadonlyPathBothSidesChanged`, `TestRebasePushKeepsTheBasesReadonlyChange` (including a base change the agent reverted), `TestRebasePushWriteReadonlyExempts` (all new); `TestRecipeRebaseResolvesAndPushes`, `TestRecipeRebaseResolvesASecondConflict`.
 - Command: `go test ./internal/runner -run 'TestRebasePush|TestRecipeRebase|TestReadonly' -count=1`
 - Red step: `TestRebasePushRestoresAReadonlyPathThePRNeverChanged` fails today: the change is pushed.
 - Depends on: none.
@@ -74,17 +75,17 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (the push guard's inputs).
 
 #### K4: the read-only guard fails closed on its edges
-- Acceptance: a `fugaro.yaml` at the start commit that is not a regular file (gitlink, tree, symlink) refuses the push in one line naming the path and what to fix; the result is cached so the line prints once. `start == ""` refuses the push in one line saying the start commit could not be read (D4653), on the paths where the guard runs today: review, evaluate, `--write-readonly` and no-repository runs still exit before it. Where the refusal sits (push or bootstrap) is an open item for the owner.
-- Files: `internal/runner/readonly.go`, `internal/runner/readonly_internal_test.go`.
-- Tests: `TestReadonlyGitlinkConfigRefusesThePush`, `TestReadonlySymlinkConfigRefusesThePush`, `TestReadonlyEmptyStartRefusesThePush` (all new); `TestReadonlyGlobsReadFailureFailsClosed`, `TestReadonlyGlobsNoConfig`.
-- Command: `go test ./internal/runner -run TestReadonly -count=1`
-- Red step: `TestReadonlyEmptyStartRefusesThePush` fails today: the push goes out unguarded.
-- Depends on: K1 (`readonly.go`), K3 (`readonly_internal_test.go`).
+- Acceptance: a `fugaro.yaml` at the start commit that is not a regular file (gitlink, tree, symlink) or does not decode refuses the push in one line naming the path and what to fix; the result is cached so the line prints once (D4683, D4694). When `CommitOf` fails for a coding run the guard would cover (not review, evaluate, `--write-readonly` or no-repository), the run stops at bootstrap, before the agent, in one line saying the start commit could not be read (D4693).
+- Files: `internal/runner/readonly.go`, `internal/runner/runner.go`, `internal/runner/readonly_internal_test.go`.
+- Tests: `TestReadonlyGitlinkConfigRefusesThePush`, `TestReadonlySymlinkConfigRefusesThePush`, `TestReadonlyUndecodableConfigRefusesThePush`, `TestUnreadableStartStopsAtBootstrap` (all new); `TestReadonlyGlobsReadFailureFailsClosed`, `TestReadonlyGlobsNoConfig`.
+- Command: `go test ./internal/runner -run 'TestReadonly|TestUnreadableStart' -count=1`
+- Red step: `TestUnreadableStartStopsAtBootstrap` fails today: the run goes on and pushes unguarded.
+- Depends on: K1 (`readonly.go`), K2 (`runner.go`), K3 (`readonly_internal_test.go`).
 - Commit: `runner: the read-only guard refuses rather than switch itself off (#6064)`
 - Reviewer tier: opus with an independent review (a push guard).
 
 #### K5: the LFS cache drops a poisoned entry and streams
-- Acceptance: `blobx`'s exact read hands back the generation it read. On `ErrMismatch` only (R3a), `restoreLFS` deletes the entry with `DeleteIf` on that generation, and the create-only save refills it; a generation that moved is left alone (D4654). `ErrTooLarge` and a size-driven `ErrChanged` skip as today, so a forged pointer size cannot wipe a good entry. On a driver whose `DeleteIf` compares bytes, an object over `MaxReadBytes` is skipped. `lfsPointers` streams `cat-file --batch` through `StdoutPipe` and a `bufio.Reader`. `lfsCacheBound` becomes injectable for its test.
+- Acceptance: a new `blobx` exact read hands back the generation it read; `GetFileExactly` and its callers are unchanged. On `ErrMismatch` only (R3a), `restoreLFS` deletes the entry with `DeleteIf` on that generation, and the create-only save refills it; a generation that moved is left alone (D4684). `ErrTooLarge` and a size-driven `ErrChanged` skip as today, so a forged pointer size cannot wipe a good entry. On a driver whose `DeleteIf` compares bytes, an object over `MaxReadBytes` is skipped. `lfsPointers` streams `cat-file --batch` through `StdoutPipe` and a `bufio.Reader`. `lfsCacheBound` becomes injectable for its test.
 - Files: `internal/blobx/blobx.go`, `internal/blobx/blobx_test.go`, `internal/runner/lfscache.go`, `internal/runner/lfscache_test.go`.
 - Tests: `TestGetFileExactlyReturnsTheGeneration` (new), `TestLFSCacheDeletesAMismatchedEntryAtItsGeneration`, `TestLFSCacheLeavesAMovedGeneration`, `TestLFSCacheForgedPointerSizeDeletesNothing`, `TestLFSGitWaitDelay`, `TestLFSCacheTimesOut`, `TestLFSPointerSizeBoundary` (all new); `TestLFSCacheSkipsPoisoned`, `TestLFSCacheSaveIsCreateOnly`.
 - Command: `go test ./internal/blobx -run TestGetFileExactly -count=1 && go test ./internal/runner -run 'TestLFS' -count=1`
@@ -104,7 +105,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (plugin skills).
 
 #### K7: review, artifact and evaluate runs skip the skills download
-- Acceptance: `layOutSkills` returns at once for review, artifact and evaluate runs; a coding run lays them out as today (R4).
+- Acceptance: `layOutSkills` lays the skills out only for runs whose stages get `PluginDirs`; review, artifact, evaluate and any other run return at once; a coding run lays them out as today (R4).
 - Files: `internal/runner/skills.go`, `internal/runner/skills_test.go`.
 - Tests: `TestReviewRunDoesNotLayOutSkills`, `TestArtifactRunDoesNotLayOutSkills` (new); `TestRunnerLaysOut*`.
 - Command: `go test ./internal/runner -run 'TestRunnerLaysOut|RunDoesNotLayOutSkills' -count=1`
@@ -137,7 +138,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (the policy node).
 
 #### G2: a plain policy publish refuses while grades remain
-- Acceptance: `fugaro project policy publish` refuses in one line naming `fugaro update` when the node or the files still hold `model_grades`; nothing is written. `TestProjectPolicyPublishDropsTheModelGrades` becomes the refusal test (D4655, amending grade-engines D4577).
+- Acceptance: `fugaro project policy publish` refuses in one line naming `fugaro update` when the node or the files still hold `model_grades`; nothing is written. `TestProjectPolicyPublishDropsTheModelGrades` becomes the refusal test (D4685, amending grade-engines D4577).
 - Files: `internal/cli/project_cmd.go`, `internal/cli/project_policy_test.go`.
 - Tests: `TestProjectPolicyPublishRefusesWhileGradesRemain` (renamed from `TestProjectPolicyPublishDropsTheModelGrades`).
 - Command: `go test ./internal/cli/ -run 'TestProjectPolicyPublish' -count=1`
@@ -147,7 +148,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (the policy node).
 
 #### G3: `--strength` works on a node-only engine
-- Acceptance: when the engine is not in the layer file, `runEnginesSetStrength` reads the published engine and writes it whole into the file with the new strength; an engine on neither refuses as today (D4656).
+- Acceptance: when the engine is not in the layer file, `runEnginesSetStrength` reads the published engine and writes it whole into the file with the new strength; an engine on neither refuses as today (D4686).
 - Files: `internal/cli/engines_set.go`, `internal/cli/engines_strength_test.go`.
 - Tests: `TestEnginesSetStrengthCopiesANodeOnlyEngine`, `TestEnginesSetStrengthUnknownEngineRefuses` (new); `TestEnginesSetStrengthAloneKeepsTheCrafts`.
 - Command: `go test ./internal/cli/ -run 'TestEnginesSetStrength' -count=1`
@@ -167,7 +168,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### G5: the grade migration lines reach `--json`
-- Acceptance: the "not migrated", "strength taken" and "differs" lines go into `initResult.Warnings` as well as the screen, so `update --json` names the unmigrated grade's model (D4661).
+- Acceptance: the "not migrated", "strength taken" and "differs" lines go into `initResult.Warnings` as well as the screen, so `update --json` names the unmigrated grade's model (D4691).
 - Files: `internal/cli/update_grades_migrate.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/update_grades_json_test.go` (new).
 - Tests: `TestUpdateJSONNamesAnUnmigratedGradesModel` (new).
 - Command: `go test ./internal/cli/ -run 'TestUpdateJSONNamesAnUnmigratedGrade|TestUpdate.*Grade' -count=1`
@@ -199,7 +200,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### O3: a real update with a skipped publish keeps local keys local
-- Acceptance: `update` writes the split when it finds a file in the one-file shape, even when nothing else changes (D4659). A test runs `fugaro update` on the rig (publish `Skipped` by its fake endpoints) with local keys inline: afterwards no `localcfg.IsLocalKey` key is in the project file, they are in `LocalHalfPath`, and nothing was written to the bucket. An agent-session case (`AgentMarker`) does the same.
+- Acceptance: `update` writes the split when it finds a file in the one-file shape, even when nothing else changes (D4689). A test runs `fugaro update` on the rig (publish `Skipped` by its fake endpoints) with local keys inline: afterwards no `localcfg.IsLocalKey` key is in the project file, they are in `LocalHalfPath`, and nothing was written to the bucket. An agent-session case (`AgentMarker`) does the same.
 - Files: `internal/cli/init.go`, `internal/cli/update_one_file_test.go`.
 - Tests: `TestUpdateSkippedPublishKeepsLocalKeysLocal`, `TestUpdateInAnAgentSessionKeepsLocalKeysLocal` (new); `TestUpdateConvergesToOneFile`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateConvergesToOneFile|TestUpdateSkippedPublish|TestUpdateInAnAgentSessionKeepsLocalKeys' -count=1`
@@ -209,7 +210,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (the local-key fence).
 
 #### O4: yamledit accepts a tab inside a block scalar
-- Acceptance: `checkIndentationTabs` skips the content lines of a literal or folded block scalar past its content indent; a tab at a block scalar's own indentation is still refused (R12). The five fence tests of F21 get a trigger that still makes the line splice refuse (or test `renderedWithout` directly), and each still fails when the fence is removed (mutation-checked).
+- Acceptance: `checkIndentationTabs` skips the content lines of a literal or folded block scalar past its content indent; a tab at a block scalar's own indentation is still refused (R12). The check agrees with `yaml.v3` on `|2`, `|+`, `>-` and a whitespace-only line holding a tab before the first content line, each pinned. The five fence tests of F21 get a trigger that still makes the line splice refuse (or test `renderedWithout` directly), and each still fails when the fence is removed (mutation-checked).
 - Files: `internal/yamledit/inspect.go`, `internal/yamledit/yamledit_test.go`, `internal/cli/projectcfg_bytes_test.go`.
 - Tests: `TestRefusals` (new cases), `TestTabInsideABlockScalarIsAccepted` (new); `TestLocalKeyFenceHoldsOnATabInABlockScalar` (renamed to its new trigger), `TestDerivedKeyCutNeverChangesAFoldedValue`, `TestDerivedKeyCutRefusesWhatNoRenderKeeps`, `TestPublishRefusesABucketDocumentNoCutKeeps`, `TestRecordRefusesAMergeNoCutKeeps`.
 - Command: `go test ./internal/yamledit/ -count=1 && go test ./internal/cli/ -run 'TestLocalKeyFence|TestDerivedKeyCut|TestPublishRefusesABucketDocument|TestRecordRefusesAMerge|TestSettingsSet' -count=1`
@@ -231,10 +232,10 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: standard.
 
 #### P2: the deployed base pin is recorded at once
-- Acceptance: when `pinBaseFirst` returns ok, the installation stage installs with `next` and sets `e.lc = next` (with `ImageSource` as `record` sets it), so `writeConfig` records the pin and the repinned `ImageCatalog` the first apply deployed, before the images stage runs. The images stage's base item (`basePinItem`, read from `e.lc`) then shows no base change, and `record`'s "pointed elsewhere" and "newer" guards still hold. A "no" to the images stage no longer says "nothing was pinned" (D4657). U3 is settled by the test.
+- Acceptance: when `pinBaseFirst` returns ok, the installation stage installs with `next`, and sets `e.lc = next` only once that install returned with no error and no stop (with `ImageSource` as `record` sets it), so `writeConfig` records the pin and the repinned `ImageCatalog` the first apply deployed, before the images stage runs. The images stage's base item (`basePinItem`, read from `e.lc`) then shows no base change, and `record`'s "pointed elsewhere" and "newer" guards still hold. A "no" to the images stage no longer says "nothing was pinned" (D4687). U3 is settled by the test.
 - Files: `internal/cli/init_stages.go`, `internal/cli/init_images.go`, `internal/cli/update_base_pin_test.go` (new).
-- Tests: `TestImagesFailureAfterFirstApplyRecordsTheDeployedPin`, `TestImagesNoAfterFirstApplySaysThePinStands` (new); `TestBasePinFailureKeepsTheFirstApplyOnTheOldPin`, `TestPinBaseFirstKeepsItsGuards`, `TestVersionChangePlansInstallationOnce`.
-- Command: `go test ./internal/cli/ -run 'TestImagesFailureAfterFirstApply|TestImagesNoAfterFirstApply|TestBasePinFailure|TestPinBaseFirst|TestVersionChangePlansInstallationOnce' -count=1`
+- Tests: `TestImagesFailureAfterFirstApplyRecordsTheDeployedPin`, `TestImagesNoAfterFirstApplySaysThePinStands`, `TestFailedFirstApplyKeepsTheOldPinRecorded` (new); `TestBasePinFailureKeepsTheFirstApplyOnTheOldPin`, `TestPinBaseFirstKeepsItsGuards`, `TestVersionChangePlansInstallationOnce`.
+- Command: `go test ./internal/cli/ -run 'TestImagesFailureAfterFirstApply|TestImagesNoAfterFirstApply|TestFailedFirstApply|TestBasePinFailure|TestPinBaseFirst|TestVersionChangePlansInstallationOnce' -count=1`
 - Red step: `TestImagesFailureAfterFirstApplyRecordsTheDeployedPin` fails today: the config names the old pin.
 - Depends on: none.
 - Commit: `update: record the base pin the first apply deployed (#6064)`
@@ -243,7 +244,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice M: `leaks-and-misc`
 
 #### M1: redaction covers the issue's URL shapes
-- Acceptance: `RedactURLIn` and `RedactURLsIn` redact a scheme-less `user:pass@host` (a `:` before the `@`; an email or `git@host:path` stays, D4658), userinfo before a later `://`, and a quoted URL with a space. `redactArgv` redacts a `user:pass@` element anywhere in argv, a one-dash `-base-url=` included. A terminal test pairs a spaced `--base-url` with userinfo.
+- Acceptance: `RedactURLIn` and `RedactURLsIn` redact a scheme-less `user:pass@host` (a `:` before the `@`, cut at the authority's last `@`, so `u:p@ss@h` leaks nothing; an email or `git@host:path` stays, D4688, R14a), userinfo before a later `://`, and a quoted URL with a space. `redactArgv` redacts a `user:pass@` element anywhere in argv, a one-dash `-base-url=` included. A terminal test pairs a spaced `--base-url` with userinfo.
 - Files: `internal/config/providers.go`, `internal/config/redact_url_fuzz_test.go`, `internal/cli/report_invocation_log.go`, `internal/cli/url_leaks_test.go`.
 - Tests: `TestRedactURLNeverLeaksTheUserinfo` (new templates), `TestRedactArgvURLs` (new cases), `TestURLUserinfoNeverReachesTheTerminalOrTheLog` (new cases).
 - Command: `go test ./internal/config/ -run 'TestRedactURL' -count=1 && go test ./internal/cli/ -run 'TestURLUserinfo|TestRedactArgvURLs' -count=1`
@@ -263,7 +264,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (credential leaks).
 
 #### M3: `update --config-only` reads outputs and nothing else
-- Acceptance: config-only and adopt get the installation outputs from backend init and output alone: they write the backend config `prepare` writes today and nothing else of it, so no tfvars write, no `refinedJobs`, no registry call, no history warning (D4660). Every other `readOutputs` caller is unchanged; U2 is settled by checking none relied on the refined write from these two modes.
+- Acceptance: config-only and adopt get the installation outputs from backend init and output alone: they write the backend config `prepare` writes today and nothing else of it, so no tfvars write, no `refinedJobs`, no registry call, no history warning (D4690). Every other `readOutputs` caller is unchanged; U2 is settled by checking none relied on the refined write from these two modes.
 - Files: `internal/cli/init.go`, `internal/cli/init_new_machine.go`, `internal/cli/init_config_only_test.go` (new).
 - Tests: `TestConfigOnlyMakesNoRegistryCall`, `TestConfigOnlyWritesNoTfvars` (new); `TestInitConfigOnly*`, `TestAdoptModeWritesConfigOnly`.
 - Command: `go test ./internal/cli/ -run 'TestConfigOnly|TestInitConfigOnly|TestAdoptMode|TestForgetAndConfigOnly' -count=1`
@@ -294,7 +295,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Owner-run: copy `docs/pending-workflows/ci-console-unit.yml.snippet` into `.github/workflows/ci.yml` as its README section says, then `gh workflow run ci --ref main`.
 
 #### M7: the staged console nightly goes
-- Acceptance: `docs/pending-workflows/console-unit-nightly.yml` and its README section go (D4662); `website/README.md`'s count and list of pending workflows, `website/test/readme.mjs` and `internal/cli/docs_desktop_console_test.go` follow.
+- Acceptance: `docs/pending-workflows/console-unit-nightly.yml` and its README section go (D4692); `website/README.md`'s count and list of pending workflows, `website/test/readme.mjs` and `internal/cli/docs_desktop_console_test.go` follow.
 - Files: `docs/pending-workflows/console-unit-nightly.yml` (deleted), `docs/pending-workflows/README.md`, `website/README.md`, `website/test/readme.mjs`, `internal/cli/docs_desktop_console_test.go`.
 - Tests: `TestConsoleTestsWorkflowIsStagedAndPinned`, the website README test.
 - Command: `go test ./internal/cli/ -run 'Docs|TestConsoleTestsWorkflow' -count=1 && (cd website && npm run check)`
@@ -317,16 +318,17 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 Edges kept (each has its reason in the graph):
 - K4 needs K1: one file, `internal/runner/readonly.go`.
+- K4 needs K2: one file, `internal/runner/runner.go`.
 - K4 needs K3: one file, `internal/runner/readonly_internal_test.go`.
 - O2 needs O1: one file, `internal/cli/projectcfg_publish.go`.
 - O2 needs O4: the comments state the re-render paths O4 leaves.
 - O3 needs M3: one file, `internal/cli/init.go`.
 - G5 needs G1: one file, `internal/cli/init_policy_migrate.go`.
 - M7 needs M5: one file, `docs/pending-workflows/README.md`.
-- G1–G4 wait for grade-engines on `main` (external, D4650).
+- G1–G4 wait for grade-engines on `main` (external, D4680).
 - O1, O3, M3 and G4 wait for one-project-file N1, and O2 for N2 (external: both rename what these tasks touch; both are in the 0.45.0 gate).
 
-Levels: **1** K1, K2, K3, K5, K6, K7, K8, O1, O4, P1, P2, M1, M2, M3, M4, M5, M6 (17; O1 and M3 also wait for one-project-file N1). **2** K4, O2, O3, M7. After grade-engines lands: **1** G1, G2, G3, G4; **2** G5. That is 26 tasks. Inside this plan the critical path is two levels (K1 then K4, O1/O4 then O2, M3 then O3); the longest wait is external: grade-engines, then G1, then G5. G1 is in the 0.45.0 gate (D4651): it lands after grade-engines and before the cut.
+Levels: **1** K1, K2, K3, K5, K6, K7, K8, O1, O4, P1, P2, M1, M2, M3, M4, M5, M6 (17; O1 and M3 also wait for one-project-file N1). **2** K4, O2, O3, M7. After grade-engines lands: **1** G1, G2, G3, G4; **2** G5. That is 26 tasks. Inside this plan the critical path is two levels (K1 then K4, O1/O4 then O2, M3 then O3); the longest wait is external: grade-engines, then G1, then G5. G1 is in the 0.45.0 gate (D4681): it lands after grade-engines and before the cut.
 
 `fugaro plan graph` reads the graph with no refusal: two levels, critical path G1 then G5, bottleneck G1. Edges broken: none. Every kept edge is a shared file or a document of what another task leaves, not an interface, so a contract would let no pair run side by side. Contract changes anticipated: none.
 
@@ -340,7 +342,8 @@ If all 26 are launched, that is 26 runs. Fourteen are opus-reviewed: K1, K3, K4,
 | `internal/runner/readonly.go` | K1, then K4 |
 | `internal/runner/readonly_internal_test.go` | K3, then K4 |
 | `internal/gitops/changedpaths_test.go`, `gitops.go` | K3 |
-| `internal/runstore/runstore.go`, `internal/runner/runner.go`, `session.go`, `resume_test.go`, `schemas/result.schema.json` | K2 |
+| `internal/runner/runner.go` | K2, then K4 |
+| `internal/runstore/runstore.go`, `internal/runner/session.go`, `resume_test.go`, `schemas/result.schema.json` | K2 |
 | `internal/blobx/blobx.go`, `blobx_test.go`, `internal/runner/lfscache.go`, `lfscache_test.go` | K5 |
 | `internal/skillset/publish.go`, `publish_test.go`, `skillset.go`, `skillset_test.go` | K6 |
 | `internal/runner/skills.go`, `skills_test.go` | K7 |
@@ -371,7 +374,7 @@ If all 26 are launched, that is 26 runs. Fourteen are opus-reviewed: K1, K3, K4,
 
 ## Checks
 
-None taken: the block 1470–1479 is reserved and unused. K8 adds summary rows for the existing Checks 1430 and 1431.
+None taken: the block 1480–1489 is reserved and unused. K8 adds summary rows for the existing Checks 1430 and 1431.
 
 ## Owner-run
 
@@ -384,8 +387,8 @@ None taken: the block 1470–1479 is reserved and unused. K8 adds summary rows f
 
 ## Considered and declined
 
-- Fixing grade item 1 on the grade-engines branch (the recommendation for D4650): the owner put it here, gated instead (D4651).
+- Fixing grade item 1 on the grade-engines branch (the recommendation for D4680): the owner put it here, gated instead (D4681).
 - A node version bump for `strength` (F13): ruled out by "a writer never judges a reader's release".
 - A first publish for a file-only engine catalog with no grades (R7, narrowed in review): not this issue's item; a follow-up if wanted.
-- A structured `unmigrated_grades` field (D4661): the existing `warnings` carries it.
-- Restoring a rolled-back pin or a third plan (D4657): records the deployed pin instead.
+- A structured `unmigrated_grades` field (D4691): the existing `warnings` carries it.
+- Restoring a rolled-back pin or a third plan (D4687): records the deployed pin instead.
