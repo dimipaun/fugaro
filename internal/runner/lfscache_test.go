@@ -11,8 +11,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gocloud.dev/blob/memblob"
 
@@ -295,8 +297,8 @@ func TestLFSCacheBadOidTouchesNothing(t *testing.T) {
 func TestLFSCacheSaveIsCreateOnly(t *testing.T) {
 	r, repo, _ := lfsFixture(t)
 	oid1 := lfsOid(lfsGraphs[1])
-	putLFS(t, r, oid1, "graph TWO, larger\n")
 	pending := r.restoreLFS(context.Background(), repo, "main")
+	putLFS(t, r, oid1, "graph TWO, larger\n") // another run's save, landed after the restore
 	writeLocalLFS(t, repo, oid1, lfsGraphs[1])
 	r.saveLFS(context.Background(), repo, pending)
 	if got, _ := r.d.Bucket.ReadAll(context.Background(), lfsKey(oid1)); string(got) != "graph TWO, larger\n" {
@@ -348,5 +350,85 @@ func TestLFSCacheNotInReviewOrEvaluate(t *testing.T) {
 		if called := strings.Contains(log.String(), "lfs cache"); called != (mode == "coding") {
 			t.Errorf("%s: lfs cache called = %v\n%s", mode, called, log)
 		}
+	}
+}
+
+// A cached object that does not match its oid is deleted, so the save that
+// follows the checkout can put the good one back: saves are create-only and
+// would otherwise leave it for every later run.
+//
+// Mutation (run, restore): drop the Delete in restoreLFS and the bucket keeps
+// the poisoned bytes.
+func TestLFSCacheReplacesMismatchedEntry(t *testing.T) {
+	r, repo, _ := lfsFixture(t)
+	ctx := context.Background()
+	oid0 := lfsOid(lfsGraphs[0])
+	putLFS(t, r, oid0, "graph ONE\n")
+	pending := r.restoreLFS(ctx, repo, "main")
+	if ok, _ := r.d.Bucket.Exists(ctx, lfsKey(oid0)); ok {
+		t.Fatal("the mismatched entry was left in the cache")
+	}
+	writeLocalLFS(t, repo, oid0, lfsGraphs[0])
+	writeLocalLFS(t, repo, lfsOid(lfsGraphs[1]), lfsGraphs[1])
+	r.saveLFS(ctx, repo, pending)
+	if got, _, err := r.d.Bucket.Read(ctx, lfsKey(oid0)); err != nil || string(got) != lfsGraphs[0] {
+		t.Fatalf("cached object = %q, %v; want the good bytes", got, err)
+	}
+}
+
+// The pointer-size cut is exact: a pointer of 1023 bytes is read, one of
+// 1024 is not.
+//
+// Mutation (run, restore): change n < lfsPointerMax to <= and edge1024 is read.
+func TestLFSCachePointerSizeBoundary(t *testing.T) {
+	pad := func(oid string, n int) string {
+		p := lfsPointerText(oid, 5)
+		return p + strings.Repeat("x", n-len(p)-1) + "\n"
+	}
+	o1023, o1024 := lfsOid("edge 1023"), lfsOid("edge 1024")
+	_, repo, _ := lfsFixtureWith(t, map[string]string{"edge1023.bin": pad(o1023, 1023), "edge1024.bin": pad(o1024, 1024)})
+	ptrs, err := lfsPointers(context.Background(), repo, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := oidsOf(ptrs)
+	if !slices.Contains(ids, o1023) || slices.Contains(ids, o1024) {
+		t.Errorf("pointers = %v, want the 1023-byte pointer and never the 1024-byte one", ids)
+	}
+}
+
+// A git whose leftover child keeps the pipes open does not hang the cache:
+// WaitDelay ends the wait.
+//
+// Mutation (run, restore): drop cmd.WaitDelay and the call waits for the child.
+func TestLFSGitWaitDelay(t *testing.T) {
+	_, repo, _ := lfsFixture(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nsleep 20 &\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := lfsWaitDelay
+	lfsWaitDelay = 200 * time.Millisecond
+	t.Cleanup(func() { lfsWaitDelay = old })
+	start := time.Now()
+	_, _ = lfsGit(context.Background(), repo, nil, "status")
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatalf("lfsGit waited %v for a leftover child", d)
+	}
+}
+
+// The cache is bounded by the caller's context: one already over reads and
+// restores nothing, and the checkout goes on.
+func TestLFSCacheStopsWithItsContext(t *testing.T) {
+	r, repo, _ := lfsFixture(t)
+	putLFS(t, r, lfsOid(lfsGraphs[0]), lfsGraphs[0])
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if pending := r.restoreLFS(ctx, repo, "main"); pending != nil {
+		t.Fatalf("pending = %v, want nothing from an expired context", pending)
+	}
+	if _, err := os.Stat(lfsLocal(repo, lfsOid(lfsGraphs[0]))); err == nil {
+		t.Fatal("an object was restored after the context ended")
 	}
 }
