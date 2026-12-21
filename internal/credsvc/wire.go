@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -68,7 +69,7 @@ const (
 	// the service that header changed, so a person's token (gcloud's own
 	// audience, the only one a user account can mint) never arrives there as a
 	// bearer; this header is not one the front end reads, so it arrives intact.
-	HeaderPersonIdentity = "X-Fugaro-Person-Identity"
+	HeaderPersonIdentity = creds.PersonIdentityHeader
 	// HeaderSlip names the slip a run's call is bound to: the id the grant
 	// answered (DS1.3), which the launcher passes to the job and the runner
 	// presents on the claim and on every call after it (DS1.6).

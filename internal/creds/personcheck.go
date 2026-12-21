@@ -23,6 +23,9 @@ import (
 // spells it (credsvc.PersonCheckPath).
 const PersonCheckPath = "/v1/git/check"
 
+// PersonIdentityHeader repeats the person's token beside Authorization: a front end replaces Authorization.
+const PersonIdentityHeader = "X-Fugaro-Person-Identity"
+
 // The three checks the route answers.
 const (
 	// PersonCheckApp lists the repositories the App is installed on, or, with a
@@ -177,6 +180,7 @@ func (s *ServicePersonCheck) call(ctx context.Context, req PersonCheckRequest) (
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+id)
+	httpReq.Header.Set(PersonIdentityHeader, id)
 	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
 	if err != nil {
 		return PersonCheckAnswer{}, fmt.Errorf("%w: the credentials service could not be reached", ErrPersonCheck)
