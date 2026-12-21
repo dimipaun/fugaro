@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // readonlyStartSHA is the commit the read-only guard restores to: the pull
@@ -23,8 +25,9 @@ func (r *run) readonlyStartSHA() string {
 
 // readonlyGlobs reads readonly_paths from the start commit's fugaro.yaml, so
 // an edit the agent makes to the file does not turn the guard off (R6). A
-// start commit with no fugaro.yaml names none. A failed read is an error, so
-// no push goes out unguarded, and is not kept: the next push reads again.
+// start commit with no fugaro.yaml names none. A failed read, a file that is
+// no regular file and one that cannot be decoded are errors, so no push goes
+// out unguarded, and none is kept: the next push reads again.
 func (r *run) readonlyGlobs(ctx context.Context, start string) ([]string, error) {
 	if r.readonlyRead {
 		return r.readonly, nil
@@ -37,17 +40,20 @@ func (r *run) readonlyGlobs(ctx context.Context, start string) ([]string, error)
 		r.readonlyRead = true
 		return nil, nil
 	}
+	// A start commit is a pull request's head, which a person controls: a
+	// fugaro.yaml that is no regular file must not switch the guard off.
+	if mode, _, _ := strings.Cut(entry, " "); mode != "100644" && mode != "100755" {
+		return nil, errors.New("the start commit's fugaro.yaml is not a regular file, so its read-only paths cannot be read; nothing was pushed")
+	}
 	data, err := r.repo.ShowFile(ctx, start, "fugaro.yaml")
 	if err != nil {
 		return nil, fmt.Errorf("reading the start commit's fugaro.yaml: %w", err)
 	}
-	r.readonlyRead = true
 	c, ok := config.RepoOf(data)
 	if !ok {
-		r.d.Log.Warn("read-only guard off: the start commit's fugaro.yaml cannot be decoded")
-		return nil, nil
+		return nil, errors.New("the start commit's fugaro.yaml cannot be decoded, so its read-only paths cannot be read; nothing was pushed")
 	}
-	r.readonly = c.ReadonlyPaths
+	r.readonlyRead, r.readonly = true, c.ReadonlyPaths
 	return r.readonly, nil
 }
 
@@ -58,8 +64,13 @@ func (r *run) readonlyGlobs(ctx context.Context, start string) ([]string, error)
 // from the remote now, never the checkout's origin/<base>, which the agent's
 // own git can repoint at a commit carrying its change (guardBounds).
 func (r *run) readonlyChanged(ctx context.Context, start, to string) ([]string, error) {
-	if r.review || r.evaluate || r.spec.WriteReadonly || r.repo == nil || start == "" {
+	if r.review || r.evaluate || r.spec.WriteReadonly || r.repo == nil {
 		return nil, nil
+	}
+	if start == "" {
+		// A coding run with no start commit has nothing to restore to, and a
+		// push that skipped the guard would carry any read-only change.
+		return nil, fmt.Errorf("the read-only guard has no start commit to judge against")
 	}
 	globs, err := r.readonlyGlobs(ctx, start)
 	if err != nil || len(globs) == 0 {
@@ -138,8 +149,8 @@ func (r *run) restoreReadonly(ctx context.Context) (bool, error) {
 	}
 	r.d.Log.Info("restored read-only paths", "paths", r.redact(strings.Join(paths, ", ")))
 	for _, p := range paths {
-		if !slices.Contains(r.readonlyRestored, p) {
-			r.readonlyRestored = append(r.readonlyRestored, p)
+		if !slices.Contains(r.rec.ReadonlyRestored, p) {
+			r.rec.ReadonlyRestored = runstore.NewConflictPaths(append(r.rec.ReadonlyRestored, p))
 		}
 	}
 	return true, nil
@@ -147,11 +158,11 @@ func (r *run) restoreReadonly(ctx context.Context) (bool, error) {
 
 // readonlyFooter is the pull-request body's line naming what was restored.
 func (r *run) readonlyFooter() string {
-	if len(r.readonlyRestored) == 0 {
+	if r.rec == nil || len(r.rec.ReadonlyRestored) == 0 {
 		return ""
 	}
-	names := make([]string, len(r.readonlyRestored))
-	for i, p := range r.readonlyRestored {
+	names := make([]string, len(r.rec.ReadonlyRestored))
+	for i, p := range r.rec.ReadonlyRestored {
 		names[i] = inlineText(p)
 	}
 	return "Restored to their start content (readonly_paths): " + strings.Join(names, ", ") + ". Launch with --write-readonly to change them."

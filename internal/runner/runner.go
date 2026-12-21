@@ -719,10 +719,9 @@ type run struct {
 	// ref than its base branch (--ref develop with base_branch main).
 	baseSHA, startSHA string
 	// readonly is readonly_paths as the start commit's fugaro.yaml names it,
-	// read once (readonlyRead); readonlyRestored is what the guard put back.
-	readonly         []string
-	readonlyRead     bool
-	readonlyRestored []string
+	// read once (readonlyRead); what the guard put back is on the record.
+	readonly     []string
+	readonlyRead bool
 	// verifySettings is the verify settings bootstrap resolved from the
 	// workflow, handed to this run's own verifies from memory so a workflow.json
 	// the agent rewrites reaches neither the command nor the shard selection

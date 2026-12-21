@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -72,6 +73,9 @@ func Collect(dir string) (*Set, error) {
 			}
 			if name == PluginFugaro || name == PluginProject {
 				return nil, fmt.Errorf("plugin name %q is reserved", name)
+			}
+			if err := pluginJSONProblem(full); err != nil {
+				return nil, fmt.Errorf("plugin %q: %w", name, err)
 			}
 			if err := set.walk(full, name, ""); err != nil {
 				return nil, err
@@ -171,6 +175,20 @@ func (s *Set) Plugins() []string {
 func isRegular(p string) bool {
 	fi, err := os.Lstat(p)
 	return err == nil && fi.Mode().IsRegular()
+}
+
+// pluginJSONProblem refuses a plugin.json that is not a JSON object, which
+// Claude Code would reject at load.
+func pluginJSONProblem(dir string) error {
+	data, err := config.ReadRegular(filepath.Join(dir, ".claude-plugin", "plugin.json"), MaxBytes)
+	if err != nil {
+		return err
+	}
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(data, &doc) != nil || doc == nil {
+		return errors.New("plugin.json must be a JSON object")
+	}
+	return nil
 }
 
 // declaresMCP reports whether a plugin folder names an MCP server: a

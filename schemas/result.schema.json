@@ -953,6 +953,12 @@
       "items": { "type": "string", "minLength": 1, "maxLength": 200 },
       "description": "The paths a rebase or a push of this run met a conflict on, in the order it met them (X2, D2709, D2710): the sign the graph the run worked from was wrong, which the daemon reads beside the footprints of the items merged since the attempt began. Bounded at 64 paths (runstore.MaxConflictPaths), each clipped to 200 runes (runstore.MaxDiscoveredText), and emptied of empty paths by runstore.NewConflictPaths. Absent — never an empty list — for a run that met none, which is every record written before this field existed: the field is additive, so an old reader sees the record it always saw and `version` stays 1."
     },
+    "readonly_restored": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+      "description": "The readonly_paths matches the run's guard put back to their start content, so the pull-request footer of a resumed run still names them. Bounded as conflict_paths is. Absent for a run that restored none; additive, so `version` stays 1."
+    },
     "messages": {
       "type": "object",
       "additionalProperties": false,

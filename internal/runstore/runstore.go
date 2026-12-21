@@ -2103,6 +2103,10 @@ type Record struct {
 	// written before this field existed, so an old reader sees the record it
 	// always saw.
 	ConflictPaths []string `json:"conflict_paths,omitempty"`
+	// ReadonlyRestored is the readonly_paths matches the run's guard put back to
+	// their start content, so a resumed run's pull-request footer still names
+	// them. Bounded as ConflictPaths is; absent for a run that restored none.
+	ReadonlyRestored []string `json:"readonly_restored,omitempty"`
 	// Messages is the run's part in the message channel
 	// (docs/run-messages, F13, F24, F25): whether this run reads messages at
 	// all, the format and the flags its runner knows, and what became of each

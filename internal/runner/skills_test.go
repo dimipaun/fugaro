@@ -11,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/skillset"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 type memObjects map[string][]byte
@@ -119,5 +120,25 @@ func TestPluginMCPDropped(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(root, "tools/.claude-plugin/plugin.json"))
 	if strings.Contains(string(b), "mcpServers") || !strings.Contains(string(b), `"name":"tools"`) {
 		t.Errorf("plugin.json = %s", b)
+	}
+}
+
+// A review or artifact run never loads the pinned folders, so it neither
+// downloads the set nor needs the bucket for it.
+func TestLayOutSkillsSkipsReviewAndArtifactRuns(t *testing.T) {
+	for name, edit := range map[string]func(*run){
+		"review":   func(r *run) { r.review = true },
+		"artifact": func(r *run) { r.artifact = true },
+		"coding":   func(*run) {},
+	} {
+		r := svcRun(t, func(r *run) {
+			r.spec = &task.Spec{Version: 1, Skills: &skillset.Pin{ManifestSHA256: strings.Repeat("a", 64)}}
+			r.d.Bucket = nil
+			edit(r)
+		})
+		err := r.layOutSkills(t.Context())
+		if skipped := name != "coding"; skipped != (err == nil) {
+			t.Errorf("%s: layOutSkills = %v", name, err)
+		}
 	}
 }

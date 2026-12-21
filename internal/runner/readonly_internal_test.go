@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -222,5 +223,81 @@ func TestReadonlyPushBranchRestores(t *testing.T) {
 	}
 	if pushed := testutil.Git(t, g.origin, "rev-parse", ref); g.r.rec.PushedHead != pushed {
 		t.Fatalf("PushedHead = %s, the remote has %s", g.r.rec.PushedHead, pushed)
+	}
+}
+
+// A fork point whose tree cannot be read excuses nothing: the base's merged
+// change then stays in the guard rather than passing as the base's own.
+func TestReadonlyForkPointReadFailureExcusesNothing(t *testing.T) {
+	g := newRORig(t)
+	fork := testutil.Git(t, g.dir, "rev-parse", g.start+"^{tree}")
+	g.r.startSHA = g.commit(t, map[string]string{"a.txt": "pull request\n"})
+	other := t.TempDir()
+	testutil.Git(t, other, "clone", "--quiet", g.origin, ".")
+	testutil.WriteFiles(t, other, map[string]string{"graph/a.json": "refreshed\n"})
+	testutil.Git(t, other, "commit", "--quiet", "-am", "refresh")
+	testutil.Git(t, other, "push", "--quiet", "origin", "HEAD:refs/heads/main")
+	testutil.Git(t, g.dir, "fetch", "--quiet", "origin", "main")
+	testutil.Git(t, g.dir, "merge", "--quiet", "--no-edit", "origin/main")
+	if got := g.changed(t, "HEAD"); len(got) != 0 {
+		t.Fatalf("readonlyChanged = %q, want the base's refresh excused while the fork point reads", got)
+	}
+	obj := filepath.Join(g.dir, ".git", "objects", fork[:2], fork[2:])
+	if err := os.Remove(obj); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.changed(t, "HEAD"); !slices.Equal(got, []string{"graph/a.json"}) {
+		t.Fatalf("readonlyChanged = %q, want the change kept when the fork point cannot be read", got)
+	}
+}
+
+// A start commit whose fugaro.yaml is no regular file, or cannot be decoded,
+// refuses the push: the pull request's head is a person's, and the guard must
+// never turn itself off over it.
+func refusesConfig(t *testing.T, setup func(g *roRig) string) {
+	t.Helper()
+	g := newRORig(t)
+	g.r.readonly, g.r.readonlyRead = nil, false
+	g.r.startSHA = setup(g)
+	g.commit(t, map[string]string{"graph/a.json": "agent\n"})
+	if _, err := g.r.restoreReadonly(t.Context()); err == nil {
+		t.Fatal("a push went on with the start commit's read-only paths unreadable")
+	}
+	if g.r.readonlyRead {
+		t.Fatal("the failed read was kept")
+	}
+}
+
+func TestReadonlyGitlinkConfigRefusesThePush(t *testing.T) {
+	refusesConfig(t, func(g *roRig) string {
+		testutil.Git(t, g.dir, "update-index", "--add", "--cacheinfo", "160000,"+g.start+",fugaro.yaml")
+		testutil.Git(t, g.dir, "commit", "--quiet", "-m", "gitlink config")
+		return testutil.Git(t, g.dir, "rev-parse", "HEAD")
+	})
+}
+
+func TestReadonlySymlinkConfigRefusesThePush(t *testing.T) {
+	refusesConfig(t, func(g *roRig) string {
+		if err := os.Symlink("{}", filepath.Join(g.dir, "fugaro.yaml")); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Git(t, g.dir, "add", "fugaro.yaml")
+		testutil.Git(t, g.dir, "commit", "--quiet", "-m", "symlink config")
+		return testutil.Git(t, g.dir, "rev-parse", "HEAD")
+	})
+}
+
+func TestReadonlyUndecodableConfigRefusesThePush(t *testing.T) {
+	refusesConfig(t, func(g *roRig) string {
+		return g.commit(t, map[string]string{"fugaro.yaml": "readonly_paths: [unclosed\n"})
+	})
+}
+
+// A coding run with no start commit fails its push rather than skip the guard.
+func TestReadonlyNoStartCommitFailsClosed(t *testing.T) {
+	g := newRORig(t)
+	g.r.startSHA = ""
+	if _, err := g.r.restoreReadonly(t.Context()); err == nil {
+		t.Fatal("the guard went off with no start commit")
 	}
 }

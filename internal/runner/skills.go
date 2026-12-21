@@ -31,7 +31,9 @@ const (
 // coding stages. No pin, no folder.
 func (r *run) layOutSkills(ctx context.Context) error {
 	pin := r.spec.Skills
-	if pin == nil {
+	// A review or artifact run's stages set their own setting sources or plan
+	// only, so no stage would load the folders: skip the download.
+	if pin == nil || r.review || r.artifact {
 		return nil
 	}
 	if r.d.Bucket == nil {
