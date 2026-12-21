@@ -1265,6 +1265,7 @@ probe account carries predefined grants only).
 | 1411 | **Runs in flight are read fast, and the project config generation is recorded** ([`docs/update-output/`](update-output/implementation-plan.md), its **Check 1411**; U3): the "Checking for runs in flight" step of Check 1410's first update takes under 15s, and `project_config_generation` in the local config equals the published generation | See "Check 1411" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: reads only. **OWNER-RUN, NOT RUN.** |
 | 1440 | **A one-key model write prints three lines** ([`docs/write-output/`](write-output/implementation-plan.md), its **Check 1440**): after the release, `fugaro models use vision moonshotai/kimi-k3 --layer project` on project `fugaro` prints 3 lines | See "Check 1440" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: one write and one publish. **OWNER-RUN, NOT RUN.** |
 | 1450 | **The merge judge runs the model its craft names** ([`docs/merge-judge-slot/`](merge-judge-slot/implementation-plan.md), tasks **J1** to **J3**): after the release and `fugaro update`, an engine whose merge judge differs from its coder is accepted, `craft ls` shows the judge's model, and the ladder's next judge run records that model | See "Check 1450" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | One merge-judge run the ladder launches anyway. **OWNER-RUN, NOT RUN.** |
+| 1500 | **The person calls reach the credentials service** ([`docs/person-identity-header/`](person-identity-header/implementation-plan.md), task **D1**): on the release carrying C1, a pattern `repos add`, `doctor --check-bitbucket-token` and `config publish` pass the front end with no `not a bearer token` refusal | See "Check 1500" below; **you** run it, at your own terminal; **no agent runs any step of it** | A few API calls. **OWNER-RUN, NOT RUN.** |
 | 1490 | **A catalog image built from one of the project's own repositories comes up in three commands** ([`docs/catalog-build-converge-cycle/`](catalog-build-converge-cycle/implementation-plan.md), task **D1**): on the real 0.45.0, `fugaro update`, `project repos add`, `image build` and a second `fugaro update` deploy the profile jobs, on a fresh project and on one where 0.44.x failed with `Image … not found` | See "Check 1490" below; **you** run it, at your own terminal; **no agent runs any step of it** | One Cloud Build. **OWNER-RUN, NOT RUN.** |
 | 1432 | **The run token reads published skills and nothing else of `fugaro/`** ([`docs/cloud-skills-plugins/`](cloud-skills-plugins/implementation-plan.md), its **Check 1432** and task **S5**; U6): after the release carrying S5, a run's storage token reads `fugaro/skills/objects/<sha>`, and Cloud Storage refuses it a write there and a read of any other `fugaro/` object | See "Check 1432" below; **you** run it, at your own terminal; **no script**, and **no agent runs any step of it** | No paid run: three storage calls. **OWNER-RUN, NOT RUN.** |
 | 1340 | **`repos add` enrols a Bitbucket workspace pattern and never reads its archive project** ([`docs/repos-add-bulk/`](repos-add-bulk/implementation-plan.md), its **Check 1340** and task **T4**; **T1**, **T2**, **T3**, U2): after the release and `fugaro update`, `fugaro project repos add 'bitbucket/<ws>/*'` with an archive project in `exclude_repos` enrols every admitted repository that has a `fugaro.yaml`, `repos status` shows no layer-copy failure for them, and no `fugaro.yaml` in the archive project is read; it also settles U2 live | See "Check 1340" below; **you** run it, at your own terminal; **no agent runs any step of it** | No paid run: one listing, one publish and one apply. **OWNER-RUN, NOT RUN.** |
@@ -29930,6 +29931,29 @@ gcloud run jobs list --project=<sandbox project> --region=<region>
 **Passes when** (a) steps 1 to 4 and (b) hold. **Fails when** any step errors with `Image … not found`, any step is refused, or the jobs need a command beyond these.
 
 **Restore.** Nothing to undo; `fugaro project repos rm bitbucket/<ws>/<tools-repo>` if the sandbox should not keep it.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1500: the person calls reach the credentials service (a sandbox project, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** [`docs/person-identity-header/`](person-identity-header/implementation-plan.md) task **D1** (issue #6121). **Owner-run**, on the release carrying C1, after `fugaro update`. `<ws>` is a Bitbucket workspace the sandbox admits, `<sandbox>` the sandbox project.
+
+```bash
+# === Check 1500: guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1500 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1500 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1500 stopped: never belong" >&2; exit 1; }
+echo "Check 1500 ready"
+```
+
+1. `fugaro project repos add 'bitbucket/<ws>/*' --allow-list-only --project <sandbox>`, then `fugaro project repos add 'bitbucket/<ws>/*' --project <sandbox>`. **FACT:** the second prints `enrolling N repositories in project <sandbox>: this will change` and the list; no `not a bearer token` refusal.
+2. `fugaro doctor --check-bitbucket-token --all --project <sandbox>`. **FACT:** the `bundle-bitbucket-token` line names the tokens the bundle holds, and no `the credentials service did not check the Bitbucket tokens` warning appears.
+3. On a project with a config mirror repository: `fugaro config publish --project <sandbox>`. **FACT:** no `warning: the layer was published but not mirrored` line, and the mirror repository gains a commit for the new generation.
+
+**Passes when** steps 1 to 3 hold. **Fails when** any step is refused with `not a bearer token`, the warning of step 2 or 3 appears, or the mirror gains no commit.
+
+**Restore.** `fugaro project repos rm <name>` for each repository step 1 enrolled that the sandbox should not keep, and close any starter `fugaro.yaml` pull request it opened.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
 
