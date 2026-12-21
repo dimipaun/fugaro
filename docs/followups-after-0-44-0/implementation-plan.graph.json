@@ -1,0 +1,387 @@
+{
+ "schema_version": 3,
+ "plan": "docs/followups-after-0-44-0/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "K1",
+   "title": "`update` drops redundant and stale `workflow_images` keys",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_job_model_migrate.go",
+     "internal/cli/update_job_model_migrate_test.go",
+     "internal/cli/update_base_mapping_test.go",
+     "internal/cli/doctor_brokering.go",
+     "internal/cli/doctor_brokering_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K2",
+   "title": "`repos add` writes no redundant key",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_converge_test.go",
+     "internal/cli/project_enroll_apply_parity_test.go",
+     "internal/cli/project_enroll.go",
+     "website/content/cli-reference.md",
+     "plugin/skills/working/reference/repos.md"
+    ]
+   }
+  },
+  {
+   "id": "C1",
+   "title": "infra: a quota-project preflight, Service Usage first, and the propagation retry",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/projectcreate.go",
+     "internal/infra/apis.go",
+     "internal/infra/projectcreate_test.go",
+     "internal/infra/apis_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C2",
+   "title": "setup: run the preflight before anything is created; the quota project pays for the first enables",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_project.go",
+     "internal/cli/init_project_test.go",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "E1",
+   "title": "one provider fallback",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/repo_provider.go",
+     "internal/cli/repo_provider_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E2",
+   "title": "launches and `config publish` read the fallback",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/cloud.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/repo_provider_readers_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E3",
+   "title": "accounts and `repos ls` read the fallback",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/localcfg/policy_repos_test.go",
+     "internal/cli/repos_view.go",
+     "internal/cli/repos_view_test.go",
+     "internal/cli/PolicyRepos"
+    ]
+   }
+  },
+  {
+   "id": "E4a",
+   "title": "`repos add` leaves out what the project already says",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_converge_test.go",
+     "internal/cli/project_enroll_bulk.go",
+     "docs/project-layer.md"
+    ]
+   }
+  },
+  {
+   "id": "E4b",
+   "title": "`update` leaves out what the project already says",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/init_credentials.go",
+     "internal/localcfg/localcfg.go",
+     "internal/cli/init_repo_entry_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "the saved default in the selection order",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/select.go",
+     "internal/localcfg/default_project.go",
+     "internal/localcfg/select_test.go",
+     "internal/localcfg/default_project_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P2",
+   "title": "`fugaro project use`",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_use.go",
+     "internal/cli/project_use_test.go",
+     "internal/cli/project_cmd.go",
+     "internal/localcfg/select.go",
+     "internal/cli/cloud.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "P3",
+   "title": "`doctor` names the default",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/doctor.go",
+     "internal/cli/doctor_project_default_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W1",
+   "title": "one rule for a workflow's entry",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/workflowimages.go",
+     "internal/projectpolicy/workflowimages_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W2",
+   "title": "the service admits the workflow's job",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/identity_scope.go",
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/github.go",
+     "internal/credsvc/identity_ticket_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W3",
+   "title": "the launcher refuses a job the service cannot back",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_job.go",
+     "internal/cli/project_job_backed_test.go",
+     "internal/cli/launch_identity_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J1",
+   "title": "the stale `mergeJudgeSince` comments",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/layer.go",
+     "internal/config/resolve.go",
+     "internal/cli/recipes_skew_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J2",
+   "title": "pin and stale-catalog warnings cover the diagnose and judge models",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/pins.go",
+     "internal/config/pins_test.go",
+     "internal/runner/gateway.go",
+     "internal/runner/judgemodel_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J3",
+   "title": "the budget row names the judge model on a judge run",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/budget_session.go",
+     "internal/runner/budget_entry_internal_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "K2",
+   "needs": "K1",
+   "reason": "reuses workflowKeyRedundant; the parity test reads update's new rule"
+  },
+  {
+   "task": "C2",
+   "needs": "C1",
+   "reason": "calls QuotaProjectAPIsOff and relies on the new enable order; a stub would be C1's size"
+  },
+  {
+   "task": "E2",
+   "needs": "E1",
+   "reason": "calls repoProvider; a stub would be E1's size"
+  },
+  {
+   "task": "E3",
+   "needs": "E1",
+   "reason": "calls repoProvider; a stub would be E1's size"
+  },
+  {
+   "task": "E4a",
+   "needs": "E2",
+   "reason": "behaviour: no entry loses provider before every reader falls back"
+  },
+  {
+   "task": "E4a",
+   "needs": "E3",
+   "reason": "behaviour: no entry loses provider before every reader falls back"
+  },
+  {
+   "task": "E4b",
+   "needs": "E2",
+   "reason": "behaviour: no entry loses provider before every reader falls back"
+  },
+  {
+   "task": "E4b",
+   "needs": "E3",
+   "reason": "behaviour, and one file: internal/localcfg/localcfg.go"
+  },
+  {
+   "task": "E4a",
+   "needs": "K2",
+   "reason": "one file: project_enroll_converge.go and its test"
+  },
+  {
+   "task": "P2",
+   "needs": "P1",
+   "reason": "writes the file P1 reads and edits P1's refusal in select.go"
+  },
+  {
+   "task": "P2",
+   "needs": "K2",
+   "reason": "one file: website/content/cli-reference.md"
+  },
+  {
+   "task": "P2",
+   "needs": "E2",
+   "reason": "one file: internal/cli/cloud.go"
+  },
+  {
+   "task": "P3",
+   "needs": "P1",
+   "reason": "reads ReadDefaultProject; a stub would be most of P1"
+  },
+  {
+   "task": "W2",
+   "needs": "W1",
+   "reason": "calls JobEntryFor, about ten lines; a stub would be the same size"
+  },
+  {
+   "task": "W3",
+   "needs": "W1",
+   "reason": "calls JobEntryFor, about ten lines; a stub would be the same size"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
