@@ -1,6 +1,6 @@
 # Who may start a profile job
 
-**Status: plan only; nothing is implemented; no task approved.** O1–O4 are answered (O2 is not the recommendation); O5, O6 and O7, from the reviews, wait on the owner.
+**Status: plan only; nothing is implemented; no task approved.** O1–O4 are answered (O2 is not the recommendation); O5 (accepted as today) and O6 (refuse) are answered; O7 waits on a design review of SVM and SV2.
 
 **Spec owner:** Dimi Paun. Received, reconciled and planned on 2026-12-20, against `89494fecb2`.
 

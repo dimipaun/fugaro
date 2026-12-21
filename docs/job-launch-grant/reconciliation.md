@@ -325,8 +325,8 @@ and doctor. No capability map is needed.
 | O2 | When does the CLI's direct `jobs.run` path go? | Later, once no supported installation lacks the route | **Not the recommendation:** it goes at once. A CLI ahead of `fugaro update` is refused with the fix `fugaro update` (D4611). See F17 |
 | O3 | Should Cloud Batch launches go through the service (F13)? | No, out of scope | As recommended. Considered and declined, because it would need `batch.jobs.create` and `actAs` on the profile account. Follow-up: decide whether Batch launches go through the service, in their own spec |
 | O4 | Amend L3 for D4603 (F8)? | Amend it | As recommended. The grant grows with jobs, and never with people, credentials or secrets |
-| O5 | Should a task be bound to the launcher who wrote it (D4616's accepted exposure)? | Open: ask the owner | Open |
-| O6 | Confirm the fence (SV1 waits on it): `/v1/launch` refuses a roster service account that is also the verifier's or the coordinator's address (D4606, amended after review) | Refuse | Open |
+| O5 | Should a task be bound to the launcher who wrote it (D4616's accepted exposure)? | Accept as today | Owner 2026-12-20: accepted as today's exposure; no binding (a follow-up spec if it matters) |
+| O6 | Confirm the fence (SV1 waits on it): `/v1/launch` refuses a roster service account that is also the verifier's or the coordinator's address (D4606, amended after review) | Refuse | Owner 2026-12-20: refuse; here admission alone launches |
 | O7 | Round 3's fixes (the `PutLaunch`/ETag mark state machine, D4609) had no fresh review | A security review of SVM's and SV2's design before their runs start | Open |
 
 - **F17. What O2's "at once" reaches.**

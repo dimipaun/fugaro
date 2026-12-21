@@ -110,7 +110,7 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 - Depends on: C-launch, in prose only. `fugaro plan graph` refuses an edge from a contract's provider to its contract
   unless a broken edge from that provider is recorded, and SV1 broke none. **SV1 starts only after C-launch merges.**
   It writes none of C-launch's files.
-- **Owner gate:** SV1 waits on the owner's answer to O6, the verifier and coordinator fence.
+- **Owner gate:** none; the owner answered O6 (refuse) on 2026-12-20.
 - Commit: `feat(credsvc): the launch route admits a launcher and checks its ask (D4605, D4606, D4608)`.
 - Reviewer tier: opus, with an independent review.
 
@@ -380,7 +380,7 @@ path, so it and the tests' move (CL2a, CL2b) stay green; CL3 removes the direct 
 
 | Level | Tasks |
 | --- | --- |
-| L0 | C-launch, SV1, SVM, TF1, TF2, UP1, DR2 (SV1 starts only after C-launch merges and waits on O6; SVM and SV2 wait on O7's design review) |
+| L0 | C-launch, SV1, SVM, TF1, TF2, UP1, DR2 (SV1 starts only after C-launch merges; SVM and SV2 wait on O7's design review) |
 | L1 | SV2, CL1, DR1 |
 | L2 | CL2a |
 | L3 | CL2b, I-launch |
