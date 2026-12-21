@@ -40,7 +40,7 @@ func TestDoctorSummaryBlock(t *testing.T) {
 	withInvocationLog(t, "/state/fugaro/logs/doctor-20261219T100000Z-42.log")
 	got := doctorDefaultOutput(t, summaryCase())
 	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
-	tail := strings.Join(lines[len(lines)-6:], "\n")
+	tail := strings.Join(lines[len(lines)-7:], "\n")
 	for _, want := range []string{
 		"· 2 other checks, nothing to change",
 		"To do",
@@ -53,8 +53,8 @@ func TestDoctorSummaryBlock(t *testing.T) {
 			t.Errorf("the screen's end lacks %q:\n%s", want, got)
 		}
 	}
-	if !strings.HasPrefix(lines[len(lines)-1], "Log: ") {
-		t.Errorf("the log is not the last line:\n%s", got)
+	if !strings.HasPrefix(lines[len(lines)-2], "Log: ") || !isRule(lines[len(lines)-1]) {
+		t.Errorf("the log is not the last line above the closing rule:\n%s", got)
 	}
 }
 

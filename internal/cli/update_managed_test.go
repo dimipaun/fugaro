@@ -1484,8 +1484,8 @@ func TestUpdateManagedDefaultViewShowsTheStepsOnly(t *testing.T) {
 	if l := stepLineOf(lines, initflow.Preflight); l != "" {
 		t.Errorf("a step that changed nothing is on the screen: %q\n%s", l, got)
 	}
-	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Log: ") {
-		t.Errorf("the screen does not end on the summary's log line: %q\n%s", last, got)
+	if last := lines[len(lines)-2]; !strings.HasPrefix(last, "Log: ") || !isRule(lines[len(lines)-1]) {
+		t.Errorf("the screen does not end on the summary's log line and its rule: %q\n%s", last, got)
 	}
 }
 

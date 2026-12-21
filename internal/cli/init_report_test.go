@@ -311,7 +311,7 @@ func TestUpdateDefaultOutputIsShort(t *testing.T) {
 	if !strings.Contains(log, convergeNoise) {
 		t.Errorf("the log does not hold Terraform's output:\n%s", log)
 	}
-	if last := lines[len(lines)-1]; last != "Log: "+path {
+	if last := lines[len(lines)-2]; last != "Log: "+path || !isRule(lines[len(lines)-1]) {
 		t.Errorf("the screen ends on %q, want the summary block's Log line for %s", last, path)
 	}
 }
@@ -1165,8 +1165,8 @@ func TestUpdateUnderAgentMarkerPrintsTheSameSteps(t *testing.T) {
 	}
 	for _, out := range []string{outPerson, errAgentOut} {
 		lines := reportLines(out)
-		if last := lines[len(lines)-1]; !strings.HasPrefix(last, "Log: ") {
-			t.Errorf("the run does not end on the summary's log line: %q", last)
+		if last := lines[len(lines)-2]; !strings.HasPrefix(last, "Log: ") || !isRule(lines[len(lines)-1]) {
+			t.Errorf("the run does not end on the summary's log line and its rule: %q", last)
 		}
 	}
 	// What the marker changes on a managed project is the sentence, and not

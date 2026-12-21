@@ -65,7 +65,7 @@ func TestSummaryBlockPlain(t *testing.T) {
 	if !strings.Contains(out, "+ Infrastructure") || !strings.Contains(out, "- 7 other steps") {
 		t.Errorf("ASCII alphabet not used:\n%s", out)
 	}
-	for _, r := range strings.Split(out, "\n")[1:] {
+	for _, r := range strings.Split(out, "\n")[2:] {
 		if strings.ContainsAny(r, "✔!○·–") && !strings.HasPrefix(r, "! ") {
 			t.Errorf("non-ASCII mark in %q", r)
 		}
@@ -78,7 +78,7 @@ func TestSummaryBlockFailedKeepsRerun(t *testing.T) {
 	var buf bytes.Buffer
 	b.Render(&buf, Style{})
 	lines := strings.Split(buf.String(), "\n")
-	if lines[0] != b.Rerun || lines[1] != b.Header {
+	if lines[1] != b.Rerun || lines[2] != b.Header {
 		t.Errorf("rerun line must come first, above the header:\n%s", buf.String())
 	}
 	b.Rerun = ""
@@ -86,6 +86,20 @@ func TestSummaryBlockFailedKeepsRerun(t *testing.T) {
 	b.Render(&buf, Style{})
 	if strings.Contains(buf.String(), "Rerun") {
 		t.Errorf("no rerun line when unset")
+	}
+}
+
+func TestSummaryBlockFencedByRules(t *testing.T) {
+	for _, ascii := range []bool{false, true} {
+		b := sampleBlock()
+		b.ASCII = ascii
+		var buf bytes.Buffer
+		b.Render(&buf, Style{})
+		lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
+		first, last := lines[0], lines[len(lines)-1]
+		if first != last || strings.Trim(first, "─-") != "" || len(first) == 0 {
+			t.Errorf("ascii=%v: the block must open and close on a rule:\n%s", ascii, buf.String())
+		}
 	}
 }
 

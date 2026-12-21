@@ -27,14 +27,17 @@ import (
 
 var todoItemRE = regexp.MustCompile(`^\s+\d+\. `)
 
+func isRule(l string) bool { return l != "" && strings.Trim(l, "─-") == "" }
+
 // budgetLines is the screen's lines less the ones the budget allows on top:
 // a kept line (screenLine: a warning, what is left for the person, a stop) with
-// the lines indented under it, and each numbered To do item with its heading.
+// the lines indented under it, each numbered To do item with its heading, and
+// the two rules that fence the summary block.
 func budgetLines(out string) (counted, allowed []string) {
 	underKept := false
 	for _, l := range reportLines(out) {
 		switch {
-		case strings.TrimSpace(l) == "To do" || todoItemRE.MatchString(l):
+		case strings.TrimSpace(l) == "To do" || todoItemRE.MatchString(l) || isRule(l):
 			allowed = append(allowed, l)
 		case screenLine(l):
 			underKept = true
