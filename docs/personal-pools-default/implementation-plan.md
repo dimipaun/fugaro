@@ -82,7 +82,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### L1: personal by default, `--shared`, pool `mine`
 - Acceptance: R4–R6. `accounts add NAME` stores the token through the intake and joins `--pool` (default `mine`), creating the pool if it is missing. `accounts pool add` is personal by default. `--shared` is today's config path, unchanged. `--personal` is gone. The R5 flags without `--shared` are refused naming it. `mine` is refused on the three shared write paths, and the loader still loads it. The messages and help text in these files that describe the shared path name `--shared` (R7).
-- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_pool.go`, `internal/cli/accounts_pool_personal.go`, `internal/cli/accounts_pool_personal_test.go`, `internal/cli/accounts_pool_test.go`.
+- Files: `internal/cli/accounts_add.go`, `internal/cli/accounts_pool.go`, `internal/cli/accounts_pool_personal.go`, `internal/cli/accounts_add_test.go`, `internal/cli/accounts_pool_personal_test.go`, `internal/cli/accounts_pool_test.go`.
 - Tests (new): `TestAccountsAddDefaultsToYourOwnPoolMine`, `TestAccountsAddCreatesMineWhenMissing`, `TestSharedOnlyFlagsNeedShared`, `TestSharedPoolMineIsRefusedOnWrite`, `TestASharedPoolNamedMineStillLoads`. Existing, moved under `--shared`: `TestAccountsAdd*`, `TestAccountsPool*`.
 - Command: `go test ./internal/cli/ -run 'TestAccountsAdd|TestAccountsPool|TestSharedOnlyFlags|TestSharedPoolMine|TestASharedPoolNamedMine|TestNoMessageHandsOverAFollowedUpCommand' -count=1`
 - Red step: `TestAccountsAddDefaultsToYourOwnPoolMine` fails today (it declares a project account).
@@ -102,23 +102,23 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### L3a: account commands' next steps name `--shared`
 - Acceptance: R7 for the account commands: every message and help line naming `accounts add` or `accounts pool add` for a project account reads with `--shared`.
-- Files: `internal/cli/accounts_switch.go`, `internal/cli/accounts_rm.go`, `internal/cli/accounts_craft.go`, `internal/cli/accounts_managed.go`, `internal/cli/creds.go`, and the tests that pin their lines.
-- Tests: the tests that pin those lines (found by `git grep` of each old string), updated; `TestNoMessageHandsOverAFollowedUpCommand`.
-- Command: `go test ./internal/cli/ -run 'TestNoMessageHandsOverAFollowedUpCommand|TestAccountsSwitch|TestAccountsRm|TestAccountsCraft|TestAccountsManaged|TestCreds' -count=1`
+- Files: `internal/cli/accounts_switch.go`, `internal/cli/accounts_rm.go`, `internal/cli/accounts_craft.go`, `internal/cli/accounts_managed.go`, `internal/cli/creds.go`; pins in `accounts_craft_test.go`, `accounts_managed_test.go`, `accounts_add_key_test.go`, `secrets_allow_test.go`, `init_craft_migrate_test.go`, `init_policy_publish_test.go` (all `internal/cli/`).
+- Tests: the pins in those six files, updated; `TestNoMessageHandsOverAFollowedUpCommand`.
+- Command: `go test ./internal/cli/ -run 'TestNoMessageHandsOverAFollowedUpCommand|TestAccountsSwitch|TestAccountsRm|TestAccountsCraft|TestAccountsManaged|TestAccountsAddKey|TestSecretsAllow|TestInitCraftMigrate|TestInitPolicyPublish|TestCreds' -count=1`
 - Red step: the updated pins fail until the strings change. It lands after L1, because a line naming `--shared` before the flag exists sends a person to a refused flag.
 - Depends on: L1 (the flag the lines name must exist first: behaviour, kept).
 - Commit: `cli: an account command's next step names --shared`
 - Reviewer tier: standard.
 
 #### L3b: the other next steps and descriptions name `--shared`
-- Acceptance: R7 for the rest: `initsecrets.go`, `update_routing_migrate.go` (`routingNoAccountWarn`), `doctor.go`, `workspace_project_status.go` (both lines), the writers registry `writers_pools.go`, and the command descriptions in `root.go` and `report_exempt.go`.
-- Files: those seven, and the tests that pin their lines.
-- Tests: the tests that pin those lines (found by `git grep` of each old string), updated; `TestNoMessageHandsOverAFollowedUpCommand`; `TestUpdateMigrates*`.
-- Command: `go test ./internal/cli/ -run 'TestNoMessageHandsOverAFollowedUpCommand|TestUpdateMigrates|TestInitSecrets|TestWriters' -count=1`, plus the pins `git grep` finds.
+- Acceptance: R7 for the rest: `initsecrets.go`, `update_routing_migrate.go` (`routingNoAccountWarn`), `workspace_project_status.go` (both lines), the writers registry `writers_pools.go`, and the command descriptions in `root.go` and `report_exempt.go` (the map keys stay; the descriptions say what each command now writes).
+- Files: `internal/cli/initsecrets.go`, `internal/cli/update_routing_migrate.go`, `internal/cli/workspace_project_status.go`, `internal/cli/writers_pools.go`, `internal/cli/root.go`, `internal/cli/report_exempt.go`; pins in `update_routing_migrate_test.go`, `accounts_add_test.go` (L1 edits it at level 0).
+- Tests: the pins in those two files, updated; `TestNoMessageHandsOverAFollowedUpCommand`; `TestUpdateMigrates*`.
+- Command: `go test ./internal/cli/ -run 'TestNoMessageHandsOverAFollowedUpCommand|TestUpdateMigrates|TestInitSecrets|TestWriters' -count=1`, plus `TestAccountsAdd`.
 - Red step: the updated pins fail until the strings change. It lands after L1, because a line naming `--shared` before the flag exists sends a person to a refused flag.
 - Depends on: L1 (as L3a).
 - Commit: `cli: next steps and descriptions name --shared for a project account`
-- Reviewer tier: standard. Seven files, each a one-line string change.
+- Reviewer tier: standard. Six files, each a one-line string change.
 
 #### X1: retire doctor's `routing-launcher-pool`
 - Acceptance: R8. The check, its title and its tests are gone; the line in `doctor_routing.go` that names `accounts pool add` reads with `--shared`. No other doctor check changes.
@@ -155,7 +155,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### U1: `update` puts `launcher-pool` first
 - Acceptance: R9 (amended), R10, R10a. Before `routingMigrationFor` (so the same update publishes it), `update` inserts `launcher-pool` at the head of each Claude chain lacking it in `lc.ModelRouting`, calling B1 where R17 would otherwise fire, and skipping that entry with one line when B1 skipped. At the tail it calls `capsStillUpdates` (R13a). One in-flight line: runs re-read the table at their next call. A second `update` changes nothing.
 - Files: `internal/cli/update_launcher_pool.go` (new), `internal/cli/update_launcher_pool_test.go` (new, labelled), `internal/cli/init_stages.go` (the call after `gateRun` and before `routingMigrationFor`, and the tail call), `internal/cli/update_in_flight.go` (its in-flight line; B1 writes it at level 0).
-- Tests (new): `TestLauncherPoolGoesFirstInClaudeChains`, `TestLauncherPoolLeavesNonClaudeChains` (a `pool` chain for a non-Claude model, and a provider-only chain), `TestLauncherPoolInsertKeepsAnOwnersMode`, `TestLauncherPoolInsertIsIdempotent`, `TestLauncherPoolInsertEnablesNoVertex`, `TestUpdateConvergesAPreviousInstallationOnLauncherPool` (one update publishes the table and the budget). Existing: `TestUpdateLeavesARunInFlightRunning`.
+- Tests (new): `TestLauncherPoolGoesFirstInClaudeChains`, `TestLauncherPoolLeavesNonClaudeChains` (a `pool` chain for a non-Claude model, a provider-only chain, and a catch-all `*` entry), `TestLauncherPoolInsertKeepsAnOwnersMode`, `TestLauncherPoolInsertIsIdempotent`, `TestLauncherPoolInsertEnablesNoVertex`, `TestUpdateConvergesAPreviousInstallationOnLauncherPool` (one update publishes the table and the budget). Existing: `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test ./internal/cli/ -run 'TestLauncherPool|TestUpdateConvergesAPreviousInstallationOnLauncherPool|TestUpdateLeavesARunInFlightRunning' -count=1`
 - Red step: the first test fails to compile.
 - Depends on: B1 (calls it: behaviour, kept), V1 (the insert must not widen IAM: behaviour, kept).
@@ -218,7 +218,8 @@ Builds `spec.md` as amended by `reconciliation.md`.
 | `internal/cli/accounts_pool.go`, `accounts_pool_personal.go`, `accounts_pool_personal_test.go` | L1, L2 | 0, 1 |
 | `internal/cli/init_stages.go` | U1 | 1 |
 | `internal/cli/update_in_flight.go` | B1, U1 | 0, 1 |
-| `internal/cli/update_routing_migrate.go`, `doctor.go` | L3b | 1 |
+| `internal/cli/update_routing_migrate.go`, `update_routing_migrate_test.go` | L3b | 1 |
+| `internal/cli/accounts_add_test.go` | L1, L3b | 0, 1 |
 | `internal/cli/doctor_routing.go`, `doctor_titles.go` | X1 | 1 |
 | `internal/credsvc/personalpool_wire.go` | C1 only (contract) | 0 |
 
