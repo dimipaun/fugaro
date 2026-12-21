@@ -46,7 +46,10 @@ and doctor. No capability map is needed.
 - **F3. Gap: the ticket cannot travel through the launcher any more.** The run's identity ticket is answered once and
   kept only as its digest (`identity_ticket.go`, `Record.TicketHash`). Today the CLI puts it on the execution
   (`internal/cli/run.go`, `identitywire.TicketEnv`). Under D4601 the service starts the execution, so it must mint
-  the ticket itself in the same call. The side effect is a gain: the launcher never holds the run's secret.
+  the ticket itself in the same call. The ticket is no longer answered to the launcher, but it is not hidden from
+  it. Cloud Run's execution keeps the override env: `toExecution` (`internal/backend/gcp/run.go`) reads `FUGARO_RUN`
+  back from `e.Template.Containers[0].Env`. So anyone with `run.executions.get`, and every launcher has it, can read
+  the ticket off the execution until the run claims it, as today.
 - **F4. Gap: some launch inputs only the launcher can produce.** The CLI builds the execution's environment in
   `launchRun` (`internal/cli/run.go`). Some of its inputs need a local read the service cannot make:
   - the profile, the entry and the run's timeout come from the checkout's `fugaro.yaml` (`resolveProfileJob`);
@@ -123,29 +126,43 @@ and doctor. No capability map is needed.
   repository, the short run and the job. It never writes a ticket, a slip or the caller's own text.
 - **D4606. Admission.** The roster comes from the service's deployed lists (F1). A roster change reaches the service
   at the next `fugaro update`, as it does for slips. The launch scope is the ticket route's R16 check. For the
-  orchestrator class, the run must be a recorded, unstarted attempt (D3136). The service finds the attempt by its run
-  id (U4).
+  orchestrator class, the run must be a recorded, unstarted attempt (D3136). The request names that attempt (`attempt`).
+  The service asks `checkOrchestrated` and `orchestrator.ReissuableAttempt(state, attempt, run)` exactly as the ticket
+  route does, so no attempt is looked up by run id. `resumes` stays orchestrator-only, as the ticket route enforces
+  (`identity_ticket.go`). A roster service account that is also the verifier's or the coordinator's address is
+  admitted, as `auth.go` admits it on the ticket route (G4).
 - **D4607. What the service reads.** ~~A second object, `runs/<slug>/<run>/launch-ask.json`~~ (withdrawn by O1).
   - `runs/<slug>/<run>/task.json`, decoded for the fields it reads (F5), through the service's existing `runs/`
     grant (`credentials_runs`, `credentials.tf`). No grant is widened.
   - The request: the task ID and the launch fields `profile`, `entry`, `timeout_seconds`, `services`, `slip`,
-    `person_slip`, `named_pool` and `resumes`. These are names, bounds and public handles, never a command, an env or
-    `args`.
+    `person_slip`, `resumes` and `attempt`. These are names, bounds and public handles, never a command, an env or
+    `args`. `named_pool` is not a field: the pool travels on the slip grant the CLI asks for before the launch
+    (`SlipGrantRequest.NamedPool`), and the launch only names the slip.
 
-  Each field is checked against policy (D4608). A forged field buys no reach: the job is limited to the repository's
-  admitted profile, and the credentials to the caller's own slip.
+  The service reads the task once, with its object generation, and every check and every ticket claim comes from
+  that one read (M7). Each field is checked against policy (D4608). A forged field buys no reach. The job must be
+  one `profileJobMapped` gives the repository. The slip must be one this service granted to this caller for this run.
+  The person slip is only a handle, and the workspace's service binds it to the run and the account at the claim.
 - **D4608. What the service validates.** In this order, and nothing starts until every check passes:
-  1. the request's shape: slug and run (`task.ValidRunID`), every launch field's shape, and the task's own slug and
-     run match the request;
+  1. the request's shape:
+     - slug and run (`task.ValidRunID`);
+     - `profile` and `entry` are non-empty, because `gcp.ProfileJobName` panics on an empty entry;
+     - `slip` and `person_slip` have the shape of a slip id (`slipIDUsable`);
+     - `services` is a subset of the closed set `postgres`, `redis` and `firebase` (`images/common/fugaro-services`);
+     - `attempt` is `Valid()` when present;
+     - the task's own slug and run match the request;
   2. the title: `TitleLine()` is not empty (the HARD RULE);
-  3. no `launch.json` exists for the run;
+  3. the run is not launched yet. The service's own mark decides this, not the caller's `launch.json`: the issuance
+     record carries a `launched` mark (D4609). A second POST for the same task ID gets `launched`, with no re-issue
+     and no new execution;
   4. the launch scope (D4606);
-  5. the profile is one the published policy defines and serves this repository. The service computes the job as
-     `gcp.ProfileJobName(profile, entry)` and never takes a job name from the caller. A job that does not exist is
-     Cloud Run's 404, refused as "not deployed";
-  6. the timeout is positive, and is clamped to `backend.MaxRunTime`;
-  7. `services` has the shape `backend.ServicesEnv` writes;
-  8. the slip, when named, is one this service granted for this slug, run and profile-job account, to this caller.
+  5. the job: `gcp.ProfileJobName(profile, entry)` must satisfy `profileJobMapped(policy, canonical, job)`
+     (`identity_scope.go`), the check the ticket route and every run-scoped call share. There is no second copy, and
+     no job name comes from the caller. A mapped job that does not exist is Cloud Run's 404, refused as
+     `not_deployed`;
+  6. the timeout is positive and at most the installation's `MaxRuntime`. A timeout above it is refused, not
+     clamped, as the ticket route refuses it;
+  7. the slip, when named, is one this service granted for this slug, run and profile-job account, to this caller.
 
   Budget is not judged at launch, beyond what R16 judges: the gateway's lease enforces it per call, as today.
 - **D4609. The overrides the service builds.** It builds the env `launchRun` builds today, under the same names, so
@@ -157,8 +174,10 @@ and doctor. No capability map is needed.
   - `EnvReviewJob=1` for a review (`Mode == review` or `ReviewClass`);
   - the identity ticket, minted in process with the ticket route's own issuance (F3).
 
-  The timeout is the clamped value plus `backend.TaskTimeoutSlack`. No `args` and no other env. The start is
-  `gcp.Backend.Launch`.
+  The timeout is `timeout_seconds`. `gcp.Backend.Launch` adds `backend.TaskTimeoutSlack` itself, so the service adds
+  nothing. No `args` and no other env. Before it calls `Launch`, the service sets the `launched` mark on the run's
+  issuance record, under the record's own ETag compare-and-set (`identity_record.go`). A conflict is answered
+  `launched`. A `Launch` that is refused clears the mark; an ambiguous one keeps it.
 - **D4610. The answer.** Success is `{execution, job, log_url}`. The CLI writes `launch.json` from it as today. A
   refusal is `{type, message}` with a closed set of types: `not_admitted`, `no_scope`, `bad_ask`, `no_title`,
   `launched`, `not_deployed`, `rejected`, `unknown`. Cloud Run's errors map as `launchError` maps them:
@@ -204,6 +223,10 @@ and doctor. No capability map is needed.
   on `runs/`. What it adds is the power to start executions as `fugaro-profile-job`, an account that holds only the
   invoker on the service, with any env or args a compromised process chooses: spend, and code on a profile-job
   image. `SECURITY.md` says so. This is a security path: it lands only on the owner's explicit word.
+
+  **Accepted exposure (M3).** A launcher in scope can launch a `task.json` another launcher stored, before that
+  launcher does. It is the same today: any launcher with bucket write can do it. Nothing binds a task to its writer
+  (O5).
 - **D4617. The other surfaces.**
   - The console reaches the route through `fugaro run` (F12).
   - `ee/ab` launches nothing yet.
@@ -213,7 +236,20 @@ and doctor. No capability map is needed.
   - `launched <short> through the credentials service`: the info line, in the log only. The screen keeps today's
     lines.
   - `this installation can't take launches yet: run fugaro update`: the refusal of D4611 (O2).
-  - `the credentials service refused the launch: <reason>; nothing started`.
+  - `the credentials service refused the launch: <reason>; nothing started`. The reason is fixed per type, so the
+    line stays under 140 characters, and a test pins each one:
+
+    | Type | Reason |
+    | --- | --- |
+    | `not_admitted` | `you are not on this installation's roster` |
+    | `no_scope` | `you may not launch this repository` |
+    | `bad_ask` | `the launch request is malformed` |
+    | `no_title` | `the task has no title` |
+    | `launched` | `this run was already launched` |
+    | `not_deployed` | `its profile job is not deployed; run fugaro update` |
+    | `rejected` | `Cloud Run refused it` |
+
+    `unknown` is not a refusal. It keeps today's "outcome unknown" line, which points at `--retry`.
   - Doctor's warning: `the credentials service cannot start N profile jobs; run fugaro update`.
 - **D4619. Tests.** Every test is hermetic:
   - the route against a fake bucket, `backendtest`'s fake backend and a fake ID-token key set, with cross-class
@@ -237,6 +273,7 @@ and doctor. No capability map is needed.
 | O2 | When does the CLI's direct `jobs.run` path go? | Later, once no supported installation lacks the route | **Not the recommendation:** it goes at once. A CLI ahead of `fugaro update` is refused with the fix `fugaro update` (D4611). See F17 |
 | O3 | Should Cloud Batch launches go through the service (F13)? | No, out of scope | As recommended. Considered and declined, because it would need `batch.jobs.create` and `actAs` on the profile account. Follow-up: decide whether Batch launches go through the service, in their own spec |
 | O4 | Amend L3 for D4603 (F8)? | Amend it | As recommended. The grant grows with jobs, and never with people, credentials or secrets |
+| O5 | Should a task be bound to the launcher who wrote it (D4616's accepted exposure)? | Open: ask the owner | Open |
 
 - **F17. What O2's "at once" reaches.**
   - **Unaffected:** every launch path goes through `launchRun`. That covers `fugaro run`, `--retry`, `--pr`
@@ -246,7 +283,15 @@ and doctor. No capability map is needed.
     not launched, so its relay must use the route when it is built (UNVERIFIED for that plan).
   - **Changed:**
     - A person who upgrades the CLI before `fugaro update` cannot launch until the update runs.
-    - Every CLI test that launches through `backendtest`'s fake needs a fake route, so CL1 is split (CL2).
+    - The launch tests share one seam: `serveTickets` in `cloud_test.go` stubs `launchAskTicket`, and
+      `main_test.go` stubs it as well. The fake route goes there (CL2a). By grep, these test files break beyond the
+      seam:
+      - the ticket-ask pins `launch_identity_test.go`, `launch_identity_e2e_test.go`, `launch_budget_test.go`,
+        `orchestrator_serve_resume_test.go` and `pause_end_to_end_test.go` (CL2b);
+      - `run_credentials_env_test.go`, whose function moves to the service (CL3, re-pinned in SV2).
+
+      The env-reading tests keep passing, because the fake route builds the env with the service's own builder.
+      `launch_batch_test.go` is Batch's and does not change.
     - `fugaroLauncher` keeps every permission, because the CLI still uses them:
       - `run.jobs.get`: `JobImage` in `projectJobMissingRefusal`, and `deployedCatalogEntry`;
       - `run.jobs.list`: listing for `watch` and `runs ls`, and doctor;
@@ -256,13 +301,13 @@ and doctor. No capability map is needed.
 ## UNVERIFIED
 
 - **U1.** Cloud Run's `jobs.run` with env overrides needs no `iam.serviceAccounts.actAs` on the job's account for the
-  caller. Settled by Check 1451 (owner).
+  caller. Settled by Check 1451 (owner). If the check finds that it does, the fallback is a TF1 binding of
+  `roles/iam.serviceAccountUser` for the service's account on the `fugaro-profile-job` account, and nothing wider.
 - **U2.** How long a new job-level binding takes to propagate. Settled by Check 1451's first launch after an update
   that adds a job.
 - **U3.** The service can tell from what it holds whether it serves a profile's provider keys. Today the CLI reads
   this from local config: `infra.CredentialsServiceServesProfile`. Settled by SV2's reading. If it cannot, the marker
-  joins the launch ask.
-- **U4.** The orchestrator's open intent can be found by run id alone. Settled by SV1 against
-  `orchestrator.ReissuableAttempt`.
+  joins the request (R-launch-fields).
+- **U4.** Closed: the request carries `attempt` (M2), so no attempt is looked up by run id.
 - **U5.** The mobile app has no launch path. Settled by a read of `internal/credsvc/mobile_server.go` and `mobile/`.
 - **U6.** Whether 0.44.0 shipped #6058's `gcloud` line. That decides whether UP1 is needed.
