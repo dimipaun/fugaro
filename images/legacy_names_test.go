@@ -185,7 +185,7 @@ var allowed = []string{
 	// pending copy lands: accurate to current behavior (the real,
 	// unedited workflow really does still build and publish the three
 	// legacy images), not a stale reference. docs/gcp-setup.md,
-	// docs/gcp-live-checklist.md and docs/project-layer.md, which used
+	// docs/gcp-live-checklist.md and docs/repo-settings.md, which used
 	// to need the same allowance, are fixed and removed from this list
 	// (a review found the blanket allow was hiding their staleness).
 	"docs/release.md",

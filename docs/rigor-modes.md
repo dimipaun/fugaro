@@ -12,20 +12,20 @@ each: `poc`, `startup`, `pro`, `critical` and `hotfix`.
 The default is `pro`, for every repository that configures nothing. It is a
 default and not a floor: the narrowest layer that sets a mode wins, and one line
 asks for another — `rigor: critical` in a `fugaro.yaml`, or
-`defaults.rigor.default` in the project layer — which carries the whole per-run
+`defaults.rigor.default` in the repo settings — which carries the whole per-run
 cap and blocks on every finding.
 
 One bound is worth meeting before the table, because it is the difference between
 a mode being resolved and a mode being applied: the mode's blocking rule runs for
 a run whose repository **opted in** — a `rigor:` block in its `fugaro.yaml`, or a
-`defaults.rigor` the project layer sets for it. A repository that configures
+`defaults.rigor` the repo settings sets for it. A repository that configures
 nothing still resolves `pro`, and `pro` supplies its rounds and its share of the
 cap, but it blocks on every finding it did not fix, exactly as every run did
 before the modes existed (§[What blocks](#what-blocks)).
 
 This page is the promise; [rigor-modes/](rigor-modes/README.md) is the design
 record, and the two are separate on purpose. The ladder a mode sits on is the one
-project-layer rule `docs/project-layer.md` §2 states, one rank longer for this
+project-layer rule `docs/repo-settings.md` §2 states, one rank longer for this
 key; nothing here restates it.
 
 ## The modes
@@ -62,8 +62,8 @@ in the table's third column.
 They are defaults and not ceilings. The number a run actually runs comes from the
 precedence first — the task's own override, then the recipe's `max_rounds`, then
 the repository's `agent.first_line_rounds` and `agent.review_rounds`, then the
-project layer's — and the mode's row supplies the number where none of those
-four set one. A repository's number the project layer says nothing about is
+repo settings' — and the mode's row supplies the number where none of those
+four set one. A repository's number the repo settings says nothing about is
 judged against the row: one that tightens it — more rounds — stands, and a
 looser one reads as unwritten, so the row supplies the number there too. A
 repository that asks for eight senior rounds gets eight at `poc`; the recipe's
@@ -78,7 +78,7 @@ a level the configuration turned off (§[The floor](#the-floor)).
 
 **A security-sensitive diff forces a level, and it does not force a mode.** Where
 the run's own diff touches a path the security list carries — Fugaro's own
-patterns unioned with the repository's and the project layer's
+patterns unioned with the repository's and the repo settings'
 (`config.SecurityPatterns`) — the runner turns review level 3 on for that run and
 rebuilds the plan so the adversarial pass is in it. That escalation is raise-only
 and it clears a layer's own off-switch for the level, so no configuration defeats
@@ -101,7 +101,7 @@ published ready (`ReasonSecurityRefused`).
 
 **The table applies to a run that opted in.** A mode may not let a finding
 through where the repository has not asked for the mode, so the row is read only
-for a run whose repository carries a `rigor:` block, or whose project layer sets
+for a run whose repository carries a `rigor:` block, or whose repo settings sets
 `defaults.rigor` for it (`rigor.Config.Configured`). A repository that configures
 nothing resolves `pro` — its rounds and its share of the cap are `pro`'s — but no
 row is applied to it: every finding it did not fix blocks it, which is what every
@@ -195,20 +195,20 @@ agent's session, on a first run or on a follow-up (§[The hotfix mode](#the-hotf
 rules be matched from the first moment rather than from the run's diff. Repeat it
 for each path.
 
-**Per repository**, in the project layer's `defaults.rigor.repos`:
+**Per repository**, in the repo settings' `defaults.rigor.repos`:
 
 ```
 fugaro rigor set pro --repo acme/app
 ```
 
-A repository's mode lives in the project layer, keyed by its `owner/name`:
+A repository's mode lives in the repo settings, keyed by its `owner/name`:
 `defaults.rigor.repos.<owner/name>` is the mode a run of that repository starts
 from, and `fugaro rigor set MODE --repo <owner/name>` writes it. A rule for one
 repository is a project area with a member naming it: `fugaro rigor set MODE
 --area GLOB --name NAME --repo <owner/name>` writes a `defaults.rigor.areas`
 rule whose `members` entry is `{repo: <owner/name>, paths: [GLOB]}`. A
 repository's own `rigor.default` and `rigor.areas` in its `fugaro.yaml` are
-dropped and named at launch, with that command as the fix: the project layer is
+dropped and named at launch, with that command as the fix: the repo settings is
 where a repository's mode is stated now. The one form a repository's file still
 sets is the scalar shorthand `rigor: critical`, which is not lifted and says what
 a block carrying only `default` says. A rule applies to a run whose touched
@@ -217,20 +217,20 @@ diff after each review round, and the paths it changed before the pull request i
 marked ready — so a rule that matches only at the end still decides the run's
 readiness.
 
-**Per project**, in the project layer that `fugaro update` publishes:
+**Per project**, in the repo settings that `fugaro update` publishes:
 `defaults.rigor.default`, `defaults.rigor.areas` and `defaults.rigor.repos`, the
 keys for every repository in the project. `fugaro rigor set MODE` writes the
-project layer's default, `fugaro rigor set MODE --area GLOB --name NAME` writes
+repo settings' default, `fugaro rigor set MODE --area GLOB --name NAME` writes
 one rule, and `fugaro rigor set MODE --repo <owner/name>` writes one repository's
-level; all write this machine's own project layer file, end with
+level; all write this machine's own repo settings file, end with
 `next: fugaro update`, and refuse `hotfix` in every form — a mode a command
 writes is a mode every run of the project takes, and `hotfix` is a choice about
 one run (§[The hotfix mode](#the-hotfix-mode)). A mode below what
 the project resolves to today is refused in a coding agent's session, with the
 command to run at the owner's own terminal.
 
-**The order** is the one rule `docs/project-layer.md` §2 states, weakest first:
-Fugaro's own default, which is `pro`, then the project layer's
+**The order** is the one rule `docs/repo-settings.md` §2 states, weakest first:
+Fugaro's own default, which is `pro`, then the repo settings'
 `defaults.rigor.default`, then a `defaults.rigor.areas` rule the run's paths
 match through its `match` alone, which answers for every repository of the
 project, then its `defaults.rigor.repos` entry for the repository, then a

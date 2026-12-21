@@ -7,7 +7,7 @@
 // of them: the order — Fugaro's own default, the project layer's default, a
 // project area, the project's entry for the repository, the repository's own
 // default, one of its areas, and the run's own request — is stated once, in
-// the resolver below, and once more for a reader in docs/project-layer.md §2.
+// the resolver below, and once more for a reader in docs/repo-settings.md §2.
 package rigor
 
 import "slices"

@@ -24,7 +24,7 @@ Four reasons, in the order most people decide on them.
 
 **2. Scale out, and walk away.** Each task is its own job execution (up to `max_parallel`, 20 by default, bounded by your Cloud Run quotas and budget caps), so agents with sub-agents, compiles and test suites no longer fight over one laptop. Start a batch (`fugaro run --attempts N` for best-of-N on one task, or many tasks at once), close the laptop and come back to pull requests with their reports, logs and cost.
 
-**3. Team control in one place.** Policy lives in the project, not on each laptop. A project layer publishes shared defaults and named workflow profiles every repository inherits, with rules for what a repository may change; the review loop is chosen from a catalog of recipes; only trusted authors can start a review or a follow-up; the owner decides which repositories' code may go to which model provider; spend is capped per stage by default, per run and per project when you turn the budget on, with kill switches; each workflow's job reads only the secrets that workflow mounts. These are enforcement points, not guarantees: operators are trusted, and the [security model](docs/design/v1.md#6-security-model) lists the residual risks.
+**3. Team control in one place.** Policy lives in the project, not on each laptop. Repo settings publish shared defaults and named workflow profiles every repository inherits, with rules for what a repository may change; the review loop is chosen from a catalog of recipes; only trusted authors can start a review or a follow-up; the owner decides which repositories' code may go to which model provider; spend is capped per stage by default, per run and per project when you turn the budget on, with kill switches; each workflow's job reads only the secrets that workflow mounts. These are enforcement points, not guarantees: operators are trusted, and the [security model](docs/design/v1.md#6-security-model) lists the residual risks.
 
 **4. The newest tools and models, ready to use.** One pinned, multi-architecture base image (Debian, with `mise` for each project's runtimes from its `mise.toml`) carries Claude Code, the tooling agents reach for, and [graphify](docs/base-image.md). Claude Code is the harness, and the only one the image carries. You choose the model per role: the coder can be a non-Anthropic model through OpenRouter (experimental) while Claude Code stays the harness, and recipes combine a cheap coder with a strong reviewer. See [docs/multi-model.md](docs/multi-model.md) and [docs/recipes.md](docs/recipes.md).
 
@@ -158,7 +158,7 @@ In version 2 `commands.test` may be a list of named shards, each run only when a
 
 **Recipes:** pick the review loop per run (`fugaro run --recipe solo`) or per repository (`agent.recipe`); see [docs/recipes.md](docs/recipes.md).
 
-**Project layer:** a project can publish shared defaults and named workflow profiles that every anchored repository's minimal `fugaro.yaml` inherits; see [docs/project-layer.md](docs/project-layer.md).
+**Repo settings:** a project can publish shared defaults and named workflow profiles that every anchored repository's minimal `fugaro.yaml` inherits; see [docs/repo-settings.md](docs/repo-settings.md).
 
 **Checkout:** by default a workflow runs a per-repository image with a clone baked into it (`checkout: baked`); a workflow can instead run the installation's base image and clone blobless at start (`checkout: clone`), for repositories that need no build; see [docs/checkout.md](docs/checkout.md).
 

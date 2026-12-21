@@ -174,7 +174,7 @@ func TestModesOfEmptyIsNil(t *testing.T) {
 
 // TestConfigAreasUnionsTheTwoLayers pins D20c on the merge itself: a layer
 // that writes its own area list does not replace the other layer's, the way a
-// list in a narrower layer otherwise does (docs/project-layer.md §4). Both
+// list in a narrower layer otherwise does (docs/repo-settings.md §4). Both
 // are in effect, which is why Config keeps them apart.
 func TestConfigAreasUnionsTheTwoLayers(t *testing.T) {
 	project := []Area{{Name: "proj", Match: "p/**", Level: Pro}}

@@ -12,7 +12,7 @@ import (
 // publish, the config commands and the history metadata.
 func TestDocsProjectConfigPublishing(t *testing.T) {
 	pins := map[string][]string{
-		"docs/project-layer.md": {
+		"docs/repo-settings.md": {
 			"merged key by key with what was published since its last publish or pull",
 			"A key changed here and in the bucket is a conflict: nothing is written until `--ours` or `--theirs` settles it.",
 			"if another publisher wrote in between, it reads and merges again, up to three times",

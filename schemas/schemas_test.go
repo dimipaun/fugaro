@@ -114,8 +114,8 @@ func fencedYAML(doc string) []string {
 	return out
 }
 
-// TestProjectLayerDocsExample: the §6 example in docs/project-layer.md is a
-// project layer the authoring schema accepts *and* config.ParseProjectRepos
+// TestProjectLayerDocsExample: the §6 example in docs/repo-settings.md is a
+// repo settings the authoring schema accepts *and* config.ParseProjectRepos
 // parses. It is the shape a reader copies, so a key the docs show can never be
 // one the schema (additionalProperties: false) or the parser refuses — which
 // is exactly the gap this closes: claude_models shipped in the parser, the CLI
@@ -123,7 +123,7 @@ func fencedYAML(doc string) []string {
 // so every layer carrying a claim — the documented example included — was
 // rejected by the schema an editor validates against.
 func TestProjectLayerDocsExample(t *testing.T) {
-	data, err := os.ReadFile("../docs/project-layer.md")
+	data, err := os.ReadFile("../docs/repo-settings.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,10 +135,10 @@ func TestProjectLayerDocsExample(t *testing.T) {
 		}
 	}
 	if example == "" {
-		t.Fatal("docs/project-layer.md has no ```yaml example carrying claude_models:")
+		t.Fatal("docs/repo-settings.md has no ```yaml example carrying claude_models:")
 	}
 	if err := compile(t, "project-repos.schema.json").Validate(yamlInstance(t, []byte(example))); err != nil {
-		t.Errorf("project-repos.schema.json rejects docs/project-layer.md's own example: %v", err)
+		t.Errorf("project-repos.schema.json rejects docs/repo-settings.md's own example: %v", err)
 	}
 	project, err := config.ProjectOf([]byte(example))
 	if err != nil {
@@ -149,7 +149,7 @@ func TestProjectLayerDocsExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ps := config.ParseProjectRepos([]byte(example), config.ReposAnchor{Project: project, GCPProject: gcp}); len(ps) > 0 {
-		t.Errorf("config.ParseProjectRepos rejects docs/project-layer.md's own example: %v", ps)
+		t.Errorf("config.ParseProjectRepos rejects docs/repo-settings.md's own example: %v", ps)
 	}
 }
 

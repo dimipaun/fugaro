@@ -51,7 +51,7 @@ func sourceOfFunc(t *testing.T, path, fn string) string {
 //
 //   - docs/project-claude-accounts.md §5 — the operator guide's rollout;
 //   - docs/gcp-setup.md's "The Version 3 rollout" step 2 — the runbook;
-//   - docs/project-layer.md's version-2 paragraph, beside the hand-added half.
+//   - docs/repo-settings.md's version-2 paragraph, beside the hand-added half.
 //
 // Mutation (verified, run and restored): change publishAllowRepos to answer from
 // the config seed even when a node exists (drop "&& !seed"), or drop any of the
@@ -61,7 +61,7 @@ func TestDocsProjectPolicyPublishAfterDeleteReseedsTheList(t *testing.T) {
 	publish := sourceOfFunc(t, "project_cmd.go", "publishAllowRepos")
 	for _, want := range []string{"if old != nil && !seed", "seedAllowRepos(ctx, lc)"} {
 		if !strings.Contains(publish, want) {
-			t.Errorf("publishAllowRepos no longer seeds from the config only when no node exists (%q is gone): the pages' \"the publish that follows rebuilds the list\" is now wrong, and docs/project-claude-accounts.md §5, docs/gcp-setup.md's rollout step 2 and docs/project-layer.md state it", want)
+			t.Errorf("publishAllowRepos no longer seeds from the config only when no node exists (%q is gone): the pages' \"the publish that follows rebuilds the list\" is now wrong, and docs/project-claude-accounts.md §5, docs/gcp-setup.md's rollout step 2 and docs/repo-settings.md state it", want)
 		}
 	}
 	build := sourceOfFunc(t, "project_cmd.go", "buildProjectPolicy")
@@ -98,7 +98,7 @@ func TestDocsProjectPolicyPublishAfterDeleteReseedsTheList(t *testing.T) {
 			"repair the list with `fugaro project repos add <owner/name>` and `fugaro project repos rm <owner/name>`",
 			"Runs of a shared job halt in between",
 		}},
-		{"docs/project-layer.md", []string{
+		{"docs/repo-settings.md", []string{
 			"reading the list you are about to lose with `fugaro project policy show`",
 			"a publish with no node seeds the list from your config",
 			"a repository you had added by hand (`fugaro project repos add`) is dropped",

@@ -141,7 +141,7 @@ func TestDocsStateTheProjectScopeDefaultWhereASecretIsStored(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"../../docs/project-layer.md", []string{
+		{"../../docs/repo-settings.md", []string{
 			"a secret name is stored **project-wide by default**",
 			"`fugaro secrets set NAME` with no flag writes the project's own container",
 			"`--repo` is what asks for one repository's own copy instead",
@@ -324,7 +324,7 @@ func TestDocsStateTheBitbucketProjectTokenReach(t *testing.T) {
 		// The variables-table row is what an operator reads when they set the
 		// variable, and until D1983 (2026-11-10) it did not name the list the
 		// runner holds that value to (T2.3).
-		"Optional API root (default `https://api.bitbucket.org/2.0`). Any other root must also be listed in the installation's `bitbucket_api_roots`, published through the policy (`docs/project-layer.md`), or a cloud run is refused",
+		"Optional API root (default `https://api.bitbucket.org/2.0`). Any other root must also be listed in the installation's `bitbucket_api_roots`, published through the policy (`docs/repo-settings.md`), or a cloud run is refused",
 		// The third D1983 correction: the 2026-10-15 ruling that Bitbucket
 		// stays on the per-repository path keeps its shared-job half, and the
 		// half the flip overtakes is amended by date rather than rewritten.

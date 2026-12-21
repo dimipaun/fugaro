@@ -1,6 +1,6 @@
 # Where the code comes from
 
-Every workflow runs in a Cloud Run job whose image is **the project's catalog entry** — the one the workflow's `image_name:` or `needs:` names, else the project's `repo_images` map (keyed `provider/owner/name`), else the catalog's default. A task cannot choose its job's image. `workflows.<name>.checkout` — `baked`, `clone` or `shared` — is a retired key: `fugaro validate` and `fugaro update` warn about it and nothing reads it, like `image:`, `dockerfile:`, `rebuild:` and `resources:` beside it ([project-layer.md](project-layer.md)).
+Every workflow runs in a Cloud Run job whose image is **the project's catalog entry** — the one the workflow's `image_name:` or `needs:` names, else the project's `repo_images` map (keyed `provider/owner/name`), else the catalog's default. A task cannot choose its job's image. `workflows.<name>.checkout` — `baked`, `clone` or `shared` — is a retired key: `fugaro validate` and `fugaro update` warn about it and nothing reads it, like `image:`, `dockerfile:`, `rebuild:` and `resources:` beside it ([repo-settings.md](repo-settings.md)).
 
 The run gets the repository one of two ways, and it decides from the tree the image holds, never from a value in the job's environment:
 

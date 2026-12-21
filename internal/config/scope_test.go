@@ -150,7 +150,7 @@ profiles:
 // plan's Task 1). A key whose scope changes, or a key added without a row
 // here, fails this test. (Renamed from TestScopeTableMatchesDocs, Task 18:
 // that name now belongs to docs_scope_test.go's test against
-// docs/project-layer.md, the user-facing doc this design table feeds.)
+// docs/repo-settings.md, the user-facing doc this design table feeds.)
 func TestScopesMatchDesignDoc(t *testing.T) {
 	want := map[string]Scope{
 		"version":     InRepo,
@@ -237,7 +237,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		// layer is not the sharper concern here that it is for agent.triage:
 		// a beat nobody sends costs a cold start at a call and never a
 		// credential, so the narrowest layer deciding it is not a widening.
-		// The row is printed in docs/project-layer.md, which
+		// The row is printed in docs/repo-settings.md, which
 		// TestScopeTableMatchesDocs keeps equal to config.Scopes.
 		"agent.workspace_beat": InProject | InRepo,
 		"agent.recipe":         InProject | InRepo | InOverride,
@@ -261,7 +261,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		// review, which could put the stage back after the base branch took it
 		// away. The design doc's §5 table does not name every key
 		// (agent.compression and agent.review_stop_fraction are not there
-		// either); the row is printed in docs/project-layer.md, which
+		// either); the row is printed in docs/repo-settings.md, which
 		// TestScopeTableMatchesDocs keeps equal to config.Scopes.
 		"agent.triage": InRepo,
 		// The review-against-task switch (R7 of docs/review-against-task/) is
@@ -270,7 +270,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		// asked, so a launcher-writable layer is the one home that could turn
 		// the check off from the revision under review. The design doc's §5
 		// table is not the pin here, for the reason above; the row is printed
-		// in docs/project-layer.md, which TestScopeTableMatchesDocs keeps equal
+		// in docs/repo-settings.md, which TestScopeTableMatchesDocs keeps equal
 		// to config.Scopes.
 		"agent.review_against_task": InRepo,
 		"agent.ci":                  InRepo,

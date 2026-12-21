@@ -157,7 +157,7 @@ const consoleBoundarySelf = "internal/cli/docs_console_boundary_test.go"
 // schemas/settings.schema.json, and the test that holds the one to the other is
 // the schema's own (schemas/schemas_test.go, TestSettingsConsoleFixture), which
 // is the file that already validates a document of this repository against a
-// schema it owns (TestProjectLayerDocsExample reads docs/project-layer.md). The
+// schema it owns (TestProjectLayerDocsExample reads docs/repo-settings.md). The
 // read is bytes: no import under console/, no go:embed, and no Go file that
 // builds against anything the console holds.
 //

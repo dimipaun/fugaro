@@ -65,7 +65,7 @@ func runProjectReposLs(cmd *cobra.Command, o *projectReposOptions, asJSON bool) 
 	// command, in both output forms, and never a state the listing carries: the
 	// seen list is drawn as the whole of what has run here, and a listing of the
 	// part of that read which answered is a shorter history drawn as the
-	// complete one (the fail-closed rule docs/project-layer.md §7 states for
+	// complete one (the fail-closed rule docs/repo-settings.md §7 states for
 	// this listing). Nothing is printed before it — a listing that printed half
 	// of itself and then refused would read as one that had finished — and
 	// `status` is where a caller reads the state instead, because its rows are

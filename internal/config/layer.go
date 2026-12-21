@@ -544,7 +544,7 @@ func listUnderLeaf(v any) bool {
 
 // LayerRigor is defaults.rigor: default and areas are the two keys the
 // repository's own rigor: block carries, because either layer may set either
-// of them (docs/project-layer.md §5), and repos is the project layer's alone:
+// of them (docs/repo-settings.md §5), and repos is the project layer's alone:
 // the level one repository of the project runs at, which only a layer that
 // speaks for more than one repository can state.
 type LayerRigor struct {

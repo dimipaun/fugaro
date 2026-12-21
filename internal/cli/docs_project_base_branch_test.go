@@ -20,14 +20,14 @@ import (
 // carries no base branch at all.
 //
 // Mutation (verified by running the test before the docs moved): the paragraph
-// of docs/project-layer.md §2 absent, its `repos.<r>.base_branch` and
+// of docs/repo-settings.md §2 absent, its `repos.<r>.base_branch` and
 // `base_branch` halves swapped, §3's bullet back to "when the branch is not
 // `main`", the scope table's row widened to `project, repo`, the shared
 // config's two bullets back to the repository's `base_branch` alone, or
 // docs/project-centric/spec.md's policy-node paragraph without the default —
 // each fails here.
 func TestDocsStateTheProjectDefaultBaseBranch(t *testing.T) {
-	layer := flattenDoc(readDoc(t, "docs/project-layer.md"))
+	layer := flattenDoc(readDoc(t, "docs/repo-settings.md"))
 	for _, want := range []string{
 		// §2, beside the one rule: the four layers, in the order they resolve.
 		"The base branch resolves through four layers, narrowest first",
@@ -44,14 +44,14 @@ func TestDocsStateTheProjectDefaultBaseBranch(t *testing.T) {
 		// the owner's in the policy node rather than a project-layer key. The
 		// trailing sentence is the repo-override ruling's, which kept the key
 		// in the repository (docs/repo-override-rulings, task S0).
-		"| `git.base_branch` | repo | a project-wide base branch in the launcher-writable project layer would let a bucket writer point image builds at an unreviewed branch; the project's default base branch is the owner's, published to the policy node instead; the owner kept it settable in a repository |",
+		"| `git.base_branch` | repo | a project-wide base branch in the launcher-writable repo settings would let a bucket writer point image builds at an unreviewed branch; the project's default base branch is the owner's, published to the policy node instead; the owner kept it settable in a repository |",
 	} {
 		if !strings.Contains(layer, want) {
-			t.Errorf("docs/project-layer.md does not say %q", want)
+			t.Errorf("docs/repo-settings.md does not say %q", want)
 		}
 	}
 	if strings.Contains(layer, "when the branch is not `main`") {
-		t.Error("docs/project-layer.md still says a repository writes git.base_branch when the branch is not `main`: it writes it when the branch is not the project's default, which the project's own base_branch may have moved")
+		t.Error("docs/repo-settings.md still says a repository writes git.base_branch when the branch is not `main`: it writes it when the branch is not the project's default, which the project's own base_branch may have moved")
 	}
 
 	// docs/shared-config/spec.md: the shared file refuses the project's

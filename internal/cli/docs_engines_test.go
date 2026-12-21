@@ -11,8 +11,8 @@ const enginesOrderSentence = "Order, lowest to highest: the project default, a p
 
 func TestDocsEnginesNamesTheOrder(t *testing.T) {
 	multi := flattenDoc(readDoc(t, "docs/multi-model.md"))
-	layer := flattenDoc(readDoc(t, "docs/project-layer.md"))
-	for name, doc := range map[string]string{"docs/multi-model.md": multi, "docs/project-layer.md": layer} {
+	layer := flattenDoc(readDoc(t, "docs/repo-settings.md"))
+	for name, doc := range map[string]string{"docs/multi-model.md": multi, "docs/repo-settings.md": layer} {
 		if !strings.Contains(doc, enginesOrderSentence) {
 			t.Errorf("%s lacks the pinned order sentence %q", name, enginesOrderSentence)
 		}
@@ -29,10 +29,10 @@ func TestDocsEnginesNamesTheCommands(t *testing.T) {
 			t.Errorf("docs/multi-model.md lacks %q", want)
 		}
 	}
-	layer := readDoc(t, "docs/project-layer.md")
+	layer := readDoc(t, "docs/repo-settings.md")
 	for _, want := range []string{"`defaults.engines`", "`defaults.engine`"} {
 		if !strings.Contains(layer, want) {
-			t.Errorf("docs/project-layer.md lacks %q", want)
+			t.Errorf("docs/repo-settings.md lacks %q", want)
 		}
 	}
 }
