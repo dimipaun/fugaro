@@ -11,6 +11,6 @@ Owner: Dimi Paun. `spec.md` holds the owner's three points from chat. It was rec
 | [implementation-plan.md](implementation-plan.md) | 15 tasks in three levels; one edge broken by contract C1. None approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
-Numbers taken: decisions D4760–D4779 (D4760–D4770 used), Checks 1510–1519 (1510 used).
+Numbers taken: decisions D4760–D4779 (D4760–D4770 used), Checks 1520–1529 (1520 used).
 
 Typos fixed in `spec.md`: "occurance" to "occurrence", "impliend" to "implied".

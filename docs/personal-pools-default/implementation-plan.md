@@ -184,14 +184,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Commit: `docs: a person's only pool serves their runs`
 - Reviewer tier: opus, independent review (SECURITY.md).
 
-#### D2: CLI docs, skills, release note, Check 1510
-- Acceptance: the plugin setup skill and `decisions.md` name `--shared` for a project account and `fugaro accounts add NAME` for your own. `docs/project-claude-accounts.md` follows. The generated `website/content/cli-reference.md` and `scripts/live-checks/lib/fugaro-surface.tsv` are regenerated. The release note gains a highlight and a `### For operators` entry that leads with the caps: where none were set, `fugaro update` now enforces the budget at $5/run, $50/day and $20/day per repository, and runs past them halt; change them with `fugaro budget set`. Then: it puts `launcher-pool` first in Claude chains. `docs/gcp-live-checklist.md` gains Check 1510, NOT RUN: owner runs `fugaro accounts add claude-a1` on a fresh member account, launches one run, and reads `fugaro runs show` for the source `launcher-pool` and pool `mine`.
+#### D2: CLI docs, skills, release note, Check 1520
+- Acceptance: the plugin setup skill and `decisions.md` name `--shared` for a project account and `fugaro accounts add NAME` for your own. `docs/project-claude-accounts.md` follows. The generated `website/content/cli-reference.md` and `scripts/live-checks/lib/fugaro-surface.tsv` are regenerated. The release note gains a highlight and a `### For operators` entry that leads with the caps: where none were set, `fugaro update` now enforces the budget at $5/run, $50/day and $20/day per repository, and runs past them halt; change them with `fugaro budget set`. Then: it puts `launcher-pool` first in Claude chains. `docs/gcp-live-checklist.md` gains Check 1520, NOT RUN: owner runs `fugaro accounts add claude-a1` on a fresh member account, launches one run, and reads `fugaro runs show` for the source `launcher-pool` and pool `mine`.
 - Files: `plugin/skills/setup/SKILL.md`, `plugin/skills/setup/reference/decisions.md`, `docs/project-claude-accounts.md`, `website/content/cli-reference.md`, `scripts/live-checks/lib/fugaro-surface.tsv`, the release note, `docs/gcp-live-checklist.md`.
 - Tests: `go test ./plugin/... -count=1`; `go test ./scripts -run TestLiveCheckCLISurface -count=1`; `go test ./internal/cli/ -run Docs -count=1`; `cd website && npm run check`.
 - Depends on: L1, L2, L3a, L3b, X1, U1 (the text names their flags and lines).
 - Commit: `docs: your own pool by default; --shared for the project's`
 - Reviewer tier: security reviewer (plugin skills).
-- Owner-run: Check 1510 after the release.
+- Owner-run: Check 1520 after the release.
 
 ## Parallel execution
 
@@ -228,7 +228,7 @@ No level holds two writers of one file.
 
 ## Checks
 
-- **Check 1510** (owner-run, after the release): one member, one `fugaro accounts add`, one run served from `mine`. Numbers 1510–1519 are reserved; only 1510 is used.
+- **Check 1520** (owner-run, after the release): one member, one `fugaro accounts add`, one run served from `mine`. Numbers 1520–1529 are reserved; only 1520 is used.
 
 ## After deploy
 
