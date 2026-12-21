@@ -1,0 +1,16 @@
+# Personal pools by default
+
+Status: plan only; nothing is implemented; no task approved.
+
+Owner: Dimi Paun. `spec.md` holds the owner's three points from chat. It was reconciled and planned on 2026-12-21.
+
+| File | Role |
+| --- | --- |
+| [spec.md](spec.md) | The spec as received |
+| [reconciliation.md](reconciliation.md) | Findings F1–F13, decisions D4760–D4769 with the owner's answers (D4763, D4764, D4769 not the recommendation), resolutions R1–R12, tension T1, U1–U2. It wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | 13 tasks in three levels; one edge broken by contract C1. None approved |
+| [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
+
+Numbers taken: decisions D4760–D4779 (D4760–D4769 used), Checks 1510–1519 (1510 used).
+
+Typos fixed in `spec.md`: "occurance" to "occurrence", "impliend" to "implied".
