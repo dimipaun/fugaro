@@ -38,6 +38,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/recipe"
@@ -279,6 +280,9 @@ func readOne(ctx context.Context, n Listed, extras []string, open gitprov.Opener
 	// name — an adapter's own file read — refuses that.
 	r.Branch = info.DefaultBranch
 	data, err := contents.Contents(ctx, YAML, "")
+	if err == nil {
+		err = config.CheckFugaroYAMLSize(int64(len(data)))
+	}
 	switch {
 	case err == nil:
 		r.YAML = data

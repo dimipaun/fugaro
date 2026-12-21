@@ -746,7 +746,7 @@ func baseProjectWarning(ctx context.Context, root, base, project string) string 
 		}
 	}
 	if err == nil {
-		data, err = repo.ShowFile(ctx, "origin/"+base, "fugaro.yaml")
+		data, err = repo.ShowFugaroYAML(ctx, "origin/"+base)
 	}
 	if err != nil {
 		return fmt.Sprintf("couldn't check origin/%s's fugaro.yaml for project: %s (%v); runs read it from there", base, project, err)

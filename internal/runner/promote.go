@@ -747,7 +747,7 @@ func (r *run) promoteDeclared(ctx context.Context) (rigor.Rigor, bool) {
 		r.d.Log.Warn("no checkout to read fugaro.yaml from; whether the branch raised the area's level is not reported")
 		return "", false
 	}
-	data, err := r.repo.ShowFile(ctx, "HEAD", "fugaro.yaml")
+	data, err := r.repo.ShowFugaroYAML(ctx, "HEAD")
 	if err != nil {
 		r.d.Log.Warn("reading the branch's fugaro.yaml failed; whether the branch raised the area's level is not reported", "err", r.redact(err.Error()))
 		return "", false

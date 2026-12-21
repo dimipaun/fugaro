@@ -243,7 +243,14 @@ func checkedWorkflows(cfg *config.Config) []string {
 // file's own answer for git.base_branch, which a resolved config does not
 // carry (infra.Inputs.FileSetsBaseBranch).
 func readHeadConfig(ctx context.Context, tree *imagecheck.GitTree, lc *localcfg.Config, o layerOptions) (resolvedFile, error) {
-	data, err := tree.ReadFile("fugaro.yaml")
+	n, err := tree.Size("fugaro.yaml")
+	if err == nil {
+		err = config.CheckFugaroYAMLSize(n)
+	}
+	var data []byte
+	if err == nil {
+		data, err = tree.ReadFile("fugaro.yaml")
+	}
 	if err != nil {
 		return resolvedFile{}, fmt.Errorf("the base branch's fugaro.yaml: %w", err)
 	}

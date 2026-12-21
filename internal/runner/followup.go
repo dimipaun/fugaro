@@ -150,7 +150,7 @@ func (r *run) projectFollowup(ctx context.Context, cfg *config.Config, res *conf
 func (r *run) readBaseConfig(ctx context.Context) (*config.Config, error) {
 	ref := r.spec.Ref
 	rev := "origin/" + ref
-	data, err := r.repo.ShowFile(ctx, rev, "fugaro.yaml")
+	data, err := r.repo.ShowFugaroYAML(ctx, rev)
 	if err != nil {
 		return nil, fmt.Errorf("reading fugaro.yaml at %s: %w", rev, err)
 	}

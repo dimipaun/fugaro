@@ -328,7 +328,7 @@ func liftedRefusal(ps []config.Problem) error {
 func (r *run) readBaseRigor(ctx context.Context) (rev string, data []byte, err error) {
 	if r.d.Project == "" {
 		rev = "origin/" + r.cfg.Git.BaseBranch
-		data, err = r.repo.ShowFile(ctx, rev, "fugaro.yaml")
+		data, err = r.repo.ShowFugaroYAML(ctx, rev)
 		return rev, data, err
 	}
 	data, def, err := r.defaultBranchFile(ctx)

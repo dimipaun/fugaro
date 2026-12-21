@@ -154,7 +154,7 @@ func baseBranchFugaroYAML(ctx context.Context, root, base string) (has, ok bool)
 	if _, err := gitRead(ctx, root, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
 		return false, false
 	}
-	_, err := gitRead(ctx, root, "cat-file", "blob", ref+":fugaro.yaml")
+	_, err := gitRead(ctx, root, "cat-file", "-s", ref+":fugaro.yaml")
 	return err == nil, true
 }
 
