@@ -1186,7 +1186,7 @@ func (s *imagesStage) confirmReplace(pl []planned) error {
 // undone is what a refusal at this stage leaves: the base pin the first apply
 // deployed is already recorded.
 func (s *imagesStage) undone() string {
-	if s.e.basePinned {
+	if s.e.basePinRecorded {
 		return "nothing was copied; the base pin stands"
 	}
 	return "nothing was copied and nothing was pinned"

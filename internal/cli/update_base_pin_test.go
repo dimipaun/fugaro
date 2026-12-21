@@ -93,9 +93,36 @@ func TestImagesNoAfterFirstApplySaysThePinStands(t *testing.T) {
 		pinned bool
 		want   string
 	}{{true, "the base pin stands"}, {false, "nothing was pinned"}} {
-		s := &imagesStage{e: &initEngine{basePinned: tc.pinned}}
+		s := &imagesStage{e: &initEngine{basePinRecorded: tc.pinned}}
 		if got := s.undone(); !strings.Contains(got, tc.want) {
-			t.Errorf("basePinned %v: %q, want it to say %q", tc.pinned, got, tc.want)
+			t.Errorf("basePinRecorded %v: %q, want it to say %q", tc.pinned, got, tc.want)
 		}
+	}
+}
+
+func pinnedCopy(gen, pin string) *localcfg.Config {
+	return &localcfg.Config{ProjectConfigGeneration: gen, BaseImages: map[string]string{"base": pin}}
+}
+
+// TestFirstApplyPinKeepsTheNewerGeneration: a publish inside install wrote a
+// newer generation to the engine's config, which the pinned copy predates.
+func TestFirstApplyPinKeepsTheNewerGeneration(t *testing.T) {
+	e := &initEngine{lc: pinnedCopy("10", "old")}
+	e.adoptFirstApplyPin(pinnedCopy("9", "new"), "new")
+	if e.lc.ProjectConfigGeneration != "10" {
+		t.Errorf("generation %q, want 10: the older one was put back", e.lc.ProjectConfigGeneration)
+	}
+	if e.lc.BaseImages["base"] != "new" || !e.basePinRecorded {
+		t.Errorf("the engine's config lacks the written pin: %v, recorded %v", e.lc.BaseImages, e.basePinRecorded)
+	}
+}
+
+// TestFirstApplyPinNotRecordedWhenTheWriteReplacedIt: a config that moved under
+// the write keeps its old pin, so the stage may not say the pin stands.
+func TestFirstApplyPinNotRecordedWhenTheWriteReplacedIt(t *testing.T) {
+	e := &initEngine{lc: pinnedCopy("", "old")}
+	e.adoptFirstApplyPin(pinnedCopy("", "old"), "new")
+	if e.basePinRecorded {
+		t.Error("basePinRecorded is set though the written config holds the old pin")
 	}
 }
