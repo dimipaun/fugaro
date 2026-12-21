@@ -83,6 +83,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/credsvc/bitbucketproxy.go":        "the proxied Bitbucket request's provider",
 	"internal/credsvc/bitbucketproxy_person.go": "the person-proxied Bitbucket request's provider",
 	"internal/credsvc/configmirror.go":          "the config-mirror act: a repository the project records a GitHub App for is a GitHub mirror, any other a Bitbucket one (GM3, D4099)",
+	"internal/credsvc/launch.go":                "the launch route's repository: the slug a task names is tried as each kind in turn and the one that hashes to it is the repo's canonical form, never the caller's",
 	"internal/credsvc/personact.go":             "the person act route's push, always a Bitbucket one: the bundle's narrowest covering token is read as that kind (D3900)",
 	"internal/credsvc/personcheck.go":           "the person check route's App check, always a GitHub one: the body's repository is read as that kind (D3902)",
 	"internal/credsvc/buildtoken.go":            "the provider a build's credential is minted at, and which of the build route's two answers the call is served",
