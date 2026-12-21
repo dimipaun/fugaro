@@ -179,47 +179,85 @@ and doctor. No capability map is needed.
   The timeout is `timeout_seconds`. `gcp.Backend.Launch` adds `backend.TaskTimeoutSlack` itself, so the service adds
   nothing. No `args` and no other env.
 
-  **The launch mark** (as amended after review round 3, which has had no fresh review: O7).
+  **The launch mark** (as amended after review round 3 and by the O7 design review).
   - **Where it lives.** The mark is its own node, `creds/launch/<slug>/<run>`. It sits outside
     `creds/issuance/<slug>/<run>`: a child under the record would be read by `decodeRecord`'s `DecodeStrict` and
     break every release's reader. SVM declares the path (`launchMarkPath`) and `ErrLaunched` in
     `internal/credsvc/launch_mark.go`, beside `ErrJobAlreadyRegistered`. `identitywire` is unchanged.
-  - **What it holds.** `{caller, state, at}`, where `state` is `starting`, `started` or `unknown`. A state the reader
-    does not know reads as `started` (launched), never as relaunchable. A failed read of the mark fails closed as a
-    store error, in `Put`, in `PutLaunch` and on the route.
+  - **What it holds.** `{caller, state, at, nonce}`, where `state` is `starting`, `started` or `ambiguous`, and
+    `nonce` is a fresh random value each POST writes. It decodes leniently: an unknown member is skipped, and a state
+    the reader does not recognise reads as `started` (launched), never as relaunchable. A mark it cannot decode, or a
+    failed read of it, fails closed as a store error, in `Put`, in `PutLaunch` and on the route.
+  - **Its states.** Each state has one exit:
+
+    | State | Exit |
+    | --- | --- |
+    | no mark | create |
+    | `starting`, within the lease | `launched` |
+    | `starting` past the lease, or `ambiguous` | taken over by the same caller |
+    | `started` or unrecognised | final; a new run id |
+    | mark but no record | takeover after the lease |
+    | claimed record | `ErrClaimed` → `started` |
+
   - **Two writers of the record.**
-    - The ticket route's `Put` refuses to replace a record whose mark exists, with `ErrLaunched`. `identity_ticket.go`
-      answers that with one fixed refusal, `this run was launched through the credentials service; a new attempt
-      takes a new run id`, and one audit line. It is not a 503 or a store error.
-    - The launch's own replace is `PutLaunch(rec, mark)`. It admits the mark only when `mark.caller == rec.Caller`
-      and the state is not `started`, and it keeps `Put`'s `ErrClaimed`, `ErrAnotherCaller` and `JobID` checks
-      inside the record's compare-and-set.
-  - **One POST.** With `launchMarkLease` of 5 minutes:
+    - The ticket route's `Put` refuses whenever a mark exists, with or without a record, with `ErrLaunched`.
+      `identity_ticket.go` answers that with the existing `identitywire.RefusalRecordTaken` code and one fixed
+      message, `this run was launched through the credentials service; a new attempt takes a new run id`, and one
+      audit line. It is not a 503 or a store error, and `identitywire` gains nothing.
+    - The launch's own replace is `PutLaunch(rec, mark)`. It reads the stored mark inside the record's
+      compare-and-set, never trusting its argument, and admits it only when its nonce is this POST's, its caller is
+      `rec.Caller` and its state is not `started`. A mark this POST no longer owns is `ErrLaunched`. It keeps `Put`'s
+      `ErrClaimed`, `ErrAnotherCaller` and `JobID` checks inside the same compare-and-set.
+    - **Read order (M1).** Inside each attempt of `update` (`identity_record.go`), `Put` and `PutLaunch` read the
+      record's ETag (`GetETag`) first, then the mark, then write with that ETag. A mark written after the ETag read is
+      followed by `PutLaunch`'s write, which moves the ETag, so `Put`'s write fails its precondition and the retry
+      sees the mark.
+    - `PutLaunch` sits on a side interface in `launch_mark.go`, as `JobRegistration` does
+      (`batchclaim_register.go`). `IssuanceStore` (`identity_config.go`) and its stub are untouched, and a store
+      without the interface answers the contract's "not served".
+  - **The record's account.** `PutLaunch`'s record names `ExpectedAccount` from the service's own config,
+    `identitywire.ProfileJobAccount(cfg.GCPProject)`, never from the request.
+  - **One POST.** Everything from the mark write to the terminal write runs under one deadline of 3 minutes, on
+    `context.WithoutCancel(r.Context())`, so a client that disconnects cannot skip the terminal write. `Launch` is
+    bounded to 2 minutes inside it. With `launchMarkLease` of 5 minutes:
     1. Read the mark.
-    2. If there is none, create it `starting`, create-only. A POST that loses the create re-reads.
-    3. If it is `started`, or a state the reader does not know, answer `launched`.
-    4. If it is `unknown`, or `starting` older than the lease, take it over with an ETag update to `starting`. A POST
-       that loses the takeover answers `launched`.
+    2. If there is none, create it `starting` with this POST's nonce, create-only. A POST that loses the create
+       re-reads.
+    3. If it is `started`, or a state the reader does not recognise, answer `launched`.
+    4. If it is `ambiguous`, or `starting` older than the lease, and `mark.caller` is this caller, take it over with
+       an ETag update to `starting` and this POST's nonce. Another caller, or a POST that loses the takeover, answers
+       `launched`.
     5. If it is `starting` within the lease, answer `launched`.
     6. Call `PutLaunch`, then `Launch`.
-    7. Every terminal write is conditioned on the ETag this POST wrote:
+    7. Every terminal write first reads the mark, checks that the nonce is still this POST's, and then calls
+       `PutIfMatch` with the ETag it just read. `PutIfMatch` discards the response's ETag (`internal/rtdb/client.go`),
+       and an ETag is a hash of the content, so the ETag of the POST's own earlier write is not used. A mark whose
+       nonce has changed was taken over, and the write yields to it. The writes are:
        - `started` on a success;
-       - delete on a definitive refusal;
-       - `unknown` on an ambiguous answer.
-  - **When `PutLaunch` fails.** On `ErrClaimed`, set `started` and answer `launched`. On `ErrAnotherCaller` or a
-    registered job, delete the mark and refuse. On a store error, leave the mark `starting`, relaunchable after the
-    lease.
-  - **Why the lease is 5 minutes.** The service bounds its `Launch` call to 2 minutes, the CLI's own `launchTimeout`
-    (`internal/cli/run.go`, "well under claimTTL"). A `starting` mark older than 5 minutes therefore belongs to a POST
-    that has returned or died, and two takeovers cannot both start an execution.
+       - on a definitive refusal, delete for a mark this POST created; a mark it took over is set `ambiguous`,
+         because the earlier attempt may have started;
+       - `ambiguous` on an ambiguous answer.
+  - **When `PutLaunch` fails.** On `ErrClaimed`, set `started` and answer `launched`. On `ErrLaunched` (the mark was
+    taken over), answer `launched` and write nothing. On `ErrAnotherCaller` or a registered job, delete the mark only
+    if this POST created it, and refuse. On a store error, leave the mark `starting`, relaunchable after the lease.
+  - **Why the lease is 5 minutes.** Without a deadline the arithmetic fails: `PutLaunch` alone can take
+    `creds.DefaultAttempts` (5) × 2–3 calls × the 30 s `callTimeout` (`internal/rtdb/client.go`), which is 5–7.5
+    minutes, and the service's request timeout is 3600 s (`credentials.tf`). So the POST carries one deadline of 3
+    minutes, which holds `Launch`'s 2 minutes (the CLI's own `launchTimeout`, `internal/cli/run.go`), and the lease of
+    5 minutes is strictly greater than it. A `starting` mark older than the lease belongs to a POST that has returned
+    or died. Two takeovers **cannot both claim**: if a lease is overrun anyway (a clock skew between revisions),
+    `PutLaunch` refuses the superseded nonce, and the takeover's re-issue kills the old ticket, so at worst one
+    execution is wasted. CL1's POST timeout is longer than the deadline.
   - **Two interleaved POSTs** start at most one execution: one wins the create or the takeover, and the other
     answers `launched`. A test pins it.
-  - **The ticket route against a launch (M1).** The mark is written before `PutLaunch`. So a ticket ask that read "no
-    mark" lands before the launch's replace, and that replace kills its ticket. The record holds one ticket hash, and
-    `Claim` succeeds once.
-  - **An ambiguous launch (M2).** A mark in `unknown`, or `starting` past the lease, with an unclaimed record lets the
-    same caller take it over, re-issue and relaunch. The old ticket dies on the re-issue. `--retry`, for a run that
-    never started, reaches the same POST.
+  - **The ticket route against a launch (M1).** The mark is written before `PutLaunch`, and `Put` reads the record's
+    ETag before the mark. So a ticket ask either sees the mark, or its write lands before the launch's replace, which
+    kills its ticket. The record holds one ticket hash, and `Claim` succeeds once.
+  - **An ambiguous launch (M2).** A mark in `ambiguous`, or `starting` past the lease, with an unclaimed record lets
+    the same caller take it over, re-issue and relaunch. The old ticket dies on the re-issue. `--retry`, for a run
+    that never started, reaches the same POST.
+  - **The name `ambiguous`.** Round 3 called this state `unknown`. It is renamed because D4610's answer type
+    `unknown` is a different thing (the CLI's "outcome unknown"), which keeps its name.
   - **Residual, accepted (round 3).** A relaunch that lands between the claim route's `Get` and its `Claim`
     (`identity_claim.go`) can burn the run id, as R5's residual does today. A new attempt then takes a new run id.
   - **Release behind, accepted (round 3).** A service one release behind ignores the mark. On a rollback or during
@@ -327,7 +365,11 @@ and doctor. No capability map is needed.
 | O4 | Amend L3 for D4603 (F8)? | Amend it | As recommended. The grant grows with jobs, and never with people, credentials or secrets |
 | O5 | Should a task be bound to the launcher who wrote it (D4616's accepted exposure)? | Accept as today | Owner 2026-12-20: accepted as today's exposure; no binding (a follow-up spec if it matters) |
 | O6 | Confirm the fence (SV1 waits on it): `/v1/launch` refuses a roster service account that is also the verifier's or the coordinator's address (D4606, amended after review) | Refuse | Owner 2026-12-20: refuse; here admission alone launches |
-| O7 | Round 3's fixes (the `PutLaunch`/ETag mark state machine, D4609) had no fresh review | A security review of SVM's and SV2's design before their runs start | Open |
+| O7 | Round 3's fixes (the `PutLaunch`/ETag mark state machine, D4609) had no fresh review | A security review of SVM's and SV2's design before their runs start | 2026-12-20: design review: fix the plan first, applied. Six fixes to D4609, SVM and SV2: the read order (M1), one deadline under the lease, takeover by the same caller only, a nonce for the POST's own mark, the name `ambiguous`, and `PutLaunch` on a side interface. Follow-ups below |
+
+- **O7's follow-ups**, not plan tasks:
+  - `Claim` should re-check `TicketHash` inside its compare-and-set, which would close round 3's accepted residual.
+  - Launch marks and issuance records are never pruned.
 
 - **F17. What O2's "at once" reaches.**
   - **Unaffected:** every launch path goes through `launchRun`. That covers `fugaro run`, `--retry`, `--pr`
