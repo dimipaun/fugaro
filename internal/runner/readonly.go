@@ -2,7 +2,6 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -32,29 +31,37 @@ func (r *run) readonlyGlobs(ctx context.Context, start string) ([]string, error)
 	if r.readonlyRead {
 		return r.readonly, nil
 	}
-	entry, err := r.repo.TreeEntry(ctx, start, "fugaro.yaml")
+	globs, err := r.readonlyGlobsAt(ctx, start, "the start commit's")
 	if err != nil {
-		return nil, fmt.Errorf("reading the start commit's fugaro.yaml: %w", err)
+		return nil, err
+	}
+	r.readonlyRead, r.readonly = true, globs
+	return globs, nil
+}
+
+// readonlyGlobsAt is readonlyGlobs for one commit, read now and never kept.
+func (r *run) readonlyGlobsAt(ctx context.Context, rev, whose string) ([]string, error) {
+	entry, err := r.repo.TreeEntry(ctx, rev, "fugaro.yaml")
+	if err != nil {
+		return nil, fmt.Errorf("reading %s fugaro.yaml: %w", whose, err)
 	}
 	if entry == "" {
-		r.readonlyRead = true
 		return nil, nil
 	}
 	// A start commit is a pull request's head, which a person controls: a
 	// fugaro.yaml that is no regular file must not switch the guard off.
 	if mode, _, _ := strings.Cut(entry, " "); mode != "100644" && mode != "100755" {
-		return nil, errors.New("the start commit's fugaro.yaml is not a regular file, so its read-only paths cannot be read; nothing was pushed")
+		return nil, fmt.Errorf("%s fugaro.yaml is not a regular file, so its read-only paths cannot be read; nothing was pushed", whose)
 	}
-	data, err := r.repo.ShowFugaroYAML(ctx, start)
+	data, err := r.repo.ShowFugaroYAML(ctx, rev)
 	if err != nil {
-		return nil, fmt.Errorf("reading the start commit's fugaro.yaml: %w", err)
+		return nil, fmt.Errorf("reading %s fugaro.yaml: %w", whose, err)
 	}
 	c, ok := config.RepoOf(data)
 	if !ok {
-		return nil, errors.New("the start commit's fugaro.yaml cannot be decoded, so its read-only paths cannot be read; nothing was pushed")
+		return nil, fmt.Errorf("%s fugaro.yaml cannot be decoded, so its read-only paths cannot be read; nothing was pushed", whose)
 	}
-	r.readonlyRead, r.readonly = true, c.ReadonlyPaths
-	return r.readonly, nil
+	return c.ReadonlyPaths, nil
 }
 
 // readonlyChanged lists the paths the run's own commits changed from start to
@@ -147,13 +154,90 @@ func (r *run) restoreReadonly(ctx context.Context) (bool, error) {
 	if err := r.repo.RestorePaths(ctx, start, "Restore read-only paths", paths); err != nil {
 		return false, fmt.Errorf("restoring read-only paths: %w", err)
 	}
+	r.noteRestored(paths)
+	return true, nil
+}
+
+func (r *run) noteRestored(paths []string) {
 	r.d.Log.Info("restored read-only paths", "paths", r.redact(strings.Join(paths, ", ")))
 	for _, p := range paths {
 		if !slices.Contains(r.rec.ReadonlyRestored, p) {
 			r.rec.ReadonlyRestored = runstore.NewConflictPaths(append(r.rec.ReadonlyRestored, p))
 		}
 	}
-	return true, nil
+}
+
+// guardRebase judges the rebased head against both sides, so a rebase of the
+// run's own branch is not read as an edit while a rewrite of a read-only path
+// is undone before the verify. Per matching path, with fork the merge base of
+// the old head and the base: a path the pull request never changed goes to the
+// base's content; one only the pull request changed goes to the old head's;
+// one both changed differently refuses. The globs of both sides count, each
+// read from its own commit. It returns the head to verify and push.
+func (r *run) guardRebase(ctx context.Context, baseSHA, head string) (string, error) {
+	if r.review || r.evaluate || r.spec.WriteReadonly {
+		return head, nil
+	}
+	old := r.follow.startSHA
+	oldGlobs, err := r.readonlyGlobsAt(ctx, old, "the pull request head's")
+	if err != nil {
+		return "", err
+	}
+	baseGlobs, err := r.readonlyGlobsAt(ctx, baseSHA, "the base's")
+	if err != nil {
+		return "", err
+	}
+	globs := append(oldGlobs, baseGlobs...)
+	if len(globs) == 0 {
+		return head, nil
+	}
+	fork, err := r.repo.MergeBase(ctx, old, baseSHA)
+	if err != nil {
+		return "", fmt.Errorf("reading the fork point for the read-only guard: %w", err)
+	}
+	var cand []string
+	for _, rng := range [][2]string{{baseSHA, head}, {fork, old}} {
+		ps, err := r.repo.ChangedPathsBetween(ctx, rng[0], rng[1])
+		if err != nil {
+			return "", err
+		}
+		cand = append(cand, ps...)
+	}
+	slices.Sort(cand)
+	cand = slices.Compact(cand)
+	var restore []gitops.PathRev
+	var names []string
+	for _, p := range cand {
+		if !slices.ContainsFunc(globs, func(g string) bool { ok, _ := doublestar.Match(g, p); return ok }) {
+			continue
+		}
+		var at [4]string
+		for i, rev := range []string{fork, old, baseSHA, head} {
+			if at[i], err = r.repo.TreeEntry(ctx, rev, p); err != nil {
+				return "", err
+			}
+		}
+		fk, ol, bs, hd := at[0], at[1], at[2], at[3]
+		want, wantRev := bs, baseSHA
+		if ol != fk {
+			if bs != fk && bs != ol {
+				return "", fmt.Errorf("%s is read-only and both the pull request and the base changed it; nothing was pushed", inlineText(p))
+			}
+			want, wantRev = ol, old
+		}
+		if hd != want {
+			restore = append(restore, gitops.PathRev{Path: p, Rev: wantRev})
+			names = append(names, p)
+		}
+	}
+	if len(restore) == 0 {
+		return head, nil
+	}
+	if err := r.repo.RestorePathsFrom(ctx, "Restore read-only paths", restore); err != nil {
+		return "", fmt.Errorf("restoring read-only paths: %w", err)
+	}
+	r.noteRestored(names)
+	return r.repo.HeadSHA(ctx)
 }
 
 // readonlyFooter is the pull-request body's line naming what was restored.

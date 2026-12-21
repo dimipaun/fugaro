@@ -2539,3 +2539,21 @@ func TestDoctorNamesLegacyOpenPools(t *testing.T) {
 		t.Errorf("the fix does not ask for an owner: %s", c.Fix)
 	}
 }
+
+// TestDoctorBrokeringChecksTheMarkedDefaultsJob: update drops a key naming the
+// default entry, so the default's job is checked though no key names it.
+func TestDoctorBrokeringChecksTheMarkedDefaultsJob(t *testing.T) {
+	r := newBrokeringRig(t)
+	r.serveTheRepository(t)
+	addLocalLines(t, r.doctorRig, "profiles: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n")
+	r.jobMountingToken(t, brokeringProfileJob())
+
+	o, err := r.doctor(t)
+	if err != nil {
+		t.Fatalf("doctor: %v", err)
+	}
+	cs := checksByID(o, "bitbucket-direct")
+	if len(cs) != 1 || cs[0].OK || !strings.Contains(cs[0].Problem, brokeringProfileJob()) {
+		t.Fatalf("bitbucket-direct = %+v, want a warning naming the default entry's job", cs)
+	}
+}
