@@ -1,0 +1,57 @@
+{
+  "schema_version": 3,
+  "plan": "docs/catalog-build-converge-cycle/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "S1",
+      "title": "the converge skips the profile jobs of an unbuilt entry",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init.go",
+          "internal/cli/init_profile_jobs.go",
+          "internal/cli/init_profile_jobs_test.go",
+          "internal/cli/update_job_model.go"
+        ]
+      }
+    },
+    {
+      "id": "L1",
+      "title": "a refused launch onto an unbuilt entry names the build",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/launch_unbuilt_test.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "the release note and Check 1490",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/releases/v0.45.0.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [],
+  "decoupling": [],
+  "contract_changes": []
+}
