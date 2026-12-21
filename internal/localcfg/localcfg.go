@@ -1091,6 +1091,10 @@ type Config struct {
 	// write of this file keeps it until fugaro update turns it into engines and
 	// removes it. Nothing reads its value.
 	retiredGrades *yaml.Node
+	// filled and layerProvider are what FillRepoDefaults put into Repos, which
+	// Marshal leaves out again. A config never filled is written in full.
+	filled        bool
+	layerProvider string
 }
 
 // NodeRemovals is the explicit-unset record (D2607, F22), written in this
@@ -2450,9 +2454,10 @@ type Endpoints struct {
 // Repo is an onboarded repository.
 type Repo struct {
 	// Provider is the git provider kind (config.Providers: github or
-	// bitbucket), part of the repository's storage slug. Empty means the
-	// checkout's fugaro.yaml git.provider decides; when both are set they
-	// must agree. repos is keyed by owner/name, so one local config holds
+	// bitbucket), part of the repository's storage slug. Load fills an empty
+	// one from the layer's defaults.git.provider, and Marshal leaves out one
+	// equal to it; with no layer an empty one means the checkout's fugaro.yaml
+	// git.provider decides. When both are set they must agree. repos is keyed by owner/name, so one local config holds
 	// one provider per owner/name.
 	Provider   string   `yaml:"provider,omitempty"`
 	BaseBranch string   `yaml:"base_branch,omitempty"`
@@ -2639,7 +2644,7 @@ func LoadProject(getenv func(string) string, name string) (*Config, string, erro
 	if err != nil {
 		return nil, "", err
 	}
-	c, err := Load(path)
+	c, err := load(getenv, path)
 	if err != nil {
 		return nil, path, err
 	}
@@ -2650,7 +2655,9 @@ func LoadProject(getenv func(string) string, name string) (*Config, string, erro
 }
 
 // Load reads and validates the config at path.
-func Load(path string) (*Config, error) {
+func Load(path string) (*Config, error) { return load(os.Getenv, path) }
+
+func load(getenv func(string) string, path string) (*Config, error) {
 	data, err := ReadConfigFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%w at %s: run fugaro setup to write it", ErrMissing, path)
@@ -2662,6 +2669,7 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	c.FillRepoDefaults(layerProviderFor(getenv, path, c.Name))
 	return c, nil
 }
 
@@ -4573,7 +4581,13 @@ func (c *Config) Me(ctx context.Context) (string, error) {
 
 // Marshal encodes the config as YAML.
 func (c *Config) Marshal() ([]byte, error) {
-	out, err := yaml.Marshal(c)
+	src := c
+	if c.filled {
+		cp := *c
+		cp.Repos = c.strippedRepos()
+		src = &cp
+	}
+	out, err := yaml.Marshal(src)
 	if err != nil || c.retiredGrades == nil {
 		return out, err
 	}
