@@ -310,3 +310,26 @@ func TestUpdateWithAnUnreadableBucketDoesNotFirstPublish(t *testing.T) {
 		t.Errorf("an object was published with the bucket unreadable: %v", err)
 	}
 }
+
+func TestUpdateWithAnUnreadableOldObjectDoesNotFirstPublish(t *testing.T) {
+	r := newLayerRig(t, "")
+	fakeTerminal(t)
+	// An old object the process may not read fails with something other than not-exist.
+	oldObj := filepath.Join(r.runs, filepath.FromSlash(legacyReposKey))
+	layerRigFile(t, oldObj, testProjectLayer)
+	if err := os.Chmod(oldObj, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(oldObj, 0o644) })
+	layerRigFile(t, localLayerPath(t), testProjectLayer)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("an unreadable old object blocked the update: %v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(out+errOut, legacyReposKey+" was not moved") || !strings.Contains(out, "published repo settings are still under their old name") {
+		t.Errorf("the owed move and the layer skip are not named:\n%s%s", out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(r.runs, filepath.FromSlash(config.ReposKey))); !os.IsNotExist(err) {
+		t.Errorf("the layer stage first-published with the old key unreadable: %v", err)
+	}
+}
