@@ -247,6 +247,9 @@ type LiveProjectJob struct {
 	Provider string
 	Account  string
 	Entry    string
+	// Ready is whether Cloud Run reports the job deployed: its terminal
+	// condition is Ready and succeeded.
+	Ready bool
 }
 
 // LiveProjectJobs is every job of the installation's region wearing the
@@ -286,15 +289,41 @@ func LiveProfileJobs(ctx context.Context, c *Clients, gcpProject, region string)
 	})
 }
 
+// ProfileJobsListing is LiveProfileJobs with the two answers it folds into
+// "not answered" told apart: disabled is a Cloud Run API that is off, which
+// holds no job, and err is any other listing that could not be read.
+func ProfileJobsListing(ctx context.Context, c *Clients, gcpProject, region string) (jobs []LiveProjectJob, disabled bool, err error) {
+	jobs, disabled, err = listJobs(ctx, c, gcpProject, region, func(labels map[string]string) bool {
+		return labels[gcp.LabelEntry] != ""
+	})
+	if disabled {
+		return nil, true, nil
+	}
+	return jobs, false, err
+}
+
 // liveJobs is the listing both families share, family naming it in the words
 // a warning uses ("shared" or "profile") and keep being the one thing that
 // tells them apart.
 func liveJobs(ctx context.Context, c *Clients, gcpProject, region, family string, keep func(map[string]string) bool) (jobs []LiveProjectJob, answered bool, warning string) {
+	jobs, _, err := listJobs(ctx, c, gcpProject, region, keep)
+	switch {
+	case errors.Is(err, errNoRunClient):
+		return nil, false, fmt.Sprintf("the installation's %s jobs could not be read (%v)", family, err)
+	case err != nil:
+		return nil, false, fmt.Sprintf("the installation's %s Cloud Run jobs could not be listed: %v. List them by hand with `gcloud run jobs list --project %s --region %s`", family, err, gcpProject, region)
+	}
+	return jobs, true, ""
+}
+
+// listJobs is the one listing: disabled marks a Cloud Run API that is off, and
+// err still carries that failure for the callers that read it as unanswered.
+func listJobs(ctx context.Context, c *Clients, gcpProject, region string, keep func(map[string]string) bool) (jobs []LiveProjectJob, disabled bool, err error) {
 	if c == nil || c.Run == nil {
-		return nil, false, fmt.Sprintf("the installation's %s jobs could not be read (%v)", family, errNoRunClient)
+		return nil, false, errNoRunClient
 	}
 	parent := "projects/" + gcpProject + "/locations/" + region
-	err := c.Run.Projects.Locations.Jobs.List(parent).Pages(ctx, func(p *run.GoogleCloudRunV2ListJobsResponse) error {
+	err = c.Run.Projects.Locations.Jobs.List(parent).Pages(ctx, func(p *run.GoogleCloudRunV2ListJobsResponse) error {
 		for _, j := range p.Jobs {
 			if j == nil || j.Labels[gcp.LabelManaged] != gcp.ManagedValue || j.Labels[gcp.LabelProfile] == "" || !keep(j.Labels) {
 				continue
@@ -305,15 +334,16 @@ func liveJobs(ctx context.Context, c *Clients, gcpProject, region, family string
 				Name: lastSegment(j.Name), Region: region, Labels: maps.Clone(j.Labels),
 				Profile: j.Labels[gcp.LabelProfile], Provider: j.Labels[labelProvider], Account: j.Labels[labelAccount],
 				Entry: j.Labels[gcp.LabelEntry],
+				Ready: j.TerminalCondition != nil && j.TerminalCondition.Type == "Ready" && j.TerminalCondition.State == "CONDITION_SUCCEEDED",
 			})
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, false, fmt.Sprintf("the installation's %s Cloud Run jobs could not be listed: %v. List them by hand with `gcloud run jobs list --project %s --region %s`", family, err, gcpProject, region)
+		return nil, serviceDisabled(err, serviceRun, target{project: gcpProject}), err
 	}
 	slices.SortFunc(jobs, func(a, b LiveProjectJob) int { return strings.Compare(a.Name, b.Name) })
-	return jobs, true, ""
+	return jobs, false, nil
 }
 
 // ProjectJobInstanceNames is the job name of every instance rets holds, once
