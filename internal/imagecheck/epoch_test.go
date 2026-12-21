@@ -28,6 +28,7 @@ var baseEpochTrees = []string{"base", "derived", "common"}
 // than a number somebody remembers to bump.
 var baseEpochHashes = map[int]string{
 	1: "2fc409f2a496d1910a95006f9efb8e2018084e5812a62fe3d12361531236db71",
+	2: "a16462d25520982280a2f576c394e0e04fbaa2b8e5faa0af4a55f65928fa1d56",
 }
 
 // baseEpochHash hashes the three trees as one value: every file's path under
