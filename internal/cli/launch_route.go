@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -205,4 +209,39 @@ func routeRunTimeout(spec *task.Spec, job *launchProjectJob) time.Duration {
 		return job.RunTimeout
 	}
 	return job.Timeout
+}
+
+// unbuiltImageFix is the fix for a launch refused because job's profile job is
+// not deployed while the catalog entry its image is has no build: "" when the
+// entry is built, prebuilt or the base image, or the read fails (the refusal
+// keeps its own line). It is asked only after a refusal, never on a launch that
+// succeeds, and the entry is the one the job's image is, not the job's own.
+func (e *cloudEnv) unbuiltImageFix(ctx context.Context, job *launchProjectJob) string {
+	if e.lc == nil || job == nil || !job.ProfileJob {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	p, _, err := e.policy.read(ctx, e.lc)
+	if err != nil {
+		return ""
+	}
+	jobs, err := infra.ProfileJobs(e.lc, p, "", false)
+	if err != nil {
+		return ""
+	}
+	entry := jobs[job.Name].Env[infra.ImageNameEnv]
+	if entry == "" {
+		return ""
+	}
+	var pub *config.Catalog
+	if p != nil {
+		pub = p.ImageCatalog
+	}
+	unbuilt, err := unbuiltCatalogEntries(ctx, e.lc, pub, []string{entry})
+	if err != nil || !slices.Contains(unbuilt, entry) {
+		return ""
+	}
+	n := pluginwire.Printable(entry)
+	return fmt.Sprintf("no image built yet: run fugaro image build %s, then fugaro update", n)
 }

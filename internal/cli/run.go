@@ -5555,6 +5555,9 @@ func projectJobMissingRefusal(ctx context.Context, env *cloudEnv, spec *task.Spe
 	if deployed {
 		return nil
 	}
+	if fix := env.unbuiltImageFix(ctx, job); fix != "" {
+		return userErr("%s; nothing started", fix)
+	}
 	return userErr("%s needs the %s job: run `fugaro update` in its checkout", pluginwire.Printable(spec.Repo), job.Entry)
 }
 
@@ -6017,6 +6020,11 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			// As the platform's own refusal leaves it: only rejected and
 			// not_deployed reached Cloud Run, so only they keep a resume's task.
 			atBackend = refusal == identitywire.LaunchRejected || refusal == identitywire.LaunchNotDeployed
+			if refusal == identitywire.LaunchNotDeployed {
+				if fix := env.unbuiltImageFix(ctx, job); fix != "" {
+					err = remote(fmt.Errorf("%s; nothing started", fix))
+				}
+			}
 			return res, err
 		}
 	} else {
@@ -6035,7 +6043,13 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			releaseClaim(rctx, env, s, holder)
 			rcancel()
 			// A GCP API error is a remote failure (exit 2); %w keeps
-			// ErrRejected and ErrNotFound visible to errors.Is.
+			// ErrRejected and ErrNotFound visible to errors.Is, except where the
+			// unbuilt-image line below replaces the error.
+			if errors.Is(err, backend.ErrNotFound) {
+				if fix := env.unbuiltImageFix(ctx, job); fix != "" {
+					err = errors.New(fix)
+				}
+			}
 			return res, remote(fmt.Errorf("the launch of %s was refused, so nothing started; fix the cause, then fugaro run --retry %s: %w", task.ShortRun(oneLine(res.Run)), oneLine(res.Run), err))
 		}
 		// Ambiguous (timeout, 5xx, dropped connection, unreadable reply): the

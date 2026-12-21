@@ -119,6 +119,7 @@ func TestLaunchUnmappedWorkflowReadsRepoImages(t *testing.T) {
 func TestLaunchRefusesAMissingJobBeforeTheClaim(t *testing.T) {
 	f := newUnmappedProjectJobFixtureEntry(t, `"github/acme/app"`, config.DefaultCatalogEntry)
 	f.appendConfig(t, unmappedMarkedDefaultCatalogYAML)
+	writeCatalogRecord(t, f.cloudFixture, appSlug, "node", "sha256:"+strings.Repeat("d", 64))
 	projectJobCheckout(t)
 
 	const id = "20261215-090002-aaaa"
