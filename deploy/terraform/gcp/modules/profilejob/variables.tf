@@ -53,6 +53,19 @@ variable "service_account" {
   }
 }
 
+# The credentials service's account as an IAM member, or "" while the service
+# is off: the one principal that may start the job.
+variable "launch_member" {
+  description = "The member that may start every profile job (the credentials service's account), or an empty string when the service is off."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.launch_member == "" || can(regex("^serviceAccount:[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$", var.launch_member))
+    error_message = "launch_member must be empty or a serviceAccount: member."
+  }
+}
+
 variable "job" {
   description = "One profile job: one entry of the installation tfvars' profile_jobs, keyed by its Cloud Run job name. It carries no repository, no forge, no account, no secret mount and no timeout of its own (design docs/job-model/spec.md items 2, 5 and 6)."
   type = object({

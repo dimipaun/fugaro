@@ -1984,7 +1984,7 @@ var (
 	// internal/infra's TestTheComputeModulesCredentialsAccount pins, value and
 	// count together, since a name-based entry is only as narrow as the local
 	// it names.
-	allowedMemberExprs = regexp.MustCompile(`^(each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
+	allowedMemberExprs = regexp.MustCompile(`^(var\.launch_member|each\.(value|key)(\.member)?|each\.value\.member|google_service_account\.(job|scheduler|reaper|preload|fugaro_deployer)\.member|google_service_account\.(build|history|credentials|coordinator|mcp_server|fugaro_verifier|intake|build_identity|mobile)\[0\]\.member|google_service_account\.(catalog_check|reports|licence|voice)\[0\]\.member|google_service_account\.workspace\.member|local\.cloud_(build|scheduler)_agent|local\.credentials_account|"serviceAccount:\$\{each\.value\}"|"user:\$\{each\.value\}"|"serviceAccount:\$\{var\.(history_account|coordinator_account|mobile_account|workspace_service_account|installation\.scheduler_service_account|installation\.catalog_check_service_account|credentials_service\.account|issuer_account)\}"|"serviceAccount:\$\{var\.orchestrator\.account_id\}@\$\{var\.project\}\.iam\.gserviceaccount\.com"|"serviceAccount:` + identitywire.ProfileJobAccountID + `@\$\{var\.project\}\.iam\.gserviceaccount\.com")$`)
 
 	// workspaceRolePath and workspaceRoleType name the ONE custom role in this
 	// tree no module creates: the workspace root's own (W3 of the workspaces
@@ -4991,17 +4991,18 @@ func TestLauncherConditionPreconditionMatchesGo(t *testing.T) {
 	}
 }
 
-// TestTheProfileJobHoldsNothingAndProtectsItself pins the module the job
+// TestTheProfileJobHoldsOnlyTheLaunchGrant pins the module the job
 // model's jobs are made of (J2b, spec items 2, 5 and 6) to the promises the
 // plan states: one Cloud Run job per (profile, catalog entry), on the one
 // account the installation root creates, holding nothing at all and protected
 // from deletion.
 //
-// Holding nothing is the whole of what a profile job is (F18): a run claims
+// Holding no secret is the whole of what a profile job is (F18): a run claims
 // its identity before it reads anything, so there is no secret mount, no forge
-// credential and no environment beyond the installation's own — and no account
-// and no grant of the module's own either, which is why the module declares
-// exactly one resource. Deletion protection is what keeps the two paths to a
+// credential and no environment beyond the installation's own, and no account
+// of the module's own. The one grant it carries is the right to start it,
+// given to the credentials service alone (the launch route), which is why the
+// module declares exactly two resources. Deletion protection is what keeps the two paths to a
 // dropped (profile, entry) from disagreeing: the retirement reads it out of
 // the job's state row and state-removes only a protected job
 // (internal/infra/retire.go's Removals), so a module writing `false` would
@@ -5012,7 +5013,7 @@ func TestLauncherConditionPreconditionMatchesGo(t *testing.T) {
 // Mutation (run, restore): set deletion_protection = false, or add a
 // secret_key_ref mount — caught here, and the golden plan of this module, which
 // describes the same job from the deployed side, is J2c's to regenerate.
-func TestTheProfileJobHoldsNothingAndProtectsItself(t *testing.T) {
+func TestTheProfileJobHoldsOnlyTheLaunchGrant(t *testing.T) {
 	files, err := fs.Glob(FS, "gcp/modules/profilejob/*.tf")
 	if err != nil {
 		t.Fatal(err)
@@ -5025,8 +5026,35 @@ func TestTheProfileJobHoldsNothingAndProtectsItself(t *testing.T) {
 		}
 		all = append(all, allResourceBlocks(t, f, b)...)
 	}
-	if len(all) != 1 || all[0].typ != "google_cloud_run_v2_job" {
-		t.Fatalf("the module declares %d resources (%v), want the job alone: the account every profile job runs as is the installation root's (J2a), and a job holds no grant of its own", len(all), blockNames(all))
+	if len(all) != 2 || all[0].typ != "google_cloud_run_v2_job" || all[1].typ != "google_cloud_run_v2_job_iam_member" {
+		t.Fatalf("the module declares %d resources (%v), want the job and its one launch grant: the account every profile job runs as is the installation root's (J2a)", len(all), blockNames(all))
+	}
+	grant := all[1]
+	for attr, val := range map[string]string{
+		"role":   `"projects/${var.project}/roles/fugaroJobRunner"`,
+		"member": "var.launch_member",
+		"name":   "google_cloud_run_v2_job.this.name",
+		"count":  `var.launch_member == "" ? 0 : 1`,
+	} {
+		if !hasAttr(grant.body, attr, val) {
+			t.Errorf("%s sets %s = %q, want %q", grant.name, attr, firstAttr(grant.body, attr), val)
+		}
+	}
+	if strings.Contains(grant.body, "condition") {
+		t.Errorf("%s carries a condition: the launch grant is the whole of what the service holds on the job", grant.name)
+	}
+
+	// The root's wiring: the member is the credentials service's own account
+	// and no other (the orchestrator's, say), and "" while the service is off.
+	// A root tftest cannot read the module's resources, so the pin is static.
+	const rootPath = "gcp/roots/installation/main.tf"
+	root, err := fs.ReadFile(FS, rootPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantMember := `var.credentials_service == null ? "" : "serviceAccount:${var.credentials_service.account_id}@${var.project}.iam.gserviceaccount.com"`
+	if got := firstAttr(stripComments(string(root)), "launch_member"); got != wantMember {
+		t.Errorf("%s passes launch_member = %q, want %q", rootPath, got, wantMember)
 	}
 
 	const path = "gcp/modules/profilejob/job.tf"
