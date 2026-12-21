@@ -47,9 +47,11 @@
         "prediction": true,
         "paths": [
           "internal/credsvc/slip.go",
-          "internal/credsvc/slip_test.go",
+          "internal/creds/slip_chain.go",
           "internal/creds/slips.go",
-          "internal/credsvc/chain.go"
+          "internal/credsvc/chain.go",
+          "internal/credsvc/pause.go",
+          "internal/credsvc/slip_test.go"
         ]
       }
     },
@@ -204,7 +206,8 @@
         "paths": [
           "internal/cli/update_launcher_pool.go",
           "internal/cli/update_launcher_pool_test.go",
-          "internal/cli/init_stages.go"
+          "internal/cli/init_stages.go",
+          "internal/cli/update_in_flight.go"
         ]
       }
     },
