@@ -38,6 +38,14 @@ func (r *run) readonlyGlobs(ctx context.Context, start string) ([]string, error)
 		r.readonlyRead = true
 		return nil, nil
 	}
+	// A gitlink or symlink is no config file: no loader reads one either, so
+	// the repository names no read-only path, and failing every push over it
+	// would only strand the pull request.
+	if mode, _, _ := strings.Cut(entry, " "); mode != "100644" && mode != "100755" {
+		r.readonlyRead = true
+		r.d.Log.Warn("read-only guard off: the start commit's fugaro.yaml is not a regular file")
+		return nil, nil
+	}
 	data, err := r.repo.ShowFile(ctx, start, "fugaro.yaml")
 	if err != nil {
 		return nil, fmt.Errorf("reading the start commit's fugaro.yaml: %w", err)
@@ -59,8 +67,13 @@ func (r *run) readonlyGlobs(ctx context.Context, start string) ([]string, error)
 // from the remote now, never the checkout's origin/<base>, which the agent's
 // own git can repoint at a commit carrying its change (guardBounds).
 func (r *run) readonlyChanged(ctx context.Context, start, to string) ([]string, error) {
-	if r.review || r.evaluate || r.spec.WriteReadonly || r.repo == nil || start == "" {
+	if r.review || r.evaluate || r.spec.WriteReadonly || r.repo == nil {
 		return nil, nil
+	}
+	if start == "" {
+		// A coding run with no start commit has nothing to restore to, and a
+		// push that skipped the guard would carry any read-only change.
+		return nil, fmt.Errorf("the read-only guard has no start commit to judge against")
 	}
 	globs, err := r.readonlyGlobs(ctx, start)
 	if err != nil || len(globs) == 0 {
@@ -148,7 +161,7 @@ func (r *run) restoreReadonly(ctx context.Context) (bool, error) {
 
 // readonlyFooter is the pull-request body's line naming what was restored.
 func (r *run) readonlyFooter() string {
-	if len(r.rec.ReadonlyRestored) == 0 {
+	if r.rec == nil || len(r.rec.ReadonlyRestored) == 0 {
 		return ""
 	}
 	names := make([]string, len(r.rec.ReadonlyRestored))
