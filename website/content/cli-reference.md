@@ -2270,7 +2270,7 @@ Subcommands:
 - `fugaro config diff` -- Print the key-level changes of the working copy against the generation it was published from
 - `fugaro config example` -- Print an annotated fugaro.yaml template
 - `fugaro config history` -- List the published generations of the repo settings and project config, newest first
-- `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a project layer
+- `fugaro config init` -- Write the minimal fugaro.yaml of a repository whose project publishes a repo settings
 - `fugaro config list` -- List the Fugaro installations this machine has
 - `fugaro config publish` -- Publish the repo settings: defaults and profiles for every repository of the project (fugaro/project-repos.yaml in the runs bucket)
 - `fugaro config pull` -- Merge the published repo settings and project config into this machine's files
@@ -2335,12 +2335,12 @@ This command has no subcommands.
 
 ## `fugaro config init`
 
-Write the minimal fugaro.yaml of a repository whose project publishes a project layer
+Write the minimal fugaro.yaml of a repository whose project publishes a repo settings
 
 Write the minimal fugaro.yaml (version, project, gcp_project) into this checkout, for a project that
-publishes a project layer. It asks nothing and takes no flag for the write: the file it writes is a
+publishes a repo settings. It asks nothing and takes no flag for the write: the file it writes is a
 repository file, reviewed and committed like any other. It never overwrites a fugaro.yaml, and writes
-nothing that does not resolve against the project layer. Unlike fugaro config publish, it never refuses
+nothing that does not resolve against the repo settings. Unlike fugaro config publish, it never refuses
 in a coding-agent session: it writes a repository file, which still goes through a reviewed pull
 request, not a published, trusted object.
 
@@ -2354,7 +2354,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for init |
-| `--profile` | string | "" | no | the project layer's profile to use (default: its default_profile) |
+| `--profile` | string | "" | no | the repo settings' profile to use (default: its default_profile) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
