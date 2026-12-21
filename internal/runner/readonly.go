@@ -45,7 +45,7 @@ func (r *run) readonlyGlobs(ctx context.Context, start string) ([]string, error)
 	if mode, _, _ := strings.Cut(entry, " "); mode != "100644" && mode != "100755" {
 		return nil, errors.New("the start commit's fugaro.yaml is not a regular file, so its read-only paths cannot be read; nothing was pushed")
 	}
-	data, err := r.repo.ShowFile(ctx, start, "fugaro.yaml")
+	data, err := r.repo.ShowFugaroYAML(ctx, start)
 	if err != nil {
 		return nil, fmt.Errorf("reading the start commit's fugaro.yaml: %w", err)
 	}

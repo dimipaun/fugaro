@@ -1428,6 +1428,19 @@ func (r *Repo) ShowFile(ctx context.Context, rev, path string) ([]byte, error) {
 	return r.gitRaw(ctx, "--no-replace-objects", "show", "--no-textconv", rev+":"+path)
 }
 
+// ShowFugaroYAML is ShowFile of the repository's fugaro.yaml, refused as
+// config.ErrFugaroYAMLTooLarge by its size, before its bytes are read.
+func (r *Repo) ShowFugaroYAML(ctx context.Context, rev string) ([]byte, error) {
+	n, err := r.BlobSize(ctx, rev, "fugaro.yaml")
+	if err != nil {
+		return nil, err
+	}
+	if err := config.CheckFugaroYAMLSize(n); err != nil {
+		return nil, err
+	}
+	return r.ShowFile(ctx, rev, "fugaro.yaml")
+}
+
 // TrackedPaths returns the paths the index holds under dir, relative to the
 // repository root (`git ls-files -- dir`), so a caller can ask "did the
 // repository put anything here?" — a question a walk of the working tree

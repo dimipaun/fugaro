@@ -162,6 +162,9 @@ func ResolveDefaultBranch(data []byte, l *ProjectRepos) (*Config, *Resolution, [
 // key or an empty rigor: block is a problem (the default branch) or a note (any
 // other ref).
 func resolve(data []byte, l *ProjectRepos, refuseLifted, keepRetired bool) (*Config, *Resolution, []Problem) {
+	if err := CheckFugaroYAMLSize(int64(len(data))); err != nil {
+		return nil, nil, []Problem{{Message: err.Error()}}
+	}
 	// The version is read first: everything below — the strict decode, the
 	// tree the merge and the drop work on — reads the file at CurrentVersion
 	// (D3422).
