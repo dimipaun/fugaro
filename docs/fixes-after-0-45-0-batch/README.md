@@ -7,7 +7,7 @@ Owner: Dimi Paun. `spec.md` holds issue #6064, unchanged. It was reconciled and 
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Five modules, findings F1–F29, decisions D4680–D4692 with the owner's answers and resolutions R1–R17. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Five modules, findings F1–F29, decisions D4680–D4694 with the owner's answers and resolutions R0–R17 (with R3a and R14a). It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 26 tasks in two levels; the grade tasks wait for grade-engines on `main`, and G1 is in the 0.45.0 gate. Nothing is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 

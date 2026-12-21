@@ -104,7 +104,7 @@ Five groups of the issue, one module each. They share no interface, only a few f
 - R11 (F18). `mergeProject` returns its refusals with no verb; `publishProjectOnce` prefixes "nothing was published", `planRead` "nothing was pulled", and the `TrimPrefix` goes. On a pull, the R15 line reads "kept the published K; this machine's V was replaced". A pull test pins both.
 - R12 (F21). Block scalars only (a tab after the scalar's content indent, measured as `blockScalarEnd` does); a tab at a block scalar's own indentation is still refused. The five fence tests move to another shape the line splice refuses, or to a direct `renderedWithout` test, and each still fails when the fence is removed.
 - R13 (F22). The guard tests plus a positive control; the `managed_test.go` entry moves to `propertyAgentSites`.
-- R14a (F24, **found in review**). Scheme-less userinfo is cut at the last `@` of the authority, so `u:p@ss@h` leaks nothing.
+- R14a (F24, **found in review**). Scheme-less userinfo is cut at the last `@` before the host, as `RedactURL` does, so `u:p@ss@h`, `u:pa/ss@h` and `u:p?x@h` leak nothing.
 - R14 (F24, **corrected in review**). `rtdb.ValidateURL`'s error drops the raw value (it says what is wrong, not what was typed), which fixes both sites with no new import into `internal/rtdb`; `redactArgv` redacts a `user:pass@` element anywhere in argv.
 - R15 (F25). `review.go` points at the routing table (`fugaro accounts` and pools), not `agent.oauth_token`.
 - R16 (F27). On `EEXIST`, `OpenLog` moves the stamp one second forward and tries again, a few times. The format and every parser stay.

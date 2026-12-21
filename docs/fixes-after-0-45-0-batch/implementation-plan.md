@@ -45,9 +45,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice K: `runner-guards`
 
 #### K1: the rebase push is guarded
-- Acceptance: before `verify.Run` in `rebaseStep`, the guard reads `readonly_paths` from the old head's and the new base's `fugaro.yaml` (the union) and checks every matching path changed in diff(`baseSHA`, new head) or in diff(fork, old head) (R0): a path the pull request never changed (fork..old head) is reset to `baseSHA`'s content; a path only the pull request changed must equal the old head's content, else it is restored to it; a path both the pull request and the base changed refuses the rebase push in one line naming the path. Restores are one commit. `head` is re-read after the restore, so the verified commit is the pushed one. `--write-readonly` still exempts. cloud-skills-plugins `reconciliation.md` F20 says the rebase push is guarded (D4682).
+- Acceptance: before `verify.Run` in `rebaseStep`, the guard reads `readonly_paths` from the old head's and the new base's `fugaro.yaml` (the union) and checks every matching path changed in diff(`baseSHA`, new head) or in diff(fork, old head) (R0): a path the pull request never changed (fork..old head) is reset to `baseSHA`'s content; a path only the pull request changed must equal the old head's content, else it is restored to it; a path both the pull request and the base changed refuses the rebase push in one line naming the path. Restores are one commit. The globs are read per commit, not through `readonlyGlobs`' single cache, and a base `fugaro.yaml` that is not a regular file or does not decode refuses the rebase push as K4's start-commit case does. `head` is re-read after the restore, so the verified commit is the pushed one. `--write-readonly` still exempts. cloud-skills-plugins `reconciliation.md` F20 says the rebase push is guarded (D4682).
 - Files: `internal/runner/rebase.go`, `internal/runner/readonly.go`, `internal/runner/rebase_test.go`, `docs/cloud-skills-plugins/reconciliation.md`.
-- Tests: `TestRebasePushRestoresAReadonlyPathThePRNeverChanged`, `TestRebasePushRestoresAnAgentEditToAPROnlyPath`, `TestRebasePushReadsTheBasesNewReadonlyPaths`, `TestRebasePushRefusesAReadonlyPathBothSidesChanged`, `TestRebasePushKeepsTheBasesReadonlyChange` (including a base change the agent reverted), `TestRebasePushWriteReadonlyExempts` (all new); `TestRecipeRebaseResolvesAndPushes`, `TestRecipeRebaseResolvesASecondConflict`.
+- Tests: `TestRebasePushRestoresAReadonlyPathThePRNeverChanged`, `TestRebasePushRestoresAnAgentEditToAPROnlyPath`, `TestRebasePushReadsTheBasesNewReadonlyPaths`, `TestRebasePushRefusesAnUndecodableBaseConfig`, `TestRebasePushRefusesAReadonlyPathBothSidesChanged`, `TestRebasePushKeepsTheBasesReadonlyChange` (including a base change the agent reverted), `TestRebasePushWriteReadonlyExempts` (all new); `TestRecipeRebaseResolvesAndPushes`, `TestRecipeRebaseResolvesASecondConflict`.
 - Command: `go test ./internal/runner -run 'TestRebasePush|TestRecipeRebase|TestReadonly' -count=1`
 - Red step: `TestRebasePushRestoresAReadonlyPathThePRNeverChanged` fails today: the change is pushed.
 - Depends on: none.
@@ -75,7 +75,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (the push guard's inputs).
 
 #### K4: the read-only guard fails closed on its edges
-- Acceptance: a `fugaro.yaml` at the start commit that is not a regular file (gitlink, tree, symlink) or does not decode refuses the push in one line naming the path and what to fix; the result is cached so the line prints once (D4683, D4694). When `CommitOf` fails for a coding run the guard would cover (not review, evaluate, `--write-readonly` or no-repository), the run stops at bootstrap, before the agent, in one line saying the start commit could not be read (D4693).
+- Acceptance: a `fugaro.yaml` at the start commit that is not a regular file (gitlink, tree, symlink) or does not decode refuses the push in one line naming the path and what to fix; the result is cached so the line prints once (D4683, D4694). When `CommitOf` fails for a coding run the guard would cover (not review, evaluate, `--write-readonly` or no-repository), the run stops at bootstrap, before the agent, in one line saying the start commit could not be read (D4693). The test reaches that branch through a start-commit reader the run takes as a field (the seam), faked to fail.
 - Files: `internal/runner/readonly.go`, `internal/runner/runner.go`, `internal/runner/readonly_internal_test.go`.
 - Tests: `TestReadonlyGitlinkConfigRefusesThePush`, `TestReadonlySymlinkConfigRefusesThePush`, `TestReadonlyUndecodableConfigRefusesThePush`, `TestUnreadableStartStopsAtBootstrap` (all new); `TestReadonlyGlobsReadFailureFailsClosed`, `TestReadonlyGlobsNoConfig`.
 - Command: `go test ./internal/runner -run 'TestReadonly|TestUnreadableStart' -count=1`
@@ -105,9 +105,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (plugin skills).
 
 #### K7: review, artifact and evaluate runs skip the skills download
-- Acceptance: `layOutSkills` lays the skills out only for runs whose stages get `PluginDirs`; review, artifact, evaluate and any other run return at once; a coding run lays them out as today (R4).
+- Acceptance: `layOutSkills` lays the skills out exactly when a stage of the run gets `PluginDirs`, by the same predicate; coding, rebase, follow-up and resume runs lay them out as today; review, artifact and evaluate runs return at once (R4).
 - Files: `internal/runner/skills.go`, `internal/runner/skills_test.go`.
-- Tests: `TestReviewRunDoesNotLayOutSkills`, `TestArtifactRunDoesNotLayOutSkills` (new); `TestRunnerLaysOut*`.
+- Tests: `TestReviewRunDoesNotLayOutSkills`, `TestArtifactRunDoesNotLayOutSkills`, `TestEvaluateRunDoesNotLayOutSkills`, `TestRebaseRunLaysOutSkills` (new); `TestRunnerLaysOut*`.
 - Command: `go test ./internal/runner -run 'TestRunnerLaysOut|RunDoesNotLayOutSkills' -count=1`
 - Red step: `TestReviewRunDoesNotLayOutSkills` fails today: the pin is downloaded.
 - Depends on: none.
@@ -138,7 +138,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Reviewer tier: opus with an independent review (the policy node).
 
 #### G2: a plain policy publish refuses while grades remain
-- Acceptance: `fugaro project policy publish` refuses in one line naming `fugaro update` when the node or the files still hold `model_grades`; nothing is written. `TestProjectPolicyPublishDropsTheModelGrades` becomes the refusal test (D4685, amending grade-engines D4577).
+- Acceptance: `fugaro project policy publish` refuses in one line naming `fugaro update` when the node or the files still hold `model_grades`; nothing is written. `--delete` is unaffected. `TestProjectPolicyPublishDropsTheModelGrades` becomes the refusal test (D4685, amending grade-engines D4577).
 - Files: `internal/cli/project_cmd.go`, `internal/cli/project_policy_test.go`.
 - Tests: `TestProjectPolicyPublishRefusesWhileGradesRemain` (renamed from `TestProjectPolicyPublishDropsTheModelGrades`).
 - Command: `go test ./internal/cli/ -run 'TestProjectPolicyPublish' -count=1`
@@ -244,7 +244,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 ### Slice M: `leaks-and-misc`
 
 #### M1: redaction covers the issue's URL shapes
-- Acceptance: `RedactURLIn` and `RedactURLsIn` redact a scheme-less `user:pass@host` (a `:` before the `@`, cut at the authority's last `@`, so `u:p@ss@h` leaks nothing; an email or `git@host:path` stays, D4688, R14a), userinfo before a later `://`, and a quoted URL with a space. `redactArgv` redacts a `user:pass@` element anywhere in argv, a one-dash `-base-url=` included. A terminal test pairs a spaced `--base-url` with userinfo.
+- Acceptance: `RedactURLIn` and `RedactURLsIn` redact a scheme-less `user:pass@host` (a `:` before the `@`, cut at the last `@` before the host, as `RedactURL` does, so `u:p@ss@h`, `u:pa/ss@h` and `u:p?x@h` leak nothing; an email or `git@host:path` stays, D4688, R14a), userinfo before a later `://`, and a quoted URL whose userinfo holds a space (`"https://u:p ss@h"`), each pinned. `redactArgv` redacts a `user:pass@` element anywhere in argv, a one-dash `-base-url=` included. A terminal test pairs a spaced `--base-url` with userinfo.
 - Files: `internal/config/providers.go`, `internal/config/redact_url_fuzz_test.go`, `internal/cli/report_invocation_log.go`, `internal/cli/url_leaks_test.go`.
 - Tests: `TestRedactURLNeverLeaksTheUserinfo` (new templates), `TestRedactArgvURLs` (new cases), `TestURLUserinfoNeverReachesTheTerminalOrTheLog` (new cases).
 - Command: `go test ./internal/config/ -run 'TestRedactURL' -count=1 && go test ./internal/cli/ -run 'TestURLUserinfo|TestRedactArgvURLs' -count=1`
