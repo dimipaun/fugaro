@@ -154,10 +154,10 @@ and doctor. No capability map is needed.
      - `attempt` is `Valid()` when present;
      - the task's own slug and run match the request;
   2. the title: `TitleLine()` is not empty (the HARD RULE);
-  3. the run is not launched yet. The service's own launch mark decides this, not the caller's `launch.json`
+  3. the launch scope (D4606), before anything about the run is read, so an out-of-scope caller learns nothing;
+  4. the run is not launched yet. The service's own launch mark decides this, not the caller's `launch.json`
      (D4609). A mark whose run has claimed its ticket, or one whose `Launch` succeeded, answers `launched`, with no
      re-issue and no new execution;
-  4. the launch scope (D4606);
   5. the job: `gcp.ProfileJobName(profile, entry)` must satisfy `profileJobMapped(policy, canonical, job)`
      (`identity_scope.go`), the check the ticket route and every run-scoped call share. There is no second copy, and
      no job name comes from the caller. A mapped job that does not exist is Cloud Run's 404, refused as
@@ -179,26 +179,53 @@ and doctor. No capability map is needed.
   The timeout is `timeout_seconds`. `gcp.Backend.Launch` adds `backend.TaskTimeoutSlack` itself, so the service adds
   nothing. No `args` and no other env.
 
-  **The launch mark.** The mark is its own node, `identitywire.PathLaunchMark(slug, run)`, beside the issuance record,
-  owned by `internal/credsvc/launch_mark.go`. It is not a field of `identitywire.Record`. `decodeRecord` reads the
-  record with `DecodeStrict`, so a service one release behind, on a rollback or during a revision overlap, would
-  refuse every record that carried the new field. The mark holds `{caller, state, execution}`, where `state` is
-  `starting`, `started` or `unknown`.
-  - **Order.** The service creates the mark, `starting`, create-only on the node's ETag. Then it re-issues the record
-    through `Put`. Then it calls `Launch`. A success sets `started` with the execution. A definitive refusal deletes
-    the mark. An ambiguous answer sets `unknown`.
-  - **The ticket route (M1).** `Put` refuses to replace a record whose launch mark exists, as it refuses one with a
-    `JobID`, with `ErrLaunched`. It reads the mark node inside its update function, before its ETag write. The two
-    nodes cannot be written in one compare-and-set, so that read is not atomic with the record's write. A ticket ask
-    that read "no mark" just before the launch wrote it lands before the launch's own `Put`. The launch's `Put`
-    replaces it, for the same caller only (`ErrAnotherCaller`), and the replaced ticket dies. The record holds one
-    ticket hash and `Claim` succeeds once, so whatever the interleaving, at most one execution ever claims the run.
-    A pin test covers this: a ticket-route re-issue after a launch neither clears the mark nor lets a second
-    execution claim.
-  - **An ambiguous launch is not stuck (M2).** A mark in `unknown` or `starting` whose record is unclaimed lets a POST
-    from the same caller re-issue and relaunch: the old ticket dies on the re-issue, so at most one execution claims.
-    A claimed record answers `launched`. `--retry`, for a run that never started, reaches the same POST through
-    `launchRun` and keeps working. A test covers it.- **D4610. The answer.** Success is `{execution, job, log_url}`. The CLI writes `launch.json` from it as today. A
+  **The launch mark** (as amended after review round 3, which has had no fresh review: O7).
+  - **Where it lives.** The mark is its own node, `creds/launch/<slug>/<run>`. It sits outside
+    `creds/issuance/<slug>/<run>`: a child under the record would be read by `decodeRecord`'s `DecodeStrict` and
+    break every release's reader. SVM declares the path (`launchMarkPath`) and `ErrLaunched` in
+    `internal/credsvc/launch_mark.go`, beside `ErrJobAlreadyRegistered`. `identitywire` is unchanged.
+  - **What it holds.** `{caller, state, at}`, where `state` is `starting`, `started` or `unknown`. A state the reader
+    does not know reads as `started` (launched), never as relaunchable. A failed read of the mark fails closed as a
+    store error, in `Put`, in `PutLaunch` and on the route.
+  - **Two writers of the record.**
+    - The ticket route's `Put` refuses to replace a record whose mark exists, with `ErrLaunched`. `identity_ticket.go`
+      answers that with one fixed refusal, `this run was launched through the credentials service; a new attempt
+      takes a new run id`, and one audit line. It is not a 503 or a store error.
+    - The launch's own replace is `PutLaunch(rec, mark)`. It admits the mark only when `mark.caller == rec.Caller`
+      and the state is not `started`, and it keeps `Put`'s `ErrClaimed`, `ErrAnotherCaller` and `JobID` checks
+      inside the record's compare-and-set.
+  - **One POST.** With `launchMarkLease` of 5 minutes:
+    1. Read the mark.
+    2. If there is none, create it `starting`, create-only. A POST that loses the create re-reads.
+    3. If it is `started`, or a state the reader does not know, answer `launched`.
+    4. If it is `unknown`, or `starting` older than the lease, take it over with an ETag update to `starting`. A POST
+       that loses the takeover answers `launched`.
+    5. If it is `starting` within the lease, answer `launched`.
+    6. Call `PutLaunch`, then `Launch`.
+    7. Every terminal write is conditioned on the ETag this POST wrote:
+       - `started` on a success;
+       - delete on a definitive refusal;
+       - `unknown` on an ambiguous answer.
+  - **When `PutLaunch` fails.** On `ErrClaimed`, set `started` and answer `launched`. On `ErrAnotherCaller` or a
+    registered job, delete the mark and refuse. On a store error, leave the mark `starting`, relaunchable after the
+    lease.
+  - **Why the lease is 5 minutes.** The service bounds its `Launch` call to 2 minutes, the CLI's own `launchTimeout`
+    (`internal/cli/run.go`, "well under claimTTL"). A `starting` mark older than 5 minutes therefore belongs to a POST
+    that has returned or died, and two takeovers cannot both start an execution.
+  - **Two interleaved POSTs** start at most one execution: one wins the create or the takeover, and the other
+    answers `launched`. A test pins it.
+  - **The ticket route against a launch (M1).** The mark is written before `PutLaunch`. So a ticket ask that read "no
+    mark" lands before the launch's replace, and that replace kills its ticket. The record holds one ticket hash, and
+    `Claim` succeeds once.
+  - **An ambiguous launch (M2).** A mark in `unknown`, or `starting` past the lease, with an unclaimed record lets the
+    same caller take it over, re-issue and relaunch. The old ticket dies on the re-issue. `--retry`, for a run that
+    never started, reaches the same POST.
+  - **Residual, accepted (round 3).** A relaunch that lands between the claim route's `Get` and its `Claim`
+    (`identity_claim.go`) can burn the run id, as R5's residual does today. A new attempt then takes a new run id.
+  - **Release behind, accepted (round 3).** A service one release behind ignores the mark. On a rollback or during
+    a revision overlap, its `Put` can re-issue a launched, unclaimed record, and that run then needs a new run id. The
+    risk is bounded: an overlap lasts minutes, and a rollback is an owner action. No cheap fix was found.
+- **D4610. The answer.** Success is `{execution, job, log_url}`. The CLI writes `launch.json` from it as today. A
   refusal is `{type, message}` with a closed set of types: `not_admitted`, `no_scope`, `bad_ask`, `no_title`,
   `launched`, `not_deployed`, `rejected`, `unknown`. Cloud Run's errors map as `launchError` maps them:
   - a definitive 4xx is `rejected`, and the CLI drops its claim;
@@ -272,7 +299,7 @@ and doctor. No capability map is needed.
     | `launched` | `this run was already launched` |
     | `not_deployed` | `its profile job is not deployed; run fugaro update` |
     | `rejected` | `Cloud Run refused it` |
-    | `rejected` (403) | `Cloud Run denied it; a new job's grant may take minutes, else run fugaro update` |
+    | `rejected` (403) | `denied; a new job's grant can take minutes` (103 characters with the prefix) |
 
     `unknown` is not a refusal. It keeps today's "outcome unknown" line, which points at `--retry`.
   - Doctor's warning: `the credentials service cannot start N profile jobs; run fugaro update`.
@@ -299,7 +326,8 @@ and doctor. No capability map is needed.
 | O3 | Should Cloud Batch launches go through the service (F13)? | No, out of scope | As recommended. Considered and declined, because it would need `batch.jobs.create` and `actAs` on the profile account. Follow-up: decide whether Batch launches go through the service, in their own spec |
 | O4 | Amend L3 for D4603 (F8)? | Amend it | As recommended. The grant grows with jobs, and never with people, credentials or secrets |
 | O5 | Should a task be bound to the launcher who wrote it (D4616's accepted exposure)? | Open: ask the owner | Open |
-| O6 | Confirm the fence: `/v1/launch` refuses a roster service account that is also the verifier's or the coordinator's address (D4606, amended after review) | Refuse | Open |
+| O6 | Confirm the fence (SV1 waits on it): `/v1/launch` refuses a roster service account that is also the verifier's or the coordinator's address (D4606, amended after review) | Refuse | Open |
+| O7 | Round 3's fixes (the `PutLaunch`/ETag mark state machine, D4609) had no fresh review | A security review of SVM's and SV2's design before their runs start | Open |
 
 - **F17. What O2's "at once" reaches.**
   - **Unaffected:** every launch path goes through `launchRun`. That covers `fugaro run`, `--retry`, `--pr`

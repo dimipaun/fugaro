@@ -80,7 +80,8 @@
           "internal/credsvc/launch_test.go",
           "internal/credsvc/server.go",
           "internal/credsvc/auth.go",
-          "internal/credsvc/slip.go"
+          "internal/credsvc/slip.go",
+          "internal/creds/slipid.go"
         ]
       }
     },
@@ -97,7 +98,8 @@
           "internal/credsvc/launch_mark.go",
           "internal/credsvc/launch_mark_test.go",
           "internal/credsvc/identity_record.go",
-          "internal/credsvc/identity_record_test.go"
+          "internal/credsvc/identity_record_test.go",
+          "internal/credsvc/identity_ticket.go"
         ]
       }
     },
@@ -113,6 +115,7 @@
         "paths": [
           "internal/credsvc/launch_start.go",
           "internal/credsvc/launch_start_test.go",
+          "internal/credsvc/server.go",
           "internal/credsvc/identity_ticket.go",
           "internal/cli/credentials_serve.go"
         ]
