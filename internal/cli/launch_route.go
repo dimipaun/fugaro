@@ -149,7 +149,7 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 		return false, err
 	}
 	i := &launchIssuer{service: service, now: now, identity: e.presentedIdentity()}
-	req := e.routeLaunchRequest(slug, spec, job, job.Timeout, nil, nil)
+	req := e.routeLaunchRequest(slug, spec, job, routeRunTimeout(spec, job), nil, nil)
 	req.Probe = true
 	status, body, err := launchRouteCall(ctx, i, req, slipGrantTimeout)
 	if err != nil {
@@ -164,7 +164,7 @@ func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.S
 	case kind == lrOK && ans.Admitted:
 		return true, nil
 	}
-	return false, remote(fmt.Errorf("the credentials service's answer to the launch probe is unusable; nothing started: run '%s update'", selfCommand()))
+	return false, remote(fmt.Errorf("the credentials service answered the launch probe with %d; nothing started: run '%s doctor'", status, selfCommand()))
 }
 
 // launchViaRoute asks the service to start the run. A refusal is final: one
@@ -183,7 +183,20 @@ func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.S
 	case kind == lrAbsent:
 		return ref, true, errLaunchRouteAbsent()
 	case kind == lrRefused:
-		return ref, true, routeRefusalErr(typ)
+		// launched means an execution exists, so its claim stays.
+		return ref, typ != identitywire.LaunchLaunched, routeRefusalErr(typ)
 	}
 	return ref, false, errors.New("the credentials service's answer is unusable")
+}
+
+// routeRunTimeout is the run's bound the probe and the launch both send: the
+// launch's own override, else the job's run timeout, else its task timeout.
+func routeRunTimeout(spec *task.Spec, job *launchProjectJob) time.Duration {
+	if t := launchTimeoutOf(spec); t > 0 {
+		return t
+	}
+	if job.RunTimeout > 0 {
+		return job.RunTimeout
+	}
+	return job.Timeout
 }

@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -212,5 +213,55 @@ func TestLaunchDockerIsRefusedBeforeThePost(t *testing.T) {
 func TestLaunchPostOutlastsTheServiceDeadline(t *testing.T) {
 	if launchRouteTimeout <= 3*time.Minute || launchRouteTimeout >= holdTimeout {
 		t.Fatalf("launchRouteTimeout = %s, want above the service's 3m and inside the claim's hold", launchRouteTimeout)
+	}
+}
+
+func TestLaunchedKeepsTheClaim(t *testing.T) {
+	f := newCloudFixture(t)
+	serveRoute(t, func() (int, []byte) {
+		return http.StatusConflict, jsonBody(credsvc.WireError{Error: identitywire.LaunchLaunched})
+	})
+	err := routeLaunch(t, f)
+	reason, _ := identitywire.LaunchReason(identitywire.LaunchLaunched)
+	if err == nil || !strings.Contains(err.Error(), identitywire.LaunchRefusalMessage(reason)) {
+		t.Fatalf("err = %v, want the fixed launched line", err)
+	}
+	if !claimHeld(t, f) {
+		t.Fatal("the claim was dropped although an execution exists")
+	}
+}
+
+func TestLaunchPostAbsentAfterTheProbeDropsTheClaim(t *testing.T) {
+	f := newCloudFixture(t)
+	serveRoute(t, func() (int, []byte) { return http.StatusNotFound, nil })
+	err := routeLaunch(t, f)
+	if err == nil || !strings.Contains(err.Error(), "can't take launches yet") || len(f.run.Executions()) != 0 {
+		t.Fatalf("err = %v, executions %d", err, len(f.run.Executions()))
+	}
+	if claimHeld(t, f) {
+		t.Fatal("the claim was kept although nothing started")
+	}
+}
+
+func TestLaunchProbeTransportErrorRefusesWithoutTheDirectPath(t *testing.T) {
+	f := newCloudFixture(t)
+	serveRoute(t, okStart)
+	launchRouteCall = func(context.Context, *launchIssuer, identitywire.LaunchRequest, time.Duration) (int, []byte, error) {
+		return 0, nil, errors.New("the credentials service did not answer")
+	}
+	err := routeLaunch(t, f)
+	if err == nil || !strings.Contains(err.Error(), "nothing started") || len(f.run.Executions()) != 0 {
+		t.Fatalf("err = %v, executions %d", err, len(f.run.Executions()))
+	}
+}
+
+func TestLaunchResumesIsTheOrchestratorsAlone(t *testing.T) {
+	spec := &task.Spec{RunID: routeRun, Resumes: "20261219-120000-beef"}
+	job := &launchProjectJob{Profile: "p", Entry: "e"}
+	if got := (&cloudEnv{personResume: true}).routeLaunchRequest(appSlug, spec, job, time.Minute, nil, nil); got.Resumes != "" {
+		t.Fatalf("a person's own resume sent resumes = %q", got.Resumes)
+	}
+	if got := (&cloudEnv{}).routeLaunchRequest(appSlug, spec, job, time.Minute, nil, nil); got.Resumes != spec.Resumes {
+		t.Fatalf("resumes = %q, want it sent", got.Resumes)
 	}
 }

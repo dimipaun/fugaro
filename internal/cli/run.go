@@ -6004,11 +6004,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 		cancel()
 		rctx, rcancel := context.WithTimeout(hctx, launchRouteTimeout)
 		var drop bool
-		timeout := lspec.Timeout
-		if timeout == 0 {
-			timeout = job.Timeout
-		}
-		ref, drop, err = env.launchViaRoute(rctx, slug, spec, job, timeout, entry.Services, lspec.Env, now)
+		ref, drop, err = env.launchViaRoute(rctx, slug, spec, job, routeRunTimeout(spec, job), entry.Services, lspec.Env, now)
 		rcancel()
 		if drop {
 			dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
