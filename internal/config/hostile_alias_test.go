@@ -218,8 +218,9 @@ func TestALargeMappingIsReadInLinearTime(t *testing.T) {
 		fmt.Fprintf(&b, "  k%d: v\n", i)
 	}
 	data := []byte(b.String())
-	within(t, "RepoOf", 2*time.Second, func() { RepoOf(data) })
-	within(t, "Resolve", 2*time.Second, func() { Resolve(data, nil) })
+	// 30s: the race detector turns a 0.4s read into 3s on a loaded runner; a quadratic read takes minutes.
+	within(t, "RepoOf", 30*time.Second, func() { RepoOf(data) })
+	within(t, "Resolve", 30*time.Second, func() { Resolve(data, nil) })
 }
 
 // TestEachDecodeRefusesUnhashableKeysOnItsOwn: the version read and the strict

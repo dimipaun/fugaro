@@ -200,7 +200,8 @@ func TestParseReadsALargeMappingInLinearTime(t *testing.T) {
 	}
 	start := time.Now()
 	_, _ = Parse([]byte(b.String()))
-	if d := time.Since(start); d > 2*time.Second {
+	// 30s: the race detector turns a 0.3s parse into 4-16s on a loaded runner; a quadratic read takes minutes.
+	if d := time.Since(start); d > 30*time.Second {
 		t.Errorf("Parse took %s", d)
 	}
 }
