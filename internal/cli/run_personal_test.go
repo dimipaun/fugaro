@@ -232,8 +232,29 @@ func TestNoTokenHeldStartsTheRunAsBefore(t *testing.T) {
 	if !slices.Equal(plain, []string{config.ProviderKeysServedEnv + "=" + config.ServedValue}) {
 		t.Errorf("the launch handed the job %v, want no entry: no token is held, so there is no slip", plain)
 	}
+	if _, sent := wireOf(t, r.f.route.oneLaunch(t))["person_slip"]; sent {
+		t.Error("the request carries a person slip, and no token is held")
+	}
 	if r.warned.Len() != 0 {
 		t.Errorf("the launch said %q, want nothing: no token held is an answer and not a failure, and the run starts on the shared entries exactly as before (R8)", r.warned.String())
+	}
+}
+
+// TestAHeldTokenReachesTheRequestAsAHandle: the slip the grant answers is on
+// the launch request as the person slip, a handle the service starts the job
+// with, and the request names no resumes or attempt: a person's launch has
+// neither.
+func TestAHeldTokenReachesTheRequestAsAHandle(t *testing.T) {
+	r := newPersonalLaunchRig(t, personalRouteRecord(fakeWorkspaceAddress), true)
+	r.launch(t, personalGrantHeld)
+	wire := wireOf(t, r.f.route.oneLaunch(t))
+	if wire["person_slip"] != fakeSlipID {
+		t.Fatalf("the request carries person slip %v, want the one the workspace granted (%s)", wire["person_slip"], fakeSlipID)
+	}
+	for _, k := range []string{"resumes", "attempt"} {
+		if _, sent := wire[k]; sent {
+			t.Errorf("a person's request carries %s", k)
+		}
 	}
 }
 

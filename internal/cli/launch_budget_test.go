@@ -22,6 +22,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -52,6 +53,7 @@ func newLaunchBudget(t *testing.T, mode string) *launchBudgetFixture {
 func newLaunchBudgetWith(t *testing.T, mode string, members ...string) *launchBudgetFixture {
 	t.Helper()
 	f := &launchBudgetFixture{cloudFixture: newCloudFixture(t)}
+	f.serveRoute(t)
 	f.db, f.iam = f.cloudFixture.budget.DB, f.cloudFixture.iam
 	extra := ""
 	for _, m := range members {
@@ -116,7 +118,12 @@ func runBudget(t *testing.T, extra ...string) (string, string, error) {
 func TestLaunchRefusesAStaleRunIDOnAFollowUp(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	env := memEnv(t, f.cloudFixture)
+	f.route.via(env)
 	writeBuildRecordInto(t, env, appSlug, "web", releasePolicy)
+	// The refusal is the launcher's own on the direct path (budgetBranch); a
+	// routed launch is refused by the service (credsvc's launch scope), which
+	// this fake does not stand for, so the first half runs where the CLI judges.
+	f.route.answerProbe(func(identitywire.LaunchRequest) (int, []byte) { return routeAbsent() })
 	stale := &task.Spec{Version: 1, RunID: "20991231-000000-abcd", Repo: "acme/app", Ref: "main", Workflow: "web",
 		Branch: "fugaro/20991231-120000-abcd", PR: 42, PreviousRun: "20991231-120000-abcd"}
 	if _, err := launchRun(context.Background(), env, appSlug, stale, time.Now()); err == nil {
@@ -130,11 +137,21 @@ func TestLaunchRefusesAStaleRunIDOnAFollowUp(t *testing.T) {
 	// identity it asks for names the branch it continues.
 	fresh := *stale
 	fresh.RunID = "20991231-130000-abcd"
+	f.route.answerProbe(nil)
+	if err := runstore.Open(env.bucket.Bucket, appSlug, fresh.RunID).CreateTask(context.Background(), &fresh); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := launchRun(context.Background(), env, appSlug, &fresh, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if ask := oneAskedTicket(t, f.cloudFixture); ask.Branch != stale.Branch {
-		t.Fatalf("the ask names branch %q, want the branch it continues %q", ask.Branch, stale.Branch)
+	// The request names the run and the service reads the branch off the task
+	// it was written for, so that is where the continued branch is pinned.
+	if req := f.route.oneLaunch(t); req.Run != fresh.RunID {
+		t.Fatalf("the request names run %q, want %q", req.Run, fresh.RunID)
+	}
+	got, err := runstore.Open(env.bucket.Bucket, appSlug, fresh.RunID).ReadTask(context.Background())
+	if err != nil || got.Branch != stale.Branch {
+		t.Fatalf("the task the service reads names branch %q (%v), want the branch it continues %q", got.Branch, err, stale.Branch)
 	}
 }
 
@@ -181,9 +198,9 @@ func TestTheLauncherMintsWhateverTheModeAndThePolicy(t *testing.T) {
 		if _, _, err := runBudget(t); err != nil {
 			t.Fatal(err)
 		}
-		ask := oneAskedTicket(t, f.cloudFixture)
-		if ask.Slug != appSlug || ask.Run != budgetRun {
-			t.Fatalf("the ask names %s/%s, want this run (%s/%s): a policy is not what makes a launch ask the service for its identity (AB4, F7)", ask.Slug, ask.Run, appSlug, budgetRun)
+		req := f.route.oneLaunch(t)
+		if req.Slug != appSlug || req.Run != budgetRun {
+			t.Fatalf("the request names %s/%s, want this run (%s/%s): a policy is not what makes a launch go through the service (AB4, F7)", req.Slug, req.Run, appSlug, budgetRun)
 		}
 	})
 	t.Run("a policy, an ask", func(t *testing.T) {
@@ -196,8 +213,8 @@ func TestTheLauncherMintsWhateverTheModeAndThePolicy(t *testing.T) {
 		if _, _, err := runBudget(t); err != nil {
 			t.Fatal(err)
 		}
-		if ask := oneAskedTicket(t, f.cloudFixture); ask.Slug != appSlug || ask.Run != budgetRun {
-			t.Fatalf("the ask names %s/%s, want this run (%s/%s)", ask.Slug, ask.Run, appSlug, budgetRun)
+		if req := f.route.oneLaunch(t); req.Slug != appSlug || req.Run != budgetRun {
+			t.Fatalf("the request names %s/%s, want this run (%s/%s)", req.Slug, req.Run, appSlug, budgetRun)
 		}
 		// M2: the launch hands this execution the ticket, and the ticket is the
 		// run request's, not the job's deployment (that environment is update
@@ -536,7 +553,7 @@ func TestPrecheckKilledRefuses(t *testing.T) {
 		if strings.Contains(err.Error()+errOut, "\x1b") {
 			t.Fatal("terminal controls from the kill reason reached the message")
 		}
-		if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+		if launchedAny(f) || len(f.route.requests()) != 0 {
 			t.Fatalf("a refused launch asked for an identity or launched (%s)", node)
 		}
 	}
@@ -558,7 +575,7 @@ func TestPrecheckNoCapRefuses(t *testing.T) {
 	if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "no_cap") {
 		t.Fatalf("err = %v", err)
 	}
-	if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+	if launchedAny(f) || len(f.route.requests()) != 0 {
 		t.Fatal("asked or launched")
 	}
 }
@@ -694,7 +711,7 @@ func TestPrecheckUnreadableExits2(t *testing.T) {
 	if ExitCode(err) != ExitRemoteError || err == nil || !strings.Contains(err.Error(), "503") {
 		t.Fatalf("err = %v (exit %d)", err, ExitCode(err))
 	}
-	if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+	if launchedAny(f) || len(f.route.requests()) != 0 {
 		t.Fatal("an unreadable database must not launch or ask for an identity")
 	}
 }
@@ -715,7 +732,7 @@ func TestNoBudgetCheckSkipsOnlyPrecheck(t *testing.T) {
 	// launch's role check reads (plan task RS6a) and the allow-list record
 	// B3's launch refusal reads (D4033), never a cap, a kill switch or a
 	// lease.
-	if len(askedTickets(t, f.service)) != 1 || !launchedAny(f) {
+	if len(f.route.launches()) != 1 || !launchedAny(f) {
 		t.Fatal("the skip must still ask for the run's identity and launch")
 	}
 	for _, r := range f.db.Requests() {
@@ -741,14 +758,14 @@ func TestABudgetOffInstallationChecksAndAsksLikeAnyOther(t *testing.T) {
 			if ExitCode(err) != ExitUserError || err == nil || !strings.Contains(err.Error(), "kill switch") {
 				t.Fatalf("err = %v (%s), want the pre-check's kill-switch refusal: every launch of an installation with a database is pre-checked", err, errOut)
 			}
-			if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
+			if launchedAny(f) || len(f.route.requests()) != 0 {
 				t.Fatal("a refused launch asked for an identity or launched")
 			}
 			g := newLaunchBudget(t, mode)
 			if _, _, err := runBudget(t); err != nil {
 				t.Fatal(err)
 			}
-			if len(askedTickets(t, g.service)) != 1 {
+			if len(g.route.launches()) != 1 {
 				t.Fatal("a launch of an installation with a budget database asked the service for no identity")
 			}
 		})
@@ -765,24 +782,21 @@ func TestBackendWithoutSignerIsRefused(t *testing.T) {
 	}
 }
 
-// TestAFailedAskReleasesTheClaimAndLeavesNothing: an ask the service does not
-// answer is the launch's own retryable refusal, and the claim it took before
-// asking has to go back with it — a claim held by a launch that never started
-// is a run no other launch of the same id can start.
+// TestAFailedAskReleasesTheClaimAndLeavesNothing: a launch the service refuses
+// is final, and the claim it took before asking has to go back with it — a
+// claim held by a launch that never started is a run no other launch of the
+// same id can start.
 func TestAFailedAskReleasesTheClaimAndLeavesNothing(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
-	good := launchAskTicket
-	launchAskTicket = func(context.Context, *launchIssuer, identitywire.TicketRequest) (identitywire.TicketResponse, error) {
-		return identitywire.TicketResponse{}, &ticketUnanswered{err: errors.New("the service did not answer")}
-	}
+	f.route.answerLaunch(func(identitywire.LaunchRequest) (int, []byte) { return routeRefusal(identitywire.LaunchBadAsk) })
 	_, _, err := runBudget(t)
-	if err == nil || !strings.Contains(err.Error(), "the service did not answer") {
-		t.Fatalf("err = %v, want the ask's own error", err)
+	if err == nil || !strings.Contains(err.Error(), identitywire.LaunchRefusalMessage(mustReason(identitywire.LaunchBadAsk))) {
+		t.Fatalf("err = %v, want the route's fixed refusal line", err)
 	}
 	if launchedAny(f) {
-		t.Fatal("a failed ask launched the run")
+		t.Fatal("a refused launch started the run")
 	}
-	launchAskTicket = good
+	f.route.answerLaunch(nil)
 	if _, _, err := runBudget(t); err != nil {
 		t.Fatalf("the claim was not released: %v", err)
 	}
@@ -798,7 +812,7 @@ func TestPrecheckSkippedForAnAlreadyLaunchedRun(t *testing.T) {
 	if err != nil || !strings.Contains(out, "already-launched") {
 		t.Fatalf("a repeated run id must report its launch, not be refused: %q, %v", out, err)
 	}
-	if n := len(askedTickets(t, f.service)); n != 1 {
+	if n := len(f.route.launches()); n != 1 {
 		t.Fatalf("a repeated run id asked the service for an identity again: %d", n)
 	}
 }
@@ -807,7 +821,7 @@ func TestPrecheckSkippedForAnAlreadyLaunchedRun(t *testing.T) {
 // identity for, as the time it reaches from the ask.
 func askedWindow(t *testing.T, f *launchBudgetFixture, launch time.Time) time.Time {
 	t.Helper()
-	return launch.Add(time.Duration(oneAskedTicket(t, f.cloudFixture).MaxRuntimeSeconds) * time.Second)
+	return launch.Add(time.Duration(f.route.oneLaunch(t).TimeoutSeconds) * time.Second)
 }
 
 // TestLaunchWarnsAtEightyPercent: a launch whose repository or project daily

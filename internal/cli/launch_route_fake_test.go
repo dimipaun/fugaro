@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -32,8 +33,16 @@ import (
 // the direct path builds, so the tests that read an execution's environment
 // read the same one through the route.
 type fixtureRoute struct {
-	mu     sync.Mutex
-	reqs   []identitywire.LaunchRequest
+	mu   sync.Mutex
+	reqs []identitywire.LaunchRequest
+	// at and presented are, per request, the address it was sent to and the
+	// identity the launch presented there.
+	at        []string
+	presented []string
+	// mint makes the fake mint the identity the real call presents (it is
+	// off by default: only a test about who the launch presents as, or that
+	// stubs the mint, turns it on).
+	mint   bool
 	probe  func(identitywire.LaunchRequest) (int, []byte)
 	launch func(identitywire.LaunchRequest) (int, []byte)
 	// be is the backend the execution starts on: the fixture's own Cloud Run
@@ -102,9 +111,21 @@ func serveLaunchRoute(t *testing.T) *fixtureRoute {
 		},
 	}
 	prev := launchRouteCall
-	launchRouteCall = func(ctx context.Context, _ *launchIssuer, req identitywire.LaunchRequest, _ time.Duration) (int, []byte, error) {
+	launchRouteCall = func(ctx context.Context, i *launchIssuer, req identitywire.LaunchRequest, _ time.Duration) (int, []byte, error) {
+		var who personMint
+		r.mu.Lock()
+		mint := r.mint
+		r.mu.Unlock()
+		if mint {
+			var err error
+			if who, err = i.identity(ctx, i.service); err != nil {
+				return 0, nil, errors.New("the launch could not mint the identity it presents to the credentials service")
+			}
+		}
 		r.mu.Lock()
 		r.reqs = append(r.reqs, req)
+		r.at = append(r.at, i.service)
+		r.presented = append(r.presented, who.Token)
 		answer := r.launch
 		if req.Probe {
 			answer = r.probe
@@ -118,7 +139,7 @@ func serveLaunchRoute(t *testing.T) *fixtureRoute {
 			b, _ := json.Marshal(identitywire.LaunchResponse{Admitted: true})
 			return http.StatusOK, b, nil
 		}
-		s, b := startFixtureExecution(ctx, t, r, req)
+		s, b := startFixtureExecution(ctx, t, r, i.service, req)
 		return s, b, nil
 	}
 	t.Cleanup(func() { launchRouteCall = prev })
@@ -132,6 +153,35 @@ func (r *fixtureRoute) requests() []identitywire.LaunchRequest {
 	return append([]identitywire.LaunchRequest(nil), r.reqs...)
 }
 
+// presentIdentity has the fake mint, and record, the identity each request is
+// presented under.
+func (r *fixtureRoute) presentIdentity() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.mint = true
+}
+
+// presentedTo is the identity each request, probes included, was presented under.
+func (r *fixtureRoute) presentedTo() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.presented...)
+}
+
+// sentTo is where, and as whom, the one launch request was sent.
+func (r *fixtureRoute) sentTo(t *testing.T) (service, identity string) {
+	t.Helper()
+	r.oneLaunch(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for n, q := range r.reqs {
+		if !q.Probe {
+			return r.at[n], r.presented[n]
+		}
+	}
+	return "", ""
+}
+
 // launches is the requests that were not probes.
 func (r *fixtureRoute) launches() []identitywire.LaunchRequest {
 	var out []identitywire.LaunchRequest
@@ -141,6 +191,17 @@ func (r *fixtureRoute) launches() []identitywire.LaunchRequest {
 		}
 	}
 	return out
+}
+
+// oneLaunch is the one launch request the route was sent, for a test whose
+// subject is that single request.
+func (r *fixtureRoute) oneLaunch(t *testing.T) identitywire.LaunchRequest {
+	t.Helper()
+	got := r.launches()
+	if len(got) != 1 {
+		t.Fatalf("the launch sent the credentials service %d launch requests, want one", len(got))
+	}
+	return got[0]
 }
 
 func (r *fixtureRoute) answerProbe(f func(identitywire.LaunchRequest) (int, []byte)) {
@@ -158,7 +219,7 @@ func (r *fixtureRoute) answerLaunch(f func(identitywire.LaunchRequest) (int, []b
 // startFixtureExecution is what the service does on a launch: it reads the
 // run's task from the bucket, builds the execution's environment from the
 // request with the CLI's own builders, and starts it on the backend.
-func startFixtureExecution(ctx context.Context, t *testing.T, r *fixtureRoute, req identitywire.LaunchRequest) (int, []byte) {
+func startFixtureExecution(ctx context.Context, t *testing.T, r *fixtureRoute, service string, req identitywire.LaunchRequest) (int, []byte) {
 	t.Helper()
 	lc, err := localcfg.Load(os.Getenv("FUGARO_CONFIG"))
 	if err != nil {
@@ -175,6 +236,13 @@ func startFixtureExecution(ctx context.Context, t *testing.T, r *fixtureRoute, r
 	spec, err := runstore.Open(b, req.Slug, req.Run).ReadTask(ctx)
 	if err != nil {
 		t.Fatalf("the fake route found no task for the run: %v", err)
+	}
+	// The service builds the job's environment from its own address, which the
+	// installation's config may not carry (the resident's is the published one).
+	if lc.CredentialsService == nil || lc.CredentialsService.URL == "" {
+		withService := *lc
+		withService.CredentialsService = &localcfg.CredentialsService{URL: service}
+		lc = &withService
 	}
 	env := credentialsServiceLaunchEnv(lc, req.Profile, spec.Repo, "", false)
 	if req.Slip != "" {
@@ -257,7 +325,37 @@ func TestFixtureRouteRecordsTheSlip(t *testing.T) {
 		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
 	})
 	got := r.f.route.launches()
-	if len(got) != 1 || got[0].Slip != fakeSlipID || got[0].Resumes != "" || got[0].Attempt != "" {
-		t.Fatalf("the route was sent %+v, want the slip handle and neither resumes nor attempt", got)
+	if len(got) != 1 {
+		t.Fatalf("the route was sent %+v, want one launch", got)
 	}
+	wire := wireOf(t, got[0])
+	if wire["slip"] != fakeSlipID {
+		t.Fatalf("the route was sent %+v, want the slip handle", got)
+	}
+	for _, k := range []string{"resumes", "attempt", "person_slip"} {
+		if _, sent := wire[k]; sent {
+			t.Fatalf("a person's launch sent %s: %+v", k, got)
+		}
+	}
+}
+
+func mustReason(typ string) string {
+	r, _ := identitywire.LaunchReason(typ)
+	return r
+}
+
+// wireOf is a request as it travels: read through its JSON, which is also what
+// keeps a bare .Slip selector (the creds boundary's tell for a slip-store call)
+// out of these files.
+func wireOf(t *testing.T, req identitywire.LaunchRequest) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

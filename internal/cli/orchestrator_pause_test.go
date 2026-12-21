@@ -302,10 +302,10 @@ func TestAPausePastItsTimeOnAnOpenPullRequestIsResumed(t *testing.T) {
 	if entry == nil || entry.Resumer != by {
 		t.Fatalf("the pause's index entry is %+v, want it naming the run that resumed it (%s)", entry, by)
 	}
-	if asks := askedTickets(t, f.service); len(asks) != 2 {
-		t.Fatalf("the fixture's launches asked the credentials service %d time(s), want the suspended run's ask and the resume's", len(asks))
-	} else if asks[1].Resumes != p.run {
-		t.Fatalf("the resume's ask names the resume %q, want the pause it continues (%q): the service grants a slip that names one only to the orchestrator's class and only for a node it wrote (D3189)", asks[1].Resumes, p.run)
+	if sent := f.route.launches(); len(sent) != 2 {
+		t.Fatalf("the fixture's launches sent the credentials service %d request(s), want the suspended run's and the resume's", len(sent))
+	} else if sent[1].Resumes != p.run || sent[0].Resumes != "" {
+		t.Fatalf("the resume's request names the resume %q (the suspended run's names %q), want the pause it continues (%q) and none on the first: the service grants a slip that names one only to the orchestrator's class and only for a node it wrote (D3189)", sent[1].Resumes, sent[0].Resumes, p.run)
 	}
 
 	again, err := orchestrator.ResumePauses(ctx, pauses, tick.Resume, tick.Caps, false, time.Now())

@@ -56,8 +56,10 @@ func TestRunContextRefResolvesBranchAndTag(t *testing.T) {
 		if !strings.Contains(errOut, `"`+ref+`" -> `+want) {
 			t.Errorf("@%s: no %q line in %q", ref, ref+" -> "+want, errOut)
 		}
-		if got := oneAskedTicket(t, f.cloudFixture).ContextRepos; len(got) != 1 || got[0] != "acme/lib" {
-			t.Fatalf("@%s: the claim names %v, want the bare name [acme/lib]", ref, got)
+		// The request carries no context list: the service reads it off the
+		// task of the run the request names, so that run is the pin.
+		if req := f.route.oneLaunch(t); req.Run != budgetRun {
+			t.Fatalf("@%s: the request names run %q, want the run whose task names the pinned repository (%s)", ref, req.Run, budgetRun)
 		}
 	}
 }
@@ -130,8 +132,8 @@ func TestRunContextRefRetryReplaysTheStoredCommit(t *testing.T) {
 	if spec := readSpec(t, f.cloudFixture, id); spec.ContextRepos[0] != "acme/lib@"+sha {
 		t.Fatalf("the stored task names %v", spec.ContextRepos)
 	}
-	if got := oneAskedTicket(t, f.cloudFixture).ContextRepos; len(got) != 1 || got[0] != "acme/lib" {
-		t.Fatalf("the claim names %v, want [acme/lib]", got)
+	if req := f.route.oneLaunch(t); req.Run != id {
+		t.Fatalf("the request names run %q, want the retried run (%s)", req.Run, id)
 	}
 }
 
@@ -160,7 +162,7 @@ func TestRunContextRefAttemptsShareOnePin(t *testing.T) {
 		t.Fatalf("the ref was resolved %d times and printed %d times, want once each", calls, strings.Count(errOut, "-> "+first))
 	}
 	n := 0
-	for _, ask := range askedTickets(t, f.service) {
+	for _, ask := range f.route.launches() {
 		n++
 		if spec := readSpec(t, f.cloudFixture, ask.Run); len(spec.ContextRepos) != 1 || spec.ContextRepos[0] != "acme/lib@"+first {
 			t.Errorf("%s stores %v, want acme/lib@%s", ask.Run, spec.ContextRepos, first)
