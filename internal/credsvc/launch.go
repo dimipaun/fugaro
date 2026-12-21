@@ -1,0 +1,336 @@
+package credsvc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
+	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/budget/token"
+	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/task"
+)
+
+// The launch route (SV1 of docs/job-launch-grant): a launcher asks the service
+// to start a run's profile job. This file admits the caller and validates the
+// ask; the start itself is startLaunch, which answers "not served" until SV2.
+//
+// Every refusal of a verified caller goes through refuseLaunch and writes
+// exactly one audit line, with no ticket, slip or caller text in it.
+
+const (
+	// maxTaskBytes bounds the task.json the route reads; a launcher's own task
+	// is far smaller.
+	maxTaskBytes = 1 << 20
+	// maxLaunchNameBytes bounds the profile and the entry, which land in a job
+	// name hash and on this service's line.
+	maxLaunchNameBytes = 128
+)
+
+// launchTasks reads runs/<slug>/<run>/task.json with its generation. The
+// runs-bucket reader the config-mirror act is wired with satisfies it, so the
+// route reads through the service's existing runs grant.
+type launchTasks interface {
+	ReadMax(ctx context.Context, key string, limit int) ([]byte, int64, error)
+}
+
+// launchVerifierOverlap is the O6 fence: a roster service account that is also
+// a verifier's or the coordinator's address is refused here.
+type launchVerifierOverlap interface {
+	HoldsVerifierOrCoordinator(address string) bool
+}
+
+// launchRoute verifies the caller and hands the ask on. It is answered ahead of
+// the shared parse, as the slip route is: a launcher holds no run identity.
+func (s *Server) launchRoute(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	tok, err := PersonBearerFromHTTP(r)
+	if err != nil {
+		s.refuse(w, StatusUnverified, identitywire.RefusalCallerNotAdmitted, err.Error())
+		return
+	}
+	caller, err := s.launcherCaller(ctx, tok)
+	if err != nil {
+		s.refuseLauncher(w, err)
+		return
+	}
+	s.launchAsk(ctx, w, caller, r)
+}
+
+// launchedAsk is what a validated launch hands to startLaunch.
+type launchedAsk struct {
+	Request identitywire.LaunchRequest
+	Spec    task.Spec
+	// Canonical is the repository the run belongs to, as the policy names it.
+	Canonical string
+	Job       string
+	Account   string
+	// Generation is the task.json generation every check was made from.
+	Generation int64
+}
+
+// launchAsk judges one ask of a caller the door verified. The order keeps an
+// out-of-scope caller from learning anything about a run: the request's own
+// shape, then the task read only far enough to name the repository, then the
+// launch scope, and only then every fact about the run.
+func (s *Server) launchAsk(ctx context.Context, w http.ResponseWriter, caller grantCaller, r *http.Request) {
+	who := caller.Account
+	refuse := func(status int, typ string) {
+		s.refuseLaunch(ctx, w, who, status, typ)
+	}
+	unavailable := func(cause string, err error) {
+		s.log.Error("credsvc: a launch could not be judged", "cause", cause, "error", err)
+		s.refuseLaunchUnavailable(ctx, w, who)
+	}
+	route, _ := identitywire.RouteFor(identitywire.LaunchPath)
+	if !route.AdmitsClass(caller.Class) {
+		refuse(StatusUnverified, identitywire.LaunchNotAdmitted)
+		return
+	}
+	if caller.Class == identitywire.ClassServiceAccount {
+		o, ok := s.cfg.Auth.(launchVerifierOverlap)
+		if !ok {
+			unavailable("the authenticator cannot answer the verifier overlap", errors.New("no HoldsVerifierOrCoordinator"))
+			return
+		}
+		if o.HoldsVerifierOrCoordinator(caller.Account) {
+			refuse(StatusUnverified, identitywire.LaunchNotAdmitted)
+			return
+		}
+	}
+	tasks, _ := s.cfg.ConfigObjects.(launchTasks)
+	if s.cfg.Identity.Scope == nil || s.cfg.Slips == nil || tasks == nil {
+		unavailable("the launch route is not wired", errors.New("scope, slips or runs reader missing"))
+		return
+	}
+	cl, err := readCall(r, nil)
+	if err != nil || len(cl.body) > maxIdentityRequestBytes {
+		refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
+		return
+	}
+	var req identitywire.LaunchRequest
+	// Strict, and fail closed: the launcher writes this request, and a newer
+	// one may name a field this service does not know. A field that is not
+	// read here must never be silently dropped from an ask whose whole point
+	// is that no caller chooses a command, an env or a job name.
+	if err := identitywire.DecodeStrict(cl.body, &req); err != nil {
+		refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
+		return
+	}
+	if req.Probe {
+		s.launchProbeAnswer(ctx, w, who)
+		return
+	}
+	if !launchShapeOK(req, caller.Class) {
+		refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
+		return
+	}
+
+	raw, gen, err := tasks.ReadMax(ctx, "runs/"+req.Slug+"/"+req.Run+"/task.json", maxTaskBytes)
+	if err != nil {
+		if errors.Is(err, blobx.ErrNotExist) {
+			// A run nobody wrote is indistinguishable from one the caller may
+			// not launch, so the answer teaches nothing about either.
+			refuse(StatusUnverified, identitywire.LaunchNoScope)
+			return
+		}
+		unavailable("task.json could not be read", err)
+		return
+	}
+	// Lenient on purpose: the CLI wrote this document and a newer one may carry
+	// members this service does not read (F5).
+	var spec task.Spec
+	canonical, ok := "", false
+	if json.Unmarshal(raw, &spec) == nil {
+		canonical, ok = launchRepoOf(req.Slug, spec.Repo)
+	}
+	if !ok {
+		refuse(StatusUnverified, identitywire.LaunchNoScope)
+		return
+	}
+
+	account := ProfileJobAccount(s.cfg.GCPProject)
+	ask := identitywire.TicketRequest{
+		Slug: req.Slug, Run: req.Run, Repo: canonical, Account: account,
+		Launcher: who, MaxRuntimeSeconds: req.TimeoutSeconds,
+		Attempt: req.Attempt, Resumes: req.Resumes, Workflow: spec.Workflow,
+	}
+	if caller.Class != identitywire.ClassOrchestrator {
+		for _, e := range spec.ContextRepos {
+			bare, _ := task.SplitContextEntry(e)
+			ask.ContextRepos = append(ask.ContextRepos, bare)
+		}
+	}
+	idc := IdentityCaller{Address: caller.Account, Class: caller.Class}
+	sc := scopeOfCall(ctx, s)
+	var fault *ScopeFault
+	switch err := s.cfg.Identity.Scope.Check(ctx, idc, ask); {
+	case err == nil:
+	case errors.As(err, &fault):
+		unavailable("the launch scope could not be judged", err)
+		return
+	default:
+		refuse(StatusUnverified, identitywire.LaunchNoScope)
+		return
+	}
+	if _, err := ticketRepoClaim(ctx, sc, req.Slug, canonical); err != nil {
+		var repoFault *ScopeFault
+		if errors.As(err, &repoFault) {
+			unavailable("the allow-list could not be read", err)
+			return
+		}
+		refuse(StatusUnverified, identitywire.LaunchNoScope)
+		return
+	}
+
+	switch {
+	case spec.RunID != req.Run:
+		refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
+		return
+	case spec.TitleLine() == "":
+		refuse(StatusRequestRefused, identitywire.LaunchNoTitle)
+		return
+	}
+	job := gcp.ProfileJobName(req.Profile, req.Entry)
+	mapped, err := s.ticketAccountAdmitted(ctx, sc, canonical, account, job)
+	if err != nil {
+		unavailable("the published policy could not be read", err)
+		return
+	}
+	if !mapped {
+		refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
+		return
+	}
+	if maxSeconds := int64(s.cfg.Identity.MaxRuntime / time.Second); int64(req.TimeoutSeconds) > maxSeconds {
+		refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
+		return
+	}
+	if req.Slip != "" {
+		held, found, err := s.cfg.Slips.Slip(ctx, req.Slip)
+		if err != nil {
+			unavailable("the slip could not be read", err)
+			return
+		}
+		if !found || !slipIsThisLaunchs(held, caller, req, account) {
+			refuse(StatusRequestRefused, identitywire.LaunchBadAsk)
+			return
+		}
+	}
+	s.startLaunch(ctx, w, who, launchedAsk{
+		Request: req, Spec: spec, Canonical: canonical, Job: job, Account: account, Generation: gen,
+	})
+}
+
+// launchShapeOK is the request's own shape, which reads nothing of the
+// installation. A name whose escaped form differs from the name is one two
+// spellings can collapse onto, as on the ticket route.
+func launchShapeOK(req identitywire.LaunchRequest, class identitywire.CallerClass) bool {
+	switch {
+	case !token.ValidSegment(req.Slug) || budget.Key(req.Slug) != req.Slug || !printableHeaderValue(req.Slug, maxSlipSlugBytes):
+		return false
+	case !task.ValidRunID(req.Run) || budget.Key(req.Run) != req.Run:
+		return false
+	case !printableHeaderValue(req.Profile, maxLaunchNameBytes) || !printableHeaderValue(req.Entry, maxLaunchNameBytes):
+		return false
+	case req.TimeoutSeconds <= 0:
+		return false
+	case req.Slip != "" && !creds.SlipIDUsable(req.Slip), req.PersonSlip != "" && !creds.SlipIDUsable(req.PersonSlip):
+		return false
+	case class != identitywire.ClassOrchestrator && (req.Attempt != "" || req.Resumes != ""):
+		return false
+	case req.Attempt != "" && !req.Attempt.Valid():
+		return false
+	case req.Resumes != "" && (!task.ValidRunID(req.Resumes) || budget.Key(req.Resumes) != req.Resumes):
+		return false
+	case len(req.Services) > len(identitywire.LaunchServices):
+		return false
+	}
+	seen := map[string]bool{}
+	for _, name := range req.Services {
+		if !slices.Contains(identitywire.LaunchServices, name) || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
+}
+
+// launchRepoOf is the canonical repository a task's repo names under the slug,
+// derived from the slug and never from the caller: exactly one provider kind
+// hashes to it.
+func launchRepoOf(slug, repo string) (string, bool) {
+	if repo == "" {
+		return "", false
+	}
+	for _, kind := range []string{"github", "bitbucket"} {
+		if got, err := task.Slug(kind, repo); err != nil || got != slug {
+			continue
+		}
+		canonical, err := projectpolicy.Canonical(kind, repo)
+		if err != nil || ValidateRepoClaim(slug, canonical) != nil {
+			return "", false
+		}
+		return canonical, true
+	}
+	return "", false
+}
+
+// slipIsThisLaunchs holds a named slip to this run, this profile-job account
+// and this caller. The orchestrator's slip for a resumed run was granted from
+// the pause record, whose launcher is the original one, so for that class the
+// run and the account are the whole binding.
+func slipIsThisLaunchs(sl creds.Slip, caller grantCaller, req identitywire.LaunchRequest, account string) bool {
+	if sl.Slug != req.Slug || sl.Run != req.Run || sl.ExpectedAccount != account {
+		return false
+	}
+	return caller.Class == identitywire.ClassOrchestrator || sl.Launcher == caller.Principal
+}
+
+// refuseLaunch answers one refusal with the type's fixed reason and records it.
+func (s *Server) refuseLaunch(ctx context.Context, w http.ResponseWriter, caller string, status int, typ string) {
+	reason, _ := identitywire.LaunchReason(typ)
+	msg := identitywire.LaunchRefusalMessage(reason)
+	audit := ErrorRequestRefused
+	if typ == identitywire.LaunchNotAdmitted || typ == identitywire.LaunchNoScope {
+		audit = ReasonNotAdmitted
+	}
+	s.writeLaunchLine(ctx, caller, audit, typ+": "+reason)
+	s.refuse(w, status, typ, msg)
+}
+
+// refuseLaunchUnavailable is the service's own failure, never a verdict on the
+// caller; the cause is in the log and not in the answer.
+func (s *Server) refuseLaunchUnavailable(ctx context.Context, w http.ResponseWriter, caller string) {
+	s.writeLaunchLine(ctx, caller, ErrorStateUnavailable, "the launch could not be judged")
+	s.refuse(w, StatusUnavailable, ErrorStateUnavailable, "the credentials service could not judge the launch; nothing started")
+}
+
+func (s *Server) writeLaunchLine(ctx context.Context, caller, status, reason string) {
+	if err := s.audit.Write(ctx, AuditEvent{Caller: caller, Purpose: PurposeSlipGrant, Status: status, Reason: reason}); err != nil {
+		s.log.Error("credsvc: a launch could not be audited", "error", err)
+	}
+}
+
+// launchProbeAnswer answers a probe: admitted, and nothing started.
+func (s *Server) launchProbeAnswer(ctx context.Context, w http.ResponseWriter, caller string) {
+	s.writeLaunchLine(ctx, caller, StatusOK, "launch probe admitted")
+	body, err := json.Marshal(identitywire.LaunchResponse{Admitted: true})
+	if err != nil {
+		s.refuse(w, StatusUnavailable, ErrorStateUnavailable, "the probe's answer could not be built")
+		return
+	}
+	writeSlipAnswer(w, body)
+}
+
+// startLaunch is the seam SV2 fills. Until then a validated launch is answered
+// "not served" with one audit line, and nothing starts.
+func (s *Server) startLaunch(ctx context.Context, w http.ResponseWriter, caller string, _ launchedAsk) {
+	s.writeLaunchLine(ctx, caller, ErrorStateUnavailable, "the launch start is not served")
+	s.refuseLaunchNotServed(w)
+}
