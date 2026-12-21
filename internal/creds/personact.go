@@ -134,6 +134,7 @@ func (s *ServicePersonAct) post(ctx context.Context, body []byte) ([]byte, error
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+id)
+	httpReq.Header.Set(PersonIdentityHeader, id)
 	resp, err := serviceCallClient(s.HTTP).Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the credentials service could not be reached", ErrPersonAct)

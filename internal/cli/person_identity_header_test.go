@@ -51,6 +51,14 @@ func TestPersonCallsPresentTheTokenInBothHeaders(t *testing.T) {
 		"workspace grant": func() {
 			_, _ = personGrantOverService(context.Background(), srv.URL, creds.PersonGrantRequest{})
 		},
+		"person check": func() {
+			c := &creds.ServicePersonCheck{URL: srv.URL, IDToken: func(context.Context) (string, error) { return tok, nil }}
+			_, _ = c.BitbucketTokens(context.Background())
+		},
+		"person act": func() {
+			a := &creds.ServicePersonAct{URL: srv.URL, IDToken: func(context.Context) (string, error) { return tok, nil }}
+			_, _ = a.ConfigMirror(context.Background(), creds.ConfigMirrorLayer, 1, "m")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got = nil
