@@ -3314,13 +3314,21 @@ func newInstallationStage(e *initEngine) *engineStage {
 // needs the grant. It only removes, so a run in flight holds nothing it touches.
 func newOrchestratorGrantStage(e *initEngine) *engineStage {
 	return &engineStage{e: e, name: initflow.OrchestratorGrant, isolate: true,
-		skip: func() string {
+		check: func(ctx context.Context) (initflow.Status, error) {
 			if e.c == nil || e.c.Run == nil {
-				return "no project to read the jobs of"
+				return initflow.Status{State: initflow.Skipped, Detail: "no project to read the jobs of", Idle: true}, nil
 			}
-			return ""
+			// A read that fails is a stage still to run: its own warning says why.
+			const probe = "row"
+			if _, w := infra.RemoveOrchestratorJobGrant(ctx, e.c, e.lc.GCPProject, e.lc.Region, probe); len(w) == 0 {
+				return initflow.Status{State: initflow.Skipped, Detail: "the orchestrator holds no job grant", Idle: true}, nil
+			}
+			return initflow.Status{State: initflow.Todo, Detail: "plans when applied"}, nil
 		},
 		run: func(ctx context.Context) error {
+			if e.r.o.planOnly {
+				return nil
+			}
 			n, warns := infra.RemoveOrchestratorJobGrant(ctx, e.c, e.lc.GCPProject, e.lc.Region, e.orchestratorGrantHold())
 			for _, w := range warns {
 				e.r.warn(w)
