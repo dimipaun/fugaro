@@ -204,3 +204,30 @@ func (p *Policy) DefaultEntry() string {
 	}
 	return config.DefaultCatalogEntry
 }
+
+// JobEntryFor is the one catalog entry a repository's workflow runs on: the
+// workflow's own mapping when it has a non-empty one, else the repository's
+// (repo_images, or the legacy image_map), else the default entry. The service's
+// admission and the launcher both read it, so they cannot disagree about which
+// job a launch is backed by. It answers "" for no policy or a repository or
+// workflow no key can name, which admits nothing.
+func (p *Policy) JobEntryFor(provider, repo, workflow string) string {
+	canonical, err := Canonical(provider, repo)
+	if p == nil || err != nil || strings.Contains(workflow, "/") {
+		return ""
+	}
+	if workflow != "" {
+		if entry := p.WorkflowImages[canonical+"/"+workflow]; entry != "" {
+			return entry
+		}
+	}
+	images, canonicalKeys := p.EffectiveRepoImages()
+	key := canonical
+	if !canonicalKeys {
+		_, key, _ = strings.Cut(canonical, "/") // image_map keys carry no provider
+	}
+	if entry := images[key]; entry != "" {
+		return entry
+	}
+	return p.DefaultEntry()
+}
