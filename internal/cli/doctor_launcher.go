@@ -142,7 +142,7 @@ func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	// Only an installation with the service on binds it to its profile jobs.
 	service := ""
 	if lc.CredentialsService != nil {
-		service = "serviceAccount:" + infra.CredentialsAccountID + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
+		service = launchServiceMember(lc.GCPProject)
 	}
 	jobs, err := doctorListedJobs(ctx, svc, doctorJobsParent(lc))
 	if err != nil {
@@ -234,7 +234,7 @@ func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	case len(launchers) == 0:
 		// Nothing to compare the policies' members against: a zero here is
 		// the local config's, not the jobs'.
-		problem += " (the local config lists no launcher and no operator, so no grant could be attributed to one; run doctor with the operator's config to see the launchers' reach)"
+		problem += " (the local config lists no launcher)"
 	case len(startable) > 0:
 		problem += ": " + strings.Join(startable, ", ")
 	case grants > 0:
@@ -278,10 +278,10 @@ func doctorLaunchReach(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	// the job whose policy was refused, and a measurement nobody hears about is
 	// how a grant that was never read passes for a count that is fine.
 	out := []doctorCheck{{ID: "launch-route-jobs", Severity: "info", unread: withheld > 0 || len(unread) > 0, Problem: problem,
-		Fix: "a job a launcher is not granted on cannot be started by fugaro run; " + selfCommand() + " update grants it"}}
+		Fix: "a job a launcher has no grant on cannot be started; run " + selfCommand() + " update"}}
 	if ungranted > 0 {
 		out = append(out, doctorCheck{ID: "launch-route-grant", Severity: "warning",
-			Problem: fmt.Sprintf("the credentials service cannot start %d profile jobs; run %s update", ungranted, selfCommand()),
+			Problem: fmt.Sprintf("the credentials service cannot start %d profile %s; run %s update", ungranted, map[bool]string{true: "job", false: "jobs"}[ungranted == 1], selfCommand()),
 			Fix:     "run `" + selfCommand() + " update`"})
 	}
 	if len(public) > 0 {
@@ -344,6 +344,12 @@ func launcherGrantsOn(p *runapi.GoogleIamV1Policy, launchers []string, project s
 		}
 	}
 	return n, startable
+}
+
+// launchServiceMember is the member TF1 binds to each profile job: the account
+// the credentials service's root is rendered with.
+func launchServiceMember(project string) string {
+	return "serviceAccount:" + infra.CredentialsAccountID + "@" + project + ".iam.gserviceaccount.com"
 }
 
 // serviceCanStart reports whether p binds member, the credentials service's

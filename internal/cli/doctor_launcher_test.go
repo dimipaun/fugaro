@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -593,7 +594,7 @@ func TestDoctorInfoChecksDoNotHoldBackTheSummary(t *testing.T) {
 	}
 }
 
-const launchServiceMember = "serviceAccount:" + infra.CredentialsAccountID + "@proj-1234.iam.gserviceaccount.com"
+var launchServiceMemberOfRig = launchServiceMember("proj-1234")
 
 func profileJobLabels(entry string) map[string]string {
 	return map[string]string{gcp.LabelProfile: "standard", gcp.LabelEntry: entry}
@@ -614,7 +615,7 @@ func TestDoctorLaunchRouteAdmitted(t *testing.T) {
 	}
 	t.Cleanup(func() { launchRouteCall = prev })
 	r.run.SetJob("pj", profileJobLabels("go"), "img")
-	r.run.SetJobPolicy("pj", gcpfake.Binding{Role: jobRunnerRole("proj-1234"), Members: []string{launchServiceMember}})
+	r.run.SetJobPolicy("pj", gcpfake.Binding{Role: jobRunnerRole("proj-1234"), Members: []string{launchServiceMemberOfRig}})
 	checks := r.runDoctorJSON(t).Checks
 	if c, ok := doctorCheckByID(checks, "launch-route"); !ok || !c.OK {
 		t.Fatalf("launch-route = %+v (%v), want admitted", c, ok)
@@ -629,8 +630,8 @@ func TestDoctorLaunchRouteMissingGrantWarns(t *testing.T) {
 	r.run.SetJob("pj-a", profileJobLabels("go"), "img")
 	r.run.SetJob("pj-b", profileJobLabels("node"), "img")
 	r.run.SetJob("pj-ok", profileJobLabels("py"), "img")
-	r.run.SetJobPolicy("pj-b", gcpfake.Binding{Role: "roles/run.viewer", Members: []string{launchServiceMember}})
-	r.run.SetJobPolicy("pj-ok", gcpfake.Binding{Role: jobRunnerRole("proj-1234"), Members: []string{launchServiceMember}})
+	r.run.SetJobPolicy("pj-b", gcpfake.Binding{Role: "roles/run.viewer", Members: []string{launchServiceMemberOfRig}})
+	r.run.SetJobPolicy("pj-ok", gcpfake.Binding{Role: jobRunnerRole("proj-1234"), Members: []string{launchServiceMemberOfRig}})
 	// Not a profile job, and a profile-less one: nobody grants them to the service.
 	r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
 	r.run.SetJob("shared-account-job", map[string]string{gcp.LabelProfile: "standard"}, "img")
@@ -660,11 +661,30 @@ func TestDoctorLaunchRouteGrantUnreadablePolicyIsNotAMiss(t *testing.T) {
 	}
 }
 
+func TestDoctorLaunchRouteSingularGrantLine(t *testing.T) {
+	r := launchRig(t)
+	r.run.SetJob("pj", profileJobLabels("go"), "img")
+	c, _ := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-grant")
+	if !strings.Contains(c.Problem, "cannot start 1 profile job;") {
+		t.Fatalf("Problem = %q", c.Problem)
+	}
+}
+
+func TestLaunchServiceMemberIsWhatTheRootGrants(t *testing.T) {
+	spec, err := infra.Credentials(&localcfg.Config{Name: "aurora", GCPProject: "p", Budget: &localcfg.Budget{FirebaseProject: "p", RTDBURL: "https://p-default-rtdb.firebaseio.com"}}, "r/i@sha256:"+strings.Repeat("a", 64), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "serviceAccount:" + spec.AccountID + "@p.iam.gserviceaccount.com"; launchServiceMember("p") != want {
+		t.Fatalf("doctor expects %s, the root grants %s", launchServiceMember("p"), want)
+	}
+}
+
 func TestDoctorLaunchRouteLinesAreShort(t *testing.T) {
 	r := launchRig(t)
 	r.run.SetJob("pj", profileJobLabels("go"), "img")
 	for _, c := range r.runDoctorJSON(t).Checks {
-		if strings.HasPrefix(c.ID, "launch-route") && c.ID != "launch-route-jobs" && (len(strings.ReplaceAll(c.Problem, selfCommand(), "fugaro")) > 140 || len(strings.ReplaceAll(c.Fix, selfCommand(), "fugaro")) > 140) {
+		if strings.HasPrefix(c.ID, "launch-route") && (len(strings.ReplaceAll(c.Problem, selfCommand(), "fugaro")) > 140 || len(strings.ReplaceAll(c.Fix, selfCommand(), "fugaro")) > 140) {
 			t.Errorf("%s is longer than 140 characters: %q / %q", c.ID, c.Problem, c.Fix)
 		}
 	}
