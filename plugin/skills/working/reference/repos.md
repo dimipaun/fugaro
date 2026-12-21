@@ -30,7 +30,7 @@ fugaro project repos status --json
 fugaro project repos status owner/name
 ```
 
-With no argument it prints one line per repository this project knows and the failing rows under it; with a name it prints that repository's rows in full. Each row is a fact that decides whether a run of it can start — the App's installation, the credential's version, the Claude accounts, the image map entry, the credentials service, the job and its `run.invoker` grant, the project layer's copy, the last run — with `ok`, the sentence saying what was found and, where it failed, the `fix`. A credential carries no repository list: an account serves every repository `allow_repos` admits, so no row checks one (D4200); the `allow-data-to` row is info only (D4211).
+With no argument it prints one line per repository this project knows and the failing rows under it; with a name it prints that repository's rows in full. Each row is a fact that decides whether a run of it can start — the App's installation, the credential's version, the Claude accounts, the image map entry, the credentials service, the job and its `run.invoker` grant, the repo settings' copy, the last run — with `ok`, the sentence saying what was found and, where it failed, the `fix`. A credential carries no repository list: an account serves every repository `allow_repos` admits, so no row checks one (D4200); the `allow-data-to` row is info only (D4211).
 
 The exit status is nonzero when a row that blocks a launch fails, and zero otherwise: a warning row never changes it, and a row whose read did not answer is a warning rather than a failure. A repository you named that nothing enrolls is a row of its own and a nonzero exit, which is not the same answer as a repository that is misconfigured.
 

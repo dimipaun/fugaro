@@ -59,9 +59,9 @@ Check `fugaro version` and `fugaro backends ls`: it marks the project's own — 
 
 `FUGARO_PROJECT=<name> fugaro config example` (`fugaro config example` when none was asked for) prints the template; its `project:` line is the selected project's name. When it shows `example`, no project is selectable: ask the user; a wrong name makes every run refuse.
 
-### Does the project publish a project layer?
+### Does the project publish repo settings?
 
-`fugaro config layer --json` takes `project:` and `gcp_project:` from the checkout's `fugaro.yaml`, else from the selected project config (`$FUGARO_PROJECT`/`$FUGARO_CONFIG`), never a flag. Its four keys are `where`, `generation`, `sha256` and `yaml`; `profiles:` and `default_profile:` are keys inside that text, not fields of the object. Where it prints a layer, tell the user its profiles and ask whether the repository fits one; `fugaro config init` then writes the minimal file `fugaro config show --json` confirms ([reference/discovery.md](reference/discovery.md) has the steps and what a real quirk needs). Where no layer applies, or none fits, follow the investigative path below.
+`fugaro config repos --json` takes `project:` and `gcp_project:` from the checkout's `fugaro.yaml`, else from the selected project config (`$FUGARO_PROJECT`/`$FUGARO_CONFIG`), never a flag. Its four keys are `where`, `generation`, `sha256` and `yaml`; `profiles:` and `default_profile:` are keys inside that text, not fields of the object. Where it prints repo settings, tell the user its profiles and ask whether the repository fits one; `fugaro config init` then writes the minimal file `fugaro config show --json` confirms ([reference/discovery.md](reference/discovery.md) has the steps and what a real quirk needs). Where no repo settings apply, or none fits, follow the investigative path below.
 
 ## 2. Investigate the repository
 
