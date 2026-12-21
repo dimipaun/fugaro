@@ -355,8 +355,16 @@ func TestUpdateKeepsBothWhenAnOlderCLIPublishedAfterTheMove(t *testing.T) {
 	if got, _ := rig.text(t, config.ReposKey); got != theirs {
 		t.Errorf("the teammate's publish was replaced:\n%s", got)
 	}
-	if !strings.Contains(out+errOut, config.ReposKey+" differs from "+legacyReposKey) {
+	if !strings.Contains(out+errOut, "project-repos.yaml differs from project-layer.yaml (generation") {
 		t.Errorf("the owed move is not named:\n%s%s", out, errOut)
+	}
+	for _, line := range strings.Split(out+errOut, "\n") {
+		if strings.Contains(line, "differs from project-layer.yaml") && len(strings.TrimSpace(line)) > 140 {
+			t.Errorf("the warning is %d chars: %s", len(strings.TrimSpace(line)), line)
+		}
+	}
+	if got := (reposDifferErr{1 << 62}).Error(); len("warning: "+got) > 140 {
+		t.Errorf("the longest warning is %d chars", len("warning: "+got))
 	}
 }
 

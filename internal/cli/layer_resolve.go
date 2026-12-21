@@ -69,8 +69,10 @@ var getenvOS = os.Getenv
 var layerRead = func(ctx context.Context, b *blobx.Bucket) ([]byte, int64, error) {
 	data, gen, err := b.ReadMaxStrict(ctx, config.ReposKey, config.ReposMaxBytes)
 	if errors.Is(err, blobx.ErrNotExist) {
-		if od, og, oerr := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes); oerr == nil {
-			return od, og, nil
+		// Only a missing old key falls through to "no settings": any other read
+		// failure there must not resolve as no layer.
+		if od, og, oerr := b.ReadMaxStrict(ctx, legacyReposKey, config.ReposMaxBytes); !errors.Is(oerr, blobx.ErrNotExist) {
+			return od, og, oerr
 		}
 	}
 	return data, gen, err

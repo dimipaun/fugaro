@@ -154,6 +154,10 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 		if err := moveReposObject(s, ctx, p); err != nil {
 			s.pending = true
 			s.forgetLayer()
+			if de, ok := err.(reposDifferErr); ok {
+				fmt.Fprintf(r.w, "warning: %s\n", de.Error())
+				return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
+			}
 			fmt.Fprintf(r.w, "warning: %s was not moved: %s; the next update retries\n", legacyReposKey, oneLineCLI(err.Error()))
 			return initflow.Outcome{Changed: changed, Warned: true, Detail: "left the published object"}, nil
 		}
@@ -161,6 +165,14 @@ func (s *reposMoveStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Ou
 		s.e.layer.forget()
 	}
 	return initflow.Outcome{Changed: changed, Detail: "moved the repo settings", Summary: "moved the repo settings"}, nil
+}
+
+// reposDifferErr is the move's refusal when the new object holds other bytes
+// than the old one: it is its own whole line, not a step's error wrapped.
+type reposDifferErr struct{ gen int64 }
+
+func (e reposDifferErr) Error() string {
+	return fmt.Sprintf("project-repos.yaml differs from project-layer.yaml (generation %d); compare, keep one", e.gen)
 }
 
 // moveObject merges this machine's file with the old object when the bucket
@@ -185,7 +197,7 @@ func (s *reposMoveStage) moveObject(ctx context.Context, p *reposMovePlan) error
 		// An older CLI's publish after the move lands here: deleting the old object
 		// would let the next merge drop that edit, so differing bytes keep both.
 		if !bytes.Equal(cur, old) {
-			return userErr("%s differs from %s (generation %d); compare them, keep one, delete the other", config.ReposKey, legacyReposKey, oldGen)
+			return reposDifferErr{oldGen}
 		}
 	case !errors.Is(nerr, blobx.ErrNotExist):
 		return remote(fmt.Errorf("reading %s: %w", config.ReposKey, nerr))

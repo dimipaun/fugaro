@@ -775,3 +775,33 @@ func TestParseCheckoutFugaroYAMLConvertsAnErrorToAProblem(t *testing.T) {
 		t.Fatalf("ps = %+v", ps)
 	}
 }
+
+// While the move is owed an old object that cannot be read is never "no layer":
+// a launch would go on without the project's floors.
+func TestFindLayerOldObjectUnreadableIsNeverNoLayer(t *testing.T) {
+	for name, arrange := range map[string]func(t *testing.T, f *cloudFixture){
+		"oversized": func(t *testing.T, f *cloudFixture) {
+			writeBucketFile(t, f, legacyReposKey, strings.Repeat("a: 1\n", config.ReposMaxBytes/4))
+		},
+		"unreadable": func(t *testing.T, f *cloudFixture) {
+			writeBucketFile(t, f, legacyReposKey, testProjectLayer)
+			p := filepath.Join(f.dir, "runs", filepath.FromSlash(legacyReposKey))
+			if err := os.Chmod(p, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(p, 0o644) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			isolateCache(t)
+			publishedLayer(t, f, "")
+			arrange(t, f)
+			lc := fileEnv(t, f).lc
+			fl, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), lc, layerOptions{}, layerNow)
+			if err == nil && fl.Layer == nil {
+				t.Fatal("resolved as no layer with the old object unreadable")
+			}
+		})
+	}
+}
