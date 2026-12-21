@@ -19,7 +19,7 @@
           "internal/runstore/runstore.go",
           "internal/settings/registry.go",
           "internal/settings/meta_layer.go",
-          "schemas/project-layer.schema.json",
+          "schemas/project-repos.schema.json",
           "schemas/craft-ls.schema.json",
           "schemas/result.schema.json",
           "schemas/settings.schema.json"
@@ -186,7 +186,7 @@
           "internal/config/tighten.go",
           "internal/lift/tighten.go",
           "schemas/fugaro.schema.json",
-          "schemas/project-layer.schema.json",
+          "schemas/project-repos.schema.json",
           "internal/config/tighten_test.go",
           "internal/lift/tighten_test.go"
         ]
@@ -309,7 +309,7 @@
     {
       "task": "T3b",
       "needs": "C1",
-      "reason": "schemas/project-layer.schema.json, one file"
+      "reason": "schemas/project-repos.schema.json, one file"
     },
     {
       "task": "T3c",
