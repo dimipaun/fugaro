@@ -40,7 +40,7 @@ var groups = map[string]string{
 	"Rebuilding the run index":                         GroupCredentials,
 	"Filing resolved issues":                           GroupCredentials,
 
-	Repository: GroupRepositories, Checkout: GroupRepositories,
+	Repository: GroupRepositories, Checkout: GroupRepositories, ReposMove: GroupRepositories,
 	"Folding the checkout's backlog": GroupRepositories,
 	"Moving repository jobs":         GroupRepositories,
 
