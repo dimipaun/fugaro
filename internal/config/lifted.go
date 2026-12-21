@@ -134,7 +134,7 @@ func liftedEffort(key string) LiftedKey {
 	return LiftedKey{
 		Key:  key,
 		Home: "defaults." + key,
-		Why:  key + " is the project's choice: remove it from fugaro.yaml; the project sets it in its layer's defaults.agent.crafts.",
+		Why:  key + " is the project's choice: remove it from fugaro.yaml; the project sets it in defaults.agent.crafts.",
 	}
 }
 

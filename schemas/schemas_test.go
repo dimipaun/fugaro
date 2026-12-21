@@ -206,6 +206,22 @@ func TestProjectLayerSchemaClaudeModels(t *testing.T) {
 //
 // Mutation (run, restored): put the property back on either schema — this test
 // fails naming the file that admits the retired key again.
+func TestCraftEffortEnumIsClosed(t *testing.T) {
+	const head = "version: 1\nproject: aurora\ngcp_project: proj-1234\n"
+	sch := compile(t, "project-repos.schema.json")
+	for name, doc := range map[string]string{
+		"a layer craft":   head + "defaults:\n  agent:\n    crafts:\n      coder: { effort: %s }\n",
+		"an engine craft": head + "defaults:\n  engines:\n    e:\n      crafts:\n        coder: { effort: %s }\n",
+	} {
+		if err := sch.Validate(yamlInstance(t, []byte(fmt.Sprintf(doc, "high")))); err != nil {
+			t.Errorf("%s: effort high is refused: %v", name, err)
+		}
+		if err := sch.Validate(yamlInstance(t, []byte(fmt.Sprintf(doc, "banana")))); err == nil {
+			t.Errorf("%s: effort banana is accepted", name)
+		}
+	}
+}
+
 func TestSchemasDropTheRetiredAuthKey(t *testing.T) {
 	const file = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\n" +
 		"workflows: { server: { commands: { build: b, test: t } } }\n"
@@ -1165,6 +1181,7 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		// that names the account the run used last.
 		OAuthAccount:  "team-a",
 		StageAccounts: map[string]string{"implement": "team-b", "review": "team-a"},
+		StageEfforts:  map[string]string{"implement": "high", "adversarial": "max", "merge_judge": "medium"},
 		// And the owner of the token the run was served with (F16,
 		// docs/secrets-brokering/dynamic-delivery): a launcher's account id
 		// beside the credential's name and the per-stage accounts, which keep
@@ -1375,6 +1392,8 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		{"a key outside the stage vocabulary", `"implement":"team-b"`, `"deploy":"team-b"`},
 		{"a value longer than the bound", `"review":"team-a"`, `"review":"` + strings.Repeat("a", 65) + `"`},
 		{"a value that is not text", `"implement":"team-b"`, `"implement":5`},
+		{"an effort outside the set", `"adversarial":"max"`, `"adversarial":"banana"`},
+		{"an effort stage outside the vocabulary", `"adversarial":"max"`, `"deploy":"max"`},
 	} {
 		if !bytes.Contains(data, []byte(tc.old)) {
 			t.Fatalf("fixture lacks the literal this test replaces (%s): %s", tc.name, data)
@@ -1386,6 +1405,16 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		if err := sch.Validate(bad); err == nil {
 			t.Errorf("schema accepts %s: %s", tc.name, tc.new)
 		}
+	}
+	// triage is a stage key a run records beside the others (the runner's
+	// stageTriage), and the fixture's own substring checks keep it out of the
+	// record itself.
+	triage, err := jsonschema.UnmarshalJSON(bytes.NewReader(bytes.Replace(data, []byte(`"adversarial":"max"`), []byte(`"triage":"max"`), 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Validate(triage); err != nil {
+		t.Errorf("schema rejects a triage stage effort: %v", err)
 	}
 	// The bound's other side, so the refusal above is the bound and not a rule
 	// that refuses any long name: 64 runes are what the field holds.
