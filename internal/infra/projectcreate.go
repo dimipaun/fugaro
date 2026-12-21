@@ -15,7 +15,9 @@ package infra
 // organization is never guessed. These clients set no quota project of their
 // own: the project being created cannot pay for its own creation, so the
 // calls use the one in the user's Application Default Credentials (or
-// GOOGLE_CLOUD_QUOTA_PROJECT), which the confirmation states.
+// GOOGLE_CLOUD_QUOTA_PROJECT), which the confirmation states. That quota
+// project also pays for the first enables on the new project, Service Usage
+// first; QuotaProjectAPIsOff reads beforehand which of those APIs it lacks.
 //
 // Deliberate deviations from the design text: this stage does not list the
 // caller's billing accounts (billingAccounts.list) even to guide, because
@@ -162,18 +164,68 @@ func NewProjectClients(ctx context.Context, e ProjectEndpoints, noAuth bool, hc 
 	return &c, nil
 }
 
+// ServiceUsageAPI is enabled first: the other enables go through it.
+const ServiceUsageAPI = "serviceusage.googleapis.com"
+
 // ProjectBillingAPIs are the APIs the calls made on a project this run created
 // are billed through, once the project itself is their quota project.
 var ProjectBillingAPIs = []string{"cloudresourcemanager.googleapis.com", "firebase.googleapis.com", "cloudbilling.googleapis.com"}
 
-// EnableForProject turns on each of ProjectBillingAPIs in project, calling
-// done(api) after each. pc must already be billed to project. Without a
-// Service Usage client (fakes with no endpoint for it) there is nothing to call.
+// PropagationRetries are the waits while a fresh enable or project propagates:
+// a few minutes in all. Tests replace them.
+var PropagationRetries = []time.Duration{5 * time.Second, 10 * time.Second, 15 * time.Second, 30 * time.Second,
+	30 * time.Second, 30 * time.Second, 30 * time.Second, 30 * time.Second}
+
+// RetryUserProjectDenied runs call, and again on PropagationRetries while it
+// answers USER_PROJECT_DENIED (a new project not yet usable as a quota
+// project). It gives up with the error it last saw.
+func RetryUserProjectDenied(ctx context.Context, call func() error) error {
+	for i := 0; ; i++ {
+		err := call()
+		if err == nil || errorReason(err) != "USER_PROJECT_DENIED" || i >= len(PropagationRetries) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(PropagationRetries[i]):
+		}
+	}
+}
+
+// QuotaProjectAPIsOff names, of Service Usage and ProjectBillingAPIs, the
+// ones that are off on quota, the project that pays for the first enables.
+// With Service Usage itself off nothing can be read, so all are named; a
+// refused read is an error (ProjectDenied), never "off".
+func QuotaProjectAPIsOff(ctx context.Context, pc *ProjectClients, quota string) ([]string, error) {
+	if pc.ServiceUsage == nil {
+		return nil, nil
+	}
+	all := append([]string{ServiceUsageAPI}, ProjectBillingAPIs...)
+	var off []string
+	for _, api := range all {
+		st, err := pc.ServiceUsage.Services.Get("projects/" + quota + "/services/" + api).Context(ctx).Do()
+		if svc, disabled := disabledAny(err); disabled && svc == ServiceUsageAPI {
+			return all, nil
+		}
+		if err != nil {
+			return nil, classify(err, "reading "+api+" on project "+quota)
+		}
+		if st.State != "ENABLED" {
+			off = append(off, api)
+		}
+	}
+	return off, nil
+}
+
+// EnableForProject turns on Service Usage and then each of ProjectBillingAPIs
+// in project, calling done(api) after each. Without a Service Usage client
+// (fakes with no endpoint for it) there is nothing to call.
 func EnableForProject(ctx context.Context, pc *ProjectClients, project string, done func(api string)) error {
 	if pc.ServiceUsage == nil {
 		return nil
 	}
-	for _, api := range ProjectBillingAPIs {
+	for _, api := range append([]string{ServiceUsageAPI}, ProjectBillingAPIs...) {
 		if err := EnableService(ctx, &Clients{ServiceUsage: pc.ServiceUsage}, project, api); err != nil {
 			return err
 		}
