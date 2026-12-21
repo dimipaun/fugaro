@@ -3,6 +3,7 @@ package localcfg
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,5 +198,22 @@ func TestParseReadsALargeMappingInLinearTime(t *testing.T) {
 	_, _ = Parse([]byte(b.String()))
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("Parse took %s", d)
+	}
+}
+
+// TestRetiredGradesHaveNoKeyHome: model_grades is not a key of either file of
+// a project's config (one-project-file's split): a file that still holds it
+// keeps it as a key this release does not know, until fugaro update moves the
+// grades to engines and removes it.
+func TestRetiredGradesHaveNoKeyHome(t *testing.T) {
+	if home, ok := KeyHome("model_grades"); ok {
+		t.Errorf("model_grades has a key home: %s", home)
+	}
+	c, err := ParseJoined([]byte(sample + "model_grades:\n  strong: {model: m}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(c.Warnings(), func(w string) bool { return strings.Contains(w, "model_grades") }) {
+		t.Errorf("no warning names model_grades: %q", c.Warnings())
 	}
 }
