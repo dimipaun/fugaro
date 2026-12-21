@@ -76,10 +76,15 @@ var LiftedKeys = []LiftedKey{
 		Home: "ab.repos.<owner/name>",
 		Why:  "ab.rate is the project's: remove the ab: block from fugaro.yaml; opt this repository out with `ab.repos.<owner/name>: 0` in the project layer.",
 	},
+	liftedEffort("agent.crafts.coder.effort"),
 	liftedModel("agent.crafts.coder.model"),
+	liftedEffort("agent.crafts.merge-judge.effort"),
 	liftedModel("agent.crafts.merge-judge.model"),
+	liftedEffort("agent.crafts.review.effort"),
 	liftedModel("agent.crafts.review.model"),
+	liftedEffort("agent.crafts.security-review.effort"),
 	liftedModel("agent.crafts.security-review.model"),
+	liftedEffort("agent.crafts.senior-review.effort"),
 	liftedModel("agent.crafts.senior-review.model"),
 	liftedModel("agent.levels.l1.model"),
 	liftedModel("agent.levels.l2.model"),
@@ -122,6 +127,14 @@ func liftedModel(key string) LiftedKey {
 		Key:  key,
 		Home: "defaults." + key,
 		Why:  key + " is the project's choice: remove it from fugaro.yaml; the project sets it with `fugaro models use --layer project`.",
+	}
+}
+
+func liftedEffort(key string) LiftedKey {
+	return LiftedKey{
+		Key:  key,
+		Home: "defaults." + key,
+		Why:  key + " is the project's choice: remove it from fugaro.yaml; the project sets it in defaults.agent.crafts.",
 	}
 }
 
