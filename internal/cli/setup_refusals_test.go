@@ -87,6 +87,10 @@ type cliStage struct {
 var cliStages = []cliStage{
 	{stage: initflow.Preflight, ctor: "&preflightStage{",
 		build: func(e *initEngine) initflow.Stage { return &preflightStage{e} }},
+	// The repo settings leaving the names an older release used (update_repos_move.go,
+	// R20): it copies before it deletes and prompts for no value, so --yes reaches it.
+	{stage: initflow.ReposMove, ctor: "newReposMoveStage(", self: true,
+		build: func(e *initEngine) initflow.Stage { return newReposMoveStage(e) }},
 	{stage: initflow.Installation, ctor: "newInstallationStage(", covered: true, self: true,
 		build: func(e *initEngine) initflow.Stage { return newInstallationStage(e) }},
 	{stage: initflow.Firebase, ctor: "newFirebaseStage(", covered: true, self: true,

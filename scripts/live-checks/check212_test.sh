@@ -510,7 +510,7 @@ doctor)
   cat "$FAKE_JSON_DIR/doctor.json"
   ;;
 config)
-  if [ "${2:-}" = "layer" ]; then
+  if [ "${2:-}" = "repos" ]; then
     case "$mode" in
     layer-missing)
       printf 'fugaro: no project layer applies to this checkout (its fugaro.yaml needs gcp_project:, and the project must publish one with fugaro config publish)\n' >&2

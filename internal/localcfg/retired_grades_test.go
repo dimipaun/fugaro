@@ -200,7 +200,7 @@ func TestParseReadsALargeMappingInLinearTime(t *testing.T) {
 	}
 	start := time.Now()
 	_, _ = Parse([]byte(b.String()))
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > largeMappingBound {
 		t.Errorf("Parse took %s", d)
 	}
 }

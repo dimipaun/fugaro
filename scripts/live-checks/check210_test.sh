@@ -360,7 +360,7 @@ doctor)
   ;;
 config)
   case "${2:-}" in
-  layer)
+  repos)
     case "$mode" in
     layer-missing)
       printf 'fugaro: no project layer applies to this checkout (its fugaro.yaml needs gcp_project:, and the project must publish one with fugaro config publish)\n' >&2

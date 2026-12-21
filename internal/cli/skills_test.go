@@ -332,7 +332,7 @@ func TestSkillJSONClaimsMatchTheTable(t *testing.T) {
 // here independently of skillJSONFields / TestLintJSONFieldsExist.
 func TestProjectLayerSkillClaimsRealFields(t *testing.T) {
 	skill := setupSkillMD(t)
-	start := strings.Index(skill, "### Does the project publish a project layer?")
+	start := strings.Index(skill, "### Does the project publish repo settings?")
 	end := strings.Index(skill, "## 2. Investigate the repository")
 	if start < 0 || end < 0 || end < start {
 		t.Fatal("SKILL.md's project-layer step moved or was renamed; update this test")

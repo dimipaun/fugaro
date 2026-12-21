@@ -353,7 +353,7 @@ recipes)
   cat "$FAKE_JSON_DIR/recipes.json"
   ;;
 config)
-  if [ "${2:-}" = "layer" ]; then
+  if [ "${2:-}" = "repos" ]; then
     case "$mode" in
     layer-fails)
       printf 'fugaro: no project layer applies to this checkout\n' >&2

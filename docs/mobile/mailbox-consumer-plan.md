@@ -1225,7 +1225,7 @@ and the guard covers **three of the four**: `internal/clidoc/cliref_test.go`'s
 the tree and not in `website/content/cli-reference.md` (the file is generated, so the flags follow
 from it). **`docs/design/v1.md` §9.1 is not test-enforced** — nothing in this repository reads that
 table and compares it with `NewRootCmd` (the pins that exist are for
-`website/content/cli-reference.md` and for `docs/project-layer.md` §7's flag table, which this change
+`website/content/cli-reference.md` and for `docs/repo-settings.md` §7's flag table, which this change
 does not touch), so keeping the row there is a duty this plan states and a reviewer checks, not a red
 test. Claiming it was enforced would be the same kind of false guarantee as any other test that does
 not exist.

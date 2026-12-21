@@ -89,7 +89,7 @@ func TestValidateOfflineWarnsForAFullFile(t *testing.T) {
 	cacheLayer(t, "aurora", testProjectLayer)
 	layerCheckout(t, f, pinnedMinimal+"git: { provider: github }\nworkflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n")
 	out, errOut, err := execute(t, "validate", "--offline")
-	if err != nil || !strings.Contains(out, "is valid") || !strings.Contains(errOut, "using the cached project layer") {
+	if err != nil || !strings.Contains(out, "is valid") || !strings.Contains(errOut, "using the cached repo settings") {
 		t.Fatalf("out %q, stderr %q, err %v", out, errOut, err)
 	}
 }
