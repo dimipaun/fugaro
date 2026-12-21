@@ -159,9 +159,14 @@ func servicesLaunch(t *testing.T, f *cloudFixture, image string) *servicesLaunch
 	rec := &servicesLaunchBackend{servicesLaunchJob: servicesLaunchJob{
 		Backend: env.be, job: gcp.ProfileJobName("standard", projectJobMappedEntry), image: image}}
 	env.be = rec
+	f.serveRoute(t).via(env)
 	spec := raceSpec(t, env)
 	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err != nil {
 		t.Fatal(err)
+	}
+	// What the route was asked for is what the execution was stamped with.
+	if got := f.route.launches(); len(got) != 1 || strings.Join(got[0].Services, " ") != servicesStamp(t, rec.env) {
+		t.Fatalf("the route was asked to start %+v, but the execution carries %q", got, servicesStamp(t, rec.env))
 	}
 	return rec
 }

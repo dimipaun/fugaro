@@ -102,6 +102,7 @@ func launchWithCredentialsServiceMode(t *testing.T, yaml, url string, ready bool
 	writeBuildRecordInto(t, env, appSlug, "web", releasePolicy)
 	rec := &envRecorder{Backend: env.be}
 	env.be = rec
+	f.serveRoute(t).via(env)
 	if _, err := launchRun(context.Background(), env, appSlug, raceSpec(t, env), time.Now()); err != nil {
 		t.Fatal(err)
 	}
