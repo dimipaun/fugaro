@@ -162,6 +162,13 @@ type policyMigration struct {
 	// own warnings (m.pub.warns), deduplicated, so the two halves of one write
 	// cannot say the same thing twice.
 	derivedWarns []string
+	// grades is what the retired grades' migration found (update_grades_migrate.go).
+	grades *gradeMigration
+	// gradeEngines is the engines catalog the publish writes: the file's own
+	// plus the engines this run's grade migration adds. It is never part of
+	// the drift or the generation check — those are about the file's values,
+	// and the added engines are this run's migration of the node's own member.
+	gradeEngines config.Engines
 
 	// raw is the published node as read, before anything is derived into it:
 	// what withoutEdit migrates for a caller the access gate refuses.
@@ -255,7 +262,13 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	if err != nil {
 		return nil, false, err
 	}
+	// The retired grades become engines on a copy (docs/grade-engines M1). Only
+	// the node the publish writes takes them: the drift, the generation check
+	// and a re-seed read the file as it is.
+	layerPath, _ := localcfg.LayerFile(os.Getenv, lc.Name)
+	migrated, grades, gradeWarns := migrateGradesForPublish(lc, configPath, layerPath, raw)
 	if !found {
+		lc = migrated
 		// #1656: a project that has never published a node is not always a
 		// project with nothing to do. The local config can state something only
 		// the node can carry — an image_catalog or the orchestrator's guardrails,
@@ -356,6 +369,35 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	m.importCloneURLs = cloneURLsToImport(lc, old, configPath)
 	m.drift = policyConfigDrift(lc, old, identities)
 	if len(m.drift) > 0 {
+		// The file differs from the node, so it is the publish's to write (or
+		// D854's to refuse): the grades this file and the node hold go with it.
+		if len(migrated.Engines) > len(lc.Engines) {
+			m.gradeEngines = migrated.Engines
+		}
+		m.grades = grades
+		m.derivedWarns = append(m.derivedWarns, gradeWarns...)
+	} else {
+		// Nothing of the file's goes to the node, which may be newer than the
+		// file: only the node's own grades migrate, patched onto it as read.
+		patched, g, lines, err := nodeGradeMigration(base, configPath, layerPath)
+		if err != nil {
+			return nil, true, err
+		}
+		if patched != nil {
+			moved, base, m.moved = patched, patched, patched
+			m.changes = append(m.changes, projectpolicy.Change{From: projectpolicy.Version, To: projectpolicy.Version,
+				Changed: "model_grades became engines"})
+		}
+		m.grades = g
+		if patched != nil {
+			m.derivedWarns = append(m.derivedWarns, lines...)
+		} else {
+			// Nothing goes to the node, so no diff prints them: the tail
+			// that removes the blocks does.
+			g.lines = lines
+		}
+	}
+	if len(m.drift) > 0 {
 		if err := publishPlanFor(ctx, db, lc, m, base, old); err != nil {
 			return nil, true, err
 		}
@@ -390,7 +432,10 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 			return nil, true, err
 		}
 	}
-	if !writes && m.generations == nil && m.record == "" && len(m.importCloneURLs) == 0 {
+	// A file whose grades the node already holds as engines still hands the
+	// stage its migration, so the converge's tail takes the block out.
+	gradesSettle := m.grades != nil && m.grades.settled && (m.grades.fromLocal || m.grades.fromLayer)
+	if !writes && m.generations == nil && m.record == "" && len(m.importCloneURLs) == 0 && !gradesSettle {
 		return nil, true, nil
 	}
 	return m, true, nil
@@ -700,13 +745,9 @@ func firstPublishNodeOnlyMembers(lc *localcfg.Config) []string {
 	// nothing to do, which is the second command the HARD RULE forbids. Each is
 	// asked of the publisher's guard for it, the crafts family's rule one block
 	// up: a cascade block written with every member absent is no statement
-	// (credentialsStated, publishedCredentials' own guard), and a grades block
-	// stating no grade is none either (Empty, publishedModelGrades').
+	// (credentialsStated, publishedCredentials' own guard).
 	if credentialsStated(lc.CredentialCascade) {
 		out = append(out, "the credential cascade")
-	}
-	if lc.ModelGrades != nil && !lc.ModelGrades.Empty() {
-		out = append(out, "the model grades")
 	}
 	return out
 }
@@ -815,11 +856,17 @@ func publishPlanFor(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, m
 		m.generations = &policyGenerationState{recorded: lc.PolicyGeneration, published: m.etag}
 		return nil
 	}
-	body, pol, sources, warns, err := policyNodeForPublish(ctx, lc, old, base, true, false, false, m.identities)
+	drift, from := m.drift, lc
+	if m.gradeEngines != nil {
+		pub := *lc
+		pub.Engines = m.gradeEngines
+		from, drift = &pub, policyConfigDrift(&pub, old, m.identities)
+	}
+	body, pol, sources, warns, err := policyNodeForPublish(ctx, from, old, base, true, false, false, m.identities)
 	if err != nil {
 		return err
 	}
-	m.pub = &policyPublish{body: body, pol: pol, drift: m.drift, sources: sources,
+	m.pub = &policyPublish{body: body, pol: pol, drift: drift, sources: sources,
 		adopted: lc.PolicyGeneration == "", warns: warns}
 	return nil
 }
@@ -2088,6 +2135,9 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 		lc := s.e.r.routingForPublish(s.e.lc)
 		m, published, err := policyMigrationForIn(ctx, lc, s.e.path, s.heldRepos)
 		s.m, s.published, s.err = m, published, err
+		if m != nil {
+			s.e.r.gradeMig = m.grades
+		}
 	}
 	return s.m, s.published, s.err
 }
@@ -2355,6 +2405,9 @@ func (s *policyMigrateStage) Apply(ctx context.Context, env initflow.Env) (initf
 	// held, which is what RepoLines reports. A confirmation whose whole work was
 	// the generation record writes no node (writesNode) and sets nothing.
 	s.wrote = m.writesNode()
+	if m.grades != nil && s.wrote {
+		m.grades.published = true
+	}
 	if admitted {
 		// The record follows the write (D1014) and not the admission: what an
 		// owner reads is that this node was published, and a step that failed

@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/orchestrator/sensitivity"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/rigor"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // Config is a parsed fugaro.yaml.
@@ -85,18 +86,6 @@ type Config struct {
 	// the json tag keeps an absent block out of the resolved config's hash the
 	// way Rigor's does, and names the block on the wire when one is written.
 	Planning *Planning `yaml:"planning,omitempty" json:"planning,omitempty"`
-	// ModelGrades is the escalation ladder's two model grades (docs/outer-
-	// loop-escalation E2, D2039): the model each grade runs and the credential
-	// or pool its calls go out on. The project layer's defaults.model_grades
-	// is what a repository that writes none takes, and a repository's own
-	// block may name a grade, which no layer of a run's merge reads — a grade
-	// is a model choice the project owns (G3).
-	//
-	// Like Rigor the pointer is what keeps an absent block out of the resolved
-	// config's hash: SHA256 marshals this struct (resolve.go), and a pointer
-	// with no json name would write a null key into every file that writes
-	// none, moving the hash of a file that did not change.
-	ModelGrades *ModelGrades `yaml:"model_grades,omitempty" json:"model_grades,omitempty"`
 	// ReadonlyPaths are globs a coding run restores to its start commit
 	// before every push, unless launched with --write-readonly (R6). A
 	// conflict guard, not a fence. The json tag keeps an absent key out of
@@ -1849,11 +1838,17 @@ func decodeBytes(data []byte) (*Config, []Problem) {
 	if len(ps) > 0 {
 		return nil, ps
 	}
-	data = dropped
+	data, _, err := dropRetiredGradesBytes(dropped, "model_grades")
+	if err != nil {
+		return nil, retiredGradesProblem("model_grades")
+	}
 	var c Config
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	if err := dec.Decode(&c); err != nil {
+	if err := yamledit.SafeDecode(func() error { return dec.Decode(&c) }); err != nil {
+		if errors.Is(err, yamledit.ErrUnreadable) {
+			return nil, []Problem{{Message: err.Error()}}
+		}
 		if errors.Is(err, io.EOF) {
 			return nil, []Problem{{Message: "file is empty"}}
 		}

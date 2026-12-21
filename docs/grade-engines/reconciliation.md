@@ -43,3 +43,5 @@ None.
 
 - Whether any person launches hand-written tasks with `model_grade` today. No production writer was found (F2).
 - Whether the website's escalation pages describe grades beyond `website/content/cli-reference.md`.
+
+Implementation note (X1a): a repository file's `model_grades.<grade>.access`, and a grade name other than `strong` and `strongest`, are dropped with the block and named nowhere. Only `model_grades.strong.model` and `model_grades.strongest.model` stay lifted keys a file is told about.

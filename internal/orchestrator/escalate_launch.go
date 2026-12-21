@@ -62,6 +62,10 @@ type LadderSeams struct {
 	Launch     LadderLauncher
 	Comment    LadderCommenter
 	Log        LadderLog
+	// Engines is where rung 2 reads the catalog's strengths and the item's own
+	// engine from (docs/grade-engines, D4572). Nil refuses every rung 2 and
+	// asks a person, the direction a seam that was never wired fails in.
+	Engines LadderEngines
 	// Beyond is what the move into rung 3 or rung 4 does (E10b: the judge, the
 	// merge under D1245's gate, the split). Nil is this release: the move is
 	// recorded and the item is left at the rung.
@@ -113,20 +117,28 @@ type LadderReader interface {
 	LadderFacts(ctx context.Context, item WorkItem) (LadderReading, error)
 }
 
+// LadderEngines answers the catalog's strengths (only the engines that have
+// one) and the engine the item's runs resolve to, "" for none. Resolving the
+// item's engine is the implementer's job.
+type LadderEngines interface {
+	LadderEngines(ctx context.Context, item WorkItem) (strengths map[string]int, current string, err error)
+}
+
 // LadderRequest is one launch a rung asks for: the item, the run id the cycle
-// has already minted for it, the recipe and the grade the run is built from,
+// has already minted for it, the recipe and the engine the run is built from,
 // and the head the rung was decided at.
 //
 // Every request here is a run of another recipe — a rebase, the one stronger
-// pass — which is the ledger's and not an attempt under the item's approval,
-// and the grade is never part of the spec: a launch that changed the spec would
+// pass — which is the ledger's and not an attempt under the item's approval.
+// The engine, like the grade before it, belongs to the ladder run's own task
+// and never to the item's approved spec: a launch that changed the spec would
 // be a launch of work nobody approved.
 type LadderRequest struct {
 	Item    WorkItem
 	RunID   string
 	Recipe  string
 	Rung    escalation.Rung
-	Grade   escalation.Grade
+	Engine  string
 	HeadSHA string
 }
 
@@ -378,6 +390,16 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 			// nobody approved is the standing approval D2042 refuses.
 			return nil
 		}
+		if step.Rung == escalation.R2 {
+			engine, picked, err := c.ladderPick(ctx, w, step.Pick)
+			if err != nil {
+				return err
+			}
+			if !picked {
+				return c.askLadder(ctx, w, ladderPickQuestion(w))
+			}
+			req.Engine = engine
+		}
 		head := ""
 		if step.Rung == escalation.R0 {
 			head = read.HeadSHA
@@ -403,7 +425,7 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 		if !landed {
 			return nil
 		}
-		return c.ladderSay(ctx, w, step, reason, runID)
+		return c.ladderSay(ctx, w, step, reason, runID, req.Engine)
 	case escalation.R1:
 		// Rung 1 is the floor of the ladder and today's behaviour: the item
 		// goes back to its own recipe loop, which is the loop's work and not a
@@ -485,7 +507,22 @@ func (c *cycle) ladderOuter(w WorkItem, step escalation.Step, read LadderReading
 	if step.Rung == escalation.R2 {
 		recipe = RecipeEscalate
 	}
-	return LadderRequest{Item: w, Recipe: recipe, Rung: step.Rung, Grade: step.Grade, HeadSHA: read.HeadSHA}, true
+	return LadderRequest{Item: w, Recipe: recipe, Rung: step.Rung, HeadSHA: read.HeadSHA}, true
+}
+
+// ladderPick is the engine rung 2 runs on: escalation.PickEngine over the
+// catalog's strengths and the item's own engine. false is a pick that found
+// none, or no seam to read the catalog from.
+func (c *cycle) ladderPick(ctx context.Context, w WorkItem, p escalation.Pick) (string, bool, error) {
+	if c.tick.Ladder.Engines == nil {
+		return "", false, nil
+	}
+	strengths, current, err := c.tick.Ladder.Engines.LadderEngines(ctx, w)
+	if err != nil {
+		return "", false, err
+	}
+	engine, ok := escalation.PickEngine(strengths, current, p)
+	return engine, ok, nil
 }
 
 // ladderBeyond hands a rung past the two this file walks — rung 3's judge and
@@ -554,7 +591,7 @@ func (c *cycle) ladderBeyond(ctx context.Context, w WorkItem, step escalation.St
 		if !landed {
 			return nil
 		}
-		return c.ladderSay(ctx, w, step, reason, runID)
+		return c.ladderSay(ctx, w, step, reason, runID, "")
 	}
 	act, err := c.tick.Ladder.Beyond(ctx, w, step, reason, read)
 	if err != nil {
@@ -643,8 +680,11 @@ func (c *cycle) ladderRecord(ctx context.Context, w WorkItem, step escalation.St
 // request reads, once the move has landed. A comment a host will not take is
 // reported on the cycle and never fails it: the comment is a channel and the
 // ledger is the record.
-func (c *cycle) ladderSay(ctx context.Context, w WorkItem, step escalation.Step, reason escalation.Reason, runID string) error {
+func (c *cycle) ladderSay(ctx context.Context, w WorkItem, step escalation.Step, reason escalation.Reason, runID, engine string) error {
 	move := ladderMove(step, reason, runID)
+	if engine != "" {
+		move += " at engine " + engine
+	}
 	entry := Entry{Subject: w.ID, Transition: ladderTransition(w, step), Text: "escalation: " + move}
 	if err := c.tick.Ladder.Log.Append(ctx, entry); err != nil {
 		return err
@@ -812,7 +852,7 @@ func blocksOthers(s State) map[string]bool {
 }
 
 // ladderMove is one move as one line of closed codes: the rung, the reason the
-// decision gave for it, the run that carries it and the grade it runs at.
+// decision gave for it and the run that carries it.
 // Nothing here is a path, a finding, a prompt or a model (G8), which is what
 // lets the same line go into the log and onto the pull request.
 func ladderMove(step escalation.Step, reason escalation.Reason, runID string) string {
@@ -822,9 +862,6 @@ func ladderMove(step escalation.Step, reason escalation.Reason, runID string) st
 	}
 	if runID != "" {
 		line += ", run " + runID
-	}
-	if step.Grade != "" {
-		line += " at grade " + string(step.Grade)
 	}
 	return line
 }
@@ -865,11 +902,17 @@ func ladderUnreadableQuestion(w WorkItem) string {
 }
 
 // ladderRefusedQuestion is what a person is asked about an item the ladder will
-// not decide a rung for: the thresholds or the grade that decide it are not
-// readable, and nothing here has a default — an unset grade, a mode with no row
-// and a threshold nobody set are each a model or a clock nobody chose.
+// not decide a rung for: the thresholds that decide it are not readable, and
+// nothing here has a default — a mode with no row and a threshold nobody set
+// are each a clock nobody chose.
 func ladderRefusedQuestion(w WorkItem) string {
-	return "The escalation ladder will not decide a rung for " + w.ID + ": the thresholds that decide it, or the grade its rung 2 would run at (escalation.r2_coder), are not readable. Set them, or decide the item yourself."
+	return "The escalation ladder will not decide a rung for " + w.ID + ": the thresholds that decide it are not readable. Set them, or decide the item yourself."
+}
+
+// ladderPickQuestion is what a person is asked when rung 2 finds no engine
+// stronger than the item's own (D4573): the fix is a strength above it.
+func ladderPickQuestion(w WorkItem) string {
+	return "Rung 2 found no stronger engine for " + w.ID + ": give one a higher strength (fugaro engines set NAME --strength N), or decide the item yourself."
 }
 
 // ladderFullQuestion is what a person is asked about an item whose ledger holds

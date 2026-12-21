@@ -41,7 +41,6 @@ func TestSettingsEscalationKeysLiftExceptTheCostCeiling(t *testing.T) {
 				{edit: []string{"set", "escalation.r2_after_hours", "1"}, seed: "escalation:\n  r2_after_hours: 6\n", lands: "r2_after_hours: 1"},
 				{edit: []string{"set", "escalation.cost_ceiling", "80"}, seed: "escalation:\n  cost_ceiling: 40\n", want: "raises a budget"},
 				{edit: []string{"set", "escalation.modes.pro.r2_after_hours", "2"}, lands: "r2_after_hours: 2"},
-				{edit: []string{"unset", "escalation.merge_judge"}, seed: "escalation:\n  merge_judge: strong\n"},
 			} {
 				t.Run(strings.Join(c.edit, " "), func(t *testing.T) {
 					noTerminal(t)
@@ -178,8 +177,6 @@ func TestSettingsWritesTheEscalationBlockAndItsModes(t *testing.T) {
 	for _, edit := range [][2]string{
 		{"escalation.r2_after_hours", "6"},
 		{"escalation.modes.pro.r2_after_hours", "8"},
-		{"escalation.modes.pro.r2_coder", "strongest"},
-		{"escalation.merge_judge", "strong"},
 	} {
 		out, _, err := execute(t, "settings", "set", edit[0], edit[1], "--layer", "local")
 		if err != nil {
@@ -193,14 +190,8 @@ func TestSettingsWritesTheEscalationBlockAndItsModes(t *testing.T) {
 	if got := lc.EscalationThresholds().Rows["pro"].R2Hours; got != 8 {
 		t.Errorf("pro's r2_after_hours reads %v, want the written 8", got)
 	}
-	if got := lc.EscalationThresholds().Rows["pro"].Grade; string(got) != "strongest" {
-		t.Errorf("pro's r2_coder reads %q, want the written strongest", got)
-	}
 	if got := lc.EscalationThresholds().Rows["poc"].R2Hours; got != 6 {
 		t.Errorf("poc's r2_after_hours reads %v, want the block's scalar 6", got)
-	}
-	if g, ok := lc.EscalationMergeJudge(); !ok || string(g) != "strong" {
-		t.Errorf("merge_judge reads (%q, %v), want (strong, true)", g, ok)
 	}
 }
 

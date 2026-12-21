@@ -107,20 +107,14 @@ type LegacyInput struct {
 	// mix stages may go out on (mixedStageAccount).
 	DefaultAccount string
 	// Accesses is the crafts block IN FORCE for this run: the run's own
-	// agent.crafts — every layer's answer already resolved into it, and the task's
-	// grade already written into the crafts that carry one (internal/runner's
-	// applyGrade) — and the rule reads inheritance INSIDE that one block
+	// agent.crafts — every layer's answer already resolved into it — and the
+	// rule reads inheritance INSIDE that one block
 	// (config.Crafts.Inherited), because the run's own resolution walks the same
 	// chain: the first-line review and the merge judge follow the coder, the
 	// security review the senior review (craft.Resolve, config.CraftParent). A
-	// block lifted from a single layer, or one no applyGrade has written, would
-	// answer a craft that follows another one an access the run never uses.
+	// block lifted from a single layer would answer a craft that follows
+	// another one an access the run never uses.
 	Accesses config.Crafts
-	// Grades is model_grades in force for this run: a grade's access as the
-	// project's config writes it, and where a repository's file still writes one
-	// of its own, that one — the file's key is retired too (R3, F38) and it is
-	// the narrower layer.
-	Grades config.ModelGrades
 	// Credentials and Pools are the project's declared credentials and pools,
 	// the built-in vertex excepted: what a name a retired key speaks resolves
 	// to, and the types and serving paths the answer carries
@@ -138,30 +132,10 @@ type LegacyInput struct {
 // LegacyAccess answers the contract's question from the retired vocabulary
 // (C1 (c)): the access this stage's calls go out on, and whether the retired
 // keys answer anything at all for it.
-//
-// grade is the task's own model grade (task.grade) where it names one, "" where
-// it names none: a grade's access is a second place an access may be written
-// (F38), it reaches only the task that named the grade, and within that task
-// only the crafts the grade's access is written into (applyGrade).
-func LegacyAccess(in LegacyInput, stage, grade string) (Access, bool) {
+func LegacyAccess(in LegacyInput, stage string) (Access, bool) {
 	name := stageCraft(stage)
 	if name == "" {
 		return Access{}, false
-	}
-	// The grade is READ for the coder's craft and the merge judge's, and for no
-	// other craft outright: those are the two applyGrade writes it into today
-	// (Crafts.Coder and Crafts.MergeJudge, internal/runner/routing.go). A craft
-	// that follows one of them and sets no access of its own is served it anyway,
-	// because the block the caller hands carries the written grade and the read
-	// below inherits inside that block — the move the run's own resolution makes
-	// (craft.Resolve), not one this rule makes. Reading the grade for every craft
-	// outright would take a craft that has an access of its own — a senior review
-	// on a pool of its own — onto the coder's credential, which is the move a
-	// migration may not make (R3).
-	if grade != "" && (name == config.CraftCoder || name == config.CraftMergeJudge) {
-		if written := in.Grades.Of(grade).Access; written != "" {
-			return in.resolve(written)
-		}
 	}
 	// Inherited, not Of: a craft that sets no access of its own goes out on the
 	// one it follows, which is what the run does today for the same block.

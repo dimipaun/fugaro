@@ -1,9 +1,14 @@
 package localcfg
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/yamledit"
 
 	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -80,17 +85,6 @@ type Escalation struct {
 	// launching another pass, so zero is refused rather than read as no
 	// ceiling: it would put every item at its ceiling the moment it opened.
 	R3AfterHours *float64 `yaml:"r3_after_hours,omitempty"`
-	// R2Coder is escalation.r2_coder: the model grade rung 2 runs at, in every
-	// mode. It names a grade and never a model, because a grade is the
-	// project's model choice and this file is not where a model is chosen
-	// (G11, D2033). A critical-path item's rung 2 is raised to Strongest
-	// whatever this says (spec.md "Urgency modifiers").
-	R2Coder *string `yaml:"r2_coder,omitempty"`
-	// MergeJudge is escalation.merge_judge: the grade the advisory judge runs
-	// on. It can only block (D2031), and a file that names no grade leaves the
-	// judge a question rather than a default — EscalationMergeJudge answers
-	// false for it.
-	MergeJudge *string `yaml:"merge_judge,omitempty"`
 	// CriticalPathFactor is escalation.critical_path_factor: the scale every
 	// time threshold of an item that blocks other work is multiplied by. The
 	// value must be inside (0, 1], which escalation.Thresholds refuses
@@ -127,7 +121,6 @@ type EscalationMode struct {
 	R2AfterHours    *float64 `yaml:"r2_after_hours,omitempty"`
 	R2AfterAttempts *int     `yaml:"r2_after_attempts,omitempty"`
 	R3AfterHours    *float64 `yaml:"r3_after_hours,omitempty"`
-	R2Coder         *string  `yaml:"r2_coder,omitempty"`
 }
 
 // validateEscalation holds the block's keys to the ranges the decision reads.
@@ -156,8 +149,6 @@ func (c *Config) validateEscalation(bad func(string, ...any)) {
 	if v := e.CostCeiling; v != nil && *v <= 0 {
 		bad("escalation.cost_ceiling %v must be more than zero: a file that sets none has no cost trigger, and a written zero would be that absence stated as a figure", *v)
 	}
-	badEscalationGrade(bad, "escalation.r2_coder", e.R2Coder)
-	badEscalationGrade(bad, "escalation.merge_judge", e.MergeJudge)
 	for _, name := range slices.Sorted(maps.Keys(e.Modes)) {
 		if _, ok := rigor.Parse(name); !ok {
 			bad("escalation.modes.%s is not a rigor mode (%s)", name, escalationModeNames())
@@ -173,7 +164,6 @@ func (c *Config) validateEscalation(bad func(string, ...any)) {
 		if v := row.R3AfterHours; v != nil && *v <= 0 {
 			bad("escalation.modes.%s.r3_after_hours %v must be more than zero hours: it is the ceiling the ladder merges at, and zero would be every item's ceiling from the moment it opened", name, *v)
 		}
-		badEscalationGrade(bad, "escalation.modes."+name+".r2_coder", row.R2Coder)
 	}
 }
 
@@ -208,9 +198,6 @@ func (c *Config) EscalationThresholds() escalation.Thresholds {
 		if v := e.R3AfterHours; v != nil {
 			row.CeilingHours = *v
 		}
-		if g, ok := escalationGrade(e.R2Coder); ok {
-			row.Grade = g
-		}
 		if own, ok := e.Modes[string(mode)]; ok {
 			if v := own.R2AfterHours; v != nil {
 				row.R2Hours = *v
@@ -220,9 +207,6 @@ func (c *Config) EscalationThresholds() escalation.Thresholds {
 			}
 			if v := own.R3AfterHours; v != nil {
 				row.CeilingHours = *v
-			}
-			if g, ok := escalationGrade(own.R2Coder); ok {
-				row.Grade = g
 			}
 		}
 		t.Rows[mode] = row
@@ -240,48 +224,103 @@ func (c *Config) EscalationReadyDrafts() bool {
 	return *c.Escalation.ReadyDrafts
 }
 
-// EscalationMergeJudge is escalation.merge_judge: the grade the advisory judge
-// runs on, and false when the file names none. There is no default grade here:
-// a judge nobody appointed is a question for the owner, not a model this code
-// picks for a call that can block a merge (G5, D2031).
-func (c *Config) EscalationMergeJudge() (escalation.Grade, bool) {
-	if c.Escalation == nil {
-		return "", false
+// foldRetiredEscalation drops escalation.r2_coder, escalation.merge_judge and
+// every mode's r2_coder before the strict decode (docs/grade-engines D4577):
+// rung 2 picks an engine by strength, so a file that still writes one loads
+// and Warnings says so once. A document that is not the YAML this expects is
+// returned as it came, for the typed decode to report; err is a key whose
+// alias the rest of the file uses and the fold cannot write out.
+func foldRetiredEscalation(data []byte) ([]byte, bool, error) {
+	var root yaml.Node
+	if yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
+		return data, false, nil
 	}
-	return escalationGrade(c.Escalation.MergeJudge)
+	esc := mappingValue(root.Content[0], "escalation")
+	if esc == nil || esc.Kind != yaml.MappingNode {
+		return data, false, nil
+	}
+	dropped, err := dropMappingKeys(root.Content[0], esc, "r2_coder", "merge_judge")
+	if modes := mappingValue(esc, "modes"); err == nil && modes != nil && modes.Kind == yaml.MappingNode {
+		for i := 1; i < len(modes.Content) && err == nil; i += 2 {
+			if m := modes.Content[i]; m.Kind == yaml.MappingNode {
+				var d bool
+				d, err = dropMappingKeys(root.Content[0], m, "r2_coder")
+				dropped = dropped || d
+			}
+		}
+	}
+	if err != nil {
+		return data, false, aliasRefusal("escalation", err)
+	}
+	if !dropped {
+		return data, false, nil
+	}
+	out, err := yaml.Marshal(&root)
+	if err != nil {
+		return data, false, nil
+	}
+	return out, true, nil
 }
 
-// badEscalationGrade refuses a grade name outside the vocabulary. It names the
-// vocabulary rather than the value's own spelling: the near misses a person
-// writes here are model names ("sonnet") and the rungs' old word ("tier2"),
-// and both are answered by saying what a grade is.
-func badEscalationGrade(bad func(string, ...any), key string, v *string) {
-	if v == nil || escalation.KnownGrade(escalation.Grade(*v)) {
-		return
-	}
-	bad("%s %q is not a model grade (%s)", key, *v, escalationGradeNames())
+// aliasRefusal is a fold's refusal of an alias into the block at key that
+// the rest of the file uses and that cannot be written out (a cycle, a bomb).
+func aliasRefusal(key string, err error) error {
+	return fmt.Errorf("%s holds a cyclic or oversized YAML alias the file uses: write the values out (%w)", key, err)
 }
 
-// escalationGradeNames is the grade vocabulary as one refusal spells it, from
-// the package that owns it.
-func escalationGradeNames() string {
-	names := make([]string, 0, len(escalation.Grades))
-	for _, g := range escalation.Grades {
-		names = append(names, string(g))
+// foldRetiredGrades takes the top-level model_grades block out of data before
+// the strict decode and hands it back, so Marshal can keep it (D4577); err is
+// as foldRetiredEscalation's.
+func foldRetiredGrades(data []byte) ([]byte, *yaml.Node, error) {
+	var root yaml.Node
+	if yaml.Unmarshal(data, &root) != nil || root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
+		return data, nil, nil
 	}
-	return strings.Join(names, ", ")
+	block := mappingValue(root.Content[0], "model_grades")
+	if block == nil {
+		return data, nil, nil
+	}
+	dropped, err := dropMappingKeys(root.Content[0], root.Content[0], "model_grades")
+	if err != nil {
+		return data, nil, aliasRefusal("model_grades", err)
+	}
+	if !dropped {
+		return data, nil, nil
+	}
+	out, err := yaml.Marshal(&root)
+	if err != nil {
+		return data, nil, nil
+	}
+	return out, block, nil
 }
 
-// escalationGrade is the grade a written value names, and false for one the
-// vocabulary does not hold. validate refuses such a value at load, so this is
-// the reading of a name that reached here without having been parsed.
-func escalationGrade(s *string) (escalation.Grade, bool) {
-	if s == nil {
-		return "", false
+// dropMappingKeys removes keys from the mapping m, reporting whether any was
+// there. An alias elsewhere in root to an anchor inside a dropped value is
+// replaced by a copy first, so the rest of the document still decodes; one
+// that cannot be (a cycle, a bomb) is an error, and root is then unusable.
+// root's aliases are walked before any is inlined: a cycle or an expansion
+// past the budget is refused before a copy is made. The walk, not a yaml.v3
+// decode into `any`, which checks every pair of a mapping's keys and panics on
+// a list used as a merged key.
+func dropMappingKeys(root, m *yaml.Node, keys ...string) (bool, error) {
+	dropped := false
+	walked := false
+	for i := 0; i+1 < len(m.Content); {
+		if k := m.Content[i]; k.Kind == yaml.ScalarNode && slices.Contains(keys, k.Value) {
+			if !walked {
+				if err := yamledit.CheckAliases(root, yamledit.MaxExpandedNodes); err != nil {
+					return false, err
+				}
+				walked = true
+			}
+			if err := yamledit.InlineAliasesInto(root, m.Content[i+1]); err != nil {
+				return false, err
+			}
+			m.Content = append(m.Content[:i], m.Content[i+2:]...)
+			dropped = true
+			continue
+		}
+		i += 2
 	}
-	g := escalation.Grade(*s)
-	if !escalation.KnownGrade(g) {
-		return "", false
-	}
-	return g, true
+	return dropped, nil
 }

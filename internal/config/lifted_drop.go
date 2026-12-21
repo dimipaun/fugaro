@@ -195,6 +195,7 @@ func decodeTree(tree map[string]any) (*Config, []Problem) {
 	// still carries it for the migration, and AgentOf decodes a tree that still
 	// writes it, so the field would be refused as an unknown key without this.
 	tree, _ = dropRetiredAuth(tree)
+	tree = dropRetiredGrades(tree)
 	out, err := yaml.Marshal(tree)
 	if err != nil {
 		return nil, []Problem{{Message: "resolving: " + err.Error()}}

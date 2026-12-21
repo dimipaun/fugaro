@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/policy"
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // Sources of a resolved value (Resolution.SourceOf).
@@ -313,7 +314,10 @@ func layerDefaults(l *ProjectLayer) map[string]any {
 func layerMerge(tree map[string]any, repo *Config, l *ProjectLayer, m *mergeState) (map[string]any, map[string]string, []Problem) {
 	merged := map[string]any{}
 	if d, ok := l.tree["defaults"].(map[string]any); ok {
-		overlay(merged, d, "", SourceProject, m)
+		// The engines catalog and pick are the layer's alone (D4122): Config has
+		// no field for them, so the strict decode would refuse every repository;
+		// a run reads them from the published policy node (D4130).
+		overlay(merged, withoutKeys(d, "engines", "engine"), "", SourceProject, m)
 	}
 	top := maps1(tree)
 	delete(top, "workflows")
@@ -1044,10 +1048,21 @@ func setsWorkflowAB(tree map[string]any) []string {
 	return sortedKeys(names)
 }
 
-// docTree is a YAML document as Resolve merges it (nodeTree).
+// aliasProblem is the refusal of a document whose aliases or merge keys hold
+// themselves or expand past yamledit.MaxExpandedNodes.
+var aliasProblem = Problem{Message: "has a cyclic or oversized YAML alias or merge key: write the values out"}
+
+// docTree is a YAML document as Resolve merges it (nodeTree). The aliases and
+// merge keys are walked first, so a cycle or an expansion past the budget is
+// refused before nodeTree builds anything. It is not a yaml.v3 decode into
+// `any`: that checks every pair of a mapping's keys, so a file with one large
+// mapping would cost minutes, and it panics on a list used as a merged key.
 func docTree(doc *yaml.Node) (map[string]any, []Problem) {
 	if len(doc.Content) == 0 {
 		return map[string]any{}, nil
+	}
+	if yamledit.CheckAliases(doc, yamledit.MaxExpandedNodes) != nil {
+		return nil, []Problem{aliasProblem}
 	}
 	t, p := nodeTree("", doc.Content[0])
 	if p != nil {
@@ -1061,14 +1076,47 @@ func docTree(doc *yaml.Node) (map[string]any, []Problem) {
 // aliases and merge keys expanded; null as nil; any other value as a copy
 // of its own *yaml.Node, so marshalling writes back the text and tag it was
 // written with. A key YAML reads as other than a string is refused: it
-// would name a different key once marshalled back.
+// would name a different key once marshalled back. It refuses a cycle and an
+// expansion past yamledit.MaxExpandedNodes itself, so no caller relies on a
+// check run before it.
 func nodeTree(path string, n *yaml.Node) (any, *Problem) {
+	g := &expansion{onPath: map[*yaml.Node]bool{}, left: yamledit.MaxExpandedNodes}
+	return g.tree(path, n)
+}
+
+// expansion is one walk's guard: the nodes being expanded above this one, which
+// an alias or a merge key may not lead back to, and the nodes it may still
+// visit.
+type expansion struct {
+	onPath map[*yaml.Node]bool
+	left   int
+}
+
+// enter refuses n when it is on the path or the budget is spent; leave undoes
+// enter's mark.
+func (g *expansion) enter(n *yaml.Node) *Problem {
+	if g.left--; g.onPath[n] || g.left < 0 {
+		p := aliasProblem
+		p.Line = n.Line
+		return &p
+	}
+	g.onPath[n] = true
+	return nil
+}
+
+func (g *expansion) leave(n *yaml.Node) { delete(g.onPath, n) }
+
+func (g *expansion) tree(path string, n *yaml.Node) (any, *Problem) {
 	n = deref(n)
+	if p := g.enter(n); p != nil {
+		return nil, p
+	}
+	defer g.leave(n)
 	switch {
 	case n.Kind == yaml.ScalarNode && n.ShortTag() == "!!null":
 		return nil, nil
 	case n.Kind != yaml.MappingNode:
-		return plainNode(n), nil
+		return g.plain(n)
 	}
 	m := map[string]any{}
 	var merges []*yaml.Node
@@ -1089,7 +1137,7 @@ func nodeTree(path string, n *yaml.Node) (any, *Problem) {
 		if path != "" {
 			p = path + "." + p
 		}
-		t, prob := nodeTree(p, v)
+		t, prob := g.tree(p, v)
 		if prob != nil {
 			return nil, prob
 		}
@@ -1103,7 +1151,7 @@ func nodeTree(path string, n *yaml.Node) (any, *Problem) {
 			from = mv.Content
 		}
 		for _, f := range from {
-			t, prob := nodeTree(path, f)
+			t, prob := g.tree(path, f)
 			if prob != nil {
 				return nil, prob
 			}
@@ -1137,8 +1185,8 @@ func deref(n *yaml.Node) *yaml.Node {
 // more-indented line are not recoverable from the decoded value alone);
 // double-quoting re-emits Value byte for byte, so it replaces both. The tag
 // stays explicit (e.g. !!binary) so the value still decodes the same way.
-func plainNode(n *yaml.Node) *yaml.Node {
-	n = deref(n)
+// n itself is already entered (tree); every node under it is entered here.
+func (g *expansion) plain(n *yaml.Node) (*yaml.Node, *Problem) {
 	c := *n
 	c.Anchor, c.HeadComment, c.LineComment, c.FootComment = "", "", "", ""
 	if c.Kind == yaml.ScalarNode && c.Style&(yaml.FoldedStyle|yaml.LiteralStyle) != 0 {
@@ -1150,10 +1198,19 @@ func plainNode(n *yaml.Node) *yaml.Node {
 	if n.Content != nil {
 		c.Content = make([]*yaml.Node, len(n.Content))
 		for i, e := range n.Content {
-			c.Content[i] = plainNode(e)
+			e = deref(e)
+			if p := g.enter(e); p != nil {
+				return nil, p
+			}
+			var p *Problem
+			c.Content[i], p = g.plain(e)
+			g.leave(e)
+			if p != nil {
+				return nil, p
+			}
 		}
 	}
-	return &c
+	return &c, nil
 }
 
 // annotate says, on each problem of a resolved config, which layer set the

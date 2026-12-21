@@ -16,8 +16,8 @@ import "gopkg.in/yaml.v3"
 // sampling rate itself; `rigor.default` and `rigor.areas` (B11) go to
 // `defaults.rigor.repos.<owner/name>` and to a member area of the project's
 // (`fugaro rigor set … --repo`); and L13's `model_grades.<grade>.model`, carried
-// inside L8 by D3299, goes to the project layer's grades, whose `.access` rows
-// stay model-credentials-routing's. `.fugaro/recipes/` (B16) moves too and is a
+// inside L8 by D3299, is retired with the grades (docs/grade-engines D4577): its
+// note points at an engine's strength. `.fugaro/recipes/` (B16) moves too and is a
 // folder and no key of this list.
 //
 // **A lifted key is not a ScopeRow.Retired row** (R1, amended after review).
@@ -92,13 +92,13 @@ var LiftedKeys = []LiftedKey{
 	liftedModel("agent.models.vision"),
 	{
 		Key:  "model_grades.strong.model",
-		Home: "defaults.model_grades.strong.model",
-		Why:  "model_grades.strong.model is the project's: remove it from fugaro.yaml; the project layer states each grade's model in `defaults.model_grades.<grade>.model`.",
+		Home: "defaults.engines",
+		Why:  "model_grades.strong.model is retired: remove it from fugaro.yaml; give an engine a strength in defaults.engines with `fugaro engines set --strength`.",
 	},
 	{
 		Key:  "model_grades.strongest.model",
-		Home: "defaults.model_grades.strongest.model",
-		Why:  "model_grades.strongest.model is the project's: remove it from fugaro.yaml; the project layer states each grade's model in `defaults.model_grades.<grade>.model`.",
+		Home: "defaults.engines",
+		Why:  "model_grades.strongest.model is retired: remove it from fugaro.yaml; give an engine a strength in defaults.engines with `fugaro engines set --strength`.",
 	},
 	{
 		Key:  "rigor.areas",

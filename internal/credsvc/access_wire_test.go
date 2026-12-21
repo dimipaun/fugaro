@@ -10,15 +10,15 @@ import (
 )
 
 // TestTheAccessHeaderIsNotTheAuthHeader is (e)'s pin, and the task's red step:
-// a new runner declares its craft, its task's grade and the credential it chose
+// a new runner declares its craft and the credential it chose
 // in headers of their own, beside every header already on the wire and never in
 // one (R5, F44).
 //
-// The three are new names on purpose. A value the two sides spell differently
+// The two are new names on purpose. A value the two sides spell differently
 // once is a call served a credential it never named, or refused for a
 // declaration it never made.
 func TestTheAccessHeaderIsNotTheAuthHeader(t *testing.T) {
-	access := []string{HeaderAccessCraft, HeaderAccessGrade, HeaderAccessChosen}
+	access := []string{HeaderAccessCraft, HeaderAccessChosen}
 	old := []string{
 		HeaderCredential, HeaderSwitch, HeaderProbe,
 		HeaderBuild, HeaderTier, HeaderRunIdentity, HeaderRunJob, HeaderSlip, HeaderSlipClaim,
@@ -35,21 +35,15 @@ func TestTheAccessHeaderIsNotTheAuthHeader(t *testing.T) {
 		}
 	}
 	if len(slices.Compact(slices.Sorted(slices.Values(access)))) != len(access) {
-		t.Errorf("the access headers are not three distinct names: %v", access)
+		t.Errorf("the access headers are not distinct names: %v", access)
 	}
 
 	// The values, each held to the vocabulary its own side reads: a craft this
-	// run has (config.CraftNames), a grade this project has (config.GradeNames),
-	// and a credential's name — or the project's default account, which is the
+	// run has (config.CraftNames) and a credential's name — or the project's default account, which is the
 	// spelling a --token run names the unsuffixed one with (D3069).
 	for _, craft := range config.CraftNames {
 		if !ValidAccessCraft(craft) {
 			t.Errorf("ValidAccessCraft(%q) = false, want true", craft)
-		}
-	}
-	for _, grade := range config.GradeNames {
-		if !ValidAccessGrade(grade) {
-			t.Errorf("ValidAccessGrade(%q) = false, want true", grade)
 		}
 	}
 	for _, in := range []string{"alice", config.CredentialAnthropicKey} {
@@ -63,11 +57,6 @@ func TestTheAccessHeaderIsNotTheAuthHeader(t *testing.T) {
 	for _, bad := range []string{"", "not-a-craft", "Coder", "coder "} {
 		if ValidAccessCraft(bad) {
 			t.Errorf("ValidAccessCraft(%q) = true, want false", bad)
-		}
-	}
-	for _, bad := range []string{"", "not-a-grade", "Strong"} {
-		if ValidAccessGrade(bad) {
-			t.Errorf("ValidAccessGrade(%q) = true, want false", bad)
 		}
 	}
 	for _, bad := range []string{"", "two words", "a\nb", strings.Repeat("x", maxCredentialNameBytes+1)} {
@@ -87,7 +76,6 @@ func TestTheGatewayAndTheServiceSpellTheHeaderAlike(t *testing.T) {
 		service, gateway string
 	}{
 		{HeaderAccessCraft, gateway.HeaderAccessCraft},
-		{HeaderAccessGrade, gateway.HeaderAccessGrade},
 		{HeaderAccessChosen, gateway.HeaderAccessChosen},
 	}
 	for _, p := range pairs {

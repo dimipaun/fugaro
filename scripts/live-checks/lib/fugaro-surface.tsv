@@ -13,8 +13,6 @@ cmd	accounts clear
 cmd	accounts craft
 cmd	accounts craft rm
 cmd	accounts craft set
-cmd	accounts grade
-cmd	accounts grade set
 cmd	accounts ls
 cmd	accounts pool
 cmd	accounts pool add
@@ -327,11 +325,6 @@ flag	accounts craft rm	value		--layer
 flag	accounts craft set	bool	-h	--help
 flag	accounts craft set	value		--access
 flag	accounts craft set	value		--layer
-flag	accounts grade	bool	-h	--help
-flag	accounts grade	bool	-v	--verbose
-flag	accounts grade set	bool	-h	--help
-flag	accounts grade set	value		--access
-flag	accounts grade set	value		--layer
 flag	accounts ls	bool		--json
 flag	accounts ls	bool	-h	--help
 flag	accounts ls	value		--config
@@ -659,6 +652,7 @@ flag	engines set	value		--craft
 flag	engines set	value		--description
 flag	engines set	value		--extends
 flag	engines set	value		--project
+flag	engines set	value		--strength
 flag	engines use	bool		--ask
 flag	engines use	bool	-h	--help
 flag	engines use	value		--area

@@ -35,8 +35,8 @@ var wantLifted = []LiftedKey{
 	{Key: "agent.models.diagnose", Home: "defaults.agent.models.diagnose"},
 	{Key: "agent.models.reviewer", Home: "defaults.agent.models.reviewer"},
 	{Key: "agent.models.vision", Home: "defaults.agent.models.vision"},
-	{Key: "model_grades.strong.model", Home: "defaults.model_grades.strong.model"},
-	{Key: "model_grades.strongest.model", Home: "defaults.model_grades.strongest.model"},
+	{Key: "model_grades.strong.model", Home: "defaults.engines"},
+	{Key: "model_grades.strongest.model", Home: "defaults.engines"},
 	{Key: "rigor.areas", Home: "defaults.rigor.areas"},
 	{Key: "rigor.default", Home: "defaults.rigor.repos.<owner/name>"},
 }
@@ -115,7 +115,7 @@ func TestLiftedKeysAreNotMCRsRetiredKeys(t *testing.T) {
 	for _, craft := range CraftNames {
 		liftedExactly(t, "agent.crafts."+craft+".model", "agent.crafts."+craft+".access")
 	}
-	for _, grade := range GradeNames {
+	for _, grade := range []string{"strong", "strongest"} {
 		liftedExactly(t, "model_grades."+grade+".model", "model_grades."+grade+".access")
 	}
 	for _, level := range []string{"l1", "l2", "l3"} {

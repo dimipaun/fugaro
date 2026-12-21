@@ -11,7 +11,7 @@ import (
 
 // repoAccessFixture is a record of the shape C1 (d) writes: one craft whose
 // project wrote an access, one craft the project wrote nothing for (so the
-// migration names one credential per model family, F43), one grade, and the
+// migration names one credential per model family, F43), and the
 // subscription credentials `--token` may name. Every member is a name — the
 // craft it is for, the credential's or pool's name, and whether that pool is
 // the cascade's.
@@ -25,9 +25,6 @@ func repoAccessFixture() RepoAccess {
 				{Name: config.CredentialAnthropicKey},
 			},
 			config.CraftMergeJudge: {{Name: config.PoolCascade, Pool: true, Cascade: true}},
-		},
-		Grades: map[string][]AccessRef{
-			config.GradeStrong: {{Name: "alice"}},
 		},
 		Tokens: []string{config.DefaultClaudeAccount, "alice"},
 	}
@@ -62,7 +59,7 @@ func TestTheRecordNamesCredentialsAndNothingElse(t *testing.T) {
 		got = append(got, k)
 	}
 	slices.Sort(got)
-	if want := []string{"crafts", "grades", "tokens", "version"}; !slices.Equal(got, want) {
+	if want := []string{"crafts", "tokens", "version"}; !slices.Equal(got, want) {
 		t.Fatalf("the record node carries %v; want exactly %v — the record names what a repository's runs may be served by, and holds no value", got, want)
 	}
 
@@ -112,9 +109,6 @@ func TestTheRecordNamesCredentialsAndNothingElse(t *testing.T) {
 	if refs, ok := read.AccessForCraft(config.CraftSecurityReview); ok {
 		t.Errorf("the security review's refs = %+v, want none: the project wrote nothing for it", refs)
 	}
-	if refs, ok := read.AccessForGrade(config.GradeStrong); !ok || len(refs) != 1 || refs[0].Name != "alice" {
-		t.Errorf("strong's refs = %+v (ok=%v), want alice", refs, ok)
-	}
 	if !read.NamesToken("alice") || !read.NamesToken(config.DefaultClaudeAccount) {
 		t.Error("the record does not name a subscription credential --token may name")
 	}
@@ -145,11 +139,6 @@ func TestTheRecordNamesCredentialsAndNothingElse(t *testing.T) {
 	bad.Crafts = map[string][]AccessRef{"not-a-craft": {{Name: "alice"}}}
 	if err := PutRepoAccess(ctx, db, run.Slug, bad); !errors.Is(err, ErrRepoAccessMalformed) {
 		t.Errorf("writing a record with a craft this vocabulary does not know: err=%v, want ErrRepoAccessMalformed", err)
-	}
-	bad = repoAccessFixture()
-	bad.Grades = map[string][]AccessRef{"not-a-grade": {{Name: "alice"}}}
-	if err := PutRepoAccess(ctx, db, run.Slug, bad); !errors.Is(err, ErrRepoAccessMalformed) {
-		t.Errorf("writing a record with a grade this vocabulary does not know: err=%v, want ErrRepoAccessMalformed", err)
 	}
 	bad = repoAccessFixture()
 	bad.Crafts = map[string][]AccessRef{config.CraftCoder: {{Name: "alice", Cascade: true}}}
@@ -188,5 +177,32 @@ func TestTheRecordNamesCredentialsAndNothingElse(t *testing.T) {
 	}
 	if _, found, err := (&RTDBStore{DB: db}).RepoAccess(ctx, run.Slug); found || err != nil {
 		t.Errorf("the store's read of a record that was never written: found=%v err=%v", found, err)
+	}
+}
+
+// TestRepoAccessWithGradesReads: grades are retired (docs/grade-engines,
+// D4575). A record an earlier release wrote with a grades member still reads
+// under the strict decode, and the rewrite carries none.
+func TestRepoAccessWithGradesReads(t *testing.T) {
+	db := newFakeDB()
+	path := PathRepoAccess(run.Slug)
+	db.nodes[path] = json.RawMessage(`{"version":1,"crafts":{"coder":[{"name":"alice"}]},"grades":{"strong":[{"name":"alice"}]},"tokens":["alice"]}`)
+	db.bump(path)
+	read, found, err := ReadRepoAccess(ctx, db, run.Slug)
+	if err != nil || !found {
+		t.Fatalf("reading a record with grades: found=%v err=%v", found, err)
+	}
+	if refs, ok := read.AccessForCraft(config.CraftCoder); !ok || len(refs) != 1 || refs[0].Name != "alice" {
+		t.Errorf("the coder's refs = %+v (ok=%v), want alice", refs, ok)
+	}
+	if err := PutRepoAccess(ctx, db, run.Slug, read); err != nil {
+		t.Fatalf("rewriting the record: %v", err)
+	}
+	var node map[string]json.RawMessage
+	if err := json.Unmarshal(rawNode(t, db, path), &node); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := node["grades"]; ok {
+		t.Errorf("the rewrite still carries grades: %s", rawNode(t, db, path))
 	}
 }

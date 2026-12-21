@@ -59,8 +59,8 @@ func liftRows() []liftRow {
 		{"agent.models.diagnose", "agent: {models: {diagnose: repo-9}}", roleModelRead(func(a Agent) string { return a.Models.Diagnose }), "repo-9", "defaults: {agent: {models: {diagnose: proj-5}}}"},
 		{"agent.models.reviewer", "agent: {models: {reviewer: repo-9}}", roleModelRead(func(a Agent) string { return a.Models.Reviewer }), "repo-9", "defaults: {agent: {models: {reviewer: proj-5}}}"},
 		{"agent.models.vision", "agent: {models: {vision: repo-9}}", roleModelRead(func(a Agent) string { return a.Models.Vision }), "repo-9", "defaults: {agent: {models: {vision: proj-5}}}"},
-		{"model_grades.strong.model", "model_grades: {strong: {model: repo-9}}", gradeModelRead(GradeStrong), "repo-9", "defaults: {model_grades: {strong: {model: proj-5}}}"},
-		{"model_grades.strongest.model", "model_grades: {strongest: {model: repo-9}}", gradeModelRead(GradeStrongest), "repo-9", "defaults: {model_grades: {strongest: {model: proj-5}}}"},
+		{"model_grades.strong.model", "model_grades: {strong: {model: repo-9}}", noGradeRead, "none", "defaults: {model_grades: {strong: {model: proj-5}}}"},
+		{"model_grades.strongest.model", "model_grades: {strongest: {model: repo-9}}", noGradeRead, "none", "defaults: {model_grades: {strongest: {model: proj-5}}}"},
 		{"rigor.areas", "rigor: {areas: [{name: repo-area, match: 'src/**', level: pro}]}", rigorAreaRead, "repo-area", "defaults: {rigor: {areas: [{name: proj-area, match: 'src/**', level: pro}]}}"},
 		{"rigor.default", "rigor: {default: hotfix}", rigorLevelRead, "hotfix", "defaults: {rigor: {default: critical}}"},
 	}
@@ -165,7 +165,7 @@ func TestResolveDropsMCRRetiredKeys(t *testing.T) {
 			[]string{"agent.auth", "agent.crafts.coder.access", "agent.oauth_token"}},
 		{"with a layer", authAndCraft + grades,
 			mustLayer(t, liftLayerHead+"defaults: {model_grades: {strong: {model: proj-5}}}\n"),
-			[]string{"agent.auth", "agent.crafts.coder.access", "agent.oauth_token", "model_grades.strong.access"}},
+			[]string{"agent.auth", "agent.crafts.coder.access", "agent.oauth_token"}},
 	} {
 		file := []byte(liftFileHead + tc.file + liftFileWorkflows)
 		cfg, res, ps := Resolve(file, tc.layer)
@@ -342,21 +342,6 @@ func levelModelRead(name string) func(*Config) string {
 	}
 }
 
-// gradeModelRead is a grade's model, "none" for a grade the file does not
-// write (or one left with no model).
-func gradeModelRead(name string) func(*Config) string {
-	return func(c *Config) string {
-		if c.ModelGrades == nil {
-			return "none"
-		}
-		g := c.ModelGrades.At(name)
-		if g == nil || g.Model == "" {
-			return "none"
-		}
-		return g.Model
-	}
-}
-
 // rigorLevelRead is the level a repository's own rigor block names, "none" for
 // a block that names none — which a block the drop emptied also reads as: the
 // block's presence opts the repository into its own rules (R2), and an opt-in
@@ -376,3 +361,7 @@ func rigorAreaRead(c *Config) string {
 	}
 	return c.Rigor.Areas[0].Name
 }
+
+// noGradeRead is a lifted grade's reader: no type holds a grade any more
+// (docs/grade-engines D4577), so every arm reads none.
+func noGradeRead(*Config) string { return "none" }

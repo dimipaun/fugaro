@@ -279,3 +279,5 @@ D2038-D2040 and D2043-D2046 are resolutions or defaults the owner may overturn a
 - Platform: GitHub's merge accepts an expected head SHA; Bitbucket's merge API was not checked for one (F24 refuses where it has
   none). The daemon's token and its right to merge under branch protection were not checked.
 - The default models named in the spec (Sonnet 5.5, Opus 5.5, DeepSeek Flash): only `docs/multi-model.md` examples were seen.
+
+Amendment ([grade-engines](../grade-engines/README.md)): D2033 and D2039 are replaced by D4570–D4573. Rung 2 runs an engine picked by `strength`, not a model grade; `model_grades` and `escalation.r2_coder`/`merge_judge` are retired.

@@ -12,7 +12,7 @@ import (
 )
 
 // RepoAccess is the record at creds/repoaccess/<slug>: what one repository's
-// runs MAY be served by, per craft and per grade, and the subscription
+// runs MAY be served by, per craft, and the subscription
 // credentials a run of it may name with --token (C1 (d), R4).
 //
 // # A new record under a new name, and why
@@ -29,7 +29,7 @@ import (
 // # What it says, and what it does not
 //
 // It names what a repository's runs may be served by, as the old record does,
-// and never what one run resolved to (R4): for each craft and each grade the
+// and never what one run resolved to (R4): for each craft the
 // access the project wrote, or — where the project wrote none — ONE CREDENTIAL
 // PER MODEL FAMILY (F43, D3061 as amended): the first the project declares and
 // admits for that repository that reaches a Claude model, and the first for each
@@ -83,11 +83,11 @@ type RepoAccess struct {
 	// record does not carry is one the project wrote nothing for and the
 	// migration found nothing that reaches: its calls are refused.
 	Crafts map[string][]AccessRef `json:"crafts"`
-	// Grades maps each grade (config.GradeNames) to what a task that names it
-	// may be served by (F38). A grade's access is the project's alone (D3062,
-	// F38): a repository's file may not write one, and a grade the project
-	// writes nothing for is a grade whose rung is not raised.
-	Grades map[string][]AccessRef `json:"grades"`
+	// RetiredGrades is the per-grade list an earlier release wrote: grades are
+	// retired (docs/grade-engines, D4575), so a stored record that holds the
+	// member still decodes under the strict read, and nothing reads or writes
+	// it.
+	RetiredGrades json.RawMessage `json:"grades,omitempty"`
 	// Tokens are the subscription credentials a run of this repository may name
 	// with --token (D3069), each spelled as a credential's name is
 	// (config.DefaultClaudeAccount for the unsuffixed Claude subscription, the
@@ -136,11 +136,11 @@ var (
 	// it (an empty segment would collapse onto another node).
 	ErrNoRepoAccess = errors.New("creds: the repository access record names no repository")
 	// ErrRepoAccessMalformed is a record that could not be written as it
-	// stands: a craft or a grade this vocabulary does not hold, an entry that
+	// stands: a craft this vocabulary does not hold, an entry that
 	// names nothing or names one name twice, a credential carrying the cascade's
 	// marker, or a token entry that is no credential's name — an answer no
 	// reader could decide from.
-	ErrRepoAccessMalformed = errors.New("creds: a repository access record must name, for each craft and grade, the credentials or pools a run may be served by, once each")
+	ErrRepoAccessMalformed = errors.New("creds: a repository access record must name, for each craft, the credentials or pools a run may be served by, once each")
 	// ErrRepoAccessVersion is a record written by a release this one does not
 	// know. It is refused rather than half read: the members this release
 	// recognises are not the whole of a document it did not write.
@@ -201,7 +201,6 @@ func PutRepoAccess(ctx context.Context, db DB, slug string, rec RepoAccess) erro
 	next := RepoAccess{
 		Version: RepoAccessVersion,
 		Crafts:  map[string][]AccessRef{},
-		Grades:  map[string][]AccessRef{},
 	}
 	for craft, refs := range rec.Crafts {
 		if !slices.Contains(config.CraftNames, craft) {
@@ -212,16 +211,6 @@ func PutRepoAccess(ctx context.Context, db DB, slug string, rec RepoAccess) erro
 			return ErrRepoAccessMalformed
 		}
 		next.Crafts[craft] = clean
-	}
-	for grade, refs := range rec.Grades {
-		if !slices.Contains(config.GradeNames, grade) {
-			return ErrRepoAccessMalformed
-		}
-		clean, ok := cleanRefs(refs)
-		if !ok {
-			return ErrRepoAccessMalformed
-		}
-		next.Grades[grade] = clean
 	}
 	if len(rec.Tokens) > 0 {
 		rows := slices.Clone(rec.Tokens)
@@ -265,13 +254,6 @@ func (r RepoAccess) AccessForCraft(craft string) ([]AccessRef, bool) {
 	return slices.Clone(refs), ok
 }
 
-// AccessForGrade is what a task that names that grade may be served by, and
-// whether the record names anything for it (F38).
-func (r RepoAccess) AccessForGrade(grade string) ([]AccessRef, bool) {
-	refs, ok := r.Grades[grade]
-	return slices.Clone(refs), ok
-}
-
 // NamesToken is whether a run of this repository may name that credential with
 // --token (D3069). It is a method rather than a set the caller builds so that
 // the comparison is spelled once, in the package that owns the record: the name
@@ -284,9 +266,8 @@ func (r RepoAccess) NamesToken(name string) bool {
 // Reach is every credential and pool the record's crafts name, sorted and
 // without repeats: a run's whole reach, which is the union over its crafts
 // (R4: a call declares its craft, and the service serves it what the record
-// names for that craft). The grades and the tokens are not in it: R4 states the
-// reach as the union over the crafts, and AccessForGrade and NamesToken are the
-// two reads that answer a grade's entry and a name a run chose.
+// names for that craft). The tokens are not in it: R4 states the reach as the
+// union over the crafts, and NamesToken answers a name a run chose.
 func (r RepoAccess) Reach() []string {
 	var out []string
 	for _, refs := range r.Crafts {
@@ -308,12 +289,9 @@ func (r *RepoAccess) normalize() {
 	if r.Crafts == nil {
 		r.Crafts = map[string][]AccessRef{}
 	}
-	if r.Grades == nil {
-		r.Grades = map[string][]AccessRef{}
-	}
 }
 
-// cleanRefs is one craft's or grade's list as the node holds it: name order,
+// cleanRefs is one craft's list as the node holds it: name order,
 // once each, and refused where it names nothing at all — a craft present with
 // an empty list is a shape no reader could decide from, and the way to say "the
 // project wrote nothing for this craft" is to leave the craft out.

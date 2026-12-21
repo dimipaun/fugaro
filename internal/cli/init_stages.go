@@ -813,6 +813,9 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// from. Every stage that plans an apply is behind this line
 	// (update_routing_migrate.go has the whole argument).
 	e.migrateRouting(res)
+	if err == nil && res != nil && !res.PlanOnly && res.Failed == nil {
+		e.settleGrades()
+	}
 	if err == nil && res != nil && e.r.o.planOnly && res.Failed == nil {
 		e.planOnlyReview(ctx, res.Stages)
 	}

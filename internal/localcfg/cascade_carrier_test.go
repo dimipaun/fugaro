@@ -1,6 +1,7 @@
 package localcfg
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,27 +98,17 @@ func TestCascadeCarrierValidatesAtLoad(t *testing.T) {
 			t.Errorf("%s: the refusal does not name the key the operator wrote: %v", name, err)
 		}
 	}
-	// The node's model grades are carried here too, and held at load to the
-	// rule the node's own decode applies (config.ValidateModelGrades): a grade
-	// is a model and the credential or pool its calls go out on, so a grade
-	// written with no model — the state the rung that needs it refuses and asks
-	// about (D2039) — is refused where the operator wrote it.
-	grades, err := Parse([]byte(sample + "model_grades:\n  strong: {model: anthropic/claude-sonnet-5.5, access: acme-main}\n"))
+	// The retired model grades load whatever they say (docs/grade-engines
+	// D4577): the block is kept raw for fugaro update, and Warnings names it.
+	grades, err := Parse([]byte(sample + "model_grades:\n  stronger: {model: \"claude opus\"}\n"))
 	if err != nil {
-		t.Fatalf("a grade the rule accepts was refused: %v", err)
+		t.Fatalf("a file with retired grades was refused: %v", err)
 	}
-	if g := grades.ModelGrades; g == nil || !g.Set(config.GradeStrong) || g.Of(config.GradeStrong).Model != "anthropic/claude-sonnet-5.5" {
-		t.Errorf("model_grades = %+v, want the strong grade the file states", g)
+	if grades.retiredGrades == nil || !slices.ContainsFunc(grades.Warnings(), func(w string) bool { return strings.Contains(w, "fugaro update") }) {
+		t.Errorf("the retired grades were not kept and named: %v", grades.Warnings())
 	}
-	for name, doc := range map[string]string{
-		"a grade with no model":              "model_grades:\n  strong: {access: acme-main}\n",
-		"a grade whose model is not an ID":   "model_grades:\n  strongest: {model: \"claude opus\"}\n",
-		"a grade whose access is not a name": "model_grades:\n  strong: {model: anthropic/claude-sonnet-5.5, access: \"Not A Name\"}\n",
-		"a grade this Fugaro does not have":  "model_grades:\n  stronger: {model: anthropic/claude-opus-5.5}\n",
-	} {
-		if _, err := Parse([]byte(sample + doc)); err == nil {
-			t.Errorf("%s: the file loaded, and a grade the node would refuse must not be readable here", name)
-		}
+	if out, err := grades.Marshal(); err != nil || !strings.Contains(string(out), "stronger:") {
+		t.Errorf("a write drops the retired grades before fugaro update reads them: %v\n%s", err, out)
 	}
 
 	// A member this Fugaro does not model is refused by the strict decode,
@@ -239,13 +230,13 @@ node_removals: {pools: [acme-pool]}
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.CredentialCascade == nil || c.ModelGrades == nil || c.NodeRemovals == nil {
+	if c.CredentialCascade == nil || c.retiredGrades == nil || c.NodeRemovals == nil {
 		t.Fatalf("the fixture states none of the three: %+v", c)
 	}
 	for name, got := range map[string]*Config{"shared": c.Shared(), "merged": MergeShared(nil, c)} {
-		if got.CredentialCascade != nil || got.ModelGrades != nil || got.NodeRemovals != nil {
+		if got.CredentialCascade != nil || got.retiredGrades != nil || got.NodeRemovals != nil {
 			t.Errorf("%s: cascade=%+v grades=%+v removals=%+v; the three are the owner's own and reach a run through the policy node",
-				name, got.CredentialCascade, got.ModelGrades, got.NodeRemovals)
+				name, got.CredentialCascade, got.retiredGrades, got.NodeRemovals)
 			continue
 		}
 		out, err := got.Marshal()
@@ -258,7 +249,7 @@ node_removals: {pools: [acme-pool]}
 			}
 		}
 	}
-	if c.CredentialCascade == nil || c.ModelGrades == nil || c.NodeRemovals == nil {
+	if c.CredentialCascade == nil || c.retiredGrades == nil || c.NodeRemovals == nil {
 		t.Error("Shared/MergeShared cleared the local carriers, so the file the operator wrote is not what the commands read back")
 	}
 }

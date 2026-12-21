@@ -735,7 +735,7 @@ reads.
 being read only, and what stands in their place:
 
 - **A craft's model is what its stages run.** A stage's model is the first of these rungs that
-  answers, most specific first: a task's model grade, a review level's own model
+  answers, most specific first: a review level's own model
   (`agent.levels.l1/l2/l3.model`), **the craft's model**, `agent.models.<role>` and `agent.model`. A
   craft that sets no model therefore resolves exactly as it did before, and both `agent.models` and
   `agent.model` keep every meaning they have. The resolved model is written where the run's own

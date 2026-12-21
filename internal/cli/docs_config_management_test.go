@@ -186,11 +186,8 @@ const (
 // list does not.
 //
 // Outer-loop escalation's E2 moved it by eight the same way and in the same
-// direction: the escalation ladder's two model grades are four rows for a
-// repository's own `model_grades.*` key and four for the project layer's
-// `defaults.model_grades.*`, and not one of them is in the allowlist -- the
-// block is the project's own model choice (G3), and a repository's entry is
-// read by no layer of a run's merge rather than written by it.
+// direction, for the escalation ladder's two model grades; grade-engines' X1b
+// took six of them back out with the grades.
 //
 // The account aliases moved it twice, by one row each and neither of them the
 // allowlist's, for the clone URLs' reason: the block is local-only (D2090). AL0
@@ -497,9 +494,12 @@ const (
 //
 // P4 of docs/job-model/ then took one row out and none of the allowlist: a job
 // profile's provider.
+//
+// X1b of docs/grade-engines/ then took nine rows out and none of the allowlist:
+// the grade rows of both layers and the escalation ladder's grade keys.
 const (
-	cfmRegistryRows   = 584
-	cfmAllowlistNamed = 130
+	cfmRegistryRows   = 577
+	cfmAllowlistNamed = 129
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

@@ -13,3 +13,5 @@ An engine is a named set of models, one for each craft (coder, review, senior re
 Numbers taken: decisions **D4120–D4149** (D4120–D4139 written, D4133 withdrawn after review; the rest reserved and unused) and checks **1180–1189** (Check 1180 written). They sit above every number on `main` (highest D4109, from #5333, merged; Check 1171).
 
 Out of scope, deferred to a later spec on the owner's word (D4121): auto-escalation, the ladder, the ceiling, and the effectiveness reports that depend on them.
+
+Amendment ([grade-engines](../grade-engines/README.md), D4570–D4579): an engine may carry a `strength`, a positive integer unique in the catalog. The escalation ladder's rung 2 picks by it; the model grades are retired.

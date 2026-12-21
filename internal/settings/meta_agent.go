@@ -2,7 +2,6 @@ package settings
 
 import (
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/escalation"
 )
 
 // The `agent.`, `escalation.`, `stages.`, `orchestrator.`, `issues.` and
@@ -20,8 +19,8 @@ import (
 // `escalation.r3_after_hours` and `escalation.cost_ceiling` are *more* than
 // zero, and Meta has no exclusive bound, so the console draws their field
 // unbounded and the dry run is what refuses a zero. An enum is the closed set
-// the loader admits, named by the constant that holds it — config.Efforts,
-// config.Providers and escalation.Grades — so a value added to one of those
+// the loader admits, named by the constant that holds it — config.Efforts
+// and config.Providers — so a value added to one of those
 // lists is a value the select offers without a second edit here.
 // TestSettingsMetaAgentBoundariesAreAccepted (internal/cli) is what holds every
 // one of them to the strict decode.
@@ -325,13 +324,6 @@ var metaAgent = []struct {
 		Type:        TypeFloat,
 		Max:         "1",
 	}},
-	{"escalation.merge_judge", Meta{
-		Label:       "Merge judge grade",
-		Description: "The model grade the advisory merge judge runs on.",
-		Group:       GroupRuns,
-		Type:        TypeEnum,
-		Enum:        metaEscalationGrades(),
-	}},
 	{"escalation.modes.*.r2_after_attempts", Meta{
 		Label:       "Mode rung 2 attempts",
 		Description: "How many runs of an item's normal recipe one mode spends before rung 2.",
@@ -345,13 +337,6 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeFloat,
 		Min:         "0",
-	}},
-	{"escalation.modes.*.r2_coder", Meta{
-		Label:       "Mode rung 2 grade",
-		Description: "The model grade one mode's rung 2 runs at.",
-		Group:       GroupRuns,
-		Type:        TypeEnum,
-		Enum:        metaEscalationGrades(),
 	}},
 	{"escalation.modes.*.r3_after_hours", Meta{
 		Label:       "Mode rung 3 hours",
@@ -372,13 +357,6 @@ var metaAgent = []struct {
 		Group:       GroupRuns,
 		Type:        TypeFloat,
 		Min:         "0",
-	}},
-	{"escalation.r2_coder", Meta{
-		Label:       "Rung 2 grade",
-		Description: "The model grade rung 2 runs at.",
-		Group:       GroupRuns,
-		Type:        TypeEnum,
-		Enum:        metaEscalationGrades(),
 	}},
 	{"escalation.r3_after_hours", Meta{
 		Label:       "Rung 3 hours",
@@ -538,17 +516,6 @@ func metaAgentEffort(label, description string) Meta {
 		Type:        TypeEnum,
 		Enum:        config.Efforts,
 	}
-}
-
-// metaEscalationGrades is escalation.Grades as the strings a document writes:
-// the ladder names a grade and never a model (D2033, G11), and the closed set
-// is the ladder's own.
-func metaEscalationGrades() []string {
-	out := make([]string, 0, len(escalation.Grades))
-	for _, g := range escalation.Grades {
-		out = append(out, string(g))
-	}
-	return out
 }
 
 // The registration is a package init and its error is a programming error: a

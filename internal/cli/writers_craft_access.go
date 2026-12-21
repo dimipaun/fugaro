@@ -48,11 +48,6 @@ var accountsCraftAccessWriters = []struct {
 		Store:   settings.StoreLocal,
 		Node:    true,
 	}},
-	// A grade's access, retired the same way: the model a grade escalates to is
-	// served by the routing table's entry for that model, so the key has no
-	// write at either of the two layers it is spelled at.
-	{"model_grades.*.access", retiredRoutingWriter()},
-	{"layer.defaults.model_grades.*.access", retiredRoutingWriter()},
 }
 
 // retiredRoutingWriter is what a retired access row answers with (MG4): which

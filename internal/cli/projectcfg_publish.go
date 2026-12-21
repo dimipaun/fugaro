@@ -242,6 +242,11 @@ func publishProjectOnce(ctx context.Context, b *blobx.Bucket, lc *localcfg.Confi
 		}
 		return res, gen, false, err
 	}
+	// theirs may hold the retired grades a release behind published: the merge
+	// keeps a key only theirs added, so it is cut from the result as well.
+	if merged, _, err = withoutTopLevel(merged, retiredProjectKey); err != nil {
+		return res, gen, false, userErr("nothing was published: %v", err)
+	}
 	if len(merged) > projectConfigMaxBytes {
 		return res, gen, false, userErr("nothing was published: the project config is %d bytes, over the %d KiB limit", len(merged), projectConfigMaxBytes>>10)
 	}
@@ -621,8 +626,17 @@ func projectOurs(lc *localcfg.Config, optIn string, base []byte) ([]byte, error)
 	if data, err = withoutDocumentLocalKeys(data, nil); err != nil {
 		return nil, err
 	}
+	// The retired grades are fugaro update's to migrate out of this file; a
+	// copy in the bucket would be pulled back into every teammate's file.
+	if data, _, err = withoutTopLevel(data, retiredProjectKey); err != nil {
+		return nil, err
+	}
 	return withBaseUnknownKeys(data, base), nil
 }
+
+// retiredProjectKey is a top-level key no publish carries, from this file or
+// from the base: the bucket document a release behind wrote may still hold one.
+func retiredProjectKey(k string) bool { return k == "model_grades" }
 
 // withMemoryChanges sets in data, whole, each project key whose value in lc
 // differs from the file's: a converge that changed lc and publishes before it
@@ -692,7 +706,7 @@ func withBaseUnknownKeys(data, base []byte) []byte {
 	tail := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	for i := 0; i+1 < len(from.Content[0].Content); i += 2 {
 		k := from.Content[0].Content[i].Value
-		if _, known := localcfg.KeyHome(k); known {
+		if _, known := localcfg.KeyHome(k); known || retiredProjectKey(k) {
 			continue
 		}
 		if _, ok := have[k]; ok {
@@ -765,7 +779,7 @@ func renderedWithout(doc *yaml.Node, drop func(path []string) bool) ([]byte, err
 	}
 	cut(doc.Content[0], nil)
 	var want any
-	if err := doc.Decode(&want); err != nil {
+	if err := yamledit.SafeDecode(func() error { return doc.Decode(&want) }); err != nil {
 		return nil, errNoReadBack
 	}
 	for _, restyle := range []bool{false, true} {
@@ -773,7 +787,7 @@ func renderedWithout(doc *yaml.Node, drop func(path []string) bool) ([]byte, err
 			literalFolded(doc)
 		}
 		var got any
-		if out, err := yaml.Marshal(doc); err == nil && yaml.Unmarshal(out, &got) == nil && localcfg.SameValues(got, want) {
+		if out, err := yaml.Marshal(doc); err == nil && yamledit.SafeDecode(func() error { return yaml.Unmarshal(out, &got) }) == nil && localcfg.SameValues(got, want) {
 			return out, nil
 		}
 	}
@@ -918,6 +932,11 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 	if err != nil {
 		return userErr("recording the published project config in %s: %v", path, err)
 	}
+	// The bucket's copy of the retired grades (a release behind wrote it)
+	// never lands: the file's own block, kept below, is update's to migrate.
+	if cut, _, err = withoutTopLevel(cut, retiredProjectKey); err != nil {
+		return userErr("recording the published project config in %s: %v", path, err)
+	}
 	project := keepNeverWritten(prev, cut)
 	if !bytes.Equal(prev, project) || !bytes.Equal(oldLocal, local) {
 		// A record of the generation alone is bookkeeping and is not backed up;
@@ -952,7 +971,9 @@ func keepNeverWritten(prev, project []byte) []byte {
 	pm := doc.Content[0]
 	out := project
 	for i := 0; i+1 < len(pm.Content); i += 2 {
-		if !localcfg.NeverWritten(pm.Content[i].Value) {
+		// The retired grades stay in the file, unpublished, until update
+		// migrates them: a publish that cut them would lose them.
+		if k := pm.Content[i].Value; !localcfg.NeverWritten(k) && !retiredProjectKey(k) {
 			continue
 		}
 		// Rendered bare: the comments around it stay where project has them.
@@ -974,7 +995,19 @@ func keepNeverWritten(prev, project []byte) []byte {
 		if i >= 2 {
 			after = pm.Content[i-2].Value
 		}
-		out = insertPairAfter(out, after, rendered)
+		next := insertPairAfter(out, after, rendered)
+		if bytes.Equal(next, out) && retiredProjectKey(pm.Content[i].Value) && blockMapping(out) {
+			// insertPairAfter keeps only what reads back as plain data; a grades
+			// block that does not still holds what update migrates, so it goes
+			// at the end as it is rather than being lost. Not after a flow
+			// mapping: a reader ignores text after one.
+			next = bytes.Clone(out)
+			if len(next) > 0 && next[len(next)-1] != '\n' {
+				next = append(next, '\n')
+			}
+			next = append(next, rendered...)
+		}
+		out = next
 	}
 	return out
 }
@@ -983,6 +1016,13 @@ func keepNeverWritten(prev, project []byte) []byte {
 // the pair whose key is after ("" for the top), or at the end when after is
 // not there. The result must read back as data's values and the pair's; data
 // comes back unchanged only when no placement does.
+// blockMapping is whether data is one top-level mapping in block style.
+func blockMapping(data []byte) bool {
+	var doc yaml.Node
+	return yaml.Unmarshal(data, &doc) == nil && len(doc.Content) == 1 &&
+		doc.Content[0].Kind == yaml.MappingNode && doc.Content[0].Style&yaml.FlowStyle == 0
+}
+
 func insertPairAfter(data []byte, after string, pair []byte) []byte {
 	lines := bytes.SplitAfter(data, []byte("\n"))
 	var doc yaml.Node
@@ -1029,7 +1069,8 @@ func insertPairAfter(data []byte, after string, pair []byte) []byte {
 	// The result must read back as data's values and the pair's; else the pair
 	// at the very end, else data re-rendered with it.
 	var want map[string]any
-	if yaml.Unmarshal(data, &want) != nil || yaml.Unmarshal(pair, &want) != nil {
+	if yamledit.SafeDecode(func() error { return yaml.Unmarshal(data, &want) }) != nil ||
+		yamledit.SafeDecode(func() error { return yaml.Unmarshal(pair, &want) }) != nil {
 		return data
 	}
 	end := append(bytes.Clone(data), pair...)
@@ -1038,7 +1079,7 @@ func insertPairAfter(data []byte, after string, pair []byte) []byte {
 	}
 	for _, cand := range [][]byte{out, end, rerenderedWith(data, pair)} {
 		var got map[string]any
-		if cand != nil && yaml.Unmarshal(cand, &got) == nil && localcfg.SameValues(got, want) {
+		if cand != nil && yamledit.SafeDecode(func() error { return yaml.Unmarshal(cand, &got) }) == nil && localcfg.SameValues(got, want) {
 			return cand
 		}
 	}

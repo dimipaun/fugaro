@@ -9,7 +9,7 @@ A run's own recipe loop is not the last word. A pull request that stalls in a pr
 
 - **R0 — the cheap first step.** The branch is put back on its base, the conflicts resolved and the tests re-run. It is spent once per head and at most twice per pull request, because a rebase run pushes a new head and without the cap an item could rebase forever.
 - **R1 — the floor, and today's behaviour rather than a step.** The item goes back to its own recipe loop. The ladder starts no run of its own for it.
-- **R2 — one stronger single pass.** The `escalate` recipe runs once for the item, on a model grade above the item's own: `strong`, or `strongest` for a mode whose threshold row names it. Both grades are project-layer keys, so no repository can set them.
+- **R2 — one stronger single pass.** The `escalate` recipe runs once for the item, on an engine stronger than the item's own: the next `strength` up, or the highest for a mode whose threshold row asks for it. Strengths are the project's (`fugaro engines set NAME --strength N`), so no repository can set them.
 - **R3 — the pull request itself.** The ladder stops spending runs of the item's recipe and reads the pull request instead: the head it will judge is reviewed by a run whose own work is reading it, then an advisory merge judge reads the same head and may only veto, and then the ladder may merge and file the findings it left open as follow-ups.
 - **R4 — the last resort.** A change that will not converge is split into sub-tasks scoped to the blocker the judge named. The same task is never relaunched.
 

@@ -190,7 +190,6 @@ Subcommands:
 - `fugaro accounts cascade` -- State the credentials cascade this installation publishes to its project
 - `fugaro accounts clear` -- Clear one account's broken or exhausted credential mark, after replacing its token
 - `fugaro accounts craft` -- Point a craft at the credential or pool its calls go out on
-- `fugaro accounts grade` -- Point an escalation grade at the credential its rung's calls go out on
 - `fugaro accounts ls` -- List the named Claude accounts (claude_accounts in the local config) and the credentials a pool may list
 - `fugaro accounts pool` -- List, declare and remove the named pools a craft's access may name
 - `fugaro accounts rm` -- Remove a named Claude account, its secret and the job that served it
@@ -611,63 +610,6 @@ Flags:
 | `--access` | string | "" | no | retired: the project's routing table says which credential a craft's calls go out on, and `fugaro routing set` writes the entry |
 | `-h`, `--help` | bool | `false` | no | help for set |
 | `--layer` | string | "" | no | retired with --access: a craft's access has no layer to write any more |
-
-Subcommands:
-
-This command has no subcommands.
-
-## `fugaro accounts grade`
-
-Point an escalation grade at the credential its rung's calls go out on
-
-Point one of the escalation ladder's grades at the credential its rung's calls go
-out on.
-
-The two grades are strong and strongest (docs/model-escalation). A grade is a
-rung of the ladder: when a run escalates to it, the model and the credential it
-resolves are what serve the rest of that run, so its access is the credential the
-escalated calls are spent on.
-
-Usage: `fugaro accounts grade`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for grade |
-
-Subcommands:
-
-- `fugaro accounts grade set` -- Retired: the project's routing table says which credential an escalation rung's calls go out on
-
-## `fugaro accounts grade set`
-
-Retired: the project's routing table says which credential an escalation rung's calls go out on
-
-model_grades.<GRADE>.access is retired: which credential serves a model is the
-project's routing table now (docs/model-credentials-routing/spec.md), and a
-rung's escalated calls are routed by the model they ask for like every other
-call, so this command writes nothing and refuses, naming the command that does.
-
-`fugaro routing ls` shows the table and `fugaro routing set` writes the entry the grade's
-model is served by; a subscription account has to sit in a pool first
-(`fugaro accounts pool add`).
-
-A grade's own model (model_grades.<GRADE>.model) is unchanged by this: it says
-which model the rung runs, and the table says which credential reaches it.
-
-The two flags are kept for one release so that a line already written down
-reaches this sentence rather than "unknown flag", and neither is read.
-
-Usage: `fugaro accounts grade set strong|strongest --access CREDENTIAL|POOL`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `--access` | string | "" | no | retired: the project's routing table says which credential an escalated call goes out on, and `fugaro routing set` writes the entry |
-| `-h`, `--help` | bool | `false` | no | help for set |
-| `--layer` | string | "" | no | retired with --access: a grade's access has no layer to write any more |
 
 Subcommands:
 
@@ -3869,12 +3811,14 @@ Write or replace one engine in the project layer
 
 Write one engine into this machine's project layer file: `defaults.engines.NAME`,
 replaced whole when it exists. --craft CRAFT=MODEL gives a craft its model and
-may repeat; crafts left out come from --extends, one level only.
+may repeat; crafts left out come from --extends, one level only. --strength N
+orders the engine for the escalation ladder; given alone, it sets only the
+strength of an engine the file already holds.
 
 The catalog is checked before a byte is written. The write ends with
 `next: fugaro update`, which publishes it; it asks nothing.
 
-Usage: `fugaro engines set NAME --craft CRAFT=MODEL... [--extends ENGINE] [--description TEXT]`
+Usage: `fugaro engines set NAME --craft CRAFT=MODEL... [--extends ENGINE] [--description TEXT] [--strength N]`
 
 Flags:
 
@@ -3887,6 +3831,7 @@ Flags:
 | `--extends` | string | "" | no | the engine whose crafts this one inherits when it leaves them out |
 | `-h`, `--help` | bool | `false` | no | help for set |
 | `--project` | string | "" | no | the Fugaro project to act on (default: $FUGARO_PROJECT, else the only project config) |
+| `--strength` | int | `0` | no | the engine's rank for the escalation ladder: a whole number from 1 up, unique in the catalog |
 
 Subcommands:
 
@@ -9397,7 +9342,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--context` | stringArray | `[]` | no | a repository this run reads and never writes, as owner/name or owner/name@ref (a branch or tag, pinned to the commit it names at launch): repeatable, at most 5, each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the credentials service serves the read: on GitHub it needs the App installed on the repository. Refused where the installation's credentials service does not serve the repository |
 | `--continues` | string | "" | no | continue the chain of RUN (a run ID, or <repo-slug>/<run-id>): this launch inherits the chain's remaining limits, for a chain with no pull request — the run you name opened nothing to follow up. The chain's limit is read from the run that began it, and what it has spent from the chain's runs' budget ledgers; this launch's own --max-* may only tighten the remaining. Refused with --pr, --retry and --attempts, which name a chain's previous run themselves |
-| `--engine` | string | "" | no | start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models and is beaten only by a grade. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given |
+| `--engine` | string | "" | no | start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given |
 | `--env` | stringArray | `[]` | no | set a variable for a sharded workflow, as NAME=VALUE: repeatable. Each name is matched against a test or build shard's when.env, and each value reaches test shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own |
 | `--fan-out` | bool | `false` | no | launch one independent run of the brief per repository --repo and --repo-glob select, under one batch label (--batch, else fanout-<first run id>): every member is judged before the first run starts, and a refused one stops the launch. Each --context ref is pinned once, so every run reads the same commit. Refused with --change-set, --pr, --attempts, --run-id, --retry, --continues and --plan-task |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |

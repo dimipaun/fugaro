@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -65,6 +66,7 @@ type enginesListRow struct {
 	Description string            `json:"description,omitempty"`
 	Extends     string            `json:"extends,omitempty"`
 	Crafts      map[string]string `json:"crafts"`
+	Strength    *int              `json:"strength,omitempty"`
 }
 
 type enginesListEffective struct {
@@ -93,7 +95,7 @@ func runEnginesList(cmd *cobra.Command, o *enginesListOptions) error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Catalog)) {
 		_, lineup := engine.Resolve(cfg, engine.Request{Engine: name})
-		row := enginesListRow{Name: name, Description: cfg.Catalog[name].Description, Extends: cfg.Catalog[name].Extends, Crafts: map[string]string{}}
+		row := enginesListRow{Name: name, Description: cfg.Catalog[name].Description, Extends: cfg.Catalog[name].Extends, Crafts: map[string]string{}, Strength: cfg.Catalog[name].Strength}
 		for _, c := range config.CraftNames {
 			if m := lineup.Of(c).Model; m != "" {
 				row.Crafts[c] = m
@@ -120,7 +122,7 @@ func writeEnginesList(cmd *cobra.Command, doc enginesListDoc) {
 		return
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "ENGINE\tEXTENDS\tCRAFTS")
+	fmt.Fprintln(tw, "ENGINE\tSTRENGTH\tEXTENDS\tCRAFTS")
 	for _, r := range doc.Engines {
 		var crafts []string
 		for _, c := range config.CraftNames {
@@ -132,7 +134,11 @@ func writeEnginesList(cmd *cobra.Command, doc enginesListDoc) {
 		if ext == "" {
 			ext = "—"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", cellOneLine(r.Name), cellOneLine(ext), cellOneLine(strings.Join(crafts, " ")))
+		strength := "—"
+		if r.Strength != nil {
+			strength = strconv.Itoa(*r.Strength)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", cellOneLine(r.Name), strength, cellOneLine(ext), cellOneLine(strings.Join(crafts, " ")))
 	}
 	_ = tw.Flush()
 	fmt.Fprintln(w)

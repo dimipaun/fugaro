@@ -133,7 +133,7 @@ func (c *Config) Shared() *Config {
 	// who could write them would be deleting pools, credentials and crafts of
 	// the project's node from the file it can write (D2607, F23, F22).
 	s.CredentialCascade = nil
-	s.ModelGrades = nil
+	s.retiredGrades = nil
 	s.NodeRemovals = nil
 	// The engines catalog and the project's pick of one travel the grades' way
 	// and are dropped here for their reason one step further out: a catalog

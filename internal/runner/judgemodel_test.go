@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/escalation"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 )
@@ -60,28 +59,6 @@ func TestJudgeCraftOnARunWithoutTheJudgeStepIsIgnored(t *testing.T) {
 	}
 	if got := CraftJudgeModel(r.stageCrafts(nil), nil); got != "" {
 		t.Errorf("CraftJudgeModel with no recipe = %q, want none", got)
-	}
-}
-
-// TestJudgeCraftBeatsGrade: a grade moves the coder slot only, so a judge that
-// names its own model keeps it, and one that names none follows the grade.
-func TestJudgeCraftBeatsGrade(t *testing.T) {
-	grades := policy.Grades{config.GradeStrong: {Model: "claude-opus-5-5"}}
-	for _, tc := range []struct{ name, craft, want string }{
-		{"craft", judgeOwnModel, judgeOwnModel},
-		{"none", "", "claude-opus-5-5"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := judgeCraftRun(t, tc.craft)
-			r.spec.ModelGrade = escalation.Strong
-			r.policy = policy.Effective{Grades: grades}
-			if err := r.applyGrade(); err != nil {
-				t.Fatalf("applyGrade: %v", err)
-			}
-			if got := r.stageModel(stageMergeJudge); got != tc.want {
-				t.Errorf(judgeNoModelErr, got, tc.want)
-			}
-		})
 	}
 }
 

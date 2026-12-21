@@ -248,6 +248,8 @@ func TestConfigReadsGoThroughTheSeam(t *testing.T) {
 // configRawAllow is every raw file call on a path named like a config path
 // outside the seam, with the file it really touches.
 var configRawAllow = map[string]string{
+	"update_grades_migrate.go:readFileGrades":          "reads the retired grades no type decodes any more, from the raw file",
+	"update_grades_migrate.go:settleGrades":            "removes the retired grades key from the file and writes it back; the rest stays as written",
 	"apply.go:applyConfigStamp":                        "hashes the project half alone: a local key's write must not make the record stale",
 	"backlog.go:runBacklogIndex":                       "a backlog file",
 	"config_init.go:compareExistingMinimalFile":        "the repository's fugaro.yaml",

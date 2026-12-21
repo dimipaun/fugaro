@@ -61,8 +61,7 @@ const (
 	whyRepoShape        = "it is the repository's own"
 	whyCredentialAccess = "it names a credential or pool the local config (never the project layer) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here"
 	whyRemoved          = "it was removed in 0.7.0 (" + MigrationDoc + ")"
-	whyGrade            = "it is the model choice the project owns (G3): the project layer states a grade for every repository of the project, and a repository's own entry is named where it is written and read by no layer of a run's merge (a grade is a value, unlike the escalation thresholds, which no shared layer may hold at all), so this is the one layer a grade's credential or pool can be named in"
-	whyGradeModel       = "it is the model choice the project owns (G3): the project layer states a grade for every repository of the project, so a repository's own entry is dropped and named where it is written and refused on the default branch (D3298), and the project layer states every grade's model (a grade is a value, unlike the escalation thresholds, which no shared layer may hold at all)"
+	whyGradeModel       = "the grades are retired: an engine's strength replaces them, so a repository's entry is dropped and named where it is written and refused on the default branch (D3298)"
 	whyGovernance       = "it is a guardrail Fugaro ships: the project layer sets it for every repository of the project" +
 		" (a top-level key of the layer file, like claude_models) and a repository can only tighten it," +
 		" because the per-run cap stays the ceiling and a stage budget is a fraction under it (G6)"
@@ -91,9 +90,6 @@ const (
 		" docs/model-credentials-routing"
 	whyRetiredCraftAccess = "a repository's file no longer chooses a credential or pool: the project's routing" +
 		" table and pools say which source serves each model — `fugaro update` moves this key there and offers" +
-		" its removal, see docs/model-credentials-routing"
-	whyRetiredGradeAccess = "a grade's source is the project's own now: the project's routing table and pools say" +
-		" how the grade's model is reached — `fugaro update` moves this key into the project's config and offers" +
 		" its removal, see docs/model-credentials-routing"
 )
 
@@ -153,16 +149,11 @@ var Scopes = []ScopeRow{
 	{Key: "agent.crafts.security-review.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
 	{Key: "agent.crafts.merge-judge.model", In: InProject},
 	{Key: "agent.crafts.merge-judge.access", In: InRepo, Why: whyCredentialAccess, Retired: InRepo, RetiredWhy: whyRetiredCraftAccess},
-	// The escalation ladder's two model grades (docs/outer-loop-escalation E2,
-	// D2039): the pair a craft carries, in one block of its own, and the one
-	// place a project layer may name an access (whyGrade). A grade's model is
-	// the project's (whyGradeModel): a repository's entry is dropped and named
-	// from release A on and refused on the default branch from release B (XB1),
-	// while the access rows beside them stay retired and honoured (R11).
-	{Key: "model_grades.strong.model", In: InProject, Why: whyGradeModel},
-	{Key: "model_grades.strong.access", In: InProject | InRepo, Why: whyGrade, Retired: InRepo, RetiredWhy: whyRetiredGradeAccess},
-	{Key: "model_grades.strongest.model", In: InProject, Why: whyGradeModel},
-	{Key: "model_grades.strongest.access", In: InProject | InRepo, Why: whyGrade, Retired: InRepo, RetiredWhy: whyRetiredGradeAccess},
+	// The retired grades' models (docs/grade-engines D4577) stay lifted keys: a
+	// repository's entry is dropped and named, its note pointing at an engine's
+	// strength (whyGradeModel).
+	{Key: "model_grades.strong.model", In: InNoLayer, Why: whyGradeModel},
+	{Key: "model_grades.strongest.model", In: InNoLayer, Why: whyGradeModel},
 	{Key: "agent.review_rounds", In: InProject | InRepo | InOverride, Why: whyKept},
 	{Key: "agent.max_budget_usd", In: InProject | InRepo | InOverride, Why: whyKept},
 	{Key: "agent.instructions", In: InRepo, Why: keptWhy(whyFiles)},

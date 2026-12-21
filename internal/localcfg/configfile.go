@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // localPathOf is the local half beside a project file: <project>.yaml has
@@ -77,10 +79,10 @@ func unknownKey(k string) bool {
 
 // setAsideUnknown drops the top-level keys this release does not know, and
 // names them: a newer teammate's key is not this release's to refuse (R16).
-func setAsideUnknown(doc []byte) ([]byte, []string) {
+func setAsideUnknown(doc []byte) ([]byte, []string, error) {
 	m, err := parseMapping(doc, "the config")
 	if err != nil {
-		return doc, nil
+		return doc, nil, nil
 	}
 	var kept []*yaml.Node
 	var dropped []string
@@ -92,21 +94,27 @@ func setAsideUnknown(doc []byte) ([]byte, []string) {
 		kept = append(kept, m.Content[i], m.Content[i+1])
 	}
 	if len(dropped) == 0 {
-		return doc, nil
+		return doc, nil, nil
 	}
 	step := indentUnit(m)
 	m.Content = kept
 	out, err := renderMapping(m, step)
-	if err != nil {
-		return doc, nil
+	if errors.Is(err, yamledit.ErrUnreadable) {
+		return doc, nil, err
 	}
-	return out, dropped
+	if err != nil {
+		return doc, nil, nil
+	}
+	return out, dropped, nil
 }
 
 // ParseJoined is Parse for a document ReadConfigFile returned: the top-level
 // keys this release does not know are set aside first, with one warning.
 func ParseJoined(data []byte) (*Config, error) {
-	data, dropped := setAsideUnknown(data)
+	data, dropped, err := setAsideUnknown(data)
+	if err != nil {
+		return nil, fmt.Errorf("local config: %w", err)
+	}
 	c, err := Parse(data)
 	if err != nil {
 		return nil, err

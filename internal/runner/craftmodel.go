@@ -29,10 +29,10 @@ import (
 // every one of them names (D1661).
 //
 // Where it runs is part of the contract: it is the first of the rewrites
-// resolvePolicy performs, before applyGrade and before applyRouting. A model
+// resolvePolicy performs, before applyRouting. A model
 // written after the switch would be one the switch never judged — an owner who
 // routes the model a craft names would find the run sending it direct — and one
-// written after the grade or the levels would land on top of a model those had
+// written after the levels would land on top of a model those had
 // already resolved for the same slot.
 //
 // A craft's model moves two kinds of slot, and the role slots come first: level
@@ -92,8 +92,7 @@ func (r *run) applyCrafts(ctx context.Context) error {
 //
 // A recipe may map the reviewer onto the coder (roles: {reviewer: coder}),
 // which bootstrap applied to the coder's model as it stood then: the craft
-// moves the coder, so the mapping is applied again — applyGrade's own rule for
-// the grade, and for the same reason — and before the senior review's own model
+// moves the coder, so the mapping is applied again, and before the senior review's own model
 // below, which is the rung above the mapping. The other direction (roles: {coder:
 // reviewer}) names the coder's model itself and gives way to the craft's, as it
 // gives way to the grade's.
