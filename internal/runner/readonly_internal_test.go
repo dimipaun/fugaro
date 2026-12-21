@@ -278,7 +278,7 @@ func TestReadonlyGitlinkConfigRefusesThePush(t *testing.T) {
 
 func TestReadonlySymlinkConfigRefusesThePush(t *testing.T) {
 	refusesConfig(t, func(g *roRig) string {
-		if err := os.Symlink("a.txt", filepath.Join(g.dir, "fugaro.yaml")); err != nil {
+		if err := os.Symlink("{}", filepath.Join(g.dir, "fugaro.yaml")); err != nil {
 			t.Fatal(err)
 		}
 		testutil.Git(t, g.dir, "add", "fugaro.yaml")
