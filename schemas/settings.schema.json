@@ -314,6 +314,10 @@
           "default": "unset = required: the coder's calls go out on a credential or a pool",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
+        "agent.crafts.coder.effort": {
+          "default": "unset = the engine's, else none",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.coder.effort."
+        },
         "agent.crafts.coder.model": {
           "default": "unset = required: the coder implements, so a run needs its model",
           "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.coder.model."
@@ -321,6 +325,10 @@
         "agent.crafts.merge-judge.access": {
           "default": "unset = the coder's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
+        },
+        "agent.crafts.merge-judge.effort": {
+          "default": "unset = the coder's effort",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.merge-judge.effort."
         },
         "agent.crafts.merge-judge.model": {
           "default": "unset = the coder's model",
@@ -330,6 +338,10 @@
           "default": "unset = the coder's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
+        "agent.crafts.review.effort": {
+          "default": "unset = the coder's effort",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.review.effort."
+        },
         "agent.crafts.review.model": {
           "default": "unset = the coder's model",
           "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.review.model."
@@ -338,6 +350,10 @@
           "default": "unset = the senior review's access",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
         },
+        "agent.crafts.security-review.effort": {
+          "default": "unset = the senior review's effort",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.security-review.effort."
+        },
         "agent.crafts.security-review.model": {
           "default": "unset = the senior review's model",
           "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.security-review.model."
@@ -345,6 +361,10 @@
         "agent.crafts.senior-review.access": {
           "default": "unset = required: the senior review's calls go out on a credential or a pool",
           "retired": "a repository's file no longer chooses a credential or pool: the project's routing table and pools say which source serves each model \u2014 `fugaro update` moves this key there and offers its removal, see docs/model-credentials-routing"
+        },
+        "agent.crafts.senior-review.effort": {
+          "default": "unset = none",
+          "description": "Lifted to the project (D3237): a repository's file no longer writes it, and release B refuses one that does; the project layer states it in defaults.agent.crafts.senior-review.effort."
         },
         "agent.crafts.senior-review.model": {
           "default": "unset = required: the senior review is the second opinion a run needs",
@@ -622,11 +642,17 @@
         "crafts.coder.access": {
           "default": "unset = required: the coder's calls go out on a credential or a pool"
         },
+        "crafts.coder.effort": {
+          "default": "unset = none: refused, an effort is the project's"
+        },
         "crafts.coder.model": {
           "default": "unset = required: the coder implements, so a run needs its model"
         },
         "crafts.merge-judge.access": {
           "default": "unset = the coder's access"
+        },
+        "crafts.merge-judge.effort": {
+          "default": "unset = none: refused, an effort is the project's"
         },
         "crafts.merge-judge.model": {
           "default": "unset = the coder's model"
@@ -634,17 +660,26 @@
         "crafts.review.access": {
           "default": "unset = the coder's access"
         },
+        "crafts.review.effort": {
+          "default": "unset = none: refused, an effort is the project's"
+        },
         "crafts.review.model": {
           "default": "unset = the coder's model"
         },
         "crafts.security-review.access": {
           "default": "unset = the senior review's access"
         },
+        "crafts.security-review.effort": {
+          "default": "unset = none: refused, an effort is the project's"
+        },
         "crafts.security-review.model": {
           "default": "unset = the senior review's model"
         },
         "crafts.senior-review.access": {
           "default": "unset = required: the senior review's calls go out on a credential or a pool"
+        },
+        "crafts.senior-review.effort": {
+          "default": "unset = none: refused, an effort is the project's"
         },
         "crafts.senior-review.model": {
           "default": "unset = required: the senior review is the second opinion a run needs"
@@ -723,6 +758,9 @@
         },
         "engines.*.crafts.*.access": {
           "default": "unset = none: refused, an engine names models and never a credential"
+        },
+        "engines.*.crafts.*.effort": {
+          "default": "unset = the engine it extends, else the layers' own"
         },
         "engines.*.crafts.*.model": {
           "default": "unset = the engine it extends, or none"
@@ -1079,11 +1117,17 @@
         "layer.defaults.agent.crafts.coder.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
         },
+        "layer.defaults.agent.crafts.coder.effort": {
+          "default": "unset = the engine's, else none"
+        },
         "layer.defaults.agent.crafts.coder.model": {
           "default": "unset = defaults.agent.model"
         },
         "layer.defaults.agent.crafts.merge-judge.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
+        },
+        "layer.defaults.agent.crafts.merge-judge.effort": {
+          "default": "unset = the coder's effort"
         },
         "layer.defaults.agent.crafts.merge-judge.model": {
           "default": "unset = the coder's model"
@@ -1091,17 +1135,26 @@
         "layer.defaults.agent.crafts.review.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
         },
+        "layer.defaults.agent.crafts.review.effort": {
+          "default": "unset = the coder's effort"
+        },
         "layer.defaults.agent.crafts.review.model": {
           "default": "unset = the coder's model"
         },
         "layer.defaults.agent.crafts.security-review.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
         },
+        "layer.defaults.agent.crafts.security-review.effort": {
+          "default": "unset = the senior review's effort"
+        },
         "layer.defaults.agent.crafts.security-review.model": {
           "default": "unset = the senior review's model"
         },
         "layer.defaults.agent.crafts.senior-review.access": {
           "default": "unset = none: only the local config and the policy node name a credential"
+        },
+        "layer.defaults.agent.crafts.senior-review.effort": {
+          "default": "unset = none"
         },
         "layer.defaults.agent.crafts.senior-review.model": {
           "default": "unset = defaults.agent.model"
@@ -1205,6 +1258,9 @@
         },
         "layer.defaults.engines.*.crafts.*.access": {
           "default": "unset = none: refused, an engine names models and never a credential"
+        },
+        "layer.defaults.engines.*.crafts.*.effort": {
+          "default": "unset = the engine it extends, else the layers' own"
         },
         "layer.defaults.engines.*.crafts.*.model": {
           "default": "unset = the engine it extends, or none"

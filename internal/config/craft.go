@@ -74,6 +74,9 @@ type Craft struct {
 	// Access names the credential or the pool this craft's calls go out on, ""
 	// for the craft it inherits from.
 	Access string `yaml:"access,omitempty" json:"access,omitempty"`
+	// Effort is the effort this craft's stages run at, "" for the craft it
+	// inherits from; project-only (D4632), one of Efforts.
+	Effort string `yaml:"effort,omitempty" json:"effort,omitempty"`
 }
 
 // Crafts is fugaro.yaml's `agent.crafts` and the project layer's

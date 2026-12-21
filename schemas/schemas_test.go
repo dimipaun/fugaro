@@ -351,6 +351,7 @@ func TestFugaroSchemaRefusesALiftedKey(t *testing.T) {
 	const repoHead = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  default:\n    commands: { build: make, test: make test }\n"
 	const m = "anthropic/claude-sonnet-5.5"
 	const craft = "agent:\n  crafts:\n    %s: { model: " + m + " }\n"
+	const craftEffort = "agent:\n  crafts:\n    %s: { effort: high }\n"
 	const craftNoModel = "agent:\n  crafts:\n    %s: {}\n"
 	const level = "agent:\n  levels:\n    %s: { model: " + m + ", effort: high }\n"
 	const levelNoModel = "agent:\n  levels:\n    %s: { effort: high }\n"
@@ -366,6 +367,11 @@ func TestFugaroSchemaRefusesALiftedKey(t *testing.T) {
 		{"agent.crafts.review.model", fmt.Sprintf(craft, "review"), fmt.Sprintf(craftNoModel, "review")},
 		{"agent.crafts.security-review.model", fmt.Sprintf(craft, "security-review"), fmt.Sprintf(craftNoModel, "security-review")},
 		{"agent.crafts.senior-review.model", fmt.Sprintf(craft, "senior-review"), fmt.Sprintf(craftNoModel, "senior-review")},
+		{"agent.crafts.coder.effort", fmt.Sprintf(craftEffort, "coder"), fmt.Sprintf(craftNoModel, "coder")},
+		{"agent.crafts.merge-judge.effort", fmt.Sprintf(craftEffort, "merge-judge"), fmt.Sprintf(craftNoModel, "merge-judge")},
+		{"agent.crafts.review.effort", fmt.Sprintf(craftEffort, "review"), fmt.Sprintf(craftNoModel, "review")},
+		{"agent.crafts.security-review.effort", fmt.Sprintf(craftEffort, "security-review"), fmt.Sprintf(craftNoModel, "security-review")},
+		{"agent.crafts.senior-review.effort", fmt.Sprintf(craftEffort, "senior-review"), fmt.Sprintf(craftNoModel, "senior-review")},
 		{"agent.levels.l1.model", fmt.Sprintf(level, "l1"), fmt.Sprintf(levelNoModel, "l1")},
 		{"agent.levels.l2.model", fmt.Sprintf(level, "l2"), fmt.Sprintf(levelNoModel, "l2")},
 		{"agent.levels.l3.model", fmt.Sprintf(level, "l3"), fmt.Sprintf(levelNoModel, "l3")},
