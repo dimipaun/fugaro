@@ -17,7 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
-const unbuiltLine = "no image built yet: run fugaro image build node, then fugaro update; nothing started"
+const unbuiltLine = "no image built yet: fugaro image build node, then update; nothing started"
 
 // unbuiltWorld is a project whose marked default entry `node` is built from a
 // source and has no build record, with the job of entry deployed.

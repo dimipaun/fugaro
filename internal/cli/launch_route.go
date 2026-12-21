@@ -243,5 +243,5 @@ func (e *cloudEnv) unbuiltImageFix(ctx context.Context, job *launchProjectJob) s
 		return ""
 	}
 	n := pluginwire.Printable(entry)
-	return fmt.Sprintf("no image built yet: run fugaro image build %s, then fugaro update", n)
+	return fmt.Sprintf("no image built yet: fugaro image build %s, then update", n)
 }
