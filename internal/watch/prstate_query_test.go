@@ -80,7 +80,8 @@ func TestPRRepoReadsWhatMergeNowWouldAsk(t *testing.T) {
 // timeout instead of hanging the read.
 func TestMergeNowReadsTheCacheAndBoundsItself(t *testing.T) {
 	calls := fakeGH(t, "sleep 30\n")
-	p := NewPRState(PRStateOptions{Timeout: 50 * time.Millisecond})
+	// Long enough that a loaded runner starts the fake gh and it logs its call before the kill.
+	p := NewPRState(PRStateOptions{Timeout: 2 * time.Second})
 	start := time.Now()
 	if merged, known := p.MergeNow(context.Background(), "https://github.com/acme/app/pull/1"); merged || known {
 		t.Errorf("a gh that never answers = %v, %v, want no answer", merged, known)
