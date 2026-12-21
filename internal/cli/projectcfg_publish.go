@@ -932,6 +932,11 @@ func recordProjectConfig(lc *localcfg.Config, ours, merged []byte, gen int64, w 
 	if err != nil {
 		return userErr("recording the published project config in %s: %v", path, err)
 	}
+	// The bucket's copy of the retired grades (a release behind wrote it)
+	// never lands: the file's own block, kept below, is update's to migrate.
+	if cut, _, err = withoutTopLevel(cut, retiredProjectKey); err != nil {
+		return userErr("recording the published project config in %s: %v", path, err)
+	}
 	project := keepNeverWritten(prev, cut)
 	if !bytes.Equal(prev, project) || !bytes.Equal(oldLocal, local) {
 		// A record of the generation alone is bookkeeping and is not backed up;

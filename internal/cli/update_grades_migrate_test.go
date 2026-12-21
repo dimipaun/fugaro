@@ -578,25 +578,78 @@ func TestRetiredGradesNeverReachTheBucket(t *testing.T) {
 	}
 }
 
-// TestRetiredGradesLeaveTheBucketAfterAPull: a teammate pulls a document a
-// release behind published with model_grades, so the base of their next
-// publish carries it; that publish removes it from the bucket.
+const (
+	bucketGrades = "model_grades:\n  strong:\n    model: theirs/bucket\n"
+	localGrades  = "model_grades:\n  strong:\n    model: mine/local\n"
+)
+
+// appendToProjectFile adds text to the end of machine m's project file.
+func appendToProjectFile(t *testing.T, m *cfgMachine, text string) {
+	t.Helper()
+	data, err := os.ReadFile(m.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m.cfg, append(data, text...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRetiredGradesLeaveTheBucketAfterAPull: a bucket document a release
+// behind published with model_grades is pulled by a teammate whose own file
+// holds a different block. The pull keeps the teammate's block and writes
+// none of the bucket's; their next publish, from that base, removes it from
+// the bucket.
 func TestRetiredGradesLeaveTheBucketAfterAPull(t *testing.T) {
 	a, b := newCfgMachines(t)
-	a.mustPublish()
-	data, _ := a.r.object()
 	a.use()
-	a.r.put(string(data) + "model_grades:\n  strong:\n    model: anthropic/claude-sonnet-5.5\n")
-	b.use()
+	data, _ := a.r.object()
+	a.r.put(string(data) + bucketGrades)
+	_, withGrades := a.r.object()
+	appendToProjectFile(t, b, localGrades)
 	if out, err := b.run("config", "pull"); err != nil {
 		t.Fatalf("pull: %v\n%s", err, out)
 	}
-	if _, err := localcfg.Load(b.r.path); err != nil {
-		t.Fatalf("the pulled file does not load: %v", err)
+	if f := b.fileText(); !strings.Contains(f, "mine/local") || strings.Contains(f, "theirs/bucket") {
+		t.Fatalf("the pull did not keep this machine's own grades:\n%s", f)
+	}
+	b.use()
+	if b.r.path != b.cfg || b.r.lc().ProjectConfigGeneration != itoa64(withGrades) {
+		t.Fatalf("B publishes from %s at generation %s, want its own file at %d", b.r.path, b.r.lc().ProjectConfigGeneration, withGrades)
 	}
 	b.edit("max_parallel: 20", "max_parallel: 26")
 	b.mustPublish()
 	if got, _ := b.r.object(); strings.Contains(string(got), "model_grades") || !strings.Contains(string(got), "max_parallel: 26") {
 		t.Errorf("the publish kept the bucket's model_grades, or lost the edit:\n%s", got)
+	}
+	if f := b.fileText(); !strings.Contains(f, "mine/local") {
+		t.Errorf("the publish lost this machine's own grades:\n%s", f)
+	}
+}
+
+// TestRollbackRepublishesNoRetiredGrades: rolling back to a generation a
+// release behind wrote with model_grades restores the rest of it, publishes
+// no grades and leaves this machine's own block in its file.
+func TestRollbackRepublishesNoRetiredGrades(t *testing.T) {
+	noAgentSession(t)
+	a, _ := newCfgMachines(t)
+	a.use()
+	data, _ := a.r.object()
+	a.r.put(string(data) + bucketGrades)
+	_, withGrades := a.r.object()
+	if out, err := a.run("config", "pull"); err != nil {
+		t.Fatalf("pull: %v\n%s", err, out)
+	}
+	a.edit("max_parallel: 20", "max_parallel: 27")
+	a.mustPublish()
+	appendToProjectFile(t, a, localGrades)
+	if out, err := a.run("config", "rollback", itoa64(withGrades), "--document", "project"); err != nil {
+		t.Fatalf("rollback: %v\n%s", err, out)
+	}
+	if got, _ := a.r.object(); strings.Contains(string(got), "model_grades") || !strings.Contains(string(got), "max_parallel: 20") {
+		t.Errorf("the rollback republished model_grades, or did not restore the generation:\n%s", got)
+	}
+	if f := a.fileText(); !strings.Contains(f, "mine/local") || strings.Contains(f, "theirs/bucket") {
+		t.Errorf("the rollback replaced this machine's own grades:\n%s", f)
 	}
 }
