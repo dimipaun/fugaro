@@ -922,7 +922,7 @@ var tailSummaries = map[string]string{
 	"Publishing the project's admins":                  "published the project's admins",
 	"Checking the orchestrator state's size":           "checked the orchestrator state",
 	"Copying workflow secrets":                         "copied workflow secrets",
-	"Writing the installation's locations":             "recorded the installation's locations",
+	"Writing the installation's locations":             "locations",
 	"Recording the credentials service's first deploy": "recorded the first service deploy",
 	"Backfilling run summaries":                        "backfilled run summaries",
 	"Folding the checkout's backlog":                   "folded the checkout's backlog",
@@ -1586,9 +1586,9 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 func resourcesChanged(c *infra.PlanCounts) string {
 	n := c.Imports + c.Creates + c.Updates + c.Deletes - c.Replaces
 	if n == 1 {
-		return "1 resource changed"
+		return "1 resource"
 	}
-	return fmt.Sprintf("%d resources changed", n)
+	return fmt.Sprintf("%d resources", n)
 }
 
 // ensureCredentialsService writes the installation's credentials service into

@@ -130,7 +130,7 @@ func TestUpgradePluginInstallsWithExactArgv(t *testing.T) {
 		}
 	}
 	for _, w := range []string{"using claude at " + f.Bin(), "running: " + f.Bin() + " plugin install fugaro@fugaro --scope user",
-		"plugin: done: installed 0.5.2; restart running Claude Code sessions to apply it"} {
+		"plugin: done: installed 0.5.2; run /reload-plugins in open Claude Code sessions"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}
@@ -522,7 +522,7 @@ func TestUpgradePluginInstallsAtUserScopeBesideThisCheckoutsProjectInstall(t *te
 	if err != nil || !slices.EqualFunc(f.Changes(t), [][]string{argsUpdMarket, argsInstall}, slices.Equal[[]string]) {
 		t.Fatalf("%v, changes %q\n%s", err, f.Changes(t), out)
 	}
-	if !strings.Contains(out, "plugin: done: installed 0.5.2; restart running Claude Code sessions to apply it") {
+	if !strings.Contains(out, "plugin: done: installed 0.5.2; run /reload-plugins in open Claude Code sessions") {
 		t.Errorf("the machine's own install was not reported as what the step made:\n%s", out)
 	}
 }

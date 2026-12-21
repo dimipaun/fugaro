@@ -431,7 +431,7 @@ func (s *versionStampStage) Apply(ctx context.Context, env initflow.Env) (initfl
 			return initflow.Outcome{}, err
 		}
 	}
-	return initflow.Outcome{Changed: true, Detail: p.line(), Summary: "required CLI raised to " + p.ver}, nil
+	return initflow.Outcome{Changed: true, Detail: p.line(), Summary: "CLI " + p.ver}, nil
 }
 
 // payload is the document this stage writes: the stamp the node is raised to,

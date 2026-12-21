@@ -125,7 +125,7 @@ func TestUpdateSkillsNeedsNoCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, errOut)
 	}
-	if !strings.Contains(out, "installed 0.2.0") || !strings.Contains(out, "restart running Claude Code sessions") {
+	if !strings.Contains(out, "installed 0.2.0") || !strings.Contains(out, "run /reload-plugins in open Claude Code sessions") {
 		t.Errorf("out = %q", out)
 	}
 	want := [][]string{argsListMarkets, argsListPlugins, addUser("0.2.0"), argsInstall, argsListPlugins}

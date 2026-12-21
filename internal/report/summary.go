@@ -25,6 +25,8 @@ type SummaryBlock struct {
 	Other int
 	// OtherNoun names what Other counts; empty keeps "steps", update's word.
 	OtherNoun string
+	// OtherVerb follows the count; empty keeps "unchanged", update's word.
+	OtherVerb string
 	// OtherNote ends the Other line: what the screen left out, and where it is.
 	OtherNote string
 	Todo      []string
@@ -39,18 +41,26 @@ const ruleWidth = 60
 
 // Render writes the block in the style's colour and the block's alphabet.
 func (b SummaryBlock) Render(w io.Writer, s Style) {
-	dot, rule := "·", strings.Repeat("─", ruleWidth)
+	rule := strings.Repeat("─", ruleWidth)
 	if b.ASCII {
-		dot, rule = "-", strings.Repeat("-", ruleWidth)
+		rule = strings.Repeat("-", ruleWidth)
 	}
 	fmt.Fprintln(w, s.Dim(rule))
 	if b.Rerun != "" {
 		fmt.Fprintln(w, b.Rerun)
 	}
 	fmt.Fprintln(w, s.Bold(b.Header))
+	// A table with no mark on a done group, so it never reads as one more step line.
+	width := 0
 	for _, g := range b.Groups {
-		mark := s.painted(marks[g.Kind].g.text(b.ASCII), marks[g.Kind].c)
-		fmt.Fprintf(w, "%s %s  %s\n", mark, g.Name, strings.Join(g.Steps, ", "))
+		width = max(width, len(g.Name))
+	}
+	for _, g := range b.Groups {
+		mark := " "
+		if g.Kind != KindDone {
+			mark = s.painted(marks[g.Kind].g.text(b.ASCII), marks[g.Kind].c)
+		}
+		fmt.Fprintf(w, "%s %s%s  %s\n", mark, s.Bold(g.Name), strings.Repeat(" ", width-len(g.Name)), strings.Join(g.Steps, ", "))
 	}
 	if b.Other > 0 {
 		noun := b.OtherNoun
@@ -60,15 +70,26 @@ func (b SummaryBlock) Render(w io.Writer, s Style) {
 		if b.Other == 1 {
 			noun = strings.TrimSuffix(noun, "s")
 		}
-		line := fmt.Sprintf("%s %d other %s, nothing to change", dot, b.Other, noun)
+		verb := b.OtherVerb
+		if verb == "" {
+			verb = "unchanged"
+		}
+		line := fmt.Sprintf("%d %s %s", b.Other, noun, verb)
 		if b.OtherNote != "" {
 			line += "; " + b.OtherNote
 		}
-		fmt.Fprintln(w, s.Dim(line))
+		fmt.Fprintln(w, "  "+s.Dim(line))
 	} else if b.OtherNote != "" {
-		fmt.Fprintln(w, s.Dim(dot+" "+b.OtherNote))
+		fmt.Fprintln(w, "  "+s.Dim(b.OtherNote))
 	}
-	if len(b.Todo) > 0 {
+	if len(b.Todo) > 0 && (len(b.Groups) > 0 || b.Other > 0 || b.OtherNote != "") {
+		fmt.Fprintln(w)
+	}
+	switch len(b.Todo) {
+	case 0:
+	case 1:
+		fmt.Fprintln(w, s.Bold("Next:")+" "+b.Todo[0])
+	default:
 		fmt.Fprintln(w, s.Bold("To do"))
 		for i, t := range b.Todo {
 			fmt.Fprintf(w, "  %d. %s\n", i+1, t)

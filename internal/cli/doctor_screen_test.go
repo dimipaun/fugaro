@@ -422,7 +422,7 @@ func TestDoctorUnreadIsNotOK(t *testing.T) {
 		{ID: "provider-price-catalog", Severity: "info", OK: true, unread: true, Problem: "the catalog could not be read"},
 	}
 	got := doctorDefaultOutput(t, checks)
-	if strings.Contains(got, "everything checked is ok") || !strings.Contains(got, "1 finding in --all") || !strings.Contains(got, "· 1 other check,") {
+	if strings.Contains(got, "everything checked is ok") || !strings.Contains(got, "1 finding in --all") || !strings.Contains(got, "  1 check ok;") {
 		t.Errorf("an unread check reads as ok:\n%s", got)
 	}
 }
@@ -439,7 +439,7 @@ func TestDoctorUpdateDidNotFixThis(t *testing.T) {
 	if strings.Contains(got, "==> Run fugaro update") || !strings.Contains(got, "==> Needs you") {
 		t.Errorf("the finding is still in the update block:\n%s", got)
 	}
-	if !strings.Contains(got, "\n  1. run `fugaro update --firebase-project proj-1234`\n") || strings.Contains(got, ". fugaro update did not fix this") {
+	if !strings.Contains(got, "\nNext: run `fugaro update --firebase-project proj-1234`\n") || strings.Contains(got, ". fugaro update did not fix this") {
 		t.Errorf("the To do entry is not the copyable command:\n%s", got)
 	}
 	// A stamp above this binary is the same answer: the installation is newer.

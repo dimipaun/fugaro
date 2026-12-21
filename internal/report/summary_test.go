@@ -29,9 +29,9 @@ func TestSummaryBlockRender(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		"fugaro update 0.42.2 → 0.43.0 · belong",
-		"Infrastructure  applied, rules published",
-		"Images  base rebuilt",
-		"· 7 other steps, nothing to change",
+		"Infrastructure\x1b[0m  applied, rules published",
+		"Images\x1b[0m          base rebuilt",
+		"7 steps unchanged",
 		"To do",
 		"1. restart Claude Code",
 		"2. run fugaro doctor",
@@ -62,7 +62,7 @@ func TestSummaryBlockPlain(t *testing.T) {
 	if strings.Contains(out, "\x1b") || strings.Contains(out, "\r") {
 		t.Errorf("escape or carriage return off a terminal:\n%q", out)
 	}
-	if !strings.Contains(out, "+ Infrastructure") || !strings.Contains(out, "- 7 other steps") {
+	if !strings.Contains(out, "  Infrastructure") || !strings.Contains(out, "  7 steps unchanged") {
 		t.Errorf("ASCII alphabet not used:\n%s", out)
 	}
 	for _, r := range strings.Split(out, "\n")[2:] {
@@ -109,7 +109,7 @@ func TestSummaryBlockOtherNoun(t *testing.T) {
 	var buf bytes.Buffer
 	b.Render(&buf, Style{})
 	out := buf.String()
-	if !strings.Contains(out, "7 other checks, nothing to change") || strings.Contains(out, "steps") {
+	if !strings.Contains(out, "7 checks unchanged") || strings.Contains(out, "steps") {
 		t.Errorf("the other line takes the noun:\n%s", out)
 	}
 }
@@ -117,13 +117,13 @@ func TestSummaryBlockOtherNoun(t *testing.T) {
 func TestSummaryBlockOtherNounDefaultsToSteps(t *testing.T) {
 	var buf bytes.Buffer
 	sampleBlock().Render(&buf, Style{})
-	if !strings.Contains(buf.String(), "7 other steps, nothing to change") {
+	if !strings.Contains(buf.String(), "7 steps unchanged") {
 		t.Errorf("an empty noun keeps steps:\n%s", buf.String())
 	}
 }
 
 func TestSummaryBlockOtherNounSingular(t *testing.T) {
-	for noun, want := range map[string]string{"": "1 other step, nothing", "checks": "1 other check, nothing"} {
+	for noun, want := range map[string]string{"": "1 step unchanged", "checks": "1 check unchanged"} {
 		b := sampleBlock()
 		b.Other, b.OtherNoun = 1, noun
 		var buf bytes.Buffer
@@ -131,5 +131,16 @@ func TestSummaryBlockOtherNounSingular(t *testing.T) {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("noun %q: one other is not singular:\n%s", noun, buf.String())
 		}
+	}
+}
+
+func TestSummaryBlockOneTodoIsNext(t *testing.T) {
+	b := sampleBlock()
+	b.Todo = []string{"/reload-plugins in open Claude Code sessions"}
+	var buf bytes.Buffer
+	b.Render(&buf, Style{})
+	out := buf.String()
+	if !strings.Contains(out, "\nNext: /reload-plugins in open Claude Code sessions\n") || strings.Contains(out, "To do") {
+		t.Errorf("one item is a Next: line:\n%s", out)
 	}
 }

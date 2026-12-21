@@ -495,7 +495,7 @@ func TestDoctorDefaultEndsWithAuditPointer(t *testing.T) {
 	if strings.Contains(got, "everything checked is ok") {
 		t.Errorf("the verdict says everything is ok above a pointer to a finding:\n%s", got)
 	}
-	if !isRule(lines[1]) || lines[2] != "Summary" || lines[3] != "· 6 other checks, nothing to change; 2 findings in --all" {
+	if !isRule(lines[1]) || lines[2] != "Summary" || lines[3] != "  6 checks ok; 2 findings in --all" {
 		t.Errorf("the summary does not count what the view left out: %q", lines[1:])
 	}
 	if !isRule(lines[4]) {

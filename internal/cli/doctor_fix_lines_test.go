@@ -201,7 +201,7 @@ func TestDoctorOwnerScreenOf044(t *testing.T) {
 	for _, want := range []string{
 		"  fix: run `fugaro orchestrator patch -f -`\n",
 		"  fix: run `fugaro orchestrator install`\n",
-		"· 1 other check, nothing to change; 2 findings in --all\n",
+		"  1 check ok; 2 findings in --all\n",
 		"To do\n" +
 			"  1. run `fugaro doctor --explain token-signers`\n" +
 			"  2. run `fugaro doctor --explain token-signers-managed`\n" +
@@ -310,7 +310,7 @@ func TestDoctorNeverOffersARemoval(t *testing.T) {
 	withSelfCommand(t, "fugaro")
 	c := signerCheck("token-signers-1", "proj-1234", infra.SignerFinding{Kind: infra.SignerSigns, Member: "user:a@example.com", Role: "roles/admin"}, "")
 	got := doctorDefaultOutput(t, []doctorCheck{c})
-	if strings.Contains(got, "remove-iam-policy-binding") || !strings.Contains(got, ". run `fugaro doctor --explain token-signers") {
+	if strings.Contains(got, "remove-iam-policy-binding") || !strings.Contains(got, "Next: run `fugaro doctor --explain token-signers") {
 		t.Errorf("the removal is offered on the screen, or the To do does not explain it:\n%s", got)
 	}
 }
