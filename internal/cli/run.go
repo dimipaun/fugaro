@@ -6286,12 +6286,7 @@ const (
 	// the service is another writer, and an unbounded answer is one a launch
 	// renders into memory.
 	maxSlipAnswerBytes = 16 << 10
-	// maxSlipIDBytes bounds the id this launcher will hand a job. The service's
-	// own bound is on its side of the wire (internal/credsvc's maxSlipIDBytes,
-	// the hex of the bytes it draws), and this one is generous because a
-	// launcher cannot read that constant: an id longer than any id the service
-	// draws is one this launcher will not carry.
-	maxSlipIDBytes = 256
+	maxSlipIDBytes     = creds.MaxSlipIDBytes
 )
 
 // errSlipRouteAbsent means the credentials service does not serve the grant
@@ -6829,7 +6824,7 @@ func slipRunTime(spec *task.Spec) time.Duration {
 // it granted — and the backend builds the execution's environment out of these
 // entries.
 func slipIDUsable(id string) bool {
-	return id != "" && len(id) <= maxSlipIDBytes && reviewPrintableToken(id)
+	return creds.SlipIDUsable(id)
 }
 
 // credentialsServiceURLOf is the address credentialsServiceLaunchEnv put on

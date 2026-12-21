@@ -32,3 +32,4 @@ type (`identitywire.LaunchReason`), under 140 characters.
 - The service refuses a roster service account that is also the verifier's or the coordinator's address (O6).
 - Until SV1 mounts the route it answers 404, as does a release behind. From SV1 until SV2 it answers `not_served`
   (503). All three mean `this installation can't take launches yet: run fugaro update`.
+- A probe is answered by the same served check as the launch: `not_served` while the start is not served, `admitted` only once it is. A typed refusal is never a 403 (the CLI re-POSTs a 403 with a second identity) and never a 404 or 405.

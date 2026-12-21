@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/secretname"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -89,8 +90,8 @@ const (
 // is the maximum runtime a Cloud Run job may be given
 // (internal/backend.MaxRunTime, 24 hours): a longer slip would be one no run
 // could use up, and a shorter one would end a run that the platform still lets
-// work. It is spelled here rather than imported so that the compute platform —
-// and the GCP client stack behind it — is not part of this service's binary;
+// work. It is spelled here because the service's cap must not move with the
+// launcher's code; the service links the Cloud Run client already, and
 // TestMaxSlipRuntimeIsThePlatformMaximum holds the two spellings together.
 const maxSlipRuntime = 24 * time.Hour
 
@@ -796,6 +797,9 @@ type grantCaller struct {
 	// Principal is what the slip records as the run's launcher: a person with
 	// their own subject, or a service account with its address.
 	Principal routing.Principal
+	// Class is the class the caller was admitted as, which the launch route
+	// holds to its own route table.
+	Class identitywire.CallerClass
 }
 
 // noGrantForTheOrchestrator is the refusal of a grant asked for by the resident
@@ -852,6 +856,7 @@ func (s *Server) launcherCaller(ctx context.Context, tok string) (grantCaller, e
 			Account:   person.Account,
 			Sub:       person.Sub,
 			Principal: routing.Principal{Kind: routing.PrincipalPerson, ID: person.Sub},
+			Class:     identitywire.ClassPerson,
 		}, nil
 	case !errors.Is(err, ErrUnverifiedJob):
 		return grantCaller{}, err
@@ -867,6 +872,7 @@ func (s *Server) launcherCaller(ctx context.Context, tok string) (grantCaller, e
 			Account:   service.Account,
 			Sub:       service.Sub,
 			Principal: routing.Principal{Kind: routing.PrincipalServiceAccount, ID: service.Account},
+			Class:     identitywire.ClassServiceAccount,
 		}, nil
 	case !errors.Is(err, ErrUnverifiedJob):
 		return grantCaller{}, err
@@ -877,6 +883,7 @@ func (s *Server) launcherCaller(ctx context.Context, tok string) (grantCaller, e
 		return grantCaller{
 			Account:   daemon,
 			Principal: routing.Principal{Kind: routing.PrincipalServiceAccount, ID: daemon},
+			Class:     identitywire.ClassOrchestrator,
 		}, nil
 	case !errors.Is(err, ErrUnverifiedJob):
 		return grantCaller{}, err
