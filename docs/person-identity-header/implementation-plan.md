@@ -2,7 +2,7 @@
 
 Builds `spec.md` as amended by `reconciliation.md`.
 
-**Status: nothing is implemented; no task approved.** The fix is in the 0.45.0 gate (D4721). Answers that shaped the plan:
+**Status: nothing is implemented; both tasks approved by the owner on 2026-12-21.** The fix is in the 0.45.0 gate (D4721). Answers that shaped the plan:
 - D4720: the person-act client is fixed with the person-check client, in one task (C1).
 - D4722 (amended after review, O1): each client becomes one entry of the existing sweep `TestPersonCallsPresentTheTokenInBothHeaders`; no new sweep.
 - D4723: Check 1500 is added, owner-run (D1).
