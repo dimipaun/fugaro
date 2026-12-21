@@ -177,7 +177,7 @@ var doctorSecurityPrefixes = []string{
 	"token-signers",
 	"secret-readers-unexpected",
 	"runs-bucket-iam",
-	"launcher-jobs",
+	"launch-route",
 	"job-token-grant",
 	"credentials-service-deployers",
 	"project-secret-extra-accessors",
@@ -274,7 +274,8 @@ var doctorMeasureIDs = map[string]bool{
 	// line names the command that lists them again), and the "to decide" block
 	// is for checks the owner chooses between.
 	"secret-scope":                  true,
-	"launcher-jobs":                 true,
+	"launch-route-jobs":             true,
+	"launch-route":                  true,
 	"token-signers":                 true,
 	"token-signers-owners":          true,
 	"token-signers-google-agents":   true,

@@ -120,7 +120,7 @@ func doctorOwnerCase(t *testing.T) []doctorCheck {
 		caveat,
 		pluginNotice,
 		xdg,
-		{ID: "launcher-jobs", Severity: "info",
+		{ID: "launch-route-jobs", Severity: "info",
 			Problem: "launcher grants on Cloud Run jobs: 2 grant(s) over 1 job(s), and a launcher can start 1 of them: fugaro-owner-repo-a-web"},
 		signerSummary,
 		signerOwners,
@@ -379,7 +379,7 @@ func TestDoctorDefaultIsOneScreen(t *testing.T) {
 	for _, hidden := range []string{
 		"project-layer", "policy-published", "provider-price-catalog", "provider-zdr-unverified",
 		"routing-resolution", "routing-cache-markers", "shared-config", "plugin-settings-caveat",
-		"xdg-temp-dir", "launcher-jobs", "token-signers", "job-token-grant", "runs-bucket-iam",
+		"xdg-temp-dir", "launch-route-jobs", "token-signers", "job-token-grant", "runs-bucket-iam",
 		"credentials-service-deployers",
 	} {
 		for _, mark := range []string{"! ", "✖ ", "○ "} {
@@ -443,7 +443,7 @@ func TestDoctorNoAuditFindingsNoPointer(t *testing.T) {
 		{ID: "provider-price-catalog", Severity: "info", OK: true, Problem: "the price catalog was checked 3 days ago"},
 		{ID: "project-layer", Severity: "info", OK: true, Problem: "project layer aurora generation 12 applies"},
 		{ID: "policy-published", Severity: "info", OK: true, Problem: "a policy is published at config/policy/shared"},
-		{ID: "launcher-jobs", Severity: "info", OK: true, Problem: "launcher grants on Cloud Run jobs: 2 grants over 1 job"},
+		{ID: "launch-route-jobs", Severity: "info", OK: true, Problem: "launcher grants on Cloud Run jobs: 2 grants over 1 job"},
 		{ID: "token-signers", Severity: "info", OK: true, Problem: "who can sign sign-in tokens: 1 service account"},
 		{ID: "plugin-settings-1", Severity: "info", OK: true, Problem: "the wiring blesses every rule in that file"},
 	})
@@ -607,7 +607,7 @@ func TestDoctorMeasurementIsNotAFinding(t *testing.T) {
 		Members: []string{"user:a@example.com"}})
 
 	quiet, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-	if strings.Contains(quiet, "launcher-jobs") {
+	if strings.Contains(quiet, "launch-route-jobs") {
 		t.Errorf("the default view prints the launcher sweep:\n%s", quiet)
 	}
 	if strings.Contains(quiet, "finding") || strings.Contains(quiet, "--security") {
@@ -616,11 +616,11 @@ func TestDoctorMeasurementIsNotAFinding(t *testing.T) {
 
 	// A reader who asks for the sweep gets its lines, measurement and all.
 	shown, _, _ := execute(t, "doctor", "--security", "--dir", t.TempDir())
-	if !strings.Contains(shown, "launcher-jobs") {
+	if !strings.Contains(shown, "launch-route-jobs") {
 		t.Errorf("--security does not print the launcher sweep:\n%s", shown)
 	}
 	all, _, _ := executeDoctorAll(t, "--dir", t.TempDir())
-	if !strings.Contains(all, "launcher-jobs") {
+	if !strings.Contains(all, "launch-route-jobs") {
 		t.Errorf("--all does not print the launcher sweep:\n%s", all)
 	}
 }
@@ -832,7 +832,7 @@ func TestDoctorAllPrintsEveryCheck(t *testing.T) {
 			t.Errorf("--all does not print %s:\n%s", c.ID, got)
 		}
 	}
-	if !strings.Contains(got, "info launcher-jobs: ") {
+	if !strings.Contains(got, "info launch-route-jobs: ") {
 		t.Errorf("--all does not print the security sweep:\n%s", got)
 	}
 }
@@ -989,7 +989,7 @@ func TestDoctorNeverHidesAFinding(t *testing.T) {
 		"provider-price-catalog", "provider-zdr-unverified", "routing-resolution", "routing-cache-markers",
 		"project-layer", "project-layer-drift", "shared-config", "shared-config-differs",
 		"xdg-temp-dir", "policy-published", "plugin-settings-caveat", "plugin-settings-1",
-		"token-signers-owners", "runs-bucket-iam-1", "launcher-jobs-public", "job-token-grant",
+		"token-signers-owners", "runs-bucket-iam-1", "launch-route-public", "job-token-grant",
 	}
 	for _, id := range ids {
 		for _, sev := range []string{"", "warning"} {
@@ -1014,7 +1014,7 @@ func TestDoctorNeverHidesAFinding(t *testing.T) {
 	// not a measurement of this checkout's state. The fixed caveat line beside
 	// it (plugin-settings-caveat) is one, and stays one.
 	for _, id := range []string{
-		"runs-bucket-iam-1", "job-token-grant-2", "launcher-jobs-public",
+		"runs-bucket-iam-1", "job-token-grant-2", "launch-route-public",
 		"a-check-added-later", "plugin-settings-1",
 	} {
 		info := doctorCheck{ID: id, Severity: "info", Problem: "what doctor measured"}
@@ -1041,7 +1041,7 @@ func TestDoctorNeverHidesAFinding(t *testing.T) {
 		"provider-zdr-unverified",
 		"routing-resolution", "routing-cache-markers", "project-layer", "project-layer-drift",
 		"shared-config", "shared-config-differs", "xdg-temp-dir", "policy-published",
-		"launcher-jobs", "token-signers", "token-signers-owners",
+		"launch-route-jobs", "token-signers", "token-signers-owners",
 		"secret-readers-unexpected", "credentials-service-deployers",
 		"batch-apis", "secret-scope",
 		"plugin-settings-caveat",
@@ -1066,7 +1066,7 @@ func TestDoctorNeverHidesAFinding(t *testing.T) {
 	// is one grant doctor could not place, and its summary line is the
 	// measurement. A prefix in the allow-list would swallow it, which is why the
 	// list holds whole IDs.
-	for _, id := range []string{"runs-bucket-iam-1", "job-token-grant-2", "token-signers-3", "launcher-jobs-public"} {
+	for _, id := range []string{"runs-bucket-iam-1", "job-token-grant-2", "token-signers-3", "launch-route-public"} {
 		c := doctorCheck{ID: id, Severity: "info", Problem: "one instance's own finding"}
 		if got := doctorClassOf(c); got != doctorClassAudit {
 			t.Errorf("%s is %q, want %q: the per-instance IDs are findings, not measurements", id, got, doctorClassAudit)
@@ -1354,7 +1354,7 @@ func TestDoctorCleanInstallationIsOneLine(t *testing.T) {
 		t.Errorf("a clean installation printed:\n%s", out)
 	}
 	all, _, _ := executeDoctorAll(t, "--dir", root)
-	for _, want := range []string{"launcher-jobs", "policy-published", "provider-price-catalog", "secret-readers-unexpected"} {
+	for _, want := range []string{"launch-route-jobs", "policy-published", "provider-price-catalog", "secret-readers-unexpected"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("--all does not print the measurement %s:\n%s", want, all)
 		}
@@ -1498,9 +1498,9 @@ func TestDoctorJSONKeepsEveryCheckAndClassifiesIt(t *testing.T) {
 		}
 	}
 	// The full text the default view shortens is still in --json.
-	c, ok := doctorCheckByID(full.Checks, "launcher-jobs")
+	c, ok := doctorCheckByID(full.Checks, "launch-route-jobs")
 	if !ok || !strings.Contains(c.Problem, "launcher grants on Cloud Run jobs") {
-		t.Errorf("launcher-jobs lost its text in --json: %+v", c)
+		t.Errorf("launch-route-jobs lost its text in --json: %+v", c)
 	}
 }
 

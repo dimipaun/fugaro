@@ -4,14 +4,20 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -61,7 +67,7 @@ func TestDoctorReportsLauncherReach(t *testing.T) {
 	r.run.SetJobPolicy("fugaro-other-app-web", gcpfake.Binding{Role: jobRunnerRole("proj-1234"),
 		Members: []string{"user:someone-else@example.com"}})
 
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -97,7 +103,7 @@ func TestDoctorLauncherReachCountsOnlyStartableRoles(t *testing.T) {
 	r.run.SetJobPolicy("fugaro-acme-app-read", gcpfake.Binding{Role: "roles/run.viewer",
 		Members: []string{"user:a@example.com"}})
 
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -148,7 +154,7 @@ func TestDoctorPrintsTheLauncherReach(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, errOut)
 	}
-	if !strings.Contains(out, "launcher-jobs") {
+	if !strings.Contains(out, "launch-route-jobs") {
 		t.Errorf("doctor did not print the launcher reach:\n%s", out)
 	}
 	// And it is not a failure: severity "info" is what keeps an un-ok check out
@@ -181,7 +187,7 @@ func TestDoctorLauncherReachCountsOperators(t *testing.T) {
 	r.run.SetJobPolicy("fugaro-acme-app-web", gcpfake.Binding{Role: jobRunnerRole("proj-1234"),
 		Members: []string{"user:o@example.com"}})
 
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -211,7 +217,7 @@ func TestDoctorLauncherReachSaysWhenAGrantCannotStart(t *testing.T) {
 		r.run.SetJobPolicy(n, gcpfake.Binding{Role: "roles/run.viewer", Members: []string{"user:a@example.com"}})
 	}
 
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -234,7 +240,7 @@ func TestDoctorLauncherReachFailedListWarns(t *testing.T) {
 	r.withLaunchers(t)
 	r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
 	r.run.FailListWith = 500
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found || c.OK || c.Severity != "warning" || !strings.Contains(c.Problem, "could not check") {
 		t.Fatalf("check = %+v (found %v)", c, found)
 	}
@@ -251,7 +257,7 @@ func TestDoctorLauncherReachSkippedWithoutARunEndpoint(t *testing.T) {
 	if err := os.WriteFile(r.cfgPath, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs"); found {
+	if _, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs"); found {
 		t.Fatal("read Cloud Run jobs under a test configuration")
 	}
 }
@@ -272,7 +278,7 @@ func TestDoctorLauncherReachWarnsOnAPublicStartGrant(t *testing.T) {
 				Members: []string{"user:a@example.com", member}})
 			r.run.SetJobPolicy("fugaro-acme-app-read", gcpfake.Binding{Role: "roles/run.viewer",
 				Members: []string{member}})
-			c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs-public")
+			c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-public")
 			if !found || c.OK || c.Severity != "warning" {
 				t.Fatalf("check = %+v (found %v), want a warning", c, found)
 			}
@@ -292,7 +298,7 @@ func TestDoctorLauncherReachWithoutALauncherList(t *testing.T) {
 	r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
 	r.run.SetJobPolicy("fugaro-acme-app-web", gcpfake.Binding{Role: jobRunnerRole("proj-1234"),
 		Members: []string{"user:a@example.com"}})
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -312,7 +318,7 @@ func TestDoctorLauncherReachKnowsTheOverridesExecutorRole(t *testing.T) {
 	r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
 	r.run.SetJobPolicy("fugaro-acme-app-web", gcpfake.Binding{Role: "roles/run.jobsExecutorWithOverrides",
 		Members: []string{"user:a@example.com"}})
-	c, _ := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, _ := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !strings.Contains(c.Problem, "can start 1 of them: fugaro-acme-app-web") {
 		t.Errorf("does not count the overrides executor role as a start role: %s", c.Problem)
 	}
@@ -329,11 +335,11 @@ func TestDoctorLauncherReachUnreadPolicyWarns(t *testing.T) {
 		Members: []string{"user:a@example.com"}})
 	r.run.FailPolicyOf = map[string]int{"fugaro-acme-app-hid": 500}
 	checks := r.runDoctorJSON(t).Checks
-	c, found := doctorCheckByID(checks, "launcher-jobs-unread")
+	c, found := doctorCheckByID(checks, "launch-route-unread")
 	if !found || c.OK || c.Severity != "warning" || !strings.Contains(c.Problem, "fugaro-acme-app-hid") {
 		t.Fatalf("check = %+v (found %v), want a warning naming the unread job", c, found)
 	}
-	if info, _ := doctorCheckByID(checks, "launcher-jobs"); !strings.Contains(info.Problem, "can start 1 of them: fugaro-acme-app-web") {
+	if info, _ := doctorCheckByID(checks, "launch-route-jobs"); !strings.Contains(info.Problem, "can start 1 of them: fugaro-acme-app-web") {
 		t.Errorf("the readable job is not reported beside the unread one: %s", info.Problem)
 	}
 }
@@ -354,10 +360,10 @@ func TestDoctorLauncherReachAsAPlainLauncher(t *testing.T) {
 	r.run.HeldOn = map[string][]string{project: {"run.jobs.run", "run.jobs.runWithOverrides"},
 		"fugaro-acme-app-web": {"run.jobs.run"}}
 	checks := r.runDoctorJSON(t).Checks
-	if c, found := doctorCheckByID(checks, "launcher-jobs-unread"); found {
+	if c, found := doctorCheckByID(checks, "launch-route-unread"); found {
 		t.Errorf("a refused policy read warned: %+v", c)
 	}
-	c, found := doctorCheckByID(checks, "launcher-jobs")
+	c, found := doctorCheckByID(checks, "launch-route-jobs")
 	if !found || c.OK || c.Severity != "info" {
 		t.Fatalf("check = %+v (found %v), want an info line", c, found)
 	}
@@ -371,14 +377,14 @@ func TestDoctorLauncherReachAsAPlainLauncher(t *testing.T) {
 	// so the grants were never read, and a measurement here would print beside
 	// "everything checked is ok" on an installation nobody looked at.
 	if c.Class != doctorClassAudit {
-		t.Errorf("launcher-jobs on a surface nobody could read is classed %q, want %q", c.Class, doctorClassAudit)
+		t.Errorf("launch-route-jobs on a surface nobody could read is classed %q, want %q", c.Class, doctorClassAudit)
 	}
 }
 
 // When not one job's policy could be read — every read failed, so not even a
 // job's own permissions could be asked — the summary must not answer "no
 // launcher is granted on any job": that is a claim about policies nobody read,
-// and it would sit beside the launcher-jobs-unread warning that says the
+// and it would sit beside the launch-route-unread warning that says the
 // answer for those jobs is unknown, not no. What such a run can say is that it
 // has no count to give.
 func TestDoctorLauncherReachWithNoPolicyRead(t *testing.T) {
@@ -392,10 +398,10 @@ func TestDoctorLauncherReachWithNoPolicyRead(t *testing.T) {
 	r.run.FailPolicyOf = map[string]int{project: 500, "fugaro-acme-app-web": 500}
 
 	checks := r.runDoctorJSON(t).Checks
-	if c, found := doctorCheckByID(checks, "launcher-jobs-unread"); !found || !strings.Contains(c.Problem, project) {
+	if c, found := doctorCheckByID(checks, "launch-route-unread"); !found || !strings.Contains(c.Problem, project) {
 		t.Fatalf("the unread warning does not name the jobs: %+v (found %v)", c, found)
 	}
-	c, found := doctorCheckByID(checks, "launcher-jobs")
+	c, found := doctorCheckByID(checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -420,7 +426,7 @@ func TestDoctorLauncherReachSaysWhatItsCountsLeaveOut(t *testing.T) {
 		Members: []string{"user:a@example.com"}})
 	r.run.FailPolicyOf = map[string]int{"fugaro-acme-app-hid": 500}
 
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -450,7 +456,7 @@ func TestDoctorLauncherReachPartialWithheldIsCounted(t *testing.T) {
 	// so the job is counted as withheld and the listing is read in part.
 	r.run.FailPolicyOf = map[string]int{"fugaro-acme-app-hid": 403}
 
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -463,7 +469,7 @@ func TestDoctorLauncherReachPartialWithheldIsCounted(t *testing.T) {
 	if !strings.Contains(c.Problem, "1 of the location's 2 job(s) are not in that count: 1 whose policy your credentials may not read") {
 		t.Errorf("the count does not say which job it leaves out: %s", c.Problem)
 	}
-	// The class is the marker's visible half, and launcher-jobs is on the
+	// The class is the marker's visible half, and launch-route-jobs is on the
 	// measurement list: only a check carrying the unread marker reaches the audit
 	// class, so this one line pins both — a partial read counted in the pointer.
 	if c.Class != doctorClassAudit {
@@ -488,7 +494,7 @@ func TestDoctorPrintsItsInformationLines(t *testing.T) {
 		r.run.SetJobPolicy("fugaro-acme-app-web", gcpfake.Binding{Role: jobRunnerRole("proj-1234"),
 			Members: []string{"user:a@example.com"}})
 		out, _, _ := executeDoctorAll(t)
-		if !strings.Contains(out, "info launcher-jobs: ") || !strings.Contains(out, "can start 1 of them: fugaro-acme-app-web") {
+		if !strings.Contains(out, "info launch-route-jobs: ") || !strings.Contains(out, "can start 1 of them: fugaro-acme-app-web") {
 			t.Fatalf("the launcher reach is not in the printed output:\n%s", out)
 		}
 	})
@@ -515,7 +521,7 @@ func TestDoctorLauncherReachEndsOnARepeatedPageToken(t *testing.T) {
 	r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
 	r.run.LoopListToken = true
 
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -540,7 +546,7 @@ func TestDoctorLauncherReachEndsOnAnEndlessListing(t *testing.T) {
 	r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
 	r.run.EndlessListToken = true
 
-	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launcher-jobs")
+	c, found := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-jobs")
 	if !found {
 		t.Fatal("doctor reports no launcher reach")
 	}
@@ -573,17 +579,113 @@ func TestDoctorInfoChecksDoNotHoldBackTheSummary(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(&out)
 	_ = emitDoctor(cmd, doctorOutput{Checks: []doctorCheck{
-		{ID: "launcher-jobs", Severity: "info", Problem: "launcher grants on Cloud Run jobs: 0 grant(s) over 1 job(s), and a launcher can start 0 of them"},
+		{ID: "launch-route-jobs", Severity: "info", Problem: "launcher grants on Cloud Run jobs: 0 grant(s) over 1 job(s), and a launcher can start 0 of them"},
 		{ID: "everything-else", OK: true},
 	}}, false, doctorView{all: true})
 	got := out.String()
-	if !strings.Contains(got, "launcher-jobs") {
+	if !strings.Contains(got, "launch-route-jobs") {
 		t.Errorf("doctor did not print the info check:\n%s", got)
 	}
 	if strings.Contains(got, "Needs you") || strings.Contains(got, "✖") {
 		t.Errorf("an info check is listed as work to do:\n%s", got)
 	}
-	if checksFail([]doctorCheck{{ID: "launcher-jobs", Severity: "info"}}, true) {
+	if checksFail([]doctorCheck{{ID: "launch-route-jobs", Severity: "info"}}, true) {
 		t.Errorf("an info check fails doctor under --strict, so the exit code and the summary disagreed")
+	}
+}
+
+var launchServiceMemberOfRig = launchServiceMember("proj-1234")
+
+func profileJobLabels(entry string) map[string]string {
+	return map[string]string{gcp.LabelProfile: "standard", gcp.LabelEntry: entry}
+}
+
+func launchRig(t *testing.T) *doctorRig {
+	t.Helper()
+	r := newDoctorRig(t)
+	addLocalLines(t, r, "credentials_service: { url: https://fugaro-credentials-abc-uc.a.run.app }\n")
+	return r
+}
+
+func TestDoctorLaunchRouteAdmitted(t *testing.T) {
+	r := launchRig(t)
+	prev := launchRouteCall
+	launchRouteCall = func(context.Context, *launchIssuer, identitywire.LaunchRequest, time.Duration) (int, []byte, error) {
+		return http.StatusOK, jsonBody(identitywire.LaunchResponse{Admitted: true}), nil
+	}
+	t.Cleanup(func() { launchRouteCall = prev })
+	r.run.SetJob("pj", profileJobLabels("go"), "img")
+	r.run.SetJobPolicy("pj", gcpfake.Binding{Role: jobRunnerRole("proj-1234"), Members: []string{launchServiceMemberOfRig}})
+	checks := r.runDoctorJSON(t).Checks
+	if c, ok := doctorCheckByID(checks, "launch-route"); !ok || !c.OK {
+		t.Fatalf("launch-route = %+v (%v), want admitted", c, ok)
+	}
+	if c, ok := doctorCheckByID(checks, "launch-route-grant"); ok {
+		t.Fatalf("a granted profile job drew %+v", c)
+	}
+}
+
+func TestDoctorLaunchRouteMissingGrantWarns(t *testing.T) {
+	r := launchRig(t)
+	r.run.SetJob("pj-a", profileJobLabels("go"), "img")
+	r.run.SetJob("pj-b", profileJobLabels("node"), "img")
+	r.run.SetJob("pj-ok", profileJobLabels("py"), "img")
+	r.run.SetJobPolicy("pj-b", gcpfake.Binding{Role: "roles/run.viewer", Members: []string{launchServiceMemberOfRig}})
+	r.run.SetJobPolicy("pj-ok", gcpfake.Binding{Role: jobRunnerRole("proj-1234"), Members: []string{launchServiceMemberOfRig}})
+	// Not a profile job, and a profile-less one: nobody grants them to the service.
+	r.run.AddJob("fugaro-acme-app-web", "2", "2Gi")
+	r.run.SetJob("shared-account-job", map[string]string{gcp.LabelProfile: "standard"}, "img")
+	c, ok := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-grant")
+	if !ok || c.Severity != "warning" {
+		t.Fatalf("launch-route-grant = %+v (%v), want a warning", c, ok)
+	}
+	if want := "the credentials service cannot start 2 profile jobs; run "; !strings.Contains(c.Problem, want) || len(strings.ReplaceAll(c.Problem, selfCommand(), "fugaro")) > 140 {
+		t.Fatalf("Problem = %q", c.Problem)
+	}
+}
+
+func TestDoctorLaunchRouteGrantNeedsTheServiceOn(t *testing.T) {
+	r := newDoctorRig(t)
+	r.run.SetJob("pj", profileJobLabels("go"), "img")
+	if _, ok := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-grant"); ok {
+		t.Fatal("an installation without the service was told its service cannot start a job")
+	}
+}
+
+func TestDoctorLaunchRouteGrantUnreadablePolicyIsNotAMiss(t *testing.T) {
+	r := launchRig(t)
+	r.run.SetJob("pj", profileJobLabels("go"), "img")
+	r.run.FailPolicyOf = map[string]int{"pj": 403}
+	if _, ok := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-grant"); ok {
+		t.Fatal("a policy the caller may not read was counted as a missing grant")
+	}
+}
+
+func TestDoctorLaunchRouteSingularGrantLine(t *testing.T) {
+	r := launchRig(t)
+	r.run.SetJob("pj", profileJobLabels("go"), "img")
+	c, _ := doctorCheckByID(r.runDoctorJSON(t).Checks, "launch-route-grant")
+	if !strings.Contains(c.Problem, "cannot start 1 profile job;") {
+		t.Fatalf("Problem = %q", c.Problem)
+	}
+}
+
+func TestLaunchServiceMemberIsWhatTheRootGrants(t *testing.T) {
+	spec, err := infra.Credentials(&localcfg.Config{Name: "aurora", GCPProject: "p", Budget: &localcfg.Budget{FirebaseProject: "p", RTDBURL: "https://p-default-rtdb.firebaseio.com"}}, "r/i@sha256:"+strings.Repeat("a", 64), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "serviceAccount:" + spec.AccountID + "@p.iam.gserviceaccount.com"; launchServiceMember("p") != want {
+		t.Fatalf("doctor expects %s, the root grants %s", launchServiceMember("p"), want)
+	}
+}
+
+func TestDoctorLaunchRouteLinesAreShort(t *testing.T) {
+	r := launchRig(t)
+	r.run.SetJob("pj", profileJobLabels("go"), "img")
+	for _, c := range r.runDoctorJSON(t).Checks {
+		if strings.HasPrefix(c.ID, "launch-route") && (len(strings.ReplaceAll(c.Problem, selfCommand(), "fugaro")) > 140 || len(strings.ReplaceAll(c.Fix, selfCommand(), "fugaro")) > 140) {
+			t.Errorf("%s is longer than 140 characters: %q / %q", c.ID, c.Problem, c.Fix)
+		}
 	}
 }

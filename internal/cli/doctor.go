@@ -786,6 +786,7 @@ func doctorOfflineChecks(ctx context.Context, o cloudOptions, loc pluginwire.Loc
 		out = append(out, skip("image-config-"+name, "whether workflow "+name+"'s job image is the one this checkout resolves to now is recorded in the runs bucket, which --offline does not read"))
 	}
 	out = append(out,
+		skip("launch-route", "whether the credentials service can start a run is asked of the service, and --offline makes no network call"),
 		skip("orchestrator-breaker", "the orchestrator's state node lives in the project's Realtime Database, and --offline reads no database"),
 		skip("policy-rules-skew", "which generation of the security rules the project's database has deployed is a fact of that database, and --offline reads no database"),
 		skip("policy-vs-jobs", "whether this checkout's jobs are old enough to miss a published policy is a fact of the project's database and of what its jobs last ran, and --offline reads neither"),
