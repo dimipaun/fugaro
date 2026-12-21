@@ -105,7 +105,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 - Level 0: P1, I1, E1, D1.
 - Level 1: S1, L1.
-- Critical path: P1 → S1. Run `fugaro plan graph --plan docs/catalog-build-converge-cycle/implementation-plan.md` for the weighted figure.
+- Critical path: two tasks, I1 → S1 (P1 → S1 ties it), as `fugaro plan graph` reads it.
 
 Edges broken: none. Edges kept:
 - S1 → P1: one file (`update_job_model.go`), and S1 needs P1's behaviour on the published catalog.
