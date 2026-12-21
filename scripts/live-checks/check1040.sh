@@ -28,7 +28,8 @@
 # Exit:    0 the call was served (2xx) or refused with a 429, and the answer read;
 #          2 the check could not run (agent session, no token, a tool missing,
 #          a bad argument, or curl could not reach the endpoint), or the answer
-#          was neither a serve nor a 429 -- a 401, a 403, a 400 -- which says
+#          was neither a serve nor a 429 -- a 401, a 403, a 400 -- or carried an
+#          overage-disabled-reason (no extra usage to spend), which says
 #          nothing about D3852 and settles nothing.
 set -Eeuo pipefail
 { set +x; } 2>/dev/null
@@ -153,6 +154,11 @@ rep=$(unified_value representative-claim)
 unified_status=$(unified_value status)
 overage_status=$(unified_value overage-status)
 case "$status" in 2??) served=yes ;; *) served=no ;; esac
+
+# An overage-disabled-reason means the account had no extra usage to spend (off,
+# or its spend cap reached), so the state the check needs was not arranged.
+overage_off=$(unified_value overage-disabled-reason)
+[ -z "$overage_off" ] || die "extra usage is not available ($overage_off): turn it on or raise its spend cap, then run again"
 
 # The billed class is read from the status and the two status headers, and the
 # overage evidence comes first: a served answer past the included usage still
