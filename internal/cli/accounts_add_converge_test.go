@@ -729,3 +729,24 @@ func TestAccountsAddDeploysTheDefaultEntryOfTheNodesCatalog(t *testing.T) {
 		t.Errorf("the spec declares no team job: %v", slices.Sorted(maps.Keys(doc.ProfileJobs)))
 	}
 }
+
+// TestAccountsAddPlansNoJobOverAnUnbuiltImage: on the state a failed profile-job
+// create left (a row, no build record) accounts add plans no job over the missing
+// image and names the build and then update. The rig scripts the plan, so the
+// guard that refuses the leftover row's delete is not exercised here.
+func TestAccountsAddPlansNoJobOverAnUnbuiltImage(t *testing.T) {
+	r := newAddRigWith(t, addRigLocal+"image_catalog:\n  entries:\n    - name: tools\n      default: true\n      source: { kind: inline, inline: \"FROM example.invalid/base\\n\" }\n")
+	job := gcp.ProfileJobName("standard", "tools")
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: job, Profile: true, Labels: profileJobStateLabels("standard", "tools")})}
+	r.save(t)
+
+	out, errOut := r.add(t, "team-a")
+
+	if all := out + errOut; !strings.Contains(all, "image build tools, then ") || !strings.Contains(all, " update") {
+		t.Errorf("the command does not name the build and then fugaro update:\n%s", all)
+	}
+	if jobs, _ := r.tfvars(t)[infra.ProfileJobsKey].(map[string]any); jobs[job] != nil {
+		t.Errorf("the tfvars plan %s over an image no build produced", job)
+	}
+}

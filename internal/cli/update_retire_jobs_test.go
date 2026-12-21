@@ -16,12 +16,15 @@ package cli
 
 import (
 	"encoding/json"
+	"google.golang.org/api/option"
+	run "google.golang.org/api/run/v2"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
@@ -1278,4 +1281,257 @@ func seedSwitchOffReviewRows(t *testing.T, r *convergeRig, accounts ...string) {
 	if err := os.WriteFile(path, append(out, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// unbuiltProfileJobRig is the installation the failed 0.43/0.44 converge left:
+// the state holds the profile job of an entry whose image no build produced, the
+// cloud holds no Ready job and the runs bucket holds no record.
+func unbuiltProfileJobRig(t *testing.T) (r *convergeRig, job string) {
+	t.Helper()
+	r, _, kept := retireJobsRig(t)
+	r.appendConfig(t, "image_catalog:\n  entries:\n    - name: tools\n      default: true\n      source: { kind: inline, inline: \"FROM example.invalid/base\\n\" }\n")
+	registerInstallation(t, r.initRig)
+	job = gcp.ProfileJobName("standard", "tools")
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")},
+		projectJobState{Name: job, Profile: true, Labels: profileJobStateLabels("standard", "tools")})}
+	r.save(t)
+	return r, job
+}
+
+// TestUpdateConvergesAfterTheFailedProfileJobCreate: `fugaro update` alone, at
+// the owner's terminal, takes the row the failed create left out of the state
+// and plans no job over the missing image, and says which build comes next.
+func TestUpdateConvergesAfterTheFailedProfileJobCreate(t *testing.T) {
+	r, job := unbuiltProfileJobRig(t)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if jobs, _ := r.tfvars(t)[infra.ProfileJobsKey].(map[string]any); jobs[job] != nil {
+		t.Errorf("the tfvars plan %s over an image no build produced", job)
+	}
+	if removed := stateRemovals(t, r); !slices.Contains(removed, `module.profile_job["`+job+`"].google_cloud_run_v2_job.this`) {
+		t.Errorf("terraform state rm was handed %v; want the failed create's row", removed)
+	}
+	// The mapping's own line names the build first (one line per entry per run).
+	if !strings.Contains(out, "image build tools") || strings.Contains(out, "jobs of catalog entry tools not deployed") {
+		t.Errorf("want the build named once, by the first line to reach the entry:\n%s", out)
+	}
+}
+
+// TestRefinedJobsSkipInAnAgentSession: a managed agent session takes the row of
+// a job the converge dropped out of the state and deletes nothing.
+func TestRefinedJobsSkipInAnAgentSession(t *testing.T) {
+	r, job := unbuiltProfileJobRig(t)
+	r.managedRuns(t, initProjectName, initProject)
+	t.Setenv("CLAUDECODE", "1")
+	isolateGateCredentials(t)
+
+	out, err := updateRun(t, r.initRig, "update")
+
+	if err != nil && strings.Contains(err.Error(), "could not leave") {
+		t.Fatalf("the session's update stopped on the job: %v\n%s", err, out)
+	}
+	if removed := stateRemovals(t, r); !slices.Contains(removed, `module.profile_job["`+job+`"].google_cloud_run_v2_job.this`) {
+		t.Errorf("terraform state rm was handed %v; want the dropped job's row", removed)
+	}
+	if d := r.run.JobDeletes(); len(d) != 0 {
+		t.Errorf("deleted jobs = %v; a session deletes nothing", d)
+	}
+	if !strings.Contains(out, "retired profile jobs: 1 left out of the plan") {
+		t.Errorf("the update did not name the job it left:\n%s", out)
+	}
+}
+
+// TestAgentSessionStillRefusesAReadyProfileJobTheConfigDropped: a Ready profile
+// job the config stopped declaring is not the session's to take out of the
+// state, as before.
+func TestAgentSessionStillRefusesAReadyProfileJobTheConfigDropped(t *testing.T) {
+	r, _, kept := retireJobsRig(t)
+	gone := gcp.ProfileJobName("legacy", "base")
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")},
+		projectJobState{Name: gone, Profile: true, Labels: profileJobStateLabels("legacy", "base")})}
+	r.run.SetJobJSON(gone, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+gone+`","labels":{"`+gcp.LabelManaged+`":"`+gcp.ManagedValue+`","`+gcp.LabelProfile+`":"legacy","`+gcp.LabelEntry+`":"base"},"terminalCondition":{"type":"Ready","state":"CONDITION_SUCCEEDED"}}`)
+	r.save(t)
+	r.managedRuns(t, initProjectName, initProject)
+	t.Setenv("CLAUDECODE", "1")
+	isolateGateCredentials(t)
+
+	updateRun(t, r.initRig, "update")
+
+	for _, a := range stateRemovals(t, r) {
+		if strings.Contains(a, gone) {
+			t.Errorf("a session removed %s from the state", a)
+		}
+	}
+}
+
+// leftoverRig is the installation after `fugaro image build`: the profile's job
+// of the prebuilt default entry is declared, the state holds no row of it, and
+// the cloud holds the object a failed create left, in the condition given.
+func leftoverRig(t *testing.T, condition string, withRow bool) (r *convergeRig, job string) {
+	t.Helper()
+	r, _, kept := retireJobsRig(t)
+	job = gcp.ProfileJobName("standard", "base")
+	rows := []projectJobState{{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")}}
+	if withRow {
+		rows = append(rows, projectJobState{Name: job, Profile: true, Labels: profileJobStateLabels("standard", "base")})
+	}
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t, rows...)}
+	body := `{"name":"projects/proj-1234/locations/us-east5/jobs/` + job + `","labels":{"` + gcp.LabelManaged + `":"` + gcp.ManagedValue + `","` + gcp.LabelProfile + `":"standard","` + gcp.LabelEntry + `":"base"}`
+	if condition != "" {
+		body += `,"terminalCondition":{"type":"Ready","state":"` + condition + `"}`
+	}
+	r.run.SetJobJSON(job, body+`}`)
+	r.save(t)
+	return r, job
+}
+
+func leftoverUpdate(t *testing.T, r *convergeRig, session bool) string {
+	t.Helper()
+	if !session {
+		return convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	}
+	r.managedRuns(t, initProjectName, initProject)
+	t.Setenv("CLAUDECODE", "1")
+	isolateGateCredentials(t)
+	out, _ := updateRun(t, r.initRig, "update")
+	return out
+}
+
+func TestUpdateDeletesAFailedCreateLeftover(t *testing.T) {
+	for _, session := range []bool{false, true} {
+		name := "owner terminal"
+		if session {
+			name = "agent session"
+		}
+		t.Run(name, func(t *testing.T) {
+			r, job := leftoverRig(t, "CONDITION_FAILED", false)
+			out := leftoverUpdate(t, r, session)
+			if !slices.Contains(r.run.JobDeletes(), job) {
+				t.Errorf("deleted jobs = %v; want the leftover %s", r.run.JobDeletes(), job)
+			}
+			if !strings.Contains(out, "removed 1 leftover job of a failed create") {
+				t.Errorf("the update did not say it:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestUpdateLeavesAReadyLeftoverAlone(t *testing.T) {
+	r, job := leftoverRig(t, "CONDITION_SUCCEEDED", false)
+	out := leftoverUpdate(t, r, false)
+	if slices.Contains(r.run.JobDeletes(), job) || strings.Contains(out, "leftover") {
+		t.Errorf("a Ready job was touched: %v\n%s", r.run.JobDeletes(), out)
+	}
+}
+
+func TestUpdateLeavesALeftoverWithAnExecutionAlone(t *testing.T) {
+	r, job := leftoverRig(t, "CONDITION_FAILED", false)
+	r.run.Start(job)
+	out := leftoverUpdate(t, r, false)
+	if slices.Contains(r.run.JobDeletes(), job) || !r.run.HasJob(job) || strings.Contains(out, "removed 1 leftover") {
+		t.Errorf("a job with an execution was deleted: %v\n%s", r.run.JobDeletes(), out)
+	}
+}
+
+func TestUpdateLeavesAJobWithAStateRowAlone(t *testing.T) {
+	r, job := leftoverRig(t, "CONDITION_FAILED", true)
+	out := leftoverUpdate(t, r, false)
+	if slices.Contains(r.run.JobDeletes(), job) || strings.Contains(out, "removed 1 leftover") {
+		t.Errorf("a job the state manages was deleted: %v\n%s", r.run.JobDeletes(), out)
+	}
+}
+
+func TestUpdateLeavesAJobThatIsNotAProfileJobAlone(t *testing.T) {
+	r, job := leftoverRig(t, "CONDITION_FAILED", false)
+	r.run.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`","labels":{"`+gcp.LabelProfile+`":"standard","`+gcp.LabelEntry+`":"base"},"terminalCondition":{"type":"Ready","state":"CONDITION_FAILED"}}`)
+	leftoverUpdate(t, r, false)
+	if slices.Contains(r.run.JobDeletes(), job) {
+		t.Errorf("a job without the managed mark was deleted")
+	}
+}
+
+func TestUpdateWarnsWhenTheLeftoverCannotBeRead(t *testing.T) {
+	r, job := leftoverRig(t, "CONDITION_FAILED", false)
+	r.run.FailListWith = 403
+	out := leftoverUpdate(t, r, false)
+	if slices.Contains(r.run.JobDeletes(), job) || !strings.Contains(out, "leftover jobs of a failed create not checked") {
+		t.Errorf("want a warning and no delete: %v\n%s", r.run.JobDeletes(), out)
+	}
+}
+
+// A job the document does not declare is the retirement's, never the leftover
+// step's: an agent session deletes nothing of it.
+func TestUpdateSessionLeavesAnUndeclaredNotReadyJobAlone(t *testing.T) {
+	r, _ := leftoverRig(t, "CONDITION_FAILED", false)
+	other := gcp.ProfileJobName("standard", "other")
+	r.run.SetJobJSON(other, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+other+`","labels":{"`+gcp.LabelManaged+`":"`+gcp.ManagedValue+`","`+gcp.LabelProfile+`":"standard","`+gcp.LabelEntry+`":"other"},"terminalCondition":{"type":"Ready","state":"CONDITION_FAILED"}}`)
+	r.save(t)
+	leftoverUpdate(t, r, true)
+	if slices.Contains(r.run.JobDeletes(), other) {
+		t.Errorf("a session deleted %s, which the document does not declare", other)
+	}
+}
+
+func TestUpdateLeavesAJobThatIsNotFailedAlone(t *testing.T) {
+	for _, cond := range []string{"", "CONDITION_RECONCILING", "CONDITION_PENDING", "CONDITION_UNKNOWN"} {
+		t.Run(cond, func(t *testing.T) {
+			r, job := leftoverRig(t, cond, false)
+			out := leftoverUpdate(t, r, true)
+			if slices.Contains(r.run.JobDeletes(), job) || strings.Contains(out, "removed 1 leftover") {
+				t.Errorf("a job still being created was deleted: %v\n%s", r.run.JobDeletes(), out)
+			}
+		})
+	}
+}
+
+func TestUpdateDeletesNothingOnAnEmptyState(t *testing.T) {
+	r, job := leftoverRig(t, "CONDITION_FAILED", false)
+	r.script["show -json@installation"] = map[string]any{"stdout": `{"format_version":"1.0","values":{"root_module":{}}}`}
+	r.save(t)
+	leftoverUpdate(t, r, true)
+	if slices.Contains(r.run.JobDeletes(), job) {
+		t.Error("a job was judged leftover from a state with no rows")
+	}
+}
+
+func TestUpdateLeavesAFailedJobWithAFinishedExecutionAlone(t *testing.T) {
+	r, job := leftoverRig(t, "CONDITION_FAILED", false)
+	r.run.SetState(r.run.Start(job), backend.StateSucceeded)
+	out := leftoverUpdate(t, r, false)
+	if slices.Contains(r.run.JobDeletes(), job) || strings.Contains(out, "removed 1 leftover") {
+		t.Errorf("a job that has run was deleted: %v\n%s", r.run.JobDeletes(), out)
+	}
+}
+
+func TestUpdateKeepsTheLeftoverWhenItsExecutionsCannotBeRead(t *testing.T) {
+	r, job := leftoverRig(t, "CONDITION_FAILED", false)
+	r.run.FailExecutionsListWith = 500
+	out := leftoverUpdate(t, r, false)
+	if slices.Contains(r.run.JobDeletes(), job) || !strings.Contains(out, "executions not read") {
+		t.Errorf("want the job kept and one warning: %v\n%s", r.run.JobDeletes(), out)
+	}
+}
+
+func TestUpdateLeftoverReadIsBounded(t *testing.T) {
+	prev := profileJobReadTimeout
+	profileJobReadTimeout = time.Nanosecond
+	t.Cleanup(func() { profileJobReadTimeout = prev })
+	r, job := leftoverRig(t, "CONDITION_FAILED", false)
+	out := leftoverUpdate(t, r, false)
+	if slices.Contains(r.run.JobDeletes(), job) || !strings.Contains(out, "not checked") {
+		t.Errorf("an expired bound must delete nothing: %v\n%s", r.run.JobDeletes(), out)
+	}
+}
+
+func TestLeftoversAreLookedForOncePerRun(t *testing.T) {
+	r := &initRun{leftoversDone: true}
+	svc, err := run.NewService(t.Context(), option.WithEndpoint("http://127.0.0.1:1/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A nil terraform would panic on the first read the guard must prevent.
+	r.deleteFailedCreateLeftovers(t.Context(), &infra.Clients{Run: svc}, nil, infra.InstallationSpec{ProfileJobs: map[string]infra.ProfileJob{"j": {}}})
 }
