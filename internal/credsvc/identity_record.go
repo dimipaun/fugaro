@@ -72,34 +72,49 @@ func (s rtdbIssuanceStore) Put(ctx context.Context, slug, run string, rec identi
 	if err != nil {
 		return err
 	}
-	_, err = s.update(ctx, path, func(cur identitywire.Record, found bool) (identitywire.Record, bool, error) {
-		switch {
-		case !found:
-			return rec, true, nil
-		case cur.Claimed.Account != "":
-			// A claimed ticket is never replaced, whoever asks: the record is
-			// what the identity was signed from, and a replacement would either
-			// rewrite an identity already in a run's hands or leave a claimed
-			// node whose claims are the new ask's (R5, R6).
-			return cur, false, identitywire.ErrClaimed
-		case cur.Caller != rec.Caller:
-			// The recorded caller is the verified address (R3), so this is the
-			// re-issue fence of R5 read the other way round: the caller on the
-			// record is the only one it may be re-issued to.
-			return cur, false, identitywire.ErrAnotherCaller
-		case cur.JobID != "":
-			// A registered job's id is written once and never overwritten
-			// (BR17, R19), and this ask would overwrite it with nothing: the
-			// record below is a whole new one (identity_ticket.go) that carries
-			// no id, so serving the re-ask would wipe the registration and let
-			// the next registration write a different id under the same run id.
-			// Once the job is registered the record is past the point of a
-			// re-ask, exactly as it is past the claim.
-			return cur, false, ErrJobAlreadyRegistered
+	// The mark is read after the record's ETag and before the write: one written
+	// in between is followed by the launch's replace, which moves the ETag, so
+	// this write fails its precondition and the retry sees the mark.
+	gate := func() error {
+		_, _, found, err := s.GetLaunchMark(ctx, slug, run)
+		if err == nil && found {
+			return ErrLaunched
 		}
-		return rec, true, nil
+		return err
+	}
+	_, err = s.update(ctx, path, gate, func(cur identitywire.Record, found bool) (identitywire.Record, bool, error) {
+		return replaceRecord(cur, found, rec)
 	})
 	return err
+}
+
+// replaceRecord is what Put and PutLaunch share: the record they may replace.
+func replaceRecord(cur identitywire.Record, found bool, rec identitywire.Record) (identitywire.Record, bool, error) {
+	switch {
+	case !found:
+		return rec, true, nil
+	case cur.Claimed.Account != "":
+		// A claimed ticket is never replaced, whoever asks: the record is
+		// what the identity was signed from, and a replacement would either
+		// rewrite an identity already in a run's hands or leave a claimed
+		// node whose claims are the new ask's (R5, R6).
+		return cur, false, identitywire.ErrClaimed
+	case cur.Caller != rec.Caller:
+		// The recorded caller is the verified address (R3), so this is the
+		// re-issue fence of R5 read the other way round: the caller on the
+		// record is the only one it may be re-issued to.
+		return cur, false, identitywire.ErrAnotherCaller
+	case cur.JobID != "":
+		// A registered job's id is written once and never overwritten
+		// (BR17, R19), and this ask would overwrite it with nothing: the
+		// record below is a whole new one (identity_ticket.go) that carries
+		// no id, so serving the re-ask would wipe the registration and let
+		// the next registration write a different id under the same run id.
+		// Once the job is registered the record is past the point of a
+		// re-ask, exactly as it is past the claim.
+		return cur, false, ErrJobAlreadyRegistered
+	}
+	return rec, true, nil
 }
 
 // Get reads the record for one slug and run. found=false with no error is "this
@@ -161,7 +176,7 @@ func (s rtdbIssuanceStore) Claim(ctx context.Context, slug, run string, claim id
 	if err != nil {
 		return identitywire.Record{}, err
 	}
-	return s.update(ctx, path, func(cur identitywire.Record, found bool) (identitywire.Record, bool, error) {
+	return s.update(ctx, path, nil, func(cur identitywire.Record, found bool) (identitywire.Record, bool, error) {
 		switch {
 		case !found:
 			return cur, false, identitywire.ErrNoRecord
@@ -201,7 +216,7 @@ func (s rtdbIssuanceStore) Claim(ctx context.Context, slug, run string, claim id
 // and R16's rule is that it must never be answered as a caller who is not
 // admitted — a run's gateway reads a 403 as a missing invoke grant and halts on
 // it).
-func (s rtdbIssuanceStore) update(ctx context.Context, path string, f func(cur identitywire.Record, found bool) (identitywire.Record, bool, error)) (identitywire.Record, error) {
+func (s rtdbIssuanceStore) update(ctx context.Context, path string, gate func() error, f func(cur identitywire.Record, found bool) (identitywire.Record, bool, error)) (identitywire.Record, error) {
 	for range creds.DefaultAttempts {
 		var raw json.RawMessage
 		etag, found, err := s.db.GetETag(ctx, path, &raw)
@@ -211,6 +226,11 @@ func (s rtdbIssuanceStore) update(ctx context.Context, path string, f func(cur i
 		var cur identitywire.Record
 		if found {
 			if cur, err = decodeRecord(path, raw); err != nil {
+				return identitywire.Record{}, err
+			}
+		}
+		if gate != nil {
+			if err := gate(); err != nil {
 				return identitywire.Record{}, err
 			}
 		}

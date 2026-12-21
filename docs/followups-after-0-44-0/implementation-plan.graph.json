@@ -1,0 +1,402 @@
+{
+ "schema_version": 3,
+ "plan": "docs/followups-after-0-44-0/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "K1",
+   "title": "`update` drops redundant and stale `workflow_images` keys",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_job_model_migrate.go",
+     "internal/cli/update_job_model_migrate_test.go",
+     "internal/cli/update_base_mapping_test.go",
+     "internal/cli/doctor_brokering.go",
+     "internal/cli/doctor_brokering_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K2",
+   "title": "`repos add` writes no redundant key",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/project_enroll_converge_test.go",
+     "internal/cli/project_enroll_apply_parity_test.go",
+     "internal/cli/project_enroll.go",
+     "website/content/cli-reference.md",
+     "plugin/skills/working/reference/repos.md"
+    ]
+   }
+  },
+  {
+   "id": "C1",
+   "title": "infra: a quota-project preflight, Service Usage first, and the propagation retry",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/projectcreate.go",
+     "internal/infra/apis.go",
+     "internal/infra/projectcreate_test.go",
+     "internal/infra/apis_test.go"
+    ]
+   }
+  },
+  {
+   "id": "C2",
+   "title": "setup: run the preflight before anything is created; the quota project pays for the first enables",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_project.go",
+     "internal/cli/init_project_test.go",
+     "internal/cli/init.go",
+     "internal/cli/init_apis_test.go",
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  },
+  {
+   "id": "E1",
+   "title": "`localcfg` fills what the project says, and leaves it out on write",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/localcfg/keyhome.go",
+     "internal/localcfg/repo_defaults.go",
+     "internal/localcfg/repo_defaults_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E1b",
+   "title": "the published copy's readers fill too",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/sharedcfg.go",
+     "internal/cli/update_pin.go",
+     "internal/cli/agentview.go",
+     "internal/cli/repos_entry_published_test.go"
+    ]
+   }
+  },
+  {
+   "id": "E2",
+   "title": "the writers and their tests follow",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_converge_test.go",
+     "internal/cli/repos_entry_defaults_test.go",
+     "internal/cli/config_publish.go",
+     "docs/project-layer.md"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "the saved default in the selection order",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/select.go",
+     "internal/localcfg/default_project.go",
+     "internal/localcfg/select_test.go",
+     "internal/localcfg/default_project_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P2",
+   "title": "`fugaro project use`",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_use.go",
+     "internal/cli/project_use_test.go",
+     "internal/cli/project_cmd.go",
+     "internal/localcfg/select.go",
+     "internal/cli/cloud.go",
+     "website/content/cli-reference.md"
+    ]
+   }
+  },
+  {
+   "id": "P3",
+   "title": "`doctor` names the default",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/doctor.go",
+     "internal/cli/doctor_project_default_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P4",
+   "title": "the callers say whether there is a terminal",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project.go",
+     "internal/cli/settings_read.go",
+     "internal/cli/settings_set.go",
+     "internal/cli/project_default_select_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W1",
+   "title": "one rule for a workflow's entry",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/projectpolicy/workflowimages.go",
+     "internal/projectpolicy/workflowimages_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W2",
+   "title": "the service admits the workflow's job",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/identity_scope.go",
+     "internal/credsvc/identity_ticket.go",
+     "internal/credsvc/github.go",
+     "internal/credsvc/identity_ticket_test.go",
+     "internal/credsvc/export_test.go",
+     "internal/credsvc/deployed_jobs_test.go",
+     "internal/credsvc/server_test.go",
+     "internal/credsvc"
+    ]
+   }
+  },
+  {
+   "id": "W3",
+   "title": "the launcher refuses a job the service cannot back",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_job.go",
+     "internal/cli/project_job_backed_test.go",
+     "internal/cli/launch_identity_test.go"
+    ]
+   }
+  },
+  {
+   "id": "W4",
+   "title": "the security documents say \"repository and workflow\"",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "internal/cli/docs_security_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J1",
+   "title": "the stale `mergeJudgeSince` comments",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/config.go",
+     "internal/config/layer.go",
+     "internal/config/resolve.go",
+     "internal/cli/recipes_skew_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J2",
+   "title": "pin and stale-catalog warnings cover the diagnose and judge models",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/pins.go",
+     "internal/config/pins_test.go",
+     "internal/runner/gateway.go",
+     "internal/runner/judgemodel_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J3",
+   "title": "the budget row names the judge model on a judge run",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/budget_session.go",
+     "internal/runner/budget_entry_internal_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J4",
+   "title": "the Claude gate and the `--attach` line read every model a run calls",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/claude_gate.go",
+     "internal/cli/claude_gate_test.go",
+     "internal/cli/run_attach.go",
+     "internal/cli/run_attach_test.go",
+     "internal/cli/recipes_skew.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "K2",
+   "needs": "K1",
+   "reason": "reuses workflowKeyRedundant; the parity test reads update's new rule"
+  },
+  {
+   "task": "C2",
+   "needs": "C1",
+   "reason": "calls QuotaProjectAPIsOff, PropagationRetries and RetryUserProjectDenied; a stub would be C1's size"
+  },
+  {
+   "task": "E1b",
+   "needs": "E1",
+   "reason": "calls FillRepoDefaults, E1's core; a stub would be the same size"
+  },
+  {
+   "task": "E2",
+   "needs": "E1",
+   "reason": "behaviour: the writers rely on E1's Marshal strip"
+  },
+  {
+   "task": "E2",
+   "needs": "E1b",
+   "reason": "behaviour: a published copy without provider must be readable before a writer produces one"
+  },
+  {
+   "task": "E2",
+   "needs": "K2",
+   "reason": "one file: project_enroll_converge_test.go"
+  },
+  {
+   "task": "P2",
+   "needs": "P1",
+   "reason": "writes the file P1 reads and edits P1's refusal in select.go"
+  },
+  {
+   "task": "P2",
+   "needs": "K2",
+   "reason": "one file: website/content/cli-reference.md"
+  },
+  {
+   "task": "P3",
+   "needs": "P1",
+   "reason": "reads ReadDefaultProject; P1 is small and off the critical path"
+  },
+  {
+   "task": "P4",
+   "needs": "P1",
+   "reason": "sets P1's SelectInput.Terminal field"
+  },
+  {
+   "task": "W2",
+   "needs": "W1",
+   "reason": "calls JobEntryFor, about ten lines; a stub would be the same size"
+  },
+  {
+   "task": "W3",
+   "needs": "W1",
+   "reason": "calls JobEntryFor, about ten lines; a stub would be the same size"
+  },
+  {
+   "task": "W4",
+   "needs": "W2",
+   "reason": "the documents state shipped behaviour"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

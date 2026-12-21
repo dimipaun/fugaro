@@ -145,7 +145,7 @@ func (s rtdbIssuanceStore) RegisterJob(ctx context.Context, slug, run string, jo
 	if err != nil {
 		return err
 	}
-	_, err = s.update(ctx, path, func(cur identitywire.Record, found bool) (identitywire.Record, bool, error) {
+	_, err = s.update(ctx, path, nil, func(cur identitywire.Record, found bool) (identitywire.Record, bool, error) {
 		switch {
 		case !found:
 			return cur, false, identitywire.ErrNoRecord
