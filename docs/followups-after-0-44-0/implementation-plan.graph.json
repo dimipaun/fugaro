@@ -104,6 +104,7 @@
     "paths": [
      "internal/cli/sharedcfg.go",
      "internal/cli/update_pin.go",
+     "internal/cli/agentview.go",
      "internal/cli/repos_entry_published_test.go"
     ]
    }
