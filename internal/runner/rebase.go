@@ -113,6 +113,13 @@ func (r *run) rebaseStep(ctx context.Context) {
 			branch, base, head, rec.Summary()), []verify.Record{rec})
 		return
 	}
+	// The tests run code the agent could edit while resolving, after the guard:
+	// a commit they make is not the one that was judged.
+	if now, err := r.repo.HeadSHA(ctx); err != nil || now != head {
+		r.endRebase(ctx, runstore.StatusFailed, failure.Unclassified, fmt.Sprintf(
+			"%s moved during the tests after the rebase: nothing was pushed", branch), []verify.Record{rec})
+		return
+	}
 	switch err := r.repo.PushExisting(ctx, branch, r.follow.startSHA); {
 	case err == nil:
 	case errors.Is(err, gitops.ErrBranchGone):

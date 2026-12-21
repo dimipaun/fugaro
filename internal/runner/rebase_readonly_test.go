@@ -71,12 +71,28 @@ func pushedFile(t *testing.T, h *fuHarness, path string) string {
 	return testutil.Git(t, h.remote, "show", "refs/heads/fugaro/"+runID+":"+path)
 }
 
+func TestRebasePushRefusesAHeadMovedDuringTheTests(t *testing.T) {
+	h := roRebaseHarness(t, false, commitOnly("feature"))
+	before := testutil.Git(t, h.remote, "rev-parse", "refs/heads/fugaro/"+runID)
+	conflictOnFeature(t, h, nil)
+	rec := runRebase(t, h, resolveAnd("{ echo 'echo agent > graph/b.json; git add graph/b.json; git commit -qm sneak'; cat test.sh; } > t.tmp && mv t.tmp test.sh && git add test.sh"))
+	if rec.Status != runstore.StatusFailed || !strings.Contains(rec.Reason, "moved during the tests") {
+		t.Fatalf("rec = %+v, want a refusal", rec)
+	}
+	if got := testutil.Git(t, h.remote, "rev-parse", "refs/heads/fugaro/"+runID); got != before {
+		t.Fatal("the branch was pushed")
+	}
+}
+
 func TestRebasePushRestoresAReadonlyPathThePRNeverChanged(t *testing.T) {
 	h := roRebaseHarness(t, false, commitOnly("feature"))
 	conflictOnFeature(t, h, nil)
 	rec := runRebase(t, h, resolveAnd("echo agent > graph/b.json && git add graph/b.json"))
 	if rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v", rec)
+	}
+	if tip := testutil.Git(t, h.remote, "rev-parse", "refs/heads/fugaro/"+runID); rec.PushedHead != tip {
+		t.Fatalf("pushed head = %s, want origin's tip %s", rec.PushedHead, tip)
 	}
 	if got := pushedFile(t, h, "graph/b.json"); got != "b" {
 		t.Fatalf("pushed graph/b.json = %q, want the base's content", got)
@@ -87,6 +103,20 @@ func TestRebasePushRestoresAnAgentEditToAPROnlyPath(t *testing.T) {
 	h := roRebaseHarness(t, true, implementTouching("echo pr > graph/a.json"))
 	conflictOnFeature(t, h, nil)
 	rec := runRebase(t, h, resolveAnd("echo agent > graph/a.json && git add graph/a.json"))
+	if rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("rec = %+v", rec)
+	}
+	if got := pushedFile(t, h, "graph/a.json"); got != "pr" {
+		t.Fatalf("pushed graph/a.json = %q, want the pull request's content", got)
+	}
+}
+
+// The agent sets a path only the pull request changed back to the base's
+// content: the pull request's content is what the guard restores.
+func TestRebasePushRestoresAPROnlyPathTheAgentRevertedToTheBase(t *testing.T) {
+	h := roRebaseHarness(t, true, implementTouching("echo pr > graph/a.json"))
+	conflictOnFeature(t, h, nil)
+	rec := runRebase(t, h, resolveAnd("printf 'base\\n' > graph/a.json && git add graph/a.json"))
 	if rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v", rec)
 	}
