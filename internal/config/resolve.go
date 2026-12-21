@@ -982,7 +982,7 @@ func setsMergeJudgeCraft(tree map[string]any) bool {
 // is written as something other than a mapping (which the block's own decode
 // refuses anyway). A null leaf and an empty block count, which is why this is
 // not a value read: `crafts: { merge-judge: }` and `merge-judge: {}` are the
-// same line to a runner older than mergeJudgeSince as a block naming a model
+// same line to a runner older than the key as a block naming a model
 // and an access. The other four crafts are not asked about: their keys are
 // 0.24.0's and an older runner's decoder knows them.
 func mergeJudgeCraftKey(agent any) bool {

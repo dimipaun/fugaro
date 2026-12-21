@@ -219,8 +219,7 @@ type Config struct {
 	// RepoVisionSet answers for agent.models.vision, and Agent.Crafts cannot
 	// answer it — the block written empty (`merge-judge: {}`, which sets
 	// neither half and so inherits both) decodes to the same zero Craft as the
-	// key being absent, and a runner older than mergeJudgeSince refuses the key
-	// itself, whatever it says (internal/cli). The other four crafts are not
+	// key being absent. The other four crafts are not
 	// read here: their keys are 0.24.0's, so an older runner's decoder knows
 	// them, and only this one is the key that has to be judged. Like the fields
 	// above it is never part of the file or of SHA256.
