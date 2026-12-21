@@ -1,0 +1,500 @@
+{
+  "schema_version": 3,
+  "plan": "docs/bitbucket-project-patterns/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "the project contract",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/repoproject.go",
+          "internal/projectpolicy/repoproject_stub.go",
+          "internal/projectpolicy/policy.go",
+          "internal/creds/repoproject.go",
+          "docs/bitbucket-project-patterns/contract.md"
+        ]
+      },
+      "kind": "contract",
+      "stubs": [
+        "internal/projectpolicy/repoproject_stub.go"
+      ]
+    },
+    {
+      "id": "P1",
+      "title": "the matcher",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/match.go",
+          "internal/projectpolicy/match_project.go",
+          "internal/projectpolicy/tokens_shape.go",
+          "internal/projectpolicy/accounts.go",
+          "internal/projectpolicy/match_project_test.go"
+        ]
+      }
+    },
+    {
+      "id": "P2",
+      "title": "the owner/name lists",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/project_secrets.go",
+          "internal/config/workflow_secrets.go",
+          "internal/config/project_secrets_project_test.go"
+        ]
+      }
+    },
+    {
+      "id": "P3",
+      "title": "grants inside grants",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/access/scope.go",
+          "internal/access/scope_project_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S1",
+      "title": "the service's project lookup",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/bbtokens/repoproject.go",
+          "internal/bbtokens/select.go",
+          "internal/credsvc/admit.go",
+          "internal/bbtokens/repoproject_test.go",
+          "internal/credsvc/admit_test.go"
+        ]
+      }
+    },
+    {
+      "id": "S2a",
+      "title": "the service's git paths",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/bitbucketproxy.go",
+          "internal/credsvc/bitbucketproxy_person.go",
+          "internal/credsvc/buildtoken.go",
+          "internal/credsvc/personcheck.go",
+          "internal/credsvc/personact.go"
+        ]
+      }
+    },
+    {
+      "id": "S2b",
+      "title": "the service's model paths",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/cascade.go",
+          "internal/credsvc/chain.go",
+          "internal/credsvc/forward.go",
+          "internal/credsvc/workspace.go",
+          "internal/creds/projectsecrets.go"
+        ]
+      }
+    },
+    {
+      "id": "S2c",
+      "title": "the service's identity and GitHub paths",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/identity_scope.go",
+          "internal/credsvc/identity_ticket.go",
+          "internal/credsvc/github.go",
+          "internal/credsvc/githubread.go"
+        ]
+      }
+    },
+    {
+      "id": "S3",
+      "title": "the run's project route",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/repoprojectroute.go",
+          "internal/credsvc/repoprojectroute_test.go",
+          "internal/credsvc/routes.go"
+        ]
+      }
+    },
+    {
+      "id": "R1",
+      "title": "the run asks once",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/creds/repoproject_client.go",
+          "internal/runner/project.go",
+          "internal/runner/runner.go",
+          "internal/runner/repoproject_test.go"
+        ]
+      }
+    },
+    {
+      "id": "R2",
+      "title": "the run's other checks",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/accountchoice.go",
+          "internal/runner/agentenv.go",
+          "internal/runner/poolchoice.go",
+          "internal/gitproxy/rules.go",
+          "internal/gitproxy/rules_project_test.go"
+        ]
+      }
+    },
+    {
+      "id": "L1",
+      "title": "the CLI's resolver and launch checks",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/bbprojects.go",
+          "internal/cli/run_allowlist.go",
+          "internal/cli/access_gate.go",
+          "internal/cli/access_run_gate.go",
+          "internal/cli/update_route.go"
+        ]
+      }
+    },
+    {
+      "id": "L2",
+      "title": "update's per-repository decisions",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/infra/spec.go",
+          "internal/cli/unadmitted_repos.go",
+          "internal/cli/image_map.go",
+          "internal/cli/project_enroll_remote.go",
+          "internal/cli/repo_images_migrate.go"
+        ]
+      }
+    },
+    {
+      "id": "L3a",
+      "title": "enrolment and listing commands",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/repos_view.go",
+          "internal/cli/project_enroll.go",
+          "internal/cli/project_enroll_bulk.go",
+          "internal/cli/project_repos_rm.go",
+          "internal/cli/run_fanout_select.go"
+        ]
+      }
+    },
+    {
+      "id": "L3b",
+      "title": "doctor and the remaining readers",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_brokering.go",
+          "internal/cli/doctor_layer.go",
+          "internal/cli/user_ls.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/initsecrets.go",
+          "internal/cli/init_policy_migrate.go"
+        ]
+      }
+    },
+    {
+      "id": "U1",
+      "title": "pins, notice and the `@KEY` rewrite",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/exclude.go",
+          "internal/cli/project_policy_managed.go",
+          "internal/cli/update_exclude_migrate.go",
+          "internal/cli/update_project_pins_test.go",
+          "internal/localcfg/exclude_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "wire it",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/repoproject_stub.go",
+          "internal/projectpolicy/repoproject_admit.go",
+          "internal/cli/project_pattern_e2e_test.go",
+          "internal/projectpolicy/old_matcher_test.go"
+        ]
+      },
+      "kind": "integration"
+    },
+    {
+      "id": "D1",
+      "title": "security documents",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
+    },
+    {
+      "id": "D2",
+      "title": "guides, skills and Check 1510",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/gcp-setup.md",
+          "docs/git-providers.md",
+          "plugin/skills/working/reference/repos.md",
+          "plugin/skills/setup/reference/decisions.md",
+          "website/content/cli-reference.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "S1",
+      "needs": "C1",
+      "reason": "the resolver interface"
+    },
+    {
+      "task": "L1",
+      "needs": "C1",
+      "reason": "the admit signature"
+    },
+    {
+      "task": "R1",
+      "needs": "C1",
+      "reason": "the route's wire and client signature"
+    },
+    {
+      "task": "S2a",
+      "needs": "S1",
+      "reason": "calls s.admits"
+    },
+    {
+      "task": "S2b",
+      "needs": "S1",
+      "reason": "calls s.admits"
+    },
+    {
+      "task": "S2c",
+      "needs": "S1",
+      "reason": "calls s.admits"
+    },
+    {
+      "task": "S3",
+      "needs": "S1",
+      "reason": "the resolver"
+    },
+    {
+      "task": "S2b",
+      "needs": "P2",
+      "reason": "calls AllowsDataIn"
+    },
+    {
+      "task": "R2",
+      "needs": "R1",
+      "reason": "reads the answers R1 holds on the run"
+    },
+    {
+      "task": "L2",
+      "needs": "L1",
+      "reason": "the resolver"
+    },
+    {
+      "task": "L3a",
+      "needs": "L1",
+      "reason": "the resolver"
+    },
+    {
+      "task": "L3b",
+      "needs": "L1",
+      "reason": "the resolver"
+    },
+    {
+      "task": "U1",
+      "needs": "L1",
+      "reason": "the listing"
+    },
+    {
+      "task": "I1",
+      "needs": "P1",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "P2",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "S2a",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "S2b",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "S2c",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "S3",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "R2",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "L1",
+      "reason": "wires it"
+    },
+    {
+      "task": "D1",
+      "needs": "I1",
+      "reason": "documents behaviour"
+    },
+    {
+      "task": "D2",
+      "needs": "I1",
+      "reason": "documents behaviour"
+    },
+    {
+      "task": "I1",
+      "needs": "S1",
+      "reason": "wires it"
+    },
+    {
+      "task": "I1",
+      "needs": "R1",
+      "reason": "wires it"
+    }
+  ],
+  "decoupling": [
+    {
+      "contract": "C1",
+      "was": {
+        "task": "S1",
+        "needs": "P1"
+      },
+      "integration": "I1",
+      "reason": "S1 needs the admit signature, not the matcher"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "L1",
+        "needs": "P1"
+      },
+      "integration": "I1",
+      "reason": "L1 needs the admit signature, not the matcher"
+    },
+    {
+      "contract": "C1",
+      "was": {
+        "task": "R1",
+        "needs": "S3"
+      },
+      "integration": "I1",
+      "reason": "R1 needs the route's wire shape; a fake route stands in"
+    }
+  ],
+  "contract_changes": []
+}
