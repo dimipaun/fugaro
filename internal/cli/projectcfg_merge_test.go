@@ -476,9 +476,12 @@ func TestUnknownKeyIsCarriedThrough(t *testing.T) {
 	if m["a_newer_key"] == nil || m["max_parallel"] != 23 {
 		t.Errorf("the document holds %v, want the newer key carried and this machine's edit", m)
 	}
-	if strings.Contains(r.file(), "a_newer_key") {
-		t.Errorf("a key this release does not know was written into the strict working copy:\n%s", r.file())
+	// R1 and R16 of one-project-file: the file is the published document, so it holds the
+	// newer key; the strict read must set it aside, not refuse the file.
+	if !strings.Contains(r.file(), "a_newer_key") {
+		t.Errorf("the working copy dropped a key this release does not know:\n%s", r.file())
 	}
+	r.lc()
 }
 
 func TestMergeEqualToTheirsWritesNothing(t *testing.T) {
