@@ -653,3 +653,38 @@ func TestRollbackRepublishesNoRetiredGrades(t *testing.T) {
 		t.Errorf("the rollback replaced this machine's own grades:\n%s", f)
 	}
 }
+
+// TestAPullKeepsAGradesBlockThatDoesNotReadAsPlainData: the record step puts
+// this machine's own block back after the bucket's document; a block whose
+// other values do not decode as plain data (a list key, a bad tag) still holds
+// a grade update migrates, so it is kept, not dropped.
+func TestAPullKeepsAGradesBlockThatDoesNotReadAsPlainData(t *testing.T) {
+	for name, extra := range map[string]string{
+		"list key": "    note: {? [x]: 1}\n",
+		"bad tag":  "    note: !!int \"x\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := newCfgMachines(t)
+			a.use()
+			data, _ := a.r.object()
+			a.r.put(string(data) + bucketGrades)
+			appendToProjectFile(t, b, localGrades+extra)
+			if out, err := b.run("config", "pull"); err != nil {
+				t.Fatalf("pull: %v\n%s", err, out)
+			}
+			if f := b.fileText(); !strings.Contains(f, "mine/local") || strings.Contains(f, "theirs/bucket") {
+				t.Errorf("the pull did not keep this machine's own grades:\n%s", f)
+			}
+		})
+	}
+}
+
+// TestInsertPairAfterReadsBackWithoutPanicking: a pair holding a merged
+// mapping with a list key panics a decode into `any`; the read-back answers
+// data unchanged instead.
+func TestInsertPairAfterReadsBackWithoutPanicking(t *testing.T) {
+	data := []byte("a: 1\n")
+	if got := insertPairAfter(data, "a", []byte("b: {1: 2, <<: {? [x]: 1}}\n")); string(got) != string(data) {
+		t.Errorf("insertPairAfter = %q, want data unchanged", got)
+	}
+}

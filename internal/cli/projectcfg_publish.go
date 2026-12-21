@@ -995,7 +995,18 @@ func keepNeverWritten(prev, project []byte) []byte {
 		if i >= 2 {
 			after = pm.Content[i-2].Value
 		}
-		out = insertPairAfter(out, after, rendered)
+		next := insertPairAfter(out, after, rendered)
+		if bytes.Equal(next, out) && retiredProjectKey(pm.Content[i].Value) {
+			// insertPairAfter keeps only what reads back as plain data; a grades
+			// block that does not still holds what update migrates, so it goes
+			// at the end as it is rather than being lost.
+			next = bytes.Clone(out)
+			if len(next) > 0 && next[len(next)-1] != '\n' {
+				next = append(next, '\n')
+			}
+			next = append(next, rendered...)
+		}
+		out = next
 	}
 	return out
 }
@@ -1050,7 +1061,8 @@ func insertPairAfter(data []byte, after string, pair []byte) []byte {
 	// The result must read back as data's values and the pair's; else the pair
 	// at the very end, else data re-rendered with it.
 	var want map[string]any
-	if yaml.Unmarshal(data, &want) != nil || yaml.Unmarshal(pair, &want) != nil {
+	if yamledit.SafeDecode(func() error { return yaml.Unmarshal(data, &want) }) != nil ||
+		yamledit.SafeDecode(func() error { return yaml.Unmarshal(pair, &want) }) != nil {
 		return data
 	}
 	end := append(bytes.Clone(data), pair...)
@@ -1059,7 +1071,7 @@ func insertPairAfter(data []byte, after string, pair []byte) []byte {
 	}
 	for _, cand := range [][]byte{out, end, rerenderedWith(data, pair)} {
 		var got map[string]any
-		if cand != nil && yaml.Unmarshal(cand, &got) == nil && localcfg.SameValues(got, want) {
+		if cand != nil && yamledit.SafeDecode(func() error { return yaml.Unmarshal(cand, &got) }) == nil && localcfg.SameValues(got, want) {
 			return cand
 		}
 	}
