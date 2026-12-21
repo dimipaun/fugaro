@@ -88,6 +88,10 @@ func (r *run) rebaseStep(ctx context.Context) {
 			"the branch is at %s after the rebase onto origin/%s (%s), which is not on the base: nothing was pushed", head, base, baseSHA), nil)
 		return
 	}
+	if head, err = r.guardRebase(ctx, baseSHA, head); err != nil {
+		r.endRebase(ctx, runstore.StatusFailed, failure.Unclassified, err.Error(), nil)
+		return
+	}
 	// The step ends the run, so this verify of the pushed commit is its final one.
 	rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: verify.KindTest, Fence: r.childFence(), Env: r.stageVars(r.env, "", verifyFinal), Runner: true, Held: r.runnerVerifyRecords(), BeforeShards: r.lazyRestore})
 	if err != nil {
@@ -107,6 +111,13 @@ func (r *run) rebaseStep(ctx context.Context) {
 		r.endRebase(ctx, runstore.StatusFailed, failure.TestsFailed, fmt.Sprintf(
 			"%s is on origin/%s at %s but the workflow's tests fail after the rebase (%s): nothing was pushed",
 			branch, base, head, rec.Summary()), []verify.Record{rec})
+		return
+	}
+	// The tests run code the agent could edit while resolving, after the guard:
+	// a commit they make is not the one that was judged.
+	if now, err := r.repo.HeadSHA(ctx); err != nil || now != head {
+		r.endRebase(ctx, runstore.StatusFailed, failure.Unclassified, fmt.Sprintf(
+			"%s moved during the tests after the rebase: nothing was pushed", branch), []verify.Record{rec})
 		return
 	}
 	switch err := r.repo.PushExisting(ctx, branch, r.follow.startSHA); {
