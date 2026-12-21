@@ -3300,10 +3300,30 @@ func newInstallationStage(e *initEngine) *engineStage {
 			if err := e.r.install(ctx, e.c, e.t, e.wd, e.lc, e.spec, e.path, e.old); err != nil {
 				return err
 			}
-			_, err := e.fillCredentialsAudience(ctx)
-			return err
+			if _, err := e.fillCredentialsAudience(ctx); err != nil {
+				return err
+			}
+			e.removeOrchestratorJobGrant(ctx)
+			return nil
 		},
 		left: promptLeft(initflow.Installation, "run the command below: it asks you nothing and the apply goes ahead", e.r.o.doorName()),
+	}
+}
+
+// removeOrchestratorJobGrant drops the hand-made job grant the orchestrator no
+// longer needs: its launches go through the credentials service. It only
+// removes, so a run in flight holds nothing it touches, and it says nothing
+// when there was no such grant.
+func (e *initEngine) removeOrchestratorJobGrant(ctx context.Context) {
+	if e.c == nil || e.c.Run == nil {
+		return
+	}
+	n, warns := infra.RemoveOrchestratorJobGrant(ctx, e.c, e.lc.GCPProject, e.lc.Region)
+	for _, w := range warns {
+		e.r.warn(w)
+	}
+	if n > 0 {
+		fmt.Fprintf(e.r.screen(), "removed the orchestrator's hand-made job grant on %d jobs; launches go through the credentials service\n", n)
 	}
 }
 

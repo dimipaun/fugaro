@@ -32,6 +32,10 @@ type IAMCondition struct {
 // do, it refuses a policy that holds a condition unless the caller asked
 // for version 3, since a lower version would drop the conditions.
 func servePolicy(w http.ResponseWriter, q url.Values, bindings []Binding) {
+	servePolicyEtag(w, q, bindings, "BwX0")
+}
+
+func servePolicyEtag(w http.ResponseWriter, q url.Values, bindings []Binding, etag string) {
 	version := 1
 	for _, b := range bindings {
 		if b.Condition != nil {
@@ -49,7 +53,7 @@ func servePolicy(w http.ResponseWriter, q url.Values, bindings []Binding) {
 	if bindings == nil {
 		bindings = []Binding{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"version": version, "etag": "BwX0", "bindings": bindings})
+	writeJSON(w, http.StatusOK, map[string]any{"version": version, "etag": etag, "bindings": bindings})
 }
 
 func cloneBindings(bs []Binding) []Binding {
