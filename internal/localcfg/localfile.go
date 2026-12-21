@@ -203,7 +203,8 @@ func oddLineBreak(doc []byte) bool {
 // only when it means what the re-render would.
 func readsAs(doc []byte, want *yaml.Node) bool {
 	var got, exp any
-	if yaml.Unmarshal(doc, &got) != nil || want.Decode(&exp) != nil {
+	if yamledit.SafeDecode(func() error { return yaml.Unmarshal(doc, &got) }) != nil ||
+		yamledit.SafeDecode(func() error { return want.Decode(&exp) }) != nil {
 		return false
 	}
 	if got == nil {
@@ -461,5 +462,6 @@ func withClosing(head, closing []byte) []byte {
 
 func sameDoc(a, b []byte) bool {
 	var x, y any
-	return yaml.Unmarshal(a, &x) == nil && yaml.Unmarshal(b, &y) == nil && SameValues(x, y)
+	return yamledit.SafeDecode(func() error { return yaml.Unmarshal(a, &x) }) == nil &&
+		yamledit.SafeDecode(func() error { return yaml.Unmarshal(b, &y) }) == nil && SameValues(x, y)
 }

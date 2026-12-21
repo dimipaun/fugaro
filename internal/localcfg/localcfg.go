@@ -2978,8 +2978,17 @@ const (
 	DefaultIssuesNudgeRecurrence = 3
 )
 
-// Parse decodes the config strictly, applies defaults and validates it.
-func Parse(data []byte) (*Config, error) {
+// Parse decodes the config strictly, applies defaults and validates it. A list
+// or map used as a key beside a merge key panics yaml.v3's decode, even into a
+// typed struct; it is a refusal here.
+func Parse(data []byte) (c *Config, err error) {
+	if derr := yamledit.SafeDecode(func() error { c, err = parse(data); return nil }); derr != nil {
+		return nil, fmt.Errorf("local config: %w", derr)
+	}
+	return c, err
+}
+
+func parse(data []byte) (*Config, error) {
 	var top map[string]yaml.Node
 	if yaml.Unmarshal(data, &top) == nil {
 		if _, ok := top["project"]; ok {

@@ -3,10 +3,14 @@ package localcfg
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
@@ -230,5 +234,56 @@ func TestParseJoinedRefusesAListKeyNotAPanic(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "cannot be read as YAML") || len(err.Error()) > 140 {
 			t.Errorf("%q: %v", doc, err)
 		}
+	}
+}
+
+// TestAListKeyUnderAKnownKeyRefusesNotAPanic: with model_grades set aside, a
+// list as a key beside a merge key under a key this release knows reaches the
+// strict decode and the halves' comparisons; each refuses or says no, never
+// panics.
+func TestAListKeyUnderAKnownKeyRefusesNotAPanic(t *testing.T) {
+	for _, bad := range []string{
+		"engines: {? [x] : 1, <<: {y: 2}}\n",
+		"escalation: {modes: {? [x] : 1, <<: {y: 2}}}\n",
+		"repos: {? {x: 1} : 1, <<: {y: 2}}\n",
+	} {
+		doc := []byte(sample + bad + "model_grades: {strong: {model: m}}\n")
+		if _, err := ParseJoined(doc); err == nil || len(err.Error()) > 140 {
+			t.Errorf("ParseJoined(%q) = %v", bad, err)
+		}
+		if _, err := Parse(doc); err == nil {
+			t.Errorf("Parse(%q) accepted it", bad)
+		}
+		dir := t.TempDir()
+		path := filepath.Join(dir, "belong.yaml")
+		if err := os.WriteFile(path, doc, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Errorf("Load(%q) accepted it", bad)
+		}
+		if p, l, err := SplitLocal(doc, NeverWritten); err == nil {
+			_, _ = JoinLocal(p, l, NeverWritten)
+		}
+	}
+}
+
+// TestTheHalvesComparisonsSayNoToAListKey: readsAs and sameDoc decode both
+// sides into `any`; a merged mapping with a list key is "not the same", never
+// a panic.
+func TestTheHalvesComparisonsSayNoToAListKey(t *testing.T) {
+	bad := []byte("a: {1: 2, <<: {? [x]: 1}}\n")
+	var n yaml.Node
+	if err := yaml.Unmarshal(bad, &n); err != nil {
+		t.Fatal(err)
+	}
+	if readsAs(bad, n.Content[0]) {
+		t.Error("readsAs said yes")
+	}
+	if readsAs([]byte("a: 1\n"), n.Content[0]) {
+		t.Error("readsAs said yes to an unreadable want")
+	}
+	if sameDoc(bad, bad) || sameDoc([]byte("a: 1\n"), bad) {
+		t.Error("sameDoc said yes")
 	}
 }
