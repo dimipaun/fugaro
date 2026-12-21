@@ -183,6 +183,10 @@ const (
 	// reason, and the write is one conditional PUT of the node with the member
 	// removed.
 	ImageMapRetire = "image-map-retire"
+	// OrchestratorGrant takes the orchestrator's hand-made job grant off the
+	// profile jobs once the credentials service that launches for it is this
+	// release's: before that the direct path still needs the grant.
+	OrchestratorGrant = "orchestrator-grant"
 	// VersionStamp is the required-CLI stamp's stage
 	// (internal/cli/update_version_stamp.go, D3260, R1): the node
 	// config/policy/required_cli, which says the oldest fugaro release that may
@@ -415,6 +419,7 @@ var order = []slot{
 	// loads, and the member leaves the node only once that document is the one
 	// it reads.
 	{name: ImageMapRetire, needs: []string{CredentialsService, CredentialsCopy}},
+	{name: OrchestratorGrant, needs: []string{CredentialsService, CredentialsCopy}},
 	// The required-CLI stamp is raised last of the stages that write anything
 	// a deployed reader sees (R1, D3267): it names this release as the oldest
 	// that may act on the project, so a stamp raised before the run had
@@ -566,6 +571,7 @@ var displayNames = map[string]string{
 	CredentialsCopy:    "Copying the model keys",
 	Reread:             "Reading the repositories again",
 	ImageMapRetire:     "Retiring the old image map",
+	OrchestratorGrant:  "Removing the orchestrator's job grant",
 	VersionStamp:       "Raising the required CLI version",
 	Workspace:          "Publishing the workspace record",
 	CredentialsRoute:   "Publishing the credential routes",

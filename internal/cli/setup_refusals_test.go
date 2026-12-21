@@ -132,6 +132,8 @@ var cliStages = []cliStage{
 		build: func(e *initEngine) initflow.Stage { return newRereadStage(e) }},
 	{stage: initflow.ImageMapRetire, ctor: "newImageMapRetireStage(", self: true,
 		build: func(e *initEngine) initflow.Stage { return newImageMapRetireStage(e) }},
+	{stage: initflow.OrchestratorGrant, ctor: "newOrchestratorGrantStage(", self: true,
+		build: func(e *initEngine) initflow.Stage { return newOrchestratorGrantStage(e) }},
 	// The required-CLI stamp (update_version_stamp.go, D3260/R1): its own
 	// confirmation and never the run's one (covered: no), because what it
 	// writes is a fence over every fugaro that may act on the project — and

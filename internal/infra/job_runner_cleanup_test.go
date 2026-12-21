@@ -26,7 +26,7 @@ func cleanupFake(t *testing.T, jobs ...string) *gcpfake.Run {
 
 func cleanup(t *testing.T, f *gcpfake.Run) (int, []string) {
 	t.Helper()
-	return RemoveOrchestratorJobGrant(context.Background(), runClients(t, f), "proj-1234", "us-east5")
+	return RemoveOrchestratorJobGrant(context.Background(), runClients(t, f), "proj-1234", "us-east5", "")
 }
 
 func TestCleanupSendsTheEtagItRead(t *testing.T) {
@@ -85,10 +85,25 @@ func TestCleanupWarnsOnAnUnreadablePolicy(t *testing.T) {
 	if _, w := cleanup(t, f2); len(w) != 1 || len(w[0]) > 140 {
 		t.Fatalf("a long job name's warning is %v, want one line of at most 140 characters", w)
 	}
-	if _, w := RemoveOrchestratorJobGrant(context.Background(), &Clients{}, "proj-1234", "us-east5"); len(w) != 1 || !strings.Contains(w[0], "not removed") {
+	if _, w := RemoveOrchestratorJobGrant(context.Background(), &Clients{}, "proj-1234", "us-east5", ""); len(w) != 1 || !strings.Contains(w[0], "not removed") {
 		t.Fatalf("an unlisted project warns %v, want one saying the removal was skipped", w)
 	}
 	if len(warns[0]) > 140 {
 		t.Fatalf("the warning is %d characters", len(warns[0]))
+	}
+}
+
+func TestCleanupHoldKeepsTheRowAndWarnsOnce(t *testing.T) {
+	f := cleanupFake(t, "fugaro-p-standard-base", "fugaro-p-standard-web")
+	for _, j := range []string{"fugaro-p-standard-base", "fugaro-p-standard-web"} {
+		f.SetJobPolicy(j, gcpfake.Binding{Role: cleanupRole, Members: []string{cleanupOrch}})
+	}
+	n, warns := RemoveOrchestratorJobGrant(context.Background(), runClients(t, f), "proj-1234", "us-east5", "kept: not yet")
+	if n != 0 || len(warns) != 1 || warns[0] != "kept: not yet" || f.PolicySetOf("fugaro-p-standard-base") != nil {
+		t.Fatalf("removed %d, warnings %v, set %v: a hold writes nothing and warns once", n, warns, f.PolicySetOf("fugaro-p-standard-base"))
+	}
+	g := cleanupFake(t, "fugaro-p-standard-base")
+	if _, w := RemoveOrchestratorJobGrant(context.Background(), runClients(t, g), "proj-1234", "us-east5", "kept: not yet"); len(w) != 0 {
+		t.Fatalf("a hold with no row to keep says %v, want nothing", w)
 	}
 }

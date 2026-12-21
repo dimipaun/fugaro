@@ -481,6 +481,7 @@ func initStages(e *initEngine) []initflow.Stage {
 	// for the stage above to have moved that service onto this release's. It
 	// sits after the copy because the copy is that service's own window.
 	stages = append(stages, newImageMapRetireStage(e))
+	stages = append(stages, newOrchestratorGrantStage(e))
 	// The required-CLI stamp, registered for both doors and immediately after
 	// the image-map retire: it is the last stage of the run that writes
 	// something a deployed reader sees, and it raises the node that refuses
@@ -3300,31 +3301,53 @@ func newInstallationStage(e *initEngine) *engineStage {
 			if err := e.r.install(ctx, e.c, e.t, e.wd, e.lc, e.spec, e.path, e.old); err != nil {
 				return err
 			}
-			if _, err := e.fillCredentialsAudience(ctx); err != nil {
-				return err
-			}
-			e.removeOrchestratorJobGrant(ctx)
-			return nil
+			_, err := e.fillCredentialsAudience(ctx)
+			return err
 		},
 		left: promptLeft(initflow.Installation, "run the command below: it asks you nothing and the apply goes ahead", e.r.o.doorName()),
 	}
 }
 
-// removeOrchestratorJobGrant drops the hand-made job grant the orchestrator no
-// longer needs: its launches go through the credentials service. It only
-// removes, so a run in flight holds nothing it touches, and it says nothing
-// when there was no such grant.
-func (e *initEngine) removeOrchestratorJobGrant(ctx context.Context) {
-	if e.c == nil || e.c.Run == nil {
-		return
+// newOrchestratorGrantStage drops the hand-made job grant the orchestrator no
+// longer needs, after the credentials service that launches for it runs this
+// release's image: before that the route is not served and the direct path still
+// needs the grant. It only removes, so a run in flight holds nothing it touches.
+func newOrchestratorGrantStage(e *initEngine) *engineStage {
+	return &engineStage{e: e, name: initflow.OrchestratorGrant, isolate: true,
+		skip: func() string {
+			if e.c == nil || e.c.Run == nil {
+				return "no project to read the jobs of"
+			}
+			return ""
+		},
+		run: func(ctx context.Context) error {
+			n, warns := infra.RemoveOrchestratorJobGrant(ctx, e.c, e.lc.GCPProject, e.lc.Region, e.orchestratorGrantHold())
+			for _, w := range warns {
+				e.r.warn(w)
+			}
+			if n > 0 {
+				fmt.Fprintf(e.r.screen(), "removed the orchestrator's hand-made job grant on %d jobs; launches go through the credentials service\n", n)
+			}
+			return nil
+		},
+		left: promptLeft(initflow.OrchestratorGrant, "run the command below: it asks you nothing and removes the grant", e.r.o.doorName()),
 	}
-	n, warns := infra.RemoveOrchestratorJobGrant(ctx, e.c, e.lc.GCPProject, e.lc.Region)
-	for _, w := range warns {
-		e.r.warn(w)
+}
+
+// orchestratorGrantHold is why the grant stays this run, "" once the credentials
+// service runs this release's image and serves the launch route. It is read
+// when the stage runs: the move it waits for is an earlier stage's.
+func (e *initEngine) orchestratorGrantHold() string {
+	const kept = "the orchestrator's job grant stays: the credentials service is not on this release yet"
+	ver := releaseVersion()
+	doc, _, err := e.recordedCredentialsImage()
+	if err != nil || doc == nil || ver == "" {
+		return kept
 	}
-	if n > 0 {
-		fmt.Fprintf(e.r.screen(), "removed the orchestrator's hand-made job grant on %d jobs; launches go through the credentials service\n", n)
+	if stale, err := servicesImageStale(ver, doc); err != nil || stale {
+		return kept
 	}
+	return ""
 }
 
 // firebaseProjectWord is --firebase-project's value in a printed command: the

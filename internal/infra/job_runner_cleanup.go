@@ -20,34 +20,41 @@ const jobRunnerRoleSuffix = "/roles/fugaroJobRunner"
 // fugaroJobRunner row off every profile job and nothing else: launches go
 // through the credentials service now, so the row grants a reach nothing needs.
 // Each set carries the etag of the read it edits, and a conflict is read again
-// once. A job it cannot read or set is a warning, never a refusal, and a job
+// once. A non-empty hold keeps every row and warns with it when there is one.
+// A job it cannot read or set is a warning, never a refusal, and a job
 // with no such row is not written at all.
-func RemoveOrchestratorJobGrant(ctx context.Context, c *Clients, gcpProject, region string) (removed int, warnings []string) {
+func RemoveOrchestratorJobGrant(ctx context.Context, c *Clients, gcpProject, region, hold string) (removed int, warnings []string) {
 	jobs, answered, _ := LiveProfileJobs(ctx, c, gcpProject, region)
 	if !answered {
 		return 0, []string{"the orchestrator's job grant was not removed: the profile jobs could not be listed"}
 	}
 	member := "serviceAccount:" + OrchestratorAccountID + "@" + gcpProject + ".iam.gserviceaccount.com"
+	held := 0
 	for _, j := range jobs {
 		name := "projects/" + gcpProject + "/locations/" + region + "/jobs/" + j.Name
 		var err error
 		var did bool
 		for range 2 {
-			if did, err = removeJobRow(ctx, c, name, member); !isConflict(err) {
+			if did, err = removeJobRow(ctx, c, name, member, hold == ""); !isConflict(err) {
 				break
 			}
 		}
 		switch {
 		case err != nil:
 			warnings = append(warnings, fmt.Sprintf("orchestrator grant not removed on %s: %s", j.Name, firstLine(err.Error())))
+		case did && hold != "":
+			held++
 		case did:
 			removed++
 		}
 	}
+	if held > 0 {
+		warnings = append(warnings, hold)
+	}
 	return removed, warnings
 }
 
-func removeJobRow(ctx context.Context, c *Clients, name, member string) (bool, error) {
+func removeJobRow(ctx context.Context, c *Clients, name, member string, write bool) (bool, error) {
 	jobs := c.Run.Projects.Locations.Jobs
 	p, err := jobs.GetIamPolicy(name).OptionsRequestedPolicyVersion(3).Context(ctx).Do()
 	if err != nil {
@@ -65,8 +72,8 @@ func removeJobRow(ctx context.Context, c *Clients, name, member string) (bool, e
 			out.Bindings = append(out.Bindings, &nb)
 		}
 	}
-	if !did {
-		return false, nil
+	if !did || !write {
+		return did, nil
 	}
 	_, err = jobs.SetIamPolicy(name, &run.GoogleIamV1SetIamPolicyRequest{Policy: out}).Context(ctx).Do()
 	return err == nil, err
