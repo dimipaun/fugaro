@@ -1,0 +1,204 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/task"
+)
+
+// launchRouteTimeout outlasts the service's 3-minute launch deadline, so a
+// launch still in progress there is not read here as unknown.
+const launchRouteTimeout = 3*time.Minute + 30*time.Second
+
+const maxLaunchAnswerBytes = 64 << 10
+
+// launchRouteCall is the one POST to the launch route, and a package variable
+// for the reason launchAskTicket is one: TestMain answers it with a service
+// that does not serve the route, so no other test reaches a service.
+var launchRouteCall = func(ctx context.Context, i *launchIssuer, req identitywire.LaunchRequest, timeout time.Duration) (int, []byte, error) {
+	actx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	identity, err := i.identity(actx, i.service)
+	if err != nil {
+		return 0, nil, errors.New("the launch could not mint the identity it presents to the credentials service")
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return 0, nil, errors.New("the launch request could not be built")
+	}
+	client := slipClient()
+	client.Timeout = timeout
+	resp, err := personMintDo(actx, identity, func(ctx context.Context, token string) (*http.Response, error) {
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(i.service, "/")+identitywire.LaunchPath, bytes.NewReader(body))
+		if err != nil {
+			return nil, errors.New("the launch request could not be built")
+		}
+		hreq.Header.Set("Content-Type", "application/json")
+		hreq.Header.Set("Accept", "application/json")
+		hreq.Header.Set("Authorization", "Bearer "+token)
+		hreq.Header.Set(credsvc.HeaderPersonIdentity, token)
+		return client.Do(hreq)
+	})
+	if err != nil {
+		return 0, nil, errors.New("the credentials service did not answer")
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxLaunchAnswerBytes))
+	if err != nil {
+		return 0, nil, errors.New("the credentials service's answer could not be read")
+	}
+	return resp.StatusCode, data, nil
+}
+
+const (
+	lrOK = iota
+	lrAbsent
+	lrRefused
+	lrUnknown
+)
+
+// readRouteAnswer sorts an answer without ever echoing a byte of it: a type
+// outside the closed set is unknown, never a refusal.
+func readRouteAnswer(status int, body []byte) (identitywire.LaunchResponse, int, string) {
+	var out identitywire.LaunchResponse
+	switch {
+	case slipRouteAbsent(status):
+		return out, lrAbsent, ""
+	case status == http.StatusOK:
+		if json.Unmarshal(body, &out) != nil {
+			return out, lrUnknown, ""
+		}
+		return out, lrOK, ""
+	}
+	e, err := credsvc.ReadWireError(status, body)
+	switch {
+	case err != nil:
+		return out, lrUnknown, ""
+	case e.Error == identitywire.RefusalNotServed:
+		return out, lrAbsent, ""
+	}
+	if _, ok := identitywire.LaunchReason(e.Error); ok {
+		forbidden := e.Error == identitywire.LaunchRejected && e.Message == identitywire.LaunchRefusalMessage(identitywire.LaunchRejectedForbidden)
+		if forbidden {
+			return out, lrRefused, identitywire.LaunchRejectedForbidden
+		}
+		return out, lrRefused, e.Error
+	}
+	return out, lrUnknown, ""
+}
+
+// routeRefusalErr is the one fixed line for a refusal type (or, for the 403
+// of Cloud Run, its fixed reason).
+func routeRefusalErr(typOrReason string) error {
+	reason := typOrReason
+	if r, ok := identitywire.LaunchReason(typOrReason); ok {
+		reason = r
+	}
+	return remote(errors.New(identitywire.LaunchRefusalMessage(reason)))
+}
+
+func errLaunchRouteAbsent() error {
+	return userErr("this installation can't take launches yet: run %s update", selfCommand())
+}
+
+// routeLaunchRequest is the launch's checked fields: names, bounds and public
+// handles, never a command, an env value or a job name.
+func (e *cloudEnv) routeLaunchRequest(slug string, spec *task.Spec, job *launchProjectJob, timeout time.Duration, services []string, slips []string) identitywire.LaunchRequest {
+	req := identitywire.LaunchRequest{
+		Slug: slug, Run: spec.RunID, Profile: job.Profile, Entry: job.Entry,
+		TimeoutSeconds: int(timeout / time.Second), Services: services,
+		Attempt: e.issuerAttempt,
+	}
+	// The pause a person's own resume continues is checked by the slip route,
+	// and the launch route takes the reference from the orchestrator alone.
+	if !e.personResume {
+		req.Resumes = spec.Resumes
+	}
+	for _, s := range slips {
+		switch k, v, _ := strings.Cut(s, "="); k {
+		case envSlip:
+			req.Slip = v
+		case creds.PersonSlipEnv:
+			req.PersonSlip = v
+		}
+	}
+	return req
+}
+
+// launchRouteFor reports whether this launch goes through the route, by a
+// probe that starts nothing. A service that is absent, a release behind or not
+// yet serving it leaves the launch on the direct path until that path goes.
+func (e *cloudEnv) launchRouteFor(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, deployedReview bool, now time.Time) (bool, error) {
+	service := e.ticketServiceURL()
+	if service == "" || job == nil || !job.ProfileJob || deployedReview || launchBackend(e.be) != backend.CloudRun {
+		return false, nil
+	}
+	if err := checkSlipServiceURL(service); err != nil {
+		return false, err
+	}
+	i := &launchIssuer{service: service, now: now, identity: e.presentedIdentity()}
+	req := e.routeLaunchRequest(slug, spec, job, routeRunTimeout(spec, job), nil, nil)
+	req.Probe = true
+	status, body, err := launchRouteCall(ctx, i, req, slipGrantTimeout)
+	if err != nil {
+		return false, remote(fmt.Errorf("%w; nothing started: launch again, or run '%s doctor'", err, selfCommand()))
+	}
+	ans, kind, typ := readRouteAnswer(status, body)
+	switch {
+	case kind == lrAbsent:
+		return false, nil
+	case kind == lrRefused:
+		return false, routeRefusalErr(typ)
+	case kind == lrOK && ans.Admitted:
+		return true, nil
+	}
+	return false, remote(fmt.Errorf("the credentials service answered the launch probe with %d; nothing started: run '%s doctor'", status, selfCommand()))
+}
+
+// launchViaRoute asks the service to start the run. A refusal is final: one
+// POST, no retry. A refused launch is a nil ref with a refusal error and
+// dropped=true, so the caller releases its claim; an ambiguous one keeps it.
+func (e *cloudEnv) launchViaRoute(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob, timeout time.Duration, services, slips []string, now time.Time) (ref backend.ExecutionRef, refusal string, err error) {
+	i := &launchIssuer{service: e.ticketServiceURL(), now: now, identity: e.presentedIdentity()}
+	status, body, cerr := launchRouteCall(ctx, i, e.routeLaunchRequest(slug, spec, job, timeout, services, slips), launchRouteTimeout)
+	if cerr != nil {
+		return ref, "", cerr
+	}
+	ans, kind, typ := readRouteAnswer(status, body)
+	switch {
+	case kind == lrOK && ans.Execution != "":
+		return backend.ExecutionRef{Name: ans.Execution, Job: ans.Job, LogURL: ans.LogURL}, "", nil
+	case kind == lrAbsent:
+		return ref, identitywire.RefusalNotServed, errLaunchRouteAbsent()
+	case kind == lrRefused:
+		if typ == identitywire.LaunchRejectedForbidden {
+			return ref, identitywire.LaunchRejected, routeRefusalErr(typ)
+		}
+		return ref, typ, routeRefusalErr(typ)
+	}
+	return ref, "", errors.New("the credentials service's answer is unusable")
+}
+
+// routeRunTimeout is the run's bound the probe and the launch both send: the
+// launch's own override, else the job's run timeout, else its task timeout.
+func routeRunTimeout(spec *task.Spec, job *launchProjectJob) time.Duration {
+	if t := launchTimeoutOf(spec); t > 0 {
+		return t
+	}
+	if job.RunTimeout > 0 {
+		return job.RunTimeout
+	}
+	return job.Timeout
+}
