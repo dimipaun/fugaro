@@ -523,9 +523,13 @@ func (r *run) registryEntry() budget.AgentEntry {
 	if runes := []rune(title); len(runes) > 80 {
 		title = string(runes[:80])
 	}
+	coder := r.cfg.Agent.ModelFor(config.RoleCoder)
+	if r.judgeModel != "" && r.rcp != nil && recipe.UsesMergeJudge(r.rcp) {
+		coder = r.judgeModel
+	}
 	e := budget.AgentEntry{
 		Repo: r.spec.Repo, Workflow: r.rec.Workflow, Title: title, Stage: "bootstrap",
-		Coder: r.cfg.Agent.ModelFor(config.RoleCoder), Reviewer: r.cfg.Agent.ModelFor(config.RoleReviewer),
+		Coder: coder, Reviewer: r.cfg.Agent.ModelFor(config.RoleReviewer),
 		// The repositories this run reads and never writes, in the task's own
 		// order (D3705): a live view spells them with the written repo in one
 		// cell. Rules deployed before the child refuse the whole entry; Start then
