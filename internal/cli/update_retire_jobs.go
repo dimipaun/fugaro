@@ -139,9 +139,7 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	if r.o.planOnly || !retiresProjectJobs(r.o.doorName()) {
 		return nil, nil
 	}
-	if r.o.doorName() == updateDoor.name {
-		r.deleteFailedCreateLeftovers(ctx, c, t, spec)
-	}
+	r.deleteFailedCreateLeftovers(ctx, c, t, spec)
 	// A coding agent's session the gate admitted is admitted to the plan's
 	// document, and the job's delete and the state removal are no part of it:
 	// the update in the owner's own terminal retires them.
@@ -301,7 +299,7 @@ func (r *initRun) leaveProjectJobsInSession(ctx context.Context, t *tf.TF, wd *i
 		fmt.Fprintf(r.w, "retired project jobs: %d left running, unmanaged; an update in your own terminal deletes them\n", len(names))
 	}
 	if len(unbuilt) > 0 {
-		fmt.Fprintf(r.w, "retired profile jobs: %d left out of the plan, image not built; run image build, then update\n", len(unbuilt))
+		fmt.Fprintf(r.w, "retired profile jobs: %d left out of the plan, image not built; image build, then update\n", len(unbuilt))
 	}
 	return nil
 }

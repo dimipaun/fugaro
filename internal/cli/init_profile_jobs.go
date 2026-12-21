@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	run "google.golang.org/api/run/v2"
 )
 
 // profileJobReadTimeout bounds each cloud read the skip makes, so an update
@@ -120,7 +121,7 @@ func (r *initRun) skipUnbuiltProfileJobs(ctx context.Context, c *infra.Clients, 
 		}
 	}
 	if p.err != nil {
-		r.warnOnce(fmt.Sprintf("image of %s not read (%s); its jobs are planned", entryAndMore(entries), capCause(p.err)))
+		r.warnOnce("read", fmt.Sprintf("image of %s not read (%s); jobs planned", entryAndMore(entries), capCause(p.err)))
 		return spec
 	}
 	var drop []string
@@ -144,7 +145,14 @@ func (r *initRun) skipUnbuiltProfileJobs(ctx context.Context, c *infra.Clients, 
 		}
 	}
 	if p.listErr != nil {
-		r.warnOnce(fmt.Sprintf("jobs of %s not listed (%s); planned", entryAndMore(entries), capCause(p.listErr)))
+		var unbuilt []string
+		for _, name := range drop {
+			if e := spec.ProfileJobs[name].Env[infra.ImageNameEnv]; !slices.Contains(unbuilt, e) {
+				unbuilt = append(unbuilt, e)
+			}
+		}
+		slices.Sort(unbuilt)
+		r.warnOnce("list", fmt.Sprintf("jobs of %s not listed (%s); planned", entryAndMore(unbuilt), capCause(p.listErr)))
 		return spec
 	}
 	jobs := maps.Clone(spec.ProfileJobs)
@@ -163,7 +171,7 @@ func (r *initRun) skipUnbuiltProfileJobs(ctx context.Context, c *infra.Clients, 
 			continue
 		}
 		e := pluginwire.Printable(entry)
-		r.warn(fmt.Sprintf("image %s not built: run %s image build %s, then update", e, selfCommand(), e))
+		r.warn(fmt.Sprintf("image %s not built: %s image build %s, then update", e, selfCommand(), e))
 	}
 	spec.ProfileJobs = jobs
 	return spec
@@ -196,18 +204,24 @@ func capCause(err error) string {
 	return string(c)
 }
 
-// warnOnce says a read failure once per run: refinedJobs runs up to four
-// times and each call meets the same sticky failure.
-func (r *initRun) warnOnce(msg string) {
+// warnOnce says a read failure once per run, whatever entries each call names:
+// refinedJobs runs up to four times and each meets the same sticky failure.
+func (r *initRun) warnOnce(kind, msg string) {
 	p := &r.profileReads
 	if p.warned == nil {
 		p.warned = map[string]bool{}
 	}
-	if p.warned[msg] {
+	if p.warned[kind] {
 		return
 	}
-	p.warned[msg] = true
+	p.warned[kind] = true
 	r.warn(msg)
+}
+
+// failedCreate is whether Cloud Run reports the job's creation failed.
+func failedCreate(live *run.GoogleCloudRunV2Job) bool {
+	tc := live.TerminalCondition
+	return tc != nil && tc.Type == "Ready" && tc.State == "CONDITION_FAILED"
 }
 
 // deleteFailedCreateLeftovers deletes, before the plan, the Cloud Run object a
@@ -217,7 +231,7 @@ func (r *initRun) warnOnce(msg string) {
 // owner's ruling: it is the orphan of a failed create, nothing ever ran on it.
 // Any failed read or delete warns with its cause and the plan goes on as today.
 func (r *initRun) deleteFailedCreateLeftovers(ctx context.Context, c *infra.Clients, t *tf.TF, spec infra.InstallationSpec) {
-	if r.leftoversDone || len(spec.ProfileJobs) == 0 || c == nil || c.Run == nil {
+	if r.leftoversDone || r.o.doorName() != updateDoor.name || len(spec.ProfileJobs) == 0 || c == nil || c.Run == nil {
 		return
 	}
 	r.leftoversDone = true
@@ -252,15 +266,19 @@ func (r *initRun) deleteFailedCreateLeftovers(ctx context.Context, c *infra.Clie
 		if has {
 			continue
 		}
-		if _, err := c.Run.Projects.Locations.Jobs.Get("projects/" + spec.Project + "/locations/" + j.Region + "/jobs/" + j.Name).Context(ctx).Do(); isNotFound(err) {
-			continue
-		}
 		want := map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProfile: j.Profile, gcp.LabelEntry: j.Entry}
-		if err := deleteOrphanedJob(ctx, c, spec.Project, j.Region, j.Name, want); err != nil {
+		deleted := false
+		stillFailed := func(live *run.GoogleCloudRunV2Job) bool {
+			deleted = failedCreate(live)
+			return deleted
+		}
+		if err := deleteOrphanedJobIf(ctx, c, spec.Project, j.Region, j.Name, want, stillFailed); err != nil {
 			r.warn(fmt.Sprintf("job %s: leftover not deleted (%s)", j.Name, capCause(err)))
 			continue
 		}
-		removed++
+		if deleted {
+			removed++
+		}
 	}
 	if removed > 0 {
 		fmt.Fprintf(r.w, "removed %d leftover %s of a failed create\n", removed, plural(removed, "job", "jobs"))

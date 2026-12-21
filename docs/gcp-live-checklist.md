@@ -29921,7 +29921,7 @@ fugaro update
 gcloud run jobs list --project=<sandbox project> --region=<region>
 ```
 
-1. **The update names the build.** **FACT:** the first `fugaro update` applies and prints `image <entry> not built: run fugaro image build <entry>, then update`, once.
+1. **The update names the build.** **FACT:** the first `fugaro update` applies and prints `image <entry> not built: fugaro image build <entry>, then update`, once.
 2. **The repository is enrolled.** **FACT:** `repos add` enrols it and is not refused for the unbuilt entry.
 3. **The image builds.** **FACT:** `image build <entry>` succeeds.
 4. **The jobs deploy.** **FACT:** the second `fugaro update` deploys the profile jobs, and `gcloud run jobs list` shows them.

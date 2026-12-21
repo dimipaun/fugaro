@@ -48,9 +48,9 @@ One capability (bringing up a project whose catalog image is built from one of i
 
 ## Resolutions
 
-- R1. The update line: `image <e> not built: run fugaro image build <e>, then update`. One line names an entry per run, whichever of S1, `jobModelSwitch` and `startJobModelBuilds` reaches it first, and E1 adds none (F5, F17).
+- R1. The update line: `image <e> not built: fugaro image build <e>, then update`. One line names an entry per run, whichever of S1, `jobModelSwitch` and `startJobModelBuilds` reaches it first, and E1 adds none (F5, F17).
 - R2. The issue's project comes up in three commands, with no other step: `fugaro update` in the tools checkout (or `project repos add`, D4704), `fugaro image build <e>`, `fugaro update` (F11).
-- R3. A `LiveProfileJobs` failure whose cause is the disabled Cloud Run API counts as no live jobs, and a config with no runs bucket, or a bucket that does not exist, counts as unbuilt. Any other failure keeps the jobs and prints `image of <e> not read (<cause>); its jobs are planned` (with `and N more` after the first entry), the cause cut to 40 characters.
+- R3. A `LiveProfileJobs` failure whose cause is the disabled Cloud Run API counts as no live jobs, and a config with no runs bucket, or a bucket that does not exist, counts as unbuilt. Any other failure keeps the jobs and prints `image of <e> not read (<cause>); jobs planned` (with `and N more` after the first entry), the cause cut to 40 characters.
 - R4. A listed job counts as live only when its terminal condition is Ready.
 - R5. Before the plan, `update` (not the other doors) deletes a declared profile job that Cloud Run reports failed, with no state row and no execution at all, finished or not (the object a failed create left), in an agent session too (owner, 2026-12-21): the plan would otherwise meet a 409 once the image is built. It deletes nothing when the state holds no row.
 
