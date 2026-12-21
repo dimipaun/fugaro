@@ -123,9 +123,14 @@ func TestCustomBaseIsNotRebuiltByUpdate(t *testing.T) {
 // and one test drives that.
 func catalogStaleRig(t *testing.T, server, worker catalogBuild) (*convergeRig, *[]string, *[]imageBuildOptions) {
 	t.Helper()
+	return catalogStaleRigYAML(t, catalogStaleYAML, server, worker)
+}
+
+func catalogStaleRigYAML(t *testing.T, yaml string, server, worker catalogBuild) (*convergeRig, *[]string, *[]imageBuildOptions) {
+	t.Helper()
 	useSelf(t)
 	r := newConvergeRig(t, currentNode())
-	r.appendConfig(t, catalogStaleYAML)
+	r.appendConfig(t, yaml)
 	// The config the run selects is the canonical copy under projects/, and
 	// the checkout names the project that has one there (localcfg's selection,
 	// step 3): the append reaches the run through the copy, not through the
@@ -719,5 +724,24 @@ func TestUpdateCatalogContextEntryHasNoSha(t *testing.T) {
 
 	if got := h.s.e.catalogBuiltAt["ctx"]; got != "" {
 		t.Errorf("the guard recorded %q for an entry with a context", got)
+	}
+}
+
+// TestUpdateNeverRebuildsAPrebuiltCatalogEntry: an entry that names a prebuilt
+// image has a record (its run smokes the reference) but nothing to build, so an
+// old-epoch record must not put it in the stale set: the resubmit refuses it
+// and the update fails with no rerun that can succeed (0.45.0).
+func TestUpdateNeverRebuildsAPrebuiltCatalogEntry(t *testing.T) {
+	yaml := catalogStaleYAML + "    - name: base\n      source: { kind: image, image: \"docker.io/library/node:22\" }\n"
+	_, built, _ := catalogStaleRigYAML(t, yaml, thisReleaseBuild(), thisReleaseBuild())
+	putCatalogRecord(t, mustSlug("github", "acme/app"), "base", releaseBehindBuild())
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("update failed (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	if len(*built) != 0 {
+		t.Errorf("the run rebuilt %q: a prebuilt entry has nothing to build", *built)
 	}
 }

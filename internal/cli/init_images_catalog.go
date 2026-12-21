@@ -233,7 +233,8 @@ func (s *imagesStage) staleCatalog(ctx context.Context, migrate bool) catalogSta
 	for _, rs := range repos {
 		for _, name := range rs.Entries {
 			e, ok := catalogEntryNamed(cat, name)
-			if !ok {
+			if !ok || e.Source.Kind == config.SourceImage {
+				// Its record is the smoke of the reference; nothing builds it.
 				continue
 			}
 			rec, err := catalogEntryRecord(ctx, rb, []string{rs.Slug}, name)
