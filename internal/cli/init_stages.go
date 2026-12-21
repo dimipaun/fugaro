@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -95,6 +96,9 @@ type initEngine struct {
 	// audienceFirst is whether fillAudienceFirst wrote the services' URLs
 	// before the first plan, so the fill after it still says so.
 	audienceFirst bool
+	// basePinRecorded is whether the written config holds the base pin the
+	// first apply deployed.
+	basePinRecorded bool
 	// catalogBuiltAt is the commit each context-free Dockerfile entry's last
 	// build recorded, read by the update's catalog guard, so the rebuilt line
 	// can name what the rebuild builds.
@@ -3292,20 +3296,47 @@ func newInstallationStage(e *initEngine) *engineStage {
 			// this apply's spec and tfvars, so a version change plans the root
 			// once before the policy node and once for the credentials image
 			// after it (D4443).
-			if next, ok := e.pinBaseFirst(ctx); ok {
+			lc := e.lc
+			pin := ""
+			next, pinFirst := e.pinBaseFirst(ctx)
+			if pinFirst {
 				if pinned, err := installOptions(e.r.o, next); err == nil {
 					e.spec.CatalogCheck, e.spec.Reports, e.spec.ProfileJobs = pinned.CatalogCheck, pinned.Reports, pinned.ProfileJobs
 				}
+				// The jobs deploy on this pin, so the config records it with
+				// the apply, as the images stage's record would (D4687).
+				next.ImageSource = e.images.allow()[0]
+				pin = next.BaseImages[config.BaseKind]
+				lc = next
 			}
 			e.fillAudienceFirst(ctx)
-			if err := e.r.install(ctx, e.c, e.t, e.wd, e.lc, e.spec, e.path, e.old); err != nil {
+			written, err := e.r.install(ctx, e.c, e.t, e.wd, lc, e.spec, e.path, e.old)
+			if err != nil {
 				return err
 			}
-			_, err := e.fillCredentialsAudience(ctx)
+			if pinFirst && written {
+				e.adoptFirstApplyPin(next, pin)
+			}
+			_, err = e.fillCredentialsAudience(ctx)
 			return err
 		},
 		left: promptLeft(initflow.Installation, "run the command below: it asks you nothing and the apply goes ahead", e.r.o.doorName()),
 	}
+}
+
+// adoptFirstApplyPin makes the engine's config the one install wrote, with the
+// base pin the first apply deployed.
+func (e *initEngine) adoptFirstApplyPin(next *localcfg.Config, pin string) {
+	// A publish in install wrote a newer generation to e.lc, and next is a copy
+	// from before it (D4453).
+	have, err1 := strconv.ParseInt(e.lc.ProjectConfigGeneration, 10, 64)
+	mine, err2 := strconv.ParseInt(next.ProjectConfigGeneration, 10, 64)
+	if err1 == nil && (err2 != nil || have > mine) {
+		next.ProjectConfigGeneration = e.lc.ProjectConfigGeneration
+	}
+	*e.lc = *next
+	// A config that moved under the write replaces next whole, pin included.
+	e.basePinRecorded = next.BaseImages[config.BaseKind] == pin
 }
 
 // newOrchestratorGrantStage drops the hand-made job grant the orchestrator no
