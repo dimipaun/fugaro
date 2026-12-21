@@ -226,10 +226,11 @@ func TestPropagationRetryRerunsTheInstallationStep(t *testing.T) {
 	// reads the plan three times: the step's own confirmation, and the gate's
 	// two reads of the same saved file (gateStep). The show that leads each
 	// converge is the retirement's read of the installation's state
-	// (retireProjectJobs): it runs once before the cycle, and a retry re-plans
+	// (retireProjectJobs), and the leftover step reads it once more before that:
+	// both run once before the cycle, and a retry re-plans
 	// without it.
 	if got, want := rootSubs(t, r, "installation", "plan", "show", "apply"), []string{
-		"show",
+		"show", "show",
 		"plan", "show", "show", "show", "apply",
 		"plan", "show", "show", "show", "apply",
 		"show",
@@ -410,6 +411,7 @@ func TestPropagationRetryJudgesTheNewPlanThroughTheGate(t *testing.T) {
 	noPropagationWaits(t)
 	r := updateManagedRig(t)
 	updating(t, r)
+	installationStateRead(r)
 	failed := append(credentialsAccountChanges()[:1],
 		created("module.installation.google_service_account.scheduler", "google_service_account",
 			map[string]any{"account_id": "fugaro-scheduler", "email": "fugaro-scheduler@" + initProject + ".iam.gserviceaccount.com"}))
