@@ -596,11 +596,11 @@ var grantRules = map[string]map[string]who{
 		"roles/secretmanager.viewer":             toPeople,
 	},
 	"google_cloud_run_v2_job_iam_member": {
-		// toOrchestrator is the design's run.jobs.run / run.jobs.runWithOverrides
-		// row (§4.3): the resident orchestrator starts this installation's jobs,
-		// which is what a launch is. No Terraform of this release writes it
-		// (modules/project went in #5670), so a grant here is one a person made.
-		customKey + "fugaroJobRunner": toPeople | toAccounts | toOrchestrator,
+		// toCredentials is the service's own binding on each profile job
+		// (modules/profilejob, D4612): every launch goes through it, so it
+		// starts the jobs. No person and not the orchestrator holds the row any
+		// more; a binding of either is a hand grant.
+		customKey + "fugaroJobRunner": toCredentials | toAccounts,
 		"roles/run.invoker":           toAccounts,
 	},
 	// The credentials service (C1.18): each job account may invoke it, and —

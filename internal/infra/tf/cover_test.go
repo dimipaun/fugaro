@@ -3890,3 +3890,20 @@ func TestVerifierTokenCreatorIsCoveredByOneUpdate(t *testing.T) {
 		}
 	}
 }
+
+// The job runner's row names the credentials service and the job accounts
+// alone: the service starts each profile job (D4612), and a person or the
+// resident orchestrator holding it would be a hand grant nobody planned.
+func TestJobRunnerRowIsTheCredentialsService(t *testing.T) {
+	row := grantRules["google_cloud_run_v2_job_iam_member"][customKey+"fugaroJobRunner"]
+	if want := toCredentials | toAccounts; row != want {
+		t.Errorf("the job runner row is %b, want %b (toCredentials | toAccounts)", row, want)
+	}
+	for _, acct := range []string{CredentialsAccountID, OrchestratorAccountID} {
+		after := map[string]any{"member": "serviceAccount:" + acct + "@proj-1.iam.gserviceaccount.com", "role": "projects/proj-1/roles/fugaroJobRunner"}
+		got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{rc("google_cloud_run_v2_job_iam_member", after, map[string]any{}, "create")}}, nil)
+		if covered, want := len(got) == 0, acct == CredentialsAccountID; covered != want {
+			t.Errorf("%s: covered = %v, want %v (%q)", acct, covered, want, got)
+		}
+	}
+}
